@@ -87,9 +87,23 @@ bocker build -t my-app:local .
 bocker build -f Dockerfile.dev -t my-app:dev .
 ```
 
-Pulls support public OCI and Docker V2 registries, including anonymous Bearer token challenges, Linux platform selection, and SHA-256 digest verification. To test a plain HTTP registry on loopback, pass `--insecure-registry` to `pull`.
+Pulls support public and private OCI and Docker V2 registries, Linux platform selection, and SHA-256 digest verification. For private images, log in before pulling.
 
 The builder supports `FROM`, `RUN`, `COPY`, `WORKDIR`, `ENV`, `CMD`, `ENTRYPOINT`, `SHELL`, `USER`, `EXPOSE`, and `LABEL`. It supports named stages, `COPY --from`, shell and JSON forms where applicable, and basic `.dockerignore` patterns. Bocker pulls missing base images. `RUN` uses the bundled OCI runtime. It defaults to an isolated network. Use `--network host` when a build step needs the host network.
+
+## Log in and push images
+
+```sh
+printf '%s\n' "$REGISTRY_PASSWORD" | bocker login registry.example.org --username "$REGISTRY_USER" --password-stdin
+bocker tag my-app:local registry.example.org/team/my-app:1.0
+bocker push registry.example.org/team/my-app:1.0
+bocker pull registry.example.org/team/my-app:1.0
+bocker logout registry.example.org
+```
+
+Bocker supports Basic authentication and Bearer token challenges. `login` accepts passwords or registry access tokens through stdin. It stores the credential for that registry origin in the owner-only `registry-auth.json` file inside the Bocker data directory. The file contains the credential in plaintext. `logout` removes the saved credential.
+
+`push` and `image push` publish a tagged, single-platform OCI image. Bocker keeps the original image ID, skips blobs already in the target repository, and publishes the manifest after all blobs are available. Upload sessions use the same registry origin. Bocker uses HTTPS with system certificate verification by default. Use `--insecure-registry` with `login`, `pull`, or `push` for a plain HTTP registry on loopback.
 
 ## Publish a TCP port
 

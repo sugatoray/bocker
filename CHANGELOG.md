@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added HTTP(S) filesystem imports, Dockerfile config changes with `--change`, and explicit Linux platform metadata.
 - Added platform selection and Go-template formatting to image history. Builds now record Dockerfile steps and the stored filesystem snapshot.
 - Added OCI image-layout archive loading and export, including platform selection and digest verification.
+- Added registry login and logout, authenticated pulls, and single-platform OCI image push.
 - Compared the Docker CLI, Compose, and Buildx surfaces and organized the remaining work in a parity checklist.
 
 <!--

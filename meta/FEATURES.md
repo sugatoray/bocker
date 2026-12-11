@@ -9,7 +9,9 @@ This inventory describes the implementation on `codex/add_bocker`, including add
 
 ## Images and registries
 
-- `pull` and `image pull` retrieve public Docker Registry V2 and OCI images, handle anonymous Bearer token challenges, select the host Linux architecture from a manifest list, and verify SHA-256 digests. HTTPS is the default, with optional plain HTTP for loopback registries.
+- `pull` and `image pull` retrieve public and private Docker Registry V2 and OCI images, select the host Linux architecture from a manifest list, and verify SHA-256 digests.
+- `login --password-stdin` and `logout` manage credentials in Bocker's private store. Push and pull support Basic and Bearer challenges, with HTTPS by default and optional plain HTTP for loopback registries.
+- `push` and `image push` publish a tagged, single-platform OCI image with its existing image ID. They reuse blobs present in the target repository and publish the manifest after the blobs are available.
 - `load` reads Docker and OCI image-layout archives from a file or stdin. It can select a platform from an OCI index and verifies blob sizes, digests, and uncompressed layer digests before updating image tags. Image layers support plain tar, gzip, and Zstandard, including layer whiteouts.
 - `save` and `image save` export one or more local image references to a Docker archive on stdout or through `-o`. Images with preserved configuration bytes retain their image ID on export and reimport. Older stores may produce a different ID when the configuration is serialized again.
 - `save --format oci` exports a native OCI image layout and preserves the image ID. It uses the original config bytes, stored layer blobs, and any explicitly selected tags.

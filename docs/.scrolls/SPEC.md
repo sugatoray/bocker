@@ -22,6 +22,10 @@ Local commands resolve Docker Hub aliases, default tags, full image IDs, and uni
 
 `load` reads OCI image-layout tar archives and selects the host platform or a requested platform. It verifies selected descriptors and layers before registering images. `save --format oci` creates an archive usable by OCI tools and preserves the original image ID.
 
+## Authenticated registry interchange
+
+`login --password-stdin` and `logout` manage saved credentials for registry operations. Bocker supports public and authenticated pulls and can push a tagged, single-platform OCI image with its original image ID. Existing blobs are reused before the manifest is published.
+
 <!--
 ## <Feature name>
 What it does, from a user's perspective. A pointer to where it lives in the code

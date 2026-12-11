@@ -11,6 +11,7 @@ mod oci_archive;
 mod ports;
 mod reference;
 mod registry;
+mod registry_auth;
 mod store;
 
 use std::{
@@ -36,6 +37,15 @@ enum Action {
         #[arg(long)]
         insecure_registry: bool,
         image: String,
+    },
+    /// Push a tagged local image to an OCI registry
+    Push(registry::Push),
+    /// Log in to an OCI registry
+    Login(registry::Login),
+    /// Remove saved credentials for an OCI registry
+    Logout {
+        #[arg(default_value = "docker.io")]
+        registry: String,
     },
     /// Build an image from a Dockerfile and a local context
     Build(builder::Build),
@@ -143,6 +153,8 @@ enum ImageAction {
         insecure_registry: bool,
         image: String,
     },
+    /// Push a tagged local image to an OCI registry
+    Push(registry::Push),
     /// Export local images as a Docker or OCI archive
     Save(archive::Save),
     /// Create an image from a root filesystem archive
@@ -242,6 +254,21 @@ fn run(action: Action) -> Result<i32> {
             "Pulled {}",
             registry::pull(&store, &image, insecure_registry)?
         ),
+        Action::Push(options)
+        | Action::Image {
+            command: ImageAction::Push(options),
+        } => {
+            let (reference, digest) = registry::push(&store, options)?;
+            println!("Pushed {reference} ({digest})");
+        }
+        Action::Login(options) => {
+            let registry = registry::login(&store, options)?;
+            println!("Login succeeded for {registry}");
+        }
+        Action::Logout { registry } => {
+            let registry = registry::logout(&store, &registry)?;
+            println!("Logged out of {registry}");
+        }
         Action::Build(options) => println!("Built {}", builder::build(&store, &options)?),
         Action::Save(options)
         | Action::Image {

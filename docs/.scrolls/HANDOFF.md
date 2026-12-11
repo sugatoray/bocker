@@ -2,14 +2,13 @@
 
 ## Current state
 
-The `codex/add_bocker` branch now loads native OCI image-layout archives and exports them with `save --format oci`. It verifies blob sizes and digests and checks uncompressed layer digests before registering the selected images. Docker archives remain the default export. See the [feature inventory](../../meta/FEATURES.md) and [Docker CLI comparison](../docker-cli-parity.md).
+The `codex/add_bocker` branch now supports registry login, logout, authenticated pulls, and single-platform OCI push. Login saves credentials by registry origin. Push reads the same OCI manifest and blob data used by archive export. See the [feature inventory](../../meta/FEATURES.md) and [Docker CLI comparison](../docker-cli-parity.md).
 
 ## Verification
 
-- The three OCI archive regressions failed before implementation. All 35 Rust tests pass, including platform selection, digest and size mismatch rejection, and preservation of existing tags after corruption.
-- The old release failed to load the Skopeo archive in the Linux VM. The rebuilt release ran Alpine from both the Skopeo archive and a Bocker export in the engine-free guest.
-- Skopeo 1.20 independently copied the Bocker export with preserved digests. The offline npm install loaded, saved, and reloaded the archive with the same image ID.
+- Four new registry tests failed before implementation. All 39 Rust tests pass. The registry fixtures verify Basic and Bearer authentication, private pulls, logout, retry reuse of uploaded blobs, publish ordering, and rejection of a different upload origin.
+- The offline npm package supplied the binary for a round trip against authenticated Docker Distribution 2.8.3. Bocker pushed Alpine, pulled it into a clean store with the original image ID, and created a container from it. Skopeo 1.20.0 copied the pushed image with digests preserved.
 
 ## Open work
 
-Registry push and retaining whole multi-platform indexes under a single reference remain open. See the [checklist](PLAN.md) and [known gaps](GAP_ANALYSIS.md).
+Docker credential helpers, explicit platform selection for registry pull, and multi-platform index publishing remain open. See the [checklist](PLAN.md) and [known gaps](GAP_ANALYSIS.md).

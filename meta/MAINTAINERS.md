@@ -23,6 +23,8 @@ Registry and URL import tests use loopback HTTP fixtures. Run the shell checks s
 
 For OCI changes, run the archive regression suite and check interoperability with Skopeo in both directions. Run the Skopeo-produced Alpine archive and the Bocker-exported archive with the same engine-free runtime harness.
 
+Registry tests cover Basic and Bearer authentication, reuse of existing blobs, and publish ordering. For a registry interoperability check, use a disposable authenticated OCI Distribution registry and verify the pushed image with Skopeo and a fresh Bocker store.
+
 ## npm packaging
 
 Build the Linux x86-64 binaries before running `npm pack` from the package directory. Install the tarball into a temporary npm prefix and check `bocker --version` and the changed commands. See the [native build and license notes](../src/packages/bocker/THIRD_PARTY.md).

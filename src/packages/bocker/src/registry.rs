@@ -1,27 +1,51 @@
 use std::{
-    fs,
+    collections::BTreeMap,
+    fs::{self, File},
     io::{self, Read, Seek, SeekFrom},
     time::Duration,
 };
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
+use clap::Args;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use ureq::{
-    Agent, Body,
-    http::Response,
+    Agent, AsSendBody, Body, ResponseExt,
+    config::RedirectAuthHeaders,
+    http::{HeaderValue, Method, Request, Response, StatusCode, header},
     tls::{RootCerts, TlsConfig},
 };
-use url::{Host, Url};
+use url::{Host, Position, Url};
 
 use crate::{
     containers::platform,
-    reference::{Reference, is_explicit_id, registry_url, validate_digest},
+    oci_archive::{self, Blob},
+    reference::{Reference, is_explicit_id, parse_tag, registry_url, validate_digest},
+    registry_auth::{self, Credentials, authorization_header},
     store::{Store, digest},
 };
 
 const ACCEPT: &str = "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json";
 const METADATA_LIMIT: u64 = 16 * 1024 * 1024;
+
+#[derive(Args)]
+pub struct Login {
+    #[arg(short, long)]
+    username: String,
+    #[arg(long)]
+    password_stdin: bool,
+    #[arg(long)]
+    insecure_registry: bool,
+    #[arg(default_value = "docker.io")]
+    registry: String,
+}
+
+#[derive(Args)]
+pub struct Push {
+    #[arg(long)]
+    insecure_registry: bool,
+    image: String,
+}
 
 #[derive(Clone, Copy, Default, clap::ValueEnum)]
 pub enum PullPolicy {
@@ -81,7 +105,15 @@ struct Registry {
     agent: Agent,
     base: Url,
     repository: String,
-    token: Option<String>,
+    scope: Option<String>,
+    credentials: Option<Credentials>,
+    authorization: Option<HeaderValue>,
+}
+
+enum Payload<'a> {
+    Empty,
+    Bytes(&'a [u8], &'static str),
+    File(&'a mut File),
 }
 
 pub fn is_loopback(url: &Url) -> bool {
@@ -93,20 +125,60 @@ pub fn is_loopback(url: &Url) -> bool {
     }
 }
 
+fn endpoint(host: &str, insecure: bool) -> Result<Url> {
+    let registry = match host {
+        "docker.io" | "index.docker.io" => "registry-1.docker.io",
+        registry => registry,
+    };
+    let base = registry_url(registry, insecure)?;
+    ensure!(
+        !insecure || is_loopback(&base),
+        "plain HTTP is supported only for loopback registries"
+    );
+    Ok(base)
+}
+
+fn authority(base: &Url) -> &str {
+    &base[Position::BeforeHost..Position::AfterPort]
+}
+
+fn send(agent: &Agent, request: Request<impl AsSendBody>) -> Result<Response<Body>> {
+    let request = if request.method() == Method::GET || request.method() == Method::HEAD {
+        request
+    } else {
+        agent
+            .configure_request(request)
+            .max_redirects(0)
+            .max_redirects_will_error(false)
+            .build()
+    };
+    agent.run(request).context("registry request failed")
+}
+
 impl Registry {
-    fn new(reference: &Reference, insecure: bool) -> Result<Self> {
-        let registry = match reference.registry.as_str() {
-            "docker.io" => "registry-1.docker.io",
-            registry => registry,
+    fn new(store: &Store, reference: &Reference, insecure: bool, actions: &str) -> Result<Self> {
+        let base = endpoint(&reference.registry, insecure)?;
+        let repository = if base.host_str() == Some("registry-1.docker.io")
+            && !reference.repository.contains('/')
+        {
+            format!("library/{}", reference.repository)
+        } else {
+            reference.repository.clone()
         };
-        let base = registry_url(registry, insecure)?;
-        ensure!(
-            !insecure || is_loopback(&base),
-            "plain HTTP is supported only for loopback registries"
-        );
+        let scope = format!("repository:{repository}:{actions}");
+        let credentials = registry_auth::get(store, &base.origin().ascii_serialization())?;
+        let mut registry = Self::connect(base);
+        registry.repository = repository;
+        registry.scope = Some(scope);
+        registry.credentials = credentials;
+        Ok(registry)
+    }
+
+    fn connect(base: Url) -> Self {
         let mut builder = Agent::config_builder()
             .http_status_as_error(false)
-            .https_only(!insecure)
+            .https_only(base.scheme() == "https")
+            .redirect_auth_headers(RedirectAuthHeaders::Never)
             .timeout_connect(Some(Duration::from_secs(20)))
             .timeout_recv_body(Some(Duration::from_secs(900)))
             .tls_config(
@@ -117,45 +189,82 @@ impl Registry {
         if is_loopback(&base) {
             builder = builder.proxy(None);
         }
-        let repository =
-            if registry == "registry-1.docker.io" && !reference.repository.contains('/') {
-                format!("library/{}", reference.repository)
-            } else {
-                reference.repository.clone()
-            };
-        Ok(Self {
+        Self {
             agent: builder.build().into(),
             base,
-            repository,
-            token: None,
-        })
+            repository: String::new(),
+            scope: None,
+            credentials: None,
+            authorization: None,
+        }
+    }
+
+    fn url(&self, path: &str) -> Result<Url> {
+        Ok(self.base.join(&format!("v2/{}/{path}", self.repository))?)
+    }
+
+    fn request(
+        &mut self,
+        method: Method,
+        url: &Url,
+        accept: Option<&str>,
+        mut payload: Payload<'_>,
+    ) -> Result<Response<Body>> {
+        let attempt = |payload: &mut Payload<'_>, authorization: Option<&HeaderValue>| {
+            let mut builder = Request::builder().method(method.clone()).uri(url.as_str());
+            if let Some(accept) = accept {
+                builder = builder.header(header::ACCEPT, accept);
+            }
+            if let Some(authorization) = authorization {
+                builder = builder.header(header::AUTHORIZATION, authorization.clone());
+            }
+            match payload {
+                Payload::Empty => {
+                    if method == Method::POST {
+                        builder = builder.header(header::CONTENT_LENGTH, "0");
+                    }
+                    send(&self.agent, builder.body(())?)
+                }
+                Payload::Bytes(bytes, media_type) => send(
+                    &self.agent,
+                    builder
+                        .header(header::CONTENT_TYPE, *media_type)
+                        .body(*bytes)?,
+                ),
+                Payload::File(file) => {
+                    // Replay a streamed blob from the start after a challenge.
+                    file.seek(SeekFrom::Start(0))?;
+                    send(
+                        &self.agent,
+                        builder
+                            .header(header::CONTENT_TYPE, "application/octet-stream")
+                            .body(&**file)?,
+                    )
+                }
+            }
+        };
+        let response = attempt(&mut payload, self.authorization.as_ref())?;
+        if response.status() != StatusCode::UNAUTHORIZED {
+            return Ok(response);
+        }
+        // Redirected blob requests may land at storage backends. Only the
+        // configured registry can challenge us for its saved credentials.
+        let actual = Url::parse(&response.get_uri().to_string())?;
+        ensure!(
+            actual.origin() == self.base.origin(),
+            "authentication challenge came from a different registry origin"
+        );
+        let authorization = self.authenticate(&response)?;
+        drop(response);
+        let response = attempt(&mut payload, Some(&authorization))?;
+        self.authorization = Some(authorization);
+        Ok(response)
     }
 
     fn get(&mut self, kind: &str, selector: &str) -> Result<Response<Body>> {
-        let url = self
-            .base
-            .join(&format!("v2/{}/{kind}/{selector}", self.repository))?;
-        let send = |token: Option<&str>| {
-            let mut req = self.agent.get(url.as_str());
-            if kind == "manifests" {
-                req = req.header("Accept", ACCEPT);
-            }
-            if let Some(token) = token {
-                req = req.header("Authorization", format!("Bearer {token}"));
-            }
-            req.call().context("registry request failed")
-        };
-        let mut response = send(self.token.as_deref())?;
-        if response.status().as_u16() == 401 {
-            let challenge = response
-                .headers()
-                .get("www-authenticate")
-                .and_then(|value| value.to_str().ok())
-                .context("registry requires authentication")?;
-            let token = self.authenticate(challenge)?;
-            response = send(Some(&token))?;
-            self.token = Some(token);
-        }
+        let url = self.url(&format!("{kind}/{selector}"))?;
+        let accept = (kind == "manifests").then_some(ACCEPT);
+        let response = self.request(Method::GET, &url, accept, Payload::Empty)?;
         ensure!(
             response.status().is_success(),
             "registry returned HTTP {} for {kind}/{selector}",
@@ -164,14 +273,34 @@ impl Registry {
         Ok(response)
     }
 
-    fn authenticate(&self, challenge: &str) -> Result<String> {
-        let (scheme, fields) = challenge
-            .split_once(' ')
-            .context("invalid registry authentication challenge")?;
-        ensure!(
-            scheme.eq_ignore_ascii_case("bearer"),
-            "registry authentication scheme {scheme:?} is unsupported"
-        );
+    fn authenticate(&self, response: &Response<Body>) -> Result<HeaderValue> {
+        let challenges: Vec<_> = response
+            .headers()
+            .get_all(header::WWW_AUTHENTICATE)
+            .iter()
+            .filter_map(|header| header.to_str().ok())
+            .filter_map(|value| value.split_once(' '))
+            .collect();
+        if let Some((_, fields)) = challenges
+            .iter()
+            .find(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
+        {
+            return self.bearer_token(fields);
+        }
+        if challenges
+            .iter()
+            .any(|(scheme, _)| scheme.eq_ignore_ascii_case("basic"))
+        {
+            return self
+                .credentials
+                .as_ref()
+                .context("registry requires credentials; run bocker login")?
+                .basic_header();
+        }
+        bail!("registry requires an unsupported or missing authentication challenge")
+    }
+
+    fn bearer_token(&self, fields: &str) -> Result<HeaderValue> {
         let mut quoted = fields.split('"');
         let mut realm = None;
         let mut service = None;
@@ -196,25 +325,181 @@ impl Registry {
         if let Some(service) = service {
             url.query_pairs_mut().append_pair("service", service);
         }
-        let fallback = format!("repository:{}:pull", self.repository);
-        url.query_pairs_mut()
-            .append_pair("scope", scope.unwrap_or(&fallback));
-        let response = self
+        if let Some(scope) = scope.or(self.scope.as_deref()) {
+            url.query_pairs_mut().append_pair("scope", scope);
+        }
+        let mut request = self
             .agent
             .get(url.as_str())
-            .call()
-            .context("registry token request failed")?;
+            .config()
+            .max_redirects(0)
+            .max_redirects_will_error(false)
+            .build();
+        if let Some(credentials) = &self.credentials {
+            request = request.header(header::AUTHORIZATION, credentials.basic_header()?);
+        }
+        let response = request.call().context("registry token request failed")?;
         ensure!(
             response.status().is_success(),
             "registry token endpoint returned HTTP {}",
             response.status()
         );
         let token: Token = serde_json::from_slice(&metadata(response)?)?;
-        token
+        let token = token
             .token
             .or(token.access_token)
-            .context("registry token response has no token")
+            .context("registry token response has no token")?;
+        authorization_header("Bearer", &token)
     }
+
+    fn upload(&mut self, digest: &str, mut blob: Blob) -> Result<()> {
+        let url = self.url(&format!("blobs/{digest}"))?;
+        let response = self.request(Method::HEAD, &url, None, Payload::Empty)?;
+        match response.status() {
+            StatusCode::OK => return verify_response_digest(&response, digest),
+            StatusCode::NOT_FOUND => {}
+            status => bail!("registry blob lookup returned HTTP {status} for {digest}"),
+        }
+        drop(response);
+
+        let url = self.url("blobs/uploads/")?;
+        let response = self.request(Method::POST, &url, None, Payload::Empty)?;
+        ensure!(
+            response.status() == StatusCode::ACCEPTED,
+            "registry upload setup returned HTTP {} for {digest}",
+            response.status()
+        );
+        let location = response
+            .headers()
+            .get(header::LOCATION)
+            .context("registry upload response is missing Location")?
+            .to_str()?;
+        let mut upload = url
+            .join(location)
+            .context("invalid registry upload location")?;
+        ensure!(
+            upload.origin() == self.base.origin()
+                && upload.username().is_empty()
+                && upload.password().is_none()
+                && upload.fragment().is_none(),
+            "registry upload location must use the same origin"
+        );
+        drop(response);
+        upload.query_pairs_mut().append_pair("digest", digest);
+        let payload = match &mut blob {
+            Blob::Bytes(bytes) => Payload::Bytes(bytes, "application/octet-stream"),
+            Blob::File { file, .. } => Payload::File(file),
+        };
+        let response = self.request(Method::PUT, &upload, None, payload)?;
+        ensure!(
+            response.status() == StatusCode::CREATED,
+            "registry blob upload returned HTTP {} for {digest}",
+            response.status()
+        );
+        verify_response_digest(&response, digest)
+    }
+}
+
+fn verify_response_digest(response: &Response<Body>, expected: &str) -> Result<()> {
+    if let Some(header) = response.headers().get("docker-content-digest") {
+        ensure!(
+            header.to_str()? == expected,
+            "registry response digest does not match {expected}"
+        );
+    }
+    Ok(())
+}
+
+pub fn login(store: &Store, options: Login) -> Result<String> {
+    let base = endpoint(&options.registry, options.insecure_registry)?;
+    ensure!(
+        options.password_stdin,
+        "supply the password with --password-stdin"
+    );
+    ensure!(
+        !options.username.trim().is_empty()
+            && !options.username.contains(':')
+            && !options.username.contains(['\r', '\n']),
+        "invalid registry username"
+    );
+    let mut password = String::new();
+    io::stdin().read_to_string(&mut password)?;
+    if password.ends_with('\n') {
+        password.pop();
+        if password.ends_with('\r') {
+            password.pop();
+        }
+    }
+    ensure!(!password.is_empty(), "registry password is empty");
+    let credentials = Credentials {
+        username: options.username,
+        password,
+    };
+    let name = authority(&base).to_owned();
+    let origin = base.origin().ascii_serialization();
+    let ping = base.join("v2/")?;
+    let mut registry = Registry::connect(base);
+    registry.credentials = Some(credentials);
+    let response = registry.request(Method::GET, &ping, None, Payload::Empty)?;
+    ensure!(
+        response.status().is_success(),
+        "registry login returned HTTP {}",
+        response.status()
+    );
+    registry_auth::set(
+        store,
+        origin,
+        registry.credentials.context("missing login credentials")?,
+    )?;
+    Ok(name)
+}
+
+pub fn logout(store: &Store, registry: &str) -> Result<String> {
+    let base = endpoint(registry, false)?;
+    let mut origins = vec![base.origin().ascii_serialization()];
+    if is_loopback(&base) {
+        origins.push(endpoint(registry, true)?.origin().ascii_serialization());
+    }
+    registry_auth::remove(store, &origins)?;
+    Ok(authority(&base).to_owned())
+}
+
+pub fn push(store: &Store, options: Push) -> Result<(String, String)> {
+    let target = parse_tag(&options.image)?;
+    let reference = Reference::parse(&target)?;
+    let mut registry = Registry::new(store, &reference, options.insecure_registry, "pull,push")?;
+    let mut blobs = BTreeMap::new();
+    let (manifest, _) = {
+        let _lock = store.lock()?;
+        let index = store.index()?;
+        let resolved = index.resolve_reference(&target)?;
+        ensure!(
+            resolved.reference.is_some(),
+            "push requires a tagged local image"
+        );
+        oci_archive::prepare_manifest(store, resolved.image, &mut blobs)?
+    };
+
+    // The open layer files keep the local image snapshot readable after releasing
+    // the store lock, even if another process removes the tag during the push.
+    for (digest, blob) in blobs {
+        registry.upload(&digest, blob)?;
+    }
+    let digest = format!("sha256:{:x}", Sha256::digest(&manifest));
+    let url = registry.url(&format!("manifests/{}", reference.selector))?;
+    let response = registry.request(
+        Method::PUT,
+        &url,
+        None,
+        Payload::Bytes(&manifest, oci_archive::MANIFEST),
+    )?;
+    ensure!(
+        response.status() == StatusCode::CREATED,
+        "registry manifest publication returned HTTP {} for {target}",
+        response.status()
+    );
+    verify_response_digest(&response, &digest)?;
+    Ok((target, digest))
 }
 
 fn metadata(response: Response<Body>) -> Result<Vec<u8>> {
@@ -242,7 +527,7 @@ fn verify_bytes(data: &[u8], expected: &str) -> Result<()> {
 
 pub fn pull(store: &Store, input: &str, insecure: bool) -> Result<String> {
     let reference = Reference::parse(input)?;
-    let mut registry = Registry::new(&reference, insecure)?;
+    let mut registry = Registry::new(store, &reference, insecure, "pull")?;
     let bytes = metadata(registry.get("manifests", &reference.selector)?)?;
     if reference.selector.starts_with("sha256:") {
         verify_bytes(&bytes, &reference.selector)?;

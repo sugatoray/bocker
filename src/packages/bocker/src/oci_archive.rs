@@ -1,8 +1,8 @@
 use std::{
     collections::BTreeMap,
     fs::{self, File},
-    io::Write,
-    path::{Path, PathBuf},
+    io::{Seek, SeekFrom, Write},
+    path::Path,
 };
 
 use anyhow::{Context, Result, bail, ensure};
@@ -15,12 +15,12 @@ use crate::{
     image_platform::ImagePlatform,
     layers::Compression,
     reference::{parse_tag, validate_digest},
-    store::{ArchiveFiles, StagedImage, Store, archive_file, digest, read_json},
+    store::{ArchiveFiles, Image, StagedImage, Store, archive_file, digest, read_json},
 };
 
 const LAYOUT: &[u8] = br#"{"imageLayoutVersion":"1.0.0"}"#;
 const INDEX: &str = "application/vnd.oci.image.index.v1+json";
-const MANIFEST: &str = "application/vnd.oci.image.manifest.v1+json";
+pub const MANIFEST: &str = "application/vnd.oci.image.manifest.v1+json";
 const CONFIG: &str = "application/vnd.oci.image.config.v1+json";
 const TAR: &str = "application/vnd.oci.image.layer.v1.tar";
 const GZIP: &str = "application/vnd.oci.image.layer.v1.tar+gzip";
@@ -55,7 +55,7 @@ impl Descriptor {
 }
 
 #[derive(Clone, Deserialize, Serialize)]
-struct Platform {
+pub struct Platform {
     os: String,
     architecture: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -259,10 +259,10 @@ pub fn load(files: &ArchiveFiles, platform: &ImagePlatform<'_>) -> Result<Vec<St
     Ok(images)
 }
 
-enum Blob {
+pub enum Blob {
     Bytes(Vec<u8>),
     File {
-        path: PathBuf,
+        file: File,
         size: u64,
         media_type: &'static str,
     },
@@ -290,12 +290,13 @@ fn add_layer(blobs: &mut BTreeMap<String, Blob>, store: &Store, hash: &str) -> R
         return Ok(Descriptor::new(media_type, full_digest, *size));
     }
     let path = store.layer(hash);
-    let file = File::open(&path).with_context(|| format!("open image layer {hash}"))?;
+    let mut file = File::open(&path).with_context(|| format!("open image layer {hash}"))?;
     let size = file.metadata()?.len();
     ensure!(
-        digest(file)? == hash,
+        digest(&mut file)? == hash,
         "stored image layer digest mismatch for {full_digest}"
     );
+    file.seek(SeekFrom::Start(0))?;
     let media_type = match Compression::detect(&path)? {
         Compression::Plain => TAR,
         Compression::Gzip => GZIP,
@@ -304,7 +305,7 @@ fn add_layer(blobs: &mut BTreeMap<String, Blob>, store: &Store, hash: &str) -> R
     blobs.insert(
         full_digest.clone(),
         Blob::File {
-            path,
+            file,
             size,
             media_type,
         },
@@ -312,41 +313,50 @@ fn add_layer(blobs: &mut BTreeMap<String, Blob>, store: &Store, hash: &str) -> R
     Ok(Descriptor::new(media_type, full_digest, size))
 }
 
+pub fn prepare_manifest(
+    store: &Store,
+    image: &Image,
+    blobs: &mut BTreeMap<String, Blob>,
+) -> Result<(Vec<u8>, Platform)> {
+    let bytes = store.image_config(image)?;
+    let config: Value = serde_json::from_slice(&bytes)?;
+    let platform = Platform::from(ImagePlatform::from_config(&config)?);
+    ensure!(
+        config.pointer("/rootfs/type").and_then(Value::as_str) == Some("layers")
+            && config
+                .pointer("/rootfs/diff_ids")
+                .and_then(Value::as_array)
+                .is_some_and(|diff_ids| diff_ids.len() == image.layers.len()),
+        "image {} lacks the layer metadata needed for OCI export",
+        image.id
+    );
+    let config = add_bytes(blobs, CONFIG, bytes);
+    ensure!(
+        config.digest == image.id,
+        "OCI export of {} requires its original image config bytes",
+        image.id
+    );
+    let layers = image
+        .layers
+        .iter()
+        .map(|layer| add_layer(blobs, store, layer))
+        .collect::<Result<Vec<_>>>()?;
+    let manifest = Manifest {
+        schema_version: 2,
+        media_type: Some(MANIFEST.to_owned()),
+        artifact_type: None,
+        config,
+        layers,
+    };
+    Ok((serde_json::to_vec(&manifest)?, platform))
+}
+
 pub fn write(store: &Store, selected: SelectedImages<'_>, output: impl Write) -> Result<()> {
     let mut blobs = BTreeMap::new();
     let mut manifests = Vec::new();
     for (_, (image, tags)) in selected {
-        let bytes = store.image_config(image)?;
-        let config: Value = serde_json::from_slice(&bytes)?;
-        let platform = Platform::from(ImagePlatform::from_config(&config)?);
-        ensure!(
-            config.pointer("/rootfs/type").and_then(Value::as_str) == Some("layers")
-                && config
-                    .pointer("/rootfs/diff_ids")
-                    .and_then(Value::as_array)
-                    .is_some_and(|diff_ids| diff_ids.len() == image.layers.len()),
-            "image {} lacks the layer metadata needed for OCI export",
-            image.id
-        );
-        let config = add_bytes(&mut blobs, CONFIG, bytes);
-        ensure!(
-            config.digest == image.id,
-            "OCI export of {} requires its original image config bytes",
-            image.id
-        );
-        let layers = image
-            .layers
-            .iter()
-            .map(|layer| add_layer(&mut blobs, store, layer))
-            .collect::<Result<Vec<_>>>()?;
-        let manifest = Manifest {
-            schema_version: 2,
-            media_type: Some(MANIFEST.to_owned()),
-            artifact_type: None,
-            config,
-            layers,
-        };
-        let descriptor = add_bytes(&mut blobs, MANIFEST, serde_json::to_vec(&manifest)?);
+        let (manifest, platform) = prepare_manifest(store, image, &mut blobs)?;
+        let descriptor = add_bytes(&mut blobs, MANIFEST, manifest);
         let tags: Vec<_> = tags
             .into_iter()
             .filter_map(|tag| parse_tag(&tag).ok())
@@ -381,7 +391,7 @@ pub fn write(store: &Store, selected: SelectedImages<'_>, output: impl Write) ->
         let name = blob_path(&digest)?;
         match blob {
             Blob::Bytes(bytes) => append_bytes(&mut archive, &name, &bytes)?,
-            Blob::File { path, .. } => archive.append_file(&name, &mut File::open(path)?)?,
+            Blob::File { mut file, .. } => archive.append_file(&name, &mut file)?,
         }
     }
     archive.into_inner()?.flush()?;
