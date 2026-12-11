@@ -403,18 +403,21 @@ impl Store {
         ports::bindings(&self.bundle(name)?)
     }
 
-    pub fn project_containers(&self, project: &str) -> Result<Vec<Container>> {
+    pub fn container_records(&self) -> Result<Vec<Container>> {
         let mut records = Vec::new();
         for entry in self.root.join("containers").read_dir()? {
             let entry = entry?;
             if entry.file_name().as_encoded_bytes().starts_with(b".") {
                 continue;
             }
-            let record: Container = read_json(&entry.path().join("container.json"))?;
-            if record.project.as_deref() == Some(project) {
-                records.push(record);
-            }
+            records.push(read_json(&entry.path().join("container.json"))?);
         }
+        Ok(records)
+    }
+
+    pub fn project_containers(&self, project: &str) -> Result<Vec<Container>> {
+        let mut records = self.container_records()?;
+        records.retain(|record| record.project.as_deref() == Some(project));
         records.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(records)
     }

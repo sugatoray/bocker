@@ -5,6 +5,7 @@ mod containers;
 mod history_format;
 mod image;
 mod image_config;
+mod image_list;
 mod image_platform;
 mod layers;
 mod local_registry;
@@ -78,7 +79,7 @@ enum Action {
     /// Show the recorded history of an image
     History(image::History),
     /// List imported images
-    Images,
+    Images(image_list::Options),
     /// Manage images
     Image {
         #[command(subcommand)]
@@ -152,7 +153,7 @@ enum Action {
 #[derive(Subcommand)]
 enum ImageAction {
     #[command(alias = "list")]
-    Ls,
+    Ls(image_list::Options),
     /// Pull a compatible image from an OCI registry
     Pull {
         #[arg(long)]
@@ -178,22 +179,6 @@ enum ImageAction {
     Rm {
         image: String,
     },
-}
-
-fn images(store: &Store) -> Result<()> {
-    let index = store.index()?;
-    println!("REFERENCE\tIMAGE ID");
-    for (tag, id) in &index.tags {
-        println!("{tag}\t{id}");
-    }
-    for id in index
-        .images
-        .keys()
-        .filter(|id| !index.tags.values().any(|value| value == *id))
-    {
-        println!("<none>\t{id}");
-    }
-    Ok(())
 }
 
 fn print_json(value: &impl serde::Serialize) -> Result<()> {
@@ -330,10 +315,10 @@ fn run(action: Action) -> Result<i32> {
                 println!("Loaded image: {reference}");
             }
         }
-        Action::Images
+        Action::Images(options)
         | Action::Image {
-            command: ImageAction::Ls,
-        } => images(&store)?,
+            command: ImageAction::Ls(options),
+        } => image_list::list(&store, options)?,
         Action::Image {
             command: ImageAction::Inspect { image },
         } => print_json(store.index()?.resolve(&image)?)?,

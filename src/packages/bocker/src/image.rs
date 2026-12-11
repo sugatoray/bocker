@@ -183,7 +183,7 @@ pub struct History {
     platform: Option<String>,
 }
 
-fn layer_size(path: &Path) -> Result<u64> {
+pub(crate) fn layer_size(path: &Path) -> Result<u64> {
     let mut archive = tar::Archive::new(layers::open(path)?);
     let mut size = 0_u64;
     for entry in archive.entries()? {
@@ -206,7 +206,7 @@ fn short_command(command: &str) -> String {
     }
 }
 
-fn size_text(size: u64, human: bool) -> String {
+pub(crate) fn size_text(size: u64, human: bool) -> String {
     if !human {
         return size.to_string();
     }
@@ -237,7 +237,7 @@ fn size_text(size: u64, human: bool) -> String {
     format!("{number}{unit}")
 }
 
-fn age_text(seconds: i64) -> String {
+pub(crate) fn age_text(seconds: i64) -> String {
     match seconds {
         ..=0 => "Less than a second ago".into(),
         1 => "1 second ago".into(),

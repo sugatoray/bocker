@@ -54,20 +54,7 @@ impl HistoryFormat {
             "json" => Ok(Self::Json),
             _ => {
                 let table_body = format.strip_prefix("table ");
-                let mut template = Template::with_name("history");
-                template.add_funcs(&[
-                    ("json", encode_json as Func),
-                    ("lower", lower),
-                    ("upper", upper),
-                    ("title", title),
-                    ("split", split),
-                    ("join", join),
-                    ("truncate", truncate),
-                    ("pad", pad),
-                ]);
-                template
-                    .parse(table_body.unwrap_or(format))
-                    .context("parse history template")?;
+                let template = parse_template("history", table_body.unwrap_or(format))?;
                 Ok(Self::Template {
                     template,
                     table: table_body.is_some(),
@@ -100,8 +87,6 @@ impl HistoryFormat {
                 }
             }
             Self::Template { template, table } => {
-                // Complete rendering before emitting output so a bad field or helper
-                // has the same failure behavior for tables and plain templates.
                 let header = HistoryRow {
                     comment: "COMMENT",
                     created_at: "CREATED AT".into(),
@@ -114,24 +99,54 @@ impl HistoryFormat {
                     .then(|| header.context())
                     .into_iter()
                     .chain(rows.iter().map(HistoryRow::context));
-                let rendered: Vec<_> = contexts
-                    .map(|context| {
-                        template
-                            .render(&context)
-                            .context("execute history template")
-                    })
-                    .collect::<Result<_>>()?;
-                if table {
-                    write_columns(output, &rendered)?;
-                } else {
-                    for line in rendered {
-                        writeln!(output, "{line}")?;
-                    }
-                }
+                write_template(output, &template, table, contexts)?;
             }
         }
         Ok(())
     }
+}
+
+pub(crate) fn parse_template(name: &str, body: &str) -> Result<Template> {
+    let mut template = Template::with_name(name);
+    template.add_funcs(&[
+        ("json", encode_json as Func),
+        ("lower", lower),
+        ("upper", upper),
+        ("title", title),
+        ("split", split),
+        ("join", join),
+        ("truncate", truncate),
+        ("pad", pad),
+    ]);
+    template
+        .parse(body)
+        .with_context(|| format!("parse {name} template"))?;
+    Ok(template)
+}
+
+pub(crate) fn write_template(
+    mut output: impl Write,
+    template: &Template,
+    table: bool,
+    contexts: impl IntoIterator<Item = TemplateContext>,
+) -> Result<()> {
+    // Finish rendering before printing any rows so invalid templates produce no partial output.
+    let rendered: Vec<_> = contexts
+        .into_iter()
+        .map(|context| {
+            template
+                .render(&context)
+                .with_context(|| format!("execute {} template", template.name))
+        })
+        .collect::<Result<_>>()?;
+    if table {
+        write_columns(output, &rendered)?;
+    } else {
+        for line in rendered {
+            writeln!(output, "{line}")?;
+        }
+    }
+    Ok(())
 }
 
 fn write_columns(mut output: impl Write, rows: &[String]) -> Result<()> {

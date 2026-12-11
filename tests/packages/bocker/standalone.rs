@@ -1164,3 +1164,152 @@ fn build_history_records_final_stage_steps_and_survives_save_and_load() {
         data,
     );
 }
+
+fn load_image_fixture(
+    home: &Path,
+    reference: Option<&str>,
+    created: &str,
+    label: &str,
+    contents: &[u8],
+) -> String {
+    let mut layer = tar::Builder::new(Vec::new());
+    entry(&mut layer, "payload", contents);
+    let layer = layer.into_inner().unwrap();
+    let config = serde_json::to_vec(&json!({
+        "os": "linux",
+        "architecture": architecture(),
+        "created": created,
+        "config": {"Cmd": ["/payload"], "Labels": {"team": label}}
+    }))
+    .unwrap();
+    let mut archive = tar::Builder::new(Vec::new());
+    entry(&mut archive, "layer.tar", &layer);
+    entry(&mut archive, "config.json", &config);
+    entry(
+        &mut archive,
+        "manifest.json",
+        &serde_json::to_vec(&json!([{
+            "Config": "config.json",
+            "RepoTags": reference.into_iter().collect::<Vec<_>>(),
+            "Layers": ["layer.tar"]
+        }]))
+        .unwrap(),
+    );
+    let path = tempfile::NamedTempFile::new().unwrap();
+    fs::write(path.path(), archive.into_inner().unwrap()).unwrap();
+    ok(home, &["load", "-i", path.path().to_str().unwrap()]);
+    format!("sha256:{:x}", Sha256::digest(&config))
+}
+
+#[test]
+fn image_list_filters_and_formats_local_images() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("store");
+    let api = load_image_fixture(
+        &home,
+        Some("example/api:v1"),
+        "2024-01-01T00:00:00Z",
+        "backend",
+        b"service",
+    );
+    ok(&home, &["tag", "example/api:v1", "example/api:latest"]);
+    let worker = load_image_fixture(
+        &home,
+        Some("example/worker:v1"),
+        "2024-02-01T00:00:00Z",
+        "backend",
+        b"worker",
+    );
+    let dangling = load_image_fixture(&home, None, "2024-03-01T00:00:00Z", "build", b"draft");
+    let combined = ok(
+        &home,
+        &[
+            "image",
+            "ls",
+            "--filter",
+            "reference=example/api:v*",
+            "--filter",
+            "reference=example/worker:v*",
+            "--filter",
+            "label=team=backend",
+            "--format",
+            "{{.Repository}}:{{.Tag}} {{.ID}}",
+            "--no-trunc",
+        ],
+    );
+    assert_eq!(
+        combined,
+        format!("example/worker:v1 {worker}\nexample/api:v1 {api}\n")
+    );
+    let before = ok(
+        &home,
+        &[
+            "images",
+            "-f",
+            "before=example/worker:v1",
+            "-q",
+            "--no-trunc",
+        ],
+    );
+    assert_eq!(before.trim(), api);
+    let since = ok(
+        &home,
+        &[
+            "image",
+            "list",
+            "-f",
+            "since=example/api:v1",
+            "-f",
+            "dangling=false",
+            "--format",
+            "json",
+        ],
+    );
+    let row: Value = serde_json::from_str(since.trim()).unwrap();
+    assert_eq!(row["Repository"], "example/worker");
+    assert_eq!(row["Tag"], "v1");
+    assert_eq!(row["ID"], &worker[7..19]);
+    assert_eq!(row["Size"], "6B");
+    let untagged = ok(
+        &home,
+        &[
+            "images",
+            "-f",
+            "dangling=true",
+            "--format",
+            "{{.Repository}} {{.Tag}} {{.ID}}",
+        ],
+    );
+    assert_eq!(
+        untagged.trim(),
+        format!("<none> <none> {}", &dangling[7..19])
+    );
+
+    let table = ok(
+        &home,
+        &[
+            "image",
+            "ls",
+            "example/api:v1",
+            "--format",
+            "table {{upper .Repository}}\\t{{.Tag}}",
+        ],
+    );
+    assert_eq!(
+        table
+            .lines()
+            .map(|line| line.split_whitespace().collect::<Vec<_>>())
+            .collect::<Vec<_>>(),
+        vec![vec!["REPOSITORY", "TAG"], vec!["EXAMPLE/API", "v1"]]
+    );
+    for args in [
+        vec!["image", "ls", "--filter", "unknown=value"],
+        vec!["image", "ls", "--filter", "dangling=maybe"],
+        vec!["image", "ls", "--filter", "before=example/missing"],
+        vec!["image", "ls", "--format", "{{.DoesNotExist}}"],
+    ] {
+        let result = cli(&home, &args);
+        assert!(!result.status.success(), "{args:?}");
+        assert!(result.stdout.is_empty(), "{args:?}");
+    }
+}

@@ -33,6 +33,13 @@ bocker save --format oci -o alpine-oci.tar alpine:3.22
 
 ## Refer to a local image
 
+```sh
+bocker image ls --filter 'reference=team/*:dev' --format 'table {{.Repository}}\t{{.Tag}}\t{{.ID}}'
+bocker images --filter dangling=true --quiet --no-trunc
+```
+
+Use `--filter` with `reference`, `label`, `dangling`, `before`, or `since`. `--format json` emits one JSON object per row. The plain listing keeps Bocker's reference-and-ID table. Use `--format table` for separate repository, tag, creation age, and size columns.
+
 An omitted tag defaults to `latest`. Docker Hub names such as `alpine:3.22`, `docker.io/library/alpine:3.22`, and `index.docker.io/alpine:3.22` resolve to the same image. Existing tags can be used without migrating the store.
 
 Image commands also accept a full SHA-256 image ID or a unique lowercase hex prefix, with or without `sha256:`. If a bare prefix also names a local tag, Bocker selects the tag. Use the `sha256:` form or a longer prefix to identify the image explicitly. An ambiguous prefix returns an error.

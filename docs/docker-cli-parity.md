@@ -4,7 +4,7 @@ The baseline is Docker CLI 29.9.2, Compose 2.40.3, and Buildx 0.31.0. The compar
 
 | Area | Docker CLI coverage | Bocker 0.3.0 baseline and remaining work |
 | --- | --- | --- |
-| Image references | `pull`, `images`, `tag`, `rmi`, `image ls/inspect/rm`, filtering, and multireference operations | Local lookups support normalized Docker Hub aliases and unique short IDs. Filters, formatting, and batch operations remain. |
+| Image references | `pull`, `images`, `tag`, `rmi`, `image ls/inspect/rm`, filtering, and multireference operations | Local lookups support Docker Hub aliases and unique short IDs. Image listing supports reference, label, dangling, before, and since filters, and explicit table, JSON, and Go-template output. Batch removal and further default output parity remain. |
 | Registry and manifests | `login`, `logout`, `pull`, `push`, `search`, and `manifest` management | Password-stdin login, logout, authenticated pulls, and single-platform OCI push are available. Docker credential helpers, search, explicit pull platform selection, and index creation and publication remain. |
 | Image archives and history | `load`, `save`, `import`, `history`, and `image prune` | Docker and OCI archive load/save, filesystem import from files, stdin, or HTTP(S), import config changes, and platform-aware history with templates and build steps are available. Image pruning remains. |
 | Create and run | `create` and `run` with pull policy, entrypoint, env files, health checks, restart policies, users, resources, mounts, platform, and security options | Core entrypoint, env overrides, working directory, TTY, bind mounts, TCP ports, and detach/foreground modes. At baseline images must be loaded or pulled first. Broader flags and behavior need parity. |
