@@ -2,14 +2,15 @@
 
 ## Current state
 
-Bocker Registry supports authenticated tag deletion in the dashboard and OCI Distribution API. Dashboard deletion checks that the tag still points to the manifest shown when the user confirmed. Run `bocker registry gc --dry-run` to see reclaimable files and bytes, or `bocker registry gc` to remove them. Both commands use the same `BOCKER_HOME` as the server and require the server to be stopped. Garbage collection keeps all content reachable from tags, including child manifests in indexes, and preserves unfinished uploads. See the [package instructions](../../src/packages/bocker/README.md#delete-tags-and-reclaim-storage).
+Bocker Registry and its dashboard can share an HTTPS listener with `registry serve --listen --tls-cert --tls-key`. The default is HTTP on `127.0.0.1:5000`, and `BOCKER_REGISTRY_PORT` still controls the port. Non-loopback listeners require TLS. Use `registry user grant` and `registry user revoke` to manage exact-repository `read`, `write`, and `admin` roles. HTTPS uses explicit grants. HTTP on loopback preserves full access for accounts with no grant history. Revoking the last grant keeps an account restricted. See the [package instructions](../../src/packages/bocker/README.md#share-a-registry-over-https).
 
 ## Verification
 
-- Three Rust regressions and the Chromium dashboard journey failed before implementation. All 45 Rust tests now pass. Coverage includes cross-repository layer sharing, digest pulls, resumed uploads, and stopping a sweep when a tagged manifest is corrupt.
-- Built the static Linux x86-64 binary, packed and installed the npm tarball offline, and ran the Chromium dashboard test against the installed command. It canceled and confirmed tag deletion, then checked that the dry-run byte estimate matched actual cleanup.
-- The earlier local registry interop check used Skopeo 1.20.0 in both directions with Alpine and verified the image config digest across clients.
+- The HTTPS Red tests failed on missing listener flags. The permissions Red test failed on the missing grant subcommand. All 48 Rust tests now pass.
+- Regression tests cover trusted and untrusted certificates, malformed and mismatched keys, refusal of plaintext non-loopback listeners, repository visibility, read and write authorization, tag deletion, and live revocation.
+- The static Linux x86-64 binary installed from an offline npm tarball passed the Chromium dashboard test, including read-only visibility, tag deletion, and cleanup.
+- Bocker and Skopeo 1.20.0 exchanged Alpine over verified HTTPS in a disposable container. They preserved the image config digest, and Skopeo confirmed a read-only user could pull only from its granted repository.
 
 ## Open work
 
-Registry TLS for network sharing and per-repository permissions remain open. See the [checklist](PLAN.md) and [known gaps](GAP_ANALYSIS.md).
+See the [checklist](PLAN.md) and [known gaps](GAP_ANALYSIS.md) for remaining Docker parity work.

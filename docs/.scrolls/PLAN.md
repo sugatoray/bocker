@@ -15,7 +15,7 @@ Use the [Docker CLI comparison](../docker-cli-parity.md) as the compatibility ba
 - [x] Add private registry login/logout, authenticated pulls, and single-platform push.
 - [x] Bundle a persistent local registry and authenticated web dashboard with a shell-configurable port.
 - [x] Add registry tag deletion and offline garbage collection with a dry run.
-- [ ] Add TLS and repository-scoped authorization for sharing Bocker Registry.
+- [x] Add TLS and repository-scoped authorization for sharing Bocker Registry.
 - [ ] Add Docker credential helpers and Docker config import.
 - [ ] Add registry search, explicit registry pull platform selection, and multi-platform index management and publishing.
 - [ ] Add restart, kill, wait, pause/unpause, rename, top, stats, attach, log follow, batch operations, and container pruning.

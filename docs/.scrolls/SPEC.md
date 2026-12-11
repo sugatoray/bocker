@@ -32,6 +32,8 @@ Local commands resolve Docker Hub aliases, default tags, full image IDs, and uni
 
 Authenticated users can delete a single tag through the dashboard or Distribution API. With the server stopped, `registry gc --dry-run` reports reclaimable files and bytes. `registry gc` reclaims them while preserving content referenced by remaining tags and allowing unfinished uploads to resume.
 
+Operators can provide a PEM certificate and key to share the registry and dashboard over HTTPS. They can grant and revoke read, write, and admin roles per repository. HTTPS requires explicit grants, and both the dashboard and the OCI Distribution API apply them immediately.
+
 <!--
 ## <Feature name>
 What it does, from a user's perspective. A pointer to where it lives in the code

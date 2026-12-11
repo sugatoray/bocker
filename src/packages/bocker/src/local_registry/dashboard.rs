@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use tiny_http::{Method, Request, Response, ResponseBox};
 
 use super::{
-    ApiResult, Failure, add_header, authorize, data::Data, empty, endpoint_not_found, header,
+    ApiResult, Failure, Role, add_header, authorize, data::Data, empty, endpoint_not_found, header,
     json_response, validate_repo,
 };
 use crate::reference::{valid_tag, validate_digest};
@@ -24,7 +24,13 @@ struct Variant {
     labels: BTreeMap<String, String>,
 }
 
-pub fn route(request: &Request, data: &Data, path: &str, query: &str) -> ApiResult<ResponseBox> {
+pub fn route(
+    request: &Request,
+    data: &Data,
+    path: &str,
+    query: &str,
+    require_grants: bool,
+) -> ApiResult<ResponseBox> {
     let delete = path == "/api/image" && request.method() == &Method::Delete;
     if !delete && !matches!(request.method(), Method::Get | Method::Head) {
         return Err(endpoint_not_found());
@@ -34,12 +40,12 @@ pub fn route(request: &Request, data: &Data, path: &str, query: &str) -> ApiResu
         "/registry.css" => Ok(asset(STYLES, "text/css; charset=utf-8")),
         "/registry.js" => Ok(asset(SCRIPT, "text/javascript; charset=utf-8")),
         "/api/repositories" => {
-            authorize(request, data, false)?;
+            let access = authorize(request, data, false, require_grants)?;
             let index = data.index()?;
             let repositories: Vec<_> = index
                 .repositories
                 .iter()
-                .filter(|(_, repo)| !repo.tags.is_empty())
+                .filter(|(name, repo)| !repo.tags.is_empty() && access.permits(name, Role::Read))
                 .map(|(name, repo)| {
                     let tags: Vec<_> = repo.tags.iter().map(|(name, tag)| {
                         json!({"name":name,"digest":tag.digest,"updated":tag.updated})
@@ -50,7 +56,7 @@ pub fn route(request: &Request, data: &Data, path: &str, query: &str) -> ApiResu
             Ok(json_response(200, json!({"repositories": repositories})))
         }
         "/api/image" => {
-            authorize(request, data, false)?;
+            let access = authorize(request, data, false, require_grants)?;
             let query: BTreeMap<_, _> = url::form_urlencoded::parse(query.as_bytes()).collect();
             let repo = query
                 .get("repository")
@@ -65,6 +71,7 @@ pub fn route(request: &Request, data: &Data, path: &str, query: &str) -> ApiResu
                 return Err(Failure::new(400, "TAG_INVALID", "invalid tag"));
             }
             if delete {
+                access.require(repo, Role::Admin)?;
                 let digest = header(request, "If-Match")
                     .and_then(|value| value.strip_prefix('"'))
                     .and_then(|value| value.strip_suffix('"'))
@@ -75,7 +82,8 @@ pub fn route(request: &Request, data: &Data, path: &str, query: &str) -> ApiResu
                 data.delete_tag(repo, tag, Some(digest))?;
                 return Ok(empty(202));
             }
-            image(data, repo, tag)
+            access.require(repo, Role::Read)?;
+            image(data, repo, tag, access.permits(repo, Role::Admin))
         }
         _ => Err(endpoint_not_found()),
     }
@@ -91,7 +99,7 @@ fn asset(content: &str, mime: &str) -> ResponseBox {
     )
 }
 
-fn image(data: &Data, repo: &str, tag: &str) -> ApiResult<ResponseBox> {
+fn image(data: &Data, repo: &str, tag: &str, can_delete: bool) -> ApiResult<ResponseBox> {
     let (digest, manifest, _) = data.open_manifest(repo, tag)?;
     let mut pending = vec![digest.clone()];
     let mut visited = BTreeSet::new();
@@ -117,6 +125,7 @@ fn image(data: &Data, repo: &str, tag: &str) -> ApiResult<ResponseBox> {
         200,
         json!({
             "digest": digest, "mediaType": manifest.media_type, "variants": variants,
+            "canDelete": can_delete,
         }),
     ))
 }

@@ -3,22 +3,24 @@ mod dashboard;
 mod data;
 
 use std::{
-    fs::DirBuilder,
+    fs::{self, DirBuilder},
     io::{self, Read, Write},
-    net::Ipv4Addr,
+    net::{IpAddr, Ipv4Addr, SocketAddr},
     os::unix::fs::DirBuilderExt,
+    path::PathBuf,
     thread,
 };
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use clap::Subcommand;
 use serde_json::{Value, json};
-use tiny_http::{Header, Method, Request, Response, ResponseBox, Server, StatusCode};
+use tiny_http::{Header, Method, Request, Response, ResponseBox, Server, SslConfig, StatusCode};
 
 use crate::{
     reference::{valid_repository, valid_tag, validate_digest},
     store::Store,
 };
+use auth::{Access, Role};
 use data::Data;
 
 const MANIFEST_LIMIT: u64 = 16 * 1024 * 1024;
@@ -29,9 +31,18 @@ type ApiResult<T> = std::result::Result<T, Failure>;
 pub enum Action {
     /// Start the local registry in the foreground
     Serve {
-        /// Listen on this loopback port
+        /// Registry port
         #[arg(long, env = "BOCKER_REGISTRY_PORT", default_value_t = 5000)]
         port: u16,
+        /// IP address to bind. Non-loopback addresses require TLS
+        #[arg(long, default_value_t = IpAddr::V4(Ipv4Addr::LOCALHOST))]
+        listen: IpAddr,
+        /// PEM certificate chain with the server certificate first
+        #[arg(long, requires = "tls_key")]
+        tls_cert: Option<PathBuf>,
+        /// PEM private key for the server certificate
+        #[arg(long, requires = "tls_cert")]
+        tls_key: Option<PathBuf>,
     },
     /// Reclaim unreferenced registry content while the registry is stopped
     Gc {
@@ -54,6 +65,18 @@ pub enum UserAction {
         #[arg(long)]
         password_stdin: bool,
     },
+    /// Grant a role for one repository
+    Grant {
+        username: String,
+        repository: String,
+        #[arg(long, value_enum)]
+        role: Role,
+    },
+    /// Remove a user's role for one repository
+    Revoke {
+        username: String,
+        repository: String,
+    },
 }
 
 pub fn run(store: &Store, command: Action) -> Result<()> {
@@ -63,14 +86,42 @@ pub fn run(store: &Store, command: Action) -> Result<()> {
         .mode(0o700)
         .create(&root)?;
     match command {
-        Action::User {
-            command:
-                UserAction::Add {
-                    username,
-                    password_stdin,
-                },
-        } => auth::add(store, &root, username, password_stdin),
-        Action::Serve { port } => serve(Data::open(root)?, port),
+        Action::User { command } => match command {
+            UserAction::Add {
+                username,
+                password_stdin,
+            } => auth::add(store, &root, username, password_stdin),
+            UserAction::Grant {
+                username,
+                repository,
+                role,
+            } => auth::change_grant(store, &root, username, repository, Some(role)),
+            UserAction::Revoke {
+                username,
+                repository,
+            } => auth::change_grant(store, &root, username, repository, None),
+        },
+        Action::Serve {
+            port,
+            listen,
+            tls_cert,
+            tls_key,
+        } => {
+            let tls = match tls_cert.zip(tls_key) {
+                Some((cert, key)) => Some(SslConfig {
+                    certificate: fs::read(&cert)
+                        .with_context(|| format!("read TLS certificate {}", cert.display()))?,
+                    private_key: fs::read(&key)
+                        .with_context(|| format!("read TLS private key {}", key.display()))?,
+                }),
+                None => None,
+            };
+            ensure!(
+                listen.is_loopback() || tls.is_some(),
+                "TLS is required for non-loopback listeners"
+            );
+            serve(Data::open(root)?, SocketAddr::new(listen, port), tls)
+        }
         Action::Gc { dry_run } => {
             let data = Data::open(root).context("open the registry for garbage collection")?;
             let (count, bytes) = data.collect_garbage(dry_run)?;
@@ -81,14 +132,20 @@ pub fn run(store: &Store, command: Action) -> Result<()> {
     }
 }
 
-fn serve(data: Data, port: u16) -> Result<()> {
-    let server = Server::http((Ipv4Addr::LOCALHOST, port))
-        .map_err(|error| anyhow::anyhow!("listen on 127.0.0.1:{port}: {error}"))?;
-    let address = server
+fn serve(data: Data, address: SocketAddr, tls: Option<SslConfig>) -> Result<()> {
+    let require_grants = tls.is_some();
+    let scheme = if require_grants { "https" } else { "http" };
+    let server = match tls {
+        Some(tls) => Server::https(address, tls),
+        None => Server::http(address),
+    }
+    .map_err(anyhow::Error::from_boxed)
+    .with_context(|| format!("listen on {scheme}://{address}"))?;
+    let bound = server
         .server_addr()
         .to_ip()
         .context("missing registry socket address")?;
-    println!("Bocker Registry listening at http://{address}");
+    println!("Bocker Registry listening at {scheme}://{bound}");
     io::stdout().flush()?;
     thread::scope(|scope| {
         for _ in 0..4 {
@@ -96,7 +153,7 @@ fn serve(data: Data, port: u16) -> Result<()> {
                 while let Ok(mut request) = server.recv() {
                     let distribution = request.url().starts_with("/v2/");
                     let browser_api = request.url().starts_with("/api/");
-                    let response = match route(&mut request, &data) {
+                    let response = match route(&mut request, &data, require_grants) {
                         Ok(response) => response,
                         Err(error) => error.response(),
                     };
@@ -201,21 +258,23 @@ fn validate_repo(repo: &str) -> ApiResult<()> {
     Ok(())
 }
 
-fn authorize(request: &Request, data: &Data, challenge: bool) -> ApiResult<()> {
-    if auth::authorized(&data.root, header(request, "Authorization"))? {
-        Ok(())
-    } else {
-        Err(Failure::unauthorized(challenge))
-    }
+fn authorize(
+    request: &Request,
+    data: &Data,
+    challenge: bool,
+    require_grants: bool,
+) -> ApiResult<Access> {
+    auth::authenticate(&data.root, header(request, "Authorization"), require_grants)?
+        .ok_or_else(|| Failure::unauthorized(challenge))
 }
 
-fn route(request: &mut Request, data: &Data) -> ApiResult<ResponseBox> {
+fn route(request: &mut Request, data: &Data, require_grants: bool) -> ApiResult<ResponseBox> {
     let url = request.url().to_owned();
     let (path, query) = url.split_once('?').unwrap_or((&url, ""));
     let Some(api) = path.strip_prefix("/v2/") else {
-        return dashboard::route(request, data, path, query);
+        return dashboard::route(request, data, path, query, require_grants);
     };
-    authorize(request, data, true)?;
+    let access = authorize(request, data, true, require_grants)?;
     let method = request.method().clone();
     let read = matches!(method, Method::Get | Method::Head);
     if api.is_empty() && read {
@@ -223,13 +282,16 @@ fn route(request: &mut Request, data: &Data) -> ApiResult<ResponseBox> {
     }
     if api == "_catalog" && read {
         let index = data.index()?;
-        return Ok(json_response(
-            200,
-            json!({"repositories": index.repositories.keys().collect::<Vec<_>>()}),
-        ));
+        let repositories: Vec<_> = index
+            .repositories
+            .keys()
+            .filter(|name| access.permits(name, Role::Read))
+            .collect();
+        return Ok(json_response(200, json!({"repositories": repositories})));
     }
     if let Some(repo) = api.strip_suffix("/tags/list").filter(|_| read) {
         validate_repo(repo)?;
+        access.require(repo, Role::Read)?;
         let index = data.index()?;
         let tags = index
             .repositories
@@ -245,6 +307,7 @@ fn route(request: &mut Request, data: &Data) -> ApiResult<ResponseBox> {
         .filter(|_| method == Method::Post)
     {
         validate_repo(repo)?;
+        access.require(repo, Role::Write)?;
         let digest = query_digest(query)?;
         let id = data.begin_upload(repo)?;
         if let Some(digest) = digest {
@@ -254,6 +317,7 @@ fn route(request: &mut Request, data: &Data) -> ApiResult<ResponseBox> {
     }
     if let Some((repo, id)) = split_route(api, "/blobs/uploads/") {
         validate_repo(repo)?;
+        access.require(repo, Role::Write)?;
         return match method {
             Method::Get | Method::Head => {
                 let upload = data.upload(repo, id)?;
@@ -280,6 +344,7 @@ fn route(request: &mut Request, data: &Data) -> ApiResult<ResponseBox> {
     }
     if let Some((repo, digest)) = split_route(api, "/blobs/").filter(|_| read) {
         validate_repo(repo)?;
+        access.require(repo, Role::Read)?;
         let file = data.open_blob(repo, digest)?;
         let response = add_header(
             Response::from_file(file).boxed(),
@@ -294,6 +359,7 @@ fn route(request: &mut Request, data: &Data) -> ApiResult<ResponseBox> {
             return Err(Failure::new(400, "TAG_INVALID", "invalid tag or digest"));
         }
         if read {
+            access.require(repo, Role::Read)?;
             let (digest, manifest, file) = data.open_manifest(repo, reference)?;
             let response = add_header(
                 Response::from_file(file).boxed(),
@@ -303,6 +369,7 @@ fn route(request: &mut Request, data: &Data) -> ApiResult<ResponseBox> {
             return Ok(add_header(response, "Docker-Content-Digest", &digest));
         }
         if method == Method::Delete {
+            access.require(repo, Role::Admin)?;
             if !valid_tag(reference) {
                 return Err(Failure::new(
                     405,
@@ -314,6 +381,7 @@ fn route(request: &mut Request, data: &Data) -> ApiResult<ResponseBox> {
             return Ok(empty(202));
         }
         if method == Method::Put {
+            access.require(repo, Role::Write)?;
             let media = header(request, "Content-Type")
                 .unwrap_or("")
                 .split(';')

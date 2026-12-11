@@ -25,7 +25,7 @@ For OCI changes, run the archive regression suite and check interoperability wit
 
 Registry tests cover Basic and Bearer authentication, reuse of existing blobs, and publish ordering. For a registry interoperability check, use a disposable authenticated OCI Distribution registry and verify the pushed image with Skopeo and a fresh Bocker store.
 
-The local registry tests cover uploads, persistence across restarts, dashboard data, tag deletion, and garbage collection with shared blobs, OCI indexes, interrupted uploads, and corrupt manifests. Run `tests/packages/bocker/registry_dashboard.py` with Python Playwright and Chromium to verify the browser workflow, including canceling and confirming a tag deletion. See the [package test commands](../src/packages/bocker/README.md#build-and-test).
+The local registry tests cover uploads, persistence across restarts, dashboard data, tag deletion, and garbage collection with shared blobs, OCI indexes, interrupted uploads, and corrupt manifests. They also generate disposable certificates with the OpenSSL CLI to test HTTPS and verify that the OCI API and dashboard respect repository grants. Run `tests/packages/bocker/registry_dashboard.py` with Python Playwright and Chromium to verify the browser workflow, including read-only access and tag deletion. See the [package test commands](../src/packages/bocker/README.md#build-and-test).
 
 ## npm packaging
 

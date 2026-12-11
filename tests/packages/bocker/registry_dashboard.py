@@ -29,6 +29,9 @@ def smoke(binary, chromium, screenshot):
 
         bocker(registry, "registry", "user", "add", "builder", "--password-stdin",
                data="browser-fixture-password\n")
+        bocker(registry, "registry", "user", "add", "reader", "--password-stdin",
+               data="browser-fixture-password\n")
+        bocker(registry, "registry", "user", "grant", "reader", "team/dashboard", "--role", "read")
         with subprocess.Popen(
             [binary, "registry", "serve"],
             env={**os.environ, "BOCKER_HOME": str(registry), "BOCKER_REGISTRY_PORT": "0"},
@@ -56,9 +59,16 @@ def smoke(binary, chromium, screenshot):
                     page = browser_context.new_page()
                     page.goto(url)
                     expect(page.get_by_role("heading", name="Bocker Registry")).to_be_visible()
-                    page.get_by_label("Username").fill("builder")
-                    page.get_by_label("Password").fill("browser-fixture-password")
-                    page.get_by_role("button", name="Sign in").click()
+                    def sign_in(username):
+                        page.get_by_label("Username").fill(username)
+                        page.get_by_label("Password").fill("browser-fixture-password")
+                        page.get_by_role("button", name="Sign in").click()
+
+                    sign_in("reader")
+                    expect(page.get_by_text(digest, exact=True)).to_be_visible()
+                    expect(page.get_by_role("button", name="Delete tag")).to_be_hidden()
+                    page.get_by_role("button", name="Sign out").click()
+                    sign_in("builder")
                     expect(page.get_by_role("heading", name="team/dashboard")).to_be_visible()
                     expect(page.get_by_label("Tag", exact=True)).to_have_value("v1")
                     expect(page.get_by_text(digest, exact=True)).to_be_visible()

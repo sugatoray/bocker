@@ -45,7 +45,7 @@ sha2 = "0.10"
 shell-words = "1.1.1"
 tar = "0.4"
 tempfile = "3"
-tiny_http = "0.12"
+tiny_http = { package = "tiny_http_dh", version = "0.12.4", features = ["ssl-rustls"] }
 ureq = { version = "3.6.0", features = ["platform-verifier"] }
 url = "2.5.9"
 

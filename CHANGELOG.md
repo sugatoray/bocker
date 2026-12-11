@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added a persistent local OCI registry with an authenticated dashboard for browsing repositories, inspecting tags, and copying pull commands. The registry listens on loopback and defaults to port `5000`. Set `BOCKER_REGISTRY_PORT` or pass `--port` to change it.
 - Added authenticated tag deletion through the dashboard and OCI Distribution API. The dashboard checks that the tag still points to the selected image before deleting it.
 - Added offline registry garbage collection. `bocker registry gc --dry-run` reports reclaimable blobs and bytes. `bocker registry gc` removes unreferenced content while preserving dependencies of remaining tags and unfinished upload sessions.
+- Added HTTPS and an explicit listen address for sharing Bocker Registry. Registry operators can grant or revoke repository access for readers, writers, and administrators.
 - Compared the Docker CLI, Compose, and Buildx surfaces and organized the remaining work in a parity checklist.
 
 <!--

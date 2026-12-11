@@ -18,6 +18,8 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - Added `registry serve` and `registry user add --password-stdin` for a persistent local OCI registry. The bundled dashboard supports repository search, image inspection, and copying pull commands. The default loopback port is `5000`, configurable through `BOCKER_REGISTRY_PORT` or `--port`.
 - Added authenticated tag deletion through the dashboard and OCI Distribution API. Dashboard deletion requires confirmation and checks the manifest digest before removing the tag.
 - Added `registry gc --dry-run` to report reclaimable blobs and bytes, and `registry gc` to remove them. Both require a stopped registry. Cleanup preserves content reachable from remaining tags and keeps unfinished uploads resumable.
+- Added HTTPS for the registry and dashboard with `registry serve --listen --tls-cert --tls-key`. Listening outside loopback requires TLS.
+- Added live per-repository `read`, `write`, and `admin` grants through `registry user grant` and `registry user revoke`. HTTPS requires explicit grants, and the dashboard and OCI API enforce the same access.
 
 ### Changed
 

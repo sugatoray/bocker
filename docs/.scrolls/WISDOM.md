@@ -31,5 +31,6 @@ Best practices worth reusing.
 - Preserve a registry upload session's query parameters when appending the blob digest. Publish the manifest only after the target repository confirms each blob is present.
 - Record blob availability per repository even when several repositories share the same on-disk content digest. Verify a completed upload before adding it to that repository and validating references from a manifest.
 - Take the registry's exclusive lease for garbage collection. Trace tags within each repository and union the reachable digests across repositories before reclaiming files. Make the pruned catalog durable before unlinking files so an interrupted sweep can be retried.
+- Require explicit repository grants on HTTPS so enabling network access never widens an existing loopback user's permissions. Keep an empty grant map after revoking the final grant so the account stays restricted.
 - The builder emits one flattened layer. Record Dockerfile steps separately in OCI history and attribute stored bytes only to the snapshot row.
 - Keep `CHANGELOG.md` in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format with [SemVer](https://semver.org/) version numbers — start entries under `[Unreleased]` and cut a dated, versioned section only once there's an actual release/milestone.

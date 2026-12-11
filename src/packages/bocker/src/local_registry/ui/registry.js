@@ -2,6 +2,7 @@
 
 const element = (id) => document.getElementById(id);
 const machine = window.location.host;
+const registryOption = window.location.protocol === "http:" ? " --insecure-registry" : "";
 let authorization = "";
 let repositories = [];
 let repository = null;
@@ -14,7 +15,7 @@ let deletion = null;
 let deleting = false;
 
 element("endpoint").textContent = machine;
-element("push-example").textContent = `bocker push --insecure-registry ${machine}/my-image:latest`;
+element("push-example").textContent = `bocker push${registryOption} ${machine}/my-image:latest`;
 
 function message(id, text) {
   const target = element(id);
@@ -36,6 +37,9 @@ async function send(path, token, { method = "GET", headers = {} } = {}) {
   });
   if (response.status === 401) {
     throw new Error("The registry did not accept those credentials.");
+  }
+  if (response.status === 403) {
+    throw new Error("Your account does not have permission for this repository action.");
   }
   if (response.status === 412) {
     throw new Error("This tag changed. Refresh the registry and review the image before deleting.");
@@ -172,10 +176,10 @@ element("tag").addEventListener("change", (event) => {
 async function loadDetails() {
   const current = ++detailsVersion;
   selectedDigest = null;
-  element("delete-tag").disabled = true;
+  element("delete-tag").hidden = true;
   const reference = `${machine}/${repository.name}:${tag}`;
   const selected = repository.tags.find((entry) => entry.name === tag);
-  element("pull-command").textContent = `bocker pull --insecure-registry ${reference}`;
+  element("pull-command").textContent = `bocker pull${registryOption} ${reference}`;
   element("image-info").hidden = true;
   element("image-labels").hidden = true;
   message("detail-message", "Loading image details…");
@@ -183,7 +187,8 @@ async function loadDetails() {
     const query = new URLSearchParams({ repository: repository.name, tag });
     const image = await get(`/api/image?${query}`);
     if (current !== detailsVersion) return;
-    selectedDigest = image.digest;
+    selectedDigest = image.canDelete ? image.digest : null;
+    element("delete-tag").hidden = !image.canDelete;
     element("delete-tag").disabled = deleting;
     element("digest").textContent = image.digest;
     element("updated").textContent = new Date(selected.updated).toLocaleString();

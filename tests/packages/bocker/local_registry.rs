@@ -1,11 +1,12 @@
 use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
-    path::Path,
+    path::{Path, PathBuf},
     process::{Child, Command, Output, Stdio},
     time::Duration,
 };
 
+use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use ureq::{
@@ -25,7 +26,11 @@ fn command(home: &Path) -> Command {
 }
 
 fn cli(home: &Path, args: &[&str], input: Option<&[u8]>) -> Output {
-    let mut child = command(home)
+    run_cli(command(home), args, input)
+}
+
+fn run_cli(mut command: Command, args: &[&str], input: Option<&[u8]>) -> Output {
+    let mut child = command
         .args(args)
         .stdin(if input.is_some() {
             Stdio::piped()
@@ -66,8 +71,16 @@ struct Server {
 
 impl Server {
     fn start(home: &Path, port: u16) -> Self {
+        let server = Self::start_with(home, port, &[]);
+        assert_eq!(server.url.host_str(), Some("127.0.0.1"));
+        assert_eq!(server.url.scheme(), "http");
+        server
+    }
+
+    fn start_with(home: &Path, port: u16, args: &[&str]) -> Self {
         let mut child = command(home)
             .args(["registry", "serve"])
+            .args(args)
             .env("BOCKER_REGISTRY_PORT", port.to_string())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -87,7 +100,6 @@ impl Server {
             panic!("registry failed to start: {error}");
         }
         let url = Url::parse(line.split_whitespace().last().unwrap()).unwrap();
-        assert_eq!(url.host_str(), Some("127.0.0.1"));
         if port != 0 {
             assert_eq!(url.port_or_known_default(), Some(port));
         } else {
@@ -576,4 +588,347 @@ fn gc_leaves_files_alone_when_a_tagged_manifest_is_corrupt() {
         previous_index
     );
     assert_eq!(fs::read(orphan_file).unwrap(), data);
+}
+
+struct Certificates {
+    ca: PathBuf,
+    cert: PathBuf,
+    key: PathBuf,
+}
+
+impl Certificates {
+    fn generate(dir: &Path) -> Self {
+        let openssl = |args: &[&str]| {
+            ok(Command::new("openssl")
+                .current_dir(dir)
+                .args(args)
+                .output()
+                .expect("OpenSSL CLI is required by the registry HTTPS test"));
+        };
+        openssl(&[
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-days",
+            "1",
+            "-subj",
+            "/CN=Bocker registry test CA",
+            "-addext",
+            "basicConstraints=critical,CA:TRUE",
+            "-addext",
+            "keyUsage=critical,keyCertSign,cRLSign",
+            "-keyout",
+            "ca.key",
+            "-out",
+            "ca.crt",
+        ]);
+        openssl(&[
+            "req",
+            "-new",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-subj",
+            "/CN=localhost",
+            "-keyout",
+            "server.key",
+            "-out",
+            "server.csr",
+        ]);
+        fs::write(
+            dir.join("extensions"),
+            "subjectAltName=DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth\n",
+        )
+        .unwrap();
+        openssl(&[
+            "x509",
+            "-req",
+            "-in",
+            "server.csr",
+            "-CA",
+            "ca.crt",
+            "-CAkey",
+            "ca.key",
+            "-CAcreateserial",
+            "-days",
+            "1",
+            "-extfile",
+            "extensions",
+            "-out",
+            "server.crt",
+        ]);
+        Self {
+            ca: dir.join("ca.crt"),
+            cert: dir.join("server.crt"),
+            key: dir.join("server.key"),
+        }
+    }
+
+    fn cli(&self, home: &Path, args: &[&str], input: Option<&[u8]>) -> Output {
+        let mut cmd = command(home);
+        cmd.env("SSL_CERT_FILE", &self.ca);
+        run_cli(cmd, args, input)
+    }
+
+    fn start(&self, home: &Path, listen: &str) -> Server {
+        Server::start_with(
+            home,
+            0,
+            &[
+                "--listen",
+                listen,
+                "--tls-cert",
+                self.cert.to_str().unwrap(),
+                "--tls-key",
+                self.key.to_str().unwrap(),
+            ],
+        )
+    }
+}
+
+#[test]
+fn https_serves_dashboard_and_round_trips_an_image_with_a_trusted_certificate() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("registry");
+    let source = temp.path().join("source");
+    let restored = temp.path().join("restored");
+    let certificates = Certificates::generate(temp.path());
+    add_user(&home);
+    let mut server = certificates.start(&home, "0.0.0.0");
+    assert_eq!(server.url.scheme(), "https");
+    assert_eq!(server.url.host_str(), Some("0.0.0.0"));
+    server.url.set_host(Some("127.0.0.1")).unwrap();
+    let authority = server.authority();
+    let reference = format!("{authority}/team/tool:release");
+    let before = create_image(temp.path(), &source, &reference);
+
+    let args = ["login", &authority, "-u", "builder", "--password-stdin"];
+    let untrusted = cli(&source, &args, Some(PASSWORD));
+    assert!(!untrusted.status.success());
+    assert!(String::from_utf8_lossy(&untrusted.stderr).contains("UnknownIssuer"));
+    let agent: Agent = Agent::config_builder()
+        .proxy(None)
+        .tls_config(
+            ureq::tls::TlsConfig::builder()
+                .root_certs(ureq::tls::RootCerts::Specific(
+                    vec![
+                        ureq::tls::Certificate::from_pem(&fs::read(&certificates.ca).unwrap())
+                            .unwrap()
+                            .to_owned(),
+                    ]
+                    .into(),
+                ))
+                .build(),
+        )
+        .build()
+        .into();
+    let mut page = agent.get(server.url.as_str()).call().unwrap();
+    assert!(
+        page.body_mut()
+            .read_to_string()
+            .unwrap()
+            .contains("Bocker Registry")
+    );
+    ok(certificates.cli(&source, &args, Some(PASSWORD)));
+    let denied = certificates.cli(&source, &["push", &reference], None);
+    assert!(
+        !denied.status.success(),
+        "HTTPS registry accepted an ungranted push"
+    );
+    assert!(String::from_utf8_lossy(&denied.stderr).contains("403"));
+    grant(&home, "builder", "team/tool", "write");
+    ok(certificates.cli(&source, &["push", &reference], None));
+    ok(certificates.cli(&restored, &args, Some(PASSWORD)));
+    ok(certificates.cli(&restored, &["pull", &reference], None));
+    assert_eq!(image_id(&restored, &reference), before);
+}
+
+#[test]
+fn https_rejects_invalid_keys_and_plaintext_network_listeners() {
+    let temp = tempfile::tempdir().unwrap();
+    let certificates = Certificates::generate(temp.path());
+    let home = temp.path().join("registry");
+    let invalid_key = temp.path().join("invalid.key");
+    fs::write(&invalid_key, "invalid key").unwrap();
+    let wrong_key = temp.path().join("ca.key");
+    let failures = [
+        (vec!["--listen", "0.0.0.0"], "TLS"),
+        (
+            vec!["--tls-cert", certificates.cert.to_str().unwrap()],
+            "--tls-key",
+        ),
+        (
+            vec![
+                "--tls-cert",
+                certificates.cert.to_str().unwrap(),
+                "--tls-key",
+                invalid_key.to_str().unwrap(),
+            ],
+            "private key",
+        ),
+        (
+            vec![
+                "--tls-cert",
+                certificates.cert.to_str().unwrap(),
+                "--tls-key",
+                wrong_key.to_str().unwrap(),
+            ],
+            "key",
+        ),
+    ];
+    for (options, expected) in failures {
+        let mut args = vec!["registry", "serve", "--port", "0"];
+        args.extend(options);
+        let result = cli(&home, &args, None);
+        assert!(!result.status.success(), "{args:?}");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            error.contains(expected) && !error.contains("panicked"),
+            "{error}"
+        );
+    }
+}
+
+fn grant(home: &Path, user: &str, repo: &str, role: &str) {
+    ok(cli(
+        home,
+        &["registry", "user", "grant", user, repo, "--role", role],
+        None,
+    ));
+}
+
+#[test]
+fn grants_limit_repository_visibility_and_mutation_and_apply_to_running_servers() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("registry");
+    let source = temp.path().join("source");
+    let restored = temp.path().join("restored");
+    add_user(&home);
+    for user in ["reader", "writer"] {
+        ok(cli(
+            &home,
+            &["registry", "user", "add", user, "--password-stdin"],
+            Some(PASSWORD),
+        ));
+    }
+    let server = Server::start(&home, 0);
+    let reference = format!("{}/team/tool:release", server.authority());
+    let private = format!("{}/team/tool-private:release", server.authority());
+    let image = create_image(temp.path(), &source, &reference);
+    ok(cli(&source, &["tag", &reference, &private], None));
+    login(&source, &server);
+    for reference in [&reference, &private] {
+        ok(cli(
+            &source,
+            &["push", "--insecure-registry", reference],
+            None,
+        ));
+    }
+    grant(&home, "reader", "team/tool", "read");
+    grant(&home, "writer", "team/tool", "write");
+
+    let request = |user: &str, method, path, headers: &[(&str, &str)]| {
+        let token = format!(
+            "Basic {}",
+            STANDARD.encode(format!("{user}:fixture-password"))
+        );
+        let mut headers = headers.to_vec();
+        headers.push(("Authorization", &token));
+        server.request(method, path, false, &headers, &[])
+    };
+    let tag = "/v2/team/tool/manifests/release";
+    let dashboard = "/api/image?repository=team%2Ftool&tag=release";
+    let mut response = request("reader", "GET", "/v2/_catalog", &[]);
+    let value: Value = serde_json::from_reader(response.body_mut().as_reader()).unwrap();
+    assert_eq!(value["repositories"], json!(["team/tool"]));
+    let mut response = request("reader", "GET", "/api/repositories", &[]);
+    let value: Value = serde_json::from_reader(response.body_mut().as_reader()).unwrap();
+    assert_eq!(value["repositories"].as_array().unwrap().len(), 1);
+    assert_eq!(value["repositories"][0]["name"], "team/tool");
+    let mut response = request("reader", "GET", dashboard, &[]);
+    let value: Value = serde_json::from_reader(response.body_mut().as_reader()).unwrap();
+    assert_eq!(value["canDelete"], false);
+    let etag = format!("\"{}\"", value["digest"].as_str().unwrap());
+
+    for (method, path) in [
+        ("GET", "/v2/team/tool-private/tags/list"),
+        ("GET", "/v2/team/tool-private/manifests/release"),
+        (
+            "GET",
+            "/api/image?repository=team%2Ftool-private&tag=release",
+        ),
+        ("POST", "/v2/team/tool/blobs/uploads/"),
+        ("GET", "/v2/team/tool/blobs/uploads/1234"),
+        ("PATCH", "/v2/team/tool/blobs/uploads/1234"),
+        ("PUT", "/v2/team/tool/blobs/uploads/1234"),
+        ("DELETE", "/v2/team/tool/blobs/uploads/1234"),
+        ("PUT", tag),
+        ("DELETE", tag),
+        ("DELETE", dashboard),
+    ] {
+        assert_eq!(
+            request("reader", method, path, &[("If-Match", &etag)]).status(),
+            403,
+            "{method} {path}"
+        );
+    }
+
+    let host = server.authority();
+    ok(cli(
+        &restored,
+        &[
+            "login",
+            "--insecure-registry",
+            "-u",
+            "reader",
+            "--password-stdin",
+            &host,
+        ],
+        Some(PASSWORD),
+    ));
+    ok(cli(
+        &restored,
+        &["pull", "--insecure-registry", &reference],
+        None,
+    ));
+    assert_eq!(image_id(&restored, &reference), image);
+    let denied = cli(
+        &restored,
+        &["push", "--insecure-registry", &reference],
+        None,
+    );
+    assert!(!denied.status.success());
+    assert!(String::from_utf8_lossy(&denied.stderr).contains("403"));
+
+    assert_eq!(
+        request("writer", "POST", "/v2/team/tool/blobs/uploads/", &[]).status(),
+        202
+    );
+    assert_eq!(request("writer", "DELETE", tag, &[]).status(), 403);
+    grant(&home, "writer", "team/tool", "admin");
+    assert_eq!(
+        request("writer", "DELETE", dashboard, &[("If-Match", &etag)]).status(),
+        202
+    );
+    ok(cli(
+        &home,
+        &["registry", "user", "revoke", "writer", "team/tool"],
+        None,
+    ));
+    assert_eq!(
+        request("writer", "GET", "/v2/team/tool/tags/list", &[]).status(),
+        403
+    );
+    assert_eq!(
+        request(
+            "builder",
+            "GET",
+            "/v2/team/tool-private/manifests/release",
+            &[]
+        )
+        .status(),
+        200
+    );
 }

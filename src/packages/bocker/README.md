@@ -122,7 +122,7 @@ Set `BOCKER_REGISTRY_PORT` from the shell to change the port. The explicit `--po
 BOCKER_REGISTRY_PORT=5500 bocker registry serve
 ```
 
-The server listens on IPv4 loopback and persists the registry under `BOCKER_HOME/registry`. Server account passwords are stored as Argon2id hashes. Every registry account can browse, push, pull, and delete tags across repositories. Stop the foreground server with Ctrl+C and restart it with the same data directory to keep your images.
+The default server listens on IPv4 loopback over HTTP and persists the registry under `BOCKER_HOME/registry`. Server account passwords are stored as Argon2id hashes. On HTTP, accounts that have never been assigned a repository grant have access to all repositories. Stop the foreground server with Ctrl+C and restart it with the same data directory to keep your images.
 
 Push a local image from a second terminal:
 
@@ -134,9 +134,37 @@ bocker tag my-app:local "$image"
 bocker push --insecure-registry "$image"
 ```
 
+### Share a registry over HTTPS
+
+Provide a PEM certificate chain with the server certificate first and its PEM private key. The certificate must match the address clients use. The server requires TLS when binding outside loopback.
+
+```sh
+bocker registry user grant alice team/my-app --role admin
+bocker registry serve --listen 0.0.0.0 --tls-cert server-chain.pem --tls-key server.key
+```
+
+Connect using the certificate's hostname or IP address and the configured port. The dashboard uses the same HTTPS address. Trust the issuing CA on each client. On Linux, Bocker can also read a private CA from a PEM file specified with `SSL_CERT_FILE`.
+
+```sh
+registry=registry.example.com:5000
+export SSL_CERT_FILE=/path/to/registry-ca.pem  # For a private CA
+printf '%s\n' "$REGISTRY_PASSWORD" | bocker login "$registry" --username alice --password-stdin
+bocker pull "$registry/team/my-app:dev"
+```
+
+HTTPS requires explicit grants for all repository access. Grant commands apply immediately to the OCI Distribution API and dashboard. Each grant applies to exactly one repository.
+
+| Role | Repository permissions |
+| --- | --- |
+| `read` | Browse and pull images |
+| `write` | Browse, pull, and push images |
+| `admin` | Browse, pull, push, and delete tags |
+
+Run `bocker registry user revoke alice team/my-app` to remove a grant. Revoking the final grant leaves the account with no repository access, including on loopback HTTP.
+
 ### Delete tags and reclaim storage
 
-Select a tag in the dashboard, choose **Delete tag**, and confirm. Registry clients can also send an authenticated `DELETE /v2/<repository>/manifests/<tag>`. Other tags continue to work. Use a tag to keep an image available after garbage collection if you pull it by digest.
+With permission to delete tags, select a tag in the dashboard, choose **Delete tag**, and confirm. Registry clients can also send an authenticated `DELETE /v2/<repository>/manifests/<tag>`. Other tags continue to work. Use a tag to keep an image available after garbage collection if you pull it by digest.
 
 Stop the registry before running either garbage collection command. Run them with the same `BOCKER_HOME` used by the server.
 
@@ -226,7 +254,7 @@ bocker save --format oci -o bocker-oci.tar alpine-smoke
 skopeo inspect oci-archive:bocker-oci.tar:alpine-smoke:latest
 ```
 
-To exercise the registry dashboard in headless Chromium, run the browser smoke test with Python Playwright installed:
+The Rust HTTPS regression tests use the OpenSSL CLI to generate disposable certificates. To exercise the registry dashboard in headless Chromium, run the browser smoke test with Python Playwright installed:
 
 ```sh
 python ../../../tests/packages/bocker/registry_dashboard.py "$PWD/native/linux-x64/bocker" /path/to/chromium

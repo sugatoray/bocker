@@ -16,4 +16,4 @@ Bocker uses the Rust crates `gtmpl` and `gtmpl_value` to render Go templates. Bo
 
 ## Local registry
 
-The local registry uses `tiny_http` for HTTP requests and `argon2` for password hashing. The packaged notices are available in the included [tiny-http license](licenses/tiny-http-MIT) and [Argon2 license](licenses/argon2-MIT).
+The registry uses `tiny_http_dh`, a maintained fork of `tiny_http`, for HTTP and HTTPS, Rustls for TLS, and `argon2` for password hashing. The packaged notices are available in the included [tiny-http license](licenses/tiny-http-MIT) and [Argon2 license](licenses/argon2-MIT).
