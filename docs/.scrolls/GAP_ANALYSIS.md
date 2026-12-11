@@ -5,6 +5,7 @@ Concrete list of what is NOT implemented yet, or is a known partial/simplified i
 - Native release packaging targets Linux x86-64. macOS and Windows lack a Linux VM backend.
 - Rootless execution maps only the invoking host user and group to container root.
 - Registry pulls support public images. Private registry credentials are outside the current CLI.
+- OCI archive loading selects one platform. Keeping and re-exporting a whole multi-platform index under one reference remains open.
 - Imported health checks, volumes, and stop signals are stored as metadata. Automatic health checks, image-declared mounts, and custom stop signals remain open.
 - Dockerfile builds support a subset of instructions. BuildKit caching is unavailable.
 - Compose supports a subset of service configuration. Service DNS is unavailable.

@@ -6,11 +6,12 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use clap::Args;
+use clap::{Args, ValueEnum};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use crate::{
+    oci_archive,
     reference::normalized_name,
     store::{Image, Store},
 };
@@ -20,9 +21,20 @@ pub struct Save {
     /// Write the archive to a file instead of stdout
     #[arg(short, long)]
     output: Option<PathBuf>,
+    /// Choose the output archive format
+    #[arg(long, value_enum, default_value = "docker")]
+    format: Format,
     #[arg(required = true)]
     images: Vec<String>,
 }
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Format {
+    Docker,
+    Oci,
+}
+
+pub type SelectedImages<'a> = BTreeMap<&'a str, (&'a Image, BTreeSet<String>)>;
 
 #[derive(Serialize)]
 #[serde(rename_all = "PascalCase")]
@@ -32,7 +44,11 @@ struct Entry {
     layers: Vec<String>,
 }
 
-fn append_bytes(archive: &mut tar::Builder<impl Write>, path: &str, bytes: &[u8]) -> Result<()> {
+pub fn append_bytes(
+    archive: &mut tar::Builder<impl Write>,
+    path: &str,
+    bytes: &[u8],
+) -> Result<()> {
     let mut header = tar::Header::new_gnu();
     header.set_mode(0o644);
     header.set_size(bytes.len() as u64);
@@ -41,12 +57,12 @@ fn append_bytes(archive: &mut tar::Builder<impl Write>, path: &str, bytes: &[u8]
     Ok(())
 }
 
-fn write_archive(store: &Store, refs: &[String], output: impl Write) -> Result<()> {
+fn write_archive(store: &Store, refs: &[String], format: Format, output: impl Write) -> Result<()> {
     let _lock = store.lock()?;
     let index = store.index()?;
 
     // Resolve all arguments before writing the first tar entry.
-    let mut selected: BTreeMap<&str, (&Image, BTreeSet<String>)> = BTreeMap::new();
+    let mut selected = SelectedImages::new();
     for name in refs {
         let resolved = index.resolve_reference(name)?;
         let image = resolved.image;
@@ -58,6 +74,13 @@ fn write_archive(store: &Store, refs: &[String], output: impl Write) -> Result<(
         }
     }
 
+    match format {
+        Format::Docker => write_docker(store, selected, output),
+        Format::Oci => oci_archive::write(store, selected, output),
+    }
+}
+
+fn write_docker(store: &Store, selected: SelectedImages<'_>, output: impl Write) -> Result<()> {
     let mut archive = tar::Builder::new(output);
     let mut entries = Vec::with_capacity(selected.len());
     let mut written = BTreeSet::new();
@@ -101,12 +124,17 @@ pub fn save(store: &Store, options: Save) -> Result<()> {
             .unwrap_or_else(|| std::path::Path::new("."));
         let mut archive = tempfile::NamedTempFile::new_in(parent)
             .with_context(|| format!("create temporary archive in {}", parent.display()))?;
-        write_archive(store, &options.images, archive.as_file_mut())?;
+        write_archive(
+            store,
+            &options.images,
+            options.format,
+            archive.as_file_mut(),
+        )?;
         archive
             .persist(&output)
             .with_context(|| format!("write {}", output.display()))?;
     } else {
-        write_archive(store, &options.images, io::stdout().lock())?;
+        write_archive(store, &options.images, options.format, io::stdout().lock())?;
     }
     Ok(())
 }

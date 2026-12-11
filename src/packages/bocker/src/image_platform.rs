@@ -43,7 +43,7 @@ impl<'a> ImagePlatform<'a> {
         Self::normalized("linux", host_architecture(), None)
     }
 
-    fn normalized(os: &'a str, architecture: &'a str, variant: Option<&'a str>) -> Self {
+    pub fn normalized(os: &'a str, architecture: &'a str, variant: Option<&'a str>) -> Self {
         let (architecture, variant) = match architecture {
             "x86_64" | "x86-64" => ("amd64", variant),
             "i386" | "i686" | "x86" => ("386", variant),

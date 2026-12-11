@@ -7,6 +7,7 @@ mod image;
 mod image_config;
 mod image_platform;
 mod layers;
+mod oci_archive;
 mod ports;
 mod reference;
 mod registry;
@@ -46,12 +47,15 @@ enum Action {
     InternalLoopback,
     #[command(hide = true)]
     InternalPortProxy { bundle: PathBuf },
-    /// Import a docker save archive from a file or stdin
+    /// Load a Docker archive or OCI image layout from a file or stdin
     Load {
         #[arg(short, long)]
         input: Option<PathBuf>,
+        /// Select an image platform as OS/ARCH[/VARIANT]
+        #[arg(long)]
+        platform: Option<String>,
     },
-    /// Export local images as a Docker archive
+    /// Export local images as a Docker or OCI archive
     Save(archive::Save),
     /// Create an image from a root filesystem archive
     Import(image::Import),
@@ -139,7 +143,7 @@ enum ImageAction {
         insecure_registry: bool,
         image: String,
     },
-    /// Export local images as a Docker archive
+    /// Export local images as a Docker or OCI archive
     Save(archive::Save),
     /// Create an image from a root filesystem archive
     Import(image::Import),
@@ -276,11 +280,17 @@ fn run(action: Action) -> Result<i32> {
                 }
             }
         }
-        Action::Load { input } => {
+        Action::Load { input, platform } => {
+            let platform = platform
+                .as_deref()
+                .map(image_platform::ImagePlatform::parse)
+                .transpose()?;
             let loaded = match input {
-                Some(path) => store
-                    .load(File::open(&path).with_context(|| format!("open {}", path.display()))?)?,
-                None => store.load(std::io::stdin().lock())?,
+                Some(path) => store.load(
+                    File::open(&path).with_context(|| format!("open {}", path.display()))?,
+                    platform.as_ref(),
+                )?,
+                None => store.load(std::io::stdin().lock(), platform.as_ref())?,
             };
             for reference in loaded {
                 println!("Loaded image: {reference}");

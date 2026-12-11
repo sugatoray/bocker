@@ -21,6 +21,8 @@ cargo test --locked --manifest-path src/packages/bocker/Cargo.toml
 
 Registry and URL import tests use loopback HTTP fixtures. Run the shell checks separately on a Linux host or guest that permits rootless namespace mounts, using a Docker archive of `alpine:3.22` as the fixture. The runtime check imports a root filesystem tar and runs its configured default command and environment by short ID. See the [package build and test instructions](../src/packages/bocker/README.md#build-and-test).
 
+For OCI changes, run the archive regression suite and check interoperability with Skopeo in both directions. Run the Skopeo-produced Alpine archive and the Bocker-exported archive with the same engine-free runtime harness.
+
 ## npm packaging
 
 Build the Linux x86-64 binaries before running `npm pack` from the package directory. Install the tarball into a temporary npm prefix and check `bocker --version` and the changed commands. See the [native build and license notes](../src/packages/bocker/THIRD_PARTY.md).

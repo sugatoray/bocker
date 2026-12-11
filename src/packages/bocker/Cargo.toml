@@ -13,6 +13,10 @@ path = "../../../tests/packages/bocker/features.rs"
 name = "standalone"
 path = "../../../tests/packages/bocker/standalone.rs"
 
+[[test]]
+name = "oci_archive"
+path = "../../../tests/packages/bocker/oci_archive.rs"
+
 [dependencies]
 anyhow = "1"
 chrono = { version = "0.4", default-features = false, features = ["std"] }

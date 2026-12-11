@@ -50,19 +50,44 @@ pub fn open(path: &Path) -> Result<Box<dyn Read>> {
     decoded(File::open(path)?)
 }
 
-pub fn decoded<'a>(mut input: impl Read + 'a) -> Result<Box<dyn Read + 'a>> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Compression {
+    Plain,
+    Gzip,
+    Zstd,
+}
+
+fn prefix(input: &mut impl Read) -> io::Result<Vec<u8>> {
     let mut prefix = Vec::with_capacity(4);
-    input.by_ref().take(4).read_to_end(&mut prefix)?;
-    let gzip = prefix.starts_with(&[0x1f, 0x8b]);
-    let zstd = prefix.starts_with(&[0x28, 0xb5, 0x2f, 0xfd]);
+    input.take(4).read_to_end(&mut prefix)?;
+    Ok(prefix)
+}
+
+impl Compression {
+    fn from_prefix(prefix: &[u8]) -> Self {
+        if prefix.starts_with(&[0x1f, 0x8b]) {
+            Self::Gzip
+        } else if prefix.starts_with(&[0x28, 0xb5, 0x2f, 0xfd]) {
+            Self::Zstd
+        } else {
+            Self::Plain
+        }
+    }
+
+    pub fn detect(path: &Path) -> Result<Self> {
+        Ok(Self::from_prefix(&prefix(&mut File::open(path)?)?))
+    }
+}
+
+pub fn decoded<'a>(mut input: impl Read + 'a) -> Result<Box<dyn Read + 'a>> {
+    let prefix = prefix(&mut input)?;
+    let compression = Compression::from_prefix(&prefix);
     let input = BufReader::new(Cursor::new(prefix).chain(input));
-    if gzip {
-        return Ok(Box::new(MultiGzDecoder::new(input)));
+    match compression {
+        Compression::Plain => Ok(Box::new(input)),
+        Compression::Gzip => Ok(Box::new(MultiGzDecoder::new(input))),
+        Compression::Zstd => Ok(Box::new(ruzstd::decoding::StreamingDecoder::new(input)?)),
     }
-    if zstd {
-        return Ok(Box::new(ruzstd::decoding::StreamingDecoder::new(input)?));
-    }
-    Ok(Box::new(input))
 }
 
 fn remove(path: &Path) -> Result<()> {

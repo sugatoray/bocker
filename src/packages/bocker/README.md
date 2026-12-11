@@ -15,9 +15,21 @@ bocker images
 bocker run --rm my-image:tag
 ```
 
-`load` accepts a `docker save` tar archive or a gzip-compressed copy. Omit `-i` to read an archive from stdin. The archive must contain a Linux image matching the host architecture to run it.
+`load` reads a Docker or OCI image-layout tar archive from a file or stdin. Plain tar, gzip, and Zstandard archives are supported. The image must match the host Linux architecture to run.
 
 Export local images with `bocker save -o image.tar my-image:tag`. Omit `-o` to stream the archive to stdout. Images already in a store created by an earlier Bocker version can be exported from their saved metadata. Their config may be reserialized, which can change the image ID on reimport.
+
+## Exchange OCI archives
+
+```sh
+bocker load -i alpine-oci.tar
+bocker load --platform linux/arm64 -i multi-platform-oci.tar
+bocker save --format oci -o alpine-oci.tar alpine:3.22
+```
+
+`load` recognizes native OCI image layouts and defaults to the host platform when selecting from their indexes. Use `--platform` to load a different platform for inspection or export. Bocker checks the selected manifest, config, and layer blob sizes and SHA-256 digests, then verifies the uncompressed layer digests before recording any image tags. An OCI reference annotation that is a valid image name becomes a local tag. For example, `alpine-smoke` becomes `alpine-smoke:latest`.
+
+`save --format oci` writes `oci-layout`, `index.json`, and content-addressed blobs while preserving the original image config bytes and ID. It exports one stored platform per image and can include several image references. Images from older stores may need to be reloaded if the original config bytes or layer metadata are missing. Standard Docker archives remain the default for `save`. Archives containing both Docker and OCI manifests use the Docker archive path on load.
 
 ## Refer to a local image
 
@@ -147,3 +159,13 @@ npm pack
 ```
 
 Export an `alpine:3.22` image with `docker save` to create the runtime test fixture. The runtime test prepares a root filesystem tar from the fixture, imports it, and runs a command from the imported image. Bocker's PATH excludes Docker, Podman, and other external tools throughout the acceptance workflow.
+
+To test OCI archive interoperability with Skopeo, run the following from the package directory.
+
+```sh
+skopeo copy docker-archive:alpine-save.tar oci-archive:alpine-oci.tar:alpine-smoke
+sh ../../../tests/packages/bocker/oci_runtime.sh "$PWD/native/linux-x64/bocker" "$PWD/alpine-oci.tar"
+bocker load -i alpine-oci.tar
+bocker save --format oci -o bocker-oci.tar alpine-smoke
+skopeo inspect oci-archive:bocker-oci.tar:alpine-smoke:latest
+```

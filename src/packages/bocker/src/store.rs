@@ -13,7 +13,8 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::{
-    layers,
+    image_platform::ImagePlatform,
+    layers, oci_archive,
     reference::{Reference, id_prefix, normalized_name},
 };
 
@@ -45,6 +46,49 @@ struct ArchiveImage {
     config: PathBuf,
     repo_tags: Option<Vec<String>>,
     layers: Vec<PathBuf>,
+}
+
+pub type ArchiveFiles = BTreeMap<PathBuf, tempfile::NamedTempFile>;
+
+pub struct StagedImage {
+    pub id: String,
+    config: Value,
+    config_bytes: Vec<u8>,
+    layers: Vec<PathBuf>,
+    pub tags: Vec<String>,
+}
+
+impl StagedImage {
+    pub fn new(
+        config_bytes: Vec<u8>,
+        layers: Vec<PathBuf>,
+        tags: Vec<String>,
+        require_diff_ids: bool,
+    ) -> Result<Self> {
+        let config: Value = serde_json::from_slice(&config_bytes)?;
+        if let Some(diff_ids) = config.pointer("/rootfs/diff_ids").and_then(Value::as_array) {
+            ensure!(
+                diff_ids.len() == layers.len(),
+                "image layer count does not match its config"
+            );
+            for (expected, path) in diff_ids.iter().zip(&layers) {
+                let actual = format!("sha256:{}", digest(layers::open(path)?)?);
+                ensure!(
+                    expected.as_str() == Some(actual.as_str()),
+                    "image layer digest mismatch"
+                );
+            }
+        } else {
+            ensure!(!require_diff_ids, "image config is missing rootfs.diff_ids");
+        }
+        Ok(Self {
+            id: format!("sha256:{:x}", Sha256::digest(&config_bytes)),
+            config,
+            config_bytes,
+            layers,
+            tags,
+        })
+    }
 }
 
 impl Store {
@@ -157,39 +201,94 @@ impl Store {
         config_bytes: &[u8],
         files: &[PathBuf],
     ) -> Result<String> {
-        let config: Value = serde_json::from_slice(config_bytes)?;
-        let diff_ids = config
-            .pointer("/rootfs/diff_ids")
-            .and_then(Value::as_array)
-            .context("image config is missing rootfs.diff_ids")?;
-        ensure!(
-            diff_ids.len() == files.len(),
-            "image layer count does not match its config"
-        );
-        let id = format!("sha256:{:x}", Sha256::digest(config_bytes));
+        let image = StagedImage::new(
+            config_bytes.to_vec(),
+            files.to_vec(),
+            tag.into_iter().map(str::to_owned).collect(),
+            true,
+        )?;
+        let id = image.id.clone();
+        self.register_images(vec![image])?;
+        Ok(id)
+    }
+
+    fn register_images(&self, staged: Vec<StagedImage>) -> Result<Vec<String>> {
         let _lock = self.lock()?;
         let mut index = self.index()?;
-        let mut layers = Vec::with_capacity(files.len());
-        for (file, expected) in files.iter().zip(diff_ids) {
-            let actual = format!("sha256:{}", digest(crate::layers::open(file)?)?);
-            ensure!(
-                expected.as_str() == Some(actual.as_str()),
-                "image layer digest mismatch"
-            );
-            layers.push(self.store_layer(file)?);
-        }
-        let image = Image {
-            id: id.clone(),
+        let mut loaded = Vec::new();
+        for StagedImage {
+            id,
             config,
+            config_bytes,
             layers,
-        };
-        self.store_config(&id, config_bytes)?;
-        index.images.insert(id.clone(), image);
-        if let Some(tag) = tag {
-            index.set_reference(tag, &id);
+            tags,
+        } in staged
+        {
+            let layers = layers
+                .iter()
+                .map(|file| self.store_layer(file))
+                .collect::<Result<Vec<_>>>()?;
+            if let Some(previous) = index.images.get(&id) {
+                ensure!(
+                    config
+                        .pointer("/rootfs/diff_ids")
+                        .is_some_and(Value::is_array)
+                        || previous.layers == layers,
+                    "conflicting layers for image {id}"
+                );
+            }
+            self.store_config(&id, &config_bytes)?;
+            for tag in &tags {
+                index.set_reference(tag, &id);
+            }
+            loaded.extend(if tags.is_empty() {
+                vec![id.clone()]
+            } else {
+                tags
+            });
+            index
+                .images
+                .insert(id.clone(), Image { id, config, layers });
         }
         self.save_index(&index)?;
-        Ok(id)
+        Ok(loaded)
+    }
+
+    fn load_docker(
+        files: &ArchiveFiles,
+        platform: Option<&ImagePlatform<'_>>,
+    ) -> Result<Vec<StagedImage>> {
+        let manifest_file = archive_file(files, Path::new("manifest.json"))
+            .context("expected a Docker archive or OCI image layout")?;
+        let manifest: Vec<ArchiveImage> = read_json(manifest_file.path())?;
+        ensure!(!manifest.is_empty(), "empty image archive");
+        let mut images = Vec::new();
+        for item in manifest {
+            let config_bytes = fs::read(archive_file(files, &item.config)?.path())?;
+            if let Some(platform) = platform {
+                let config: Value = serde_json::from_slice(&config_bytes)?;
+                if !ImagePlatform::from_config(&config)?.matches(platform) {
+                    continue;
+                }
+            }
+            let paths = item
+                .layers
+                .iter()
+                .map(|path| archive_file(files, path).map(|file| file.path().to_owned()))
+                .collect::<Result<Vec<_>>>()?;
+            images.push(StagedImage::new(
+                config_bytes,
+                paths,
+                item.repo_tags.unwrap_or_default(),
+                false,
+            )?);
+        }
+        ensure!(
+            !images.is_empty(),
+            "Docker archive contains no image for platform {}",
+            platform.map(ToString::to_string).unwrap_or_default()
+        );
+        Ok(images)
     }
 
     fn store_layer(&self, path: &Path) -> Result<String> {
@@ -204,7 +303,11 @@ impl Store {
         Ok(digest)
     }
 
-    pub fn load(&self, input: impl Read) -> Result<Vec<String>> {
+    pub fn load(
+        &self,
+        input: impl Read,
+        platform: Option<&ImagePlatform<'_>>,
+    ) -> Result<Vec<String>> {
         let temp = tempfile::tempdir_in(&self.root)?;
         let mut source = tar::Archive::new(layers::decoded(input)?);
         let mut files = BTreeMap::new();
@@ -226,64 +329,16 @@ impl Store {
             files.insert(path, file);
         }
 
-        let manifest_file = archive_file(&files, Path::new("manifest.json"))
-            .context("expected a docker save archive containing manifest.json")?;
-        let manifest: Vec<ArchiveImage> = read_json(manifest_file.path())?;
-        ensure!(!manifest.is_empty(), "empty image archive");
-        let _lock = self.lock()?;
-        let mut index = self.index()?;
-        let mut loaded = Vec::new();
-
-        for item in manifest {
-            let config_file = archive_file(&files, &item.config)?;
-            let config_bytes = fs::read(config_file.path())?;
-            let config: Value = serde_json::from_slice(&config_bytes)?;
-            let id = format!("sha256:{:x}", Sha256::digest(&config_bytes));
-            let diff_ids = config.pointer("/rootfs/diff_ids").and_then(Value::as_array);
-            if let Some(diff_ids) = diff_ids {
-                ensure!(
-                    diff_ids.len() == item.layers.len(),
-                    "image layer count does not match its config"
-                );
-            }
-            let mut layers = Vec::new();
-            for (position, path) in item.layers.iter().enumerate() {
-                let file = archive_file(&files, path)?;
-                if let Some(diff_ids) = diff_ids {
-                    let actual = format!(
-                        "sha256:{}",
-                        self::digest(crate::layers::open(file.path())?)?
-                    );
-                    ensure!(
-                        diff_ids[position].as_str() == Some(actual.as_str()),
-                        "image layer digest mismatch"
-                    );
-                }
-                layers.push(self.store_layer(file.path())?);
-            }
-            if let Some(previous) = index.images.get(&id) {
-                ensure!(
-                    diff_ids.is_some() || previous.layers == layers,
-                    "conflicting layers for image {id}"
-                );
-            }
-            self.store_config(&id, &config_bytes)?;
-            let tags = item.repo_tags.unwrap_or_default();
-            for tag in &tags {
-                index.set_reference(tag, &id);
-            }
-            loaded.extend(if tags.is_empty() {
-                vec![id.clone()]
-            } else {
-                tags
-            });
-            index
-                .images
-                .insert(id.clone(), Image { id, config, layers });
-        }
-
-        self.save_index(&index)?;
-        Ok(loaded)
+        // Newer Docker saves can carry both layouts. Preserve their Docker tags
+        // and platform defaults whenever the Docker manifest is present.
+        let images = if files.contains_key(Path::new("oci-layout"))
+            && !files.contains_key(Path::new("manifest.json"))
+        {
+            oci_archive::load(&files, platform.unwrap_or(&ImagePlatform::host()))?
+        } else {
+            Self::load_docker(&files, platform)?
+        };
+        self.register_images(images)
     }
 
     pub fn tag_image(&self, source: &str, target: &str) -> Result<()> {
@@ -404,8 +459,8 @@ impl Index {
     }
 }
 
-fn archive_file<'a>(
-    files: &'a BTreeMap<PathBuf, tempfile::NamedTempFile>,
+pub fn archive_file<'a>(
+    files: &'a ArchiveFiles,
     name: &Path,
 ) -> Result<&'a tempfile::NamedTempFile> {
     let path = layers::safe_relative(name)?;

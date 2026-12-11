@@ -2,14 +2,14 @@
 
 ## Current state
 
-The `codex/add_bocker` branch now supports HTTP(S) imports, repeatable config changes, explicit Linux platform metadata, and history platform selection and templates. Builds record step history with a separate row for the single stored filesystem snapshot. See the [feature inventory](../../meta/FEATURES.md) and [Docker CLI comparison](../docker-cli-parity.md).
+The `codex/add_bocker` branch now loads native OCI image-layout archives and exports them with `save --format oci`. It verifies blob sizes and digests and checks uncompressed layer digests before registering the selected images. Docker archives remain the default export. See the [feature inventory](../../meta/FEATURES.md) and [Docker CLI comparison](../docker-cli-parity.md).
 
 ## Verification
 
-- Six new Rust cases failed before implementation. A subsequent working-directory test reproduced the VM's startup failure with a new `WORKDIR`. All 32 Rust tests pass.
-- The static release binary ran the imported default command and environment from the new working directory in the engine-free Linux guest. Existing lifecycle, build, TCP publishing, and Compose workflows passed.
-- Import config and platform metadata matched Docker 29.9.2 on the comparison fixture. Four Alpine history templates matched Docker, and the offline npm installation passed an import, creation, and history smoke test.
+- The three OCI archive regressions failed before implementation. All 35 Rust tests pass, including platform selection, digest and size mismatch rejection, and preservation of existing tags after corruption.
+- The old release failed to load the Skopeo archive in the Linux VM. The rebuilt release ran Alpine from both the Skopeo archive and a Bocker export in the engine-free guest.
+- Skopeo 1.20 independently copied the Bocker export with preserved digests. The offline npm install loaded, saved, and reloaded the archive with the same image ID.
 
 ## Open work
 
-The remaining [checklist](PLAN.md) starts with image filters, formatting, batch removal, and pruning. Imported health checks, volumes, and stop signals are currently preserved as image metadata. See [known gaps](GAP_ANALYSIS.md) for runtime limits.
+Registry push and retaining whole multi-platform indexes under a single reference remain open. See the [checklist](PLAN.md) and [known gaps](GAP_ANALYSIS.md).

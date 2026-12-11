@@ -18,6 +18,10 @@ Bocker imports Docker archives, pulls OCI images from public registries, builds 
 
 Local commands resolve Docker Hub aliases, default tags, full image IDs, and unique short IDs. Bocker preserves lookup of tags in existing stores and reports ambiguous ID prefixes.
 
+## OCI archive interchange
+
+`load` reads OCI image-layout tar archives and selects the host platform or a requested platform. It verifies selected descriptors and layers before registering images. `save --format oci` creates an archive usable by OCI tools and preserves the original image ID.
+
 <!--
 ## <Feature name>
 What it does, from a user's perspective. A pointer to where it lives in the code

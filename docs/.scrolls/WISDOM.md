@@ -14,6 +14,7 @@ Specific bugs that have bitten this project before — avoid repeating them.
 - A single read from stdin can return only part of a compression signature. Read up to four bytes before detecting gzip or Zstandard, then replay those bytes to the decoder.
 - A bare hex prefix can also be an image name. Check named references first and propagate ambiguous lookups before deciding whether to pull.
 - Youki expects the process working directory to exist. Prepare missing directories in the container root filesystem before starting, and leave image symlinks for the runtime to resolve inside the container.
+- Modern Docker archives can include both a Docker manifest and an OCI layout. Use the Docker manifest for those archives to preserve their tag and platform behavior.
 
 ## Ditches — bad patterns or decisions to avoid
 Bad patterns or decisions to never take, and why they were rejected.
@@ -26,5 +27,6 @@ Best practices worth reusing.
 - Always use Red/Green TDD while developing or fixing code.
 - Validate real container execution on a Linux host or VM that permits the required namespace mounts. The Cloud host can block those mounts even when image and CLI tests pass.
 - Keep original image config bytes when ingesting images. The image ID hashes the bytes, and serializing equivalent JSON can change that ID on a save/load round trip.
+- OCI archive descriptor digests verify stored blob bytes. The image config's diff IDs verify uncompressed layer bytes. Check both before registering an archive.
 - The builder emits one flattened layer. Record Dockerfile steps separately in OCI history and attribute stored bytes only to the snapshot row.
 - Keep `CHANGELOG.md` in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format with [SemVer](https://semver.org/) version numbers — start entries under `[Unreleased]` and cut a dated, versioned section only once there's an actual release/milestone.
