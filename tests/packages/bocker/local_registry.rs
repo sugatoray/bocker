@@ -335,3 +335,245 @@ fn dashboard_serves_bundled_assets_and_protects_live_repository_details() {
     assert_eq!(details["variants"][0]["labels"]["environment"], "test");
     assert_eq!(details["variants"][0]["layers"], 1);
 }
+
+#[test]
+fn deleting_a_tag_keeps_other_tags_and_digest_pulls() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("registry");
+    let source = temp.path().join("source");
+    let restored = temp.path().join("restored");
+    add_user(&home);
+    let server = Server::start(&home, 0);
+    let reference = format!("{}/team/tool:old", server.authority());
+    let kept = format!("{}/team/tool:keep", server.authority());
+    let before = create_image(temp.path(), &source, &reference);
+    login(&source, &server);
+    ok(cli(&source, &["tag", &reference, &kept], None));
+    for reference in [&reference, &kept] {
+        ok(cli(
+            &source,
+            &["push", "--insecure-registry", reference],
+            None,
+        ));
+    }
+
+    let old = "/v2/team/tool/manifests/old";
+    let manifest = server.request("HEAD", old, true, &[], &[]);
+    let digest = manifest.headers()["docker-content-digest"]
+        .to_str()
+        .unwrap();
+    let by_digest = format!("/v2/team/tool/manifests/{digest}");
+    assert_eq!(server.request("DELETE", old, false, &[], &[]).status(), 401);
+    assert_eq!(
+        server
+            .request("DELETE", &by_digest, true, &[], &[])
+            .status(),
+        405
+    );
+    let dashboard = "/api/image?repository=team%2Ftool&tag=old";
+    let stale = format!("\"sha256:{}\"", "0".repeat(64));
+    let response = server.request("DELETE", dashboard, false, &[], &[]);
+    assert_eq!(response.status(), 401);
+    assert!(!response.headers().contains_key("www-authenticate"));
+    assert_eq!(
+        server
+            .request("DELETE", dashboard, true, &[("If-Match", &stale)], &[])
+            .status(),
+        412
+    );
+    assert_eq!(server.request("GET", old, true, &[], &[]).status(), 200);
+    assert_eq!(server.request("DELETE", old, true, &[], &[]).status(), 202);
+    assert_eq!(server.request("GET", old, true, &[], &[]).status(), 404);
+    assert_eq!(server.request("DELETE", old, true, &[], &[]).status(), 404);
+    let port = server.url.port().unwrap();
+    drop(server);
+
+    let server = Server::start(&home, port);
+    assert_eq!(server.request("GET", old, true, &[], &[]).status(), 404);
+    assert_eq!(
+        server.request("GET", &by_digest, true, &[], &[]).status(),
+        200
+    );
+    let mut tags = server.request("GET", "/v2/team/tool/tags/list", true, &[], &[]);
+    let tags: Value = serde_json::from_reader(tags.body_mut().as_reader()).unwrap();
+    assert_eq!(tags["tags"], json!(["keep"]));
+    login(&restored, &server);
+    ok(cli(
+        &restored,
+        &["pull", "--insecure-registry", &kept],
+        None,
+    ));
+    assert_eq!(image_id(&restored, &kept), before);
+}
+
+#[test]
+fn gc_reports_and_reclaims_unreferenced_content_while_preserving_indexes_and_uploads() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("registry");
+    let source = temp.path().join("source");
+    let restored = temp.path().join("restored");
+    add_user(&home);
+    let server = Server::start(&home, 0);
+    let gone = format!("{}/team/old:release", server.authority());
+    let kept = format!("{}/team/kept:platform", server.authority());
+    let before = create_image(temp.path(), &source, &gone);
+    login(&source, &server);
+    ok(cli(&source, &["tag", &gone, &kept], None));
+    for reference in [&gone, &kept] {
+        ok(cli(
+            &source,
+            &["push", "--insecure-registry", reference],
+            None,
+        ));
+    }
+    let child = "/v2/team/kept/manifests/platform";
+    let mut response = server.request("GET", child, true, &[], &[]);
+    let manifest = response.headers()["docker-content-digest"]
+        .to_str()
+        .unwrap()
+        .to_owned();
+    let content = response.body_mut().read_to_vec().unwrap();
+    let document: Value = serde_json::from_slice(&content).unwrap();
+    let layer = document["layers"][0]["digest"].as_str().unwrap();
+    const INDEX: &str = "application/vnd.oci.image.index.v1+json";
+    let index = serde_json::to_vec(&json!({
+        "schemaVersion":2, "mediaType":INDEX,
+        "manifests":[{"mediaType": MANIFEST, "digest":manifest, "size":content.len(),
+                      "platform":{"os":"linux","architecture":std::env::consts::ARCH.replace("x86_64","amd64")}}]
+    })).unwrap();
+    let collection = "/v2/team/kept/manifests/collection";
+    assert_eq!(
+        server
+            .request("PUT", collection, true, &[("Content-Type", INDEX)], &index)
+            .status(),
+        201
+    );
+    assert_eq!(
+        server.request("DELETE", child, true, &[], &[]).status(),
+        202
+    );
+    assert_eq!(
+        server
+            .request("DELETE", "/v2/team/old/manifests/release", true, &[], &[])
+            .status(),
+        202
+    );
+
+    let data = b"unreferenced blob";
+    let orphan = format!("sha256:{:x}", Sha256::digest(data));
+    let target = format!("/v2/team/old/blobs/uploads/?digest={orphan}");
+    assert_eq!(
+        server.request("POST", &target, true, &[], data).status(),
+        201
+    );
+    let upload = server.request("POST", "/v2/team/new/blobs/uploads/", true, &[], &[]);
+    let location = upload.headers()["location"].to_str().unwrap();
+    let pending = b"unfinished upload";
+    assert_eq!(
+        server
+            .request("PATCH", location, true, &[], &pending[..5])
+            .status(),
+        202
+    );
+    let port = server.url.port().unwrap();
+    let busy = cli(&home, &["registry", "gc"], None);
+    assert!(!busy.status.success());
+    assert!(String::from_utf8_lossy(&busy.stderr).contains("already in use"));
+    drop(server);
+
+    let directory = home.join("registry");
+    let orphan_file = directory.join("blobs/sha256").join(&orphan[7..]);
+    let unindexed = b"interrupted before catalog update";
+    let unindexed_path = directory
+        .join("blobs/sha256")
+        .join(format!("{:x}", Sha256::digest(unindexed)));
+    fs::write(&unindexed_path, unindexed).unwrap();
+    let previous_index = fs::read(directory.join("index.json")).unwrap();
+    let bytes = data.len() + unindexed.len();
+    let preview = ok(cli(&home, &["registry", "gc", "--dry-run"], None));
+    assert!(
+        preview.contains(&format!("2 blobs ({bytes} bytes)")),
+        "{preview}"
+    );
+    assert_eq!(
+        fs::read(directory.join("index.json")).unwrap(),
+        previous_index
+    );
+    assert!(orphan_file.is_file() && unindexed_path.is_file());
+    let applied = ok(cli(&home, &["registry", "gc"], None));
+    assert!(
+        applied.contains(&format!("2 blobs ({bytes} bytes)")),
+        "{applied}"
+    );
+    assert!(!orphan_file.exists() && !unindexed_path.exists());
+    let repeat = ok(cli(&home, &["registry", "gc", "--dry-run"], None));
+    assert!(repeat.contains("0 blobs (0 bytes)"), "{repeat}");
+
+    let server = Server::start(&home, port);
+    let path = format!("/v2/team/kept/manifests/{manifest}");
+    assert_eq!(server.request("GET", &path, true, &[], &[]).status(), 200);
+    let path = format!("/v2/team/old/manifests/{manifest}");
+    assert_eq!(server.request("GET", &path, true, &[], &[]).status(), 404);
+    let path = format!("/v2/team/old/blobs/{layer}");
+    assert_eq!(server.request("GET", &path, true, &[], &[]).status(), 404);
+    let path = format!("/v2/team/kept/blobs/{layer}");
+    assert_eq!(server.request("GET", &path, true, &[], &[]).status(), 200);
+    let digest = format!("sha256:{:x}", Sha256::digest(pending));
+    let target = format!("{location}?digest={digest}");
+    assert_eq!(
+        server
+            .request("PUT", &target, true, &[], &pending[5..])
+            .status(),
+        201
+    );
+    login(&restored, &server);
+    let reference = format!("{}/team/kept:collection", server.authority());
+    ok(cli(
+        &restored,
+        &["pull", "--insecure-registry", &reference],
+        None,
+    ));
+    assert_eq!(image_id(&restored, &reference), before);
+}
+
+#[test]
+fn gc_leaves_files_alone_when_a_tagged_manifest_is_corrupt() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("registry");
+    let source = temp.path().join("source");
+    add_user(&home);
+    let server = Server::start(&home, 0);
+    let reference = format!("{}/team/tool:keep", server.authority());
+    create_image(temp.path(), &source, &reference);
+    login(&source, &server);
+    ok(cli(
+        &source,
+        &["push", "--insecure-registry", &reference],
+        None,
+    ));
+    let manifest = server.request("HEAD", "/v2/team/tool/manifests/keep", true, &[], &[]);
+    let digest = manifest.headers()["docker-content-digest"]
+        .to_str()
+        .unwrap();
+    drop(server);
+
+    let directory = home.join("registry");
+    let blob = directory.join("blobs/sha256").join(&digest[7..]);
+    let mut bytes = fs::read(&blob).unwrap();
+    bytes.push(b' ');
+    fs::write(blob, bytes).unwrap();
+    let data = b"orphan";
+    let orphan_file = directory
+        .join("blobs/sha256")
+        .join(format!("{:x}", Sha256::digest(data)));
+    fs::write(&orphan_file, data).unwrap();
+    let previous_index = fs::read(directory.join("index.json")).unwrap();
+    let result = cli(&home, &["registry", "gc"], None);
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains(digest));
+    assert_eq!(
+        fs::read(directory.join("index.json")).unwrap(),
+        previous_index
+    );
+    assert_eq!(fs::read(orphan_file).unwrap(), data);
+}

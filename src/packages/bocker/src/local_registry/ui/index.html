@@ -48,6 +48,7 @@
         <p id="catalog-message" class="muted" role="status" hidden></p>
       </aside>
       <div class="content">
+        <p id="mutation-message" class="panel mutation-message" role="status" hidden></p>
         <section id="empty" class="panel empty">
           <h2>No images yet</h2>
           <p>Push a tagged image to this registry to see its details here.</p>
@@ -70,6 +71,7 @@
               <button id="copy" class="button button-primary" type="button">Copy pull command</button>
             </div>
             <p id="detail-message" class="muted" role="status" hidden></p>
+            <button id="delete-tag" class="button button-danger" type="button" disabled>Delete tag</button>
           </div>
           <div id="image-info" class="image-info" hidden>
             <div id="variant-picker" class="variant-picker" hidden>
@@ -97,6 +99,17 @@
         </section>
       </div>
     </div>
+    <dialog id="confirm-delete" aria-labelledby="confirm-delete-title" aria-describedby="confirm-delete-hint">
+      <form method="dialog">
+        <h2 id="confirm-delete-title">Delete tag?</h2>
+        <p><code id="delete-reference"></code></p>
+        <p id="confirm-delete-hint">Pulls using this tag will stop working.</p>
+        <div class="dialog-actions">
+          <button class="button button-secondary" value="cancel" autofocus>Cancel</button>
+          <button class="button button-danger" value="delete">Delete tag</button>
+        </div>
+      </form>
+    </dialog>
   </main>
 </body>
 </html>

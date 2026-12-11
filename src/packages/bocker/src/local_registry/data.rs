@@ -15,6 +15,8 @@ use sha2::{Digest, Sha256};
 use super::{ApiResult, Failure};
 use crate::{image_config::timestamp, reference::validate_digest, store::digest};
 
+mod gc;
+
 pub const OCI_MANIFEST: &str = "application/vnd.oci.image.manifest.v1+json";
 pub const OCI_INDEX: &str = "application/vnd.oci.image.index.v1+json";
 const DOCKER_MANIFEST: &str = "application/vnd.docker.distribution.manifest.v2+json";
@@ -149,6 +151,25 @@ impl Data {
         ))
     }
 
+    pub fn delete_tag(&self, repo: &str, tag: &str, expected: Option<&str>) -> ApiResult<()> {
+        let mut index = self.index()?;
+        let mut updated = index.clone();
+        let removed = updated
+            .repositories
+            .get_mut(repo)
+            .and_then(|repository| repository.tags.remove(tag))
+            .ok_or_else(|| Failure::new(404, "MANIFEST_UNKNOWN", "tag is absent"))?;
+        if expected.is_some_and(|digest| digest != removed.digest) {
+            return Err(Failure::new(
+                412,
+                "TAG_CHANGED",
+                "tag points to a different manifest",
+            ));
+        }
+        self.update_index(&mut index, updated)?;
+        Ok(())
+    }
+
     pub fn begin_upload(&self, repository: &str) -> Result<String> {
         let mut id = [0_u8; 16];
         getrandom::fill(&mut id).map_err(|error| anyhow::anyhow!("create upload ID: {error}"))?;
@@ -249,20 +270,8 @@ impl Data {
                 "manifest media type differs from Content-Type",
             ));
         }
-        let dependencies: Vec<&Value> = match media_type {
-            OCI_MANIFEST | DOCKER_MANIFEST => {
-                let layers = document["layers"]
-                    .as_array()
-                    .ok_or_else(|| invalid_manifest("manifest has no layers array"))?;
-                std::iter::once(&document["config"]).chain(layers).collect()
-            }
-            OCI_INDEX | DOCKER_INDEX => document["manifests"]
-                .as_array()
-                .ok_or_else(|| invalid_manifest("index has no manifests array"))?
-                .iter()
-                .collect(),
-            _ => return Err(invalid_manifest("unsupported manifest media type")),
-        };
+        let dependencies = manifest_dependencies(&document, media_type)
+            .map_err(|error| invalid_manifest(&error.to_string()))?;
         let digest = format!("sha256:{:x}", Sha256::digest(bytes));
         let addressed_by_digest = reference.contains(':');
         if addressed_by_digest && reference != digest {
@@ -275,16 +284,8 @@ impl Data {
 
         let mut index = self.index()?;
         let existing = index.repositories.get(repo);
-        for descriptor in dependencies {
-            let digest = descriptor["digest"]
-                .as_str()
-                .ok_or_else(|| invalid_manifest("descriptor is missing a digest"))?;
-            let size = descriptor["size"]
-                .as_u64()
-                .ok_or_else(|| invalid_manifest("descriptor is missing a size"))?;
-            let path = self
-                .blob_path(digest)
-                .map_err(|_| invalid_manifest("invalid descriptor digest"))?;
+        for (digest, size) in dependencies {
+            let path = self.blob_path(digest)?;
             let present = existing.is_some_and(|repo| {
                 if matches!(media_type, OCI_INDEX | DOCKER_INDEX) {
                     repo.manifests.contains_key(digest)
@@ -328,6 +329,36 @@ impl Data {
         self.update_index(&mut index, updated)?;
         Ok(digest)
     }
+}
+
+fn manifest_dependencies<'a>(document: &'a Value, media_type: &str) -> Result<Vec<(&'a str, u64)>> {
+    let descriptors: Vec<_> = match media_type {
+        OCI_MANIFEST | DOCKER_MANIFEST => {
+            let layers = document["layers"]
+                .as_array()
+                .context("manifest has no layers array")?;
+            std::iter::once(&document["config"]).chain(layers).collect()
+        }
+        OCI_INDEX | DOCKER_INDEX => document["manifests"]
+            .as_array()
+            .context("index has no manifests array")?
+            .iter()
+            .collect(),
+        _ => anyhow::bail!("unsupported manifest media type"),
+    };
+    descriptors
+        .into_iter()
+        .map(|descriptor| {
+            let digest = descriptor["digest"]
+                .as_str()
+                .context("descriptor is missing a digest")?;
+            validate_digest(digest).context("invalid descriptor digest")?;
+            let size = descriptor["size"]
+                .as_u64()
+                .context("descriptor is missing a size")?;
+            Ok((digest, size))
+        })
+        .collect()
 }
 
 pub struct Upload {

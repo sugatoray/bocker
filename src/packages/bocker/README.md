@@ -114,7 +114,7 @@ printf '%s\n' "$REGISTRY_PASSWORD" | bocker registry user add alice --password-s
 bocker registry serve
 ```
 
-Open `http://127.0.0.1:5000` and sign in with that account. The dashboard lets you search repositories, select tags, view platform, size, labels, and digests, and copy pull commands.
+Open `http://127.0.0.1:5000` and sign in with that account. The dashboard lets you search repositories, select or delete tags, view platform, size, labels, and digests, and copy pull commands.
 
 Set `BOCKER_REGISTRY_PORT` from the shell to change the port. The explicit `--port` flag takes precedence.
 
@@ -122,7 +122,7 @@ Set `BOCKER_REGISTRY_PORT` from the shell to change the port. The explicit `--po
 BOCKER_REGISTRY_PORT=5500 bocker registry serve
 ```
 
-The server listens on IPv4 loopback and persists the registry under `BOCKER_HOME/registry`. Server account passwords are stored as Argon2id hashes. Each registry account can browse, push, and pull. Stop the foreground server with Ctrl+C and restart it with the same data directory to keep your images.
+The server listens on IPv4 loopback and persists the registry under `BOCKER_HOME/registry`. Server account passwords are stored as Argon2id hashes. Every registry account can browse, push, pull, and delete tags across repositories. Stop the foreground server with Ctrl+C and restart it with the same data directory to keep your images.
 
 Push a local image from a second terminal:
 
@@ -133,6 +133,19 @@ printf '%s\n' "$REGISTRY_PASSWORD" | bocker login "$registry" --username alice -
 bocker tag my-app:local "$image"
 bocker push --insecure-registry "$image"
 ```
+
+### Delete tags and reclaim storage
+
+Select a tag in the dashboard, choose **Delete tag**, and confirm. Registry clients can also send an authenticated `DELETE /v2/<repository>/manifests/<tag>`. Other tags continue to work. Use a tag to keep an image available after garbage collection if you pull it by digest.
+
+Stop the registry before running either garbage collection command. Run them with the same `BOCKER_HOME` used by the server.
+
+```sh
+bocker registry gc --dry-run
+bocker registry gc
+```
+
+The dry run reports how many files and bytes can be reclaimed. Garbage collection keeps manifests, indexes, configs, and layers reachable from any remaining tag, and preserves unfinished upload sessions. It can remove untagged manifests and completed blobs that have yet to be referenced by a tagged image.
 
 ## Publish a TCP port
 

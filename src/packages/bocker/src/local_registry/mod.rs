@@ -33,6 +33,12 @@ pub enum Action {
         #[arg(long, env = "BOCKER_REGISTRY_PORT", default_value_t = 5000)]
         port: u16,
     },
+    /// Reclaim unreferenced registry content while the registry is stopped
+    Gc {
+        /// Report reclaimable blobs and bytes without deleting them
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Manage local registry accounts
     User {
         #[command(subcommand)]
@@ -65,6 +71,13 @@ pub fn run(store: &Store, command: Action) -> Result<()> {
                 },
         } => auth::add(store, &root, username, password_stdin),
         Action::Serve { port } => serve(Data::open(root)?, port),
+        Action::Gc { dry_run } => {
+            let data = Data::open(root).context("open the registry for garbage collection")?;
+            let (count, bytes) = data.collect_garbage(dry_run)?;
+            let action = if dry_run { "Would remove" } else { "Removed" };
+            println!("{action} {count} blobs ({bytes} bytes)");
+            Ok(())
+        }
     }
 }
 
@@ -288,6 +301,17 @@ fn route(request: &mut Request, data: &Data) -> ApiResult<ResponseBox> {
                 &manifest.media_type,
             );
             return Ok(add_header(response, "Docker-Content-Digest", &digest));
+        }
+        if method == Method::Delete {
+            if !valid_tag(reference) {
+                return Err(Failure::new(
+                    405,
+                    "UNSUPPORTED",
+                    "delete by tag is supported",
+                ));
+            }
+            data.delete_tag(repo, reference, None)?;
+            return Ok(empty(202));
         }
         if method == Method::Put {
             let media = header(request, "Content-Type")

@@ -30,6 +30,8 @@ Local commands resolve Docker Hub aliases, default tags, full image IDs, and uni
 
 `registry serve` starts a persistent OCI registry on loopback. It reads `BOCKER_REGISTRY_PORT` and defaults to port `5000`. Users create accounts with `registry user add --password-stdin`, then sign in from CLI clients or the browser. The dashboard shows repositories, tags, platform information, and digests, and can copy pull commands.
 
+Authenticated users can delete a single tag through the dashboard or Distribution API. With the server stopped, `registry gc --dry-run` reports reclaimable files and bytes. `registry gc` reclaims them while preserving content referenced by remaining tags and allowing unfinished uploads to resume.
+
 <!--
 ## <Feature name>
 What it does, from a user's perspective. A pointer to where it lives in the code

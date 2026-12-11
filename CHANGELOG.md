@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added OCI image-layout archive loading and export, including platform selection and digest verification.
 - Added registry login and logout, authenticated pulls, and single-platform OCI image push.
 - Added a persistent local OCI registry and a bundled web dashboard. The shell variable `BOCKER_REGISTRY_PORT` controls the listen port.
+- Added authenticated tag deletion and offline registry garbage collection with a dry run.
 - Compared the Docker CLI, Compose, and Buildx surfaces and organized the remaining work in a parity checklist.
 
 <!--

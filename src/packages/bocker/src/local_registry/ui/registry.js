@@ -8,6 +8,10 @@ let repository = null;
 let tag = null;
 let variants = [];
 let detailsVersion = 0;
+let catalogVersion = 0;
+let selectedDigest = null;
+let deletion = null;
+let deleting = false;
 
 element("endpoint").textContent = machine;
 element("push-example").textContent = `bocker push --insecure-registry ${machine}/my-image:latest`;
@@ -19,18 +23,27 @@ function message(id, text) {
 }
 
 async function get(path, token = authorization) {
+  const response = await send(path, token);
+  return response.json();
+}
+
+async function send(path, token, { method = "GET", headers = {} } = {}) {
   const response = await fetch(path, {
-    headers: { Authorization: token },
+    method,
+    headers: { ...headers, Authorization: token },
     credentials: "omit",
     cache: "no-store"
   });
   if (response.status === 401) {
     throw new Error("The registry did not accept those credentials.");
   }
+  if (response.status === 412) {
+    throw new Error("This tag changed. Refresh the registry and review the image before deleting.");
+  }
   if (!response.ok) {
     throw new Error(`The registry returned HTTP ${response.status}.`);
   }
-  return response.json();
+  return response;
 }
 
 element("credentials").addEventListener("submit", async (event) => {
@@ -64,6 +77,8 @@ element("sign-out").addEventListener("click", () => {
   tag = null;
   variants = [];
   detailsVersion += 1;
+  catalogVersion += 1;
+  selectedDigest = null;
   element("search").value = "";
   element("repositories").replaceChildren();
   element("image-info").hidden = true;
@@ -71,18 +86,24 @@ element("sign-out").addEventListener("click", () => {
   element("sign-out").hidden = true;
   element("sign-in").hidden = false;
   message("sign-in-error", "");
+  message("mutation-message", "");
   element("username").focus();
 });
 
 element("refresh").addEventListener("click", async () => {
   const token = authorization;
   try {
-    const { repositories } = await get("/api/repositories", token);
-    if (token === authorization) updateCatalog(repositories);
+    await refreshCatalog(token);
   } catch (error) {
     if (token === authorization) message("catalog-message", error.message);
   }
 });
+
+async function refreshCatalog(token) {
+  const current = ++catalogVersion;
+  const { repositories } = await get("/api/repositories", token);
+  if (current === catalogVersion && token === authorization) updateCatalog(repositories);
+}
 
 element("search").addEventListener("input", renderRepositories);
 
@@ -139,6 +160,7 @@ function selectRepository(item, preferredTag = null) {
     loadDetails();
   } else {
     detailsVersion += 1;
+    selectedDigest = null;
   }
 }
 
@@ -149,6 +171,8 @@ element("tag").addEventListener("change", (event) => {
 
 async function loadDetails() {
   const current = ++detailsVersion;
+  selectedDigest = null;
+  element("delete-tag").disabled = true;
   const reference = `${machine}/${repository.name}:${tag}`;
   const selected = repository.tags.find((entry) => entry.name === tag);
   element("pull-command").textContent = `bocker pull --insecure-registry ${reference}`;
@@ -159,6 +183,8 @@ async function loadDetails() {
     const query = new URLSearchParams({ repository: repository.name, tag });
     const image = await get(`/api/image?${query}`);
     if (current !== detailsVersion) return;
+    selectedDigest = image.digest;
+    element("delete-tag").disabled = deleting;
     element("digest").textContent = image.digest;
     element("updated").textContent = new Date(selected.updated).toLocaleString();
     variants = image.variants;
@@ -178,6 +204,43 @@ async function loadDetails() {
 
 element("variant").addEventListener("change", (event) => {
   renderVariant(variants[Number(event.target.value)]);
+});
+
+const confirmation = element("confirm-delete");
+element("delete-tag").addEventListener("click", () => {
+  if (!selectedDigest || deleting) return;
+  deletion = { repository: repository.name, tag, digest: selectedDigest, token: authorization };
+  element("delete-reference").textContent = `${deletion.repository}:${deletion.tag}`;
+  confirmation.returnValue = "";
+  confirmation.showModal();
+});
+
+confirmation.addEventListener("close", async () => {
+  const target = deletion;
+  deletion = null;
+  if (confirmation.returnValue !== "delete" || !target || target.token !== authorization) return;
+  const reference = `${target.repository}:${target.tag}`;
+  deleting = true;
+  element("delete-tag").disabled = true;
+  message("mutation-message", "");
+  try {
+    const query = new URLSearchParams({ repository: target.repository, tag: target.tag });
+    await send(`/api/image?${query}`, target.token, {
+      method: "DELETE",
+      headers: { "If-Match": `"${target.digest}"` }
+    });
+    if (target.token !== authorization) return;
+    await refreshCatalog(target.token);
+    if (target.token === authorization) {
+      message("mutation-message", `Deleted tag ${reference}.`);
+      if (document.activeElement === document.body) element("search").focus();
+    }
+  } catch (error) {
+    if (target.token === authorization) message("mutation-message", error.message);
+  } finally {
+    deleting = false;
+    element("delete-tag").disabled = !selectedDigest;
+  }
 });
 
 function renderVariant(variant) {

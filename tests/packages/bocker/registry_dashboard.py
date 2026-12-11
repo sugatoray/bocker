@@ -78,11 +78,25 @@ def smoke(binary, chromium, screenshot):
                     page.set_viewport_size({"width": 390, "height": 844})
                     expect(page.get_by_role("heading", name="team/dashboard")).to_be_visible()
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                    delete = page.get_by_role("button", name="Delete tag", exact=True)
+                    delete.click()
+                    confirmation = page.get_by_role("dialog", name="Delete tag?")
+                    expect(confirmation.get_by_text("team/dashboard:v1", exact=True)).to_be_visible()
+                    confirmation.get_by_role("button", name="Cancel").click()
+                    expect(page.get_by_label("Tag", exact=True)).to_have_value("v1")
+                    delete.click()
+                    confirmation.get_by_role("button", name="Delete tag").click()
+                    expect(page.get_by_text("Deleted tag team/dashboard:v1.", exact=True)).to_be_visible()
+                    expect(page.get_by_role("heading", name="No images yet")).to_be_visible()
                     page.get_by_role("button", name="Sign out").click()
                     expect(page.get_by_role("button", name="Sign in")).to_be_visible()
                     browser.close()
             finally:
                 server.terminate()
+
+        preview = bocker(registry, "registry", "gc", "--dry-run")
+        assert preview.startswith("Would remove ") and "0 blobs (0 bytes)" not in preview
+        assert bocker(registry, "registry", "gc") == preview.replace("Would remove", "Removed")
 
 
 if __name__ == "__main__":

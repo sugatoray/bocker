@@ -5,8 +5,8 @@ use serde_json::{Value, json};
 use tiny_http::{Method, Request, Response, ResponseBox};
 
 use super::{
-    ApiResult, Failure, add_header, authorize, data::Data, endpoint_not_found, json_response,
-    validate_repo,
+    ApiResult, Failure, add_header, authorize, data::Data, empty, endpoint_not_found, header,
+    json_response, validate_repo,
 };
 use crate::reference::{valid_tag, validate_digest};
 
@@ -25,7 +25,8 @@ struct Variant {
 }
 
 pub fn route(request: &Request, data: &Data, path: &str, query: &str) -> ApiResult<ResponseBox> {
-    if !matches!(request.method(), Method::Get | Method::Head) {
+    let delete = path == "/api/image" && request.method() == &Method::Delete;
+    if !delete && !matches!(request.method(), Method::Get | Method::Head) {
         return Err(endpoint_not_found());
     }
     match path {
@@ -62,6 +63,17 @@ pub fn route(request: &Request, data: &Data, path: &str, query: &str) -> ApiResu
             validate_repo(repo)?;
             if !valid_tag(tag) {
                 return Err(Failure::new(400, "TAG_INVALID", "invalid tag"));
+            }
+            if delete {
+                let digest = header(request, "If-Match")
+                    .and_then(|value| value.strip_prefix('"'))
+                    .and_then(|value| value.strip_suffix('"'))
+                    .filter(|digest| validate_digest(digest).is_ok())
+                    .ok_or_else(|| {
+                        Failure::new(428, "TAG_DIGEST_REQUIRED", "tag digest is required")
+                    })?;
+                data.delete_tag(repo, tag, Some(digest))?;
+                return Ok(empty(202));
             }
             image(data, repo, tag)
         }
