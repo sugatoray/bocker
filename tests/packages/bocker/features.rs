@@ -218,3 +218,91 @@ fn always_refreshes_an_image_and_pull_never_uses_only_local_data() {
     let spec: Value = serde_json::from_slice(&fs::read(bundle).unwrap()).unwrap();
     assert_eq!(spec["process"]["args"], json!(["/refreshed"]));
 }
+
+fn serve_archive(body: Vec<u8>, response: &'static str) -> (String, thread::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        socket
+            .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+            .unwrap();
+        let mut request = Vec::new();
+        while !request.ends_with(b"\r\n\r\n") {
+            let mut byte = [0];
+            socket.read_exact(&mut byte).unwrap();
+            request.push(byte[0]);
+        }
+        assert!(request.starts_with(b"GET /rootfs.tar HTTP/1.1\r\n"));
+        write!(
+            socket,
+            "HTTP/1.1 {response}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        )
+        .unwrap();
+        socket.write_all(&body).unwrap();
+    });
+    (format!("http://{addr}/rootfs.tar"), server)
+}
+
+#[test]
+fn imports_an_http_archive_and_preserves_tags_on_download_errors() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("store");
+    let mut archive = tar::Builder::new(Vec::new());
+    let data = b"downloaded filesystem";
+    let mut header = tar::Header::new_gnu();
+    header.set_size(data.len() as u64);
+    header.set_mode(0o644);
+    header.set_cksum();
+    archive
+        .append_data(&mut header, "message", &data[..])
+        .unwrap();
+    let archive = archive.into_inner().unwrap();
+    let (url, server) = serve_archive(archive, "200 OK");
+    output(cli(
+        &home,
+        &["import", "-c", "CMD /sample", &url, "local/downloaded"],
+    ));
+    server.join().unwrap();
+    let history = output(cli(
+        &home,
+        &["history", "--format", "json", "local/downloaded"],
+    ));
+    let row: Value = serde_json::from_str(history.trim()).unwrap();
+    assert_eq!(row["Comment"], format!("Imported from {url}"));
+    output(cli(
+        &home,
+        &[
+            "create",
+            "--pull=never",
+            "--name",
+            "downloaded",
+            "local/downloaded",
+        ],
+    ));
+    assert_eq!(
+        fs::read(home.join("containers/downloaded/rootfs/message")).unwrap(),
+        data
+    );
+
+    let before = fs::read(home.join("images.json")).unwrap();
+    for (body, status, expected) in [
+        (b"not found".to_vec(), "404 Not Found", "404"),
+        (
+            b"invalid tar".to_vec(),
+            "200 OK",
+            "invalid root filesystem archive",
+        ),
+    ] {
+        let (url, server) = serve_archive(body, status);
+        let result = cli(&home, &["import", &url, "local/downloaded"]);
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            !result.status.success() && error.contains(expected),
+            "{error}"
+        );
+        server.join().unwrap();
+        assert_eq!(fs::read(home.join("images.json")).unwrap(), before);
+    }
+}

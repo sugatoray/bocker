@@ -12,8 +12,8 @@ This inventory describes the implementation on `codex/add_bocker`, including add
 - `pull` and `image pull` retrieve public Docker Registry V2 and OCI images, handle anonymous Bearer token challenges, select the host Linux architecture from a manifest list, and verify SHA-256 digests. HTTPS is the default, with optional plain HTTP for loopback registries.
 - `load` reads Docker image archives from a file or stdin. Image layers support plain tar, gzip, and Zstandard, including layer whiteouts.
 - `save` and `image save` export one or more local image references to a Docker archive on stdout or through `-o`. Images with preserved configuration bytes retain their image ID on export and reimport. Older stores may produce a different ID when the configuration is serialized again.
-- `import` and `image import` turn a local root filesystem tar, gzip archive, or Zstandard archive into a single-layer Linux image. Read from a file or stdin, optionally set a tag and a history message, and run the image with an explicit command. Invalid archives leave existing tags intact.
-- `history` and `image history` display recorded OCI history newest first. They support table and newline-delimited JSON output, quiet IDs, full IDs and commands, and raw dates and sizes. Missing metadata is left blank when it cannot be recovered.
+- `import` and `image import` turn a root filesystem tar, gzip archive, or Zstandard archive into a single-layer Linux image. They accept files, stdin, and HTTP(S) URLs, with an optional tag, platform, history message, and repeated Dockerfile config changes. Invalid downloads, archives, or config changes leave existing tags intact.
+- `history` and `image history` display OCI history newest first. They support platform selection, table and newline-delimited JSON output, Go templates with Docker formatting helpers, quiet IDs, full IDs and commands, and raw dates and sizes. Missing metadata is left blank.
 - `images` and `image ls` list local image IDs and tags. `image inspect` displays stored image metadata as JSON. `tag` and `image tag` add a reference. `rmi` and `image rm` remove an image reference.
 - Image commands resolve Docker Hub aliases, omitted `:latest` tags, full image IDs, and unique short IDs. Existing tags remain addressable. An ambiguous prefix returns an error.
 - `run` and `create` support `--pull=missing|always|never`. Missing named images are pulled by default. Full image IDs, explicit `sha256:` prefixes, and prefixes that resolve to local IDs use the local store.
@@ -35,6 +35,7 @@ This inventory describes the implementation on `codex/add_bocker`, including add
 
 - `build` builds and tags an image from a local Dockerfile and build context. Bocker pulls missing base images and supports named stages, `COPY --from`, basic `.dockerignore` patterns, and shell and JSON forms where applicable.
 - Supported instructions are `FROM`, `RUN`, `COPY`, `WORKDIR`, `ENV`, `CMD`, `ENTRYPOINT`, `SHELL`, `USER`, `EXPOSE`, and `LABEL`. Build steps use isolated networking by default and can explicitly use the host network.
+- Build output records Dockerfile steps in OCI history and associates the filesystem size with the single stored snapshot.
 
 ## Compose
 

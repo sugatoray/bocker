@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 
 use crate::{
     containers::{Create, make_spec, platform},
+    image_config::{add_env, command, instructions, timestamp},
     layers,
     reference::parse_tag,
     registry::{self, PullPolicy},
@@ -32,6 +33,7 @@ struct Stage {
     directory: tempfile::TempDir,
     config: Value,
     shell: Vec<String>,
+    history: Vec<Value>,
 }
 
 impl Stage {
@@ -60,6 +62,7 @@ fn stage(store: &Store, base: &str, previous: &BTreeMap<String, Stage>) -> Resul
             directory,
             config: base.config.clone(),
             shell: base.shell.clone(),
+            history: base.history.clone(),
         });
     }
     let config = if base.eq_ignore_ascii_case("scratch") {
@@ -74,10 +77,12 @@ fn stage(store: &Store, base: &str, previous: &BTreeMap<String, Stage>) -> Resul
         }
         image.config.clone()
     };
+    let history = config["history"].as_array().cloned().unwrap_or_default();
     Ok(Stage {
         directory,
         config,
         shell: vec!["/bin/sh".into(), "-c".into()],
+        history,
     })
 }
 
@@ -86,47 +91,6 @@ fn snapshot(root: &Path, temp: &Path) -> Result<tempfile::NamedTempFile> {
     archive.follow_symlinks(false);
     archive.append_dir_all(".", root)?;
     Ok(archive.into_inner()?)
-}
-
-fn instructions(source: &str) -> Result<Vec<(usize, String, String)>> {
-    let mut result = Vec::new();
-    let mut pending = String::new();
-    let mut start = 0;
-    for (number, line) in source.lines().enumerate() {
-        let line = line.trim();
-        if line.starts_with('#') || line.is_empty() {
-            continue;
-        }
-        if pending.is_empty() {
-            start = number + 1;
-        }
-        if let Some(part) = line.strip_suffix('\\') {
-            pending.push_str(part);
-            pending.push(' ');
-        } else {
-            pending.push_str(line);
-            let (instruction, arguments) = pending
-                .split_once(char::is_whitespace)
-                .with_context(|| format!("line {start}: instruction has no arguments"))?;
-            result.push((
-                start,
-                instruction.to_ascii_uppercase(),
-                arguments.trim().to_owned(),
-            ));
-            pending.clear();
-        }
-    }
-    ensure!(pending.is_empty(), "unfinished Dockerfile continuation");
-    Ok(result)
-}
-
-fn command(text: &str, shell: &[String]) -> Result<Vec<String>> {
-    if text.starts_with('[') {
-        return Ok(serde_json::from_str(text)?);
-    }
-    let mut argv = shell.to_vec();
-    argv.push(text.to_owned());
-    Ok(argv)
 }
 
 fn container_path(cwd: &str, path: &str) -> Result<PathBuf> {
@@ -262,26 +226,6 @@ fn copy(
     layers::apply(file.path(), &root)
 }
 
-fn add_env(config: &mut Value, assignments: &str) -> Result<()> {
-    let words = shell_words::split(assignments)?;
-    ensure!(!words.is_empty(), "ENV needs an assignment");
-    let env: Vec<String> = if !words[0].contains('=') {
-        ensure!(words.len() >= 2, "ENV needs a value");
-        vec![format!("{}={}", words[0], words[1..].join(" "))]
-    } else {
-        words
-    };
-    let mut values: Vec<String> = serde_json::from_value(config["Env"].clone()).unwrap_or_default();
-    for item in env {
-        let (name, _) = item.split_once('=').context("ENV requires KEY=VALUE")?;
-        ensure!(!name.is_empty(), "ENV variable name must be nonempty");
-        values.retain(|old| old.split_once('=').is_none_or(|(key, _)| key != name));
-        values.push(item);
-    }
-    config["Env"] = json!(values);
-    Ok(())
-}
-
 fn step(
     store: &Store,
     stage: &mut Stage,
@@ -405,6 +349,10 @@ pub fn build(store: &Store, options: &Build) -> Result<String> {
                 } else {
                     step(store, stage, &instruction, &args, &options.network)?;
                 }
+                stage.history.push(json!({
+                    "created": timestamp(),
+                    "created_by": format!("{instruction} {args}"),
+                }));
             }
             Ok(())
         };
@@ -415,11 +363,19 @@ pub fn build(store: &Store, options: &Build) -> Result<String> {
     let layer = snapshot(&final_stage.root(), final_stage.directory.path())?;
     final_stage.config["rootfs"] =
         json!({"type":"layers","diff_ids":[format!("sha256:{}", digest(layer.reopen()?)?)]});
-    final_stage
-        .config
-        .as_object_mut()
-        .context("image config must be an object")?
-        .remove("history");
+    // The builder publishes one flattened layer. Keep the step and base
+    // history, but tie bytes only to the actual snapshot that is stored.
+    final_stage.history.retain(Value::is_object);
+    for entry in &mut final_stage.history {
+        entry["empty_layer"] = json!(true);
+    }
+    let created = timestamp();
+    final_stage.history.push(json!({
+        "created": created,
+        "created_by": "Bocker filesystem snapshot",
+    }));
+    final_stage.config["created"] = json!(created);
+    final_stage.config["history"] = json!(final_stage.history);
     let config = serde_json::to_vec(&final_stage.config)?;
     store.install_image(Some(&tag), &config, &[layer.path().to_owned()])?;
     Ok(tag)

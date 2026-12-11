@@ -823,3 +823,344 @@ fn rejects_malformed_tag_paths_and_uses_local_aliases_for_builds() {
         b"new"
     );
 }
+
+fn rootfs_archive(path: &Path) {
+    let mut archive = tar::Builder::new(Vec::new());
+    entry(&mut archive, "app/program", b"imported program");
+    fs::write(path, archive.into_inner().unwrap()).unwrap();
+}
+
+#[test]
+fn import_changes_configure_default_process_and_preserve_docker_metadata() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("store");
+    let archive = temp.path().join("rootfs.tar");
+    rootfs_archive(&archive);
+    ok(
+        &home,
+        &[
+            "image",
+            "import",
+            "-c",
+            "WORKDIR /tmp/../app/nested",
+            "-c",
+            r#"ENV MODE="test fixtures" OVERWRITE=old"#,
+            "-c",
+            "ENV OVERWRITE new value",
+            "-c",
+            r#"ENTRYPOINT ["/app/program"]"#,
+            "-c",
+            r#"CMD ["--check", "some value"]"#,
+            "-c",
+            "USER 0",
+            "-c",
+            "LABEL legacy test value",
+            "-c",
+            r#"LABEL alpha="two words""#,
+            "-c",
+            "EXPOSE 80-81 53/udp",
+            "-c",
+            r#"VOLUME ["/data", "/cache"]"#,
+            "-c",
+            "STOPSIGNAL SIGINT",
+            "-c",
+            "HEALTHCHECK --interval=2.5s --retries=3 CMD /app/program --check",
+            "-c",
+            "ONBUILD RUN /app/program --prepare",
+            archive.to_str().unwrap(),
+            "local/imported",
+        ],
+    );
+    let image: Value =
+        serde_json::from_str(&ok(&home, &["image", "inspect", "local/imported"])).unwrap();
+    let config = &image["config"]["config"];
+    assert_eq!(config["WorkingDir"], "/app/nested");
+    assert_eq!(
+        config["Labels"],
+        json!({"legacy": "test value", "alpha": "two words"})
+    );
+    assert_eq!(
+        config["ExposedPorts"],
+        json!({"80/tcp": {}, "81/tcp": {}, "53/udp": {}})
+    );
+    assert_eq!(config["Volumes"], json!({"/data": {}, "/cache": {}}));
+    assert_eq!(config["StopSignal"], "SIGINT");
+    assert_eq!(
+        config["Healthcheck"],
+        json!({"Test": ["CMD-SHELL", "/app/program --check"], "Interval": 2500000000_u64, "Retries": 3})
+    );
+    assert_eq!(config["OnBuild"], json!(["RUN /app/program --prepare"]));
+    ok(
+        &home,
+        &[
+            "create",
+            "--pull=never",
+            "--name",
+            "from-config",
+            "local/imported",
+        ],
+    );
+    let spec: Value =
+        serde_json::from_slice(&fs::read(home.join("containers/from-config/config.json")).unwrap())
+            .unwrap();
+    assert_eq!(
+        spec["process"]["args"],
+        json!(["/app/program", "--check", "some value"])
+    );
+    assert_eq!(spec["process"]["cwd"], "/app/nested");
+    assert!(
+        home.join("containers/from-config/rootfs/app/nested")
+            .is_dir()
+    );
+    let env = spec["process"]["env"].as_array().unwrap();
+    assert!(env.contains(&json!("MODE=test fixtures")));
+    assert!(env.contains(&json!("OVERWRITE=new value")));
+    assert!(!env.contains(&json!("OVERWRITE=old")));
+}
+
+#[test]
+fn import_rejects_invalid_changes_without_replacing_a_reference() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("store");
+    let archive = temp.path().join("rootfs.tar");
+    rootfs_archive(&archive);
+    ok(
+        &home,
+        &["import", archive.to_str().unwrap(), "local/imported"],
+    );
+    let before = fs::read(home.join("images.json")).unwrap();
+    for change in [
+        "RUN echo this must never execute",
+        "COPY input /tmp",
+        "CMD [42]",
+        "ENV KEY",
+        "EXPOSE 65536",
+        "VOLUME []",
+        "STOPSIGNAL SIGUNKNOWN",
+        "HEALTHCHECK --retries=0 CMD /check",
+        "ONBUILD FROM scratch",
+        "WORKDIR",
+    ] {
+        let result = cli(
+            &home,
+            &[
+                "import",
+                "-c",
+                change,
+                archive.to_str().unwrap(),
+                "local/imported",
+            ],
+        );
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            !result.status.success() && error.contains("change"),
+            "{change}: {error}"
+        );
+        assert_eq!(fs::read(home.join("images.json")).unwrap(), before);
+    }
+}
+
+#[test]
+fn import_and_history_select_platform_metadata_and_reject_mismatches() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("store");
+    let archive = temp.path().join("rootfs.tar");
+    let saved = temp.path().join("saved.tar");
+    rootfs_archive(&archive);
+    ok(
+        &home,
+        &[
+            "import",
+            "--platform",
+            "linux/arm64/v8",
+            archive.to_str().unwrap(),
+            "local/arm",
+        ],
+    );
+    let image: Value =
+        serde_json::from_str(&ok(&home, &["image", "inspect", "local/arm"])).unwrap();
+    assert_eq!(image["config"]["os"], "linux");
+    assert_eq!(image["config"]["architecture"], "arm64");
+    assert_eq!(image["config"]["variant"], "v8");
+    let expected = ok(
+        &home,
+        &["history", "--human=false", "--format", "json", "local/arm"],
+    );
+    assert_eq!(
+        ok(
+            &home,
+            &[
+                "history",
+                "--platform",
+                "linux/aarch64",
+                "--human=false",
+                "--format",
+                "json",
+                "local/arm"
+            ]
+        ),
+        expected,
+    );
+    for platform in ["linux/arm64/v9", "linux/amd64", "linux//amd64"] {
+        let failure = cli(
+            &home,
+            &["image", "history", "--platform", platform, "local/arm"],
+        );
+        assert!(!failure.status.success(), "{platform}");
+        assert!(failure.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&failure.stderr).contains("platform"));
+    }
+    let invalid_os = cli(
+        &home,
+        &[
+            "import",
+            "--platform",
+            "windows/amd64",
+            archive.to_str().unwrap(),
+        ],
+    );
+    assert!(!invalid_os.status.success());
+    assert!(String::from_utf8_lossy(&invalid_os.stderr).contains("platform"));
+    ok(&home, &["save", "-o", saved.to_str().unwrap(), "local/arm"]);
+    let restored = temp.path().join("restored");
+    ok(&restored, &["load", "-i", saved.to_str().unwrap()]);
+    assert_eq!(
+        ok(&restored, &["image", "inspect", "local/arm"]),
+        ok(&home, &["image", "inspect", "local/arm"]),
+    );
+}
+
+#[test]
+fn history_formats_templates_table_headers_and_errors() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("store");
+    let archive = temp.path().join("image.tar");
+    let id = fixture_with_history(
+        &archive,
+        "config.json",
+        json!([
+            {"created_by": "FROM previous"},
+            {"created_by": "COPY program", "comment": "layer comment"},
+            {"created_by": "CMD /sample", "comment": "newest", "empty_layer": true}
+        ]),
+    );
+    ok(&home, &["load", "-i", archive.to_str().unwrap()]);
+    assert_eq!(
+        ok(
+            &home,
+            &[
+                "history",
+                "--no-trunc",
+                "--human=false",
+                "--format",
+                r#"{{if .Comment}}{{.ID}} {{.Comment | upper}} {{.Size}}{{else}}base{{end}}"#,
+                "example/tiny"
+            ]
+        ),
+        format!("{id} NEWEST 0\n<missing> LAYER COMMENT 8297\nbase\n"),
+    );
+    let table = ok(
+        &home,
+        &[
+            "image",
+            "history",
+            "--format",
+            r"table {{.ID}}\t{{.CreatedBy}}",
+            "example/tiny",
+        ],
+    );
+    let lines: Vec<_> = table.lines().collect();
+    assert_eq!(
+        lines[0].split_whitespace().collect::<Vec<_>>(),
+        ["IMAGE", "CREATED", "BY"]
+    );
+    assert!(lines[1].starts_with(&id[7..19]) && lines[1].ends_with("CMD /sample"));
+    assert!(lines[2].ends_with("COPY program"));
+
+    let rendered_json = ok(
+        &home,
+        &["history", "--format", "{{json .}}", "example/tiny"],
+    );
+    let builtin_json = ok(&home, &["history", "--format", "json", "example/tiny"]);
+    let parse = |value: String| -> Vec<Value> {
+        value
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    };
+    assert_eq!(parse(rendered_json), parse(builtin_json));
+    for format in ["{{unclosed", "{{.UnknownField}}"] {
+        let result = cli(&home, &["history", "--format", format, "example/tiny"]);
+        assert!(!result.status.success(), "{format}");
+        assert!(result.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("template"));
+    }
+}
+
+#[test]
+fn build_history_records_final_stage_steps_and_survives_save_and_load() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("store");
+    let context = temp.path().join("context");
+    let archive = temp.path().join("image.tar");
+    fs::create_dir(&context).unwrap();
+    fs::write(context.join("program"), "some bytes").unwrap();
+    fs::write(
+        context.join("Dockerfile"),
+        "FROM scratch AS seed\nENV DISCARDED=yes\nCOPY program /program\nFROM scratch\nCOPY --from=seed /program /program\nENV ACTIVE=yes\nCMD [\"/program\"]\n",
+    ).unwrap();
+    ok(
+        &home,
+        &["build", "-t", "local/build", context.to_str().unwrap()],
+    );
+    let data = ok(
+        &home,
+        &[
+            "history",
+            "--no-trunc",
+            "--human=false",
+            "--format",
+            "json",
+            "local/build",
+        ],
+    );
+    let rows: Vec<Value> = data
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let steps: Vec<_> = rows
+        .iter()
+        .map(|row| row["CreatedBy"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        steps,
+        [
+            "Bocker filesystem snapshot",
+            r#"CMD ["/program"]"#,
+            "ENV ACTIVE=yes",
+            "COPY --from=seed /program /program",
+        ]
+    );
+    assert_eq!(rows[0]["Size"], "10");
+    assert!(rows[1..].iter().all(|row| row["Size"] == "0"));
+    ok(
+        &home,
+        &["save", "-o", archive.to_str().unwrap(), "local/build"],
+    );
+    let restored = temp.path().join("restored");
+    ok(&restored, &["load", "-i", archive.to_str().unwrap()]);
+    assert_eq!(
+        ok(
+            &restored,
+            &[
+                "history",
+                "--no-trunc",
+                "--human=false",
+                "--format",
+                "json",
+                "local/build"
+            ]
+        ),
+        data,
+    );
+}

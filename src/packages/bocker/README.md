@@ -31,13 +31,20 @@ Image commands also accept a full SHA-256 image ID or a unique lowercase hex pre
 bocker import --message "Local snapshot" rootfs.tar my-image:local
 bocker run --rm --pull=never my-image:local /bin/sh -c 'echo ready'
 cat rootfs.tar.gz | bocker image import - my-image:stream
+bocker import -c 'ENV MODE=dev' -c 'CMD ["/app/start"]' rootfs.tar my-image:dev
+bocker import --platform linux/arm64/v8 https://example.org/rootfs.tar.gz my-image:arm
 bocker image history my-image:local
 bocker history --no-trunc --human=false --format json my-image:local
+bocker image history --platform linux/arm64 --format '{{.ID}} {{.CreatedBy}}' my-image:arm
 ```
 
-`import` accepts a local root filesystem tar, optionally compressed with gzip or Zstandard. Use `-` to read stdin. A successful import prints the full image ID. If you omit the tag, use the ID to refer to the image. Import creates a single layer for the host Linux architecture. Supply an explicit command when you run it. Remote URLs, `--change`, and `--platform` are outside this implementation. Use `load` for image archives made with `docker save`.
+`import` accepts a root filesystem tar from a file, stdin (`-`), or an HTTP(S) URL. It supports gzip and Zstandard compression. A successful import prints the full image ID. If you omit the tag, use that ID. Import creates one filesystem layer and defaults to the host Linux platform. `--platform OS/ARCH[/VARIANT]` can label a filesystem for export or inspection on another architecture. Running an imported image requires a compatible host. Use `load` for image archives made with `docker save`.
 
-`history` shows recorded entries newest first in a table or newline-delimited JSON. Use `--quiet` for IDs only and `--no-trunc` for the full ID and command text. `--human=false` displays timestamps and sizes in bytes. Missing fields and sizes without a known layer match appear blank. Images without recorded history produce no rows. History does not support Go templates or `--platform`.
+Repeat `--change` (`-c`) to set image config with `CMD`, `ENTRYPOINT`, `ENV`, `EXPOSE`, `HEALTHCHECK`, `LABEL`, `ONBUILD`, `STOPSIGNAL`, `USER`, `VOLUME`, or `WORKDIR`. Use an explicit command when the image has no default. Imported metadata is retained on save. The runtime currently requires a root-mapped user and uses explicit mounts and published ports. Health checks, custom stop signals, and inherited `ONBUILD` triggers are tracked separately.
+
+`history` shows recorded entries newest first in a table, as newline-delimited JSON, or through `--format '{{.Field}}'` or `--format 'table {{.Field}}'`. Fields include `ID`, `CreatedAt`, `CreatedBy`, `CreatedSince`, `Size`, and `Comment`. Templates support Docker helpers such as `json`, `upper`, `lower`, `title`, `split`, `join`, `pad`, and `truncate`. Use `--quiet` for IDs, `--no-trunc` for full IDs and commands, and `--human=false` for timestamps and sizes in bytes. `--platform` checks the selected image against its stored platform. Missing fields and sizes without a known layer match appear blank.
+
+Bocker-built images record Dockerfile steps. The builder stores one flattened filesystem layer, so its total size appears on the snapshot row. Step rows preserve the instructions and show zero bytes.
 
 ## Work with containers
 

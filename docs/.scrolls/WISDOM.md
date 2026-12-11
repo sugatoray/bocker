@@ -13,6 +13,7 @@ Specific bugs that have bitten this project before — avoid repeating them.
 - Joining the container network namespace from the OCI pre-start hook failed with `EPERM`. Reserve host listeners first, configure loopback inside the container namespace, and attach the relay once the init process's namespace handles are accessible.
 - A single read from stdin can return only part of a compression signature. Read up to four bytes before detecting gzip or Zstandard, then replay those bytes to the decoder.
 - A bare hex prefix can also be an image name. Check named references first and propagate ambiguous lookups before deciding whether to pull.
+- Youki expects the process working directory to exist. Prepare missing directories in the container root filesystem before starting, and leave image symlinks for the runtime to resolve inside the container.
 
 ## Ditches — bad patterns or decisions to avoid
 Bad patterns or decisions to never take, and why they were rejected.
@@ -25,4 +26,5 @@ Best practices worth reusing.
 - Always use Red/Green TDD while developing or fixing code.
 - Validate real container execution on a Linux host or VM that permits the required namespace mounts. The Cloud host can block those mounts even when image and CLI tests pass.
 - Keep original image config bytes when ingesting images. The image ID hashes the bytes, and serializing equivalent JSON can change that ID on a save/load round trip.
+- The builder emits one flattened layer. Record Dockerfile steps separately in OCI history and attribute stored bytes only to the snapshot row.
 - Keep `CHANGELOG.md` in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format with [SemVer](https://semver.org/) version numbers — start entries under `[Unreleased]` and cut a dated, versioned section only once there's an actual release/milestone.

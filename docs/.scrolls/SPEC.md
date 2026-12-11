@@ -12,7 +12,7 @@ Bocker imports Docker archives, pulls OCI images from public registries, builds 
 
 ## Filesystem import and image history
 
-`import` creates a runnable Linux image from a root filesystem tar supplied as a local file or on stdin. It can apply a tag and record a history message. `image history` reads recorded OCI history newest first and provides table, JSON, and quiet output. It handles images with incomplete history metadata.
+`import` creates a Linux image from a root filesystem tar supplied as a local file, on stdin, or over HTTP(S). It can apply a tag, record a history message, set a platform, and apply Dockerfile config changes. `image history` selects a stored platform and displays OCI entries newest first in table, JSON, quiet, or Go-template output. Builds record Dockerfile steps and identify the actual filesystem snapshot.
 
 ## Image references
 

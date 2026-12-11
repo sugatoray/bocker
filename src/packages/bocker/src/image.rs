@@ -1,19 +1,26 @@
 use std::{
     fs::{self, File},
-    io::{self, Read, Seek, Write},
+    io::{self, Read, Seek},
     path::{Path, PathBuf},
-    time::SystemTime,
+    time::{Duration, SystemTime},
 };
 
 use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, SecondsFormat, Utc};
-use clap::{Args, ValueEnum};
-use serde::Serialize;
+use clap::Args;
 use serde_json::{Value, json};
+use ureq::{
+    Agent,
+    tls::{RootCerts, TlsConfig},
+};
+use url::Url;
 
 use crate::{
-    containers::platform,
+    history_format::{HistoryFormat, HistoryRow},
+    image_config::{import_changes, timestamp},
+    image_platform::ImagePlatform,
     layers, reference,
+    registry::is_loopback,
     store::{Store, digest},
 };
 
@@ -22,7 +29,13 @@ pub struct Import {
     /// Record a comment in the image history
     #[arg(short, long)]
     message: Option<String>,
-    /// Root filesystem tar archive, or - for stdin
+    /// Apply a Dockerfile configuration instruction
+    #[arg(short = 'c', long = "change", value_name = "INSTRUCTION")]
+    changes: Vec<String>,
+    /// Set image platform as OS/ARCH[/VARIANT]
+    #[arg(long)]
+    platform: Option<String>,
+    /// Root filesystem tar archive, HTTP(S) URL, or - for stdin
     archive: PathBuf,
     /// Tag the resulting image as REPOSITORY[:TAG]
     reference: Option<String>,
@@ -34,10 +47,31 @@ pub fn import(store: &Store, options: Import) -> Result<String> {
         .as_deref()
         .map(reference::parse_tag)
         .transpose()?;
+    let image_config = import_changes(&options.changes)?;
+    let platform = options
+        .platform
+        .as_deref()
+        .map(ImagePlatform::parse)
+        .transpose()?
+        .unwrap_or_else(ImagePlatform::host);
+    ensure!(
+        platform.os == "linux",
+        "import platform {platform} is unsupported: expected Linux"
+    );
+    let url = options
+        .archive
+        .to_str()
+        .filter(|name| name.starts_with("http://") || name.starts_with("https://"));
+    let url = url
+        .map(Url::parse)
+        .transpose()
+        .context("invalid import URL")?;
     let staging = tempfile::tempdir_in(&store.root)?;
     let layer = staging.path().join("layer.tar");
     let source: Box<dyn Read> = if options.archive == Path::new("-") {
         Box::new(io::stdin().lock())
+    } else if let Some(url) = &url {
+        download(url)?
     } else {
         Box::new(
             File::open(&options.archive)
@@ -55,17 +89,43 @@ pub fn import(store: &Store, options: Import) -> Result<String> {
     })()
     .context("invalid root filesystem archive")?;
 
-    let created =
-        DateTime::<Utc>::from(SystemTime::now()).to_rfc3339_opts(SecondsFormat::Nanos, true);
-    let config = json!({
-        "os": "linux",
-        "architecture": platform(),
-        "created": created,
-        "config": {},
-        "rootfs": {"type": "layers", "diff_ids": [format!("sha256:{diff_id}")]},
-        "history": [{"created": created, "comment": options.message.as_deref().unwrap_or("Imported from -")}],
+    let created = timestamp();
+    let comment = options.message.unwrap_or_else(|| {
+        let source = url.as_ref().map_or("-", Url::as_str);
+        format!("Imported from {source}")
     });
+    let mut config = json!({
+        "os": platform.os,
+        "architecture": platform.architecture,
+        "created": created,
+        "config": image_config,
+        "rootfs": {"type": "layers", "diff_ids": [format!("sha256:{diff_id}")]},
+        "history": [{"created": created, "comment": comment}],
+    });
+    if let Some(variant) = platform.variant {
+        config["variant"] = json!(variant);
+    }
     store.install_image(tag.as_deref(), &serde_json::to_vec(&config)?, &[layer])
+}
+
+fn download(url: &Url) -> Result<Box<dyn Read>> {
+    let mut config = Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(20)))
+        .timeout_recv_body(Some(Duration::from_secs(900)))
+        .tls_config(
+            TlsConfig::builder()
+                .root_certs(RootCerts::PlatformVerifier)
+                .build(),
+        );
+    if is_loopback(url) {
+        config = config.proxy(None);
+    }
+    let agent: Agent = config.build().into();
+    let response = agent
+        .get(url.as_str())
+        .call()
+        .context("download root filesystem archive")?;
+    Ok(Box::new(response.into_body().into_reader()))
 }
 
 fn validate_tar(path: &Path) -> Result<()> {
@@ -102,12 +162,6 @@ fn validate_tar(path: &Path) -> Result<()> {
     }
 }
 
-#[derive(Clone, Copy, ValueEnum)]
-enum Format {
-    Table,
-    Json,
-}
-
 #[derive(Args)]
 pub struct History {
     image: String,
@@ -121,21 +175,12 @@ pub struct History {
     #[arg(short = 'H', long, default_value_t = true, default_missing_value = "true",
         num_args = 0..=1, require_equals = true, action = clap::ArgAction::Set)]
     human: bool,
-    /// Output as a table or newline-delimited JSON
-    #[arg(long, value_enum, default_value = "table")]
-    format: Format,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "PascalCase")]
-struct HistoryRow<'a> {
-    comment: &'a str,
-    created_at: String,
-    created_by: String,
-    created_since: String,
-    #[serde(rename = "ID")]
-    id: &'a str,
-    size: String,
+    /// Output as a table, newline-delimited JSON, or a Go template
+    #[arg(long, default_value = "table")]
+    format: String,
+    /// Select the stored image platform as OS/ARCH[/VARIANT]
+    #[arg(long)]
+    platform: Option<String>,
 }
 
 fn layer_size(path: &Path) -> Result<u64> {
@@ -209,9 +254,19 @@ fn age_text(seconds: i64) -> String {
 }
 
 pub fn history(store: &Store, options: History) -> Result<()> {
+    let format = HistoryFormat::parse(&options.format, options.quiet)?;
     let lock = store.lock()?;
     let index = store.index()?;
     let image = index.resolve(&options.image)?;
+    if let Some(requested) = &options.platform {
+        let requested = ImagePlatform::parse(requested)?;
+        let actual = ImagePlatform::from_config(&image.config)?;
+        ensure!(
+            actual.matches(&requested),
+            "image {} platform {actual} does not match {requested}",
+            options.image
+        );
+    }
     let history = image.config["history"]
         .as_array()
         .map_or(&[][..], Vec::as_slice);
@@ -277,30 +332,5 @@ pub fn history(store: &Store, options: History) -> Result<()> {
     }
     drop(lock);
 
-    let mut output = io::stdout().lock();
-    if options.quiet {
-        for row in rows {
-            writeln!(output, "{}", row.id)?;
-        }
-    } else {
-        match options.format {
-            Format::Json => {
-                for row in rows {
-                    serde_json::to_writer(&mut output, &row)?;
-                    writeln!(output)?;
-                }
-            }
-            Format::Table => {
-                writeln!(output, "IMAGE\tCREATED\tCREATED BY\tSIZE\tCOMMENT")?;
-                for row in rows {
-                    writeln!(
-                        output,
-                        "{}\t{}\t{}\t{}\t{}",
-                        row.id, row.created_since, row.created_by, row.size, row.comment
-                    )?;
-                }
-            }
-        }
-    }
-    Ok(())
+    format.write(io::stdout().lock(), rows)
 }

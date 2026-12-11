@@ -5,8 +5,7 @@ The *why* behind every entry in `GAP_ANALYSIS.md`: deliberate scope cut, genuine
 - **Platform packaging**. npm ships prebuilt Linux x86-64 binaries that use Linux namespaces and cgroups. macOS and Windows would need a managed Linux guest and platform-specific release validation.
 - **User mapping**. The runtime maps the caller's UID and GID to container root. Images that require other users need broader UID and GID mappings.
 - **Private registries**. The registry client handles anonymous Bearer challenges, but the CLI has no credential input or storage flow.
-- **Image import options**. Import builds a local single-layer image. URLs need an HTTP download path, `--change` needs image-config instruction parsing, and `--platform` needs explicit platform handling.
-- **Image history options**. History displays stored OCI entries. The CLI has no Go-template formatter or platform selection for local histories. The builder flattens its output into a single layer and does not yet record its Dockerfile steps.
+- **Imported runtime metadata**. Import preserves the Docker image config. Health checks, image-declared mounts, and custom stop signals require separate container lifecycle and resource handling.
 - **Dockerfile parity**. The builder uses the bundled OCI runtime and snapshots the resulting filesystem. It implements a defined instruction subset without a BuildKit cache.
 - **Compose parity**. Compose starts isolated containers with dependency ordering, bind mounts, named volumes, and TCP publishing. Service DNS needs a project networking layer.
 - **UDP publishing**. The port relay uses TCP listeners and bidirectional streams. UDP needs datagram forwarding and peer tracking.

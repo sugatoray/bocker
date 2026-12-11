@@ -9,3 +9,7 @@ Youki is statically linked with Alpine's libseccomp 2.6.2-r0 build (LGPL-2.1). T
 
 - [libseccomp 2.6.2 source and license](https://github.com/seccomp/libseccomp/tree/v2.6.2)
 - [Alpine libseccomp source packaging](https://gitlab.alpinelinux.org/alpine/aports/-/tree/3.22-stable/main/libseccomp)
+
+## Image history templates
+
+Bocker uses the Rust crates `gtmpl` and `gtmpl_value` to render Go templates. Both are distributed under the MIT license. [Packaged license](licenses/gtmpl-MIT)

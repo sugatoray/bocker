@@ -115,6 +115,29 @@ fn workspace_path(root: &Path, value: &str) -> Result<PathBuf> {
     Ok(target)
 }
 
+fn prepare_workdir(root: &Path, cwd: &str) -> Result<()> {
+    let path = Path::new(cwd).strip_prefix("/")?;
+    let Ok(relative) = layers::safe_relative(path) else {
+        // Leave existing paths with parent components to the container runtime.
+        return Ok(());
+    };
+    let mut target = root.to_owned();
+    for part in &relative {
+        target.push(part);
+        match fs::symlink_metadata(&target) {
+            Ok(entry) if entry.is_dir() => {}
+            // A symlink in an image may have a container-relative target. Let the
+            // runtime resolve it inside the root filesystem rather than following it here.
+            Ok(_) => return Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                fs::create_dir(&target).with_context(|| format!("prepare workdir {cwd}"))?;
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(())
+}
+
 fn environment(config: &Value, overrides: &[String]) -> Result<Vec<String>> {
     let defaults = [
         (
@@ -233,6 +256,7 @@ pub fn make_spec(
         cwd.starts_with('/'),
         "the container working directory must be absolute"
     );
+    prepare_workdir(root, cwd)?;
 
     let mut namespaces = vec![
         json!({"type": "pid"}),

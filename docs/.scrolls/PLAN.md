@@ -9,13 +9,13 @@ Use the [Docker CLI comparison](../docker-cli-parity.md) as the compatibility ba
 - [x] Add `save` and `image save` with stdout and file output.
 - [x] Add filesystem image import from files and stdin, and image history with table and JSON output.
 - [x] Normalize Docker image references and support short image IDs.
-- [ ] Expand import with remote URLs, `--change`, and `--platform`. Expand history with Go templates, platform selection, and recorded Dockerfile steps.
+- [x] Expand import with remote URLs, `--change`, and `--platform`. Expand history with Go templates, platform selection, and recorded Dockerfile steps.
 - [ ] Add image filters, formatting, batch removal, and pruning.
 - [ ] Add private registry login/logout and Docker credential helpers.
 - [ ] Add push, search, explicit platform selection, and manifest-list operations.
 - [ ] Add restart, kill, wait, pause/unpause, rename, top, stats, attach, log follow, batch operations, and container pruning.
 - [ ] Add copy, filesystem diff, export, commit, and checkpoint workflows.
-- [ ] Expand container configuration to support env files, users/groups, labels, health checks, restart policies, resource limits, and compatible runtime/security flags.
+- [ ] Expand container configuration to support env files, users/groups, labels, health checks, custom stop signals, restart policies, resource limits, and compatible runtime/security flags.
 
 ## Project workflows
 
