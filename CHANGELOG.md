@@ -1,0 +1,29 @@
+# Changelog
+
+All notable changes to this experiment are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- Created the Bocker experiment from `expt_template`.
+- Imported the Bocker 0.3.0 package under `src/packages/bocker/` with tests under `tests/packages/bocker/`.
+
+<!--
+## [0.1.0] - YYYY-MM-DD
+
+### Added
+- What was added, from a user's perspective.
+
+### Changed
+- What changed in existing behavior.
+
+### Fixed
+- What bug was fixed.
+
+### Removed
+- What was removed and why.
+-->

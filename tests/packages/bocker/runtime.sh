@@ -1,0 +1,45 @@
+#!/bin/sh
+# Use an exported Alpine image and an absolute path to the Bocker binary.
+set -eu
+bocker=${1:?Bocker binary path required}
+archive=${2:?Docker archive path required}
+temporary=$(mktemp -d)
+export BOCKER_HOME="$temporary/store"
+# Prove the bundled runtime can start even if neither Docker nor Podman is on PATH.
+run() { PATH=/no-external-engine "$bocker" "$@"; }
+cleanup() {
+    run stop --time 1 smoke >/dev/null 2>&1 || true
+    run rm smoke >/dev/null 2>&1 || true
+    rm -rf "$temporary"
+}
+trap cleanup EXIT
+run load -i "$archive"
+run images | grep -F alpine:3.22
+test "$(run run --rm alpine:3.22 sh -c 'test "$$" -eq 1 && printf "container PID is 1"')" = 'container PID is 1'
+set +e
+run run --rm alpine:3.22 sh -c 'exit 37'
+status=$?
+set -e
+test "$status" -eq 37
+if [ -t 0 ] && [ -t 1 ]; then
+    run run --rm -it alpine:3.22 sh -c 'test -t 0 && test -t 1'
+fi
+mkdir "$temporary/project"
+(
+    cd "$temporary/project"
+    printf 'written from Linux\n' | run workspace -- alpine:3.22 sh -c 'cat > output.txt'
+    test "$(cat output.txt)" = 'written from Linux'
+    run workspace --read-only -- alpine:3.22 sh -c 'if touch blocked 2>/dev/null; then exit 50; fi'
+)
+run run -d --name smoke -e SMOKE=yes alpine:3.22 sh -c 'echo ready; exec sleep 300'
+run ps | grep -F smoke
+test "$(run exec smoke sh -c 'printf "%s" "$SMOKE"')" = 'yes'
+run logs smoke | grep -Fx ready
+run stop --time 1 smoke
+run ps -a | grep -F stopped
+run start smoke
+run ps | grep -F smoke
+run stop --time 1 smoke
+run rm smoke
+run image rm alpine:3.22
+test "$(run images | wc -l)" -eq 1

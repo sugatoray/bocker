@@ -1,0 +1,613 @@
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+use anyhow::{Context, Result, bail, ensure};
+use clap::{Args, Subcommand};
+use fs2::FileExt;
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    builder::{self, Build},
+    containers::Create,
+    ports::Publish,
+    registry,
+    store::Store,
+};
+
+#[derive(Args)]
+pub struct Compose {
+    #[arg(short, long, global = true)]
+    file: Option<PathBuf>,
+    #[arg(short = 'p', long, global = true)]
+    project_name: Option<String>,
+    #[command(subcommand)]
+    command: Action,
+}
+
+#[derive(Subcommand)]
+enum Action {
+    /// Validate and print the project configuration
+    Config,
+    /// Build the project's buildable services
+    Build,
+    /// Pull the project's service images
+    Pull,
+    /// Create and start the services
+    Up {
+        #[arg(short, long)]
+        detach: bool,
+        #[arg(long)]
+        build: bool,
+        #[arg(long)]
+        force_recreate: bool,
+        services: Vec<String>,
+    },
+    /// Stop and remove the project's containers
+    Down {
+        #[arg(short = 'v', long)]
+        volumes: bool,
+    },
+    /// List the project's containers
+    Ps,
+    /// Display service output
+    Logs { services: Vec<String> },
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Project {
+    name: Option<String>,
+    version: Option<String>,
+    services: BTreeMap<String, Service>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    volumes: BTreeMap<String, Option<LocalVolume>>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct LocalVolume {}
+
+#[derive(Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+struct Service {
+    image: Option<String>,
+    build: Option<BuildSpec>,
+    command: Option<Arguments>,
+    entrypoint: Option<Arguments>,
+    working_dir: Option<String>,
+    environment: Environment,
+    ports: Vec<Port>,
+    volumes: Vec<String>,
+    depends_on: Dependencies,
+    container_name: Option<String>,
+    network_mode: Option<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+enum BuildSpec {
+    Context(PathBuf),
+    Options {
+        context: PathBuf,
+        dockerfile: Option<PathBuf>,
+    },
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+enum Arguments {
+    Words(Vec<String>),
+    String(String),
+}
+
+impl Arguments {
+    fn argv(&self) -> Result<Vec<String>> {
+        match self {
+            Self::Words(args) => Ok(args.clone()),
+            Self::String(text) => Ok(shell_words::split(text)?),
+        }
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+enum Environment {
+    Mapping(BTreeMap<String, serde_yaml_ng::Value>),
+    List(Vec<String>),
+}
+
+impl Default for Environment {
+    fn default() -> Self {
+        Self::Mapping(BTreeMap::new())
+    }
+}
+
+impl Environment {
+    fn vars(&self) -> Result<Vec<String>> {
+        let mut vars = Vec::new();
+        match self {
+            Self::List(entries) => {
+                for entry in entries {
+                    if entry.contains('=') {
+                        vars.push(entry.clone());
+                    } else if let Ok(value) = std::env::var(entry) {
+                        vars.push(format!("{entry}={value}"));
+                    }
+                }
+            }
+            Self::Mapping(entries) => {
+                for (key, value) in entries {
+                    let value = match value {
+                        serde_yaml_ng::Value::Null => match std::env::var(key) {
+                            Ok(value) => value,
+                            Err(_) => continue,
+                        },
+                        serde_yaml_ng::Value::String(value) => value.clone(),
+                        serde_yaml_ng::Value::Bool(value) => value.to_string(),
+                        serde_yaml_ng::Value::Number(value) => value.to_string(),
+                        _ => bail!("invalid Compose environment value for {key}"),
+                    };
+                    vars.push(format!("{key}={value}"));
+                }
+            }
+        }
+        Ok(vars)
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+enum Port {
+    Short(String),
+    Number(u16),
+}
+
+impl Port {
+    fn publish(&self) -> Result<Publish> {
+        let text = match self {
+            Self::Short(text) => text.clone(),
+            Self::Number(port) => port.to_string(),
+        };
+        text.parse()
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+enum Dependencies {
+    Names(Vec<String>),
+    Options(BTreeMap<String, Dependency>),
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Dependency {
+    condition: String,
+}
+
+impl Default for Dependencies {
+    fn default() -> Self {
+        Self::Names(Vec::new())
+    }
+}
+
+impl Dependencies {
+    fn names(&self) -> Result<Vec<&str>> {
+        match self {
+            Self::Names(names) => Ok(names.iter().map(String::as_str).collect()),
+            Self::Options(options) => {
+                for (name, options) in options {
+                    ensure!(
+                        options.condition == "service_started",
+                        "unsupported dependency condition for {name}: {}",
+                        options.condition
+                    );
+                }
+                Ok(options.keys().map(String::as_str).collect())
+            }
+        }
+    }
+}
+
+fn visit<'a>(
+    services: &'a BTreeMap<String, Service>,
+    name: &'a str,
+    visiting: &mut BTreeSet<&'a str>,
+    visited: &mut BTreeSet<&'a str>,
+    order: &mut Vec<&'a str>,
+) -> Result<()> {
+    if visited.contains(name) {
+        return Ok(());
+    }
+    ensure!(visiting.insert(name), "Compose dependency cycle at {name}");
+    let service = services
+        .get(name)
+        .with_context(|| format!("unknown service {name}"))?;
+    for dependency in service.depends_on.names()? {
+        visit(services, dependency, visiting, visited, order)?;
+    }
+    visiting.remove(name);
+    visited.insert(name);
+    order.push(name);
+    Ok(())
+}
+
+fn order<'a>(project: &'a Project, selected: &'a [String]) -> Result<Vec<&'a str>> {
+    let mut visiting = BTreeSet::new();
+    let mut visited = BTreeSet::new();
+    let mut order = Vec::new();
+    let roots: Vec<_> = if selected.is_empty() {
+        project.services.keys().collect()
+    } else {
+        selected.iter().collect()
+    };
+    for name in roots {
+        visit(
+            &project.services,
+            name,
+            &mut visiting,
+            &mut visited,
+            &mut order,
+        )?;
+    }
+    Ok(order)
+}
+
+impl Service {
+    fn image(&self, project: &str, name: &str) -> String {
+        self.image
+            .clone()
+            .unwrap_or_else(|| format!("{project}-{name}:latest"))
+    }
+
+    fn name(&self, project: &str, name: &str) -> String {
+        self.container_name
+            .clone()
+            .unwrap_or_else(|| format!("{project}-{name}-1"))
+    }
+
+    fn build(&self, store: &Store, directory: &Path, project: &str, name: &str) -> Result<()> {
+        if let Some(spec) = &self.build {
+            let (context, dockerfile) = match spec {
+                BuildSpec::Context(context) => (directory.join(context), None),
+                BuildSpec::Options {
+                    context,
+                    dockerfile,
+                } => {
+                    let context = directory.join(context);
+                    let file = dockerfile.as_ref().map(|file| context.join(file));
+                    (context, file)
+                }
+            };
+            let image = builder::build(
+                store,
+                &Build {
+                    tag: self.image(project, name),
+                    file: dockerfile,
+                    network: "none".into(),
+                    context,
+                },
+            )?;
+            println!("Built {image}");
+        }
+        Ok(())
+    }
+
+    fn create(
+        &self,
+        project: &str,
+        name: &str,
+        directory: &Path,
+        volumes: &Path,
+    ) -> Result<Create> {
+        let mut command = self
+            .command
+            .as_ref()
+            .map(Arguments::argv)
+            .transpose()?
+            .unwrap_or_default();
+        let entry = self.entrypoint.as_ref().map(Arguments::argv).transpose()?;
+        let entrypoint = entry.map(|mut entry| {
+            if entry.is_empty() {
+                return String::new();
+            }
+            let first = entry.remove(0);
+            entry.append(&mut command);
+            command = entry;
+            first
+        });
+        let mut mounts = Vec::with_capacity(self.volumes.len());
+        for mount in &self.volumes {
+            let (source, target) = volume_mapping(mount)?;
+            let source = if bind_source(source) {
+                directory.join(source)
+            } else {
+                let source = volumes.join(source);
+                fs::create_dir_all(&source)?;
+                source
+            };
+            mounts.push(format!("{}:{target}", source.display()));
+        }
+        let network = self.network_mode.as_deref().unwrap_or("none");
+        ensure!(
+            matches!(network, "none" | "host"),
+            "unsupported network_mode {network}"
+        );
+        Ok(Create {
+            name: Some(self.name(project, name)),
+            env: self.environment.vars()?,
+            workdir: self.working_dir.clone(),
+            entrypoint,
+            network: network.into(),
+            publish: self
+                .ports
+                .iter()
+                .map(Port::publish)
+                .collect::<Result<_>>()?,
+            mounts,
+            project: Some(project.to_owned()),
+            image: self.image(project, name),
+            command,
+            ..Default::default()
+        })
+    }
+}
+
+fn volume_mapping(mount: &str) -> Result<(&str, &str)> {
+    mount
+        .split_once(':')
+        .context("Compose volume must specify a source and a destination")
+}
+
+fn bind_source(source: &str) -> bool {
+    source.starts_with('.') || source.starts_with('/')
+}
+
+fn load_project(file: Option<&Path>, name: Option<&str>) -> Result<(PathBuf, Project, String)> {
+    let file = match file {
+        Some(file) => file.to_owned(),
+        None => [
+            "compose.yaml",
+            "compose.yml",
+            "docker-compose.yaml",
+            "docker-compose.yml",
+        ]
+        .iter()
+        .map(PathBuf::from)
+        .find(|path| path.is_file())
+        .context("no Compose file found")?,
+    };
+    let file = file
+        .canonicalize()
+        .with_context(|| format!("open {}", file.display()))?;
+    let directory = file
+        .parent()
+        .context("Compose file has no directory")?
+        .to_owned();
+    let project: Project = serde_yaml_ng::from_reader(fs::File::open(file)?)?;
+    ensure!(
+        !project.services.is_empty(),
+        "Compose requires at least one service"
+    );
+    for volume in project.volumes.keys() {
+        ensure!(
+            volume
+                .as_bytes()
+                .first()
+                .is_some_and(u8::is_ascii_alphanumeric)
+                && volume
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || b"_.-".contains(&byte)),
+            "invalid Compose volume name {volume:?}"
+        );
+    }
+    for (name, service) in &project.services {
+        ensure!(
+            service.image.is_some() || service.build.is_some(),
+            "service {name} needs image or build"
+        );
+        for mount in &service.volumes {
+            let (source, _) = volume_mapping(mount)?;
+            ensure!(
+                bind_source(source) || project.volumes.contains_key(source),
+                "service {name} refers to undefined volume {source:?}"
+            );
+        }
+        for port in &service.ports {
+            port.publish()
+                .with_context(|| format!("invalid port in service {name}"))?;
+        }
+    }
+    let name = name
+        .map(str::to_owned)
+        .or_else(|| project.name.clone())
+        .unwrap_or_else(|| {
+            directory
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_ascii_lowercase()
+                .chars()
+                .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '-' || *ch == '_')
+                .collect()
+        });
+    ensure!(
+        !name.is_empty()
+            && name.as_bytes()[0].is_ascii_alphanumeric()
+            && name.bytes().all(|byte| byte.is_ascii_lowercase()
+                || byte.is_ascii_digit()
+                || b"_-".contains(&byte)),
+        "invalid Compose project name {name:?}"
+    );
+    order(&project, &[])?;
+    Ok((directory, project, name))
+}
+
+pub fn run(store: &Store, options: Compose) -> Result<()> {
+    let (directory, project, name) =
+        load_project(options.file.as_deref(), options.project_name.as_deref())?;
+    let volumes_root = store.root.join("volumes").join(&name);
+    let _project_lock = if matches!(&options.command, Action::Up { .. } | Action::Down { .. }) {
+        let directory = store.root.join("compose");
+        fs::create_dir_all(&directory)?;
+        let file = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(directory.join(&name))?;
+        FileExt::lock_exclusive(&file)?;
+        Some(file)
+    } else {
+        None
+    };
+    match options.command {
+        Action::Config => print!("{}", serde_yaml_ng::to_string(&project)?),
+        Action::Build => {
+            for service in order(&project, &[])? {
+                project.services[service].build(store, &directory, &name, service)?;
+            }
+        }
+        Action::Pull => {
+            for (service, config) in &project.services {
+                if let Some(image) = &config.image {
+                    println!("{service}: Pulled {}", registry::pull(store, image, false)?);
+                }
+            }
+        }
+        Action::Up {
+            detach,
+            build,
+            force_recreate,
+            services,
+        } => {
+            ensure!(
+                detach,
+                "use compose up -d to start services in the background"
+            );
+            let existing: BTreeSet<_> = store
+                .project_containers(&name)?
+                .into_iter()
+                .map(|c| c.name)
+                .collect();
+            let mut created = Vec::new();
+            let start = (|| -> Result<()> {
+                for service in order(&project, &services)? {
+                    let config = &project.services[service];
+                    let options = config.create(&name, service, &directory, &volumes_root)?;
+                    let container = options
+                        .name
+                        .as_deref()
+                        .expect("Compose sets a container name");
+                    if existing.contains(container) {
+                        let details = store.inspect(container)?;
+                        if force_recreate || build {
+                            store.stop(container, Duration::from_secs(1))?;
+                            store.remove(container)?;
+                        } else {
+                            if details["state"]["status"] != "running" {
+                                ensure!(
+                                    store.start(container, true, false)?.success(),
+                                    "could not start {container}; see compose logs"
+                                );
+                            }
+                            println!("{container}");
+                            continue;
+                        }
+                    }
+                    if config.build.is_some()
+                        && (build || store.index()?.resolve(&options.image).is_err())
+                    {
+                        config.build(store, &directory, &name, service)?;
+                    }
+                    if store.index()?.resolve(&options.image).is_err() {
+                        registry::pull(store, &options.image, false)?;
+                    }
+                    let container = store.create(&options, None)?;
+                    created.push(container.clone());
+                    ensure!(
+                        store.start(&container, true, false)?.success(),
+                        "could not start {container}; see compose logs"
+                    );
+                    println!("{container}");
+                }
+                Ok(())
+            })();
+            if start.is_err() {
+                for container in created.iter().rev() {
+                    let _ = store.stop(container, Duration::from_secs(1));
+                    if let Err(error) = store.remove(container) {
+                        eprintln!("bocker: could not roll back {container}: {error:#}");
+                    }
+                }
+            }
+            start?;
+        }
+        Action::Down { volumes } => {
+            let existing: BTreeSet<_> = store
+                .project_containers(&name)?
+                .into_iter()
+                .map(|c| c.name)
+                .collect();
+            let known = order(&project, &[])?
+                .iter()
+                .rev()
+                .map(|service| project.services[*service].name(&name, service))
+                .collect::<Vec<_>>();
+            for container in known
+                .iter()
+                .filter(|container| existing.contains(*container))
+                .chain(
+                    existing
+                        .iter()
+                        .filter(|container| !known.contains(container)),
+                )
+            {
+                store.stop(container, Duration::from_secs(1))?;
+                store.remove(container)?;
+            }
+            if volumes && volumes_root.is_dir() {
+                fs::remove_dir_all(&volumes_root)?;
+            }
+        }
+        Action::Ps => {
+            println!("NAME\tIMAGE\tSTATUS");
+            for record in store.project_containers(&name)? {
+                let details = store.inspect(&record.name)?;
+                println!(
+                    "{}\t{}\t{}",
+                    record.name,
+                    record.image,
+                    details["state"]["status"].as_str().unwrap_or("unknown")
+                );
+            }
+        }
+        Action::Logs { services } => {
+            let existing: BTreeSet<_> = store
+                .project_containers(&name)?
+                .into_iter()
+                .map(|c| c.name)
+                .collect();
+            let selected = if services.is_empty() {
+                project.services.keys().cloned().collect()
+            } else {
+                services
+            };
+            for service in selected {
+                let config = project
+                    .services
+                    .get(&service)
+                    .with_context(|| format!("unknown service {service}"))?;
+                let container = config.name(&name, &service);
+                if existing.contains(&container) {
+                    println!("==> {service} <==");
+                    store.logs(&container)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}

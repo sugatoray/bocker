@@ -1,0 +1,17 @@
+# SPEC.md — Feature Spec
+
+What expt_create_bocker does, feature by feature. Add a section per feature when it ships — describe *what* it does and *why* it matters to a user, not the implementation detail (that belongs in code comments or `WISDOM.md`).
+
+## Changelog convention
+
+`CHANGELOG.md` tracks notable changes to this experiment, in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format with [Semantic Versioning](https://semver.org/) version numbers. It starts with an `[Unreleased]` section; add a dated, versioned section (`## [x.y.z] - YYYY-MM-DD`) once the experiment cuts an actual release/milestone worth naming.
+
+## Bocker 0.3.0
+
+Bocker imports Docker archives, pulls OCI images from public registries, builds images from supported Dockerfiles, and manages rootless Linux containers. It also handles supported Compose projects and publishes TCP ports. The npm package is `@sugatoray-ai/bocker` and installs the `bocker` command.
+
+<!--
+## <Feature name>
+What it does, from a user's perspective. A pointer to where it lives in the code
+(`path/to/file.ext:line`) if that saves the next reader time.
+-->

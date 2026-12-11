@@ -1,0 +1,53 @@
+--- a/crates/libcontainer/src/container/builder_impl.rs
++++ b/crates/libcontainer/src/container/builder_impl.rs
+@@ -115,7 +115,7 @@
+ 
+         let cgroup_config = libcgroups::common::CgroupConfig {
+             cgroup_path: final_cgroups_path,
+-            systemd_cgroup: self.use_systemd || self.user_ns_config.is_some(),
++            systemd_cgroup: self.use_systemd,
+             container_name: self.container_id.to_owned(),
+         };
+         let process = self
+@@ -232,7 +232,7 @@
+         let cmanager =
+             libcgroups::common::create_cgroup_manager(libcgroups::common::CgroupConfig {
+                 cgroup_path: self.cgroup_path.clone(),
+-                systemd_cgroup: self.use_systemd || self.user_ns_config.is_some(),
++                systemd_cgroup: self.use_systemd,
+                 container_name: self.container_id.to_string(),
+             })?;
+ 
+--- a/crates/libcontainer/src/container/init_builder.rs
++++ b/crates/libcontainer/src/container/init_builder.rs
+@@ -106,7 +106,7 @@
+         };
+ 
+         let user_ns_config = UserNamespaceConfig::new(&spec)?;
+-        let systemd_cgroup = self.use_systemd || user_ns_config.is_some();
++        let systemd_cgroup = self.use_systemd;
+ 
+         let config =
+             YoukiConfig::from_spec_with_cgroup_manager(&spec, container.id(), systemd_cgroup)?;
+--- a/crates/libcontainer/src/container/tenant_builder.rs
++++ b/crates/libcontainer/src/container/tenant_builder.rs
+@@ -31,7 +31,7 @@
+ use crate::validator::Validator;
+ use crate::{tty, utils};
+ 
+-const NAMESPACE_TYPES: &[&str] = &["ipc", "uts", "net", "pid", "mnt", "cgroup", "time"];
++const NAMESPACE_TYPES: &[&str] = &["user", "ipc", "uts", "net", "pid", "mnt", "cgroup", "time"];
+ const TENANT_NOTIFY: &str = "tenant-notify-";
+ const TENANT_TTY: &str = "tenant-tty-";
+ 
+@@ -468,6 +468,10 @@
+             linux_builder = linux_builder.cgroups_path(cgroup_path.clone());
+         }
+ 
++        if let Some(seccomp) = spec_linux.seccomp() {
++            linux_builder = linux_builder.seccomp(seccomp.clone());
++        }
++
+         if let Some(personality) = spec_linux.personality() {
+             linux_builder = linux_builder.personality(personality.clone());
+         }

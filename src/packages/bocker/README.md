@@ -1,0 +1,117 @@
+# Bocker
+
+Bocker pulls, builds, and runs Linux container images without a Docker or Podman installation. It also imports local Docker image archives. The npm tarball bundles the Rust CLI and OCI runtime. Installation needs no compiler, runtime download, or system service.
+
+## Linux x86-64 release
+
+Use Node.js 22 or newer on a Linux x86-64 host where regular users can create user namespaces and mount the filesystems needed for rootless containers. The host needs cgroup v2. Run Bocker from a normal user account.
+
+The npm package name is `@sugatoray-ai/bocker`, and the installed command is `bocker`. Install the current build from the release tarball.
+
+```sh
+npm install --global ./sugatoray-ai-bocker-0.3.0.tgz
+bocker load -i image.tar
+bocker images
+bocker run --rm my-image:tag
+```
+
+`load` accepts a `docker save` tar archive or a gzip-compressed copy. Omit `-i` to read an archive from stdin. The archive must contain a Linux image matching the host architecture to run it.
+
+## Work with containers
+
+```sh
+bocker run -d --name worker my-image:tag sleep 300
+bocker ps
+bocker exec worker ls
+bocker logs worker
+bocker stop worker
+bocker start worker
+bocker inspect worker
+bocker stop worker
+bocker rm worker
+bocker image rm my-image:tag
+```
+
+`create` prepares an instance for a later `start`. Each instance has its own writable root filesystem. Stopping the instance preserves its changes. `run -i` forwards input, `run -it` allocates an interactive terminal, and `run --rm` removes the instance after it exits. Detached stdout and stderr are available from `logs`. `stop --time 1` sets a one-second grace period before sending SIGKILL.
+
+## Pull and build images
+
+```sh
+bocker pull alpine:3.22
+bocker pull ghcr.io/owner/image:tag
+bocker build -t my-app:local .
+bocker build -f Dockerfile.dev -t my-app:dev .
+```
+
+Pulls support public OCI and Docker V2 registries, including anonymous Bearer token challenges, Linux platform selection, and SHA-256 digest verification. To test a plain HTTP registry on loopback, pass `--insecure-registry` to `pull`.
+
+The builder supports `FROM`, `RUN`, `COPY`, `WORKDIR`, `ENV`, `CMD`, `ENTRYPOINT`, `SHELL`, `USER`, `EXPOSE`, and `LABEL`. It supports named stages, `COPY --from`, shell and JSON forms where applicable, and basic `.dockerignore` patterns. Bocker pulls missing base images. `RUN` uses the bundled OCI runtime. It defaults to an isolated network. Use `--network host` when a build step needs the host network.
+
+## Publish a TCP port
+
+```sh
+bocker run -d --name web -p 8080:80 my-app:local
+bocker port web
+bocker port web 80
+```
+
+`-p 8080:80` listens on host loopback and forwards to TCP port 80 in the container. Use `-p 0:80` to assign a free host port, or `-p 0.0.0.0:8080:80` to listen on all IPv4 interfaces. The relay closes when the container exits. Published containers need a Linux kernel with pidfd namespace support.
+
+## Run a Compose project
+
+```yaml
+services:
+  web:
+    build: .
+    ports: ["8080:80"]
+    environment:
+      MODE: development
+```
+
+```sh
+bocker compose config
+bocker compose up -d --build
+bocker compose ps
+bocker compose logs web
+bocker compose down
+```
+
+Use `-f` to select a Compose file and `-p` to select a project name. Bocker supports image and build services, container commands, environment variables, directory bind mounts, local named volumes, startup dependencies, and TCP ports. `compose up -d --force-recreate` applies edited service settings to existing containers. `compose down` keeps named volume data. Add `--volumes` to remove it.
+
+## Develop in a local project
+
+From a project directory, run a shell or a build command from an already loaded image:
+
+```sh
+bocker workspace -- node:22 sh
+bocker workspace -- node:22 npm test
+bocker workspace --read-only -- node:22 ls
+```
+
+The current directory is mounted at `/workspace`, and edits persist to the host. `--workdir /app` changes the mount point. `--keep` retains the container when it exits. A terminal is allocated when stdin and stdout are terminals. Use `--no-tty` to disable allocation. The mount exposes that directory to the image. Use images you trust.
+
+Bocker keeps its data under `$XDG_DATA_HOME/bocker` or `~/.local/share/bocker`. Set `BOCKER_HOME` to use another private directory.
+
+If you used Crateport, Bocker can use your existing data in place. It honors `CRATEPORT_HOME` when `BOCKER_HOME` is unset, or uses the old default directory if the new one does not exist.
+
+## Compatibility
+
+Containers without an explicit network option use an isolated network namespace and have no outbound network. `--network host` opts into sharing the host's network. The runtime maps the calling user to root inside the container. Images requiring a different container user need broader UID/GID mapping support.
+
+This release supports a subset of Dockerfile and Compose syntax. BuildKit caching, Compose service DNS, UDP publishing, and a macOS or Windows VM backend are outside this release. npm enforces the Linux x86-64 package target.
+
+## Build and test
+
+A packager needs stable Rust with the `x86_64-unknown-linux-musl` target, a musl C compiler, and the shell tools used by the release script. The release script checks upstream source and library digests. See [native dependencies](THIRD_PARTY.md).
+
+Run these commands from `src/packages/bocker/` in the repository.
+
+```sh
+cargo test --locked
+scripts/build-linux-x64.sh
+sh ../../../tests/packages/bocker/runtime.sh "$PWD/native/linux-x64/bocker" /path/to/alpine-save.tar
+sh ../../../tests/packages/bocker/workflows.sh "$PWD/native/linux-x64/bocker" /path/to/alpine-save.tar
+npm pack
+```
+
+Export an `alpine:3.22` image to create the runtime test fixture. The runtime test removes Docker, Podman, and other external tools from Bocker's PATH before running the acceptance workflow.

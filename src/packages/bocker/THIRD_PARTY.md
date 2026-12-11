@@ -1,0 +1,11 @@
+# Native runtime components
+
+The release includes Youki 0.8.0, a Rust implementation of the OCI runtime specification, under Apache-2.0. Its license is packaged with the binary. Bocker's patch lets Youki honor the selected cgroup manager when it configures a user namespace, so rootless execution can use its existing cgroup v2 permission fallback when no limits are requested. It also joins the user namespace before entering the other namespaces for `exec` and carries over the container seccomp configuration. The build script checks the upstream archive digest and applies the packaged patch.
+
+- [Youki 0.8.0 source](https://github.com/youki-dev/youki/tree/v0.8.0)
+- [Youki patch](scripts/youki-rootless.patch)
+
+Youki is statically linked with Alpine's libseccomp 2.6.2-r0 build (LGPL-2.1). To rebuild with a modified library, put its musl x86-64 archive in `usr/lib/libseccomp.a` and its pkg-config metadata in `usr/lib/pkgconfig/libseccomp.pc` under a sysroot, then set `BOCKER_LIBSECCOMP_SYSROOT` to that absolute path before running the release build script.
+
+- [libseccomp 2.6.2 source and license](https://github.com/seccomp/libseccomp/tree/v2.6.2)
+- [Alpine libseccomp source packaging](https://gitlab.alpinelinux.org/alpine/aports/-/tree/3.22-stable/main/libseccomp)

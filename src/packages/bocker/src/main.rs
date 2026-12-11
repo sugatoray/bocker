@@ -1,0 +1,308 @@
+mod builder;
+mod compose;
+mod containers;
+mod layers;
+mod ports;
+mod registry;
+mod store;
+
+use std::{
+    fs::File, io::IsTerminal, os::unix::process::ExitStatusExt, path::PathBuf, process::ExitStatus,
+};
+
+use anyhow::{Context, Result, ensure};
+use clap::{Parser, Subcommand};
+use containers::{Create, Workspace};
+use store::Store;
+
+#[derive(Parser)]
+#[command(version, about = "Build and run Linux container images with Bocker")]
+struct Cli {
+    #[command(subcommand)]
+    command: Action,
+}
+
+#[derive(Subcommand)]
+enum Action {
+    /// Pull a compatible image from an OCI registry
+    Pull {
+        #[arg(long)]
+        insecure_registry: bool,
+        image: String,
+    },
+    /// Build an image from a Dockerfile and a local context
+    Build(builder::Build),
+    /// Manage a Compose project
+    Compose(compose::Compose),
+    /// Show the published TCP ports for a running container
+    Port { name: String, port: Option<String> },
+    #[command(hide = true)]
+    InternalLoopback,
+    #[command(hide = true)]
+    InternalPortProxy { bundle: PathBuf },
+    /// Import a docker save archive from a file or stdin
+    Load {
+        #[arg(short, long)]
+        input: Option<PathBuf>,
+    },
+    /// List imported images
+    Images,
+    /// Inspect and remove imported images
+    Image {
+        #[command(subcommand)]
+        command: ImageAction,
+    },
+    /// Create a container without starting it
+    Create(Create),
+    /// Create and start a container
+    Run {
+        #[arg(long, conflicts_with = "detach")]
+        rm: bool,
+        #[arg(short, long)]
+        detach: bool,
+        #[arg(short, long)]
+        interactive: bool,
+        #[command(flatten)]
+        create: Create,
+    },
+    /// Run with the current directory mounted at /workspace
+    Workspace {
+        #[arg(long)]
+        read_only: bool,
+        #[arg(long)]
+        keep: bool,
+        #[arg(long, conflicts_with = "tty")]
+        no_tty: bool,
+        #[command(flatten)]
+        create: Create,
+    },
+    /// Start an existing container
+    Start {
+        #[arg(short, long)]
+        attach: bool,
+        #[arg(short, long, requires = "attach")]
+        interactive: bool,
+        name: String,
+    },
+    /// Send SIGTERM, then SIGKILL if necessary
+    Stop {
+        #[arg(short, long, default_value_t = 10)]
+        time: u64,
+        name: String,
+    },
+    /// List containers
+    Ps {
+        #[arg(short, long)]
+        all: bool,
+    },
+    /// Show the container configuration and state
+    Inspect { name: String },
+    /// Execute a command in a running container
+    Exec {
+        #[arg(short, long)]
+        interactive: bool,
+        #[arg(short, long)]
+        tty: bool,
+        name: String,
+        #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
+        command: Vec<String>,
+    },
+    /// Read stdout and stderr captured from a detached container
+    Logs { name: String },
+    /// Remove a stopped or never-started container
+    Rm { name: String },
+}
+
+#[derive(Subcommand)]
+enum ImageAction {
+    #[command(alias = "list")]
+    Ls,
+    Inspect {
+        image: String,
+    },
+    Rm {
+        image: String,
+    },
+}
+
+fn images(store: &Store) -> Result<()> {
+    let index = store.index()?;
+    println!("REFERENCE\tIMAGE ID");
+    for (tag, id) in &index.tags {
+        println!("{tag}\t{id}");
+    }
+    for id in index
+        .images
+        .keys()
+        .filter(|id| !index.tags.values().any(|value| value == *id))
+    {
+        println!("<none>\t{id}");
+    }
+    Ok(())
+}
+
+fn print_json(value: &impl serde::Serialize) -> Result<()> {
+    println!("{}", serde_json::to_string_pretty(value)?);
+    Ok(())
+}
+
+fn status_code(status: ExitStatus) -> i32 {
+    status
+        .code()
+        .unwrap_or_else(|| 128 + status.signal().unwrap_or_default())
+}
+
+fn create_and_run(
+    store: &Store,
+    create: Create,
+    workspace: Option<Workspace>,
+    detach: bool,
+    interactive: bool,
+    rm: bool,
+) -> Result<i32> {
+    ensure!(
+        !(detach && create.tty),
+        "TTY allocation is supported only for attached containers"
+    );
+    let name = store.create(&create, workspace)?;
+    let result = store.start(&name, detach, interactive);
+    if rm {
+        store.remove(&name).context("remove temporary container")?;
+    }
+    let status = result?;
+    if detach && status.success() {
+        println!("{name}");
+    }
+    Ok(status_code(status))
+}
+
+fn run(action: Action) -> Result<i32> {
+    match &action {
+        Action::InternalLoopback => return ports::loopback_up().map(|()| 0),
+        Action::InternalPortProxy { bundle } => return ports::proxy(bundle).map(|()| 0),
+        _ => {}
+    }
+    let store = Store::open()?;
+    match action {
+        Action::InternalLoopback | Action::InternalPortProxy { .. } => unreachable!(),
+        Action::Pull {
+            insecure_registry,
+            image,
+        } => println!(
+            "Pulled {}",
+            registry::pull(&store, &image, insecure_registry)?
+        ),
+        Action::Build(options) => println!("Built {}", builder::build(&store, &options)?),
+        Action::Compose(options) => compose::run(&store, options)?,
+        Action::Port { name, port } => {
+            let bindings = store.published_ports(&name)?;
+            if let Some(port) = port {
+                let target: u16 = port
+                    .strip_suffix("/tcp")
+                    .unwrap_or(&port)
+                    .parse()
+                    .context("invalid container TCP port")?;
+                ensure!(
+                    bindings.iter().any(|binding| binding.target == target),
+                    "container {name} does not publish TCP port {target}"
+                );
+                for binding in bindings
+                    .into_iter()
+                    .filter(|binding| binding.target == target)
+                {
+                    println!("{}", binding.address);
+                }
+            } else {
+                for binding in bindings {
+                    println!("{}/tcp -> {}", binding.target, binding.address);
+                }
+            }
+        }
+        Action::Load { input } => {
+            let loaded = match input {
+                Some(path) => store
+                    .load(File::open(&path).with_context(|| format!("open {}", path.display()))?)?,
+                None => store.load(std::io::stdin().lock())?,
+            };
+            for reference in loaded {
+                println!("Loaded image: {reference}");
+            }
+        }
+        Action::Images
+        | Action::Image {
+            command: ImageAction::Ls,
+        } => images(&store)?,
+        Action::Image {
+            command: ImageAction::Inspect { image },
+        } => print_json(store.index()?.resolve(&image)?)?,
+        Action::Image {
+            command: ImageAction::Rm { image },
+        } => store.remove_image(&image)?,
+        Action::Create(create) => println!("{}", store.create(&create, None)?),
+        Action::Run {
+            rm,
+            detach,
+            interactive,
+            create,
+        } => return create_and_run(&store, create, None, detach, interactive, rm),
+        Action::Workspace {
+            read_only,
+            keep,
+            no_tty,
+            mut create,
+        } => {
+            create.tty |=
+                !no_tty && std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+            return create_and_run(
+                &store,
+                create,
+                Some(Workspace { read_only }),
+                false,
+                true,
+                !keep,
+            );
+        }
+        Action::Start {
+            attach,
+            interactive,
+            name,
+        } => return Ok(status_code(store.start(&name, !attach, interactive)?)),
+        Action::Stop { time, name } => store.stop(&name, std::time::Duration::from_secs(time))?,
+        Action::Ps { all } => store.ps(all)?,
+        Action::Inspect { name } => print_json(&store.inspect(&name)?)?,
+        Action::Exec {
+            name,
+            command,
+            interactive,
+            tty,
+        } => {
+            return Ok(status_code(store.exec(
+                &name,
+                &command,
+                interactive,
+                tty,
+            )?));
+        }
+        Action::Logs { name } => store.logs(&name)?,
+        Action::Rm { name } => store.remove(&name)?,
+    }
+    Ok(0)
+}
+
+fn main() {
+    let cli = Cli::parse();
+    let result = (|| {
+        ensure!(
+            matches!(cli.command, Action::InternalLoopback) || unsafe { libc::geteuid() } != 0,
+            "run Bocker as a regular, non-root user"
+        );
+        run(cli.command)
+    })();
+    match result {
+        Ok(code) => std::process::exit(code),
+        Err(error) => {
+            eprintln!("bocker: {error:#}");
+            std::process::exit(125);
+        }
+    }
+}

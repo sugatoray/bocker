@@ -1,0 +1,308 @@
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs::{self, File, OpenOptions},
+    io::{self, Read},
+    os::unix::fs::{DirBuilderExt, MetadataExt},
+    path::{Path, PathBuf},
+};
+
+use anyhow::{Context, Result, ensure};
+use fs2::FileExt;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+
+use crate::layers;
+
+pub struct Store {
+    pub root: PathBuf,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+pub struct Image {
+    pub id: String,
+    pub config: Value,
+    pub layers: Vec<String>,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+pub struct Index {
+    pub tags: BTreeMap<String, String>,
+    pub images: BTreeMap<String, Image>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct ArchiveImage {
+    config: PathBuf,
+    repo_tags: Option<Vec<String>>,
+    layers: Vec<PathBuf>,
+}
+
+impl Store {
+    pub fn open() -> Result<Self> {
+        let path =
+            match std::env::var_os("BOCKER_HOME").or_else(|| std::env::var_os("CRATEPORT_HOME")) {
+                Some(path) => PathBuf::from(path),
+                None => {
+                    let data = std::env::var_os("XDG_DATA_HOME")
+                        .map(PathBuf::from)
+                        .or_else(|| {
+                            std::env::var_os("HOME")
+                                .map(|home| PathBuf::from(home).join(".local/share"))
+                        })
+                        .context("set BOCKER_HOME or HOME")?;
+                    let current = data.join("bocker");
+                    let legacy = data.join("crateport");
+                    // Keep existing stores in place, including paths recorded by the runtime.
+                    if !current.exists() && legacy.is_dir() {
+                        legacy
+                    } else {
+                        current
+                    }
+                }
+            };
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&path)?;
+        let root = fs::canonicalize(path)?;
+        let owner = unsafe { libc::geteuid() };
+        let metadata = root.metadata()?;
+        ensure!(
+            metadata.uid() == owner && metadata.mode() & 0o077 == 0,
+            "the Bocker data directory must be private (chmod 700): {}",
+            root.display()
+        );
+        for name in ["layers", "containers", "runtime"] {
+            fs::create_dir_all(root.join(name))?;
+        }
+        Ok(Self { root })
+    }
+
+    pub fn lock(&self) -> Result<File> {
+        let file = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(self.root.join("store.lock"))?;
+        FileExt::lock_exclusive(&file)?;
+        Ok(file)
+    }
+
+    pub fn index(&self) -> Result<Index> {
+        let file = self.root.join("images.json");
+        if !file.exists() {
+            return Ok(Index::default());
+        }
+        read_json(&file)
+    }
+
+    pub fn save_index(&self, index: &Index) -> Result<()> {
+        let mut file = tempfile::NamedTempFile::new_in(&self.root)?;
+        serde_json::to_writer(file.as_file_mut(), index)?;
+        file.as_file().sync_all()?;
+        file.persist(self.root.join("images.json"))?;
+        Ok(())
+    }
+
+    pub fn layer(&self, digest: &str) -> PathBuf {
+        self.root.join("layers").join(digest)
+    }
+
+    pub fn install_image(
+        &self,
+        tag: &str,
+        config_bytes: &[u8],
+        files: &[PathBuf],
+    ) -> Result<String> {
+        let config: Value = serde_json::from_slice(config_bytes)?;
+        let diff_ids = config
+            .pointer("/rootfs/diff_ids")
+            .and_then(Value::as_array)
+            .context("image config is missing rootfs.diff_ids")?;
+        ensure!(
+            diff_ids.len() == files.len(),
+            "image layer count does not match its config"
+        );
+        let id = format!("sha256:{:x}", Sha256::digest(config_bytes));
+        let _lock = self.lock()?;
+        let mut index = self.index()?;
+        let mut layers = Vec::with_capacity(files.len());
+        for (file, expected) in files.iter().zip(diff_ids) {
+            let actual = format!("sha256:{}", digest(crate::layers::open(file)?)?);
+            ensure!(
+                expected.as_str() == Some(actual.as_str()),
+                "image layer digest mismatch"
+            );
+            layers.push(self.store_layer(file)?);
+        }
+        let image = Image {
+            id: id.clone(),
+            config,
+            layers,
+        };
+        index.images.insert(id.clone(), image);
+        index.tags.insert(tag.to_owned(), id.clone());
+        self.save_index(&index)?;
+        Ok(id)
+    }
+
+    fn store_layer(&self, path: &Path) -> Result<String> {
+        let digest = digest(File::open(path)?)?;
+        let target = self.layer(&digest);
+        if !target.exists() {
+            let mut blob = tempfile::NamedTempFile::new_in(self.root.join("layers"))?;
+            io::copy(&mut File::open(path)?, &mut blob)?;
+            blob.as_file().sync_all()?;
+            blob.persist(target)?;
+        }
+        Ok(digest)
+    }
+
+    pub fn load(&self, input: impl Read) -> Result<Vec<String>> {
+        let temp = tempfile::tempdir_in(&self.root)?;
+        let mut source = tar::Archive::new(layers::decoded(input)?);
+        let mut files = BTreeMap::new();
+        for entry in source.entries()? {
+            let mut entry = entry?;
+            let path = layers::safe_relative(&entry.path()?)?;
+            let kind = entry.header().entry_type();
+            if kind.is_dir() {
+                continue;
+            }
+            ensure!(
+                kind.is_file(),
+                "unsupported image archive entry {}",
+                path.display()
+            );
+            // Store by temporary file descriptor, so archive names never address host paths.
+            let mut file = tempfile::NamedTempFile::new_in(temp.path())?;
+            io::copy(&mut entry, &mut file)?;
+            files.insert(path, file);
+        }
+
+        let manifest_file = archive_file(&files, Path::new("manifest.json"))
+            .context("expected a docker save archive containing manifest.json")?;
+        let manifest: Vec<ArchiveImage> = read_json(manifest_file.path())?;
+        ensure!(!manifest.is_empty(), "empty image archive");
+        let _lock = self.lock()?;
+        let mut index = self.index()?;
+        let mut loaded = Vec::new();
+
+        for item in manifest {
+            let config_file = archive_file(&files, &item.config)?;
+            let config_bytes = fs::read(config_file.path())?;
+            let config: Value = serde_json::from_slice(&config_bytes)?;
+            let id = format!("sha256:{:x}", Sha256::digest(&config_bytes));
+            let diff_ids = config.pointer("/rootfs/diff_ids").and_then(Value::as_array);
+            if let Some(diff_ids) = diff_ids {
+                ensure!(
+                    diff_ids.len() == item.layers.len(),
+                    "image layer count does not match its config"
+                );
+            }
+            let mut layers = Vec::new();
+            for (position, path) in item.layers.iter().enumerate() {
+                let file = archive_file(&files, path)?;
+                if let Some(diff_ids) = diff_ids {
+                    let actual = format!(
+                        "sha256:{}",
+                        self::digest(crate::layers::open(file.path())?)?
+                    );
+                    ensure!(
+                        diff_ids[position].as_str() == Some(actual.as_str()),
+                        "image layer digest mismatch"
+                    );
+                }
+                layers.push(self.store_layer(file.path())?);
+            }
+            if let Some(previous) = index.images.get(&id) {
+                ensure!(
+                    diff_ids.is_some() || previous.layers == layers,
+                    "conflicting layers for image {id}"
+                );
+            }
+            let tags = item.repo_tags.unwrap_or_default();
+            for tag in &tags {
+                index.tags.insert(tag.clone(), id.clone());
+            }
+            loaded.extend(if tags.is_empty() {
+                vec![id.clone()]
+            } else {
+                tags
+            });
+            index
+                .images
+                .insert(id.clone(), Image { id, config, layers });
+        }
+
+        self.save_index(&index)?;
+        Ok(loaded)
+    }
+
+    pub fn remove_image(&self, name: &str) -> Result<()> {
+        let _lock = self.lock()?;
+        let mut index = self.index()?;
+        let id = index.resolve(name)?.id.clone();
+        if index.tags.get(name).is_some() {
+            index.tags.remove(name);
+        } else if index.tags.contains_key(&format!("{name}:latest")) {
+            index.tags.remove(&format!("{name}:latest"));
+        } else {
+            index.tags.retain(|_, value| *value != id);
+        }
+        if !index.tags.values().any(|value| *value == id) {
+            index.images.remove(&id);
+        }
+        self.save_index(&index)?;
+        let retained: BTreeSet<_> = index
+            .images
+            .values()
+            .flat_map(|image| &image.layers)
+            .collect();
+        for file in self.root.join("layers").read_dir()? {
+            let file = file?;
+            if !retained.contains(&file.file_name().to_string_lossy().into_owned()) {
+                fs::remove_file(file.path())?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Index {
+    pub fn resolve(&self, name: &str) -> Result<&Image> {
+        let id = self
+            .tags
+            .get(name)
+            .or_else(|| self.tags.get(&format!("{name}:latest")))
+            .map_or(name, String::as_str);
+        self.images
+            .get(id)
+            .with_context(|| format!("image {name} is not loaded"))
+    }
+}
+
+fn archive_file<'a>(
+    files: &'a BTreeMap<PathBuf, tempfile::NamedTempFile>,
+    name: &Path,
+) -> Result<&'a tempfile::NamedTempFile> {
+    let path = layers::safe_relative(name)?;
+    files
+        .get(&path)
+        .with_context(|| format!("image archive is missing {}", path.display()))
+}
+
+pub fn digest(mut input: impl Read) -> Result<String> {
+    let mut hash = Sha256::new();
+    io::copy(&mut input, &mut hash)?;
+    Ok(format!("{:x}", hash.finalize()))
+}
+
+pub fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T> {
+    Ok(serde_json::from_reader(
+        File::open(path).with_context(|| format!("open {}", path.display()))?,
+    )?)
+}

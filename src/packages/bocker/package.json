@@ -1,0 +1,40 @@
+{
+  "name": "@sugatoray-ai/bocker",
+  "version": "0.3.0",
+  "description": "Standalone Rust container manager with OCI registry, Dockerfile, and Compose support",
+  "bin": {
+    "bocker": "bin/bocker.cjs"
+  },
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "files": [
+    "bin",
+    "native/linux-x64",
+    "scripts/build-linux-x64.sh",
+    "scripts/youki-rootless.patch",
+    "THIRD_PARTY.md",
+    "Cargo.toml",
+    "Cargo.lock",
+    "src",
+    "scripts/check-package.cjs",
+    "licenses"
+  ],
+  "scripts": {
+    "test": "cargo test --locked",
+    "prepack": "node scripts/check-package.cjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "UNLICENSED",
+  "keywords": [
+    "docker",
+    "containers",
+    "oci",
+    "rust"
+  ]
+}
