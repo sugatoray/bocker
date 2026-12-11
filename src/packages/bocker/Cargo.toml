@@ -21,13 +21,19 @@ path = "../../../tests/packages/bocker/oci_archive.rs"
 name = "registry_push"
 path = "../../../tests/packages/bocker/registry_push.rs"
 
+[[test]]
+name = "local_registry"
+path = "../../../tests/packages/bocker/local_registry.rs"
+
 [dependencies]
 anyhow = "1"
+argon2 = "0.6.0"
 base64 = "0.23.1"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
-clap = { version = "4", features = ["derive"] }
+clap = { version = "4", features = ["derive", "env"] }
 flate2 = "1"
 fs2 = "0.4"
+getrandom = "0.4"
 gtmpl = "0.7.1"
 ignore = "0.4.35"
 libc = "0.2"
@@ -39,6 +45,7 @@ sha2 = "0.10"
 shell-words = "1.1.1"
 tar = "0.4"
 tempfile = "3"
+tiny_http = "0.12"
 ureq = { version = "3.6.0", features = ["platform-verifier"] }
 url = "2.5.9"
 

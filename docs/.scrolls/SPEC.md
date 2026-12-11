@@ -26,6 +26,10 @@ Local commands resolve Docker Hub aliases, default tags, full image IDs, and uni
 
 `login --password-stdin` and `logout` manage saved credentials for registry operations. Bocker supports public and authenticated pulls and can push a tagged, single-platform OCI image with its original image ID. Existing blobs are reused before the manifest is published.
 
+## Local registry and dashboard
+
+`registry serve` starts a persistent OCI registry on loopback. It reads `BOCKER_REGISTRY_PORT` and defaults to port `5000`. Users create accounts with `registry user add --password-stdin`, then sign in from CLI clients or the browser. The dashboard shows repositories, tags, platform information, and digests, and can copy pull commands.
+
 <!--
 ## <Feature name>
 What it does, from a user's perspective. A pointer to where it lives in the code

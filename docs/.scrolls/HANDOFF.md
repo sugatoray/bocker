@@ -2,13 +2,14 @@
 
 ## Current state
 
-The `codex/add_bocker` branch now supports registry login, logout, authenticated pulls, and single-platform OCI push. Login saves credentials by registry origin. Push reads the same OCI manifest and blob data used by archive export. See the [feature inventory](../../meta/FEATURES.md) and [Docker CLI comparison](../docker-cli-parity.md).
+The `codex/add_bocker` branch bundles a persistent loopback OCI registry and web dashboard. Run `bocker registry serve` on port `5000` by default or set `BOCKER_REGISTRY_PORT`. Create local accounts with `registry user add --password-stdin`. See the [feature inventory](../../meta/FEATURES.md) and [package instructions](../../src/packages/bocker/README.md#run-a-local-registry).
 
 ## Verification
 
-- Four new registry tests failed before implementation. All 39 Rust tests pass. The registry fixtures verify Basic and Bearer authentication, private pulls, logout, retry reuse of uploaded blobs, publish ordering, and rejection of a different upload origin.
-- The offline npm package supplied the binary for a round trip against authenticated Docker Distribution 2.8.3. Bocker pushed Alpine, pulled it into a clean store with the original image ID, and created a container from it. Skopeo 1.20.0 copied the pushed image with digests preserved.
+- The backend regressions failed before the registry command was implemented. The dashboard API and browser journey failed before the UI was added. All 42 Rust tests pass.
+- Tests verify authentication, persistence across a restart, port selection through the shell, upload offset and digest validation, and visibility of pushed image metadata in the dashboard.
+- The offline npm package started the registry on port `5093`. Skopeo 1.20.0 pushed Alpine to it and read a Bocker push with the same image config digest. Chromium verified sign-in, searching, image metadata, and copying pull commands.
 
 ## Open work
 
-Docker credential helpers, explicit platform selection for registry pull, and multi-platform index publishing remain open. See the [checklist](PLAN.md) and [known gaps](GAP_ANALYSIS.md).
+Registry TLS for network sharing, repository-scoped permissions, and garbage collection remain open. See the [checklist](PLAN.md) and [known gaps](GAP_ANALYSIS.md).

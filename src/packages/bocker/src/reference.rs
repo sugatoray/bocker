@@ -42,18 +42,10 @@ impl Reference {
             repo.to_owned()
         };
         ensure!(
-            repository.len() <= 255 && repository.split('/').all(valid_component),
+            valid_repository(&repository),
             "invalid image repository {repo:?}"
         );
-        ensure!(
-            !tag.is_empty()
-                && tag.len() <= 128
-                && !tag.starts_with(['.', '-'])
-                && tag
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || b"_.-".contains(&byte)),
-            "invalid image tag"
-        );
+        ensure!(valid_tag(tag), "invalid image tag");
         let base = if registry == HUB {
             repository
                 .strip_prefix("library/")
@@ -76,6 +68,19 @@ impl Reference {
             selector: pin.unwrap_or(tag).to_owned(),
         })
     }
+}
+
+pub fn valid_repository(path: &str) -> bool {
+    path.len() <= 255 && path.split('/').all(valid_component)
+}
+
+pub fn valid_tag(tag: &str) -> bool {
+    !tag.is_empty()
+        && tag.len() <= 128
+        && !tag.starts_with(['.', '-'])
+        && tag
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"_.-".contains(&byte))
 }
 
 fn valid_component(component: &str) -> bool {

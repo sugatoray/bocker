@@ -13,3 +13,7 @@ Youki is statically linked with Alpine's libseccomp 2.6.2-r0 build (LGPL-2.1). T
 ## Image history templates
 
 Bocker uses the Rust crates `gtmpl` and `gtmpl_value` to render Go templates. Both are distributed under the MIT license. [Packaged license](licenses/gtmpl-MIT)
+
+## Local registry
+
+The local registry uses `tiny_http` for HTTP requests and `argon2` for password hashing. The packaged notices are available in the included [tiny-http license](licenses/tiny-http-MIT) and [Argon2 license](licenses/argon2-MIT).

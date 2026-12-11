@@ -25,6 +25,8 @@ For OCI changes, run the archive regression suite and check interoperability wit
 
 Registry tests cover Basic and Bearer authentication, reuse of existing blobs, and publish ordering. For a registry interoperability check, use a disposable authenticated OCI Distribution registry and verify the pushed image with Skopeo and a fresh Bocker store.
 
+The local registry tests cover uploaded blobs, persistence across restarts, and dashboard data. Run `tests/packages/bocker/registry_dashboard.py` with Python Playwright and Chromium to verify the browser workflow. See the [package test commands](../src/packages/bocker/README.md#build-and-test).
+
 ## npm packaging
 
 Build the Linux x86-64 binaries before running `npm pack` from the package directory. Install the tarball into a temporary npm prefix and check `bocker --version` and the changed commands. See the [native build and license notes](../src/packages/bocker/THIRD_PARTY.md).

@@ -1,0 +1,220 @@
+"use strict";
+
+const element = (id) => document.getElementById(id);
+const machine = window.location.host;
+let authorization = "";
+let repositories = [];
+let repository = null;
+let tag = null;
+let variants = [];
+let detailsVersion = 0;
+
+element("endpoint").textContent = machine;
+element("push-example").textContent = `bocker push --insecure-registry ${machine}/my-image:latest`;
+
+function message(id, text) {
+  const target = element(id);
+  target.textContent = text;
+  target.hidden = !text;
+}
+
+async function get(path, token = authorization) {
+  const response = await fetch(path, {
+    headers: { Authorization: token },
+    credentials: "omit",
+    cache: "no-store"
+  });
+  if (response.status === 401) {
+    throw new Error("The registry did not accept those credentials.");
+  }
+  if (!response.ok) {
+    throw new Error(`The registry returned HTTP ${response.status}.`);
+  }
+  return response.json();
+}
+
+element("credentials").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector("button[type=submit]");
+  button.disabled = true;
+  message("sign-in-error", "");
+  const credentials = `${element("username").value}:${element("password").value}`;
+  const bytes = new TextEncoder().encode(credentials);
+  const token = `Basic ${btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(""))}`;
+  try {
+    const response = await get("/api/repositories", token);
+    authorization = token;
+    element("credentials").reset();
+    element("sign-in").hidden = true;
+    element("workspace").hidden = false;
+    element("sign-out").hidden = false;
+    updateCatalog(response.repositories);
+    element("search").focus();
+  } catch (error) {
+    message("sign-in-error", error.message);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+element("sign-out").addEventListener("click", () => {
+  authorization = "";
+  repositories = [];
+  repository = null;
+  tag = null;
+  variants = [];
+  detailsVersion += 1;
+  element("search").value = "";
+  element("repositories").replaceChildren();
+  element("image-info").hidden = true;
+  element("workspace").hidden = true;
+  element("sign-out").hidden = true;
+  element("sign-in").hidden = false;
+  message("sign-in-error", "");
+  element("username").focus();
+});
+
+element("refresh").addEventListener("click", async () => {
+  const token = authorization;
+  try {
+    const { repositories } = await get("/api/repositories", token);
+    if (token === authorization) updateCatalog(repositories);
+  } catch (error) {
+    if (token === authorization) message("catalog-message", error.message);
+  }
+});
+
+element("search").addEventListener("input", renderRepositories);
+
+function updateCatalog(items) {
+  repositories = items;
+  const next = repositories.find((item) => item.name === repository?.name) ?? repositories[0];
+  selectRepository(next ?? null, tag);
+}
+
+function renderRepositories() {
+  const query = element("search").value.trim().toLowerCase();
+  const list = element("repositories");
+  list.replaceChildren();
+  const matches = repositories.filter((item) => item.name.toLowerCase().includes(query));
+  for (const item of matches) {
+    const entry = document.createElement("li");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "repo-button";
+    button.setAttribute("aria-pressed", item === repository);
+    const icon = document.createElement("span");
+    icon.className = "repo-icon";
+    icon.setAttribute("aria-hidden", "true");
+    const name = document.createElement("span");
+    name.textContent = item.name;
+    const count = document.createElement("span");
+    count.className = "tag-count";
+    count.setAttribute("aria-label", `${item.tags.length} tags`);
+    count.textContent = item.tags.length;
+    button.append(icon, name, count);
+    button.addEventListener("click", () => selectRepository(item));
+    entry.append(button);
+    list.append(entry);
+  }
+  const emptyText = query ? "No matching repositories" : "No repositories";
+  message("catalog-message", matches.length ? "" : emptyText);
+}
+
+function selectRepository(item, preferredTag = null) {
+  repository = item;
+  const options = element("tag");
+  options.replaceChildren();
+  for (const entry of item?.tags ?? []) {
+    options.add(new Option(entry.name, entry.name));
+  }
+  const names = item?.tags.map((entry) => entry.name) ?? [];
+  tag = names.includes(preferredTag) ? preferredTag : names.includes("latest") ? "latest" : names[0];
+  if (tag) options.value = tag;
+  renderRepositories();
+  element("empty").hidden = !!item;
+  element("details").hidden = !item;
+  if (item) {
+    element("repository-title").textContent = item.name;
+    loadDetails();
+  } else {
+    detailsVersion += 1;
+  }
+}
+
+element("tag").addEventListener("change", (event) => {
+  tag = event.target.value;
+  loadDetails();
+});
+
+async function loadDetails() {
+  const current = ++detailsVersion;
+  const reference = `${machine}/${repository.name}:${tag}`;
+  const selected = repository.tags.find((entry) => entry.name === tag);
+  element("pull-command").textContent = `bocker pull --insecure-registry ${reference}`;
+  element("image-info").hidden = true;
+  element("image-labels").hidden = true;
+  message("detail-message", "Loading image details…");
+  try {
+    const query = new URLSearchParams({ repository: repository.name, tag });
+    const image = await get(`/api/image?${query}`);
+    if (current !== detailsVersion) return;
+    element("digest").textContent = image.digest;
+    element("updated").textContent = new Date(selected.updated).toLocaleString();
+    variants = image.variants;
+    const options = element("variant");
+    options.replaceChildren();
+    for (const [index, variant] of variants.entries()) {
+      options.add(new Option(variant.platform, index));
+    }
+    element("variant-picker").hidden = variants.length < 2;
+    renderVariant(variants[0]);
+    element("image-info").hidden = false;
+    message("detail-message", "");
+  } catch (error) {
+    if (current === detailsVersion) message("detail-message", error.message);
+  }
+}
+
+element("variant").addEventListener("change", (event) => {
+  renderVariant(variants[Number(event.target.value)]);
+});
+
+function renderVariant(variant) {
+  element("platform").textContent = variant?.platform ?? "—";
+  element("size").textContent = variant ? formatSize(variant.size) : "—";
+  element("layers").textContent = variant?.layers ?? "—";
+  element("image-id").textContent = variant?.imageId ?? "—";
+  const labels = element("labels");
+  labels.replaceChildren();
+  for (const [key, value] of Object.entries(variant?.labels ?? {})) {
+    const line = document.createElement("div");
+    const term = document.createElement("dt");
+    term.textContent = key;
+    const description = document.createElement("dd");
+    description.textContent = value;
+    line.append(term, description);
+    labels.append(line);
+  }
+  element("image-labels").hidden = !labels.childElementCount;
+}
+
+function formatSize(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  let size = bytes;
+  for (const unit of ["KiB", "MiB", "GiB", "TiB", "PiB"]) {
+    size /= 1024;
+    if (size < 1024 || unit === "PiB") {
+      return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(size)} ${unit}`;
+    }
+  }
+}
+
+element("copy").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(element("pull-command").textContent);
+    message("detail-message", "Pull command copied.");
+  } catch {
+    message("detail-message", "Clipboard unavailable. Select the command to copy it.");
+  }
+});

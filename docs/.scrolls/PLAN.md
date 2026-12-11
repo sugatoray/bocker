@@ -13,6 +13,7 @@ Use the [Docker CLI comparison](../docker-cli-parity.md) as the compatibility ba
 - [x] Load and export native OCI image-layout archives with platform selection and digest verification.
 - [ ] Add image filters, formatting, batch removal, and pruning.
 - [x] Add private registry login/logout, authenticated pulls, and single-platform push.
+- [x] Bundle a persistent local registry and authenticated web dashboard with a shell-configurable port.
 - [ ] Add Docker credential helpers and Docker config import.
 - [ ] Add registry search, explicit registry pull platform selection, and multi-platform index management and publishing.
 - [ ] Add restart, kill, wait, pause/unpause, rename, top, stats, attach, log follow, batch operations, and container pruning.

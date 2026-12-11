@@ -105,6 +105,35 @@ Bocker supports Basic authentication and Bearer token challenges. `login` accept
 
 `push` and `image push` publish a tagged, single-platform OCI image. Bocker keeps the original image ID, skips blobs already in the target repository, and publishes the manifest after all blobs are available. Upload sessions use the same registry origin. Bocker uses HTTPS with system certificate verification by default. Use `--insecure-registry` with `login`, `pull`, or `push` for a plain HTTP registry on loopback.
 
+## Run a local registry
+
+Create a registry account and start the server in the foreground:
+
+```sh
+printf '%s\n' "$REGISTRY_PASSWORD" | bocker registry user add alice --password-stdin
+bocker registry serve
+```
+
+Open `http://127.0.0.1:5000` and sign in with that account. The dashboard lets you search repositories, select tags, view platform, size, labels, and digests, and copy pull commands.
+
+Set `BOCKER_REGISTRY_PORT` from the shell to change the port. The explicit `--port` flag takes precedence.
+
+```sh
+BOCKER_REGISTRY_PORT=5500 bocker registry serve
+```
+
+The server listens on IPv4 loopback and persists the registry under `BOCKER_HOME/registry`. Server account passwords are stored as Argon2id hashes. Each registry account can browse, push, and pull. Stop the foreground server with Ctrl+C and restart it with the same data directory to keep your images.
+
+Push a local image from a second terminal:
+
+```sh
+registry=127.0.0.1:5000
+image="$registry/team/my-app:dev"
+printf '%s\n' "$REGISTRY_PASSWORD" | bocker login "$registry" --username alice --password-stdin --insecure-registry
+bocker tag my-app:local "$image"
+bocker push --insecure-registry "$image"
+```
+
 ## Publish a TCP port
 
 ```sh
@@ -182,4 +211,10 @@ sh ../../../tests/packages/bocker/oci_runtime.sh "$PWD/native/linux-x64/bocker" 
 bocker load -i alpine-oci.tar
 bocker save --format oci -o bocker-oci.tar alpine-smoke
 skopeo inspect oci-archive:bocker-oci.tar:alpine-smoke:latest
+```
+
+To exercise the registry dashboard in headless Chromium, run the browser smoke test with Python Playwright installed:
+
+```sh
+python ../../../tests/packages/bocker/registry_dashboard.py "$PWD/native/linux-x64/bocker" /path/to/chromium
 ```

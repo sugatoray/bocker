@@ -7,6 +7,7 @@ mod image;
 mod image_config;
 mod image_platform;
 mod layers;
+mod local_registry;
 mod oci_archive;
 mod ports;
 mod reference;
@@ -42,6 +43,11 @@ enum Action {
     Push(registry::Push),
     /// Log in to an OCI registry
     Login(registry::Login),
+    /// Serve and manage a local container registry
+    Registry {
+        #[command(subcommand)]
+        command: local_registry::Action,
+    },
     /// Remove saved credentials for an OCI registry
     Logout {
         #[arg(default_value = "docker.io")]
@@ -265,6 +271,7 @@ fn run(action: Action) -> Result<i32> {
             let registry = registry::login(&store, options)?;
             println!("Login succeeded for {registry}");
         }
+        Action::Registry { command } => local_registry::run(&store, command)?,
         Action::Logout { registry } => {
             let registry = registry::logout(&store, &registry)?;
             println!("Logged out of {registry}");

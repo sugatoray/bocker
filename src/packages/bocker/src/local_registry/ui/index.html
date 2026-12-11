@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bocker Registry</title>
+  <link rel="stylesheet" href="/registry.css">
+  <script src="/registry.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true"><span></span><span></span><span></span></div>
+        <h1>Bocker Registry</h1>
+      </div>
+      <div class="topbar-actions">
+        <code id="endpoint"></code>
+        <button id="sign-out" class="button button-quiet" hidden>Sign out</button>
+      </div>
+    </div>
+  </header>
+  <main>
+    <section id="sign-in" class="sign-in">
+      <form id="credentials" class="panel sign-in-panel">
+        <h2>Sign in</h2>
+        <p>Use your local registry account to browse images.</p>
+        <label for="username">Username</label>
+        <input id="username" name="username" autocomplete="username" required>
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+        <p id="sign-in-error" class="error" role="alert" hidden></p>
+        <button class="button button-primary" type="submit">Sign in</button>
+        <details>
+          <summary>Create a registry account</summary>
+          <code>bocker registry user add &lt;username&gt; --password-stdin</code>
+        </details>
+      </form>
+    </section>
+    <div id="workspace" class="workspace" hidden>
+      <aside class="panel catalog" aria-labelledby="repositories-title">
+        <div class="catalog-header">
+          <h2 id="repositories-title">Repositories</h2>
+          <button id="refresh" class="button button-secondary" title="Refresh repositories" aria-label="Refresh repositories">↻</button>
+        </div>
+        <input id="search" type="search" aria-label="Search repositories" placeholder="Search repositories">
+        <ul id="repositories"></ul>
+        <p id="catalog-message" class="muted" role="status" hidden></p>
+      </aside>
+      <div class="content">
+        <section id="empty" class="panel empty">
+          <h2>No images yet</h2>
+          <p>Push a tagged image to this registry to see its details here.</p>
+          <code id="push-example"></code>
+        </section>
+        <section id="details" aria-labelledby="repository-title" hidden>
+          <div class="panel overview">
+            <div class="image-heading">
+              <div>
+                <div class="section-label">Repository</div>
+                <h2 id="repository-title"></h2>
+              </div>
+              <div class="tag-select">
+                <label for="tag">Tag</label>
+                <select id="tag"></select>
+              </div>
+            </div>
+            <div class="pull">
+              <code id="pull-command"></code>
+              <button id="copy" class="button button-primary" type="button">Copy pull command</button>
+            </div>
+            <p id="detail-message" class="muted" role="status" hidden></p>
+          </div>
+          <div id="image-info" class="image-info" hidden>
+            <div id="variant-picker" class="variant-picker" hidden>
+              <label for="variant">Platform variant</label>
+              <select id="variant"></select>
+            </div>
+            <dl class="metrics">
+              <div class="panel"><dt>Platform</dt><dd id="platform"></dd></div>
+              <div class="panel"><dt>Layer size</dt><dd id="size"></dd></div>
+              <div class="panel"><dt>Layers</dt><dd id="layers"></dd></div>
+            </dl>
+            <div class="panel metadata">
+              <h3>Image details</h3>
+              <dl>
+                <div><dt>Manifest digest</dt><dd><code id="digest"></code></dd></div>
+                <div><dt>Image ID</dt><dd><code id="image-id"></code></dd></div>
+                <div><dt>Tag updated</dt><dd id="updated"></dd></div>
+              </dl>
+            </div>
+            <div id="image-labels" class="panel metadata" hidden>
+              <h3>Labels</h3>
+              <dl id="labels"></dl>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+</body>
+</html>
