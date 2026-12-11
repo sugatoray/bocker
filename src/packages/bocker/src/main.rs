@@ -131,6 +131,17 @@ enum Action {
         time: u64,
         name: String,
     },
+    /// Stop and start one or more containers
+    Restart {
+        /// Seconds to wait before killing the container. Use -1 to wait indefinitely
+        #[arg(short, long, default_value_t = 10, allow_negative_numbers = true)]
+        time: i64,
+        /// Signal to send before waiting
+        #[arg(short, long, default_value = "TERM")]
+        signal: String,
+        #[arg(required = true, value_name = "CONTAINER")]
+        names: Vec<String>,
+    },
     /// List containers
     Ps {
         #[arg(short, long)]
@@ -378,6 +389,28 @@ fn run(action: Action) -> Result<i32> {
             name,
         } => return Ok(status_code(store.start(&name, !attach, interactive)?)),
         Action::Stop { time, name } => store.stop(&name, std::time::Duration::from_secs(time))?,
+        Action::Restart {
+            time,
+            signal,
+            names,
+        } => {
+            ensure!(time >= -1, "restart timeout must be -1 or nonnegative");
+            ensure!(
+                image_config::valid_signal(&signal),
+                "invalid stop signal {signal:?}"
+            );
+            let signal = signal.to_ascii_uppercase();
+            let signal = signal.strip_prefix("SIG").unwrap_or(&signal);
+            let grace = u64::try_from(time).ok().map(std::time::Duration::from_secs);
+            let mut errors = Vec::new();
+            for name in names {
+                match store.restart(&name, signal, grace) {
+                    Ok(()) => println!("{name}"),
+                    Err(error) => errors.push(format!("{name}: {error:#}")),
+                }
+            }
+            ensure!(errors.is_empty(), "{}", errors.join("\n"));
+        }
         Action::Ps { all } => store.ps(all)?,
         Action::Inspect { name } => print_json(&store.inspect(&name)?)?,
         Action::Exec {

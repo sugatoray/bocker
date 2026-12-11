@@ -29,6 +29,7 @@ Best practices worth reusing.
 - Keep original image config bytes when ingesting images. The image ID hashes the bytes, and serializing equivalent JSON can change that ID on a save/load round trip.
 - Hold the store lock during batch image removal and save the new index before reclaiming unreferenced config and layer files. A failed reference still allows the other requested removals to proceed.
 - Keep image IDs from every container record during prune, including created and stopped containers. Retagging can change references without changing the image ID saved in a container record.
+- Validate that the replacement container can start detached before interrupting a running process. When restarting an attached container, wait for its previous launch to release the operation lock before creating the replacement.
 - OCI archive descriptor digests verify stored blob bytes. The image config's diff IDs verify uncompressed layer bytes. Check both before registering an archive.
 - Preserve a registry upload session's query parameters when appending the blob digest. Publish the manifest only after the target repository confirms each blob is present.
 - Record blob availability per repository even when several repositories share the same on-disk content digest. Verify a completed upload before adding it to that repository and validating references from a manifest.

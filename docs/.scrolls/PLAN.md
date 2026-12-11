@@ -20,7 +20,8 @@ Use the [Docker CLI comparison](../docker-cli-parity.md) as the compatibility ba
 - [x] Add TLS and repository-scoped authorization for sharing Bocker Registry.
 - [ ] Add Docker credential helpers and Docker config import.
 - [ ] Add registry search, explicit registry pull platform selection, and multi-platform index management and publishing.
-- [ ] Add container restart.
+- [x] Add container restart for non-TTY containers.
+- [ ] Extend detached start and restart to TTY containers.
 - [ ] Add kill, wait, pause/unpause, rename, top, stats, attach, log follow, batch operations, and container pruning.
 - [ ] Add copy, filesystem diff, export, commit, and checkpoint workflows.
 - [ ] Expand container configuration to support env files, users/groups, labels, health checks, custom stop signals, restart policies, resource limits, and compatible runtime/security flags.

@@ -25,6 +25,10 @@ path = "../../../tests/packages/bocker/registry_push.rs"
 name = "local_registry"
 path = "../../../tests/packages/bocker/local_registry.rs"
 
+[[test]]
+name = "lifecycle"
+path = "../../../tests/packages/bocker/lifecycle.rs"
+
 [dependencies]
 anyhow = "1"
 argon2 = "0.6.0"

@@ -1,6 +1,8 @@
 use std::{
     collections::BTreeMap,
     fs::{self, File, OpenOptions},
+    io::ErrorKind,
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     process::{Command, ExitStatus, Stdio},
     thread,
@@ -443,19 +445,21 @@ impl Store {
     pub fn start(&self, name: &str, detach: bool, interactive: bool) -> Result<ExitStatus> {
         let bundle = self.bundle(name)?;
         ensure!(bundle.is_dir(), "container {name} does not exist");
-        let lock = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(bundle.join("operation.lock"))?;
+        let lock = open_operation_lock(&bundle)?;
         FileExt::try_lock_exclusive(&lock)
             .context("another operation is in progress for this container")?;
+        self.start_locked(name, &bundle, detach, interactive)
+    }
+
+    fn start_locked(
+        &self,
+        name: &str,
+        bundle: &Path,
+        detach: bool,
+        interactive: bool,
+    ) -> Result<ExitStatus> {
         if detach {
-            let config: Value = read_json(&bundle.join("config.json"))?;
-            ensure!(
-                config["process"]["terminal"] != true,
-                "start this TTY container with start -ai"
-            );
+            ensure_detachable(bundle)?;
         }
         if self.root.join("runtime").join(name).exists() {
             ensure!(
@@ -478,17 +482,17 @@ impl Store {
                 "path": binary, "args": [binary.to_str().context("Bocker binary path must be UTF-8")?,
                     "internal-loopback"], "timeout": 10
             }]});
-            let mut file = tempfile::NamedTempFile::new_in(&bundle)?;
+            let mut file = tempfile::NamedTempFile::new_in(bundle)?;
             serde_json::to_writer(file.as_file_mut(), &config)?;
             file.persist(config_path)?;
-            Some(ports::Relay::reserve(&bundle)?)
+            Some(ports::Relay::reserve(bundle)?)
         } else {
             None
         };
         let mut command = self.runtime()?;
         command
             .args(["run", "--keep", "--no-new-keyring", "--bundle"])
-            .arg(&bundle);
+            .arg(bundle);
         if detach {
             let log = OpenOptions::new()
                 .create(true)
@@ -534,6 +538,59 @@ impl Store {
     }
 
     pub fn stop(&self, name: &str, grace: Duration) -> Result<()> {
+        self.stop_with_signal(name, "TERM", Some(grace))
+    }
+
+    pub fn restart(&self, name: &str, signal: &str, grace: Option<Duration>) -> Result<()> {
+        let bundle = self.bundle(name)?;
+        ensure!(bundle.is_dir(), "container {name} does not exist");
+        let lock = open_operation_lock(&bundle)?;
+        // Reject a detached start that would fail before interrupting the process.
+        ensure_detachable(&bundle)?;
+        let already_locked = match FileExt::try_lock_exclusive(&lock) {
+            Ok(()) => true,
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                ensure!(
+                    self.state(name)?["status"] == "running",
+                    "another operation is in progress for this container"
+                );
+                false
+            }
+            Err(error) => return Err(error.into()),
+        };
+        self.stop_with_signal(name, signal, grace)?;
+        if !already_locked {
+            // An attached start holds this lock until its runtime process exits.
+            let began = Instant::now();
+            loop {
+                match FileExt::try_lock_exclusive(&lock) {
+                    Ok(()) => break,
+                    Err(error)
+                        if error.kind() == ErrorKind::WouldBlock
+                            && began.elapsed() < Duration::from_secs(3) =>
+                    {
+                        thread::sleep(Duration::from_millis(20));
+                    }
+                    Err(error) => {
+                        return Err(error).context("wait for previous container operation");
+                    }
+                }
+            }
+        }
+        let held = lock.metadata()?;
+        let current = fs::metadata(bundle.join("operation.lock"))?;
+        ensure!(
+            (held.dev(), held.ino()) == (current.dev(), current.ino()),
+            "container {name} was replaced during restart"
+        );
+        ensure!(
+            self.start_locked(name, &bundle, true, false)?.success(),
+            "container startup failed; see bocker logs {name}"
+        );
+        Ok(())
+    }
+
+    fn stop_with_signal(&self, name: &str, signal: &str, grace: Option<Duration>) -> Result<()> {
         ensure!(
             self.bundle(name)?.is_dir(),
             "container {name} does not exist"
@@ -541,11 +598,11 @@ impl Store {
         if self.state(name)?["status"] != "running" {
             return Ok(());
         }
-        self.signal(name, "TERM")?;
+        self.signal(name, signal)?;
         if !self.wait_stopped(name, grace)? {
             self.signal(name, "KILL")?;
             ensure!(
-                self.wait_stopped(name, Duration::from_secs(3))?,
+                self.wait_stopped(name, Some(Duration::from_secs(3)))?,
                 "container {name} did not stop"
             );
         }
@@ -564,13 +621,15 @@ impl Store {
         Ok(())
     }
 
-    fn wait_stopped(&self, name: &str, timeout: Duration) -> Result<bool> {
+    fn wait_stopped(&self, name: &str, timeout: Option<Duration>) -> Result<bool> {
         let start = Instant::now();
         loop {
             if self.state(name)?["status"] == "stopped" {
                 return Ok(true);
             }
-            let remaining = timeout.saturating_sub(start.elapsed());
+            let remaining = timeout
+                .map(|timeout| timeout.saturating_sub(start.elapsed()))
+                .unwrap_or(Duration::from_millis(100));
             if remaining.is_zero() {
                 return Ok(false);
             }
@@ -629,11 +688,7 @@ impl Store {
         let _store_lock = self.lock()?;
         let bundle = self.bundle(name)?;
         ensure!(bundle.is_dir(), "container {name} does not exist");
-        let lock = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(bundle.join("operation.lock"))?;
+        let lock = open_operation_lock(&bundle)?;
         FileExt::try_lock_exclusive(&lock).map_err(|_| anyhow!("container {name} is busy"))?;
         if self.root.join("runtime").join(name).exists() {
             ensure!(
@@ -645,6 +700,23 @@ impl Store {
         fs::remove_dir_all(bundle)?;
         Ok(())
     }
+}
+
+fn open_operation_lock(bundle: &Path) -> Result<File> {
+    Ok(OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(bundle.join("operation.lock"))?)
+}
+
+fn ensure_detachable(bundle: &Path) -> Result<()> {
+    let config: Value = read_json(&bundle.join("config.json"))?;
+    ensure!(
+        config["process"]["terminal"] != true,
+        "start this TTY container with start -ai"
+    );
+    Ok(())
 }
 
 fn write_json(path: &Path, value: &impl Serialize) -> Result<()> {

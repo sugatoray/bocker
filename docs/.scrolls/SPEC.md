@@ -24,6 +24,10 @@ Local commands resolve Docker Hub aliases, default tags, full image IDs, and uni
 
 `image prune` removes unused untagged images by default. `--all` includes unused tagged images. The command prompts for confirmation, supports age and label filters, and preserves images referenced by any container.
 
+## Container restart
+
+`restart` starts created and stopped containers and restarts running non-TTY containers in place. It accepts several container names, a stop signal, and a stop timeout. Container filesystem changes persist across restart.
+
 ## OCI archive interchange
 
 `load` reads OCI image-layout tar archives and selects the host platform or a requested platform. It verifies selected descriptors and layers before registering images. `save --format oci` creates an archive usable by OCI tools and preserves the original image ID.

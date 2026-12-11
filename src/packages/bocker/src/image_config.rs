@@ -195,7 +195,7 @@ fn expose(config: &mut Value, args: &str) -> Result<()> {
     Ok(())
 }
 
-fn valid_signal(signal: &str) -> bool {
+pub(crate) fn valid_signal(signal: &str) -> bool {
     if let Ok(number) = signal.parse::<u8>() {
         return (1..=64).contains(&number);
     }
