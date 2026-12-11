@@ -17,6 +17,8 @@ bocker run --rm my-image:tag
 
 `load` accepts a `docker save` tar archive or a gzip-compressed copy. Omit `-i` to read an archive from stdin. The archive must contain a Linux image matching the host architecture to run it.
 
+Export local images with `bocker save -o image.tar my-image:tag`. Omit `-o` to stream the archive to stdout. Images already in a store created by an earlier Bocker version can be exported from their saved metadata. Their config may be reserialized, which can change the image ID on reimport.
+
 ## Work with containers
 
 ```sh
@@ -32,12 +34,15 @@ bocker rm worker
 bocker image rm my-image:tag
 ```
 
+`run` and `create` pull missing named images by default. Use `--pull=always` to refresh a named image or `--pull=never` to require a local copy. Bare full image IDs always refer to the local store.
+
 `create` prepares an instance for a later `start`. Each instance has its own writable root filesystem. Stopping the instance preserves its changes. `run -i` forwards input, `run -it` allocates an interactive terminal, and `run --rm` removes the instance after it exits. Detached stdout and stderr are available from `logs`. `stop --time 1` sets a one-second grace period before sending SIGKILL.
 
 ## Pull and build images
 
 ```sh
 bocker pull alpine:3.22
+bocker tag alpine:3.22 my-alpine:local
 bocker pull ghcr.io/owner/image:tag
 bocker build -t my-app:local .
 bocker build -f Dockerfile.dev -t my-app:dev .

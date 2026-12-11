@@ -1,5 +1,31 @@
 # PLAN.md — Prioritized Backlog
 
-The ordered, ticketed backlog. Highest priority first. Update ticket status (`[ ]` → `[x]`) as work completes, and re-prioritize when new requests change the calculus — this file reflects what's next, not a permanent record (that's what git history is for).
+Use the [Docker CLI comparison](../docker-cli-parity.md) as the compatibility baseline. Keep a ticket open until its behavior and error paths have regression coverage.
 
-- [ ] (add your first ticket here)
+## Day-to-day Linux workflows
+
+- [x] Add `--pull=missing|always|never` to container run and create.
+- [x] Add `tag`, `image tag`, `image pull`, and `rmi`.
+- [x] Add `save` and `image save` with stdout and file output.
+- [ ] Add filesystem image import and image history.
+- [ ] Normalize Docker image references and support short image IDs.
+- [ ] Add image filters, formatting, batch removal, and pruning.
+- [ ] Add private registry login/logout and Docker credential helpers.
+- [ ] Add push, search, explicit platform selection, and manifest-list operations.
+- [ ] Add restart, kill, wait, pause/unpause, rename, top, stats, attach, log follow, batch operations, and container pruning.
+- [ ] Add copy, filesystem diff, export, commit, and checkpoint workflows.
+- [ ] Expand container configuration to support env files, users/groups, labels, health checks, restart policies, resource limits, and compatible runtime/security flags.
+
+## Project workflows
+
+- [ ] Add a volume store and CLI management, file bind mounts, anonymous volumes, and configurable tmpfs mounts.
+- [ ] Add rootless named networks, service discovery, connect/disconnect, network inspection, UDP publishing, port ranges, and publish-all. Evaluate SCTP and additional drivers against Docker.
+- [ ] Expand Dockerfile parsing and run semantics, then add layer caching, remote contexts, build mounts, outputs, multi-platform builds, and Buildx/Bake workflows.
+- [ ] Add Compose interpolation, profiles, health-based dependencies, attached up, one-off execution, scaling, events, and watch.
+
+## Engine and platform compatibility
+
+- [ ] Match Docker output formats, aliases, exit codes, global flags, client configuration, system maintenance, and diagnostics across implemented commands.
+- [ ] Specify and implement Docker Engine API compatibility, contexts, remote connections and TLS, events, and plugin management.
+- [ ] Add Linux architecture builds, managed Linux guests on macOS and Windows, and platform-specific release verification. Track native Windows container support separately.
+- [ ] Specify Swarm, node, service, stack, secret, and config compatibility and the cluster services they require.

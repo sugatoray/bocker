@@ -22,6 +22,28 @@ use crate::{
 const ACCEPT: &str = "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json";
 const METADATA_LIMIT: u64 = 16 * 1024 * 1024;
 
+#[derive(Clone, Copy, Default, clap::ValueEnum)]
+pub enum PullPolicy {
+    Always,
+    #[default]
+    Missing,
+    Never,
+}
+
+pub fn ensure_image(store: &Store, image: &str, policy: PullPolicy, insecure: bool) -> Result<()> {
+    let index = store.index()?;
+    let local = index.resolve(image);
+    // A bare content ID identifies local image data and has no registry name.
+    if matches!(policy, PullPolicy::Never) || validate_digest(image).is_ok() {
+        return local.map(|_| ());
+    }
+    if matches!(policy, PullPolicy::Always) || local.is_err() {
+        let name = pull(store, image, insecure)?;
+        eprintln!("Pulled {name}");
+    }
+    Ok(())
+}
+
 pub struct Reference {
     pub name: String,
     registry: String,
@@ -80,6 +102,7 @@ impl Reference {
         } else {
             registry
         };
+        registry_url(registry, false)?;
         let repo = if registry == "registry-1.docker.io" && !repo.contains('/') {
             format!("library/{repo}")
         } else {
@@ -101,6 +124,21 @@ impl Reference {
             selector: pin.unwrap_or(tag).to_owned(),
         })
     }
+}
+
+fn registry_url(registry: &str, insecure: bool) -> Result<Url> {
+    let scheme = if insecure { "http" } else { "https" };
+    let base = Url::parse(&format!("{scheme}://{registry}/")).context("invalid registry host")?;
+    ensure!(
+        base.host().is_some()
+            && base.username().is_empty()
+            && base.password().is_none()
+            && base.path() == "/"
+            && base.query().is_none()
+            && base.fragment().is_none(),
+        "invalid registry host"
+    );
+    Ok(base)
 }
 
 #[derive(Deserialize)]
@@ -160,17 +198,7 @@ fn is_loopback(url: &Url) -> bool {
 
 impl Registry {
     fn new(reference: &Reference, insecure: bool) -> Result<Self> {
-        let scheme = if insecure { "http" } else { "https" };
-        let base = Url::parse(&format!("{scheme}://{}/", reference.registry))
-            .context("invalid registry host")?;
-        ensure!(
-            base.username().is_empty()
-                && base.password().is_none()
-                && base.path() == "/"
-                && base.query().is_none()
-                && base.fragment().is_none(),
-            "invalid registry host"
-        );
+        let base = registry_url(&reference.registry, insecure)?;
         ensure!(
             !insecure || is_loopback(&base),
             "plain HTTP is supported only for loopback registries"

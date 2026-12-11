@@ -5,12 +5,12 @@ Hard-won lessons for this project. Read this LAST, right before editing code, so
 ## Constraints — respect and conform to them
 Things you must respect or conform to (external requirements, API contracts, platform limits).
 
-- (none recorded yet)
+- Keep the Bocker package and mirrored test tree inside `expt_create_bocker/`. Cargo's explicit `[[test]]` paths connect the two.
 
 ## Traps — avoid them always
 Specific bugs that have bitten this project before — avoid repeating them.
 
-- (none recorded yet)
+- Joining the container network namespace from the OCI pre-start hook failed with `EPERM`. Reserve host listeners first, configure loopback inside the container namespace, and attach the relay once the init process's namespace handles are accessible.
 
 ## Ditches — bad patterns or decisions to avoid
 Bad patterns or decisions to never take, and why they were rejected.
@@ -21,4 +21,6 @@ Bad patterns or decisions to never take, and why they were rejected.
 Best practices worth reusing.
 
 - Always use Red/Green TDD while developing or fixing code.
+- Validate real container execution on a Linux host or VM that permits the required namespace mounts. The Cloud host can block those mounts even when image and CLI tests pass.
+- Keep original image config bytes when ingesting images. The image ID hashes the bytes, and serializing equivalent JSON can change that ID on a save/load round trip.
 - Keep `CHANGELOG.md` in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format with [SemVer](https://semver.org/) version numbers — start entries under `[Unreleased]` and cut a dated, versioned section only once there's an actual release/milestone.

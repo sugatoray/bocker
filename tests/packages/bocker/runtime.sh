@@ -17,7 +17,7 @@ run load -i "$archive"
 run images | grep -F alpine:3.22
 test "$(run run --rm alpine:3.22 sh -c 'test "$$" -eq 1 && printf "container PID is 1"')" = 'container PID is 1'
 set +e
-run run --rm alpine:3.22 sh -c 'exit 37'
+run run --pull=never --rm alpine:3.22 sh -c 'exit 37'
 status=$?
 set -e
 test "$status" -eq 37

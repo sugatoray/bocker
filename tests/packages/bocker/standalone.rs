@@ -42,7 +42,7 @@ fn fixture(path: &Path, config_path: &str) {
     entry(
         &mut outer,
         "config.json",
-        &serde_json::to_vec(&config).unwrap(),
+        &serde_json::to_vec_pretty(&config).unwrap(),
     );
     entry(&mut outer, "base.tar", &base);
     entry(&mut outer, "updated.tar", &updated);
@@ -194,4 +194,133 @@ fn finds_existing_crateport_data_and_honors_bocker_home() {
             .contains("example/tiny:latest")
     );
     assert!(custom.join("layers").is_dir());
+}
+
+#[test]
+fn tags_an_existing_image_by_reference_and_id_and_removes_only_the_old_tag() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("store");
+    let archive = temp.path().join("image.tar");
+    fixture(&archive, "config.json");
+    ok(&home, &["load", "-i", archive.to_str().unwrap()]);
+    let original: Value =
+        serde_json::from_str(&ok(&home, &["image", "inspect", "example/tiny"])).unwrap();
+    let id = original["id"].as_str().unwrap();
+    ok(&home, &["tag", "example/tiny", "example/release"]);
+    ok(&home, &["image", "tag", id, "example/release:v2"]);
+
+    let bad_destination = format!("example/release@{id}");
+    let invalid = cli(&home, &["tag", id, &bad_destination]);
+    assert!(!invalid.status.success());
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("tag"));
+    ok(&home, &["rmi", "example/tiny"]);
+    let listing = ok(&home, &["image", "ls"]);
+    assert!(!listing.contains("example/tiny"));
+    assert!(!listing.contains(&bad_destination));
+    assert!(listing.contains("example/release:latest"));
+    assert!(listing.contains("example/release:v2"));
+    let tagged: Value =
+        serde_json::from_str(&ok(&home, &["image", "inspect", "example/release"])).unwrap();
+    assert_eq!(tagged, original);
+
+    ok(&home, &["create", "--name", "tagged", "example/release:v2"]);
+    assert_eq!(
+        fs::read(home.join("containers/tagged/rootfs/message.txt")).unwrap(),
+        b"new"
+    );
+}
+
+#[test]
+fn saves_multiple_tags_and_reloads_the_same_image_id_and_layers() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("source");
+    let destination = temp.path().join("destination");
+    let archive = temp.path().join("image.tar");
+    fixture(&archive, "config.json");
+    ok(&source, &["load", "-i", archive.to_str().unwrap()]);
+    ok(&source, &["tag", "example/tiny", "example/also"]);
+    let original = ok(&source, &["image", "inspect", "example/tiny"]);
+
+    let exported = temp.path().join("saved.tar");
+    ok(
+        &source,
+        &[
+            "image",
+            "save",
+            "-o",
+            exported.to_str().unwrap(),
+            "example/tiny",
+            "example/also",
+        ],
+    );
+    ok(&destination, &["load", "-i", exported.to_str().unwrap()]);
+    assert_eq!(
+        original,
+        ok(&destination, &["image", "inspect", "example/also"])
+    );
+    assert_eq!(
+        original,
+        ok(&destination, &["image", "inspect", "example/tiny"])
+    );
+    ok(
+        &destination,
+        &["create", "--pull=never", "--name", "saved", "example/also"],
+    );
+    assert_eq!(
+        fs::read(destination.join("containers/saved/rootfs/message.txt")).unwrap(),
+        b"new"
+    );
+
+    let result = cli(&source, &["save", "example/tiny"]);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let mut tar = tar::Archive::new(Cursor::new(result.stdout));
+    assert!(
+        tar.entries()
+            .unwrap()
+            .any(|entry| entry.unwrap().path().unwrap() == Path::new("manifest.json"))
+    );
+}
+
+#[test]
+fn saving_a_missing_image_preserves_the_output_file() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("store");
+    let exported = temp.path().join("untouched.tar");
+    fs::write(&exported, b"previous contents").unwrap();
+    let result = cli(
+        &home,
+        &["save", "-o", exported.to_str().unwrap(), "missing"],
+    );
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("not loaded"));
+    assert_eq!(fs::read(exported).unwrap(), b"previous contents");
+}
+
+#[test]
+fn saves_images_from_stores_created_before_raw_configuration_was_retained() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("old-store");
+    let destination = temp.path().join("new-store");
+    let archive = temp.path().join("image.tar");
+    fixture(&archive, "config.json");
+    ok(&source, &["load", "-i", archive.to_str().unwrap()]);
+    let before: Value =
+        serde_json::from_str(&ok(&source, &["image", "inspect", "example/tiny"])).unwrap();
+    fs::remove_dir_all(source.join("configs")).unwrap();
+
+    let exported = temp.path().join("saved.tar");
+    ok(
+        &source,
+        &["save", "-o", exported.to_str().unwrap(), "example/tiny"],
+    );
+    ok(&destination, &["load", "-i", exported.to_str().unwrap()]);
+    let after: Value =
+        serde_json::from_str(&ok(&destination, &["image", "inspect", "example/tiny"])).unwrap();
+    assert_eq!(after["config"], before["config"]);
+    assert_eq!(after["layers"], before["layers"]);
+    assert_ne!(after["id"], before["id"]);
 }

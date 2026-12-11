@@ -2,6 +2,12 @@
 
 Concrete list of what is NOT implemented yet, or is a known partial/simplified implementation. One line per gap, terse. Remove a line the moment it's closed — don't mark it done, delete it; `GAP_CONTEXT.md` keeps the historical reasoning if that's ever needed.
 
-- (none tracked yet)
+- Native release packaging targets Linux x86-64. macOS and Windows lack a Linux VM backend.
+- Rootless execution maps only the invoking host user and group to container root.
+- Registry pulls support public images. Private registry credentials are outside the current CLI.
+- Docker image import from a plain filesystem archive, image history, and broad reference normalization remain open.
+- Dockerfile builds support a subset of instructions. BuildKit caching is unavailable.
+- Compose supports a subset of service configuration. Service DNS is unavailable.
+- Port publishing forwards TCP. UDP forwarding is unavailable.
 
 See `GAP_CONTEXT.md` for the reasoning behind each entry.

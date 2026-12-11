@@ -37,6 +37,12 @@ pub struct Create {
     pub publish: Vec<Publish>,
     #[arg(short = 'v', long = "volume", value_name = "SOURCE:TARGET[:ro]")]
     pub mounts: Vec<String>,
+    /// Pull the image before starting or creating the container
+    #[arg(long, value_enum, default_value_t)]
+    pub pull: crate::registry::PullPolicy,
+    /// Allow plain HTTP when pulling from a loopback registry
+    #[arg(long)]
+    pub insecure_registry: bool,
     #[arg(skip)]
     pub project: Option<String>,
     pub image: String,
@@ -55,6 +61,19 @@ pub struct Container {
 
 pub struct Workspace {
     pub read_only: bool,
+}
+
+impl Create {
+    pub fn validate(&self) -> Result<()> {
+        ensure!(
+            self.publish.is_empty() || self.network != "host",
+            "port publishing requires an isolated container network"
+        );
+        if let Some(name) = &self.name {
+            validate_name(name)?;
+        }
+        Ok(())
+    }
 }
 
 fn validate_name(name: &str) -> Result<()> {
@@ -271,10 +290,7 @@ impl Store {
     }
 
     pub fn create(&self, options: &Create, workspace: Option<Workspace>) -> Result<String> {
-        ensure!(
-            options.publish.is_empty() || options.network != "host",
-            "port publishing requires an isolated container network"
-        );
+        options.validate()?;
         let _lock = self.lock()?;
         let index = self.index()?;
         let image = index.resolve(&options.image)?;

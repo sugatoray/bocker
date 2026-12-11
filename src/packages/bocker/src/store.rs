@@ -74,7 +74,7 @@ impl Store {
             "the Bocker data directory must be private (chmod 700): {}",
             root.display()
         );
-        for name in ["layers", "containers", "runtime"] {
+        for name in ["layers", "configs", "containers", "runtime"] {
             fs::create_dir_all(root.join(name))?;
         }
         Ok(Self { root })
@@ -111,6 +111,38 @@ impl Store {
         self.root.join("layers").join(digest)
     }
 
+    fn config_path(&self, id: &str) -> Result<PathBuf> {
+        let digest = id.strip_prefix("sha256:").context("invalid image ID")?;
+        ensure!(
+            digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit()),
+            "invalid image ID"
+        );
+        Ok(self.root.join("configs").join(digest))
+    }
+
+    fn store_config(&self, id: &str, bytes: &[u8]) -> Result<()> {
+        let target = self.config_path(id)?;
+        if !target.exists() {
+            use std::io::Write;
+            let mut file = tempfile::NamedTempFile::new_in(self.root.join("configs"))?;
+            file.write_all(bytes)?;
+            file.as_file().sync_all()?;
+            file.persist(target)?;
+        }
+        Ok(())
+    }
+
+    pub fn image_config(&self, image: &Image) -> Result<Vec<u8>> {
+        match fs::read(self.config_path(&image.id)?) {
+            Ok(bytes) => Ok(bytes),
+            // Older stores have the parsed JSON but did not retain the original bytes.
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                Ok(serde_json::to_vec(&image.config)?)
+            }
+            Err(error) => Err(error.into()),
+        }
+    }
+
     pub fn install_image(
         &self,
         tag: &str,
@@ -143,6 +175,7 @@ impl Store {
             config,
             layers,
         };
+        self.store_config(&id, config_bytes)?;
         index.images.insert(id.clone(), image);
         index.tags.insert(tag.to_owned(), id.clone());
         self.save_index(&index)?;
@@ -224,6 +257,7 @@ impl Store {
                     "conflicting layers for image {id}"
                 );
             }
+            self.store_config(&id, &config_bytes)?;
             let tags = item.repo_tags.unwrap_or_default();
             for tag in &tags {
                 index.tags.insert(tag.clone(), id.clone());
@@ -242,6 +276,14 @@ impl Store {
         Ok(loaded)
     }
 
+    pub fn tag_image(&self, source: &str, target: &str) -> Result<()> {
+        let _lock = self.lock()?;
+        let mut index = self.index()?;
+        let id = index.resolve(source)?.id.clone();
+        index.tags.insert(target.to_owned(), id);
+        self.save_index(&index)
+    }
+
     pub fn remove_image(&self, name: &str) -> Result<()> {
         let _lock = self.lock()?;
         let mut index = self.index()?;
@@ -253,10 +295,18 @@ impl Store {
         } else {
             index.tags.retain(|_, value| *value != id);
         }
-        if !index.tags.values().any(|value| *value == id) {
+        let remove_config = !index.tags.values().any(|value| *value == id);
+        if remove_config {
             index.images.remove(&id);
         }
         self.save_index(&index)?;
+        if remove_config {
+            match fs::remove_file(self.config_path(&id)?) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
         let retained: BTreeSet<_> = index
             .images
             .values()

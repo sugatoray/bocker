@@ -100,40 +100,121 @@ fn invalid_publish_mapping_fails_before_image_lookup() {
     assert!(String::from_utf8_lossy(&result.stderr).contains("invalid container port"));
 }
 
+fn registry(commands: &[&str]) -> (String, thread::JoinHandle<()>) {
+    let configurations = commands
+        .iter()
+        .map(|command| {
+            let architecture = match std::env::consts::ARCH {
+                "x86_64" => "amd64",
+                "aarch64" => "arm64",
+                other => other,
+            };
+            let config = serde_json::to_vec(&json!({
+                "os": "linux", "architecture": architecture,
+                "rootfs": {"type": "layers", "diff_ids": []},
+                "config": {"Cmd": [command]}
+            }))
+            .unwrap();
+            let digest = format!("sha256:{:x}", Sha256::digest(&config));
+            let manifest = serde_json::to_vec(&json!({
+                "schemaVersion": 2, "config": {"digest": digest, "size": config.len()}, "layers": []
+            }))
+            .unwrap();
+            (digest, manifest, config)
+        })
+        .collect::<Vec<_>>();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = thread::spawn(move || {
+        for (digest, manifest, config) in configurations {
+            for (expected, body) in [
+                (String::from("/v2/test/manifests/latest"), manifest),
+                (format!("/v2/test/blobs/{digest}"), config),
+            ] {
+                let (mut socket, _) = listener.accept().unwrap();
+                socket
+                    .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+                    .unwrap();
+                let mut request = Vec::new();
+                while !request.ends_with(b"\r\n\r\n") {
+                    let mut byte = [0];
+                    socket.read_exact(&mut byte).unwrap();
+                    request.push(byte[0]);
+                }
+                assert!(String::from_utf8_lossy(&request).starts_with(&format!("GET {expected} ")));
+                write!(
+                    socket,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                )
+                .unwrap();
+                socket.write_all(&body).unwrap();
+            }
+        }
+    });
+    (format!("{addr}/test"), server)
+}
+
 #[test]
 fn pulls_a_digest_verified_linux_image_from_a_registry() {
     let root = tempfile::tempdir().unwrap();
-    let config = serde_json::to_vec(&json!({"os":"linux","architecture":"amd64","rootfs":{"type":"layers","diff_ids":[]},"config":{"Cmd":["/program"]}})).unwrap();
-    let digest = format!("sha256:{:x}", Sha256::digest(&config));
-    let manifest = serde_json::to_vec(
-        &json!({"schemaVersion":2,"config":{"digest":digest,"size":config.len()},"layers":[]}),
-    )
-    .unwrap();
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap();
-    thread::spawn(move || {
-        for (expected, body) in [
-            (String::from("/v2/test/manifests/latest"), manifest),
-            (format!("/v2/test/blobs/{digest}"), config),
-        ] {
-            let (mut socket, _) = listener.accept().unwrap();
-            let mut request = Vec::new();
-            while !request.ends_with(b"\r\n\r\n") {
-                let mut byte = [0];
-                socket.read_exact(&mut byte).unwrap();
-                request.push(byte[0]);
-            }
-            assert!(String::from_utf8_lossy(&request).starts_with(&format!("GET {expected} ")));
-            write!(
-                socket,
-                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                body.len()
-            )
-            .unwrap();
-            socket.write_all(&body).unwrap();
-        }
-    });
-    let name = format!("{addr}/test:latest");
-    output(cli(root.path(), &["pull", "--insecure-registry", &name]));
-    assert!(output(cli(root.path(), &["images"])).contains(&name));
+    let (image, server) = registry(&["/program"]);
+    output(cli(
+        root.path(),
+        &["image", "pull", "--insecure-registry", &image],
+    ));
+    server.join().unwrap();
+    assert!(output(cli(root.path(), &["images"])).contains(&format!("{image}:latest")));
+}
+
+#[test]
+fn create_pulls_missing_images_and_reuses_the_local_copy() {
+    let root = tempfile::tempdir().unwrap();
+    let (image, server) = registry(&["/program"]);
+    output(cli(
+        root.path(),
+        &["create", "--insecure-registry", "--name", "first", &image],
+    ));
+    server.join().unwrap();
+    output(cli(
+        root.path(),
+        &["create", "--insecure-registry", "--name", "cached", &image],
+    ));
+    let bundle = root.path().join("containers/cached/config.json");
+    let spec: Value = serde_json::from_slice(&fs::read(bundle).unwrap()).unwrap();
+    assert_eq!(spec["process"]["args"], json!(["/program"]));
+}
+
+#[test]
+fn always_refreshes_an_image_and_pull_never_uses_only_local_data() {
+    let root = tempfile::tempdir().unwrap();
+    let (image, server) = registry(&["/original", "/refreshed"]);
+    let missing = cli(
+        root.path(),
+        &["run", "--pull=never", "--insecure-registry", &image],
+    );
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("not loaded"));
+    assert!(!output(cli(root.path(), &["images"])).contains(&image));
+
+    output(cli(root.path(), &["pull", "--insecure-registry", &image]));
+    output(cli(
+        root.path(),
+        &[
+            "create",
+            "--pull=always",
+            "--insecure-registry",
+            "--name",
+            "fresh",
+            &image,
+        ],
+    ));
+    server.join().unwrap();
+    output(cli(
+        root.path(),
+        &["create", "--pull=never", "--name", "local", &image],
+    ));
+    let bundle = root.path().join("containers/local/config.json");
+    let spec: Value = serde_json::from_slice(&fs::read(bundle).unwrap()).unwrap();
+    assert_eq!(spec["process"]["args"], json!(["/refreshed"]));
 }

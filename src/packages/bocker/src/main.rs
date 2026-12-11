@@ -1,3 +1,4 @@
+mod archive;
 mod builder;
 mod compose;
 mod containers;
@@ -45,13 +46,19 @@ enum Action {
         #[arg(short, long)]
         input: Option<PathBuf>,
     },
+    /// Export local images as a Docker archive
+    Save(archive::Save),
     /// List imported images
     Images,
-    /// Inspect and remove imported images
+    /// Manage images
     Image {
         #[command(subcommand)]
         command: ImageAction,
     },
+    /// Create a local tag that refers to an existing image
+    Tag { source: String, target: String },
+    /// Remove an image reference
+    Rmi { image: String },
     /// Create a container without starting it
     Create(Create),
     /// Create and start a container
@@ -117,6 +124,19 @@ enum Action {
 enum ImageAction {
     #[command(alias = "list")]
     Ls,
+    /// Pull a compatible image from an OCI registry
+    Pull {
+        #[arg(long)]
+        insecure_registry: bool,
+        image: String,
+    },
+    /// Export local images as a Docker archive
+    Save(archive::Save),
+    /// Create a local tag that refers to an existing image
+    Tag {
+        source: String,
+        target: String,
+    },
     Inspect {
         image: String,
     },
@@ -164,6 +184,7 @@ fn create_and_run(
         !(detach && create.tty),
         "TTY allocation is supported only for attached containers"
     );
+    prepare_image(store, &create)?;
     let name = store.create(&create, workspace)?;
     let result = store.start(&name, detach, interactive);
     if rm {
@@ -174,6 +195,11 @@ fn create_and_run(
         println!("{name}");
     }
     Ok(status_code(status))
+}
+
+fn prepare_image(store: &Store, create: &Create) -> Result<()> {
+    create.validate()?;
+    registry::ensure_image(store, &create.image, create.pull, create.insecure_registry)
 }
 
 fn run(action: Action) -> Result<i32> {
@@ -188,11 +214,22 @@ fn run(action: Action) -> Result<i32> {
         Action::Pull {
             insecure_registry,
             image,
+        }
+        | Action::Image {
+            command:
+                ImageAction::Pull {
+                    insecure_registry,
+                    image,
+                },
         } => println!(
             "Pulled {}",
             registry::pull(&store, &image, insecure_registry)?
         ),
         Action::Build(options) => println!("Built {}", builder::build(&store, &options)?),
+        Action::Save(options)
+        | Action::Image {
+            command: ImageAction::Save(options),
+        } => archive::save(&store, options)?,
         Action::Compose(options) => compose::run(&store, options)?,
         Action::Port { name, port } => {
             let bindings = store.published_ports(&name)?;
@@ -235,10 +272,25 @@ fn run(action: Action) -> Result<i32> {
         Action::Image {
             command: ImageAction::Inspect { image },
         } => print_json(store.index()?.resolve(&image)?)?,
-        Action::Image {
+        Action::Rmi { image }
+        | Action::Image {
             command: ImageAction::Rm { image },
         } => store.remove_image(&image)?,
-        Action::Create(create) => println!("{}", store.create(&create, None)?),
+        Action::Tag { source, target }
+        | Action::Image {
+            command: ImageAction::Tag { source, target },
+        } => {
+            ensure!(
+                !target.contains('@'),
+                "an image tag cannot contain a digest"
+            );
+            let target = registry::Reference::parse(&target)?.name;
+            store.tag_image(&source, &target)?;
+        }
+        Action::Create(create) => {
+            prepare_image(&store, &create)?;
+            println!("{}", store.create(&create, None)?);
+        }
         Action::Run {
             rm,
             detach,
