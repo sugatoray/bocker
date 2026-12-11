@@ -6,7 +6,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, ensure};
-use chrono::{DateTime, SecondsFormat, Utc};
+use chrono::{DateTime, FixedOffset, SecondsFormat, Utc};
 use clap::Args;
 use serde_json::{Value, json};
 use ureq::{
@@ -21,8 +21,35 @@ use crate::{
     image_platform::ImagePlatform,
     layers, reference,
     registry::is_loopback,
-    store::{Store, digest},
+    store::{Image, Store, digest},
 };
+
+pub(crate) fn created(image: &Image) -> Option<DateTime<FixedOffset>> {
+    DateTime::parse_from_rfc3339(image.config["created"].as_str()?).ok()
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Label<'a> {
+    key: &'a str,
+    value: Option<&'a str>,
+}
+
+impl<'a> Label<'a> {
+    pub fn parse(input: &'a str) -> Result<Self> {
+        let (key, value) = input
+            .split_once('=')
+            .map_or((input, None), |(key, value)| (key, Some(value)));
+        ensure!(!key.is_empty(), "filter label requires a key");
+        Ok(Self { key, value })
+    }
+
+    pub fn matches(self, image: &Image) -> bool {
+        image.config["config"]["Labels"]
+            .get(self.key)
+            .and_then(Value::as_str)
+            .is_some_and(|value| self.value.is_none_or(|expected| value == expected))
+    }
+}
 
 #[derive(Args)]
 pub struct Import {

@@ -22,6 +22,8 @@ Local commands resolve Docker Hub aliases, default tags, full image IDs, and uni
 
 `rmi` and `image rm` accept several image references in one call. Valid removals still apply when another reference fails, and the command reports the failure.
 
+`image prune` removes unused untagged images by default. `--all` includes unused tagged images. The command prompts for confirmation, supports age and label filters, and preserves images referenced by any container.
+
 ## OCI archive interchange
 
 `load` reads OCI image-layout tar archives and selects the host platform or a requested platform. It verifies selected descriptors and layers before registering images. `save --format oci` creates an archive usable by OCI tools and preserves the original image ID.

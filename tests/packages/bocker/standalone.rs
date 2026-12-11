@@ -1399,3 +1399,107 @@ fn batch_rmi_and_image_remove_share_reference_semantics() {
         json!(["example/kept:latest"])
     );
 }
+
+#[test]
+fn image_prune_preserves_containers_and_shared_layers_and_requires_confirmation() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("store");
+    let shared = b"shared during prune";
+    let removable = load_image_fixture(&home, None, "2024-01-01T00:00:00Z", "test", shared);
+    let kept = load_image_fixture(
+        &home,
+        Some("example/images:kept"),
+        "2024-02-01T00:00:00Z",
+        "test",
+        shared,
+    );
+    let in_use = load_image_fixture(
+        &home,
+        None,
+        "2024-03-01T00:00:00Z",
+        "test",
+        b"used by an inactive container",
+    );
+    ok(
+        &home,
+        &["create", "--pull=never", "--name", "inactive", &in_use],
+    );
+    let pending = ok(&home, &["image", "prune"]);
+    assert!(pending.contains("Are you sure you want to continue? [y/N]"));
+    assert!(ok(&home, &["image", "inspect", &removable]).contains(&removable));
+
+    let pruned = ok(&home, &["image", "prune", "--force"]);
+    assert!(pruned.contains(&format!("deleted: {removable}")));
+    assert!(pruned.contains("Total reclaimed space: "));
+    assert!(
+        !cli(&home, &["image", "inspect", &removable])
+            .status
+            .success()
+    );
+    assert!(ok(&home, &["image", "inspect", &in_use]).contains(&in_use));
+    assert!(ok(&home, &["image", "inspect", &kept]).contains(&kept));
+    assert_eq!(fs::read_dir(home.join("layers")).unwrap().count(), 2);
+    assert_eq!(fs::read_dir(home.join("configs")).unwrap().count(), 2);
+
+    let second = ok(&home, &["image", "prune", "--all", "--force"]);
+    assert!(second.contains("untagged: example/images:kept"));
+    assert!(second.contains(&format!("deleted: {kept}")));
+    assert!(ok(&home, &["image", "inspect", &in_use]).contains(&in_use));
+    assert_eq!(fs::read_dir(home.join("layers")).unwrap().count(), 1);
+    assert_eq!(fs::read_dir(home.join("configs")).unwrap().count(), 1);
+    assert!(ok(&home, &["image", "prune", "-af"]).contains("Total reclaimed space: 0B"));
+}
+
+#[test]
+fn image_prune_filters_by_age_and_labels_and_accepts_an_explicit_yes() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("store");
+    let tags = [
+        ("example/prune:eligible", "2024-01-01T00:00:00Z", "backend"),
+        ("example/prune:excluded", "2024-01-02T00:00:00Z", "keep"),
+        ("example/prune:new", "2024-03-01T00:00:00Z", "backend"),
+    ];
+    let ids: Vec<_> = tags
+        .iter()
+        .map(|(tag, date, label)| load_image_fixture(&home, Some(tag), date, label, tag.as_bytes()))
+        .collect();
+    let invalid = cli(
+        &home,
+        &["image", "prune", "-af", "--filter", "until=invalid"],
+    );
+    assert!(!invalid.status.success());
+    assert!(invalid.stdout.is_empty());
+    assert_eq!(fs::read_dir(home.join("layers")).unwrap().count(), 3);
+
+    let mut child = command(
+        &home,
+        &[
+            "image",
+            "prune",
+            "--all",
+            "--filter",
+            "until=2024-02-01T00:00:00Z",
+            "--filter",
+            "label!=team=keep",
+            "--filter",
+            "label=team",
+        ],
+    )
+    .stdin(Stdio::piped())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped())
+    .spawn()
+    .unwrap();
+    child.stdin.take().unwrap().write_all(b"y\n").unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains(&format!("deleted: {}", ids[0])));
+    assert!(!cli(&home, &["image", "inspect", &ids[0]]).status.success());
+    assert!(ok(&home, &["image", "inspect", &ids[1]]).contains(&ids[1]));
+    assert!(ok(&home, &["image", "inspect", &ids[2]]).contains(&ids[2]));
+}

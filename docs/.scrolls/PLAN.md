@@ -13,14 +13,15 @@ Use the [Docker CLI comparison](../docker-cli-parity.md) as the compatibility ba
 - [x] Load and export native OCI image-layout archives with platform selection and digest verification.
 - [x] Add local image listing filters and formatting.
 - [x] Add batch image removal.
-- [ ] Add local image pruning.
+- [x] Add local image pruning.
 - [x] Add private registry login/logout, authenticated pulls, and single-platform push.
 - [x] Bundle a persistent local registry and authenticated web dashboard with a shell-configurable port.
 - [x] Add registry tag deletion and offline garbage collection with a dry run.
 - [x] Add TLS and repository-scoped authorization for sharing Bocker Registry.
 - [ ] Add Docker credential helpers and Docker config import.
 - [ ] Add registry search, explicit registry pull platform selection, and multi-platform index management and publishing.
-- [ ] Add restart, kill, wait, pause/unpause, rename, top, stats, attach, log follow, batch operations, and container pruning.
+- [ ] Add container restart.
+- [ ] Add kill, wait, pause/unpause, rename, top, stats, attach, log follow, batch operations, and container pruning.
 - [ ] Add copy, filesystem diff, export, commit, and checkpoint workflows.
 - [ ] Expand container configuration to support env files, users/groups, labels, health checks, custom stop signals, restart policies, resource limits, and compatible runtime/security flags.
 

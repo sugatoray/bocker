@@ -5,7 +5,7 @@ use std::{
     time::SystemTime,
 };
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, bail};
 use chrono::{DateTime, FixedOffset, Utc};
 use clap::Args;
 use globset::{GlobBuilder, GlobMatcher};
@@ -14,7 +14,7 @@ use serde::Serialize;
 
 use crate::{
     history_format::{parse_template, write_template},
-    image::{age_text, layer_size, size_text},
+    image::{Label, age_text, created, layer_size, size_text},
     reference::{Reference, id_prefix},
     store::{Image, Index, Store},
 };
@@ -38,33 +38,6 @@ pub struct Options {
     /// Include the repository digest column
     #[arg(long)]
     digests: bool,
-}
-
-pub fn created(image: &Image) -> Option<DateTime<FixedOffset>> {
-    DateTime::parse_from_rfc3339(image.config["created"].as_str()?).ok()
-}
-
-#[derive(Clone, Copy)]
-pub struct Label<'a> {
-    key: &'a str,
-    value: Option<&'a str>,
-}
-
-impl<'a> Label<'a> {
-    pub fn parse(input: &'a str) -> Result<Self> {
-        let (key, value) = input
-            .split_once('=')
-            .map_or((input, None), |(key, value)| (key, Some(value)));
-        ensure!(!key.is_empty(), "filter label requires a key");
-        Ok(Self { key, value })
-    }
-
-    pub fn matches(self, image: &Image) -> bool {
-        image.config["config"]["Labels"]
-            .get(self.key)
-            .and_then(serde_json::Value::as_str)
-            .is_some_and(|value| self.value.is_none_or(|expected| value == expected))
-    }
 }
 
 #[derive(Default)]

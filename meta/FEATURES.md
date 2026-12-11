@@ -24,6 +24,7 @@ This inventory describes the implementation on `codex/add_bocker`, including add
 - `history` and `image history` display OCI history newest first. They support platform selection, table and newline-delimited JSON output, Go templates with Docker formatting helpers, quiet IDs, full IDs and commands, and raw dates and sizes. Missing metadata is left blank.
 - `images` and `image ls` list local image IDs and tags. `image inspect` displays stored image metadata as JSON. `tag` and `image tag` add a reference. `rmi` and `image rm` remove one or more references and reclaim unused image data while keeping layers shared with remaining images.
 - `images` and `image ls` accept a repository and optional tag, plus reference, label, dangling, before, and since filters. They support explicit table, newline-delimited JSON, and Go templates, with quiet IDs, full IDs, and a digest column.
+- `image prune` removes dangling images or, with `--all`, all unused images. It supports age and label filters, asks for confirmation unless `--force` is given, and preserves images referenced by containers and layers used by remaining images.
 - Image commands resolve Docker Hub aliases, omitted `:latest` tags, full image IDs, and unique short IDs. Existing tags remain addressable. An ambiguous prefix returns an error.
 - `run` and `create` support `--pull=missing|always|never`. Missing named images are pulled by default. Full image IDs, explicit `sha256:` prefixes, and prefixes that resolve to local IDs use the local store.
 

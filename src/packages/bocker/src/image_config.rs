@@ -292,7 +292,7 @@ fn healthcheck(mut args: &str, shell: &[String]) -> Result<Value> {
     Ok(config)
 }
 
-fn duration_nanos(mut text: &str) -> Result<u64> {
+pub(crate) fn duration_nanos(mut text: &str) -> Result<u64> {
     const UNITS: [(&str, u128); 8] = [
         ("ns", 1),
         ("us", 1_000),

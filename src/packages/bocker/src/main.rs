@@ -7,6 +7,7 @@ mod image;
 mod image_config;
 mod image_list;
 mod image_platform;
+mod image_prune;
 mod layers;
 mod local_registry;
 mod oci_archive;
@@ -185,6 +186,8 @@ enum ImageAction {
         #[arg(required = true, value_name = "IMAGE")]
         images: Vec<String>,
     },
+    /// Remove unused local images
+    Prune(image_prune::Options),
 }
 
 fn print_json(value: &impl serde::Serialize) -> Result<()> {
@@ -332,6 +335,9 @@ fn run(action: Action) -> Result<i32> {
         | Action::Image {
             command: ImageAction::Rm { images },
         } => store.remove_images(&images)?,
+        Action::Image {
+            command: ImageAction::Prune(options),
+        } => image_prune::prune(&store, options)?,
         Action::Tag { source, target }
         | Action::Image {
             command: ImageAction::Tag { source, target },

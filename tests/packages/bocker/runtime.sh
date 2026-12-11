@@ -48,6 +48,8 @@ test "$(run exec smoke sh -c 'printf "%s" "$SMOKE"')" = 'yes'
 run logs smoke | grep -Fx ready
 run stop --time 1 smoke
 run ps -a | grep -F stopped
+run image prune --all --force | grep -Fx 'Total reclaimed space: 0B'
+run image inspect alpine:3.22 >/dev/null
 run start smoke
 run ps | grep -F smoke
 run stop --time 1 smoke
