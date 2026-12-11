@@ -12,6 +12,7 @@
     "x64"
   ],
   "files": [
+    "CHANGELOG.md",
     "bin",
     "native/linux-x64",
     "scripts/build-linux-x64.sh",

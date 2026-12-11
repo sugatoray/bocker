@@ -1,0 +1,24 @@
+# Changelog
+
+All notable changes to `@sugatoray-ai/bocker` are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- Bundled the Rust `bocker` CLI and OCI runtime in the Linux x86-64 npm package for Node.js 22 and newer. The package supports rootless containers, Dockerfile builds and Compose projects within the supported syntax, and TCP port publishing.
+- Added `--pull=missing|always|never` for `run` and `create`, local image tagging, and the `image pull` and `rmi` aliases.
+- Added Docker archive export with `save` and `image save`. `load` also reads native OCI image-layout archives with platform selection and digest verification, and `save --format oci` exports them.
+- Added `import` for root filesystem archives from a file, stdin, or HTTP(S), with optional tagging, a history message, Dockerfile configuration changes, and Linux platform metadata.
+- Added `image history` with platform selection and table, JSON, quiet, and Go-template output. Dockerfile builds record their steps in image history.
+- Added registry `login --password-stdin` and `logout`, authenticated pulls, and `push` for tagged single-platform OCI images.
+- Added `registry serve` and `registry user add --password-stdin` for a persistent local OCI registry. The bundled dashboard supports repository search, image inspection, and copying pull commands. The default loopback port is `5000`, configurable through `BOCKER_REGISTRY_PORT` or `--port`.
+- Added authenticated tag deletion through the dashboard and OCI Distribution API. Dashboard deletion requires confirmation and checks the manifest digest before removing the tag.
+- Added `registry gc --dry-run` to report reclaimable blobs and bytes, and `registry gc` to remove them. Both require a stopped registry. Cleanup preserves content reachable from remaining tags and keeps unfinished uploads resumable.
+
+### Changed
+
+- Local image commands, builds, and container creation now resolve Docker Hub aliases and unique short image IDs.

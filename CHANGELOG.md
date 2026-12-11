@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to this experiment are documented in this file.
+All notable changes to this experiment are documented in this file. See the [Bocker package changelog](src/packages/bocker/CHANGELOG.md) for CLI and npm distribution changes.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
@@ -20,8 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added platform selection and Go-template formatting to image history. Builds now record Dockerfile steps and the stored filesystem snapshot.
 - Added OCI image-layout archive loading and export, including platform selection and digest verification.
 - Added registry login and logout, authenticated pulls, and single-platform OCI image push.
-- Added a persistent local OCI registry and a bundled web dashboard. The shell variable `BOCKER_REGISTRY_PORT` controls the listen port.
-- Added authenticated tag deletion and offline registry garbage collection with a dry run.
+- Added a persistent local OCI registry with an authenticated dashboard for browsing repositories, inspecting tags, and copying pull commands. The registry listens on loopback and defaults to port `5000`. Set `BOCKER_REGISTRY_PORT` or pass `--port` to change it.
+- Added authenticated tag deletion through the dashboard and OCI Distribution API. The dashboard checks that the tag still points to the selected image before deleting it.
+- Added offline registry garbage collection. `bocker registry gc --dry-run` reports reclaimable blobs and bytes. `bocker registry gc` removes unreferenced content while preserving dependencies of remaining tags and unfinished upload sessions.
 - Compared the Docker CLI, Compose, and Buildx surfaces and organized the remaining work in a parity checklist.
 
 <!--
