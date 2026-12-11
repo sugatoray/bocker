@@ -15,11 +15,12 @@ cleanup() {
 trap cleanup EXIT
 run load -i "$archive"
 run images | grep -F alpine:3.22
-run create --pull=never --name import-source alpine:3.22
+run create --pull=never --name import-source docker.io/library/alpine:3.22
 tar -cf "$temporary/rootfs.tar" -C "$BOCKER_HOME/containers/import-source/rootfs" .
 run rm import-source
-run import -m 'runtime snapshot' "$temporary/rootfs.tar" smoke/imported
-test "$(run run --pull=never --rm smoke/imported sh -c 'printf "running from imported rootfs"')" = 'running from imported rootfs'
+image_id=$(run import -m 'runtime snapshot' "$temporary/rootfs.tar" smoke/imported)
+short_id=$(printf '%.12s' "${image_id#sha256:}")
+test "$(run run --pull=always --rm "$short_id" sh -c 'printf "running from imported rootfs"')" = 'running from imported rootfs'
 run image history --format json smoke/imported | grep -F '"Comment":"runtime snapshot"'
 run rmi smoke/imported
 test "$(run run --rm alpine:3.22 sh -c 'test "$$" -eq 1 && printf "container PID is 1"')" = 'container PID is 1'

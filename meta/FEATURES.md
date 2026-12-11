@@ -14,8 +14,9 @@ This inventory describes the implementation on `codex/add_bocker`, including add
 - `save` and `image save` export one or more local image references to a Docker archive on stdout or through `-o`. Images with preserved configuration bytes retain their image ID on export and reimport. Older stores may produce a different ID when the configuration is serialized again.
 - `import` and `image import` turn a local root filesystem tar, gzip archive, or Zstandard archive into a single-layer Linux image. Read from a file or stdin, optionally set a tag and a history message, and run the image with an explicit command. Invalid archives leave existing tags intact.
 - `history` and `image history` display recorded OCI history newest first. They support table and newline-delimited JSON output, quiet IDs, full IDs and commands, and raw dates and sizes. Missing metadata is left blank when it cannot be recovered.
-- `images` and `image ls` list local image IDs and tags. `image inspect` displays stored image metadata as JSON. `tag` and `image tag` add a reference by local name or full image ID. `rmi` and `image rm` remove an image reference.
-- `run` and `create` support `--pull=missing|always|never`. Missing named images are pulled by default. Bare full image IDs resolve locally.
+- `images` and `image ls` list local image IDs and tags. `image inspect` displays stored image metadata as JSON. `tag` and `image tag` add a reference. `rmi` and `image rm` remove an image reference.
+- Image commands resolve Docker Hub aliases, omitted `:latest` tags, full image IDs, and unique short IDs. Existing tags remain addressable. An ambiguous prefix returns an error.
+- `run` and `create` support `--pull=missing|always|never`. Missing named images are pulled by default. Full image IDs, explicit `sha256:` prefixes, and prefixes that resolve to local IDs use the local store.
 
 ## Containers and workspaces
 

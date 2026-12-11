@@ -12,7 +12,8 @@ use serde_json::{Value, json};
 use crate::{
     containers::{Create, make_spec, platform},
     layers,
-    registry::{self, Reference},
+    reference::parse_tag,
+    registry::{self, PullPolicy},
     store::{Store, digest},
 };
 
@@ -64,10 +65,7 @@ fn stage(store: &Store, base: &str, previous: &BTreeMap<String, Stage>) -> Resul
     let config = if base.eq_ignore_ascii_case("scratch") {
         json!({"os":"linux","architecture":platform(),"config": {}})
     } else {
-        if store.index()?.resolve(base).is_err() {
-            eprintln!("Pulling {base}");
-            registry::pull(store, base, false)?;
-        }
+        registry::ensure_image(store, base, PullPolicy::Missing, false)?;
         let _lock = store.lock()?;
         let index = store.index()?;
         let image = index.resolve(base)?;
@@ -359,7 +357,7 @@ fn step(
 }
 
 pub fn build(store: &Store, options: &Build) -> Result<String> {
-    let tag = Reference::parse(&options.tag)?.name;
+    let tag = parse_tag(&options.tag)?;
     ensure!(!tag.contains('@'), "build tag cannot be a digest");
     let context = options
         .context

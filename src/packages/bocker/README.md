@@ -19,6 +19,12 @@ bocker run --rm my-image:tag
 
 Export local images with `bocker save -o image.tar my-image:tag`. Omit `-o` to stream the archive to stdout. Images already in a store created by an earlier Bocker version can be exported from their saved metadata. Their config may be reserialized, which can change the image ID on reimport.
 
+## Refer to a local image
+
+An omitted tag defaults to `latest`. Docker Hub names such as `alpine:3.22`, `docker.io/library/alpine:3.22`, and `index.docker.io/alpine:3.22` resolve to the same image. Existing tags can be used without migrating the store.
+
+Image commands also accept a full SHA-256 image ID or a unique lowercase hex prefix, with or without `sha256:`. If a bare prefix also names a local tag, Bocker selects the tag. Use the `sha256:` form or a longer prefix to identify the image explicitly. An ambiguous prefix returns an error.
+
 ## Import a root filesystem and inspect history
 
 ```sh
@@ -48,7 +54,7 @@ bocker rm worker
 bocker image rm my-image:tag
 ```
 
-`run` and `create` pull missing named images by default. Use `--pull=always` to refresh a named image or `--pull=never` to require a local copy. Bare full image IDs always refer to the local store.
+`run` and `create` pull missing named images by default. Use `--pull=always` to refresh a named image or `--pull=never` to require a local copy. Full image IDs, explicit `sha256:` prefixes, and prefixes that resolve to local IDs use the local store even with `--pull=always`.
 
 `create` prepares an instance for a later `start`. Each instance has its own writable root filesystem. Stopping the instance preserves its changes. `run -i` forwards input, `run -it` allocates an interactive terminal, and `run --rm` removes the instance after it exits. Detached stdout and stderr are available from `logs`. `stop --time 1` sets a one-second grace period before sending SIGKILL.
 

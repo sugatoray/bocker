@@ -14,6 +14,10 @@ Bocker imports Docker archives, pulls OCI images from public registries, builds 
 
 `import` creates a runnable Linux image from a root filesystem tar supplied as a local file or on stdin. It can apply a tag and record a history message. `image history` reads recorded OCI history newest first and provides table, JSON, and quiet output. It handles images with incomplete history metadata.
 
+## Image references
+
+Local commands resolve Docker Hub aliases, default tags, full image IDs, and unique short IDs. Bocker preserves lookup of tags in existing stores and reports ambiguous ID prefixes.
+
 <!--
 ## <Feature name>
 What it does, from a user's perspective. A pointer to where it lives in the code

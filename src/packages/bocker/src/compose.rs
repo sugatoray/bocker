@@ -519,13 +519,11 @@ pub fn run(store: &Store, options: Compose) -> Result<()> {
                         }
                     }
                     if config.build.is_some()
-                        && (build || store.index()?.resolve(&options.image).is_err())
+                        && (build || store.index()?.lookup(&options.image)?.is_none())
                     {
                         config.build(store, &directory, &name, service)?;
                     }
-                    if store.index()?.resolve(&options.image).is_err() {
-                        registry::pull(store, &options.image, false)?;
-                    }
+                    registry::ensure_image(store, &options.image, options.pull, false)?;
                     let container = store.create(&options, None)?;
                     created.push(container.clone());
                     ensure!(

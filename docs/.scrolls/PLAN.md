@@ -8,7 +8,7 @@ Use the [Docker CLI comparison](../docker-cli-parity.md) as the compatibility ba
 - [x] Add `tag`, `image tag`, `image pull`, and `rmi`.
 - [x] Add `save` and `image save` with stdout and file output.
 - [x] Add filesystem image import from files and stdin, and image history with table and JSON output.
-- [ ] Normalize Docker image references and support short image IDs.
+- [x] Normalize Docker image references and support short image IDs.
 - [ ] Expand import with remote URLs, `--change`, and `--platform`. Expand history with Go templates, platform selection, and recorded Dockerfile steps.
 - [ ] Add image filters, formatting, batch removal, and pruning.
 - [ ] Add private registry login/logout and Docker credential helpers.

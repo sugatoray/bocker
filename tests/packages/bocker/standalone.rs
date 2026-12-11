@@ -8,6 +8,7 @@ use std::{
 };
 
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 fn entry(archive: &mut tar::Builder<Vec<u8>>, name: &str, data: &[u8]) {
     let mut header = tar::Header::new_gnu();
@@ -23,7 +24,7 @@ fn fixture(path: &Path, config_path: &str) {
     fixture_with_history(path, config_path, Value::Null);
 }
 
-fn fixture_with_history(path: &Path, config_path: &str, history: Value) {
+fn fixture_with_history(path: &Path, config_path: &str, history: Value) -> String {
     let mut layer = tar::Builder::new(Vec::new());
     entry(&mut layer, "message.txt", b"old");
     let base = layer.into_inner().unwrap();
@@ -49,14 +50,12 @@ fn fixture_with_history(path: &Path, config_path: &str, history: Value) {
         "manifest.json",
         &serde_json::to_vec(&manifest).unwrap(),
     );
-    entry(
-        &mut outer,
-        "config.json",
-        &serde_json::to_vec_pretty(&config).unwrap(),
-    );
+    let config_bytes = serde_json::to_vec_pretty(&config).unwrap();
+    entry(&mut outer, "config.json", &config_bytes);
     entry(&mut outer, "base.tar", &base);
     entry(&mut outer, "updated.tar", &updated);
     fs::write(path, outer.into_inner().unwrap()).unwrap();
+    format!("sha256:{:x}", Sha256::digest(&config_bytes))
 }
 
 fn architecture() -> &'static str {
@@ -561,4 +560,266 @@ fn image_history_handles_missing_fields_and_missing_history() {
     fixture(&path, "config.json");
     ok(&home, &["load", "-i", path.to_str().unwrap()]);
     assert!(history(&home).is_empty());
+}
+
+fn save_tags(home: &Path, reference: &str) -> Value {
+    let saved = cli(home, &["save", reference]);
+    assert!(
+        saved.status.success(),
+        "{}",
+        String::from_utf8_lossy(&saved.stderr)
+    );
+    let mut archive = tar::Archive::new(Cursor::new(saved.stdout));
+    let mut manifest = archive
+        .entries()
+        .unwrap()
+        .map(Result::unwrap)
+        .find(|entry| entry.path().unwrap() == Path::new("manifest.json"))
+        .unwrap();
+    let entries: Value = serde_json::from_reader(&mut manifest).unwrap();
+    entries[0]["RepoTags"].clone()
+}
+
+#[test]
+fn resolves_docker_hub_aliases_and_writes_one_familiar_tag() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("store");
+    let archive = temp.path().join("fixture.tar");
+    fixture(&archive, "config.json");
+    ok(&home, &["load", "-i", archive.to_str().unwrap()]);
+    let original = ok(&home, &["image", "inspect", "example/tiny"]);
+    assert_eq!(
+        ok(
+            &home,
+            &["image", "inspect", "docker.io/example/tiny:latest"]
+        ),
+        original
+    );
+    ok(
+        &home,
+        &[
+            "image",
+            "tag",
+            "index.docker.io/example/tiny",
+            "docker.io/library/pantry",
+        ],
+    );
+    for name in [
+        "pantry",
+        "pantry:latest",
+        "library/pantry",
+        "docker.io/pantry",
+        "docker.io/library/pantry:latest",
+        "index.docker.io/library/pantry",
+    ] {
+        assert_eq!(ok(&home, &["image", "inspect", name]), original, "{name}");
+    }
+    assert!(
+        !cli(
+            &home,
+            &["image", "inspect", "registry-1.docker.io/library/pantry"]
+        )
+        .status
+        .success()
+    );
+    let images = ok(&home, &["images"]);
+    assert!(images.contains("\npantry:latest\t"));
+    assert!(!images.contains("docker.io"));
+    assert_eq!(
+        save_tags(&home, "docker.io/library/pantry"),
+        json!(["pantry:latest"])
+    );
+    ok(&home, &["rmi", "index.docker.io/pantry"]);
+    assert!(!cli(&home, &["image", "inspect", "pantry"]).status.success());
+    assert_eq!(ok(&home, &["image", "inspect", "example/tiny"]), original);
+}
+
+#[test]
+fn resolves_and_updates_legacy_aliases_without_confusing_registry_or_digest() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("store");
+    let archive = temp.path().join("fixture.tar");
+    let id = fixture_with_history(&archive, "config.json", Value::Null);
+    ok(&home, &["load", "-i", archive.to_str().unwrap()]);
+    let pin = format!("sha256:{}", "1".repeat(64));
+    let index_path = home.join("images.json");
+    let mut index: Value = serde_json::from_slice(&fs::read(&index_path).unwrap()).unwrap();
+    index["tags"] = json!({
+        "index.docker.io/library/pantry:latest": id,
+        "docker.io/pantry:latest": id,
+        "other.example:5000/pantry:latest": id,
+        format!("index.docker.io/library/pantry@{pin}"): id,
+        "old-name_.:latest": id
+    });
+    fs::write(&index_path, serde_json::to_vec(&index).unwrap()).unwrap();
+
+    for name in [
+        "pantry",
+        "docker.io/library/pantry",
+        "other.example:5000/pantry",
+        "old-name_.",
+        &format!("pantry:debug@{pin}"),
+    ] {
+        let image: Value = serde_json::from_str(&ok(&home, &["image", "inspect", name])).unwrap();
+        assert_eq!(image["id"], id, "{name}");
+    }
+    assert!(
+        !cli(&home, &["image", "inspect", &format!("pantry@{id}")])
+            .status
+            .success()
+    );
+    assert_eq!(save_tags(&home, "pantry"), json!(["pantry:latest"]));
+    ok(&home, &["image", "rm", "pantry"]);
+    assert!(
+        !cli(&home, &["image", "inspect", "docker.io/pantry"])
+            .status
+            .success()
+    );
+    assert!(ok(&home, &["image", "inspect", "other.example:5000/pantry"]).contains(&id));
+    assert!(ok(&home, &["image", "inspect", &format!("pantry@{pin}")]).contains(&id));
+}
+
+#[test]
+fn retagging_an_alias_replaces_the_same_local_reference() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("store");
+    let archive = temp.path().join("fixture.tar");
+    let previous = fixture_with_history(&archive, "config.json", Value::Null);
+    ok(&home, &["load", "-i", archive.to_str().unwrap()]);
+    ok(&home, &["tag", "example/tiny", "pantry"]);
+    let latest = fixture_with_history(&archive, "config.json", json!([{"comment": "updated"}]));
+    ok(&home, &["load", "-i", archive.to_str().unwrap()]);
+
+    // Earlier releases could store different IDs for equivalent names.
+    let index_path = home.join("images.json");
+    let mut index: Value = serde_json::from_slice(&fs::read(&index_path).unwrap()).unwrap();
+    index["tags"]["docker.io/pantry:latest"] = json!(latest);
+    let before = serde_json::to_vec(&index).unwrap();
+    fs::write(&index_path, &before).unwrap();
+    assert!(ok(&home, &["image", "inspect", "pantry"]).contains(&previous));
+    let ambiguous = cli(&home, &["rmi", "library/pantry"]);
+    assert!(!ambiguous.status.success());
+    assert!(String::from_utf8_lossy(&ambiguous.stderr).contains("ambiguous"));
+    assert_eq!(fs::read(&index_path).unwrap(), before);
+
+    ok(&home, &["tag", &latest, "index.docker.io/library/pantry"]);
+    assert!(ok(&home, &["image", "inspect", "pantry"]).contains(&latest));
+    assert_eq!(ok(&home, &["images"]).matches("pantry:latest\t").count(), 1);
+}
+
+#[test]
+fn short_and_bare_image_ids_work_across_local_commands() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("store");
+    let archive = temp.path().join("fixture.tar");
+    let id = fixture_with_history(
+        &archive,
+        "config.json",
+        json!([{"comment": "local history"}]),
+    );
+    ok(&home, &["load", "-i", archive.to_str().unwrap()]);
+    let short = &id[7..19];
+    let prefixed = &id[..19];
+    let original = ok(&home, &["image", "inspect", "example/tiny"]);
+    for name in [short, prefixed, &id[7..]] {
+        assert_eq!(ok(&home, &["image", "inspect", name]), original);
+    }
+    assert_eq!(
+        ok(&home, &["history", "-q", prefixed]),
+        format!("{short}\n")
+    );
+    ok(&home, &["tag", short, "example/also"]);
+    ok(
+        &home,
+        &["create", "--pull=always", "--name", "by-id", short],
+    );
+    assert_eq!(
+        fs::read(home.join("containers/by-id/rootfs/message.txt")).unwrap(),
+        b"new"
+    );
+    assert_eq!(save_tags(&home, short), json!([]));
+
+    let other = fixture_with_history(&archive, "config.json", json!([{"comment": "named image"}]));
+    ok(&home, &["load", "-i", archive.to_str().unwrap()]);
+    ok(&home, &["tag", &other, short]);
+    assert!(ok(&home, &["image", "inspect", short]).contains(&other));
+    assert_eq!(ok(&home, &["image", "inspect", prefixed]), original);
+    ok(&home, &["rmi", prefixed]);
+    assert!(!cli(&home, &["image", "inspect", prefixed]).status.success());
+    assert!(ok(&home, &["image", "inspect", short]).contains(&other));
+}
+
+#[test]
+fn ambiguous_ids_fail_without_pulling_or_deleting_and_missing_explicit_ids_stay_local() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("store");
+    let archive = temp.path().join("fixture.tar");
+    let first = fixture_with_history(&archive, "config.json", json!([{"comment": "first"}]));
+    ok(&home, &["load", "-i", archive.to_str().unwrap()]);
+    let short = &first[7..8];
+    let collision = (0..512)
+        .find_map(|nonce| {
+            let id = fixture_with_history(&archive, "config.json", json!([{"comment": nonce}]));
+            id[7..].starts_with(short).then_some(id)
+        })
+        .expect("two configs share the first hex digit");
+    ok(&home, &["load", "-i", archive.to_str().unwrap()]);
+    assert!(ok(&home, &["image", "inspect", &first]).contains(&first));
+    assert!(ok(&home, &["image", "inspect", &collision]).contains(&collision));
+    let index_path = home.join("images.json");
+    let before = fs::read(&index_path).unwrap();
+    let explicit = format!("sha256:{short}");
+    for args in [
+        &["image", "inspect", short][..],
+        &["create", "--pull=always", short][..],
+        &["rmi", &explicit][..],
+    ] {
+        let result = cli(&home, args);
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            !result.status.success() && error.contains("ambiguous"),
+            "{args:?}: {error}"
+        );
+        assert_eq!(fs::read(&index_path).unwrap(), before);
+    }
+    let missing = "sha256:deadbeefdead";
+    let result = cli(&home, &["create", "--pull=always", missing]);
+    let error = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        !result.status.success() && error.contains("not loaded"),
+        "{error}"
+    );
+}
+
+#[test]
+fn rejects_malformed_tag_paths_and_uses_local_aliases_for_builds() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("store");
+    let archive = temp.path().join("fixture.tar");
+    fixture(&archive, "config.json");
+    ok(&home, &["load", "-i", archive.to_str().unwrap()]);
+    for invalid in ["example/repo..name", "example/repo_", "example/_repo"] {
+        let result = cli(&home, &["tag", "example/tiny", invalid]);
+        assert!(!result.status.success(), "{invalid}");
+    }
+    let context = temp.path().join("context");
+    fs::create_dir(&context).unwrap();
+    fs::write(context.join("Dockerfile"), "FROM docker.io/example/tiny\n").unwrap();
+    ok(
+        &home,
+        &[
+            "build",
+            "-t",
+            "docker.io/library/derived",
+            context.to_str().unwrap(),
+        ],
+    );
+    ok(
+        &home,
+        &["create", "--pull=never", "--name", "derived", "derived"],
+    );
+    assert_eq!(
+        fs::read(home.join("containers/derived/rootfs/message.txt")).unwrap(),
+        b"new"
+    );
 }

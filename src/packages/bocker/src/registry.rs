@@ -16,6 +16,7 @@ use url::{Host, Url};
 
 use crate::{
     containers::platform,
+    reference::{Reference, is_explicit_id, registry_url, validate_digest},
     store::{Store, digest},
 };
 
@@ -32,118 +33,20 @@ pub enum PullPolicy {
 
 pub fn ensure_image(store: &Store, image: &str, policy: PullPolicy, insecure: bool) -> Result<()> {
     let index = store.index()?;
-    let local = index.resolve(image);
-    // A bare content ID identifies local image data and has no registry name.
-    if matches!(policy, PullPolicy::Never) || validate_digest(image).is_ok() {
-        return local.map(|_| ());
+    if matches!(policy, PullPolicy::Never) {
+        return index.resolve(image).map(|_| ());
     }
-    if matches!(policy, PullPolicy::Always) || local.is_err() {
-        let name = pull(store, image, insecure)?;
-        eprintln!("Pulled {name}");
-    }
-    Ok(())
-}
-
-pub struct Reference {
-    pub name: String,
-    registry: String,
-    repository: String,
-    selector: String,
-}
-
-pub fn parse_tag(input: &str) -> Result<String> {
-    ensure!(!input.contains('@'), "an image tag cannot contain a digest");
-    Ok(Reference::parse(input)?.name)
-}
-
-impl Reference {
-    pub fn parse(input: &str) -> Result<Self> {
-        let (name, pin) = input
-            .split_once('@')
-            .map_or((input, None), |(name, pin)| (name, Some(pin)));
-        let (prefix, rest) = name.split_once('/').unwrap_or(("", name));
-        let qualified = prefix.contains('.') || prefix.contains(':') || prefix == "localhost";
-        let (registry, repo) = if qualified {
-            (prefix, rest)
-        } else {
-            ("docker.io", name)
-        };
-        let (repo, tag) = if let Some((repo, tag)) =
-            repo.rsplit_once(':').filter(|(_, tag)| !tag.contains('/'))
-        {
-            (repo, Some(tag))
-        } else {
-            (repo, None)
-        };
-        ensure!(
-            repo.split('/').all(|part| {
-                !part.is_empty()
-                    && part
-                        .as_bytes()
-                        .first()
-                        .is_some_and(u8::is_ascii_alphanumeric)
-                    && part.bytes().all(|byte| {
-                        byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"_.-".contains(&byte)
-                    })
-            }),
-            "invalid image repository {repo:?}"
-        );
-        let tag = tag.unwrap_or("latest");
-        ensure!(
-            !tag.is_empty()
-                && tag.len() <= 128
-                && tag.as_bytes()[0] != b'.'
-                && tag.as_bytes()[0] != b'-'
-                && tag
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || b"_.-".contains(&byte)),
-            "invalid image tag"
-        );
-        if let Some(pin) = pin {
-            validate_digest(pin)?;
+    if let Some(local) = index.lookup(image)? {
+        // Even with --pull=always, an ID that resolves locally has no remote name.
+        if local.reference.is_none() || matches!(policy, PullPolicy::Missing) {
+            return Ok(());
         }
-        let registry = if registry == "docker.io" || registry == "index.docker.io" {
-            "registry-1.docker.io"
-        } else {
-            registry
-        };
-        registry_url(registry, false)?;
-        let repo = if registry == "registry-1.docker.io" && !repo.contains('/') {
-            format!("library/{repo}")
-        } else {
-            repo.to_owned()
-        };
-        let name = if pin.is_some() {
-            input.to_owned()
-        } else {
-            let tagless = name
-                .rsplit_once(':')
-                .filter(|(_, suffix)| !suffix.contains('/'))
-                .map_or(name, |(name, _)| name);
-            format!("{tagless}:{tag}")
-        };
-        Ok(Self {
-            name,
-            registry: registry.to_owned(),
-            repository: repo,
-            selector: pin.unwrap_or(tag).to_owned(),
-        })
+    } else {
+        ensure!(!is_explicit_id(image), "image {image} is not loaded");
     }
-}
-
-fn registry_url(registry: &str, insecure: bool) -> Result<Url> {
-    let scheme = if insecure { "http" } else { "https" };
-    let base = Url::parse(&format!("{scheme}://{registry}/")).context("invalid registry host")?;
-    ensure!(
-        base.host().is_some()
-            && base.username().is_empty()
-            && base.password().is_none()
-            && base.path() == "/"
-            && base.query().is_none()
-            && base.fragment().is_none(),
-        "invalid registry host"
-    );
-    Ok(base)
+    let name = pull(store, image, insecure)?;
+    eprintln!("Pulled {name}");
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -181,17 +84,6 @@ struct Registry {
     token: Option<String>,
 }
 
-fn validate_digest(value: &str) -> Result<()> {
-    let valid = value.strip_prefix("sha256:").is_some_and(|hex| {
-        hex.len() == 64
-            && hex
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    });
-    ensure!(valid, "expected a sha256 digest");
-    Ok(())
-}
-
 fn is_loopback(url: &Url) -> bool {
     match url.host() {
         Some(Host::Ipv4(ip)) => ip.is_loopback(),
@@ -203,7 +95,11 @@ fn is_loopback(url: &Url) -> bool {
 
 impl Registry {
     fn new(reference: &Reference, insecure: bool) -> Result<Self> {
-        let base = registry_url(&reference.registry, insecure)?;
+        let registry = match reference.registry.as_str() {
+            "docker.io" => "registry-1.docker.io",
+            registry => registry,
+        };
+        let base = registry_url(registry, insecure)?;
         ensure!(
             !insecure || is_loopback(&base),
             "plain HTTP is supported only for loopback registries"
@@ -221,10 +117,16 @@ impl Registry {
         if is_loopback(&base) {
             builder = builder.proxy(None);
         }
+        let repository =
+            if registry == "registry-1.docker.io" && !reference.repository.contains('/') {
+                format!("library/{}", reference.repository)
+            } else {
+                reference.repository.clone()
+            };
         Ok(Self {
             agent: builder.build().into(),
             base,
-            repository: reference.repository.clone(),
+            repository,
             token: None,
         })
     }

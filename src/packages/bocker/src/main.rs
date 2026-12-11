@@ -5,6 +5,7 @@ mod containers;
 mod image;
 mod layers;
 mod ports;
+mod reference;
 mod registry;
 mod store;
 
@@ -297,7 +298,7 @@ fn run(action: Action) -> Result<i32> {
         | Action::Image {
             command: ImageAction::Tag { source, target },
         } => {
-            let target = registry::parse_tag(&target)?;
+            let target = reference::parse_tag(&target)?;
             store.tag_image(&source, &target)?;
         }
         Action::Create(create) => {

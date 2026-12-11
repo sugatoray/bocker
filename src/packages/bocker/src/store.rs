@@ -12,7 +12,10 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::layers;
+use crate::{
+    layers,
+    reference::{Reference, id_prefix, normalized_name},
+};
 
 pub struct Store {
     pub root: PathBuf,
@@ -29,6 +32,11 @@ pub struct Image {
 pub struct Index {
     pub tags: BTreeMap<String, String>,
     pub images: BTreeMap<String, Image>,
+}
+
+pub struct ResolvedImage<'a> {
+    pub image: &'a Image,
+    pub reference: Option<&'a str>,
 }
 
 #[derive(Deserialize)]
@@ -178,7 +186,7 @@ impl Store {
         self.store_config(&id, config_bytes)?;
         index.images.insert(id.clone(), image);
         if let Some(tag) = tag {
-            index.tags.insert(tag.to_owned(), id.clone());
+            index.set_reference(tag, &id);
         }
         self.save_index(&index)?;
         Ok(id)
@@ -262,7 +270,7 @@ impl Store {
             self.store_config(&id, &config_bytes)?;
             let tags = item.repo_tags.unwrap_or_default();
             for tag in &tags {
-                index.tags.insert(tag.clone(), id.clone());
+                index.set_reference(tag, &id);
             }
             loaded.extend(if tags.is_empty() {
                 vec![id.clone()]
@@ -282,18 +290,20 @@ impl Store {
         let _lock = self.lock()?;
         let mut index = self.index()?;
         let id = index.resolve(source)?.id.clone();
-        index.tags.insert(target.to_owned(), id);
+        index.set_reference(target, &id);
         self.save_index(&index)
     }
 
     pub fn remove_image(&self, name: &str) -> Result<()> {
         let _lock = self.lock()?;
         let mut index = self.index()?;
-        let id = index.resolve(name)?.id.clone();
-        if index.tags.get(name).is_some() {
-            index.tags.remove(name);
-        } else if index.tags.contains_key(&format!("{name}:latest")) {
-            index.tags.remove(&format!("{name}:latest"));
+        let resolved = index.resolve_reference(name)?;
+        let id = resolved.image.id.clone();
+        if let Some(reference) = resolved.reference {
+            let normalized = normalized_name(reference).into_owned();
+            index
+                .tags
+                .retain(|tag, value| *value != id || normalized_name(tag) != normalized);
         } else {
             index.tags.retain(|_, value| *value != id);
         }
@@ -326,14 +336,71 @@ impl Store {
 
 impl Index {
     pub fn resolve(&self, name: &str) -> Result<&Image> {
-        let id = self
-            .tags
-            .get(name)
-            .or_else(|| self.tags.get(&format!("{name}:latest")))
-            .map_or(name, String::as_str);
-        self.images
-            .get(id)
+        Ok(self.resolve_reference(name)?.image)
+    }
+
+    pub fn resolve_reference(&self, name: &str) -> Result<ResolvedImage<'_>> {
+        self.lookup(name)?
             .with_context(|| format!("image {name} is not loaded"))
+    }
+
+    pub fn lookup(&self, name: &str) -> Result<Option<ResolvedImage<'_>>> {
+        // On old stores, an exact reference still selects its original image.
+        // Otherwise resolve equivalent spellings without choosing between IDs.
+        let mut tagged = self
+            .tags
+            .get_key_value(name)
+            .or_else(|| self.tags.get_key_value(&format!("{name}:latest")));
+        if tagged.is_none()
+            && let Ok(reference) = Reference::parse(name)
+        {
+            for (tag, id) in &self.tags {
+                if normalized_name(tag) == reference.name {
+                    ensure!(
+                        tagged.is_none_or(|(_, previous)| previous == id),
+                        "image reference {name} is ambiguous"
+                    );
+                    tagged = Some((tag, id));
+                }
+            }
+        }
+        if let Some((tag, id)) = tagged {
+            let image = self
+                .images
+                .get(id)
+                .with_context(|| format!("image {name} is not loaded"))?;
+            return Ok(Some(ResolvedImage {
+                image,
+                reference: Some(tag),
+            }));
+        }
+
+        let Some(prefix) = id_prefix(name) else {
+            return Ok(None);
+        };
+        let start = format!("sha256:{prefix}");
+        let mut matches = self
+            .images
+            .range(start.clone()..)
+            .take_while(|(id, _)| id.starts_with(&start));
+        let Some((_, image)) = matches.next() else {
+            return Ok(None);
+        };
+        ensure!(
+            matches.next().is_none(),
+            "image ID prefix {name} is ambiguous"
+        );
+        Ok(Some(ResolvedImage {
+            image,
+            reference: None,
+        }))
+    }
+
+    fn set_reference(&mut self, name: &str, id: &str) {
+        let normalized = normalized_name(name);
+        self.tags
+            .retain(|tag, _| normalized_name(tag) != normalized);
+        self.tags.insert(normalized.into_owned(), id.to_owned());
     }
 }
 

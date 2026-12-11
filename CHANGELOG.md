@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added Docker archive export through `save` and `image save`.
 - Added filesystem image import from local archives and stdin, with optional tags and history messages.
 - Added image history with table, JSON, and quiet output.
+- Added Docker Hub aliases and unique short image IDs across image commands, container creation, and builds.
 - Compared the Docker CLI, Compose, and Buildx surfaces and organized the remaining work in a parity checklist.
 
 <!--

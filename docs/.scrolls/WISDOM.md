@@ -12,6 +12,7 @@ Specific bugs that have bitten this project before — avoid repeating them.
 
 - Joining the container network namespace from the OCI pre-start hook failed with `EPERM`. Reserve host listeners first, configure loopback inside the container namespace, and attach the relay once the init process's namespace handles are accessible.
 - A single read from stdin can return only part of a compression signature. Read up to four bytes before detecting gzip or Zstandard, then replay those bytes to the decoder.
+- A bare hex prefix can also be an image name. Check named references first and propagate ambiguous lookups before deciding whether to pull.
 
 ## Ditches — bad patterns or decisions to avoid
 Bad patterns or decisions to never take, and why they were rejected.

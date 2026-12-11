@@ -2,14 +2,14 @@
 
 ## Current state
 
-The `codex/add_bocker` branch now supports local filesystem image import and OCI image history. The package and mirrored test tree are both inside this experiment. See the [feature inventory](../../meta/FEATURES.md), [Docker CLI comparison](../docker-cli-parity.md), and [prioritized checklist](PLAN.md).
+The `codex/add_bocker` branch now resolves Docker Hub aliases, default tags, full IDs, and unique ID prefixes across local image commands, container creation, builds, and Compose. Existing tag keys remain addressable. See the [feature inventory](../../meta/FEATURES.md), [Docker CLI comparison](../docker-cli-parity.md), and [prioritized checklist](PLAN.md).
 
 ## Verification
 
-- The five new Rust cases failed before implementation. They cover file and streamed gzip import, invalid archives and preservation of existing tags, history order and formats, and incomplete metadata. The split gzip signature and history size rounding checks also failed before their fixes. All 20 Rust tests pass.
-- The Linux VM acceptance check failed on the old binary. The release binary imported an Alpine root filesystem and ran a command from it in the engine-free guest, then passed the rest of the lifecycle suite.
-- Bocker and Docker reported the same full JSON history for the Alpine fixture in both raw and human-readable modes. An offline npm install passed a Zstandard stdin import, container creation, and history smoke check.
+- All six new Rust cases failed before implementation. All 26 Rust tests pass with coverage for legacy tags, alias retagging, shortened IDs, ambiguous prefixes, and local builds from aliases.
+- The old binary failed to resolve the Alpine alias in the Linux VM. The release binary passed the full runtime, build, port publishing, and Compose workflows. It resolved the Alpine alias and ran the imported filesystem by short ID in the guest.
+- An offline npm install matched Docker 29.9.2 on nine Alpine reference lookups and the saved archive tag.
 
 ## Open work
 
-Next is canonical image reference resolution and short image IDs. Release packaging targets Linux x86-64. See [GAP_ANALYSIS.md](GAP_ANALYSIS.md) for compatibility limits and the [package README](../../src/packages/bocker/README.md#build-and-test) for build and test commands.
+Next are the remaining import and history options. Release packaging targets Linux x86-64. See [GAP_ANALYSIS.md](GAP_ANALYSIS.md) for compatibility limits and the [package README](../../src/packages/bocker/README.md#build-and-test) for build and test commands.

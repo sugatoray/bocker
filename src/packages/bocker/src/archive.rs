@@ -10,7 +10,10 @@ use clap::Args;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use crate::store::{Image, Store};
+use crate::{
+    reference::normalized_name,
+    store::{Image, Store},
+};
 
 #[derive(Args)]
 pub struct Save {
@@ -45,17 +48,13 @@ fn write_archive(store: &Store, refs: &[String], output: impl Write) -> Result<(
     // Resolve all arguments before writing the first tar entry.
     let mut selected: BTreeMap<&str, (&Image, BTreeSet<String>)> = BTreeMap::new();
     for name in refs {
-        let image = index.resolve(name)?;
+        let resolved = index.resolve_reference(name)?;
+        let image = resolved.image;
         let (_, tags) = selected
             .entry(&image.id)
             .or_insert_with(|| (image, BTreeSet::new()));
-        if index.tags.contains_key(name) {
-            tags.insert(name.clone());
-        } else {
-            let latest = format!("{name}:latest");
-            if index.tags.contains_key(&latest) {
-                tags.insert(latest);
-            }
+        if let Some(tag) = resolved.reference {
+            tags.insert(normalized_name(tag).into_owned());
         }
     }
 

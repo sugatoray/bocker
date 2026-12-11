@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use crate::{
     containers::platform,
-    layers, registry,
+    layers, reference,
     store::{Store, digest},
 };
 
@@ -32,7 +32,7 @@ pub fn import(store: &Store, options: Import) -> Result<String> {
     let tag = options
         .reference
         .as_deref()
-        .map(registry::parse_tag)
+        .map(reference::parse_tag)
         .transpose()?;
     let staging = tempfile::tempdir_in(&store.root)?;
     let layer = staging.path().join("layer.tar");
