@@ -2,12 +2,12 @@
 
 ## Current state
 
-`images`, `image ls`, and `image list` select repositories and tags and filter by reference, label, dangling status, or creation order. They support table, newline-delimited JSON, Go templates, quiet IDs, and full IDs. The plain reference-and-ID table supports existing scripts. See the [package instructions](../../src/packages/bocker/README.md#refer-to-a-local-image).
+Local image listing supports filters and table, JSON, and Go-template output. `rmi` and `image rm` accept several tags or IDs per call, preserve shared content, and return an error while applying valid requests when other references fail. See the [package instructions](../../src/packages/bocker/README.md#refer-to-a-local-image).
 
 ## Verification
 
-The listing regression failed on the missing filter flag. All 26 standalone tests passed after implementation, including history formatting tests. Docker CLI helped verify supported filter names, repository matching, and formatter fields.
+The batch tests failed on the old one-argument parser. All 28 standalone Rust tests now pass, including a mixed valid/unknown batch, both removal aliases, and container creation from a retained shared layer.
 
 ## Open work
 
-Continue the Docker parity goal with batch image removal and local pruning. Run the Scrolls update after each gap. See the [checklist](PLAN.md).
+Implement local `image prune` next. Use the saved container records to protect image IDs and the shared content cleanup to reclaim bytes. See the [checklist](PLAN.md).

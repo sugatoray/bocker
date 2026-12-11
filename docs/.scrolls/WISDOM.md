@@ -27,6 +27,7 @@ Best practices worth reusing.
 - Always use Red/Green TDD while developing or fixing code.
 - Validate real container execution on a Linux host or VM that permits the required namespace mounts. The Cloud host can block those mounts even when image and CLI tests pass.
 - Keep original image config bytes when ingesting images. The image ID hashes the bytes, and serializing equivalent JSON can change that ID on a save/load round trip.
+- Hold the store lock during batch image removal and save the new index before reclaiming unreferenced config and layer files. A failed reference still allows the other requested removals to proceed.
 - OCI archive descriptor digests verify stored blob bytes. The image config's diff IDs verify uncompressed layer bytes. Check both before registering an archive.
 - Preserve a registry upload session's query parameters when appending the blob digest. Publish the manifest only after the target repository confirms each blob is present.
 - Record blob availability per repository even when several repositories share the same on-disk content digest. Verify a completed upload before adding it to that repository and validating references from a manifest.

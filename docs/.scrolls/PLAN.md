@@ -12,7 +12,7 @@ Use the [Docker CLI comparison](../docker-cli-parity.md) as the compatibility ba
 - [x] Expand import with remote URLs, `--change`, and `--platform`. Expand history with Go templates, platform selection, and recorded Dockerfile steps.
 - [x] Load and export native OCI image-layout archives with platform selection and digest verification.
 - [x] Add local image listing filters and formatting.
-- [ ] Add batch image removal.
+- [x] Add batch image removal.
 - [ ] Add local image pruning.
 - [x] Add private registry login/logout, authenticated pulls, and single-platform push.
 - [x] Bundle a persistent local registry and authenticated web dashboard with a shell-configurable port.

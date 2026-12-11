@@ -40,6 +40,8 @@ bocker images --filter dangling=true --quiet --no-trunc
 
 Use `--filter` with `reference`, `label`, `dangling`, `before`, or `since`. `--format json` emits one JSON object per row. The plain listing keeps Bocker's reference-and-ID table. Use `--format table` for separate repository, tag, creation age, and size columns.
 
+Pass several tags or IDs to `bocker image rm` or `bocker rmi` to remove them in one call. If any reference fails, the command exits with an error and still applies valid removals. Remaining images retain any layers they share with the removed images.
+
 An omitted tag defaults to `latest`. Docker Hub names such as `alpine:3.22`, `docker.io/library/alpine:3.22`, and `index.docker.io/alpine:3.22` resolve to the same image. Existing tags can be used without migrating the store.
 
 Image commands also accept a full SHA-256 image ID or a unique lowercase hex prefix, with or without `sha256:`. If a bare prefix also names a local tag, Bocker selects the tag. Use the `sha256:` form or a longer prefix to identify the image explicitly. An ambiguous prefix returns an error.

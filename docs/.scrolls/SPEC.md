@@ -20,6 +20,8 @@ Local commands resolve Docker Hub aliases, default tags, full image IDs, and uni
 
 `images` and `image ls` filter local images by reference, label, dangling status, or creation order relative to another image. They support repository and tag selection, quiet IDs, and explicit table, JSON, or Go-template output.
 
+`rmi` and `image rm` accept several image references in one call. Valid removals still apply when another reference fails, and the command reports the failure.
+
 ## OCI archive interchange
 
 `load` reads OCI image-layout tar archives and selects the host platform or a requested platform. It verifies selected descriptors and layers before registering images. `save --format oci` creates an archive usable by OCI tools and preserves the original image ID.

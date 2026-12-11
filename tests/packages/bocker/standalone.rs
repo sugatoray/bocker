@@ -1313,3 +1313,89 @@ fn image_list_filters_and_formats_local_images() {
         assert!(result.stdout.is_empty(), "{args:?}");
     }
 }
+
+#[test]
+fn batch_image_removal_processes_valid_references_around_a_missing_image() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("store");
+    let shared = b"shared layer";
+    let first = load_image_fixture(
+        &home,
+        Some("example/old:v1"),
+        "2024-01-01T00:00:00Z",
+        "test",
+        shared,
+    );
+    let kept = load_image_fixture(
+        &home,
+        Some("example/kept:v1"),
+        "2024-02-01T00:00:00Z",
+        "test",
+        shared,
+    );
+    let last = load_image_fixture(
+        &home,
+        Some("example/last:v1"),
+        "2024-03-01T00:00:00Z",
+        "test",
+        b"private layer",
+    );
+    let result = cli(
+        &home,
+        &[
+            "image",
+            "rm",
+            "example/old:v1",
+            "example/missing:v1",
+            &last[7..19],
+        ],
+    );
+    assert!(!result.status.success());
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains("image example/missing:v1 is not loaded")
+    );
+    assert!(!cli(&home, &["image", "inspect", &first]).status.success());
+    assert!(!cli(&home, &["image", "inspect", &last]).status.success());
+    assert!(ok(&home, &["image", "inspect", "example/kept:v1"]).contains(&kept));
+    assert_eq!(fs::read_dir(home.join("layers")).unwrap().count(), 1);
+    assert_eq!(fs::read_dir(home.join("configs")).unwrap().count(), 1);
+    ok(
+        &home,
+        &[
+            "create",
+            "--pull=never",
+            "--name",
+            "remaining",
+            "example/kept:v1",
+        ],
+    );
+    assert_eq!(
+        fs::read(home.join("containers/remaining/rootfs/payload")).unwrap(),
+        shared
+    );
+}
+
+#[test]
+fn batch_rmi_and_image_remove_share_reference_semantics() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("store");
+    let image = load_image_fixture(
+        &home,
+        Some("example/kept:latest"),
+        "2024-01-01T00:00:00Z",
+        "test",
+        b"payload",
+    );
+    for tag in ["v1", "v2", "v3", "v4"] {
+        ok(&home, &["tag", &image, &format!("example/kept:{tag}")]);
+    }
+    ok(&home, &["rmi", "example/kept:v1", "example/kept:v2"]);
+    ok(
+        &home,
+        &["image", "remove", "example/kept:v3", "example/kept:v4"],
+    );
+    assert_eq!(
+        save_tags(&home, "example/kept"),
+        json!(["example/kept:latest"])
+    );
+}

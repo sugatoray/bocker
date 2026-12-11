@@ -87,8 +87,11 @@ enum Action {
     },
     /// Create a local tag that refers to an existing image
     Tag { source: String, target: String },
-    /// Remove an image reference
-    Rmi { image: String },
+    /// Remove one or more local images or tags
+    Rmi {
+        #[arg(required = true, value_name = "IMAGE")]
+        images: Vec<String>,
+    },
     /// Create a container without starting it
     Create(Create),
     /// Create and start a container
@@ -176,8 +179,11 @@ enum ImageAction {
     Inspect {
         image: String,
     },
+    /// Remove one or more local images or tags
+    #[command(alias = "remove")]
     Rm {
-        image: String,
+        #[arg(required = true, value_name = "IMAGE")]
+        images: Vec<String>,
     },
 }
 
@@ -322,10 +328,10 @@ fn run(action: Action) -> Result<i32> {
         Action::Image {
             command: ImageAction::Inspect { image },
         } => print_json(store.index()?.resolve(&image)?)?,
-        Action::Rmi { image }
+        Action::Rmi { images }
         | Action::Image {
-            command: ImageAction::Rm { image },
-        } => store.remove_image(&image)?,
+            command: ImageAction::Rm { images },
+        } => store.remove_images(&images)?,
         Action::Tag { source, target }
         | Action::Image {
             command: ImageAction::Tag { source, target },

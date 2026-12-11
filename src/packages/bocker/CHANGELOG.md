@@ -21,6 +21,7 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - Added HTTPS for the registry and dashboard with `registry serve --listen --tls-cert --tls-key`. Listening outside loopback requires TLS.
 - Added live per-repository `read`, `write`, and `admin` grants through `registry user grant` and `registry user revoke`. HTTPS requires explicit grants, and the dashboard and OCI API enforce the same access.
 - Added `images` and `image ls` filters for references, labels, dangling status, and image creation order. These commands support table, JSON, and Go-template output.
+- Added batch removal to `rmi` and `image rm`. A missing reference produces an error while other valid removals proceed.
 
 ### Changed
 

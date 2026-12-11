@@ -349,47 +349,83 @@ impl Store {
         self.save_index(&index)
     }
 
-    pub fn remove_image(&self, name: &str) -> Result<()> {
+    pub fn remove_images(&self, names: &[String]) -> Result<()> {
         let _lock = self.lock()?;
         let mut index = self.index()?;
-        let resolved = index.resolve_reference(name)?;
-        let id = resolved.image.id.clone();
-        if let Some(reference) = resolved.reference {
-            let normalized = normalized_name(reference).into_owned();
-            index
-                .tags
-                .retain(|tag, value| *value != id || normalized_name(tag) != normalized);
-        } else {
-            index.tags.retain(|_, value| *value != id);
-        }
-        let remove_config = !index.tags.values().any(|value| *value == id);
-        if remove_config {
-            index.images.remove(&id);
-        }
-        self.save_index(&index)?;
-        if remove_config {
-            match fs::remove_file(self.config_path(&id)?) {
-                Ok(()) => {}
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                Err(error) => return Err(error.into()),
-            }
-        }
-        let retained: BTreeSet<_> = index
-            .images
-            .values()
-            .flat_map(|image| &image.layers)
+        let errors: Vec<_> = names
+            .iter()
+            .filter_map(|name| index.remove_image(name).err())
+            .map(|error| format!("{error:#}"))
             .collect();
-        for file in self.root.join("layers").read_dir()? {
-            let file = file?;
-            if !retained.contains(&file.file_name().to_string_lossy().into_owned()) {
-                fs::remove_file(file.path())?;
-            }
+        if errors.len() < names.len() {
+            self.save_after_image_removal(&index)?;
         }
+        ensure!(errors.is_empty(), "{}", errors.join("\n"));
         Ok(())
+    }
+
+    pub fn save_after_image_removal(&self, index: &Index) -> Result<u64> {
+        let mut configs = BTreeSet::new();
+        let mut layers = BTreeSet::new();
+        for image in index.images.values() {
+            // Validate each remaining ID before making the removals visible.
+            let config = self.config_path(&image.id)?;
+            configs.insert(config.file_name().expect("config digest").to_owned());
+            layers.extend(image.layers.iter().map(std::ffi::OsStr::new));
+        }
+
+        self.save_index(index)?;
+        // Persist the new index before unlinking any image data. An interrupted
+        // sweep can leave extra bytes, but the saved index stays usable.
+        File::open(&self.root)?.sync_all()?;
+        let paths = [
+            (
+                "configs",
+                configs.iter().map(std::ffi::OsString::as_os_str).collect(),
+            ),
+            ("layers", layers),
+        ];
+        let mut reclaimed = 0_u64;
+        for (name, retained) in paths {
+            let directory = self.root.join(name);
+            for entry in fs::read_dir(&directory)? {
+                let entry = entry?;
+                let name = entry.file_name();
+                if !retained.contains(name.as_os_str())
+                    && name.to_str().is_some_and(|name| {
+                        name.len() == 64 && name.bytes().all(|byte| byte.is_ascii_hexdigit())
+                    })
+                    && entry.file_type()?.is_file()
+                {
+                    reclaimed = reclaimed
+                        .checked_add(entry.metadata()?.len())
+                        .context("image reclaim size overflow")?;
+                    fs::remove_file(entry.path())?;
+                }
+            }
+            File::open(directory)?.sync_all()?;
+        }
+        Ok(reclaimed)
     }
 }
 
 impl Index {
+    fn remove_image(&mut self, name: &str) -> Result<()> {
+        let resolved = self.resolve_reference(name)?;
+        let id = resolved.image.id.clone();
+        if let Some(reference) = resolved.reference {
+            let normalized = normalized_name(reference).into_owned();
+            self.tags
+                .retain(|tag, value| *value != id || normalized_name(tag) != normalized);
+        } else {
+            self.tags.retain(|_, value| *value != id);
+        }
+        if !self.tags.values().any(|value| *value == id) {
+            self.images.remove(&id);
+        }
+        Ok(())
+    }
+
     pub fn resolve(&self, name: &str) -> Result<&Image> {
         Ok(self.resolve_reference(name)?.image)
     }

@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added offline registry garbage collection. `bocker registry gc --dry-run` reports reclaimable blobs and bytes. `bocker registry gc` removes unreferenced content while preserving dependencies of remaining tags and unfinished upload sessions.
 - Added HTTPS and an explicit listen address for sharing Bocker Registry. Registry operators can grant or revoke repository access for readers, writers, and administrators.
 - Added local image listing filters and table, JSON, and Go-template formatting.
+- Added batch local image removal with shared-layer preservation.
 - Compared the Docker CLI, Compose, and Buildx surfaces and organized the remaining work in a parity checklist.
 
 <!--
