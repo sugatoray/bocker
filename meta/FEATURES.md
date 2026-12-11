@@ -1,0 +1,42 @@
+# Bocker features
+
+This inventory describes the implementation on `codex/add_bocker`, including additions after the initial Bocker 0.3.0 package. See the [package README](../src/packages/bocker/README.md) for examples and the [Docker CLI comparison](../docs/docker-cli-parity.md) for compatibility gaps.
+
+## Runtime and distribution
+
+- Rootless Linux container execution through the bundled Rust OCI runtime. The current npm package targets Linux x86-64, requires Node.js 22 or newer, and installs the `bocker` command as `@sugatoray-ai/bocker`. Installation from the packed tarball needs no separate engine, daemon, compiler, or runtime download.
+- An on-disk image and container store. Set `BOCKER_HOME` to use another directory. Bocker also recognizes the earlier `CRATEPORT_HOME` setting and can reuse the previous default store.
+
+## Images and registries
+
+- `pull` and `image pull` retrieve public Docker Registry V2 and OCI images, handle anonymous Bearer token challenges, select the host Linux architecture from a manifest list, and verify SHA-256 digests. HTTPS is the default, with optional plain HTTP for loopback registries.
+- `load` reads Docker image archives from a file or stdin. Image layers support plain tar, gzip, and Zstandard, including layer whiteouts.
+- `save` and `image save` export one or more local image references to a Docker archive on stdout or through `-o`. Images with preserved configuration bytes retain their image ID on export and reimport. Older stores may produce a different ID when the configuration is serialized again.
+- `import` and `image import` turn a local root filesystem tar, gzip archive, or Zstandard archive into a single-layer Linux image. Read from a file or stdin, optionally set a tag and a history message, and run the image with an explicit command. Invalid archives leave existing tags intact.
+- `history` and `image history` display recorded OCI history newest first. They support table and newline-delimited JSON output, quiet IDs, full IDs and commands, and raw dates and sizes. Missing metadata is left blank when it cannot be recovered.
+- `images` and `image ls` list local image IDs and tags. `image inspect` displays stored image metadata as JSON. `tag` and `image tag` add a reference by local name or full image ID. `rmi` and `image rm` remove an image reference.
+- `run` and `create` support `--pull=missing|always|never`. Missing named images are pulled by default. Bare full image IDs resolve locally.
+
+## Containers and workspaces
+
+- `create` prepares a container for later startup. `run` starts a new container in the foreground or detached. Foreground runs support stdin, TTY allocation, exit-code propagation, and automatic cleanup with `--rm`.
+- `start` starts existing containers, with optional foreground attachment. `stop` allows a configurable grace period before sending SIGKILL. `rm` removes stopped or never-started containers.
+- `ps` lists running containers and `ps -a` includes other states. `inspect` shows the configuration and state as JSON. `exec` runs a command inside a running container, with optional stdin and TTY. `logs` displays output captured from detached containers.
+- Each container has its own writable root filesystem. Container options include a name, environment overrides, an entrypoint override, a working directory, and read-only or read-write directory binds. The caller's host UID and GID map to container root.
+- `workspace` mounts the current host directory at `/workspace` by default. It supports a custom mount path, read-only access, TTY control, and retaining the container after exit.
+
+## Networking
+
+- Containers use an isolated network namespace by default. `--network host` selects the host network instead.
+- TCP port publishing supports an explicit host IP and port or an automatically assigned host port. Bocker binds to host loopback by default. `port` displays the active mapping, and the relay closes when the container exits.
+
+## Builds
+
+- `build` builds and tags an image from a local Dockerfile and build context. Bocker pulls missing base images and supports named stages, `COPY --from`, basic `.dockerignore` patterns, and shell and JSON forms where applicable.
+- Supported instructions are `FROM`, `RUN`, `COPY`, `WORKDIR`, `ENV`, `CMD`, `ENTRYPOINT`, `SHELL`, `USER`, `EXPOSE`, and `LABEL`. Build steps use isolated networking by default and can explicitly use the host network.
+
+## Compose
+
+- `compose config`, `build`, `pull`, `up -d`, `ps`, `logs`, and `down` manage projects within the supported Compose subset. Choose a Compose file with `-f` and a project name with `-p`.
+- Services support images or local builds, commands, entrypoints, working directories, environment, startup dependencies, directory binds, local named volumes, and TCP ports. Detached startup can select services, build images, or recreate containers.
+- `compose down` preserves named volume data by default. `compose down --volumes` removes that data.

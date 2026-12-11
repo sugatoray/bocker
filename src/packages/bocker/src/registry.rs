@@ -51,6 +51,11 @@ pub struct Reference {
     selector: String,
 }
 
+pub fn parse_tag(input: &str) -> Result<String> {
+    ensure!(!input.contains('@'), "an image tag cannot contain a digest");
+    Ok(Reference::parse(input)?.name)
+}
+
 impl Reference {
     pub fn parse(input: &str) -> Result<Self> {
         let (name, pin) = input
@@ -422,6 +427,6 @@ pub fn pull(store: &Store, input: &str, insecure: bool) -> Result<String> {
         );
         paths.push(path);
     }
-    store.install_image(&reference.name, &config, &paths)?;
+    store.install_image(Some(&reference.name), &config, &paths)?;
     Ok(reference.name)
 }

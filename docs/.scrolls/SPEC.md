@@ -10,6 +10,10 @@ What expt_create_bocker does, feature by feature. Add a section per feature when
 
 Bocker imports Docker archives, pulls OCI images from public registries, builds images from supported Dockerfiles, and manages rootless Linux containers. It also handles supported Compose projects and publishes TCP ports. The npm package is `@sugatoray-ai/bocker` and installs the `bocker` command.
 
+## Filesystem import and image history
+
+`import` creates a runnable Linux image from a root filesystem tar supplied as a local file or on stdin. It can apply a tag and record a history message. `image history` reads recorded OCI history newest first and provides table, JSON, and quiet output. It handles images with incomplete history metadata.
+
 <!--
 ## <Feature name>
 What it does, from a user's perspective. A pointer to where it lives in the code

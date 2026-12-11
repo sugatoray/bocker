@@ -6,7 +6,7 @@ The baseline is Docker CLI 29.9.2, Compose 2.40.3, and Buildx 0.31.0. The compar
 | --- | --- | --- |
 | Image references | `pull`, `images`, `tag`, `rmi`, `image ls/inspect/rm`, filtering, and multireference operations | Pull, list, inspect, and single-reference removal. Tagging, customary aliases, reference resolution, filters, formatting, and batch operations need parity. |
 | Registry and manifests | `login`, `logout`, `pull`, `push`, `search`, and `manifest` management | Public pulls verify digests and select the host Linux manifest. Missing credentials, credential helpers, uploads, search, explicit platform selection, and manifest-list creation and publication. |
-| Image archives and history | `load`, `save`, `import`, `history`, and `image prune` | Docker archive import is available. Export, filesystem import, history, and image pruning remain. |
+| Image archives and history | `load`, `save`, `import`, `history`, and `image prune` | Docker archive load/save, local filesystem import, and OCI history are available on this branch. Import URLs, config changes, platform flags, Go templates, Dockerfile step history, and pruning remain. |
 | Create and run | `create` and `run` with pull policy, entrypoint, env files, health checks, restart policies, users, resources, mounts, platform, and security options | Core entrypoint, env overrides, working directory, TTY, bind mounts, TCP ports, and detach/foreground modes. At baseline images must be loaded or pulled first. Broader flags and behavior need parity. |
 | Lifecycle and observation | `attach`, `exec`, `ps`, `inspect`, `logs`, `start`, `stop`, `kill`, `restart`, `pause/unpause`, `rename`, `update`, `wait`, `top`, `stats`, `port`, and removal/pruning | Basic exec, listing, inspection, detached logs, start/stop, removal, and port display. Missing the other lifecycle and observation commands, log following, batch operations, filters, and Docker-compatible output. |
 | Files and snapshots | `cp`, `diff`, `commit`, `export`, and checkpoint management | Bocker can bind-mount a directory. Copy, diff, commit, filesystem export, and checkpoint operations remain. |
@@ -26,3 +26,5 @@ Docker references: [CLI](https://docs.docker.com/reference/cli/docker/), [Compos
 - `run` and `create` now default to pulling missing images. `--pull=always` refreshes a named image and `--pull=never` requires a local image.
 - `tag` and `image tag` add a local reference by name or full image ID. `image pull` and `rmi` are available alongside the existing image commands.
 - `save` and `image save` export selected local images and tags to a Docker archive through stdout or `-o`.
+- `import` and `image import` create runnable images from local root filesystem archives or stdin, with an optional tag and history message.
+- `history` and `image history` display recorded OCI history newest first in table, JSON, or quiet output, including when fields are missing.

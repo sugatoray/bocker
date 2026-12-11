@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Imported the Bocker 0.3.0 package under `src/packages/bocker/` with tests under `tests/packages/bocker/`.
 - Added Docker-compatible pull policies for run and create, local image tagging, and the `image pull` and `rmi` aliases.
 - Added Docker archive export through `save` and `image save`.
+- Added filesystem image import from local archives and stdin, with optional tags and history messages.
+- Added image history with table, JSON, and quiet output.
 - Compared the Docker CLI, Compose, and Buildx surfaces and organized the remaining work in a parity checklist.
 
 <!--

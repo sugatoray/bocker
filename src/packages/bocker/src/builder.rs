@@ -423,6 +423,6 @@ pub fn build(store: &Store, options: &Build) -> Result<String> {
         .context("image config must be an object")?
         .remove("history");
     let config = serde_json::to_vec(&final_stage.config)?;
-    store.install_image(&tag, &config, &[layer.path().to_owned()])?;
+    store.install_image(Some(&tag), &config, &[layer.path().to_owned()])?;
     Ok(tag)
 }

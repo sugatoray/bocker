@@ -19,6 +19,20 @@ bocker run --rm my-image:tag
 
 Export local images with `bocker save -o image.tar my-image:tag`. Omit `-o` to stream the archive to stdout. Images already in a store created by an earlier Bocker version can be exported from their saved metadata. Their config may be reserialized, which can change the image ID on reimport.
 
+## Import a root filesystem and inspect history
+
+```sh
+bocker import --message "Local snapshot" rootfs.tar my-image:local
+bocker run --rm --pull=never my-image:local /bin/sh -c 'echo ready'
+cat rootfs.tar.gz | bocker image import - my-image:stream
+bocker image history my-image:local
+bocker history --no-trunc --human=false --format json my-image:local
+```
+
+`import` accepts a local root filesystem tar, optionally compressed with gzip or Zstandard. Use `-` to read stdin. A successful import prints the full image ID. If you omit the tag, use the ID to refer to the image. Import creates a single layer for the host Linux architecture. Supply an explicit command when you run it. Remote URLs, `--change`, and `--platform` are outside this implementation. Use `load` for image archives made with `docker save`.
+
+`history` shows recorded entries newest first in a table or newline-delimited JSON. Use `--quiet` for IDs only and `--no-trunc` for the full ID and command text. `--human=false` displays timestamps and sizes in bytes. Missing fields and sizes without a known layer match appear blank. Images without recorded history produce no rows. History does not support Go templates or `--platform`.
+
 ## Work with containers
 
 ```sh
@@ -119,4 +133,4 @@ sh ../../../tests/packages/bocker/workflows.sh "$PWD/native/linux-x64/bocker" /p
 npm pack
 ```
 
-Export an `alpine:3.22` image to create the runtime test fixture. The runtime test removes Docker, Podman, and other external tools from Bocker's PATH before running the acceptance workflow.
+Export an `alpine:3.22` image with `docker save` to create the runtime test fixture. The runtime test prepares a root filesystem tar from the fixture, imports it, and runs a command from the imported image. Bocker's PATH excludes Docker, Podman, and other external tools throughout the acceptance workflow.

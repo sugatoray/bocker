@@ -2,6 +2,7 @@ mod archive;
 mod builder;
 mod compose;
 mod containers;
+mod image;
 mod layers;
 mod ports;
 mod registry;
@@ -48,6 +49,10 @@ enum Action {
     },
     /// Export local images as a Docker archive
     Save(archive::Save),
+    /// Create an image from a root filesystem archive
+    Import(image::Import),
+    /// Show the recorded history of an image
+    History(image::History),
     /// List imported images
     Images,
     /// Manage images
@@ -132,6 +137,10 @@ enum ImageAction {
     },
     /// Export local images as a Docker archive
     Save(archive::Save),
+    /// Create an image from a root filesystem archive
+    Import(image::Import),
+    /// Show the recorded history of an image
+    History(image::History),
     /// Create a local tag that refers to an existing image
     Tag {
         source: String,
@@ -230,6 +239,14 @@ fn run(action: Action) -> Result<i32> {
         | Action::Image {
             command: ImageAction::Save(options),
         } => archive::save(&store, options)?,
+        Action::Import(options)
+        | Action::Image {
+            command: ImageAction::Import(options),
+        } => println!("{}", image::import(&store, options)?),
+        Action::History(options)
+        | Action::Image {
+            command: ImageAction::History(options),
+        } => image::history(&store, options)?,
         Action::Compose(options) => compose::run(&store, options)?,
         Action::Port { name, port } => {
             let bindings = store.published_ports(&name)?;
@@ -280,11 +297,7 @@ fn run(action: Action) -> Result<i32> {
         | Action::Image {
             command: ImageAction::Tag { source, target },
         } => {
-            ensure!(
-                !target.contains('@'),
-                "an image tag cannot contain a digest"
-            );
-            let target = registry::Reference::parse(&target)?.name;
+            let target = registry::parse_tag(&target)?;
             store.tag_image(&source, &target)?;
         }
         Action::Create(create) => {

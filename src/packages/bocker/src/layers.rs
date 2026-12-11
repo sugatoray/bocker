@@ -1,6 +1,6 @@
 use std::{
     fs::{self, File},
-    io::{self, BufRead, BufReader, Read},
+    io::{self, BufReader, Cursor, Read},
     path::{Component, Path, PathBuf},
 };
 
@@ -50,12 +50,16 @@ pub fn open(path: &Path) -> Result<Box<dyn Read>> {
     decoded(File::open(path)?)
 }
 
-pub fn decoded<'a>(input: impl Read + 'a) -> Result<Box<dyn Read + 'a>> {
-    let mut input = BufReader::new(input);
-    if input.fill_buf()?.starts_with(&[0x1f, 0x8b]) {
+pub fn decoded<'a>(mut input: impl Read + 'a) -> Result<Box<dyn Read + 'a>> {
+    let mut prefix = Vec::with_capacity(4);
+    input.by_ref().take(4).read_to_end(&mut prefix)?;
+    let gzip = prefix.starts_with(&[0x1f, 0x8b]);
+    let zstd = prefix.starts_with(&[0x28, 0xb5, 0x2f, 0xfd]);
+    let input = BufReader::new(Cursor::new(prefix).chain(input));
+    if gzip {
         return Ok(Box::new(MultiGzDecoder::new(input)));
     }
-    if input.fill_buf()?.starts_with(&[0x28, 0xb5, 0x2f, 0xfd]) {
+    if zstd {
         return Ok(Box::new(ruzstd::decoding::StreamingDecoder::new(input)?));
     }
     Ok(Box::new(input))
@@ -72,7 +76,7 @@ fn remove(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn whiteout(relative: &Path) -> Option<&[u8]> {
+pub fn whiteout(relative: &Path) -> Option<&[u8]> {
     relative
         .file_name()?
         .as_encoded_bytes()

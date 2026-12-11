@@ -145,7 +145,7 @@ impl Store {
 
     pub fn install_image(
         &self,
-        tag: &str,
+        tag: Option<&str>,
         config_bytes: &[u8],
         files: &[PathBuf],
     ) -> Result<String> {
@@ -177,7 +177,9 @@ impl Store {
         };
         self.store_config(&id, config_bytes)?;
         index.images.insert(id.clone(), image);
-        index.tags.insert(tag.to_owned(), id.clone());
+        if let Some(tag) = tag {
+            index.tags.insert(tag.to_owned(), id.clone());
+        }
         self.save_index(&index)?;
         Ok(id)
     }
