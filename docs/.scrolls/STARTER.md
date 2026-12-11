@@ -22,6 +22,6 @@ You're picking up work on **expt_create_bocker**. Before making changes, read th
 - Always use Red/Green TDD while developing or fixing code. _This is also mentioned inside **WISDOM.md**_.
 
 ## Quick orientation
-`expt_create_bocker` tracks the Bocker experiment. The Rust CLI and npm tooling live in `src/packages/bocker/` from the repository root. Integration and runtime tests live in `tests/packages/bocker/`. Start with the package README for Linux requirements and test commands.
+`expt_create_bocker` tracks the Bocker experiment. Within this experiment, the Rust CLI and npm tooling live in `src/packages/bocker/`. Integration and runtime tests live in `tests/packages/bocker/`. Start with the package README for Linux requirements and test commands.
 
 As the project grows, this file may end up pointing to additional `docs/.scrolls/*.md` files for specialized topics (architecture decisions, security reviews, subsystem deep-dives). If you add one, list it here in the numbered order above with the same "read this when / update this when" treatment as the core six, so future sessions don't have to guess whether it's load-bearing.
