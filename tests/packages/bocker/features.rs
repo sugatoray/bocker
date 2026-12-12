@@ -95,7 +95,8 @@ fn compose_config_preserves_service_options_and_rejects_cycles() {
 #[test]
 fn invalid_publish_mapping_fails_before_image_lookup() {
     let root = tempfile::tempdir().unwrap();
-    let result = cli(root.path(), &["create", "-p", "80:bad", "missing"]);
+    let home = root.path().join("store");
+    let result = cli(&home, &["create", "-p", "80:bad", "missing"]);
     assert!(!result.status.success());
     assert!(String::from_utf8_lossy(&result.stderr).contains("invalid container port"));
 }
@@ -158,29 +159,31 @@ fn registry(commands: &[&str]) -> (String, thread::JoinHandle<()>) {
 #[test]
 fn pulls_a_digest_verified_linux_image_from_a_registry() {
     let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
     let (image, server) = registry(&["/program"]);
     output(cli(
-        root.path(),
+        &home,
         &["image", "pull", "--insecure-registry", &image],
     ));
     server.join().unwrap();
-    assert!(output(cli(root.path(), &["images"])).contains(&format!("{image}:latest")));
+    assert!(output(cli(&home, &["images"])).contains(&format!("{image}:latest")));
 }
 
 #[test]
 fn create_pulls_missing_images_and_reuses_the_local_copy() {
     let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
     let (image, server) = registry(&["/program"]);
     output(cli(
-        root.path(),
+        &home,
         &["create", "--insecure-registry", "--name", "first", &image],
     ));
     server.join().unwrap();
     output(cli(
-        root.path(),
+        &home,
         &["create", "--insecure-registry", "--name", "cached", &image],
     ));
-    let bundle = root.path().join("containers/cached/config.json");
+    let bundle = home.join("containers/cached/config.json");
     let spec: Value = serde_json::from_slice(&fs::read(bundle).unwrap()).unwrap();
     assert_eq!(spec["process"]["args"], json!(["/program"]));
 }
@@ -188,18 +191,19 @@ fn create_pulls_missing_images_and_reuses_the_local_copy() {
 #[test]
 fn always_refreshes_an_image_and_pull_never_uses_only_local_data() {
     let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
     let (image, server) = registry(&["/original", "/refreshed"]);
     let missing = cli(
-        root.path(),
+        &home,
         &["run", "--pull=never", "--insecure-registry", &image],
     );
     assert!(!missing.status.success());
     assert!(String::from_utf8_lossy(&missing.stderr).contains("not loaded"));
-    assert!(!output(cli(root.path(), &["images"])).contains(&image));
+    assert!(!output(cli(&home, &["images"])).contains(&image));
 
-    output(cli(root.path(), &["pull", "--insecure-registry", &image]));
+    output(cli(&home, &["pull", "--insecure-registry", &image]));
     output(cli(
-        root.path(),
+        &home,
         &[
             "create",
             "--pull=always",
@@ -211,10 +215,10 @@ fn always_refreshes_an_image_and_pull_never_uses_only_local_data() {
     ));
     server.join().unwrap();
     output(cli(
-        root.path(),
+        &home,
         &["create", "--pull=never", "--name", "local", &image],
     ));
-    let bundle = root.path().join("containers/local/config.json");
+    let bundle = home.join("containers/local/config.json");
     let spec: Value = serde_json::from_slice(&fs::read(bundle).unwrap()).unwrap();
     assert_eq!(spec["process"]["args"], json!(["/refreshed"]));
 }

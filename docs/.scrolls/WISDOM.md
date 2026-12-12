@@ -15,6 +15,7 @@ Specific bugs that have bitten this project before — avoid repeating them.
 - A bare hex prefix can also be an image name. Check named references first and propagate ambiguous lookups before deciding whether to pull.
 - Youki expects the process working directory to exist. Prepare missing directories in the container root filesystem before starting, and leave image symlinks for the runtime to resolve inside the container.
 - Modern Docker archives can include both a Docker manifest and an OCI layout. Use the Docker manifest for those archives to preserve their tag and platform behavior.
+- `tempfile::tempdir()` creates directories with the process umask, but Bocker requires a private (0700) data directory. Point `BOCKER_HOME` at a `store` subdirectory that Bocker creates itself; otherwise tests pass only under umask 077.
 
 ## Ditches — bad patterns or decisions to avoid
 Bad patterns or decisions to never take, and why they were rejected.
