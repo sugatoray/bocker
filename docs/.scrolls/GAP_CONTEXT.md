@@ -7,7 +7,6 @@ The *why* behind every entry in `GAP_ANALYSIS.md`: deliberate scope cut, genuine
 - **Registry credential integration**. Bocker exchanges Basic credentials for Bearer tokens when required and saves credentials by registry origin in its own store. External credential helpers and importing Docker client configuration need additional integration.
 - **Multi-platform OCI indexes**. Local references currently point to one image config ID. Retaining a full index would require references that can represent several platform variants together.
 - **Imported runtime metadata**. Import preserves the Docker image config. Health checks and image-declared mounts require separate container lifecycle and resource handling.
-- **Detached TTY**. Bocker supports an attached terminal. Detached TTY containers need a console socket and a process to retain the pseudoterminal across client sessions.
 - **Attach streams**. The detached monitor appends both output descriptors to the same log. Separate streams require a capture format that keeps their identities. Input currently uses a per-execution FIFO.
 - **Stats accuracy**. A shared cgroup can contain unrelated jobs. Live process counters omit exited tasks and may count shared pages twice. Shared network totals cannot be attributed to one workload.
 - **Container copy**. A confined root filesystem view supports stopped containers and regular files in running containers. Live mounts need a separate namespace-aware filesystem view. Xattrs and device nodes need their own compatibility rules.

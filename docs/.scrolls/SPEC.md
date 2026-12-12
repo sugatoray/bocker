@@ -32,7 +32,9 @@ Local commands resolve Docker Hub aliases, default tags, full image IDs, and uni
 
 `stats` and `container stats` stream CPU, memory, network, block I/O and thread counts. Use `--no-stream` for one sample, `-a` to include inactive containers, `--no-trunc` for full IDs and `--format` for JSON or templates.
 
-`attach` and `container attach` follow new combined output from a detached non-TTY execution. `run -di` keeps stdin open between clients. Use `--no-stdin` for output only and `--sig-proxy=false` to disable forwarding of INT, TERM, HUP, QUIT, USR1 and USR2.
+`attach` and `container attach` follow new combined output from a detached execution. `run -di` keeps stdin open between clients. Use `--no-stdin` for output only and `--sig-proxy=false` to disable forwarding of INT, TERM, HUP, QUIT, USR1 and USR2.
+
+Use `bocker run -dit --name shell alpine sh` or `bocker create -it --name shell alpine sh` followed by `bocker start shell`. Connect with `bocker attach shell`. Each detached start or restart recreates interactive input when the container was created with `-i`.
 The npm attachment launcher replaces itself with the native process where Node supports execve. Older Node versions relay signals to the child.
 
 `container ls` (also `container list` and `container ps`), `container kill` and `container wait` share their top-level implementations. Batch wait prints exit codes in argument order, skips failed references and returns a failure status if any failed.
@@ -51,7 +53,7 @@ Container commands accept names, full 64-character IDs and unique prefixes. `ins
 
 ## Container restart
 
-`restart` starts created and stopped containers and restarts running non-TTY containers in place. It accepts several container names, a stop signal, and a stop timeout. Container filesystem changes persist across restart.
+`restart` starts created and stopped containers and restarts running containers in place. It accepts several container names, a stop signal, and a stop timeout. Container filesystem changes persist across restart.
 
 `kill` sends SIGKILL by default or a named or numeric signal to one or more live containers.
 

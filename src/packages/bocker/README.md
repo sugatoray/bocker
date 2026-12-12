@@ -83,7 +83,7 @@ Use `bocker run --env-file defaults.env --env-file local.env -e MODE=test alpine
 
 Use `bocker create --name app --label-file defaults.labels -l stage=test alpine:3.22` to override image labels. Enter one `key=value` per line in a label file. Bare names in a file are skipped. A bare name on the command line sets an empty value. Check `container.labels` in `bocker inspect app`.
 
-Use `bocker restart --time 5 app` to restart an existing non-TTY container in place. It keeps the container's writable filesystem. `--signal` overrides the default `TERM`, and `--time -1` waits indefinitely for the container to stop. Pass several names to restart them in one call.
+Use `bocker restart --time 5 app` to restart an existing container in place. It keeps the container's writable filesystem. `--signal` overrides the default `TERM`, and `--time -1` waits indefinitely for the container to stop. Pass several names to restart them in one call.
 
 `create` and `run` inherit the image stop signal. `--stop-signal` and `--stop-timeout` set per-container defaults. `stop` and `restart` accept one-time overrides. Commit preserves the effective signal. For example, `bocker create --stop-signal SIGINT --stop-timeout 30 --name app server` waits up to 30 seconds after SIGINT. Use `-1` for an indefinite wait. With no settings the default is SIGTERM and 10 seconds.
 
@@ -91,9 +91,11 @@ Use `bocker restart --time 5 app` to restart an existing non-TTY container in pl
 
 Bocker prefers dedicated cgroup v2 counters. When unavailable, it estimates usage from live processes. Shared pages may count twice and exited tasks drop out of these estimates. Shared or unreadable network namespaces show zero traffic.
 
-`attach` and `container attach` follow new combined output from a detached non-TTY execution. `run -di` keeps stdin open between clients. Use `--no-stdin` for output only and `--sig-proxy=false` to disable forwarding of INT, TERM, HUP, QUIT, USR1 and USR2.
+`attach` and `container attach` follow new combined output from a detached execution. `run -di` keeps stdin open between clients. Use `--no-stdin` for output only and `--sig-proxy=false` to disable forwarding of INT, TERM, HUP, QUIT, USR1 and USR2.
 
-Try `bocker run -di --name echo alpine sh -c 'read answer && echo "$answer"'` followed by `echo hello | bocker attach echo`. Closing the client input keeps the container input open. Older executions require a new detached start before attaching. TTY and custom detach keys are pending.
+Use `bocker run -dit --name shell alpine sh` or `bocker create -it --name shell alpine sh` followed by `bocker start shell`. Connect with `bocker attach shell`. Each detached start or restart recreates interactive input when the container was created with `-i`.
+
+Try `bocker run -di --name echo alpine sh -c 'read answer && echo "$answer"'` followed by `echo hello | bocker attach echo`. Closing the client input keeps the container input open. Older executions require a new detached start before attaching. Raw terminal input and custom detach keys are pending.
 
 `container ls` (also `container list` and `container ps`), `container kill` and `container wait` share their top-level implementations. Batch wait prints exit codes in argument order, skips failed references and returns a failure status if any failed.
 

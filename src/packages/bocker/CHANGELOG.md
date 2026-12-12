@@ -9,6 +9,8 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- Added detached TTY launch, start, restart and attachment. Interactive containers retain their stdin setting on subsequent detached starts.
+
 - Added `attach` and `container attach` for detached non-TTY executions, including interactive input for `run -di` and common signal forwarding through the npm launcher.
 
 - Added `container ls`, `container kill` and `container wait`. Batch wait now reports successful exit codes even when other names fail.

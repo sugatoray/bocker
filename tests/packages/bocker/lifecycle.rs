@@ -167,7 +167,7 @@ fn restart_starts_created_and_stopped_containers_and_replaces_running_processes(
 }
 
 #[test]
-fn restart_batches_report_bad_targets_and_leaves_unstartable_tty_running() {
+fn restart_batches_restart_tty_and_report_bad_targets() {
     let fixture = Fixture::new();
     fixture.create("tty", true);
     fixture.ok(&["start", "--attach", "tty"]);
@@ -176,11 +176,17 @@ fn restart_batches_report_bad_targets_and_leaves_unstartable_tty_running() {
     assert!(!result.status.success());
     let error = String::from_utf8_lossy(&result.stderr);
     assert!(
-        error.contains("TTY") && error.contains("missing"),
+        !error.contains("TTY") && error.contains("missing"),
         "{error}"
     );
-    assert_eq!(String::from_utf8_lossy(&result.stdout).trim(), "service");
-    assert_eq!(fixture.trace(), "run tty\nrun service\n");
+    assert_eq!(
+        String::from_utf8_lossy(&result.stdout).trim(),
+        "tty\nservice"
+    );
+    assert_eq!(
+        fixture.trace(),
+        "run tty\nkill tty TERM\ndelete tty\nrun tty\nrun service\n"
+    );
     assert!(fixture.home().join("runtime/tty/state").exists());
 }
 
@@ -1163,4 +1169,26 @@ fn attach_no_stdin_proxies_interrupt_to_running_workload() {
         result.success() && trace.contains("kill attached INT"),
         "{trace}"
     );
+}
+
+#[test]
+fn detached_tty_keeps_interactive_input_on_restart_and_start() {
+    use std::os::unix::fs::FileTypeExt;
+    let f = Fixture::new();
+    f.ok(&["run", "-dit", "--name", "shell", "fixture"]);
+    f.ok(&["create", "-it", "--name", "saved", "fixture"]);
+    f.ok(&["start", "saved"]);
+    for name in ["shell", "saved"] {
+        let bundle = f.home().join("containers").join(name);
+        let input = || {
+            let id = fs::read_to_string(bundle.join("current-execution")).unwrap();
+            let fifo = bundle.join("executions").join(id).join("stdin");
+            assert!(fifo.metadata().unwrap().file_type().is_fifo());
+            fifo
+        };
+        let old = input();
+        f.ok(&["restart", name]);
+        assert_ne!(input(), old);
+        f.ok(&["stop", name]);
+    }
 }

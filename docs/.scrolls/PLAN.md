@@ -21,7 +21,7 @@ Use the [Docker CLI comparison](../docker-cli-parity.md) as the compatibility ba
 - [ ] Add Docker credential helpers and Docker config import.
 - [ ] Add registry search, explicit registry pull platform selection, and multi-platform index management and publishing.
 - [x] Add container restart for non-TTY containers.
-- [ ] Extend detached start and restart to TTY containers.
+- [x] Extend detached start and restart to TTY containers.
 - [x] Add follow mode for detached container logs.
 - [x] Add container kill with custom signals and batch names.
 - [x] Add container wait with saved exit codes.

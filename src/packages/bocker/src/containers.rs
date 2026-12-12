@@ -37,6 +37,9 @@ pub struct Create {
     pub name: Option<String>,
     #[arg(short, long)]
     pub tty: bool,
+    /// Keep stdin open for later attach clients
+    #[arg(short, long)]
+    pub interactive: bool,
     #[arg(short, long = "env", value_name = "KEY[=VALUE]")]
     pub env: Vec<String>,
     /// Read environment variables from a file, before explicit -e overrides
@@ -87,6 +90,8 @@ pub struct Container {
     pub name: String,
     pub image: String,
     pub image_id: String,
+    #[serde(default)]
+    pub interactive: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -479,6 +484,7 @@ impl Store {
             name: name.clone(),
             image: options.image.clone(),
             image_id: image.id.clone(),
+            interactive: options.interactive,
             created: Some(crate::image_config::timestamp()),
             stop_signal: options.stop_signal.clone().or_else(|| {
                 image.config["config"]["StopSignal"]
@@ -591,9 +597,10 @@ impl Store {
         detach: bool,
         interactive: bool,
     ) -> Result<ExitStatus> {
-        if detach {
-            ensure_detachable(bundle)?;
-        }
+        // The foreground runtime owns the PTY inside the detached monitor.
+        // Recreate its private input channel on each interactive launch.
+        let interactive = interactive
+            || (detach && read_json::<Container>(&bundle.join("container.json"))?.interactive);
         if self.root.join("runtime").join(name).exists() {
             ensure!(
                 self.state(name)?["status"] == "stopped",
@@ -683,7 +690,7 @@ impl Store {
         ensure!(bundle.is_dir(), "container {name} does not exist");
         let lock = open_operation_lock(&bundle)?;
         // Reject a detached start that would fail before interrupting the process.
-        ensure_detachable(&bundle)?;
+        let _: Value = read_json(&bundle.join("config.json"))?;
         let already_locked = match FileExt::try_lock_exclusive(&lock) {
             Ok(()) => true,
             Err(error) if error.kind() == ErrorKind::WouldBlock => {
@@ -906,15 +913,6 @@ fn open_operation_lock(bundle: &Path) -> Result<File> {
         .truncate(false)
         .write(true)
         .open(bundle.join("operation.lock"))?)
-}
-
-fn ensure_detachable(bundle: &Path) -> Result<()> {
-    let config: Value = read_json(&bundle.join("config.json"))?;
-    ensure!(
-        config["process"]["terminal"] != true,
-        "start this TTY container with start -ai"
-    );
-    Ok(())
 }
 
 fn write_json(path: &Path, value: &impl Serialize) -> Result<()> {

@@ -135,8 +135,6 @@ enum Action {
         rm: bool,
         #[arg(short, long)]
         detach: bool,
-        #[arg(short, long)]
-        interactive: bool,
         #[command(flatten)]
         create: Create,
     },
@@ -354,17 +352,12 @@ fn create_and_run(
     create: Create,
     workspace: Option<Workspace>,
     detach: bool,
-    interactive: bool,
     rm: bool,
 ) -> Result<i32> {
-    ensure!(
-        !(detach && create.tty),
-        "TTY allocation is supported only for attached containers"
-    );
     prepare_image(store, &create)?;
     let record = store.create_record(&create, workspace)?;
     let name = record.name;
-    let result = store.start(&record.id, detach, interactive);
+    let result = store.start(&record.id, detach, create.interactive);
     if rm {
         store
             .remove(&record.id)
@@ -573,28 +566,19 @@ fn run(action: Action) -> Result<i32> {
         | Action::Container {
             command: ContainerAction::Export(options),
         } => container_files::export(&store, options)?,
-        Action::Run {
-            rm,
-            detach,
-            interactive,
-            create,
-        } => return create_and_run(&store, create, None, detach, interactive, rm),
+        Action::Run { rm, detach, create } => {
+            return create_and_run(&store, create, None, detach, rm);
+        }
         Action::Workspace {
             read_only,
             keep,
             no_tty,
             mut create,
         } => {
+            create.interactive = true;
             create.tty |=
                 !no_tty && std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
-            return create_and_run(
-                &store,
-                create,
-                Some(Workspace { read_only }),
-                false,
-                true,
-                !keep,
-            );
+            return create_and_run(&store, create, Some(Workspace { read_only }), false, !keep);
         }
         Action::Start(options)
         | Action::Container {
