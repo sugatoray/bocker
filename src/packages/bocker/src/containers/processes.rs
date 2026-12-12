@@ -14,14 +14,14 @@ pub struct Top {
     options: Vec<String>,
 }
 
-struct Process {
-    pid: u32,
+pub(super) struct Process {
+    pub(super) pid: u32,
     parent: u32,
     uid: u32,
     name: String,
     args: String,
-    start: u64,
-    cpu: u64,
+    pub(super) start: u64,
+    pub(super) cpu: u64,
     tty: String,
 }
 
@@ -78,7 +78,7 @@ fn namespace(pid: u32) -> Option<PathBuf> {
     fs::read_link(format!("/proc/{pid}/ns/pid")).ok()
 }
 
-fn processes(init: u32) -> Result<Vec<Process>> {
+pub(super) fn processes(init: u32) -> Result<Vec<Process>> {
     let first = Process::read(init).context("read container init process")?;
     let started = first.start;
     let mut pids = BTreeSet::from([init]);

@@ -983,3 +983,65 @@ fn stop_defaults_reject_invalid_settings_and_support_dockerfile_stopsignal() {
         assert!(!f.home().join("containers/bad").exists());
     }
 }
+
+#[test]
+fn stats_inactive_all_and_explicit_container_output() {
+    let f = Fixture::new();
+    f.create("idle", false);
+    let id = identity(&f, "idle");
+    let row: serde_json::Value =
+        serde_json::from_str(&f.ok(&["stats", "--no-stream", "--format", "json", &id])).unwrap();
+    assert_eq!(
+        row,
+        serde_json::json!({"BlockIO":"0B / 0B","CPUPerc":"0.00%","Container":id,"ID":&id[..12],"MemPerc":"0.00%","MemUsage":"0B / 0B","Name":"idle","NetIO":"0B / 0B","PIDs":"0"})
+    );
+    assert!(
+        f.ok(&["stats", "--no-stream", "--format", "json"])
+            .is_empty()
+    );
+    assert_eq!(
+        f.ok(&[
+            "container",
+            "stats",
+            "-a",
+            "--no-stream",
+            "--no-trunc",
+            "--format",
+            "{{.ID}} {{.Name}}"
+        ])
+        .trim(),
+        format!("{id} idle")
+    );
+    assert!(
+        f.ok(&["stats", "--no-stream", "-a"])
+            .contains("MEM USAGE / LIMIT")
+    );
+    assert!(!f.run(&["stats", "--no-stream", "missing"]).status.success());
+}
+
+#[test]
+fn stats_counts_only_workload_threads_and_avoids_host_network() {
+    let f = Fixture::new();
+    f.create("worker", false);
+    let state = f.home().join("runtime/worker");
+    fs::create_dir_all(&state).unwrap();
+    let mut child = Command::new("/bin/sleep").arg("20").spawn().unwrap();
+    fs::write(
+        state.join("state"),
+        serde_json::json!({"status":"running","pid":child.id()}).to_string(),
+    )
+    .unwrap();
+    let output = f.run(&["stats", "--no-stream", "--format", "json", "worker"]);
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let row: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(row["PIDs"], "1");
+    assert_eq!(row["NetIO"], "0B / 0B");
+    assert!(!row["MemUsage"].as_str().unwrap().starts_with("0B"));
+    assert_eq!(row["Container"], "worker");
+}

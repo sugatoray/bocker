@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added streaming and one-shot container resource statistics with table, JSON and template output.
+
 - Added Dockerfile `STOPSIGNAL`, image stop defaults, `--stop-signal`, `--stop-timeout`, and `container restart`.
 
 - Added batch `start`, `stop`, and `rm` with `container` aliases, stop signal and timeout overrides, and forced removal.

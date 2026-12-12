@@ -87,6 +87,10 @@ Use `bocker restart --time 5 app` to restart an existing non-TTY container in pl
 
 `create` and `run` inherit the image stop signal. `--stop-signal` and `--stop-timeout` set per-container defaults. `stop` and `restart` accept one-time overrides. Commit preserves the effective signal. For example, `bocker create --stop-signal SIGINT --stop-timeout 30 --name app server` waits up to 30 seconds after SIGINT. Use `-1` for an indefinite wait. With no settings the default is SIGTERM and 10 seconds.
 
+`stats` and `container stats` stream CPU, memory, network, block I/O and thread counts. Use `--no-stream` for one sample, `-a` to include inactive containers, `--no-trunc` for full IDs and `--format` for JSON or templates.
+
+Bocker prefers dedicated cgroup v2 counters. When unavailable, it estimates usage from live processes. Shared pages may count twice and exited tasks drop out of these estimates. Shared or unreadable network namespaces show zero traffic.
+
 Use `bocker logs --follow app` to print stored output from a detached container and continue streaming new output until it stops.
 
 Use `bocker kill app` to send SIGKILL, or `bocker kill --signal SIGUSR1 app` to send a custom signal. You can pass several container names to either form.

@@ -24,7 +24,9 @@ use crate::{
 mod execution;
 mod identity;
 mod processes;
+mod stats;
 pub use processes::Top;
+pub use stats::Stats;
 mod prune;
 pub use prune::Prune;
 
