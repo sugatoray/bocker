@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added `top` and `container top` to list Linux workload processes with configurable columns.
+
 - Updated `container prune` to report full IDs and writable file sizes, counting hard links once.
 
 - Added `rename` and `container rename` for running and stopped containers, with immediate reuse of the previous name.

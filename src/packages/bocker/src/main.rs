@@ -100,6 +100,8 @@ enum Action {
     Create(Create),
     /// Copy files between a container and the local filesystem
     Cp(container_files::Copy),
+    /// List a container's processes
+    Top(containers::Top),
     /// Change a container name without restarting it
     Rename { container: String, new_name: String },
     /// Freeze all processes in one or more running containers
@@ -253,6 +255,8 @@ enum ContainerAction {
     Prune(containers::Prune),
     /// Copy files between a container and the local filesystem
     Cp(container_files::Copy),
+    /// List a container's processes
+    Top(containers::Top),
     /// Change a container name without restarting it
     Rename { container: String, new_name: String },
     /// Freeze all processes in one or more running containers
@@ -458,6 +462,10 @@ fn run(action: Action) -> Result<i32> {
         | Action::Container {
             command: ContainerAction::Cp(options),
         } => container_files::copy(&store, options)?,
+        Action::Top(options)
+        | Action::Container {
+            command: ContainerAction::Top(options),
+        } => store.top(options)?,
         Action::Rename {
             container,
             new_name,

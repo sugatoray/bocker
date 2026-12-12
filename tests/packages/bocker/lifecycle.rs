@@ -765,3 +765,78 @@ fn container_prune_handles_a_missing_base_without_inventing_a_size() {
     );
     assert!(!f.home().join("containers/legacy").exists());
 }
+
+#[test]
+fn top_lists_only_workload_processes_with_selected_columns_and_aliases() {
+    let f = Fixture::new();
+    f.create("worker", false);
+    let state = f.home().join("runtime/worker");
+    fs::create_dir_all(&state).unwrap();
+    let mut process = Command::new("/bin/sh")
+        .args(["-c", "sleep 15 & echo $!; wait"])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut child = String::new();
+    std::io::BufRead::read_line(
+        &mut std::io::BufReader::new(process.stdout.take().unwrap()),
+        &mut child,
+    )
+    .unwrap();
+    fs::write(
+        state.join("state"),
+        serde_json::json!({"status":"running","pid":process.id()}).to_string(),
+    )
+    .unwrap();
+    let id = identity(&f, "worker");
+    let output = f.run(&["container", "top", &id[..12], "-eo", "pid,ppid,comm"]);
+    let default = f.run(&["top", "worker"]);
+    let invalid = f.run(&["top", "worker", "-o", "invalid"]);
+    let _ = Command::new("/bin/kill")
+        .args(["-TERM", child.trim()])
+        .status();
+    process.wait().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let table = String::from_utf8(output.stdout).unwrap();
+    let lines: Vec<Vec<_>> = table
+        .lines()
+        .map(|l| l.split_whitespace().collect())
+        .collect();
+    assert_eq!(lines.len(), 3, "{table}");
+    assert_eq!(lines[0], ["PID", "PPID", "COMMAND"]);
+    assert!(
+        lines
+            .iter()
+            .any(|r| r[0] == child.trim() && r[1] == process.id().to_string() && r[2] == "sleep"),
+        "{table}"
+    );
+    let table = String::from_utf8(default.stdout).unwrap();
+    assert_eq!(
+        table
+            .lines()
+            .next()
+            .unwrap()
+            .split_whitespace()
+            .collect::<Vec<_>>(),
+        ["UID", "PID", "PPID", "C", "STIME", "TTY", "TIME", "CMD"]
+    );
+    assert!(table.contains("sleep 15"));
+    assert!(!invalid.status.success());
+}
+
+#[test]
+fn top_rejects_inactive_containers_and_missing_runtime_pids() {
+    let f = Fixture::new();
+    f.create("idle", false);
+    let output = f.run(&["top", "idle"]);
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("not running"));
+    f.ok(&["start", "idle"]);
+    let output = f.run(&["top", "idle"]);
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("PID"));
+}

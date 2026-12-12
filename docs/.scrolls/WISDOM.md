@@ -32,6 +32,7 @@ Best practices worth reusing.
 - Validate that the replacement container can start detached before interrupting a running process. When restarting an attached container, wait for its previous launch to release the operation lock before creating the replacement.
 - The bundled runtime returns from detached mode at startup. Run it under a monitor to reap the workload and record its exit code. Keep records per execution so a waiting client stays attached to the right run across a restart.
 - A rename changes only the display name. Address the runtime, monitor and filesystem with the immutable bundle key. Pin automatic cleanup to the original ID before a name can be reused.
+- Some Linux kernels omit `/proc/PID/task/TID/children`. When PID namespace links cannot identify members, build the process tree from the parent IDs in stat. A process name may contain closing parentheses.
 - Resolve container copy paths with Linux `openat2` and keep directory handles throughout the copy. Validate stdin archives in a private staging directory before modifying the container filesystem.
 - Check the export output directory before creating a temporary archive. An archive inside the source filesystem would include the file currently being written.
 - OCI archive descriptor digests verify stored blob bytes. The image config's diff IDs verify uncompressed layer bytes. Check both before registering an archive.

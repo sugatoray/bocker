@@ -150,7 +150,7 @@ footer a{color:var(--blue)}
 </section>
 <aside>
 <section class="panel box next" id="next"><div class="kicker">Up next</div>
-<h3>Process inspection</h3><p>List the running processes in a container with top.</p>
+<h3>Batch operations</h3><p>Start, stop or remove several containers in one command.</p>
 <button class="link" id="see">View container gaps →</button></section>
 <section class="panel box"><div class="row"><h3 id="areaHeading">Checklist by area</h3><button class="link" id="allAreas">All areas</button></div><div id="areas"></div></section>
 <section class="panel box"><h3>Runtime support</h3><p class="muted" style="margin:8px 0">Linux x86-64 · Node.js 22+<br>Rootless OCI runtime included</p><code>@sugatoray-ai/bocker</code></section>
@@ -321,9 +321,21 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Containers",
-      "title": "Top, stats, attach and batch operations",
+      "title": "Container process listing",
+      "done": true,
+      "detail": "List container processes with top and selected columns."
+    },
+    {
+      "area": "Containers",
+      "title": "Full top option compatibility",
       "done": false,
-      "detail": "Add top, stats, attach, and remaining batch operations."
+      "detail": "Verify top against Docker on a host with working runtime cgroups and extend ps option compatibility."
+    },
+    {
+      "area": "Containers",
+      "title": "Stats, attach and batch operations",
+      "done": false,
+      "detail": "Add stats, attach, and remaining batch operations."
     },
     {
       "area": "Files & snapshots",
@@ -456,6 +468,7 @@ footer a{color:var(--blue)}
     "Containers and workspaces": [
       "Container commands accept names, full 64-character IDs and unique prefixes. `inspect` returns the full ID in `container.id`. `ps` shows its first 12 characters. Ambiguous prefixes are rejected.",
       "`rename` and `container rename` change a container name without restarting it. Its ID, files, logs and runtime state persist. The old name is available immediately.",
+      "`top` and `container top` show host process IDs and command lines for running or paused containers. They support `-eo pid,ppid,comm` and selected `ps` columns.",
       "`create` prepares a container for later startup. `run` starts a new container in the foreground or detached. Foreground runs support stdin, TTY allocation, exit-code propagation, and automatic cleanup with `--rm`.",
       "`create` and `run` apply `--env-file` files in order, then apply explicit `-e` overrides. Bare keys read the host environment. When the host key is absent, a bare key in a file is skipped and `-e NAME` removes that variable.",
       "`create` and `run` merge image labels with repeated `--label-file` settings and explicit `-l` or `--label` values, in that order. Inspect and commit retain the result.",

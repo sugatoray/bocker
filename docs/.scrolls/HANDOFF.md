@@ -6,10 +6,10 @@ Prune now reports full container IDs and counts file changes against the origina
 
 ## Verification
 
-- All 87 Rust tests passed. Both Docker and [the rootless guest](../../tests/packages/bocker/prune_size.sh) reported 5B for a five-byte addition with a hard link and a deletion. The three rename tests failed before implementation and now cover running containers, legacy records, conflicts and automatic cleanup by ID.
+- All 89 Rust tests passed. The new top tests failed before implementation. [The guest](../../tests/packages/bocker/top.sh) showed only the expected shell and sleep processes. Docker top failed on this host because runc could not find the container cgroup, so direct parity verification is pending. Both Docker and [the rootless guest](../../tests/packages/bocker/prune_size.sh) reported 5B for a five-byte addition with a hard link and a deletion. The three rename tests failed before implementation and now cover running containers, legacy records, conflicts and automatic cleanup by ID.
 - The [Linux guest test](../../tests/packages/bocker/identity.sh) started a rootless Alpine workload by short ID and renamed it, pruned a replacement with its original name and verified exec, file copy, logs, stop, exit status and removal by ID.
 - The [dashboard](../feature-dashboard.html) matches the checklist and inventory.
 
 ## Open work
 
-Continue the [parity checklist](PLAN.md) with top and the remaining lifecycle gaps.
+Continue the [parity checklist](PLAN.md) with batch operations and the remaining lifecycle gaps.

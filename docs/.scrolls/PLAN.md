@@ -30,7 +30,9 @@ Use the [Docker CLI comparison](../docker-cli-parity.md) as the compatibility ba
 - [x] Resolve stable container IDs and unique prefixes.
 - [x] Report container IDs and writable-layer space in prune output.
 - [x] Rename running and stopped containers.
-- [ ] Add top, stats, attach, and remaining batch operations.
+- [x] List container processes with top and selected columns.
+- [ ] Verify top against Docker on a host with working runtime cgroups and extend ps option compatibility.
+- [ ] Add stats, attach, and remaining batch operations.
 - [x] Add container file copy and tar streams for the stored root filesystem.
 - [ ] Extend container copy to supported live mounts and remaining archive metadata.
 - [x] Export a container's stored filesystem to a tar archive.
