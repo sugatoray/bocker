@@ -362,3 +362,38 @@ fn commit_restores_running_state_on_success_and_snapshot_failure() {
         "run app\npause app\nresume app\npause app\nresume app\n"
     );
 }
+
+#[test]
+fn pause_and_unpause_track_runtime_state_and_preserve_existing_pauses() {
+    let f = Fixture::new();
+    f.create("worker", false);
+    assert!(!f.run(&["pause", "worker"]).status.success());
+    f.ok(&["start", "worker"]);
+    assert!(!f.run(&["unpause", "worker"]).status.success());
+    assert_eq!(f.ok(&["container", "pause", "worker"]), "worker\n");
+    assert!(!f.run(&["pause", "worker"]).status.success());
+    assert!(f.ok(&["ps"]).contains("worker\tfixture\tpaused"));
+    f.ok(&["commit", "worker"]);
+    assert_eq!(f.trace(), "run worker\npause worker\n");
+    assert_eq!(f.ok(&["unpause", "worker"]), "worker\n");
+    assert_eq!(f.trace(), "run worker\npause worker\nresume worker\n");
+}
+
+#[test]
+fn pause_batches_continue_after_missing_names_and_stop_thaws_a_paused_container() {
+    let f = Fixture::new();
+    for name in ["first", "second"] {
+        f.create(name, false);
+        f.ok(&["start", name]);
+    }
+    let result = f.run(&["pause", "first", "missing", "second"]);
+    assert!(!result.status.success());
+    assert_eq!(result.stdout, b"first\nsecond\n");
+    assert!(String::from_utf8_lossy(&result.stderr).contains("missing"));
+    f.ok(&["container", "unpause", "second"]);
+    f.ok(&["stop", "first"]);
+    assert!(
+        f.trace()
+            .ends_with("resume second\nresume first\nkill first TERM\n")
+    );
+}

@@ -437,7 +437,7 @@ impl Store {
             let container: Container = read_json(&entry.path().join("container.json"))?;
             let state = self.state(&container.name)?;
             let status = state["status"].as_str().context("missing runtime status")?;
-            if all || status == "running" {
+            if all || matches!(status, "running" | "paused") {
                 println!("{}\t{}\t{status}", container.name, container.image);
             }
         }
@@ -492,6 +492,31 @@ impl Store {
         self.launch(name, bundle, detach, interactive, relay)
     }
 
+    pub fn set_paused(&self, name: &str, pause: bool) -> Result<()> {
+        let _guard = self.lock()?;
+        ensure!(
+            self.bundle(name)?.is_dir(),
+            "container {name} does not exist"
+        );
+        let expected = if pause { "running" } else { "paused" };
+        ensure!(
+            self.state(name)?["status"] == expected,
+            "container {name} is not {expected}"
+        );
+        self.freeze(name, pause)
+    }
+
+    pub(crate) fn freeze(&self, name: &str, pause: bool) -> Result<()> {
+        let action = if pause { "pause" } else { "resume" };
+        let result = self.runtime()?.args([action, name]).output()?;
+        ensure!(
+            result.status.success(),
+            "{action} {name}: {}",
+            String::from_utf8_lossy(&result.stderr).trim()
+        );
+        Ok(())
+    }
+
     pub fn stop(&self, name: &str, grace: Duration) -> Result<()> {
         self.stop_with_signal(name, "TERM", Some(grace))
     }
@@ -506,7 +531,10 @@ impl Store {
             Ok(()) => true,
             Err(error) if error.kind() == ErrorKind::WouldBlock => {
                 ensure!(
-                    self.state(name)?["status"] == "running",
+                    matches!(
+                        self.state(name)?["status"].as_str(),
+                        Some("running" | "paused")
+                    ),
                     "another operation is in progress for this container"
                 );
                 false
@@ -550,8 +578,10 @@ impl Store {
             self.bundle(name)?.is_dir(),
             "container {name} does not exist"
         );
-        if self.state(name)?["status"] != "running" {
-            return Ok(());
+        match self.state(name)?["status"].as_str() {
+            Some("paused") => self.set_paused(name, false)?,
+            Some("running") => (),
+            _ => return Ok(()),
         }
         self.signal(name, signal)?;
         if !self.wait_stopped(name, grace)? {

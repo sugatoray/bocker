@@ -3,7 +3,7 @@ use std::{
     path::Path,
 };
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use clap::Args;
 use serde_json::{Value, json};
 
@@ -59,16 +59,6 @@ fn process_config(mut config: Value, container: &Container, process: &Value) -> 
     Ok(config)
 }
 
-fn transition(store: &Store, name: &str, action: &str) -> Result<()> {
-    let result = store.runtime()?.args([action, name]).output()?;
-    ensure!(
-        result.status.success(),
-        "{action} {name}: {}",
-        String::from_utf8_lossy(&result.stderr).trim()
-    );
-    Ok(())
-}
-
 pub fn commit(store: &Store, options: Commit) -> Result<String> {
     let tag = options
         .repository
@@ -100,12 +90,15 @@ pub fn commit(store: &Store, options: Commit) -> Result<String> {
     let output = File::create(&layer)?;
     let pause = options.pause && store.state(name)?["status"] == "running";
     if pause {
-        transition(store, name, "pause")
+        store
+            .freeze(name, true)
             .context("cannot pause for commit, use --pause=false for a live snapshot")?;
     }
     let snapshot = tree::diff::layer(&before, &current, output);
     if pause {
-        transition(store, name, "resume").context("could not resume container after commit")?;
+        store
+            .freeze(name, false)
+            .context("could not resume container after commit")?;
     }
     snapshot?;
 

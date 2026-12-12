@@ -30,6 +30,8 @@ Local commands resolve Docker Hub aliases, default tags, full image IDs, and uni
 
 `kill` sends SIGKILL by default or a named or numeric signal to one or more live containers.
 
+`pause` and `unpause` freeze and resume processes in one or more containers with the runtime cgroup freezer. Paused containers remain visible in `ps` and resume before stopping.
+
 `wait` blocks until the selected containers exit and prints their exit codes. It works for attached and detached starts and can report codes after the workload has exited.
 
 ## Container logs

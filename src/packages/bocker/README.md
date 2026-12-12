@@ -77,6 +77,8 @@ Use `bocker logs --follow app` to print stored output from a detached container 
 
 Use `bocker kill app` to send SIGKILL, or `bocker kill --signal SIGUSR1 app` to send a custom signal. You can pass several container names to either form.
 
+Use `bocker pause app worker` to suspend both containers and `bocker unpause app worker` to resume them. A rootless user needs a delegated cgroup with freezer support. Check the status with `bocker ps`.
+
 Use `bocker wait app` to wait for a container and print its exit code. This works after the container exits as well. For several names, Bocker prints one code per line in argument order. An older stopped container needs a new start before Bocker can report its exit code.
 
 ```sh

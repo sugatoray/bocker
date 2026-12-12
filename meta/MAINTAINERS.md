@@ -23,6 +23,8 @@ Registry and URL import tests use loopback HTTP fixtures. Run the shell checks s
 
 `tests/packages/bocker/lifecycle.rs` uses a disposable runtime fixture for command ordering and lock behavior. `runtime.sh` exercises the same restart command with the bundled runtime.
 
+Run `tests/packages/bocker/pause.sh` with the binary and Alpine archive on a guest with delegated cgroup v2. It checks that a periodic writer stops and resumes, then stops a paused workload.
+
 `tests/packages/bocker/container_files.rs` checks Docker-style copy paths, symlinks, hard links, tar streams, export, and filesystem changes against the original image without starting an engine.
 
 Run `tests/packages/bocker/snapshot.sh` with the absolute Bocker binary and an Alpine archive in the Linux guest. It checks diff output and runs images committed from live and stopped containers. Set `BOCKER_TEST_FREEZER=1` in a guest with delegated cgroup v2 to verify default pause and resume. For interoperability, load a committed image in Docker and check additions, deletions, and environment overrides.

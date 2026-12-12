@@ -34,6 +34,7 @@ This inventory describes the implementation on `codex/add_bocker`, including add
 - `start` starts existing containers, with optional foreground attachment. `stop` allows a configurable grace period before sending SIGKILL. `rm` removes stopped or never-started containers.
 - `restart` starts or restarts existing non-TTY containers in place. It accepts multiple names, a configurable stop signal, and a timeout with `-1` for an indefinite wait.
 - `kill` sends SIGKILL or a custom signal to one or more running containers. It reports errors for unavailable targets and continues with the remaining targets.
+- `pause` and `unpause` freeze and resume processes in one or more containers with the runtime cgroup freezer. Paused containers remain visible in `ps` and resume before stopping.
 - `wait` prints one saved exit code per named container, for attached and detached starts. It reports unavailable exit codes for stopped runs made before exit status was recorded.
 - `cp` and `container cp` copy files and directories between the host and a container's stored root filesystem. They support stdin and stdout tar streams, symlinks, hard links, and ownership preservation within the rootless mapping.
 - `export` and `container export` archive the stored root filesystem to stdout or atomically through `--output`. The archive includes writable changes and excludes external mounts.

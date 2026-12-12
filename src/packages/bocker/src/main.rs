@@ -100,6 +100,16 @@ enum Action {
     Create(Create),
     /// Copy files between a container and the local filesystem
     Cp(container_files::Copy),
+    /// Freeze all processes in one or more running containers
+    Pause {
+        #[arg(required = true, value_name = "CONTAINER")]
+        names: Vec<String>,
+    },
+    /// Resume processes in one or more paused containers
+    Unpause {
+        #[arg(required = true, value_name = "CONTAINER")]
+        names: Vec<String>,
+    },
     /// Create an image from a container's changes
     Commit(container_files::Commit),
     /// Inspect changes to a container's filesystem
@@ -239,6 +249,16 @@ enum ImageAction {
 enum ContainerAction {
     /// Copy files between a container and the local filesystem
     Cp(container_files::Copy),
+    /// Freeze all processes in one or more running containers
+    Pause {
+        #[arg(required = true, value_name = "CONTAINER")]
+        names: Vec<String>,
+    },
+    /// Resume processes in one or more paused containers
+    Unpause {
+        #[arg(required = true, value_name = "CONTAINER")]
+        names: Vec<String>,
+    },
     /// Create an image from a container's changes
     Commit(container_files::Commit),
     /// Inspect changes to a container's filesystem
@@ -426,6 +446,14 @@ fn run(action: Action) -> Result<i32> {
         | Action::Container {
             command: ContainerAction::Cp(options),
         } => container_files::copy(&store, options)?,
+        Action::Pause { names }
+        | Action::Container {
+            command: ContainerAction::Pause { names },
+        } => run_named_operations(names, |name| store.set_paused(name, true))?,
+        Action::Unpause { names }
+        | Action::Container {
+            command: ContainerAction::Unpause { names },
+        } => run_named_operations(names, |name| store.set_paused(name, false))?,
         Action::Commit(options)
         | Action::Container {
             command: ContainerAction::Commit(options),

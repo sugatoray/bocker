@@ -9,6 +9,8 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- Added batch `pause` and `unpause`, their `container` aliases, and paused status in `ps`.
+
 - Added `commit` and `container commit` to create a local image with a new OCI layer, effective container settings, and optional Dockerfile changes.
 
 - Added `diff` and `container diff` to report added, changed, and deleted paths relative to the original image.
