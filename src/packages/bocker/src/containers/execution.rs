@@ -1,6 +1,6 @@
 use std::{
     fs,
-    io::{ErrorKind, Write},
+    io::{self, ErrorKind, Write},
     os::unix::process::{CommandExt, ExitStatusExt},
     path::{Path, PathBuf},
     process::{Child, Command, ExitStatus, Stdio},
@@ -14,6 +14,7 @@ use crate::{ports::Relay, status_code, store::Store};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
 const START_TIMEOUT: Duration = Duration::from_secs(15);
+const OUTPUT_DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
 
 fn read_text(path: &Path) -> Result<Option<String>> {
     match fs::read_to_string(path) {
@@ -94,10 +95,9 @@ impl Store {
     ) -> Result<ExitStatus> {
         if detach {
             write_atomic(&execution.join("detached"), "1")?;
-            let log = fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(bundle.join("output.log"))?;
+            // The monitor frames the runtime's output itself. Its own stderr
+            // must stay out of the frame file.
+            let output = streams::create(bundle)?;
             let mut command = Command::new(std::env::current_exe()?);
             command
                 .arg("internal-monitor")
@@ -105,8 +105,8 @@ impl Store {
                 .arg(execution.file_name().context("missing execution ID")?)
                 .env("BOCKER_HOME", &self.root)
                 .stdin(detached_input(execution, interactive)?)
-                .stdout(log.try_clone()?)
-                .stderr(log);
+                .stdout(output)
+                .stderr(Stdio::null());
             // Keep the monitor and runtime alive after the launching terminal closes.
             unsafe {
                 command.pre_exec(|| {
@@ -124,10 +124,18 @@ impl Store {
         if !interactive {
             command.stdin(Stdio::null());
         }
-        let status = if let Some(relay) = relay {
-            self.await_attached_ports(name, execution, relay, command.spawn()?)?
+        let tty = terminal_enabled(bundle)?;
+        if tty {
+            terminal::watch_window()?;
+        }
+        let mut runtime = command.spawn()?;
+        if let Some(relay) = relay {
+            self.await_attached_ports(name, execution, relay, &mut runtime)?;
+        }
+        let status = if tty {
+            wait_resizing(execution, runtime)?
         } else {
-            command.status()?
+            runtime.wait()?
         };
         write_atomic(
             &execution.join("exit-code"),
@@ -147,13 +155,58 @@ impl Store {
         Ok(command)
     }
 
+    /// Runs a detached execution. The launcher connects stdout to the
+    /// container's frame file.
     pub fn monitor(&self, name: &str, id: &str) -> Result<i32> {
+        use std::os::fd::{AsFd, OwnedFd};
+        let output: OwnedFd = io::stdout().as_fd().try_clone_to_owned()?;
+        let sink = streams::Sink::new(fs::File::from(output));
+        let result = self.monitor_runtime(name, id, &sink);
+        if let Err(error) = &result {
+            let _ = sink.write(streams::STDERR, format!("bocker: {error:#}\n").as_bytes());
+        }
+        result
+    }
+
+    fn monitor_runtime(&self, name: &str, id: &str, sink: &streams::Sink) -> Result<i32> {
         let bundle = self.bundle(name)?;
         let execution = execution_path(&bundle, id)?;
         ensure!(execution.is_dir(), "missing container execution record");
-        let status = self
+        let mut runtime = self
             .execution_command(name, &bundle, &execution)?
-            .status()?;
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let (done, finished) = std::sync::mpsc::channel();
+        let pipes: [(u8, Box<dyn io::Read + Send>); 2] = [
+            (
+                streams::STDOUT,
+                Box::new(runtime.stdout.take().context("missing stdout")?),
+            ),
+            (
+                streams::STDERR,
+                Box::new(runtime.stderr.take().context("missing stderr")?),
+            ),
+        ];
+        for (stream, pipe) in pipes {
+            let (sink, done) = (sink.clone(), done.clone());
+            thread::spawn(move || {
+                let _ = sink.pump(stream, pipe);
+                let _ = done.send(());
+            });
+        }
+        drop(done);
+        let status = runtime.wait()?;
+        // Record output before the exit code so readers that stop at exit see
+        // all of it. A background process can keep a pipe open, so bound the
+        // wait instead of blocking the exit status on it.
+        let deadline = Instant::now() + OUTPUT_DRAIN_TIMEOUT;
+        for _ in 0..2 {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if finished.recv_timeout(remaining).is_err() {
+                break;
+            }
+        }
         let code = status_code(status);
         write_atomic(&execution.join("exit-code"), &code.to_string())?;
         Ok(code)
@@ -233,21 +286,22 @@ impl Store {
         }
     }
 
+    /// Publishes ports once the foreground workload has a PID. Returns early
+    /// if the runtime exits first; the caller then collects its status.
     fn await_attached_ports(
         &self,
         name: &str,
         execution: &Path,
         relay: Relay,
-        mut runtime: Child,
-    ) -> Result<ExitStatus> {
+        runtime: &mut Child,
+    ) -> Result<()> {
         let began = Instant::now();
         loop {
             if let Some(pid) = read_pid(execution)? {
-                self.connect_ports(name, Some(relay), pid, &mut runtime)?;
-                return Ok(runtime.wait()?);
+                return self.connect_ports(name, Some(relay), pid, runtime);
             }
-            if let Some(status) = runtime.try_wait()? {
-                return Ok(status);
+            if runtime.try_wait()?.is_some() {
+                return Ok(());
             }
             if began.elapsed() >= START_TIMEOUT {
                 let _ = runtime.kill();
@@ -276,7 +330,33 @@ impl Store {
     }
 }
 
+mod streams;
 mod terminal;
+
+pub(crate) use streams::Follower;
+
+fn terminal_enabled(bundle: &Path) -> Result<bool> {
+    let config: serde_json::Value = crate::store::read_json(&bundle.join("config.json"))?;
+    Ok(config["process"]["terminal"] == true)
+}
+
+/// Waits for a foreground TTY workload while its terminal follows the client
+/// window size.
+fn wait_resizing(execution: &Path, mut runtime: Child) -> Result<ExitStatus> {
+    let mut resized = None;
+    loop {
+        if let Some(status) = runtime.try_wait()? {
+            return Ok(status);
+        }
+        if let Some(pid) = read_pid(execution)?
+            && (resized != Some(pid) || terminal::window_changed())
+        {
+            terminal::resize(pid);
+            resized = Some(pid);
+        }
+        thread::sleep(POLL_INTERVAL);
+    }
+}
 
 #[derive(clap::Args)]
 pub struct Attach {
@@ -348,10 +428,7 @@ mod proxy {
 impl Store {
     /// Returns true when the client disconnected with its escape sequence.
     pub fn attach(&self, options: Attach) -> Result<bool> {
-        use std::{
-            io::{self, Seek, SeekFrom},
-            os::unix::fs::OpenOptionsExt,
-        };
+        use std::os::unix::fs::OpenOptionsExt;
         let keys = terminal::keys(&options.detach_keys)?;
         let record = self.resolve_container(&options.container)?;
         let bundle = self.bundle(&record.key)?;
@@ -367,8 +444,13 @@ impl Store {
             execution.join("detached").exists(),
             "only detached executions support attach"
         );
-        let mut log = fs::File::open(bundle.join("output.log"))?;
-        log.seek(SeekFrom::End(0))?;
+        let mut log = Follower::at_end(&bundle)?;
+        let tty = terminal_enabled(&bundle)?;
+        let pid = read_pid(&execution)?;
+        if tty && let Some(pid) = pid {
+            terminal::watch_window()?;
+            terminal::resize(pid);
+        }
         let input = execution.join("stdin");
         if options.sig_proxy {
             proxy::install()?;
@@ -376,8 +458,6 @@ impl Store {
         let (sender, receiver) = std::sync::mpsc::channel();
         let _raw;
         if !options.no_stdin && input.exists() {
-            let config: serde_json::Value = crate::store::read_json(&bundle.join("config.json"))?;
-            let tty = config["process"]["terminal"] == true;
             let keys = if tty { keys } else { Vec::new() };
             let pipe = fs::OpenOptions::new()
                 .write(true)
@@ -398,11 +478,10 @@ impl Store {
                 let _ = sender.send(terminal::forward(pipe, &keys));
             });
         }
-        let mut output = io::stdout().lock();
+        let (mut stdout, mut stderr) = (io::stdout().lock(), io::stderr().lock());
         while read_text(&current)?.as_ref() == Some(&id) {
             let finished = execution.join("exit-code").exists();
-            io::copy(&mut log, &mut output)?;
-            output.flush()?;
+            log.drain(&mut stdout, &mut stderr)?;
             if let Ok(result) = receiver.try_recv()
                 && result?
             {
@@ -413,6 +492,12 @@ impl Store {
             }
             for signal in proxy::take() {
                 self.kill(&record.id, signal)?;
+            }
+            if tty
+                && let Some(pid) = pid
+                && terminal::window_changed()
+            {
+                terminal::resize(pid);
             }
             thread::sleep(POLL_INTERVAL);
         }

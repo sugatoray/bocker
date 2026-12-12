@@ -9,6 +9,10 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- Added separate stdout and stderr streams to `logs`, `attach` and `container attach` for detached executions. Containers started by older releases replay their stored output as stdout.
+
+- Added terminal resizing: `attach` and foreground `run -it` and `start -ai` apply the client window size to the workload terminal on connect and after each resize.
+
 - Added terminal input and default or custom detach keys to `attach` and `container attach`, including Docker’s client exit status on detach.
 
 - Added detached TTY launch, start, restart and attachment. Interactive containers retain their stdin setting on subsequent detached starts.

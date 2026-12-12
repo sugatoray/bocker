@@ -1,7 +1,7 @@
 use std::{
     collections::BTreeMap,
     fs::{self, File, OpenOptions},
-    io::{self, ErrorKind, Write},
+    io::{self, ErrorKind},
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     process::{Command, ExitStatus, Stdio},
@@ -828,27 +828,25 @@ impl Store {
     pub fn logs(&self, name: &str, follow: bool) -> Result<()> {
         let name = self.resolve_container(name)?.key;
         let name = name.as_str();
-        let log = self.bundle(name)?.join("output.log");
-        let mut file = File::open(log).context("only detached containers have stored output")?;
-        let mut output = io::stdout().lock();
-        io::copy(&mut file, &mut output)?;
+        let mut log = execution::Follower::open(&self.bundle(name)?)?
+            .context("only detached containers have stored output")?;
+        let (mut stdout, mut stderr) = (io::stdout().lock(), io::stderr().lock());
+        log.drain(&mut stdout, &mut stderr)?;
         if follow {
             loop {
-                output.flush()?;
                 let state = self.state(name)?;
                 if !matches!(
                     state["status"].as_str(),
                     Some("running" | "paused" | "pausing")
                 ) {
                     // Output can arrive after the preceding read but before the state changes.
-                    io::copy(&mut file, &mut output)?;
+                    log.drain(&mut stdout, &mut stderr)?;
                     break;
                 }
                 thread::sleep(Duration::from_millis(100));
-                io::copy(&mut file, &mut output)?;
+                log.drain(&mut stdout, &mut stderr)?;
             }
         }
-        output.flush()?;
         Ok(())
     }
 

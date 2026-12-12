@@ -76,3 +76,53 @@ pub(super) fn forward(mut output: impl Write, keys: &[u8]) -> io::Result<bool> {
         output.write_all(&ready)?;
     }
 }
+
+static WINDOW_CHANGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+extern "C" fn record_window_change(_: i32) {
+    WINDOW_CHANGED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Records SIGWINCH so the client can resize the workload terminal.
+pub(super) fn watch_window() -> io::Result<()> {
+    let handler = record_window_change as *const () as libc::sighandler_t;
+    if unsafe { libc::signal(libc::SIGWINCH, handler) } == libc::SIG_ERR {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+pub(super) fn window_changed() -> bool {
+    WINDOW_CHANGED.swap(false, std::sync::atomic::Ordering::Relaxed)
+}
+
+fn client_window() -> Option<libc::winsize> {
+    [libc::STDIN_FILENO, libc::STDOUT_FILENO]
+        .into_iter()
+        .find_map(|fd| {
+            let mut size: libc::winsize = unsafe { std::mem::zeroed() };
+            (unsafe { libc::ioctl(fd, libc::TIOCGWINSZ, &mut size) } == 0
+                && size.ws_row > 0
+                && size.ws_col > 0)
+                .then_some(size)
+        })
+}
+
+/// Applies the client window size to the workload's terminal. The kernel then
+/// signals the workload with SIGWINCH. The rootless workload runs as the
+/// invoking user, so its terminal is reachable through procfs. Like Docker,
+/// treat a failed resize as non-fatal.
+pub(super) fn resize(pid: i32) {
+    use std::os::{fd::AsRawFd, unix::fs::OpenOptionsExt};
+    let Some(size) = client_window() else {
+        return;
+    };
+    let Ok(terminal) = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK)
+        .open(format!("/proc/{pid}/fd/0"))
+    else {
+        return;
+    };
+    unsafe { libc::ioctl(terminal.as_raw_fd(), libc::TIOCSWINSZ, &size) };
+}

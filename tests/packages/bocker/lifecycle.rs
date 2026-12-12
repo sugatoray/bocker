@@ -67,7 +67,22 @@ case "$command" in
       echo '{"status":"stopped"}' > "$root/$name/state"
       exit 23
     fi
+    if [ "$name" = "resizer" ]; then
+      exec 0<>"$BOCKER_TEST_PTS"
+      printf '%s\n' "$$" > "$pid_file"
+      while [ "$(/bin/cat "$root/$name/state")" != '{"status":"stopped"}' ]; do
+        /bin/sleep 0.02
+      done
+      exit 0
+    fi
     if [ -n "$pid_file" ]; then printf '%s\n' "$$" > "$pid_file"; fi
+    if [ "$name" = "splitter" ]; then
+      echo out-before
+      echo err-before >&2
+      if IFS= read -r answer; then echo "out:$answer"; echo "err:$answer" >&2; fi
+      printf '{"status":"stopped"}\n' > "$root/$name/state"
+      exit 0
+    fi
     if [ "$name" = "echoer" ]; then
       echo previous
       if IFS= read -r answer; then echo "received $answer"; fi
@@ -240,20 +255,47 @@ fn restart_waits_for_the_attached_process_to_release_its_operation_lock() {
     );
 }
 
+/// Appends one Docker-style multiplexed frame, as the detached monitor does.
+fn append_output(path: &std::path::Path, stream: u8, text: &str) {
+    use std::io::Write;
+    let mut frame = vec![stream, 0, 0, 0];
+    frame.extend_from_slice(&(text.len() as u32).to_be_bytes());
+    frame.extend_from_slice(text.as_bytes());
+    let mut file = fs::OpenOptions::new().append(true).open(path).unwrap();
+    file.write_all(&frame).unwrap();
+}
+
+#[test]
+fn logs_replay_legacy_combined_output_before_new_frames() {
+    let fixture = Fixture::new();
+    fixture.create("service", false);
+    let bundle = fixture.home().join("containers/service");
+    fs::write(bundle.join("output.log"), "legacy\n").unwrap();
+    fixture.ok(&["start", "service"]);
+    append_output(&bundle.join("output.frames"), 2, "warning\n");
+    append_output(&bundle.join("output.frames"), 1, "current\n");
+    let logs = fixture.run(&["logs", "service"]);
+    assert!(
+        logs.status.success(),
+        "{}",
+        String::from_utf8_lossy(&logs.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&logs.stdout), "legacy\ncurrent\n");
+    assert_eq!(String::from_utf8_lossy(&logs.stderr), "warning\n");
+}
+
 #[test]
 fn log_follow_streams_new_output_then_exits_when_the_container_stops() {
     use std::{
-        fs::OpenOptions,
-        io::{BufRead, BufReader, Write},
+        io::{BufRead, BufReader},
         sync::mpsc,
     };
 
     let fixture = Fixture::new();
     fixture.create("service", false);
     fixture.ok(&["start", "service"]);
-    let path = fixture.home().join("containers/service/output.log");
-    let mut logged = OpenOptions::new().append(true).open(&path).unwrap();
-    writeln!(logged, "initial").unwrap();
+    let path = fixture.home().join("containers/service/output.frames");
+    append_output(&path, 1, "initial\n");
     assert_eq!(fixture.ok(&["logs", "service"]), "initial\n");
 
     let mut follower = fixture
@@ -286,9 +328,9 @@ fn log_follow_streams_new_output_then_exits_when_the_container_stops() {
     }
     assert_eq!(first.unwrap(), "initial\n");
 
-    writeln!(logged, "new line").unwrap();
+    append_output(&path, 1, "new line\n");
     assert_eq!(receiver.recv_timeout(timeout).unwrap(), "new line\n");
-    writeln!(logged, "final line").unwrap();
+    append_output(&path, 1, "final line\n");
     fixture.ok(&["stop", "service"]);
     assert_eq!(receiver.recv_timeout(timeout).unwrap(), "final line\n");
     assert_eq!(
@@ -347,7 +389,7 @@ fn kill_validates_and_normalizes_a_custom_signal() {
 fn wait_does_not_hang_after_a_launch_fails_before_the_runtime_starts() {
     let fixture = Fixture::new();
     fixture.create("service", false);
-    fs::create_dir(fixture.home().join("containers/service/output.log")).unwrap();
+    fs::create_dir(fixture.home().join("containers/service/output.frames")).unwrap();
     assert!(!fixture.run(&["start", "service"]).status.success());
     let mut waiting = fixture
         .command(&["wait", "service"])
@@ -1320,4 +1362,154 @@ fn detached_start_observes_pid_written_during_final_state_poll() {
     f.create("quick", false);
     f.ok(&["start", "quick"]);
     assert_eq!(f.ok(&["wait", "quick"]), "23\n");
+}
+
+#[test]
+fn logs_keep_stdout_and_stderr_separate_for_detached_runs() {
+    let f = Fixture::new();
+    f.ok(&["run", "-d", "--name", "splitter", "fixture"]);
+    assert_eq!(f.ok(&["wait", "splitter"]), "0\n");
+    let logs = f.run(&["logs", "splitter"]);
+    assert!(
+        logs.status.success(),
+        "{}",
+        String::from_utf8_lossy(&logs.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&logs.stdout), "out-before\n");
+    assert_eq!(String::from_utf8_lossy(&logs.stderr), "err-before\n");
+}
+
+#[test]
+fn attach_routes_stdout_and_stderr_to_matching_client_streams() {
+    let f = Fixture::new();
+    f.ok(&["run", "-di", "--name", "splitter", "fixture"]);
+    let output = attach_input(&f, &["attach", "splitter"], b"x\n");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(
+        stdout.ends_with("out:x\n") && !stdout.contains("err"),
+        "{stdout:?}"
+    );
+    assert!(
+        stderr.ends_with("err:x\n") && !stderr.contains("out"),
+        "{stderr:?}"
+    );
+}
+
+fn pty(rows: u16, cols: u16) -> (fs::File, fs::File) {
+    use std::os::fd::FromRawFd;
+    let (mut master, mut slave) = (-1, -1);
+    let size = libc::winsize {
+        ws_row: rows,
+        ws_col: cols,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
+    let opened = unsafe {
+        libc::openpty(
+            &mut master,
+            &mut slave,
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            &size,
+        )
+    };
+    assert_eq!(opened, 0);
+    unsafe { (fs::File::from_raw_fd(master), fs::File::from_raw_fd(slave)) }
+}
+
+fn window(terminal: &fs::File) -> (u16, u16) {
+    use std::os::fd::AsRawFd;
+    let mut size: libc::winsize = unsafe { std::mem::zeroed() };
+    assert_eq!(
+        unsafe { libc::ioctl(terminal.as_raw_fd(), libc::TIOCGWINSZ, &mut size) },
+        0
+    );
+    (size.ws_row, size.ws_col)
+}
+
+fn set_window(terminal: &fs::File, rows: u16, cols: u16) {
+    use std::os::fd::AsRawFd;
+    let size = libc::winsize {
+        ws_row: rows,
+        ws_col: cols,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
+    assert_eq!(
+        unsafe { libc::ioctl(terminal.as_raw_fd(), libc::TIOCSWINSZ, &size) },
+        0
+    );
+}
+
+fn await_window(terminal: &fs::File, expected: (u16, u16)) -> (u16, u16) {
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while window(terminal) != expected && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(20));
+    }
+    window(terminal)
+}
+
+fn terminal_path(terminal: &fs::File) -> std::path::PathBuf {
+    use std::os::fd::AsRawFd;
+    fs::read_link(format!("/proc/self/fd/{}", terminal.as_raw_fd())).unwrap()
+}
+
+/// Runs `client` on a terminal slave and checks that the workload's terminal
+/// follows the client's window size on connect and after SIGWINCH.
+fn assert_resizes_workload(f: &Fixture, mut client: Command, workload: &fs::File) {
+    let (terminal, terminal_slave) = pty(33, 101);
+    let mut child = client
+        .stdin(terminal_slave.try_clone().unwrap())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let initial = await_window(workload, (33, 101));
+    // A real client receives SIGWINCH from its controlling terminal.
+    set_window(&terminal, 40, 120);
+    unsafe { libc::kill(child.id() as i32, libc::SIGWINCH) };
+    let changed = await_window(workload, (40, 120));
+    f.ok(&["kill", "resizer"]);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while child.try_wait().unwrap().is_none() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(20));
+    }
+    if child.try_wait().unwrap().is_none() {
+        let _ = child.kill();
+    }
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(
+        (initial, changed),
+        ((33, 101), (40, 120)),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn attach_resizes_the_workload_terminal_on_connect_and_window_changes() {
+    let f = Fixture::new();
+    let (workload, workload_slave) = pty(24, 80);
+    let run = f
+        .command(&["run", "-dit", "--name", "resizer", "fixture"])
+        .env("BOCKER_TEST_PTS", terminal_path(&workload_slave))
+        .output()
+        .unwrap();
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert_resizes_workload(&f, f.command(&["attach", "resizer"]), &workload);
+}
+
+#[test]
+fn foreground_tty_run_resizes_the_workload_terminal_from_the_client() {
+    let f = Fixture::new();
+    let (workload, workload_slave) = pty(24, 80);
+    let mut run = f.command(&["run", "-it", "--name", "resizer", "fixture"]);
+    run.env("BOCKER_TEST_PTS", terminal_path(&workload_slave));
+    assert_resizes_workload(&f, run, &workload);
 }

@@ -37,7 +37,8 @@ Use the [Docker CLI comparison](../docker-cli-parity.md) as the compatibility ba
 - [x] Add container list, kill and wait aliases and continue batch wait after errors.
 - [x] Attach to detached non-TTY executions with input and common signal forwarding.
 - [x] Support raw terminal input and default or custom detach keys for attach.
-- [ ] Support separate output streams, terminal resizing, foreground detach keys and additional signal forwarding.
+- [x] Support separate output streams and terminal resizing.
+- [ ] Support foreground detach keys and additional signal forwarding.
 - [x] Add container file copy and tar streams for the stored root filesystem.
 - [ ] Extend container copy to supported live mounts and remaining archive metadata.
 - [x] Export a container's stored filesystem to a tar archive.
