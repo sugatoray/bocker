@@ -150,7 +150,7 @@ footer a{color:var(--blue)}
 </section>
 <aside>
 <section class="panel box next" id="next"><div class="kicker">Up next</div>
-<h3>Stop signals</h3><p>Apply container and image defaults when stopping or restarting.</p>
+<h3>Container statistics</h3><p>Inspect CPU, memory, process and I/O usage of running workloads.</p>
 <button class="link" id="see">View container gaps →</button></section>
 <section class="panel box"><div class="row"><h3 id="areaHeading">Checklist by area</h3><button class="link" id="allAreas">All areas</button></div><div id="areas"></div></section>
 <section class="panel box"><h3>Runtime support</h3><p class="muted" style="margin:8px 0">Linux x86-64 · Node.js 22+<br>Rootless OCI runtime included</p><code>@sugatoray-ai/bocker</code></section>
@@ -393,9 +393,15 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Configuration",
+      "title": "Stop signals and timeouts",
+      "done": true,
+      "detail": "Apply image and container stop signals and timeouts."
+    },
+    {
+      "area": "Configuration",
       "title": "Users, health checks and runtime controls",
       "done": false,
-      "detail": "Expand container configuration to support users/groups, health checks, custom stop signals, restart policies, resource limits, and compatible runtime/security flags."
+      "detail": "Expand container configuration to support users/groups, health checks, restart policies, resource limits, and compatible runtime/security flags."
     },
     {
       "area": "Networking & storage",
@@ -481,6 +487,7 @@ footer a{color:var(--blue)}
       "`create` and `run` merge image labels with repeated `--label-file` settings and explicit `-l` or `--label` values, in that order. Inspect and commit retain the result.",
       "`start` starts existing containers, with optional foreground attachment. `stop` allows a configurable grace period before sending SIGKILL. `rm` removes stopped or never-started containers.",
       "`restart` starts or restarts existing non-TTY containers in place. It accepts multiple names, a configurable stop signal, and a timeout with `-1` for an indefinite wait.",
+      "`create` and `run` inherit the image stop signal. `--stop-signal` and `--stop-timeout` set per-container defaults. `stop` and `restart` accept one-time overrides. Commit preserves the effective signal.",
       "`kill` sends SIGKILL or a custom signal to one or more running containers. It reports errors for unavailable targets and continues with the remaining targets.",
       "`pause` and `unpause` freeze and resume processes in one or more containers with the runtime cgroup freezer. Paused containers remain visible in `ps` and resume before stopping.",
       "`container prune` removes stopped and never-started containers, preserves running and paused workloads, and reports full container IDs and writable file bytes. Added or changed regular files count once per inode. Missing base images make the total unknown. It accepts `--force` and repeated `--filter` arguments for `until`, `label` and `label!=`. Age filters skip older records without creation timestamps.",
@@ -499,7 +506,7 @@ footer a{color:var(--blue)}
     ],
     "Builds": [
       "`build` builds and tags an image from a local Dockerfile and build context. Bocker pulls missing base images and supports named stages, `COPY --from`, basic `.dockerignore` patterns, and shell and JSON forms where applicable.",
-      "Supported instructions are `FROM`, `RUN`, `COPY`, `WORKDIR`, `ENV`, `CMD`, `ENTRYPOINT`, `SHELL`, `USER`, `EXPOSE`, and `LABEL`. Build steps use isolated networking by default and can explicitly use the host network.",
+      "Supported instructions are `FROM`, `RUN`, `COPY`, `WORKDIR`, `ENV`, `CMD`, `ENTRYPOINT`, `SHELL`, `USER`, `EXPOSE`, `STOPSIGNAL`, and `LABEL`. Build steps use isolated networking by default and can explicitly use the host network.",
       "Build output records Dockerfile steps in OCI history and associates the filesystem size with the single stored snapshot."
     ],
     "Compose": [
@@ -513,7 +520,7 @@ footer a{color:var(--blue)}
     "Rootless execution maps only the invoking host user and group to container root.",
     "Registry login uses Bocker's own credential store. Docker credential helpers and Docker config import remain open.",
     "OCI archive loading selects one platform. Keeping and re-exporting a whole multi-platform index under one reference remains open.",
-    "Imported health checks, volumes, and stop signals are stored as metadata. Automatic health checks, image-declared mounts, and custom stop signals remain open.",
+    "Imported health checks and volumes are stored as metadata. Automatic health checks and image-declared mounts remain open.",
     "Detached start and restart are unavailable for TTY containers.",
     "Container copy uses the stored root filesystem. Live mounts and extended archive metadata need additional support.",
     "Dockerfile builds support a subset of instructions. BuildKit caching is unavailable.",

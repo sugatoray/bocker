@@ -918,3 +918,68 @@ fn batch_force_removal_waits_for_attached_runtime_to_exit() {
     );
     assert!(!f.home().join("containers/attached").exists());
 }
+
+#[test]
+fn stop_defaults_follow_image_container_and_command_precedence() {
+    let f = Fixture::new();
+    f.create("base", false);
+    f.ok(&["commit", "-c", "STOPSIGNAL SIGINT", "base", "configured"]);
+    f.ok(&["create", "--name", "inherited", "configured"]);
+    f.ok(&["start", "inherited"]);
+    f.ok(&["stop", "inherited"]);
+    assert!(f.trace().ends_with("kill inherited INT\n"), "{}", f.trace());
+    f.ok(&[
+        "create",
+        "--name",
+        "override",
+        "--stop-signal",
+        "SIGUSR1",
+        "--stop-timeout",
+        "-1",
+        "configured",
+    ]);
+    f.ok(&["start", "override"]);
+    f.ok(&["restart", "override"]);
+    assert!(f.trace().contains("kill override USR1"));
+    f.ok(&["stop", "--signal", "SIGQUIT", "override"]);
+    assert!(f.trace().ends_with("kill override QUIT\n"));
+    f.ok(&["commit", "override", "preserved"]);
+    let image: serde_json::Value =
+        serde_json::from_str(&f.ok(&["image", "inspect", "preserved"])).unwrap();
+    assert_eq!(image["config"]["config"]["StopSignal"], "SIGUSR1");
+}
+
+#[test]
+fn stop_defaults_reject_invalid_settings_and_support_dockerfile_stopsignal() {
+    let f = Fixture::new();
+    fs::write(
+        f.root.path().join("context/Dockerfile"),
+        "FROM scratch\nSTOPSIGNAL SIGQUIT\nCMD [\"true\"]\n",
+    )
+    .unwrap();
+    f.ok(&[
+        "build",
+        "-t",
+        "custom",
+        f.root.path().join("context").to_str().unwrap(),
+    ]);
+    f.ok(&[
+        "run",
+        "-d",
+        "--name",
+        "job",
+        "--stop-timeout",
+        "0",
+        "custom",
+    ]);
+    f.ok(&["stop", "job"]);
+    assert!(f.trace().ends_with("kill job QUIT\n"));
+    for (flag, value) in [("--stop-timeout", "-2"), ("--stop-signal", "unknown")] {
+        assert!(
+            !f.run(&["create", "--name", "bad", flag, value, "fixture"])
+                .status
+                .success()
+        );
+        assert!(!f.home().join("containers/bad").exists());
+    }
+}

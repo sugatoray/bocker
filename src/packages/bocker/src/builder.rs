@@ -275,6 +275,10 @@ fn step(
             stage.config["config"]["WorkingDir"] = json!(Path::new("/").join(relative));
         }
         "ENV" => add_env(&mut stage.config["config"], args)?,
+        "STOPSIGNAL" => {
+            crate::image_config::normalize_signal(args)?;
+            stage.config["config"]["StopSignal"] = json!(args);
+        }
         "CMD" => stage.config["config"]["Cmd"] = json!(command(args, &stage.shell)?),
         "ENTRYPOINT" => stage.config["config"]["Entrypoint"] = json!(command(args, &stage.shell)?),
         "SHELL" => stage.shell = serde_json::from_str(args)?,

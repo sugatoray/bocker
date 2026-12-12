@@ -6,7 +6,7 @@ Concrete list of what is NOT implemented yet, or is a known partial/simplified i
 - Rootless execution maps only the invoking host user and group to container root.
 - Registry login uses Bocker's own credential store. Docker credential helpers and Docker config import remain open.
 - OCI archive loading selects one platform. Keeping and re-exporting a whole multi-platform index under one reference remains open.
-- Imported health checks, volumes, and stop signals are stored as metadata. Automatic health checks, image-declared mounts, and custom stop signals remain open.
+- Imported health checks and volumes are stored as metadata. Automatic health checks and image-declared mounts remain open.
 - Detached start and restart are unavailable for TTY containers.
 - Container copy uses the stored root filesystem. Live mounts and extended archive metadata need additional support.
 - Dockerfile builds support a subset of instructions. BuildKit caching is unavailable.

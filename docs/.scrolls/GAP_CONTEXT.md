@@ -6,7 +6,7 @@ The *why* behind every entry in `GAP_ANALYSIS.md`: deliberate scope cut, genuine
 - **User mapping**. The runtime maps the caller's UID and GID to container root. Images that require other users need broader UID and GID mappings.
 - **Registry credential integration**. Bocker exchanges Basic credentials for Bearer tokens when required and saves credentials by registry origin in its own store. External credential helpers and importing Docker client configuration need additional integration.
 - **Multi-platform OCI indexes**. Local references currently point to one image config ID. Retaining a full index would require references that can represent several platform variants together.
-- **Imported runtime metadata**. Import preserves the Docker image config. Health checks, image-declared mounts, and custom stop signals require separate container lifecycle and resource handling.
+- **Imported runtime metadata**. Import preserves the Docker image config. Health checks and image-declared mounts require separate container lifecycle and resource handling.
 - **Detached TTY**. Bocker supports an attached terminal. Detached TTY containers need a console socket and a process to retain the pseudoterminal across client sessions.
 - **Container copy**. A confined root filesystem view supports stopped containers and regular files in running containers. Live mounts need a separate namespace-aware filesystem view. Xattrs and device nodes need their own compatibility rules.
 - **Dockerfile parity**. The builder uses the bundled OCI runtime and snapshots the resulting filesystem. It implements a defined instruction subset without a BuildKit cache.

@@ -9,6 +9,8 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- Added Dockerfile `STOPSIGNAL`, image stop defaults, `--stop-signal`, `--stop-timeout`, and `container restart`.
+
 - Added batch `start`, `stop`, and `rm` with `container` aliases, stop signal and timeout overrides, and forced removal.
 
 - Added `top` and `container top` to list Linux workload processes with configurable columns.

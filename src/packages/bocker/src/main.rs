@@ -151,19 +151,10 @@ enum Action {
     Start(StartOptions),
     /// Send a stop signal and wait before forcing shutdown
     Stop(StopOptions),
+    /// Stop and start one or more containers
+    Restart(StopOptions),
     /// Remove containers
     Rm(RemoveOptions),
-    /// Stop and start one or more containers
-    Restart {
-        /// Seconds to wait before killing the container. Use -1 to wait indefinitely
-        #[arg(short, long, default_value_t = 10, allow_negative_numbers = true)]
-        time: i64,
-        /// Signal to send before waiting
-        #[arg(short, long, default_value = "TERM")]
-        signal: String,
-        #[arg(required = true, value_name = "CONTAINER")]
-        names: Vec<String>,
-    },
     /// Send a signal to one or more running containers
     Kill {
         /// Signal to send
@@ -245,6 +236,8 @@ enum ContainerAction {
     Start(StartOptions),
     /// Send a stop signal and wait before forcing shutdown
     Stop(StopOptions),
+    /// Stop and start one or more containers
+    Restart(StopOptions),
     /// Remove containers
     Rm(RemoveOptions),
     /// Remove stopped containers
@@ -290,12 +283,11 @@ struct StopOptions {
         short = 't',
         long = "timeout",
         visible_alias = "time",
-        default_value_t = 10,
         allow_negative_numbers = true
     )]
-    timeout: i64,
-    #[arg(short, long, default_value = "TERM")]
-    signal: String,
+    timeout: Option<i64>,
+    #[arg(short, long)]
+    signal: Option<String>,
     #[arg(required = true, value_name = "CONTAINER")]
     names: Vec<String>,
 }
@@ -307,6 +299,18 @@ struct RemoveOptions {
     force: bool,
     #[arg(required = true, value_name = "CONTAINER")]
     names: Vec<String>,
+}
+
+impl StopOptions {
+    fn execute(self, store: &Store, restart: bool) -> Result<()> {
+        ensure!(
+            self.timeout.is_none_or(|t| t >= -1),
+            "stop timeout must be -1 or nonnegative"
+        );
+        run_named_operations(self.names, |name| {
+            store.stop_or_restart(name, self.signal.as_deref(), self.timeout, restart)
+        })
+    }
 }
 
 fn print_json(value: &impl serde::Serialize) -> Result<()> {
@@ -579,18 +583,12 @@ fn run(action: Action) -> Result<i32> {
         | Action::Container {
             command: ContainerAction::Stop(options),
         } => {
-            ensure!(
-                options.timeout >= -1,
-                "stop timeout must be -1 or nonnegative"
-            );
-            let signal = image_config::normalize_signal(&options.signal)?;
-            let grace = u64::try_from(options.timeout)
-                .ok()
-                .map(std::time::Duration::from_secs);
-            run_named_operations(options.names, |name| {
-                store.stop_custom(name, &signal, grace)
-            })?;
+            options.execute(&store, false)?;
         }
+        Action::Restart(options)
+        | Action::Container {
+            command: ContainerAction::Restart(options),
+        } => options.execute(&store, true)?,
         Action::Rm(options)
         | Action::Container {
             command: ContainerAction::Rm(options),
@@ -598,16 +596,6 @@ fn run(action: Action) -> Result<i32> {
             run_named_operations(options.names, |name| {
                 store.remove_container(name, options.force)
             })?;
-        }
-        Action::Restart {
-            time,
-            signal,
-            names,
-        } => {
-            ensure!(time >= -1, "restart timeout must be -1 or nonnegative");
-            let signal = image_config::normalize_signal(&signal)?;
-            let grace = u64::try_from(time).ok().map(std::time::Duration::from_secs);
-            run_named_operations(names, |name| store.restart(name, &signal, grace))?;
         }
         Action::Kill { signal, names } => {
             let signal = image_config::normalize_signal(&signal)?;

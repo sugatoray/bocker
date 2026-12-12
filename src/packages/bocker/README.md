@@ -63,7 +63,7 @@ bocker image history --platform linux/arm64 --format '{{.ID}} {{.CreatedBy}}' my
 
 `import` accepts a root filesystem tar from a file, stdin (`-`), or an HTTP(S) URL. It supports gzip and Zstandard compression. A successful import prints the full image ID. If you omit the tag, use that ID. Import creates one filesystem layer and defaults to the host Linux platform. `--platform OS/ARCH[/VARIANT]` can label a filesystem for export or inspection on another architecture. Running an imported image requires a compatible host. Use `load` for image archives made with `docker save`.
 
-Repeat `--change` (`-c`) to set image config with `CMD`, `ENTRYPOINT`, `ENV`, `EXPOSE`, `HEALTHCHECK`, `LABEL`, `ONBUILD`, `STOPSIGNAL`, `USER`, `VOLUME`, or `WORKDIR`. Use an explicit command when the image has no default. Imported metadata is retained on save. The runtime currently requires a root-mapped user and uses explicit mounts and published ports. Health checks, custom stop signals, and inherited `ONBUILD` triggers are tracked separately.
+Repeat `--change` (`-c`) to set image config with `CMD`, `ENTRYPOINT`, `ENV`, `EXPOSE`, `HEALTHCHECK`, `LABEL`, `ONBUILD`, `STOPSIGNAL`, `USER`, `VOLUME`, or `WORKDIR`. Use an explicit command when the image has no default. Imported metadata is retained on save. The runtime currently requires a root-mapped user and uses explicit mounts and published ports. Health checks and inherited `ONBUILD` triggers are tracked separately.
 
 `history` shows recorded entries newest first in a table, as newline-delimited JSON, or through `--format '{{.Field}}'` or `--format 'table {{.Field}}'`. Fields include `ID`, `CreatedAt`, `CreatedBy`, `CreatedSince`, `Size`, and `Comment`. Templates support Docker helpers such as `json`, `upper`, `lower`, `title`, `split`, `join`, `pad`, and `truncate`. Use `--quiet` for IDs, `--no-trunc` for full IDs and commands, and `--human=false` for timestamps and sizes in bytes. `--platform` checks the selected image against its stored platform. Missing fields and sizes without a known layer match appear blank.
 
@@ -84,6 +84,8 @@ Use `bocker run --env-file defaults.env --env-file local.env -e MODE=test alpine
 Use `bocker create --name app --label-file defaults.labels -l stage=test alpine:3.22` to override image labels. Enter one `key=value` per line in a label file. Bare names in a file are skipped. A bare name on the command line sets an empty value. Check `container.labels` in `bocker inspect app`.
 
 Use `bocker restart --time 5 app` to restart an existing non-TTY container in place. It keeps the container's writable filesystem. `--signal` overrides the default `TERM`, and `--time -1` waits indefinitely for the container to stop. Pass several names to restart them in one call.
+
+`create` and `run` inherit the image stop signal. `--stop-signal` and `--stop-timeout` set per-container defaults. `stop` and `restart` accept one-time overrides. Commit preserves the effective signal. For example, `bocker create --stop-signal SIGINT --stop-timeout 30 --name app server` waits up to 30 seconds after SIGINT. Use `-1` for an indefinite wait. With no settings the default is SIGTERM and 10 seconds.
 
 Use `bocker logs --follow app` to print stored output from a detached container and continue streaming new output until it stops.
 
@@ -141,7 +143,7 @@ bocker build -f Dockerfile.dev -t my-app:dev .
 
 Pulls support public and private OCI and Docker V2 registries, Linux platform selection, and SHA-256 digest verification. For private images, log in before pulling.
 
-The builder supports `FROM`, `RUN`, `COPY`, `WORKDIR`, `ENV`, `CMD`, `ENTRYPOINT`, `SHELL`, `USER`, `EXPOSE`, and `LABEL`. It supports named stages, `COPY --from`, shell and JSON forms where applicable, and basic `.dockerignore` patterns. Bocker pulls missing base images. `RUN` uses the bundled OCI runtime. It defaults to an isolated network. Use `--network host` when a build step needs the host network.
+The builder supports `FROM`, `RUN`, `COPY`, `WORKDIR`, `ENV`, `CMD`, `ENTRYPOINT`, `SHELL`, `USER`, `EXPOSE`, `STOPSIGNAL`, and `LABEL`. It supports named stages, `COPY --from`, shell and JSON forms where applicable, and basic `.dockerignore` patterns. Bocker pulls missing base images. `RUN` uses the bundled OCI runtime. It defaults to an isolated network. Use `--network host` when a build step needs the host network.
 
 ## Log in and push images
 

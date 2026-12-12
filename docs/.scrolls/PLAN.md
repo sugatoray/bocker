@@ -42,7 +42,8 @@ Use the [Docker CLI comparison](../docker-cli-parity.md) as the compatibility ba
 - [ ] Add checkpoint and restore workflows.
 - [x] Read environment files and host environment overrides.
 - [x] Support container labels and label files.
-- [ ] Expand container configuration to support users/groups, health checks, custom stop signals, restart policies, resource limits, and compatible runtime/security flags.
+- [x] Apply image and container stop signals and timeouts.
+- [ ] Expand container configuration to support users/groups, health checks, restart policies, resource limits, and compatible runtime/security flags.
 
 ## Project workflows
 

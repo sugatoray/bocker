@@ -39,6 +39,12 @@ pub struct Create {
     /// Read environment variables from a file, before explicit -e overrides
     #[arg(long = "env-file", value_name = "FILE")]
     pub env_files: Vec<PathBuf>,
+    /// Override the image stop signal
+    #[arg(long)]
+    pub stop_signal: Option<String>,
+    /// Seconds before SIGKILL, or -1 to wait indefinitely
+    #[arg(long, allow_negative_numbers = true)]
+    pub stop_timeout: Option<i64>,
     /// Set a container label
     #[arg(short = 'l', long = "label", value_name = "KEY[=VALUE]")]
     pub labels: Vec<String>,
@@ -80,6 +86,10 @@ pub struct Container {
     pub image_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop_signal: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop_timeout: Option<i64>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub labels: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -94,6 +104,13 @@ pub struct Workspace {
 
 impl Create {
     pub fn validate(&self) -> Result<()> {
+        if let Some(signal) = &self.stop_signal {
+            crate::image_config::normalize_signal(signal)?;
+        }
+        ensure!(
+            self.stop_timeout.is_none_or(|t| t >= -1),
+            "stop timeout must be -1 or nonnegative"
+        );
         ensure!(
             self.publish.is_empty() || self.network != "host",
             "port publishing requires an isolated container network"
@@ -460,6 +477,13 @@ impl Store {
             image: options.image.clone(),
             image_id: image.id.clone(),
             created: Some(crate::image_config::timestamp()),
+            stop_signal: options.stop_signal.clone().or_else(|| {
+                image.config["config"]["StopSignal"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+            }),
+            stop_timeout: options.stop_timeout,
             labels: labels(&image.config["config"], options)?,
             entrypoint_override: options.entrypoint.clone(),
             project: options.project.clone(),
@@ -624,16 +648,34 @@ impl Store {
     }
 
     pub fn stop(&self, name: &str, grace: Duration) -> Result<()> {
-        self.stop_custom(name, "TERM", Some(grace))
+        let record = self.resolve_container(name)?;
+        let signal =
+            crate::image_config::normalize_signal(record.stop_signal.as_deref().unwrap_or("TERM"))?;
+        self.stop_with_signal(&record.key, &signal, Some(grace))
     }
 
-    pub fn stop_custom(&self, name: &str, signal: &str, grace: Option<Duration>) -> Result<()> {
-        self.stop_with_signal(&self.resolve_container(name)?.key, signal, grace)
+    pub fn stop_or_restart(
+        &self,
+        name: &str,
+        signal: Option<&str>,
+        timeout: Option<i64>,
+        restart: bool,
+    ) -> Result<()> {
+        let record = self.resolve_container(name)?;
+        let signal = crate::image_config::normalize_signal(
+            signal.or(record.stop_signal.as_deref()).unwrap_or("TERM"),
+        )?;
+        let seconds = timeout.or(record.stop_timeout).unwrap_or(10);
+        ensure!(seconds >= -1, "stop timeout must be -1 or nonnegative");
+        let grace = u64::try_from(seconds).ok().map(Duration::from_secs);
+        if restart {
+            self.restart(&record.key, &signal, grace)
+        } else {
+            self.stop_with_signal(&record.key, &signal, grace)
+        }
     }
 
-    pub fn restart(&self, name: &str, signal: &str, grace: Option<Duration>) -> Result<()> {
-        let name = self.resolve_container(name)?.key;
-        let name = name.as_str();
+    fn restart(&self, name: &str, signal: &str, grace: Option<Duration>) -> Result<()> {
         let bundle = self.bundle(name)?;
         ensure!(bundle.is_dir(), "container {name} does not exist");
         let lock = open_operation_lock(&bundle)?;
