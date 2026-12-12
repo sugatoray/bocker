@@ -29,6 +29,8 @@ Run `tests/packages/bocker/identity.sh` with the binary and Alpine archive to ch
 
 Use `tests/packages/bocker/top.sh` with the same arguments to verify a shell and its child using default and custom process columns.
 
+Run `tests/packages/bocker/batch.sh` to verify partial failures, batch start and stop, and forced removal in a rootless guest.
+
 Run `tests/packages/bocker/pause.sh` with the binary and Alpine archive on a guest with delegated cgroup v2. It checks that a periodic writer stops and resumes, then stops a paused workload.
 
 Run `tests/packages/bocker/prune.sh` in the same guest. It prunes containers selected by label before and after stopping a workload and verifies that a committed image still runs.

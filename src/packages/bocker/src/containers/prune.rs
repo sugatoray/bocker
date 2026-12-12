@@ -48,7 +48,7 @@ impl Store {
                 .get(&record.image_id)
                 .map(|image| crate::container_files::writable_size(self, &record, image))
                 .transpose()?;
-            self.remove_locked(name)?;
+            self.remove_locked(name, false)?;
             reclaimed = reclaimed
                 .zip(size)
                 .map(|(total, n)| total.saturating_add(n));

@@ -147,20 +147,12 @@ enum Action {
         #[command(flatten)]
         create: Create,
     },
-    /// Start an existing container
-    Start {
-        #[arg(short, long)]
-        attach: bool,
-        #[arg(short, long, requires = "attach")]
-        interactive: bool,
-        name: String,
-    },
-    /// Send SIGTERM, then SIGKILL if necessary
-    Stop {
-        #[arg(short, long, default_value_t = 10)]
-        time: u64,
-        name: String,
-    },
+    /// Start existing containers
+    Start(StartOptions),
+    /// Send a stop signal and wait before forcing shutdown
+    Stop(StopOptions),
+    /// Remove containers
+    Rm(RemoveOptions),
     /// Stop and start one or more containers
     Restart {
         /// Seconds to wait before killing the container. Use -1 to wait indefinitely
@@ -209,8 +201,6 @@ enum Action {
         follow: bool,
         name: String,
     },
-    /// Remove a stopped or never-started container
-    Rm { name: String },
 }
 
 #[derive(Subcommand)]
@@ -251,6 +241,12 @@ enum ImageAction {
 
 #[derive(Subcommand)]
 enum ContainerAction {
+    /// Start existing containers
+    Start(StartOptions),
+    /// Send a stop signal and wait before forcing shutdown
+    Stop(StopOptions),
+    /// Remove containers
+    Rm(RemoveOptions),
     /// Remove stopped containers
     Prune(containers::Prune),
     /// Copy files between a container and the local filesystem
@@ -275,6 +271,42 @@ enum ContainerAction {
     Diff { container: String },
     /// Export a container's filesystem as a tar archive
     Export(container_files::Export),
+}
+
+#[derive(clap::Args)]
+struct StartOptions {
+    #[arg(short, long)]
+    attach: bool,
+    #[arg(short, long, requires = "attach")]
+    interactive: bool,
+    #[arg(required = true, value_name = "CONTAINER")]
+    names: Vec<String>,
+}
+
+#[derive(clap::Args)]
+struct StopOptions {
+    /// Seconds before SIGKILL. Use -1 for an indefinite wait
+    #[arg(
+        short = 't',
+        long = "timeout",
+        visible_alias = "time",
+        default_value_t = 10,
+        allow_negative_numbers = true
+    )]
+    timeout: i64,
+    #[arg(short, long, default_value = "TERM")]
+    signal: String,
+    #[arg(required = true, value_name = "CONTAINER")]
+    names: Vec<String>,
+}
+
+#[derive(clap::Args)]
+struct RemoveOptions {
+    /// Kill running containers before removal
+    #[arg(short, long)]
+    force: bool,
+    #[arg(required = true, value_name = "CONTAINER")]
+    names: Vec<String>,
 }
 
 fn print_json(value: &impl serde::Serialize) -> Result<()> {
@@ -520,12 +552,53 @@ fn run(action: Action) -> Result<i32> {
                 !keep,
             );
         }
-        Action::Start {
-            attach,
-            interactive,
-            name,
-        } => return Ok(status_code(store.start(&name, !attach, interactive)?)),
-        Action::Stop { time, name } => store.stop(&name, std::time::Duration::from_secs(time))?,
+        Action::Start(options)
+        | Action::Container {
+            command: ContainerAction::Start(options),
+        } => {
+            if options.attach {
+                ensure!(
+                    options.names.len() == 1,
+                    "cannot attach to multiple containers"
+                );
+                return Ok(status_code(store.start(
+                    &options.names[0],
+                    false,
+                    options.interactive,
+                )?));
+            }
+            run_named_operations(options.names, |name| {
+                ensure!(
+                    store.start(name, true, false)?.success(),
+                    "container startup failed"
+                );
+                Ok(())
+            })?;
+        }
+        Action::Stop(options)
+        | Action::Container {
+            command: ContainerAction::Stop(options),
+        } => {
+            ensure!(
+                options.timeout >= -1,
+                "stop timeout must be -1 or nonnegative"
+            );
+            let signal = image_config::normalize_signal(&options.signal)?;
+            let grace = u64::try_from(options.timeout)
+                .ok()
+                .map(std::time::Duration::from_secs);
+            run_named_operations(options.names, |name| {
+                store.stop_custom(name, &signal, grace)
+            })?;
+        }
+        Action::Rm(options)
+        | Action::Container {
+            command: ContainerAction::Rm(options),
+        } => {
+            run_named_operations(options.names, |name| {
+                store.remove_container(name, options.force)
+            })?;
+        }
         Action::Restart {
             time,
             signal,
@@ -561,7 +634,6 @@ fn run(action: Action) -> Result<i32> {
             )?));
         }
         Action::Logs { follow, name } => store.logs(&name, follow)?,
-        Action::Rm { name } => store.remove(&name)?,
     }
     Ok(0)
 }

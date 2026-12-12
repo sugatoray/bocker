@@ -624,9 +624,11 @@ impl Store {
     }
 
     pub fn stop(&self, name: &str, grace: Duration) -> Result<()> {
-        let name = self.resolve_container(name)?.key;
-        let name = name.as_str();
-        self.stop_with_signal(name, "TERM", Some(grace))
+        self.stop_custom(name, "TERM", Some(grace))
+    }
+
+    pub fn stop_custom(&self, name: &str, signal: &str, grace: Option<Duration>) -> Result<()> {
+        self.stop_with_signal(&self.resolve_container(name)?.key, signal, grace)
     }
 
     pub fn restart(&self, name: &str, signal: &str, grace: Option<Duration>) -> Result<()> {
@@ -654,21 +656,7 @@ impl Store {
         self.stop_with_signal(name, signal, grace)?;
         if !already_locked {
             // An attached start holds this lock until its runtime process exits.
-            let began = Instant::now();
-            loop {
-                match FileExt::try_lock_exclusive(&lock) {
-                    Ok(()) => break,
-                    Err(error)
-                        if error.kind() == ErrorKind::WouldBlock
-                            && began.elapsed() < Duration::from_secs(3) =>
-                    {
-                        thread::sleep(Duration::from_millis(20));
-                    }
-                    Err(error) => {
-                        return Err(error).context("wait for previous container operation");
-                    }
-                }
-            }
+            wait_operation_lock(&lock)?;
         }
         let held = lock.metadata()?;
         let current = fs::metadata(bundle.join("operation.lock"))?;
@@ -824,15 +812,37 @@ impl Store {
     }
 
     pub fn remove(&self, name: &str) -> Result<()> {
-        let _store_lock = self.lock()?;
-        self.remove_locked(&self.resolve_container(name)?.key)
+        self.remove_container(name, false)
     }
 
-    fn remove_locked(&self, name: &str) -> Result<()> {
+    pub fn remove_container(&self, name: &str, force: bool) -> Result<()> {
+        let _store_lock = self.lock()?;
+        let record = self.resolve_container(name)?;
+        let key = &record.key;
+        if force
+            && matches!(
+                self.state(key)?["status"].as_str(),
+                Some("running" | "paused")
+            )
+        {
+            self.signal(key, "KILL")?;
+            ensure!(
+                self.wait_stopped(key, Some(Duration::from_secs(3)))?,
+                "container {name} did not stop"
+            );
+        }
+        self.remove_locked(key, force)
+    }
+
+    fn remove_locked(&self, name: &str, wait: bool) -> Result<()> {
         let bundle = self.bundle(name)?;
         ensure!(bundle.is_dir(), "container {name} does not exist");
         let lock = open_operation_lock(&bundle)?;
-        FileExt::try_lock_exclusive(&lock).map_err(|_| anyhow!("container {name} is busy"))?;
+        if wait {
+            wait_operation_lock(&lock)?;
+        } else {
+            FileExt::try_lock_exclusive(&lock).map_err(|_| anyhow!("container {name} is busy"))?;
+        }
         if self.root.join("runtime").join(name).exists() {
             ensure!(
                 self.state(name)?["status"] == "stopped",
@@ -865,4 +875,22 @@ fn ensure_detachable(bundle: &Path) -> Result<()> {
 fn write_json(path: &Path, value: &impl Serialize) -> Result<()> {
     serde_json::to_writer(File::create(path)?, value)?;
     Ok(())
+}
+
+fn wait_operation_lock(lock: &File) -> Result<()> {
+    let began = Instant::now();
+    loop {
+        match FileExt::try_lock_exclusive(lock) {
+            Ok(()) => return Ok(()),
+            Err(error)
+                if error.kind() == ErrorKind::WouldBlock
+                    && began.elapsed() < Duration::from_secs(3) =>
+            {
+                thread::sleep(Duration::from_millis(20));
+            }
+            Err(error) => {
+                return Err(error).context("wait for previous container operation");
+            }
+        }
+    }
 }

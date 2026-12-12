@@ -840,3 +840,81 @@ fn top_rejects_inactive_containers_and_missing_runtime_pids() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("PID"));
 }
+
+#[test]
+fn batch_start_stop_and_remove_continue_after_individual_failures() {
+    let f = Fixture::new();
+    for name in ["one", "two"] {
+        f.create(name, false);
+    }
+    let id = identity(&f, "two");
+    for command in ["start", "stop", "rm"] {
+        let result = f.run(&[command, "one", "missing", &id[..12]]);
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, format!("one\n{}\n", &id[..12]).as_bytes());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("missing"));
+    }
+    assert_eq!(
+        f.trace(),
+        "run one\nrun two\nkill one TERM\nkill two TERM\ndelete one\ndelete two\n"
+    );
+}
+
+#[test]
+fn batch_aliases_validate_before_start_and_support_force_removal() {
+    let f = Fixture::new();
+    for name in ["one", "two"] {
+        f.create(name, false);
+    }
+    let error = f.run(&["start", "-a", "one", "two"]);
+    assert!(!error.status.success());
+    assert!(!f.home().join("trace").exists());
+    assert_eq!(f.ok(&["container", "start", "one", "two"]), "one\ntwo\n");
+    assert!(
+        !f.run(&["container", "stop", "--timeout", "-2", "one", "two"])
+            .status
+            .success()
+    );
+    assert_eq!(
+        f.ok(&[
+            "container",
+            "stop",
+            "--signal",
+            "INT",
+            "--timeout",
+            "-1",
+            "one",
+            "two"
+        ]),
+        "one\ntwo\n"
+    );
+    f.ok(&["start", "one"]);
+    assert_eq!(
+        f.ok(&["container", "rm", "--force", "one", "two"]),
+        "one\ntwo\n"
+    );
+    assert!(f.trace().contains("kill one INT\nkill two INT"));
+    assert!(f.trace().contains("kill one KILL"));
+    assert!(!f.run(&["inspect", "one"]).status.success());
+}
+
+#[test]
+fn batch_force_removal_waits_for_attached_runtime_to_exit() {
+    let f = Fixture::new();
+    f.create("attached", false);
+    let mut child = f.command(&["start", "-a", "attached"]).spawn().unwrap();
+    let state = f.home().join("runtime/attached/state");
+    let start = Instant::now();
+    while !state.exists() {
+        assert!(start.elapsed() < Duration::from_secs(5));
+        thread::sleep(Duration::from_millis(10));
+    }
+    let result = f.run(&["rm", "-f", "attached"]);
+    child.wait().unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(!f.home().join("containers/attached").exists());
+}

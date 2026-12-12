@@ -32,6 +32,7 @@ Use the [Docker CLI comparison](../docker-cli-parity.md) as the compatibility ba
 - [x] Rename running and stopped containers.
 - [x] List container processes with top and selected columns.
 - [ ] Verify top against Docker on a host with working runtime cgroups and extend ps option compatibility.
+- [x] Start, stop and remove multiple containers with per-target results.
 - [ ] Add stats, attach, and remaining batch operations.
 - [x] Add container file copy and tar streams for the stored root filesystem.
 - [ ] Extend container copy to supported live mounts and remaining archive metadata.

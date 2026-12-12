@@ -75,6 +75,8 @@ Container commands accept names, full 64-character IDs and unique prefixes. `ins
 
 Run `bocker rename app api` to change the name from `app` to `api`. The ID and existing hostname stay the same. A container started with `--rm` is cleaned up by ID even if its old name has been reused.
 
+Use `bocker start app db`, `bocker stop --timeout 5 app db` or `bocker rm app db`. Stop accepts `--signal`, `--timeout -1` to wait indefinitely and the older `--time` spelling. An error for one target does not prevent the others from running. `rm -f` sends SIGKILL before removing a running workload. Only one container can be started with `--attach`.
+
 Use `bocker top app` or `bocker container top app -eo pid,ppid,comm`. Bocker reads Linux process information directly. Select columns with `-o` from `uid,pid,ppid,c,stime,tty,time,cmd,comm,args`. UIDs are numeric and start times use UTC. When PID namespace information is unavailable, Bocker follows the init process tree and can miss separate exec sessions.
 
 Use `bocker run --env-file defaults.env --env-file local.env -e MODE=test alpine:3.22 env` to layer settings. `create` and `run` apply `--env-file` files in order, then apply explicit `-e` overrides. Bare keys read the host environment. When the host key is absent, a bare key in a file is skipped and `-e NAME` removes that variable. Files contain one `KEY=value` or bare name per line. Blank lines and lines starting with `#` are skipped. Quotes and inline comments are literal parts of the value. Environment values are visible in container inspection and committed images.

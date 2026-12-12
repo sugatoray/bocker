@@ -33,6 +33,7 @@ This inventory describes the implementation on `codex/add_bocker`, including add
 - Container commands accept names, full 64-character IDs and unique prefixes. `inspect` returns the full ID in `container.id`. `ps` shows its first 12 characters. Ambiguous prefixes are rejected.
 - `rename` and `container rename` change a container name without restarting it. Its ID, files, logs and runtime state persist. The old name is available immediately.
 - `top` and `container top` show host process IDs and command lines for running or paused containers. They support `-eo pid,ppid,comm` and selected `ps` columns.
+- `start`, `stop` and `rm` accept multiple names or IDs and support the `container` aliases. Successful references print in input order. Failed targets produce a nonzero result after the remaining targets run. Attached start requires a single target. Stop accepts `--signal` and `--timeout`. Use `rm --force` to kill workloads before removing them.
 
 - `create` prepares a container for later startup. `run` starts a new container in the foreground or detached. Foreground runs support stdin, TTY allocation, exit-code propagation, and automatic cleanup with `--rm`.
 - `create` and `run` apply `--env-file` files in order, then apply explicit `-e` overrides. Bare keys read the host environment. When the host key is absent, a bare key in a file is skipped and `-e NAME` removes that variable.
