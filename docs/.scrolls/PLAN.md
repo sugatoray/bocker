@@ -22,7 +22,8 @@ Use the [Docker CLI comparison](../docker-cli-parity.md) as the compatibility ba
 - [ ] Add registry search, explicit registry pull platform selection, and multi-platform index management and publishing.
 - [x] Add container restart for non-TTY containers.
 - [ ] Extend detached start and restart to TTY containers.
-- [ ] Add kill, wait, pause/unpause, rename, top, stats, attach, log follow, batch operations, and container pruning.
+- [x] Add follow mode for detached container logs.
+- [ ] Add kill, wait, pause/unpause, rename, top, stats, attach, batch operations, and container pruning.
 - [ ] Add copy, filesystem diff, export, commit, and checkpoint workflows.
 - [ ] Expand container configuration to support env files, users/groups, labels, health checks, custom stop signals, restart policies, resource limits, and compatible runtime/security flags.
 

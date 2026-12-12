@@ -2,16 +2,14 @@
 
 ## Current state
 
-`restart` starts or restarts non-TTY containers in place. It accepts multiple names, a signal, and a timeout. An attached non-TTY container can be stopped and restarted in the background after its previous launch releases the operation lock. TTY containers are detected before shutdown. [Package instructions](../../src/packages/bocker/README.md#work-with-containers)
-
-Local image listing, batch image removal, and local pruning are implemented. Prune protects images referenced by containers.
+`logs --follow` streams stored and newly written output from detached containers until they stop. Non-TTY containers can restart in place, including requests with several names, a stop signal, or a timeout. Local image listing, batch removal, and pruning are implemented. [Package instructions](../../src/packages/bocker/README.md#work-with-containers)
 
 ## Verification
 
-- The new restart regression failed before the command existed. Lifecycle tests now cover created, running, and stopped states, explicit signals, partial batch success, the TTY guard, and handoff from an attached command.
-- A disposable Linux VM using the bundled Youki runtime exercised restart in all three states. A writable filesystem marker and detached log history survived restart.
-- The prior image-management batch passed an offline npm install and a real stopped-container prune regression in the Linux VM.
+- The log follow regression failed on the missing flag. All 57 Rust tests pass, including streaming appended output and the final drain on exit.
+- The bundled runtime in a disposable Linux VM streamed an Alpine workload's two output lines and exited on natural container shutdown. A separate VM check confirmed in-place restart and filesystem persistence.
+- The local image work passed the offline npm install smoke check and protected a stopped container during a Linux VM run.
 
 ## Open work
 
-Continue with log following and wait/exit-status tracking. Detached TTY support is tracked separately. See the [checklist](PLAN.md).
+Continue container parity with kill and wait. Accurate `wait` needs persisted workload exit status for detached containers, whose launcher currently returns at startup. Detached TTY also needs a console owner. See the [checklist](PLAN.md).

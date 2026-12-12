@@ -160,7 +160,12 @@ enum Action {
         command: Vec<String>,
     },
     /// Read stdout and stderr captured from a detached container
-    Logs { name: String },
+    Logs {
+        /// Stream new output until the container stops
+        #[arg(short, long)]
+        follow: bool,
+        name: String,
+    },
     /// Remove a stopped or never-started container
     Rm { name: String },
 }
@@ -426,7 +431,7 @@ fn run(action: Action) -> Result<i32> {
                 tty,
             )?));
         }
-        Action::Logs { name } => store.logs(&name)?,
+        Action::Logs { follow, name } => store.logs(&name, follow)?,
         Action::Rm { name } => store.remove(&name)?,
     }
     Ok(0)

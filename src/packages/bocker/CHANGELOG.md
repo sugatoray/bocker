@@ -24,6 +24,7 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - Added batch removal to `rmi` and `image rm`. A missing reference produces an error while other valid removals proceed.
 - Added `image prune` and `image prune --all` for the local image store, with confirmation, age and label filters, and a reclaimed storage report.
 - Added `restart` for created, running, and stopped non-TTY containers, including batch restarts and configurable stop behavior.
+- Added `logs --follow` to stream detached container output until it stops.
 
 ### Changed
 

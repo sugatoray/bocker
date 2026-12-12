@@ -602,7 +602,7 @@ pub fn run(store: &Store, options: Compose) -> Result<()> {
                 let container = config.name(&name, &service);
                 if existing.contains(&container) {
                     println!("==> {service} <==");
-                    store.logs(&container)?;
+                    store.logs(&container, false)?;
                 }
             }
         }

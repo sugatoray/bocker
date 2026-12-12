@@ -7,6 +7,7 @@ Concrete list of what is NOT implemented yet, or is a known partial/simplified i
 - Registry login uses Bocker's own credential store. Docker credential helpers and Docker config import remain open.
 - OCI archive loading selects one platform. Keeping and re-exporting a whole multi-platform index under one reference remains open.
 - Imported health checks, volumes, and stop signals are stored as metadata. Automatic health checks, image-declared mounts, and custom stop signals remain open.
+- Detached start and restart are unavailable for TTY containers.
 - Dockerfile builds support a subset of instructions. BuildKit caching is unavailable.
 - Compose supports a subset of service configuration. Service DNS is unavailable.
 - Port publishing forwards TCP. UDP forwarding is unavailable.

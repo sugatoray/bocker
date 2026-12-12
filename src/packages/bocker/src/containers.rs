@@ -1,7 +1,7 @@
 use std::{
     collections::BTreeMap,
     fs::{self, File, OpenOptions},
-    io::ErrorKind,
+    io::{self, ErrorKind, Write},
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     process::{Command, ExitStatus, Stdio},
@@ -666,10 +666,28 @@ impl Store {
             .status()?)
     }
 
-    pub fn logs(&self, name: &str) -> Result<()> {
+    pub fn logs(&self, name: &str, follow: bool) -> Result<()> {
         let log = self.bundle(name)?.join("output.log");
         let mut file = File::open(log).context("only detached containers have stored output")?;
-        std::io::copy(&mut file, &mut std::io::stdout().lock())?;
+        let mut output = io::stdout().lock();
+        io::copy(&mut file, &mut output)?;
+        if follow {
+            loop {
+                output.flush()?;
+                let state = self.state(name)?;
+                if !matches!(
+                    state["status"].as_str(),
+                    Some("running" | "paused" | "pausing")
+                ) {
+                    // Output can arrive after the preceding read but before the state changes.
+                    io::copy(&mut file, &mut output)?;
+                    break;
+                }
+                thread::sleep(Duration::from_millis(100));
+                io::copy(&mut file, &mut output)?;
+            }
+        }
+        output.flush()?;
         Ok(())
     }
 

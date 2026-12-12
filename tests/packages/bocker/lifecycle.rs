@@ -184,3 +184,65 @@ fn restart_waits_for_the_attached_process_to_release_its_operation_lock() {
         "run attached\nkill attached TERM\ndelete attached\nrun attached\n"
     );
 }
+
+#[test]
+fn log_follow_streams_new_output_then_exits_when_the_container_stops() {
+    use std::{
+        fs::OpenOptions,
+        io::{BufRead, BufReader, Write},
+        sync::mpsc,
+    };
+
+    let fixture = Fixture::new();
+    fixture.create("service", false);
+    fixture.ok(&["start", "service"]);
+    let path = fixture.home().join("containers/service/output.log");
+    let mut logged = OpenOptions::new().append(true).open(&path).unwrap();
+    writeln!(logged, "initial").unwrap();
+    assert_eq!(fixture.ok(&["logs", "service"]), "initial\n");
+
+    let mut follower = fixture
+        .command(&["logs", "--follow", "service"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let (sender, receiver) = mpsc::channel();
+    let mut stdout = BufReader::new(follower.stdout.take().unwrap());
+    thread::spawn(move || {
+        loop {
+            let mut line = String::new();
+            if stdout.read_line(&mut line).unwrap() == 0 || sender.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let timeout = Duration::from_secs(3);
+    let first = receiver.recv_timeout(timeout);
+    if first.is_err() {
+        if first == Err(mpsc::RecvTimeoutError::Timeout) {
+            let _ = follower.kill();
+        }
+        let output = follower.wait_with_output().unwrap();
+        panic!(
+            "follower emitted no initial output: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    assert_eq!(first.unwrap(), "initial\n");
+
+    writeln!(logged, "new line").unwrap();
+    assert_eq!(receiver.recv_timeout(timeout).unwrap(), "new line\n");
+    writeln!(logged, "final line").unwrap();
+    fixture.ok(&["stop", "service"]);
+    assert_eq!(receiver.recv_timeout(timeout).unwrap(), "final line\n");
+    assert_eq!(
+        receiver.recv_timeout(timeout),
+        Err(mpsc::RecvTimeoutError::Disconnected)
+    );
+    assert!(follower.wait().unwrap().success());
+    assert_eq!(
+        fixture.ok(&["logs", "-f", "service"]),
+        "initial\nnew line\nfinal line\n"
+    );
+}

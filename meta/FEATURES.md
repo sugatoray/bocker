@@ -33,7 +33,7 @@ This inventory describes the implementation on `codex/add_bocker`, including add
 - `create` prepares a container for later startup. `run` starts a new container in the foreground or detached. Foreground runs support stdin, TTY allocation, exit-code propagation, and automatic cleanup with `--rm`.
 - `start` starts existing containers, with optional foreground attachment. `stop` allows a configurable grace period before sending SIGKILL. `rm` removes stopped or never-started containers.
 - `restart` starts or restarts existing non-TTY containers in place. It accepts multiple names, a configurable stop signal, and a timeout with `-1` for an indefinite wait.
-- `ps` lists running containers and `ps -a` includes other states. `inspect` shows the configuration and state as JSON. `exec` runs a command inside a running container, with optional stdin and TTY. `logs` displays output captured from detached containers.
+- `ps` lists running containers and `ps -a` includes other states. `inspect` shows the configuration and state as JSON. `exec` runs a command inside a running container, with optional stdin and TTY. `logs` displays output captured from detached containers. Use `--follow` to stream new output until the container exits.
 - Each container has its own writable root filesystem. Container options include a name, environment overrides, an entrypoint override, a working directory, and read-only or read-write directory binds. The caller's host UID and GID map to container root.
 - `workspace` mounts the current host directory at `/workspace` by default. It supports a custom mount path, read-only access, TTY control, and retaining the container after exit.
 

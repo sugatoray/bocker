@@ -28,6 +28,10 @@ Local commands resolve Docker Hub aliases, default tags, full image IDs, and uni
 
 `restart` starts created and stopped containers and restarts running non-TTY containers in place. It accepts several container names, a stop signal, and a stop timeout. Container filesystem changes persist across restart.
 
+## Container logs
+
+`logs --follow` prints stored output, streams new output from detached containers, and exits after the container stops and the final output is read.
+
 ## OCI archive interchange
 
 `load` reads OCI image-layout tar archives and selects the host platform or a requested platform. It verifies selected descriptors and layers before registering images. `save --format oci` creates an archive usable by OCI tools and preserves the original image ID.

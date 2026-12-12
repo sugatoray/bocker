@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added batch local image removal with shared-layer preservation.
 - Added local image pruning with confirmation, age and label filters, and protection for images used by containers.
 - Added restart for non-TTY containers, with batch names, a configurable stop signal, and a timeout.
+- Added follow mode for detached container logs.
 - Compared the Docker CLI, Compose, and Buildx surfaces and organized the remaining work in a parity checklist.
 
 <!--

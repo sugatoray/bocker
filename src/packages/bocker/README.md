@@ -73,6 +73,8 @@ Bocker-built images record Dockerfile steps. The builder stores one flattened fi
 
 Use `bocker restart --time 5 app` to restart an existing non-TTY container in place. It keeps the container's writable filesystem. `--signal` overrides the default `TERM`, and `--time -1` waits indefinitely for the container to stop. Pass several names to restart them in one call.
 
+Use `bocker logs --follow app` to print stored output from a detached container and continue streaming new output until it stops.
+
 ```sh
 bocker run -d --name worker my-image:tag sleep 300
 bocker ps
