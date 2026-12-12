@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added detach keys to foreground `run -it` and `start -ai`, with `--detach-keys` on both. They exit with status 0 and leave the workload running; `run --rm` removes the container when it exits later. `run` accepts `--sig-proxy`.
+
+- Attach clients and the npm launcher fallback now forward Docker's signal set: every catchable standard signal except CHLD, PIPE, URG, WINCH and fault signals.
+
 - Added separate stdout and stderr streams to `logs`, `attach` and `container attach` for detached executions. Containers started by older releases replay their stored output as stdout.
 
 - Added terminal resizing: `attach` and foreground `run -it` and `start -ai` apply the client window size to the workload terminal on connect and after each resize.

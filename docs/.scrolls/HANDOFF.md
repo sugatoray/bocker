@@ -2,19 +2,23 @@
 
 ## Current state
 
-Detached executions keep stdout and stderr apart. The monitor pipes the runtime's output and appends Docker-style multiplexed frames to `output.frames`. `logs` and `attach` write each frame to the matching client stream, and a container started by an older release replays its raw `output.log` as stdout first. TTY workloads produce one stream, as in Docker.
+Detach keys now work in foreground TTY sessions. `run -it`, `start -ai` and `attach` accept `--detach-keys`, defaulting to Ctrl+P, Ctrl+Q. A foreground run with both a TTY and stdin starts under the detached monitor and then attaches, so the client can leave without stopping the runtime. On detach, `run` and `start` exit with status 0 and `attach` exits with status 1 after `read escape sequence`. After `run --rm -it` detaches, the container is removed when its workload exits: the client writes a `remove-on-exit` marker and the monitor removes the container after the exit. Foreground runs without a TTY, or without stdin, still run the runtime directly.
 
-TTY clients resize the workload terminal. `attach`, foreground `run -it` and `start -ai` apply the client window size on connect and after each SIGWINCH. They open `/proc/PID/fd/0` and apply `TIOCSWINSZ`, so no runtime control channel is needed. Failed resizes are ignored, as in Docker.
+Attach clients forward every catchable standard signal except CHLD, PIPE, URG, WINCH and the fault signals. The npm launcher's fallback for Node releases without execve forwards the same set to `attach`. `run` accepts `--sig-proxy`.
 
-Two test fixes landed first. The feature tests no longer depend on umask 077, and the manifest declares `rust-version = "1.98.1"`, with a test that compares it against the locked dependencies.
+Earlier in this branch: detached output keeps separate stdout and stderr streams (`output.frames`), TTY clients resize the workload terminal through `/proc/PID/fd/0`, the feature tests no longer depend on umask 077, and the manifest declares `rust-version = "1.98.1"`.
 
 ## Verification
 
-- Red/Green: four new lifecycle tests failed before the change, with combined output and an unchanged 24x80 window. They pass now. A unit test covers a follower that starts while a frame is half-written. A new lifecycle test covers legacy `output.log` replay.
-- The full suite passes under umask 022 as a non-root user: 31 standalone, 10 container_files, 7 features, 48 lifecycle, 9 local_registry, 3 oci_archive, 4 registry_push and 1 unit test. Lifecycle passed three more runs. The Node launcher tests pass.
-- In the Cloud container, run tests as a regular user: Bocker refuses root. Unset an `SSL_CERT_FILE` that the test user cannot read; otherwise the HTTPS test fails with a different rustls error. The rust-version test needs a `cargo` that the test user can run.
-- Not verified against the bundled runtime: the Cloud host blocks namespace mounts. On a Linux guest, check that `bocker attach` on an Alpine shell follows a terminal resize (`stty size`), and that `bocker logs` separates `sh -c 'echo out; echo err >&2'`.
+- Red/Green: five new lifecycle tests and two launcher cases failed first. The fallback launcher dropped SIGALRM and SIGPWR, foreground runs did not detach, `start` lacked `--detach-keys`, and the attach client caught only six signals. All of them pass now. A sixth new test guards the exit status of a foreground TTY run.
+- The full suite passes under umask 022 as a non-root user: 31 standalone, 10 container_files, 7 features, 53 lifecycle, 9 local_registry, 3 oci_archive, 4 registry_push and 1 unit test. Lifecycle passed three more runs. All 6 Node launcher tests pass.
+- In the Cloud container, run tests as a regular user, and unset an `SSL_CERT_FILE` that user cannot read. The rust-version test needs a `cargo` that the test user can run.
+- Not verified against the bundled runtime or Docker, because the Cloud host blocks namespace mounts. On a Linux guest, check:
+  - Ctrl+P, Ctrl+Q leaves `bocker run -it alpine sh` running, and the shell still works after `bocker attach`.
+  - `stty size` follows a terminal resize.
+  - `bocker logs` separates `sh -c 'echo out; echo err >&2'`.
+  - Run `terminal_reference.py docker` to confirm that `docker run -it` exits with status 0 on detach.
 
 ## Open work
 
-Continue the [parity checklist](PLAN.md) with foreground detach keys and additional signal forwarding. Direct Docker top comparison still requires a host with working runtime cgroups.
+Continue the [parity checklist](PLAN.md). The dashboard points next at Docker credential helpers and config import. Direct Docker `top` comparison still requires a host with working runtime cgroups.

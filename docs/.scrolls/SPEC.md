@@ -32,14 +32,14 @@ Local commands resolve Docker Hub aliases, default tags, full image IDs, and uni
 
 `stats` and `container stats` stream CPU, memory, network, block I/O and thread counts. Use `--no-stream` for one sample, `-a` to include inactive containers, `--no-trunc` for full IDs and `--format` for JSON or templates.
 
-`attach` and `container attach` follow new output from a detached execution, writing the workload's stdout and stderr to the client's matching streams. TTY workloads use one stream, as in Docker. On a TTY, the workload terminal takes the client window size on connect and after each resize. `run -di` keeps stdin open between clients. Use `--no-stdin` for output only and `--sig-proxy=false` to disable forwarding of INT, TERM, HUP, QUIT, USR1 and USR2.
+`attach` and `container attach` follow new output from a detached execution, writing the workload's stdout and stderr to the client's matching streams. TTY workloads use one stream, as in Docker. On a TTY, the workload terminal takes the client window size on connect and after each resize. `run -di` keeps stdin open between clients. Use `--no-stdin` for output only. The client forwards the signals it receives to the workload, except CHLD, PIPE, URG, WINCH and fault signals; use `--sig-proxy=false` to disable forwarding.
 
 Use `bocker run -dit --name shell alpine sh` or `bocker create -it --name shell alpine sh` followed by `bocker start shell`. Connect with `bocker attach shell`. Each detached start or restart recreates interactive input when the container was created with `-i`.
 
-On an interactive TTY, press Ctrl+P then Ctrl+Q to leave the container running. Use `bocker attach --detach-keys ctrl-a,ctrl-b shell` for a different sequence. The client prints `read escape sequence` and exits with status 1 on detach. Use `wait` to read the workload exit status. Non-TTY input passes through unchanged.
+On an interactive TTY, press Ctrl+P then Ctrl+Q to leave the container running. This works in `attach`, `run -it` and `start -ai`. Use `--detach-keys ctrl-a,ctrl-b` on any of them for a different sequence. `attach` prints `read escape sequence` and exits with status 1 on detach; `run` and `start` exit with status 0. After `run --rm -it` detaches, the container is removed when its workload exits. Use `wait` to read the workload exit status. Non-TTY input passes through unchanged.
 Foreground `run -it` and `start -ai` resize the workload terminal to the client window on start and after each resize.
 
-The npm attachment launcher replaces itself with the native process where Node supports execve. Older Node versions relay signals to the child.
+The npm attachment launcher replaces itself with the native process where Node supports execve. Older Node versions relay the forwarded signal set to the child.
 
 `container ls` (also `container list` and `container ps`), `container kill` and `container wait` share their top-level implementations. Batch wait prints exit codes in argument order, skips failed references and returns a failure status if any failed.
 

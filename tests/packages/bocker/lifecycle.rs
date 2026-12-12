@@ -1513,3 +1513,209 @@ fn foreground_tty_run_resizes_the_workload_terminal_from_the_client() {
     run.env("BOCKER_TEST_PTS", terminal_path(&workload_slave));
     assert_resizes_workload(&f, run, &workload);
 }
+
+fn caught_signals(pid: u32) -> u64 {
+    fs::read_to_string(format!("/proc/{pid}/status"))
+        .unwrap_or_default()
+        .lines()
+        .find_map(|line| line.strip_prefix("SigCgt:"))
+        .map(|mask| u64::from_str_radix(mask.trim(), 16).unwrap())
+        .unwrap_or(0)
+}
+
+fn signal_bit(signal: i32) -> u64 {
+    1 << (signal - 1)
+}
+
+#[test]
+fn attach_proxies_catchable_signals_but_not_child_pipe_or_fault_signals() {
+    let f = Fixture::new();
+    f.create("attached", false);
+    f.ok(&["start", "attached"]);
+    let mut client = f
+        .command(&["attach", "--no-stdin", "attached"])
+        .spawn()
+        .unwrap();
+    let forwarded = [
+        libc::SIGHUP,
+        libc::SIGINT,
+        libc::SIGQUIT,
+        libc::SIGABRT,
+        libc::SIGALRM,
+        libc::SIGTERM,
+        libc::SIGCONT,
+        libc::SIGTSTP,
+        libc::SIGTTIN,
+        libc::SIGTTOU,
+        libc::SIGXCPU,
+        libc::SIGPWR,
+    ]
+    .into_iter()
+    .map(signal_bit)
+    .fold(0, |mask, bit| mask | bit);
+    // Rust's runtime catches SIGSEGV itself to report stack overflows.
+    let kept = [libc::SIGCHLD, libc::SIGPIPE, libc::SIGTRAP, libc::SIGWINCH]
+        .into_iter()
+        .map(signal_bit)
+        .fold(0, |mask, bit| mask | bit);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut caught = 0;
+    while client.try_wait().unwrap().is_none() && Instant::now() < deadline {
+        caught = caught_signals(client.id());
+        if caught & signal_bit(libc::SIGINT) != 0 {
+            unsafe { libc::kill(client.id() as i32, libc::SIGALRM) };
+            break;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    while client.try_wait().unwrap().is_none() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(20));
+    }
+    if client.try_wait().unwrap().is_none() {
+        let _ = client.kill();
+    }
+    let result = client.wait().unwrap();
+    let trace = f.trace();
+    if !trace.contains("kill attached") {
+        let _ = f.run(&["kill", "attached"]);
+    }
+    assert_eq!(caught & forwarded, forwarded, "caught mask {caught:x}");
+    assert_eq!(caught & kept, 0, "caught mask {caught:x}");
+    assert!(
+        result.success() && trace.contains("kill attached ALRM"),
+        "{trace}"
+    );
+}
+
+/// Runs a foreground TTY client on a new terminal, sends `keys` once the
+/// client has made the terminal raw, and returns the client's output and the
+/// terminal flags before and after.
+fn detach_foreground(
+    f: &Fixture,
+    args: &[&str],
+    keys: &[u8],
+) -> (Output, libc::tcflag_t, libc::tcflag_t) {
+    use std::{io::Write, os::fd::AsRawFd};
+    let (mut terminal, terminal_slave) = pty(24, 80);
+    let flags = || {
+        let mut attr = std::mem::MaybeUninit::uninit();
+        assert_eq!(
+            unsafe { libc::tcgetattr(terminal_slave.as_raw_fd(), attr.as_mut_ptr()) },
+            0
+        );
+        unsafe { attr.assume_init().c_lflag }
+    };
+    let original = flags();
+    // Capture output in files: a runtime left behind by a client that did not
+    // detach would keep pipes open and block collection.
+    let (stdout, stderr) = (tempfile::tempfile().unwrap(), tempfile::tempfile().unwrap());
+    let mut child = f
+        .command(args)
+        .stdin(terminal_slave.try_clone().unwrap())
+        .stdout(stdout.try_clone().unwrap())
+        .stderr(stderr.try_clone().unwrap())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while flags() & libc::ICANON != 0 && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(20));
+    }
+    for key in keys {
+        terminal.write_all(&[*key]).unwrap();
+        thread::sleep(Duration::from_millis(30));
+    }
+    while child.try_wait().unwrap().is_none() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(20));
+    }
+    if child.try_wait().unwrap().is_none() {
+        let _ = child.kill();
+    }
+    let status = child.wait().unwrap();
+    let read = |mut file: fs::File| {
+        use std::io::{Read, Seek};
+        let mut bytes = Vec::new();
+        file.rewind().unwrap();
+        file.read_to_end(&mut bytes).unwrap();
+        bytes
+    };
+    let output = Output {
+        status,
+        stdout: read(stdout),
+        stderr: read(stderr),
+    };
+    (output, original, flags())
+}
+
+fn runtime_status(f: &Fixture, name: &str) -> String {
+    fs::read_to_string(f.home().join("runtime").join(name).join("state")).unwrap_or_default()
+}
+
+#[test]
+fn foreground_tty_run_detaches_with_default_keys_and_keeps_running() {
+    let f = Fixture::new();
+    let (output, original, restored) = detach_foreground(
+        &f,
+        &["run", "-it", "--name", "attached", "fixture"],
+        &[16, 17],
+    );
+    let status = runtime_status(&f, "attached");
+    let _ = f.run(&["kill", "attached"]);
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(status.trim(), r#"{"status":"running"}"#);
+    assert_eq!(restored, original);
+}
+
+#[test]
+fn foreground_tty_start_detaches_with_custom_keys() {
+    let f = Fixture::new();
+    f.ok(&["create", "-it", "--name", "attached", "fixture"]);
+    let args = ["start", "-ai", "--detach-keys", "ctrl-a,ctrl-b", "attached"];
+    let (output, _, _) = detach_foreground(&f, &args, &[1, 2]);
+    let status = runtime_status(&f, "attached");
+    let _ = f.run(&["kill", "attached"]);
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(status.trim(), r#"{"status":"running"}"#);
+}
+
+#[test]
+fn foreground_tty_run_reports_the_workload_exit_status() {
+    let f = Fixture::new();
+    let (output, _, _) = detach_foreground(&f, &["run", "-it", "--name", "exits", "fixture"], &[]);
+    assert_eq!(
+        output.status.code(),
+        Some(37),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn foreground_tty_run_rm_removes_the_container_after_a_detached_exit() {
+    let f = Fixture::new();
+    let args = ["run", "--rm", "-it", "--name", "attached", "fixture"];
+    let (output, _, _) = detach_foreground(&f, &args, &[16, 17]);
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let bundle = f.home().join("containers/attached");
+    assert!(bundle.exists(), "container removed while still running");
+    f.ok(&["kill", "attached"]);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while bundle.exists() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!bundle.exists(), "container was not removed after exiting");
+}

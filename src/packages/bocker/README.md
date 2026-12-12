@@ -91,11 +91,11 @@ Use `bocker restart --time 5 app` to restart an existing container in place. It 
 
 Bocker prefers dedicated cgroup v2 counters. When unavailable, it estimates usage from live processes. Shared pages may count twice and exited tasks drop out of these estimates. Shared or unreadable network namespaces show zero traffic.
 
-`attach` and `container attach` follow new output from a detached execution, writing the workload's stdout and stderr to the client's matching streams. TTY workloads use one stream, as in Docker. On a TTY, the workload terminal takes the client window size on connect and after each resize. `run -di` keeps stdin open between clients. Use `--no-stdin` for output only and `--sig-proxy=false` to disable forwarding of INT, TERM, HUP, QUIT, USR1 and USR2.
+`attach` and `container attach` follow new output from a detached execution, writing the workload's stdout and stderr to the client's matching streams. TTY workloads use one stream, as in Docker. On a TTY, the workload terminal takes the client window size on connect and after each resize. `run -di` keeps stdin open between clients. Use `--no-stdin` for output only. The client forwards the signals it receives to the workload, except CHLD, PIPE, URG, WINCH and fault signals; use `--sig-proxy=false` to disable forwarding.
 
 Use `bocker run -dit --name shell alpine sh` or `bocker create -it --name shell alpine sh` followed by `bocker start shell`. Connect with `bocker attach shell`. Each detached start or restart recreates interactive input when the container was created with `-i`.
 
-On an interactive TTY, press Ctrl+P then Ctrl+Q to leave the container running. Use `bocker attach --detach-keys ctrl-a,ctrl-b shell` for a different sequence. The client prints `read escape sequence` and exits with status 1 on detach. Use `wait` to read the workload exit status. Non-TTY input passes through unchanged.
+On an interactive TTY, press Ctrl+P then Ctrl+Q to leave the container running. This works in `attach`, `run -it` and `start -ai`. Use `--detach-keys ctrl-a,ctrl-b` on any of them for a different sequence. `attach` prints `read escape sequence` and exits with status 1 on detach; `run` and `start` exit with status 0. After `run --rm -it` detaches, the container is removed when its workload exits. Use `wait` to read the workload exit status. Non-TTY input passes through unchanged.
 
 Try `bocker run -di --name echo alpine sh -c 'read answer && echo "$answer"'` followed by `echo hello | bocker attach echo`. Closing the client input keeps the container input open. Older executions require a new detached start before attaching.
 

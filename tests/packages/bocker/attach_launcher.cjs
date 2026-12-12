@@ -7,8 +7,9 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 
-for (const args of [['attach', 'job'], ['container', 'attach', 'job']]) {
-  test(`npm forwards SIGUSR2 to ${args.join(' ')}`, { timeout: 15000 }, async (t) => {
+const cases = [['SIGUSR2', 42], ['SIGALRM', 43], ['SIGPWR', 44]];
+for (const args of [['attach', 'job'], ['container', 'attach', 'job']]) for (const [signal, code] of cases) {
+  test(`npm forwards ${signal} to ${args.join(' ')}`, { timeout: 15000 }, async (t) => {
     const root = fs.mkdtempSync(path.join(__dirname, 'bocker-launch-'));
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
     const native = path.join(root, 'native', process.platform + '-' + process.arch);
@@ -17,7 +18,7 @@ for (const args of [['attach', 'job'], ['container', 'attach', 'job']]) {
     const entry = path.join(root, 'bin/bocker.cjs');
     fs.copyFileSync(path.resolve(__dirname, '../../../src/packages/bocker/bin/bocker.cjs'), entry);
     fs.writeFileSync(path.join(native, 'bocker'), `#!/usr/bin/env node
-process.on('SIGUSR2', () => process.exit(42));
+process.on('${signal}', () => process.exit(${code}));
 setTimeout(() => process.exit(100), 4000);
 console.log('ready');
 `, { mode: 0o700 });
@@ -31,7 +32,7 @@ console.log('ready');
       once(child.stdout, 'data'),
       exited.then(() => { throw new Error('Launcher exited before the workload started'); }),
     ]);
-    child.kill('SIGUSR2');
-    assert.deepEqual(await exited, [42, null]);
+    child.kill(signal);
+    assert.deepEqual(await exited, [code, null]);
   });
 }

@@ -38,7 +38,7 @@ Run `tests/packages/bocker/tty.sh` in the Linux guest to check that stdin and st
 Use `tests/packages/bocker/detach.sh` for two disconnects and a final read from the same shell. The lifecycle suite checks restoration of the client terminal and key sequences split across reads.
 For a real terminal comparison, run `python tests/packages/bocker/terminal_reference.py docker` and repeat with `bocker` on a supported host. Both engines need a local Alpine 3.22 image.
 Keep the short-lived workload test in `lifecycle.rs` synchronized with the status poll so the launch race stays reproducible.
-The `splitter` and `resizer` fixture workloads in `lifecycle.rs` cover separate output streams and terminal resizing. `resizer` adopts a test-owned pseudoterminal named by `BOCKER_TEST_PTS` as its stdin, so the test can read the window size the client applied. Tests that inject stored output append multiplexed frames to `output.frames`.
+The `splitter` and `resizer` fixture workloads in `lifecycle.rs` cover separate output streams and terminal resizing. `resizer` adopts a test-owned pseudoterminal named by `BOCKER_TEST_PTS` as its stdin, so the test can read the window size the client applied. Tests that inject stored output append multiplexed frames to `output.frames`. The foreground detach tests capture client output in files, because a client that fails to detach leaves the fixture runtime holding its pipes.
 Run `node --test tests/packages/bocker/attach_launcher.cjs` for direct-PID signals and the older Node fallback.
 Test grouped aliases alongside top-level commands in `lifecycle.rs`. Include missing references between valid ones for batch commands.
 

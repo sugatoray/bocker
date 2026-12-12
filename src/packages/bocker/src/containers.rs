@@ -22,7 +22,7 @@ use crate::{
 };
 
 mod execution;
-pub use execution::Attach;
+pub use execution::{Attach, Client, DEFAULT_DETACH_KEYS, Launched};
 mod identity;
 mod processes;
 mod stats;
@@ -580,6 +580,27 @@ impl Store {
     }
 
     pub fn start(&self, name: &str, detach: bool, interactive: bool) -> Result<ExitStatus> {
+        Ok(self.start_with(name, detach, interactive, None)?.status())
+    }
+
+    /// Starts a container in the foreground with client options for an
+    /// interactive terminal.
+    pub fn start_attached(
+        &self,
+        name: &str,
+        interactive: bool,
+        client: &execution::Client,
+    ) -> Result<execution::Launched> {
+        self.start_with(name, false, interactive, Some(client))
+    }
+
+    fn start_with(
+        &self,
+        name: &str,
+        detach: bool,
+        interactive: bool,
+        client: Option<&execution::Client>,
+    ) -> Result<execution::Launched> {
         let name = self.resolve_container(name)?.key;
         let name = name.as_str();
         let bundle = self.bundle(name)?;
@@ -587,7 +608,7 @@ impl Store {
         let lock = open_operation_lock(&bundle)?;
         FileExt::try_lock_exclusive(&lock)
             .context("another operation is in progress for this container")?;
-        self.start_locked(name, &bundle, detach, interactive)
+        self.start_locked(name, &bundle, detach, interactive, client)
     }
 
     fn start_locked(
@@ -596,7 +617,8 @@ impl Store {
         bundle: &Path,
         detach: bool,
         interactive: bool,
-    ) -> Result<ExitStatus> {
+        client: Option<&execution::Client>,
+    ) -> Result<execution::Launched> {
         // The foreground runtime owns the PTY inside the detached monitor.
         // Recreate its private input channel on each interactive launch.
         let interactive = interactive
@@ -627,7 +649,7 @@ impl Store {
         } else {
             None
         };
-        self.launch(name, bundle, detach, interactive, relay)
+        self.launch(name, bundle, detach, interactive, relay, client)
     }
 
     pub fn set_paused(&self, name: &str, pause: bool) -> Result<()> {
@@ -717,7 +739,9 @@ impl Store {
             "container {name} was replaced during restart"
         );
         ensure!(
-            self.start_locked(name, &bundle, true, false)?.success(),
+            self.start_locked(name, &bundle, true, false, None)?
+                .status()
+                .success(),
             "container startup failed; see bocker logs {name}"
         );
         Ok(())

@@ -19,8 +19,13 @@ if (!fs.existsSync(native)) {
   process.execve(native, [native, ...args], process.env);
 } else {
   const child = spawn(native, args, { stdio: 'inherit' });
+  // Match the native attach client: forward catchable signals except child,
+  // pipe, urgent-data and window events and synchronous faults.
+  const proxied = ['SIGHUP', 'SIGINT', 'SIGQUIT', 'SIGABRT', 'SIGUSR1', 'SIGUSR2',
+    'SIGALRM', 'SIGTERM', 'SIGSTKFLT', 'SIGCONT', 'SIGTSTP', 'SIGTTIN', 'SIGTTOU',
+    'SIGXCPU', 'SIGXFSZ', 'SIGVTALRM', 'SIGPROF', 'SIGIO', 'SIGPWR'];
   const signals = attach
-    ? ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT', 'SIGUSR1', 'SIGUSR2']
+    ? proxied.filter(signal => signal in constants.signals)
     : ['SIGTERM'];
   const handlers = signals.map(signal => [signal, () => child.kill(signal)]);
   for (const [signal, handler] of handlers) process.on(signal, handler);

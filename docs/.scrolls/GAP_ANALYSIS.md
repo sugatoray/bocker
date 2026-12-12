@@ -7,7 +7,7 @@ Concrete list of what is NOT implemented yet, or is a known partial/simplified i
 - Registry login uses Bocker's own credential store. Docker credential helpers and Docker config import remain open.
 - OCI archive loading selects one platform. Keeping and re-exporting a whole multi-platform index under one reference remains open.
 - Imported health checks and volumes are stored as metadata. Automatic health checks and image-declared mounts remain open.
-- Attach supports detach keys only for detached executions. Foreground detach keys and the full set of proxy signals remain open.
+- Signal forwarding covers the standard signals. Real-time signals are not forwarded, and the npm launcher's fallback for Node releases without execve forwards only TERM to `run` and `start`.
 - Stats estimates usage without a dedicated cgroup and reports zero for shared or unreadable network namespaces.
 - Container copy uses the stored root filesystem. Live mounts and extended archive metadata need additional support.
 - Dockerfile builds support a subset of instructions. BuildKit caching is unavailable.

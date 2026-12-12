@@ -136,6 +136,8 @@ enum Action {
         #[arg(short, long)]
         detach: bool,
         #[command(flatten)]
+        client: ClientOptions,
+        #[command(flatten)]
         create: Create,
     },
     /// Run with the current directory mounted at /workspace
@@ -295,8 +297,30 @@ struct StartOptions {
     attach: bool,
     #[arg(short, long, requires = "attach")]
     interactive: bool,
+    /// Comma-separated keys for disconnecting from a terminal
+    #[arg(long, default_value = containers::DEFAULT_DETACH_KEYS)]
+    detach_keys: String,
     #[arg(required = true, value_name = "CONTAINER")]
     names: Vec<String>,
+}
+
+#[derive(clap::Args)]
+struct ClientOptions {
+    /// Comma-separated keys for disconnecting from a terminal
+    #[arg(long, default_value = containers::DEFAULT_DETACH_KEYS)]
+    detach_keys: String,
+    /// Forward received signals to the workload
+    #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
+    sig_proxy: bool,
+}
+
+impl Default for ClientOptions {
+    fn default() -> Self {
+        Self {
+            detach_keys: containers::DEFAULT_DETACH_KEYS.to_owned(),
+            sig_proxy: true,
+        }
+    }
 }
 
 #[derive(clap::Args)]
@@ -353,11 +377,25 @@ fn create_and_run(
     workspace: Option<Workspace>,
     detach: bool,
     rm: bool,
+    client: ClientOptions,
 ) -> Result<i32> {
     prepare_image(store, &create)?;
     let record = store.create_record(&create, workspace)?;
     let name = record.name;
-    let result = store.start(&record.id, detach, create.interactive);
+    let result = if detach {
+        store.start(&record.id, true, create.interactive)
+    } else {
+        let client = containers::Client {
+            detach_keys: client.detach_keys,
+            sig_proxy: client.sig_proxy,
+            auto_remove: rm,
+        };
+        match store.start_attached(&record.id, create.interactive, &client) {
+            // The workload keeps running and removes itself on exit.
+            Ok(containers::Launched::Detached) => return Ok(0),
+            result => result.map(containers::Launched::status),
+        }
+    };
     if rm {
         store
             .remove(&record.id)
@@ -571,8 +609,13 @@ fn run(action: Action) -> Result<i32> {
         | Action::Container {
             command: ContainerAction::Export(options),
         } => container_files::export(&store, options)?,
-        Action::Run { rm, detach, create } => {
-            return create_and_run(&store, create, None, detach, rm);
+        Action::Run {
+            rm,
+            detach,
+            client,
+            create,
+        } => {
+            return create_and_run(&store, create, None, detach, rm, client);
         }
         Action::Workspace {
             read_only,
@@ -583,7 +626,14 @@ fn run(action: Action) -> Result<i32> {
             create.interactive = true;
             create.tty |=
                 !no_tty && std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
-            return create_and_run(&store, create, Some(Workspace { read_only }), false, !keep);
+            return create_and_run(
+                &store,
+                create,
+                Some(Workspace { read_only }),
+                false,
+                !keep,
+                ClientOptions::default(),
+            );
         }
         Action::Start(options)
         | Action::Container {
@@ -594,11 +644,15 @@ fn run(action: Action) -> Result<i32> {
                     options.names.len() == 1,
                     "cannot attach to multiple containers"
                 );
-                return Ok(status_code(store.start(
-                    &options.names[0],
-                    false,
-                    options.interactive,
-                )?));
+                let client = containers::Client {
+                    detach_keys: options.detach_keys,
+                    ..Default::default()
+                };
+                return Ok(status_code(
+                    store
+                        .start_attached(&options.names[0], options.interactive, &client)?
+                        .status(),
+                ));
             }
             run_named_operations(options.names, |name| {
                 ensure!(

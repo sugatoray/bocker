@@ -15,6 +15,10 @@ use crate::{ports::Relay, status_code, store::Store};
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
 const START_TIMEOUT: Duration = Duration::from_secs(15);
 const OUTPUT_DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
+// Interactive echo travels through the output file, so poll it often.
+const ATTACH_INTERVAL: Duration = Duration::from_millis(10);
+pub const DEFAULT_DETACH_KEYS: &str = "ctrl-p,ctrl-q";
+const REMOVE_ON_EXIT: &str = "remove-on-exit";
 
 fn read_text(path: &Path) -> Result<Option<String>> {
     match fs::read_to_string(path) {
@@ -59,6 +63,22 @@ fn new_execution(bundle: &Path) -> Result<PathBuf> {
     Ok(path)
 }
 
+/// Reads an execution's exit code. The monitor records it just after the
+/// workload exits, so allow a short wait.
+fn exit_code(execution: &Path) -> Result<i32> {
+    let began = Instant::now();
+    loop {
+        if let Some(code) = read_text(&execution.join("exit-code"))? {
+            return code.trim().parse().context("invalid container exit code");
+        }
+        ensure!(
+            began.elapsed() < OUTPUT_DRAIN_TIMEOUT * 2,
+            "exit status is unavailable for the container"
+        );
+        thread::sleep(POLL_INTERVAL);
+    }
+}
+
 fn read_pid(execution: &Path) -> Result<Option<i32>> {
     Ok(read_text(&execution.join("init.pid"))?
         .and_then(|value| value.trim().parse().ok())
@@ -73,15 +93,64 @@ impl Store {
         detach: bool,
         interactive: bool,
         relay: Option<Relay>,
-    ) -> Result<ExitStatus> {
+        client: Option<&Client>,
+    ) -> Result<Launched> {
         // Check the bundled runtime before creating a new execution record.
         let _ = self.runtime()?;
+        // A foreground interactive terminal runs under the detached monitor so
+        // the client can leave it running with its detach keys.
+        let foreground_tty = !detach && interactive && terminal_enabled(bundle)?;
+        let client = client.cloned().unwrap_or_default();
+        let session = if foreground_tty {
+            Some(Session {
+                keys: terminal::keys(&client.detach_keys)?,
+                // Follow from before the launch so no early output is missed.
+                log: Follower::at_end(bundle)?,
+                stdin: true,
+                sig_proxy: client.sig_proxy,
+            })
+        } else {
+            None
+        };
         let execution = new_execution(bundle)?;
-        let result = self.launch_execution(name, bundle, &execution, detach, interactive, relay);
+        let result = self.launch_execution(
+            name,
+            bundle,
+            &execution,
+            detach || foreground_tty,
+            interactive,
+            relay,
+        );
         if result.is_err() && !execution.join("exit-code").exists() {
             write_atomic(&execution.join("exit-code"), "125").context("record failed launch")?;
         }
-        result
+        let status = result?;
+        let Some(session) = session else {
+            return Ok(Launched::Exited(status));
+        };
+        let id = self.resolve_container(name)?.id;
+        if self.attach_execution(&id, bundle, &execution, session)? {
+            if client.auto_remove {
+                write_atomic(&bundle.join(REMOVE_ON_EXIT), &id)?;
+                // The monitor removes the container if it exits later; check
+                // for an exit that happened before the marker was written.
+                if execution.join("exit-code").exists() {
+                    self.remove_exited(&id)?;
+                }
+            }
+            return Ok(Launched::Detached);
+        }
+        Ok(Launched::Exited(ExitStatus::from_raw(
+            (exit_code(&execution)? & 0xff) << 8,
+        )))
+    }
+
+    /// Removes an exited container unless another process already did.
+    fn remove_exited(&self, id: &str) -> Result<()> {
+        match self.remove(id) {
+            Err(_) if self.resolve_container(id).is_err() => Ok(()),
+            result => result,
+        }
     }
 
     fn launch_execution(
@@ -209,6 +278,9 @@ impl Store {
         }
         let code = status_code(status);
         write_atomic(&execution.join("exit-code"), &code.to_string())?;
+        if let Some(id) = read_text(&bundle.join(REMOVE_ON_EXIT))? {
+            self.remove_exited(id.trim())?;
+        }
         Ok(code)
     }
 
@@ -361,7 +433,7 @@ fn wait_resizing(execution: &Path, mut runtime: Child) -> Result<ExitStatus> {
 #[derive(clap::Args)]
 pub struct Attach {
     /// Comma-separated keys for disconnecting from a terminal
-    #[arg(long, default_value = "ctrl-p,ctrl-q")]
+    #[arg(long, default_value = DEFAULT_DETACH_KEYS)]
     detach_keys: String,
     /// Only connect to the output stream
     #[arg(long)]
@@ -394,13 +466,29 @@ fn detached_input(execution: &Path, interactive: bool) -> Result<Stdio> {
 mod proxy {
     use std::sync::atomic::{AtomicU64, Ordering};
     static PENDING: AtomicU64 = AtomicU64::new(0);
-    const SIGNALS: [(i32, &str); 6] = [
-        (libc::SIGTERM, "TERM"),
+    // Like Docker, forward every catchable signal except those that report
+    // client-side events: child status, broken pipes, urgent socket data and
+    // window changes. Synchronous fault signals stay with the client.
+    const SIGNALS: [(i32, &str); 19] = [
         (libc::SIGHUP, "HUP"),
+        (libc::SIGINT, "INT"),
         (libc::SIGQUIT, "QUIT"),
+        (libc::SIGABRT, "ABRT"),
         (libc::SIGUSR1, "USR1"),
         (libc::SIGUSR2, "USR2"),
-        (libc::SIGINT, "INT"),
+        (libc::SIGALRM, "ALRM"),
+        (libc::SIGTERM, "TERM"),
+        (libc::SIGSTKFLT, "STKFLT"),
+        (libc::SIGCONT, "CONT"),
+        (libc::SIGTSTP, "TSTP"),
+        (libc::SIGTTIN, "TTIN"),
+        (libc::SIGTTOU, "TTOU"),
+        (libc::SIGXCPU, "XCPU"),
+        (libc::SIGXFSZ, "XFSZ"),
+        (libc::SIGVTALRM, "VTALRM"),
+        (libc::SIGPROF, "PROF"),
+        (libc::SIGIO, "IO"),
+        (libc::SIGPWR, "PWR"),
     ];
     extern "C" fn record(sig: i32) {
         PENDING.fetch_or(1 << sig, Ordering::Relaxed);
@@ -428,7 +516,6 @@ mod proxy {
 impl Store {
     /// Returns true when the client disconnected with its escape sequence.
     pub fn attach(&self, options: Attach) -> Result<bool> {
-        use std::os::unix::fs::OpenOptionsExt;
         let keys = terminal::keys(&options.detach_keys)?;
         let record = self.resolve_container(&options.container)?;
         let bundle = self.bundle(&record.key)?;
@@ -437,28 +524,51 @@ impl Store {
             "container {} is not running",
             record.name
         );
-        let current = bundle.join("current-execution");
-        let id = fs::read_to_string(&current)?;
+        let id = fs::read_to_string(bundle.join("current-execution"))?;
         let execution = execution_path(&bundle, &id)?;
         ensure!(
             execution.join("detached").exists(),
             "only detached executions support attach"
         );
-        let mut log = Follower::at_end(&bundle)?;
-        let tty = terminal_enabled(&bundle)?;
-        let pid = read_pid(&execution)?;
+        let session = Session {
+            log: Follower::at_end(&bundle)?,
+            keys,
+            stdin: !options.no_stdin,
+            sig_proxy: options.sig_proxy,
+        };
+        self.attach_execution(&record.id, &bundle, &execution, session)
+    }
+
+    /// Connects this client to a detached execution until the workload exits,
+    /// the execution is replaced, or the client reads its detach keys.
+    fn attach_execution(
+        &self,
+        id: &str,
+        bundle: &Path,
+        execution: &Path,
+        mut session: Session,
+    ) -> Result<bool> {
+        use std::os::unix::fs::OpenOptionsExt;
+        let current = bundle.join("current-execution");
+        let run = execution
+            .file_name()
+            .and_then(|name| name.to_str())
+            .context("missing execution ID")?
+            .to_owned();
+        let tty = terminal_enabled(bundle)?;
+        let pid = read_pid(execution)?;
         if tty && let Some(pid) = pid {
             terminal::watch_window()?;
             terminal::resize(pid);
         }
         let input = execution.join("stdin");
-        if options.sig_proxy {
+        if session.sig_proxy {
             proxy::install()?;
         }
         let (sender, receiver) = std::sync::mpsc::channel();
         let _raw;
-        if !options.no_stdin && input.exists() {
-            let keys = if tty { keys } else { Vec::new() };
+        if session.stdin && input.exists() {
+            let keys = if tty { session.keys } else { Vec::new() };
             let pipe = fs::OpenOptions::new()
                 .write(true)
                 .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
@@ -479,9 +589,9 @@ impl Store {
             });
         }
         let (mut stdout, mut stderr) = (io::stdout().lock(), io::stderr().lock());
-        while read_text(&current)?.as_ref() == Some(&id) {
+        while read_text(&current)?.as_deref() == Some(run.as_str()) {
             let finished = execution.join("exit-code").exists();
-            log.drain(&mut stdout, &mut stderr)?;
+            session.log.drain(&mut stdout, &mut stderr)?;
             if let Ok(result) = receiver.try_recv()
                 && result?
             {
@@ -491,7 +601,7 @@ impl Store {
                 break;
             }
             for signal in proxy::take() {
-                self.kill(&record.id, signal)?;
+                self.kill(id, signal)?;
             }
             if tty
                 && let Some(pid) = pid
@@ -499,8 +609,49 @@ impl Store {
             {
                 terminal::resize(pid);
             }
-            thread::sleep(POLL_INTERVAL);
+            thread::sleep(ATTACH_INTERVAL);
         }
         Ok(false)
+    }
+}
+
+struct Session {
+    log: Follower,
+    keys: Vec<u8>,
+    stdin: bool,
+    sig_proxy: bool,
+}
+
+/// How a foreground client connects to a TTY workload.
+#[derive(Clone)]
+pub struct Client {
+    pub detach_keys: String,
+    pub sig_proxy: bool,
+    /// Remove the container when the workload exits, even after a detach.
+    pub auto_remove: bool,
+}
+
+impl Default for Client {
+    fn default() -> Self {
+        Self {
+            detach_keys: DEFAULT_DETACH_KEYS.to_owned(),
+            sig_proxy: true,
+            auto_remove: false,
+        }
+    }
+}
+
+pub enum Launched {
+    Exited(ExitStatus),
+    /// The foreground client left the workload running.
+    Detached,
+}
+
+impl Launched {
+    pub fn status(self) -> ExitStatus {
+        match self {
+            Self::Exited(status) => status,
+            Self::Detached => ExitStatus::from_raw(0),
+        }
     }
 }
