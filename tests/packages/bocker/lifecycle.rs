@@ -397,3 +397,81 @@ fn pause_batches_continue_after_missing_names_and_stop_thaws_a_paused_container(
             .ends_with("resume second\nresume first\nkill first TERM\n")
     );
 }
+
+#[test]
+fn env_files_preserve_literal_values_and_cli_precedence() {
+    let f = Fixture::new();
+    let first = f.root.path().join("one.env");
+    let second = f.root.path().join("two.env");
+    fs::write(&first,"\u{feff}  # comment\r\n  A= x # literal  \r\nB=\"literal\"\nPRESENT\nEMPTY=\nKEY=first\nOTHER=first\n").unwrap();
+    fs::write(&second, "KEY=second\nOTHER=last\n").unwrap();
+    let result = f
+        .command(&[
+            "create",
+            "--name",
+            "envtest",
+            "-e",
+            "KEY=cli",
+            "--env-file",
+            first.to_str().unwrap(),
+            "--env-file",
+            second.to_str().unwrap(),
+            "-e",
+            "CLI_PASS",
+            "-e",
+            "HOME",
+            "fixture",
+        ])
+        .env("PRESENT", "passed")
+        .env("CLI_PASS", "explicit")
+        .env_remove("HOME")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let inspect: serde_json::Value = serde_json::from_str(&f.ok(&["inspect", "envtest"])).unwrap();
+    let vars = inspect["config"]["process"]["env"].as_array().unwrap();
+    for expected in [
+        "A= x # literal  ",
+        "B=\"literal\"",
+        "PRESENT=passed",
+        "EMPTY=",
+        "KEY=cli",
+        "OTHER=last",
+        "CLI_PASS=explicit",
+    ] {
+        assert!(vars.iter().any(|v| v == expected), "{vars:?}");
+    }
+    assert!(
+        !vars
+            .iter()
+            .any(|v| v.as_str().unwrap().starts_with("HOME="))
+    );
+}
+
+#[test]
+fn env_files_fail_before_container_registration_without_echoing_values() {
+    let f = Fixture::new();
+    let path = f.root.path().join("bad.env");
+    fs::write(&path, "VALID=1\nNOT VALID=hidden-value\n").unwrap();
+    for operation in ["create", "run"] {
+        let result = f.run(&[
+            operation,
+            "--name",
+            "bad",
+            "--env-file",
+            path.to_str().unwrap(),
+            "fixture",
+        ]);
+        let message = String::from_utf8_lossy(&result.stderr);
+        assert!(!result.status.success());
+        assert!(
+            message.contains("bad.env:2") && !message.contains("hidden-value"),
+            "{message}"
+        );
+        assert!(!f.home().join("containers/bad").exists());
+    }
+}

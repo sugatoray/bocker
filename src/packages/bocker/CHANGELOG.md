@@ -9,6 +9,8 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- Added repeated `--env-file` options and host variable lookup with `-e NAME` for `create` and `run`.
+
 - Added batch `pause` and `unpause`, their `container` aliases, and paused status in `ps`.
 
 - Added `commit` and `container commit` to create a local image with a new OCI layer, effective container settings, and optional Dockerfile changes.

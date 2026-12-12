@@ -24,6 +24,10 @@ Local commands resolve Docker Hub aliases, default tags, full image IDs, and uni
 
 `image prune` removes unused untagged images by default. `--all` includes unused tagged images. The command prompts for confirmation, supports age and label filters, and preserves images referenced by any container.
 
+## Container configuration
+
+`create` and `run` apply `--env-file` files in order, then apply explicit `-e` overrides. Bare keys read the host environment. When the host key is absent, a bare key in a file is skipped and `-e NAME` removes that variable.
+
 ## Container restart
 
 `restart` starts created and stopped containers and restarts running non-TTY containers in place. It accepts several container names, a stop signal, and a stop timeout. Container filesystem changes persist across restart.

@@ -29,8 +29,11 @@ pub struct Create {
     pub name: Option<String>,
     #[arg(short, long)]
     pub tty: bool,
-    #[arg(short, long = "env", value_name = "KEY=VALUE")]
+    #[arg(short, long = "env", value_name = "KEY[=VALUE]")]
     pub env: Vec<String>,
+    /// Read environment variables from a file, before explicit -e overrides
+    #[arg(long = "env-file", value_name = "FILE")]
+    pub env_files: Vec<PathBuf>,
     #[arg(short = 'w', long)]
     pub workdir: Option<String>,
     #[arg(long)]
@@ -144,24 +147,67 @@ fn prepare_workdir(root: &Path, cwd: &str) -> Result<()> {
     Ok(())
 }
 
-fn environment(config: &Value, overrides: &[String]) -> Result<Vec<String>> {
-    let defaults = [
+fn read_assignments(files: &[PathBuf], mut apply: impl FnMut(&str) -> Result<()>) -> Result<()> {
+    for path in files {
+        let text = fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
+        for (index, line) in text.trim_start_matches('\u{feff}').lines().enumerate() {
+            let line = line.trim_start();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            apply(line).with_context(|| format!("{}:{}", path.display(), index + 1))?;
+        }
+    }
+    Ok(())
+}
+
+fn environment(config: &Value, options: &Create) -> Result<Vec<String>> {
+    let mut values = BTreeMap::<String, String>::from([
         (
-            "PATH",
-            "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+            "PATH".into(),
+            "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin".into(),
         ),
-        ("HOME", "/root"),
-    ];
-    let mut env = BTreeMap::from(defaults);
-    let image_env = string_list(config, "Env")?;
-    for variable in image_env.iter().chain(overrides) {
+        ("HOME".into(), "/root".into()),
+    ]);
+    for variable in string_list(config, "Env")? {
         let (key, value) = variable
             .split_once('=')
-            .context("use KEY=VALUE for environment variables")?;
+            .context("image environment must use KEY=VALUE")?;
         ensure!(!key.is_empty(), "empty environment variable name");
-        env.insert(key, value);
+        values.insert(key.into(), value.into());
     }
-    Ok(env
+    let mut apply = |variable: &str, from_file: bool| -> Result<()> {
+        let (key, value) = variable
+            .split_once('=')
+            .map_or((variable, None), |(key, v)| (key, Some(v)));
+        ensure!(
+            !key.is_empty() && !key.contains(char::is_whitespace) && !variable.contains('\0'),
+            "invalid environment variable"
+        );
+        if let Some(value) = value {
+            values.insert(key.into(), value.into());
+        } else {
+            match std::env::var(key) {
+                Ok(value) => {
+                    values.insert(key.into(), value);
+                }
+                Err(std::env::VarError::NotPresent) => {
+                    if !from_file {
+                        values.remove(key);
+                    }
+                }
+                Err(std::env::VarError::NotUnicode(_)) => {
+                    bail!("environment variable is not UTF-8")
+                }
+            }
+        }
+        Ok(())
+    };
+    read_assignments(&options.env_files, |line| apply(line, true))?;
+    for variable in &options.env {
+        apply(variable, false)?;
+    }
+    Ok(values
         .into_iter()
         .map(|(key, value)| format!("{key}={value}"))
         .collect())
@@ -291,7 +337,7 @@ pub fn make_spec(
         "mounts": mounts,
         "process": {
             "terminal": options.tty, "user": {"uid": 0, "gid": 0}, "args": entrypoint,
-            "env": environment(config, &options.env)?, "cwd": cwd, "noNewPrivileges": true,
+            "env": environment(config, options)?, "cwd": cwd, "noNewPrivileges": true,
             "capabilities": {"bounding": [], "permitted": [], "effective": [], "inheritable": [], "ambient": []}
         },
         "linux": {

@@ -71,6 +71,8 @@ Bocker-built images record Dockerfile steps. The builder stores one flattened fi
 
 ## Work with containers
 
+Use `bocker run --env-file defaults.env --env-file local.env -e MODE=test alpine:3.22 env` to layer settings. `create` and `run` apply `--env-file` files in order, then apply explicit `-e` overrides. Bare keys read the host environment. When the host key is absent, a bare key in a file is skipped and `-e NAME` removes that variable. Files contain one `KEY=value` or bare name per line. Blank lines and lines starting with `#` are skipped. Quotes and inline comments are literal parts of the value. Environment values are visible in container inspection and committed images.
+
 Use `bocker restart --time 5 app` to restart an existing non-TTY container in place. It keeps the container's writable filesystem. `--signal` overrides the default `TERM`, and `--time -1` waits indefinitely for the container to stop. Pass several names to restart them in one call.
 
 Use `bocker logs --follow app` to print stored output from a detached container and continue streaming new output until it stops.
