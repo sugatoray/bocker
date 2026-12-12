@@ -247,6 +247,8 @@ enum ImageAction {
 
 #[derive(Subcommand)]
 enum ContainerAction {
+    /// Remove stopped containers
+    Prune(containers::Prune),
     /// Copy files between a container and the local filesystem
     Cp(container_files::Copy),
     /// Freeze all processes in one or more running containers
@@ -442,6 +444,9 @@ fn run(action: Action) -> Result<i32> {
             prepare_image(&store, &create)?;
             println!("{}", store.create(&create, None)?);
         }
+        Action::Container {
+            command: ContainerAction::Prune(options),
+        } => store.prune_containers(options)?,
         Action::Cp(options)
         | Action::Container {
             command: ContainerAction::Cp(options),

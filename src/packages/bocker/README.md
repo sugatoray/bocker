@@ -83,6 +83,8 @@ Use `bocker kill app` to send SIGKILL, or `bocker kill --signal SIGUSR1 app` to 
 
 Use `bocker pause app worker` to suspend both containers and `bocker unpause app worker` to resume them. A rootless user needs a delegated cgroup with freezer support. Check the status with `bocker ps`.
 
+Run `bocker container prune --filter label=stage=test --filter until=24h` to remove stopped and never-started test containers created over a day ago. Bocker asks for confirmation unless you pass `-f`. Use `--filter 'label!=keep'` to exclude containers carrying a keep label. Age filters skip legacy containers without creation timestamps. The reclaimed space estimate counts allocated blocks in removed bundles.
+
 Use `bocker wait app` to wait for a container and print its exit code. This works after the container exits as well. For several names, Bocker prints one code per line in argument order. An older stopped container needs a new start before Bocker can report its exit code.
 
 ```sh

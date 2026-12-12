@@ -38,6 +38,8 @@ Local commands resolve Docker Hub aliases, default tags, full image IDs, and uni
 
 `pause` and `unpause` freeze and resume processes in one or more containers with the runtime cgroup freezer. Paused containers remain visible in `ps` and resume before stopping.
 
+`container prune` removes stopped and never-started containers, preserves running and paused workloads, and reports removed names and estimated disk space. It accepts `--force` and repeated `--filter` arguments for `until`, `label` and `label!=`.
+
 `wait` blocks until the selected containers exit and prints their exit codes. It works for attached and detached starts and can report codes after the workload has exited.
 
 ## Container logs

@@ -22,6 +22,8 @@ use crate::{
 };
 
 mod execution;
+mod prune;
+pub use prune::Prune;
 
 #[derive(Args, Default)]
 pub struct Create {
@@ -68,6 +70,8 @@ pub struct Container {
     pub name: String,
     pub image: String,
     pub image_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub labels: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -429,6 +433,7 @@ impl Store {
             name: name.clone(),
             image: options.image.clone(),
             image_id: image.id.clone(),
+            created: Some(crate::image_config::timestamp()),
             labels: labels(&image.config["config"], options)?,
             entrypoint_override: options.entrypoint.clone(),
             project: options.project.clone(),
@@ -790,6 +795,10 @@ impl Store {
 
     pub fn remove(&self, name: &str) -> Result<()> {
         let _store_lock = self.lock()?;
+        self.remove_locked(name)
+    }
+
+    fn remove_locked(&self, name: &str) -> Result<()> {
         let bundle = self.bundle(name)?;
         ensure!(bundle.is_dir(), "container {name} does not exist");
         let lock = open_operation_lock(&bundle)?;

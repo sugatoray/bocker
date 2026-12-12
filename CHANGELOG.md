@@ -9,16 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added `container prune` with confirmation, age and label filters, and an estimate of reclaimed storage.
 - Added `--label`, `-l`, and `--label-file` for container creation and execution. Inspection and commits retain the merged labels.
-
 - Added repeated `--env-file` options and host variable lookup with `-e NAME` for `create` and `run`.
-
 - Added batch `pause` and `unpause`, their `container` aliases, and paused status in `ps`.
-
 - Added `commit` and `container commit` to create a local image with a new OCI layer, effective container settings, and optional Dockerfile changes.
-
 - Added `diff` and `container diff` to report added, changed, and deleted paths relative to the original image.
-
 - Created the Bocker experiment from `expt_template`.
 - Imported the Bocker 0.3.0 package under `src/packages/bocker/` with tests under `tests/packages/bocker/`.
 - Added Docker-compatible pull policies for run and create, local image tagging, and the `image pull` and `rmi` aliases.

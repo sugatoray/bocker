@@ -43,6 +43,13 @@ impl<'a> Label<'a> {
         Ok(Self { key, value })
     }
 
+    pub fn matches_container(self, container: &crate::containers::Container) -> bool {
+        container
+            .labels
+            .get(self.key)
+            .is_some_and(|value| self.value.is_none_or(|expected| value == expected))
+    }
+
     pub fn matches(self, image: &Image) -> bool {
         image.config["config"]["Labels"]
             .get(self.key)

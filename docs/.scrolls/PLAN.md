@@ -26,7 +26,9 @@ Use the [Docker CLI comparison](../docker-cli-parity.md) as the compatibility ba
 - [x] Add container kill with custom signals and batch names.
 - [x] Add container wait with saved exit codes.
 - [x] Pause and unpause containers using the cgroup freezer.
-- [ ] Add rename, top, stats, attach, batch operations, and container pruning.
+- [x] Prune stopped and never-started containers with age and label filters.
+- [ ] Report container IDs and writable-layer space in prune output.
+- [ ] Add rename, top, stats, attach, and remaining batch operations.
 - [x] Add container file copy and tar streams for the stored root filesystem.
 - [ ] Extend container copy to supported live mounts and remaining archive metadata.
 - [x] Export a container's stored filesystem to a tar archive.

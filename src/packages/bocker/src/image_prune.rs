@@ -28,20 +28,20 @@ pub struct Options {
 }
 
 #[derive(Default)]
-struct Filters<'a> {
+pub(crate) struct Filters<'a> {
     until: Option<DateTime<Utc>>,
     include_labels: Vec<Label<'a>>,
     exclude_labels: Vec<Label<'a>>,
 }
 
 impl<'a> Filters<'a> {
-    fn parse(args: &'a [String]) -> Result<Self> {
+    pub(crate) fn parse(args: &'a [String]) -> Result<Self> {
         let mut filters = Self::default();
         for arg in args {
             let (name, value) = arg
                 .split_once('=')
                 .filter(|(_, value)| !value.is_empty())
-                .with_context(|| format!("invalid image prune filter {arg:?}"))?;
+                .with_context(|| format!("invalid prune filter {arg:?}"))?;
             match name {
                 "until" => {
                     ensure!(
@@ -55,10 +55,27 @@ impl<'a> Filters<'a> {
                 }
                 "label" => filters.include_labels.push(Label::parse(value)?),
                 "label!" => filters.exclude_labels.push(Label::parse(value)?),
-                _ => bail!("invalid image prune filter {name:?}"),
+                _ => bail!("invalid prune filter {name:?}"),
             }
         }
         Ok(filters)
+    }
+
+    pub(crate) fn matches_container(&self, record: &crate::containers::Container) -> bool {
+        self.until.is_none_or(|until| {
+            record
+                .created
+                .as_deref()
+                .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+                .is_some_and(|date| date < until)
+        }) && self
+            .include_labels
+            .iter()
+            .all(|label| label.matches_container(record))
+            && !self
+                .exclude_labels
+                .iter()
+                .any(|label| label.matches_container(record))
     }
 
     fn matches(&self, image: &Image) -> bool {

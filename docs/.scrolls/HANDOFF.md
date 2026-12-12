@@ -2,14 +2,15 @@
 
 ## Current state
 
-`create` and `run` now accept repeated environment files, host variable overrides, labels and label files. Bocker can pause and resume one or more containers with a delegated cgroup freezer. Paused workloads stay visible in `ps`. Stop and restart thaw them first. A commit preserves any existing pause. See the [package instructions](../../src/packages/bocker/README.md#work-with-containers).
+`container prune` selects stopped and never-started containers by creation time and labels. It asks for confirmation unless forced. It reports names and an estimate of allocated bundle space. The [Docker comparison](../docker-cli-parity.md) tracks the remaining output differences.
 
 ## Verification
 
-- All 78 Rust tests pass. Environment and label tests failed before implementation. Docker confirmed that a bare label on the CLI has an empty value and bare labels in a file are skipped. The Linux guest matched Docker for literal quotes, trailing spaces, comments, empty variables and host lookup. The fixture now hard-links the executable on its own filesystem. Four consecutive parallel label runs passed after this change.
-- In a Linux guest with delegated cgroup v2, [pause.sh](../../tests/packages/bocker/pause.sh) confirmed a periodic writer stopped during pause, resumed after unpause, and could be stopped while paused.
-- The preceding snapshot verification covered Docker loading and running a Bocker commit, a rootless guest committing live and stopped workloads, and an offline npm install. An undelegated guest cannot freeze containers.
+- Both prune tests failed before implementation. All 80 Rust tests pass, including confirmation, invalid filters, age and label selection, and preserving running and paused workloads. A disposable Docker comparison confirmed that prune selects both stopped and never-started containers.
+- Packed and installed the Linux x86-64 npm tarball offline. In a delegated rootless Linux guest, [prune.sh](../../tests/packages/bocker/prune.sh) verified the installed binary kept a paused workload, removed matching stopped containers, and ran the resulting image again after pruning.
+- The environment and label tests cover file precedence and literal values. Docker skips bare keys in label files and accepts them on the command line. A Linux guest matched Docker’s environment-file output.
+- In a Linux guest with delegated cgroup v2, [pause.sh](../../tests/packages/bocker/pause.sh) verified that a periodic writer stopped and resumed. Docker also loaded and ran an image committed by Bocker.
 
 ## Open work
 
-Continue the [parity checklist](PLAN.md) with container pruning and the remaining lifecycle and runtime options.
+Continue the [parity checklist](PLAN.md) with stable container identity, rename, and the remaining lifecycle and runtime gaps. Keep legacy container records readable.

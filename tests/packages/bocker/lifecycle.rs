@@ -524,3 +524,74 @@ fn label_errors_do_not_leave_a_container() {
     assert!(String::from_utf8_lossy(&result.stderr).contains("invalid label"));
     assert!(!f.home().join("containers/invalid").exists());
 }
+
+#[test]
+fn container_prune_filters_stopped_and_created_containers_and_protects_live_ones() {
+    let f = Fixture::new();
+    for name in ["running", "paused", "stopped", "unused", "protected"] {
+        f.ok(&[
+            "create",
+            "--name",
+            name,
+            "-l",
+            "scope=dev",
+            "-l",
+            &format!("role={name}"),
+            "fixture",
+        ]);
+    }
+    f.create("other", false);
+    for name in ["running", "paused", "stopped"] {
+        f.ok(&["start", name]);
+    }
+    f.ok(&["pause", "paused"]);
+    f.ok(&["stop", "stopped"]);
+    let output = f.ok(&[
+        "container",
+        "prune",
+        "-f",
+        "--filter",
+        "label=scope=dev",
+        "--filter",
+        "label!=role=protected",
+    ]);
+    assert!(output.contains("Deleted Containers:") && output.contains("Total reclaimed space:"));
+    for name in ["stopped", "unused"] {
+        assert!(output.lines().any(|line| line == name));
+        assert!(!f.home().join("containers").join(name).exists());
+    }
+    for name in ["running", "paused", "protected", "other"] {
+        f.ok(&["inspect", name]);
+    }
+    assert!(f.trace().contains("delete stopped"));
+    f.ok(&["image", "inspect", "fixture"]);
+}
+
+#[test]
+fn container_prune_requires_confirmation_and_valid_filters_before_removing_anything() {
+    let f = Fixture::new();
+    f.create("box", false);
+    let prompt = f.ok(&["container", "prune"]);
+    assert!(prompt.contains("[y/N]"));
+    assert!(
+        !f.run(&["container", "prune", "-f", "--filter", "until=nope"])
+            .status
+            .success()
+    );
+    assert!(
+        !f.run(&["container", "prune", "-f", "--filter", "name=box"])
+            .status
+            .success()
+    );
+    f.ok(&["container", "prune", "-f", "--filter", "until=1h"]);
+    f.ok(&["inspect", "box"]);
+    let output = f.ok(&[
+        "container",
+        "prune",
+        "--force",
+        "--filter",
+        "until=2100-01-01",
+    ]);
+    assert!(output.lines().any(|line| line == "box"));
+    assert!(!f.home().join("containers/box").exists());
+}
