@@ -8,12 +8,7 @@ use std::{
 use anyhow::{Context, Result, ensure};
 use clap::Args;
 
-use crate::{
-    archive,
-    containers::Container,
-    layers,
-    store::{Store, read_json},
-};
+use crate::{archive, layers, store::Store};
 
 mod commit;
 mod tree;
@@ -73,7 +68,10 @@ impl Operand {
     fn location(&self, store: &Store) -> Result<(Scope, &Path)> {
         match self {
             Self::Host(path) => Ok((Scope::host()?, path)),
-            Self::Container(name, path) => Ok((container_scope(store, name)?, path)),
+            Self::Container(name, path) => Ok((
+                container_scope(store, &store.resolve_container(name)?.key)?,
+                path,
+            )),
             Self::Stream => unreachable!("tar streams have no filesystem location"),
         }
     }
@@ -87,7 +85,8 @@ fn container_scope(store: &Store, name: &str) -> Result<Scope> {
 
 pub fn export(store: &Store, options: Export) -> Result<()> {
     let _guard = store.lock()?;
-    let root = container_scope(store, &options.container)?.open(Path::new("/"), true)?;
+    let root = container_scope(store, &store.resolve_container(&options.container)?.key)?
+        .open(Path::new("/"), true)?;
     let output = options.output.as_deref();
     if let Some(path) = output {
         let parent = Scope::host()?.open(archive::output_parent(path), true)?;
@@ -103,8 +102,8 @@ pub fn export(store: &Store, options: Export) -> Result<()> {
 
 pub fn diff(store: &Store, name: &str) -> Result<()> {
     let _guard = store.lock()?;
-    let current = container_scope(store, name)?.open(Path::new("/"), true)?;
-    let container: Container = read_json(&store.bundle(name)?.join("container.json"))?;
+    let container = store.resolve_container(name)?;
+    let current = container_scope(store, &container.key)?.open(Path::new("/"), true)?;
     let index = store.index()?;
     let image = index
         .images

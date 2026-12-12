@@ -8,7 +8,7 @@ The *why* behind every entry in `GAP_ANALYSIS.md`: deliberate scope cut, genuine
 - **Multi-platform OCI indexes**. Local references currently point to one image config ID. Retaining a full index would require references that can represent several platform variants together.
 - **Imported runtime metadata**. Import preserves the Docker image config. Health checks, image-declared mounts, and custom stop signals require separate container lifecycle and resource handling.
 - **Detached TTY**. Bocker supports an attached terminal. Detached TTY containers need a console socket and a process to retain the pseudoterminal across client sessions.
-- **Container pruning**. Container records currently use names as identifiers and materialize full root filesystems. Reporting Docker-style IDs and writable-layer usage needs stable IDs and separate accounting for changed files.
+- **Container pruning**. The prune report still prints names. The store materializes whole filesystems, so reporting writable-layer usage requires separate accounting for changed files.
 - **Container copy**. A confined root filesystem view supports stopped containers and regular files in running containers. Live mounts need a separate namespace-aware filesystem view. Xattrs and device nodes need their own compatibility rules.
 - **Dockerfile parity**. The builder uses the bundled OCI runtime and snapshots the resulting filesystem. It implements a defined instruction subset without a BuildKit cache.
 - **Compose parity**. Compose starts isolated containers with dependency ordering, bind mounts, named volumes, and TCP publishing. Service DNS needs a project networking layer.

@@ -27,6 +27,7 @@ Use the [Docker CLI comparison](../docker-cli-parity.md) as the compatibility ba
 - [x] Add container wait with saved exit codes.
 - [x] Pause and unpause containers using the cgroup freezer.
 - [x] Prune stopped and never-started containers with age and label filters.
+- [x] Resolve stable container IDs and unique prefixes.
 - [ ] Report container IDs and writable-layer space in prune output.
 - [ ] Add rename, top, stats, attach, and remaining batch operations.
 - [x] Add container file copy and tar streams for the stored root filesystem.

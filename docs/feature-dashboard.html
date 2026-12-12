@@ -150,7 +150,7 @@ footer a{color:var(--blue)}
 </section>
 <aside>
 <section class="panel box next" id="next"><div class="kicker">Up next</div>
-<h3>Container IDs &amp; rename</h3><p>Keep a container’s identity stable when its name changes. Use IDs in prune reports.</p>
+<h3>Rename containers</h3><p>Keep runtime state, files and logs accessible after a name change.</p>
 <button class="link" id="see">View container gaps →</button></section>
 <section class="panel box"><div class="row"><h3 id="areaHeading">Checklist by area</h3><button class="link" id="allAreas">All areas</button></div><div id="areas"></div></section>
 <section class="panel box"><h3>Runtime support</h3><p class="muted" style="margin:8px 0">Linux x86-64 · Node.js 22+<br>Rootless OCI runtime included</p><code>@sugatoray-ai/bocker</code></section>
@@ -303,6 +303,12 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Containers",
+      "title": "Stable container IDs and prefix lookup",
+      "done": true,
+      "detail": "Resolve stable container IDs and unique prefixes."
+    },
+    {
+      "area": "Containers",
       "title": "Container IDs and prune size reporting",
       "done": false,
       "detail": "Report container IDs and writable-layer space in prune output."
@@ -442,6 +448,7 @@ footer a{color:var(--blue)}
       "`run` and `create` support `--pull=missing|always|never`. Missing named images are pulled by default. Full image IDs, explicit `sha256:` prefixes, and prefixes that resolve to local IDs use the local store."
     ],
     "Containers and workspaces": [
+      "Container commands accept names, full 64-character IDs and unique prefixes. `inspect` returns the full ID in `container.id`. `ps` shows its first 12 characters. Ambiguous prefixes are rejected.",
       "`create` prepares a container for later startup. `run` starts a new container in the foreground or detached. Foreground runs support stdin, TTY allocation, exit-code propagation, and automatic cleanup with `--rm`.",
       "`create` and `run` apply `--env-file` files in order, then apply explicit `-e` overrides. Bare keys read the host environment. When the host key is absent, a bare key in a file is skipped and `-e NAME` removes that variable.",
       "`create` and `run` merge image labels with repeated `--label-file` settings and explicit `-l` or `--label` values, in that order. Inspect and commit retain the result.",

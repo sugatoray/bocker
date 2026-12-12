@@ -25,6 +25,8 @@ Registry and URL import tests use loopback HTTP fixtures. Run the shell checks s
 
 `tests/packages/bocker/lifecycle.rs` uses a disposable runtime fixture for command ordering, lock behavior, environment files, labels and filtered pruning. Run pruning checks in a disposable `BOCKER_HOME`. Keep the fixture on the same filesystem as the test binary so parallel tests can hard-link it. `runtime.sh` exercises the same restart command with the bundled runtime.
 
+Run `tests/packages/bocker/identity.sh` with the binary and Alpine archive to check container IDs across lifecycle, file and runtime commands.
+
 Run `tests/packages/bocker/pause.sh` with the binary and Alpine archive on a guest with delegated cgroup v2. It checks that a periodic writer stops and resumes, then stops a paused workload.
 
 Run `tests/packages/bocker/prune.sh` in the same guest. It prunes containers selected by label before and after stopping a workload and verifies that a committed image still runs.

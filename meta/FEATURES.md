@@ -30,6 +30,8 @@ This inventory describes the implementation on `codex/add_bocker`, including add
 
 ## Containers and workspaces
 
+- Container commands accept names, full 64-character IDs and unique prefixes. `inspect` returns the full ID in `container.id`. `ps` shows its first 12 characters. Ambiguous prefixes are rejected.
+
 - `create` prepares a container for later startup. `run` starts a new container in the foreground or detached. Foreground runs support stdin, TTY allocation, exit-code propagation, and automatic cleanup with `--rm`.
 - `create` and `run` apply `--env-file` files in order, then apply explicit `-e` overrides. Bare keys read the host environment. When the host key is absent, a bare key in a file is skipped and `-e NAME` removes that variable.
 - `create` and `run` merge image labels with repeated `--label-file` settings and explicit `-l` or `--label` values, in that order. Inspect and commit retain the result.

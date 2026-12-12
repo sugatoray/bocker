@@ -22,6 +22,7 @@ use crate::{
 };
 
 mod execution;
+mod identity;
 mod prune;
 pub use prune::Prune;
 
@@ -67,6 +68,11 @@ pub struct Create {
 
 #[derive(Deserialize, Serialize)]
 pub struct Container {
+    #[serde(default)]
+    pub id: String,
+    // Stable storage and OCI runtime key, separate from the public name.
+    #[serde(skip)]
+    pub(crate) key: String,
     pub name: String,
     pub image: String,
     pub image_id: String,
@@ -430,6 +436,8 @@ impl Store {
         self.apply_image_layers(image, &root)?;
         let spec = make_spec(options, &image.config, &name, &root, workspace)?;
         let record = Container {
+            id: identity::new_id()?,
+            key: name.clone(),
             name: name.clone(),
             image: options.image.clone(),
             image_id: image.id.clone(),
@@ -477,8 +485,9 @@ impl Store {
     }
 
     pub fn inspect(&self, name: &str) -> Result<Value> {
+        let container = self.resolve_container(name)?;
+        let name = container.key.as_str();
         let bundle = self.bundle(name)?;
-        let container: Container = read_json(&bundle.join("container.json"))?;
         let config: Value = read_json(&bundle.join("config.json"))?;
         Ok(
             json!({"container": container, "state": self.state(name)?, "config": config, "ports": ports::bindings(&bundle)?}),
@@ -486,23 +495,13 @@ impl Store {
     }
 
     pub fn published_ports(&self, name: &str) -> Result<Vec<ports::Binding>> {
+        let name = self.resolve_container(name)?.key;
+        let name = name.as_str();
         ensure!(
             self.state(name)?["status"] == "running",
             "container {name} is not running"
         );
         ports::bindings(&self.bundle(name)?)
-    }
-
-    pub fn container_records(&self) -> Result<Vec<Container>> {
-        let mut records = Vec::new();
-        for entry in self.root.join("containers").read_dir()? {
-            let entry = entry?;
-            if entry.file_name().as_encoded_bytes().starts_with(b".") {
-                continue;
-            }
-            records.push(read_json(&entry.path().join("container.json"))?);
-        }
-        Ok(records)
     }
 
     pub fn project_containers(&self, project: &str) -> Result<Vec<Container>> {
@@ -513,24 +512,25 @@ impl Store {
     }
 
     pub fn ps(&self, all: bool) -> Result<()> {
-        println!("NAME\tIMAGE\tSTATUS");
-        for entry in self.root.join("containers").read_dir()? {
-            let entry = entry?;
-            let name = entry.file_name();
-            if name.as_encoded_bytes().starts_with(b".") {
-                continue;
-            }
-            let container: Container = read_json(&entry.path().join("container.json"))?;
-            let state = self.state(&container.name)?;
+        println!("CONTAINER ID\tNAME\tIMAGE\tSTATUS");
+        for container in self.container_records()? {
+            let state = self.state(&container.key)?;
             let status = state["status"].as_str().context("missing runtime status")?;
             if all || matches!(status, "running" | "paused") {
-                println!("{}\t{}\t{status}", container.name, container.image);
+                println!(
+                    "{}\t{}\t{}\t{status}",
+                    &container.id[..12],
+                    container.name,
+                    container.image
+                );
             }
         }
         Ok(())
     }
 
     pub fn start(&self, name: &str, detach: bool, interactive: bool) -> Result<ExitStatus> {
+        let name = self.resolve_container(name)?.key;
+        let name = name.as_str();
         let bundle = self.bundle(name)?;
         ensure!(bundle.is_dir(), "container {name} does not exist");
         let lock = open_operation_lock(&bundle)?;
@@ -580,6 +580,8 @@ impl Store {
 
     pub fn set_paused(&self, name: &str, pause: bool) -> Result<()> {
         let _guard = self.lock()?;
+        let record = self.resolve_container(name)?;
+        let name = record.key.as_str();
         ensure!(
             self.bundle(name)?.is_dir(),
             "container {name} does not exist"
@@ -604,10 +606,14 @@ impl Store {
     }
 
     pub fn stop(&self, name: &str, grace: Duration) -> Result<()> {
+        let name = self.resolve_container(name)?.key;
+        let name = name.as_str();
         self.stop_with_signal(name, "TERM", Some(grace))
     }
 
     pub fn restart(&self, name: &str, signal: &str, grace: Option<Duration>) -> Result<()> {
+        let name = self.resolve_container(name)?.key;
+        let name = name.as_str();
         let bundle = self.bundle(name)?;
         ensure!(bundle.is_dir(), "container {name} does not exist");
         let lock = open_operation_lock(&bundle)?;
@@ -665,7 +671,7 @@ impl Store {
             "container {name} does not exist"
         );
         match self.state(name)?["status"].as_str() {
-            Some("paused") => self.set_paused(name, false)?,
+            Some("paused") => self.freeze(name, false)?,
             Some("running") => (),
             _ => return Ok(()),
         }
@@ -693,6 +699,8 @@ impl Store {
     }
 
     pub fn kill(&self, name: &str, signal: &str) -> Result<()> {
+        let name = self.resolve_container(name)?.key;
+        let name = name.as_str();
         ensure!(
             self.bundle(name)?.is_dir(),
             "container {name} does not exist"
@@ -735,6 +743,8 @@ impl Store {
         interactive: bool,
         tty: bool,
     ) -> Result<ExitStatus> {
+        let name = self.resolve_container(name)?.key;
+        let name = name.as_str();
         let bundle = self.bundle(name)?;
         ensure!(
             self.state(name)?["status"] == "running",
@@ -758,6 +768,8 @@ impl Store {
     }
 
     pub fn logs(&self, name: &str, follow: bool) -> Result<()> {
+        let name = self.resolve_container(name)?.key;
+        let name = name.as_str();
         let log = self.bundle(name)?.join("output.log");
         let mut file = File::open(log).context("only detached containers have stored output")?;
         let mut output = io::stdout().lock();
@@ -795,7 +807,7 @@ impl Store {
 
     pub fn remove(&self, name: &str) -> Result<()> {
         let _store_lock = self.lock()?;
-        self.remove_locked(name)
+        self.remove_locked(&self.resolve_container(name)?.key)
     }
 
     fn remove_locked(&self, name: &str) -> Result<()> {

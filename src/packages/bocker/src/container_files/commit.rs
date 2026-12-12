@@ -68,11 +68,12 @@ pub fn commit(store: &Store, options: Commit) -> Result<String> {
         .as_deref()
         .map(reference::parse_tag)
         .transpose()?;
-    let name = &options.container;
     let guard = store.lock()?;
+    let container = store.resolve_container(&options.container)?;
+    let name = container.key.as_str();
     let current = container_scope(store, name)?;
     let bundle = store.bundle(name)?;
-    let container: Container = read_json(&bundle.join("container.json"))?;
+
     let spec: Value = read_json(&bundle.join("config.json"))?;
     let index = store.index()?;
     let base = index

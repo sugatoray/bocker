@@ -595,3 +595,54 @@ fn container_prune_requires_confirmation_and_valid_filters_before_removing_anyth
     assert!(output.lines().any(|line| line == "box"));
     assert!(!f.home().join("containers/box").exists());
 }
+
+fn identity(f: &Fixture, name: &str) -> String {
+    let info: serde_json::Value = serde_json::from_str(&f.ok(&["inspect", name])).unwrap();
+    let id = info["container"]["id"]
+        .as_str()
+        .expect("persistent container ID");
+    assert_eq!(id.len(), 64);
+    assert!(id.bytes().all(|b| b.is_ascii_hexdigit()));
+    id.to_owned()
+}
+
+#[test]
+fn identity_supports_full_and_short_ids_across_operations() {
+    let f = Fixture::new();
+    f.create("box", false);
+    let id = identity(&f, "box");
+    let short = &id[..12];
+    assert_eq!(identity(&f, short), id);
+    f.ok(&["start", &id]);
+    assert!(f.ok(&["ps"]).contains(short));
+    f.ok(&["pause", short]);
+    f.ok(&["unpause", &id]);
+    f.ok(&["commit", short, "backup"]);
+    f.ok(&["kill", short]);
+    f.ok(&["wait", &id]);
+    f.ok(&["rm", short]);
+    assert!(!f.run(&["inspect", "box"]).status.success());
+    f.create("box", false);
+    assert_ne!(identity(&f, "box"), id);
+}
+
+#[test]
+fn identity_is_stable_for_legacy_records_and_rejects_ambiguous_prefixes() {
+    let f = Fixture::new();
+    f.create("legacy", false);
+    let file = f.home().join("containers/legacy/container.json");
+    let mut data: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    data.as_object_mut().unwrap().remove("id");
+    fs::write(&file, serde_json::to_vec(&data).unwrap()).unwrap();
+    let id = identity(&f, "legacy");
+    assert_eq!(identity(&f, &id), id);
+    f.create("second", false);
+    let second = f.home().join("containers/second/container.json");
+    let mut data: serde_json::Value = serde_json::from_slice(&fs::read(&second).unwrap()).unwrap();
+    data["id"] = serde_json::json!(format!("{}{}", &id[..12], "a".repeat(52)));
+    fs::write(second, serde_json::to_vec(&data).unwrap()).unwrap();
+    let result = f.run(&["rm", &id[..12]]);
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("ambiguous"));
+    assert_eq!(identity(&f, &id), id);
+}

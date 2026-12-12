@@ -159,6 +159,8 @@ impl Store {
     }
 
     pub fn wait_exit(&self, name: &str) -> Result<i32> {
+        let record = self.resolve_container(name)?;
+        let name = record.key.as_str();
         let bundle = self.bundle(name)?;
         let mut execution = None;
         let mut stopped_at = None;
@@ -218,7 +220,7 @@ impl Store {
                 return Ok(status);
             }
             if began.elapsed() >= START_TIMEOUT {
-                let _ = self.stop(name, Duration::from_secs(1));
+                let _ = self.stop_with_signal(name, "TERM", Some(Duration::from_secs(1)));
                 let _ = monitor.kill();
                 let _ = monitor.wait();
                 bail!("container {name} did not start");
@@ -262,7 +264,7 @@ impl Store {
         if let Some(relay) = relay
             && let Err(error) = relay.activate(pid)
         {
-            let _ = self.stop(name, Duration::from_secs(1));
+            let _ = self.stop_with_signal(name, "TERM", Some(Duration::from_secs(1)));
             let _ = process.wait();
             return Err(error);
         }

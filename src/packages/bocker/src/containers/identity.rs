@@ -1,0 +1,63 @@
+use super::{Container, Store, validate_name};
+use anyhow::{Context, Result, anyhow, ensure};
+use sha2::{Digest, Sha256};
+use std::fs;
+
+pub(super) fn new_id() -> Result<String> {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).map_err(|e| anyhow!("generate container id: {e}"))?;
+    Ok(format!("{:x}", Sha256::digest(bytes)))
+}
+
+impl Store {
+    pub fn container_records(&self) -> Result<Vec<Container>> {
+        let mut records = Vec::new();
+        for entry in self.root.join("containers").read_dir()? {
+            let entry = entry?;
+            let key = entry
+                .file_name()
+                .into_string()
+                .map_err(|_| anyhow!("invalid bundle key"))?;
+            if key.starts_with('.') {
+                continue;
+            }
+            validate_name(&key)?;
+            let bytes = fs::read(entry.path().join("container.json"))?;
+            let mut record: Container = serde_json::from_slice(&bytes)?;
+            // Older records have no ID. Derive it without modifying the store
+            // on reads. A subsequent metadata write persists this same ID.
+            if record.id.is_empty() {
+                record.id = format!("{:x}", Sha256::digest(&bytes));
+            }
+            ensure!(
+                record.id.len() == 64 && record.id.bytes().all(|b| b.is_ascii_hexdigit()),
+                "invalid container ID for {key}"
+            );
+            record.key = key;
+            records.push(record);
+        }
+        Ok(records)
+    }
+
+    pub(crate) fn resolve_container(&self, reference: &str) -> Result<Container> {
+        let reference = reference.strip_prefix('/').unwrap_or(reference);
+        validate_name(reference)?;
+        let mut records = self.container_records()?;
+        if let Some(i) = records
+            .iter()
+            .position(|r| r.id == reference)
+            .or_else(|| records.iter().position(|r| r.name == reference))
+        {
+            return Ok(records.swap_remove(i));
+        }
+        let mut matches = records.into_iter().filter(|r| r.id.starts_with(reference));
+        let record = matches
+            .next()
+            .with_context(|| format!("container {reference} does not exist"))?;
+        ensure!(
+            matches.next().is_none(),
+            "ambiguous container ID {reference}"
+        );
+        Ok(record)
+    }
+}

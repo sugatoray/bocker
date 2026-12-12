@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added stable container IDs, short ID lookup and the container ID column in `ps`.
+
 - Added an offline HTML feature dashboard with checklist filters, inventory search and CSV export.
 
 - Added `container prune` with confirmation, age and label filters, and an estimate of reclaimed storage.
