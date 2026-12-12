@@ -64,4 +64,5 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- The package manifest now declares Rust 1.98.1 as its minimum supported version, matching its locked dependencies. Older compilers fail with a clear version error.
 - Local image commands, builds, and container creation now resolve Docker Hub aliases and unique short image IDs.

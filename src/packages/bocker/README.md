@@ -298,7 +298,7 @@ This release supports a subset of Dockerfile and Compose syntax. BuildKit cachin
 
 ## Build and test
 
-A packager needs stable Rust with the `x86_64-unknown-linux-musl` target, a musl C compiler, and the shell tools used by the release script. The release script checks upstream source and library digests. See [native dependencies](THIRD_PARTY.md).
+A packager needs Rust 1.98.1 or newer with the `x86_64-unknown-linux-musl` target, a musl C compiler, and the shell tools used by the release script. The release script checks upstream source and library digests. See [native dependencies](THIRD_PARTY.md).
 
 Run these commands from `src/packages/bocker/` inside `expt_create_bocker`.
 

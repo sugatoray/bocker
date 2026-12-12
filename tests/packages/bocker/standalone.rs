@@ -1503,3 +1503,48 @@ fn image_prune_filters_by_age_and_labels_and_accepts_an_explicit_yes() {
     assert!(ok(&home, &["image", "inspect", &ids[1]]).contains(&ids[1]));
     assert!(ok(&home, &["image", "inspect", &ids[2]]).contains(&ids[2]));
 }
+
+fn parse_rust_version(value: &str) -> (u64, u64, u64) {
+    let mut parts = value.split('.').map(|part| part.parse::<u64>().unwrap());
+    (
+        parts.next().unwrap(),
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+    )
+}
+
+#[test]
+fn manifest_declares_the_minimum_rust_version_of_locked_dependencies() {
+    let platform = format!("{}-unknown-linux-gnu", std::env::consts::ARCH);
+    let output = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
+        .args(["metadata", "--locked", "--offline", "--format-version", "1"])
+        .args(["--filter-platform", &platform, "--manifest-path"])
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"))
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let metadata: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let packages = metadata["packages"].as_array().unwrap();
+    let declared = packages
+        .iter()
+        .find(|package| package["name"] == "bocker")
+        .and_then(|package| package["rust_version"].as_str())
+        .expect("Cargo.toml must declare package.rust-version");
+    let (required, dependency) = packages
+        .iter()
+        .filter(|package| package["name"] != "bocker")
+        .filter_map(|package| {
+            let version = package["rust_version"].as_str()?;
+            Some((parse_rust_version(version), package["name"].as_str()?))
+        })
+        .max()
+        .unwrap();
+    assert!(
+        parse_rust_version(declared) >= required,
+        "rust-version {declared} is older than {dependency}'s {required:?}"
+    );
+}
