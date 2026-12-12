@@ -8,7 +8,6 @@ Concrete list of what is NOT implemented yet, or is a known partial/simplified i
 - OCI archive loading selects one platform. Keeping and re-exporting a whole multi-platform index under one reference remains open.
 - Imported health checks, volumes, and stop signals are stored as metadata. Automatic health checks, image-declared mounts, and custom stop signals remain open.
 - Detached start and restart are unavailable for TTY containers.
-- Container pruning reports names and allocated bundle space. Docker reports IDs and writable-layer space.
 - Container copy uses the stored root filesystem. Live mounts and extended archive metadata need additional support.
 - Dockerfile builds support a subset of instructions. BuildKit caching is unavailable.
 - Compose supports a subset of service configuration. Service DNS is unavailable.

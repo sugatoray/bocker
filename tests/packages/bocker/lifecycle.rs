@@ -546,6 +546,7 @@ fn container_prune_filters_stopped_and_created_containers_and_protects_live_ones
     }
     f.ok(&["pause", "paused"]);
     f.ok(&["stop", "stopped"]);
+    let removed = ["stopped", "unused"].map(|name| identity(&f, name));
     let output = f.ok(&[
         "container",
         "prune",
@@ -556,8 +557,8 @@ fn container_prune_filters_stopped_and_created_containers_and_protects_live_ones
         "label!=role=protected",
     ]);
     assert!(output.contains("Deleted Containers:") && output.contains("Total reclaimed space:"));
-    for name in ["stopped", "unused"] {
-        assert!(output.lines().any(|line| line == name));
+    for (name, id) in ["stopped", "unused"].into_iter().zip(removed) {
+        assert!(output.lines().any(|line| line == id));
         assert!(!f.home().join("containers").join(name).exists());
     }
     for name in ["running", "paused", "protected", "other"] {
@@ -572,6 +573,7 @@ fn container_prune_requires_confirmation_and_valid_filters_before_removing_anyth
     let f = Fixture::new();
     f.create("box", false);
     let prompt = f.ok(&["container", "prune"]);
+    let id = identity(&f, "box");
     assert!(prompt.contains("[y/N]"));
     assert!(
         !f.run(&["container", "prune", "-f", "--filter", "until=nope"])
@@ -592,7 +594,7 @@ fn container_prune_requires_confirmation_and_valid_filters_before_removing_anyth
         "--filter",
         "until=2100-01-01",
     ]);
-    assert!(output.lines().any(|line| line == "box"));
+    assert!(output.lines().any(|line| line == id));
     assert!(!f.home().join("containers/box").exists());
 }
 
@@ -728,4 +730,38 @@ fn rename_during_auto_remove_does_not_delete_the_replacement() {
     assert!(child.wait().unwrap().success());
     assert_eq!(identity(&f, "attached"), replacement);
     assert!(!f.run(&["inspect", "moved"]).status.success());
+}
+
+#[test]
+fn container_prune_reports_writable_bytes_once_and_full_ids() {
+    let f = Fixture::new();
+    f.create("source", false);
+    let id = identity(&f, "source");
+    let root = f.home().join("containers/source/rootfs");
+    fs::write(root.join("changed"), b"abcde").unwrap();
+    fs::hard_link(root.join("changed"), root.join("hard")).unwrap();
+    fs::remove_file(root.join("payload")).unwrap();
+    f.ok(&["rename", "source", "renamed"]);
+    assert_eq!(
+        f.ok(&["container", "prune", "-f"]),
+        format!("Deleted Containers:\n{id}\n\nTotal reclaimed space: 5B\n")
+    );
+    f.create("unchanged", false);
+    assert!(
+        f.ok(&["container", "prune", "-f"])
+            .ends_with("Total reclaimed space: 0B\n")
+    );
+}
+
+#[test]
+fn container_prune_handles_a_missing_base_without_inventing_a_size() {
+    let f = Fixture::new();
+    f.create("legacy", false);
+    fs::write(f.home().join("images.json"), br#"{"tags":{},"images":{}}"#).unwrap();
+    let output = f.ok(&["container", "prune", "-f"]);
+    assert!(
+        output.contains("Total reclaimed space: unknown"),
+        "{output}"
+    );
+    assert!(!f.home().join("containers/legacy").exists());
 }

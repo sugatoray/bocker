@@ -44,7 +44,7 @@ Container commands accept names, full 64-character IDs and unique prefixes. `ins
 
 `pause` and `unpause` freeze and resume processes in one or more containers with the runtime cgroup freezer. Paused containers remain visible in `ps` and resume before stopping.
 
-`container prune` removes stopped and never-started containers, preserves running and paused workloads, and reports removed names and estimated disk space. It accepts `--force` and repeated `--filter` arguments for `until`, `label` and `label!=`.
+`container prune` removes stopped and never-started containers, preserves running and paused workloads, and reports full container IDs and writable file bytes. Added or changed regular files count once per inode. Missing base images make the total unknown. It accepts `--force` and repeated `--filter` arguments for `until`, `label` and `label!=`.
 
 `wait` blocks until the selected containers exit and prints their exit codes. It works for attached and detached starts and can report codes after the workload has exited.
 

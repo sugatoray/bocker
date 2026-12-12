@@ -6,6 +6,7 @@ archive=$2
 work=$(mktemp -d)
 export BOCKER_HOME="$work/store"
 run() { PATH=/no-external-engine "$binary" "$@"; }
+container_id() { run inspect "$1" | sed -n 's/.*"id": "\([a-f0-9]\{64\}\)".*/\1/p'; }
 cleanup() {
     run kill "${id:-original}" >/dev/null 2>&1 || true
     run rm "${id:-original}" >/dev/null 2>&1 || true
@@ -22,7 +23,8 @@ run ps | grep -F "$short" | grep -F original
 run exec "$id" sh -c 'echo persistent >/data'
 run container rename "$short" renamed
 run create --name original alpine:3.22 true
-run container prune --force | grep -Fx original
+replacement=$(container_id original)
+run container prune --force | grep -Fx "$replacement"
 run exec renamed sh -c 'test "$(cat /data)" = persistent'
 run ps | grep -F "$short" | grep -F renamed
 run cp "$short:/data" "$work/content"

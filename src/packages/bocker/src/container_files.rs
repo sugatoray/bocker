@@ -103,16 +103,37 @@ pub fn export(store: &Store, options: Export) -> Result<()> {
 pub fn diff(store: &Store, name: &str) -> Result<()> {
     let _guard = store.lock()?;
     let container = store.resolve_container(name)?;
-    let current = container_scope(store, &container.key)?.open(Path::new("/"), true)?;
+    let name = &container.name;
     let index = store.index()?;
     let image = index
         .images
         .get(&container.image_id)
         .with_context(|| format!("base image {} for {name} is missing", container.image_id))?;
+    compare_base(store, &container, image, |before, scope| {
+        let current = scope.open(Path::new("/"), true)?;
+        tree::diff::write(before, &current, io::stdout().lock())
+    })
+}
+
+pub(crate) fn writable_size(
+    store: &Store,
+    container: &crate::containers::Container,
+    image: &crate::store::Image,
+) -> Result<u64> {
+    compare_base(store, container, image, tree::diff::writable_size)
+}
+
+fn compare_base<T>(
+    store: &Store,
+    container: &crate::containers::Container,
+    image: &crate::store::Image,
+    compare: impl FnOnce(&Entry, &Scope) -> Result<T>,
+) -> Result<T> {
+    let current = container_scope(store, &container.key)?;
     let baseline = tempfile::tempdir_in(&store.root)?;
     store.apply_image_layers(image, baseline.path())?;
     let before = Scope::container(baseline.path())?.open(Path::new("/"), true)?;
-    tree::diff::write(&before, &current, io::stdout().lock())
+    compare(&before, &current)
 }
 
 pub fn copy(store: &Store, options: Copy) -> Result<()> {

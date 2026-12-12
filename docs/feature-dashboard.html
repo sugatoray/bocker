@@ -150,7 +150,7 @@ footer a{color:var(--blue)}
 </section>
 <aside>
 <section class="panel box next" id="next"><div class="kicker">Up next</div>
-<h3>Prune reporting</h3><p>Show full container IDs and count only writable-layer data.</p>
+<h3>Process inspection</h3><p>List the running processes in a container with top.</p>
 <button class="link" id="see">View container gaps →</button></section>
 <section class="panel box"><div class="row"><h3 id="areaHeading">Checklist by area</h3><button class="link" id="allAreas">All areas</button></div><div id="areas"></div></section>
 <section class="panel box"><h3>Runtime support</h3><p class="muted" style="margin:8px 0">Linux x86-64 · Node.js 22+<br>Rootless OCI runtime included</p><code>@sugatoray-ai/bocker</code></section>
@@ -310,7 +310,7 @@ footer a{color:var(--blue)}
     {
       "area": "Containers",
       "title": "Container IDs and prune size reporting",
-      "done": false,
+      "done": true,
       "detail": "Report container IDs and writable-layer space in prune output."
     },
     {
@@ -463,7 +463,7 @@ footer a{color:var(--blue)}
       "`restart` starts or restarts existing non-TTY containers in place. It accepts multiple names, a configurable stop signal, and a timeout with `-1` for an indefinite wait.",
       "`kill` sends SIGKILL or a custom signal to one or more running containers. It reports errors for unavailable targets and continues with the remaining targets.",
       "`pause` and `unpause` freeze and resume processes in one or more containers with the runtime cgroup freezer. Paused containers remain visible in `ps` and resume before stopping.",
-      "`container prune` removes stopped and never-started containers, preserves running and paused workloads, and reports removed names and estimated disk space. It accepts `--force` and repeated `--filter` arguments for `until`, `label` and `label!=`. Age filters skip older records without creation timestamps.",
+      "`container prune` removes stopped and never-started containers, preserves running and paused workloads, and reports full container IDs and writable file bytes. Added or changed regular files count once per inode. Missing base images make the total unknown. It accepts `--force` and repeated `--filter` arguments for `until`, `label` and `label!=`. Age filters skip older records without creation timestamps.",
       "`wait` prints one saved exit code per named container, for attached and detached starts. It reports unavailable exit codes for stopped runs made before exit status was recorded.",
       "`cp` and `container cp` copy files and directories between the host and a container's stored root filesystem. They support stdin and stdout tar streams, symlinks, hard links, and ownership preservation within the rootless mapping.",
       "`export` and `container export` archive the stored root filesystem to stdout or atomically through `--output`. The archive includes writable changes and excludes external mounts.",
@@ -495,7 +495,6 @@ footer a{color:var(--blue)}
     "OCI archive loading selects one platform. Keeping and re-exporting a whole multi-platform index under one reference remains open.",
     "Imported health checks, volumes, and stop signals are stored as metadata. Automatic health checks, image-declared mounts, and custom stop signals remain open.",
     "Detached start and restart are unavailable for TTY containers.",
-    "Container pruning reports names and allocated bundle space. Docker reports IDs and writable-layer space.",
     "Container copy uses the stored root filesystem. Live mounts and extended archive metadata need additional support.",
     "Dockerfile builds support a subset of instructions. BuildKit caching is unavailable.",
     "Compose supports a subset of service configuration. Service DNS is unavailable.",

@@ -31,6 +31,8 @@ Run `tests/packages/bocker/pause.sh` with the binary and Alpine archive on a gue
 
 Run `tests/packages/bocker/prune.sh` in the same guest. It prunes containers selected by label before and after stopping a workload and verifies that a committed image still runs.
 
+Run `tests/packages/bocker/prune_size.sh` to compare full IDs and a five-byte hard-linked file with Docker prune output.
+
 `tests/packages/bocker/container_files.rs` checks Docker-style copy paths, symlinks, hard links, tar streams, export, and filesystem changes against the original image without starting an engine.
 
 Run `tests/packages/bocker/snapshot.sh` with the absolute Bocker binary and an Alpine archive in the Linux guest. It checks diff output and runs images committed from live and stopped containers. Set `BOCKER_TEST_FREEZER=1` in a guest with delegated cgroup v2 to verify default pause and resume. For interoperability, load a committed image in Docker and check additions, deletions, and environment overrides.

@@ -24,6 +24,24 @@ pub fn write(before: &Entry, after: &Entry, mut output: impl Write) -> Result<()
     Ok(())
 }
 
+pub fn writable_size(before: &Entry, current: &super::Scope) -> Result<u64> {
+    let mut changes = Vec::new();
+    let after = current.open(Path::new("/"), true)?;
+    compare_children(before, &after, Path::new("/"), &mut changes)?;
+    let mut seen = BTreeSet::new();
+    let mut bytes = 0u64;
+    for (kind, path) in changes {
+        if kind == b'D' {
+            continue;
+        }
+        let entry = current.open(&path, false)?;
+        if entry.metadata.is_file() && seen.insert(entry.inode()) {
+            bytes = bytes.saturating_add(entry.metadata.len());
+        }
+    }
+    Ok(bytes)
+}
+
 fn compare_children(
     before: &Entry,
     after: &Entry,

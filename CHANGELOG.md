@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Updated `container prune` to report full IDs and writable file sizes, counting hard links once.
+
 - Added `rename` and `container rename` for running and stopped containers, with immediate reuse of the previous name.
 
 - Added stable container IDs, short ID lookup and the container ID column in `ps`.

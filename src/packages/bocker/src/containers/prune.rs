@@ -1,13 +1,7 @@
 use crate::{image::size_text, image_prune::Filters, store::Store};
 use anyhow::Result;
 use clap::Args;
-use std::{
-    collections::HashSet,
-    fs,
-    io::{self, Write},
-    os::unix::fs::MetadataExt,
-    path::Path,
-};
+use std::io::{self, Write};
 
 #[derive(Args)]
 pub struct Prune {
@@ -36,23 +30,29 @@ impl Store {
         let guard = self.lock()?;
         let mut records = self.container_records()?;
         records.sort_by(|a, b| a.name.cmp(&b.name));
-        let mut reclaimed = 0u64;
+        let mut reclaimed = Some(0u64);
+        let index = self.index()?;
         let mut deleted = Vec::new();
         for record in records {
             if !filters.matches_container(&record) {
                 continue;
             }
             let name = &record.key;
-            let bundle = self.bundle(name)?;
             if self.root.join("runtime").join(name).exists()
                 && self.state(name)?["status"] != "stopped"
             {
                 continue;
             }
-            let size = allocated(&bundle, &mut HashSet::new())?;
+            let size = index
+                .images
+                .get(&record.image_id)
+                .map(|image| crate::container_files::writable_size(self, &record, image))
+                .transpose()?;
             self.remove_locked(name)?;
-            reclaimed = reclaimed.saturating_add(size);
-            deleted.push(record.name);
+            reclaimed = reclaimed
+                .zip(size)
+                .map(|(total, n)| total.saturating_add(n));
+            deleted.push(record.id);
         }
         drop(guard);
         if !deleted.is_empty() {
@@ -62,22 +62,13 @@ impl Store {
             }
             writeln!(out)?;
         }
-        writeln!(out, "Total reclaimed space: {}", size_text(reclaimed, true))?;
+        writeln!(
+            out,
+            "Total reclaimed space: {}",
+            reclaimed
+                .map(|n| size_text(n, true))
+                .unwrap_or_else(|| "unknown".into())
+        )?;
         Ok(())
     }
-}
-
-// Count allocated blocks once per inode. Never traverse symlinks in a container.
-fn allocated(path: &Path, seen: &mut HashSet<(u64, u64)>) -> Result<u64> {
-    let meta = fs::symlink_metadata(path)?;
-    if meta.nlink() > 1 && !seen.insert((meta.dev(), meta.ino())) {
-        return Ok(0);
-    }
-    let mut total = meta.blocks().saturating_mul(512);
-    if meta.is_dir() {
-        for entry in path.read_dir()? {
-            total = total.saturating_add(allocated(&entry?.path(), seen)?);
-        }
-    }
-    Ok(total)
 }
