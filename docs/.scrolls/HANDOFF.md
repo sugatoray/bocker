@@ -2,14 +2,14 @@
 
 ## Current state
 
-`cp` and `container cp` copy files and directories between the host and a container's stored root filesystem. They support symlinks, hard links, and tar on stdin or stdout. Copies use a confined Linux filesystem view. Live mounts and extended archive metadata are tracked separately. [Package instructions](../../src/packages/bocker/README.md#work-with-containers)
+`cp` transfers files, directories, and tar streams between the host and the stored container filesystem. `export` archives that filesystem to stdout or a file, including writable changes and excluding external mounts. See the [package instructions](../../src/packages/bocker/README.md#work-with-containers).
 
 ## Verification
 
-- The new command and hard-link behavior failed in Red. Four container file tests pass after implementation.
-- A Linux guest with the bundled runtime verified copying files and tar streams to a running container, copying back through a container-relative absolute symlink, and copying from a stopped container.
-- A disposable Docker container confirmed directory, symlink, and hard-link semantics used by the regression cases.
+- Both features failed their CLI tests before implementation. All 67 Rust tests pass.
+- Linux guest tests copied to and from running and stopped containers. A separate guest exported a running container with a bind mount, checked that host mount contents were absent, imported the archive, and ran an assertion from the recovered image.
+- A disposable Docker container confirmed directory, symlink, and hard-link semantics for copy.
 
 ## Open work
 
-Continue the Docker parity goal with filesystem export. See the [checklist](PLAN.md).
+Continue the Docker parity goal with filesystem diff and commit. See the [checklist](PLAN.md).

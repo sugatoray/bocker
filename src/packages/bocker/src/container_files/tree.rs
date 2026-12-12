@@ -5,7 +5,7 @@ use std::{
     io::{self, Write},
     os::{
         fd::AsRawFd,
-        unix::fs::{MetadataExt, PermissionsExt},
+        unix::fs::{FileTypeExt, MetadataExt, PermissionsExt},
     },
     path::{Path, PathBuf},
 };
@@ -302,12 +302,32 @@ pub fn append(source: &Entry, path: &Path, archive: &mut tar::Builder<impl Write
     archive_entry(source, path, archive, &mut HashMap::new())
 }
 
+pub fn append_contents(source: &Entry, archive: &mut tar::Builder<impl Write>) -> Result<()> {
+    archive_children(source, Path::new(""), archive, &mut HashMap::new())
+}
+
+fn archive_children(
+    source: &Entry,
+    path: &Path,
+    archive: &mut tar::Builder<impl Write>,
+    links: &mut HashMap<Inode, PathBuf>,
+) -> Result<()> {
+    for name in source.children()? {
+        let child = source.child(&name)?.context("archive source disappeared")?;
+        archive_entry(&child, &path.join(name), archive, links)?;
+    }
+    Ok(())
+}
+
 fn archive_entry(
     source: &Entry,
     path: &Path,
     archive: &mut tar::Builder<impl Write>,
     links: &mut HashMap<Inode, PathBuf>,
 ) -> Result<()> {
+    if source.metadata.file_type().is_socket() {
+        return Ok(());
+    }
     let mut header = tar::Header::new_gnu();
     header.set_metadata(&source.metadata);
     header.set_mode(source.metadata.mode() & 0o7777);
@@ -326,10 +346,7 @@ fn archive_entry(
 
     if source.is_dir() {
         archive.append_data(&mut header, path, io::empty())?;
-        for name in source.children()? {
-            let child = source.child(&name)?.context("archive source disappeared")?;
-            archive_entry(&child, &path.join(name), archive, links)?;
-        }
+        archive_children(source, path, archive, links)?;
     } else if source.is_symlink() {
         archive.append_link(&mut header, path, source.link_target()?)?;
     } else {

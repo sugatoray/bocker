@@ -8,7 +8,7 @@ use std::{
 use anyhow::{Context, Result, ensure};
 use clap::Args;
 
-use crate::{layers, store::Store};
+use crate::{archive, layers, store::Store};
 
 mod tree;
 use tree::{Entry, Scope};
@@ -26,6 +26,14 @@ pub struct Copy {
     _quiet: bool,
     source: OsString,
     destination: OsString,
+}
+
+#[derive(Args)]
+pub struct Export {
+    /// Write to a file instead of stdout
+    #[arg(short, long)]
+    output: Option<PathBuf>,
+    container: String,
 }
 
 enum Operand {
@@ -58,14 +66,32 @@ impl Operand {
     fn location(&self, store: &Store) -> Result<(Scope, &Path)> {
         match self {
             Self::Host(path) => Ok((Scope::host()?, path)),
-            Self::Container(name, path) => {
-                let bundle = store.bundle(name)?;
-                ensure!(bundle.is_dir(), "container {name} does not exist");
-                Ok((Scope::container(&bundle.join("rootfs"))?, path))
-            }
+            Self::Container(name, path) => Ok((container_scope(store, name)?, path)),
             Self::Stream => unreachable!("tar streams have no filesystem location"),
         }
     }
+}
+
+fn container_scope(store: &Store, name: &str) -> Result<Scope> {
+    let bundle = store.bundle(name)?;
+    ensure!(bundle.is_dir(), "container {name} does not exist");
+    Scope::container(&bundle.join("rootfs"))
+}
+
+pub fn export(store: &Store, options: Export) -> Result<()> {
+    let _guard = store.lock()?;
+    let root = container_scope(store, &options.container)?.open(Path::new("/"), true)?;
+    let output = options.output.as_deref();
+    if let Some(path) = output {
+        let parent = Scope::host()?.open(archive::output_parent(path), true)?;
+        tree::check_overlap(&root, &parent)?;
+    }
+    archive::write_output(output, |output| {
+        let mut archive = tar::Builder::new(output);
+        tree::append_contents(&root, &mut archive)?;
+        archive.finish()?;
+        Ok(())
+    })
 }
 
 pub fn copy(store: &Store, options: Copy) -> Result<()> {

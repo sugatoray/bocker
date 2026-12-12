@@ -28,6 +28,7 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - Added `kill` with default SIGKILL, custom named or numeric signals, and batch targets.
 - Added `wait` for attached or detached container exit codes, including workloads that have already exited.
 - Added `cp` and `container cp` for files, folders, and tar streams between the host and a container's stored root filesystem.
+- Added `export` and `container export` to archive a container's current filesystem to stdout or a file.
 
 ### Changed
 

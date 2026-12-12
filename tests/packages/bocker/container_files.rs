@@ -261,3 +261,74 @@ fn cp_preserves_hard_links_in_filesystem_and_tar_transfers() {
     let alias = fs::metadata(rootfs.join("in/second")).unwrap();
     assert_eq!(regular.ino(), alias.ino());
 }
+
+#[test]
+fn export_archives_the_current_container_filesystem_to_stdout_or_a_file() {
+    use std::{collections::BTreeMap, os::unix::net::UnixListener};
+
+    let fixture = Fixture::new();
+    fs::write(fixture.path("new-payload"), b"modified container").unwrap();
+    fixture.ok(&["cp", "new-payload", "box:/payload"]);
+    let rootfs = fixture.path("store/containers/box/rootfs");
+    fs::create_dir(rootfs.join("config")).unwrap();
+    fs::write(rootfs.join("config/item"), b"config bytes").unwrap();
+    symlink("payload", rootfs.join("link")).unwrap();
+    let _socket = UnixListener::bind(rootfs.join("service.sock")).unwrap();
+
+    let stdout = fixture.ok(&["export", "box"]);
+    let file = fixture.ok(&["container", "export", "-o", "rootfs.tar", "box"]);
+    assert!(file.is_empty());
+    assert_eq!(stdout, fs::read(fixture.path("rootfs.tar")).unwrap());
+
+    let mut reader = tar::Archive::new(Cursor::new(&stdout));
+    let mut files = BTreeMap::new();
+    for item in reader.entries().unwrap() {
+        let mut item = item.unwrap();
+        let path = item.path().unwrap().into_owned();
+        if item.header().entry_type().is_file() {
+            let mut data = Vec::new();
+            item.read_to_end(&mut data).unwrap();
+            files.insert(path, data);
+        } else if path == Path::new("link") {
+            assert_eq!(item.link_name().unwrap().unwrap(), Path::new("payload"));
+        }
+    }
+    assert_eq!(files.len(), 2);
+    assert_eq!(files[Path::new("payload")], b"modified container");
+    assert_eq!(files[Path::new("config/item")], b"config bytes");
+
+    let imported = fixture.stdin(&["import", "-", "recovered"], &stdout);
+    assert!(
+        imported.status.success(),
+        "{}",
+        String::from_utf8_lossy(&imported.stderr)
+    );
+    fixture.ok(&["create", "--name", "recovered", "recovered", "/payload"]);
+    assert_eq!(
+        fs::read(fixture.path("store/containers/recovered/rootfs/payload")).unwrap(),
+        b"modified container"
+    );
+}
+
+#[test]
+fn export_preserves_an_existing_output_on_failure_and_rejects_self_export() {
+    let fixture = Fixture::new();
+    fs::write(fixture.path("output.tar"), b"keep").unwrap();
+    let out = fixture.run(&["export", "--output", "output.tar", "missing"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("container missing does not exist"));
+    assert_eq!(fs::read(fixture.path("output.tar")).unwrap(), b"keep");
+    let out = fixture.run(&[
+        "export",
+        "--output",
+        "store/containers/box/rootfs/output.tar",
+        "box",
+    ]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("cannot copy a directory into itself"));
+    assert!(
+        !fixture
+            .path("store/containers/box/rootfs/output.tar")
+            .exists()
+    );
+}

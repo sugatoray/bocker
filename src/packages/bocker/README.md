@@ -88,6 +88,8 @@ bocker cp - app:/tmp < config.tar
 
 `cp` copies from the stored root filesystem of a running or stopped container. A source ending in `/.` copies the directory contents. Use `-L` to follow the source symlink and `-a` to preserve supported ownership. The command requires Linux `openat2` support. Live bind mounts and volumes may have different contents from the stored filesystem.
 
+Use `bocker export app > app.tar` or `bocker export --output app.tar app` to archive the stored root filesystem, including container writes. The archive excludes external mounts and image configuration. Use `bocker import app.tar recovery:local` to create a new image from the archive.
+
 ```sh
 bocker run -d --name worker my-image:tag sleep 300
 bocker ps

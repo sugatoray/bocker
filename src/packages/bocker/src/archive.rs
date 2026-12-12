@@ -2,7 +2,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs::File,
     io::{self, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 use anyhow::{Context, Result};
@@ -117,24 +117,32 @@ fn write_docker(store: &Store, selected: SelectedImages<'_>, output: impl Write)
 }
 
 pub fn save(store: &Store, options: Save) -> Result<()> {
-    if let Some(output) = options.output {
-        let parent = output
-            .parent()
-            .filter(|path| !path.as_os_str().is_empty())
-            .unwrap_or_else(|| std::path::Path::new("."));
+    write_output(options.output.as_deref(), |writer| {
+        write_archive(store, &options.images, options.format, writer)
+    })
+}
+
+pub(crate) fn output_parent(output: &Path) -> &Path {
+    output
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+}
+
+pub(crate) fn write_output(
+    output: Option<&Path>,
+    write: impl FnOnce(&mut dyn Write) -> Result<()>,
+) -> Result<()> {
+    if let Some(output) = output {
+        let parent = output_parent(output);
         let mut archive = tempfile::NamedTempFile::new_in(parent)
             .with_context(|| format!("create temporary archive in {}", parent.display()))?;
-        write_archive(
-            store,
-            &options.images,
-            options.format,
-            archive.as_file_mut(),
-        )?;
+        write(archive.as_file_mut())?;
         archive
-            .persist(&output)
+            .persist(output)
             .with_context(|| format!("write {}", output.display()))?;
     } else {
-        write_archive(store, &options.images, options.format, io::stdout().lock())?;
+        write(&mut io::stdout().lock())?;
     }
     Ok(())
 }

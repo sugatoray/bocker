@@ -100,6 +100,8 @@ enum Action {
     Create(Create),
     /// Copy files between a container and the local filesystem
     Cp(container_files::Copy),
+    /// Export a container's filesystem as a tar archive
+    Export(container_files::Export),
     /// Manage containers
     Container {
         #[command(subcommand)]
@@ -233,6 +235,8 @@ enum ImageAction {
 enum ContainerAction {
     /// Copy files between a container and the local filesystem
     Cp(container_files::Copy),
+    /// Export a container's filesystem as a tar archive
+    Export(container_files::Export),
 }
 
 fn print_json(value: &impl serde::Serialize) -> Result<()> {
@@ -414,6 +418,10 @@ fn run(action: Action) -> Result<i32> {
         | Action::Container {
             command: ContainerAction::Cp(options),
         } => container_files::copy(&store, options)?,
+        Action::Export(options)
+        | Action::Container {
+            command: ContainerAction::Export(options),
+        } => container_files::export(&store, options)?,
         Action::Run {
             rm,
             detach,
