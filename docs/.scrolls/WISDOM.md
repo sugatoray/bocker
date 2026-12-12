@@ -31,6 +31,7 @@ Best practices worth reusing.
 - Keep image IDs from every container record during prune, including created and stopped containers. Retagging can change references without changing the image ID saved in a container record.
 - Validate that the replacement container can start detached before interrupting a running process. When restarting an attached container, wait for its previous launch to release the operation lock before creating the replacement.
 - The bundled runtime returns from detached mode at startup. Run it under a monitor to reap the workload and record its exit code. Keep records per execution so a waiting client stays attached to the right run across a restart.
+- After reaping a detached monitor, reread the PID and final runtime state before judging the launch. Both can change during a single call to the state command.
 - The monitor runs the runtime in foreground mode. Its PTY relay accepts a FIFO as stdin, so it can keep an interactive terminal alive across detached client sessions without an extra console socket.
 - The Docker attach client exits with status 1 after reading its escape sequence. Test the workload status separately. Wait for terminal echo before sending control keys in a pseudoterminal test.
 - A rename changes only the display name. Address the runtime, monitor and filesystem with the immutable bundle key. Pin automatic cleanup to the original ID before a name can be reused.

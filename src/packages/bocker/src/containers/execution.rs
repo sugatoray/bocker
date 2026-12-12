@@ -210,7 +210,10 @@ impl Store {
                 return Ok(ExitStatus::from_raw(0));
             }
             if let Some(status) = monitor.try_wait()? {
-                if pid.is_some() && state == Some("stopped") {
+                // The runtime can publish its PID and exit while the state
+                // command is running. Only the post-reap snapshot is final.
+                let pid = read_pid(execution)?;
+                if pid.is_some() && self.state(name)?["status"] == "stopped" {
                     // A short-lived command may finish before the first poll.
                     return Ok(ExitStatus::from_raw(0));
                 }

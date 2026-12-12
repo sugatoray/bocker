@@ -65,6 +65,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added container filesystem export to stdout or a tar file.
 - Compared the Docker CLI, Compose, and Buildx surfaces and organized the remaining work in a parity checklist.
 
+### Fixed
+
+- A short-lived detached workload could report a startup failure when it finished during the first status check. The client now recognizes a completed launch and `wait` reports the workload exit code.
+
 <!--
 ## [0.1.0] - YYYY-MM-DD
 

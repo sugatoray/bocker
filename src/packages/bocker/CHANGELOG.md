@@ -58,6 +58,10 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - Added `cp` and `container cp` for files, folders, and tar streams between the host and a container's stored root filesystem.
 - Added `export` and `container export` to archive a container's current filesystem to stdout or a file.
 
+### Fixed
+
+- A short-lived detached workload could report a startup failure when it finished during the first status check. The client now recognizes a completed launch and `wait` reports the workload exit code.
+
 ### Changed
 
 - Local image commands, builds, and container creation now resolve Docker Hub aliases and unique short image IDs.

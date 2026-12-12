@@ -2,15 +2,15 @@
 
 ## Current state
 
-Detached containers use the runtime's foreground PTY relay under the monitor. The interactive setting is saved in container metadata. Every detached interactive launch gets a fresh private FIFO. Attach follows new combined output for the current execution.
+The detached monitor keeps the runtime's foreground PTY relay alive. Interactive input persists as a container setting with a new FIFO on each start. Attach restores terminal settings after the default Ctrl+P, Ctrl+Q sequence or a custom sequence. Client status 1 means an escape was read when accompanied by the matching diagnostic. Use wait for the workload status.
 
 ## Verification
 
-- Detached launch and batch restart tests first failed on the old TTY restrictions. All 102 Rust tests passed for the launch changes. Docker kept terminal stdin across run, start and restart. The [rootless guest](../../tests/packages/bocker/tty.sh) verified stdin and stdout were terminals, relayed input and returned exit 0 on all three launches.
-- Three new tests first failed on missing detach keys and client terminal setup. The full 105-test suite passed before aligning the client exit status with Docker. All 42 lifecycle tests including the new status checks passed serially. Parallel execution exposed a separate startup race under investigation.
-- The [Docker reference](../../tests/packages/bocker/terminal_reference.py) returned 1 on each detach and 0 on workload completion. The guest received one line of input from three successive clients.
-- The [dashboard](../feature-dashboard.html) matches the checklist and inventory.
+- [The launch guest](../../tests/packages/bocker/tty.sh) verified terminal input, output and exit status on run, start and restart. Docker also retained interactive terminal stdin on all three launches.
+- [The Docker reference](../../tests/packages/bocker/terminal_reference.py) and [the Bocker guest](../../tests/packages/bocker/detach.sh) received one line from three clients, with two disconnects and final exit 0. The lifecycle tests cover split key sequences, non-TTY bytes, invalid keys and client terminal restoration.
+- A deterministic test reproduced a startup failure when the PID appeared during a status poll. Rechecking final state after the monitor exits fixed it. All 106 Rust tests passed, including 43 parallel lifecycle tests, and the three affected cases passed three more runs.
+- The dashboard matches the checklist and inventory. Both Node launcher tests passed.
 
 ## Open work
 
-Continue the [parity checklist](PLAN.md) with separate streams and terminal resizing. Direct Docker top comparison still requires a host with working runtime cgroups.
+Continue the [parity checklist](PLAN.md) with separate streams and terminal resizing. Direct Docker top comparison still requires a host with working runtime cgroups. The latest retry failed when runc tried to read a missing cgroup.

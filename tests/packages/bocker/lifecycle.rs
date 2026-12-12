@@ -29,7 +29,12 @@ command=$1
 shift
 trace="$root/../trace"
 case "$command" in
-  state) /bin/cat "$root/$1/state" ;;
+  state)
+    if [ "$1" = quick ] && [ ! -f "$root/$1/polled" ]; then
+      : > "$root/$1/polled"
+      /bin/sleep 0.4
+    fi
+    /bin/cat "$root/$1/state" ;;
   pause|resume)
     echo "$command $1" >> "$trace"
     status=paused
@@ -53,6 +58,15 @@ case "$command" in
     printf 'run %s\n' "$name" >> "$trace"
     /bin/mkdir -p "$root/$name"
     printf '{"status":"running"}\n' > "$root/$name/state"
+    if [ "$name" = quick ]; then
+      for i in 1 2 3 4 5 6 7 8 9 10; do
+        if [ -f "$root/$name/polled" ]; then break; fi
+        /bin/sleep 0.05
+      done
+      printf '%s' "$$" > "$pid_file"
+      echo '{"status":"stopped"}' > "$root/$name/state"
+      exit 23
+    fi
     if [ -n "$pid_file" ]; then printf '%s\n' "$$" > "$pid_file"; fi
     if [ "$name" = "echoer" ]; then
       echo previous
@@ -1298,4 +1312,12 @@ fn attach_detach_keys_restore_client_terminal() {
     assert_eq!(raw & (libc::ICANON | libc::ECHO), 0);
     assert_eq!(result.code(), Some(1));
     assert_eq!(flags(), original);
+}
+
+#[test]
+fn detached_start_observes_pid_written_during_final_state_poll() {
+    let f = Fixture::new();
+    f.create("quick", false);
+    f.ok(&["start", "quick"]);
+    assert_eq!(f.ok(&["wait", "quick"]), "23\n");
 }
