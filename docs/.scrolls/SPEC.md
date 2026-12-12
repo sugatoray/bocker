@@ -8,6 +8,8 @@ What expt_create_bocker does, feature by feature. Add a section per feature when
 
 ## Bocker 0.3.0
 
+The [feature dashboard](../feature-dashboard.html) works offline and provides a searchable checklist, area filters, feature inventory, known limitations and CSV export. Checklist completion counts each task equally.
+
 Bocker imports Docker archives, pulls OCI images from public registries, builds images from supported Dockerfiles, and manages rootless Linux containers. It also handles supported Compose projects and publishes TCP ports. The npm package is `@sugatoray-ai/bocker` and installs the `bocker` command.
 
 ## Filesystem import and image history

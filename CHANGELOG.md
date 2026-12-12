@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added an offline HTML feature dashboard with checklist filters, inventory search and CSV export.
+
 - Added `container prune` with confirmation, age and label filters, and an estimate of reclaimed storage.
 - Added `--label`, `-l`, and `--label-file` for container creation and execution. Inspection and commits retain the merged labels.
 - Added repeated `--env-file` options and host variable lookup with `-e NAME` for `create` and `run`.

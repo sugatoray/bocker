@@ -8,6 +8,8 @@
 
 ## Docker compatibility and tests
 
+[Feature dashboard](../docs/feature-dashboard.html) is a standalone snapshot. Run `python scripts/refresh_dashboard.py` from the experiment after editing the checklist, feature inventory or gap analysis. Review the “Up next” copy and the area and title of new checklist items in the inline JSON. Run `python tests/feature_dashboard.py` and commit the refreshed HTML. The percentage counts checked tasks equally. The inventory includes features outside the checklist.
+
 Use the [Docker CLI comparison](../docs/docker-cli-parity.md) to identify behavior to match and the [prioritized checklist](../docs/.scrolls/PLAN.md) to track implementation. For each change, add a failing regression test, implement the behavior, and verify the full suite. When matching a Docker command, check its arguments, stdout and stderr, and exit status.
 
 Keep [`FEATURES.md`](FEATURES.md) current. Update the inventory when a feature is added, changed, or removed, and record the supported options and limitations. Track planned work in the prioritized checklist.
