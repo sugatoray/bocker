@@ -8,6 +8,7 @@ Concrete list of what is NOT implemented yet, or is a known partial/simplified i
 - OCI archive loading selects one platform. Keeping and re-exporting a whole multi-platform index under one reference remains open.
 - Imported health checks and volumes are stored as metadata. Automatic health checks and image-declared mounts remain open.
 - Detached start and restart are unavailable for TTY containers.
+- Attach uses a combined output stream. TTY support, detach keys and the full set of proxy signals remain open.
 - Stats estimates usage without a dedicated cgroup and reports zero for shared or unreadable network namespaces.
 - Container copy uses the stored root filesystem. Live mounts and extended archive metadata need additional support.
 - Dockerfile builds support a subset of instructions. BuildKit caching is unavailable.

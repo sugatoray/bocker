@@ -54,6 +54,12 @@ case "$command" in
     /bin/mkdir -p "$root/$name"
     printf '{"status":"running"}\n' > "$root/$name/state"
     if [ -n "$pid_file" ]; then printf '%s\n' "$$" > "$pid_file"; fi
+    if [ "$name" = "echoer" ]; then
+      echo previous
+      if IFS= read -r answer; then echo "received $answer"; fi
+      printf '{"status":"stopped"}\n' > "$root/$name/state"
+      exit 0
+    fi
     if [ "$name" = "exits" ] && [ "$detach" = false ]; then
       /bin/sleep 0.15
       printf '{"status":"stopped"}\n' > "$root/$name/state"
@@ -1075,4 +1081,86 @@ fn wait_batch_prints_valid_results_after_failures() {
         assert!(String::from_utf8_lossy(&output.stderr).contains("missing"));
         assert_eq!(String::from_utf8_lossy(&output.stdout), "37\n");
     }
+}
+
+#[test]
+fn attach_forwards_input_to_detached_interactive_runs_without_old_logs() {
+    use std::io::Write;
+    let f = Fixture::new();
+    f.ok(&["run", "-di", "--name", "echoer", "fixture"]);
+    assert_eq!(f.ok(&["logs", "echoer"]), "previous\n");
+    let mut client = f
+        .command(&["container", "attach", "echoer"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let _ = writeln!(client.stdin.take().unwrap(), "hello");
+    let deadline = Instant::now() + Duration::from_secs(4);
+    while client.try_wait().unwrap().is_none() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(20));
+    }
+    if client.try_wait().unwrap().is_none() {
+        let _ = client.kill();
+    }
+    let output = client.wait_with_output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "received hello\n");
+    assert_eq!(f.ok(&["logs", "echoer"]), "previous\nreceived hello\n");
+}
+
+#[test]
+fn attach_refuses_inactive_containers() {
+    let f = Fixture::new();
+    f.create("idle", false);
+    let output = f.run(&["attach", "--no-stdin", "idle"]);
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("not running"));
+}
+
+#[test]
+fn attach_no_stdin_proxies_interrupt_to_running_workload() {
+    let f = Fixture::new();
+    f.create("attached", false);
+    f.ok(&["start", "attached"]);
+    let mut client = f
+        .command(&["attach", "--no-stdin", "attached"])
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while client.try_wait().unwrap().is_none() && Instant::now() < deadline {
+        let status =
+            fs::read_to_string(format!("/proc/{}/status", client.id())).unwrap_or_default();
+        if status
+            .lines()
+            .filter_map(|line| line.strip_prefix("SigCgt:"))
+            .any(|mask| u64::from_str_radix(mask.trim(), 16).unwrap() & 2 != 0)
+        {
+            unsafe {
+                libc::kill(client.id() as i32, libc::SIGINT);
+            }
+            break;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    while client.try_wait().unwrap().is_none() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(20));
+    }
+    if client.try_wait().unwrap().is_none() {
+        let _ = client.kill();
+    }
+    let result = client.wait().unwrap();
+    let trace = f.trace();
+    if !trace.contains("kill attached INT") {
+        let _ = f.run(&["kill", "attached"]);
+    }
+    assert!(
+        result.success() && trace.contains("kill attached INT"),
+        "{trace}"
+    );
 }

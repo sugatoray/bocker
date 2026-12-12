@@ -93,6 +93,7 @@ impl Store {
         relay: Option<Relay>,
     ) -> Result<ExitStatus> {
         if detach {
+            write_atomic(&execution.join("detached"), "1")?;
             let log = fs::OpenOptions::new()
                 .create(true)
                 .append(true)
@@ -103,7 +104,7 @@ impl Store {
                 .arg(name)
                 .arg(execution.file_name().context("missing execution ID")?)
                 .env("BOCKER_HOME", &self.root)
-                .stdin(Stdio::null())
+                .stdin(detached_input(execution, interactive)?)
                 .stdout(log.try_clone()?)
                 .stderr(log);
             // Keep the monitor and runtime alive after the launching terminal closes.
@@ -267,6 +268,128 @@ impl Store {
             let _ = self.stop_with_signal(name, "TERM", Some(Duration::from_secs(1)));
             let _ = process.wait();
             return Err(error);
+        }
+        Ok(())
+    }
+}
+
+#[derive(clap::Args)]
+pub struct Attach {
+    /// Only connect to the output stream
+    #[arg(long)]
+    no_stdin: bool,
+    /// Forward common signals to the workload
+    #[arg(long, default_value_t = true, action=clap::ArgAction::Set)]
+    sig_proxy: bool,
+    container: String,
+}
+
+fn detached_input(execution: &Path, interactive: bool) -> Result<Stdio> {
+    use std::os::unix::ffi::OsStrExt;
+    if !interactive {
+        return Ok(Stdio::null());
+    }
+    let path = execution.join("stdin");
+    let name = std::ffi::CString::new(path.as_os_str().as_bytes())?;
+    // Each execution gets its own private FIFO. Keeping both ends open
+    // preserves interactive stdin between successive attach clients.
+    if unsafe { libc::mkfifo(name.as_ptr(), 0o600) } != 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)?
+        .into())
+}
+
+mod proxy {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static PENDING: AtomicU64 = AtomicU64::new(0);
+    const SIGNALS: [(i32, &str); 6] = [
+        (libc::SIGTERM, "TERM"),
+        (libc::SIGHUP, "HUP"),
+        (libc::SIGQUIT, "QUIT"),
+        (libc::SIGUSR1, "USR1"),
+        (libc::SIGUSR2, "USR2"),
+        (libc::SIGINT, "INT"),
+    ];
+    extern "C" fn record(sig: i32) {
+        PENDING.fetch_or(1 << sig, Ordering::Relaxed);
+    }
+    pub(super) fn install() -> std::io::Result<()> {
+        // This CLI process handles a single attach and exits. Keep runtime
+        // operations outside the signal handler.
+        for (sig, _) in SIGNALS {
+            if unsafe { libc::signal(sig, record as *const () as libc::sighandler_t) }
+                == libc::SIG_ERR
+            {
+                return Err(std::io::Error::last_os_error());
+            }
+        }
+        Ok(())
+    }
+    pub(super) fn take() -> impl Iterator<Item = &'static str> {
+        let bits = PENDING.swap(0, Ordering::Relaxed);
+        SIGNALS
+            .into_iter()
+            .filter_map(move |(sig, name)| (bits & (1 << sig) != 0).then_some(name))
+    }
+}
+
+impl Store {
+    pub fn attach(&self, options: Attach) -> Result<()> {
+        use std::{
+            io::{self, Seek, SeekFrom},
+            os::unix::fs::OpenOptionsExt,
+        };
+        let record = self.resolve_container(&options.container)?;
+        let bundle = self.bundle(&record.key)?;
+        ensure!(
+            self.state(&record.key)?["status"] == "running",
+            "container {} is not running",
+            record.name
+        );
+        let current = bundle.join("current-execution");
+        let id = fs::read_to_string(&current)?;
+        let execution = execution_path(&bundle, &id)?;
+        ensure!(
+            execution.join("detached").exists(),
+            "only detached executions support attach"
+        );
+        let mut log = fs::File::open(bundle.join("output.log"))?;
+        log.seek(SeekFrom::End(0))?;
+        let input = execution.join("stdin");
+        if options.sig_proxy {
+            proxy::install()?;
+        }
+        if !options.no_stdin && input.exists() {
+            let mut pipe = fs::OpenOptions::new()
+                .write(true)
+                .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+                .open(input)?;
+            use std::os::fd::AsRawFd;
+            // Opening must not hang if the workload just exited. Once connected,
+            // let the reader apply backpressure to this client.
+            if unsafe { libc::fcntl(pipe.as_raw_fd(), libc::F_SETFL, 0) } < 0 {
+                return Err(io::Error::last_os_error().into());
+            }
+            thread::spawn(move || {
+                let _ = io::copy(&mut io::stdin().lock(), &mut pipe);
+            });
+        }
+        let mut output = io::stdout().lock();
+        while read_text(&current)?.as_ref() == Some(&id) {
+            let finished = execution.join("exit-code").exists();
+            io::copy(&mut log, &mut output)?;
+            output.flush()?;
+            if finished {
+                break;
+            }
+            for signal in proxy::take() {
+                self.kill(&record.id, signal)?;
+            }
+            thread::sleep(POLL_INTERVAL);
         }
         Ok(())
     }

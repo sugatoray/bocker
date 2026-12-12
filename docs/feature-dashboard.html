@@ -150,7 +150,7 @@ footer a{color:var(--blue)}
 </section>
 <aside>
 <section class="panel box next" id="next"><div class="kicker">Up next</div>
-<h3>Attach to a workload</h3><p>Connect to running workloads and forward input and signals.</p>
+<h3>Detached terminals</h3><p>Keep a pseudoterminal alive across sessions and support detach keys.</p>
 <button class="link" id="see">View container gaps →</button></section>
 <section class="panel box"><div class="row"><h3 id="areaHeading">Checklist by area</h3><button class="link" id="allAreas">All areas</button></div><div id="areas"></div></section>
 <section class="panel box"><h3>Runtime support</h3><p class="muted" style="margin:8px 0">Linux x86-64 · Node.js 22+<br>Rootless OCI runtime included</p><code>@sugatoray-ai/bocker</code></section>
@@ -351,9 +351,15 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Containers",
-      "title": "Attach to a workload",
+      "title": "Attach to detached workloads",
+      "done": true,
+      "detail": "Attach to detached non-TTY executions with input and common signal forwarding."
+    },
+    {
+      "area": "Containers",
+      "title": "Terminal and stream support",
       "done": false,
-      "detail": "Attach to running containers, including interactive input and signal forwarding."
+      "detail": "Support TTY attachment, detach keys, separate output streams and additional signal forwarding."
     },
     {
       "area": "Files & snapshots",
@@ -501,6 +507,8 @@ footer a{color:var(--blue)}
       "`restart` starts or restarts existing non-TTY containers in place. It accepts multiple names, a configurable stop signal, and a timeout with `-1` for an indefinite wait.",
       "`create` and `run` inherit the image stop signal. `--stop-signal` and `--stop-timeout` set per-container defaults. `stop` and `restart` accept one-time overrides. Commit preserves the effective signal.",
       "`stats` and `container stats` stream CPU, memory, network, block I/O and thread counts. Use `--no-stream` for one sample, `-a` to include inactive containers, `--no-trunc` for full IDs and `--format` for JSON or templates.",
+      "`attach` and `container attach` follow new combined output from a detached non-TTY execution. `run -di` keeps stdin open between clients. Use `--no-stdin` for output only and `--sig-proxy=false` to disable forwarding of INT, TERM, HUP, QUIT, USR1 and USR2.",
+      "The npm launcher preserves attachment signals, including on Node releases without execve.",
       "`container ls` (also `container list` and `container ps`), `container kill` and `container wait` share their top-level implementations. Batch wait prints exit codes in argument order, skips failed references and returns a failure status if any failed.",
       "`kill` sends SIGKILL or a custom signal to one or more running containers. It reports errors for unavailable targets and continues with the remaining targets.",
       "`pause` and `unpause` freeze and resume processes in one or more containers with the runtime cgroup freezer. Paused containers remain visible in `ps` and resume before stopping.",
@@ -536,6 +544,7 @@ footer a{color:var(--blue)}
     "OCI archive loading selects one platform. Keeping and re-exporting a whole multi-platform index under one reference remains open.",
     "Imported health checks and volumes are stored as metadata. Automatic health checks and image-declared mounts remain open.",
     "Detached start and restart are unavailable for TTY containers.",
+    "Attach uses a combined output stream. TTY support, detach keys and the full set of proxy signals remain open.",
     "Stats estimates usage without a dedicated cgroup and reports zero for shared or unreadable network namespaces.",
     "Container copy uses the stored root filesystem. Live mounts and extended archive metadata need additional support.",
     "Dockerfile builds support a subset of instructions. BuildKit caching is unavailable.",

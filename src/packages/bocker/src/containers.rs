@@ -22,6 +22,7 @@ use crate::{
 };
 
 mod execution;
+pub use execution::Attach;
 mod identity;
 mod processes;
 mod stats;

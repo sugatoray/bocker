@@ -89,9 +89,13 @@ Use `bocker restart --time 5 app` to restart an existing non-TTY container in pl
 
 `stats` and `container stats` stream CPU, memory, network, block I/O and thread counts. Use `--no-stream` for one sample, `-a` to include inactive containers, `--no-trunc` for full IDs and `--format` for JSON or templates.
 
-`container ls` (also `container list` and `container ps`), `container kill` and `container wait` share their top-level implementations. Batch wait prints exit codes in argument order, skips failed references and returns a failure status if any failed.
-
 Bocker prefers dedicated cgroup v2 counters. When unavailable, it estimates usage from live processes. Shared pages may count twice and exited tasks drop out of these estimates. Shared or unreadable network namespaces show zero traffic.
+
+`attach` and `container attach` follow new combined output from a detached non-TTY execution. `run -di` keeps stdin open between clients. Use `--no-stdin` for output only and `--sig-proxy=false` to disable forwarding of INT, TERM, HUP, QUIT, USR1 and USR2.
+
+Try `bocker run -di --name echo alpine sh -c 'read answer && echo "$answer"'` followed by `echo hello | bocker attach echo`. Closing the client input keeps the container input open. Older executions require a new detached start before attaching. TTY and custom detach keys are pending.
+
+`container ls` (also `container list` and `container ps`), `container kill` and `container wait` share their top-level implementations. Batch wait prints exit codes in argument order, skips failed references and returns a failure status if any failed.
 
 Use `bocker logs --follow app` to print stored output from a detached container and continue streaming new output until it stops.
 

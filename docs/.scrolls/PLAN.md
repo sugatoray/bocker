@@ -35,7 +35,8 @@ Use the [Docker CLI comparison](../docker-cli-parity.md) as the compatibility ba
 - [x] Start, stop and remove multiple containers with per-target results.
 - [x] Report live and one-shot container statistics.
 - [x] Add container list, kill and wait aliases and continue batch wait after errors.
-- [ ] Attach to running containers, including interactive input and signal forwarding.
+- [x] Attach to detached non-TTY executions with input and common signal forwarding.
+- [ ] Support TTY attachment, detach keys, separate output streams and additional signal forwarding.
 - [x] Add container file copy and tar streams for the stored root filesystem.
 - [ ] Extend container copy to supported live mounts and remaining archive metadata.
 - [x] Export a container's stored filesystem to a tar archive.
