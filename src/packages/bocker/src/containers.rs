@@ -21,6 +21,8 @@ use crate::{
     store::{Store, read_json},
 };
 
+mod execution;
+
 #[derive(Args, Default)]
 pub struct Create {
     #[arg(long)]
@@ -468,12 +470,10 @@ impl Store {
             );
             self.delete_runtime(name)?;
         }
-        let pid_file = bundle.join("init.pid");
         let relay = if bundle.join("publish.json").is_file() {
-            for path in [&pid_file, &bundle.join("ports.json")] {
-                if path.exists() {
-                    fs::remove_file(path)?;
-                }
+            let old_bindings = bundle.join("ports.json");
+            if old_bindings.exists() {
+                fs::remove_file(old_bindings)?;
             }
             let config_path = bundle.join("config.json");
             let mut config: Value = read_json(&config_path)?;
@@ -489,52 +489,7 @@ impl Store {
         } else {
             None
         };
-        let mut command = self.runtime()?;
-        command
-            .args(["run", "--keep", "--no-new-keyring", "--bundle"])
-            .arg(bundle);
-        if detach {
-            let log = OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(bundle.join("output.log"))?;
-            command.arg("--detach").stdout(log.try_clone()?).stderr(log);
-        }
-        if detach || !interactive {
-            command.stdin(Stdio::null());
-        }
-        let Some(relay) = relay else {
-            return Ok(command.arg(name).status()?);
-        };
-        let mut runtime = command.arg("--pid-file").arg(&pid_file).arg(name).spawn()?;
-        let start = Instant::now();
-        let pid = loop {
-            if let Ok(text) = fs::read_to_string(&pid_file) {
-                if let Ok(pid) = text.trim().parse::<i32>() {
-                    break pid;
-                }
-            }
-            if let Some(status) = runtime.try_wait()? {
-                ensure!(
-                    status.success(),
-                    "container startup failed; see bocker logs {name}"
-                );
-                // The workload may have finished before publishing any ports.
-                return Ok(status);
-            }
-            if start.elapsed() > Duration::from_secs(15) {
-                let _ = runtime.kill();
-                let _ = runtime.wait();
-                bail!("container did not start publishing ports");
-            }
-            thread::sleep(Duration::from_millis(20));
-        };
-        if let Err(error) = relay.activate(pid) {
-            let _ = self.stop(name, Duration::from_secs(1));
-            let _ = runtime.wait();
-            return Err(error);
-        }
-        Ok(runtime.wait()?)
+        self.launch(name, bundle, detach, interactive, relay)
     }
 
     pub fn stop(&self, name: &str, grace: Duration) -> Result<()> {

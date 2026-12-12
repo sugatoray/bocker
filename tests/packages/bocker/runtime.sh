@@ -12,6 +12,7 @@ cleanup() {
     run rm smoke >/dev/null 2>&1 || true
     run stop --time 1 stream >/dev/null 2>&1 || true
     run rm stream >/dev/null 2>&1 || true
+    run rm exits >/dev/null 2>&1 || true
     rm -rf "$temporary"
 }
 trap cleanup EXIT
@@ -57,11 +58,16 @@ run ps | grep -F smoke
 run restart --time 1 --signal KILL smoke | grep -Fx smoke
 run ps | grep -F smoke
 run kill smoke | grep -Fx smoke
+test "$(run wait smoke)" = 137
 run rm smoke
 run run -d --name stream alpine:3.22 sh -c 'echo first; sleep 3; echo second'
 timeout 20 env PATH=/no-external-engine "$bocker" logs --follow stream > "$temporary/stream.log"
 printf 'first\nsecond\n' > "$temporary/expected.log"
 cmp "$temporary/expected.log" "$temporary/stream.log"
+test "$(run wait stream)" = 0
 run rm stream
+run run -d --name exits alpine:3.22 sh -c 'exit 37'
+test "$(run wait exits)" = 37
+run rm exits
 run image rm alpine:3.22
 test "$(run images | wc -l)" -eq 1

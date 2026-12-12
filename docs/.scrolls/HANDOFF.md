@@ -2,13 +2,14 @@
 
 ## Current state
 
-Local image listing has filters and formatters. Batch image removal and prune preserve content used by remaining images, and prune protects image IDs recorded by containers. Non-TTY containers support in-place restart with a custom signal and timeout. Detached logs support follow. `kill` sends default SIGKILL or a named or numeric signal to one or more running containers. [Package instructions](../../src/packages/bocker/README.md#work-with-containers)
+Local image listing, batch removal, and pruning are implemented. Containers support non-TTY restart, detached log following, custom signaling, and `wait`. A monitor keeps the detached workload's exit code, and a waiting command tracks the execution it started watching across a restart. Stopped containers started before this change need a new launch before they have a recorded exit code. [Package instructions](../../src/packages/bocker/README.md#work-with-containers)
 
 ## Verification
 
-- Each completed gap first failed a CLI test. All 59 Rust tests pass after adding container signaling. The tests cover invalid signals and continuing past unavailable batch targets.
-- Disposable Linux guests verified image protection for a stopped container, non-TTY restart with writable filesystem and log preservation, log-follow completion after natural exit, and SIGUSR1 delivery followed by SIGKILL. The local image commands also passed an offline npm install smoke test.
+- Each completed gap had a failing CLI test before implementation. All 61 Rust tests now pass, including exit status for attached and detached starts and a failed-launch regression.
+- Linux guests with the bundled runtime verified exit codes for attached, detached, and signaled workloads. The runtime, Dockerfile build, published TCP port, and Compose workflows passed after adding the detached monitor.
+- Rebuilt the static Linux x86-64 command and verified the new commands and included changelog from an offline npm tarball install.
 
 ## Open work
 
-The Docker parity goal is active. Implement `wait` next. Youki's detached run returns before the workload ends, so Bocker needs to retain and publish the workload's exit status. Keep the runtime smoke tests and run the Scrolls update after each remaining gap. See the [checklist](PLAN.md).
+The Docker parity goal remains active. Continue with container file copy and the remaining lifecycle work in the [checklist](PLAN.md). Use Red/Green TDD and run the Scrolls update after each gap.

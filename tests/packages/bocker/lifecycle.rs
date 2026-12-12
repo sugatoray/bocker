@@ -13,7 +13,10 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let root = tempfile::tempdir().unwrap();
-        fs::copy(env!("CARGO_BIN_EXE_bocker"), root.path().join("bocker")).unwrap();
+        let binary = root.path().join("bocker");
+        if fs::hard_link(env!("CARGO_BIN_EXE_bocker"), &binary).is_err() {
+            fs::copy(env!("CARGO_BIN_EXE_bocker"), binary).unwrap();
+        }
         let runtime = root.path().join("youki");
         fs::write(
             &runtime,
@@ -35,12 +38,22 @@ case "$command" in
     printf '{"status":"stopped"}\n' > "$root/$1/state" ;;
   run)
     detach=false
+    next_pid=false
+    pid_file=
     for name in "$@"; do
+      if [ "$next_pid" = true ]; then pid_file=$name; next_pid=false; fi
+      if [ "$name" = "--pid-file" ]; then next_pid=true; fi
       if [ "$name" = "--detach" ]; then detach=true; fi
     done
     printf 'run %s\n' "$name" >> "$trace"
     /bin/mkdir -p "$root/$name"
     printf '{"status":"running"}\n' > "$root/$name/state"
+    if [ -n "$pid_file" ]; then printf '%s\n' "$$" > "$pid_file"; fi
+    if [ "$name" = "exits" ] && [ "$detach" = false ]; then
+      /bin/sleep 0.15
+      printf '{"status":"stopped"}\n' > "$root/$name/state"
+      exit 37
+    fi
     if [ "$name" = "attached" ] && [ "$detach" = false ]; then
       while [ "$(/bin/cat "$root/$name/state")" != '{"status":"stopped"}' ]; do
         /bin/sleep 0.02
@@ -104,6 +117,17 @@ esac
         args.push("fixture");
         self.ok(&args);
     }
+}
+
+#[test]
+fn wait_reports_the_workload_exit_status_for_detached_and_attached_starts() {
+    let fixture = Fixture::new();
+    fixture.create("exits", false);
+    fixture.ok(&["start", "exits"]);
+    assert_eq!(fixture.ok(&["wait", "exits"]), "37\n");
+    let status = fixture.run(&["start", "--attach", "exits"]).status;
+    assert_eq!(status.code(), Some(37));
+    assert_eq!(fixture.ok(&["wait", "exits"]), "37\n");
 }
 
 #[test]
@@ -286,4 +310,34 @@ fn kill_validates_and_normalizes_a_custom_signal() {
         "service"
     );
     assert_eq!(fixture.trace(), "run service\nkill service USR1\n");
+}
+
+#[test]
+fn wait_does_not_hang_after_a_launch_fails_before_the_runtime_starts() {
+    let fixture = Fixture::new();
+    fixture.create("service", false);
+    fs::create_dir(fixture.home().join("containers/service/output.log")).unwrap();
+    assert!(!fixture.run(&["start", "service"]).status.success());
+    let mut waiting = fixture
+        .command(&["wait", "service"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let began = Instant::now();
+    while waiting.try_wait().unwrap().is_none() {
+        if began.elapsed() >= Duration::from_secs(2) {
+            let _ = waiting.kill();
+            let _ = waiting.wait();
+            panic!("wait did not return after a failed launch");
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    let result = waiting.wait_with_output().unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&result.stdout), "125\n");
 }

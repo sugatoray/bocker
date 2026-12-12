@@ -30,6 +30,8 @@ Local commands resolve Docker Hub aliases, default tags, full image IDs, and uni
 
 `kill` sends SIGKILL by default or a named or numeric signal to one or more live containers.
 
+`wait` blocks until the selected containers exit and prints their exit codes. It works for attached and detached starts and can report codes after the workload has exited.
+
 ## Container logs
 
 `logs --follow` prints stored output, streams new output from detached containers, and exits after the container stops and the final output is read.

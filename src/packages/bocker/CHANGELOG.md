@@ -26,6 +26,7 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - Added `restart` for created, running, and stopped non-TTY containers, including batch restarts and configurable stop behavior.
 - Added `logs --follow` to stream detached container output until it stops.
 - Added `kill` with default SIGKILL, custom named or numeric signals, and batch targets.
+- Added `wait` for attached or detached container exit codes, including workloads that have already exited.
 
 ### Changed
 

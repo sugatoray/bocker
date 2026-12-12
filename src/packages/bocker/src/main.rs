@@ -65,6 +65,8 @@ enum Action {
     InternalLoopback,
     #[command(hide = true)]
     InternalPortProxy { bundle: PathBuf },
+    #[command(hide = true)]
+    InternalMonitor { name: String, execution: String },
     /// Load a Docker archive or OCI image layout from a file or stdin
     Load {
         #[arg(short, long)]
@@ -147,6 +149,11 @@ enum Action {
         /// Signal to send
         #[arg(short, long, default_value = "KILL")]
         signal: String,
+        #[arg(required = true, value_name = "CONTAINER")]
+        names: Vec<String>,
+    },
+    /// Wait for containers and print their exit codes
+    Wait {
         #[arg(required = true, value_name = "CONTAINER")]
         names: Vec<String>,
     },
@@ -279,6 +286,7 @@ fn run(action: Action) -> Result<i32> {
     let store = Store::open()?;
     match action {
         Action::InternalLoopback | Action::InternalPortProxy { .. } => unreachable!(),
+        Action::InternalMonitor { name, execution } => return store.monitor(&name, &execution),
         Action::Pull {
             insecure_registry,
             image,
@@ -430,6 +438,11 @@ fn run(action: Action) -> Result<i32> {
         Action::Kill { signal, names } => {
             let signal = image_config::normalize_signal(&signal)?;
             run_named_operations(names, |name| store.kill(name, &signal))?;
+        }
+        Action::Wait { names } => {
+            for name in names {
+                println!("{}", store.wait_exit(&name)?);
+            }
         }
         Action::Ps { all } => store.ps(all)?,
         Action::Inspect { name } => print_json(&store.inspect(&name)?)?,
