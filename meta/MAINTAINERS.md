@@ -35,6 +35,8 @@ Run `tests/packages/bocker/stop_signal.sh` to check the exit status of a workloa
 Run `tests/packages/bocker/stats.sh` to verify running and stopped thread counts. Keep shared host counters out of the results.
 Use `tests/packages/bocker/attach.sh` to test interactive stdin against the bundled runtime. Keep each input FIFO private to its own execution.
 Run `tests/packages/bocker/tty.sh` in the Linux guest to check that stdin and stdout are terminals after run, start and restart. Test input and exit status on each execution.
+Use `tests/packages/bocker/detach.sh` for two disconnects and a final read from the same shell. The lifecycle suite checks restoration of the client terminal and key sequences split across reads.
+For a real terminal comparison, run `python tests/packages/bocker/terminal_reference.py docker` and repeat with `bocker` on a supported host. Both engines need a local Alpine 3.22 image.
 Run `node --test tests/packages/bocker/attach_launcher.cjs` for direct-PID signals and the older Node fallback.
 Test grouped aliases alongside top-level commands in `lifecycle.rs`. Include missing references between valid ones for batch commands.
 

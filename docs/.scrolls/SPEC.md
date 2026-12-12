@@ -35,6 +35,8 @@ Local commands resolve Docker Hub aliases, default tags, full image IDs, and uni
 `attach` and `container attach` follow new combined output from a detached execution. `run -di` keeps stdin open between clients. Use `--no-stdin` for output only and `--sig-proxy=false` to disable forwarding of INT, TERM, HUP, QUIT, USR1 and USR2.
 
 Use `bocker run -dit --name shell alpine sh` or `bocker create -it --name shell alpine sh` followed by `bocker start shell`. Connect with `bocker attach shell`. Each detached start or restart recreates interactive input when the container was created with `-i`.
+
+On an interactive TTY, press Ctrl+P then Ctrl+Q to leave the container running. Use `bocker attach --detach-keys ctrl-a,ctrl-b shell` for a different sequence. The client prints `read escape sequence` and exits with status 1 on detach. Use `wait` to read the workload exit status. Non-TTY input passes through unchanged.
 The npm attachment launcher replaces itself with the native process where Node supports execve. Older Node versions relay signals to the child.
 
 `container ls` (also `container list` and `container ps`), `container kill` and `container wait` share their top-level implementations. Batch wait prints exit codes in argument order, skips failed references and returns a failure status if any failed.

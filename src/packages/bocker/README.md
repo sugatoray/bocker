@@ -95,7 +95,9 @@ Bocker prefers dedicated cgroup v2 counters. When unavailable, it estimates usag
 
 Use `bocker run -dit --name shell alpine sh` or `bocker create -it --name shell alpine sh` followed by `bocker start shell`. Connect with `bocker attach shell`. Each detached start or restart recreates interactive input when the container was created with `-i`.
 
-Try `bocker run -di --name echo alpine sh -c 'read answer && echo "$answer"'` followed by `echo hello | bocker attach echo`. Closing the client input keeps the container input open. Older executions require a new detached start before attaching. Raw terminal input and custom detach keys are pending.
+On an interactive TTY, press Ctrl+P then Ctrl+Q to leave the container running. Use `bocker attach --detach-keys ctrl-a,ctrl-b shell` for a different sequence. The client prints `read escape sequence` and exits with status 1 on detach. Use `wait` to read the workload exit status. Non-TTY input passes through unchanged.
+
+Try `bocker run -di --name echo alpine sh -c 'read answer && echo "$answer"'` followed by `echo hello | bocker attach echo`. Closing the client input keeps the container input open. Older executions require a new detached start before attaching.
 
 `container ls` (also `container list` and `container ps`), `container kill` and `container wait` share their top-level implementations. Batch wait prints exit codes in argument order, skips failed references and returns a failure status if any failed.
 

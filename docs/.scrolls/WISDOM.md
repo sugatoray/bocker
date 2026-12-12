@@ -32,6 +32,7 @@ Best practices worth reusing.
 - Validate that the replacement container can start detached before interrupting a running process. When restarting an attached container, wait for its previous launch to release the operation lock before creating the replacement.
 - The bundled runtime returns from detached mode at startup. Run it under a monitor to reap the workload and record its exit code. Keep records per execution so a waiting client stays attached to the right run across a restart.
 - The monitor runs the runtime in foreground mode. Its PTY relay accepts a FIFO as stdin, so it can keep an interactive terminal alive across detached client sessions without an extra console socket.
+- The Docker attach client exits with status 1 after reading its escape sequence. Test the workload status separately. Wait for terminal echo before sending control keys in a pseudoterminal test.
 - A rename changes only the display name. Address the runtime, monitor and filesystem with the immutable bundle key. Pin automatic cleanup to the original ID before a name can be reused.
 - Some Linux kernels omit `/proc/PID/task/TID/children`. When PID namespace links cannot identify members, build the process tree from the parent IDs in stat. A process name may contain closing parentheses.
 - Resolve container copy paths with Linux `openat2` and keep directory handles throughout the copy. Validate stdin archives in a private staging directory before modifying the container filesystem.

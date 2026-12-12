@@ -1192,3 +1192,110 @@ fn detached_tty_keeps_interactive_input_on_restart_and_start() {
         f.ok(&["stop", name]);
     }
 }
+
+fn attach_input(f: &Fixture, args: &[&str], bytes: &[u8]) -> Output {
+    use std::io::Write;
+    let mut child = f
+        .command(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let _ = child.stdin.take().unwrap().write_all(bytes);
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while child.try_wait().unwrap().is_none() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(15));
+    }
+    if child.try_wait().unwrap().is_none() {
+        let _ = child.kill();
+    }
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn attach_detach_keys_keep_stdin_available_for_next_client() {
+    let f = Fixture::new();
+    f.ok(&["run", "-dit", "--name", "echoer", "fixture"]);
+    let first = attach_input(&f, &["attach", "echoer"], b"first-\x10\x11ignored");
+    let second = attach_input(
+        &f,
+        &["container", "attach", "--detach-keys", "x,x,y", "echoer"],
+        b"xxxyignored",
+    );
+    let last = attach_input(&f, &["attach", "echoer"], b"-end\n");
+    for detached in [first, second] {
+        assert_eq!(detached.status.code(), Some(1));
+        assert_eq!(detached.stderr, b"read escape sequence\n");
+    }
+    assert_eq!(last.stdout, b"received first-x-end\n");
+}
+
+#[test]
+fn attach_detach_keys_validate_and_preserve_non_terminal_bytes() {
+    let f = Fixture::new();
+    f.ok(&["run", "-di", "--name", "echoer", "fixture"]);
+    let bad = attach_input(&f, &["attach", "--detach-keys", "ctrl-blah", "echoer"], b"");
+    let last = attach_input(&f, &["attach", "echoer"], b"\x10\x11\n");
+    assert_eq!(last.stdout, b"received \x10\x11\n");
+    assert!(!bad.status.success());
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("invalid detach key"));
+}
+
+#[test]
+fn attach_detach_keys_restore_client_terminal() {
+    use std::{
+        io::Write,
+        os::fd::{AsRawFd, FromRawFd},
+    };
+    let f = Fixture::new();
+    f.ok(&["run", "-dit", "--name", "echoer", "fixture"]);
+    let (mut master, mut slave) = (-1, -1);
+    assert_eq!(
+        unsafe {
+            libc::openpty(
+                &mut master,
+                &mut slave,
+                std::ptr::null_mut(),
+                std::ptr::null(),
+                std::ptr::null(),
+            )
+        },
+        0
+    );
+    let mut master = unsafe { fs::File::from_raw_fd(master) };
+    let slave = unsafe { fs::File::from_raw_fd(slave) };
+    let flags = || {
+        let mut attr = std::mem::MaybeUninit::uninit();
+        assert_eq!(
+            unsafe { libc::tcgetattr(slave.as_raw_fd(), attr.as_mut_ptr()) },
+            0
+        );
+        unsafe { attr.assume_init().c_lflag }
+    };
+    let original = flags();
+    let mut child = f
+        .command(&["attach", "echoer"])
+        .stdin(slave.try_clone().unwrap())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while flags() & libc::ICANON != 0 && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(20));
+    }
+    let raw = flags();
+    master.write_all(&[16]).unwrap();
+    thread::sleep(Duration::from_millis(30));
+    master.write_all(&[17]).unwrap();
+    while child.try_wait().unwrap().is_none() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(20));
+    }
+    if child.try_wait().unwrap().is_none() {
+        let _ = child.kill();
+    }
+    let result = child.wait().unwrap();
+    let _ = attach_input(&f, &["attach", "echoer"], b"bye\n");
+    assert_eq!(raw & (libc::ICANON | libc::ECHO), 0);
+    assert_eq!(result.code(), Some(1));
+    assert_eq!(flags(), original);
+}

@@ -273,8 +273,13 @@ impl Store {
     }
 }
 
+mod terminal;
+
 #[derive(clap::Args)]
 pub struct Attach {
+    /// Comma-separated keys for disconnecting from a terminal
+    #[arg(long, default_value = "ctrl-p,ctrl-q")]
+    detach_keys: String,
     /// Only connect to the output stream
     #[arg(long)]
     no_stdin: bool,
@@ -338,11 +343,13 @@ mod proxy {
 }
 
 impl Store {
-    pub fn attach(&self, options: Attach) -> Result<()> {
+    /// Returns true when the client disconnected with its escape sequence.
+    pub fn attach(&self, options: Attach) -> Result<bool> {
         use std::{
             io::{self, Seek, SeekFrom},
             os::unix::fs::OpenOptionsExt,
         };
+        let keys = terminal::keys(&options.detach_keys)?;
         let record = self.resolve_container(&options.container)?;
         let bundle = self.bundle(&record.key)?;
         ensure!(
@@ -363,8 +370,13 @@ impl Store {
         if options.sig_proxy {
             proxy::install()?;
         }
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let _raw;
         if !options.no_stdin && input.exists() {
-            let mut pipe = fs::OpenOptions::new()
+            let config: serde_json::Value = crate::store::read_json(&bundle.join("config.json"))?;
+            let tty = config["process"]["terminal"] == true;
+            let keys = if tty { keys } else { Vec::new() };
+            let pipe = fs::OpenOptions::new()
                 .write(true)
                 .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
                 .open(input)?;
@@ -374,8 +386,13 @@ impl Store {
             if unsafe { libc::fcntl(pipe.as_raw_fd(), libc::F_SETFL, 0) } < 0 {
                 return Err(io::Error::last_os_error().into());
             }
+            _raw = if tty {
+                terminal::RawInput::enter()?
+            } else {
+                None
+            };
             thread::spawn(move || {
-                let _ = io::copy(&mut io::stdin().lock(), &mut pipe);
+                let _ = sender.send(terminal::forward(pipe, &keys));
             });
         }
         let mut output = io::stdout().lock();
@@ -383,6 +400,11 @@ impl Store {
             let finished = execution.join("exit-code").exists();
             io::copy(&mut log, &mut output)?;
             output.flush()?;
+            if let Ok(result) = receiver.try_recv()
+                && result?
+            {
+                return Ok(true);
+            }
             if finished {
                 break;
             }
@@ -391,6 +413,6 @@ impl Store {
             }
             thread::sleep(POLL_INTERVAL);
         }
-        Ok(())
+        Ok(false)
     }
 }

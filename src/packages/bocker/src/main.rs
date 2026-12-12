@@ -526,7 +526,12 @@ fn run(action: Action) -> Result<i32> {
         Action::Attach(options)
         | Action::Container {
             command: ContainerAction::Attach(options),
-        } => store.attach(options)?,
+        } => {
+            if store.attach(options)? {
+                eprintln!("read escape sequence");
+                return Ok(1);
+            }
+        }
         Action::Stats(options)
         | Action::Container {
             command: ContainerAction::Stats(options),
