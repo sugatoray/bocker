@@ -100,3 +100,33 @@ fn compare(before: &Entry, after: &Entry, path: &Path, changes: &mut Changes) ->
     }
     Ok(())
 }
+
+/// Write one OCI changeset. The comparison already lists children separately.
+pub fn layer(before: &Entry, current: &super::Scope, output: impl Write) -> Result<()> {
+    let after = current.open(Path::new("/"), true)?;
+    let mut changes = Vec::new();
+    compare_children(before, &after, Path::new("/"), &mut changes)?;
+    let mut archive = tar::Builder::new(output);
+    let mut links = std::collections::HashMap::new();
+    for (kind, absolute) in changes {
+        let path = absolute.strip_prefix("/")?;
+        anyhow::ensure!(
+            crate::layers::whiteout(path).is_none(),
+            "reserved OCI whiteout name {}",
+            path.display()
+        );
+        if kind == b'D' {
+            let mut marker = std::ffi::OsString::from(".wh.");
+            marker.push(path.file_name().context("missing deleted filename")?);
+            let mut header = tar::Header::new_gnu();
+            header.set_size(0);
+            header.set_mode(0);
+            archive.append_data(&mut header, path.with_file_name(marker), std::io::empty())?;
+        } else {
+            let source = current.open(path, false)?;
+            super::archive_entry(&source, path, &mut archive, &mut links, false)?;
+        }
+    }
+    archive.finish()?;
+    Ok(())
+}

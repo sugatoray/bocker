@@ -25,6 +25,8 @@ Registry and URL import tests use loopback HTTP fixtures. Run the shell checks s
 
 `tests/packages/bocker/container_files.rs` checks Docker-style copy paths, symlinks, hard links, tar streams, export, and filesystem changes against the original image without starting an engine.
 
+Run `tests/packages/bocker/snapshot.sh` with the absolute Bocker binary and an Alpine archive in the Linux guest. It checks diff output and runs images committed from live and stopped containers. Set `BOCKER_TEST_FREEZER=1` in a guest with delegated cgroup v2 to verify default pause and resume. For interoperability, load a committed image in Docker and check additions, deletions, and environment overrides.
+
 For OCI changes, run the archive regression suite and check interoperability with Skopeo in both directions. Run the Skopeo-produced Alpine archive and the Bocker-exported archive with the same engine-free runtime harness.
 
 Registry tests cover Basic and Bearer authentication, reuse of existing blobs, and publish ordering. For a registry interoperability check, use a disposable authenticated OCI Distribution registry and verify the pushed image with Skopeo and a fresh Bocker store.

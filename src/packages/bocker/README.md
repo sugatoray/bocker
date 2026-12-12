@@ -92,6 +92,10 @@ Use `bocker export app > app.tar` or `bocker export --output app.tar app` to arc
 
 Run `bocker diff app` to check filesystem changes. `diff` and `container diff` compare the stored root filesystem against the original local image ID. They print `A`, `C`, and `D` for additions, changes, and deletions. Live mounts and directory timestamp-only changes are excluded. Keep the base image available and allow temporary space for its unpacked contents.
 
+Run `bocker commit -m "Save dependencies" -c 'ENV MODE=test' app dev:local` to create an image. `commit` and `container commit` append an OCI layer to the original local image, including deletion markers. They retain the effective environment, working directory and command, exclude live mounts, and print the new image ID. A tag, `--author`, `--message`, and repeated `--change` options are optional. Check the environment for secrets before sharing the image.
+
+A running container is paused during capture and resumed afterward. If your host lacks freezer support, stop the container first or pass `--pause=false` to accept a potentially inconsistent live snapshot. The same storage requirements and filesystem limitations as `diff` apply.
+
 ```sh
 bocker run -d --name worker my-image:tag sleep 300
 bocker ps

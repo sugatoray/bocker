@@ -15,7 +15,9 @@ use crate::{
     store::{Store, read_json},
 };
 
+mod commit;
 mod tree;
+pub use commit::{Commit, commit};
 use tree::{Entry, Scope};
 
 #[derive(Args)]

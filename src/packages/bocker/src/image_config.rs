@@ -83,14 +83,17 @@ fn key_values(text: &str, instruction: &str) -> Result<Vec<(String, String)>> {
 }
 
 pub fn import_changes(changes: &[String]) -> Result<Value> {
-    let mut config = json!({});
+    apply_changes(json!({}), changes)
+}
+
+pub fn apply_changes(mut config: Value, changes: &[String]) -> Result<Value> {
     let shell = ["/bin/sh".to_owned(), "-c".to_owned()];
     for change in changes {
-        let parsed = instructions(change).context("invalid import change")?;
-        ensure!(!parsed.is_empty(), "empty import change");
+        let parsed = instructions(change).context("invalid image change")?;
+        ensure!(!parsed.is_empty(), "empty image change");
         for (_, name, args) in parsed {
             apply_change(&mut config, &name, &args, &shell)
-                .with_context(|| format!("invalid import change ({name})"))?;
+                .with_context(|| format!("invalid image change ({name})"))?;
         }
     }
     Ok(config)

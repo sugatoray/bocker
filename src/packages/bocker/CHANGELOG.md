@@ -9,6 +9,8 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- Added `commit` and `container commit` to create a local image with a new OCI layer, effective container settings, and optional Dockerfile changes.
+
 - Added `diff` and `container diff` to report added, changed, and deleted paths relative to the original image.
 
 - Bundled the Rust `bocker` CLI and OCI runtime in the Linux x86-64 npm package for Node.js 22 and newer. The package supports rootless containers, Dockerfile builds and Compose projects within the supported syntax, and TCP port publishing.

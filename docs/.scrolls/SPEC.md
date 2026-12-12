@@ -44,6 +44,8 @@ Local commands resolve Docker Hub aliases, default tags, full image IDs, and uni
 
 `diff` and `container diff` compare the stored root filesystem against the original local image ID. They print `A`, `C`, and `D` for additions, changes, and deletions. Live mounts and directory timestamp-only changes are excluded.
 
+`commit` and `container commit` append an OCI layer to the original local image, including deletion markers. They retain the effective environment, working directory and command, exclude live mounts, and print the new image ID. A tag, `--author`, `--message`, and repeated `--change` options are optional.
+
 ## OCI archive interchange
 
 `load` reads OCI image-layout tar archives and selects the host platform or a requested platform. It verifies selected descriptors and layers before registering images. `save --format oci` creates an archive usable by OCI tools and preserves the original image ID.

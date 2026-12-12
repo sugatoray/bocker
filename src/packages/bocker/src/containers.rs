@@ -60,6 +60,8 @@ pub struct Container {
     pub image: String,
     pub image_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entrypoint_override: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
 }
 
@@ -347,6 +349,7 @@ impl Store {
             name: name.clone(),
             image: options.image.clone(),
             image_id: image.id.clone(),
+            entrypoint_override: options.entrypoint.clone(),
             project: options.project.clone(),
         };
         write_json(&temp.path().join("config.json"), &spec)?;
@@ -374,7 +377,7 @@ impl Store {
         Ok(command)
     }
 
-    fn state(&self, name: &str) -> Result<Value> {
+    pub(crate) fn state(&self, name: &str) -> Result<Value> {
         if !self.root.join("runtime").join(name).exists() {
             return Ok(json!({"status": "created"}));
         }

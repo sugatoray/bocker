@@ -301,7 +301,7 @@ fn write_file(
 }
 
 pub fn append(source: &Entry, path: &Path, archive: &mut tar::Builder<impl Write>) -> Result<()> {
-    archive_entry(source, path, archive, &mut HashMap::new())
+    archive_entry(source, path, archive, &mut HashMap::new(), true)
 }
 
 pub fn append_contents(source: &Entry, archive: &mut tar::Builder<impl Write>) -> Result<()> {
@@ -316,7 +316,7 @@ fn archive_children(
 ) -> Result<()> {
     for name in source.children()? {
         let child = source.child(&name)?.context("archive source disappeared")?;
-        archive_entry(&child, &path.join(name), archive, links)?;
+        archive_entry(&child, &path.join(name), archive, links, true)?;
     }
     Ok(())
 }
@@ -326,6 +326,7 @@ fn archive_entry(
     path: &Path,
     archive: &mut tar::Builder<impl Write>,
     links: &mut HashMap<Inode, PathBuf>,
+    recurse: bool,
 ) -> Result<()> {
     if source.metadata.file_type().is_socket() {
         return Ok(());
@@ -348,7 +349,9 @@ fn archive_entry(
 
     if source.is_dir() {
         archive.append_data(&mut header, path, io::empty())?;
-        archive_children(source, path, archive, links)?;
+        if recurse {
+            archive_children(source, path, archive, links)?;
+        }
     } else if source.is_symlink() {
         archive.append_link(&mut header, path, source.link_target()?)?;
     } else {

@@ -396,3 +396,87 @@ fn diff_uses_the_original_image_even_after_its_tag_moves() {
     fs::remove_file(fixture.path("store/containers/box/rootfs/payload")).unwrap();
     assert_eq!(fixture.ok(&["diff", "box"]), b"D /payload\n");
 }
+
+#[test]
+fn commit_preserves_layers_deletions_and_effective_configuration() {
+    let f = Fixture::new();
+    f.ok(&[
+        "create",
+        "--name",
+        "edit",
+        "-e",
+        "KEY=old",
+        "-e",
+        "KEEP=yes",
+        "--entrypoint",
+        "/new",
+        "fixture",
+        "arg",
+    ]);
+    let root = f.path("store/containers/edit/rootfs");
+    fs::remove_file(root.join("payload")).unwrap();
+    fs::write(root.join("new"), b"edited").unwrap();
+    let id = String::from_utf8(f.ok(&[
+        "commit",
+        "-a",
+        "Tester",
+        "-m",
+        "revision",
+        "-c",
+        "ENV KEY=new",
+        "-c",
+        "LABEL release=one",
+        "edit",
+        "snapshot",
+    ]))
+    .unwrap();
+    assert!(id.starts_with("sha256:"));
+    let image: serde_json::Value =
+        serde_json::from_slice(&f.ok(&["image", "inspect", "snapshot"])).unwrap();
+    assert_eq!(image["id"], id.trim());
+    assert_eq!(image["layers"].as_array().unwrap().len(), 2);
+    let config = &image["config"];
+    assert_eq!(config["author"], "Tester");
+    assert_eq!(
+        config["history"].as_array().unwrap().last().unwrap()["comment"],
+        "revision"
+    );
+    assert_eq!(config["config"]["Labels"]["release"], "one");
+    assert_eq!(config["config"]["Entrypoint"], serde_json::json!(["/new"]));
+    f.ok(&["create", "--name", "copy", "snapshot"]);
+    let copy = f.path("store/containers/copy/rootfs");
+    assert!(!copy.join("payload").exists());
+    assert_eq!(fs::read(copy.join("new")).unwrap(), b"edited");
+    let record: serde_json::Value = serde_json::from_slice(&f.ok(&["inspect", "copy"])).unwrap();
+    let process = &record["config"]["process"];
+    assert_eq!(process["args"], serde_json::json!(["/new", "arg"]));
+    let env = process["env"].as_array().unwrap();
+    assert!(
+        env.iter().any(|v| v == "KEY=new")
+            && env.iter().any(|v| v == "KEEP=yes")
+            && !env.iter().any(|v| v == "KEY=old")
+    );
+    assert!(f.ok(&["diff", "copy"]).is_empty());
+    assert_eq!(
+        fs::read(f.path("store/containers/box/rootfs/payload")).unwrap(),
+        b"image"
+    );
+}
+
+#[test]
+fn commit_supports_untagged_images_and_rejects_invalid_snapshots_atomically() {
+    let f = Fixture::new();
+    let id = String::from_utf8(f.ok(&["container", "commit", "--pause=false", "box"])).unwrap();
+    f.ok(&["create", "--name", "copy", id.trim()]);
+    let before = fs::read(f.path("store/images.json")).unwrap();
+    assert!(
+        !f.run(&["commit", "-c", "RUN echo no", "box", "fixture"])
+            .status
+            .success()
+    );
+    fs::write(f.path("store/containers/box/rootfs/.wh.payload"), b"bad").unwrap();
+    let error = f.run(&["commit", "box", "fixture"]);
+    assert!(!error.status.success());
+    assert!(String::from_utf8_lossy(&error.stderr).contains("whiteout"));
+    assert_eq!(fs::read(f.path("store/images.json")).unwrap(), before);
+}

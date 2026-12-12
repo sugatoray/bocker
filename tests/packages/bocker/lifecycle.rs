@@ -30,6 +30,11 @@ shift
 trace="$root/../trace"
 case "$command" in
   state) /bin/cat "$root/$1/state" ;;
+  pause|resume)
+    echo "$command $1" >> "$trace"
+    status=paused
+    if [ "$command" = resume ]; then status=running; fi
+    echo "{\"status\":\"$status\"}" > "$root/$1/state" ;;
   delete)
     printf 'delete %s\n' "$1" >> "$trace"
     /bin/rm -rf "$root/$1" ;;
@@ -340,4 +345,20 @@ fn wait_does_not_hang_after_a_launch_fails_before_the_runtime_starts() {
         String::from_utf8_lossy(&result.stderr)
     );
     assert_eq!(String::from_utf8_lossy(&result.stdout), "125\n");
+}
+
+#[test]
+fn commit_restores_running_state_on_success_and_snapshot_failure() {
+    let f = Fixture::new();
+    f.create("app", false);
+    f.ok(&["start", "app"]);
+    f.ok(&["commit", "app"]);
+    f.ok(&["commit", "--pause=false", "app"]);
+    assert_eq!(f.trace(), "run app\npause app\nresume app\n");
+    fs::write(f.home().join("containers/app/rootfs/.wh.bad"), b"x").unwrap();
+    assert!(!f.run(&["commit", "app"]).status.success());
+    assert_eq!(
+        f.trace(),
+        "run app\npause app\nresume app\npause app\nresume app\n"
+    );
 }

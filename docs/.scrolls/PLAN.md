@@ -30,7 +30,8 @@ Use the [Docker CLI comparison](../docker-cli-parity.md) as the compatibility ba
 - [ ] Extend container copy to supported live mounts and remaining archive metadata.
 - [x] Export a container's stored filesystem to a tar archive.
 - [x] Report filesystem changes with diff.
-- [ ] Add commit and checkpoint workflows.
+- [x] Commit a container to a new local image.
+- [ ] Add checkpoint and restore workflows.
 - [ ] Expand container configuration to support env files, users/groups, labels, health checks, custom stop signals, restart policies, resource limits, and compatible runtime/security flags.
 
 ## Project workflows
