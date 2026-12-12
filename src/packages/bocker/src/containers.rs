@@ -621,6 +621,26 @@ impl Store {
         Ok(())
     }
 
+    pub fn kill(&self, name: &str, signal: &str) -> Result<()> {
+        ensure!(
+            self.bundle(name)?.is_dir(),
+            "container {name} does not exist"
+        );
+        let state = self.state(name)?;
+        ensure!(
+            matches!(state["status"].as_str(), Some("running" | "paused")),
+            "container {name} is not running"
+        );
+        self.signal(name, signal)?;
+        if matches!(signal, "KILL" | "9") {
+            ensure!(
+                self.wait_stopped(name, Some(Duration::from_secs(3)))?,
+                "container {name} did not stop"
+            );
+        }
+        Ok(())
+    }
+
     fn wait_stopped(&self, name: &str, timeout: Option<Duration>) -> Result<bool> {
         let start = Instant::now();
         loop {

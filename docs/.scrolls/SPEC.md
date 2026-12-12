@@ -28,6 +28,8 @@ Local commands resolve Docker Hub aliases, default tags, full image IDs, and uni
 
 `restart` starts created and stopped containers and restarts running non-TTY containers in place. It accepts several container names, a stop signal, and a stop timeout. Container filesystem changes persist across restart.
 
+`kill` sends SIGKILL by default or a named or numeric signal to one or more live containers.
+
 ## Container logs
 
 `logs --follow` prints stored output, streams new output from detached containers, and exits after the container stops and the final output is read.

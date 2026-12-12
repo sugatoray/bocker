@@ -56,7 +56,7 @@ run restart --time 1 smoke | grep -Fx smoke
 run ps | grep -F smoke
 run restart --time 1 --signal KILL smoke | grep -Fx smoke
 run ps | grep -F smoke
-run stop --time 1 smoke
+run kill smoke | grep -Fx smoke
 run rm smoke
 run run -d --name stream alpine:3.22 sh -c 'echo first; sleep 3; echo second'
 timeout 20 env PATH=/no-external-engine "$bocker" logs --follow stream > "$temporary/stream.log"

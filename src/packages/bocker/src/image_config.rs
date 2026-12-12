@@ -195,7 +195,16 @@ fn expose(config: &mut Value, args: &str) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn valid_signal(signal: &str) -> bool {
+pub(crate) fn normalize_signal(signal: &str) -> Result<String> {
+    ensure!(valid_signal(signal), "invalid signal {signal:?}");
+    if let Ok(number) = signal.parse::<u8>() {
+        return Ok(number.to_string());
+    }
+    let upper = signal.to_ascii_uppercase();
+    Ok(upper.strip_prefix("SIG").unwrap_or(&upper).to_owned())
+}
+
+fn valid_signal(signal: &str) -> bool {
     if let Ok(number) = signal.parse::<u8>() {
         return (1..=64).contains(&number);
     }

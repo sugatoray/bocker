@@ -246,3 +246,44 @@ fn log_follow_streams_new_output_then_exits_when_the_container_stops() {
         "initial\nnew line\nfinal line\n"
     );
 }
+
+#[test]
+fn kill_defaults_to_sigkill_and_accepts_a_batch_with_bad_targets() {
+    let fixture = Fixture::new();
+    for name in ["first", "idle", "last"] {
+        fixture.create(name, false);
+    }
+    fixture.ok(&["start", "first"]);
+    fixture.ok(&["start", "last"]);
+    let result = fixture.run(&["kill", "first", "missing", "idle", "last"]);
+    assert!(!result.status.success());
+    let error = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        error.contains("missing") && error.contains("idle"),
+        "{error}"
+    );
+    assert_eq!(String::from_utf8_lossy(&result.stdout), "first\nlast\n");
+    assert_eq!(
+        fixture.trace(),
+        "run first\nrun last\nkill first KILL\nkill last KILL\n"
+    );
+    let state: serde_json::Value = serde_json::from_str(&fixture.ok(&["inspect", "last"])).unwrap();
+    assert_eq!(state["state"]["status"], "stopped");
+}
+
+#[test]
+fn kill_validates_and_normalizes_a_custom_signal() {
+    let fixture = Fixture::new();
+    fixture.create("service", false);
+    fixture.ok(&["start", "service"]);
+    let invalid = fixture.run(&["kill", "--signal", "no-signal", "service"]);
+    assert!(!invalid.status.success());
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("invalid signal"));
+    assert_eq!(fixture.trace(), "run service\n");
+
+    assert_eq!(
+        fixture.ok(&["kill", "-s", "sigusr1", "service"]).trim(),
+        "service"
+    );
+    assert_eq!(fixture.trace(), "run service\nkill service USR1\n");
+}

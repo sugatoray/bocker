@@ -142,6 +142,14 @@ enum Action {
         #[arg(required = true, value_name = "CONTAINER")]
         names: Vec<String>,
     },
+    /// Send a signal to one or more running containers
+    Kill {
+        /// Signal to send
+        #[arg(short, long, default_value = "KILL")]
+        signal: String,
+        #[arg(required = true, value_name = "CONTAINER")]
+        names: Vec<String>,
+    },
     /// List containers
     Ps {
         #[arg(short, long)]
@@ -245,6 +253,21 @@ fn create_and_run(
 fn prepare_image(store: &Store, create: &Create) -> Result<()> {
     create.validate()?;
     registry::ensure_image(store, &create.image, create.pull, create.insecure_registry)
+}
+
+fn run_named_operations(
+    names: Vec<String>,
+    mut operation: impl FnMut(&str) -> Result<()>,
+) -> Result<()> {
+    let mut errors = Vec::new();
+    for name in names {
+        match operation(&name) {
+            Ok(()) => println!("{name}"),
+            Err(error) => errors.push(format!("{name}: {error:#}")),
+        }
+    }
+    ensure!(errors.is_empty(), "{}", errors.join("\n"));
+    Ok(())
 }
 
 fn run(action: Action) -> Result<i32> {
@@ -400,21 +423,13 @@ fn run(action: Action) -> Result<i32> {
             names,
         } => {
             ensure!(time >= -1, "restart timeout must be -1 or nonnegative");
-            ensure!(
-                image_config::valid_signal(&signal),
-                "invalid stop signal {signal:?}"
-            );
-            let signal = signal.to_ascii_uppercase();
-            let signal = signal.strip_prefix("SIG").unwrap_or(&signal);
+            let signal = image_config::normalize_signal(&signal)?;
             let grace = u64::try_from(time).ok().map(std::time::Duration::from_secs);
-            let mut errors = Vec::new();
-            for name in names {
-                match store.restart(&name, signal, grace) {
-                    Ok(()) => println!("{name}"),
-                    Err(error) => errors.push(format!("{name}: {error:#}")),
-                }
-            }
-            ensure!(errors.is_empty(), "{}", errors.join("\n"));
+            run_named_operations(names, |name| store.restart(name, &signal, grace))?;
+        }
+        Action::Kill { signal, names } => {
+            let signal = image_config::normalize_signal(&signal)?;
+            run_named_operations(names, |name| store.kill(name, &signal))?;
         }
         Action::Ps { all } => store.ps(all)?,
         Action::Inspect { name } => print_json(&store.inspect(&name)?)?,

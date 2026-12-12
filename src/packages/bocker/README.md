@@ -75,6 +75,8 @@ Use `bocker restart --time 5 app` to restart an existing non-TTY container in pl
 
 Use `bocker logs --follow app` to print stored output from a detached container and continue streaming new output until it stops.
 
+Use `bocker kill app` to send SIGKILL, or `bocker kill --signal SIGUSR1 app` to send a custom signal. You can pass several container names to either form.
+
 ```sh
 bocker run -d --name worker my-image:tag sleep 300
 bocker ps

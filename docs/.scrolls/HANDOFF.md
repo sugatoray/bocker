@@ -2,14 +2,13 @@
 
 ## Current state
 
-`logs --follow` streams stored and newly written output from detached containers until they stop. Non-TTY containers can restart in place, including requests with several names, a stop signal, or a timeout. Local image listing, batch removal, and pruning are implemented. [Package instructions](../../src/packages/bocker/README.md#work-with-containers)
+Local image listing has filters and formatters. Batch image removal and prune preserve content used by remaining images, and prune protects image IDs recorded by containers. Non-TTY containers support in-place restart with a custom signal and timeout. Detached logs support follow. `kill` sends default SIGKILL or a named or numeric signal to one or more running containers. [Package instructions](../../src/packages/bocker/README.md#work-with-containers)
 
 ## Verification
 
-- The log follow regression failed on the missing flag. All 57 Rust tests pass, including streaming appended output and the final drain on exit.
-- The bundled runtime in a disposable Linux VM streamed an Alpine workload's two output lines and exited on natural container shutdown. A separate VM check confirmed in-place restart and filesystem persistence.
-- The local image work passed the offline npm install smoke check and protected a stopped container during a Linux VM run.
+- Each completed gap first failed a CLI test. All 59 Rust tests pass after adding container signaling. The tests cover invalid signals and continuing past unavailable batch targets.
+- Disposable Linux guests verified image protection for a stopped container, non-TTY restart with writable filesystem and log preservation, log-follow completion after natural exit, and SIGUSR1 delivery followed by SIGKILL. The local image commands also passed an offline npm install smoke test.
 
 ## Open work
 
-Continue container parity with kill and wait. Accurate `wait` needs persisted workload exit status for detached containers, whose launcher currently returns at startup. Detached TTY also needs a console owner. See the [checklist](PLAN.md).
+The Docker parity goal is active. Implement `wait` next. Youki's detached run returns before the workload ends, so Bocker needs to retain and publish the workload's exit status. Keep the runtime smoke tests and run the Scrolls update after each remaining gap. See the [checklist](PLAN.md).
