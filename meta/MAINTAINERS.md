@@ -33,6 +33,7 @@ Run `tests/packages/bocker/batch.sh` to verify partial failures, batch start and
 
 Run `tests/packages/bocker/stop_signal.sh` to check the exit status of a workload with a custom stop signal.
 Run `tests/packages/bocker/stats.sh` to verify running and stopped thread counts. Keep shared host counters out of the results.
+Test grouped aliases alongside top-level commands in `lifecycle.rs`. Include missing references between valid ones for batch commands.
 
 Run `tests/packages/bocker/pause.sh` with the binary and Alpine archive on a guest with delegated cgroup v2. It checks that a periodic writer stops and resumes, then stops a paused workload.
 

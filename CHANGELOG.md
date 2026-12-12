@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added `container ls`, `container kill` and `container wait`. Batch wait now reports successful exit codes even when other names fail.
+
 - Added streaming and one-shot container resource statistics with table, JSON and template output.
 
 - Added Dockerfile `STOPSIGNAL`, image stop defaults, `--stop-signal`, `--stop-timeout`, and `container restart`.

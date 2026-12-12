@@ -158,23 +158,11 @@ enum Action {
     /// Remove containers
     Rm(RemoveOptions),
     /// Send a signal to one or more running containers
-    Kill {
-        /// Signal to send
-        #[arg(short, long, default_value = "KILL")]
-        signal: String,
-        #[arg(required = true, value_name = "CONTAINER")]
-        names: Vec<String>,
-    },
+    Kill(KillOptions),
     /// Wait for containers and print their exit codes
-    Wait {
-        #[arg(required = true, value_name = "CONTAINER")]
-        names: Vec<String>,
-    },
+    Wait(WaitOptions),
     /// List containers
-    Ps {
-        #[arg(short, long)]
-        all: bool,
-    },
+    Ps(PsOptions),
     /// Show the container configuration and state
     Inspect { name: String },
     /// Execute a command in a running container
@@ -232,8 +220,37 @@ enum ImageAction {
     Prune(image_prune::Options),
 }
 
+#[derive(clap::Args)]
+struct KillOptions {
+    /// Signal to send
+    #[arg(short, long, default_value = "KILL")]
+    signal: String,
+    #[arg(required = true, value_name = "CONTAINER")]
+    names: Vec<String>,
+}
+
+#[derive(clap::Args)]
+struct WaitOptions {
+    #[arg(required = true, value_name = "CONTAINER")]
+    names: Vec<String>,
+}
+
+#[derive(clap::Args)]
+struct PsOptions {
+    #[arg(short, long)]
+    all: bool,
+}
+
 #[derive(Subcommand)]
 enum ContainerAction {
+    /// Send a signal to one or more running containers
+    Kill(KillOptions),
+    /// Wait for containers and print their exit codes
+    Wait(WaitOptions),
+    /// List containers
+    #[command(visible_aliases = ["list", "ps"])]
+    Ls(PsOptions),
+
     /// Start existing containers
     Start(StartOptions),
     /// Send a stop signal and wait before forcing shutdown
@@ -365,10 +382,17 @@ fn run_named_operations(
     names: Vec<String>,
     mut operation: impl FnMut(&str) -> Result<()>,
 ) -> Result<()> {
+    run_batch(names, |name| operation(name).map(|()| name.to_owned()))
+}
+
+fn run_batch<T: std::fmt::Display>(
+    names: Vec<String>,
+    mut operation: impl FnMut(&str) -> Result<T>,
+) -> Result<()> {
     let mut errors = Vec::new();
     for name in names {
         match operation(&name) {
-            Ok(()) => println!("{name}"),
+            Ok(value) => println!("{value}"),
             Err(error) => errors.push(format!("{name}: {error:#}")),
         }
     }
@@ -605,16 +629,23 @@ fn run(action: Action) -> Result<i32> {
                 store.remove_container(name, options.force)
             })?;
         }
-        Action::Kill { signal, names } => {
+        Action::Kill(KillOptions { signal, names })
+        | Action::Container {
+            command: ContainerAction::Kill(KillOptions { signal, names }),
+        } => {
             let signal = image_config::normalize_signal(&signal)?;
             run_named_operations(names, |name| store.kill(name, &signal))?;
         }
-        Action::Wait { names } => {
-            for name in names {
-                println!("{}", store.wait_exit(&name)?);
-            }
+        Action::Wait(WaitOptions { names })
+        | Action::Container {
+            command: ContainerAction::Wait(WaitOptions { names }),
+        } => {
+            run_batch(names, |name| store.wait_exit(name))?;
         }
-        Action::Ps { all } => store.ps(all)?,
+        Action::Ps(PsOptions { all })
+        | Action::Container {
+            command: ContainerAction::Ls(PsOptions { all }),
+        } => store.ps(all)?,
         Action::Inspect { name } => print_json(&store.inspect(&name)?)?,
         Action::Exec {
             name,

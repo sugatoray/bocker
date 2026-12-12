@@ -6,10 +6,10 @@ Container references accept names, full IDs and unique prefixes. Use the immutab
 
 ## Verification
 
-- All 96 Rust tests passed. Both stats tests initially failed on the missing command. The [stats guest](../../tests/packages/bocker/stats.sh) reported two threads while running and zero after exit. New stop tests first failed on unexpected TERM and unsupported STOPSIGNAL. Docker and the [rootless guest](../../tests/packages/bocker/stop_signal.sh) both returned exit 42 from a SIGUSR1 trap.
+- All 98 Rust tests passed. Grouped list and signal commands and batch wait passed after initially failing on a missing list alias and dropped exit codes. Offline npm installation verified the grouped aliases and repeated stats samples. Both stats tests initially failed on the missing command. The [stats guest](../../tests/packages/bocker/stats.sh) reported two threads while running and zero after exit. New stop tests first failed on unexpected TERM and unsupported STOPSIGNAL. Docker and the [rootless guest](../../tests/packages/bocker/stop_signal.sh) both returned exit 42 from a SIGUSR1 trap.
 - Guest checks covered identity, rename, batch operations, prune accounting and top. Direct Docker top comparison is pending because host runc could not locate the workload cgroup.
 - The [dashboard](../feature-dashboard.html) matches the checklist and inventory.
 
 ## Open work
 
-Continue the [parity checklist](PLAN.md) with grouped aliases, batch wait and attachment.
+Continue the [parity checklist](PLAN.md) with attachment.

@@ -1045,3 +1045,34 @@ fn stats_counts_only_workload_threads_and_avoids_host_network() {
     assert!(!row["MemUsage"].as_str().unwrap().starts_with("0B"));
     assert_eq!(row["Container"], "worker");
 }
+
+#[test]
+fn container_aliases_list_and_signal_multiple_workloads() {
+    let f = Fixture::new();
+    for name in ["first", "last"] {
+        f.create(name, false);
+    }
+    f.ok(&["start", "first", "last"]);
+    assert_eq!(f.ok(&["container", "ls", "-a"]), f.ok(&["ps", "-a"]));
+    assert_eq!(
+        f.ok(&["container", "kill", "-s", "SIGTERM", "first", "last"]),
+        "first\nlast\n"
+    );
+    assert!(f.trace().contains("kill first TERM\nkill last TERM"));
+}
+
+#[test]
+fn wait_batch_prints_valid_results_after_failures() {
+    let f = Fixture::new();
+    f.create("exits", false);
+    f.ok(&["start", "exits"]);
+    for args in [
+        vec!["wait", "missing", "exits"],
+        vec!["container", "wait", "missing", "exits"],
+    ] {
+        let output = f.run(&args);
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("missing"));
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "37\n");
+    }
+}

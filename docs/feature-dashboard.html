@@ -150,7 +150,7 @@ footer a{color:var(--blue)}
 </section>
 <aside>
 <section class="panel box next" id="next"><div class="kicker">Up next</div>
-<h3>Container commands</h3><p>Complete batch operations and attach to running workloads.</p>
+<h3>Attach to a workload</h3><p>Connect to running workloads and forward input and signals.</p>
 <button class="link" id="see">View container gaps →</button></section>
 <section class="panel box"><div class="row"><h3 id="areaHeading">Checklist by area</h3><button class="link" id="allAreas">All areas</button></div><div id="areas"></div></section>
 <section class="panel box"><h3>Runtime support</h3><p class="muted" style="margin:8px 0">Linux x86-64 · Node.js 22+<br>Rootless OCI runtime included</p><code>@sugatoray-ai/bocker</code></section>
@@ -345,9 +345,15 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Containers",
-      "title": "Attach and batch operations",
+      "title": "List, kill and wait aliases",
+      "done": true,
+      "detail": "Add container list, kill and wait aliases and continue batch wait after errors."
+    },
+    {
+      "area": "Containers",
+      "title": "Attach to a workload",
       "done": false,
-      "detail": "Add attach and remaining batch operations."
+      "detail": "Attach to running containers, including interactive input and signal forwarding."
     },
     {
       "area": "Files & snapshots",
@@ -495,6 +501,7 @@ footer a{color:var(--blue)}
       "`restart` starts or restarts existing non-TTY containers in place. It accepts multiple names, a configurable stop signal, and a timeout with `-1` for an indefinite wait.",
       "`create` and `run` inherit the image stop signal. `--stop-signal` and `--stop-timeout` set per-container defaults. `stop` and `restart` accept one-time overrides. Commit preserves the effective signal.",
       "`stats` and `container stats` stream CPU, memory, network, block I/O and thread counts. Use `--no-stream` for one sample, `-a` to include inactive containers, `--no-trunc` for full IDs and `--format` for JSON or templates.",
+      "`container ls` (also `container list` and `container ps`), `container kill` and `container wait` share their top-level implementations. Batch wait prints exit codes in argument order, skips failed references and returns a failure status if any failed.",
       "`kill` sends SIGKILL or a custom signal to one or more running containers. It reports errors for unavailable targets and continues with the remaining targets.",
       "`pause` and `unpause` freeze and resume processes in one or more containers with the runtime cgroup freezer. Paused containers remain visible in `ps` and resume before stopping.",
       "`container prune` removes stopped and never-started containers, preserves running and paused workloads, and reports full container IDs and writable file bytes. Added or changed regular files count once per inode. Missing base images make the total unknown. It accepts `--force` and repeated `--filter` arguments for `until`, `label` and `label!=`. Age filters skip older records without creation timestamps.",
