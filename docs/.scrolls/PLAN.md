@@ -26,7 +26,9 @@ Use the [Docker CLI comparison](../docker-cli-parity.md) as the compatibility ba
 - [x] Add container kill with custom signals and batch names.
 - [x] Add container wait with saved exit codes.
 - [ ] Add pause/unpause, rename, top, stats, attach, batch operations, and container pruning.
-- [ ] Add copy, filesystem diff, export, commit, and checkpoint workflows.
+- [x] Add container file copy and tar streams for the stored root filesystem.
+- [ ] Extend container copy to supported live mounts and remaining archive metadata.
+- [ ] Add filesystem diff, export, commit, and checkpoint workflows.
 - [ ] Expand container configuration to support env files, users/groups, labels, health checks, custom stop signals, restart policies, resource limits, and compatible runtime/security flags.
 
 ## Project workflows

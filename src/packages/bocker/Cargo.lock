@@ -181,6 +181,7 @@ dependencies = [
  "gtmpl",
  "ignore",
  "libc",
+ "rustix",
  "ruzstd",
  "serde",
  "serde_json",

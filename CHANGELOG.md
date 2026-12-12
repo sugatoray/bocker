@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added follow mode for detached container logs.
 - Added `kill` with custom signals and batch container names.
 - Added `wait` with saved exit status for attached and detached containers.
+- Added container file copy with tar streams and root-scoped path resolution.
 - Compared the Docker CLI, Compose, and Buildx surfaces and organized the remaining work in a parity checklist.
 
 <!--

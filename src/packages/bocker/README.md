@@ -80,6 +80,15 @@ Use `bocker kill app` to send SIGKILL, or `bocker kill --signal SIGUSR1 app` to 
 Use `bocker wait app` to wait for a container and print its exit code. This works after the container exits as well. For several names, Bocker prints one code per line in argument order. An older stopped container needs a new start before Bocker can report its exit code.
 
 ```sh
+bocker cp ./config.json app:/etc/config.json
+bocker cp app:/var/log/. ./logs/
+bocker cp app:/etc/config.json - > config.tar
+bocker cp - app:/tmp < config.tar
+```
+
+`cp` copies from the stored root filesystem of a running or stopped container. A source ending in `/.` copies the directory contents. Use `-L` to follow the source symlink and `-a` to preserve supported ownership. The command requires Linux `openat2` support. Live bind mounts and volumes may have different contents from the stored filesystem.
+
+```sh
 bocker run -d --name worker my-image:tag sleep 300
 bocker ps
 bocker exec worker ls

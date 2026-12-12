@@ -312,7 +312,7 @@ pub fn make_spec(
 }
 
 impl Store {
-    fn bundle(&self, name: &str) -> Result<PathBuf> {
+    pub(crate) fn bundle(&self, name: &str) -> Result<PathBuf> {
         validate_name(name)?;
         Ok(self.root.join("containers").join(name))
     }

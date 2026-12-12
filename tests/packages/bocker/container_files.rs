@@ -1,0 +1,263 @@
+use std::{
+    fs,
+    io::{Cursor, Read, Write},
+    os::unix::fs::{PermissionsExt, symlink},
+    path::{Path, PathBuf},
+    process::{Command, Output, Stdio},
+};
+
+struct Fixture {
+    root: tempfile::TempDir,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let fixture = Self {
+            root: tempfile::tempdir().unwrap(),
+        };
+        let context = fixture.path("context");
+        fs::create_dir(&context).unwrap();
+        fs::write(
+            context.join("Dockerfile"),
+            "FROM scratch\nCOPY payload /payload\nCMD [\"/payload\"]\n",
+        )
+        .unwrap();
+        fs::write(context.join("payload"), b"image").unwrap();
+        fixture.ok(&["build", "-t", "fixture", context.to_str().unwrap()]);
+        fixture.ok(&["create", "--name", "box", "fixture"]);
+        fixture
+    }
+
+    fn path(&self, value: &str) -> PathBuf {
+        self.root.path().join(value)
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_bocker"));
+        command
+            .args(args)
+            .current_dir(self.root.path())
+            .env("BOCKER_HOME", self.path("store"));
+        command
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        self.command(args).output().unwrap()
+    }
+
+    fn ok(&self, args: &[&str]) -> Vec<u8> {
+        let out = self.run(args);
+        assert!(
+            out.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        out.stdout
+    }
+
+    fn stdin(&self, args: &[&str], content: &[u8]) -> Output {
+        let mut process = self
+            .command(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let _ = process.stdin.take().unwrap().write_all(content);
+        process.wait_with_output().unwrap()
+    }
+}
+
+#[test]
+fn cp_copies_files_directories_and_directory_contents_in_both_directions() {
+    let fixture = Fixture::new();
+    fs::create_dir_all(fixture.path("source/nested")).unwrap();
+    fs::write(fixture.path("source/nested/file"), b"copy me").unwrap();
+    fs::set_permissions(
+        fixture.path("source/nested/file"),
+        fs::Permissions::from_mode(0o751),
+    )
+    .unwrap();
+    fs::write(fixture.path("source/.wh.ordinary"), b"ordinary").unwrap();
+    fs::create_dir(fixture.path("out")).unwrap();
+
+    fixture.ok(&["cp", "source", "box:/bundle/"]);
+    fixture.ok(&["container", "cp", "box:/bundle", "out"]);
+    assert_eq!(
+        fs::read(fixture.path("out/bundle/nested/file")).unwrap(),
+        b"copy me"
+    );
+    assert_eq!(
+        fs::read(fixture.path("out/bundle/.wh.ordinary")).unwrap(),
+        b"ordinary"
+    );
+    assert_eq!(
+        fs::metadata(fixture.path("out/bundle/nested/file"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o751
+    );
+
+    fixture.ok(&["cp", "box:bundle/.", "out"]);
+    assert_eq!(
+        fs::read(fixture.path("out/nested/file")).unwrap(),
+        b"copy me"
+    );
+    fixture.ok(&["cp", "box:/payload", "out"]);
+    assert_eq!(fs::read(fixture.path("out/payload")).unwrap(), b"image");
+    fixture.ok(&["cp", "out/payload", "box:/renamed"]);
+    fixture.ok(&["cp", "box:/renamed", "copied"]);
+    assert_eq!(fs::read(fixture.path("copied")).unwrap(), b"image");
+    assert!(
+        !fixture
+            .run(&["cp", "copied", "box:/missing-dir/"])
+            .status
+            .success()
+    );
+    assert!(
+        !fixture
+            .run(&["cp", "box:/renamed", "box:/another"])
+            .status
+            .success()
+    );
+    assert!(
+        !fixture
+            .run(&["cp", "copied", "box:/missing/child"])
+            .status
+            .success()
+    );
+}
+
+#[test]
+fn cp_preserves_source_links_and_resolves_container_links_inside_the_container() {
+    let fixture = Fixture::new();
+    let rootfs = fixture.path("store/containers/box/rootfs");
+    fs::create_dir(rootfs.join("inner")).unwrap();
+    symlink("/payload", rootfs.join("absolute")).unwrap();
+    symlink("/inner", rootfs.join("parent-link")).unwrap();
+    fs::write(fixture.path("outside"), b"host data").unwrap();
+    symlink(fixture.path("outside"), rootfs.join("outside-link")).unwrap();
+    assert!(
+        fixture
+            .run(&["cp", "-L", "box:/outside-link", "leaked"])
+            .status
+            .code()
+            .is_some_and(|code| code != 0)
+    );
+    assert!(!fixture.path("leaked").exists());
+
+    fixture.ok(&["cp", "box:/absolute", "literal-link"]);
+    assert_eq!(
+        fs::read_link(fixture.path("literal-link")).unwrap(),
+        Path::new("/payload")
+    );
+    fixture.ok(&["cp", "-L", "box:/absolute", "resolved"]);
+    assert_eq!(fs::read(fixture.path("resolved")).unwrap(), b"image");
+    fixture.ok(&["cp", "resolved", "box:/parent-link/new"]);
+    assert_eq!(fs::read(rootfs.join("inner/new")).unwrap(), b"image");
+    fixture.ok(&["cp", "outside", "box:/absolute"]);
+    assert_eq!(fs::read(rootfs.join("payload")).unwrap(), b"host data");
+    assert!(rootfs.join("absolute").is_symlink());
+    assert!(
+        !fixture
+            .run(&["cp", "resolved", "box:/outside-link"])
+            .status
+            .success()
+    );
+    assert_eq!(fs::read(fixture.path("outside")).unwrap(), b"host data");
+}
+
+fn archive(name: &str, bytes: &[u8]) -> Vec<u8> {
+    let mut writer = tar::Builder::new(Vec::new());
+    let mut header = tar::Header::new_gnu();
+    header.set_mode(0o640);
+    header.set_size(bytes.len() as u64);
+    header.set_mtime(1700000000);
+    header.as_mut_bytes()[..name.len()].copy_from_slice(name.as_bytes());
+    header.set_cksum();
+    writer.append(&header, Cursor::new(bytes)).unwrap();
+    writer.into_inner().unwrap()
+}
+
+#[test]
+fn cp_streams_tar_and_rejects_traversal_before_copying() {
+    let fixture = Fixture::new();
+    let rootfs = fixture.path("store/containers/box/rootfs");
+    fs::create_dir(rootfs.join("in")).unwrap();
+    let bad = fixture.stdin(&["cp", "-", "box:/in"], &archive("../escape", b"bad"));
+    assert!(!bad.status.success());
+    assert!(!rootfs.join("escape").exists());
+
+    let content = archive("streamed", b"archive bytes");
+    let out = fixture.stdin(&["cp", "-", "box:/in"], &content);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        fs::read(rootfs.join("in/streamed")).unwrap(),
+        b"archive bytes"
+    );
+    assert!(
+        !fixture
+            .stdin(&["cp", "-", "box:/missing"], &content)
+            .status
+            .success()
+    );
+
+    let tar = fixture.ok(&["cp", "box:/in/streamed", "-"]);
+    let mut archive = tar::Archive::new(Cursor::new(tar));
+    let mut entries = archive.entries().unwrap();
+    let mut entry = entries.next().unwrap().unwrap();
+    assert_eq!(entry.path().unwrap(), Path::new("streamed"));
+    assert_eq!(entry.header().mode().unwrap(), 0o640);
+    let mut bytes = Vec::new();
+    entry.read_to_end(&mut bytes).unwrap();
+    assert_eq!(bytes, b"archive bytes");
+}
+
+#[test]
+fn cp_preserves_hard_links_in_filesystem_and_tar_transfers() {
+    use std::os::unix::fs::MetadataExt;
+
+    let fixture = Fixture::new();
+    fs::create_dir(fixture.path("source")).unwrap();
+    fs::write(fixture.path("source/first"), b"linked").unwrap();
+    fs::hard_link(fixture.path("source/first"), fixture.path("source/second")).unwrap();
+
+    fixture.ok(&["cp", "-a", "source", "box:/linked"]);
+    fixture.ok(&["cp", "box:/linked", "host-copy"]);
+    let regular = fs::metadata(fixture.path("host-copy/first")).unwrap();
+    let alias = fs::metadata(fixture.path("host-copy/second")).unwrap();
+    assert_eq!((regular.dev(), regular.ino()), (alias.dev(), alias.ino()));
+
+    let bytes = fixture.ok(&["cp", "box:/linked/.", "-"]);
+    let mut archive = tar::Archive::new(Cursor::new(&bytes));
+    let links: Vec<_> = archive
+        .entries()
+        .unwrap()
+        .filter_map(|entry| {
+            let entry = entry.unwrap();
+            entry
+                .header()
+                .entry_type()
+                .is_hard_link()
+                .then(|| entry.link_name().unwrap().unwrap().into_owned())
+        })
+        .collect();
+    assert_eq!(links, [PathBuf::from("first")]);
+    let rootfs = fixture.path("store/containers/box/rootfs");
+    fs::create_dir(rootfs.join("in")).unwrap();
+    let out = fixture.stdin(&["cp", "-", "box:/in"], &bytes);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let regular = fs::metadata(rootfs.join("in/first")).unwrap();
+    let alias = fs::metadata(rootfs.join("in/second")).unwrap();
+    assert_eq!(regular.ino(), alias.ino());
+}

@@ -36,6 +36,10 @@ Local commands resolve Docker Hub aliases, default tags, full image IDs, and uni
 
 `logs --follow` prints stored output, streams new output from detached containers, and exits after the container stops and the final output is read.
 
+## Container file copy
+
+`cp` and `container cp` transfer files and directories between the host and the stored root filesystem of a running or stopped container. They preserve symlinks and hard links and accept tar streams on stdin and stdout. Option `-L` follows a symlink at the source path. Option `-a` preserves ownership within the rootless UID and GID mapping.
+
 ## OCI archive interchange
 
 `load` reads OCI image-layout tar archives and selects the host platform or a requested platform. It verifies selected descriptors and layers before registering images. `save --format oci` creates an archive usable by OCI tools and preserves the original image ID.

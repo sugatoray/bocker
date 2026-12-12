@@ -2,14 +2,14 @@
 
 ## Current state
 
-Local image listing, batch removal, and pruning are implemented. Containers support non-TTY restart, detached log following, custom signaling, and `wait`. A monitor keeps the detached workload's exit code, and a waiting command tracks the execution it started watching across a restart. Stopped containers started before this change need a new launch before they have a recorded exit code. [Package instructions](../../src/packages/bocker/README.md#work-with-containers)
+`cp` and `container cp` copy files and directories between the host and a container's stored root filesystem. They support symlinks, hard links, and tar on stdin or stdout. Copies use a confined Linux filesystem view. Live mounts and extended archive metadata are tracked separately. [Package instructions](../../src/packages/bocker/README.md#work-with-containers)
 
 ## Verification
 
-- Each completed gap had a failing CLI test before implementation. All 61 Rust tests now pass, including exit status for attached and detached starts and a failed-launch regression.
-- Linux guests with the bundled runtime verified exit codes for attached, detached, and signaled workloads. The runtime, Dockerfile build, published TCP port, and Compose workflows passed after adding the detached monitor.
-- Rebuilt the static Linux x86-64 command and verified the new commands and included changelog from an offline npm tarball install.
+- The new command and hard-link behavior failed in Red. Four container file tests pass after implementation.
+- A Linux guest with the bundled runtime verified copying files and tar streams to a running container, copying back through a container-relative absolute symlink, and copying from a stopped container.
+- A disposable Docker container confirmed directory, symlink, and hard-link semantics used by the regression cases.
 
 ## Open work
 
-The Docker parity goal remains active. Continue with container file copy and the remaining lifecycle work in the [checklist](PLAN.md). Use Red/Green TDD and run the Scrolls update after each gap.
+Continue the Docker parity goal with filesystem export. See the [checklist](PLAN.md).

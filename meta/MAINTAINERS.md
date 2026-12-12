@@ -23,6 +23,8 @@ Registry and URL import tests use loopback HTTP fixtures. Run the shell checks s
 
 `tests/packages/bocker/lifecycle.rs` uses a disposable runtime fixture for command ordering and lock behavior. `runtime.sh` exercises the same restart command with the bundled runtime.
 
+`tests/packages/bocker/container_files.rs` checks Docker-style copy paths, symlinks, hard links, and tar input without starting an engine.
+
 For OCI changes, run the archive regression suite and check interoperability with Skopeo in both directions. Run the Skopeo-produced Alpine archive and the Bocker-exported archive with the same engine-free runtime harness.
 
 Registry tests cover Basic and Bearer authentication, reuse of existing blobs, and publish ordering. For a registry interoperability check, use a disposable authenticated OCI Distribution registry and verify the pushed image with Skopeo and a fresh Bocker store.

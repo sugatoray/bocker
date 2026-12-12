@@ -1,6 +1,7 @@
 mod archive;
 mod builder;
 mod compose;
+mod container_files;
 mod containers;
 mod history_format;
 mod image;
@@ -97,6 +98,13 @@ enum Action {
     },
     /// Create a container without starting it
     Create(Create),
+    /// Copy files between a container and the local filesystem
+    Cp(container_files::Copy),
+    /// Manage containers
+    Container {
+        #[command(subcommand)]
+        command: ContainerAction,
+    },
     /// Create and start a container
     Run {
         #[arg(long, conflicts_with = "detach")]
@@ -219,6 +227,12 @@ enum ImageAction {
     },
     /// Remove unused local images
     Prune(image_prune::Options),
+}
+
+#[derive(Subcommand)]
+enum ContainerAction {
+    /// Copy files between a container and the local filesystem
+    Cp(container_files::Copy),
 }
 
 fn print_json(value: &impl serde::Serialize) -> Result<()> {
@@ -396,6 +410,10 @@ fn run(action: Action) -> Result<i32> {
             prepare_image(&store, &create)?;
             println!("{}", store.create(&create, None)?);
         }
+        Action::Cp(options)
+        | Action::Container {
+            command: ContainerAction::Cp(options),
+        } => container_files::copy(&store, options)?,
         Action::Run {
             rm,
             detach,

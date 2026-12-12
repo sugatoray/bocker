@@ -31,6 +31,7 @@ Best practices worth reusing.
 - Keep image IDs from every container record during prune, including created and stopped containers. Retagging can change references without changing the image ID saved in a container record.
 - Validate that the replacement container can start detached before interrupting a running process. When restarting an attached container, wait for its previous launch to release the operation lock before creating the replacement.
 - The bundled runtime returns from detached mode at startup. Run it under a monitor to reap the workload and record its exit code. Keep records per execution so a waiting client stays attached to the right run across a restart.
+- Resolve container copy paths with Linux `openat2` and keep directory handles throughout the copy. Validate stdin archives in a private staging directory before modifying the container filesystem.
 - OCI archive descriptor digests verify stored blob bytes. The image config's diff IDs verify uncompressed layer bytes. Check both before registering an archive.
 - Preserve a registry upload session's query parameters when appending the blob digest. Publish the manifest only after the target repository confirms each blob is present.
 - Record blob availability per repository even when several repositories share the same on-disk content digest. Verify a completed upload before adding it to that repository and validating references from a manifest.
