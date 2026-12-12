@@ -56,6 +56,9 @@ fn process_config(mut config: Value, container: &Container, process: &Value) -> 
     config["Cmd"] = json!(command);
     config["Env"] = process["env"].clone();
     config["WorkingDir"] = process["cwd"].clone();
+    if !container.labels.is_empty() {
+        config["Labels"] = json!(container.labels);
+    }
     Ok(config)
 }
 

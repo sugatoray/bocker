@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added `--label`, `-l`, and `--label-file` for container creation and execution. Inspection and commits retain the merged labels.
+
 - Added repeated `--env-file` options and host variable lookup with `-e NAME` for `create` and `run`.
 
 - Added batch `pause` and `unpause`, their `container` aliases, and paused status in `ps`.

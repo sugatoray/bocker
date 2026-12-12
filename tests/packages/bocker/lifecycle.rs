@@ -12,11 +12,11 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let root = tempfile::tempdir().unwrap();
-        let binary = root.path().join("bocker");
-        if fs::hard_link(env!("CARGO_BIN_EXE_bocker"), &binary).is_err() {
-            fs::copy(env!("CARGO_BIN_EXE_bocker"), binary).unwrap();
-        }
+        // Keep the runtime fixture on the binary's filesystem. Copying the executable
+        // concurrently with process launches can leave an inherited writer (ETXTBSY).
+        let source = std::path::Path::new(env!("CARGO_BIN_EXE_bocker"));
+        let root = tempfile::tempdir_in(source.parent().unwrap()).unwrap();
+        fs::hard_link(source, root.path().join("bocker")).unwrap();
         let runtime = root.path().join("youki");
         fs::write(
             &runtime,
@@ -474,4 +474,53 @@ fn env_files_fail_before_container_registration_without_echoing_values() {
         );
         assert!(!f.home().join("containers/bad").exists());
     }
+}
+
+#[test]
+fn labels_merge_with_image_and_file_defaults_and_survive_commit() {
+    let f = Fixture::new();
+    fs::write(
+        f.root.path().join("context/Dockerfile"),
+        "FROM scratch\nLABEL base=kept source=image\nCMD [\"true\"]\n",
+    )
+    .unwrap();
+    f.ok(&[
+        "build",
+        "-t",
+        "labeled",
+        f.root.path().join("context").to_str().unwrap(),
+    ]);
+    let path = f.root.path().join("labels");
+    fs::write(&path, "# release\nsource=file\nflag\nversion=1=2\n").unwrap();
+    f.ok(&[
+        "create",
+        "--name",
+        "app",
+        "-l",
+        "source=cli",
+        "--label-file",
+        path.to_str().unwrap(),
+        "--label",
+        "empty",
+        "labeled",
+    ]);
+    let info: serde_json::Value = serde_json::from_str(&f.ok(&["inspect", "app"])).unwrap();
+    let expected = serde_json::json!({"base":"kept","source":"cli","version":"1=2","empty":""});
+    assert_eq!(info["container"]["labels"], expected);
+    f.ok(&["commit", "app", "result"]);
+    let result: serde_json::Value =
+        serde_json::from_str(&f.ok(&["image", "inspect", "result"])).unwrap();
+    assert_eq!(result["config"]["config"]["Labels"], expected);
+    let original: serde_json::Value =
+        serde_json::from_str(&f.ok(&["image", "inspect", "labeled"])).unwrap();
+    assert_eq!(original["config"]["config"]["Labels"]["source"], "image");
+}
+
+#[test]
+fn label_errors_do_not_leave_a_container() {
+    let f = Fixture::new();
+    let result = f.run(&["run", "--name", "invalid", "-l", "=missing", "fixture"]);
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("invalid label"));
+    assert!(!f.home().join("containers/invalid").exists());
 }

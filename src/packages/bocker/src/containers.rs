@@ -34,6 +34,12 @@ pub struct Create {
     /// Read environment variables from a file, before explicit -e overrides
     #[arg(long = "env-file", value_name = "FILE")]
     pub env_files: Vec<PathBuf>,
+    /// Set a container label
+    #[arg(short = 'l', long = "label", value_name = "KEY[=VALUE]")]
+    pub labels: Vec<String>,
+    /// Read label assignments before explicit label overrides
+    #[arg(long = "label-file", value_name = "FILE")]
+    pub label_files: Vec<PathBuf>,
     #[arg(short = 'w', long)]
     pub workdir: Option<String>,
     #[arg(long)]
@@ -62,6 +68,8 @@ pub struct Container {
     pub name: String,
     pub image: String,
     pub image_id: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub labels: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entrypoint_override: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -159,6 +167,32 @@ fn read_assignments(files: &[PathBuf], mut apply: impl FnMut(&str) -> Result<()>
         }
     }
     Ok(())
+}
+
+fn labels(config: &Value, options: &Create) -> Result<BTreeMap<String, String>> {
+    let mut labels = if config["Labels"].is_null() {
+        BTreeMap::new()
+    } else {
+        serde_json::from_value(config["Labels"].clone()).context("invalid image labels")?
+    };
+    let mut apply = |line: &str, from_file: bool| -> Result<()> {
+        let (key, value) = match line.split_once('=') {
+            Some(pair) => pair,
+            None if from_file => return Ok(()),
+            None => (line, ""),
+        };
+        ensure!(
+            !key.is_empty() && !key.contains(char::is_whitespace) && !line.contains('\0'),
+            "invalid label key or value"
+        );
+        labels.insert(key.to_owned(), value.to_owned());
+        Ok(())
+    };
+    read_assignments(&options.label_files, |line| apply(line, true))?;
+    for label in &options.labels {
+        apply(label, false)?;
+    }
+    Ok(labels)
 }
 
 fn environment(config: &Value, options: &Create) -> Result<Vec<String>> {
@@ -395,6 +429,7 @@ impl Store {
             name: name.clone(),
             image: options.image.clone(),
             image_id: image.id.clone(),
+            labels: labels(&image.config["config"], options)?,
             entrypoint_override: options.entrypoint.clone(),
             project: options.project.clone(),
         };
