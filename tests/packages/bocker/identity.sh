@@ -20,6 +20,11 @@ short=$(printf '%.12s' "$id")
 run start "$short"
 run ps | grep -F "$short" | grep -F original
 run exec "$id" sh -c 'echo persistent >/data'
+run container rename "$short" renamed
+run create --name original alpine:3.22 true
+run container prune --force | grep -Fx original
+run exec renamed sh -c 'test "$(cat /data)" = persistent'
+run ps | grep -F "$short" | grep -F renamed
 run cp "$short:/data" "$work/content"
 grep -Fx persistent "$work/content"
 run logs "$id" | grep -Fx ready

@@ -410,6 +410,14 @@ impl Store {
     }
 
     pub fn create(&self, options: &Create, workspace: Option<Workspace>) -> Result<String> {
+        Ok(self.create_record(options, workspace)?.name)
+    }
+
+    pub fn create_record(
+        &self,
+        options: &Create,
+        workspace: Option<Workspace>,
+    ) -> Result<Container> {
         options.validate()?;
         let _lock = self.lock()?;
         let index = self.index()?;
@@ -429,15 +437,23 @@ impl Store {
                     .trim_start_matches(".bocker-")
             ),
         };
-        let final_path = self.bundle(&name)?;
-        ensure!(!final_path.exists(), "container {name} already exists");
+        self.check_name_available(&name)?;
+        let id = identity::new_id()?;
+        // A renamed container can still own the original directory.
+        let key = if self.bundle(&name)?.exists() {
+            id.clone()
+        } else {
+            name.clone()
+        };
+        let final_path = self.bundle(&key)?;
+        ensure!(!final_path.exists(), "container storage key already exists");
         let root = temp.path().join("rootfs");
         fs::create_dir(&root)?;
         self.apply_image_layers(image, &root)?;
         let spec = make_spec(options, &image.config, &name, &root, workspace)?;
         let record = Container {
-            id: identity::new_id()?,
-            key: name.clone(),
+            id,
+            key,
             name: name.clone(),
             image: options.image.clone(),
             image_id: image.id.clone(),
@@ -452,7 +468,7 @@ impl Store {
             write_json(&temp.path().join("publish.json"), &options.publish)?;
         }
         fs::rename(temp.path(), final_path)?;
-        Ok(name)
+        Ok(record)
     }
 
     pub fn runtime(&self) -> Result<Command> {

@@ -100,6 +100,8 @@ enum Action {
     Create(Create),
     /// Copy files between a container and the local filesystem
     Cp(container_files::Copy),
+    /// Change a container name without restarting it
+    Rename { container: String, new_name: String },
     /// Freeze all processes in one or more running containers
     Pause {
         #[arg(required = true, value_name = "CONTAINER")]
@@ -251,6 +253,8 @@ enum ContainerAction {
     Prune(containers::Prune),
     /// Copy files between a container and the local filesystem
     Cp(container_files::Copy),
+    /// Change a container name without restarting it
+    Rename { container: String, new_name: String },
     /// Freeze all processes in one or more running containers
     Pause {
         #[arg(required = true, value_name = "CONTAINER")]
@@ -293,10 +297,13 @@ fn create_and_run(
         "TTY allocation is supported only for attached containers"
     );
     prepare_image(store, &create)?;
-    let name = store.create(&create, workspace)?;
-    let result = store.start(&name, detach, interactive);
+    let record = store.create_record(&create, workspace)?;
+    let name = record.name;
+    let result = store.start(&record.id, detach, interactive);
     if rm {
-        store.remove(&name).context("remove temporary container")?;
+        store
+            .remove(&record.id)
+            .context("remove temporary container")?;
     }
     let status = result?;
     if detach && status.success() {
@@ -451,6 +458,17 @@ fn run(action: Action) -> Result<i32> {
         | Action::Container {
             command: ContainerAction::Cp(options),
         } => container_files::copy(&store, options)?,
+        Action::Rename {
+            container,
+            new_name,
+        }
+        | Action::Container {
+            command:
+                ContainerAction::Rename {
+                    container,
+                    new_name,
+                },
+        } => store.rename_container(&container, &new_name)?,
         Action::Pause { names }
         | Action::Container {
             command: ContainerAction::Pause { names },

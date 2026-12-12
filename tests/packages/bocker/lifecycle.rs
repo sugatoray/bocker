@@ -646,3 +646,86 @@ fn identity_is_stable_for_legacy_records_and_rejects_ambiguous_prefixes() {
     assert!(String::from_utf8_lossy(&result.stderr).contains("ambiguous"));
     assert_eq!(identity(&f, &id), id);
 }
+
+#[test]
+fn rename_keeps_running_identity_and_releases_the_old_name() {
+    let f = Fixture::new();
+    f.create("old", false);
+    let id = identity(&f, "old");
+    f.ok(&["start", "old"]);
+    assert_eq!(f.ok(&["container", "rename", &id[..12], "current"]), "");
+    assert_eq!(identity(&f, "current"), id);
+    assert!(!f.run(&["inspect", "old"]).status.success());
+    f.create("old", false);
+    let replacement = identity(&f, "old");
+    assert_ne!(replacement, id);
+    f.ok(&["start", "old"]);
+    f.ok(&["pause", "current"]);
+    let ps = f.ok(&["ps"]);
+    assert!(
+        ps.contains("current\tfixture\tpaused") && ps.contains("old\tfixture\trunning"),
+        "{ps}"
+    );
+    f.ok(&["stop", "old"]);
+    f.ok(&["container", "prune", "-f"]);
+    assert!(!f.run(&["inspect", &replacement]).status.success());
+    assert_eq!(identity(&f, "current"), id);
+    f.ok(&["stop", "current"]);
+    f.ok(&["rename", "current", "final"]);
+    f.ok(&["start", "final"]);
+    assert_eq!(identity(&f, "final"), id);
+    f.ok(&["kill", "final"]);
+    f.ok(&["rm", &id]);
+}
+
+#[test]
+fn rename_validates_targets_and_preserves_legacy_ids() {
+    let f = Fixture::new();
+    f.create("legacy", false);
+    f.create("taken", false);
+    let file = f.home().join("containers/legacy/container.json");
+    let mut data: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    data.as_object_mut().unwrap().remove("id");
+    fs::write(&file, serde_json::to_vec(&data).unwrap()).unwrap();
+    let original = identity(&f, "legacy");
+    for invalid in ["taken", "../escape", "legacy", ""] {
+        assert!(!f.run(&["rename", "legacy", invalid]).status.success());
+        assert_eq!(identity(&f, "legacy"), original);
+    }
+    f.ok(&["rename", "legacy", "fresh"]);
+    assert_eq!(identity(&f, "fresh"), original);
+    assert!(
+        !f.run(&["create", "--name", "fresh", "fixture"])
+            .status
+            .success()
+    );
+    f.ok(&["rename", "fresh", "legacy"]);
+    assert_eq!(identity(&f, "legacy"), original);
+}
+
+#[test]
+fn rename_during_auto_remove_does_not_delete_the_replacement() {
+    let f = Fixture::new();
+    let mut child = f
+        .command(&["run", "--rm", "--name", "attached", "fixture"])
+        .spawn()
+        .unwrap();
+    let state = f.home().join("runtime/attached/state");
+    let start = Instant::now();
+    while !state.exists() {
+        assert!(start.elapsed() < Duration::from_secs(5));
+        thread::sleep(Duration::from_millis(10));
+    }
+    let result = f.run(&["rename", "attached", "moved"]);
+    if !result.status.success() {
+        f.ok(&["stop", "attached"]);
+        child.wait().unwrap();
+        panic!("rename failed: {}", String::from_utf8_lossy(&result.stderr));
+    }
+    f.create("attached", false);
+    let replacement = identity(&f, "attached");
+    f.ok(&["stop", "moved"]);
+    assert!(child.wait().unwrap().success());
+    assert_eq!(identity(&f, "attached"), replacement);
+    assert!(!f.run(&["inspect", "moved"]).status.success());
+}

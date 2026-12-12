@@ -73,6 +73,8 @@ Bocker-built images record Dockerfile steps. The builder stores one flattened fi
 
 Container commands accept names, full 64-character IDs and unique prefixes. `inspect` returns the full ID in `container.id`. `ps` shows its first 12 characters. Ambiguous prefixes are rejected. Use `bocker ps -a` to find stopped containers. Old stores get reproducible IDs based on their original container records.
 
+Run `bocker rename app api` to change the name from `app` to `api`. The ID and existing hostname stay the same. A container started with `--rm` is cleaned up by ID even if its old name has been reused.
+
 Use `bocker run --env-file defaults.env --env-file local.env -e MODE=test alpine:3.22 env` to layer settings. `create` and `run` apply `--env-file` files in order, then apply explicit `-e` overrides. Bare keys read the host environment. When the host key is absent, a bare key in a file is skipped and `-e NAME` removes that variable. Files contain one `KEY=value` or bare name per line. Blank lines and lines starting with `#` are skipped. Quotes and inline comments are literal parts of the value. Environment values are visible in container inspection and committed images.
 
 Use `bocker create --name app --label-file defaults.labels -l stage=test alpine:3.22` to override image labels. Enter one `key=value` per line in a label file. Bare names in a file are skipped. A bare name on the command line sets an empty value. Check `container.labels` in `bocker inspect app`.

@@ -61,3 +61,32 @@ impl Store {
         Ok(record)
     }
 }
+
+impl Store {
+    pub(super) fn check_name_available(&self, name: &str) -> Result<()> {
+        validate_name(name)?;
+        ensure!(
+            !self
+                .container_records()?
+                .iter()
+                .any(|r| r.name == name || r.id == name),
+            "container {name} already exists"
+        );
+        Ok(())
+    }
+
+    pub fn rename_container(&self, reference: &str, target: &str) -> Result<()> {
+        let _guard = self.lock()?;
+        let mut container = self.resolve_container(reference)?;
+        let target = target.strip_prefix('/').unwrap_or(target);
+        self.check_name_available(target)?;
+        let bundle = self.bundle(&container.key)?;
+        container.name = target.to_owned();
+        // Keep the OCI runtime key and monitor paths pinned throughout a live rename.
+        let mut file = tempfile::NamedTempFile::new_in(&bundle)?;
+        serde_json::to_writer(file.as_file_mut(), &container)?;
+        file.as_file().sync_all()?;
+        file.persist(bundle.join("container.json"))?;
+        Ok(())
+    }
+}

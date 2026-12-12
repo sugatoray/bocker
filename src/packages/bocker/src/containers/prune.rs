@@ -42,7 +42,7 @@ impl Store {
             if !filters.matches_container(&record) {
                 continue;
             }
-            let name = &record.name;
+            let name = &record.key;
             let bundle = self.bundle(name)?;
             if self.root.join("runtime").join(name).exists()
                 && self.state(name)?["status"] != "stopped"

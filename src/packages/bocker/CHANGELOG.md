@@ -9,6 +9,8 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- Added `rename` and `container rename` for running and stopped containers, with immediate reuse of the previous name.
+
 - Added stable container IDs, short ID lookup and the container ID column in `ps`.
 
 - Added `container prune` with confirmation, age and label filters, and an estimate of reclaimed storage.
