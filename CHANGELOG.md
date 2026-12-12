@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added `diff` and `container diff` to report added, changed, and deleted paths relative to the original image.
+
 - Created the Bocker experiment from `expt_template`.
 - Imported the Bocker 0.3.0 package under `src/packages/bocker/` with tests under `tests/packages/bocker/`.
 - Added Docker-compatible pull policies for run and create, local image tagging, and the `image pull` and `rmi` aliases.

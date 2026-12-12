@@ -8,7 +8,12 @@ use std::{
 use anyhow::{Context, Result, ensure};
 use clap::Args;
 
-use crate::{archive, layers, store::Store};
+use crate::{
+    archive,
+    containers::Container,
+    layers,
+    store::{Store, read_json},
+};
 
 mod tree;
 use tree::{Entry, Scope};
@@ -92,6 +97,21 @@ pub fn export(store: &Store, options: Export) -> Result<()> {
         archive.finish()?;
         Ok(())
     })
+}
+
+pub fn diff(store: &Store, name: &str) -> Result<()> {
+    let _guard = store.lock()?;
+    let current = container_scope(store, name)?.open(Path::new("/"), true)?;
+    let container: Container = read_json(&store.bundle(name)?.join("container.json"))?;
+    let index = store.index()?;
+    let image = index
+        .images
+        .get(&container.image_id)
+        .with_context(|| format!("base image {} for {name} is missing", container.image_id))?;
+    let baseline = tempfile::tempdir_in(&store.root)?;
+    store.apply_image_layers(image, baseline.path())?;
+    let before = Scope::container(baseline.path())?.open(Path::new("/"), true)?;
+    tree::diff::write(&before, &current, io::stdout().lock())
 }
 
 pub fn copy(store: &Store, options: Copy) -> Result<()> {

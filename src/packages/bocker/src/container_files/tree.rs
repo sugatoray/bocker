@@ -18,6 +18,8 @@ use rustix::{
 
 type Inode = (u64, u64);
 
+pub(super) mod diff;
+
 pub struct Scope {
     root: File,
     confined: bool,

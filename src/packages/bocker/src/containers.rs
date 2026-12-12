@@ -341,10 +341,7 @@ impl Store {
         ensure!(!final_path.exists(), "container {name} already exists");
         let root = temp.path().join("rootfs");
         fs::create_dir(&root)?;
-        for digest in &image.layers {
-            layers::apply(&self.layer(digest), &root)
-                .with_context(|| format!("apply layer {digest}"))?;
-        }
+        self.apply_image_layers(image, &root)?;
         let spec = make_spec(options, &image.config, &name, &root, workspace)?;
         let record = Container {
             name: name.clone(),

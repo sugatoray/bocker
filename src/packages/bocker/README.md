@@ -90,6 +90,8 @@ bocker cp - app:/tmp < config.tar
 
 Use `bocker export app > app.tar` or `bocker export --output app.tar app` to archive the stored root filesystem, including container writes. The archive excludes external mounts and image configuration. Use `bocker import app.tar recovery:local` to create a new image from the archive.
 
+Run `bocker diff app` to check filesystem changes. `diff` and `container diff` compare the stored root filesystem against the original local image ID. They print `A`, `C`, and `D` for additions, changes, and deletions. Live mounts and directory timestamp-only changes are excluded. Keep the base image available and allow temporary space for its unpacked contents.
+
 ```sh
 bocker run -d --name worker my-image:tag sleep 300
 bocker ps

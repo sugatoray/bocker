@@ -332,3 +332,67 @@ fn export_preserves_an_existing_output_on_failure_and_rejects_self_export() {
             .exists()
     );
 }
+
+#[test]
+fn diff_reports_added_changed_and_deleted_paths_against_the_base_image() {
+    use std::fs::{File, FileTimes};
+
+    let fixture = Fixture::new();
+    let context = fixture.path("context");
+    let source = context.join("source");
+    fs::create_dir_all(source.join("remove-tree")).unwrap();
+    fs::write(source.join("remove-tree/item"), b"removed with its parent").unwrap();
+    fs::write(source.join("changed"), b"aaaa").unwrap();
+    fs::write(source.join("metadata"), b"same contents").unwrap();
+    fs::write(source.join("unchanged"), b"untouched").unwrap();
+    fs::write(fixture.path("host-secret"), b"outside the container").unwrap();
+    symlink(fixture.path("host-secret"), source.join("external")).unwrap();
+    fs::write(
+        context.join("Dockerfile"),
+        "FROM scratch\nCOPY source /original\nCMD [\"/original/changed\"]\n",
+    )
+    .unwrap();
+    fixture.ok(&["build", "-t", "original", context.to_str().unwrap()]);
+    fixture.ok(&["create", "--name", "diffbox", "original"]);
+    assert!(fixture.ok(&["diff", "diffbox"]).is_empty());
+
+    let original = fixture.path("store/containers/diffbox/rootfs/original");
+    let changed = original.join("changed");
+    let stamp = fs::metadata(&changed).unwrap().modified().unwrap();
+    fs::write(&changed, b"bbbb").unwrap();
+    File::open(&changed)
+        .unwrap()
+        .set_times(FileTimes::new().set_modified(stamp))
+        .unwrap();
+    fs::set_permissions(original.join("metadata"), fs::Permissions::from_mode(0o751)).unwrap();
+    fs::remove_dir_all(original.join("remove-tree")).unwrap();
+    fs::remove_file(original.join("external")).unwrap();
+    symlink("/nonexistent", original.join("external")).unwrap();
+    fs::create_dir(original.join("new")).unwrap();
+    fs::write(original.join("new/child"), b"new file").unwrap();
+
+    let changes = String::from_utf8(fixture.ok(&["container", "diff", "diffbox"])).unwrap();
+    assert_eq!(
+        changes,
+        concat!(
+            "C /original\n",
+            "C /original/changed\n",
+            "C /original/external\n",
+            "C /original/metadata\n",
+            "A /original/new\n",
+            "A /original/new/child\n",
+            "D /original/remove-tree\n",
+        )
+    );
+}
+
+#[test]
+fn diff_uses_the_original_image_even_after_its_tag_moves() {
+    let fixture = Fixture::new();
+    let context = fixture.path("context");
+    fs::write(context.join("payload"), b"replacement image").unwrap();
+    fixture.ok(&["build", "-t", "fixture", context.to_str().unwrap()]);
+    assert!(fixture.ok(&["diff", "box"]).is_empty());
+    fs::remove_file(fixture.path("store/containers/box/rootfs/payload")).unwrap();
+    assert_eq!(fixture.ok(&["diff", "box"]), b"D /payload\n");
+}

@@ -163,6 +163,14 @@ impl Store {
         self.root.join("layers").join(digest)
     }
 
+    pub fn apply_image_layers(&self, image: &Image, root: &Path) -> Result<()> {
+        for digest in &image.layers {
+            layers::apply(&self.layer(digest), root)
+                .with_context(|| format!("apply layer {digest}"))?;
+        }
+        Ok(())
+    }
+
     fn config_path(&self, id: &str) -> Result<PathBuf> {
         let digest = id.strip_prefix("sha256:").context("invalid image ID")?;
         ensure!(

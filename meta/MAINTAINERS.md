@@ -23,7 +23,7 @@ Registry and URL import tests use loopback HTTP fixtures. Run the shell checks s
 
 `tests/packages/bocker/lifecycle.rs` uses a disposable runtime fixture for command ordering and lock behavior. `runtime.sh` exercises the same restart command with the bundled runtime.
 
-`tests/packages/bocker/container_files.rs` checks Docker-style copy paths, symlinks, hard links, and tar input without starting an engine.
+`tests/packages/bocker/container_files.rs` checks Docker-style copy paths, symlinks, hard links, tar streams, export, and filesystem changes against the original image without starting an engine.
 
 For OCI changes, run the archive regression suite and check interoperability with Skopeo in both directions. Run the Skopeo-produced Alpine archive and the Bocker-exported archive with the same engine-free runtime harness.
 

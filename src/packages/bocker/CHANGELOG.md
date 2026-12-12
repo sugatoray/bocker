@@ -9,6 +9,8 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- Added `diff` and `container diff` to report added, changed, and deleted paths relative to the original image.
+
 - Bundled the Rust `bocker` CLI and OCI runtime in the Linux x86-64 npm package for Node.js 22 and newer. The package supports rootless containers, Dockerfile builds and Compose projects within the supported syntax, and TCP port publishing.
 - Added `--pull=missing|always|never` for `run` and `create`, local image tagging, and the `image pull` and `rmi` aliases.
 - Added Docker archive export with `save` and `image save`. `load` also reads native OCI image-layout archives with platform selection and digest verification, and `save --format oci` exports them.

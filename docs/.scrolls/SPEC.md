@@ -42,6 +42,8 @@ Local commands resolve Docker Hub aliases, default tags, full image IDs, and uni
 
 `export` and `container export` write the stored filesystem, including writable changes, as a tar archive. Output defaults to stdout, and `--output` writes to a file. External mounts are excluded.
 
+`diff` and `container diff` compare the stored root filesystem against the original local image ID. They print `A`, `C`, and `D` for additions, changes, and deletions. Live mounts and directory timestamp-only changes are excluded.
+
 ## OCI archive interchange
 
 `load` reads OCI image-layout tar archives and selects the host platform or a requested platform. It verifies selected descriptors and layers before registering images. `save --format oci` creates an archive usable by OCI tools and preserves the original image ID.

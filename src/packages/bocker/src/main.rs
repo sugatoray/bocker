@@ -100,6 +100,8 @@ enum Action {
     Create(Create),
     /// Copy files between a container and the local filesystem
     Cp(container_files::Copy),
+    /// Inspect changes to a container's filesystem
+    Diff { container: String },
     /// Export a container's filesystem as a tar archive
     Export(container_files::Export),
     /// Manage containers
@@ -235,6 +237,8 @@ enum ImageAction {
 enum ContainerAction {
     /// Copy files between a container and the local filesystem
     Cp(container_files::Copy),
+    /// Inspect changes to a container's filesystem
+    Diff { container: String },
     /// Export a container's filesystem as a tar archive
     Export(container_files::Export),
 }
@@ -418,6 +422,10 @@ fn run(action: Action) -> Result<i32> {
         | Action::Container {
             command: ContainerAction::Cp(options),
         } => container_files::copy(&store, options)?,
+        Action::Diff { container }
+        | Action::Container {
+            command: ContainerAction::Diff { container },
+        } => container_files::diff(&store, &container)?,
         Action::Export(options)
         | Action::Container {
             command: ContainerAction::Export(options),
