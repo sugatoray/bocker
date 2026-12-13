@@ -50,6 +50,12 @@ impl<'a> Label<'a> {
             .is_some_and(|value| self.value.is_none_or(|expected| value == expected))
     }
 
+    pub fn matches_map(&self, labels: &std::collections::BTreeMap<String, String>) -> bool {
+        labels
+            .get(self.key)
+            .is_some_and(|value| self.value.is_none_or(|expected| value == expected))
+    }
+
     pub fn matches(self, image: &Image) -> bool {
         image.config["config"]["Labels"]
             .get(self.key)

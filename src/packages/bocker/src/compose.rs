@@ -397,13 +397,7 @@ impl Service {
         Ok(())
     }
 
-    fn create(
-        &self,
-        project: &str,
-        name: &str,
-        directory: &Path,
-        volumes: &Path,
-    ) -> Result<Create> {
+    fn create(&self, project: &str, name: &str, directory: &Path, store: &Store) -> Result<Create> {
         let mut command = self
             .command
             .as_ref()
@@ -424,13 +418,11 @@ impl Service {
         for mount in &self.volumes {
             let (source, target) = volume_mapping(mount)?;
             let source = if bind_source(source) {
-                directory.join(source)
+                directory.join(source).display().to_string()
             } else {
-                let source = volumes.join(source);
-                fs::create_dir_all(&source)?;
-                source
+                project_volume(store, project, source)?
             };
-            mounts.push(format!("{}:{target}", source.display()));
+            mounts.push(format!("{source}:{target}"));
         }
         let network = self.network_mode.as_deref().unwrap_or("none");
         ensure!(
@@ -465,6 +457,34 @@ impl Service {
             ..Default::default()
         })
     }
+}
+
+/// Returns the store volume `<project>_<volume>` for a Compose volume,
+/// creating it and moving in data from the legacy `volumes/<project>/<volume>`
+/// directory on first use.
+fn project_volume(store: &Store, project: &str, volume: &str) -> Result<String> {
+    let name = format!("{project}_{volume}");
+    let labels = BTreeMap::from([
+        ("com.docker.compose.project".to_owned(), project.to_owned()),
+        ("com.docker.compose.volume".to_owned(), volume.to_owned()),
+    ]);
+    let _lock = store.lock()?;
+    let (created, _) = store.ensure_volume(Some(&name), labels)?;
+    let legacy_root = store.root.join("volumes").join(project);
+    let legacy = legacy_root.join(volume);
+    if legacy.is_dir() && !legacy_root.join("volume.json").exists() {
+        if fs::read_dir(&created.mountpoint)?.next().is_none() {
+            for entry in fs::read_dir(&legacy)? {
+                let entry = entry?;
+                fs::rename(entry.path(), created.mountpoint.join(entry.file_name()))
+                    .with_context(|| format!("migrate Compose volume {volume}"))?;
+            }
+        }
+        fs::remove_dir_all(&legacy)?;
+        // Leave the project directory if other legacy volumes remain.
+        let _ = fs::remove_dir(&legacy_root);
+    }
+    Ok(name)
 }
 
 fn volume_mapping(mount: &str) -> Result<(&str, &str)> {
@@ -623,7 +643,7 @@ pub fn run(store: &Store, options: Compose) -> Result<()> {
             let start = (|| -> Result<()> {
                 for service in order(&project, &services)? {
                     let config = &project.services[service];
-                    let options = config.create(&name, service, &directory, &volumes_root)?;
+                    let options = config.create(&name, service, &directory, store)?;
                     let container = options
                         .name
                         .as_deref()
@@ -693,8 +713,19 @@ pub fn run(store: &Store, options: Compose) -> Result<()> {
                 store.stop(container, Duration::from_secs(1))?;
                 store.remove(container)?;
             }
-            if volumes && volumes_root.is_dir() {
-                fs::remove_dir_all(&volumes_root)?;
+            if volumes {
+                let _lock = store.lock()?;
+                let users = store.volume_users()?;
+                for volume in store.volumes()? {
+                    if volume.labels.get("com.docker.compose.project") == Some(&name)
+                        && !users.contains_key(&volume.name)
+                    {
+                        store.remove_volume_locked(&volume.name)?;
+                    }
+                }
+                if volumes_root.is_dir() && !volumes_root.join("volume.json").exists() {
+                    fs::remove_dir_all(&volumes_root)?;
+                }
             }
         }
         Action::Ps => {

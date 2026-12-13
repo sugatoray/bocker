@@ -23,7 +23,7 @@ use crate::{
 
 mod execution;
 pub use execution::{Attach, Client, DEFAULT_DETACH_KEYS, Launched};
-mod identity;
+pub(crate) mod identity;
 mod processes;
 mod stats;
 pub use processes::Top;
@@ -34,7 +34,9 @@ mod supervision;
 pub use supervision::{HealthOptions, RestartPolicy};
 mod runtime_options;
 pub use runtime_options::{Resources, RuntimeOptions};
+mod mounts;
 pub(crate) mod users;
+pub use mounts::MountRecord;
 
 #[derive(Args, Default)]
 pub struct Create {
@@ -70,8 +72,15 @@ pub struct Create {
     pub network: String,
     #[arg(short = 'p', long, value_name = "[IP:][HOST:]CONTAINER[/tcp]")]
     pub publish: Vec<Publish>,
-    #[arg(short = 'v', long = "volume", value_name = "SOURCE:TARGET[:ro]")]
+    /// Bind a host path or mount a named or anonymous volume
+    #[arg(short = 'v', long = "volume", value_name = "[SOURCE:]TARGET[:OPTIONS]")]
     pub mounts: Vec<String>,
+    /// Attach a bind, volume or tmpfs mount (type=,source=,target=,readonly,...)
+    #[arg(long = "mount", value_name = "SPEC")]
+    pub mount_specs: Vec<String>,
+    /// Mount a tmpfs at PATH, with optional mount options
+    #[arg(long, value_name = "PATH[:OPTIONS]")]
+    pub tmpfs: Vec<String>,
     /// Pull the image before starting or creating the container
     #[arg(long, value_enum, default_value_t)]
     pub pull: crate::registry::PullPolicy,
@@ -129,6 +138,8 @@ pub struct Container {
     pub restart_policy: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub healthcheck: Option<Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mounts: Vec<MountRecord>,
 }
 
 pub struct Workspace {
@@ -389,30 +400,6 @@ pub fn make_spec(
         mounts.push(json!({"destination": cwd, "type": "bind", "source": source,
             "options": ["bind", "nosuid", "nodev", if workspace.read_only {"ro"} else {"rw"}]}));
     }
-    for mount in &options.mounts {
-        let (paths, mode) = mount
-            .strip_suffix(":ro")
-            .map_or((mount.as_str(), "rw"), |paths| (paths, "ro"));
-        let paths = paths.strip_suffix(":rw").unwrap_or(paths);
-        let (source, target) = paths
-            .split_once(':')
-            .context("bind mount must be SOURCE:TARGET[:ro]")?;
-        let source = Path::new(source)
-            .canonicalize()
-            .with_context(|| format!("resolve bind source {source}"))?;
-        ensure!(source.is_dir(), "bind source must be a directory");
-        let directory = workspace_path(root, target)?;
-        ensure!(
-            !["proc", "dev", "sys"]
-                .iter()
-                .any(|path| directory.strip_prefix(root).unwrap().starts_with(path)),
-            "bind mount must be outside /proc, /dev and /sys"
-        );
-        mounts.push(
-            json!({"destination": target, "type": "bind", "source": source,
-            "options": ["bind", "nosuid", "nodev", mode]}),
-        );
-    }
     ensure!(
         cwd.starts_with('/'),
         "the container working directory must be absolute"
@@ -516,6 +503,7 @@ impl Store {
             ),
         };
         self.check_name_available(&name)?;
+        let planned = mounts::plan(options, &image.config["config"])?;
         let id = identity::new_id()?;
         // A renamed container can still own the original directory.
         let key = if self.bundle(&name)?.exists() {
@@ -528,7 +516,22 @@ impl Store {
         let root = temp.path().join("rootfs");
         fs::create_dir(&root)?;
         self.apply_image_layers(image, &root)?;
-        let spec = make_spec(options, &image.config, &name, &root, workspace)?;
+        let mut spec = make_spec(options, &image.config, &name, &root, workspace)?;
+        let mut created = Vec::new();
+        let attached = self.attach_mounts(&planned, &root, &mut created);
+        let (spec_mounts, mount_records) = match attached {
+            Ok(attached) => attached,
+            Err(error) => {
+                for volume in created {
+                    let _ = self.remove_volume_locked(&volume);
+                }
+                return Err(error);
+            }
+        };
+        spec["mounts"]
+            .as_array_mut()
+            .context("spec mounts")?
+            .extend(spec_mounts);
         let record = Container {
             id,
             key,
@@ -549,6 +552,7 @@ impl Store {
             project: options.project.clone(),
             restart_policy: supervision::RestartPolicy::canonical(options.restart.as_deref())?,
             healthcheck: options.health.healthcheck(&image.config["config"])?,
+            mounts: mount_records,
         };
         write_json(&temp.path().join("config.json"), &spec)?;
         write_json(&temp.path().join("container.json"), &record)?;
@@ -1018,10 +1022,12 @@ impl Store {
     }
 
     pub fn remove(&self, name: &str) -> Result<()> {
-        self.remove_container(name, false)
+        self.remove_container(name, false, false)
     }
 
-    pub fn remove_container(&self, name: &str, force: bool) -> Result<()> {
+    /// Removes a container and, with `volumes`, the anonymous volumes that
+    /// no other container uses.
+    pub fn remove_container(&self, name: &str, force: bool, volumes: bool) -> Result<()> {
         let _store_lock = self.lock()?;
         let record = self.resolve_container(name)?;
         let key = &record.key;
@@ -1038,7 +1044,18 @@ impl Store {
                 "container {name} did not stop"
             );
         }
-        self.remove_locked(key, force)
+        self.remove_locked(key, force)?;
+        if volumes {
+            let users = self.volume_users()?;
+            for name in record.mounts.iter().filter_map(|m| m.name.as_deref()) {
+                if !users.contains_key(name)
+                    && self.volume(name)?.is_some_and(|volume| volume.anonymous())
+                {
+                    self.remove_volume_locked(name)?;
+                }
+            }
+        }
+        Ok(())
     }
 
     fn remove_locked(&self, name: &str, wait: bool) -> Result<()> {

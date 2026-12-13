@@ -139,20 +139,7 @@ fn apply_change(config: &mut Value, name: &str, args: &str, shell: &[String]) ->
             );
             config["User"] = json!(words[0]);
         }
-        "VOLUME" => {
-            let paths: Vec<String> = if args.starts_with('[') {
-                serde_json::from_str(args)?
-            } else {
-                shell_words::split(args)?
-            };
-            ensure!(
-                !paths.is_empty() && paths.iter().all(|path| !path.trim().is_empty()),
-                "VOLUME needs a path"
-            );
-            for path in paths {
-                config["Volumes"][path] = json!({});
-            }
-        }
+        "VOLUME" => add_volumes(config, args)?,
         "STOPSIGNAL" => {
             ensure!(valid_signal(args), "invalid stop signal");
             config["StopSignal"] = json!(args);
@@ -194,6 +181,22 @@ fn expose(config: &mut Value, args: &str) -> Result<()> {
         for port in first..=last {
             config["ExposedPorts"][format!("{port}/{protocol}")] = json!({});
         }
+    }
+    Ok(())
+}
+
+pub(crate) fn add_volumes(config: &mut Value, args: &str) -> Result<()> {
+    let paths: Vec<String> = if args.starts_with('[') {
+        serde_json::from_str(args)?
+    } else {
+        shell_words::split(args)?
+    };
+    ensure!(
+        !paths.is_empty() && paths.iter().all(|path| !path.trim().is_empty()),
+        "VOLUME needs a path"
+    );
+    for path in paths {
+        config["Volumes"][path] = json!({});
     }
     Ok(())
 }

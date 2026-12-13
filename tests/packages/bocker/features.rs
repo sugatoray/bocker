@@ -1303,3 +1303,402 @@ fn compose_keeps_users_and_added_groups() {
     let error = cli(&home, &["compose", "-f", file.to_str().unwrap(), "config"]);
     assert!(String::from_utf8_lossy(&error.stderr).contains("invalid user"));
 }
+
+fn failure(result: Output) -> String {
+    assert!(!result.status.success(), "unexpected success");
+    String::from_utf8_lossy(&result.stderr).into_owned()
+}
+
+fn find_mount<'a>(spec: &'a Value, destination: &str) -> &'a Value {
+    spec["mounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["destination"] == destination)
+        .unwrap_or_else(|| panic!("no mount at {destination}: {}", spec["mounts"]))
+}
+
+fn volume_names(home: &std::path::Path, args: &[&str]) -> Vec<String> {
+    let mut command = vec!["volume", "ls", "-q"];
+    command.extend(args);
+    output(cli(home, &command))
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn volume_create_list_inspect_and_remove() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    assert_eq!(output(cli(&home, &["volume", "create", "data"])), "data\n");
+    // Creating an existing volume again is not an error.
+    assert_eq!(output(cli(&home, &["volume", "create", "data"])), "data\n");
+    assert_eq!(
+        output(cli(
+            &home,
+            &[
+                "volume", "create", "--label", "env=dev", "-d", "local", "labeled"
+            ]
+        )),
+        "labeled\n"
+    );
+    let generated = output(cli(&home, &["volume", "create"]));
+    let generated = generated.trim();
+    assert_eq!(generated.len(), 64, "{generated}");
+    assert!(generated.bytes().all(|b| b.is_ascii_hexdigit()));
+
+    let inspected: Value = serde_json::from_str(&output(cli(
+        &home,
+        &["volume", "inspect", "labeled", "data"],
+    )))
+    .unwrap();
+    let first = &inspected[0];
+    assert_eq!(first["Name"], "labeled");
+    assert_eq!(first["Driver"], "local");
+    assert_eq!(first["Scope"], "local");
+    assert_eq!(first["Labels"], json!({"env": "dev"}));
+    assert!(first["CreatedAt"].as_str().unwrap().contains('T'));
+    let mountpoint = first["Mountpoint"].as_str().unwrap();
+    assert!(
+        mountpoint.ends_with("volumes/labeled/_data"),
+        "{mountpoint}"
+    );
+    assert!(std::path::Path::new(mountpoint).is_dir());
+    assert_eq!(inspected[1]["Name"], "data");
+    assert!(failure(cli(&home, &["volume", "inspect", "missing"])).contains("no such volume"));
+
+    let table = output(cli(&home, &["volume", "ls"]));
+    let header = table.lines().next().unwrap();
+    assert!(
+        header.starts_with("DRIVER") && header.contains("VOLUME NAME"),
+        "{table}"
+    );
+    assert!(
+        table
+            .lines()
+            .any(|l| l.starts_with("local") && l.ends_with("data"))
+    );
+    let mut all = volume_names(&home, &[]);
+    all.sort();
+    let mut expected = vec!["data".to_owned(), "labeled".into(), generated.into()];
+    expected.sort();
+    assert_eq!(all, expected);
+    assert_eq!(
+        volume_names(&home, &["--filter", "label=env=dev"]),
+        ["labeled"]
+    );
+    assert_eq!(volume_names(&home, &["--filter", "label=env"]), ["labeled"]);
+    assert_eq!(volume_names(&home, &["--filter", "name=abel"]), ["labeled"]);
+    assert_eq!(
+        volume_names(
+            &home,
+            &["--filter", "driver=local", "--filter", "name=data"]
+        ),
+        ["data"]
+    );
+    assert_eq!(
+        volume_names(&home, &["--filter", "dangling=false"]),
+        Vec::<String>::new()
+    );
+    assert_eq!(volume_names(&home, &["--filter", "dangling=true"]).len(), 3);
+    assert!(
+        failure(cli(&home, &["volume", "ls", "--filter", "colour=red"])).contains("invalid filter")
+    );
+    assert_eq!(
+        output(cli(
+            &home,
+            &[
+                "volume",
+                "ls",
+                "--filter",
+                "name=labeled",
+                "--format",
+                "{{.Name}} {{.Driver}} {{.Labels}}"
+            ]
+        )),
+        "labeled local env=dev\n"
+    );
+    let json_line = output(cli(
+        &home,
+        &[
+            "volume",
+            "ls",
+            "--filter",
+            "name=labeled",
+            "--format",
+            "json",
+        ],
+    ));
+    let row: Value = serde_json::from_str(json_line.trim()).unwrap();
+    assert_eq!(row["Name"], "labeled");
+    assert_eq!(row["Driver"], "local");
+
+    assert!(failure(cli(&home, &["volume", "create", "x/y"])).contains("invalid volume name"));
+    assert!(failure(cli(&home, &["volume", "create", "a"])).contains("invalid volume name"));
+    assert!(
+        failure(cli(
+            &home,
+            &["volume", "create", "-o", "type=tmpfs", "opts"]
+        ))
+        .contains("volume driver options are not supported")
+    );
+    assert!(
+        failure(cli(&home, &["volume", "create", "-d", "nfs", "remote"]))
+            .contains("unsupported volume driver")
+    );
+    // A Compose directory without volume metadata is neither listed nor reused.
+    fs::create_dir_all(home.join("volumes/legacy/data")).unwrap();
+    assert!(!volume_names(&home, &[]).contains(&"legacy".to_owned()));
+    assert!(failure(cli(&home, &["volume", "create", "legacy"])).contains("not a volume"));
+
+    assert_eq!(
+        output(cli(&home, &["volume", "rm", "data", "labeled"])),
+        "data\nlabeled\n"
+    );
+    assert!(!home.join("volumes/data").exists());
+    assert!(failure(cli(&home, &["volume", "rm", "data"])).contains("no such volume"));
+    output(cli(&home, &["volume", "rm", "-f", "data"]));
+}
+
+#[test]
+fn volumes_mount_named_anonymous_and_image_declared_paths() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    let context = root.path().join("volume-context");
+    fs::create_dir(&context).unwrap();
+    fs::write(
+        context.join("Dockerfile"),
+        "FROM scratch\nCOPY seed /seed/file\nCOPY program /program\nVOLUME /state\nCMD [\"/program\"]\n",
+    )
+    .unwrap();
+    fs::write(context.join("seed"), "seeded").unwrap();
+    fs::write(context.join("program"), "fixture").unwrap();
+    output(cli(
+        &home,
+        &["build", "-t", "vols", context.to_str().unwrap()],
+    ));
+
+    output(cli(
+        &home,
+        &[
+            "create",
+            "--name",
+            "check",
+            "-v",
+            "data:/data",
+            "-v",
+            "seeded:/seed:ro",
+            "-v",
+            "/cache",
+            "vols",
+        ],
+    ));
+    let spec = spec(&home, "check");
+    let data = find_mount(&spec, "/data");
+    assert_eq!(data["type"], "bind");
+    assert_eq!(
+        data["source"],
+        home.join("volumes/data/_data").to_str().unwrap()
+    );
+    assert!(mount_options(&spec, "/data").contains(&"rw".to_owned()));
+    assert!(mount_options(&spec, "/seed").contains(&"ro".to_owned()));
+    // An empty volume is filled from the image path it covers.
+    assert_eq!(
+        fs::read_to_string(home.join("volumes/seeded/_data/file")).unwrap(),
+        "seeded"
+    );
+    let anonymous: Vec<String> = ["/cache", "/state"]
+        .iter()
+        .map(|target| {
+            let source = find_mount(&spec, target)["source"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            let name = std::path::Path::new(&source)
+                .parent()
+                .unwrap()
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned();
+            assert_eq!(name.len(), 64, "{source}");
+            name
+        })
+        .collect();
+    let labels: Value =
+        serde_json::from_str(&output(cli(&home, &["volume", "inspect", &anonymous[0]]))).unwrap();
+    assert!(
+        labels[0]["Labels"]
+            .get("com.docker.volume.anonymous")
+            .is_some()
+    );
+
+    let inspected: Value =
+        serde_json::from_str(&output(cli(&home, &["inspect", "check"]))).unwrap();
+    let mounts = inspected["container"]["mounts"].as_array().unwrap();
+    assert!(mounts.iter().any(|m| m["Type"] == "volume"
+        && m["Name"] == "seeded"
+        && m["Destination"] == "/seed"
+        && m["RW"] == false));
+
+    // Volumes used by a container cannot be removed and are not dangling.
+    let busy = failure(cli(&home, &["volume", "rm", "data"]));
+    assert!(busy.contains("volume is in use"), "{busy}");
+    assert!(!volume_names(&home, &["--filter", "dangling=true"]).contains(&"data".to_owned()));
+
+    // nocopy leaves a new volume empty.
+    output(cli(
+        &home,
+        &[
+            "create",
+            "--name",
+            "plain",
+            "-v",
+            "empty:/seed:nocopy",
+            "vols",
+        ],
+    ));
+    assert_eq!(
+        fs::read_dir(home.join("volumes/empty/_data"))
+            .unwrap()
+            .count(),
+        0
+    );
+    let duplicate = failure(cli(
+        &home,
+        &["create", "-v", "a1:/same", "-v", "b1:/same", "vols"],
+    ));
+    assert!(duplicate.contains("duplicate mount point"), "{duplicate}");
+    assert!(
+        failure(cli(&home, &["create", "-v", "data:/data:bogus", "vols"])).contains("invalid mode")
+    );
+
+    // rm -v removes the container's anonymous volumes and keeps named ones.
+    output(cli(&home, &["rm", "-v", "check"]));
+    let names = volume_names(&home, &[]);
+    assert!(names.contains(&"data".to_owned()));
+    assert!(
+        anonymous.iter().all(|name| !names.contains(name)),
+        "{names:?}"
+    );
+
+    // Prune removes only unused anonymous volumes unless -a is given.
+    output(cli(
+        &home,
+        &["create", "--name", "anon", "-v", "/tmpdata", "vols"],
+    ));
+    output(cli(&home, &["rm", "anon"]));
+    let before = volume_names(&home, &[]).len();
+    let pruned = output(cli(&home, &["volume", "prune", "-f"]));
+    assert!(
+        pruned.contains("Deleted Volumes:") && pruned.contains("Total reclaimed space:"),
+        "{pruned}"
+    );
+    // Two anonymous volumes from "anon" (/tmpdata and image /state); "plain" still holds its own.
+    assert_eq!(volume_names(&home, &[]).len(), before - 2);
+    assert!(volume_names(&home, &[]).contains(&"data".to_owned()));
+    output(cli(&home, &["volume", "prune", "-f", "-a"]));
+    let left = volume_names(&home, &[]);
+    assert!(!left.contains(&"data".to_owned()), "{left:?}");
+    assert!(left.contains(&"empty".to_owned()), "{left:?}");
+}
+
+#[test]
+fn mount_and_tmpfs_flags_and_file_binds() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    scratch_image(root.path(), &home);
+    let config = root.path().join("app.conf");
+    fs::write(&config, "setting").unwrap();
+    let directory = root.path().join("shared");
+    fs::create_dir(&directory).unwrap();
+    let bind = format!(
+        "type=bind,src={},dst=/etc/app.conf,readonly",
+        config.display()
+    );
+    let dir_bind = format!(
+        "type=bind,source={},target=/shared,ro=false",
+        directory.display()
+    );
+    output(cli(
+        &home,
+        &[
+            "create",
+            "--name",
+            "check",
+            "--mount",
+            &bind,
+            "--mount",
+            &dir_bind,
+            "--mount",
+            "type=volume,source=vol2,target=/v2,volume-nocopy",
+            "--mount",
+            "type=tmpfs,destination=/scratch,tmpfs-size=1m,tmpfs-mode=1770",
+            "--tmpfs",
+            "/run:size=2m",
+            "--tmpfs",
+            "/exec:exec",
+            "-v",
+            &format!("{}:/single.conf:ro", config.display()),
+            "limits",
+        ],
+    ));
+    let spec = spec(&home, "check");
+    let file = find_mount(&spec, "/etc/app.conf");
+    assert_eq!(file["type"], "bind");
+    assert_eq!(
+        file["source"],
+        config.canonicalize().unwrap().to_str().unwrap()
+    );
+    assert!(mount_options(&spec, "/etc/app.conf").contains(&"ro".to_owned()));
+    let target = home.join("containers/check/rootfs/etc/app.conf");
+    assert!(target.is_file(), "the runtime needs a file to bind over");
+    assert!(home.join("containers/check/rootfs/single.conf").is_file());
+    assert!(mount_options(&spec, "/shared").contains(&"rw".to_owned()));
+    assert_eq!(
+        find_mount(&spec, "/v2")["source"],
+        home.join("volumes/vol2/_data").to_str().unwrap()
+    );
+    let scratch = find_mount(&spec, "/scratch");
+    assert_eq!(scratch["type"], "tmpfs");
+    let options = mount_options(&spec, "/scratch");
+    for expected in ["size=1048576", "mode=1770", "noexec", "nosuid", "nodev"] {
+        assert!(
+            options.contains(&expected.to_owned()),
+            "{expected}: {options:?}"
+        );
+    }
+    let run = mount_options(&spec, "/run");
+    assert!(
+        run.contains(&"size=2m".to_owned()) && run.contains(&"noexec".to_owned()),
+        "{run:?}"
+    );
+    let exec = mount_options(&spec, "/exec");
+    assert!(
+        exec.contains(&"exec".to_owned()) && !exec.contains(&"noexec".to_owned()),
+        "{exec:?}"
+    );
+
+    for (mount, message) in [
+        (
+            "type=bind,src=/definitely/missing,dst=/x",
+            "bind source path does not exist",
+        ),
+        ("type=volume,dst=/x,bogus=1", "unexpected key 'bogus'"),
+        ("type=volume,src=named", "target is required"),
+        ("type=nfs,dst=/x", "invalid mount type"),
+        (
+            "type=tmpfs,src=x,dst=/x",
+            "source is not supported for tmpfs",
+        ),
+        ("type=tmpfs,dst=/proc/x", "outside /proc, /dev and /sys"),
+        ("type=volume,dst=relative", "must be absolute"),
+    ] {
+        let error = failure(cli(&home, &["create", "--mount", mount, "limits"]));
+        assert!(error.contains(message), "{mount}: {error}");
+    }
+    let error = failure(cli(&home, &["create", "--tmpfs", "relative", "limits"]));
+    assert!(error.contains("must be absolute"), "{error}");
+    assert!(!home.join("volumes/named").exists());
+}

@@ -63,7 +63,7 @@ bocker image history --platform linux/arm64 --format '{{.ID}} {{.CreatedBy}}' my
 
 `import` accepts a root filesystem tar from a file, stdin (`-`), or an HTTP(S) URL. It supports gzip and Zstandard compression. A successful import prints the full image ID. If you omit the tag, use that ID. Import creates one filesystem layer and defaults to the host Linux platform. `--platform OS/ARCH[/VARIANT]` can label a filesystem for export or inspection on another architecture. Running an imported image requires a compatible host. Use `load` for image archives made with `docker save`.
 
-Repeat `--change` (`-c`) to set image config with `CMD`, `ENTRYPOINT`, `ENV`, `EXPOSE`, `HEALTHCHECK`, `LABEL`, `ONBUILD`, `STOPSIGNAL`, `USER`, `VOLUME`, or `WORKDIR`. Use an explicit command when the image has no default. Imported metadata is retained on save. The runtime currently requires a root-mapped user and uses explicit mounts and published ports. Health checks and inherited `ONBUILD` triggers are tracked separately.
+Repeat `--change` (`-c`) to set image config with `CMD`, `ENTRYPOINT`, `ENV`, `EXPOSE`, `HEALTHCHECK`, `LABEL`, `ONBUILD`, `STOPSIGNAL`, `USER`, `VOLUME`, or `WORKDIR`. Use an explicit command when the image has no default. Imported metadata is retained on save. Image `VOLUME` paths become anonymous volumes when a container is created, and exposed ports are published only when requested. Health checks and inherited `ONBUILD` triggers are tracked separately.
 
 `history` shows recorded entries newest first in a table, as newline-delimited JSON, or through `--format '{{.Field}}'` or `--format 'table {{.Field}}'`. Fields include `ID`, `CreatedAt`, `CreatedBy`, `CreatedSince`, `Size`, and `Comment`. Templates support Docker helpers such as `json`, `upper`, `lower`, `title`, `split`, `join`, `pad`, and `truncate`. Use `--quiet` for IDs, `--no-trunc` for full IDs and commands, and `--human=false` for timestamps and sizes in bytes. `--platform` checks the selected image against its stored platform. Missing fields and sizes without a known layer match appear blank.
 
@@ -154,6 +154,16 @@ bocker image rm my-image:tag
 `run` and `create` pull missing named images by default. Use `--pull=always` to refresh a named image or `--pull=never` to require a local copy. Full image IDs, explicit `sha256:` prefixes, and prefixes that resolve to local IDs use the local store even with `--pull=always`.
 
 `create` prepares an instance for a later `start`. Each instance has its own writable root filesystem. Stopping the instance preserves its changes. `run -i` forwards input, `run -it` allocates an interactive terminal, and `run --rm` removes the instance after it exits. Detached stdout and stderr are available from `logs`, which writes each to the matching client stream. `run -it` and `start -ai` keep the workload terminal sized to the client window. `stop --time 1` sets a one-second grace period before sending SIGKILL.
+
+## Use volumes and mounts
+
+Run `bocker volume create data` to create a local volume. A volume is a directory in Bocker's store that outlives the containers using it. `bocker volume ls` lists volumes, with `-q`, `--filter dangling=true|false`, `name=`, `label=` and `driver=`, and `--format json` or a Go template such as `'{{.Name}} {{.Labels}}'`. `bocker volume inspect data` shows the mount point, labels and creation time. `bocker volume rm data` refuses a volume that a container still uses. `bocker volume prune` removes unused anonymous volumes; add `-a` to include named ones and `-f` to skip the prompt.
+
+Use `bocker run -v data:/var/lib/app my-image` to mount a named volume, created on first use. When the volume is empty, Bocker first copies the image's files at that path into it; add `:nocopy` to skip that. `-v /cache` creates an anonymous volume, and image `VOLUME` paths get one automatically. A source that starts with `.` or contains `/` binds a host file or directory instead, such as `-v ./config.yaml:/etc/app/config.yaml:ro`. Add `:ro` to any of them for read-only access.
+
+`--mount` takes the same mounts as comma-separated keys: `--mount type=volume,source=data,target=/data`, `--mount type=bind,src=./site,dst=/srv,readonly` or `--mount type=tmpfs,target=/scratch,tmpfs-size=64m,tmpfs-mode=1770`. `--tmpfs /run:size=16m` mounts a memory-backed directory with `noexec`, `nosuid` and `nodev` unless you pass `exec`, `suid` or `dev`. Mounts cannot target `/proc`, `/dev` or `/sys`.
+
+`bocker inspect` lists a container's mounts. `bocker rm -v app` removes the container's anonymous volumes with it, and `run --rm` always does. Named volumes stay until you remove them.
 
 ## Pull and build images
 
@@ -301,7 +311,7 @@ bocker compose logs web
 bocker compose down
 ```
 
-Use `-f` to select a Compose file and `-p` to select a project name. Bocker supports image and build services, container commands, environment variables, directory bind mounts, local named volumes, startup dependencies, TCP ports, `restart` policies, `healthcheck` settings (`test`, `interval`, `timeout`, `retries`, `start_period` and `disable`), and the `mem_limit`, `cpus`, `pids_limit`, `read_only`, `cap_add`, `cap_drop`, `privileged`, `security_opt`, `user` and `group_add` keys. `compose up -d --force-recreate` applies edited service settings to existing containers. `compose down` keeps named volume data. Add `--volumes` to remove it.
+Use `-f` to select a Compose file and `-p` to select a project name. Bocker supports image and build services, container commands, environment variables, directory bind mounts, named volumes (stored as `<project>_<volume>` volumes, with older Compose volume data moved in on the next `up`), startup dependencies, TCP ports, `restart` policies, `healthcheck` settings (`test`, `interval`, `timeout`, `retries`, `start_period` and `disable`), and the `mem_limit`, `cpus`, `pids_limit`, `read_only`, `cap_add`, `cap_drop`, `privileged`, `security_opt`, `user` and `group_add` keys. `compose up -d --force-recreate` applies edited service settings to existing containers. `compose down` keeps named volume data. Add `--volumes` to remove it.
 
 ## Develop in a local project
 

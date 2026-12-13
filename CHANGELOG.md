@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added `volume create`, `ls`, `inspect`, `rm` and `prune` for local volumes, with labels, filters and `--format`. `create` and `run` mount named volumes and anonymous volumes with `-v`, file and directory binds, and `--mount type=bind|volume|tmpfs` and `--tmpfs`. An empty volume is filled from the image path it covers unless `nocopy` is given. Image `VOLUME` paths get anonymous volumes, and Dockerfile builds accept `VOLUME`. `rm -v` and `run --rm` remove a container's anonymous volumes. Compose named volumes are stored as `<project>_<volume>` volumes, and earlier Compose volume data moves into them on the next `up`.
+
 - `create`, `run` and `exec` accept `--user USER[:GROUP]`, and `create` and `run` accept `--group-add`. Names resolve through the image's passwd and group files, image `USER` settings are honored, and non-root users map through subordinate ID ranges. Compose services accept `user` and `group_add`.
 
 - `create` and `run` accept resource limits (`--memory`, `--memory-reservation`, `--memory-swap`, `--cpus`, `--cpu-shares`, `--cpu-period`, `--cpu-quota`, `--cpuset-cpus`, `--cpuset-mems`, `--pids-limit`, `--ulimit`, `--shm-size`) and security options (`--read-only`, `--cap-add`, `--cap-drop`, `--privileged`, `--security-opt no-new-privileges` and `seccomp=unconfined`). `update` and `container update` change limits and restart policies of existing and running containers. Compose services accept the matching keys.

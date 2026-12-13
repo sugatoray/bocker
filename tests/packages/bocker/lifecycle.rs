@@ -2109,3 +2109,98 @@ fn exec_user_must_fit_the_container_id_mapping() {
     );
     f.ok(&["stop", "attached"]);
 }
+
+fn volume_names(f: &Fixture) -> Vec<String> {
+    f.ok(&["volume", "ls", "-q"])
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn compose_volumes_live_in_the_volume_store_and_migrate_legacy_data() {
+    let f = Fixture::new();
+    let project = f.root.path().join("project");
+    fs::create_dir_all(project.join("src")).unwrap();
+    let file = project.join("compose.yaml");
+    fs::write(
+        &file,
+        "services:\n  web:\n    image: fixture\n    volumes: ['data:/data', 'cache:/cache:ro', './src:/src']\nvolumes:\n  data: {}\n  cache: {}\n",
+    )
+    .unwrap();
+    // Data written by earlier releases under volumes/<project>/<volume>.
+    fs::create_dir_all(f.home().join("volumes/demo/data")).unwrap();
+    fs::write(f.home().join("volumes/demo/data/old.txt"), "kept").unwrap();
+    let compose = |args: &[&str]| {
+        let mut all = vec!["compose", "-p", "demo", "-f", file.to_str().unwrap()];
+        all.extend(args);
+        f.ok(&all)
+    };
+    compose(&["up", "-d"]);
+    let inspected: serde_json::Value =
+        serde_json::from_str(&f.ok(&["volume", "inspect", "demo_data"])).unwrap();
+    assert_eq!(inspected[0]["Labels"]["com.docker.compose.project"], "demo");
+    assert_eq!(inspected[0]["Labels"]["com.docker.compose.volume"], "data");
+    let mountpoint = std::path::PathBuf::from(inspected[0]["Mountpoint"].as_str().unwrap());
+    assert_eq!(
+        fs::read_to_string(mountpoint.join("old.txt")).unwrap(),
+        "kept"
+    );
+    assert!(
+        !f.home().join("volumes/demo").exists(),
+        "legacy directory remains"
+    );
+    let spec: serde_json::Value = serde_json::from_slice(
+        &fs::read(f.home().join("containers/demo-web-1/config.json")).unwrap(),
+    )
+    .unwrap();
+    let mounts = spec["mounts"].as_array().unwrap();
+    let find = |destination: &str| {
+        mounts
+            .iter()
+            .find(|m| m["destination"] == destination)
+            .unwrap_or_else(|| panic!("{destination}: {mounts:?}"))
+    };
+    assert_eq!(find("/data")["source"], mountpoint.to_str().unwrap());
+    assert!(
+        find("/cache")["options"]
+            .as_array()
+            .unwrap()
+            .contains(&"ro".into())
+    );
+    assert_eq!(
+        find("/src")["source"],
+        project
+            .join("src")
+            .canonicalize()
+            .unwrap()
+            .to_str()
+            .unwrap()
+    );
+    let busy = f.run(&["volume", "rm", "demo_data"]);
+    assert!(String::from_utf8_lossy(&busy.stderr).contains("volume is in use"));
+
+    compose(&["down"]);
+    assert!(volume_names(&f).contains(&"demo_data".to_owned()));
+    f.ok(&["volume", "create", "unrelated"]);
+    compose(&["down", "--volumes"]);
+    assert_eq!(volume_names(&f), ["unrelated"]);
+}
+
+#[test]
+fn auto_removed_containers_take_their_anonymous_volumes_with_them() {
+    let f = Fixture::new();
+    f.run(&[
+        "run",
+        "--rm",
+        "--name",
+        "exits",
+        "-v",
+        "/scratch",
+        "-v",
+        "keep:/keep",
+        "fixture",
+    ]);
+    assert!(!f.home().join("containers/exits").exists());
+    assert_eq!(volume_names(&f), ["keep"]);
+}

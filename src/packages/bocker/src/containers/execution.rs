@@ -147,7 +147,7 @@ impl Store {
 
     /// Removes an exited container unless another process already did.
     fn remove_exited(&self, id: &str) -> Result<()> {
-        match self.remove(id) {
+        match self.remove_container(id, false, true) {
             Err(_) if self.resolve_container(id).is_err() => Ok(()),
             result => result,
         }

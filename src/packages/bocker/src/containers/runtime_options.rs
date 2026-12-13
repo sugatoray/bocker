@@ -217,7 +217,7 @@ fn validate(resources: &Value) -> Result<()> {
 }
 
 /// Parses Docker's byte sizes: a number with an optional binary unit.
-fn size(text: &str) -> Result<i64> {
+pub(crate) fn size(text: &str) -> Result<i64> {
     let invalid = || format!("invalid size: {text:?}");
     let lower = text.trim().to_ascii_lowercase();
     let end = lower

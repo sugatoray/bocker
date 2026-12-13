@@ -20,6 +20,7 @@ mod registry;
 mod registry_auth;
 mod registry_search;
 mod store;
+mod volumes;
 
 use std::{
     fs::File, io::IsTerminal, os::unix::process::ExitStatusExt, path::PathBuf, process::ExitStatus,
@@ -97,6 +98,11 @@ enum Action {
     History(image::History),
     /// List imported images
     Images(image_list::Options),
+    /// Manage volumes
+    Volume {
+        #[command(subcommand)]
+        command: volumes::Action,
+    },
     /// Manage images
     Image {
         #[command(subcommand)]
@@ -377,6 +383,9 @@ struct RemoveOptions {
     /// Kill running containers before removal
     #[arg(short, long)]
     force: bool,
+    /// Remove anonymous volumes associated with the container
+    #[arg(short, long)]
+    volumes: bool,
     #[arg(required = true, value_name = "CONTAINER")]
     names: Vec<String>,
 }
@@ -431,7 +440,7 @@ fn create_and_run(
     };
     if rm {
         store
-            .remove(&record.id)
+            .remove_container(&record.id, false, true)
             .context("remove temporary container")?;
     }
     let status = result?;
@@ -513,6 +522,7 @@ fn run(action: Action) -> Result<i32> {
             let registry = registry::login(&store, options)?;
             println!("Login succeeded for {registry}");
         }
+        Action::Volume { command } => volumes::run(&store, command)?,
         Action::Registry { command } => local_registry::run(&store, command)?,
         Action::Logout { registry } => {
             let registry = registry::logout(&store, &registry)?;
@@ -730,7 +740,7 @@ fn run(action: Action) -> Result<i32> {
             command: ContainerAction::Rm(options),
         } => {
             run_named_operations(options.names, |name| {
-                store.remove_container(name, options.force)
+                store.remove_container(name, options.force, options.volumes)
             })?;
         }
         Action::Kill(KillOptions { signal, names })

@@ -297,6 +297,7 @@ fn step(
                 stage.config["config"]["ExposedPorts"][key] = json!({});
             }
         }
+        "VOLUME" => crate::image_config::add_volumes(&mut stage.config["config"], args)?,
         "LABEL" => {
             for label in shell_words::split(args)? {
                 let (name, value) = label.split_once('=').context("LABEL requires KEY=VALUE")?;
