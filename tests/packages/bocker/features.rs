@@ -735,3 +735,316 @@ fn run_rejects_an_invalid_platform_before_pulling() {
     let stderr = String::from_utf8_lossy(&result.stderr);
     assert!(stderr.contains("invalid platform"), "{stderr}");
 }
+
+fn scratch_image(root: &std::path::Path, home: &std::path::Path) {
+    let context = root.join("limits-context");
+    fs::create_dir(&context).unwrap();
+    fs::write(
+        context.join("Dockerfile"),
+        "FROM scratch\nCOPY program /program\nCMD [\"/program\"]\n",
+    )
+    .unwrap();
+    fs::write(context.join("program"), "fixture").unwrap();
+    output(cli(
+        home,
+        &["build", "-t", "limits", context.to_str().unwrap()],
+    ));
+}
+
+fn spec(home: &std::path::Path, name: &str) -> Value {
+    serde_json::from_slice(
+        &fs::read(home.join("containers").join(name).join("config.json")).unwrap(),
+    )
+    .unwrap()
+}
+
+fn mount_options(spec: &Value, destination: &str) -> Vec<String> {
+    let mount = spec["mounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["destination"] == destination)
+        .unwrap();
+    serde_json::from_value(mount["options"].clone()).unwrap()
+}
+
+#[test]
+fn create_applies_resource_limits_and_security_options() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    scratch_image(root.path(), &home);
+    output(cli(
+        &home,
+        &[
+            "create",
+            "--name",
+            "limits",
+            "-m",
+            "64m",
+            "--memory-reservation",
+            "32m",
+            "--memory-swap",
+            "128m",
+            "--cpus",
+            "0.5",
+            "--cpu-shares",
+            "512",
+            "--cpuset-cpus",
+            "0",
+            "--pids-limit",
+            "50",
+            "--ulimit",
+            "nofile=1024:2048",
+            "--ulimit",
+            "nproc=64",
+            "--shm-size",
+            "128m",
+            "--read-only",
+            "--cap-add",
+            "net_bind_service",
+            "--cap-add",
+            "CAP_CHOWN",
+            "--security-opt",
+            "no-new-privileges=false",
+            "limits",
+        ],
+    ));
+    let spec = spec(&home, "limits");
+    let resources = &spec["linux"]["resources"];
+    assert_eq!(
+        resources["memory"],
+        json!({"limit": 67108864, "reservation": 33554432, "swap": 134217728})
+    );
+    assert_eq!(
+        resources["cpu"],
+        json!({"quota": 50000, "period": 100000, "shares": 512, "cpus": "0"})
+    );
+    assert_eq!(resources["pids"], json!({"limit": 50}));
+    assert_eq!(
+        spec["process"]["rlimits"],
+        json!([
+            {"type": "RLIMIT_NOFILE", "soft": 1024, "hard": 2048},
+            {"type": "RLIMIT_NPROC", "soft": 64, "hard": 64}
+        ])
+    );
+    assert!(mount_options(&spec, "/dev/shm").contains(&"size=134217728".to_owned()));
+    assert_eq!(spec["root"]["readonly"], true);
+    let caps = json!(["CAP_CHOWN", "CAP_NET_BIND_SERVICE"]);
+    for set in ["bounding", "permitted", "effective"] {
+        assert_eq!(spec["process"]["capabilities"][set], caps, "{set}");
+    }
+    assert_eq!(spec["process"]["capabilities"]["ambient"], json!([]));
+    assert_eq!(spec["process"]["noNewPrivileges"], false);
+    assert!(spec["linux"]["seccomp"].is_object());
+    let record: Value = serde_json::from_str(&output(cli(&home, &["inspect", "limits"]))).unwrap();
+    assert_eq!(record["config"]["linux"]["resources"]["pids"]["limit"], 50);
+
+    output(cli(
+        &home,
+        &[
+            "create",
+            "--name",
+            "unlimited",
+            "-m",
+            "64m",
+            "--memory-swap",
+            "-1",
+            "--pids-limit",
+            "-1",
+            "limits",
+        ],
+    ));
+    let spec = self::spec(&home, "unlimited");
+    assert_eq!(
+        spec["linux"]["resources"]["memory"],
+        json!({"limit": 67108864, "swap": -1})
+    );
+    assert!(spec["linux"]["resources"]["pids"].is_null());
+}
+
+#[test]
+fn create_keeps_strict_defaults_without_runtime_options() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    scratch_image(root.path(), &home);
+    output(cli(&home, &["create", "--name", "plain", "limits"]));
+    let spec = spec(&home, "plain");
+    assert!(spec["linux"]["resources"].is_null());
+    assert!(spec["process"]["rlimits"].is_null());
+    assert_eq!(spec["root"]["readonly"], false);
+    assert_eq!(spec["process"]["capabilities"]["bounding"], json!([]));
+    assert_eq!(spec["process"]["noNewPrivileges"], true);
+    assert!(spec["linux"]["seccomp"].is_object());
+    assert!(mount_options(&spec, "/dev/shm").contains(&"size=65536k".to_owned()));
+}
+
+#[test]
+fn privileged_and_capability_sets_follow_docker_rules() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    scratch_image(root.path(), &home);
+    output(cli(
+        &home,
+        &["create", "--name", "privileged", "--privileged", "limits"],
+    ));
+    let spec = spec(&home, "privileged");
+    let bounding = spec["process"]["capabilities"]["bounding"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert!(
+        bounding.contains(&json!("CAP_SYS_ADMIN")) && bounding.len() > 30,
+        "{bounding:?}"
+    );
+    assert!(spec["linux"]["seccomp"].is_null());
+    assert_eq!(spec["linux"]["maskedPaths"], json!([]));
+    assert_eq!(spec["linux"]["readonlyPaths"], json!([]));
+    assert_eq!(spec["process"]["noNewPrivileges"], false);
+
+    output(cli(
+        &home,
+        &[
+            "create",
+            "--name",
+            "most",
+            "--cap-add",
+            "ALL",
+            "--cap-drop",
+            "sys_admin",
+            "--security-opt",
+            "seccomp=unconfined",
+            "limits",
+        ],
+    ));
+    let spec = self::spec(&home, "most");
+    let bounding = spec["process"]["capabilities"]["bounding"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(
+        bounding.len() + 1,
+        self::spec(&home, "privileged")["process"]["capabilities"]["bounding"]
+            .as_array()
+            .unwrap()
+            .len()
+    );
+    assert!(!bounding.contains(&json!("CAP_SYS_ADMIN")));
+    assert!(spec["linux"]["seccomp"].is_null());
+    assert_eq!(spec["process"]["noNewPrivileges"], true);
+
+    output(cli(
+        &home,
+        &[
+            "create",
+            "--name",
+            "none",
+            "--cap-add",
+            "chown",
+            "--cap-drop",
+            "ALL",
+            "limits",
+        ],
+    ));
+    assert_eq!(
+        self::spec(&home, "none")["process"]["capabilities"]["bounding"],
+        json!(["CAP_CHOWN"])
+    );
+}
+
+#[test]
+fn invalid_runtime_options_fail_before_a_container_is_created() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    scratch_image(root.path(), &home);
+    for (args, message) in [
+        (vec!["-m", "4m"], "minimum memory limit allowed is 6MB"),
+        (vec!["-m", "1q"], "invalid size"),
+        (
+            vec!["--memory-swap", "128m"],
+            "you should always set the memory limit when using memoryswap limit",
+        ),
+        (
+            vec!["-m", "64m", "--memory-swap", "32m"],
+            "minimum memoryswap limit should be larger than memory limit",
+        ),
+        (
+            vec!["-m", "32m", "--memory-reservation", "64m"],
+            "minimum memory limit can not be less than memory reservation limit",
+        ),
+        (
+            vec!["--cpus", "0.5", "--cpu-quota", "1000"],
+            "conflicting options: nano CPUs and CPU period/quota cannot both be set",
+        ),
+        (vec!["--cpus", "100000"], "range of CPUs is from 0.01 to"),
+        (
+            vec!["--cpuset-cpus", "1-a"],
+            "invalid value 1-a for cpuset cpus",
+        ),
+        (
+            vec!["--ulimit", "nofile=2048:1024"],
+            "ulimit soft limit must be less than or equal to hard limit",
+        ),
+        (vec!["--ulimit", "bogus=1"], "invalid ulimit type: bogus"),
+        (
+            vec!["--cap-add", "CAP_FLY"],
+            "unknown capability: \"CAP_FLY\"",
+        ),
+        (
+            vec!["--security-opt", "apparmor=x"],
+            "unsupported --security-opt: apparmor=x",
+        ),
+        (vec!["--shm-size", "0"], "invalid shm size"),
+    ] {
+        let mut command = vec!["create", "--name", "bad"];
+        command.extend(&args);
+        command.push("limits");
+        let result = cli(&home, &command);
+        assert!(!result.status.success(), "{args:?} was accepted");
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(stderr.contains(message), "{args:?}: {stderr}");
+        assert!(!home.join("containers/bad").exists(), "{args:?}");
+    }
+}
+
+#[test]
+fn compose_keeps_runtime_limits_and_security_settings_and_validates_them() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    let file = root.path().join("compose.yaml");
+    let config = |text: &str| {
+        fs::write(&file, text).unwrap();
+        cli(&home, &["compose", "-f", file.to_str().unwrap(), "config"])
+    };
+    let result = output(config(
+        "services:\n  web:\n    image: example\n    mem_limit: 64m\n    cpus: 0.5\n    pids_limit: 50\n    read_only: true\n    cap_add: [CHOWN]\n    cap_drop: [ALL]\n    privileged: false\n    security_opt: [no-new-privileges:true]\n",
+    ));
+    for expected in [
+        "mem_limit: 64m",
+        "cpus: 0.5",
+        "pids_limit: 50",
+        "read_only: true",
+        "CHOWN",
+        "no-new-privileges:true",
+    ] {
+        assert!(result.contains(expected), "{expected}: {result}");
+    }
+    for (text, message) in [
+        (
+            "services:\n  web: { image: example, mem_limit: 1m }\n",
+            "minimum memory limit allowed is 6MB",
+        ),
+        (
+            "services:\n  web: { image: example, cap_add: [FLY] }\n",
+            "unknown capability",
+        ),
+        (
+            "services:\n  web: { image: example, security_opt: [label=x] }\n",
+            "unsupported --security-opt",
+        ),
+    ] {
+        let error = config(text);
+        assert!(!error.status.success(), "{text}");
+        let stderr = String::from_utf8_lossy(&error.stderr);
+        assert!(stderr.contains(message), "{text}: {stderr}");
+    }
+}

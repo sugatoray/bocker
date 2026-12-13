@@ -110,7 +110,16 @@ enum Action {
         images: Vec<String>,
     },
     /// Create a container without starting it
-    Create(Create),
+    #[command(name = "create")]
+    CreateContainer {
+        /// Mount the container's root filesystem read-only
+        #[arg(long)]
+        read_only: bool,
+        #[command(flatten)]
+        create: Create,
+    },
+    /// Change container resource limits and restart policies
+    Update(containers::Update),
     /// Copy files between a container and the local filesystem
     Cp(container_files::Copy),
     /// List a container's processes
@@ -148,6 +157,9 @@ enum Action {
         rm: bool,
         #[arg(short, long)]
         detach: bool,
+        /// Mount the container's root filesystem read-only
+        #[arg(long)]
+        read_only: bool,
         #[command(flatten)]
         client: ClientOptions,
         #[command(flatten)]
@@ -261,6 +273,8 @@ struct PsOptions {
 
 #[derive(Subcommand)]
 enum ContainerAction {
+    /// Change container resource limits and restart policies
+    Update(containers::Update),
     /// Send a signal to one or more running containers
     Kill(KillOptions),
     /// Wait for containers and print their exit codes
@@ -576,7 +590,11 @@ fn run(action: Action) -> Result<i32> {
             let target = reference::parse_tag(&target)?;
             store.tag_image(&source, &target)?;
         }
-        Action::Create(create) => {
+        Action::CreateContainer {
+            read_only,
+            mut create,
+        } => {
+            create.runtime.read_only = read_only;
             prepare_image(&store, &create)?;
             println!("{}", store.create(&create, None)?);
         }
@@ -638,9 +656,11 @@ fn run(action: Action) -> Result<i32> {
         Action::Run {
             rm,
             detach,
+            read_only,
             client,
-            create,
+            mut create,
         } => {
+            create.runtime.read_only = read_only;
             ensure!(
                 !(rm && create.restarts()),
                 "conflicting options: --restart and --rm"
@@ -727,6 +747,17 @@ fn run(action: Action) -> Result<i32> {
         | Action::Container {
             command: ContainerAction::Ls(PsOptions { all }),
         } => store.ps(all)?,
+        Action::Update(options)
+        | Action::Container {
+            command: ContainerAction::Update(options),
+        } => {
+            ensure!(
+                !options.resources.is_empty() || options.restart.is_some(),
+                "you must provide one or more flags when using this command"
+            );
+            let names = options.containers.clone();
+            run_named_operations(names, |name| store.update(name, &options))?;
+        }
         Action::Inspect { name } => print_json(&store.inspect(&name)?)?,
         Action::Exec {
             name,

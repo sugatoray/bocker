@@ -107,6 +107,10 @@ Operators can provide a PEM certificate and key to share the registry and dashbo
 
 Health checks come from the image `HEALTHCHECK` (now also accepted by `bocker build`) or from `--health-cmd`, `--health-interval`, `--health-timeout`, `--health-retries` and `--health-start-period`, which override it one setting at a time. `--no-healthcheck` disables it. The monitor runs each check inside the container through the runtime. `ps` shows `(health: starting)`, `(healthy)` or `(unhealthy)` after `running`. `inspect` shows `health` with the status, failing streak, and the last five results. Compose services accept `restart` and `healthcheck`. Code: `src/packages/bocker/src/containers/supervision.rs`.
 
+## Resource limits and security options
+
+`create` and `run` accept `-m`/`--memory`, `--memory-reservation`, `--memory-swap`, `--cpus`, `-c`/`--cpu-shares`, `--cpu-period`, `--cpu-quota`, `--cpuset-cpus`, `--cpuset-mems`, `--pids-limit`, `--ulimit` and `--shm-size`, with Docker's size units and validation messages. They also accept `--read-only`, `--cap-add`, `--cap-drop`, `--privileged` and `--security-opt no-new-privileges[=BOOL]` or `seccomp=unconfined`. Containers start from no capabilities, no-new-privileges and a seccomp filter. `update` and `container update` merge new limits into the stored spec, push them to a running container with the runtime's `update`, and change the restart policy. Compose services accept `mem_limit`, `cpus`, `pids_limit`, `read_only`, `cap_add`, `cap_drop`, `privileged` and `security_opt`. Code: `src/packages/bocker/src/containers/runtime_options.rs`.
+
 <!--
 ## <Feature name>
 What it does, from a user's perspective. A pointer to where it lives in the code

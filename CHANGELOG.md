@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `create` and `run` accept resource limits (`--memory`, `--memory-reservation`, `--memory-swap`, `--cpus`, `--cpu-shares`, `--cpu-period`, `--cpu-quota`, `--cpuset-cpus`, `--cpuset-mems`, `--pids-limit`, `--ulimit`, `--shm-size`) and security options (`--read-only`, `--cap-add`, `--cap-drop`, `--privileged`, `--security-opt no-new-privileges` and `seccomp=unconfined`). `update` and `container update` change limits and restart policies of existing and running containers. Compose services accept the matching keys.
+
 - `create` and `run` accept `--restart` policies (`no`, `on-failure[:MAX]`, `always`, `unless-stopped`) and health check options (`--health-cmd`, `--health-interval`, `--health-timeout`, `--health-retries`, `--health-start-period`, `--no-healthcheck`). Detached containers restart with an exponential backoff and run health checks inside the container. `ps` shows the health status, and `inspect` reports `restart_count` and the recent check results. Dockerfile builds accept `HEALTHCHECK`, and Compose services accept `restart` and `healthcheck`.
 
 - Added `search` for Docker Hub and other registries, with `--limit`, `--filter`, `--no-trunc` and `--format`. Registries without the v1 search API, including Bocker Registry, are searched through their repository catalog.

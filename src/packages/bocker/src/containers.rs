@@ -32,6 +32,8 @@ mod prune;
 pub use prune::Prune;
 mod supervision;
 pub use supervision::{HealthOptions, RestartPolicy};
+mod runtime_options;
+pub use runtime_options::{Resources, RuntimeOptions};
 
 #[derive(Args, Default)]
 pub struct Create {
@@ -83,6 +85,8 @@ pub struct Create {
     pub restart: Option<String>,
     #[command(flatten)]
     pub health: HealthOptions,
+    #[command(flatten)]
+    pub runtime: RuntimeOptions,
     #[arg(skip)]
     pub project: Option<String>,
     pub image: String,
@@ -141,7 +145,8 @@ impl Create {
             validate_name(name)?;
         }
         supervision::RestartPolicy::canonical(self.restart.as_deref())?;
-        self.health.validate()
+        self.health.validate()?;
+        self.runtime.validate()
     }
 
     /// True when the container restarts itself after it exits.
@@ -423,7 +428,7 @@ pub fn make_spec(
     }
     // These IDs refer to the calling user, never to the host root account.
     let (uid, gid) = unsafe { (libc::geteuid(), libc::getegid()) };
-    Ok(json!({
+    let mut spec = json!({
         "ociVersion": "1.1.0",
         "hostname": name,
         "root": {"path": "rootfs", "readonly": false},
@@ -449,7 +454,21 @@ pub fn make_spec(
                 }]
             }
         }
-    }))
+    });
+    options.runtime.apply(&mut spec)?;
+    Ok(spec)
+}
+
+/// Options for `update`.
+#[derive(Args)]
+pub struct Update {
+    #[command(flatten)]
+    pub resources: Resources,
+    /// Restart policy: no, on-failure[:MAX], always or unless-stopped
+    #[arg(long, value_name = "POLICY")]
+    pub restart: Option<String>,
+    #[arg(required = true, value_name = "CONTAINER")]
+    pub containers: Vec<String>,
 }
 
 impl Store {
@@ -683,6 +702,66 @@ impl Store {
             None
         };
         self.launch(name, bundle, detach, interactive, relay, client)
+    }
+
+    /// Changes a container's stored limits and restart policy, and the live
+    /// cgroup limits of a running container.
+    pub fn update(&self, name: &str, options: &Update) -> Result<()> {
+        let _guard = self.lock()?;
+        let record = self.resolve_container(name)?;
+        let key = record.key.as_str();
+        let bundle = self.bundle(key)?;
+        let config_path = bundle.join("config.json");
+        let mut config: Value = read_json(&config_path)?;
+        let resources = &mut config["linux"]["resources"];
+        options.resources.apply(resources)?;
+        let restart = options
+            .restart
+            .as_deref()
+            .map(|policy| supervision::RestartPolicy::canonical(Some(policy)))
+            .transpose()?;
+        if !options.resources.is_empty()
+            && matches!(
+                self.state(key)?["status"].as_str(),
+                Some("running" | "paused")
+            )
+        {
+            let mut file = tempfile::NamedTempFile::new_in(&bundle)?;
+            let live = config["linux"]["resources"].clone();
+            serde_json::to_writer(file.as_file_mut(), &live)?;
+            let output = self
+                .runtime()?
+                .arg("update")
+                .arg("-r")
+                .arg(file.path())
+                .arg(key)
+                .output()?;
+            ensure!(
+                output.status.success(),
+                "update {name}: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            );
+        }
+        if config["linux"]["resources"].is_null() {
+            config["linux"].as_object_mut().unwrap().remove("resources");
+        }
+        let mut file = tempfile::NamedTempFile::new_in(&bundle)?;
+        serde_json::to_writer(file.as_file_mut(), &config)?;
+        file.persist(&config_path)?;
+        if let Some(policy) = restart {
+            let path = bundle.join("container.json");
+            let mut stored: Value = read_json(&path)?;
+            match policy {
+                Some(policy) => stored["restart_policy"] = json!(policy),
+                None => {
+                    stored.as_object_mut().unwrap().remove("restart_policy");
+                }
+            }
+            let mut file = tempfile::NamedTempFile::new_in(&bundle)?;
+            serde_json::to_writer(file.as_file_mut(), &stored)?;
+            file.persist(&path)?;
+        }
+        Ok(())
     }
 
     pub fn set_paused(&self, name: &str, pause: bool) -> Result<()> {

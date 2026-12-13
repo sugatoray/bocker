@@ -99,6 +99,15 @@ case "$command" in
         /bin/sleep 0.02
       done
     fi ;;
+  update)
+    resources=
+    next_resources=false
+    for name in "$@"; do
+      if [ "$next_resources" = true ]; then resources=$name; next_resources=false; fi
+      if [ "$name" = "-r" ]; then next_resources=true; fi
+    done
+    printf 'update %s\n' "$name" >> "$trace"
+    /bin/cp "$resources" "$root/$name/resources.json" ;;
   exec)
     process=
     next_process=false
@@ -2006,4 +2015,75 @@ fn image_health_checks_merge_with_overrides_and_can_be_disabled() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(stderr.contains(message), "{command:?}: {stderr}");
     }
+}
+
+#[test]
+fn update_changes_stored_limits_and_live_resources() {
+    let f = Fixture::new();
+    f.create("attached", false);
+    assert_eq!(
+        f.ok(&[
+            "update",
+            "--memory",
+            "64m",
+            "--cpus",
+            "0.5",
+            "--restart",
+            "on-failure:3",
+            "attached"
+        ]),
+        "attached\n"
+    );
+    let config: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(f.home().join("containers/attached/config.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(config["linux"]["resources"]["memory"]["limit"], 67108864);
+    assert_eq!(config["linux"]["resources"]["cpu"]["quota"], 50000);
+    assert_eq!(
+        inspect(&f, "attached")["container"]["restart_policy"],
+        "on-failure:3"
+    );
+    assert!(
+        !f.home().join("trace").exists(),
+        "a stopped container needs no runtime call"
+    );
+
+    f.ok(&["start", "attached"]);
+    f.ok(&["container", "update", "--pids-limit", "20", "attached"]);
+    assert!(f.trace().contains("update attached\n"), "{}", f.trace());
+    let live: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(f.home().join("runtime/attached/resources.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(live["pids"]["limit"], 20);
+    assert_eq!(live["memory"]["limit"], 67108864);
+    assert_eq!(
+        inspect(&f, "attached")["config"]["linux"]["resources"]["pids"]["limit"],
+        20
+    );
+
+    for (args, message) in [
+        (
+            vec!["update", "attached"],
+            "you must provide one or more flags when using this command",
+        ),
+        (
+            vec!["update", "--memory-swap", "32m", "attached"],
+            "minimum memoryswap limit should be larger than memory limit",
+        ),
+        (
+            vec!["update", "--restart", "sometimes", "attached"],
+            "invalid restart policy",
+        ),
+    ] {
+        let output = f.run(&args);
+        assert!(!output.status.success(), "{args:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(message), "{args:?}: {stderr}");
+    }
+    let output = f.run(&["update", "--cpus", "1", "missing", "attached"]);
+    assert!(!output.status.success());
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "attached\n");
+    f.ok(&["stop", "attached"]);
 }

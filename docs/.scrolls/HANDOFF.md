@@ -2,51 +2,57 @@
 
 ## Current state
 
-Health checks and restart policies are done. This is slice 1 of the three container-configuration slices the user asked for in one go: (1) health and restart, (2) resource limits and security flags, (3) `--user` and groups. Each slice ends with a scrolls update and a commit.
+Slices 1 and 2 of the three container-configuration slices are done:
 
-Code lives in `src/packages/bocker/src/containers/supervision.rs`:
+1. Health checks and restart policies (commit `d382133`; details in SPEC).
+2. Resource limits and security flags (this commit).
+3. `--user` and groups (next).
 
-- `RestartPolicy` parses `no|on-failure[:MAX]|always|unless-stopped`. It stores the canonical string in `container.json` as `restart_policy`, or nothing for `no`.
-- `HealthOptions` holds the `--health-*` and `--no-healthcheck` flags, flattened into `Create`. A hidden `test` list carries Compose's list form. `healthcheck()` merges the options over the image `Healthcheck` and stores the result in `container.json` as `healthcheck`.
-- The detached monitor (`execution.rs::monitor_runtime`) runs `watch_health` on a thread while the runtime runs. After the exit code is written, it calls `restart_after_exit`.
-- Health state is in `<bundle>/health.json`: status, failing streak, and the last 5 results with up to 4 KiB of output each. Checks run through `youki exec` with output in a temp file. A timed-out check records exit code -1.
-- Restart state is in `<bundle>/restart.json`, holding the count and the last delay. The backoff starts at 100 ms, doubles, and caps at 60 s. It resets after a run of 10 s or more.
-- A restart re-enters `start_locked` from the old monitor while holding the operation lock. It is skipped if `current-execution` changed.
-- `stop`, `rm -f`, and `kill` with SIGKILL or the stop signal write `stopped-by-user`, then briefly take `restart.lock` (see WISDOM). A manual `start` or `restart` clears the marker and the count (`supervision::reset`).
-- `inspect` adds `restart_count` and `health`. `ps` appends `(health: starting)`, `(healthy)` or `(unhealthy)` to `running`.
-- `run --rm --restart …` is refused with "conflicting options: --restart and --rm".
-- `bocker build` now accepts `HEALTHCHECK`, reusing `image_config::healthcheck`.
-- Compose services accept `restart` and `healthcheck` (`test`, `interval`, `timeout`, `retries`, `start_period`, `disable`), and `compose config` validates them.
+Slice 2 lives in `src/packages/bocker/src/containers/runtime_options.rs`:
 
-`Store` is now `Clone`, so the health thread can own a copy.
+- `Resources` (clap args) covers `-m`/`--memory`, `--memory-reservation`, `--memory-swap`, `--cpus`, `-c`/`--cpu-shares`, `--cpu-period`, `--cpu-quota`, `--cpuset-cpus`, `--cpuset-mems` and `--pids-limit`.
+  - `apply()` merges the values into an OCI `linux.resources` object and runs Docker's checks with Docker's messages:
+    - 6 MB memory minimum;
+    - swap requires a memory limit and must not be below it;
+    - reservation must not exceed the limit;
+    - `--cpus` conflicts with period/quota, and is capped at the host CPU count;
+    - cpuset list format.
+  - A pids limit of 0 or less removes the limit.
+- `RuntimeOptions` adds `--ulimit`, `--shm-size`, `--cap-add`, `--cap-drop`, `--privileged` and `--security-opt`. It is flattened into `Create`, and `make_spec` ends with `options.runtime.apply(&mut spec)`.
+  - `--security-opt` accepts `no-new-privileges[=|:true|false]` and `seccomp[=|:]unconfined`.
+  - The default capability set stays empty. With `--cap-add ALL`, then `--cap-drop`, then the other adds, the result follows Docker's order.
+  - `--privileged` grants all 41 capabilities, drops seccomp, empties the masked and read-only paths, and turns off no-new-privileges.
+- `read_only` is `#[arg(skip)]` in `RuntimeOptions`. The `create` and `run` actions declare `--read-only` themselves, because `workspace --read-only` already means a read-only workspace mount.
+- The top-level create variant is now `Action::CreateContainer` with `#[command(name = "create")]`; see WISDOM.
+- `update` and `container update` (`containers::Update`, `Store::update`):
+  - merge resources into the stored `config.json`;
+  - for a running or paused container, first run `youki update -r <file> <key>`;
+  - change `restart_policy` in `container.json`;
+  - require at least one flag.
+- Compose services accept `mem_limit`, `cpus`, `pids_limit`, `read_only`, `cap_add`, `cap_drop`, `privileged` and `security_opt`, and `compose config` validates them.
+
+Decision for the user to revisit: Bocker kept its stricter defaults instead of Docker's default capability set and `noNewPrivileges: false`.
 
 ## Verification
 
-- Red/Green: seven lifecycle tests failed first:
-  - on-failure retry limit and reset;
-  - always until stop;
-  - no policy;
-  - restart validation;
-  - health status;
-  - start period and timeout;
-  - image health check merge, disable and validation.
+- Red/Green: three features tests failed first:
+  - limits and security in the spec;
+  - privileged and capability rules;
+  - validation errors.
 
-  One features test for Compose `restart` and `healthcheck` also failed first. All of them pass, and the lifecycle subset passed three runs in a row.
-- The lifecycle fixture gained an `exec` command. See MAINTAINERS for how tests steer it.
-- Full suite under umask 022 as a non-root user: 30 of 31 standalone (the rust-version test fails only because the test user cannot run cargo; it passes as root), 10 container_files, 16 features, 60 lifecycle, 12 local_registry, 3 oci_archive and 10 registry_push. Clippy shows only the three earlier warnings.
-- Not verified with the bundled runtime: the Cloud host blocks namespace mounts. On a Linux guest, check:
-  - `bocker run -d --restart on-failure:2 alpine false` restarts twice.
-  - `bocker run -d --health-cmd true --health-interval 2s alpine sleep 60` becomes healthy in `ps`.
+  The update lifecycle test and the Compose test also failed first. A defaults regression test passed throughout. All of them pass now.
+- The lifecycle fixture gained `update`. See MAINTAINERS.
+- Full suite under umask 022 as a non-root user: 30 of 31 standalone (the rust-version test needs root's cargo), 10 container_files, 21 features, 61 lifecycle, 12 local_registry, 3 oci_archive and 10 registry_push. Clippy shows only the three earlier warnings.
+- Not verified with the bundled runtime or delegated cgroups. On a Linux guest, check:
+  - `bocker run --rm -m 64m alpine cat /sys/fs/cgroup/memory.max`;
+  - `bocker update --pids-limit 20` on a running container;
+  - `bocker run --rm --cap-add NET_BIND_SERVICE alpine grep Cap /proc/self/status`.
 
 ## Open work
 
-Next: slice 2, resource limits and security flags, then slice 3, `--user` and groups. Both follow Red/Green TDD and end with `/scrolls-update`.
+Next is slice 3: `--user`, `--group-add` and image `USER`, with Red/Green TDD and then `/scrolls-update`. Today the spec maps one host ID to container root, and `make_spec` rejects image users other than root. Other users need subordinate ID ranges from `/etc/subuid` and `/etc/subgid` through `newuidmap` and `newgidmap`.
 
-Supervision gaps are listed in GAP_ANALYSIS:
-
-- foreground runs without a TTY are neither restarted nor checked;
-- nothing restarts containers after a reboot;
-- Compose `service_healthy` dependencies are unsupported.
+Supervision, limit and security gaps are listed in GAP_ANALYSIS.
 
 PR #110 keeps growing. Consider merging it after the manual Linux checks.
 

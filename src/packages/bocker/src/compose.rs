@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     builder::{self, Build},
-    containers::{Create, HealthOptions, RestartPolicy},
+    containers::{Create, HealthOptions, Resources, RestartPolicy, RuntimeOptions},
     ports::Publish,
     registry,
     store::Store,
@@ -89,6 +89,33 @@ struct Service {
     restart: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     healthcheck: Option<Healthcheck>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mem_limit: Option<serde_yaml_ng::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cpus: Option<serde_yaml_ng::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pids_limit: Option<i64>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    read_only: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    cap_add: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    cap_drop: Vec<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    privileged: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    security_opt: Vec<String>,
+}
+
+fn scalar(value: &Option<serde_yaml_ng::Value>, key: &str) -> Result<Option<String>> {
+    value
+        .as_ref()
+        .map(|value| match value {
+            serde_yaml_ng::Value::String(text) => Ok(text.clone()),
+            serde_yaml_ng::Value::Number(number) => Ok(number.to_string()),
+            _ => bail!("invalid Compose {key} value"),
+        })
+        .transpose()
 }
 
 #[derive(Default, Deserialize, Serialize)]
@@ -303,6 +330,23 @@ fn order<'a>(project: &'a Project, selected: &'a [String]) -> Result<Vec<&'a str
 }
 
 impl Service {
+    fn runtime_options(&self) -> Result<RuntimeOptions> {
+        Ok(RuntimeOptions {
+            resources: Resources {
+                memory: scalar(&self.mem_limit, "mem_limit")?,
+                cpus: scalar(&self.cpus, "cpus")?,
+                pids_limit: self.pids_limit,
+                ..Default::default()
+            },
+            cap_add: self.cap_add.clone(),
+            cap_drop: self.cap_drop.clone(),
+            privileged: self.privileged,
+            security_opt: self.security_opt.clone(),
+            read_only: self.read_only,
+            ..Default::default()
+        })
+    }
+
     fn health_options(&self) -> HealthOptions {
         self.healthcheck
             .as_ref()
@@ -403,6 +447,7 @@ impl Service {
             mounts,
             restart: self.restart.clone(),
             health: self.health_options(),
+            runtime: self.runtime_options()?,
             project: Some(project.to_owned()),
             image: self.image(project, name),
             command,
@@ -468,6 +513,10 @@ fn load_project(file: Option<&Path>, name: Option<&str>) -> Result<(PathBuf, Pro
             .with_context(|| format!("service {name}"))?;
         service
             .health_options()
+            .validate()
+            .with_context(|| format!("service {name}"))?;
+        service
+            .runtime_options()?
             .validate()
             .with_context(|| format!("service {name}"))?;
         for mount in &service.volumes {
