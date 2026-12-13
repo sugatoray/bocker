@@ -47,7 +47,20 @@ Earlier in this branch:
 
 ## Open work
 
-Continue the [parity checklist](PLAN.md). The dashboard now points at users, health checks and runtime controls. Open registry follow-ups:
+Continue the [parity checklist](PLAN.md). The dashboard points at users, health checks and runtime controls. That item is too big for one round. The proposed slices, in order, still wait for the user's choice:
+
+1. **Health checks and restart policies** (recommended first):
+   - run the image `HEALTHCHECK` plus the `--health-*` and `--no-healthcheck` flags;
+   - report the status in `ps` and `inspect`;
+   - add `--restart no|on-failure[:N]|always|unless-stopped`.
+
+   Both build on the detached monitor and test well against the fake runtime.
+2. **Resource limits and security flags**: `--memory`, `--cpus`, `--pids-limit`, `--read-only`, `--cap-add`/`--cap-drop`, `--security-opt no-new-privileges`. These are mostly runtime-config generation. Rootless limits need delegated cgroups, which the Cloud host can't verify.
+3. **`--user` and groups**: rootless execution maps only the invoking user, as container root. Other user IDs need subordinate ID ranges through `newuidmap` and `/etc/subuid`, so this is a design change.
+
+PR #110 (`claude/funny-gates-pgspc0` into `codex/add_bocker`) has 8 commits. Before it grows further, consider running the manual Linux checks above and merging it, then starting the next slice in a fresh PR.
+
+Open registry follow-ups:
 
 - cross-repository manifest lists, which need blob mounts;
 - keeping whole indexes under one local reference;
