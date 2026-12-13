@@ -13,6 +13,7 @@ mod image_prune;
 mod layers;
 mod local_registry;
 mod manifest_list;
+mod networks;
 mod oci_archive;
 mod ports;
 mod reference;
@@ -98,6 +99,11 @@ enum Action {
     History(image::History),
     /// List imported images
     Images(image_list::Options),
+    /// Manage networks
+    Network {
+        #[command(subcommand)]
+        command: networks::Action,
+    },
     /// Manage volumes
     Volume {
         #[command(subcommand)]
@@ -522,6 +528,7 @@ fn run(action: Action) -> Result<i32> {
             let registry = registry::login(&store, options)?;
             println!("Login succeeded for {registry}");
         }
+        Action::Network { command } => networks::run(&store, command)?,
         Action::Volume { command } => volumes::run(&store, command)?,
         Action::Registry { command } => local_registry::run(&store, command)?,
         Action::Logout { registry } => {

@@ -68,8 +68,15 @@ pub struct Create {
     pub workdir: Option<String>,
     #[arg(long)]
     pub entrypoint: Option<String>,
-    #[arg(long, value_parser = ["none", "host"], default_value = "none")]
+    /// Network mode: none, host, or a user-defined network
+    #[arg(long, alias = "net", default_value = "none")]
     pub network: String,
+    /// Add a network-scoped alias on a user-defined network
+    #[arg(long = "network-alias", alias = "net-alias")]
+    pub network_aliases: Vec<String>,
+    /// IPv4 address on a user-defined network with a configured subnet
+    #[arg(long, value_parser = crate::networks::parse_ip)]
+    pub ip: Option<std::net::Ipv4Addr>,
     /// Publish a container port or range (`/tcp` or `/udp`) on the host
     #[arg(
         short = 'p',
@@ -151,6 +158,11 @@ pub struct Container {
     pub healthcheck: Option<Value>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mounts: Vec<MountRecord>,
+    /// none, host, or the primary user-defined network. Older records omit it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network_mode: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub networks: BTreeMap<String, crate::networks::Endpoint>,
 }
 
 pub struct Workspace {
@@ -166,6 +178,14 @@ impl Create {
             self.stop_timeout.is_none_or(|t| t >= -1),
             "stop timeout must be -1 or nonnegative"
         );
+        ensure!(
+            !self.network.contains(':'),
+            "unsupported network mode {:?}: use none, host or a network name",
+            self.network
+        );
+        if !crate::networks::is_predefined(&self.network) {
+            crate::networks::validate_name(&self.network)?;
+        }
         ensure!(
             self.publish.is_empty() || self.network != "host",
             "port publishing requires an isolated container network"
@@ -428,7 +448,8 @@ pub fn make_spec(
         json!({"type": "mount"}),
         json!({"type": "user"}),
     ];
-    if options.network == "none" {
+    // User-defined networks stay isolated until they share a namespace.
+    if options.network != "host" {
         namespaces.push(json!({"type": "network"}));
     }
     if options.network == "host" {
@@ -518,6 +539,8 @@ impl Store {
             ),
         };
         self.check_name_available(&name)?;
+        let (network_mode, networks) =
+            self.container_network(&options.network, &options.network_aliases, options.ip)?;
         let planned = mounts::plan(options, &image.config["config"])?;
         let id = identity::new_id()?;
         // A renamed container can still own the original directory.
@@ -568,6 +591,8 @@ impl Store {
             restart_policy: supervision::RestartPolicy::canonical(options.restart.as_deref())?,
             healthcheck: options.health.healthcheck(&image.config["config"])?,
             mounts: mount_records,
+            network_mode: Some(network_mode),
+            networks,
         };
         write_json(&temp.path().join("config.json"), &spec)?;
         write_json(&temp.path().join("container.json"), &record)?;

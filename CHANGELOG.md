@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added `network create`, `ls`, `inspect`, `rm`, `prune`, `connect` and `disconnect` for user-defined networks, with subnets and gateways, labels, `--internal`, filters and `--format`. `create` and `run` join a network with `--network NAME` (or `--net`), and accept `--network-alias` and `--ip`. Each member gets an address on the network's subnet, shown in `inspect` and `network inspect`. Compose creates a `<project>_default` network and declared `networks`, joins services with their service name as an alias, and removes the networks on `down`. Containers on a network are still isolated from each other until shared network namespaces are added.
+
 - Added `meta/DOCKER_DEVIATION.md`, a register of features that behave differently from Docker, with reasons and overrides.
 
 - `BOCKER_PUBLISH_ADDRESS` sets the default listen address for `-p` without an IP, `-P` and Compose `ports`, for example `0.0.0.0` to match Docker. Loopback remains the default.

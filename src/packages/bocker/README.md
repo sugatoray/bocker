@@ -294,6 +294,20 @@ bocker port web 53/udp
 
 Ranges publish several ports at once: `-p 8000-8002:80-82` maps each port to its partner, and `-p 9000-9010:80` takes the first free host port in the range. `-P` publishes every port the image declares with `EXPOSE`, plus any added with `--expose 4000-4001/udp`, on free loopback ports; `bocker port web` shows where they landed. Unlike Docker, `-p` without an IP and `-P` listen on loopback rather than all interfaces. Set `BOCKER_PUBLISH_ADDRESS=0.0.0.0` (or `::` for IPv6) to change that default for `-p`, `-P` and Compose `ports`; an IP written in a `-p` value always wins. The address is saved when the container is created, so recreate a container to change it. SCTP is not supported. See [Docker deviations](https://github.com/sugatoray/devx/blob/codex/add_bocker/src/experiments/expt_create_bocker/meta/DOCKER_DEVIATION.md) for other differences from Docker. Published containers need a Linux kernel with pidfd namespace support.
 
+## Use networks
+
+```sh
+bocker network create app
+bocker network create --subnet 10.30.0.0/24 backend
+bocker run -d --name api --network app --network-alias service my-api:local
+bocker network connect --ip 10.30.0.10 backend api
+bocker network inspect app
+```
+
+A network records which containers belong to it and gives each one an address. Bocker takes the next free subnet from 172.18.0.0/16 onward unless you pass `--subnet` and optionally `--gateway`. `--ip` picks an address and works only on networks with a subnet you configured. `network ls` accepts `-q`, `--no-trunc`, `--format` and the `name`, `id`, `label`, `driver`, `type=custom|builtin` and `dangling` filters. `network disconnect` removes a membership; `network rm` and `network prune` skip networks that still have members. Only the `bridge` driver is accepted, and `host` and `none` are predefined.
+
+This release does not yet connect members to each other: every container on a user-defined network still runs in its own isolated network namespace, with no name resolution. See [Docker deviations](https://github.com/sugatoray/devx/blob/codex/add_bocker/src/experiments/expt_create_bocker/meta/DOCKER_DEVIATION.md).
+
 ## Run a Compose project
 
 ```yaml
@@ -313,7 +327,7 @@ bocker compose logs web
 bocker compose down
 ```
 
-Use `-f` to select a Compose file and `-p` to select a project name. Bocker supports image and build services, container commands, environment variables, directory bind mounts, named volumes (stored as `<project>_<volume>` volumes, with older Compose volume data moved in on the next `up`), startup dependencies, TCP ports, `restart` policies, `healthcheck` settings (`test`, `interval`, `timeout`, `retries`, `start_period` and `disable`), and the `mem_limit`, `cpus`, `pids_limit`, `read_only`, `cap_add`, `cap_drop`, `privileged`, `security_opt`, `user` and `group_add` keys. `compose up -d --force-recreate` applies edited service settings to existing containers. `compose down` keeps named volume data. Add `--volumes` to remove it.
+Use `-f` to select a Compose file and `-p` to select a project name. Bocker supports image and build services, container commands, environment variables, directory bind mounts, named volumes (stored as `<project>_<volume>` volumes, with older Compose volume data moved in on the next `up`), startup dependencies, project networks (a `<project>_default` network plus declared `networks` with `aliases` and `ipv4_address`, removed by `down`), TCP and UDP ports, `restart` policies, `healthcheck` settings (`test`, `interval`, `timeout`, `retries`, `start_period` and `disable`), and the `mem_limit`, `cpus`, `pids_limit`, `read_only`, `cap_add`, `cap_drop`, `privileged`, `security_opt`, `user` and `group_add` keys. `compose up -d --force-recreate` applies edited service settings to existing containers. `compose down` keeps named volume data. Add `--volumes` to remove it.
 
 ## Develop in a local project
 
@@ -333,7 +347,7 @@ If you used Crateport, Bocker can use your existing data in place. It honors `CR
 
 ## Compatibility
 
-Containers without an explicit network option use an isolated network namespace and have no outbound network. `--network host` opts into sharing the host's network. The runtime maps the calling user to root inside the container, and other container users through subordinate ID ranges.
+Containers without an explicit network option use an isolated network namespace and have no outbound network. `--network host` opts into sharing the host's network. User-defined networks assign addresses but do not yet connect their members. The runtime maps the calling user to root inside the container, and other container users through subordinate ID ranges.
 
 This release supports a subset of Dockerfile and Compose syntax. BuildKit caching, Compose service DNS, SCTP publishing, and a macOS or Windows VM backend are outside this release. npm enforces the Linux x86-64 package target.
 

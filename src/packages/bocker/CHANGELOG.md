@@ -9,6 +9,8 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- Added `network create`, `ls`, `inspect`, `rm`, `prune`, `connect` and `disconnect` for user-defined networks, with subnets and gateways, labels, `--internal`, filters and `--format`. `create` and `run` join a network with `--network NAME` (or `--net`), and accept `--network-alias` and `--ip`. Each member gets an address on the network's subnet, shown in `inspect` and `network inspect`. Compose creates a `<project>_default` network and declared `networks`, joins services with their service name as an alias, and removes the networks on `down`. Containers on a network are still isolated from each other until shared network namespaces are added.
+
 - `BOCKER_PUBLISH_ADDRESS` sets the default listen address for `-p` without an IP, `-P` and Compose `ports`, for example `0.0.0.0` to match Docker. Loopback remains the default.
 
 - `create` and `run` publish UDP ports with `-p HOST:CONTAINER/udp`, port ranges such as `-p 8000-8002:80-82` or `-p 9000-9010:80`, and every exposed port with `-P`/`--publish-all`, including ports added with `--expose`. `port` shows each mapping's protocol and accepts `PORT/udp`. Dockerfile builds expand `EXPOSE` ranges, and Compose `ports` accept ranges and `/udp`.

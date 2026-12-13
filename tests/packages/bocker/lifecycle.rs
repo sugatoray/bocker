@@ -2233,3 +2233,90 @@ fn port_lists_tcp_and_udp_bindings() {
     assert!(String::from_utf8_lossy(&bad.stderr).contains("unsupported protocol"));
     f.ok(&["kill", "attached"]);
 }
+
+fn network_names(f: &Fixture) -> Vec<String> {
+    f.ok(&["network", "ls", "--format", "{{.Name}}"])
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn compose_creates_project_networks_with_service_aliases() {
+    let f = Fixture::new();
+    let project = f.root.path().join("netproject");
+    fs::create_dir_all(&project).unwrap();
+    let file = project.join("compose.yaml");
+    fs::write(
+        &file,
+        "services:\n  web:\n    image: fixture\n    networks: [front]\n  db:\n    image: fixture\n    networks:\n      back:\n        aliases: [database]\n      front: {}\n  cache:\n    image: fixture\nnetworks:\n  front: {}\n  back:\n    internal: true\n",
+    )
+    .unwrap();
+    let compose = |args: &[&str]| {
+        let mut all = vec!["compose", "-p", "demo", "-f", file.to_str().unwrap()];
+        all.extend(args);
+        f.ok(&all)
+    };
+    compose(&["up", "-d"]);
+    assert_eq!(
+        network_names(&f),
+        ["demo_back", "demo_default", "demo_front", "host", "none"]
+    );
+    let back: serde_json::Value =
+        serde_json::from_str(&f.ok(&["network", "inspect", "demo_back"])).unwrap();
+    assert_eq!(back[0]["Internal"], true);
+    assert_eq!(back[0]["Labels"]["com.docker.compose.project"], "demo");
+    assert_eq!(back[0]["Labels"]["com.docker.compose.network"], "back");
+    let networks = |container: &str| {
+        let inspected: serde_json::Value =
+            serde_json::from_str(&f.ok(&["inspect", container])).unwrap();
+        inspected["container"]["networks"].clone()
+    };
+    let web = networks("demo-web-1");
+    assert_eq!(web["demo_front"]["Aliases"], serde_json::json!(["web"]));
+    assert!(web.get("demo_default").is_none(), "{web}");
+    let db = networks("demo-db-1");
+    assert_eq!(
+        db["demo_back"]["Aliases"],
+        serde_json::json!(["db", "database"])
+    );
+    assert_eq!(db["demo_front"]["Aliases"], serde_json::json!(["db"]));
+    assert_eq!(
+        networks("demo-cache-1")["demo_default"]["Aliases"],
+        serde_json::json!(["cache"])
+    );
+    // A second up keeps the existing networks.
+    compose(&["up", "-d"]);
+    compose(&["down"]);
+    assert_eq!(network_names(&f), ["host", "none"]);
+}
+
+#[test]
+fn compose_rejects_undefined_networks_and_mixed_network_modes() {
+    let f = Fixture::new();
+    let project = f.root.path().join("badnet");
+    fs::create_dir_all(&project).unwrap();
+    let file = project.join("compose.yaml");
+    for (text, message) in [
+        (
+            "services:\n  web: { image: fixture, networks: [missing] }\n",
+            "undefined network",
+        ),
+        (
+            "services:\n  web: { image: fixture, network_mode: host, networks: [front] }\nnetworks:\n  front: {}\n",
+            "network_mode",
+        ),
+        (
+            "services:\n  web: { image: fixture }\nnetworks:\n  front: { driver: overlay }\n",
+            "unsupported network driver",
+        ),
+    ] {
+        fs::write(&file, text).unwrap();
+        let result = f.run(&["compose", "-f", file.to_str().unwrap(), "config"]);
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            !result.status.success() && stderr.contains(message),
+            "{text}: {stderr}"
+        );
+    }
+}

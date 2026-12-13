@@ -62,20 +62,27 @@ impl<'a> Filters<'a> {
     }
 
     pub(crate) fn matches_container(&self, record: &crate::containers::Container) -> bool {
+        self.matches_record(record.created.as_deref(), &record.labels)
+    }
+
+    /// Matches a record by its RFC 3339 creation time and labels.
+    pub(crate) fn matches_record(
+        &self,
+        created: Option<&str>,
+        labels: &std::collections::BTreeMap<String, String>,
+    ) -> bool {
         self.until.is_none_or(|until| {
-            record
-                .created
-                .as_deref()
+            created
                 .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
                 .is_some_and(|date| date < until)
         }) && self
             .include_labels
             .iter()
-            .all(|label| label.matches_container(record))
+            .all(|label| label.matches_map(labels))
             && !self
                 .exclude_labels
                 .iter()
-                .any(|label| label.matches_container(record))
+                .any(|label| label.matches_map(labels))
     }
 
     fn matches(&self, image: &Image) -> bool {

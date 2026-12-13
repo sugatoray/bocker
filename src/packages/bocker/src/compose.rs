@@ -65,6 +65,46 @@ struct Project {
     services: BTreeMap<String, Service>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     volumes: BTreeMap<String, Option<LocalVolume>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    networks: BTreeMap<String, Option<ProjectNetwork>>,
+}
+
+/// A top-level Compose network, created as `<project>_<name>`.
+#[derive(Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+struct ProjectNetwork {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    driver: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    internal: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    attachable: bool,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    labels: BTreeMap<String, String>,
+}
+
+/// A service's networks, in list or map form.
+#[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+enum ServiceNetworks {
+    List(Vec<String>),
+    Map(BTreeMap<String, Option<ServiceNetwork>>),
+}
+
+#[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+struct ServiceNetwork {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    aliases: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ipv4_address: Option<String>,
+}
+
+/// A store network a service joins, with its aliases and fixed address.
+struct Attachment {
+    network: String,
+    aliases: Vec<String>,
+    ip: Option<std::net::Ipv4Addr>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -85,6 +125,8 @@ struct Service {
     depends_on: Dependencies,
     container_name: Option<String>,
     network_mode: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    networks: Option<ServiceNetworks>,
     #[serde(skip_serializing_if = "Option::is_none")]
     restart: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -397,6 +439,50 @@ impl Service {
         Ok(())
     }
 
+    /// The networks a service joins, in declaration order. A service with
+    /// neither `networks` nor `network_mode` joins the project default.
+    fn attachments(&self, project: &str, name: &str) -> Result<Vec<Attachment>> {
+        if self.network_mode.is_some() {
+            return Ok(Vec::new());
+        }
+        let networks: Vec<(String, ServiceNetwork)> = match &self.networks {
+            None => vec![("default".into(), ServiceNetwork::default())],
+            Some(ServiceNetworks::List(names)) => names
+                .iter()
+                .map(|n| (n.clone(), ServiceNetwork::default()))
+                .collect(),
+            Some(ServiceNetworks::Map(map)) => map
+                .iter()
+                .map(|(n, options)| (n.clone(), options.clone().unwrap_or_default()))
+                .collect(),
+        };
+        networks
+            .into_iter()
+            .map(|(network, options)| {
+                Ok(Attachment {
+                    network: format!("{project}_{network}"),
+                    aliases: std::iter::once(name.to_owned())
+                        .chain(options.aliases)
+                        .collect(),
+                    ip: options
+                        .ipv4_address
+                        .as_deref()
+                        .map(crate::networks::parse_ip)
+                        .transpose()?,
+                })
+            })
+            .collect()
+    }
+
+    fn network_names(&self) -> Vec<&str> {
+        match &self.networks {
+            None if self.network_mode.is_none() => vec!["default"],
+            None => Vec::new(),
+            Some(ServiceNetworks::List(names)) => names.iter().map(String::as_str).collect(),
+            Some(ServiceNetworks::Map(map)) => map.keys().map(String::as_str).collect(),
+        }
+    }
+
     fn create(&self, project: &str, name: &str, directory: &Path, store: &Store) -> Result<Create> {
         let mut command = self
             .command
@@ -424,17 +510,30 @@ impl Service {
             };
             mounts.push(format!("{source}:{target}"));
         }
-        let network = self.network_mode.as_deref().unwrap_or("none");
-        ensure!(
-            matches!(network, "none" | "host"),
-            "unsupported network_mode {network}"
-        );
+        let mut attachments = self.attachments(project, name)?;
+        let primary = (!attachments.is_empty()).then(|| attachments.remove(0));
+        let network = match (&primary, self.network_mode.as_deref()) {
+            (Some(primary), _) => primary.network.as_str(),
+            (None, Some(mode)) => {
+                ensure!(
+                    matches!(mode, "none" | "host"),
+                    "unsupported network_mode {mode}"
+                );
+                mode
+            }
+            (None, None) => "none",
+        };
         Ok(Create {
             name: Some(self.name(project, name)),
             env: self.environment.vars()?,
             workdir: self.working_dir.clone(),
             entrypoint,
             network: network.into(),
+            network_aliases: primary
+                .as_ref()
+                .map(|p| p.aliases.clone())
+                .unwrap_or_default(),
+            ip: primary.as_ref().and_then(|p| p.ip),
             publish: self
                 .ports
                 .iter()
@@ -487,6 +586,37 @@ fn project_volume(store: &Store, project: &str, volume: &str) -> Result<String> 
     Ok(name)
 }
 
+/// Creates the project's networks that `services` use, keeping existing ones.
+fn ensure_networks(store: &Store, project: &Project, name: &str, services: &[&str]) -> Result<()> {
+    let used: BTreeSet<&str> = services
+        .iter()
+        .flat_map(|service| project.services[*service].network_names())
+        .collect();
+    let _lock = store.lock()?;
+    for network in used {
+        let full = format!("{name}_{network}");
+        if store.find_network(&full).is_ok() {
+            continue;
+        }
+        let options = project.networks.get(network).and_then(Option::as_ref);
+        let mut labels = options.map(|o| o.labels.clone()).unwrap_or_default();
+        labels.insert("com.docker.compose.project".into(), name.into());
+        labels.insert("com.docker.compose.network".into(), network.into());
+        store.create_network(
+            &full,
+            crate::networks::NewNetwork {
+                driver: "bridge".into(),
+                labels,
+                internal: options.is_some_and(|o| o.internal),
+                attachable: options.is_some_and(|o| o.attachable),
+                ..Default::default()
+            },
+        )?;
+        eprintln!("Network {full} Created");
+    }
+    Ok(())
+}
+
 fn volume_mapping(mount: &str) -> Result<(&str, &str)> {
     mount
         .split_once(':')
@@ -535,7 +665,28 @@ fn load_project(file: Option<&Path>, name: Option<&str>) -> Result<(PathBuf, Pro
             "invalid Compose volume name {volume:?}"
         );
     }
+    for (network, options) in &project.networks {
+        crate::networks::validate_name(network)
+            .with_context(|| format!("Compose network {network}"))?;
+        if let Some(driver) = options.as_ref().and_then(|o| o.driver.as_deref()) {
+            crate::networks::check_driver(driver)
+                .with_context(|| format!("Compose network {network}"))?;
+        }
+    }
     for (name, service) in &project.services {
+        ensure!(
+            service.network_mode.is_none() || service.networks.is_none(),
+            "service {name} cannot set both network_mode and networks"
+        );
+        for network in service.network_names() {
+            ensure!(
+                network == "default" || project.networks.contains_key(network),
+                "service {name} refers to undefined network {network:?}"
+            );
+        }
+        service
+            .attachments("project", name)
+            .with_context(|| format!("service {name}"))?;
         ensure!(
             service.image.is_some() || service.build.is_some(),
             "service {name} needs image or build"
@@ -640,6 +791,7 @@ pub fn run(store: &Store, options: Compose) -> Result<()> {
                 .map(|c| c.name)
                 .collect();
             let mut created = Vec::new();
+            ensure_networks(store, &project, &name, &order(&project, &services)?)?;
             let start = (|| -> Result<()> {
                 for service in order(&project, &services)? {
                     let config = &project.services[service];
@@ -672,6 +824,14 @@ pub fn run(store: &Store, options: Compose) -> Result<()> {
                     registry::ensure_image(store, &options.image, options.pull, false, None)?;
                     let container = store.create(&options, None)?;
                     created.push(container.clone());
+                    for extra in config.attachments(&name, service)?.into_iter().skip(1) {
+                        store.connect_network(
+                            &extra.network,
+                            &container,
+                            extra.aliases,
+                            extra.ip,
+                        )?;
+                    }
                     ensure!(
                         store.start(&container, true, false)?.success(),
                         "could not start {container}; see compose logs"
@@ -712,6 +872,17 @@ pub fn run(store: &Store, options: Compose) -> Result<()> {
             {
                 store.stop(container, Duration::from_secs(1))?;
                 store.remove(container)?;
+            }
+            {
+                let _lock = store.lock()?;
+                for network in store.networks()? {
+                    if network.labels.get("com.docker.compose.project") == Some(&name)
+                        && network.containers.is_empty()
+                    {
+                        store.remove_network_locked(&network)?;
+                        eprintln!("Network {} Removed", network.name);
+                    }
+                }
             }
             if volumes {
                 let _lock = store.lock()?;

@@ -150,7 +150,7 @@ footer a{color:var(--blue)}
 </section>
 <aside>
 <section class="panel box next" id="next"><div class="kicker">Up next</div>
-<h3>Named networks and service discovery</h3><p>Add rootless named networks, service discovery, connect/disconnect and network inspection.</p>
+<h3>Shared network namespaces and service discovery</h3><p>Network commands, addresses and Compose project networks are in place. Next, connect members through shared rootless namespaces and add a name resolver, after a short design note.</p>
 <button class="link" id="see">View networking gaps →</button></section>
 <section class="panel box"><div class="row"><h3 id="areaHeading">Checklist by area</h3><button class="link" id="allAreas">All areas</button></div><div id="areas"></div></section>
 <section class="panel box"><h3>Runtime support</h3><p class="muted" style="margin:8px 0">Linux x86-64 · Node.js 22+<br>Rootless OCI runtime included</p><code>@sugatoray-ai/bocker</code></section>
@@ -477,9 +477,9 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Project workflows",
-      "title": "Add rootless named networks, service discovery, connect/disconnect and network inspection. Evaluate SCTP and additional drivers against Docker. Split it: commands and stored network config first (testable here), then shared network namespaces and a resolver after a short design note.",
+      "title": "Add rootless named networks, service discovery, connect/disconnect and network inspection. B1 (network commands, stored config, IPAM, aliases, --ip, Compose project networks) is done; B2 (shared namespaces and a resolver, after a design note) remains. Evaluate SCTP and additional drivers against Docker.",
       "done": false,
-      "detail": "Add rootless named networks, service discovery, connect/disconnect and network inspection. Evaluate SCTP and additional drivers against Docker. Split it: commands and stored network config first (testable here), then shared network namespaces and a resolver after a short design note."
+      "detail": "Add rootless named networks, service discovery, connect/disconnect and network inspection. B1 (network commands, stored config, IPAM, aliases, `--ip`, Compose project networks) is done; B2 (shared namespaces and a resolver, after a design note) remains. Evaluate SCTP and additional drivers against Docker."
     },
     {
       "area": "Project workflows",
@@ -589,6 +589,8 @@ footer a{color:var(--blue)}
     ],
     "Networking": [
       "Containers use an isolated network namespace by default. `--network host` selects the host network instead.",
+      "`network create`, `ls`, `inspect`, `rm`, `prune`, `connect` and `disconnect` manage user-defined bridge networks stored under `networks/`. New networks take the next free subnet from 172.18.0.0/16 through 172.31.0.0/16, then 192.168.0.0/20 blocks, or a `--subnet` and `--gateway` you give. `ls` supports `-q`, `--no-trunc`, `--format` and the `name`, `id`, `label`, `driver`, `type` and `dangling` filters. `host` and `none` are predefined. `rm` and `prune` refuse networks with members.",
+      "`create` and `run` accept `--network NAME` (alias `--net`), `--network-alias` and `--ip`. Each member gets the next free address, or the `--ip` address on a network with a configured subnet. `network connect` adds more networks with `--alias` and `--ip`; disconnecting the primary network leaves the container on `none`. Members are recorded and addressed but still run in their own isolated namespace.",
       "TCP and UDP port publishing (`-p [IP:][HOST[-END]:]CONTAINER[-END][/tcp|udp]`) supports an explicit host IP and port, an automatically assigned host port, matching host and container ranges, and a host range from which the first free port is taken. Bocker binds to host loopback by default; `BOCKER_PUBLISH_ADDRESS` sets another default address for `-p` without an IP, `-P` and Compose `ports`, read when the container is created. UDP clients each get their own flow, closed after 90 idle seconds. `-P`/`--publish-all` publishes the image's `EXPOSE` ports and any `--expose` ports on free loopback ports; it is ignored with `--network host`. `port` displays the active mappings with their protocol, and `port NAME PORT[/PROTO]` filters them. The relay closes when the container exits. SCTP is rejected."
     ],
     "Builds": [
@@ -600,6 +602,7 @@ footer a{color:var(--blue)}
       "`compose config`, `build`, `pull`, `up -d`, `ps`, `logs`, and `down` manage projects within the supported Compose subset. Choose a Compose file with `-f` and a project name with `-p`.",
       "Services support images or local builds, commands, entrypoints, working directories, environment, startup dependencies, directory binds, local named volumes, TCP and UDP ports and ranges, `restart` policies, `healthcheck` settings, and the `mem_limit`, `cpus`, `pids_limit`, `read_only`, `cap_add`, `cap_drop`, `privileged`, `security_opt`, `user` and `group_add` keys. Detached startup can select services, build images, or recreate containers.",
       "Compose named volumes are store volumes named `\u003cproject>_\u003cvolume>` with `com.docker.compose.project` and `com.docker.compose.volume` labels, so `volume ls` shows them. Data from the earlier `volumes/\u003cproject>/\u003cvolume>` layout moves into the volume on the next `compose up`.",
+      "Services join a `\u003cproject>_default` network unless they set `networks` or `network_mode`. Declared networks become `\u003cproject>_\u003cnetwork>` with `com.docker.compose.project` and `com.docker.compose.network` labels and accept `driver: bridge`, `internal`, `attachable` and `labels`. Services list networks or map them to `aliases` and `ipv4_address`; the service name is always an alias. `compose down` removes the project's networks.",
       "`compose down` preserves named volume data by default. `compose down --volumes` removes the project's unused volumes."
     ]
   },

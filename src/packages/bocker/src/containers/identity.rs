@@ -80,11 +80,16 @@ impl Store {
         let mut container = self.resolve_container(reference)?;
         let target = target.strip_prefix('/').unwrap_or(target);
         self.check_name_available(target)?;
-        let bundle = self.bundle(&container.key)?;
         container.name = target.to_owned();
         // Keep the OCI runtime key and monitor paths pinned throughout a live rename.
+        self.save_record(&container)
+    }
+
+    /// Atomically rewrites a container record. The caller holds the store lock.
+    pub(crate) fn save_record(&self, container: &Container) -> Result<()> {
+        let bundle = self.bundle(&container.key)?;
         let mut file = tempfile::NamedTempFile::new_in(&bundle)?;
-        serde_json::to_writer(file.as_file_mut(), &container)?;
+        serde_json::to_writer(file.as_file_mut(), container)?;
         file.as_file().sync_all()?;
         file.persist(bundle.join("container.json"))?;
         Ok(())

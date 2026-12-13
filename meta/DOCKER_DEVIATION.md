@@ -35,7 +35,11 @@ Each entry gives Docker's behavior, Bocker's behavior, the reason, and a way to 
 
 | Feature | Docker | Bocker | Why | To get Docker's behavior |
 | --- | --- | --- | --- | --- |
-| Default network | Bridge network with outbound access. | An isolated namespace with loopback only and no outbound access. Only `--network none` and `--network host` exist. | Rootless containers cannot create bridges; named networks are planned. | `--network host` for outbound access. |
+| Default network | The `bridge` network, with outbound access. | An isolated namespace with loopback only and no outbound access (`none`). There is no `bridge` network. | Rootless containers cannot create a host bridge. | `--network host` for outbound access. |
+| User-defined networks | Members share a bridge, reach each other and resolve names through Docker's DNS. | Members are recorded and given addresses, but each still runs in its own isolated namespace with no DNS. | Shared rootless namespaces and a resolver are the next networking slice. | None yet. |
+| Network drivers and options | `bridge`, `overlay`, `macvlan`, `ipvlan` and plugins, with `-o` driver options and IPv6. | Only `bridge`. `-o`, other drivers and IPv6 subnets are rejected. | Rootless networking cannot provide them. | None. |
+| Connecting `none` containers | Docker refuses to connect a container on `none` to another network. | Allowed; the container keeps `none` as its mode. | The membership only records an address until namespaces are shared. | None needed. |
+| Compose default network | `<project>_default` with outbound access. | `<project>_default` without outbound access, like any user-defined network. | Same as above. | `network_mode: host` on a service. |
 | `-p` without an IP | Listens on all interfaces, both `0.0.0.0` and `[::]`. | Listens on `127.0.0.1`. | Keeps services off the network unless asked. | Set `BOCKER_PUBLISH_ADDRESS=0.0.0.0` (or `::`), or write the IP in the `-p` value. |
 | `-P` / `--publish-all` | Listens on all interfaces. | Listens on `127.0.0.1`, or on `BOCKER_PUBLISH_ADDRESS`. | Images often expose services that were never meant to face a network. | `BOCKER_PUBLISH_ADDRESS=0.0.0.0`. |
 | Compose `ports` without an IP | All interfaces. | `127.0.0.1`, or `BOCKER_PUBLISH_ADDRESS`. | Same as `-p`. | Same as `-p`. |

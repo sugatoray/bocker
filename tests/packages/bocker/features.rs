@@ -1944,3 +1944,348 @@ fn publish_address_setting_changes_the_default_listen_address() {
     assert!(error.contains("invalid BOCKER_PUBLISH_ADDRESS"), "{error}");
     assert!(!home.join("containers/bad").exists());
 }
+
+fn network(home: &std::path::Path, name: &str) -> Value {
+    let inspected: Value =
+        serde_json::from_str(&output(cli(home, &["network", "inspect", name]))).unwrap();
+    inspected[0].clone()
+}
+
+fn lines(text: String) -> Vec<String> {
+    text.lines().map(str::to_owned).collect()
+}
+
+#[test]
+fn network_create_list_inspect_remove_and_prune() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    let names = |args: &[&str]| {
+        let mut all = vec!["network", "ls", "--format", "{{.Name}}"];
+        all.extend(args);
+        lines(output(cli(&home, &all)))
+    };
+    assert_eq!(names(&[]), ["host", "none"]);
+
+    let id = output(cli(&home, &["network", "create", "front"]));
+    let id = id.trim();
+    assert_eq!(id.len(), 64, "{id}");
+    let duplicate = failure(cli(&home, &["network", "create", "front"]));
+    assert!(
+        duplicate.contains("network with name front already exists"),
+        "{duplicate}"
+    );
+    assert!(failure(cli(&home, &["network", "create", "host"])).contains("already exists"));
+    output(cli(
+        &home,
+        &[
+            "network",
+            "create",
+            "--subnet",
+            "10.10.0.0/24",
+            "--gateway",
+            "10.10.0.254",
+            "--label",
+            "env=dev",
+            "--internal",
+            "--attachable",
+            "back",
+        ],
+    ));
+    output(cli(&home, &["network", "create", "-d", "bridge", "third"]));
+
+    let front = network(&home, "front");
+    assert_eq!(front["Name"], "front");
+    assert_eq!(front["Id"], id);
+    assert_eq!(front["Driver"], "bridge");
+    assert_eq!(front["Scope"], "local");
+    assert_eq!(front["Internal"], false);
+    assert_eq!(front["EnableIPv6"], false);
+    assert_eq!(front["IPAM"]["Config"][0]["Subnet"], "172.18.0.0/16");
+    assert_eq!(front["IPAM"]["Config"][0]["Gateway"], "172.18.0.1");
+    assert_eq!(front["Containers"], json!({}));
+    assert!(front["Created"].as_str().unwrap().contains('T'));
+    // Inspect accepts an ID prefix.
+    assert_eq!(network(&home, &id[..12])["Name"], "front");
+    let back = network(&home, "back");
+    assert_eq!(back["IPAM"]["Config"][0]["Subnet"], "10.10.0.0/24");
+    assert_eq!(back["IPAM"]["Config"][0]["Gateway"], "10.10.0.254");
+    assert_eq!(back["Internal"], true);
+    assert_eq!(back["Attachable"], true);
+    assert_eq!(back["Labels"], json!({"env": "dev"}));
+    assert_eq!(
+        network(&home, "third")["IPAM"]["Config"][0]["Subnet"],
+        "172.19.0.0/16"
+    );
+    let host = network(&home, "host");
+    assert_eq!(host["Driver"], "host");
+    assert_eq!(network(&home, "none")["Driver"], "null");
+
+    for (args, message) in [
+        (vec!["-d", "overlay", "x1"], "unsupported network driver"),
+        (
+            vec!["-o", "mtu=1400", "x2"],
+            "network driver options are not supported",
+        ),
+        (vec!["--subnet", "10.20.0.0/33", "x3"], "invalid subnet"),
+        (
+            vec!["--subnet", "fd00::/64", "x4"],
+            "IPv6 networks are not supported",
+        ),
+        (
+            vec!["--subnet", "10.30.0.0/24", "--gateway", "10.40.0.1", "x5"],
+            "is not in subnet",
+        ),
+        (
+            vec!["--gateway", "10.40.0.1", "x6"],
+            "gateway requires --subnet",
+        ),
+        (vec!["--subnet", "10.10.0.128/25", "x7"], "overlaps"),
+        (vec!["bad/name"], "invalid network name"),
+    ] {
+        let mut all = vec!["network", "create"];
+        all.extend(&args);
+        let error = failure(cli(&home, &all));
+        assert!(error.contains(message), "{args:?}: {error}");
+    }
+
+    let table = output(cli(&home, &["network", "ls"]));
+    let header = table.lines().next().unwrap();
+    for column in ["NETWORK ID", "NAME", "DRIVER", "SCOPE"] {
+        assert!(header.contains(column), "{table}");
+    }
+    assert!(table.contains(&id[..12]) && !table.contains(id), "{table}");
+    assert!(output(cli(&home, &["network", "ls", "--no-trunc"])).contains(id));
+    let quiet = lines(output(cli(
+        &home,
+        &["network", "ls", "-q", "--filter", "name=front"],
+    )));
+    assert_eq!(quiet, [&id[..12]]);
+    assert_eq!(names(&["--filter", "label=env=dev"]), ["back"]);
+    assert_eq!(
+        names(&["--filter", "driver=bridge"]),
+        ["back", "front", "third"]
+    );
+    assert_eq!(names(&["--filter", "type=builtin"]), ["host", "none"]);
+    assert_eq!(
+        names(&["--filter", "type=custom", "--filter", "name=r"]),
+        ["front", "third"]
+    );
+    assert_eq!(names(&["--filter", &format!("id={}", &id[..6])]), ["front"]);
+    assert!(
+        failure(cli(&home, &["network", "ls", "--filter", "colour=red"]))
+            .contains("invalid filter")
+    );
+    let row: Value = serde_json::from_str(
+        output(cli(
+            &home,
+            &["network", "ls", "--filter", "name=back", "--format", "json"],
+        ))
+        .trim(),
+    )
+    .unwrap();
+    assert_eq!(row["Name"], "back");
+    assert_eq!(row["Internal"], "true");
+
+    let builtin = failure(cli(&home, &["network", "rm", "host"]));
+    assert!(builtin.contains("pre-defined network"), "{builtin}");
+    assert_eq!(output(cli(&home, &["network", "rm", "third"])), "third\n");
+    assert!(failure(cli(&home, &["network", "rm", "third"])).contains("network third not found"));
+    output(cli(&home, &["network", "rm", "-f", "third"]));
+
+    let pruned = output(cli(
+        &home,
+        &["network", "prune", "-f", "--filter", "label=env=dev"],
+    ));
+    assert!(
+        pruned.contains("Deleted Networks:") && pruned.contains("back"),
+        "{pruned}"
+    );
+    assert_eq!(names(&[]), ["front", "host", "none"]);
+    output(cli(&home, &["network", "prune", "-f"]));
+    assert_eq!(names(&[]), ["host", "none"]);
+}
+
+fn endpoint(home: &std::path::Path, container: &str, network: &str) -> Value {
+    let inspected: Value =
+        serde_json::from_str(&output(cli(home, &["inspect", container]))).unwrap();
+    inspected["container"]["networks"][network].clone()
+}
+
+#[test]
+fn containers_join_networks_with_aliases_and_addresses() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    scratch_image(root.path(), &home);
+    output(cli(&home, &["network", "create", "app"]));
+    output(cli(
+        &home,
+        &["network", "create", "--subnet", "10.30.0.0/24", "fixed"],
+    ));
+
+    output(cli(
+        &home,
+        &[
+            "create",
+            "--name",
+            "web",
+            "--network",
+            "app",
+            "--network-alias",
+            "www",
+            "limits",
+        ],
+    ));
+    let web = endpoint(&home, "web", "app");
+    assert_eq!(web["IPAddress"], "172.18.0.2");
+    assert_eq!(web["IPPrefixLen"], 16);
+    assert_eq!(web["Gateway"], "172.18.0.1");
+    assert_eq!(web["Aliases"], json!(["www"]));
+    assert_eq!(web["NetworkID"], network(&home, "app")["Id"]);
+    let inspected: Value = serde_json::from_str(&output(cli(&home, &["inspect", "web"]))).unwrap();
+    assert_eq!(inspected["container"]["network_mode"], "app");
+    // Until shared network namespaces exist, a member still gets its own namespace.
+    assert!(
+        spec(&home, "web")["linux"]["namespaces"]
+            .as_array()
+            .unwrap()
+            .contains(&json!({"type": "network"}))
+    );
+    output(cli(
+        &home,
+        &["create", "--name", "api", "--net", "app", "limits"],
+    ));
+    assert_eq!(endpoint(&home, "api", "app")["IPAddress"], "172.18.0.3");
+    output(cli(
+        &home,
+        &[
+            "create",
+            "--name",
+            "db",
+            "--network",
+            "fixed",
+            "--ip",
+            "10.30.0.10",
+            "limits",
+        ],
+    ));
+    assert_eq!(endpoint(&home, "db", "fixed")["IPAddress"], "10.30.0.10");
+
+    let members = &network(&home, "app")["Containers"];
+    let web_id = inspected["container"]["id"].as_str().unwrap();
+    assert_eq!(members[web_id]["Name"], "web");
+    assert_eq!(members[web_id]["IPv4Address"], "172.18.0.2/16");
+    assert_eq!(members.as_object().unwrap().len(), 2);
+    let none = &network(&home, "none")["Containers"];
+    assert_eq!(none.as_object().unwrap().len(), 0, "{none}");
+    output(cli(&home, &["create", "--name", "plain", "limits"]));
+    let none = &network(&home, "none")["Containers"];
+    assert_eq!(none.as_object().unwrap().len(), 1, "{none}");
+
+    for (args, message) in [
+        (
+            vec!["--network", "app", "--ip", "172.18.0.9"],
+            "user configured subnets",
+        ),
+        (
+            vec!["--network", "fixed", "--ip", "10.31.0.5"],
+            "is not in subnet",
+        ),
+        (
+            vec!["--network", "fixed", "--ip", "10.30.0.10"],
+            "already in use",
+        ),
+        (
+            vec!["--network", "fixed", "--ip", "10.30.0.1"],
+            "already in use",
+        ),
+        (vec!["--network-alias", "x"], "user-defined networks"),
+        (
+            vec!["--network", "host", "--network-alias", "x"],
+            "user-defined networks",
+        ),
+        (vec!["--network", "missing"], "network missing not found"),
+        (
+            vec!["--network", "container:web"],
+            "unsupported network mode",
+        ),
+    ] {
+        let mut all = vec!["create", "--name", "bad"];
+        all.extend(&args);
+        all.push("limits");
+        let error = failure(cli(&home, &all));
+        assert!(error.contains(message), "{args:?}: {error}");
+        assert!(!home.join("containers/bad").exists());
+    }
+
+    let busy = failure(cli(&home, &["network", "rm", "app"]));
+    assert!(busy.contains("has active endpoints"), "{busy}");
+    let pruned = output(cli(&home, &["network", "prune", "-f"]));
+    assert!(
+        !pruned.contains("app") && !pruned.contains("fixed"),
+        "{pruned}"
+    );
+    assert!(
+        lines(output(cli(
+            &home,
+            &["network", "ls", "--format", "{{.Name}}"]
+        )))
+        .contains(&"app".to_owned())
+    );
+    assert_eq!(
+        lines(output(cli(
+            &home,
+            &[
+                "network",
+                "ls",
+                "--format",
+                "{{.Name}}",
+                "--filter",
+                "dangling=true"
+            ]
+        ))),
+        Vec::<String>::new()
+    );
+
+    // connect and disconnect
+    output(cli(
+        &home,
+        &["network", "connect", "--alias", "api", "fixed", "web"],
+    ));
+    let joined = endpoint(&home, "web", "fixed");
+    assert_eq!(joined["IPAddress"], "10.30.0.2");
+    assert_eq!(joined["Aliases"], json!(["api"]));
+    assert_eq!(endpoint(&home, "web", "app")["IPAddress"], "172.18.0.2");
+    let again = failure(cli(&home, &["network", "connect", "fixed", "web"]));
+    assert!(again.contains("already exists in network fixed"), "{again}");
+    output(cli(
+        &home,
+        &["network", "connect", "--ip", "10.30.0.20", "fixed", "plain"],
+    ));
+    assert_eq!(endpoint(&home, "plain", "fixed")["IPAddress"], "10.30.0.20");
+    output(cli(
+        &home,
+        &["create", "--name", "hosted", "--network", "host", "limits"],
+    ));
+    let hosted = failure(cli(&home, &["network", "connect", "app", "hosted"]));
+    assert!(hosted.contains("host networking"), "{hosted}");
+    assert!(
+        failure(cli(&home, &["network", "connect", "host", "web"])).contains("host networking")
+    );
+    assert!(failure(cli(&home, &["network", "connect", "app", "ghost"])).contains("ghost"));
+
+    output(cli(&home, &["network", "disconnect", "fixed", "web"]));
+    assert!(endpoint(&home, "web", "fixed").is_null());
+    let not = failure(cli(&home, &["network", "disconnect", "fixed", "web"]));
+    assert!(not.contains("is not connected to network fixed"), "{not}");
+    output(cli(&home, &["network", "disconnect", "-f", "fixed", "web"]));
+    // Leaving the primary network falls back to an isolated container.
+    output(cli(&home, &["network", "disconnect", "app", "api"]));
+    let inspected: Value = serde_json::from_str(&output(cli(&home, &["inspect", "api"]))).unwrap();
+    assert_eq!(inspected["container"]["network_mode"], "none");
+
+    output(cli(&home, &["rm", "web"]));
+    let error = failure(cli(&home, &["network", "rm", "fixed"]));
+    assert!(error.contains("has active endpoints"), "{error}");
+    output(cli(&home, &["rm", "db", "plain"]));
+    output(cli(&home, &["network", "rm", "app", "fixed"]));
+}
