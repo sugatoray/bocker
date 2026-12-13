@@ -32,6 +32,8 @@ Specific bugs that have bitten this project before — avoid repeating them.
 - Plain `nsenter --user=...` fails with "setgroups failed: Operation not permitted" in a namespace mapped without `newgidmap`. Use `nsenter --preserve-credentials`. Whether youki makes the same call is what `tests/packages/bocker/shared_namespace.sh` checks on a Linux machine.
 - A helper process spawned by a long-lived Bocker process, such as the monitor, stays a zombie after it exits, because nothing reaps it. `networks::holder::spawn_detached` double-forks inside `pre_exec`: the middle process calls `_exit(0)` and init adopts the grandchild. `Command::spawn` still reports a failed exec, because its error pipe stays open until the grandchild execs.
 - An integration test that starts a background helper must stop it even when an assertion fails. The `network_holder` suite uses a `Cleanup` guard that implements `Drop`. Check for leftovers with `pgrep -fa internal-network-holder`.
+- The network holder, running in its own user namespace, gets `EACCES` reading `/proc/<pid>/ns/net` of a process outside that namespace, such as a test process. For `started`, treat that as "not a member" rather than an error; a real workload lives inside the shared namespace and is visible.
+- Two code paths rewriting `config.json` at start (the port relay's hook and the generated network files) must share one read and one write. Separate rewrites would each read the file and the second would drop the first's change. `start_locked` reads once, applies both, and writes only when something changed.
 
 ## Ditches — bad patterns or decisions to avoid
 Bad patterns or decisions to never take, and why they were rejected.

@@ -2300,6 +2300,98 @@ fn compose_creates_project_networks_with_service_aliases() {
     assert_eq!(network_names(&f), ["host", "none"]);
 }
 
+/// The bundle mounts at `destination`, as (source, options).
+fn mounts_at(f: &Fixture, container: &str, destination: &str) -> Vec<(String, serde_json::Value)> {
+    let config: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(
+            f.home()
+                .join("containers")
+                .join(container)
+                .join("config.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    config["mounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|mount| mount["destination"] == destination)
+        .map(|mount| {
+            (
+                mount["source"].as_str().unwrap().to_owned(),
+                mount["options"].clone(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn networked_containers_get_generated_resolver_and_hosts_files() {
+    let f = Fixture::new();
+    f.ok(&["network", "create", "--subnet", "10.40.0.0/24", "app"]);
+    f.ok(&["network", "create", "--subnet", "10.41.0.0/24", "other"]);
+    f.ok(&["create", "--name", "web", "--network", "app", "fixture"]);
+    f.ok(&["network", "connect", "other", "web"]);
+    f.ok(&["start", "web"]);
+
+    let bundle = f.home().join("containers/web").canonicalize().unwrap();
+    let resolv = fs::read_to_string(bundle.join("resolv.conf")).unwrap();
+    assert!(resolv.contains("nameserver 127.0.0.11\n"), "{resolv}");
+    assert!(resolv.contains("options ndots:0\n"), "{resolv}");
+    let hosts = fs::read_to_string(bundle.join("hosts")).unwrap();
+    for line in ["127.0.0.1\tlocalhost", "10.40.0.2\tweb", "10.41.0.2\tweb"] {
+        assert!(hosts.lines().any(|l| l == line), "{line:?} in {hosts}");
+    }
+    for (file, destination) in [("resolv.conf", "/etc/resolv.conf"), ("hosts", "/etc/hosts")] {
+        let mounts = mounts_at(&f, "web", destination);
+        assert_eq!(mounts.len(), 1, "{mounts:?}");
+        assert_eq!(mounts[0].0, bundle.join(file).to_str().unwrap());
+        assert!(mounts[0].1.as_array().unwrap().contains(&"ro".into()));
+    }
+
+    // A restart writes them again without adding mounts.
+    f.ok(&["kill", "web"]);
+    f.ok(&["start", "web"]);
+    assert_eq!(mounts_at(&f, "web", "/etc/hosts").len(), 1);
+
+    // Leaving every network removes them.
+    f.ok(&["kill", "web"]);
+    f.ok(&["network", "disconnect", "app", "web"]);
+    f.ok(&["network", "disconnect", "other", "web"]);
+    f.ok(&["start", "web"]);
+    assert!(mounts_at(&f, "web", "/etc/hosts").is_empty());
+    assert!(mounts_at(&f, "web", "/etc/resolv.conf").is_empty());
+
+    // A mount the user chose for one of the files wins.
+    let own = f.root.path().join("own-hosts");
+    fs::write(&own, "127.0.0.1 localhost\n").unwrap();
+    let volume = format!("{}:/etc/hosts:ro", own.display());
+    f.ok(&[
+        "create",
+        "--name",
+        "own",
+        "--network",
+        "app",
+        "-v",
+        &volume,
+        "fixture",
+    ]);
+    f.ok(&["start", "own"]);
+    let hosts = mounts_at(&f, "own", "/etc/hosts");
+    assert_eq!(hosts.len(), 1, "{hosts:?}");
+    assert_eq!(hosts[0].0, own.canonicalize().unwrap().to_str().unwrap());
+    assert_eq!(mounts_at(&f, "own", "/etc/resolv.conf").len(), 1);
+
+    // An isolated container keeps the image's files.
+    f.create("isolated", false);
+    f.ok(&["start", "isolated"]);
+    assert!(mounts_at(&f, "isolated", "/etc/hosts").is_empty());
+    f.ok(&["kill", "web"]);
+    f.ok(&["kill", "own"]);
+    f.ok(&["kill", "isolated"]);
+}
+
 #[test]
 fn compose_rejects_undefined_networks_and_mixed_network_modes() {
     let f = Fixture::new();

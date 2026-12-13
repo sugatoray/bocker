@@ -12,7 +12,7 @@ use std::{
     io::{BufRead, BufReader, Read, Write},
     net::Ipv4Addr,
     os::{
-        fd::AsRawFd,
+        fd::{AsRawFd, FromRawFd, OwnedFd, RawFd},
         unix::{
             fs::DirBuilderExt,
             net::{UnixListener, UnixStream},
@@ -34,6 +34,9 @@ use super::netlink::{self, Socket};
 use crate::containers::users;
 
 const DEFAULT_IDLE: Duration = Duration::from_secs(60);
+
+/// How an error about an unknown container ends; clients match on it.
+pub const NOT_ATTACHED: &str = "is not attached";
 
 /// One network a container joins, as the client sends it.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
@@ -58,12 +61,28 @@ enum Request {
     Detach {
         container: String,
     },
+    /// The member's workload is running as `pid`, inside its endpoint
+    /// namespace. The holder detaches the member when that process exits.
+    Started {
+        container: String,
+        pid: i32,
+    },
+    /// Adds a network to a running member.
+    Connect {
+        container: String,
+        endpoint: Attachment,
+    },
+    /// Removes a network from a running member.
+    Disconnect {
+        container: String,
+        network_id: String,
+    },
     Status,
 }
 
 /// One veth pair to create: `host` in the holder's namespace on `bridge`,
 /// `peer` in the container's endpoint namespace.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct Link {
     bridge: String,
     host: String,
@@ -72,6 +91,13 @@ struct Link {
     prefix_len: u8,
     gateway: Ipv4Addr,
     default_route: bool,
+}
+
+impl Link {
+    /// N in the container's `ethN`.
+    fn number(&self) -> usize {
+        self.peer[3..].parse().unwrap_or(usize::MAX)
+    }
 }
 
 fn is_hex(text: &str, shortest: usize) -> bool {
@@ -87,52 +113,112 @@ fn bridge_name(network_id: &str) -> String {
     format!("bk-{}", &network_id[..12])
 }
 
+fn check_network_id(network_id: &str) -> Result<()> {
+    ensure!(is_hex(network_id, 12), "invalid network ID {network_id:?}");
+    Ok(())
+}
+
+/// The link for `endpoint` as the container's interface number `index`.
+fn link(container: &str, index: usize, endpoint: &Attachment, default_route: bool) -> Result<Link> {
+    ensure!(is_hex(container, 12), "invalid container ID {container:?}");
+    ensure!(index < 1000, "too many networks");
+    check_network_id(&endpoint.network_id)?;
+    ensure!(
+        (1..=30).contains(&endpoint.prefix_len),
+        "invalid prefix length {}",
+        endpoint.prefix_len
+    );
+    let mask = u32::MAX << (32 - u32::from(endpoint.prefix_len));
+    let (address, gateway) = (u32::from(endpoint.address), u32::from(endpoint.gateway));
+    ensure!(
+        address & mask == gateway & mask && address != gateway,
+        "address {} is not a host on gateway {}'s subnet",
+        endpoint.address,
+        endpoint.gateway
+    );
+    Ok(Link {
+        bridge: bridge_name(&endpoint.network_id),
+        host: format!("vb{}{index}", &container[..10]),
+        peer: format!("eth{index}"),
+        address: endpoint.address,
+        prefix_len: endpoint.prefix_len,
+        gateway: endpoint.gateway,
+        default_route,
+    })
+}
+
 /// Names and routes for a container's links. The first endpoint is the
 /// primary network and carries the default route, as in Docker.
 fn plan(container: &str, endpoints: &[Attachment]) -> Result<Vec<Link>> {
     ensure!(is_hex(container, 12), "invalid container ID {container:?}");
     ensure!(!endpoints.is_empty(), "attach needs at least one network");
-    ensure!(endpoints.len() < 1000, "too many networks");
     let mut seen = BTreeSet::new();
     endpoints
         .iter()
         .enumerate()
         .map(|(index, endpoint)| {
+            let link = link(container, index, endpoint, index == 0)?;
             ensure!(
-                is_hex(&endpoint.network_id, 12),
-                "invalid network ID {:?}",
-                endpoint.network_id
-            );
-            let bridge = bridge_name(&endpoint.network_id);
-            ensure!(
-                seen.insert(bridge.clone()),
+                seen.insert(link.bridge.clone()),
                 "network {} is listed twice",
                 endpoint.network_id
             );
-            ensure!(
-                (1..=30).contains(&endpoint.prefix_len),
-                "invalid prefix length {}",
-                endpoint.prefix_len
-            );
-            let mask = u32::MAX << (32 - u32::from(endpoint.prefix_len));
-            let (address, gateway) = (u32::from(endpoint.address), u32::from(endpoint.gateway));
-            ensure!(
-                address & mask == gateway & mask && address != gateway,
-                "address {} is not a host on gateway {}'s subnet",
-                endpoint.address,
-                endpoint.gateway
-            );
-            Ok(Link {
-                bridge,
-                host: format!("vb{}{index}", &container[..10]),
-                peer: format!("eth{index}"),
-                address: endpoint.address,
-                prefix_len: endpoint.prefix_len,
-                gateway: endpoint.gateway,
-                default_route: index == 0,
-            })
+            Ok(link)
         })
         .collect()
+}
+
+/// Whether `pid` lives in the network namespace `namespace` refers to.
+fn in_same_namespace(namespace: &File, pid: i32) -> Result<bool> {
+    let theirs = match fs::metadata(format!("/proc/{pid}/ns/net")) {
+        Ok(theirs) => theirs,
+        // A process outside the shared user namespace is hidden from the
+        // holder, so it cannot be a member's workload.
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => return Ok(false),
+        Err(error) => {
+            return Err(error)
+                .with_context(|| format!("find the network namespace of process {pid}"));
+        }
+    };
+    let ours = namespace.metadata()?;
+    use std::os::unix::fs::MetadataExt;
+    Ok(theirs.dev() == ours.dev() && theirs.ino() == ours.ino())
+}
+
+/// A file descriptor that becomes readable when process `pid` exits.
+fn pidfd(pid: i32) -> Result<OwnedFd> {
+    let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error())
+            .with_context(|| format!("watch process {pid}"));
+    }
+    Ok(unsafe { OwnedFd::from_raw_fd(fd as RawFd) })
+}
+
+/// Brings up `lo` and gives each link its address, state and route, inside
+/// the member's namespace.
+fn configure(namespace: &File, links: &[Link]) -> Result<()> {
+    in_namespace(namespace, |socket| {
+        socket.run(&netlink::link_up("lo", None), "bring up lo")?;
+        for link in links {
+            let index = netlink::index(&link.peer)?;
+            socket.run(
+                &netlink::add_address(index, link.address, link.prefix_len),
+                &format!("address {}", link.peer),
+            )?;
+            socket.run(
+                &netlink::link_up(&link.peer, None),
+                &format!("bring up {}", link.peer),
+            )?;
+            if link.default_route {
+                socket.run(
+                    &netlink::default_route(link.gateway, index),
+                    &format!("route through {}", link.gateway),
+                )?;
+            }
+        }
+        Ok(())
+    })
 }
 
 /// Runs `work` on a thread that has joined `namespace`, with a netlink socket
@@ -170,8 +256,10 @@ fn new_namespace() -> Result<File> {
 
 struct Member {
     namespace: File,
-    links: Vec<String>,
-    bridges: Vec<String>,
+    /// Links whose veth pair exists, each holding a use of its bridge.
+    links: Vec<Link>,
+    /// Exits when the member's workload does, once `started` names it.
+    workload: Option<OwnedFd>,
 }
 
 struct Holder {
@@ -191,6 +279,15 @@ impl Holder {
                 pid,
             } => self.attach(&container, &endpoints, pid),
             Request::Detach { container } => self.detach(&container),
+            Request::Started { container, pid } => self.started(&container, pid),
+            Request::Connect {
+                container,
+                endpoint,
+            } => self.connect(&container, &endpoint),
+            Request::Disconnect {
+                container,
+                network_id,
+            } => self.disconnect(&container, &network_id),
             Request::Status => Ok(self.status()),
         });
         result.unwrap_or_else(|error| json!({"ok": false, "error": format!("{error:#}")}))
@@ -226,9 +323,9 @@ impl Holder {
         let mut member = Member {
             namespace,
             links: Vec::new(),
-            bridges: Vec::new(),
+            workload: None,
         };
-        if let Err(error) = self.wire(&mut member, &links) {
+        if let Err(error) = self.wire(&mut member, links) {
             self.unwire(&member);
             return Err(error);
         }
@@ -236,48 +333,51 @@ impl Holder {
         Ok(self.paths(container))
     }
 
-    fn wire(&mut self, member: &mut Member, links: &[Link]) -> Result<()> {
+    fn wire(&mut self, member: &mut Member, links: Vec<Link>) -> Result<()> {
         // A reused namespace may still hold links from a holder that died.
         in_namespace(&member.namespace, |socket| {
-            for link in links {
+            for link in &links {
                 netlink::ignore_missing(socket.send(&netlink::delete_link(&link.peer)))?;
             }
             Ok(())
         })?;
         for link in links {
-            self.retain_bridge(link)?;
-            member.bridges.push(link.bridge.clone());
+            self.add_link(member, link)?;
+        }
+        configure(&member.namespace, &member.links)
+    }
+
+    /// Creates the veth pair for `link` on its bridge and records it.
+    fn add_link(&mut self, member: &mut Member, link: Link) -> Result<()> {
+        self.retain_bridge(&link)?;
+        let created = (|| {
             let request = netlink::new_veth(&link.host, &link.peer, member.namespace.as_raw_fd());
             self.netlink
                 .run(&request, &format!("create link {}", link.host))?;
-            member.links.push(link.host.clone());
             let master = netlink::index(&link.bridge)?;
             self.netlink.run(
                 &netlink::link_up(&link.host, Some(master)),
                 &format!("connect {} to {}", link.host, link.bridge),
-            )?;
+            )
+        })();
+        if let Err(error) = created {
+            self.remove_link(&link);
+            return Err(error);
         }
-        in_namespace(&member.namespace, |socket| {
-            socket.run(&netlink::link_up("lo", None), "bring up lo")?;
-            for link in links {
-                let index = netlink::index(&link.peer)?;
-                socket.run(
-                    &netlink::add_address(index, link.address, link.prefix_len),
-                    &format!("address {}", link.peer),
-                )?;
-                socket.run(
-                    &netlink::link_up(&link.peer, None),
-                    &format!("bring up {}", link.peer),
-                )?;
-                if link.default_route {
-                    socket.run(
-                        &netlink::default_route(link.gateway, index),
-                        &format!("route through {}", link.gateway),
-                    )?;
-                }
-            }
-            Ok(())
-        })
+        member.links.push(link);
+        member.links.sort_by_key(Link::number);
+        Ok(())
+    }
+
+    /// Deletes a link's holder end, which removes the pair, and releases its
+    /// bridge.
+    fn remove_link(&mut self, link: &Link) {
+        if let Err(error) =
+            netlink::ignore_missing(self.netlink.send(&netlink::delete_link(&link.host)))
+        {
+            eprintln!("bocker network holder: remove {}: {error:#}", link.host);
+        }
+        self.release_bridge(&link.bridge);
     }
 
     fn retain_bridge(&mut self, link: &Link) -> Result<()> {
@@ -323,27 +423,122 @@ impl Holder {
         }
     }
 
-    /// Removes a member's links; deleting the holder end removes the pair.
+    /// Removes a member's links.
     fn unwire(&mut self, member: &Member) {
         for link in &member.links {
-            if let Err(error) =
-                netlink::ignore_missing(self.netlink.send(&netlink::delete_link(link)))
-            {
-                eprintln!("bocker network holder: remove {link}: {error:#}");
-            }
+            self.remove_link(link);
         }
-        for bridge in &member.bridges {
-            self.release_bridge(bridge);
-        }
+    }
+
+    fn member(&mut self, container: &str) -> Result<&mut Member> {
+        self.members
+            .get_mut(container)
+            .with_context(|| format!("container {container} {NOT_ATTACHED}"))
     }
 
     fn detach(&mut self, container: &str) -> Result<Value> {
         let member = self
             .members
             .remove(container)
-            .with_context(|| format!("container {container} is not attached"))?;
+            .with_context(|| format!("container {container} {NOT_ATTACHED}"))?;
         self.unwire(&member);
         Ok(json!({"ok": true}))
+    }
+
+    fn started(&mut self, container: &str, pid: i32) -> Result<Value> {
+        ensure!(pid > 0, "invalid process ID {pid}");
+        let member = self.member(container)?;
+        ensure!(
+            in_same_namespace(&member.namespace, pid)?,
+            "process {pid} is not in the network namespace of container {container}"
+        );
+        member.workload = Some(pidfd(pid)?);
+        Ok(json!({"ok": true}))
+    }
+
+    fn connect(&mut self, container: &str, endpoint: &Attachment) -> Result<Value> {
+        let mut member = self
+            .members
+            .remove(container)
+            .with_context(|| format!("container {container} {NOT_ATTACHED}"))?;
+        let result = self.connect_member(container, &mut member, endpoint);
+        self.members.insert(container.to_string(), member);
+        result.map(|()| json!({"ok": true}))
+    }
+
+    fn connect_member(
+        &mut self,
+        container: &str,
+        member: &mut Member,
+        endpoint: &Attachment,
+    ) -> Result<()> {
+        check_network_id(&endpoint.network_id)?;
+        let bridge = bridge_name(&endpoint.network_id);
+        ensure!(
+            member.links.iter().all(|link| link.bridge != bridge),
+            "container {container} is already connected to network {}",
+            endpoint.network_id
+        );
+        // The lowest free interface number, as a later start would not reuse
+        // names either way.
+        let index = (0..)
+            .find(|index| {
+                let peer = format!("eth{index}");
+                member.links.iter().all(|link| link.peer != peer)
+            })
+            .unwrap();
+        let new = link(container, index, endpoint, member.links.is_empty())?;
+        self.add_link(member, new.clone())?;
+        if let Err(error) = configure(&member.namespace, std::slice::from_ref(&new)) {
+            member.links.pop();
+            self.remove_link(&new);
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    fn disconnect(&mut self, container: &str, network_id: &str) -> Result<Value> {
+        check_network_id(network_id)?;
+        let bridge = bridge_name(network_id);
+        let member = self.member(container)?;
+        let position = member
+            .links
+            .iter()
+            .position(|link| link.bridge == bridge)
+            .with_context(|| {
+                format!("container {container} is not connected to network {network_id}")
+            })?;
+        let removed = member.links.remove(position);
+        // Its route went with the link; the lowest remaining one takes over.
+        let next = if removed.default_route {
+            member.links.first_mut().map(|link| {
+                link.default_route = true;
+                link.clone()
+            })
+        } else {
+            None
+        };
+        let namespace = member.namespace.try_clone()?;
+        self.remove_link(&removed);
+        if let Some(next) = next {
+            in_namespace(&namespace, |socket| {
+                let index = netlink::index(&next.peer)?;
+                socket.run(
+                    &netlink::default_route(next.gateway, index),
+                    &format!("route through {}", next.gateway),
+                )
+            })?;
+        }
+        Ok(json!({"ok": true}))
+    }
+
+    /// Detaches members whose workload has exited.
+    fn reap(&mut self, exited: &[String]) {
+        for container in exited {
+            if let Err(error) = self.detach(container) {
+                eprintln!("bocker network holder: {error:#}");
+            }
+        }
     }
 
     fn status(&self) -> Value {
@@ -352,7 +547,13 @@ impl Holder {
             .iter()
             .map(|(id, member)| {
                 let mut entry = self.paths(id);
-                entry["links"] = json!(member.links);
+                entry["links"] = json!(
+                    member
+                        .links
+                        .iter()
+                        .map(|link| &link.host)
+                        .collect::<Vec<_>>()
+                );
                 entry.as_object_mut().unwrap().remove("ok");
                 (id.clone(), entry)
             })
@@ -465,18 +666,34 @@ pub fn serve(root: &Path, join: Option<PathBuf>) -> Result<()> {
         } else {
             -1
         };
-        let mut poll = libc::pollfd {
-            fd: listener.as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        };
-        if unsafe { libc::poll(&mut poll, 1, timeout) } <= 0 {
+        // The listener, then each member's workload.
+        let watched: Vec<(String, RawFd)> = holder
+            .members
+            .iter()
+            .filter_map(|(id, member)| Some((id.clone(), member.workload.as_ref()?.as_raw_fd())))
+            .collect();
+        let mut polls: Vec<libc::pollfd> = std::iter::once(listener.as_raw_fd())
+            .chain(watched.iter().map(|(_, fd)| *fd))
+            .map(|fd| libc::pollfd {
+                fd,
+                events: libc::POLLIN,
+                revents: 0,
+            })
+            .collect();
+        if unsafe { libc::poll(polls.as_mut_ptr(), polls.len() as libc::nfds_t, timeout) } <= 0 {
             continue;
         }
-        let Ok((stream, _)) = listener.accept() else {
-            continue;
-        };
-        if let Err(error) = holder.serve_connection(stream) {
+        let exited: Vec<String> = watched
+            .into_iter()
+            .zip(&polls[1..])
+            .filter(|(_, poll)| poll.revents != 0)
+            .map(|((id, _), _)| id)
+            .collect();
+        holder.reap(&exited);
+        if polls[0].revents != 0
+            && let Ok((stream, _)) = listener.accept()
+            && let Err(error) = holder.serve_connection(stream)
+        {
             eprintln!("bocker network holder: {error:#}");
         }
         if holder.members.is_empty() {
@@ -518,6 +735,15 @@ pub fn request(root: &Path, body: &Value) -> Result<Value> {
         }
     }
     Err(last.unwrap())
+}
+
+/// Sends one request to the store's holder only if one is running; `None`
+/// when none is, or when it left before replying.
+pub fn request_running(root: &Path, body: &Value) -> Result<Option<Value>> {
+    let Ok(stream) = UnixStream::connect(root.join("network/holder.sock")) else {
+        return Ok(None);
+    };
+    Ok(exchange(stream, &format!("{body}\n")).ok())
 }
 
 fn exchange(stream: UnixStream, line: &str) -> Result<Value> {

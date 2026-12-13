@@ -259,3 +259,119 @@ fn a_new_holder_reattaches_a_running_member_after_a_crash() {
     let b = attach(home, B, vec![endpoint(NET1, "172.30.0.3")]);
     assert_eq!(connect(&b, "172.30.0.2", "3"), "pong");
 }
+
+/// The interface carrying the default route inside a member's namespace.
+fn default_route(reply: &Value) -> Option<String> {
+    let output = enter(reply)
+        .args(["cat", "/proc/net/route"])
+        .output()
+        .unwrap();
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .skip(1)
+        .map(|line| line.split_whitespace().collect::<Vec<_>>())
+        .find(|fields| fields.get(1) == Some(&"00000000"))
+        .map(|fields| fields[0].to_string())
+}
+
+fn links(home: &Path, container: &str) -> Value {
+    request(home, json!({"op": "status"}))["containers"][container]["links"].clone()
+}
+
+fn refused(home: &Path, body: Value, expected: &str) {
+    let reply = request(home, body);
+    assert_eq!(reply["ok"], false, "{reply}");
+    assert!(
+        reply["error"].as_str().unwrap().contains(expected),
+        "{reply}"
+    );
+}
+
+#[test]
+fn a_started_member_is_detached_when_its_workload_exits() {
+    let root = tempfile::tempdir().unwrap();
+    let home = &root.path().join("store");
+    let _cleanup = Cleanup(home.clone());
+    let a = attach(home, A, vec![endpoint(NET1, "172.30.0.2")]);
+    attach(home, B, vec![endpoint(NET1, "172.30.0.3")]);
+    let workload = serve(&a, "172.30.0.2");
+
+    // Only a process inside the member's namespace can stand for it.
+    refused(
+        home,
+        json!({"op": "started", "container": A, "pid": std::process::id()}),
+        "not in the network namespace",
+    );
+    refused(
+        home,
+        json!({"op": "started", "container": C, "pid": workload.0.id()}),
+        "not attached",
+    );
+    let reply = request(
+        home,
+        json!({"op": "started", "container": A, "pid": workload.0.id()}),
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+
+    drop(workload);
+    assert!(wait_until(Duration::from_secs(5), || links(home, A).is_null()));
+    // The other member stays attached.
+    assert_eq!(links(home, B), json!(["vbbbbbbbbbbb0"]));
+}
+
+#[test]
+fn running_members_are_connected_and_disconnected_in_place() {
+    let root = tempfile::tempdir().unwrap();
+    let home = &root.path().join("store");
+    let _cleanup = Cleanup(home.clone());
+    let a = attach(home, A, vec![endpoint(NET1, "172.30.0.2")]);
+    let b = attach(home, B, vec![endpoint(NET2, "172.31.0.2")]);
+    let _server = serve(&b, "172.31.0.2");
+    assert!(connect(&a, "172.31.0.2", "1").starts_with("failed"));
+    assert_eq!(default_route(&a).as_deref(), Some("eth0"));
+
+    let reply = request(
+        home,
+        json!({"op": "connect", "container": A, "endpoint": endpoint(NET2, "172.31.0.3")}),
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert_eq!(links(home, A), json!(["vbaaaaaaaaaa0", "vbaaaaaaaaaa1"]));
+    assert_eq!(connect(&a, "172.31.0.2", "3"), "pong");
+    refused(
+        home,
+        json!({"op": "connect", "container": A, "endpoint": endpoint(NET2, "172.31.0.4")}),
+        "already connected",
+    );
+    refused(
+        home,
+        json!({"op": "connect", "container": C, "endpoint": endpoint(NET2, "172.31.0.4")}),
+        "not attached",
+    );
+
+    // Leaving the primary network moves the default route to what remains.
+    let reply = request(
+        home,
+        json!({"op": "disconnect", "container": A, "network_id": NET1}),
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert_eq!(links(home, A), json!(["vbaaaaaaaaaa1"]));
+    assert_eq!(default_route(&a).as_deref(), Some("eth1"));
+    assert_eq!(connect(&a, "172.31.0.2", "3"), "pong");
+    let status = request(home, json!({"op": "status"}));
+    assert_eq!(status["bridges"], json!(["bk-222222222222"]));
+    refused(
+        home,
+        json!({"op": "disconnect", "container": A, "network_id": NET1}),
+        "not connected",
+    );
+
+    // A freed interface name is reused by the next network.
+    let reply = request(
+        home,
+        json!({"op": "connect", "container": A, "endpoint": endpoint(NET1, "172.30.0.2")}),
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert_eq!(links(home, A), json!(["vbaaaaaaaaaa0", "vbaaaaaaaaaa1"]));
+    assert_eq!(default_route(&a).as_deref(), Some("eth1"));
+}

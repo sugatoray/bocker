@@ -306,7 +306,9 @@ bocker network inspect app
 
 A network records which containers belong to it and gives each one an address. Bocker takes the next free subnet from 172.18.0.0/16 onward unless you pass `--subnet` and optionally `--gateway`. `--ip` picks an address and works only on networks with a subnet you configured. `network ls` accepts `-q`, `--no-trunc`, `--format` and the `name`, `id`, `label`, `driver`, `type=custom|builtin` and `dangling` filters. `network disconnect` removes a membership; `network rm` and `network prune` skip networks that still have members. Only the `bridge` driver is accepted, and `host` and `none` are predefined.
 
-This release does not yet connect members to each other: every container on a user-defined network still runs in its own isolated network namespace, with no name resolution. See [Docker deviations](https://github.com/sugatoray/devx/blob/codex/add_bocker/src/experiments/expt_create_bocker/meta/DOCKER_DEVIATION.md).
+Each start writes a read-only `/etc/hosts` with the container's hostname on each of its addresses, and an `/etc/resolv.conf` that points at Docker's resolver address, `127.0.0.11`. A mount you give for either path wins. Bocker refuses `--privileged` and `--cap-add SYS_ADMIN`, `NET_ADMIN` or `ALL` on a user-defined network, because members will share one user namespace. Use `--network none` or `host` for such a container.
+
+This release does not yet connect members to each other: every container on a user-defined network still runs in its own isolated network namespace, and nothing answers at `127.0.0.11` yet. See [Docker deviations](https://github.com/sugatoray/devx/blob/codex/add_bocker/src/experiments/expt_create_bocker/meta/DOCKER_DEVIATION.md).
 
 ## Run a Compose project
 
@@ -327,7 +329,7 @@ bocker compose logs web
 bocker compose down
 ```
 
-Use `-f` to select a Compose file and `-p` to select a project name. Bocker supports image and build services, container commands, environment variables, directory bind mounts, named volumes (stored as `<project>_<volume>` volumes, with older Compose volume data moved in on the next `up`), startup dependencies, project networks (a `<project>_default` network plus declared `networks` with `aliases` and `ipv4_address`, removed by `down`), TCP and UDP ports, `restart` policies, `healthcheck` settings (`test`, `interval`, `timeout`, `retries`, `start_period` and `disable`), and the `mem_limit`, `cpus`, `pids_limit`, `read_only`, `cap_add`, `cap_drop`, `privileged`, `security_opt`, `user` and `group_add` keys. `compose up -d --force-recreate` applies edited service settings to existing containers. `compose down` keeps named volume data. Add `--volumes` to remove it.
+Use `-f` to select a Compose file and `-p` to select a project name. Bocker supports image and build services, container commands, environment variables, directory bind mounts, named volumes (stored as `<project>_<volume>` volumes, with older Compose volume data moved in on the next `up`), startup dependencies, project networks (a `<project>_default` network plus declared `networks` with `aliases` and `ipv4_address`, removed by `down`), TCP and UDP ports, `restart` policies, `healthcheck` settings (`test`, `interval`, `timeout`, `retries`, `start_period` and `disable`), and the `mem_limit`, `cpus`, `pids_limit`, `read_only`, `cap_add`, `cap_drop`, `privileged`, `security_opt`, `user` and `group_add` keys. `compose up -d --force-recreate` applies edited service settings to existing containers. `compose down` keeps named volume data. Add `--volumes` to remove it. A `privileged` service, or one that adds `SYS_ADMIN` or `NET_ADMIN`, needs `network_mode: none` or `host`, because services otherwise join a project network.
 
 ## Develop in a local project
 

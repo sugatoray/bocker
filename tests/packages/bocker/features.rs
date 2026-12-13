@@ -2307,6 +2307,128 @@ fn containers_join_networks_with_aliases_and_addresses() {
 }
 
 #[test]
+fn privileged_containers_cannot_join_user_defined_networks() {
+    // Members of user-defined networks share one user namespace, so a
+    // container with power over it could reach the others' endpoints.
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    scratch_image(root.path(), &home);
+    output(cli(&home, &["network", "create", "app"]));
+    for flags in [
+        &["--privileged"][..],
+        &["--cap-add", "SYS_ADMIN"],
+        &["--cap-add", "cap_net_admin"],
+        &["--cap-add", "ALL"],
+    ] {
+        let mut args = vec!["create", "--name", "bad", "--network", "app"];
+        args.extend_from_slice(flags);
+        args.push("limits");
+        let error = failure(cli(&home, &args));
+        assert!(
+            error.contains("shared user namespace"),
+            "{flags:?}: {error}"
+        );
+        assert!(error.contains("network app"), "{error}");
+        assert!(!home.join("containers/bad").exists());
+    }
+    // Other added capabilities, and privileged containers without a
+    // user-defined network, are allowed.
+    output(cli(
+        &home,
+        &[
+            "create",
+            "--name",
+            "ok",
+            "--network",
+            "app",
+            "--cap-add",
+            "NET_RAW",
+            "limits",
+        ],
+    ));
+    output(cli(
+        &home,
+        &["create", "--name", "alone", "--privileged", "limits"],
+    ));
+    output(cli(
+        &home,
+        &[
+            "create",
+            "--name",
+            "hosted",
+            "--network",
+            "host",
+            "--privileged",
+            "limits",
+        ],
+    ));
+    let error = failure(cli(&home, &["network", "connect", "app", "alone"]));
+    assert!(error.contains("shared user namespace"), "{error}");
+    assert!(endpoint(&home, "alone", "app").is_null());
+    output(cli(&home, &["rm", "ok", "alone", "hosted"]));
+}
+
+fn holder(home: &std::path::Path, body: Value) -> Value {
+    serde_json::from_str(&output(cli(
+        home,
+        &["internal-network-request", &body.to_string()],
+    )))
+    .unwrap()
+}
+
+#[test]
+fn network_connect_and_disconnect_hot_plug_attached_containers() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    scratch_image(root.path(), &home);
+    output(cli(&home, &["network", "create", "app"]));
+    output(cli(&home, &["network", "create", "other"]));
+    output(cli(
+        &home,
+        &["create", "--name", "web", "--network", "app", "limits"],
+    ));
+    output(cli(&home, &["create", "--name", "idle", "limits"]));
+
+    // With no holder running, connect only changes the record and starts none.
+    output(cli(&home, &["network", "connect", "app", "idle"]));
+    assert!(!home.join("network/holder.sock").exists());
+
+    let inspected: Value =
+        serde_json::from_str::<Value>(&output(cli(&home, &["inspect", "web"]))).unwrap()[0].clone();
+    let id = inspected["container"]["id"].as_str().unwrap().to_owned();
+    let primary = endpoint(&home, "web", "app");
+    let attachment = |endpoint: &Value| {
+        json!({
+            "network_id": endpoint["NetworkID"], "address": endpoint["IPAddress"],
+            "prefix_len": endpoint["IPPrefixLen"], "gateway": endpoint["Gateway"],
+        })
+    };
+    // Stands in for a running container, which the holder has attached.
+    let reply = holder(
+        &home,
+        json!({"op": "attach", "container": id, "endpoints": [attachment(&primary)]}),
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    let pid = holder(&home, json!({"op": "status"}))["pid"]
+        .as_i64()
+        .unwrap();
+    let links = |home: &std::path::Path| {
+        holder(home, json!({"op": "status"}))["containers"][&id]["links"].clone()
+    };
+    let outcome = std::panic::catch_unwind(|| {
+        output(cli(&home, &["network", "connect", "other", "web"]));
+        assert_eq!(links(&home).as_array().unwrap().len(), 2);
+        output(cli(&home, &["network", "disconnect", "app", "web"]));
+        assert_eq!(links(&home).as_array().unwrap().len(), 1);
+        // A container the holder does not know is only recorded.
+        output(cli(&home, &["network", "connect", "other", "idle"]));
+        assert!(!endpoint(&home, "idle", "other").is_null());
+    });
+    unsafe { libc::kill(pid as i32, libc::SIGKILL) };
+    outcome.unwrap();
+}
+
+#[test]
 fn bind_mounts_are_recursive_and_volume_flags_create_missing_host_directories() {
     let root = tempfile::tempdir().unwrap();
     let home = root.path().join("store");

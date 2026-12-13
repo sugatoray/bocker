@@ -556,6 +556,9 @@ impl Store {
         fs::create_dir(&root)?;
         self.apply_image_layers(image, &root)?;
         let mut spec = make_spec(options, &image.config, &name, &root, workspace)?;
+        if !networks.is_empty() {
+            crate::networks::check_shareable(&spec, &network_mode)?;
+        }
         let mut created = Vec::new();
         let attached = self.attach_mounts(&planned, &root, &mut created);
         let (spec_mounts, mount_records) = match attached {
@@ -812,25 +815,34 @@ impl Store {
             );
             self.delete_runtime(name)?;
         }
+        let record: Container = read_json(&bundle.join("container.json"))?;
+        let config_path = bundle.join("config.json");
+        let original: Value = read_json(&config_path)?;
+        let mut config = original.clone();
+        crate::networks::files::apply(
+            bundle,
+            crate::networks::ordered_endpoints(&record),
+            &mut config,
+        )?;
         let relay = if bundle.join("publish.json").is_file() {
             let old_bindings = bundle.join("ports.json");
             if old_bindings.exists() {
                 fs::remove_file(old_bindings)?;
             }
-            let config_path = bundle.join("config.json");
-            let mut config: Value = read_json(&config_path)?;
             let binary = std::env::current_exe()?;
             config["hooks"] = json!({"createContainer": [{
                 "path": binary, "args": [binary.to_str().context("Bocker binary path must be UTF-8")?,
                     "internal-loopback"], "timeout": 10
             }]});
-            let mut file = tempfile::NamedTempFile::new_in(bundle)?;
-            serde_json::to_writer(file.as_file_mut(), &config)?;
-            file.persist(config_path)?;
             Some(ports::Relay::reserve(bundle)?)
         } else {
             None
         };
+        if config != original {
+            let mut file = tempfile::NamedTempFile::new_in(bundle)?;
+            serde_json::to_writer(file.as_file_mut(), &config)?;
+            file.persist(config_path)?;
+        }
         self.launch(name, bundle, detach, interactive, relay, client)
     }
 

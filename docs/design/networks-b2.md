@@ -1,6 +1,6 @@
 # Design note: shared networks and name resolution (slice B2)
 
-Status: accepted. The three decisions at the end were accepted as recommended. B2a is done; B2b is next. Slice B1 (network commands, stored configuration, address management, Compose project networks) is merged into this branch. This note covers how containers on a user-defined network reach each other and resolve each other's names, without root and without a daemon.
+Status: accepted. The three decisions at the end were accepted as recommended. B2a is done; B2b is partly done (see "B2b so far"). Slice B1 (network commands, stored configuration, address management, Compose project networks) is merged into this branch. This note covers how containers on a user-defined network reach each other and resolve each other's names, without root and without a daemon.
 
 ## Goal
 
@@ -159,6 +159,18 @@ Each slice starts with failing tests.
 - **Re-attach removes stale links.** It deletes leftover `ethN` links in the reused namespace before creating new ones.
 - **The holder is started as an orphan.** A middle process forks it in a new session and exits, so init adopts it. A long-lived client such as the monitor never keeps an exited holder as a zombie. The holder prints `unshared <pid>` so the client can map it.
 - **Open for B2b: `setgroups`.** With no `newgidmap`, U denies `setgroups`. Joining it needs no `setgroups` call, as `nsenter --preserve-credentials` shows, but youki may make one. `tests/packages/bocker/shared_namespace.sh` checks this and verification step 1 together on a Linux machine. Depending on the result, either nothing changes, or user-defined networks require `newuidmap`/`newgidmap`, or B2b switches to the re-exec alternative.
+
+## B2b so far
+
+Built without waiting for the Linux check:
+
+- **Privileged refusal (decision 1).** `create`, `run`, Compose and `network connect` read the container's bounding capability set and refuse `CAP_SYS_ADMIN` or `CAP_NET_ADMIN` on a user-defined network; `--privileged` and `--cap-add ALL` include both. Recorded in the deviation register.
+- **Generated files.** Every start (`start`, `run`, `restart` and the monitor's restarts all go through one function) writes `<bundle>/resolv.conf` and `<bundle>/hosts` and bind-mounts them read-only. `resolv.conf` holds `nameserver 127.0.0.11`, the host's `search` lines and `options ndots:0`; `hosts` holds localhost and the hostname on each address, primary network first. A user mount at either path wins, and a container that leaves every network loses the mounts on its next start.
+- **`started {container, pid}`.** The holder checks that the process is in the member's endpoint namespace (a process it cannot see, outside U, is not), keeps a pidfd and detaches the member when it becomes readable.
+- **`connect {container, endpoint}` and `disconnect {container, network_id}`.** A new link takes the lowest free `ethN`. Leaving the network with the default route moves the route to the lowest remaining link.
+- **CLI hot-plug.** `network connect` and `disconnect` send these requests only to a running holder, never starting one. A reply that the container is not attached means it isn't running in the holder, and only the record changes.
+
+Still waiting for the check: `attach` at every start, the `config.json` namespace rewrite, and sending `started` after the runtime starts.
 
 ## Verification only a Linux guest can do
 

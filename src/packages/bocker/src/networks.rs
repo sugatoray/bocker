@@ -9,6 +9,7 @@ use std::{
     net::{IpAddr, Ipv4Addr},
 };
 
+pub mod files;
 pub mod holder;
 mod netlink;
 
@@ -16,6 +17,7 @@ use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, Subcommand};
 use gtmpl::{Context as TemplateContext, Value as TemplateValue};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use sha2::{Digest, Sha256};
 
 use crate::{
@@ -318,6 +320,45 @@ pub struct NewNetwork {
     pub attachable: bool,
 }
 
+/// A container's endpoints in interface order: the primary network first,
+/// as `eth0`, then the others by name.
+pub(crate) fn ordered_endpoints(
+    record: &crate::containers::Container,
+) -> impl Iterator<Item = &Endpoint> {
+    let primary = record.network_mode.as_deref();
+    let first = primary.and_then(|name| record.networks.get(name));
+    first.into_iter().chain(
+        record
+            .networks
+            .iter()
+            .filter(move |(name, _)| Some(name.as_str()) != primary)
+            .map(|(_, endpoint)| endpoint),
+    )
+}
+
+/// Capabilities that give a container power over the user namespace that
+/// every member of a user-defined network shares.
+const SHARED_NAMESPACE_CAPABILITIES: [&str; 2] = ["CAP_SYS_ADMIN", "CAP_NET_ADMIN"];
+
+/// Refuses a container whose spec could reach the bridges and the other
+/// members' endpoints through the shared user namespace.
+pub(crate) fn check_shareable(spec: &serde_json::Value, network: &str) -> Result<()> {
+    let bounding = spec["process"]["capabilities"]["bounding"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let powerful = bounding.iter().any(|cap| {
+        cap.as_str()
+            .is_some_and(|cap| SHARED_NAMESPACE_CAPABILITIES.contains(&cap))
+    });
+    ensure!(
+        !powerful,
+        "a privileged container, or one with CAP_SYS_ADMIN or CAP_NET_ADMIN, cannot join network \
+         {network}: Bocker runs the members of a user-defined network in a shared user namespace"
+    );
+    Ok(())
+}
+
 pub fn check_driver(driver: &str) -> Result<()> {
     ensure!(
         driver == "bridge",
@@ -586,9 +627,35 @@ impl Store {
             record.name,
             network.name
         );
+        let spec: serde_json::Value = read_json(&self.bundle(&record.key)?.join("config.json"))?;
+        check_shareable(&spec, &network.name)?;
         let endpoint = self.new_endpoint(&network, ip, aliases)?;
+        self.hot_plug(json!({
+            "op": "connect", "container": record.id,
+            "endpoint": {
+                "network_id": endpoint.network_id, "address": endpoint.ip_address,
+                "prefix_len": endpoint.prefix, "gateway": endpoint.gateway,
+            },
+        }))?;
         record.networks.insert(network.name, endpoint);
         self.save_record(&record)
+    }
+
+    /// Changes a running container's links in place. Only a holder that has
+    /// the container attached does anything; none is started for it.
+    fn hot_plug(&self, body: serde_json::Value) -> Result<()> {
+        let Some(reply) = holder::request_running(&self.root, &body)? else {
+            return Ok(());
+        };
+        if reply["ok"] == true {
+            return Ok(());
+        }
+        let error = reply["error"].as_str().unwrap_or("no reason given");
+        ensure!(
+            error.ends_with(holder::NOT_ATTACHED),
+            "the network holder refused: {error}"
+        );
+        Ok(())
     }
 
     pub fn disconnect_network(&self, network: &str, container: &str, force: bool) -> Result<()> {
@@ -604,6 +671,9 @@ impl Store {
             );
             return Ok(());
         }
+        self.hot_plug(json!({
+            "op": "disconnect", "container": record.id, "network_id": network.id,
+        }))?;
         if record.network_mode.as_deref() == Some(&network.name) {
             record.network_mode = Some("none".into());
         }
