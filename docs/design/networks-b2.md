@@ -157,15 +157,14 @@ Each slice starts with failing tests.
 - **Clients take `<store>/network/start.lock`** around connect-or-start, so only one starts a holder. They retry once if a holder leaves between connect and reply.
 - **Idle time** is 60 seconds after the last request with nothing attached. `BOCKER_NETWORK_HOLDER_IDLE_MS` overrides it for tests.
 - **Re-attach removes stale links.** It deletes leftover `ethN` links in the reused namespace before creating new ones.
-- **For B2b:**
-  - With no `newgidmap`, U denies `setgroups`. Joining it needs no `setgroups` call, as `nsenter --preserve-credentials` shows. Check that youki doesn't call it.
-  - The client that starts a holder is its parent until that client exits. A long-lived client such as the monitor must reap it or double-fork.
+- **The holder is started as an orphan.** A middle process forks it in a new session and exits, so init adopts it. A long-lived client such as the monitor never keeps an exited holder as a zombie. The holder prints `unshared <pid>` so the client can map it.
+- **Open for B2b: `setgroups`.** With no `newgidmap`, U denies `setgroups`. Joining it needs no `setgroups` call, as `nsenter --preserve-credentials` shows, but youki may make one. `tests/packages/bocker/shared_namespace.sh` checks this and verification step 1 together on a Linux machine. Depending on the result, either nothing changes, or user-defined networks require `newuidmap`/`newgidmap`, or B2b switches to the re-exec alternative.
 
 ## Verification only a Linux guest can do
 
 The Cloud host blocks the mount namespace operations youki needs:
 
-1. **youki joins U by path.** youki in rootless mode accepts a `user` namespace path with no mappings, plus a `network` path of the form `/proc/<pid>/fd/<n>`. This is the first check. If it fails, switch to the re-exec alternative before B2b.
+1. **youki joins U by path.** youki in rootless mode accepts a `user` namespace path with no mappings, plus a `network` path of the form `/proc/<pid>/fd/<n>`, both with and without `setgroups` denied. This is the first check. Run `tests/packages/bocker/shared_namespace.sh BOCKER ALPINE_ARCHIVE`. If it fails, switch to the re-exec alternative before B2b.
 2. Two `alpine` containers on one network reach each other with `ping -c1 other` and `nc`, and `nslookup other` returns the stored address.
 3. A third container on another network can't reach either of them.
 4. `docker compose` style: a web service reaches `db` by name.

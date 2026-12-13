@@ -20,7 +20,7 @@ use std::{
         },
     },
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{ChildStdin, ChildStdout, Command, Stdio},
     thread,
     time::{Duration, Instant},
 };
@@ -419,8 +419,8 @@ pub fn serve(root: &Path, join: Option<PathBuf>) -> Result<()> {
             unsafe { libc::unshare(libc::CLONE_NEWUSER) },
             "create a user namespace",
         )?;
-        // The client maps IDs from outside, then says so.
-        println!("unshared");
+        // The client maps IDs from outside, by this process ID, then says so.
+        println!("unshared {}", std::process::id());
         std::io::stdout().flush()?;
         let mut line = String::new();
         std::io::stdin().read_line(&mut line)?;
@@ -547,44 +547,66 @@ fn start(root: &Path, directory: &Path, join: Option<&Path>) -> Result<()> {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(log);
-    // The holder outlives this command and the terminal that ran it.
-    unsafe {
-        command.pre_exec(|| {
-            if libc::setsid() < 0 {
-                Err(std::io::Error::last_os_error())
-            } else {
-                Ok(())
-            }
-        });
-    }
-    let mut child = command.spawn().context("start the network holder")?;
-    let mut input = child.stdin.take().context("holder input")?;
-    let mut output = BufReader::new(child.stdout.take().context("holder output")?);
+    let (mut input, output) = spawn_detached(&mut command).context("start the network holder")?;
+    let mut output = BufReader::new(output);
+    let mut holder = None;
     let started = (|| {
         loop {
             let mut line = String::new();
             if output.read_line(&mut line)? == 0 {
-                let _ = child.wait();
                 bail!(
                     "the network holder failed to start: {}",
                     log_tail(&log_path)
                 );
             }
-            match line.trim() {
-                "unshared" => {
-                    map_user(child.id())?;
+            match line.trim().split_once(' ') {
+                Some(("unshared", pid)) => {
+                    let pid: u32 = pid.parse().context("invalid holder process ID")?;
+                    holder = Some(pid);
+                    map_user(pid)?;
                     writeln!(input, "mapped")?;
                 }
-                "ready" => return Ok(()),
-                other => bail!("unexpected network holder output {other:?}"),
+                _ if line.trim() == "ready" => return Ok(()),
+                _ => bail!("unexpected network holder output {:?}", line.trim()),
             }
         }
     })();
-    if started.is_err() {
-        let _ = child.kill();
-        let _ = child.wait();
+    if started.is_err()
+        && let Some(pid) = holder
+    {
+        unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
     }
     started
+}
+
+/// Starts `command` in its own session as an orphan, and returns its piped
+/// stdin and stdout. A middle process forks the command and exits at once,
+/// so init adopts it: no long-lived caller, such as the monitor, keeps it
+/// as a zombie once it exits.
+fn spawn_detached(command: &mut Command) -> Result<(ChildStdin, ChildStdout)> {
+    unsafe {
+        command.pre_exec(|| {
+            if libc::setsid() < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            // fork and _exit are async-signal-safe, so they may run here.
+            match libc::fork() {
+                -1 => Err(std::io::Error::last_os_error()),
+                // The grandchild goes on to exec the command.
+                0 => Ok(()),
+                // The middle process leaves without exec. The spawn's error
+                // pipe stays open until the grandchild execs, so a failed
+                // exec is still reported.
+                _ => libc::_exit(0),
+            }
+        });
+    }
+    let mut child = command.spawn()?;
+    let input = child.stdin.take().context("missing stdin pipe")?;
+    let output = child.stdout.take().context("missing stdout pipe")?;
+    // Reap the middle process.
+    child.wait()?;
+    Ok((input, output))
 }
 
 fn log_tail(path: &Path) -> String {
@@ -637,6 +659,42 @@ mod tests {
             prefix_len: 16,
             gateway: Ipv4Addr::from(gateway),
         }
+    }
+
+    /// The parent and session IDs from `/proc/PID/stat`.
+    fn parent_and_session(pid: u32) -> (u32, u32) {
+        let stat = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+        let fields: Vec<&str> = stat
+            .rsplit_once(')')
+            .unwrap()
+            .1
+            .split_whitespace()
+            .collect();
+        (fields[1].parse().unwrap(), fields[3].parse().unwrap())
+    }
+
+    #[test]
+    fn detached_processes_are_not_children_of_the_caller() {
+        // A long-lived caller such as the monitor would otherwise keep the
+        // holder as a zombie after it exits.
+        let mut command = Command::new("sh");
+        command
+            .args(["-c", "echo $$; exec sleep 5"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped());
+        let (_input, output) = spawn_detached(&mut command).unwrap();
+        let mut line = String::new();
+        BufReader::new(output).read_line(&mut line).unwrap();
+        let pid: u32 = line.trim().parse().unwrap();
+        let (parent, session) = parent_and_session(pid);
+        unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
+        assert_ne!(parent, std::process::id());
+        // Its own session, so a closing terminal does not reach it.
+        assert_ne!(session, parent_and_session(std::process::id()).1);
+
+        let mut missing = Command::new("/nonexistent/bocker-holder");
+        missing.stdin(Stdio::piped()).stdout(Stdio::piped());
+        assert!(spawn_detached(&mut missing).is_err());
     }
 
     #[test]
