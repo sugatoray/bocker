@@ -58,7 +58,8 @@ Use the [Docker CLI comparison](../docker-cli-parity.md) as the compatibility ba
 ## Project workflows
 
 - [x] Add a volume store and CLI management, file bind mounts, anonymous volumes, and configurable tmpfs mounts.
-- [ ] Add rootless named networks, service discovery, connect/disconnect, network inspection, UDP publishing, port ranges, and publish-all. Evaluate SCTP and additional drivers against Docker.
+- [x] Add UDP publishing, port ranges, publish-all and `--expose`.
+- [ ] Add rootless named networks, service discovery, connect/disconnect and network inspection. Evaluate SCTP and additional drivers against Docker.
 - [ ] Expand Dockerfile parsing and run semantics, then add layer caching, remote contexts, build mounts, outputs, multi-platform builds, and Buildx/Bake workflows.
 - [ ] Add Compose interpolation, profiles, health-based dependencies, attached up, one-off execution, scaling, events, and watch.
 

@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     builder::{self, Build},
     containers::{Create, HealthOptions, Resources, RestartPolicy, RuntimeOptions},
-    ports::Publish,
+    ports::PortSpec,
     registry,
     store::Store,
 };
@@ -243,7 +243,7 @@ enum Port {
 }
 
 impl Port {
-    fn publish(&self) -> Result<Publish> {
+    fn publish(&self) -> Result<PortSpec> {
         let text = match self {
             Self::Short(text) => text.clone(),
             Self::Number(port) => port.to_string(),

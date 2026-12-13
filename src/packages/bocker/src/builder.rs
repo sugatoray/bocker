@@ -287,16 +287,7 @@ fn step(
         "ENTRYPOINT" => stage.config["config"]["Entrypoint"] = json!(command(args, &stage.shell)?),
         "SHELL" => stage.shell = serde_json::from_str(args)?,
         "USER" => stage.config["config"]["User"] = json!(args),
-        "EXPOSE" => {
-            for port in args.split_whitespace() {
-                let key = if port.contains('/') {
-                    port.to_owned()
-                } else {
-                    format!("{port}/tcp")
-                };
-                stage.config["config"]["ExposedPorts"][key] = json!({});
-            }
-        }
+        "EXPOSE" => crate::image_config::expose(&mut stage.config["config"], args)?,
         "VOLUME" => crate::image_config::add_volumes(&mut stage.config["config"], args)?,
         "LABEL" => {
             for label in shell_words::split(args)? {

@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 
 use crate::{
     layers,
-    ports::{self, Publish},
+    ports::{self, PortSpec},
     store::{Store, read_json},
 };
 
@@ -70,8 +70,19 @@ pub struct Create {
     pub entrypoint: Option<String>,
     #[arg(long, value_parser = ["none", "host"], default_value = "none")]
     pub network: String,
-    #[arg(short = 'p', long, value_name = "[IP:][HOST:]CONTAINER[/tcp]")]
-    pub publish: Vec<Publish>,
+    /// Publish a container port or range (`/tcp` or `/udp`) on the host
+    #[arg(
+        short = 'p',
+        long,
+        value_name = "[IP:][HOST[-END]:]CONTAINER[-END][/PROTO]"
+    )]
+    pub publish: Vec<PortSpec>,
+    /// Publish every exposed port on a free loopback port
+    #[arg(short = 'P', long)]
+    pub publish_all: bool,
+    /// Expose a port or range for --publish-all, in addition to the image's
+    #[arg(long, value_name = "PORT[-END][/PROTO]")]
+    pub expose: Vec<String>,
     /// Bind a host path or mount a named or anonymous volume
     #[arg(short = 'v', long = "volume", value_name = "[SOURCE:]TARGET[:OPTIONS]")]
     pub mounts: Vec<String>,
@@ -161,6 +172,10 @@ impl Create {
         );
         if let Some(name) = &self.name {
             validate_name(name)?;
+        }
+        let mut exposed = Value::Null;
+        for spec in &self.expose {
+            crate::image_config::expose(&mut exposed, spec)?;
         }
         supervision::RestartPolicy::canonical(self.restart.as_deref())?;
         self.health.validate()?;
@@ -556,8 +571,17 @@ impl Store {
         };
         write_json(&temp.path().join("config.json"), &spec)?;
         write_json(&temp.path().join("container.json"), &record)?;
-        if !options.publish.is_empty() {
-            write_json(&temp.path().join("publish.json"), &options.publish)?;
+        // Host networking shares the host's ports, so there is nothing to publish.
+        if options.network != "host" {
+            let rules = ports::rules(
+                &options.publish,
+                options.publish_all,
+                &options.expose,
+                &image.config["config"],
+            )?;
+            if !rules.is_empty() {
+                write_json(&temp.path().join("publish.json"), &rules)?;
+            }
         }
         fs::rename(temp.path(), final_path)?;
         Ok(record)

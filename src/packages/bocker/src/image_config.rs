@@ -166,7 +166,7 @@ fn apply_change(config: &mut Value, name: &str, args: &str, shell: &[String]) ->
     Ok(())
 }
 
-fn expose(config: &mut Value, args: &str) -> Result<()> {
+pub(crate) fn expose(config: &mut Value, args: &str) -> Result<()> {
     for spec in shell_words::split(args)? {
         let (ports, protocol) = spec.split_once('/').unwrap_or((&spec, "tcp"));
         let protocol = protocol.to_ascii_lowercase();

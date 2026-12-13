@@ -1702,3 +1702,161 @@ fn mount_and_tmpfs_flags_and_file_binds() {
     assert!(error.contains("must be absolute"), "{error}");
     assert!(!home.join("volumes/named").exists());
 }
+
+fn publish_rules(home: &std::path::Path, name: &str) -> Vec<Value> {
+    serde_json::from_slice(
+        &fs::read(home.join("containers").join(name).join("publish.json")).unwrap(),
+    )
+    .unwrap()
+}
+
+fn rule(rules: &[Value], target: u64, protocol: &str) -> Value {
+    rules
+        .iter()
+        .find(|r| r["target"] == target && r["protocol"] == protocol)
+        .unwrap_or_else(|| panic!("no {target}/{protocol} rule: {rules:?}"))
+        .clone()
+}
+
+#[test]
+fn publish_accepts_udp_ranges_expose_and_publish_all() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    let context = root.path().join("expose-context");
+    fs::create_dir(&context).unwrap();
+    fs::write(
+        context.join("Dockerfile"),
+        "FROM scratch\nCOPY program /program\nEXPOSE 80 53/udp 9000-9001\nCMD [\"/program\"]\n",
+    )
+    .unwrap();
+    fs::write(context.join("program"), "fixture").unwrap();
+    output(cli(
+        &home,
+        &["build", "-t", "exposed", context.to_str().unwrap()],
+    ));
+    let image: Value =
+        serde_json::from_str(&output(cli(&home, &["image", "inspect", "exposed"]))).unwrap();
+    let exposed = &image["config"]["config"]["ExposedPorts"];
+    for key in ["80/tcp", "53/udp", "9000/tcp", "9001/tcp"] {
+        assert!(exposed.get(key).is_some(), "{key}: {exposed}");
+    }
+
+    output(cli(
+        &home,
+        &[
+            "create",
+            "--name",
+            "check",
+            "-p",
+            "127.0.0.1:5353:53/udp",
+            "-p",
+            "8000-8001:80-81",
+            "-p",
+            "7000-7010:22",
+            "-p",
+            "6060-6061",
+            "-P",
+            "--expose",
+            "6000/udp",
+            "--expose",
+            "4000-4001",
+            "exposed",
+        ],
+    ));
+    let rules = publish_rules(&home, "check");
+    let udp = rule(&rules, 53, "udp");
+    assert_eq!(udp["host"], "127.0.0.1");
+    assert_eq!(udp["published"], 5353);
+    assert_eq!(rule(&rules, 80, "tcp")["published"], 8000);
+    assert_eq!(rule(&rules, 81, "tcp")["published"], 8001);
+    let ranged = rule(&rules, 22, "tcp");
+    assert_eq!(ranged["published"], 7000);
+    assert_eq!(ranged["published_end"], 7010);
+    assert_eq!(rule(&rules, 6060, "tcp")["published"], 0);
+    assert_eq!(rule(&rules, 6061, "tcp")["published"], 0);
+    // -P adds every exposed port that no -p already publishes, on a free host port.
+    for (target, protocol) in [
+        (9000, "tcp"),
+        (9001, "tcp"),
+        (6000, "udp"),
+        (4000, "tcp"),
+        (4001, "tcp"),
+    ] {
+        let added = rule(&rules, target, protocol);
+        assert_eq!(added["published"], 0, "{added}");
+        assert_eq!(added["host"], "127.0.0.1");
+    }
+    assert_eq!(rules.iter().filter(|r| r["target"] == 80).count(), 1);
+    assert_eq!(rules.iter().filter(|r| r["target"] == 53).count(), 1);
+    assert_eq!(rules.len(), 11, "{rules:?}");
+
+    // --expose without -P records ports but publishes nothing.
+    output(cli(
+        &home,
+        &["create", "--name", "quiet", "--expose", "7777", "exposed"],
+    ));
+    assert!(!home.join("containers/quiet/publish.json").exists());
+    // Host networking has nothing to publish, so -P is ignored there as in Docker.
+    output(cli(
+        &home,
+        &[
+            "create",
+            "--name",
+            "host",
+            "--network",
+            "host",
+            "-P",
+            "exposed",
+        ],
+    ));
+    assert!(!home.join("containers/host/publish.json").exists());
+}
+
+#[test]
+fn invalid_publish_ranges_and_protocols_fail_before_creation() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    scratch_image(root.path(), &home);
+    for (spec, message) in [
+        ("8000-8002:80-81", "invalid port range"),
+        ("90-80", "invalid port range"),
+        ("8000:90-80", "invalid port range"),
+        ("80/sctp", "unsupported protocol"),
+        ("80/icmp", "unsupported protocol"),
+        ("0-5:80", "invalid port range"),
+    ] {
+        let error = failure(cli(
+            &home,
+            &["create", "--name", "bad", "-p", spec, "limits"],
+        ));
+        assert!(error.contains(message), "{spec}: {error}");
+    }
+    let error = failure(cli(
+        &home,
+        &["create", "--name", "bad", "--expose", "x/tcp", "limits"],
+    ));
+    assert!(error.contains("invalid exposed port"), "{error}");
+    assert!(!home.join("containers/bad").exists());
+
+    let file = root.path().join("compose.yaml");
+    fs::write(
+        &file,
+        "services:\n  dns: { image: limits, ports: ['5353:53/udp', '8000-8001:80-81'] }\n",
+    )
+    .unwrap();
+    let config = output(cli(
+        &home,
+        &["compose", "-f", file.to_str().unwrap(), "config"],
+    ));
+    assert!(config.contains("5353:53/udp"), "{config}");
+    fs::write(
+        &file,
+        "services:\n  dns: { image: limits, ports: ['8000-8002:80-81'] }\n",
+    )
+    .unwrap();
+    let error = failure(cli(
+        &home,
+        &["compose", "-f", file.to_str().unwrap(), "config"],
+    ));
+    assert!(error.contains("invalid port range"), "{error}");
+}

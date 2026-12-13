@@ -16,6 +16,6 @@ Concrete list of what is NOT implemented yet, or is a known partial/simplified i
 - Container copy uses the stored root filesystem. Live mounts and extended archive metadata need additional support.
 - Dockerfile builds support a subset of instructions. BuildKit caching is unavailable.
 - Compose supports a subset of service configuration. Service DNS is unavailable.
-- Port publishing forwards TCP. UDP forwarding is unavailable.
+- Port publishing forwards TCP and UDP. SCTP is rejected.
 
 See `GAP_CONTEXT.md` for the reasoning behind each entry.

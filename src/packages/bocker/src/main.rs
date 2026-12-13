@@ -74,7 +74,7 @@ enum Action {
     Build(builder::Build),
     /// Manage a Compose project
     Compose(compose::Compose),
-    /// Show the published TCP ports for a running container
+    /// Show the published ports for a running container
     Port { name: String, port: Option<String> },
     #[command(hide = true)]
     InternalLoopback,
@@ -545,24 +545,28 @@ fn run(action: Action) -> Result<i32> {
         Action::Port { name, port } => {
             let bindings = store.published_ports(&name)?;
             if let Some(port) = port {
-                let target: u16 = port
-                    .strip_suffix("/tcp")
-                    .unwrap_or(&port)
-                    .parse()
-                    .context("invalid container TCP port")?;
-                ensure!(
-                    bindings.iter().any(|binding| binding.target == target),
-                    "container {name} does not publish TCP port {target}"
-                );
-                for binding in bindings
+                let (target, protocol) = ports::port_and_protocol(&port)?;
+                let target: u16 = target.parse().context("invalid container port")?;
+                let matching: Vec<_> = bindings
                     .into_iter()
-                    .filter(|binding| binding.target == target)
-                {
+                    .filter(|b| b.target == target && b.protocol == protocol)
+                    .collect();
+                ensure!(
+                    !matching.is_empty(),
+                    "container {name} does not publish port {target}/{}",
+                    protocol.as_str()
+                );
+                for binding in matching {
                     println!("{}", binding.address);
                 }
             } else {
                 for binding in bindings {
-                    println!("{}/tcp -> {}", binding.target, binding.address);
+                    println!(
+                        "{}/{} -> {}",
+                        binding.target,
+                        binding.protocol.as_str(),
+                        binding.address
+                    );
                 }
             }
         }

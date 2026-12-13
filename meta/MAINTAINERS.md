@@ -42,6 +42,8 @@ The `splitter` and `resizer` fixture workloads in `lifecycle.rs` cover separate 
 Run `node --test tests/packages/bocker/attach_launcher.cjs` for direct-PID signals and the older Node fallback.
 Volume and mount tests in `features.rs` read `volumes/<name>/volume.json` and `_data` and the container's `config.json`, with no runtime. Compose volume and `run --rm` cleanup tests run in `lifecycle.rs`, because they need `compose up` and an attached run to finish; `run --rm` uses the `exits` workload so the container exits on its own.
 
+Port publishing rules are checked in `features.rs` from `containers/<name>/publish.json`. The relay itself joins the container's namespaces, so it cannot run here: the UDP relay and range expansion have unit tests in `ports.rs`, and the `port` lifecycle test writes `ports.json` in place of the relay.
+
 Test grouped aliases alongside top-level commands in `lifecycle.rs`. Include missing references between valid ones for batch commands.
 
 Run `tests/packages/bocker/pause.sh` with the binary and Alpine archive on a guest with delegated cgroup v2. It checks that a periodic writer stops and resumes, then stops a paused workload.

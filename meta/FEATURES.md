@@ -71,17 +71,17 @@ This inventory describes the implementation on `codex/add_bocker`, including add
 ## Networking
 
 - Containers use an isolated network namespace by default. `--network host` selects the host network instead.
-- TCP port publishing supports an explicit host IP and port or an automatically assigned host port. Bocker binds to host loopback by default. `port` displays the active mapping, and the relay closes when the container exits.
+- TCP and UDP port publishing (`-p [IP:][HOST[-END]:]CONTAINER[-END][/tcp|udp]`) supports an explicit host IP and port, an automatically assigned host port, matching host and container ranges, and a host range from which the first free port is taken. Bocker binds to host loopback by default. UDP clients each get their own flow, closed after 90 idle seconds. `-P`/`--publish-all` publishes the image's `EXPOSE` ports and any `--expose` ports on free loopback ports; it is ignored with `--network host`. `port` displays the active mappings with their protocol, and `port NAME PORT[/PROTO]` filters them. The relay closes when the container exits. SCTP is rejected.
 
 ## Builds
 
 - `build` builds and tags an image from a local Dockerfile and build context. Bocker pulls missing base images and supports named stages, `COPY --from`, basic `.dockerignore` patterns, and shell and JSON forms where applicable.
-- Supported instructions are `FROM`, `RUN`, `COPY`, `WORKDIR`, `ENV`, `CMD`, `ENTRYPOINT`, `SHELL`, `USER`, `EXPOSE`, `STOPSIGNAL`, `HEALTHCHECK`, `VOLUME`, and `LABEL`. Build steps use isolated networking by default and can explicitly use the host network.
+- Supported instructions are `FROM`, `RUN`, `COPY`, `WORKDIR`, `ENV`, `CMD`, `ENTRYPOINT`, `SHELL`, `USER`, `EXPOSE`, `STOPSIGNAL`, `HEALTHCHECK`, `VOLUME`, and `LABEL`. `EXPOSE` ranges are expanded to one port each. Build steps use isolated networking by default and can explicitly use the host network.
 - Build output records Dockerfile steps in OCI history and associates the filesystem size with the single stored snapshot.
 
 ## Compose
 
 - `compose config`, `build`, `pull`, `up -d`, `ps`, `logs`, and `down` manage projects within the supported Compose subset. Choose a Compose file with `-f` and a project name with `-p`.
-- Services support images or local builds, commands, entrypoints, working directories, environment, startup dependencies, directory binds, local named volumes, TCP ports, `restart` policies, `healthcheck` settings, and the `mem_limit`, `cpus`, `pids_limit`, `read_only`, `cap_add`, `cap_drop`, `privileged`, `security_opt`, `user` and `group_add` keys. Detached startup can select services, build images, or recreate containers.
+- Services support images or local builds, commands, entrypoints, working directories, environment, startup dependencies, directory binds, local named volumes, TCP and UDP ports and ranges, `restart` policies, `healthcheck` settings, and the `mem_limit`, `cpus`, `pids_limit`, `read_only`, `cap_add`, `cap_drop`, `privileged`, `security_opt`, `user` and `group_add` keys. Detached startup can select services, build images, or recreate containers.
 - Compose named volumes are store volumes named `<project>_<volume>` with `com.docker.compose.project` and `com.docker.compose.volume` labels, so `volume ls` shows them. Data from the earlier `volumes/<project>/<volume>` layout moves into the volume on the next `compose up`.
 - `compose down` preserves named volume data by default. `compose down --volumes` removes the project's unused volumes.

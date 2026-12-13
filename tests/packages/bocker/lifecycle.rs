@@ -2204,3 +2204,32 @@ fn auto_removed_containers_take_their_anonymous_volumes_with_them() {
     assert!(!f.home().join("containers/exits").exists());
     assert_eq!(volume_names(&f), ["keep"]);
 }
+
+#[test]
+fn port_lists_tcp_and_udp_bindings() {
+    let f = Fixture::new();
+    f.create("attached", false);
+    f.ok(&["start", "attached"]);
+    // The relay writes ports.json once it joins the container; stand in for it.
+    // The second entry has no protocol, as written by earlier releases.
+    fs::write(
+        f.home().join("containers/attached/ports.json"),
+        r#"[{"address":"127.0.0.1:5353","target":53,"protocol":"udp"},{"address":"127.0.0.1:8080","target":80}]"#,
+    )
+    .unwrap();
+    assert_eq!(
+        f.ok(&["port", "attached"]),
+        "53/udp -> 127.0.0.1:5353\n80/tcp -> 127.0.0.1:8080\n"
+    );
+    assert_eq!(f.ok(&["port", "attached", "53/udp"]), "127.0.0.1:5353\n");
+    assert_eq!(f.ok(&["port", "attached", "80"]), "127.0.0.1:8080\n");
+    let missing = f.run(&["port", "attached", "53"]);
+    assert!(
+        String::from_utf8_lossy(&missing.stderr).contains("does not publish port 53/tcp"),
+        "{}",
+        String::from_utf8_lossy(&missing.stderr)
+    );
+    let bad = f.run(&["port", "attached", "53/sctp"]);
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("unsupported protocol"));
+    f.ok(&["kill", "attached"]);
+}

@@ -282,15 +282,17 @@ bocker registry gc
 
 The dry run reports how many files and bytes can be reclaimed. Garbage collection keeps manifests, indexes, configs, and layers reachable from any remaining tag, and preserves unfinished upload sessions. It can remove untagged manifests and completed blobs that have yet to be referenced by a tagged image.
 
-## Publish a TCP port
+## Publish ports
 
 ```sh
-bocker run -d --name web -p 8080:80 my-app:local
+bocker run -d --name web -p 8080:80 -p 5353:53/udp my-app:local
 bocker port web
-bocker port web 80
+bocker port web 53/udp
 ```
 
-`-p 8080:80` listens on host loopback and forwards to TCP port 80 in the container. Use `-p 0:80` to assign a free host port, or `-p 0.0.0.0:8080:80` to listen on all IPv4 interfaces. The relay closes when the container exits. Published containers need a Linux kernel with pidfd namespace support.
+`-p 8080:80` listens on host loopback and forwards to TCP port 80 in the container. Add `/udp` to forward UDP datagrams instead; each client gets its own flow, which closes after 90 seconds without a reply. Use `-p 0:80` to assign a free host port, or `-p 0.0.0.0:8080:80` to listen on all IPv4 interfaces. The relay closes when the container exits.
+
+Ranges publish several ports at once: `-p 8000-8002:80-82` maps each port to its partner, and `-p 9000-9010:80` takes the first free host port in the range. `-P` publishes every port the image declares with `EXPOSE`, plus any added with `--expose 4000-4001/udp`, on free loopback ports; `bocker port web` shows where they landed. Unlike Docker, `-P` listens on loopback rather than all interfaces. SCTP is not supported. Published containers need a Linux kernel with pidfd namespace support.
 
 ## Run a Compose project
 
@@ -331,9 +333,9 @@ If you used Crateport, Bocker can use your existing data in place. It honors `CR
 
 ## Compatibility
 
-Containers without an explicit network option use an isolated network namespace and have no outbound network. `--network host` opts into sharing the host's network. The runtime maps the calling user to root inside the container. Images requiring a different container user need broader UID/GID mapping support.
+Containers without an explicit network option use an isolated network namespace and have no outbound network. `--network host` opts into sharing the host's network. The runtime maps the calling user to root inside the container, and other container users through subordinate ID ranges.
 
-This release supports a subset of Dockerfile and Compose syntax. BuildKit caching, Compose service DNS, UDP publishing, and a macOS or Windows VM backend are outside this release. npm enforces the Linux x86-64 package target.
+This release supports a subset of Dockerfile and Compose syntax. BuildKit caching, Compose service DNS, SCTP publishing, and a macOS or Windows VM backend are outside this release. npm enforces the Linux x86-64 package target.
 
 ## Build and test
 
