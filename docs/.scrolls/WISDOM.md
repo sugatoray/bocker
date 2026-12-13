@@ -7,6 +7,8 @@ Things you must respect or conform to (external requirements, API contracts, pla
 
 - Keep the Bocker package and mirrored test tree inside `expt_create_bocker/`. Cargo's explicit `[[test]]` paths connect the two.
 - A process can join a network namespace owned by another user namespace only by joining that user namespace first. Joining from the host user namespace fails with EPERM, and creating a sibling user namespace first fails with EACCES. Containers that share a network must therefore share a user namespace (see `docs/design/networks-b2.md`).
+- `unshare(CLONE_NEWUSER)` and `setns` into a user namespace work only in a single-threaded process, so the network holder enters its user namespace first thing in `main`, before any thread starts. Network namespaces are per thread: `unshare(CLONE_NEWNET)` or `setns` on a spawned thread changes only that thread. A netlink socket, and `if_nametoindex`, act on the namespace of the thread that called them.
+- Without `newuidmap`/`newgidmap`, a user namespace can map only its creator's own IDs, and `setgroups` must be denied first. It then stays denied for that namespace's whole life, so anything inside that calls `setgroups` gets EPERM.
 - The Cloud host blocks the mount namespace operations youki needs, but allows unprivileged user and network namespaces, bridges, veth pairs and binding `127.0.0.11:53` inside a namespace. Network plumbing can be tested here as the `tester` user; youki itself cannot. `ip` isn't installed by default, so don't make Bocker or its tests depend on it.
 
 ## Traps — avoid them always
@@ -27,6 +29,9 @@ Specific bugs that have bitten this project before — avoid repeating them.
 - `setns` changes only the calling thread, and threads it spawns afterwards inherit the namespace. The port relay joins the container on its main thread, so UDP upstream sockets are created there (in `UdpRelay::receive`), never on a reply thread spawned earlier.
 
 - The package README ships in the npm tarball, so links from it to experiment files outside `src/packages/bocker/` must be absolute GitHub URLs; relative links break on npm.
+- Plain `nsenter --user=...` fails with "setgroups failed: Operation not permitted" in a namespace mapped without `newgidmap`. Use `nsenter --preserve-credentials`. Whether youki makes the same call is what `tests/packages/bocker/shared_namespace.sh` checks on a Linux machine.
+- A helper process spawned by a long-lived Bocker process, such as the monitor, stays a zombie after it exits, because nothing reaps it. `networks::holder::spawn_detached` double-forks inside `pre_exec`: the middle process calls `_exit(0)` and init adopts the grandchild. `Command::spawn` still reports a failed exec, because its error pipe stays open until the grandchild execs.
+- An integration test that starts a background helper must stop it even when an assertion fails. The `network_holder` suite uses a `Cleanup` guard that implements `Drop`. Check for leftovers with `pgrep -fa internal-network-holder`.
 
 ## Ditches — bad patterns or decisions to avoid
 Bad patterns or decisions to never take, and why they were rejected.
@@ -35,9 +40,9 @@ Bad patterns or decisions to never take, and why they were rejected.
 
 ## Wisdom — best practices and Red/Green TDD
 
-- Before designing around kernel namespace behaviour, prove it with a short `unshare`/`nsenter` spike as an unprivileged user. Have each sleeper write its own PID to a file; guessing PIDs with `pgrep` picks the wrong process.
 Best practices worth reusing.
 
+- Before designing around kernel namespace behaviour, prove it with a short `unshare`/`nsenter` spike as an unprivileged user. Have each sleeper write its own PID to a file; guessing PIDs with `pgrep` picks the wrong process.
 - Always use Red/Green TDD while developing or fixing code.
 - Check each Docker deviation against the code before recording it. Writing `meta/DOCKER_DEVIATION.md` this way surfaced four undocumented differences (`-v` with a missing source, non-recursive binds, the `inspect` layout and the `ps` columns). Add or update the entry in the same change that alters behavior.
 - The store lock is an `flock` on a new file descriptor each time, so taking it again while it is held blocks the same process. Functions called inside `create_record`, such as `ensure_volume` and `attach_mounts`, assume the caller holds the lock; only CLI entry points take it.
