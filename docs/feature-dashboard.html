@@ -150,7 +150,7 @@ footer a{color:var(--blue)}
 </section>
 <aside>
 <section class="panel box next" id="next"><div class="kicker">Up next</div>
-<h3>Shared network namespaces and service discovery</h3><p>Network commands, addresses and Compose project networks are in place. Next, connect members through shared rootless namespaces and add a name resolver, after a short design note.</p>
+<h3>Shared network namespaces and service discovery</h3><p>Network commands, addresses, Compose project networks and the rootless network holder are in place. Next, start networked containers in the holder's shared namespaces (B2b), then add the name resolver.</p>
 <button class="link" id="see">View networking gaps →</button></section>
 <section class="panel box"><div class="row"><h3 id="areaHeading">Checklist by area</h3><button class="link" id="allAreas">All areas</button></div><div id="areas"></div></section>
 <section class="panel box"><h3>Runtime support</h3><p class="muted" style="margin:8px 0">Linux x86-64 · Node.js 22+<br>Rootless OCI runtime included</p><code>@sugatoray-ai/bocker</code></section>
@@ -477,9 +477,9 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Project workflows",
-      "title": "Add rootless named networks, service discovery, connect/disconnect and network inspection. B1 (network commands, stored config, IPAM, aliases, --ip, Compose project networks) is done; B2 (shared namespaces and a resolver) remains; its design note is [docs/design/networks-b2.md](../design/networks-b2.md), awaiting review, and splits it into B2a to B2d. Evaluate SCTP and additional drivers against Docker.",
+      "title": "Add rootless named networks, service discovery, connect/disconnect and network inspection. B1 (network commands, stored config, IPAM, aliases, --ip, Compose project networks) is done; B2 (shared namespaces and a resolver) follows the accepted design note [docs/design/networks-b2.md](../design/networks-b2.md) in slices B2a to B2d: B2a (the network holder) is done; B2b (container wiring) is next. Evaluate SCTP and additional drivers against Docker.",
       "done": false,
-      "detail": "Add rootless named networks, service discovery, connect/disconnect and network inspection. B1 (network commands, stored config, IPAM, aliases, `--ip`, Compose project networks) is done; B2 (shared namespaces and a resolver) remains; its design note is [`docs/design/networks-b2.md`](../design/networks-b2.md), awaiting review, and splits it into B2a to B2d. Evaluate SCTP and additional drivers against Docker."
+      "detail": "Add rootless named networks, service discovery, connect/disconnect and network inspection. B1 (network commands, stored config, IPAM, aliases, `--ip`, Compose project networks) is done; B2 (shared namespaces and a resolver) follows the accepted design note [`docs/design/networks-b2.md`](../design/networks-b2.md) in slices B2a to B2d: B2a (the network holder) is done; B2b (container wiring) is next. Evaluate SCTP and additional drivers against Docker."
     },
     {
       "area": "Project workflows",

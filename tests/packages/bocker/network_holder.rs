@@ -1,0 +1,261 @@
+//! Slice B2a: the per-store network holder.
+//!
+//! These tests drive the holder through the hidden `internal-network-request`
+//! command and enter its endpoint namespaces with `nsenter`. They need
+//! unprivileged user and network namespaces, `nsenter` and `python3`.
+
+use std::{
+    io::{BufRead, BufReader},
+    path::Path,
+    process::{Child, Command, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
+
+use serde_json::{Value, json};
+
+const NET1: &str = "1111111111111111111111111111111111111111111111111111111111111111";
+const NET2: &str = "2222222222222222222222222222222222222222222222222222222222222222";
+const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+const C: &str = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
+
+fn request(home: &Path, body: Value) -> Value {
+    request_with(home, body, &[])
+}
+
+fn request_with(home: &Path, body: Value, env: &[(&str, &str)]) -> Value {
+    let output = Command::new(env!("CARGO_BIN_EXE_bocker"))
+        .env("BOCKER_HOME", home)
+        .envs(env.iter().copied())
+        .args(["internal-network-request", &body.to_string()])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+fn endpoint(network: &str, address: &str) -> Value {
+    let gateway = format!("{}.1", address.rsplit_once('.').unwrap().0);
+    json!({"network_id": network, "address": address, "prefix_len": 16, "gateway": gateway})
+}
+
+fn attach(home: &Path, container: &str, endpoints: Vec<Value>) -> Value {
+    let reply = request(
+        home,
+        json!({"op": "attach", "container": container, "endpoints": endpoints}),
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    reply
+}
+
+fn enter(reply: &Value) -> Command {
+    let mut command = Command::new("nsenter");
+    // The holder denies setgroups when it maps only the invoking user.
+    command
+        .arg("--preserve-credentials")
+        .arg(format!("--user={}", reply["userns_path"].as_str().unwrap()))
+        .arg(format!("--net={}", reply["netns_path"].as_str().unwrap()));
+    command
+}
+
+const SERVER: &str = "import socket,sys
+s=socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind((sys.argv[1], 8080)); s.listen(5); print('ready', flush=True)
+while True:
+    c,_=s.accept(); c.sendall(b'pong'); c.close()";
+
+const CLIENT: &str = "import socket,sys
+try:
+    c=socket.create_connection((sys.argv[1], 8080), timeout=float(sys.argv[2]))
+    print(c.recv(4).decode())
+except OSError as e:
+    print('failed', e)";
+
+struct Server(Child);
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn serve(reply: &Value, address: &str) -> Server {
+    let mut child = enter(reply)
+        .args(["python3", "-c", SERVER, address])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    BufReader::new(child.stdout.as_mut().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    assert_eq!(line.trim(), "ready");
+    Server(child)
+}
+
+fn connect(reply: &Value, address: &str, timeout: &str) -> String {
+    let output = enter(reply)
+        .args(["python3", "-c", CLIENT, address, timeout])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap().trim().to_string()
+}
+
+fn alive(pid: i64) -> bool {
+    Path::new(&format!("/proc/{pid}")).exists()
+        && !std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
+            stat.rsplit_once(')')
+                .is_some_and(|(_, rest)| rest.trim_start().starts_with('Z'))
+        })
+}
+
+fn wait_until(limit: Duration, mut done: impl FnMut() -> bool) -> bool {
+    let start = Instant::now();
+    while start.elapsed() < limit {
+        if done() {
+            return true;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    done()
+}
+
+/// Stops the store's holder even when a test fails part way.
+struct Cleanup(std::path::PathBuf);
+
+impl Drop for Cleanup {
+    fn drop(&mut self) {
+        if self.0.join("network/holder.sock").exists() {
+            shutdown(&self.0);
+        }
+    }
+}
+
+fn shutdown(home: &Path) {
+    let status = request(home, json!({"op": "status"}));
+    let pid = status["pid"].as_i64().unwrap();
+    unsafe { libc::kill(pid as i32, libc::SIGKILL) };
+    wait_until(Duration::from_secs(5), || !alive(pid));
+}
+
+#[test]
+fn members_of_one_network_connect_and_other_networks_are_isolated() {
+    let root = tempfile::tempdir().unwrap();
+    let home = &root.path().join("store");
+    let _cleanup = Cleanup(home.clone());
+    let a = attach(home, A, vec![endpoint(NET1, "172.30.0.2")]);
+    let b = attach(home, B, vec![endpoint(NET1, "172.30.0.3")]);
+    let c = attach(home, C, vec![endpoint(NET2, "172.31.0.2")]);
+    assert_eq!(a["userns_path"], b["userns_path"]);
+    assert_ne!(a["netns_path"], b["netns_path"]);
+
+    let _server = serve(&a, "172.30.0.2");
+    assert_eq!(connect(&b, "172.30.0.2", "3"), "pong");
+    assert!(connect(&c, "172.30.0.2", "1").starts_with("failed"));
+
+    let status = request(home, json!({"op": "status"}));
+    assert_eq!(
+        status["bridges"],
+        json!(["bk-111111111111", "bk-222222222222"])
+    );
+    assert_eq!(status["containers"][A]["links"], json!(["vbaaaaaaaaaa0"]));
+
+    // A container on both networks reaches members of each.
+    let both = "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd";
+    let d = attach(
+        home,
+        both,
+        vec![endpoint(NET2, "172.31.0.3"), endpoint(NET1, "172.30.0.4")],
+    );
+    assert_eq!(connect(&d, "172.30.0.2", "3"), "pong");
+
+    // Detaching the last member of a network removes its bridge.
+    for container in [C, both] {
+        let reply = request(home, json!({"op": "detach", "container": container}));
+        assert_eq!(reply["ok"], true, "{reply}");
+    }
+    let status = request(home, json!({"op": "status"}));
+    assert_eq!(status["bridges"], json!(["bk-111111111111"]));
+    assert!(status["containers"].get(C).is_none());
+}
+
+#[test]
+fn invalid_requests_are_refused() {
+    let root = tempfile::tempdir().unwrap();
+    let home = &root.path().join("store");
+    let _cleanup = Cleanup(home.clone());
+    let reply = request(
+        home,
+        json!({"op": "attach", "container": "../x", "endpoints": [endpoint(NET1, "172.30.0.2")]}),
+    );
+    assert_eq!(reply["ok"], false);
+    assert!(
+        reply["error"].as_str().unwrap().contains("container ID"),
+        "{reply}"
+    );
+    let reply = request(home, json!({"op": "detach", "container": A}));
+    assert_eq!(reply["ok"], false);
+    assert!(
+        reply["error"].as_str().unwrap().contains("not attached"),
+        "{reply}"
+    );
+}
+
+#[test]
+fn the_holder_exits_when_idle_and_a_new_one_starts_on_demand() {
+    let root = tempfile::tempdir().unwrap();
+    let home = &root.path().join("store");
+    let _cleanup = Cleanup(home.clone());
+    let idle = [("BOCKER_NETWORK_HOLDER_IDLE_MS", "300")];
+    let reply = request_with(
+        home,
+        json!({"op": "attach", "container": A, "endpoints": [endpoint(NET1, "172.30.0.2")]}),
+        &idle,
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    let first = request(home, json!({"op": "status"}))["pid"]
+        .as_i64()
+        .unwrap();
+    // An attached member keeps the holder alive past the idle time.
+    thread::sleep(Duration::from_millis(600));
+    assert!(alive(first));
+    request(home, json!({"op": "detach", "container": A}));
+    assert!(wait_until(Duration::from_secs(5), || !alive(first)));
+    assert!(!home.join("network/holder.sock").exists());
+
+    let second = request(home, json!({"op": "status"}))["pid"]
+        .as_i64()
+        .unwrap();
+    assert_ne!(first, second);
+}
+
+#[test]
+fn a_new_holder_reattaches_a_running_member_after_a_crash() {
+    let root = tempfile::tempdir().unwrap();
+    let home = &root.path().join("store");
+    let _cleanup = Cleanup(home.clone());
+    let a = attach(home, A, vec![endpoint(NET1, "172.30.0.2")]);
+    // The server stands in for a running workload: it keeps A's namespaces.
+    let server = serve(&a, "172.30.0.2");
+    shutdown(home);
+
+    let pid = server.0.id();
+    let again = request(
+        home,
+        json!({"op": "attach", "container": A, "pid": pid, "endpoints": [endpoint(NET1, "172.30.0.2")]}),
+    );
+    assert_eq!(again["ok"], true, "{again}");
+    let b = attach(home, B, vec![endpoint(NET1, "172.30.0.3")]);
+    assert_eq!(connect(&b, "172.30.0.2", "3"), "pong");
+}

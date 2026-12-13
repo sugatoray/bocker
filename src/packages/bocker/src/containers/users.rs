@@ -260,6 +260,34 @@ pub fn mappings(user: &User) -> Result<(Value, Value)> {
     Ok((uids, gids))
 }
 
+/// The network holder's user namespace mappings, as `[container, host, size]`
+/// for UIDs and GIDs. Subordinate ranges are included only when the user has
+/// both and `newuidmap`/`newgidmap` can install them; the flag says so.
+pub fn holder_mappings() -> (Vec<[u64; 3]>, Vec<[u64; 3]>, bool) {
+    let (uid, gid) = unsafe { (libc::geteuid(), libc::getegid()) };
+    let single = |id: u32| vec![[0, u64::from(id), 1]];
+    let ranges = |value: Value| -> Vec<[u64; 3]> {
+        value
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|entry| {
+                ["containerID", "hostID", "size"].map(|key| entry[key].as_u64().unwrap_or(0))
+            })
+            .collect()
+    };
+    if on_path("newuidmap")
+        && on_path("newgidmap")
+        && let (Ok(uids), Ok(gids)) = (
+            mapping(uid, 1, "UID", "BOCKER_SUBUID_FILE", "/etc/subuid"),
+            mapping(gid, 1, "GID", "BOCKER_SUBGID_FILE", "/etc/subgid"),
+        )
+    {
+        return (ranges(uids), ranges(gids), true);
+    }
+    (single(uid), single(gid), false)
+}
+
 /// Checks that every ID of `user` has a mapping in an existing container spec.
 pub fn ensure_mapped(spec: &Value, user: &User, text: &str) -> Result<()> {
     let covered = |key: &str, id: u32| {

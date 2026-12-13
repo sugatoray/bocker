@@ -83,6 +83,13 @@ enum Action {
     InternalPortProxy { bundle: PathBuf },
     #[command(hide = true)]
     InternalMonitor { name: String, execution: String },
+    #[command(hide = true)]
+    InternalNetworkHolder {
+        #[arg(long)]
+        join_userns: Option<PathBuf>,
+    },
+    #[command(hide = true)]
+    InternalNetworkRequest { body: String },
     /// Load a Docker archive or OCI image layout from a file or stdin
     Load {
         #[arg(short, long)]
@@ -537,6 +544,13 @@ fn run(action: Action) -> Result<i32> {
     match action {
         Action::InternalLoopback | Action::InternalPortProxy { .. } => unreachable!(),
         Action::InternalMonitor { name, execution } => return store.monitor(&name, &execution),
+        Action::InternalNetworkHolder { join_userns } => {
+            return networks::holder::serve(&store.root, join_userns).map(|()| 0);
+        }
+        Action::InternalNetworkRequest { body } => {
+            let body = serde_json::from_str(&body).context("invalid request JSON")?;
+            println!("{}", networks::holder::request(&store.root, &body)?);
+        }
         Action::Search(options) => registry_search::search(&store, options)?,
         Action::Manifest { command } => manifest_list::run(&store, command)?,
         Action::Pull {

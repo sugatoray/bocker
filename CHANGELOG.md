@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added an internal network holder, the helper process that will connect containers on the same user-defined network. It creates a bridge per network and an endpoint per container without root, stops after 60 seconds with nothing attached, and rebuilds a running member's links after a crash. Containers don't use it yet.
+
 - `inspect` and `container inspect` accept several containers. `ps` accepts `-q` and `--no-trunc`.
 
 - Added `network create`, `ls`, `inspect`, `rm`, `prune`, `connect` and `disconnect` for user-defined networks, with subnets and gateways, labels, `--internal`, filters and `--format`. `create` and `run` join a network with `--network NAME` (or `--net`), and accept `--network-alias` and `--ip`. Each member gets an address on the network's subnet, shown in `inspect` and `network inspect`. Compose creates a `<project>_default` network and declared `networks`, joins services with their service name as an alias, and removes the networks on `down`. Containers on a network are still isolated from each other until shared network namespaces are added.

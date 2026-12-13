@@ -1,6 +1,6 @@
 # Design note: shared networks and name resolution (slice B2)
 
-Status: proposed, awaiting review. Slice B1 (network commands, stored configuration, address management, Compose project networks) is merged into this branch. This note covers how containers on a user-defined network reach each other and resolve each other's names, without root and without a daemon.
+Status: accepted. The three decisions at the end were accepted as recommended. B2a is done; B2b is next. Slice B1 (network commands, stored configuration, address management, Compose project networks) is merged into this branch. This note covers how containers on a user-defined network reach each other and resolve each other's names, without root and without a daemon.
 
 ## Goal
 
@@ -149,6 +149,18 @@ Each slice starts with failing tests.
    - Integration tests query `127.0.0.11` inside an endpoint namespace for a name, an alias, a short ID, a PTR, an unknown name (forwarded), and a name on a network the querying container isn't on (no answer).
 4. **B2d, Compose and docs.** A Compose test checks that one service resolves another. Update the README, FEATURES, the parity table, the deviation register, both changelogs and the dashboard.
 
+## B2a as built
+
+- **Netlink is hand-written** in `src/networks/netlink.rs`: six requests and their acknowledgements, about 250 lines with unit tests on the byte layout. That avoids a new dependency tree and the locked `rust-version` check.
+- **The client maps U.** The holder unshares its user namespace and prints `unshared`. The client, still in the host namespace, then runs `newuidmap`/`newgidmap` with the subordinate ranges, or writes a single-user map and denies `setgroups` when they are missing. It answers `mapped`, and the holder prints `ready` once it listens. A client that starts the holder for a re-attach passes `--join-userns /proc/<pid>/ns/user`, so the new holder shares U with the running member instead of creating one.
+- **Protocol in B2a:** `attach {container, endpoints[{network_id, address, prefix_len, gateway}], pid?}`, `detach {container}` and `status`. `started`, `connect` and `disconnect` come with B2b. The hidden `bocker internal-network-request JSON` sends one request and prints the reply; tests use it.
+- **Clients take `<store>/network/start.lock`** around connect-or-start, so only one starts a holder. They retry once if a holder leaves between connect and reply.
+- **Idle time** is 60 seconds after the last request with nothing attached. `BOCKER_NETWORK_HOLDER_IDLE_MS` overrides it for tests.
+- **Re-attach removes stale links.** It deletes leftover `ethN` links in the reused namespace before creating new ones.
+- **For B2b:**
+  - With no `newgidmap`, U denies `setgroups`. Joining it needs no `setgroups` call, as `nsenter --preserve-credentials` shows. Check that youki doesn't call it.
+  - The client that starts a holder is its parent until that client exits. A long-lived client such as the monitor must reap it or double-fork.
+
 ## Verification only a Linux guest can do
 
 The Cloud host blocks the mount namespace operations youki needs:
@@ -160,7 +172,10 @@ The Cloud host blocks the mount namespace operations youki needs:
 5. `-p` still publishes from a networked container.
 6. `kill -9` of the holder, then `bocker start` of another member, restores connectivity.
 
-## Decisions for review
+## Decisions (accepted)
+
+All three were accepted as recommended. Decision 1 lands with B2b, decision 2 with B2c and decision 3 with B2a.
+
 
 1. **Privileged containers on shared networks.** Recommendation: refuse `--privileged` and `--cap-add SYS_ADMIN|NET_ADMIN` together with a user-defined network, with an error that names the shared namespace, and record it as a deviation. The alternative is to allow them and document the risk, as rootless Podman does.
 2. **Unknown names.** Recommendation: forward them to the host's resolvers now. It makes B3 a networking change only, and a lookup that succeeds while the connection fails is easier to diagnose than a lookup that fails. The alternative is to answer only member names until B3.
