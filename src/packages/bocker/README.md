@@ -177,6 +177,21 @@ When Bocker has no saved login for a registry that requests authentication, it r
 
 `push` and `image push` publish a tagged, single-platform OCI image. Bocker keeps the original image ID, skips blobs already in the target repository, and publishes the manifest after all blobs are available. Upload sessions use the same registry origin. Bocker uses HTTPS with system certificate verification by default. Use `--insecure-registry` with `login`, `pull`, or `push` for a plain HTTP registry on loopback.
 
+### Publish a multi-platform image
+
+Push each platform image to the same repository, then combine them into a manifest list:
+
+```sh
+bocker push registry.example.org/team/app:amd64
+bocker push registry.example.org/team/app:arm64
+bocker manifest create registry.example.org/team/app:1.0 \
+  registry.example.org/team/app:amd64 registry.example.org/team/app:arm64
+bocker manifest annotate --variant v8 registry.example.org/team/app:1.0 registry.example.org/team/app:arm64
+bocker manifest push --purge registry.example.org/team/app:1.0
+```
+
+`manifest create` reads each manifest and its image config from the registry and records the platform. Use `--amend` to add entries to an existing list. `manifest inspect` prints a local list as an image index, or the registry's manifest when no local list exists. `manifest push` prints the published digest; it publishes a Docker manifest list when every entry is a Docker manifest, and an OCI index otherwise. Every entry must be in the list's own repository. Use `--insecure` for a plain HTTP registry on loopback.
+
 ## Run a local registry
 
 Create a registry account and start the server in the foreground:

@@ -20,7 +20,8 @@ Use the [Docker CLI comparison](../docker-cli-parity.md) as the compatibility ba
 - [x] Add TLS and repository-scoped authorization for sharing Bocker Registry.
 - [x] Add Docker credential helpers and Docker config import.
 - [x] Add registry search and explicit registry pull platform selection.
-- [ ] Add multi-platform index management and publishing, and `--platform` for create and run.
+- [x] Add multi-platform index management and publishing, and `--platform` for create and run.
+- [ ] Push manifest lists that reference other repositories, and keep whole multi-platform indexes under one local reference.
 - [x] Add container restart for non-TTY containers.
 - [x] Extend detached start and restart to TTY containers.
 - [x] Add follow mode for detached container logs.

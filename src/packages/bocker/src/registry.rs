@@ -813,3 +813,105 @@ pub fn pull(store: &Store, input: &str, insecure: bool, platform: Option<&str>) 
     store.install_image(Some(&reference.name), &config, &paths)?;
     Ok(reference.name)
 }
+
+/// A manifest as a registry serves it.
+pub struct RemoteManifest {
+    pub bytes: Vec<u8>,
+    pub media_type: String,
+    pub digest: String,
+    /// The platform recorded in an image manifest's config, in the shape of
+    /// an image index descriptor's `platform`. None for an image index.
+    pub platform: Option<serde_json::Value>,
+}
+
+/// Fetches the manifest `input` names. With `with_platform`, also reads the
+/// image config to report the manifest's platform.
+pub fn fetch_manifest(
+    store: &Store,
+    input: &str,
+    insecure: bool,
+    with_platform: bool,
+) -> Result<RemoteManifest> {
+    let reference = Reference::parse(input)?;
+    let mut registry = Registry::new(store, &reference, insecure, "pull")?;
+    let response = registry.get("manifests", &reference.selector)?;
+    let served = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .map(|value| value.split(';').next().unwrap_or(value).trim().to_owned());
+    let bytes = metadata(response)?;
+    if reference.selector.starts_with("sha256:") {
+        verify_bytes(&bytes, &reference.selector)?;
+    }
+    let parsed: serde_json::Value = serde_json::from_slice(&bytes)?;
+    let manifest: Manifest = serde_json::from_value(parsed.clone())?;
+    ensure!(
+        manifest.schema_version == 2,
+        "unsupported registry manifest schema"
+    );
+    let media_type = parsed["mediaType"]
+        .as_str()
+        .map(str::to_owned)
+        .or(served.filter(|value| value != "application/json"))
+        .unwrap_or_else(|| {
+            if manifest.manifests.is_some() {
+                oci_archive::INDEX.to_owned()
+            } else {
+                oci_archive::MANIFEST.to_owned()
+            }
+        });
+    let mut platform = None;
+    if with_platform && manifest.manifests.is_none() {
+        let descriptor = manifest
+            .config
+            .context("registry manifest has no image config")?;
+        validate_digest(&descriptor.digest)?;
+        let config = metadata(registry.get("blobs", &descriptor.digest)?)?;
+        ensure!(
+            config.len() as u64 == descriptor.size,
+            "registry config size mismatch"
+        );
+        verify_bytes(&config, &descriptor.digest)?;
+        let config: serde_json::Value = serde_json::from_slice(&config)?;
+        let found = ImagePlatform::from_config(&config)?;
+        let mut value = serde_json::json!({"architecture": found.architecture, "os": found.os});
+        if let Some(variant) = found.variant {
+            value["variant"] = variant.into();
+        }
+        if let Some(version) = config["os.version"].as_str().filter(|v| !v.is_empty()) {
+            value["os.version"] = version.into();
+        }
+        platform = Some(value);
+    }
+    let digest = format!("sha256:{:x}", Sha256::digest(&bytes));
+    Ok(RemoteManifest {
+        bytes,
+        media_type,
+        digest,
+        platform,
+    })
+}
+
+/// Publishes an image index or manifest list under the tag `target` names and
+/// returns its digest.
+pub fn publish_manifest(
+    store: &Store,
+    target: &str,
+    bytes: &[u8],
+    media_type: &'static str,
+    insecure: bool,
+) -> Result<String> {
+    let reference = Reference::parse(target)?;
+    let mut registry = Registry::new(store, &reference, insecure, "pull,push")?;
+    let digest = format!("sha256:{:x}", Sha256::digest(bytes));
+    let url = registry.url(&format!("manifests/{}", reference.selector))?;
+    let response = registry.request(Method::PUT, &url, None, Payload::Bytes(bytes, media_type))?;
+    ensure!(
+        response.status() == StatusCode::CREATED,
+        "registry manifest publication returned HTTP {} for {target}",
+        response.status()
+    );
+    verify_response_digest(&response, &digest)?;
+    Ok(digest)
+}

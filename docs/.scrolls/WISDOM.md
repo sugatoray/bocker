@@ -47,6 +47,8 @@ Best practices worth reusing.
 - OCI archive descriptor digests verify stored blob bytes. The image config's diff IDs verify uncompressed layer bytes. Check both before registering an archive.
 - Docker Hub's search API lives at `index.docker.io`, not at the `registry-1.docker.io` pull endpoint. Follow catalog `Link` headers only within the registry's origin, and stop once enough matches are found.
 - Read Docker credentials only after a registry challenge, so anonymous pulls never run a credential helper. A selected helper is authoritative: "credentials not found" means anonymous, not a fallback to plaintext entries. Validate helper names before building `docker-credential-<name>`.
+- Bocker refuses to create a container for a platform the host cannot run. Platform tests for `create` must request the host platform and use a foreign platform only for the local image being replaced.
+- A registry index may reference only manifests in its own repository. Check entry repositories before publishing a manifest list, or the registry rejects the list after the request has been sent.
 - Point `DOCKER_CONFIG` at a per-test path in registry tests, so a developer's Docker credential store cannot change authentication results.
 - Preserve a registry upload session's query parameters when appending the blob digest. Publish the manifest only after the target repository confirms each blob is present.
 - Record blob availability per repository even when several repositories share the same on-disk content digest. Verify a completed upload before adding it to that repository and validating references from a manifest.

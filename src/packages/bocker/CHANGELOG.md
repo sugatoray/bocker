@@ -13,6 +13,8 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 - Added `--platform` to `pull` and `image pull` to select a platform from a multi-platform image.
 
+- Added `manifest create`, `inspect`, `annotate`, `push` and `rm` for publishing multi-platform manifest lists built from images in the same repository.
+
 - Added `--platform` to `create` and `run`. A local image for another platform is replaced by a pull of the requested one, and `--pull=never` reports the mismatch.
 
 - Registry pulls and pushes without a saved Bocker login now use Docker's per-registry credential helpers, default credential store or plaintext `auths` from `$DOCKER_CONFIG` or `~/.docker/config.json`.

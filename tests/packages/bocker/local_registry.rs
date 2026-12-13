@@ -970,3 +970,145 @@ fn search_lists_matching_repositories_from_bocker_registry() {
     ));
     assert_eq!(found, format!("{authority}/team/tool\n"));
 }
+
+fn import_image(root: &Path, home: &Path, reference: &str, platform: &str) -> String {
+    let archive = root.join(format!("{}.tar", platform.replace('/', "-")));
+    let mut builder = tar::Builder::new(fs::File::create(&archive).unwrap());
+    let payload = platform.as_bytes();
+    let mut header = tar::Header::new_gnu();
+    header.set_size(payload.len() as u64);
+    header.set_mode(0o644);
+    header.set_cksum();
+    builder
+        .append_data(&mut header, "platform", payload)
+        .unwrap();
+    builder.finish().unwrap();
+    ok(cli(
+        home,
+        &[
+            "import",
+            "--platform",
+            platform,
+            archive.to_str().unwrap(),
+            reference,
+        ],
+        None,
+    ));
+    image_id(home, reference)
+}
+
+fn manifest(home: &Path, args: &[&str]) -> Output {
+    let mut all = vec!["manifest"];
+    all.extend(args);
+    cli(home, &all, None)
+}
+
+fn failure(result: Output) -> String {
+    assert!(!result.status.success(), "unexpected success");
+    String::from_utf8_lossy(&result.stderr).into_owned()
+}
+
+#[test]
+fn manifest_lists_combine_platform_images_and_publish_an_index() {
+    let temp = tempfile::tempdir().unwrap();
+    let registry_home = temp.path().join("registry");
+    let source = temp.path().join("source");
+    let consumer = temp.path().join("consumer");
+    add_user(&registry_home);
+    let server = Server::start(&registry_home, 0);
+    let repository = format!("{}/team/multi", server.authority());
+    let amd = format!("{repository}:amd64");
+    let arm = format!("{repository}:arm64");
+    let list = format!("{repository}:latest");
+    import_image(temp.path(), &source, &amd, "linux/amd64");
+    let arm_id = import_image(temp.path(), &source, &arm, "linux/arm64");
+    login(&source, &server);
+    for reference in [&amd, &arm] {
+        ok(cli(
+            &source,
+            &["push", "--insecure-registry", reference],
+            None,
+        ));
+    }
+
+    let single: Value =
+        serde_json::from_str(&ok(manifest(&source, &["inspect", "--insecure", &arm]))).unwrap();
+    assert_eq!(single["mediaType"], MANIFEST, "{single}");
+
+    let created = ok(manifest(
+        &source,
+        &["create", "--insecure", &list, &amd, &arm],
+    ));
+    assert_eq!(created.trim(), format!("Created manifest list {list}"));
+    let refused = failure(manifest(&source, &["create", "--insecure", &list, &amd]));
+    assert!(refused.contains("refusing to amend"), "{refused}");
+    ok(manifest(
+        &source,
+        &["annotate", &list, &arm, "--variant", "v8"],
+    ));
+    let missing = failure(manifest(
+        &source,
+        &["annotate", &list, "example.com/x:y", "--os", "linux"],
+    ));
+    assert!(missing.contains("does not exist in"), "{missing}");
+
+    let local: Value = serde_json::from_str(&ok(manifest(&source, &["inspect", &list]))).unwrap();
+    let platforms = |index: &Value| -> Vec<Value> {
+        index["manifests"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry["platform"].clone())
+            .collect()
+    };
+    let expected = vec![
+        json!({"architecture": "amd64", "os": "linux"}),
+        json!({"architecture": "arm64", "os": "linux", "variant": "v8"}),
+    ];
+    assert_eq!(platforms(&local), expected, "{local}");
+
+    let digest = ok(manifest(&source, &["push", "--insecure", "--purge", &list]));
+    assert!(digest.trim().starts_with("sha256:"), "{digest}");
+    let remote: Value =
+        serde_json::from_str(&ok(manifest(&source, &["inspect", "--insecure", &list]))).unwrap();
+    assert_eq!(platforms(&remote), expected, "{remote}");
+    let removed = failure(manifest(&source, &["rm", &list]));
+    assert!(removed.contains("No such manifest"), "{removed}");
+
+    login(&consumer, &server);
+    ok(cli(
+        &consumer,
+        &[
+            "pull",
+            "--insecure-registry",
+            "--platform",
+            "linux/arm64",
+            &list,
+        ],
+        None,
+    ));
+    assert_eq!(image_id(&consumer, &list), arm_id);
+}
+
+#[test]
+fn manifest_push_rejects_images_from_other_repositories_and_rm_discards_lists() {
+    let temp = tempfile::tempdir().unwrap();
+    let registry_home = temp.path().join("registry");
+    let source = temp.path().join("source");
+    add_user(&registry_home);
+    let server = Server::start(&registry_home, 0);
+    let other = format!("{}/team/other:amd64", server.authority());
+    let list = format!("{}/team/multi:latest", server.authority());
+    import_image(temp.path(), &source, &other, "linux/amd64");
+    login(&source, &server);
+    ok(cli(&source, &["push", "--insecure-registry", &other], None));
+    ok(manifest(&source, &["create", "--insecure", &list, &other]));
+    let rejected = failure(manifest(&source, &["push", "--insecure", &list]));
+    assert!(rejected.contains("same repository"), "{rejected}");
+    ok(manifest(&source, &["rm", &list]));
+    let gone = failure(manifest(
+        &source,
+        &["annotate", &list, &other, "--os", "linux"],
+    ));
+    assert!(gone.contains("No such manifest"), "{gone}");
+}

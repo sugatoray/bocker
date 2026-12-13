@@ -12,6 +12,7 @@ mod image_platform;
 mod image_prune;
 mod layers;
 mod local_registry;
+mod manifest_list;
 mod oci_archive;
 mod ports;
 mod reference;
@@ -53,6 +54,11 @@ enum Action {
     Search(registry_search::Search),
     /// Log in to an OCI registry
     Login(registry::Login),
+    /// Create, annotate and push multi-platform manifest lists
+    Manifest {
+        #[command(subcommand)]
+        command: manifest_list::ManifestAction,
+    },
     /// Serve and manage a local container registry
     Registry {
         #[command(subcommand)]
@@ -462,6 +468,7 @@ fn run(action: Action) -> Result<i32> {
         Action::InternalLoopback | Action::InternalPortProxy { .. } => unreachable!(),
         Action::InternalMonitor { name, execution } => return store.monitor(&name, &execution),
         Action::Search(options) => registry_search::search(&store, options)?,
+        Action::Manifest { command } => manifest_list::run(&store, command)?,
         Action::Pull {
             insecure_registry,
             platform,
