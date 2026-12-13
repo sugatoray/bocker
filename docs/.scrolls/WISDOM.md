@@ -6,6 +6,8 @@ Hard-won lessons for this project. Read this LAST, right before editing code, so
 Things you must respect or conform to (external requirements, API contracts, platform limits).
 
 - Keep the Bocker package and mirrored test tree inside `expt_create_bocker/`. Cargo's explicit `[[test]]` paths connect the two.
+- A process can join a network namespace owned by another user namespace only by joining that user namespace first. Joining from the host user namespace fails with EPERM, and creating a sibling user namespace first fails with EACCES. Containers that share a network must therefore share a user namespace (see `docs/design/networks-b2.md`).
+- The Cloud host blocks the mount namespace operations youki needs, but allows unprivileged user and network namespaces, bridges, veth pairs and binding `127.0.0.11:53` inside a namespace. Network plumbing can be tested here as the `tester` user; youki itself cannot. `ip` isn't installed by default, so don't make Bocker or its tests depend on it.
 
 ## Traps — avoid them always
 Specific bugs that have bitten this project before — avoid repeating them.
@@ -32,6 +34,8 @@ Bad patterns or decisions to never take, and why they were rejected.
 - (none recorded yet)
 
 ## Wisdom — best practices and Red/Green TDD
+
+- Before designing around kernel namespace behaviour, prove it with a short `unshare`/`nsenter` spike as an unprivileged user. Have each sleeper write its own PID to a file; guessing PIDs with `pgrep` picks the wrong process.
 Best practices worth reusing.
 
 - Always use Red/Green TDD while developing or fixing code.

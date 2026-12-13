@@ -2,23 +2,31 @@
 
 ## Current state
 
-Three changes landed on `claude/funny-gates-pgspc0` since the last update, all test-first. PR #110 now holds 21 commits; the user does not want to merge yet.
+PR #110 (`claude/funny-gates-pgspc0` into `codex/add_bocker`) holds 23 commits; the user does not want to merge yet. Since the last handoff, the only change is a design note. No code changed.
 
-1. Networking slice B1 (`7f6afc6`): `networks.rs` stores networks in `<store>/networks/<name>.json`, allocates subnets and addresses, and backs the `network` subcommands. Container records gained `network_mode` and a `networks` endpoint map; network membership is computed from the records. `create_network`, `new_endpoint` and `container_network` expect the caller to hold the store lock. `make_spec` isolates every mode except `host`. Compose creates `<project>_default` and declared networks, joins services with their name as an alias, connects extra networks after create, and removes the project's networks on `down`.
-2. Cheap deviations, part 1 (`d8add6b`): `-v` creates missing host directories; binds and volumes use `rbind`; `--mount` accepts `bind-recursive`.
-3. Cheap deviations, part 2 (`b78d438`): the user chose to always print an array from `inspect` and to match Docker's full `ps` output. `containers/listing.rs` holds durations, truncation, port grouping and column alignment. Each execution writes `started-at`, and the exit time is the `exit-code` file's time.
+- `docs/design/networks-b2.md` (`6827c81`) proposes networking slice B2: containers on a user-defined network reach each other and resolve names through `127.0.0.11`.
+  - A per-store `bocker internal network-holder` process owns a shared user namespace, one bridge per active network, and each running member's network namespace (kept by file descriptor).
+  - Each start rewrites `config.json` to join those namespaces by path, and adds generated `resolv.conf` and `hosts` files.
+  - The holder detaches endpoints through pidfds and exits 60 seconds after it goes idle.
+- The note rests on a spike run here as `tester`: a process can join a shared network namespace only through its owning user namespace, so containers on user-defined networks must share one (Podman's rootless model). Unprivileged namespaces, bridges, veths and a socket on `127.0.0.11:53` all work on this host. youki doesn't run here.
+- B2 is split into Red/Green slices B2a (holder and endpoints), B2b (container wiring), B2c (resolver) and B2d (Compose and docs).
 
-New deviations are in `meta/DOCKER_DEVIATION.md` and flagged in the PR: network members stay isolated until B2, there is no `bridge` network, a `none` container may be connected, and the Compose default network has no outbound access. `inspect` and `ps` keep smaller differences listed there.
+The earlier slices (networks B1, mount fixes, `inspect` array, Docker `ps`) are recorded in SPEC; their verification numbers are unchanged: full suite green at `b78d438`.
 
-## Verification
+## Waiting on the user
 
-- Red/Green: four network tests, one mount test and two `inspect`/`ps` tests failed first. The unit tests for durations, truncation and port grouping were written with the code.
-- Full suite at `b78d438` under umask 022 as a non-root user: 30 of 31 standalone (the rust-version test passes as root), 10 container_files, 34 features, 69 lifecycle, 12 local_registry, 3 oci_archive, 10 registry_push and 11 unit tests. Lifecycle passed three runs in a row after the exit-code wait fix. Clippy shows only the three earlier warnings.
-- Nothing from these slices has run on the bundled runtime. On a Linux guest, check that `run --network app alpine ip addr` still shows only loopback, that `-v` creates a host directory and a nested mount shows through a bind, and the updated `pause.sh`, `prune.sh` and `runtime.sh`. The earlier runtime checklist (UDP, ranges, volumes, users, limits, health) is still outstanding.
+Three decisions in the note, all with recommendations:
+
+1. Refuse `--privileged` and `--cap-add SYS_ADMIN|NET_ADMIN` on user-defined networks, since they would control the shared namespace.
+2. Forward unknown DNS names to the host's resolvers now, before outbound access exists.
+3. Use a 60-second holder idle timeout.
+
+Once they're answered, start B2a test-first.
 
 ## Open work
 
-- Next by the user's order: slice B2. Write a short design note first on shared rootless network namespaces and a resolver for network members and Compose service names, then implement.
+- First Linux-guest check for B2: whether rootless youki accepts a `user` namespace path with no mappings and a `network` path of the form `/proc/<pid>/fd/<n>`. If not, use the note's fallback of running youki inside the shared namespace.
+- Nothing from the networks, mount, `inspect` or `ps` slices has run on the bundled runtime. The checklist in the PR body is still outstanding, as are the earlier UDP, volume, user, limit and health checks.
 - Breaking output changes to call out on release: `inspect` returns an array, and `ps` columns and status words changed.
 - Gaps: SCTP; volume drivers, options, propagation and `--volumes-from`; `ps`/`inspect` formats and filters; image file ownership for non-root users.
 - Decision still open: containers start with no capabilities and no-new-privileges, which is stricter than Docker.
