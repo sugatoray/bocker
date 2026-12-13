@@ -42,6 +42,8 @@ This inventory describes the implementation on `codex/add_bocker`, including add
 - `create` and `run` merge image labels with repeated `--label-file` settings and explicit `-l` or `--label` values, in that order. Inspect and commit retain the result.
 - `start` starts existing containers, with optional foreground attachment. `stop` allows a configurable grace period before sending SIGKILL. `rm` removes stopped or never-started containers.
 - `restart` starts or restarts existing containers in place. It accepts multiple names, a configurable stop signal, and a timeout with `-1` for an indefinite wait.
+- `create` and `run` accept `--restart no|on-failure[:MAX]|always|unless-stopped`. The detached monitor restarts the workload after it exits, waiting 100 ms and doubling the delay after each quick exit up to one minute. `on-failure` restarts only after a nonzero exit, up to `MAX` times when given. A `stop`, `kill` with SIGKILL or the stop signal, or `rm -f` leaves the container stopped, and a manual `start` or `restart` resets the count. `inspect` reports `restart_count`. `run --rm` cannot be combined with a restart policy.
+- `create` and `run` accept `--health-cmd`, `--health-interval`, `--health-timeout`, `--health-retries`, `--health-start-period` and `--no-healthcheck`, overriding the image `HEALTHCHECK` one setting at a time. The detached monitor runs each check inside the container. `ps` shows `(health: starting)`, `(healthy)` or `(unhealthy)`, and `inspect` reports the status, failing streak and the last five results with up to 4 KiB of output each. Failures during the start period do not count, and a check that outlives its timeout records exit code -1.
 - `create` and `run` inherit the image stop signal. `--stop-signal` and `--stop-timeout` set per-container defaults. `stop` and `restart` accept one-time overrides. Commit preserves the effective signal.
 - `stats` and `container stats` stream CPU, memory, network, block I/O and thread counts. Use `--no-stream` for one sample, `-a` to include inactive containers, `--no-trunc` for full IDs and `--format` for JSON or templates.
 - `attach` and `container attach` follow new output from a detached execution, writing the workload's stdout and stderr to the client's matching streams. TTY workloads use one stream, as in Docker. On a TTY, the workload terminal takes the client window size on connect and after each resize. `run -di` keeps stdin open between clients. Use `--no-stdin` for output only. The client forwards the signals it receives to the workload, except CHLD, PIPE, URG, WINCH and fault signals; use `--sig-proxy=false` to disable forwarding.
@@ -69,11 +71,11 @@ This inventory describes the implementation on `codex/add_bocker`, including add
 ## Builds
 
 - `build` builds and tags an image from a local Dockerfile and build context. Bocker pulls missing base images and supports named stages, `COPY --from`, basic `.dockerignore` patterns, and shell and JSON forms where applicable.
-- Supported instructions are `FROM`, `RUN`, `COPY`, `WORKDIR`, `ENV`, `CMD`, `ENTRYPOINT`, `SHELL`, `USER`, `EXPOSE`, `STOPSIGNAL`, and `LABEL`. Build steps use isolated networking by default and can explicitly use the host network.
+- Supported instructions are `FROM`, `RUN`, `COPY`, `WORKDIR`, `ENV`, `CMD`, `ENTRYPOINT`, `SHELL`, `USER`, `EXPOSE`, `STOPSIGNAL`, `HEALTHCHECK`, and `LABEL`. Build steps use isolated networking by default and can explicitly use the host network.
 - Build output records Dockerfile steps in OCI history and associates the filesystem size with the single stored snapshot.
 
 ## Compose
 
 - `compose config`, `build`, `pull`, `up -d`, `ps`, `logs`, and `down` manage projects within the supported Compose subset. Choose a Compose file with `-f` and a project name with `-p`.
-- Services support images or local builds, commands, entrypoints, working directories, environment, startup dependencies, directory binds, local named volumes, and TCP ports. Detached startup can select services, build images, or recreate containers.
+- Services support images or local builds, commands, entrypoints, working directories, environment, startup dependencies, directory binds, local named volumes, TCP ports, `restart` policies, and `healthcheck` settings. Detached startup can select services, build images, or recreate containers.
 - `compose down` preserves named volume data by default. `compose down --volumes` removes that data.

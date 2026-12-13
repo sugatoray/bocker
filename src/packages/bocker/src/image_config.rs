@@ -257,7 +257,7 @@ fn valid_signal(signal: &str) -> bool {
     })
 }
 
-fn healthcheck(mut args: &str, shell: &[String]) -> Result<Value> {
+pub(crate) fn healthcheck(mut args: &str, shell: &[String]) -> Result<Value> {
     let mut config = json!({});
     while args.starts_with("--") {
         let (flag, remaining) = args

@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     builder::{self, Build},
-    containers::Create,
+    containers::{Create, HealthOptions, RestartPolicy},
     ports::Publish,
     registry,
     store::Store,
@@ -85,6 +85,51 @@ struct Service {
     depends_on: Dependencies,
     container_name: Option<String>,
     network_mode: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    restart: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    healthcheck: Option<Healthcheck>,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+struct Healthcheck {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    test: Option<Arguments>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    interval: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    timeout: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    retries: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    start_period: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    disable: bool,
+}
+
+impl Healthcheck {
+    fn options(&self) -> HealthOptions {
+        let test = match &self.test {
+            Some(Arguments::String(script)) => Some(vec!["CMD-SHELL".into(), script.clone()]),
+            Some(Arguments::Words(words)) => Some(words.clone()),
+            None => None,
+        };
+        if self.disable || test.as_deref() == Some(&["NONE".to_owned()][..]) {
+            return HealthOptions {
+                no_healthcheck: true,
+                ..Default::default()
+            };
+        }
+        HealthOptions {
+            test,
+            health_interval: self.interval.clone(),
+            health_timeout: self.timeout.clone(),
+            health_retries: self.retries,
+            health_start_period: self.start_period.clone(),
+            ..Default::default()
+        }
+    }
 }
 
 #[derive(Deserialize, Serialize)]
@@ -258,6 +303,13 @@ fn order<'a>(project: &'a Project, selected: &'a [String]) -> Result<Vec<&'a str
 }
 
 impl Service {
+    fn health_options(&self) -> HealthOptions {
+        self.healthcheck
+            .as_ref()
+            .map(Healthcheck::options)
+            .unwrap_or_default()
+    }
+
     fn image(&self, project: &str, name: &str) -> String {
         self.image
             .clone()
@@ -349,6 +401,8 @@ impl Service {
                 .map(Port::publish)
                 .collect::<Result<_>>()?,
             mounts,
+            restart: self.restart.clone(),
+            health: self.health_options(),
             project: Some(project.to_owned()),
             image: self.image(project, name),
             command,
@@ -410,6 +464,12 @@ fn load_project(file: Option<&Path>, name: Option<&str>) -> Result<(PathBuf, Pro
             service.image.is_some() || service.build.is_some(),
             "service {name} needs image or build"
         );
+        RestartPolicy::canonical(service.restart.as_deref())
+            .with_context(|| format!("service {name}"))?;
+        service
+            .health_options()
+            .validate()
+            .with_context(|| format!("service {name}"))?;
         for mount in &service.volumes {
             let (source, _) = volume_mapping(mount)?;
             ensure!(

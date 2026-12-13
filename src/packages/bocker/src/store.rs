@@ -18,6 +18,7 @@ use crate::{
     reference::{Reference, id_prefix, normalized_name},
 };
 
+#[derive(Clone)]
 pub struct Store {
     pub root: PathBuf,
 }

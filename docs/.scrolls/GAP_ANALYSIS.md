@@ -8,7 +8,8 @@ Concrete list of what is NOT implemented yet, or is a known partial/simplified i
 - `pull --platform` selects one platform per tag. `create` and `run --platform` work only for platforms the host runs, and search results from a registry catalog have no descriptions or stars.
 - `manifest push` publishes lists only when every entry is in the list's own repository, because Bocker does not mount blobs across repositories. `manifest inspect` has no `--verbose` output.
 - OCI archive loading selects one platform. Keeping and re-exporting a whole multi-platform index under one reference remains open.
-- Imported health checks and volumes are stored as metadata. Automatic health checks and image-declared mounts remain open.
+- Image-declared volumes are stored as metadata. Image-declared mounts remain open.
+- Restart policies and health checks run in the detached monitor. Foreground runs without a TTY are neither restarted nor checked, nothing restarts containers after a reboot, `unless-stopped` behaves like `always`, and Compose `service_healthy` dependencies are unsupported.
 - Signal forwarding covers the standard signals. Real-time signals are not forwarded, and the npm launcher's fallback for Node releases without execve forwards only TERM to `run` and `start`.
 - Stats estimates usage without a dedicated cgroup and reports zero for shared or unreadable network namespaces.
 - Container copy uses the stored root filesystem. Live mounts and extended archive metadata need additional support.

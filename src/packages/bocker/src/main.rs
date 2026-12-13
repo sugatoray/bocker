@@ -641,6 +641,10 @@ fn run(action: Action) -> Result<i32> {
             client,
             create,
         } => {
+            ensure!(
+                !(rm && create.restarts()),
+                "conflicting options: --restart and --rm"
+            );
             return create_and_run(&store, create, None, detach, rm, client);
         }
         Action::Workspace {

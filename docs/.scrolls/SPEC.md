@@ -101,6 +101,12 @@ Authenticated users can delete a single tag through the dashboard or Distributio
 
 Operators can provide a PEM certificate and key to share the registry and dashboard over HTTPS. They can grant and revoke read, write, and admin roles per repository. HTTPS requires explicit grants, and both the dashboard and the OCI Distribution API apply them immediately.
 
+## Restart policies and health checks
+
+`create` and `run` accept `--restart no|on-failure[:MAX]|always|unless-stopped`. When a detached workload exits, its monitor restarts it after a backoff that starts at 100 ms and doubles after each quick exit, up to one minute. `on-failure` restarts only after a nonzero exit and stops after `MAX` restarts. A user `stop`, a `kill` with SIGKILL or the stop signal, or `rm -f` leaves the container stopped. A manual `start` or `restart` resets `restart_count`, which `inspect` reports. `run --rm` rejects restart policies.
+
+Health checks come from the image `HEALTHCHECK` (now also accepted by `bocker build`) or from `--health-cmd`, `--health-interval`, `--health-timeout`, `--health-retries` and `--health-start-period`, which override it one setting at a time. `--no-healthcheck` disables it. The monitor runs each check inside the container through the runtime. `ps` shows `(health: starting)`, `(healthy)` or `(unhealthy)` after `running`. `inspect` shows `health` with the status, failing streak, and the last five results. Compose services accept `restart` and `healthcheck`. Code: `src/packages/bocker/src/containers/supervision.rs`.
+
 <!--
 ## <Feature name>
 What it does, from a user's perspective. A pointer to where it lives in the code

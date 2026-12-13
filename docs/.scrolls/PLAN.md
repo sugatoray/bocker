@@ -50,7 +50,9 @@ Use the [Docker CLI comparison](../docker-cli-parity.md) as the compatibility ba
 - [x] Read environment files and host environment overrides.
 - [x] Support container labels and label files.
 - [x] Apply image and container stop signals and timeouts.
-- [ ] Expand container configuration to support users/groups, health checks, restart policies, resource limits, and compatible runtime/security flags.
+- [x] Add health checks and restart policies to containers, Dockerfile builds and Compose services.
+- [ ] Add resource limits and compatible runtime and security flags.
+- [ ] Add container users and supplementary groups beyond the single-user mapping.
 
 ## Project workflows
 

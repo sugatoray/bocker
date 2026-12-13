@@ -279,6 +279,10 @@ fn step(
             crate::image_config::normalize_signal(args)?;
             stage.config["config"]["StopSignal"] = json!(args);
         }
+        "HEALTHCHECK" => {
+            stage.config["config"]["Healthcheck"] =
+                crate::image_config::healthcheck(args, &stage.shell)?
+        }
         "CMD" => stage.config["config"]["Cmd"] = json!(command(args, &stage.shell)?),
         "ENTRYPOINT" => stage.config["config"]["Entrypoint"] = json!(command(args, &stage.shell)?),
         "SHELL" => stage.shell = serde_json::from_str(args)?,

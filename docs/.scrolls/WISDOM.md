@@ -16,6 +16,7 @@ Specific bugs that have bitten this project before — avoid repeating them.
 - Youki expects the process working directory to exist. Prepare missing directories in the container root filesystem before starting, and leave image symlinks for the runtime to resolve inside the container.
 - Modern Docker archives can include both a Docker manifest and an OCI layout. Use the Docker manifest for those archives to preserve their tag and platform behavior.
 - `tempfile::tempdir()` creates directories with the process umask, but Bocker requires a private (0700) data directory. Point `BOCKER_HOME` at a `store` subdirectory that Bocker creates itself; otherwise tests pass only under umask 077.
+- An automatic restart and a user `stop` can race: the monitor may decide to restart just before the stop lands, then launch a run nobody stops. The stop writes `stopped-by-user` and then briefly takes `restart.lock`, and the monitor checks the marker while holding the same lock, so the stop either prevents the launch or sees and stops the new run. Do not reuse the operation lock for this: an attached start holds it for the whole run.
 
 ## Ditches — bad patterns or decisions to avoid
 Bad patterns or decisions to never take, and why they were rejected.

@@ -85,6 +85,10 @@ Use `bocker create --name app --label-file defaults.labels -l stage=test alpine:
 
 Use `bocker restart --time 5 app` to restart an existing container in place. It keeps the container's writable filesystem. `--signal` overrides the default `TERM`, and `--time -1` waits indefinitely for the container to stop. Pass several names to restart them in one call.
 
+Use `bocker run -d --restart on-failure:3 --name worker my-image` to restart a failing workload up to three times. `--restart always` and `unless-stopped` restart after any exit, and `no` is the default. Bocker waits 100 ms before the first restart and doubles the delay after each quick exit, up to one minute. `bocker stop worker` and `bocker kill worker` leave the container stopped, and the next `start` resets `restart_count` in `bocker inspect worker`. Restarts are run by the container's detached monitor, so they apply to `run -d`, `start` and `run -it`, but not to foreground runs without a TTY or after the host reboots. Bocker has no daemon, so `unless-stopped` behaves like `always`.
+
+Use `bocker run -d --health-cmd 'wget -q -O- http://localhost/' --health-interval 10s --health-retries 3 --name web my-image` to check a service. Health options override the image's `HEALTHCHECK` one at a time, and `--no-healthcheck` disables it. The status starts as `starting`, becomes `healthy` after a check passes and `unhealthy` after the given number of consecutive failures. Failures during `--health-start-period` do not count. `bocker ps` shows the status next to `running`. `bocker inspect web` shows `health.status`, `health.failing_streak` and the last five results under `health.log`. A check that runs longer than `--health-timeout` (30 seconds by default) is stopped and recorded with exit code -1.
+
 `create` and `run` inherit the image stop signal. `--stop-signal` and `--stop-timeout` set per-container defaults. `stop` and `restart` accept one-time overrides. Commit preserves the effective signal. For example, `bocker create --stop-signal SIGINT --stop-timeout 30 --name app server` waits up to 30 seconds after SIGINT. Use `-1` for an indefinite wait. With no settings the default is SIGTERM and 10 seconds.
 
 `stats` and `container stats` stream CPU, memory, network, block I/O and thread counts. Use `--no-stream` for one sample, `-a` to include inactive containers, `--no-trunc` for full IDs and `--format` for JSON or templates.
@@ -291,7 +295,7 @@ bocker compose logs web
 bocker compose down
 ```
 
-Use `-f` to select a Compose file and `-p` to select a project name. Bocker supports image and build services, container commands, environment variables, directory bind mounts, local named volumes, startup dependencies, and TCP ports. `compose up -d --force-recreate` applies edited service settings to existing containers. `compose down` keeps named volume data. Add `--volumes` to remove it.
+Use `-f` to select a Compose file and `-p` to select a project name. Bocker supports image and build services, container commands, environment variables, directory bind mounts, local named volumes, startup dependencies, TCP ports, `restart` policies, and `healthcheck` settings (`test`, `interval`, `timeout`, `retries`, `start_period` and `disable`). `compose up -d --force-recreate` applies edited service settings to existing containers. `compose down` keeps named volume data. Add `--volumes` to remove it.
 
 ## Develop in a local project
 

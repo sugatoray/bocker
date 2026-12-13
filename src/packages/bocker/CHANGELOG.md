@@ -9,6 +9,8 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- `create` and `run` accept `--restart` policies (`no`, `on-failure[:MAX]`, `always`, `unless-stopped`) and health check options (`--health-cmd`, `--health-interval`, `--health-timeout`, `--health-retries`, `--health-start-period`, `--no-healthcheck`). Detached containers restart with an exponential backoff and run health checks inside the container. `ps` shows the health status, and `inspect` reports `restart_count` and the recent check results. Dockerfile builds accept `HEALTHCHECK`, and Compose services accept `restart` and `healthcheck`.
+
 - Added `search` for Docker Hub and other registries, with `--limit`, `--filter`, `--no-trunc` and `--format`. Registries without the v1 search API, including Bocker Registry, are searched through their repository catalog.
 
 - Added `--platform` to `pull` and `image pull` to select a platform from a multi-platform image.

@@ -99,6 +99,18 @@ case "$command" in
         /bin/sleep 0.02
       done
     fi ;;
+  exec)
+    process=
+    next_process=false
+    for name in "$@"; do
+      if [ "$next_process" = true ]; then process=$name; next_process=false; fi
+      if [ "$name" = "--process" ]; then next_process=true; fi
+    done
+    printf 'exec %s\n' "$name" >> "$trace"
+    /bin/cp "$process" "$root/$name/probe.json"
+    echo probe-output
+    if [ -f "$root/../$name.probe-sleep" ]; then /bin/sleep 5; fi
+    exit "$(/bin/cat "$root/../$name.probe-exit" 2>/dev/null || echo 0)" ;;
   *) exit 99 ;;
 esac
 "#,
@@ -1718,4 +1730,280 @@ fn foreground_tty_run_rm_removes_the_container_after_a_detached_exit() {
         thread::sleep(Duration::from_millis(20));
     }
     assert!(!bundle.exists(), "container was not removed after exiting");
+}
+
+fn eventually(what: &str, mut check: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !check() {
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn runs(f: &Fixture, name: &str) -> usize {
+    f.trace().matches(&format!("run {name}\n")).count()
+}
+
+fn inspect(f: &Fixture, name: &str) -> serde_json::Value {
+    serde_json::from_str(&f.ok(&["inspect", name])).unwrap()
+}
+
+#[test]
+fn on_failure_restarts_until_the_retry_limit_and_a_manual_start_resets_it() {
+    let f = Fixture::new();
+    f.ok(&[
+        "create",
+        "--name",
+        "exits",
+        "--restart",
+        "on-failure:2",
+        "fixture",
+    ]);
+    f.ok(&["start", "exits"]);
+    eventually("two restarts", || runs(&f, "exits") == 3);
+    thread::sleep(Duration::from_millis(800));
+    assert_eq!(runs(&f, "exits"), 3, "{}", f.trace());
+    let state = inspect(&f, "exits");
+    assert_eq!(state["container"]["restart_policy"], "on-failure:2");
+    assert_eq!(state["restart_count"], 2);
+    assert_eq!(f.ok(&["wait", "exits"]), "37\n");
+
+    f.ok(&["start", "exits"]);
+    eventually("a fresh retry budget", || runs(&f, "exits") == 6);
+    thread::sleep(Duration::from_millis(800));
+    assert_eq!(runs(&f, "exits"), 6, "{}", f.trace());
+    assert_eq!(inspect(&f, "exits")["restart_count"], 2);
+}
+
+#[test]
+fn always_restarts_until_a_manual_stop() {
+    let f = Fixture::new();
+    f.ok(&[
+        "create",
+        "--name",
+        "exits",
+        "--restart",
+        "always",
+        "fixture",
+    ]);
+    f.ok(&["start", "exits"]);
+    eventually("repeated restarts", || runs(&f, "exits") >= 3);
+    f.ok(&["stop", "exits"]);
+    thread::sleep(Duration::from_millis(600));
+    let settled = runs(&f, "exits");
+    thread::sleep(Duration::from_millis(1500));
+    assert_eq!(runs(&f, "exits"), settled, "{}", f.trace());
+    assert!(inspect(&f, "exits")["restart_count"].as_u64().unwrap() >= 2);
+}
+
+#[test]
+fn containers_without_a_restart_policy_run_once() {
+    let f = Fixture::new();
+    f.ok(&["create", "--name", "exits", "fixture"]);
+    f.ok(&["start", "exits"]);
+    assert_eq!(f.ok(&["wait", "exits"]), "37\n");
+    thread::sleep(Duration::from_millis(500));
+    assert_eq!(runs(&f, "exits"), 1);
+    let state = inspect(&f, "exits");
+    assert_eq!(state["restart_count"], 0);
+    assert!(state["container"]["restart_policy"].is_null());
+}
+
+#[test]
+fn restart_policies_are_validated_before_a_container_is_created() {
+    let f = Fixture::new();
+    for (policy, message) in [
+        ("sometimes", "invalid restart policy"),
+        ("on-failure:x", "invalid restart policy"),
+        ("on-failure:-1", "invalid restart policy"),
+        (
+            "always:3",
+            "maximum retry count cannot be used with the restart policy 'always'",
+        ),
+    ] {
+        let output = f.run(&["create", "--name", "bad", "--restart", policy, "fixture"]);
+        assert!(!output.status.success(), "{policy} was accepted");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(message), "{policy}: {stderr}");
+    }
+    let output = f.run(&[
+        "run",
+        "--rm",
+        "--restart",
+        "always",
+        "--name",
+        "bad",
+        "fixture",
+    ]);
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("conflicting options: --restart and --rm")
+    );
+    assert!(!f.home().join("containers/bad").exists());
+}
+
+#[test]
+fn health_checks_probe_the_workload_and_report_status() {
+    let f = Fixture::new();
+    f.ok(&[
+        "run",
+        "-d",
+        "--name",
+        "attached",
+        "--health-cmd",
+        "probe --quick",
+        "--health-interval",
+        "100ms",
+        "--health-retries",
+        "2",
+        "fixture",
+    ]);
+    let healthy = || inspect(&f, "attached")["health"]["status"] == "healthy";
+    eventually("a healthy status", healthy);
+    assert!(
+        f.ok(&["ps"]).contains("running (healthy)"),
+        "{}",
+        f.ok(&["ps"])
+    );
+    let probe: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(f.home().join("runtime/attached/probe.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        probe["args"],
+        serde_json::json!(["/bin/sh", "-c", "probe --quick"])
+    );
+    assert_eq!(probe["terminal"], false);
+    let state = inspect(&f, "attached");
+    let last = state["health"]["log"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()
+        .clone();
+    assert_eq!(last["exit_code"], 0);
+    assert_eq!(last["output"], "probe-output\n");
+    assert_eq!(
+        state["container"]["healthcheck"]["Test"],
+        serde_json::json!(["CMD-SHELL", "probe --quick"])
+    );
+
+    fs::write(f.home().join("attached.probe-exit"), "1").unwrap();
+    eventually("an unhealthy status", || {
+        inspect(&f, "attached")["health"]["status"] == "unhealthy"
+    });
+    let state = inspect(&f, "attached");
+    assert!(state["health"]["failing_streak"].as_u64().unwrap() >= 2);
+    assert!(state["health"]["log"].as_array().unwrap().len() <= 5);
+    assert!(f.ok(&["ps"]).contains("running (unhealthy)"));
+
+    fs::remove_file(f.home().join("attached.probe-exit")).unwrap();
+    eventually("recovery", healthy);
+    f.ok(&["stop", "attached"]);
+    assert!(f.ok(&["ps", "-a"]).contains("stopped"));
+}
+
+#[test]
+fn health_checks_time_out_and_honor_the_start_period() {
+    let f = Fixture::new();
+    f.ok(&[
+        "create",
+        "--name",
+        "attached",
+        "--health-cmd",
+        "probe",
+        "--health-interval",
+        "100ms",
+        "--health-timeout",
+        "200ms",
+        "--health-retries",
+        "1",
+        "--health-start-period",
+        "1s",
+        "fixture",
+    ]);
+    fs::write(f.home().join("attached.probe-exit"), "1").unwrap();
+    f.ok(&["start", "attached"]);
+    // Failures inside the start period do not count against the container.
+    thread::sleep(Duration::from_millis(600));
+    assert_eq!(inspect(&f, "attached")["health"]["status"], "starting");
+    eventually("an unhealthy status after the start period", || {
+        inspect(&f, "attached")["health"]["status"] == "unhealthy"
+    });
+    fs::remove_file(f.home().join("attached.probe-exit")).unwrap();
+    fs::write(f.home().join("attached.probe-sleep"), "").unwrap();
+    eventually("a timed-out probe", || {
+        inspect(&f, "attached")["health"]["log"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| {
+                entry["exit_code"] == -1
+                    && entry["output"]
+                        .as_str()
+                        .unwrap()
+                        .contains("exceeded timeout")
+            })
+    });
+    f.ok(&["stop", "attached"]);
+}
+
+#[test]
+fn image_health_checks_merge_with_overrides_and_can_be_disabled() {
+    let f = Fixture::new();
+    let context = f.root.path().join("health");
+    fs::create_dir(&context).unwrap();
+    fs::write(
+        context.join("Dockerfile"),
+        "FROM fixture\nHEALTHCHECK --interval=100ms --retries=4 CMD [\"probe\", \"image\"]\n",
+    )
+    .unwrap();
+    f.ok(&["build", "-t", "checked", context.to_str().unwrap()]);
+    f.ok(&["run", "-d", "--name", "attached", "checked"]);
+    eventually("an image probe", || {
+        inspect(&f, "attached")["health"]["status"] == "healthy"
+    });
+    let probe: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(f.home().join("runtime/attached/probe.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(probe["args"], serde_json::json!(["probe", "image"]));
+    f.ok(&["stop", "attached"]);
+
+    f.ok(&[
+        "create",
+        "--name",
+        "tuned",
+        "--health-retries",
+        "7",
+        "checked",
+    ]);
+    let check = &inspect(&f, "tuned")["container"]["healthcheck"];
+    assert_eq!(check["Test"], serde_json::json!(["CMD", "probe", "image"]));
+    assert_eq!(check["Retries"], 7);
+    assert_eq!(check["Interval"], 100_000_000);
+
+    f.ok(&["create", "--name", "quiet", "--no-healthcheck", "checked"]);
+    let state = inspect(&f, "quiet");
+    assert_eq!(
+        state["container"]["healthcheck"]["Test"],
+        serde_json::json!(["NONE"])
+    );
+    assert!(state["health"].is_null());
+
+    for (args, message) in [
+        (vec!["--health-interval", "5x"], "invalid health interval"),
+        (
+            vec!["--no-healthcheck", "--health-cmd", "true"],
+            "--no-healthcheck conflicts with health options",
+        ),
+        (vec!["--health-retries", "-1"], "--health-retries"),
+    ] {
+        let mut command = vec!["create", "--name", "bad"];
+        command.extend(args);
+        command.push("checked");
+        let output = f.run(&command);
+        assert!(!output.status.success(), "{command:?} was accepted");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(message), "{command:?}: {stderr}");
+    }
 }

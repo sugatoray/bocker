@@ -93,6 +93,45 @@ fn compose_config_preserves_service_options_and_rejects_cycles() {
 }
 
 #[test]
+fn compose_keeps_restart_policies_and_health_checks_and_validates_them() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    let file = root.path().join("compose.yaml");
+    let config = |text: &str| {
+        fs::write(&file, text).unwrap();
+        cli(&home, &["compose", "-f", file.to_str().unwrap(), "config"])
+    };
+    let result = output(config(
+        "services:\n  web:\n    image: example\n    restart: on-failure:3\n    healthcheck:\n      test: [CMD, probe, --quick]\n      interval: 5s\n      timeout: 2s\n      retries: 4\n      start_period: 1m\n",
+    ));
+    for expected in ["on-failure:3", "probe", "interval: 5s", "start_period: 1m"] {
+        assert!(result.contains(expected), "{expected}: {result}");
+    }
+    output(config(
+        "services:\n  web: { image: example, healthcheck: { disable: true } }\n",
+    ));
+    for (text, message) in [
+        (
+            "services:\n  web: { image: example, restart: sometimes }\n",
+            "invalid restart policy",
+        ),
+        (
+            "services:\n  web: { image: example, healthcheck: { test: probe, interval: soon } }\n",
+            "invalid health interval",
+        ),
+        (
+            "services:\n  web: { image: example, healthcheck: { test: [RUN, probe] } }\n",
+            "healthcheck test must start with CMD, CMD-SHELL or NONE",
+        ),
+    ] {
+        let error = config(text);
+        assert!(!error.status.success(), "{text}");
+        let stderr = String::from_utf8_lossy(&error.stderr);
+        assert!(stderr.contains(message), "{text}: {stderr}");
+    }
+}
+
+#[test]
 fn invalid_publish_mapping_fails_before_image_lookup() {
     let root = tempfile::tempdir().unwrap();
     let home = root.path().join("store");

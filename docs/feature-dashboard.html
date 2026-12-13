@@ -150,7 +150,7 @@ footer a{color:var(--blue)}
 </section>
 <aside>
 <section class="panel box next" id="next"><div class="kicker">Up next</div>
-<h3>Users, health checks and runtime controls</h3><p>Expand container configuration with users and groups, health checks, restart policies, resource limits and runtime security flags.</p>
+<h3>Resource limits and security flags</h3><p>Add memory, CPU and process limits, capabilities, read-only root filesystems and other runtime security flags.</p>
 <button class="link" id="see">View container gaps →</button></section>
 <section class="panel box"><div class="row"><h3 id="areaHeading">Checklist by area</h3><button class="link" id="allAreas">All areas</button></div><div id="areas"></div></section>
 <section class="panel box"><h3>Runtime support</h3><p class="muted" style="margin:8px 0">Linux x86-64 · Node.js 22+<br>Rootless OCI runtime included</p><code>@sugatoray-ai/bocker</code></section>
@@ -441,9 +441,21 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Configuration",
-      "title": "Users, health checks and runtime controls",
+      "title": "Health checks and restart policies",
+      "done": true,
+      "detail": "Add health checks and restart policies to containers, Dockerfile builds and Compose services."
+    },
+    {
+      "area": "Configuration",
+      "title": "Resource limits and security flags",
       "done": false,
-      "detail": "Expand container configuration to support users/groups, health checks, restart policies, resource limits, and compatible runtime/security flags."
+      "detail": "Add resource limits and compatible runtime and security flags."
+    },
+    {
+      "area": "Configuration",
+      "title": "Users and groups",
+      "done": false,
+      "detail": "Add container users and supplementary groups beyond the single-user mapping."
     },
     {
       "area": "Networking & storage",
@@ -531,6 +543,8 @@ footer a{color:var(--blue)}
       "`create` and `run` merge image labels with repeated `--label-file` settings and explicit `-l` or `--label` values, in that order. Inspect and commit retain the result.",
       "`start` starts existing containers, with optional foreground attachment. `stop` allows a configurable grace period before sending SIGKILL. `rm` removes stopped or never-started containers.",
       "`restart` starts or restarts existing containers in place. It accepts multiple names, a configurable stop signal, and a timeout with `-1` for an indefinite wait.",
+      "`create` and `run` accept `--restart no|on-failure[:MAX]|always|unless-stopped`. The detached monitor restarts the workload after it exits, waiting 100 ms and doubling the delay after each quick exit up to one minute. `on-failure` restarts only after a nonzero exit, up to `MAX` times when given. A `stop`, `kill` with SIGKILL or the stop signal, or `rm -f` leaves the container stopped, and a manual `start` or `restart` resets the count. `inspect` reports `restart_count`. `run --rm` cannot be combined with a restart policy.",
+      "`create` and `run` accept `--health-cmd`, `--health-interval`, `--health-timeout`, `--health-retries`, `--health-start-period` and `--no-healthcheck`, overriding the image `HEALTHCHECK` one setting at a time. The detached monitor runs each check inside the container. `ps` shows `(health: starting)`, `(healthy)` or `(unhealthy)`, and `inspect` reports the status, failing streak and the last five results with up to 4 KiB of output each. Failures during the start period do not count, and a check that outlives its timeout records exit code -1.",
       "`create` and `run` inherit the image stop signal. `--stop-signal` and `--stop-timeout` set per-container defaults. `stop` and `restart` accept one-time overrides. Commit preserves the effective signal.",
       "`stats` and `container stats` stream CPU, memory, network, block I/O and thread counts. Use `--no-stream` for one sample, `-a` to include inactive containers, `--no-trunc` for full IDs and `--format` for JSON or templates.",
       "`attach` and `container attach` follow new output from a detached execution, writing the workload's stdout and stderr to the client's matching streams. TTY workloads use one stream, as in Docker. On a TTY, the workload terminal takes the client window size on connect and after each resize. `run -di` keeps stdin open between clients. Use `--no-stdin` for output only. The client forwards the signals it receives to the workload, except CHLD, PIPE, URG, WINCH and fault signals; use `--sig-proxy=false` to disable forwarding.",
@@ -556,12 +570,12 @@ footer a{color:var(--blue)}
     ],
     "Builds": [
       "`build` builds and tags an image from a local Dockerfile and build context. Bocker pulls missing base images and supports named stages, `COPY --from`, basic `.dockerignore` patterns, and shell and JSON forms where applicable.",
-      "Supported instructions are `FROM`, `RUN`, `COPY`, `WORKDIR`, `ENV`, `CMD`, `ENTRYPOINT`, `SHELL`, `USER`, `EXPOSE`, `STOPSIGNAL`, and `LABEL`. Build steps use isolated networking by default and can explicitly use the host network.",
+      "Supported instructions are `FROM`, `RUN`, `COPY`, `WORKDIR`, `ENV`, `CMD`, `ENTRYPOINT`, `SHELL`, `USER`, `EXPOSE`, `STOPSIGNAL`, `HEALTHCHECK`, and `LABEL`. Build steps use isolated networking by default and can explicitly use the host network.",
       "Build output records Dockerfile steps in OCI history and associates the filesystem size with the single stored snapshot."
     ],
     "Compose": [
       "`compose config`, `build`, `pull`, `up -d`, `ps`, `logs`, and `down` manage projects within the supported Compose subset. Choose a Compose file with `-f` and a project name with `-p`.",
-      "Services support images or local builds, commands, entrypoints, working directories, environment, startup dependencies, directory binds, local named volumes, and TCP ports. Detached startup can select services, build images, or recreate containers.",
+      "Services support images or local builds, commands, entrypoints, working directories, environment, startup dependencies, directory binds, local named volumes, TCP ports, `restart` policies, and `healthcheck` settings. Detached startup can select services, build images, or recreate containers.",
       "`compose down` preserves named volume data by default. `compose down --volumes` removes that data."
     ]
   },
@@ -572,7 +586,8 @@ footer a{color:var(--blue)}
     "`pull --platform` selects one platform per tag. `create` and `run --platform` work only for platforms the host runs, and search results from a registry catalog have no descriptions or stars.",
     "`manifest push` publishes lists only when every entry is in the list's own repository, because Bocker does not mount blobs across repositories. `manifest inspect` has no `--verbose` output.",
     "OCI archive loading selects one platform. Keeping and re-exporting a whole multi-platform index under one reference remains open.",
-    "Imported health checks and volumes are stored as metadata. Automatic health checks and image-declared mounts remain open.",
+    "Image-declared volumes are stored as metadata. Image-declared mounts remain open.",
+    "Restart policies and health checks run in the detached monitor. Foreground runs without a TTY are neither restarted nor checked, nothing restarts containers after a reboot, `unless-stopped` behaves like `always`, and Compose `service_healthy` dependencies are unsupported.",
     "Signal forwarding covers the standard signals. Real-time signals are not forwarded, and the npm launcher's fallback for Node releases without execve forwards only TERM to `run` and `start`.",
     "Stats estimates usage without a dedicated cgroup and reports zero for shared or unreadable network namespaces.",
     "Container copy uses the stored root filesystem. Live mounts and extended archive metadata need additional support.",

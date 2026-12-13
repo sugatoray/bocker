@@ -241,6 +241,7 @@ impl Store {
         let bundle = self.bundle(name)?;
         let execution = execution_path(&bundle, id)?;
         ensure!(execution.is_dir(), "missing container execution record");
+        let began = Instant::now();
         let mut runtime = self
             .execution_command(name, &bundle, &execution)?
             .stdout(Stdio::piped())
@@ -265,7 +266,19 @@ impl Store {
             });
         }
         drop(done);
-        let status = runtime.wait()?;
+        let (stop_health, health_stopped) = std::sync::mpsc::channel();
+        let health = {
+            let (store, name, bundle) = (self.clone(), name.to_owned(), bundle.clone());
+            thread::spawn(move || {
+                if let Err(error) = store.watch_health(&name, &bundle, &health_stopped) {
+                    eprintln!("bocker: health check: {error:#}");
+                }
+            })
+        };
+        let status = runtime.wait();
+        drop(stop_health);
+        let _ = health.join();
+        let status = status?;
         // Record output before the exit code so readers that stop at exit see
         // all of it. A background process can keep a pipe open, so bound the
         // wait instead of blocking the exit status on it.
@@ -280,6 +293,8 @@ impl Store {
         write_atomic(&execution.join("exit-code"), &code.to_string())?;
         if let Some(id) = read_text(&bundle.join(REMOVE_ON_EXIT))? {
             self.remove_exited(id.trim())?;
+        } else if bundle.is_dir() {
+            self.restart_after_exit(name, &bundle, id, code, began.elapsed())?;
         }
         Ok(code)
     }

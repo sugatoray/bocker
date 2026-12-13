@@ -30,6 +30,8 @@ pub use processes::Top;
 pub use stats::Stats;
 mod prune;
 pub use prune::Prune;
+mod supervision;
+pub use supervision::{HealthOptions, RestartPolicy};
 
 #[derive(Args, Default)]
 pub struct Create {
@@ -76,6 +78,11 @@ pub struct Create {
     /// Use this image platform (`OS/ARCH[/VARIANT]`), pulling it if needed
     #[arg(long)]
     pub platform: Option<String>,
+    /// Restart policy: no, on-failure[:MAX], always or unless-stopped
+    #[arg(long, value_name = "POLICY")]
+    pub restart: Option<String>,
+    #[command(flatten)]
+    pub health: HealthOptions,
     #[arg(skip)]
     pub project: Option<String>,
     pub image: String,
@@ -107,6 +114,10 @@ pub struct Container {
     pub entrypoint_override: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restart_policy: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub healthcheck: Option<Value>,
 }
 
 pub struct Workspace {
@@ -129,7 +140,15 @@ impl Create {
         if let Some(name) = &self.name {
             validate_name(name)?;
         }
-        Ok(())
+        supervision::RestartPolicy::canonical(self.restart.as_deref())?;
+        self.health.validate()
+    }
+
+    /// True when the container restarts itself after it exits.
+    pub fn restarts(&self) -> bool {
+        self.restart
+            .as_deref()
+            .is_some_and(|policy| !matches!(policy, "" | "no"))
     }
 }
 
@@ -499,6 +518,8 @@ impl Store {
             labels: labels(&image.config["config"], options)?,
             entrypoint_override: options.entrypoint.clone(),
             project: options.project.clone(),
+            restart_policy: supervision::RestartPolicy::canonical(options.restart.as_deref())?,
+            healthcheck: options.health.healthcheck(&image.config["config"])?,
         };
         write_json(&temp.path().join("config.json"), &spec)?;
         write_json(&temp.path().join("container.json"), &record)?;
@@ -543,9 +564,12 @@ impl Store {
         let name = container.key.as_str();
         let bundle = self.bundle(name)?;
         let config: Value = read_json(&bundle.join("config.json"))?;
-        Ok(
-            json!({"container": container, "state": self.state(name)?, "config": config, "ports": ports::bindings(&bundle)?}),
-        )
+        Ok(json!({
+            "container": container, "state": self.state(name)?, "config": config,
+            "ports": ports::bindings(&bundle)?,
+            "restart_count": supervision::restart_count(&bundle)?,
+            "health": supervision::health(&bundle)?,
+        }))
     }
 
     pub fn published_ports(&self, name: &str) -> Result<Vec<ports::Binding>> {
@@ -571,8 +595,13 @@ impl Store {
             let state = self.state(&container.key)?;
             let status = state["status"].as_str().context("missing runtime status")?;
             if all || matches!(status, "running" | "paused") {
+                let health = if status == "running" {
+                    supervision::health_suffix(&self.bundle(&container.key)?)?
+                } else {
+                    String::new()
+                };
                 println!(
-                    "{}\t{}\t{}\t{status}",
+                    "{}\t{}\t{}\t{status}{health}",
                     &container.id[..12],
                     container.name,
                     container.image
@@ -611,6 +640,7 @@ impl Store {
         let lock = open_operation_lock(&bundle)?;
         FileExt::try_lock_exclusive(&lock)
             .context("another operation is in progress for this container")?;
+        supervision::reset(&bundle)?;
         self.start_locked(name, &bundle, detach, interactive, client)
     }
 
@@ -741,6 +771,7 @@ impl Store {
             (held.dev(), held.ino()) == (current.dev(), current.ino()),
             "container {name} was replaced during restart"
         );
+        supervision::reset(&bundle)?;
         ensure!(
             self.start_locked(name, &bundle, true, false, None)?
                 .status()
@@ -751,10 +782,9 @@ impl Store {
     }
 
     fn stop_with_signal(&self, name: &str, signal: &str, grace: Option<Duration>) -> Result<()> {
-        ensure!(
-            self.bundle(name)?.is_dir(),
-            "container {name} does not exist"
-        );
+        let bundle = self.bundle(name)?;
+        ensure!(bundle.is_dir(), "container {name} does not exist");
+        supervision::mark_stopped(&bundle)?;
         match self.state(name)?["status"].as_str() {
             Some("paused") => self.freeze(name, false)?,
             Some("running") => (),
@@ -784,17 +814,21 @@ impl Store {
     }
 
     pub fn kill(&self, name: &str, signal: &str) -> Result<()> {
-        let name = self.resolve_container(name)?.key;
-        let name = name.as_str();
-        ensure!(
-            self.bundle(name)?.is_dir(),
-            "container {name} does not exist"
-        );
+        let record = self.resolve_container(name)?;
+        let name = record.key.as_str();
+        let bundle = self.bundle(name)?;
+        ensure!(bundle.is_dir(), "container {name} does not exist");
         let state = self.state(name)?;
         ensure!(
             matches!(state["status"].as_str(), Some("running" | "paused")),
             "container {name} is not running"
         );
+        // Like Docker, a kill with the stop signal or SIGKILL is a manual stop.
+        let stop_signal =
+            crate::image_config::normalize_signal(record.stop_signal.as_deref().unwrap_or("TERM"))?;
+        if matches!(signal, "KILL" | "9") || signal == stop_signal {
+            supervision::mark_stopped(&bundle)?;
+        }
         self.signal(name, signal)?;
         if matches!(signal, "KILL" | "9") {
             ensure!(
@@ -902,6 +936,7 @@ impl Store {
                 Some("running" | "paused")
             )
         {
+            supervision::mark_stopped(&self.bundle(key)?)?;
             self.signal(key, "KILL")?;
             ensure!(
                 self.wait_stopped(key, Some(Duration::from_secs(3)))?,
