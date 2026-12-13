@@ -2,56 +2,31 @@
 
 ## Current state
 
-All three container-configuration slices the user requested are done. Each slice was built test-first and ended with a scrolls update and a commit.
+Volumes and mount options are done (`47fff06`), built test-first. Code lives in `src/packages/bocker/src/volumes.rs` (store and `volume` CLI) and `src/packages/bocker/src/containers/mounts.rs` (flag parsing, copy-up, mount points).
 
-1. Health checks and restart policies (`d382133`): `containers/supervision.rs`, run by the detached monitor.
-2. Resource limits, security flags and `update` (`9e13c73`): `containers/runtime_options.rs`.
-3. Users and groups (this commit): `containers/users.rs`.
+- Store layout: `<store>/volumes/<name>/volume.json` plus `_data/`. Directories without `volume.json`, such as the old Compose `volumes/<project>/`, are not volumes; `ls` skips them and `create` refuses their names.
+- `create_record` parses every mount (`mounts::plan`) before creating anything, runs `make_spec`, then `attach_mounts`. If attaching fails, volumes it created are removed. `make_spec` no longer handles `-v`, so builder `RUN` steps are unaffected.
+- Container records carry `mounts` (`Type`, `Name`, `Source`, `Destination`, `RW`). In-use checks, `rm -v` and `run --rm` cleanup read them. Anonymous volumes carry the `com.docker.volume.anonymous` label.
+- Compose `project_volume` creates `<project>_<volume>` with Compose labels and moves legacy data in. `down --volumes` removes project-labelled volumes no container uses.
+- `bocker build` now accepts `VOLUME`, through the parser it shares with `--change`.
+- Mount sources are bound with plain `bind` options, as before, not `rbind`.
 
-Slice 3 details:
-
-- `create` and `run` accept `-u`/`--user USER[:GROUP]` and `--group-add`. `exec` accepts `-u`/`--user`.
-- `users::resolve` reads `/etc/passwd` and `/etc/group` from the container root filesystem and never follows symlinks. A unit test pins this.
-  - A user named without a group gets its supplementary groups from the group file. An explicit group replaces them, as in runc.
-  - `--group-add` values are appended, sorted and deduplicated, with the primary GID removed.
-  - `HOME` comes from the passwd entry: `/root` for an unknown UID 0, and `/` for other unknown numeric UIDs. It is passed as the default to `environment()`, so image `Env` and `-e` still win.
-- The image `USER` applies when `--user` is absent. `make_spec` no longer rejects non-root image users.
-- `users::mappings` keeps the single mapping (container root is the caller) unless the container needs a non-zero UID or GID.
-  - For a non-zero ID it appends the caller's ranges from `/etc/subuid` and `/etc/subgid`, matched by name or UID and overridable with `BOCKER_SUBUID_FILE` and `BOCKER_SUBGID_FILE`. Container IDs start at 1.
-  - It also requires `newuidmap` and `newgidmap` on `PATH`.
-  - Errors name the missing range and suggest the `usermod` command.
-- `exec --user` resolves against the stored root filesystem and must fit the existing mappings (`users::ensure_mapped`).
-- Compose services accept `user` and `group_add`.
-- Builder `RUN` steps under a non-root `USER` now go through the same resolution.
-
-Decision for the user to revisit, from slice 2: containers still start with no capabilities and no-new-privileges, which is stricter than Docker. Images that switch users at runtime, such as `gosu` entrypoints, need `--cap-add SETUID --cap-add SETGID`.
+Decision still open from the limits slice: containers start with no capabilities and no-new-privileges, which is stricter than Docker.
 
 ## Verification
 
-- Red/Green: four features tests failed first (name resolution and mappings, image user and overrides, error paths, Compose), plus one lifecycle test for `exec -u`. All pass now, along with the symlink unit test.
-- Full suite under umask 022 as a non-root user: 30 of 31 standalone, 10 container_files, 25 features, 62 lifecycle, 12 local_registry, 3 oci_archive, 10 registry_push and 6 unit tests. The rust-version test passes as root. Clippy shows only the three earlier warnings.
-- Not verified with the bundled runtime: the Cloud host blocks namespace mounts, and nothing here proves that youki applies multi-range mappings through `newuidmap`. On a Linux guest with a subordinate range, check:
-  - `bocker run --rm -u 1000:1000 --group-add 44 alpine id`;
-  - `bocker run --rm -m 64m alpine cat /sys/fs/cgroup/memory.max`;
-  - `bocker run -d --restart on-failure:2 alpine false`, then `bocker inspect` for the restart count;
-  - a `--health-cmd true` container turning `(healthy)` in `ps`.
+- Red/Green: three features tests (volume CLI, volume mounts, `--mount`/`--tmpfs`/file binds) and two lifecycle tests (Compose volumes with legacy migration, `run --rm` cleanup) failed first and pass now.
+- Full suite under umask 022 as a non-root user: 30 of 31 standalone (the rust-version test passes as root), 10 container_files, 28 features, 64 lifecycle, 12 local_registry, 3 oci_archive, 10 registry_push and 6 unit tests. Clippy shows only the three earlier warnings.
+- Not verified with the bundled runtime, because the Cloud host blocks namespace mounts. On a Linux guest, check:
+  - `bocker run --rm -v data:/data alpine sh -c 'echo hi > /data/x'`, then `bocker run --rm -v data:/data alpine cat /data/x`;
+  - a file bind over an existing image file, such as `-v ./hosts:/etc/hosts:ro`;
+  - `--tmpfs /run:size=1m` and `mount | grep /run` inside the container;
+  - the earlier checks: `-u 1000 --group-add 44`, `-m 64m`, `--restart on-failure:2` and `--health-cmd true`.
 
 ## Open work
 
-New ticket: image files stay owned by the caller, so other container users see them as root-owned. Fixing this needs a chown inside the user namespace, or idmapped mounts.
-
-Other gaps (GAP_ANALYSIS):
-
-- supervision covers detached runs only, has no reboot persistence, and Compose has no `service_healthy`;
-- seccomp profile files, AppArmor and SELinux, devices, sysctls and `--init` are missing.
-
-The dashboard now points at volumes and mount options.
-
-PR #110 now holds 11 commits across many features. Strongly consider the manual Linux checks above and merging it before starting the next item in a fresh PR.
-
-Registry follow-ups:
-
-- cross-repository manifest lists;
-- whole indexes under one local reference;
-- `manifest inspect --verbose`;
-- identity tokens and storing logins through helpers.
+- New gaps: only the `local` driver, no `-o` options, `volume update`, bind propagation, SELinux relabeling or `--volumes-from`.
+- Container copy, export, diff and commit still read the stored root filesystem and ignore live volume contents.
+- The dashboard now points at named networks, service discovery and UDP (next PLAN item).
+- PR #110 holds 13 commits. Run the manual Linux checks and merge it before starting the next item in a fresh PR.
+- Registry follow-ups: cross-repository manifest lists, whole indexes under one local reference, `manifest inspect --verbose`, identity tokens and storing logins through helpers.

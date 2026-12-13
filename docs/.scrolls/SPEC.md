@@ -115,6 +115,12 @@ Health checks come from the image `HEALTHCHECK` (now also accepted by `bocker bu
 
 `create` and `run` accept `-u`/`--user USER[:GROUP]` and `--group-add`, and `exec` accepts `--user`. Names and numeric IDs resolve through the image's `/etc/passwd` and `/etc/group`, read without following symlinks, with Docker's rules for supplementary groups and `HOME`. The image `USER` applies by default. Container root stays the invoking user. Other IDs map through the user's `/etc/subuid` and `/etc/subgid` ranges (overridable with `BOCKER_SUBUID_FILE` and `BOCKER_SUBGID_FILE`), and need `newuidmap` and `newgidmap`. Clear errors cover unknown users and groups, missing ranges and missing tools. `exec --user` must fit the container's mapping. Compose services accept `user` and `group_add`. Code: `src/packages/bocker/src/containers/users.rs`.
 
+## Volumes and mount options
+
+`volume create`, `ls`, `inspect`, `rm` and `prune` manage local volumes that outlive containers. Volumes accept labels. `ls` filters by `dangling`, `name`, `label` and `driver` and prints a table, JSON or a Go template. `rm` refuses a volume a container uses. `prune` removes unused anonymous volumes, or all unused volumes with `-a`. Only the `local` driver exists, and driver options are refused.
+
+`create` and `run` mount named volumes (created on first use), anonymous volumes and file or directory binds with `-v`, and bind, volume or tmpfs mounts with `--mount` and `--tmpfs`. An empty volume first receives the image's files at its mount point unless `nocopy` is set. Image `VOLUME` paths, now also accepted by `bocker build`, get anonymous volumes. `inspect` lists the mounts. `rm -v` and `run --rm` remove a container's anonymous volumes. Compose named volumes are `<project>_<volume>` volumes labelled with their project, and data from the earlier Compose layout moves into them on the next `up`. Code: `src/packages/bocker/src/volumes.rs` and `src/packages/bocker/src/containers/mounts.rs`.
+
 <!--
 ## <Feature name>
 What it does, from a user's perspective. A pointer to where it lives in the code

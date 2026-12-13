@@ -19,6 +19,8 @@ Specific bugs that have bitten this project before — avoid repeating them.
 - An automatic restart and a user `stop` can race: the monitor may decide to restart just before the stop lands, then launch a run nobody stops. The stop writes `stopped-by-user` and then briefly takes `restart.lock`, and the monitor checks the marker while holding the same lock, so the stop either prevents the launch or sees and stops the new run. Do not reuse the operation lock for this: an attached start holds it for the whole run.
 - clap panics at startup ("Argument group name must be unique") when a subcommand variant flattens a struct of the same name, as `Action::Create(Create)` did once `Create` gained flags of its own. The variant is now `CreateContainer` with `#[command(name = "create")]`. Flags flattened into `Create` also reach `run` and `workspace`, so check for clashes: `workspace --read-only` already means a read-only workspace mount, so the root-filesystem `--read-only` is declared on `create` and `run` only.
 - Never follow symlinks when reading account files from an image root filesystem: `/etc/passwd` or `/etc` can be links to host paths. `users::read_image_file` checks each directory with `symlink_metadata` and opens the file with `O_NOFOLLOW`, and a unit test pins this.
+- Foreground `run --rm` has two removal paths: the monitor's `remove_exited` for TTY and detach runs, and `main.rs` after `start_attached` returns for plain runs. A cleanup change must cover both; the first anonymous-volume fix missed the second.
+- `bocker build` and `import --change` keep separate Dockerfile instruction tables. `VOLUME` worked for `--change` but failed in builds until both called `image_config::add_volumes`. Share the parser whenever an instruction is added.
 
 ## Ditches — bad patterns or decisions to avoid
 Bad patterns or decisions to never take, and why they were rejected.
@@ -29,6 +31,7 @@ Bad patterns or decisions to never take, and why they were rejected.
 Best practices worth reusing.
 
 - Always use Red/Green TDD while developing or fixing code.
+- The store lock is an `flock` on a new file descriptor each time, so taking it again while it is held blocks the same process. Functions called inside `create_record`, such as `ensure_volume` and `attach_mounts`, assume the caller holds the lock; only CLI entry points take it.
 - Validate real container execution on a Linux host or VM that permits the required namespace mounts. The Cloud host can block those mounts even when image and CLI tests pass.
 - Keep original image config bytes when ingesting images. The image ID hashes the bytes, and serializing equivalent JSON can change that ID on a save/load round trip.
 - Hold the store lock during batch image removal and save the new index before reclaiming unreferenced config and layer files. A failed reference still allows the other requested removals to proceed.
