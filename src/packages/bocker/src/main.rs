@@ -3,6 +3,7 @@ mod builder;
 mod compose;
 mod container_files;
 mod containers;
+mod docker_config;
 mod history_format;
 mod image;
 mod image_config;

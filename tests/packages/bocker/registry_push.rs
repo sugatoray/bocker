@@ -24,10 +24,33 @@ const BASIC: &str = "Basic YnVpbGRlcjpmaXh0dXJlLXBhc3N3b3Jk";
 const BEARER: &str = "Bearer fixture-token";
 const REPO: &str = "/v2/team/demo";
 
+/// The Docker client configuration directory a test can create for `home`.
+/// Tests never read the developer's own Docker configuration.
+fn docker_config(home: &Path) -> std::path::PathBuf {
+    sibling(home, "docker")
+}
+
+/// A directory searched first for `docker-credential-*` helpers.
+fn helper_bin(home: &Path) -> std::path::PathBuf {
+    sibling(home, "bin")
+}
+
+fn sibling(home: &Path, suffix: &str) -> std::path::PathBuf {
+    let name = home.file_name().unwrap().to_string_lossy();
+    home.with_file_name(format!("{name}-{suffix}"))
+}
+
 fn cli(home: &Path, args: &[&str], input: Option<&[u8]>) -> Output {
     let mut process = Command::new(env!("CARGO_BIN_EXE_bocker"));
+    let path = format!(
+        "{}:{}",
+        helper_bin(home).display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
     process
         .env("BOCKER_HOME", home)
+        .env("DOCKER_CONFIG", docker_config(home))
+        .env("PATH", path)
         .args(args)
         .stdin(if input.is_some() {
             Stdio::piped()
@@ -477,4 +500,151 @@ fn invalid_credentials_and_external_upload_locations_leave_no_unintended_state()
         io::ErrorKind::WouldBlock
     );
     assert_eq!(registry.state.lock().unwrap().published, 0);
+}
+
+fn write_docker_config(home: &Path, config: Value) {
+    fs::create_dir_all(docker_config(home)).unwrap();
+    fs::write(
+        docker_config(home).join("config.json"),
+        serde_json::to_vec(&config).unwrap(),
+    )
+    .unwrap();
+}
+
+/// Installs `docker-credential-<name>` with a shell `body`. The helper's
+/// arguments and stdin are appended to `<bin>/<name>.log`.
+fn write_helper(home: &Path, name: &str, body: &str) {
+    let bin = helper_bin(home);
+    fs::create_dir_all(&bin).unwrap();
+    let path = bin.join(format!("docker-credential-{name}"));
+    let log = bin.join(format!("{name}.log"));
+    fs::write(
+        &path,
+        format!(
+            "#!/bin/sh\nserver=$(cat)\nprintf '%s %s\\n' \"$1\" \"$server\" >> '{}'\n{body}\n",
+            log.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+fn helper_log(home: &Path, name: &str) -> String {
+    fs::read_to_string(helper_bin(home).join(format!("{name}.log"))).unwrap_or_default()
+}
+
+const FOUND: &str =
+    r#"printf '{"ServerURL":"%s","Username":"builder","Secret":"fixture-password"}' "$server""#;
+const NOT_FOUND: &str = "echo 'credentials not found in native keychain'; exit 1";
+
+/// Pushes a tagged image with a Bocker login and returns a clean store to pull into.
+fn published(registry: &Registry, root: &Path) -> (std::path::PathBuf, String) {
+    let home = root.join("source");
+    let tagged = registry.tagged();
+    build(root, &home, &tagged);
+    ok(registry.login(&home, PASSWORD));
+    ok(cli(&home, &["push", "--insecure-registry", &tagged], None));
+    (root.join("clean"), tagged)
+}
+
+#[test]
+fn pulls_with_plaintext_credentials_from_docker_config() {
+    let registry = Registry::new(Auth::Basic);
+    let root = tempfile::tempdir().unwrap();
+    let (clean, tagged) = published(&registry, root.path());
+    let encoded = BASIC.strip_prefix("Basic ").unwrap();
+    write_docker_config(
+        &clean,
+        serde_json::json!({"auths": {format!("http://{}/", registry.endpoint): {"auth": encoded}}}),
+    );
+    ok(cli(&clean, &["pull", "--insecure-registry", &tagged], None));
+    assert!(!clean.join("registry-auth.json").exists());
+}
+
+#[test]
+fn per_registry_credential_helper_takes_precedence_over_the_default_store() {
+    let registry = Registry::new(Auth::Bearer);
+    let root = tempfile::tempdir().unwrap();
+    let (clean, tagged) = published(&registry, root.path());
+    write_helper(&clean, "fixture", FOUND);
+    write_helper(&clean, "default", "exit 1");
+    write_docker_config(
+        &clean,
+        serde_json::json!({"credsStore": "default", "credHelpers": {registry.endpoint.clone(): "fixture"}}),
+    );
+    ok(cli(&clean, &["pull", "--insecure-registry", &tagged], None));
+    assert_eq!(
+        helper_log(&clean, "fixture"),
+        format!("get {}\n", registry.endpoint)
+    );
+    assert_eq!(helper_log(&clean, "default"), "");
+}
+
+#[test]
+fn default_credential_store_supplies_basic_credentials() {
+    let registry = Registry::new(Auth::Basic);
+    let root = tempfile::tempdir().unwrap();
+    let (clean, tagged) = published(&registry, root.path());
+    write_helper(&clean, "fixture", FOUND);
+    write_docker_config(&clean, serde_json::json!({"credsStore": "fixture"}));
+    ok(cli(&clean, &["pull", "--insecure-registry", &tagged], None));
+    assert_eq!(
+        helper_log(&clean, "fixture"),
+        format!("get {}\n", registry.endpoint)
+    );
+}
+
+#[test]
+fn credential_helpers_report_missing_credentials_and_failures() {
+    let registry = Registry::new(Auth::Basic);
+    let root = tempfile::tempdir().unwrap();
+    let (clean, tagged) = published(&registry, root.path());
+    let pull = |store: &str| {
+        write_docker_config(&clean, serde_json::json!({"credsStore": store}));
+        let result = cli(&clean, &["pull", "--insecure-registry", &tagged], None);
+        assert!(!result.status.success());
+        String::from_utf8_lossy(&result.stderr).into_owned()
+    };
+    write_helper(&clean, "missing", NOT_FOUND);
+    let missing = pull("missing");
+    assert!(missing.contains("run bocker login"), "{missing}");
+    write_helper(&clean, "locked", "echo 'keychain is locked' >&2; exit 1");
+    let locked = pull("locked");
+    assert!(
+        locked.contains("docker-credential-locked") && locked.contains("keychain is locked"),
+        "{locked}"
+    );
+    let absent = pull("absent");
+    assert!(absent.contains("docker-credential-absent"), "{absent}");
+    let invalid = pull("../escape");
+    assert!(invalid.contains("invalid credential helper"), "{invalid}");
+}
+
+#[test]
+fn saved_bocker_login_takes_precedence_over_docker_credentials() {
+    let registry = Registry::new(Auth::Basic);
+    let root = tempfile::tempdir().unwrap();
+    let (clean, tagged) = published(&registry, root.path());
+    write_helper(&clean, "fixture", "exit 1");
+    write_docker_config(&clean, serde_json::json!({"credsStore": "fixture"}));
+    ok(registry.login(&clean, PASSWORD));
+    ok(cli(&clean, &["pull", "--insecure-registry", &tagged], None));
+    assert_eq!(helper_log(&clean, "fixture"), "");
+}
+
+#[test]
+fn anonymous_registries_never_run_a_credential_helper() {
+    let registry = Registry::new(Auth::Basic);
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("source");
+    write_helper(&home, "fixture", FOUND);
+    write_docker_config(&home, serde_json::json!({"credsStore": "fixture"}));
+    let result = cli(
+        &home,
+        &["pull", "--insecure-registry", "127.0.0.1:9/none:x"],
+        None,
+    );
+    assert!(!result.status.success());
+    assert_eq!(helper_log(&home, "fixture"), "");
+    drop(registry);
 }

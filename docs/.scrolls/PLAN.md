@@ -18,7 +18,7 @@ Use the [Docker CLI comparison](../docker-cli-parity.md) as the compatibility ba
 - [x] Bundle a persistent local registry and authenticated web dashboard with a shell-configurable port.
 - [x] Add registry tag deletion and offline garbage collection with a dry run.
 - [x] Add TLS and repository-scoped authorization for sharing Bocker Registry.
-- [ ] Add Docker credential helpers and Docker config import.
+- [x] Add Docker credential helpers and Docker config import.
 - [ ] Add registry search, explicit registry pull platform selection, and multi-platform index management and publishing.
 - [x] Add container restart for non-TTY containers.
 - [x] Extend detached start and restart to TTY containers.

@@ -87,7 +87,7 @@ Detached startup recognizes workloads that finish during the first status check.
 
 ## Authenticated registry interchange
 
-`login --password-stdin` and `logout` manage saved credentials for registry operations. Bocker supports public and authenticated pulls and can push a tagged, single-platform OCI image with its original image ID. Existing blobs are reused before the manifest is published.
+`login --password-stdin` and `logout` manage saved credentials for registry operations. Without a saved login, registry authentication falls back to the Docker client configuration: per-registry credential helpers, the default credential store, then plaintext entries. Bocker supports public and authenticated pulls and can push a tagged, single-platform OCI image with its original image ID. Existing blobs are reused before the manifest is published.
 
 ## Local registry and dashboard
 

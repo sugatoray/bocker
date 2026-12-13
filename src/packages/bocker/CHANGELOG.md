@@ -9,6 +9,8 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- Registry pulls and pushes without a saved Bocker login now use Docker's per-registry credential helpers, default credential store or plaintext `auths` from `$DOCKER_CONFIG` or `~/.docker/config.json`.
+
 - Added detach keys to foreground `run -it` and `start -ai`, with `--detach-keys` on both. They exit with status 0 and leave the workload running; `run --rm` removes the container when it exits later. `run` accepts `--sig-proxy`.
 
 - Attach clients and the npm launcher fallback now forward Docker's signal set: every catchable standard signal except CHLD, PIPE, URG, WINCH and fault signals.

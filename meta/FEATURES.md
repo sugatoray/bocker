@@ -10,7 +10,7 @@ This inventory describes the implementation on `codex/add_bocker`, including add
 ## Images and registries
 
 - `pull` and `image pull` retrieve public and private Docker Registry V2 and OCI images, select the host Linux architecture from a manifest list, and verify SHA-256 digests.
-- `login --password-stdin` and `logout` manage credentials in Bocker's private store. Push and pull support Basic and Bearer challenges, with HTTPS by default and optional plain HTTP for loopback registries.
+- `login --password-stdin` and `logout` manage credentials in Bocker's private store. Without a saved login, authentication challenges use Docker's `credHelpers`, `credsStore` or plaintext `auths` from `$DOCKER_CONFIG` or `~/.docker`. Identity tokens are unsupported. Push and pull support Basic and Bearer challenges, with HTTPS by default and optional plain HTTP for loopback registries.
 - `push` and `image push` publish a tagged, single-platform OCI image with its existing image ID. They reuse blobs present in the target repository and publish the manifest after the blobs are available.
 - `registry user add --password-stdin` creates a local registry account with an Argon2id password hash. `registry serve` starts a persistent loopback registry and bundled browser dashboard. The port defaults to `5000` and can be set with `BOCKER_REGISTRY_PORT` or `--port`.
 - The registry dashboard supports authenticated repository search, tag selection and deletion, platform and image metadata, and copying pull commands. OCI clients can delete a tag through the Distribution API.

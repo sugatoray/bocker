@@ -45,6 +45,8 @@ Best practices worth reusing.
 - Resolve container copy paths with Linux `openat2` and keep directory handles throughout the copy. Validate stdin archives in a private staging directory before modifying the container filesystem.
 - Check the export output directory before creating a temporary archive. An archive inside the source filesystem would include the file currently being written.
 - OCI archive descriptor digests verify stored blob bytes. The image config's diff IDs verify uncompressed layer bytes. Check both before registering an archive.
+- Read Docker credentials only after a registry challenge, so anonymous pulls never run a credential helper. A selected helper is authoritative: "credentials not found" means anonymous, not a fallback to plaintext entries. Validate helper names before building `docker-credential-<name>`.
+- Point `DOCKER_CONFIG` at a per-test path in registry tests, so a developer's Docker credential store cannot change authentication results.
 - Preserve a registry upload session's query parameters when appending the blob digest. Publish the manifest only after the target repository confirms each blob is present.
 - Record blob availability per repository even when several repositories share the same on-disk content digest. Verify a completed upload before adding it to that repository and validating references from a manifest.
 - Take the registry's exclusive lease for garbage collection. Trace tags within each repository and union the reachable digests across repositories before reclaiming files. Make the pruned catalog durable before unlinking files so an interrupted sweep can be retried.

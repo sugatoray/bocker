@@ -21,7 +21,10 @@ const MANIFEST: &str = "application/vnd.oci.image.manifest.v1+json";
 
 fn command(home: &Path) -> Command {
     let mut process = Command::new(env!("CARGO_BIN_EXE_bocker"));
-    process.env("BOCKER_HOME", home);
+    // Keep the developer's Docker credentials out of authentication checks.
+    process
+        .env("BOCKER_HOME", home)
+        .env("DOCKER_CONFIG", home.join("no-docker-config"));
     process
 }
 

@@ -171,6 +171,8 @@ bocker logout registry.example.org
 
 Bocker supports Basic authentication and Bearer token challenges. `login` accepts passwords or registry access tokens through stdin. It stores the credential for that registry origin in the owner-only `registry-auth.json` file inside the Bocker data directory. The file contains the credential in plaintext. `logout` removes the saved credential.
 
+When Bocker has no saved login for a registry that requests authentication, it reads the Docker client configuration (`$DOCKER_CONFIG/config.json`, or `~/.docker/config.json`). It uses the registry's `credHelpers` entry, then `credsStore`, then plaintext `auths`, and runs helpers as `docker-credential-<name> get`. A helper that reports no credentials leaves the request anonymous. Identity tokens are not supported. `login` and `logout` change only Bocker's own store.
+
 `push` and `image push` publish a tagged, single-platform OCI image. Bocker keeps the original image ID, skips blobs already in the target repository, and publishes the manifest after all blobs are available. Upload sessions use the same registry origin. Bocker uses HTTPS with system certificate verification by default. Use `--insecure-registry` with `login`, `pull`, or `push` for a plain HTTP registry on loopback.
 
 ## Run a local registry

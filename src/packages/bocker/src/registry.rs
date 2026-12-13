@@ -107,6 +107,10 @@ struct Registry {
     repository: String,
     scope: Option<String>,
     credentials: Option<Credentials>,
+    /// The registry authority to look up in the Docker client configuration
+    /// when Bocker has no saved login. Read only when a registry challenges.
+    docker_lookup: Option<String>,
+    docker_credentials: std::cell::OnceCell<Option<Credentials>>,
     authorization: Option<HeaderValue>,
 }
 
@@ -170,6 +174,9 @@ impl Registry {
         let mut registry = Self::connect(base);
         registry.repository = repository;
         registry.scope = Some(scope);
+        registry.docker_lookup = credentials
+            .is_none()
+            .then(|| authority(&registry.base).to_owned());
         registry.credentials = credentials;
         Ok(registry)
     }
@@ -195,8 +202,26 @@ impl Registry {
             repository: String::new(),
             scope: None,
             credentials: None,
+            docker_lookup: None,
+            docker_credentials: std::cell::OnceCell::new(),
             authorization: None,
         }
+    }
+
+    /// Bocker's saved login, or else credentials from the Docker client
+    /// configuration.
+    fn credentials(&self) -> Result<Option<&Credentials>> {
+        if self.credentials.is_some() {
+            return Ok(self.credentials.as_ref());
+        }
+        let Some(authority) = &self.docker_lookup else {
+            return Ok(None);
+        };
+        if let Some(found) = self.docker_credentials.get() {
+            return Ok(found.as_ref());
+        }
+        let found = crate::docker_config::credentials(authority)?;
+        Ok(self.docker_credentials.get_or_init(|| found).as_ref())
     }
 
     fn url(&self, path: &str) -> Result<Url> {
@@ -292,8 +317,7 @@ impl Registry {
             .any(|(scheme, _)| scheme.eq_ignore_ascii_case("basic"))
         {
             return self
-                .credentials
-                .as_ref()
+                .credentials()?
                 .context("registry requires credentials; run bocker login")?
                 .basic_header();
         }
@@ -335,7 +359,7 @@ impl Registry {
             .max_redirects(0)
             .max_redirects_will_error(false)
             .build();
-        if let Some(credentials) = &self.credentials {
+        if let Some(credentials) = self.credentials()? {
             request = request.header(header::AUTHORIZATION, credentials.basic_header()?);
         }
         let response = request.call().context("registry token request failed")?;
