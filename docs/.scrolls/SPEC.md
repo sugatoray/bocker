@@ -87,6 +87,8 @@ Detached startup recognizes workloads that finish during the first status check.
 
 ## Authenticated registry interchange
 
+`pull --platform OS/ARCH[/VARIANT]` selects a platform from a multi-platform image; without it, pulls select the host platform. `search` lists repositories from Docker Hub or a registry's v1 search API and falls back to matching names in a registry's catalog. It supports a result limit, star and official filters, untruncated descriptions and Go templates.
+
 `login --password-stdin` and `logout` manage saved credentials for registry operations. Without a saved login, registry authentication falls back to the Docker client configuration: per-registry credential helpers, the default credential store, then plaintext entries. Bocker supports public and authenticated pulls and can push a tagged, single-platform OCI image with its original image ID. Existing blobs are reused before the manifest is published.
 
 ## Local registry and dashboard

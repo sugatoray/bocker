@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added `search` for Docker Hub and other registries, with `--limit`, `--filter`, `--no-trunc` and `--format`. Registries without the v1 search API, including Bocker Registry, are searched through their repository catalog.
+
+- Added `--platform` to `pull` and `image pull` to select a platform from a multi-platform image.
+
 - Registry pulls and pushes without a saved Bocker login now use Docker's per-registry credential helpers, default credential store or plaintext `auths` from `$DOCKER_CONFIG` or `~/.docker/config.json`.
 
 - Added detach keys to foreground `run -it` and `start -ai`, with `--detach-keys` on both. They exit with status 0 and leave the workload running; `run --rm` removes the container when it exits later. `run` accepts `--sig-proxy`.

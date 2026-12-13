@@ -310,3 +310,328 @@ fn imports_an_http_archive_and_preserves_tags_on_download_errors() {
         assert_eq!(fs::read(home.join("images.json")).unwrap(), before);
     }
 }
+
+/// A loopback HTTP server answering request targets from fixed routes.
+/// Unknown targets get 404. Records every request target it receives.
+struct Routes {
+    address: String,
+    seen: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    worker: Option<thread::JoinHandle<()>>,
+}
+
+type Route = (u16, Vec<(String, String)>, Vec<u8>);
+
+impl Routes {
+    fn new(routes: Vec<(String, Route)>) -> Self {
+        use std::sync::{Arc, Mutex, atomic::AtomicBool, atomic::Ordering};
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let stop = Arc::new(AtomicBool::new(false));
+        let (worker_seen, worker_stop) = (seen.clone(), stop.clone());
+        let worker = thread::spawn(move || {
+            while !worker_stop.load(Ordering::Relaxed) {
+                let mut socket = match listener.accept() {
+                    Ok((socket, _)) => socket,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(std::time::Duration::from_millis(2));
+                        continue;
+                    }
+                    Err(error) => panic!("{error}"),
+                };
+                socket.set_nonblocking(false).unwrap();
+                socket
+                    .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+                    .unwrap();
+                let mut request = Vec::new();
+                while !request.ends_with(b"\r\n\r\n") {
+                    let mut byte = [0];
+                    socket.read_exact(&mut byte).unwrap();
+                    request.push(byte[0]);
+                }
+                let line = String::from_utf8_lossy(&request).into_owned();
+                let target = line.split(' ').nth(1).unwrap_or_default().to_owned();
+                worker_seen.lock().unwrap().push(target.clone());
+                let (status, headers, body) = routes
+                    .iter()
+                    .find(|(path, _)| *path == target)
+                    .map(|(_, route)| route.clone())
+                    .unwrap_or((404, Vec::new(), b"{}".to_vec()));
+                let mut head = format!(
+                    "HTTP/1.1 {status} Fixture\r\nContent-Length: {}\r\nConnection: close\r\n",
+                    body.len()
+                );
+                for (name, value) in headers {
+                    head.push_str(&format!("{name}: {value}\r\n"));
+                }
+                head.push_str("\r\n");
+                socket.write_all(head.as_bytes()).unwrap();
+                socket.write_all(&body).unwrap();
+            }
+        });
+        Self {
+            address,
+            seen,
+            stop,
+            worker: Some(worker),
+        }
+    }
+
+    fn seen(&self) -> Vec<String> {
+        self.seen.lock().unwrap().clone()
+    }
+}
+
+impl Drop for Routes {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        let result = self.worker.take().unwrap().join();
+        if !thread::panicking() {
+            result.unwrap();
+        }
+    }
+}
+
+fn json_route(path: &str, body: Value) -> (String, Route) {
+    (
+        path.to_owned(),
+        (200, Vec::new(), serde_json::to_vec(&body).unwrap()),
+    )
+}
+
+const ALPINE: &str = "A minimal Docker image based on Alpine Linux with a complete package index";
+
+fn search_results() -> Value {
+    json!({"num_results": 2, "query": "alp", "results": [
+        {"name": "alpine", "description": ALPINE, "star_count": 11000, "is_official": true, "is_automated": false},
+        {"name": "someone/alp-tools", "description": "tools\nfor alp", "star_count": 3, "is_official": false, "is_automated": false}
+    ]})
+}
+
+#[test]
+fn search_lists_registry_results_in_a_truncated_table() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    let server = Routes::new(vec![json_route("/v1/search?q=alp&n=25", search_results())]);
+    let term = format!("{}/alp", server.address);
+    let table = output(cli(&home, &["search", "--insecure-registry", &term]));
+    let lines: Vec<_> = table.lines().collect();
+    assert_eq!(lines.len(), 3, "{table}");
+    assert_eq!(
+        lines[0].split_whitespace().collect::<Vec<_>>(),
+        ["NAME", "DESCRIPTION", "STARS", "OFFICIAL"]
+    );
+    assert!(lines[1].starts_with("alpine "), "{table}");
+    assert!(
+        lines[1].contains("A minimal Docker image based on Alpine Linux…"),
+        "{table}"
+    );
+    assert!(lines[1].trim_end().ends_with("11000   [OK]"), "{table}");
+    assert!(lines[2].contains("tools for alp"), "{table}");
+    assert_eq!(lines[2].split_whitespace().last(), Some("3"), "{table}");
+    assert_eq!(server.seen(), ["/v1/search?q=alp&n=25"]);
+}
+
+#[test]
+fn search_filters_limits_and_formats_results() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    let server = Routes::new(vec![json_route("/v1/search?q=alp&n=5", search_results())]);
+    let term = format!("{}/alp", server.address);
+    let format = "{{.Name}}|{{.StarCount}}|{{.IsOfficial}}|{{.Description}}";
+    let args = [
+        "search",
+        "--insecure-registry",
+        "--limit",
+        "5",
+        "--no-trunc",
+        "--filter",
+        "stars=10",
+        "--filter",
+        "is-official=true",
+        "--format",
+        format,
+        &term,
+    ];
+    assert_eq!(
+        output(cli(&home, &args)),
+        format!("alpine|11000|[OK]|{ALPINE}\n")
+    );
+}
+
+#[test]
+fn search_validates_limits_and_filters_before_contacting_a_registry() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    for (args, message) in [
+        (&["search", "--limit", "0", "alp"][..], "[1, 100]"),
+        (&["search", "--limit", "101", "alp"][..], "[1, 100]"),
+        (
+            &["search", "--filter", "colour=blue", "alp"][..],
+            "invalid filter",
+        ),
+        (
+            &["search", "--filter", "stars=many", "alp"][..],
+            "invalid filter",
+        ),
+    ] {
+        let result = cli(&home, args);
+        assert!(!result.status.success());
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(stderr.contains(message), "{args:?}: {stderr}");
+    }
+}
+
+#[test]
+fn search_falls_back_to_the_paginated_registry_catalog() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    let next = "</v2/_catalog?last=team%2Fbusybox&n=100>; rel=\"next\"".to_owned();
+    let server = Routes::new(vec![
+        (
+            "/v2/_catalog?n=100".to_owned(),
+            (
+                200,
+                vec![("Link".to_owned(), next)],
+                serde_json::to_vec(&json!({"repositories": ["team/alpine", "team/busybox"]}))
+                    .unwrap(),
+            ),
+        ),
+        json_route(
+            "/v2/_catalog?last=team%2Fbusybox&n=100",
+            json!({"repositories": ["zeta/alpha"]}),
+        ),
+    ]);
+    let term = format!("{}/alp", server.address);
+    let format = "{{.Name}}|{{.StarCount}}|{{.IsOfficial}}";
+    let listed = output(cli(
+        &home,
+        &["search", "--insecure-registry", "--format", format, &term],
+    ));
+    let address = &server.address;
+    assert_eq!(
+        listed,
+        format!("{address}/team/alpine|0|\n{address}/zeta/alpha|0|\n")
+    );
+    assert_eq!(server.seen()[0], "/v1/search?q=alp&n=25");
+}
+
+/// An image index with linux/amd64, linux/arm64 and linux/arm/v7 entries.
+/// Returns the server and each platform's config digest, which is its image ID.
+fn platform_registry() -> (Routes, Vec<(&'static str, String)>) {
+    let mut routes = Vec::new();
+    let mut entries = Vec::new();
+    let mut ids = Vec::new();
+    for (name, architecture, variant) in [
+        ("linux/amd64", "amd64", None),
+        ("linux/arm64", "arm64", None),
+        ("linux/arm/v7", "arm", Some("v7")),
+    ] {
+        let mut config = json!({"os": "linux", "architecture": architecture,
+            "rootfs": {"type": "layers", "diff_ids": []}, "config": {"Cmd": [name]}});
+        let mut platform = json!({"os": "linux", "architecture": architecture});
+        if let Some(variant) = variant {
+            config["variant"] = json!(variant);
+            platform["variant"] = json!(variant);
+        }
+        let config = serde_json::to_vec(&config).unwrap();
+        let config_digest = format!("sha256:{:x}", Sha256::digest(&config));
+        let manifest = serde_json::to_vec(&json!({"schemaVersion": 2,
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "config": {"mediaType": "application/vnd.oci.image.config.v1+json",
+                "digest": config_digest, "size": config.len()},
+            "layers": []}))
+        .unwrap();
+        let manifest_digest = format!("sha256:{:x}", Sha256::digest(&manifest));
+        entries.push(
+            json!({"mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "digest": manifest_digest, "size": manifest.len(), "platform": platform}),
+        );
+        routes.push((
+            format!("/v2/multi/manifests/{manifest_digest}"),
+            (200, Vec::new(), manifest),
+        ));
+        routes.push((
+            format!("/v2/multi/blobs/{config_digest}"),
+            (200, Vec::new(), config),
+        ));
+        ids.push((name, config_digest));
+    }
+    let index = json!({"schemaVersion": 2,
+        "mediaType": "application/vnd.oci.image.index.v1+json", "manifests": entries});
+    routes.push(json_route("/v2/multi/manifests/latest", index));
+    let single = ids[0].1.clone();
+    let config = routes
+        .iter()
+        .find(|(path, _)| path.ends_with(&single))
+        .unwrap()
+        .1
+        .2
+        .clone();
+    routes.push((
+        "/v2/single/manifests/latest".to_owned(),
+        (
+            200,
+            Vec::new(),
+            serde_json::to_vec(&json!({"schemaVersion": 2,
+                "config": {"digest": single, "size": config.len()}, "layers": []}))
+            .unwrap(),
+        ),
+    ));
+    routes.push((
+        format!("/v2/single/blobs/{single}"),
+        (200, Vec::new(), config),
+    ));
+    (Routes::new(routes), ids)
+}
+
+fn image_id(home: &std::path::Path, image: &str) -> String {
+    let inspected: Value =
+        serde_json::from_str(&output(cli(home, &["image", "inspect", image]))).unwrap();
+    inspected["id"].as_str().unwrap().to_owned()
+}
+
+#[test]
+fn pull_selects_the_requested_platform_from_an_index() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    let (server, ids) = platform_registry();
+    let image = format!("{}/multi", server.address);
+    let pull = |command: &[&str], platform: &str| {
+        let mut args = command.to_vec();
+        args.extend(["--platform", platform, "--insecure-registry", &image]);
+        output(cli(&home, &args));
+        image_id(&home, &image)
+    };
+    assert_eq!(pull(&["pull"], "linux/arm64"), ids[1].1);
+    assert_eq!(pull(&["image", "pull"], "linux/arm/v7"), ids[2].1);
+    assert_eq!(pull(&["pull"], "amd64"), ids[0].1);
+}
+
+#[test]
+fn pull_reports_missing_platforms_and_mismatched_single_manifests() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    let (server, _) = platform_registry();
+    let pull = |image: &str, platform: &str| {
+        let image = format!("{}/{image}", server.address);
+        let args = [
+            "pull",
+            "--platform",
+            platform,
+            "--insecure-registry",
+            &image,
+        ];
+        let result = cli(&home, &args);
+        assert!(!result.status.success());
+        String::from_utf8_lossy(&result.stderr).into_owned()
+    };
+    let missing = pull("multi", "linux/s390x");
+    assert!(missing.contains("no linux/s390x manifest"), "{missing}");
+    let mismatched = pull("single", "linux/arm64");
+    assert!(mismatched.contains("is not linux/arm64"), "{mismatched}");
+    let invalid = pull("multi", "linux/arm64/v8/extra");
+    assert!(invalid.contains("invalid platform"), "{invalid}");
+}

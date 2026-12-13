@@ -5,6 +5,7 @@ Concrete list of what is NOT implemented yet, or is a known partial/simplified i
 - Native release packaging targets Linux x86-64. macOS and Windows lack a Linux VM backend.
 - Rootless execution maps only the invoking host user and group to container root.
 - Bocker reads Docker credential helpers and plaintext config entries, but `login` and `logout` change only its own store. Docker identity tokens are unsupported.
+- `pull --platform` selects one platform per tag. `create` and `run` lack `--platform`, and search results from a registry catalog have no descriptions or stars.
 - OCI archive loading selects one platform. Keeping and re-exporting a whole multi-platform index under one reference remains open.
 - Imported health checks and volumes are stored as metadata. Automatic health checks and image-declared mounts remain open.
 - Signal forwarding covers the standard signals. Real-time signals are not forwarded, and the npm launcher's fallback for Node releases without execve forwards only TERM to `run` and `start`.

@@ -474,7 +474,10 @@ pub fn run(store: &Store, options: Compose) -> Result<()> {
         Action::Pull => {
             for (service, config) in &project.services {
                 if let Some(image) = &config.image {
-                    println!("{service}: Pulled {}", registry::pull(store, image, false)?);
+                    println!(
+                        "{service}: Pulled {}",
+                        registry::pull(store, image, false, None)?
+                    );
                 }
             }
         }

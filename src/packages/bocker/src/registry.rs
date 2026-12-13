@@ -18,7 +18,7 @@ use ureq::{
 use url::{Host, Position, Url};
 
 use crate::{
-    containers::platform,
+    image_platform::ImagePlatform,
     oci_archive::{self, Blob},
     reference::{Reference, is_explicit_id, parse_tag, registry_url, validate_digest},
     registry_auth::{self, Credentials, authorization_header},
@@ -68,7 +68,7 @@ pub fn ensure_image(store: &Store, image: &str, policy: PullPolicy, insecure: bo
     } else {
         ensure!(!is_explicit_id(image), "image {image} is not loaded");
     }
-    let name = pull(store, image, insecure)?;
+    let name = pull(store, image, insecure, None)?;
     eprintln!("Pulled {name}");
     Ok(())
 }
@@ -84,6 +84,13 @@ struct Descriptor {
 struct Platform {
     os: String,
     architecture: String,
+    variant: Option<String>,
+}
+
+impl Platform {
+    fn image_platform(&self) -> ImagePlatform<'_> {
+        ImagePlatform::normalized(&self.os, &self.architecture, self.variant.as_deref())
+    }
 }
 
 #[derive(Deserialize)]
@@ -434,6 +441,134 @@ fn verify_response_digest(response: &Response<Body>, expected: &str) -> Result<(
     Ok(())
 }
 
+/// One repository found by `search`.
+#[derive(Deserialize)]
+pub struct Found {
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub star_count: u64,
+    #[serde(default)]
+    pub is_official: bool,
+    #[serde(default)]
+    pub is_automated: bool,
+}
+
+#[derive(Deserialize)]
+struct SearchResponse {
+    results: Vec<Found>,
+}
+
+#[derive(Deserialize)]
+struct Catalog {
+    #[serde(default)]
+    repositories: Vec<String>,
+}
+
+const DOCKER_HUB_INDEX: &str = "https://index.docker.io/";
+const CATALOG_PAGE: usize = 100;
+const CATALOG_PAGES: usize = 100;
+
+/// Searches a registry's v1 search API, or Docker Hub when `host` is `None`.
+/// Registries without that API are searched through their repository
+/// catalog, matching names that contain `query`.
+pub fn search(
+    store: &Store,
+    host: Option<&str>,
+    insecure: bool,
+    query: &str,
+    limit: u32,
+) -> Result<Vec<Found>> {
+    let base = match host {
+        Some(host) => endpoint(host, insecure)?,
+        None => Url::parse(DOCKER_HUB_INDEX)?,
+    };
+    let credentials = registry_auth::get(store, &base.origin().ascii_serialization())?;
+    let mut registry = Registry::connect(base.clone());
+    registry.docker_lookup = credentials.is_none().then(|| authority(&base).to_owned());
+    registry.credentials = credentials;
+    let mut url = base.join("v1/search")?;
+    url.query_pairs_mut()
+        .append_pair("q", query)
+        .append_pair("n", &limit.to_string());
+    let response = registry.request(Method::GET, &url, Some("application/json"), Payload::Empty)?;
+    if response.status() == StatusCode::NOT_FOUND && host.is_some() {
+        drop(response);
+        return search_catalog(&mut registry, query, limit as usize);
+    }
+    ensure!(
+        response.status().is_success(),
+        "registry search returned HTTP {}",
+        response.status()
+    );
+    let found: SearchResponse =
+        serde_json::from_slice(&metadata(response)?).context("read registry search results")?;
+    Ok(found.results)
+}
+
+fn search_catalog(registry: &mut Registry, query: &str, limit: usize) -> Result<Vec<Found>> {
+    registry.scope = Some("registry:catalog:*".to_owned());
+    let prefix = authority(&registry.base).to_owned();
+    let needle = query.to_ascii_lowercase();
+    let mut url = registry
+        .base
+        .join(&format!("v2/_catalog?n={CATALOG_PAGE}"))?;
+    let mut found = Vec::new();
+    for _ in 0..CATALOG_PAGES {
+        let response =
+            registry.request(Method::GET, &url, Some("application/json"), Payload::Empty)?;
+        ensure!(
+            response.status().is_success(),
+            "registry catalog returned HTTP {}",
+            response.status()
+        );
+        let next = next_link(&response);
+        let catalog: Catalog =
+            serde_json::from_slice(&metadata(response)?).context("read registry catalog")?;
+        found.extend(
+            catalog
+                .repositories
+                .into_iter()
+                .filter(|name| name.to_ascii_lowercase().contains(&needle))
+                .map(|name| Found {
+                    name: format!("{prefix}/{name}"),
+                    description: String::new(),
+                    star_count: 0,
+                    is_official: false,
+                    is_automated: false,
+                }),
+        );
+        let Some(next) = next.filter(|_| found.len() < limit) else {
+            break;
+        };
+        let target = registry.base.join(&next)?;
+        ensure!(
+            target.origin() == registry.base.origin(),
+            "registry catalog link points to a different origin"
+        );
+        url = target;
+    }
+    found.truncate(limit);
+    Ok(found)
+}
+
+/// Reads the target of a `Link: <...>; rel="next"` pagination header.
+fn next_link(response: &Response<Body>) -> Option<String> {
+    response
+        .headers()
+        .get_all(header::LINK)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .find(|link| link.contains("rel=\"next\""))
+        .and_then(|link| {
+            let start = link.find('<')? + 1;
+            let end = link.find('>')?;
+            Some(link[start..end].to_owned())
+        })
+}
+
 pub fn login(store: &Store, options: Login) -> Result<String> {
     let base = endpoint(&options.registry, options.insecure_registry)?;
     ensure!(
@@ -549,7 +684,13 @@ fn verify_bytes(data: &[u8], expected: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn pull(store: &Store, input: &str, insecure: bool) -> Result<String> {
+/// Pulls an image, selecting `platform` (`OS/ARCH[/VARIANT]`) from an image
+/// index, or the host platform when none is given.
+pub fn pull(store: &Store, input: &str, insecure: bool, platform: Option<&str>) -> Result<String> {
+    let requested = platform
+        .map(ImagePlatform::parse)
+        .transpose()?
+        .unwrap_or_else(ImagePlatform::host);
     let reference = Reference::parse(input)?;
     let mut registry = Registry::new(store, &reference, insecure, "pull")?;
     let bytes = metadata(registry.get("manifests", &reference.selector)?)?;
@@ -568,9 +709,9 @@ pub fn pull(store: &Store, input: &str, insecure: bool) -> Result<String> {
                 entry
                     .platform
                     .as_ref()
-                    .is_some_and(|p| p.os == "linux" && p.architecture == platform())
+                    .is_some_and(|p| p.image_platform().matches(&requested))
             })
-            .with_context(|| format!("image has no linux/{} manifest", platform()))?;
+            .with_context(|| format!("image has no {requested} manifest"))?;
         validate_digest(&selected.digest)?;
         let bytes = metadata(registry.get("manifests", &selected.digest)?)?;
         ensure!(
@@ -597,9 +738,8 @@ pub fn pull(store: &Store, input: &str, insecure: bool) -> Result<String> {
     verify_bytes(&config, &descriptor.digest)?;
     let parsed: serde_json::Value = serde_json::from_slice(&config)?;
     ensure!(
-        parsed["os"] == "linux" && parsed["architecture"] == platform(),
-        "image is not linux/{}",
-        platform()
+        ImagePlatform::from_config(&parsed)?.matches(&requested),
+        "image is not {requested}"
     );
 
     let temp = tempfile::tempdir_in(&store.root)?;

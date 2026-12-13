@@ -21,7 +21,7 @@ cargo fmt --all --manifest-path src/packages/bocker/Cargo.toml --check
 cargo test --locked --manifest-path src/packages/bocker/Cargo.toml
 ```
 
-Registry and URL import tests use loopback HTTP fixtures. Run the shell checks separately on a Linux host or guest that permits rootless namespace mounts, using a Docker archive of `alpine:3.22` as the fixture. The runtime check imports a root filesystem tar and runs its configured default command and environment by short ID. See the [package build and test instructions](../src/packages/bocker/README.md#build-and-test).
+Registry and URL import tests use loopback HTTP fixtures. The `Routes` fixture in `features.rs` answers fixed request targets and records them; search and platform tests use it for the v1 search API, catalog pagination and image indexes. Run the shell checks separately on a Linux host or guest that permits rootless namespace mounts, using a Docker archive of `alpine:3.22` as the fixture. The runtime check imports a root filesystem tar and runs its configured default command and environment by short ID. See the [package build and test instructions](../src/packages/bocker/README.md#build-and-test).
 
 `tests/packages/bocker/lifecycle.rs` uses a disposable runtime fixture for command ordering, lock behavior, environment files, labels and filtered pruning. Run pruning checks in a disposable `BOCKER_HOME`. Keep the fixture on the same filesystem as the test binary so parallel tests can hard-link it. `runtime.sh` exercises the same restart command with the bundled runtime.
 

@@ -17,6 +17,7 @@ mod ports;
 mod reference;
 mod registry;
 mod registry_auth;
+mod registry_search;
 mod store;
 
 use std::{
@@ -41,10 +42,15 @@ enum Action {
     Pull {
         #[arg(long)]
         insecure_registry: bool,
+        /// Select OS/ARCH[/VARIANT] from a multi-platform image
+        #[arg(long)]
+        platform: Option<String>,
         image: String,
     },
     /// Push a tagged local image to an OCI registry
     Push(registry::Push),
+    /// Search Docker Hub or a registry for repositories
+    Search(registry_search::Search),
     /// Log in to an OCI registry
     Login(registry::Login),
     /// Serve and manage a local container registry
@@ -195,6 +201,9 @@ enum ImageAction {
     Pull {
         #[arg(long)]
         insecure_registry: bool,
+        /// Select OS/ARCH[/VARIANT] from a multi-platform image
+        #[arg(long)]
+        platform: Option<String>,
         image: String,
     },
     /// Push a tagged local image to an OCI registry
@@ -446,19 +455,22 @@ fn run(action: Action) -> Result<i32> {
     match action {
         Action::InternalLoopback | Action::InternalPortProxy { .. } => unreachable!(),
         Action::InternalMonitor { name, execution } => return store.monitor(&name, &execution),
+        Action::Search(options) => registry_search::search(&store, options)?,
         Action::Pull {
             insecure_registry,
+            platform,
             image,
         }
         | Action::Image {
             command:
                 ImageAction::Pull {
                     insecure_registry,
+                    platform,
                     image,
                 },
         } => println!(
             "Pulled {}",
-            registry::pull(&store, &image, insecure_registry)?
+            registry::pull(&store, &image, insecure_registry, platform.as_deref())?
         ),
         Action::Push(options)
         | Action::Image {

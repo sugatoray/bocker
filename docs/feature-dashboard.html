@@ -150,7 +150,7 @@ footer a{color:var(--blue)}
 </section>
 <aside>
 <section class="panel box next" id="next"><div class="kicker">Up next</div>
-<h3>Registry search and platforms</h3><p>Search registries, select a platform when pulling, and manage multi-platform image indexes.</p>
+<h3>Multi-platform images</h3><p>Manage and publish multi-platform image indexes and add --platform to create and run.</p>
 <button class="link" id="see">View container gaps →</button></section>
 <section class="panel box"><div class="row"><h3 id="areaHeading">Checklist by area</h3><button class="link" id="allAreas">All areas</button></div><div id="areas"></div></section>
 <section class="panel box"><h3>Runtime support</h3><p class="muted" style="margin:8px 0">Linux x86-64 · Node.js 22+<br>Rootless OCI runtime included</p><code>@sugatoray-ai/bocker</code></section>
@@ -255,9 +255,15 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Registry",
-      "title": "Registry search and multi-platform publishing",
+      "title": "Registry search and pull platforms",
+      "done": true,
+      "detail": "Add registry search and explicit registry pull platform selection."
+    },
+    {
+      "area": "Registry",
+      "title": "Multi-platform images",
       "done": false,
-      "detail": "Add registry search, explicit registry pull platform selection, and multi-platform index management and publishing."
+      "detail": "Add multi-platform index management and publishing, and `--platform` for create and run."
     },
     {
       "area": "Containers",
@@ -488,7 +494,8 @@ footer a{color:var(--blue)}
       "An on-disk image and container store. Set `BOCKER_HOME` to use another directory. Bocker also recognizes the earlier `CRATEPORT_HOME` setting and can reuse the previous default store."
     ],
     "Images and registries": [
-      "`pull` and `image pull` retrieve public and private Docker Registry V2 and OCI images, select the host Linux architecture from a manifest list, and verify SHA-256 digests.",
+      "`pull` and `image pull` retrieve public and private Docker Registry V2 and OCI images, select the host Linux platform from a manifest list or the one named by `--platform OS/ARCH[/VARIANT]`, and verify SHA-256 digests.",
+      "`search` finds repositories through Docker Hub or a registry's v1 search API, with `--limit`, `--filter stars=N` and `--filter is-official=BOOL`, `--no-trunc` and Go-template `--format`. For registries without v1 search, including Bocker Registry, it lists matching names from the repository catalog.",
       "`login --password-stdin` and `logout` manage credentials in Bocker's private store. Without a saved login, authentication challenges use Docker's `credHelpers`, `credsStore` or plaintext `auths` from `$DOCKER_CONFIG` or `~/.docker`. Identity tokens are unsupported. Push and pull support Basic and Bearer challenges, with HTTPS by default and optional plain HTTP for loopback registries.",
       "`push` and `image push` publish a tagged, single-platform OCI image with its existing image ID. They reuse blobs present in the target repository and publish the manifest after the blobs are available.",
       "`registry user add --password-stdin` creates a local registry account with an Argon2id password hash. `registry serve` starts a persistent loopback registry and bundled browser dashboard. The port defaults to `5000` and can be set with `BOCKER_REGISTRY_PORT` or `--port`.",
@@ -555,6 +562,7 @@ footer a{color:var(--blue)}
     "Native release packaging targets Linux x86-64. macOS and Windows lack a Linux VM backend.",
     "Rootless execution maps only the invoking host user and group to container root.",
     "Bocker reads Docker credential helpers and plaintext config entries, but `login` and `logout` change only its own store. Docker identity tokens are unsupported.",
+    "`pull --platform` selects one platform per tag. `create` and `run` lack `--platform`, and search results from a registry catalog have no descriptions or stars.",
     "OCI archive loading selects one platform. Keeping and re-exporting a whole multi-platform index under one reference remains open.",
     "Imported health checks and volumes are stored as metadata. Automatic health checks and image-declared mounts remain open.",
     "Signal forwarding covers the standard signals. Real-time signals are not forwarded, and the npm launcher's fallback for Node releases without execve forwards only TERM to `run` and `start`.",

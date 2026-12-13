@@ -935,3 +935,38 @@ fn grants_limit_repository_visibility_and_mutation_and_apply_to_running_servers(
         200
     );
 }
+
+#[test]
+fn search_lists_matching_repositories_from_bocker_registry() {
+    let temp = tempfile::tempdir().unwrap();
+    let registry_home = temp.path().join("registry");
+    let source = temp.path().join("source");
+    add_user(&registry_home);
+    let server = Server::start(&registry_home, 0);
+    let authority = server.authority();
+    let tool = format!("{authority}/team/tool:test");
+    let other = format!("{authority}/team/other:test");
+    create_image(temp.path(), &source, &tool);
+    ok(cli(&source, &["tag", &tool, &other], None));
+    login(&source, &server);
+    for reference in [&tool, &other] {
+        ok(cli(
+            &source,
+            &["push", "--insecure-registry", reference],
+            None,
+        ));
+    }
+    let term = format!("{authority}/too");
+    let found = ok(cli(
+        &source,
+        &[
+            "search",
+            "--insecure-registry",
+            "--format",
+            "{{.Name}}",
+            &term,
+        ],
+        None,
+    ));
+    assert_eq!(found, format!("{authority}/team/tool\n"));
+}

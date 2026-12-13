@@ -19,7 +19,8 @@ Use the [Docker CLI comparison](../docker-cli-parity.md) as the compatibility ba
 - [x] Add registry tag deletion and offline garbage collection with a dry run.
 - [x] Add TLS and repository-scoped authorization for sharing Bocker Registry.
 - [x] Add Docker credential helpers and Docker config import.
-- [ ] Add registry search, explicit registry pull platform selection, and multi-platform index management and publishing.
+- [x] Add registry search and explicit registry pull platform selection.
+- [ ] Add multi-platform index management and publishing, and `--platform` for create and run.
 - [x] Add container restart for non-TTY containers.
 - [x] Extend detached start and restart to TTY containers.
 - [x] Add follow mode for detached container logs.

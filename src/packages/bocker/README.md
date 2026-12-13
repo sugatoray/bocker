@@ -155,7 +155,9 @@ bocker build -t my-app:local .
 bocker build -f Dockerfile.dev -t my-app:dev .
 ```
 
-Pulls support public and private OCI and Docker V2 registries, Linux platform selection, and SHA-256 digest verification. For private images, log in before pulling.
+Pulls support public and private OCI and Docker V2 registries, Linux platform selection, and SHA-256 digest verification. For private images, log in before pulling. Use `bocker pull --platform linux/arm64 alpine` to select another platform from a multi-platform image.
+
+`bocker search alpine` searches Docker Hub; `bocker search registry.example.org/team` searches another registry. Use `--limit`, `--filter stars=N`, `--filter is-official=true`, `--no-trunc` and `--format`. Registries without Docker's v1 search API, including Bocker Registry, are searched by matching repository names in their catalog.
 
 The builder supports `FROM`, `RUN`, `COPY`, `WORKDIR`, `ENV`, `CMD`, `ENTRYPOINT`, `SHELL`, `USER`, `EXPOSE`, `STOPSIGNAL`, and `LABEL`. It supports named stages, `COPY --from`, shell and JSON forms where applicable, and basic `.dockerignore` patterns. Bocker pulls missing base images. `RUN` uses the bundled OCI runtime. It defaults to an isolated network. Use `--network host` when a build step needs the host network.
 
