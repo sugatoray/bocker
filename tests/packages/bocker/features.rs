@@ -2289,3 +2289,77 @@ fn containers_join_networks_with_aliases_and_addresses() {
     output(cli(&home, &["rm", "db", "plain"]));
     output(cli(&home, &["network", "rm", "app", "fixed"]));
 }
+
+#[test]
+fn bind_mounts_are_recursive_and_volume_flags_create_missing_host_directories() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    scratch_image(root.path(), &home);
+    let shared = root.path().join("shared");
+    fs::create_dir(&shared).unwrap();
+    let missing = root.path().join("made/deep");
+    output(cli(
+        &home,
+        &[
+            "create",
+            "--name",
+            "binds",
+            "-v",
+            &format!("{}:/made", missing.display()),
+            "-v",
+            &format!("{}:/shared:ro", shared.display()),
+            "-v",
+            "data:/data",
+            "--mount",
+            &format!(
+                "type=bind,src={},dst=/flat,bind-recursive=disabled",
+                shared.display()
+            ),
+            "--mount",
+            &format!(
+                "type=bind,src={},dst=/deep,bind-recursive=enabled",
+                shared.display()
+            ),
+            "limits",
+        ],
+    ));
+    // Like Docker, `-v` creates a missing host directory; `--mount` does not.
+    assert!(missing.is_dir());
+    let spec = spec(&home, "binds");
+    for destination in ["/made", "/shared", "/data", "/deep"] {
+        let options = mount_options(&spec, destination);
+        assert!(
+            options.contains(&"rbind".to_owned()),
+            "{destination}: {options:?}"
+        );
+        assert!(
+            !options.contains(&"bind".to_owned()),
+            "{destination}: {options:?}"
+        );
+    }
+    let flat = mount_options(&spec, "/flat");
+    assert!(flat.contains(&"bind".to_owned()) && !flat.contains(&"rbind".to_owned()));
+    let error = failure(cli(
+        &home,
+        &[
+            "create",
+            "--mount",
+            &format!(
+                "type=bind,src={},dst=/x,bind-recursive=sometimes",
+                shared.display()
+            ),
+            "limits",
+        ],
+    ));
+    assert!(error.contains("bind-recursive"), "{error}");
+    let error = failure(cli(
+        &home,
+        &[
+            "create",
+            "--mount",
+            "type=volume,dst=/x,bind-recursive=disabled",
+            "limits",
+        ],
+    ));
+    assert!(error.contains("unexpected key 'bind-recursive'"), "{error}");
+}

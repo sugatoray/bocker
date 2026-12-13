@@ -96,6 +96,7 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- `-v` creates a missing host directory, and binds and volumes are mounted recursively, both as in Docker. `--mount` accepts `bind-recursive=enabled|disabled`.
 - Images with a non-root `USER` no longer fail at creation; they run as that user when subordinate ID ranges are configured.
 
 - The package manifest now declares Rust 1.98.1 as its minimum supported version, matching its locked dependencies. Older compilers fail with a clear version error.

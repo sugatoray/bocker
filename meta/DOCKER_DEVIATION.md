@@ -52,11 +52,9 @@ Each entry gives Docker's behavior, Bocker's behavior, the reason, and a way to 
 
 | Feature | Docker | Bocker | Why | To get Docker's behavior |
 | --- | --- | --- | --- | --- |
-| `-v` with a missing host path | Creates the directory. | Fails: "bind source path does not exist". | Avoids creating directories from typos. | Create the directory first. |
-| Bind mount type | Recursive (`rbind`), so mounts under the source are visible. | Non-recursive `bind`. | Kept from the original implementation; propagation options are not supported. | None yet. |
 | `z` and `Z` options | Relabel for SELinux. | Accepted and ignored. | Relabeling has no effect in a rootless user namespace. | None. |
 | Volume drivers | Plugins and `local` driver options such as NFS or tmpfs through `-o`. | Only `local`. `-o` and other drivers are rejected. | A rootless runtime cannot mount those sources. | Use `--tmpfs` or `--mount type=tmpfs` for memory-backed storage. |
-| `--mount` keys | Also `bind-propagation`, `bind-recursive`, `volume-driver`, `volume-opt`, `volume-subpath` and others. | These fail with "unexpected key". | Not implemented. | None. |
+| `--mount` keys | Also `bind-propagation`, `bind-recursive=writable` and `readonly`, `volume-driver`, `volume-opt`, `volume-subpath` and others. | These fail with "unexpected key". | Not implemented. | None. |
 | `compose down --volumes` | Removes the project's volumes. | Removes the project's volumes that no remaining container uses. | Refuses to pull a volume from under another container. | Remove the other container first. |
 
 ## Container lifecycle and output

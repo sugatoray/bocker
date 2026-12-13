@@ -105,6 +105,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `-v` creates a missing host directory, and binds and volumes are mounted recursively, both as in Docker. `--mount` accepts `bind-recursive=enabled|disabled`.
 - Images with a non-root `USER` no longer fail at creation; they run as that user when subordinate ID ranges are configured.
 
 <!--

@@ -36,8 +36,15 @@ pub struct MountRecord {
 }
 
 enum Source {
-    Bind(PathBuf),
-    Volume { name: Option<String>, nocopy: bool },
+    /// A host path, mounted recursively unless `bind-recursive=disabled`.
+    Bind {
+        path: PathBuf,
+        recursive: bool,
+    },
+    Volume {
+        name: Option<String>,
+        nocopy: bool,
+    },
     Tmpfs(Vec<String>),
 }
 
@@ -108,7 +115,15 @@ fn parse_volume(text: &str) -> Result<Planned> {
     let source = match source {
         Some(source) if !named(source) => {
             ensure!(!nocopy, "nocopy applies only to volumes: {text:?}");
-            Source::Bind(bind_source(source)?)
+            // Like Docker, `-v` creates a missing host directory.
+            if fs::symlink_metadata(source).is_err() {
+                fs::create_dir_all(source)
+                    .with_context(|| format!("create bind source {source}"))?;
+            }
+            Source::Bind {
+                path: bind_source(source)?,
+                recursive: true,
+            }
         }
         name => {
             if let Some(name) = name {
@@ -144,6 +159,7 @@ fn parse_mount(text: &str) -> Result<Planned> {
     let mut readonly = false;
     let mut nocopy = None;
     let mut tmpfs = Vec::new();
+    let mut recursive = None;
     for field in text.split(',') {
         let (key, value) = field
             .split_once('=')
@@ -167,11 +183,23 @@ fn parse_mount(text: &str) -> Result<Planned> {
                     .with_context(|| format!("invalid tmpfs mode in '{field}'"))?;
                 tmpfs.push((key, format!("mode={mode}")));
             }
+            "bind-recursive" => {
+                recursive = Some(match required()? {
+                    "enabled" => true,
+                    "disabled" => false,
+                    other => {
+                        bail!("unsupported bind-recursive value {other:?}: use enabled or disabled")
+                    }
+                })
+            }
             "consistency" => {}
             _ => bail!("unexpected key '{key}' in '{field}'"),
         }
     }
     let destination = target(destination.context("target is required")?)?;
+    if kind != "bind" && recursive.is_some() {
+        bail!("unexpected key 'bind-recursive' for mount type {kind:?}");
+    }
     if kind != "volume" && nocopy.is_some() {
         bail!("unexpected key 'volume-nocopy' for mount type {kind:?}");
     }
@@ -181,9 +209,12 @@ fn parse_mount(text: &str) -> Result<Planned> {
     let source = match kind {
         "bind" => {
             let path = source.context("source is required for bind mounts")?;
-            Source::Bind(bind_source(path).map_err(|error| {
-                anyhow::anyhow!("invalid mount config for type \"bind\": {error:#}")
-            })?)
+            Source::Bind {
+                path: bind_source(path).map_err(|error| {
+                    anyhow::anyhow!("invalid mount config for type \"bind\": {error:#}")
+                })?,
+                recursive: recursive.unwrap_or(true),
+            }
         }
         "volume" => {
             if let Some(name) = source {
@@ -316,9 +347,9 @@ fn copy_tree(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
-fn bind_options(readonly: bool) -> Vec<&'static str> {
+fn bind_options(readonly: bool, recursive: bool) -> Vec<&'static str> {
     vec![
-        "bind",
+        if recursive { "rbind" } else { "bind" },
         "nosuid",
         "nodev",
         if readonly { "ro" } else { "rw" },
@@ -341,11 +372,14 @@ impl Store {
             let target = &mount.target;
             let rw = !mount.readonly;
             match &mount.source {
-                Source::Bind(source) => {
+                Source::Bind {
+                    path: source,
+                    recursive,
+                } => {
                     mount_point(root, target, !source.is_dir())?;
                     spec.push(
                         json!({"destination": target, "type": "bind", "source": source,
-                        "options": bind_options(mount.readonly)}),
+                        "options": bind_options(mount.readonly, *recursive)}),
                     );
                     records.push(MountRecord {
                         kind: "bind".into(),
@@ -372,7 +406,7 @@ impl Store {
                         })?;
                     }
                     spec.push(json!({"destination": target, "type": "bind",
-                        "source": volume.mountpoint, "options": bind_options(mount.readonly)}));
+                        "source": volume.mountpoint, "options": bind_options(mount.readonly, true)}));
                     records.push(MountRecord {
                         kind: "volume".into(),
                         name: Some(volume.name.clone()),
