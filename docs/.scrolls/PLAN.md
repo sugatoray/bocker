@@ -52,7 +52,8 @@ Use the [Docker CLI comparison](../docker-cli-parity.md) as the compatibility ba
 - [x] Apply image and container stop signals and timeouts.
 - [x] Add health checks and restart policies to containers, Dockerfile builds and Compose services.
 - [x] Add resource limits, `update`, and compatible runtime and security flags.
-- [ ] Add container users and supplementary groups beyond the single-user mapping.
+- [x] Add container users and supplementary groups beyond the single-user mapping.
+- [ ] Give non-root container users ownership of their image files by remapping root filesystem ownership inside the user namespace.
 
 ## Project workflows
 

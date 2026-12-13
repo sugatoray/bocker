@@ -1048,3 +1048,258 @@ fn compose_keeps_runtime_limits_and_security_settings_and_validates_them() {
         assert!(stderr.contains(message), "{text}: {stderr}");
     }
 }
+
+struct Users {
+    root: tempfile::TempDir,
+    home: std::path::PathBuf,
+    ids: std::path::PathBuf,
+}
+
+impl Users {
+    /// A store with `users` and `as-app` images that ship passwd and group files,
+    /// and a subordinate ID range for the invoking user.
+    fn new() -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().join("store");
+        let context = root.path().join("users-context");
+        fs::create_dir(&context).unwrap();
+        fs::write(
+            context.join("passwd"),
+            "root:x:0:0:root:/root:/bin/sh\napp:x:1000:1000:App:/home/app:/bin/sh\n",
+        )
+        .unwrap();
+        fs::write(
+            context.join("group"),
+            "root:x:0:\napp:x:1000:\naudio:x:29:app\nvideo:x:44:\n",
+        )
+        .unwrap();
+        fs::write(context.join("program"), "fixture").unwrap();
+        fs::write(
+            context.join("Dockerfile"),
+            "FROM scratch\nCOPY passwd /etc/passwd\nCOPY group /etc/group\nCOPY program /program\nCMD [\"/program\"]\n",
+        )
+        .unwrap();
+        output(cli(
+            &home,
+            &["build", "-t", "users", context.to_str().unwrap()],
+        ));
+        fs::write(context.join("Dockerfile"), "FROM users\nUSER app\n").unwrap();
+        output(cli(
+            &home,
+            &["build", "-t", "as-app", context.to_str().unwrap()],
+        ));
+        let ids = root.path().join("ids");
+        fs::create_dir(&ids).unwrap();
+        let uid = unsafe { libc::geteuid() };
+        fs::write(ids.join("subuid"), format!("{uid}:100000:65536\n")).unwrap();
+        fs::write(ids.join("subgid"), format!("{uid}:200000:65536\n")).unwrap();
+        let bin = ids.join("bin");
+        fs::create_dir(&bin).unwrap();
+        for tool in ["newuidmap", "newgidmap"] {
+            fs::write(bin.join(tool), "#!/bin/sh\nexit 0\n").unwrap();
+            std::os::unix::fs::PermissionsExt::set_mode(
+                &mut fs::metadata(bin.join(tool)).unwrap().permissions(),
+                0o755,
+            );
+            fs::set_permissions(
+                bin.join(tool),
+                std::os::unix::fs::PermissionsExt::from_mode(0o755),
+            )
+            .unwrap();
+        }
+        Self { root, home, ids }
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_bocker"))
+            .env("BOCKER_HOME", &self.home)
+            .env("BOCKER_SUBUID_FILE", self.ids.join("subuid"))
+            .env("BOCKER_SUBGID_FILE", self.ids.join("subgid"))
+            .env("PATH", self.ids.join("bin"))
+            .args(args)
+            .output()
+            .unwrap()
+    }
+
+    fn spec(&self, name: &str) -> Value {
+        spec(&self.home, name)
+    }
+}
+
+fn env_value(spec: &Value, key: &str) -> Option<String> {
+    spec["process"]["env"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find_map(|entry| {
+            entry
+                .as_str()
+                .unwrap()
+                .strip_prefix(&format!("{key}="))
+                .map(str::to_owned)
+        })
+}
+
+#[test]
+fn user_names_resolve_ids_supplementary_groups_home_and_subordinate_mappings() {
+    let users = Users::new();
+    output(users.run(&[
+        "create",
+        "--name",
+        "app",
+        "-u",
+        "app",
+        "--group-add",
+        "video",
+        "--group-add",
+        "50",
+        "users",
+    ]));
+    let spec = users.spec("app");
+    assert_eq!(
+        spec["process"]["user"],
+        json!({"uid": 1000, "gid": 1000, "additionalGids": [29, 44, 50]})
+    );
+    assert_eq!(env_value(&spec, "HOME").as_deref(), Some("/home/app"));
+    let uid = unsafe { libc::geteuid() };
+    let gid = unsafe { libc::getegid() };
+    assert_eq!(
+        spec["linux"]["uidMappings"],
+        json!([{"containerID": 0, "hostID": uid, "size": 1}, {"containerID": 1, "hostID": 100000, "size": 65536}])
+    );
+    assert_eq!(
+        spec["linux"]["gidMappings"],
+        json!([{"containerID": 0, "hostID": gid, "size": 1}, {"containerID": 1, "hostID": 200000, "size": 65536}])
+    );
+    let record: Value = serde_json::from_str(&output(users.run(&["inspect", "app"]))).unwrap();
+    assert_eq!(record["config"]["process"]["user"]["uid"], 1000);
+}
+
+#[test]
+fn image_users_apply_and_explicit_users_override_them() {
+    let users = Users::new();
+    output(users.run(&["create", "--name", "image-user", "as-app"]));
+    assert_eq!(
+        users.spec("image-user")["process"]["user"],
+        json!({"uid": 1000, "gid": 1000, "additionalGids": [29]})
+    );
+
+    output(users.run(&["create", "--name", "root", "-u", "0", "as-app"]));
+    let spec = users.spec("root");
+    assert_eq!(spec["process"]["user"], json!({"uid": 0, "gid": 0}));
+    assert_eq!(
+        spec["linux"]["uidMappings"].as_array().unwrap().len(),
+        1,
+        "root needs no subordinate IDs"
+    );
+    assert_eq!(env_value(&spec, "HOME").as_deref(), Some("/root"));
+
+    output(users.run(&["create", "--name", "numeric", "-u", "1234:44", "users"]));
+    let spec = users.spec("numeric");
+    assert_eq!(spec["process"]["user"], json!({"uid": 1234, "gid": 44}));
+    assert_eq!(env_value(&spec, "HOME").as_deref(), Some("/"));
+
+    output(users.run(&[
+        "create",
+        "--name",
+        "grouped",
+        "-u",
+        "app:video",
+        "-e",
+        "HOME=/data",
+        "users",
+    ]));
+    let spec = users.spec("grouped");
+    assert_eq!(spec["process"]["user"], json!({"uid": 1000, "gid": 44}));
+    assert_eq!(env_value(&spec, "HOME").as_deref(), Some("/data"));
+}
+
+#[test]
+fn unknown_users_and_missing_subordinate_ids_fail_before_creation() {
+    let users = Users::new();
+    let cases: [(&[&str], &str); 4] = [
+        (
+            &["-u", "nobody"],
+            "unable to find user nobody: no matching entries in passwd file",
+        ),
+        (
+            &["-u", "app:nogroup"],
+            "unable to find group nogroup: no matching entries in group file",
+        ),
+        (
+            &["--group-add", "nogroup"],
+            "unable to find group nogroup: no matching entries in group file",
+        ),
+        (&["-u", "app:"], "invalid user"),
+    ];
+    for (args, message) in cases {
+        let mut command = vec!["create", "--name", "bad"];
+        command.extend(args);
+        command.push("users");
+        let result = users.run(&command);
+        assert!(!result.status.success(), "{args:?}");
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(stderr.contains(message), "{args:?}: {stderr}");
+    }
+    fs::write(users.ids.join("subuid"), "someone-else:100000:65536\n").unwrap();
+    let stderr = String::from_utf8_lossy(
+        &users
+            .run(&["create", "--name", "bad", "-u", "app", "users"])
+            .stderr,
+    )
+    .into_owned();
+    assert!(
+        stderr.contains("user 1000 needs a subordinate UID range"),
+        "{stderr}"
+    );
+    let uid = unsafe { libc::geteuid() };
+    fs::write(users.ids.join("subuid"), format!("{uid}:100000:500\n")).unwrap();
+    let stderr = String::from_utf8_lossy(
+        &users
+            .run(&["create", "--name", "bad", "-u", "app", "users"])
+            .stderr,
+    )
+    .into_owned();
+    assert!(
+        stderr.contains("user 1000 needs a subordinate UID range"),
+        "{stderr}"
+    );
+    fs::write(users.ids.join("subuid"), format!("{uid}:100000:65536\n")).unwrap();
+    fs::remove_file(users.ids.join("bin/newgidmap")).unwrap();
+    let stderr = String::from_utf8_lossy(
+        &users
+            .run(&["create", "--name", "bad", "-u", "app", "users"])
+            .stderr,
+    )
+    .into_owned();
+    assert!(stderr.contains("newuidmap and newgidmap"), "{stderr}");
+    assert!(!users.home.join("containers/bad").exists());
+    drop(users.root);
+}
+
+#[test]
+fn compose_keeps_users_and_added_groups() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    let file = root.path().join("compose.yaml");
+    fs::write(
+        &file,
+        "services:\n  web:\n    image: example\n    user: app:video\n    group_add: [audio, 50]\n",
+    )
+    .unwrap();
+    let result = output(cli(
+        &home,
+        &["compose", "-f", file.to_str().unwrap(), "config"],
+    ));
+    assert!(
+        result.contains("user: app:video") && result.contains("audio"),
+        "{result}"
+    );
+    fs::write(
+        &file,
+        "services:\n  web: { image: example, user: 'app:' }\n",
+    )
+    .unwrap();
+    let error = cli(&home, &["compose", "-f", file.to_str().unwrap(), "config"]);
+    assert!(String::from_utf8_lossy(&error.stderr).contains("invalid user"));
+}

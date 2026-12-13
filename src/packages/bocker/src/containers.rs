@@ -34,6 +34,7 @@ mod supervision;
 pub use supervision::{HealthOptions, RestartPolicy};
 mod runtime_options;
 pub use runtime_options::{Resources, RuntimeOptions};
+pub(crate) mod users;
 
 #[derive(Args, Default)]
 pub struct Create {
@@ -87,6 +88,12 @@ pub struct Create {
     pub health: HealthOptions,
     #[command(flatten)]
     pub runtime: RuntimeOptions,
+    /// Run as USER[:GROUP], by name or numeric ID
+    #[arg(short = 'u', long, value_name = "USER[:GROUP]")]
+    pub user: Option<String>,
+    /// Add a supplementary group, by name or numeric ID
+    #[arg(long = "group-add", value_name = "GROUP")]
+    pub group_add: Vec<String>,
     #[arg(skip)]
     pub project: Option<String>,
     pub image: String,
@@ -146,6 +153,9 @@ impl Create {
         }
         supervision::RestartPolicy::canonical(self.restart.as_deref())?;
         self.health.validate()?;
+        if let Some(user) = &self.user {
+            users::validate(user)?;
+        }
         self.runtime.validate()
     }
 
@@ -259,13 +269,13 @@ fn labels(config: &Value, options: &Create) -> Result<BTreeMap<String, String>> 
     Ok(labels)
 }
 
-fn environment(config: &Value, options: &Create) -> Result<Vec<String>> {
+fn environment(config: &Value, options: &Create, home: &str) -> Result<Vec<String>> {
     let mut values = BTreeMap::<String, String>::from([
         (
             "PATH".into(),
             "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin".into(),
         ),
-        ("HOME".into(), "/root".into()),
+        ("HOME".into(), home.into()),
     ]);
     for variable in string_list(config, "Env")? {
         let (key, value) = variable
@@ -331,11 +341,12 @@ pub fn make_spec(
         platform()
     );
     let config = &config["config"];
-    let user = config["User"].as_str().unwrap_or_default();
-    ensure!(
-        matches!(user, "" | "root" | "0" | "0:0" | "root:root"),
-        "image user {user:?} is outside Bocker's single-user mapping"
-    );
+    let user = options
+        .user
+        .as_deref()
+        .unwrap_or_else(|| config["User"].as_str().unwrap_or_default());
+    let user = users::resolve(root, user, &options.group_add)?;
+    let (uid_mappings, gid_mappings) = users::mappings(&user)?;
 
     let mut entrypoint = match &options.entrypoint {
         Some(value) if value.is_empty() => Vec::new(),
@@ -426,21 +437,20 @@ pub fn make_spec(
             );
         }
     }
-    // These IDs refer to the calling user, never to the host root account.
-    let (uid, gid) = unsafe { (libc::geteuid(), libc::getegid()) };
     let mut spec = json!({
         "ociVersion": "1.1.0",
         "hostname": name,
         "root": {"path": "rootfs", "readonly": false},
         "mounts": mounts,
         "process": {
-            "terminal": options.tty, "user": {"uid": 0, "gid": 0}, "args": entrypoint,
-            "env": environment(config, options)?, "cwd": cwd, "noNewPrivileges": true,
+            "terminal": options.tty, "user": user.process(), "args": entrypoint,
+            "env": environment(config, options, &user.home)?, "cwd": cwd, "noNewPrivileges": true,
             "capabilities": {"bounding": [], "permitted": [], "effective": [], "inheritable": [], "ambient": []}
         },
         "linux": {
-            "uidMappings": [{"containerID": 0, "hostID": uid, "size": 1}],
-            "gidMappings": [{"containerID": 0, "hostID": gid, "size": 1}],
+            // Container root is the calling user, never the host root account.
+            "uidMappings": uid_mappings,
+            "gidMappings": gid_mappings,
             "namespaces": namespaces, "rootfsPropagation": "private",
             "maskedPaths": ["/proc/kcore", "/proc/keys", "/proc/timer_list", "/proc/sched_debug"],
             "readonlyPaths": ["/proc/bus", "/proc/fs", "/proc/irq", "/proc/sys", "/proc/sysrq-trigger"],
@@ -940,6 +950,7 @@ impl Store {
         args: &[String],
         interactive: bool,
         tty: bool,
+        user: Option<&str>,
     ) -> Result<ExitStatus> {
         let name = self.resolve_container(name)?.key;
         let name = name.as_str();
@@ -952,6 +963,11 @@ impl Store {
         let mut process = config["process"].clone();
         process["args"] = json!(args);
         process["terminal"] = json!(tty);
+        if let Some(text) = user {
+            let resolved = users::resolve(&bundle.join("rootfs"), text, &[])?;
+            users::ensure_mapped(&config, &resolved, text)?;
+            process["user"] = resolved.process();
+        }
         let mut process_file = tempfile::NamedTempFile::new_in(bundle)?;
         serde_json::to_writer(process_file.as_file_mut(), &process)?;
         let mut command = self.runtime()?;

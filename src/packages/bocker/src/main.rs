@@ -198,6 +198,9 @@ enum Action {
         interactive: bool,
         #[arg(short, long)]
         tty: bool,
+        /// Run as USER[:GROUP] within the container's ID mapping
+        #[arg(short, long, value_name = "USER[:GROUP]")]
+        user: Option<String>,
         name: String,
         #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
         command: Vec<String>,
@@ -764,12 +767,14 @@ fn run(action: Action) -> Result<i32> {
             command,
             interactive,
             tty,
+            user,
         } => {
             return Ok(status_code(store.exec(
                 &name,
                 &command,
                 interactive,
                 tty,
+                user.as_deref(),
             )?));
         }
         Action::Logs { follow, name } => store.logs(&name, follow)?,

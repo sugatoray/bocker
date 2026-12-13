@@ -111,6 +111,10 @@ Health checks come from the image `HEALTHCHECK` (now also accepted by `bocker bu
 
 `create` and `run` accept `-m`/`--memory`, `--memory-reservation`, `--memory-swap`, `--cpus`, `-c`/`--cpu-shares`, `--cpu-period`, `--cpu-quota`, `--cpuset-cpus`, `--cpuset-mems`, `--pids-limit`, `--ulimit` and `--shm-size`, with Docker's size units and validation messages. They also accept `--read-only`, `--cap-add`, `--cap-drop`, `--privileged` and `--security-opt no-new-privileges[=BOOL]` or `seccomp=unconfined`. Containers start from no capabilities, no-new-privileges and a seccomp filter. `update` and `container update` merge new limits into the stored spec, push them to a running container with the runtime's `update`, and change the restart policy. Compose services accept `mem_limit`, `cpus`, `pids_limit`, `read_only`, `cap_add`, `cap_drop`, `privileged` and `security_opt`. Code: `src/packages/bocker/src/containers/runtime_options.rs`.
 
+## Container users and groups
+
+`create` and `run` accept `-u`/`--user USER[:GROUP]` and `--group-add`, and `exec` accepts `--user`. Names and numeric IDs resolve through the image's `/etc/passwd` and `/etc/group`, read without following symlinks, with Docker's rules for supplementary groups and `HOME`. The image `USER` applies by default. Container root stays the invoking user. Other IDs map through the user's `/etc/subuid` and `/etc/subgid` ranges (overridable with `BOCKER_SUBUID_FILE` and `BOCKER_SUBGID_FILE`), and need `newuidmap` and `newgidmap`. Clear errors cover unknown users and groups, missing ranges and missing tools. `exec --user` must fit the container's mapping. Compose services accept `user` and `group_add`. Code: `src/packages/bocker/src/containers/users.rs`.
+
 <!--
 ## <Feature name>
 What it does, from a user's perspective. A pointer to where it lives in the code

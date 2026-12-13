@@ -150,7 +150,7 @@ footer a{color:var(--blue)}
 </section>
 <aside>
 <section class="panel box next" id="next"><div class="kicker">Up next</div>
-<h3>Users and groups</h3><p>Run containers as other users and supplementary groups, using subordinate ID ranges beyond the single-user mapping.</p>
+<h3>Volume management and mount options</h3><p>Add a volume store and CLI management, file bind mounts, anonymous volumes and configurable tmpfs mounts.</p>
 <button class="link" id="see">View container gaps →</button></section>
 <section class="panel box"><div class="row"><h3 id="areaHeading">Checklist by area</h3><button class="link" id="allAreas">All areas</button></div><div id="areas"></div></section>
 <section class="panel box"><h3>Runtime support</h3><p class="muted" style="margin:8px 0">Linux x86-64 · Node.js 22+<br>Rootless OCI runtime included</p><code>@sugatoray-ai/bocker</code></section>
@@ -454,8 +454,14 @@ footer a{color:var(--blue)}
     {
       "area": "Configuration",
       "title": "Users and groups",
-      "done": false,
+      "done": true,
       "detail": "Add container users and supplementary groups beyond the single-user mapping."
+    },
+    {
+      "area": "Configuration",
+      "title": "Image file ownership for container users",
+      "done": false,
+      "detail": "Give non-root container users ownership of their image files by remapping root filesystem ownership inside the user namespace."
     },
     {
       "area": "Networking & storage",
@@ -547,6 +553,7 @@ footer a{color:var(--blue)}
       "`create` and `run` accept `--health-cmd`, `--health-interval`, `--health-timeout`, `--health-retries`, `--health-start-period` and `--no-healthcheck`, overriding the image `HEALTHCHECK` one setting at a time. The detached monitor runs each check inside the container. `ps` shows `(health: starting)`, `(healthy)` or `(unhealthy)`, and `inspect` reports the status, failing streak and the last five results with up to 4 KiB of output each. Failures during the start period do not count, and a check that outlives its timeout records exit code -1.",
       "`create` and `run` accept resource limits: `-m`/`--memory`, `--memory-reservation`, `--memory-swap` (`-1` for unlimited swap), `--cpus`, `-c`/`--cpu-shares`, `--cpu-period`, `--cpu-quota`, `--cpuset-cpus`, `--cpuset-mems`, `--pids-limit`, repeated `--ulimit TYPE=SOFT[:HARD]` and `--shm-size`. Sizes use Docker's binary units (`64m`, `1g`), and Docker's checks apply, such as the 6 MB memory minimum. A rootless user needs delegated cgroup v2 controllers for the runtime to apply cgroup limits. `update` and `container update` change the limits and `--restart` policy of existing containers, applying limits to running containers through the runtime.",
       "`create` and `run` accept `--read-only`, `--cap-add` and `--cap-drop` (with or without `CAP_`, or `ALL`), `--privileged`, and `--security-opt no-new-privileges[=true|false]` or `seccomp=unconfined`. Bocker starts from no capabilities and no-new-privileges, which is stricter than Docker's defaults. `--privileged` grants every capability and lifts the seccomp filter and path masks, all within the rootless user namespace.",
+      "`create`, `run` and `exec` accept `-u`/`--user USER[:GROUP]` by name or numeric ID, and `create` and `run` accept repeated `--group-add`. Names resolve through the image's `/etc/passwd` and `/etc/group`, which Bocker reads without following symbolic links. A user named without a group gets its supplementary groups, and `HOME` follows the passwd entry unless set explicitly. The image `USER` applies when `--user` is absent. Non-root IDs map through the invoking user's ranges in `/etc/subuid` and `/etc/subgid` and need `newuidmap` and `newgidmap`. `exec --user` must fit the container's existing mapping.",
       "`create` and `run` inherit the image stop signal. `--stop-signal` and `--stop-timeout` set per-container defaults. `stop` and `restart` accept one-time overrides. Commit preserves the effective signal.",
       "`stats` and `container stats` stream CPU, memory, network, block I/O and thread counts. Use `--no-stream` for one sample, `-a` to include inactive containers, `--no-trunc` for full IDs and `--format` for JSON or templates.",
       "`attach` and `container attach` follow new output from a detached execution, writing the workload's stdout and stderr to the client's matching streams. TTY workloads use one stream, as in Docker. On a TTY, the workload terminal takes the client window size on connect and after each resize. `run -di` keeps stdin open between clients. Use `--no-stdin` for output only. The client forwards the signals it receives to the workload, except CHLD, PIPE, URG, WINCH and fault signals; use `--sig-proxy=false` to disable forwarding.",
@@ -563,7 +570,7 @@ footer a{color:var(--blue)}
       "`diff` and `container diff` compare the stored root filesystem against the original local image ID. They print `A`, `C`, and `D` for additions, changes, and deletions. Live mounts and directory timestamp-only changes are excluded.",
       "`commit` and `container commit` append an OCI layer to the original local image, including deletion markers. They retain the effective environment, working directory and command, exclude live mounts, and print the new image ID. A tag, `--author`, `--message`, and repeated `--change` options are optional. By default, running containers require runtime pause support. Use `--pause=false` to allow concurrent writes.",
       "`ps` lists running containers and `ps -a` includes other states. `inspect` shows the configuration and state as JSON. `exec` runs a command inside a running container, with optional stdin and TTY. `logs` displays output captured from detached containers on the matching stdout or stderr stream. Output from older releases is replayed as stdout. Use `--follow` to stream new output until the container exits.",
-      "Each container has its own writable root filesystem. Container options include a name, environment overrides, an entrypoint override, a working directory, and read-only or read-write directory binds. The caller's host UID and GID map to container root.",
+      "Each container has its own writable root filesystem. Container options include a name, environment overrides, an entrypoint override, a working directory, and read-only or read-write directory binds. The caller's host UID and GID map to container root, and other container users map through subordinate ID ranges.",
       "`workspace` mounts the current host directory at `/workspace` by default. It supports a custom mount path, read-only access, TTY control, and retaining the container after exit."
     ],
     "Networking": [
@@ -577,13 +584,13 @@ footer a{color:var(--blue)}
     ],
     "Compose": [
       "`compose config`, `build`, `pull`, `up -d`, `ps`, `logs`, and `down` manage projects within the supported Compose subset. Choose a Compose file with `-f` and a project name with `-p`.",
-      "Services support images or local builds, commands, entrypoints, working directories, environment, startup dependencies, directory binds, local named volumes, TCP ports, `restart` policies, `healthcheck` settings, and the `mem_limit`, `cpus`, `pids_limit`, `read_only`, `cap_add`, `cap_drop`, `privileged` and `security_opt` keys. Detached startup can select services, build images, or recreate containers.",
+      "Services support images or local builds, commands, entrypoints, working directories, environment, startup dependencies, directory binds, local named volumes, TCP ports, `restart` policies, `healthcheck` settings, and the `mem_limit`, `cpus`, `pids_limit`, `read_only`, `cap_add`, `cap_drop`, `privileged`, `security_opt`, `user` and `group_add` keys. Detached startup can select services, build images, or recreate containers.",
       "`compose down` preserves named volume data by default. `compose down --volumes` removes that data."
     ]
   },
   "limits": [
     "Native release packaging targets Linux x86-64. macOS and Windows lack a Linux VM backend.",
-    "Rootless execution maps only the invoking host user and group to container root.",
+    "Non-root container users rely on subordinate ID ranges, `newuidmap` and `newgidmap`, which were not verified with the bundled runtime. Root filesystem files stay owned by the invoking user, so other container users see them as root-owned.",
     "Bocker reads Docker credential helpers and plaintext config entries, but `login` and `logout` change only its own store. Docker identity tokens are unsupported.",
     "`pull --platform` selects one platform per tag. `create` and `run --platform` work only for platforms the host runs, and search results from a registry catalog have no descriptions or stars.",
     "`manifest push` publishes lists only when every entry is in the list's own repository, because Bocker does not mount blobs across repositories. `manifest inspect` has no `--verbose` output.",

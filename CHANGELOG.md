@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `create`, `run` and `exec` accept `--user USER[:GROUP]`, and `create` and `run` accept `--group-add`. Names resolve through the image's passwd and group files, image `USER` settings are honored, and non-root users map through subordinate ID ranges. Compose services accept `user` and `group_add`.
+
 - `create` and `run` accept resource limits (`--memory`, `--memory-reservation`, `--memory-swap`, `--cpus`, `--cpu-shares`, `--cpu-period`, `--cpu-quota`, `--cpuset-cpus`, `--cpuset-mems`, `--pids-limit`, `--ulimit`, `--shm-size`) and security options (`--read-only`, `--cap-add`, `--cap-drop`, `--privileged`, `--security-opt no-new-privileges` and `seccomp=unconfined`). `update` and `container update` change limits and restart policies of existing and running containers. Compose services accept the matching keys.
 
 - `create` and `run` accept `--restart` policies (`no`, `on-failure[:MAX]`, `always`, `unless-stopped`) and health check options (`--health-cmd`, `--health-interval`, `--health-timeout`, `--health-retries`, `--health-start-period`, `--no-healthcheck`). Detached containers restart with an exponential backoff and run health checks inside the container. `ps` shows the health status, and `inspect` reports `restart_count` and the recent check results. Dockerfile builds accept `HEALTHCHECK`, and Compose services accept `restart` and `healthcheck`.
@@ -90,6 +92,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A short-lived detached workload could report a startup failure when it finished during the first status check. The client now recognizes a completed launch and `wait` reports the workload exit code.
+
+### Changed
+
+- Images with a non-root `USER` no longer fail at creation; they run as that user when subordinate ID ranges are configured.
 
 <!--
 ## [0.1.0] - YYYY-MM-DD

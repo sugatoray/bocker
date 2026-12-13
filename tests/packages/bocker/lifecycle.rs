@@ -2087,3 +2087,25 @@ fn update_changes_stored_limits_and_live_resources() {
     assert_eq!(String::from_utf8_lossy(&output.stdout), "attached\n");
     f.ok(&["stop", "attached"]);
 }
+
+#[test]
+fn exec_user_must_fit_the_container_id_mapping() {
+    let f = Fixture::new();
+    f.create("attached", false);
+    f.ok(&["start", "attached"]);
+    f.ok(&["exec", "-u", "0:0", "attached", "id"]);
+    let process: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(f.home().join("runtime/attached/probe.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(process["user"], serde_json::json!({"uid": 0, "gid": 0}));
+    assert_eq!(process["args"], serde_json::json!(["id"]));
+    let output = f.run(&["exec", "--user", "1000", "attached", "id"]);
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("user 1000 is outside the container's ID mapping"),
+        "{stderr}"
+    );
+    f.ok(&["stop", "attached"]);
+}

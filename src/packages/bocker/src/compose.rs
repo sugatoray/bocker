@@ -105,6 +105,10 @@ struct Service {
     privileged: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     security_opt: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    user: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    group_add: Vec<serde_yaml_ng::Value>,
 }
 
 fn scalar(value: &Option<serde_yaml_ng::Value>, key: &str) -> Result<Option<String>> {
@@ -448,6 +452,13 @@ impl Service {
             restart: self.restart.clone(),
             health: self.health_options(),
             runtime: self.runtime_options()?,
+            user: self.user.clone(),
+            group_add: self
+                .group_add
+                .iter()
+                .map(|group| scalar(&Some(group.clone()), "group_add"))
+                .collect::<Result<Option<Vec<_>>>>()?
+                .unwrap_or_default(),
             project: Some(project.to_owned()),
             image: self.image(project, name),
             command,
@@ -519,6 +530,9 @@ fn load_project(file: Option<&Path>, name: Option<&str>) -> Result<(PathBuf, Pro
             .runtime_options()?
             .validate()
             .with_context(|| format!("service {name}"))?;
+        if let Some(user) = &service.user {
+            crate::containers::users::validate(user).with_context(|| format!("service {name}"))?;
+        }
         for mount in &service.volumes {
             let (source, _) = volume_mapping(mount)?;
             ensure!(
