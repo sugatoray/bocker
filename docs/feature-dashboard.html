@@ -476,10 +476,16 @@ footer a{color:var(--blue)}
       "detail": "Add UDP publishing, port ranges, publish-all and `--expose`."
     },
     {
-      "area": "Networking & storage",
-      "title": "Named networks and service discovery",
+      "area": "Project workflows",
+      "title": "Add rootless named networks, service discovery, connect/disconnect and network inspection. Evaluate SCTP and additional drivers against Docker. Split it: commands and stored network config first (testable here), then shared network namespaces and a resolver after a short design note.",
       "done": false,
-      "detail": "Add rootless named networks, service discovery, connect/disconnect and network inspection. Evaluate SCTP and additional drivers against Docker."
+      "detail": "Add rootless named networks, service discovery, connect/disconnect and network inspection. Evaluate SCTP and additional drivers against Docker. Split it: commands and stored network config first (testable here), then shared network namespaces and a resolver after a short design note."
+    },
+    {
+      "area": "Project workflows",
+      "title": "Close cheap deviations listed in meta/DOCKER_DEVIATION.md: create missing -v host directories, recursive bind mounts, multi-name inspect, and Docker's ps columns.",
+      "done": false,
+      "detail": "Close cheap deviations listed in `meta/DOCKER_DEVIATION.md`: create missing `-v` host directories, recursive bind mounts, multi-name `inspect`, and Docker's `ps` columns."
     },
     {
       "area": "Builds & Compose",

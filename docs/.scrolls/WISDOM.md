@@ -24,6 +24,8 @@ Specific bugs that have bitten this project before — avoid repeating them.
 
 - `setns` changes only the calling thread, and threads it spawns afterwards inherit the namespace. The port relay joins the container on its main thread, so UDP upstream sockets are created there (in `UdpRelay::receive`), never on a reply thread spawned earlier.
 
+- The package README ships in the npm tarball, so links from it to experiment files outside `src/packages/bocker/` must be absolute GitHub URLs; relative links break on npm.
+
 ## Ditches — bad patterns or decisions to avoid
 Bad patterns or decisions to never take, and why they were rejected.
 
@@ -33,6 +35,7 @@ Bad patterns or decisions to never take, and why they were rejected.
 Best practices worth reusing.
 
 - Always use Red/Green TDD while developing or fixing code.
+- Check each Docker deviation against the code before recording it. Writing `meta/DOCKER_DEVIATION.md` this way surfaced four undocumented differences (`-v` with a missing source, non-recursive binds, the `inspect` layout and the `ps` columns). Add or update the entry in the same change that alters behavior.
 - The store lock is an `flock` on a new file descriptor each time, so taking it again while it is held blocks the same process. Functions called inside `create_record`, such as `ensure_volume` and `attach_mounts`, assume the caller holds the lock; only CLI entry points take it.
 - Validate real container execution on a Linux host or VM that permits the required namespace mounts. The Cloud host can block those mounts even when image and CLI tests pass.
 - Keep original image config bytes when ingesting images. The image ID hashes the bytes, and serializing equivalent JSON can change that ID on a save/load round trip.

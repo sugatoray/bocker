@@ -125,6 +125,12 @@ Health checks come from the image `HEALTHCHECK` (now also accepted by `bocker bu
 
 `-p` publishes TCP or UDP (`/udp`) ports, matching host and container ranges (`8000-8002:80-82`), and a host range for one container port (`9000-9010:80`, first free port wins). UDP clients each get their own flow, which closes after 90 idle seconds. `-P`/`--publish-all` publishes the image's `EXPOSE` ports and any `--expose` ports on free loopback ports, skipping ports `-p` already covers, and is ignored with `--network host`. `port` lists mappings with their protocol and filters by `PORT[/PROTO]`. SCTP is rejected. `bocker build` expands `EXPOSE` ranges, and Compose `ports` accept ranges and `/udp`. Code: `src/packages/bocker/src/ports.rs`.
 
+## Default publish address and Docker deviation register
+
+`BOCKER_PUBLISH_ADDRESS` sets the address that `-p` without an IP, `-P` and Compose `ports` listen on, such as `0.0.0.0` to behave like Docker or `::` for IPv6. Loopback stays the default, an IP in a `-p` value always wins, and an invalid value fails before a container is created. The address is saved with the container when it is created. Code: `ports::default_host` in `src/packages/bocker/src/ports.rs`.
+
+`meta/DOCKER_DEVIATION.md` lists every supported feature that behaves differently from Docker, with Docker's behavior, Bocker's, the reason, and any way to get Docker's behavior. Missing features stay in `docs/docker-cli-parity.md`.
+
 <!--
 ## <Feature name>
 What it does, from a user's perspective. A pointer to where it lives in the code
