@@ -9,7 +9,7 @@ This inventory describes the implementation on `codex/add_bocker`, including add
 
 ## Images and registries
 
-- `pull` and `image pull` retrieve public and private Docker Registry V2 and OCI images, select the host Linux platform from a manifest list or the one named by `--platform OS/ARCH[/VARIANT]`, and verify SHA-256 digests.
+- `pull` and `image pull` retrieve public and private Docker Registry V2 and OCI images, select the host Linux platform from a manifest list or the one named by `--platform OS/ARCH[/VARIANT]`, and verify SHA-256 digests. `create` and `run --platform` pull the requested platform when the local image is for another one.
 - `search` finds repositories through Docker Hub or a registry's v1 search API, with `--limit`, `--filter stars=N` and `--filter is-official=BOOL`, `--no-trunc` and Go-template `--format`. For registries without v1 search, including Bocker Registry, it lists matching names from the repository catalog.
 - `login --password-stdin` and `logout` manage credentials in Bocker's private store. Without a saved login, authentication challenges use Docker's `credHelpers`, `credsStore` or plaintext `auths` from `$DOCKER_CONFIG` or `~/.docker`. Identity tokens are unsupported. Push and pull support Basic and Bearer challenges, with HTTPS by default and optional plain HTTP for loopback registries.
 - `push` and `image push` publish a tagged, single-platform OCI image with its existing image ID. They reuse blobs present in the target repository and publish the manifest after the blobs are available.

@@ -526,7 +526,7 @@ pub fn run(store: &Store, options: Compose) -> Result<()> {
                     {
                         config.build(store, &directory, &name, service)?;
                     }
-                    registry::ensure_image(store, &options.image, options.pull, false)?;
+                    registry::ensure_image(store, &options.image, options.pull, false, None)?;
                     let container = store.create(&options, None)?;
                     created.push(container.clone());
                     ensure!(

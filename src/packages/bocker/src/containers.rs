@@ -73,6 +73,9 @@ pub struct Create {
     /// Allow plain HTTP when pulling from a loopback registry
     #[arg(long)]
     pub insecure_registry: bool,
+    /// Use this image platform (`OS/ARCH[/VARIANT]`), pulling it if needed
+    #[arg(long)]
+    pub platform: Option<String>,
     #[arg(skip)]
     pub project: Option<String>,
     pub image: String,

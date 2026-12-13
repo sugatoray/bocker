@@ -55,20 +55,52 @@ pub enum PullPolicy {
     Never,
 }
 
-pub fn ensure_image(store: &Store, image: &str, policy: PullPolicy, insecure: bool) -> Result<()> {
+/// Makes `image` available locally according to `policy`. With `platform`
+/// (`OS/ARCH[/VARIANT]`), a local image for another platform counts as
+/// missing, so the requested platform is pulled in its place.
+pub fn ensure_image(
+    store: &Store,
+    image: &str,
+    policy: PullPolicy,
+    insecure: bool,
+    platform: Option<&str>,
+) -> Result<()> {
+    let requested = platform.map(ImagePlatform::parse).transpose()?;
     let index = store.index()?;
+    let mismatch = |local: &crate::store::ResolvedImage| -> Result<Option<String>> {
+        let Some(requested) = &requested else {
+            return Ok(None);
+        };
+        let actual = ImagePlatform::from_config(&local.image.config)?;
+        Ok((!actual.matches(requested)).then(|| {
+            format!(
+                "image with reference {image} was found but does not match the specified platform: wanted {requested}, actual: {actual}"
+            )
+        }))
+    };
     if matches!(policy, PullPolicy::Never) {
-        return index.resolve(image).map(|_| ());
+        let local = index.resolve_reference(image)?;
+        return match mismatch(&local)? {
+            Some(message) => bail!(message),
+            None => Ok(()),
+        };
     }
     if let Some(local) = index.lookup(image)? {
-        // Even with --pull=always, an ID that resolves locally has no remote name.
-        if local.reference.is_none() || matches!(policy, PullPolicy::Missing) {
+        let mismatch = mismatch(&local)?;
+        if local.reference.is_none() {
+            // An ID that resolves locally has no remote name to pull from.
+            return match mismatch {
+                Some(message) => bail!(message),
+                None => Ok(()),
+            };
+        }
+        if mismatch.is_none() && matches!(policy, PullPolicy::Missing) {
             return Ok(());
         }
     } else {
         ensure!(!is_explicit_id(image), "image {image} is not loaded");
     }
-    let name = pull(store, image, insecure, None)?;
+    let name = pull(store, image, insecure, platform)?;
     eprintln!("Pulled {name}");
     Ok(())
 }

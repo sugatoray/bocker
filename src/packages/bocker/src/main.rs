@@ -420,7 +420,13 @@ fn create_and_run(
 
 fn prepare_image(store: &Store, create: &Create) -> Result<()> {
     create.validate()?;
-    registry::ensure_image(store, &create.image, create.pull, create.insecure_registry)
+    registry::ensure_image(
+        store,
+        &create.image,
+        create.pull,
+        create.insecure_registry,
+        create.platform.as_deref(),
+    )
 }
 
 fn run_named_operations(

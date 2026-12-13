@@ -155,7 +155,7 @@ bocker build -t my-app:local .
 bocker build -f Dockerfile.dev -t my-app:dev .
 ```
 
-Pulls support public and private OCI and Docker V2 registries, Linux platform selection, and SHA-256 digest verification. For private images, log in before pulling. Use `bocker pull --platform linux/arm64 alpine` to select another platform from a multi-platform image.
+Pulls support public and private OCI and Docker V2 registries, Linux platform selection, and SHA-256 digest verification. For private images, log in before pulling. Use `bocker pull --platform linux/arm64 alpine` to select another platform from a multi-platform image. `create` and `run` accept the same `--platform` option: a local image for another platform counts as missing and is replaced by a pull, and `--pull=never` fails instead. The host must still be able to run the platform, because Bocker bundles no emulation.
 
 `bocker search alpine` searches Docker Hub; `bocker search registry.example.org/team` searches another registry. Use `--limit`, `--filter stars=N`, `--filter is-official=true`, `--no-trunc` and `--format`. Registries without Docker's v1 search API, including Bocker Registry, are searched by matching repository names in their catalog.
 

@@ -68,7 +68,7 @@ fn stage(store: &Store, base: &str, previous: &BTreeMap<String, Stage>) -> Resul
     let config = if base.eq_ignore_ascii_case("scratch") {
         json!({"os":"linux","architecture":platform(),"config": {}})
     } else {
-        registry::ensure_image(store, base, PullPolicy::Missing, false)?;
+        registry::ensure_image(store, base, PullPolicy::Missing, false, None)?;
         let _lock = store.lock()?;
         let index = store.index()?;
         let image = index.resolve(base)?;

@@ -635,3 +635,64 @@ fn pull_reports_missing_platforms_and_mismatched_single_manifests() {
     let invalid = pull("multi", "linux/arm64/v8/extra");
     assert!(invalid.contains("invalid platform"), "{invalid}");
 }
+
+#[test]
+fn create_uses_the_requested_platform_and_pulls_when_the_local_image_differs() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    let (server, ids) = platform_registry();
+    let image = format!("{}/multi", server.address);
+    let host = match std::env::consts::ARCH {
+        "aarch64" => "linux/arm64",
+        _ => "linux/amd64",
+    };
+    let foreign = if host == "linux/amd64" {
+        "linux/arm64"
+    } else {
+        "linux/amd64"
+    };
+    let id = |platform: &str| ids.iter().find(|(p, _)| *p == platform).unwrap().1.clone();
+    let create = |name: &str, extra: &[&str]| {
+        let mut args = vec!["create", "--insecure-registry", "--name", name];
+        args.extend(extra);
+        args.push(&image);
+        cli(&home, &args)
+    };
+    output(cli(
+        &home,
+        &["pull", "--insecure-registry", "--platform", foreign, &image],
+    ));
+    assert_eq!(image_id(&home, &image), id(foreign));
+
+    let never = create("never", &["--pull=never", "--platform", host]);
+    assert!(!never.status.success());
+    let stderr = String::from_utf8_lossy(&never.stderr);
+    assert!(
+        stderr.contains("does not match the specified platform")
+            && stderr.contains(&format!("wanted {host}, actual: {foreign}")),
+        "{stderr}"
+    );
+
+    output(create("first", &["--platform", host]));
+    assert_eq!(image_id(&home, &image), id(host));
+    let requests = server.seen().len();
+    output(create("again", &["--platform", host]));
+    assert_eq!(
+        server.seen().len(),
+        requests,
+        "a matching local image was pulled again"
+    );
+}
+
+#[test]
+fn run_rejects_an_invalid_platform_before_pulling() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    let result = cli(
+        &home,
+        &["run", "--platform", "linux/arm64/v8/x", "127.0.0.1:9/none"],
+    );
+    assert!(!result.status.success());
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(stderr.contains("invalid platform"), "{stderr}");
+}
