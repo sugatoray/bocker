@@ -16,6 +16,8 @@ Concrete list of what is NOT implemented yet, or is a known partial/simplified i
 - Container copy uses the stored root filesystem. Live mounts and extended archive metadata need additional support.
 - Dockerfile builds support a subset of instructions. BuildKit caching is unavailable.
 - Compose supports a subset of service configuration. Service DNS is unavailable.
+- User-defined networks record members and addresses, but members still run in isolated namespaces with no connectivity to each other and no name resolution. Only the `bridge` driver exists, without `-o` options or IPv6.
+- `ps` and `inspect` have no `--format` or filters, and `inspect` covers containers only, in Bocker's own layout. `ps` shows a container waiting to restart as `Exited` and lists only published ports.
 - Port publishing forwards TCP and UDP. SCTP is rejected.
 
 See `GAP_CONTEXT.md` for the reasoning behind each entry.

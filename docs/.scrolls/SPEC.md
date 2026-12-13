@@ -131,6 +131,14 @@ Health checks come from the image `HEALTHCHECK` (now also accepted by `bocker bu
 
 `meta/DOCKER_DEVIATION.md` lists every supported feature that behaves differently from Docker, with Docker's behavior, Bocker's, the reason, and any way to get Docker's behavior. Missing features stay in `docs/docker-cli-parity.md`.
 
+## User-defined networks
+
+`network create`, `ls`, `inspect`, `rm`, `prune`, `connect` and `disconnect` manage bridge-driver networks with Docker's inspect layout. A new network takes the next free subnet from 172.18.0.0/16 onward, or a `--subnet` and `--gateway` you give, and accepts labels, `--internal` and `--attachable`. `ls` supports `-q`, `--no-trunc`, `--format` and the `name`, `id`, `label`, `driver`, `type` and `dangling` filters. `host` and `none` are predefined, and networks with members cannot be removed or pruned. `create` and `run` join a network with `--network NAME` (or `--net`), `--network-alias` and `--ip`; each member gets an address shown in `inspect` and `network inspect`. Compose creates a `<project>_default` network and declared networks with service-name aliases, and `down` removes them. Members are recorded and addressed but still run in their own isolated namespace, with no name resolution. Code: `src/packages/bocker/src/networks.rs`.
+
+## Docker-style mounts, inspect and ps
+
+`-v` creates a missing host directory, and binds and volumes are mounted recursively; `--mount` accepts `bind-recursive=enabled|disabled`. `inspect` and `container inspect` take several containers and print a JSON array, reporting missing names as `No such object` with status 1. `ps` and `container ls` print Docker's columns (CONTAINER ID, IMAGE, COMMAND, CREATED, STATUS, PORTS, NAMES) with its status wording, such as `Up 5 minutes (healthy)` or `Exited (0) 2 minutes ago`, its command truncation and its port grouping, and accept `-q` and `--no-trunc`. Code: `src/packages/bocker/src/containers/listing.rs`.
+
 <!--
 ## <Feature name>
 What it does, from a user's perspective. A pointer to where it lives in the code
