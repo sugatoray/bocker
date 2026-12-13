@@ -121,6 +121,10 @@ Health checks come from the image `HEALTHCHECK` (now also accepted by `bocker bu
 
 `create` and `run` mount named volumes (created on first use), anonymous volumes and file or directory binds with `-v`, and bind, volume or tmpfs mounts with `--mount` and `--tmpfs`. An empty volume first receives the image's files at its mount point unless `nocopy` is set. Image `VOLUME` paths, now also accepted by `bocker build`, get anonymous volumes. `inspect` lists the mounts. `rm -v` and `run --rm` remove a container's anonymous volumes. Compose named volumes are `<project>_<volume>` volumes labelled with their project, and data from the earlier Compose layout moves into them on the next `up`. Code: `src/packages/bocker/src/volumes.rs` and `src/packages/bocker/src/containers/mounts.rs`.
 
+## UDP publishing, port ranges and publish-all
+
+`-p` publishes TCP or UDP (`/udp`) ports, matching host and container ranges (`8000-8002:80-82`), and a host range for one container port (`9000-9010:80`, first free port wins). UDP clients each get their own flow, which closes after 90 idle seconds. `-P`/`--publish-all` publishes the image's `EXPOSE` ports and any `--expose` ports on free loopback ports, skipping ports `-p` already covers, and is ignored with `--network host`. `port` lists mappings with their protocol and filters by `PORT[/PROTO]`. SCTP is rejected. `bocker build` expands `EXPOSE` ranges, and Compose `ports` accept ranges and `/udp`. Code: `src/packages/bocker/src/ports.rs`.
+
 <!--
 ## <Feature name>
 What it does, from a user's perspective. A pointer to where it lives in the code
