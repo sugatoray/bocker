@@ -1,0 +1,83 @@
+# Docker deviations
+
+This file lists where Bocker deliberately or knowingly behaves differently from Docker for something it supports. Features Bocker lacks entirely are tracked in the [Docker CLI parity table](../docs/docker-cli-parity.md) and `docs/.scrolls/GAP_ANALYSIS.md`, not here.
+
+The baseline is the one used by the parity table: Docker CLI 29.9.2 and Compose 2.40.3.
+
+Each entry gives Docker's behavior, Bocker's behavior, the reason, and a way to get Docker's behavior where one exists.
+
+## Architecture
+
+| Feature | Docker | Bocker | Why | To get Docker's behavior |
+| --- | --- | --- | --- | --- |
+| Engine | A daemon (`dockerd`) runs containers and owns their state. | No daemon. Each command runs the bundled OCI runtime, and a per-container monitor supervises detached runs. State lives in `BOCKER_HOME`. | One standalone rootless binary is the project's goal. | None. |
+| Running as root | Allowed, and the usual setup. | Refused: "run Bocker as a regular, non-root user". | Rootless operation is the security model. | None. |
+| Platforms | Runs foreign architectures through emulation such as QEMU and binfmt. | Refuses to create a container for a platform the host cannot run. | No emulation is bundled. | None. Pull other platforms only to save or push them. |
+
+## Users and file ownership
+
+| Feature | Docker | Bocker | Why | To get Docker's behavior |
+| --- | --- | --- | --- | --- |
+| Container root | Host root, unless user namespaces are configured. | Always the invoking user. | Rootless user namespace. | None. |
+| Non-root container users | Use the image's IDs directly. | Map through the invoking user's `/etc/subuid` and `/etc/subgid` ranges, and need `newuidmap` and `newgidmap`. | Rootless user namespace. | Add a subordinate range (see the package README). |
+| Image file ownership | Kept as stored in the layers. | Every image file is owned by the invoking user, so other container users see root-owned files. | Layers are unpacked outside the user namespace. | None yet; tracked in PLAN. |
+| Volume copy-up | Copies files with their owners. | Copies permissions but not owners. | Same as above. | None. |
+
+## Security defaults
+
+| Feature | Docker | Bocker | Why | To get Docker's behavior |
+| --- | --- | --- | --- | --- |
+| Capabilities | Starts with Docker's default set of 14 capabilities. | Starts with none. | Least privilege. | `--cap-add` for each capability needed, or `--privileged`. |
+| `no-new-privileges` | Off by default. | On by default. | Least privilege. | `--security-opt no-new-privileges=false`. |
+| Seccomp | Docker's default allowlist profile. | A blocklist filter that denies mount, namespace, keyring, BPF, `ptrace`, `perf_event_open`, `userfaultfd`, `open_by_handle_at` and io_uring calls and allows the rest. Profile files are not accepted. | No profile loader yet. | `--security-opt seccomp=unconfined` removes the filter. |
+
+## Networking and ports
+
+| Feature | Docker | Bocker | Why | To get Docker's behavior |
+| --- | --- | --- | --- | --- |
+| Default network | Bridge network with outbound access. | An isolated namespace with loopback only and no outbound access. Only `--network none` and `--network host` exist. | Rootless containers cannot create bridges; named networks are planned. | `--network host` for outbound access. |
+| `-p` without an IP | Listens on all interfaces, both `0.0.0.0` and `[::]`. | Listens on `127.0.0.1`. | Keeps services off the network unless asked. | Set `BOCKER_PUBLISH_ADDRESS=0.0.0.0` (or `::`), or write the IP in the `-p` value. |
+| `-P` / `--publish-all` | Listens on all interfaces. | Listens on `127.0.0.1`, or on `BOCKER_PUBLISH_ADDRESS`. | Images often expose services that were never meant to face a network. | `BOCKER_PUBLISH_ADDRESS=0.0.0.0`. |
+| Compose `ports` without an IP | All interfaces. | `127.0.0.1`, or `BOCKER_PUBLISH_ADDRESS`. | Same as `-p`. | Same as `-p`. |
+| Published address timing | Daemon setting, applied at container start. | `BOCKER_PUBLISH_ADDRESS` is read when the container is created and stored with it. | Rules are saved in the container record. | Recreate the container after changing it. |
+| Port forwarding | iptables rules, which bypass host firewalls such as ufw. | A userland relay process listens on the host port, so host firewall rules still apply. | Rootless containers cannot change iptables. | None. |
+| SCTP | Supported for `-p` and `-P`. | Rejected by `-p`; skipped by `-P`. | Not implemented in the relay. | None. |
+| Relay limits | No fixed per-port limit. | At most 128 concurrent TCP connections and 128 UDP flows per published port. UDP flows close after 90 idle seconds, as in Docker's userland proxy. | Bounds the relay's threads. | None. |
+
+## Volumes and mounts
+
+| Feature | Docker | Bocker | Why | To get Docker's behavior |
+| --- | --- | --- | --- | --- |
+| `-v` with a missing host path | Creates the directory. | Fails: "bind source path does not exist". | Avoids creating directories from typos. | Create the directory first. |
+| Bind mount type | Recursive (`rbind`), so mounts under the source are visible. | Non-recursive `bind`. | Kept from the original implementation; propagation options are not supported. | None yet. |
+| `z` and `Z` options | Relabel for SELinux. | Accepted and ignored. | Relabeling has no effect in a rootless user namespace. | None. |
+| Volume drivers | Plugins and `local` driver options such as NFS or tmpfs through `-o`. | Only `local`. `-o` and other drivers are rejected. | A rootless runtime cannot mount those sources. | Use `--tmpfs` or `--mount type=tmpfs` for memory-backed storage. |
+| `--mount` keys | Also `bind-propagation`, `bind-recursive`, `volume-driver`, `volume-opt`, `volume-subpath` and others. | These fail with "unexpected key". | Not implemented. | None. |
+| `compose down --volumes` | Removes the project's volumes. | Removes the project's volumes that no remaining container uses. | Refuses to pull a volume from under another container. | Remove the other container first. |
+
+## Container lifecycle and output
+
+| Feature | Docker | Bocker | Why | To get Docker's behavior |
+| --- | --- | --- | --- | --- |
+| Restart after reboot | The daemon restarts `always` and `unless-stopped` containers. | Nothing restarts containers after a reboot. `unless-stopped` behaves like `always`. | No daemon. | Start containers from a user service manager. |
+| Supervision scope | Every container. | Restart policies and health checks run only for detached and TTY runs, under the monitor. | Foreground non-TTY runs have no monitor. | Run with `-d`. |
+| `inspect` | Takes several names and prints Docker's JSON layout. | Takes one name and prints Bocker's own layout (`container`, `state`, `config`, `ports`, `restart_count`, `health`). | The record format grew independently. | None. |
+| `ps` columns | ID, image, command, created, status, ports, names. | ID, name, image, status. | Subset implemented. | None. |
+| `compose up` | Runs attached by default. | Requires `-d`. | Attached Compose output is not implemented. | Use `compose up -d` and `compose logs`. |
+
+## Images, builds and registries
+
+| Feature | Docker | Bocker | Why | To get Docker's behavior |
+| --- | --- | --- | --- | --- |
+| Build layers | One layer per filesystem-changing instruction, with BuildKit caching. | One flattened layer; history records each step with zero bytes. | Simple builder without a cache. | None. |
+| `login` and `logout` | Write to Docker's config or credential helper. | Write only to Bocker's store. Docker's helpers and plaintext entries are read, not written. | Avoids changing another tool's credentials. | Log in with `docker login` to share credentials with both. |
+| `search` | Uses the registry's v1 search API. | Falls back to the registry's repository catalog when v1 search is missing; those results have no description or stars. | Lets search work against Bocker Registry and other registries. | None needed. |
+| `manifest push` | Copies entries from other repositories by mounting their blobs. | Refuses lists with entries from other repositories. | Cross-repository mounts are not implemented. | Push all entries to the list's repository first. |
+
+## Bocker-only additions
+
+These have no Docker counterpart, so they cannot conflict, but scripts written for Docker will not use them: `workspace`, `registry serve`/`registry gc` with the dashboard, `BOCKER_HOME`, `BOCKER_PUBLISH_ADDRESS`, `BOCKER_REGISTRY_PORT`, and `BOCKER_SUBUID_FILE`/`BOCKER_SUBGID_FILE`.
+
+## Keeping this file current
+
+Add, change or remove an entry in the same change that introduces, alters or removes a deviation. Note it in the PR as a decision for review. If a deviation becomes a missing feature, or the reverse, move it between this file and the parity table.

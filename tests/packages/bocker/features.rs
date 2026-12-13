@@ -1860,3 +1860,87 @@ fn invalid_publish_ranges_and_protocols_fail_before_creation() {
     ));
     assert!(error.contains("invalid port range"), "{error}");
 }
+
+fn cli_with_env(home: &std::path::Path, env: (&str, &str), args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_bocker"))
+        .env("BOCKER_HOME", home)
+        .env(env.0, env.1)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn publish_address_setting_changes_the_default_listen_address() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    let context = root.path().join("address-context");
+    fs::create_dir(&context).unwrap();
+    fs::write(
+        context.join("Dockerfile"),
+        "FROM scratch\nCOPY program /program\nEXPOSE 90\nCMD [\"/program\"]\n",
+    )
+    .unwrap();
+    fs::write(context.join("program"), "fixture").unwrap();
+    output(cli(
+        &home,
+        &["build", "-t", "addressed", context.to_str().unwrap()],
+    ));
+    let all = ("BOCKER_PUBLISH_ADDRESS", "0.0.0.0");
+    output(cli_with_env(
+        &home,
+        all,
+        &[
+            "create",
+            "--name",
+            "open",
+            "-p",
+            "8080:80",
+            "-p",
+            "127.0.0.1:81:81",
+            "-P",
+            "addressed",
+        ],
+    ));
+    let rules = publish_rules(&home, "open");
+    assert_eq!(rule(&rules, 80, "tcp")["host"], "0.0.0.0");
+    assert_eq!(
+        rule(&rules, 90, "tcp")["host"],
+        "0.0.0.0",
+        "-P follows the setting"
+    );
+    assert_eq!(
+        rule(&rules, 81, "tcp")["host"],
+        "127.0.0.1",
+        "an explicit IP wins"
+    );
+    output(cli_with_env(
+        &home,
+        ("BOCKER_PUBLISH_ADDRESS", "::"),
+        &["create", "--name", "six", "-p", "8080:80", "addressed"],
+    ));
+    assert_eq!(rule(&publish_rules(&home, "six"), 80, "tcp")["host"], "::");
+    // Without the setting, loopback stays the default.
+    output(cli(
+        &home,
+        &["create", "--name", "closed", "-P", "addressed"],
+    ));
+    assert_eq!(
+        rule(&publish_rules(&home, "closed"), 90, "tcp")["host"],
+        "127.0.0.1"
+    );
+
+    let error = failure(cli_with_env(
+        &home,
+        ("BOCKER_PUBLISH_ADDRESS", "everywhere"),
+        &["create", "--name", "bad", "-p", "8080:80", "addressed"],
+    ));
+    assert!(error.contains("invalid BOCKER_PUBLISH_ADDRESS"), "{error}");
+    let error = failure(cli_with_env(
+        &home,
+        ("BOCKER_PUBLISH_ADDRESS", "everywhere"),
+        &["create", "--name", "bad", "-P", "addressed"],
+    ));
+    assert!(error.contains("invalid BOCKER_PUBLISH_ADDRESS"), "{error}");
+    assert!(!home.join("containers/bad").exists());
+}

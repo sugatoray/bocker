@@ -14,6 +14,8 @@ Use the [Docker CLI comparison](../docs/docker-cli-parity.md) to identify behavi
 
 Keep [`FEATURES.md`](FEATURES.md) current. Update the inventory when a feature is added, changed, or removed, and record the supported options and limitations. Track planned work in the prioritized checklist.
 
+Keep [`DOCKER_DEVIATION.md`](DOCKER_DEVIATION.md) current. It lists every place where a supported feature behaves differently from Docker, with the reason and any way to get Docker's behavior. Update it in the same change that adds, alters or removes a deviation, and call the deviation out in the pull request. Missing features belong in the parity table and gap analysis instead.
+
 From the experiment directory, run:
 
 ```sh

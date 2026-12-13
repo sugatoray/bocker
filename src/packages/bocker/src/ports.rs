@@ -71,6 +71,25 @@ pub struct Binding {
     pub protocol: Protocol,
 }
 
+/// The listen address for `-p` without an IP and for `-P`: loopback unless
+/// `BOCKER_PUBLISH_ADDRESS` names another address, such as `0.0.0.0`.
+pub fn default_host() -> Result<IpAddr> {
+    match std::env::var("BOCKER_PUBLISH_ADDRESS") {
+        Ok(value) if !value.is_empty() => {
+            let value = value.trim();
+            value
+                .strip_prefix('[')
+                .and_then(|inner| inner.strip_suffix(']'))
+                .unwrap_or(value)
+                .parse()
+                .with_context(|| {
+                    format!("invalid BOCKER_PUBLISH_ADDRESS {value:?}: expected an IP address")
+                })
+        }
+        _ => Ok(Ipv4Addr::LOCALHOST.into()),
+    }
+}
+
 /// A `-p` value, which expands to one rule per port in a range.
 #[derive(Clone, Debug)]
 pub struct PortSpec(pub Vec<Publish>);
@@ -118,8 +137,11 @@ impl FromStr for PortSpec {
                     .parse()
             })
             .transpose()
-            .context("invalid host IP address")?
-            .unwrap_or(Ipv4Addr::LOCALHOST.into());
+            .context("invalid host IP address")?;
+        let host = match host {
+            Some(host) => host,
+            None => default_host()?,
+        };
         let rule = |target, published, published_end| Publish {
             host,
             published,
@@ -169,6 +191,7 @@ pub fn rules(
         crate::image_config::expose(&mut exposed, spec)?;
     }
     if publish_all && let Some(ports) = exposed["ExposedPorts"].as_object() {
+        let host = default_host()?;
         for key in ports.keys() {
             let Ok((port, protocol)) = port_and_protocol(key) else {
                 continue;
@@ -181,7 +204,7 @@ pub fn rules(
                 .any(|rule| rule.target == target && rule.protocol == protocol)
             {
                 rules.push(Publish {
-                    host: Ipv4Addr::LOCALHOST.into(),
+                    host,
                     published: 0,
                     published_end: 0,
                     target,
