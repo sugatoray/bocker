@@ -19,7 +19,7 @@ run run -d --name clock -v "$work/data:/data" alpine:3.22 sh -c 'while :; do ech
 sleep 1
 test -s "$work/data/log"
 run pause clock
-run ps | grep clock | grep paused
+run ps | grep clock | grep Paused
 cp "$work/data/log" "$work/frozen"
 sleep 1
 cmp "$work/frozen" "$work/data/log"

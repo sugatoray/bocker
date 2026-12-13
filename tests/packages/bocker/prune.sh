@@ -25,7 +25,7 @@ grep -x from_file "$work/from-container"
 run diff source | grep -x 'D /etc/alpine-release'
 run pause source
 run commit -m 'preserve labels' source captured
-run ps | grep source | grep paused
+run ps | grep source | grep Paused
 run create --name extra --label stage=integration alpine:3.22
 extra=$(container_id extra)
 run container prune -f --filter label=stage=integration | grep -x "$extra"

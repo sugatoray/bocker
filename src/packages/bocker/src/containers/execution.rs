@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Child, Command, ExitStatus, Stdio},
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 use anyhow::{Context, Result, bail, ensure};
@@ -54,6 +54,7 @@ fn new_execution(bundle: &Path) -> Result<PathBuf> {
         .prefix("run-")
         .tempdir_in(executions)?
         .keep();
+    write_atomic(&path.join("started-at"), &crate::image_config::timestamp())?;
     write_atomic(
         &bundle.join("current-execution"),
         path.file_name()
@@ -77,6 +78,48 @@ fn exit_code(execution: &Path) -> Result<i32> {
         );
         thread::sleep(POLL_INTERVAL);
     }
+}
+
+/// When the current execution started and, once it has exited, its exit
+/// code and the time the code was recorded.
+pub(super) struct RunTimes {
+    pub started: Option<SystemTime>,
+    pub exited: Option<(i32, SystemTime)>,
+}
+
+/// With `exited`, the workload is known to have stopped, so wait briefly
+/// for the monitor to record its exit code.
+pub(super) fn run_times(bundle: &Path, exited: bool) -> Result<RunTimes> {
+    let Some(id) = read_text(&bundle.join("current-execution"))? else {
+        return Ok(RunTimes {
+            started: None,
+            exited: None,
+        });
+    };
+    let execution = execution_path(bundle, id.trim())?;
+    // Executions from earlier releases have no start file; their directory
+    // was created at launch.
+    let started = match read_text(&execution.join("started-at"))? {
+        Some(text) => chrono::DateTime::parse_from_rfc3339(text.trim())
+            .ok()
+            .map(SystemTime::from),
+        None => fs::metadata(&execution).and_then(|m| m.modified()).ok(),
+    };
+    let exit_file = execution.join("exit-code");
+    // Executions without a start file predate this record and may never
+    // get an exit code, so only wait for newer ones.
+    if exited && execution.join("started-at").exists() {
+        let _ = exit_code(&execution);
+    }
+    let exited = match read_text(&exit_file)? {
+        Some(code) => code
+            .trim()
+            .parse()
+            .ok()
+            .zip(fs::metadata(&exit_file).and_then(|m| m.modified()).ok()),
+        None => None,
+    };
+    Ok(RunTimes { started, exited })
 }
 
 fn read_pid(execution: &Path) -> Result<Option<i32>> {

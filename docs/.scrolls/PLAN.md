@@ -60,7 +60,7 @@ Use the [Docker CLI comparison](../docker-cli-parity.md) as the compatibility ba
 - [x] Add a volume store and CLI management, file bind mounts, anonymous volumes, and configurable tmpfs mounts.
 - [x] Add UDP publishing, port ranges, publish-all and `--expose`.
 - [ ] Add rootless named networks, service discovery, connect/disconnect and network inspection. B1 (network commands, stored config, IPAM, aliases, `--ip`, Compose project networks) is done; B2 (shared namespaces and a resolver, after a design note) remains. Evaluate SCTP and additional drivers against Docker.
-- [ ] Close cheap deviations listed in `meta/DOCKER_DEVIATION.md`: multi-name `inspect` and Docker's `ps` columns remain (creating missing `-v` host directories and recursive binds are done). `ps` STATUS needs recorded start and exit times.
+- [x] Close cheap deviations listed in `meta/DOCKER_DEVIATION.md`: create missing `-v` host directories, recursive bind mounts, multi-name `inspect` returning an array, and Docker's `ps` columns and status text.
 - [ ] Expand Dockerfile parsing and run semantics, then add layer caching, remote contexts, build mounts, outputs, multi-platform builds, and Buildx/Bake workflows.
 - [ ] Add Compose interpolation, profiles, health-based dependencies, attached up, one-off execution, scaling, events, and watch.
 

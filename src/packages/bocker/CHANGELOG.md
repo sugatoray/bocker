@@ -9,6 +9,8 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- `inspect` and `container inspect` accept several containers. `ps` accepts `-q` and `--no-trunc`.
+
 - Added `network create`, `ls`, `inspect`, `rm`, `prune`, `connect` and `disconnect` for user-defined networks, with subnets and gateways, labels, `--internal`, filters and `--format`. `create` and `run` join a network with `--network NAME` (or `--net`), and accept `--network-alias` and `--ip`. Each member gets an address on the network's subnet, shown in `inspect` and `network inspect`. Compose creates a `<project>_default` network and declared `networks`, joins services with their service name as an alias, and removes the networks on `down`. Containers on a network are still isolated from each other until shared network namespaces are added.
 
 - `BOCKER_PUBLISH_ADDRESS` sets the default listen address for `-p` without an IP, `-P` and Compose `ports`, for example `0.0.0.0` to match Docker. Loopback remains the default.
@@ -96,6 +98,7 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- `inspect` always prints a JSON array, as Docker does, so read `.[0].container` where scripts read `.container`. `ps` prints Docker's columns and status text (`Up 5 minutes`, `Exited (0) 2 minutes ago`, `Created`, `(Paused)`), and lists published ports the way Docker groups them.
 - `-v` creates a missing host directory, and binds and volumes are mounted recursively, both as in Docker. `--mount` accepts `bind-recursive=enabled|disabled`.
 - Images with a non-root `USER` no longer fail at creation; they run as that user when subordinate ID ranges are configured.
 

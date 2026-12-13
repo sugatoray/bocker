@@ -836,7 +836,10 @@ fn create_applies_resource_limits_and_security_options() {
     assert_eq!(spec["process"]["capabilities"]["ambient"], json!([]));
     assert_eq!(spec["process"]["noNewPrivileges"], false);
     assert!(spec["linux"]["seccomp"].is_object());
-    let record: Value = serde_json::from_str(&output(cli(&home, &["inspect", "limits"]))).unwrap();
+    let record: Value =
+        serde_json::from_str::<serde_json::Value>(&output(cli(&home, &["inspect", "limits"])))
+            .unwrap()[0]
+            .clone();
     assert_eq!(record["config"]["linux"]["resources"]["pids"]["limit"], 50);
 
     output(cli(
@@ -1171,7 +1174,10 @@ fn user_names_resolve_ids_supplementary_groups_home_and_subordinate_mappings() {
         spec["linux"]["gidMappings"],
         json!([{"containerID": 0, "hostID": gid, "size": 1}, {"containerID": 1, "hostID": 200000, "size": 65536}])
     );
-    let record: Value = serde_json::from_str(&output(users.run(&["inspect", "app"]))).unwrap();
+    let record: Value =
+        serde_json::from_str::<serde_json::Value>(&output(users.run(&["inspect", "app"]))).unwrap()
+            [0]
+        .clone();
     assert_eq!(record["config"]["process"]["user"]["uid"], 1000);
 }
 
@@ -1535,7 +1541,9 @@ fn volumes_mount_named_anonymous_and_image_declared_paths() {
     );
 
     let inspected: Value =
-        serde_json::from_str(&output(cli(&home, &["inspect", "check"]))).unwrap();
+        serde_json::from_str::<serde_json::Value>(&output(cli(&home, &["inspect", "check"])))
+            .unwrap()[0]
+            .clone();
     let mounts = inspected["container"]["mounts"].as_array().unwrap();
     assert!(mounts.iter().any(|m| m["Type"] == "volume"
         && m["Name"] == "seeded"
@@ -2107,7 +2115,9 @@ fn network_create_list_inspect_remove_and_prune() {
 
 fn endpoint(home: &std::path::Path, container: &str, network: &str) -> Value {
     let inspected: Value =
-        serde_json::from_str(&output(cli(home, &["inspect", container]))).unwrap();
+        serde_json::from_str::<serde_json::Value>(&output(cli(home, &["inspect", container])))
+            .unwrap()[0]
+            .clone();
     inspected["container"]["networks"][network].clone()
 }
 
@@ -2141,7 +2151,10 @@ fn containers_join_networks_with_aliases_and_addresses() {
     assert_eq!(web["Gateway"], "172.18.0.1");
     assert_eq!(web["Aliases"], json!(["www"]));
     assert_eq!(web["NetworkID"], network(&home, "app")["Id"]);
-    let inspected: Value = serde_json::from_str(&output(cli(&home, &["inspect", "web"]))).unwrap();
+    let inspected: Value =
+        serde_json::from_str::<serde_json::Value>(&output(cli(&home, &["inspect", "web"])))
+            .unwrap()[0]
+            .clone();
     assert_eq!(inspected["container"]["network_mode"], "app");
     // Until shared network namespaces exist, a member still gets its own namespace.
     assert!(
@@ -2280,7 +2293,10 @@ fn containers_join_networks_with_aliases_and_addresses() {
     output(cli(&home, &["network", "disconnect", "-f", "fixed", "web"]));
     // Leaving the primary network falls back to an isolated container.
     output(cli(&home, &["network", "disconnect", "app", "api"]));
-    let inspected: Value = serde_json::from_str(&output(cli(&home, &["inspect", "api"]))).unwrap();
+    let inspected: Value =
+        serde_json::from_str::<serde_json::Value>(&output(cli(&home, &["inspect", "api"])))
+            .unwrap()[0]
+            .clone();
     assert_eq!(inspected["container"]["network_mode"], "none");
 
     output(cli(&home, &["rm", "web"]));

@@ -447,7 +447,9 @@ fn commit_preserves_layers_deletions_and_effective_configuration() {
     let copy = f.path("store/containers/copy/rootfs");
     assert!(!copy.join("payload").exists());
     assert_eq!(fs::read(copy.join("new")).unwrap(), b"edited");
-    let record: serde_json::Value = serde_json::from_slice(&f.ok(&["inspect", "copy"])).unwrap();
+    let record: serde_json::Value =
+        serde_json::from_slice::<serde_json::Value>(&f.ok(&["inspect", "copy"])).unwrap()[0]
+            .clone();
     let process = &record["config"]["process"];
     assert_eq!(process["args"], serde_json::json!(["/new", "arg"]));
     let env = process["env"].as_array().unwrap();

@@ -202,8 +202,8 @@ enum Action {
     Wait(WaitOptions),
     /// List containers
     Ps(PsOptions),
-    /// Show the container configuration and state
-    Inspect { name: String },
+    /// Show the configuration and state of one or more containers
+    Inspect(InspectOptions),
     /// Execute a command in a running container
     Exec {
         #[arg(short, long)]
@@ -282,8 +282,15 @@ struct WaitOptions {
 
 #[derive(clap::Args)]
 struct PsOptions {
+    /// Show all containers, not only running and paused ones
     #[arg(short, long)]
     all: bool,
+    /// Only print container IDs
+    #[arg(short, long)]
+    quiet: bool,
+    /// Show full IDs and commands
+    #[arg(long)]
+    no_trunc: bool,
 }
 
 #[derive(Subcommand)]
@@ -297,6 +304,8 @@ enum ContainerAction {
     /// List containers
     #[command(visible_aliases = ["list", "ps"])]
     Ls(PsOptions),
+    /// Show the configuration and state of one or more containers
+    Inspect(InspectOptions),
 
     /// Start existing containers
     Start(StartOptions),
@@ -406,6 +415,35 @@ impl StopOptions {
             store.stop_or_restart(name, self.signal.as_deref(), self.timeout, restart)
         })
     }
+}
+
+#[derive(clap::Args)]
+struct InspectOptions {
+    #[arg(required = true, value_name = "CONTAINER")]
+    names: Vec<String>,
+}
+
+/// Prints every container found as one JSON array, as Docker does, and
+/// fails with status 1 if any name was not found.
+fn inspect_containers(store: &Store, names: &[String]) -> Result<i32> {
+    let mut found = Vec::new();
+    let mut code = 0;
+    for name in names {
+        if store.resolve_container(name).is_err() {
+            eprintln!("bocker: No such object: {name}");
+            code = 1;
+            continue;
+        }
+        match store.inspect(name) {
+            Ok(details) => found.push(details),
+            Err(error) => {
+                eprintln!("bocker: {error:#}");
+                code = 1;
+            }
+        }
+    }
+    print_json(&found)?;
+    Ok(code)
 }
 
 fn print_json(value: &impl serde::Serialize) -> Result<()> {
@@ -767,10 +805,19 @@ fn run(action: Action) -> Result<i32> {
         } => {
             run_batch(names, |name| store.wait_exit(name))?;
         }
-        Action::Ps(PsOptions { all })
+        Action::Ps(PsOptions {
+            all,
+            quiet,
+            no_trunc,
+        })
         | Action::Container {
-            command: ContainerAction::Ls(PsOptions { all }),
-        } => store.ps(all)?,
+            command:
+                ContainerAction::Ls(PsOptions {
+                    all,
+                    quiet,
+                    no_trunc,
+                }),
+        } => store.ps(all, quiet, no_trunc)?,
         Action::Update(options)
         | Action::Container {
             command: ContainerAction::Update(options),
@@ -782,7 +829,10 @@ fn run(action: Action) -> Result<i32> {
             let names = options.containers.clone();
             run_named_operations(names, |name| store.update(name, &options))?;
         }
-        Action::Inspect { name } => print_json(&store.inspect(&name)?)?,
+        Action::Inspect(InspectOptions { names })
+        | Action::Container {
+            command: ContainerAction::Inspect(InspectOptions { names }),
+        } => return inspect_containers(&store, &names),
         Action::Exec {
             name,
             command,

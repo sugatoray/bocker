@@ -104,7 +104,9 @@ fn loads_lays_out_lists_inspects_and_removes_an_image_without_an_engine() {
         &home,
         &["create", "--tty", "--name", "example", "example/tiny"],
     );
-    let details: Value = serde_json::from_str(&ok(&home, &["inspect", "example"])).unwrap();
+    let details: Value =
+        serde_json::from_str::<serde_json::Value>(&ok(&home, &["inspect", "example"])).unwrap()[0]
+            .clone();
     assert_eq!(details["config"]["process"]["terminal"], true);
     assert_eq!(
         fs::read(home.join("containers/example/rootfs/message.txt")).unwrap(),

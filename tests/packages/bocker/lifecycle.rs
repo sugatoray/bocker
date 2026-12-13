@@ -212,7 +212,8 @@ fn restart_starts_created_and_stopped_containers_and_replaces_running_processes(
             .ends_with("kill service TERM\ndelete service\nrun service\n")
     );
     let state: serde_json::Value =
-        serde_json::from_str(&fixture.ok(&["inspect", "service"])).unwrap();
+        serde_json::from_str::<serde_json::Value>(&fixture.ok(&["inspect", "service"])).unwrap()[0]
+            .clone();
     assert_eq!(state["state"]["status"], "running");
 }
 
@@ -385,7 +386,9 @@ fn kill_defaults_to_sigkill_and_accepts_a_batch_with_bad_targets() {
         fixture.trace(),
         "run first\nrun last\nkill first KILL\nkill last KILL\n"
     );
-    let state: serde_json::Value = serde_json::from_str(&fixture.ok(&["inspect", "last"])).unwrap();
+    let state: serde_json::Value =
+        serde_json::from_str::<serde_json::Value>(&fixture.ok(&["inspect", "last"])).unwrap()[0]
+            .clone();
     assert_eq!(state["state"]["status"], "stopped");
 }
 
@@ -461,7 +464,7 @@ fn pause_and_unpause_track_runtime_state_and_preserve_existing_pauses() {
     assert!(!f.run(&["unpause", "worker"]).status.success());
     assert_eq!(f.ok(&["container", "pause", "worker"]), "worker\n");
     assert!(!f.run(&["pause", "worker"]).status.success());
-    assert!(f.ok(&["ps"]).contains("worker\tfixture\tpaused"));
+    assert!(ps_row(&f.ok(&["ps"]), "worker")["STATUS"].ends_with("(Paused)"));
     f.ok(&["commit", "worker"]);
     assert_eq!(f.trace(), "run worker\npause worker\n");
     assert_eq!(f.ok(&["unpause", "worker"]), "worker\n");
@@ -521,7 +524,9 @@ fn env_files_preserve_literal_values_and_cli_precedence() {
         "{}",
         String::from_utf8_lossy(&result.stderr)
     );
-    let inspect: serde_json::Value = serde_json::from_str(&f.ok(&["inspect", "envtest"])).unwrap();
+    let inspect: serde_json::Value =
+        serde_json::from_str::<serde_json::Value>(&f.ok(&["inspect", "envtest"])).unwrap()[0]
+            .clone();
     let vars = inspect["config"]["process"]["env"].as_array().unwrap();
     for expected in [
         "A= x # literal  ",
@@ -593,7 +598,8 @@ fn labels_merge_with_image_and_file_defaults_and_survive_commit() {
         "empty",
         "labeled",
     ]);
-    let info: serde_json::Value = serde_json::from_str(&f.ok(&["inspect", "app"])).unwrap();
+    let info: serde_json::Value =
+        serde_json::from_str::<serde_json::Value>(&f.ok(&["inspect", "app"])).unwrap()[0].clone();
     let expected = serde_json::json!({"base":"kept","source":"cli","version":"1=2","empty":""});
     assert_eq!(info["container"]["labels"], expected);
     f.ok(&["commit", "app", "result"]);
@@ -688,7 +694,8 @@ fn container_prune_requires_confirmation_and_valid_filters_before_removing_anyth
 }
 
 fn identity(f: &Fixture, name: &str) -> String {
-    let info: serde_json::Value = serde_json::from_str(&f.ok(&["inspect", name])).unwrap();
+    let info: serde_json::Value =
+        serde_json::from_str::<serde_json::Value>(&f.ok(&["inspect", name])).unwrap()[0].clone();
     let id = info["container"]["id"]
         .as_str()
         .expect("persistent container ID");
@@ -754,7 +761,8 @@ fn rename_keeps_running_identity_and_releases_the_old_name() {
     f.ok(&["pause", "current"]);
     let ps = f.ok(&["ps"]);
     assert!(
-        ps.contains("current\tfixture\tpaused") && ps.contains("old\tfixture\trunning"),
+        ps_row(&ps, "current")["STATUS"].ends_with("(Paused)")
+            && ps_row(&ps, "old")["STATUS"].starts_with("Up "),
         "{ps}"
     );
     f.ok(&["stop", "old"]);
@@ -1754,7 +1762,7 @@ fn runs(f: &Fixture, name: &str) -> usize {
 }
 
 fn inspect(f: &Fixture, name: &str) -> serde_json::Value {
-    serde_json::from_str(&f.ok(&["inspect", name])).unwrap()
+    serde_json::from_str::<serde_json::Value>(&f.ok(&["inspect", name])).unwrap()[0].clone()
 }
 
 #[test]
@@ -1869,7 +1877,7 @@ fn health_checks_probe_the_workload_and_report_status() {
     let healthy = || inspect(&f, "attached")["health"]["status"] == "healthy";
     eventually("a healthy status", healthy);
     assert!(
-        f.ok(&["ps"]).contains("running (healthy)"),
+        ps_row(&f.ok(&["ps"]), "attached")["STATUS"].ends_with(" (healthy)"),
         "{}",
         f.ok(&["ps"])
     );
@@ -1903,12 +1911,12 @@ fn health_checks_probe_the_workload_and_report_status() {
     let state = inspect(&f, "attached");
     assert!(state["health"]["failing_streak"].as_u64().unwrap() >= 2);
     assert!(state["health"]["log"].as_array().unwrap().len() <= 5);
-    assert!(f.ok(&["ps"]).contains("running (unhealthy)"));
+    assert!(ps_row(&f.ok(&["ps"]), "attached")["STATUS"].ends_with(" (unhealthy)"));
 
     fs::remove_file(f.home().join("attached.probe-exit")).unwrap();
     eventually("recovery", healthy);
     f.ok(&["stop", "attached"]);
-    assert!(f.ok(&["ps", "-a"]).contains("stopped"));
+    assert!(ps_row(&f.ok(&["ps", "-a"]), "attached")["STATUS"].starts_with("Exited ("));
 }
 
 #[test]
@@ -2269,7 +2277,8 @@ fn compose_creates_project_networks_with_service_aliases() {
     assert_eq!(back[0]["Labels"]["com.docker.compose.network"], "back");
     let networks = |container: &str| {
         let inspected: serde_json::Value =
-            serde_json::from_str(&f.ok(&["inspect", container])).unwrap();
+            serde_json::from_str::<serde_json::Value>(&f.ok(&["inspect", container])).unwrap()[0]
+                .clone();
         inspected["container"]["networks"].clone()
     };
     let web = networks("demo-web-1");
@@ -2319,4 +2328,158 @@ fn compose_rejects_undefined_networks_and_mixed_network_modes() {
             "{text}: {stderr}"
         );
     }
+}
+
+#[test]
+fn inspect_prints_an_array_for_one_or_more_containers() {
+    let f = Fixture::new();
+    f.create("alpha", false);
+    f.create("beta", false);
+    let both: serde_json::Value =
+        serde_json::from_str(&f.ok(&["inspect", "beta", "alpha"])).unwrap();
+    let names: Vec<_> = both
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["container"]["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["beta", "alpha"]);
+    let one: serde_json::Value = serde_json::from_str(&f.ok(&["inspect", "alpha"])).unwrap();
+    assert_eq!(one.as_array().unwrap().len(), 1);
+    assert_eq!(one[0]["state"]["status"], "created");
+    assert_eq!(
+        f.ok(&["container", "inspect", "alpha"]),
+        f.ok(&["inspect", "alpha"])
+    );
+
+    // Docker prints what it found, then fails for the missing name.
+    let partial = f.run(&["inspect", "alpha", "ghost"]);
+    assert!(!partial.status.success());
+    let found: serde_json::Value = serde_json::from_slice(&partial.stdout).unwrap();
+    assert_eq!(found[0]["container"]["name"], "alpha");
+    assert_eq!(found.as_array().unwrap().len(), 1);
+    let stderr = String::from_utf8_lossy(&partial.stderr);
+    assert!(stderr.contains("No such object: ghost"), "{stderr}");
+    let none = f.run(&["inspect", "ghost"]);
+    assert!(!none.status.success());
+    assert_eq!(String::from_utf8_lossy(&none.stdout).trim(), "[]");
+}
+
+/// Splits `ps` table output into rows keyed by header, using the header's
+/// column offsets as Docker's aligned output requires.
+fn ps_rows(text: &str) -> Vec<std::collections::BTreeMap<String, String>> {
+    let mut lines = text.lines();
+    let header = lines.next().expect("ps header");
+    let columns = [
+        "CONTAINER ID",
+        "IMAGE",
+        "COMMAND",
+        "CREATED",
+        "STATUS",
+        "PORTS",
+        "NAMES",
+    ];
+    let starts: Vec<usize> = columns
+        .iter()
+        .map(|column| header.find(column).unwrap_or_else(|| panic!("{header}")))
+        .collect();
+    assert!(starts.windows(2).all(|pair| pair[0] < pair[1]), "{header}");
+    lines
+        .map(|line| {
+            let chars: Vec<char> = line.chars().collect();
+            columns
+                .iter()
+                .enumerate()
+                .map(|(index, column)| {
+                    let end = starts.get(index + 1).copied().unwrap_or(chars.len());
+                    let cell: String = chars[starts[index].min(chars.len())..end.min(chars.len())]
+                        .iter()
+                        .collect();
+                    ((*column).to_owned(), cell.trim().to_owned())
+                })
+                .collect()
+        })
+        .collect()
+}
+
+fn ps_row(text: &str, name: &str) -> std::collections::BTreeMap<String, String> {
+    ps_rows(text)
+        .into_iter()
+        .find(|row| row["NAMES"] == name)
+        .unwrap_or_else(|| panic!("no {name} in\n{text}"))
+}
+
+#[test]
+fn ps_prints_docker_columns_and_status_text() {
+    let f = Fixture::new();
+    f.ok(&[
+        "create",
+        "--name",
+        "fresh",
+        "fixture",
+        "sh",
+        "-c",
+        "echo something long enough",
+    ]);
+    let all = f.ok(&["ps", "-a"]);
+    assert!(all.starts_with("CONTAINER ID   IMAGE     COMMAND"), "{all}");
+    let fresh = ps_row(&all, "fresh");
+    assert_eq!(fresh["IMAGE"], "fixture");
+    assert_eq!(fresh["STATUS"], "Created");
+    assert!(fresh["CREATED"].ends_with(" ago"), "{fresh:?}");
+    assert_eq!(fresh["CONTAINER ID"].len(), 12);
+    // Docker quotes the command and cuts it to 20 characters.
+    let command = &fresh["COMMAND"];
+    assert!(
+        command.starts_with('"') && command.ends_with("…\""),
+        "{command}"
+    );
+    assert_eq!(command.chars().count(), 22, "{command}");
+    let full = ps_row(&f.ok(&["ps", "-a", "--no-trunc"]), "fresh");
+    assert!(
+        full["COMMAND"].ends_with("sh -c echo something long enough\""),
+        "{full:?}"
+    );
+    assert_eq!(full["CONTAINER ID"].len(), 64);
+    // Created containers only appear with -a.
+    assert!(ps_rows(&f.ok(&["ps"])).is_empty());
+
+    f.create("attached", false);
+    f.ok(&["start", "attached"]);
+    fs::write(
+        f.home().join("containers/attached/ports.json"),
+        r#"[{"address":"127.0.0.1:8081","target":8081},{"address":"127.0.0.1:8080","target":8080},{"address":"127.0.0.1:8000","target":80},{"address":"127.0.0.1:5353","target":53,"protocol":"udp"}]"#,
+    )
+    .unwrap();
+    let running = ps_row(&f.ok(&["ps"]), "attached");
+    assert!(running["STATUS"].starts_with("Up "), "{running:?}");
+    assert_eq!(
+        running["PORTS"],
+        "127.0.0.1:8080-8081->8080-8081/tcp, 127.0.0.1:5353->53/udp, 127.0.0.1:8000->80/tcp"
+    );
+    assert_eq!(
+        lines(&f.ok(&["ps", "-q"])),
+        [&identity(&f, "attached")[..12]]
+    );
+    f.ok(&["pause", "attached"]);
+    let paused = ps_row(&f.ok(&["ps"]), "attached");
+    assert!(
+        paused["STATUS"].starts_with("Up ") && paused["STATUS"].ends_with(" (Paused)"),
+        "{paused:?}"
+    );
+    f.ok(&["unpause", "attached"]);
+    f.ok(&["kill", "attached"]);
+
+    let exited = f.run(&["run", "--name", "exits", "fixture"]);
+    assert_eq!(exited.status.code(), Some(37));
+    let row = ps_row(&f.ok(&["ps", "-a"]), "exits");
+    assert!(
+        row["STATUS"].starts_with("Exited (37) ") && row["STATUS"].ends_with(" ago"),
+        "{row:?}"
+    );
+    assert_eq!(row["PORTS"], "");
+}
+
+fn lines(text: &str) -> Vec<String> {
+    text.lines().map(str::to_owned).collect()
 }

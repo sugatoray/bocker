@@ -22,6 +22,7 @@ use crate::{
 };
 
 mod execution;
+mod listing;
 pub use execution::{Attach, Client, DEFAULT_DETACH_KEYS, Launched};
 pub(crate) mod identity;
 mod processes;
@@ -671,26 +672,92 @@ impl Store {
         Ok(records)
     }
 
-    pub fn ps(&self, all: bool) -> Result<()> {
-        println!("CONTAINER ID\tNAME\tIMAGE\tSTATUS");
+    pub fn ps(&self, all: bool, quiet: bool, no_trunc: bool) -> Result<()> {
+        let now = std::time::SystemTime::now();
+        let mut rows = Vec::new();
         for container in self.container_records()? {
             let state = self.state(&container.key)?;
             let status = state["status"].as_str().context("missing runtime status")?;
-            if all || matches!(status, "running" | "paused") {
-                let health = if status == "running" {
-                    supervision::health_suffix(&self.bundle(&container.key)?)?
-                } else {
-                    String::new()
-                };
-                println!(
-                    "{}\t{}\t{}\t{status}{health}",
-                    &container.id[..12],
-                    container.name,
-                    container.image
-                );
+            if !all && !matches!(status, "running" | "paused") {
+                continue;
             }
+            let id = if no_trunc {
+                container.id.clone()
+            } else {
+                container.id[..12].to_owned()
+            };
+            if quiet {
+                rows.push(vec![id]);
+                continue;
+            }
+            let bundle = self.bundle(&container.key)?;
+            let times = execution::run_times(
+                &bundle,
+                !matches!(status, "running" | "paused" | "created" | "creating"),
+            )?;
+            let up = || listing::human_duration(now, times.started.unwrap_or(now));
+            let status_text = match status {
+                "running" => format!("Up {}{}", up(), supervision::health_suffix(&bundle)?),
+                "paused" => format!("Up {} (Paused)", up()),
+                "created" | "creating" => "Created".to_owned(),
+                _ => match times.exited {
+                    Some((code, at)) => {
+                        format!("Exited ({code}) {} ago", listing::human_duration(now, at))
+                    }
+                    None => "Exited".to_owned(),
+                },
+            };
+            let config: Value = read_json(&bundle.join("config.json"))?;
+            let command = config["process"]["args"]
+                .as_array()
+                .map(|args| {
+                    args.iter()
+                        .filter_map(Value::as_str)
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .unwrap_or_default();
+            let created = container
+                .created
+                .as_deref()
+                .and_then(|text| chrono::DateTime::parse_from_rfc3339(text).ok())
+                .map(|at| format!("{} ago", listing::human_duration(now, at.into())))
+                .unwrap_or_default();
+            let ports = if matches!(status, "running" | "paused") {
+                listing::ports(&ports::bindings(&bundle)?)
+            } else {
+                String::new()
+            };
+            rows.push(vec![
+                id,
+                container.image.clone(),
+                listing::command(&command, !no_trunc),
+                created,
+                status_text,
+                ports,
+                container.name.clone(),
+            ]);
         }
-        Ok(())
+        use std::io::Write as _;
+        let mut out = std::io::stdout().lock();
+        if quiet {
+            for row in rows {
+                writeln!(out, "{}", row[0])?;
+            }
+            return Ok(());
+        }
+        let header = [
+            "CONTAINER ID",
+            "IMAGE",
+            "COMMAND",
+            "CREATED",
+            "STATUS",
+            "PORTS",
+            "NAMES",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        listing::write_table(&mut out, std::iter::once(header).chain(rows))
     }
 
     pub fn start(&self, name: &str, detach: bool, interactive: bool) -> Result<ExitStatus> {

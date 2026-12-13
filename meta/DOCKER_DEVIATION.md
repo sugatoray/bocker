@@ -63,8 +63,8 @@ Each entry gives Docker's behavior, Bocker's behavior, the reason, and a way to 
 | --- | --- | --- | --- | --- |
 | Restart after reboot | The daemon restarts `always` and `unless-stopped` containers. | Nothing restarts containers after a reboot. `unless-stopped` behaves like `always`. | No daemon. | Start containers from a user service manager. |
 | Supervision scope | Every container. | Restart policies and health checks run only for detached and TTY runs, under the monitor. | Foreground non-TTY runs have no monitor. | Run with `-d`. |
-| `inspect` | Takes several names and prints Docker's JSON layout. | Takes one name and prints Bocker's own layout (`container`, `state`, `config`, `ports`, `restart_count`, `health`). | The record format grew independently. | None. |
-| `ps` columns | ID, image, command, created, status, ports, names. | ID, name, image, status. | Subset implemented. | None. |
+| `inspect` layout | Prints a JSON array of Docker's object layout, for containers, images, networks and volumes. | Prints a JSON array of Bocker's own container layout (`container`, `state`, `config`, `ports`, `restart_count`, `health`), and inspects containers only; use `image`, `network` or `volume inspect` for the others. `--format` is not supported. | The record format grew independently. | None. |
+| `ps` | Columns CONTAINER ID, IMAGE, COMMAND, CREATED, STATUS, PORTS and NAMES; `--format`, `--filter`, `-n`, `-l` and `-s`; STATUS shows `Restarting` during a restart backoff, and PORTS also lists exposed ports that are not published. | Same columns and status wording, with `-a`, `-q` and `--no-trunc`. Other flags are missing. A container waiting to restart shows `Exited`, and PORTS lists only published ports. | Exposed ports are not kept with the container, and restart backoff lives in the monitor. | None. |
 | `compose up` | Runs attached by default. | Requires `-d`. | Attached Compose output is not implemented. | Use `compose up -d` and `compose logs`. |
 
 ## Images, builds and registries
