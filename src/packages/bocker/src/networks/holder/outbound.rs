@@ -1,4 +1,5 @@
-//! Slice B3: outbound TCP for members of networks that are not internal.
+//! Slice B3: outbound TCP and UDP for members of networks that are not
+//! internal.
 //!
 //! Bocker has no privilege on the host, so it cannot route or masquerade a
 //! container's packets there. Instead, an nftables rule in the holder's
@@ -7,7 +8,9 @@
 //! The holder reads each connection's original destination and hands it to
 //! a thread that stayed in the host's network namespace, which connects
 //! there and relays the bytes. Seen from outside, the connection comes from
-//! the host, as Docker's masquerading makes it. See `docs/design/networks-b3.md`.
+//! the host, as Docker's masquerading makes it. UDP takes a transparent
+//! proxy route instead (see `udp`). See `docs/design/networks-b3.md` and
+//! `docs/design/networks-b3-udp.md`.
 
 use std::{
     io::{self, Write},
@@ -22,22 +25,61 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 
+mod udp;
+pub use udp::FlowEnd;
+
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const TABLE: &str = "ip bocker";
 /// `SO_ORIGINAL_DST` from `linux/netfilter_ipv4.h`.
 const SO_ORIGINAL_DST: libc::c_int = 80;
 
-/// Where connections go to leave: a thread in the host's network namespace.
-pub struct HostSide(mpsc::Sender<(SocketAddrV4, TcpStream)>);
+/// Work for the thread in the host's network namespace.
+enum Job {
+    /// Connect to the destination and relay the TCP connection.
+    Relay(SocketAddrV4, TcpStream),
+    /// Open a UDP socket in the host's namespace, connected to the
+    /// destination, and send it back.
+    Udp(SocketAddrV4, mpsc::Sender<io::Result<std::net::UdpSocket>>),
+}
+
+/// Where traffic goes to leave: a thread in the host's network namespace.
+pub struct HostSide(mpsc::Sender<Job>);
+
+impl HostSide {
+    /// A UDP socket in the host's namespace, connected to `destination`.
+    fn udp_socket(&self, destination: SocketAddrV4) -> io::Result<std::net::UdpSocket> {
+        let (sender, receiver) = mpsc::channel();
+        self.0
+            .send(Job::Udp(destination, sender))
+            .map_err(|_| io::Error::other("the host-side thread is gone"))?;
+        receiver
+            .recv()
+            .map_err(|_| io::Error::other("the host-side thread is gone"))?
+    }
+}
+
+fn host_udp_socket(destination: SocketAddrV4) -> io::Result<std::net::UdpSocket> {
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0")?;
+    socket.connect(destination)?;
+    socket.set_nonblocking(true)?;
+    Ok(socket)
+}
 
 /// Starts the host-side thread. Call it while the holder is still in the
 /// host's network namespace: the thread stays there, and so do the relay
-/// threads it starts.
+/// threads it starts and the sockets it opens.
 pub fn host_side() -> HostSide {
-    let (sender, receiver) = mpsc::channel::<(SocketAddrV4, TcpStream)>();
+    let (sender, receiver) = mpsc::channel::<Job>();
     thread::spawn(move || {
-        for (destination, client) in receiver {
-            thread::spawn(move || relay(destination, client));
+        for job in receiver {
+            match job {
+                Job::Relay(destination, client) => {
+                    thread::spawn(move || relay(destination, client));
+                }
+                Job::Udp(destination, reply) => {
+                    let _ = reply.send(host_udp_socket(destination));
+                }
+            }
         }
     });
     HostSide(sender)
@@ -138,6 +180,7 @@ fn run(nft: &Path, script: &str) -> Result<()> {
 /// The way out, as set up in the holder's network namespace.
 pub struct Outbound {
     pub listener: TcpListener,
+    pub udp: udp::Relay,
     nft: PathBuf,
     host: HostSide,
 }
@@ -150,6 +193,8 @@ impl Outbound {
         let listener = TcpListener::bind("0.0.0.0:0").context("listen for outbound connections")?;
         listener.set_nonblocking(true)?;
         let port = listener.local_addr()?.port();
+        let udp = udp::Relay::new()?;
+        let udp_port = udp.port()?;
         run(
             &nft,
             &format!(
@@ -160,13 +205,19 @@ impl Outbound {
     type nat hook prerouting priority dstnat; policy accept;
     iifname @outbound ip daddr != @subnets meta l4proto tcp redirect to :{port}
   }}
+  chain transparent {{
+    type filter hook prerouting priority mangle; policy accept;
+    iifname @outbound ip daddr != @subnets meta l4proto udp tproxy to :{udp_port} meta mark set {mark} accept
+  }}
 }}
-"
+",
+                mark = udp::MARK
             ),
         )
         .context("set up outbound access")?;
         Ok(Self {
             listener,
+            udp,
             nft,
             host,
         })
@@ -209,8 +260,15 @@ impl Outbound {
                 }
             };
             if stream.set_nonblocking(false).is_ok() {
-                let _ = self.host.0.send((destination, stream));
+                let _ = self.host.0.send(Job::Relay(destination, stream));
             }
         }
+    }
+
+    /// Takes waiting UDP datagrams, opening a flow for each new pair of
+    /// container and destination. Destinations inside Bocker's subnets are
+    /// dropped.
+    pub fn receive_udp(&mut self, inside: impl Fn(Ipv4Addr) -> bool) {
+        self.udp.receive(&self.host, inside);
     }
 }

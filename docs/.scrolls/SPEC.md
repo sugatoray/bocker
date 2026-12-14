@@ -151,7 +151,7 @@ Containers on the same user-defined network reach each other, and containers on 
 
 ## Outbound access from user-defined networks
 
-Members of a user-defined network that isn't `--internal` open TCP connections to hosts outside Bocker's networks. The connection reaches its destination from the host's address, as with Docker's masquerading. DNS for outside names goes through `127.0.0.11`. An `--internal` network gives no default route. A container whose networks are all internal fails at once with "Network is unreachable" and gets SERVFAIL for outside names. A container that is also on a network with a way out uses that network. Other UDP and ICMP don't leave. Needs `nft` on the host; without it, members stay local and the holder logs why. Tested with the namespace-joining fake runtime. Code: `src/packages/bocker/src/networks/holder/outbound.rs`.
+Members of a user-defined network that isn't `--internal` exchange TCP and UDP with hosts outside Bocker's networks. Traffic reaches its destination from the host's address, as with Docker's masquerading; UDP replies come from the address the container sent to, and idle UDP flows close after 30 s (120 s once answered). DNS for outside names goes through `127.0.0.11`. An `--internal` network gives no default route. A container whose networks are all internal fails at once with "Network is unreachable" and gets SERVFAIL for outside names. A container that is also on a network with a way out uses that network. ICMP doesn't leave, so `ping` fails. Needs `nft` on the host; without it, members stay local and the holder logs why. Tested with the namespace-joining fake runtime. Code: `src/packages/bocker/src/networks/holder/outbound.rs` and `outbound/udp.rs`.
 
 ## DNS options and extra hosts
 

@@ -496,6 +496,22 @@ impl Holder {
         }
     }
 
+    fn on_udp_outbound(&mut self) {
+        let subnets: Vec<(u32, u32)> = self
+            .bridges
+            .values()
+            .map(|bridge| (bridge.network, bridge.mask))
+            .collect();
+        if let Some(outbound) = &mut self.outbound {
+            outbound.receive_udp(|address| {
+                let address = u32::from(address);
+                subnets
+                    .iter()
+                    .any(|(network, mask)| address & mask == *network)
+            });
+        }
+    }
+
     fn release_bridge(&mut self, bridge: &str) {
         let Some(entry) = self.bridges.get_mut(bridge) else {
             return;
@@ -674,6 +690,7 @@ impl Holder {
             "containers": containers,
             "bridges": self.bridges.keys().collect::<Vec<_>>(),
             "outbound": self.outbound.is_some(),
+            "udp_flows": self.outbound.as_ref().map(|outbound| outbound.udp.flow_count()),
         })
     }
 
@@ -747,6 +764,8 @@ fn os_ok(status: libc::c_int, what: &str) -> Result<()> {
 enum Watch {
     Control,
     Outbound,
+    UdpOutbound,
+    Flow(u64, outbound::FlowEnd),
     Upstream,
     Udp(String),
     Tcp(String),
@@ -828,8 +847,12 @@ pub fn serve(root: &Path, join: Option<PathBuf>) -> Result<()> {
         } else {
             -1
         };
-        // Forwarded queries need their timeouts checked.
-        let timeout = if holder.pending.is_empty() {
+        // Forwarded queries and UDP flows need their timeouts checked.
+        let flows = holder
+            .outbound
+            .as_ref()
+            .is_some_and(|outbound| outbound.udp.flow_count() > 0);
+        let timeout = if holder.pending.is_empty() && !flows {
             timeout
         } else {
             1000
@@ -840,6 +863,10 @@ pub fn serve(root: &Path, join: Option<PathBuf>) -> Result<()> {
         }
         if let Some(outbound) = &holder.outbound {
             watched.push((Watch::Outbound, outbound.listener.as_raw_fd()));
+            watched.push((Watch::UdpOutbound, outbound.udp.listener.as_raw_fd()));
+            for (id, end, fd) in outbound.udp.watched() {
+                watched.push((Watch::Flow(id, end), fd));
+            }
         }
         for (id, member) in &holder.members {
             if let Some(resolver) = &member.resolver {
@@ -860,6 +887,9 @@ pub fn serve(root: &Path, join: Option<PathBuf>) -> Result<()> {
             .collect();
         let ready = unsafe { libc::poll(polls.as_mut_ptr(), polls.len() as libc::nfds_t, timeout) };
         holder.expire();
+        if let Some(outbound) = &mut holder.outbound {
+            outbound.udp.expire();
+        }
         if ready <= 0 {
             continue;
         }
@@ -878,6 +908,12 @@ pub fn serve(root: &Path, join: Option<PathBuf>) -> Result<()> {
                 }
                 Watch::Upstream => holder.on_upstream(),
                 Watch::Outbound => holder.on_outbound(),
+                Watch::UdpOutbound => holder.on_udp_outbound(),
+                Watch::Flow(id, end) => {
+                    if let Some(outbound) = &mut holder.outbound {
+                        outbound.udp.forward(id, end);
+                    }
+                }
                 Watch::Udp(id) => holder.on_udp(&id),
                 Watch::Tcp(id) => holder.on_tcp(&id),
                 Watch::Workload(id) => exited.push(id),

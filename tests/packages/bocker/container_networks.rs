@@ -174,12 +174,19 @@ impl Fixture {
     }
 
     fn run(&self, args: &[&str]) -> Output {
-        Command::new(self.root.path().join("bocker"))
+        self.command(args).output().unwrap()
+    }
+
+    /// A Bocker command; a holder it starts closes idle UDP flows after two
+    /// seconds.
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(self.root.path().join("bocker"));
+        command
             .args(args)
             .env("BOCKER_HOME", self.home())
             .env("PATH", "/no-external-container-engine")
-            .output()
-            .unwrap()
+            .env("BOCKER_UDP_FLOW_IDLE_MS", "2000");
+        command
     }
 
     fn ok(&self, args: &[&str]) -> String {
@@ -684,4 +691,145 @@ fn a_members_dns_servers_reach_the_holder() {
         json!(["192.0.2.53:53"]),
         "{status}"
     );
+}
+
+/// Sends two datagrams to `address:port` and prints each reply with the
+/// address it came from.
+const UDP_CLIENT: &str = "import socket,sys
+s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.settimeout(3)
+target=(sys.argv[1], int(sys.argv[2]))
+try:
+    for word in ('one', 'two'):
+        s.sendto(word.encode(), target)
+        data, source = s.recvfrom(256)
+        print(data.decode(), 'from', '%s:%d' % source)
+except OSError as e:
+    print('failed', e)";
+
+/// A UDP echo server on the host that names the address each datagram came
+/// from, and the host address containers should use to reach it.
+fn host_udp_server() -> (String, u16) {
+    let (host, _) = host_server();
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+    let port = socket.local_addr().unwrap().port();
+    thread::spawn(move || {
+        let mut buffer = [0u8; 256];
+        while let Ok((size, peer)) = socket.recv_from(&mut buffer) {
+            let word = String::from_utf8_lossy(&buffer[..size]).to_string();
+            let _ = socket.send_to(format!("{word} via {}", peer.ip()).as_bytes(), peer);
+        }
+    });
+    (host, port)
+}
+
+impl Fixture {
+    fn udp_client(&self, network: &str, host: &str, port: u16) -> String {
+        self.ok(&[
+            "run",
+            "--rm",
+            "--network",
+            network,
+            "fixture",
+            "/usr/bin/python3",
+            "-c",
+            UDP_CLIENT,
+            host,
+            &port.to_string(),
+        ])
+        .trim()
+        .to_owned()
+    }
+}
+
+#[test]
+fn members_of_a_network_exchange_udp_with_hosts_outside_it() {
+    let f = Fixture::new();
+    networks(&f);
+    let (host, port) = host_udp_server();
+    let reply = f.udp_client("app", &host, port);
+    // Replies come from the address the container sent to, and the
+    // datagrams left from the host.
+    let lines: Vec<&str> = reply.lines().collect();
+    assert_eq!(lines.len(), 2, "{reply}");
+    for (line, word) in lines.iter().zip(["one", "two"]) {
+        assert!(line.starts_with(&format!("{word} via ")), "{reply}");
+        assert!(line.ends_with(&format!(" from {host}:{port}")), "{reply}");
+        assert!(!line.contains("via 10.50."), "{reply}");
+    }
+}
+
+#[test]
+fn udp_from_an_internal_network_has_no_way_out() {
+    let f = Fixture::new();
+    f.ok(&[
+        "network",
+        "create",
+        "--internal",
+        "--subnet",
+        "10.52.0.0/24",
+        "sealed",
+    ]);
+    let (host, port) = host_udp_server();
+    let reply = f.udp_client("sealed", &host, port);
+    assert!(reply.starts_with("failed"), "{reply}");
+    assert!(reply.contains("unreachable"), "{reply}");
+}
+
+/// Echoes UDP on port 8080, for a container on another network.
+const UDP_SERVER: &str = "import socket
+s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.bind(('0.0.0.0', 8080)); print('ready', flush=True)
+while True:
+    d,a=s.recvfrom(256); s.sendto(d,a)";
+
+#[test]
+fn udp_cannot_use_the_way_out_to_reach_another_network() {
+    let f = Fixture::new();
+    networks(&f);
+    f.ok(&[
+        "run",
+        "-d",
+        "--name",
+        "echo",
+        "--network",
+        "other",
+        "fixture",
+        "/usr/bin/python3",
+        "-c",
+        UDP_SERVER,
+    ]);
+    assert!(wait_until(Duration::from_secs(10), || f
+        .ok(&["logs", "echo"])
+        .contains("ready")));
+    let reply = f.udp_client("app", "10.51.0.2", 8080);
+    assert!(reply.starts_with("failed"), "{reply}");
+}
+
+#[test]
+fn idle_udp_flows_are_closed() {
+    let f = Fixture::new();
+    networks(&f);
+    let (host, port) = host_udp_server();
+    // A member keeps the holder up while flows come and go.
+    f.server("server", "app");
+    let flows = || f.holder(json!({"op": "status"}))["udp_flows"].as_u64();
+    assert_eq!(flows(), Some(0));
+    let result = f
+        .command(&[
+            "run",
+            "--rm",
+            "--network",
+            "app",
+            "fixture",
+            "/usr/bin/python3",
+            "-c",
+            UDP_CLIENT,
+            &host,
+            &port.to_string(),
+        ])
+        .output()
+        .unwrap();
+    assert!(String::from_utf8_lossy(&result.stdout).contains("two via"));
+    assert_eq!(flows(), Some(1));
+    // BOCKER_UDP_FLOW_IDLE_MS, set for the holder, shortens the idle time.
+    assert!(wait_until(Duration::from_secs(5), || flows() == Some(0)));
 }

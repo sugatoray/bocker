@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Containers on a user-defined network that isn't `--internal` can now use UDP to hosts outside Bocker's networks. The network helper relays it from the host through a transparent proxy in its own namespace (it needs `nft` with `tproxy`). Replies come from the address the container sent to. Idle flows close after 30 s, or 120 s once answered. `ping` still doesn't work from user-defined networks, by decision: relaying it needs host settings many systems don't have.
+
 - `create`, `run` and Compose accept `--dns`, `--dns-search`, `--dns-option` (or `--dns-opt`) and `--add-host` (`dns`, `dns_search`, `dns_opt` and `extra_hosts` in Compose). On a user-defined network the resolver at `127.0.0.11` forwards that container's outside names to its `--dns` servers; on `none` or `host` the servers go into a generated `/etc/resolv.conf`. `--add-host NAME:host-gateway` maps to the host's address, or to `BOCKER_HOST_GATEWAY_IP`. `inspect` shows the values.
 
 - Containers on a user-defined network that isn't `--internal` can now open TCP connections to hosts outside Bocker's networks. The network helper relays them from the host, using an `nftables` redirect in its own namespace, so `nft` must be installed. DNS still goes through `127.0.0.11`; other UDP and ICMP (`ping`) don't leave. An `--internal` network gives no default route, and a container with only internal networks gets no answers for outside names.

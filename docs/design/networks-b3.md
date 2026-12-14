@@ -6,7 +6,7 @@ Status: built. Follows [`networks-b2.md`](networks-b2.md), whose network holder 
 
 Containers on a user-defined network reach hosts outside Bocker's networks, as Docker's NAT on the bridge lets them. Containers whose networks are all `--internal` don't, which gives `--internal` its meaning.
 
-Out of scope: UDP other than DNS, ICMP (`ping`), IPv6, and the default `bridge` network.
+Out of scope: UDP other than DNS (added later, see [`networks-b3-udp.md`](networks-b3-udp.md)), ICMP (`ping`, deferred there), IPv6, and the default `bridge` network.
 
 ## Constraints
 
@@ -51,7 +51,7 @@ They aren't on every host, and they aren't on this one. They would give each con
 
 ## Deviations (recorded in `meta/DOCKER_DEVIATION.md`)
 
-- Only TCP leaves, plus DNS through the resolver. No other UDP and no ICMP.
+- Only TCP leaves, plus DNS through the resolver. No other UDP and no ICMP. UDP was added later; ICMP stays out (see [`networks-b3-udp.md`](networks-b3-udp.md)).
 - To a destination, a container's connection comes from the host's address, as with Docker's masquerading. A refused or unreachable destination resets a connection that the container saw as already open, where Docker reports the refusal at connect time.
 - Each relayed connection uses two threads, with no limit on their number.
 - The rule needs `nft` on the host, found on `PATH` or in `/usr/sbin`, `/sbin`, `/usr/bin` or `/bin`.

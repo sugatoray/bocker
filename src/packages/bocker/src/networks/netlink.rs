@@ -18,6 +18,7 @@ const RTM_NEWLINK: u16 = 16;
 const RTM_DELLINK: u16 = 17;
 const RTM_NEWADDR: u16 = 20;
 const RTM_NEWROUTE: u16 = 24;
+const RTM_NEWRULE: u16 = 32;
 const NLMSG_ERROR: u16 = 2;
 
 const NLM_F_REQUEST: u16 = 0x1;
@@ -42,6 +43,11 @@ const AF_INET: u8 = 2;
 const RT_TABLE_MAIN: u8 = 254;
 const RTPROT_BOOT: u8 = 3;
 const RTN_UNICAST: u8 = 1;
+const RTN_LOCAL: u8 = 2;
+const RT_SCOPE_HOST: u8 = 254;
+const FRA_FWMARK: u16 = 10;
+const FRA_TABLE: u16 = 15;
+const FR_ACT_TO_TBL: u8 = 1;
 
 /// One request: its message type, extra header flags and body.
 #[derive(Debug, PartialEq)]
@@ -171,6 +177,43 @@ pub fn default_route(gateway: Ipv4Addr, index: u32) -> Request {
     attribute(&mut body, RTA_OIF, &index.to_ne_bytes());
     Request {
         kind: RTM_NEWROUTE,
+        flags: NLM_F_CREATE | NLM_F_EXCL,
+        body,
+    }
+}
+
+/// Treats every IPv4 destination as local in `table`, through `lo`: packets
+/// marked for transparent proxying are delivered to the holder's sockets.
+pub fn local_default_route(table: u8, lo: u32) -> Request {
+    let mut body = vec![
+        AF_INET,
+        0,
+        0,
+        0,
+        table,
+        RTPROT_BOOT,
+        RT_SCOPE_HOST,
+        RTN_LOCAL,
+    ];
+    body.extend_from_slice(&0_u32.to_ne_bytes());
+    attribute(&mut body, RTA_OIF, &lo.to_ne_bytes());
+    Request {
+        kind: RTM_NEWROUTE,
+        flags: NLM_F_CREATE | NLM_F_EXCL,
+        body,
+    }
+}
+
+/// Looks up `table` for packets carrying firewall mark `mark`.
+pub fn fwmark_rule(mark: u32, table: u8) -> Request {
+    // struct fib_rule_hdr: family, dst_len, src_len, tos, table, two
+    // reserved bytes, action, flags.
+    let mut body = vec![AF_INET, 0, 0, 0, table, 0, 0, FR_ACT_TO_TBL];
+    body.extend_from_slice(&0_u32.to_ne_bytes());
+    attribute(&mut body, FRA_FWMARK, &mark.to_ne_bytes());
+    attribute(&mut body, FRA_TABLE, &u32::from(table).to_ne_bytes());
+    Request {
+        kind: RTM_NEWRULE,
         flags: NLM_F_CREATE | NLM_F_EXCL,
         body,
     }
@@ -351,6 +394,27 @@ mod tests {
         assert_eq!(route[4], RT_TABLE_MAIN);
         assert_eq!(words(&route[12..16]), [8, RTA_GATEWAY]);
         assert_eq!(&route[16..20], &[172, 30, 0, 1]);
+    }
+
+    #[test]
+    fn the_transparent_proxy_rule_and_route_name_their_table() {
+        let route = local_default_route(100, 1);
+        assert_eq!(route.kind, RTM_NEWROUTE);
+        assert_eq!(
+            &route.body[..8],
+            &[AF_INET, 0, 0, 0, 100, RTPROT_BOOT, RT_SCOPE_HOST, RTN_LOCAL]
+        );
+        assert_eq!(words(&route.body[12..16]), [8, RTA_OIF]);
+        let rule = fwmark_rule(1, 100);
+        assert_eq!(rule.kind, RTM_NEWRULE);
+        assert_eq!(
+            &rule.body[..8],
+            &[AF_INET, 0, 0, 0, 100, 0, 0, FR_ACT_TO_TBL]
+        );
+        assert_eq!(words(&rule.body[12..16]), [8, FRA_FWMARK]);
+        assert_eq!(&rule.body[16..20], &1_u32.to_ne_bytes());
+        assert_eq!(words(&rule.body[20..24]), [8, FRA_TABLE]);
+        assert_eq!(&rule.body[24..28], &100_u32.to_ne_bytes());
     }
 
     #[test]
