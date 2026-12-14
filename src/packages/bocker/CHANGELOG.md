@@ -9,6 +9,8 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- Containers on the same user-defined network now reach each other and resolve each other's names, network aliases (including Compose service names) and short IDs through `127.0.0.11`; other names are forwarded to the host's resolvers. Containers on different networks stay isolated. `network connect` and `disconnect` take effect on running containers. Networked containers share one rootless user namespace owned by a helper that Bocker starts on demand; non-root container users on a network need `newuidmap` and `newgidmap`. User-defined networks still have no outbound access. This has not yet been run with the bundled runtime.
+
 - Containers on user-defined networks get generated `/etc/resolv.conf` and `/etc/hosts` files at each start. `create`, `run`, `network connect` and Compose refuse `--privileged` and `--cap-add SYS_ADMIN`, `NET_ADMIN` or `ALL` on a user-defined network. The internal network holder can now add and remove a running member's networks and detaches a member when its workload exits; `network connect` and `disconnect` use it for containers it has attached.
 
 - Added an internal network holder, the helper process that will connect containers on the same user-defined network. It creates a bridge per network and an endpoint per container without root, stops after 60 seconds with nothing attached, and rebuilds a running member's links after a crash. Containers don't use it yet.

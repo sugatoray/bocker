@@ -1,6 +1,7 @@
 //! User-defined networks under `<store>/networks/<name>.json`, IP address
-//! management, and container membership. Networks are recorded and addressed
-//! here; containers do not yet share a network namespace through them.
+//! management, and container membership. The network holder (`holder`)
+//! connects running members and answers their names; `wiring` joins
+//! containers to it at each start.
 
 use std::{
     collections::{BTreeMap, BTreeSet},

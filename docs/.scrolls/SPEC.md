@@ -144,3 +144,7 @@ Health checks come from the image `HEALTHCHECK` (now also accepted by `bocker bu
 What it does, from a user's perspective. A pointer to where it lives in the code
 (`path/to/file.ext:line`) if that saves the next reader time.
 -->
+
+## Connected user-defined networks
+
+Containers on the same user-defined network reach each other, and containers on different networks don't. Each container resolves the others on its networks by container name, network alias (Compose service names included) and short ID through `127.0.0.11`; other names go to the host's resolvers. `network connect` and `disconnect` act on running containers. Networked containers get generated read-only `/etc/resolv.conf` and `/etc/hosts`. Privileged containers, or those adding `SYS_ADMIN` or `NET_ADMIN`, are refused on user-defined networks, because members share one rootless user namespace. User-defined networks have no outbound access yet. Tested with a namespace-joining fake runtime; not yet run with the bundled youki.

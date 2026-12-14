@@ -492,3 +492,67 @@ fn members_find_each_other_by_name_alias_and_short_id() {
     f.ok(&["network", "connect", "--alias", "cache", "other", "db"]);
     assert_eq!(f.resolve("other", "cache"), "rcode=0 10.51.0.2");
 }
+
+/// Resolves a name through 127.0.0.11, then connects to it, until it answers.
+const NAMED_PROBE: &str = r#"import socket,struct,sys,time
+name=sys.argv[1]
+while True:
+    try:
+        q=struct.pack('>HHHHHH',7,0x0100,1,0,0,0)+b''.join(bytes([len(p)])+p.encode() for p in name.split('.'))+b'\0'+struct.pack('>HH',1,1)
+        s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.settimeout(1); s.sendto(q,('127.0.0.11',53)); r=s.recv(512)
+        address=socket.inet_ntoa(r[-4:]) if struct.unpack('>H',r[6:8])[0] else None
+        c=socket.create_connection((address, 8080), timeout=0.5)
+        print(name, address, c.recv(4).decode(), flush=True)
+    except (OSError, TypeError) as e:
+        print('failed', e, flush=True)
+    time.sleep(0.1)"#;
+
+#[test]
+fn compose_services_reach_each_other_by_service_name() {
+    let f = Fixture::new();
+    let project = f.root.path().join("project");
+    fs::create_dir(&project).unwrap();
+    let command = |script: &str, args: &[&str]| {
+        let mut all = vec!["/usr/bin/python3", "-c", script];
+        all.extend_from_slice(args);
+        serde_json::to_string(&all).unwrap()
+    };
+    fs::write(
+        project.join("compose.yaml"),
+        format!(
+            "services:\n  db:\n    image: fixture\n    command: {}\n  web:\n    image: fixture\n    command: {}\n    depends_on: [db]\n",
+            command(SERVER, &[]),
+            command(NAMED_PROBE, &["db"]),
+        ),
+    )
+    .unwrap();
+    let file = project.join("compose.yaml");
+    f.ok(&[
+        "compose",
+        "-p",
+        "demo",
+        "-f",
+        file.to_str().unwrap(),
+        "up",
+        "-d",
+    ]);
+    assert!(
+        wait_until(Duration::from_secs(10), || f
+            .ok(&["logs", "demo-web-1"])
+            .contains("pong")),
+        "{}",
+        f.ok(&["logs", "demo-web-1"])
+    );
+    assert!(f.ok(&["logs", "demo-web-1"]).contains("db 172."));
+    f.ok(&[
+        "compose",
+        "-p",
+        "demo",
+        "-f",
+        file.to_str().unwrap(),
+        "down",
+    ]);
+    assert!(wait_until(Duration::from_secs(5), || f
+        .attached()
+        .is_empty()));
+}

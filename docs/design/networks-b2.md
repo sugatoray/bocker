@@ -1,6 +1,6 @@
 # Design note: shared networks and name resolution (slice B2)
 
-Status: accepted. The three decisions at the end were accepted as recommended. B2a is done; B2b is partly done (see "B2b so far"). Slice B1 (network commands, stored configuration, address management, Compose project networks) is merged into this branch. This note covers how containers on a user-defined network reach each other and resolve each other's names, without root and without a daemon.
+Status: built. The three decisions at the end were accepted as recommended. B2a to B2d are done (see "B2b to B2d as built"). The approach has not run on youki itself: verification step 1 below is a user to-do, because no Linux machine is available yet. Slice B1 (network commands, stored configuration, address management, Compose project networks) is merged into this branch. This note covers how containers on a user-defined network reach each other and resolve each other's names, without root and without a daemon.
 
 ## Goal
 
@@ -160,9 +160,9 @@ Each slice starts with failing tests.
 - **The holder is started as an orphan.** A middle process forks it in a new session and exits, so init adopts it. A long-lived client such as the monitor never keeps an exited holder as a zombie. The holder prints `unshared <pid>` so the client can map it.
 - **Open for B2b: `setgroups`.** With no `newgidmap`, U denies `setgroups`. Joining it needs no `setgroups` call, as `nsenter --preserve-credentials` shows, but youki may make one. `tests/packages/bocker/shared_namespace.sh` checks this and verification step 1 together on a Linux machine. Depending on the result, either nothing changes, or user-defined networks require `newuidmap`/`newgidmap`, or B2b switches to the re-exec alternative.
 
-## B2b so far
+## B2b to B2d as built
 
-Built without waiting for the Linux check:
+The parts that don't involve the runtime:
 
 - **Privileged refusal (decision 1).** `create`, `run`, Compose and `network connect` read the container's bounding capability set and refuse `CAP_SYS_ADMIN` or `CAP_NET_ADMIN` on a user-defined network; `--privileged` and `--cap-add ALL` include both. Recorded in the deviation register.
 - **Generated files.** Every start (`start`, `run`, `restart` and the monitor's restarts all go through one function) writes `<bundle>/resolv.conf` and `<bundle>/hosts` and bind-mounts them read-only. `resolv.conf` holds `nameserver 127.0.0.11`, the host's `search` lines and `options ndots:0`; `hosts` holds localhost and the hostname on each address, primary network first. A user mount at either path wins, and a container that leaves every network loses the mounts on its next start.
@@ -170,7 +170,23 @@ Built without waiting for the Linux check:
 - **`connect {container, endpoint}` and `disconnect {container, network_id}`.** A new link takes the lowest free `ethN`. Leaving the network with the default route moves the route to the lowest remaining link.
 - **CLI hot-plug.** `network connect` and `disconnect` send these requests only to a running holder, never starting one. A reply that the container is not attached means it isn't running in the holder, and only the record changes.
 
-Still waiting for the check: `attach` at every start, the `config.json` namespace rewrite, and sending `started` after the runtime starts.
+Container wiring, built on the planned approach without the Linux check:
+
+- **Every start** of a container with endpoints asks the holder to `attach` it (names included), then sets the spec's `user` namespace to `/proc/<holder>/ns/user` and its `network` namespace to `/proc/<holder>/fd/<n>`, and removes `uidMappings` and `gidMappings`. The container's own mappings are saved in `<bundle>/id-mappings.json`: they come back when it leaves every network, and `exec --user` checks against them. A start fails clearly if the holder's `/proc/<pid>/uid_map` or `gid_map` doesn't cover them (a non-root user without `newuidmap`).
+- **After the runtime starts**, the workload's PID goes to the holder as `started`, from the CLI for detached and foreground runs alike. The monitor, foreground runs and failed launches send `detach` when the workload ends. A `started` for a process that is gone detaches the member, and a "not attached" reply means the monitor got there first; neither is an error.
+- **A start that finds no holder** re-attaches every running networked container with its PID first, so the new holder joins their user namespace (verification step 6).
+- **Long store paths.** A Unix socket address is limited to 108 bytes, so a long store path reaches `holder.sock` through `/proc/self/fd/<directory fd>/holder.sock`.
+
+Resolver (B2c):
+
+- **Sockets.** UDP and TCP on `127.0.0.11:53`, bound in each endpoint namespace by a thread that joined it, and watched by the holder's single `poll` loop with the control socket, the upstream socket and the workload pidfds.
+- **Names** come with each endpoint: the container name, its network-scoped aliases and its 12-character short ID. A query is answered from members on the networks the querying container shares with them.
+- **Forwarding.** The upstream UDP socket is opened in the host's network namespace before the holder unshares its own; the holder can't go back later. Upstreams are the IPv4 `nameserver` lines of the host's `/etc/resolv.conf`, or `BOCKER_DNS_UPSTREAM`. Forwarded queries get a fresh ID and wait up to 5 seconds. TCP queries are forwarded over the same UDP socket.
+- **Parsing** is hand-written in `src/networks/dns.rs`, with unit tests.
+
+Compose (B2d) needed no new code: service names were already stored as aliases in B1. `tests/packages/bocker/container_networks.rs` checks that one service reaches another by name.
+
+**Testing without youki.** The `container_networks` suite uses a fake runtime that does what youki should with this spec: it joins the user and network namespaces given by path (with `nsenter`) and runs the process on the host filesystem. Connectivity, isolation, hot-plug, names, re-attach after a holder crash, ports and Compose are therefore tested for real, but youki's own handling of the spec is not.
 
 ## Verification only a Linux guest can do
 

@@ -4,44 +4,51 @@
 
 PR #110 (`claude/funny-gates-pgspc0` into `codex/add_bocker`) is open; the user does not want to merge yet.
 
-This session built the parts of networking slice B2b that don't depend on the Linux check, with Red/Green TDD:
+The user has no Linux machine for `tests/packages/bocker/shared_namespace.sh`, so it is now a **user to-do** at the top of `docs/.scrolls/PLAN.md`. They asked to finish slice B2 without it, Red/Green, on the planned approach: youki joins the holder's user and network namespaces by path.
 
-- **Privileged refusal (accepted decision 1).** `networks::check_shareable` reads the spec's bounding capabilities. `create`, `run`, Compose and `network connect` refuse `CAP_SYS_ADMIN` or `CAP_NET_ADMIN` (so `--privileged` and `--cap-add ALL` too) on a user-defined network. A Compose `privileged` service now needs `network_mode: none` or `host`. New deviation row.
-- **Generated `resolv.conf` and `hosts`** (`src/networks/files.rs`). Written into the bundle at every start and bind-mounted read-only; a user mount at either path wins; removed when the container is on no user-defined network. `start_locked` now reads and writes `config.json` once for both this and the port relay hook. `networks::ordered_endpoints` gives the interface order (primary first). Nothing answers at `127.0.0.11` until B2c; new deviation row says so.
-- **Holder requests** `started {container, pid}` (pidfd watched in the poll loop; the member detaches when the workload exits; the pid must be in the member's namespace), `connect {container, endpoint}` and `disconnect {container, network_id}` (lowest free `ethN`; the default route moves to the lowest remaining link).
-- **CLI hot-plug.** `network connect`/`disconnect` call `holder::request_running`, which never starts a holder. A "not attached" reply (`holder::NOT_ATTACHED`) means only the record changes.
+Networks slice B2 is built:
 
-Nothing calls `attach` or `started` at container start yet, so containers still aren't connected.
+- **B2b part 1 (`08f5ce6`):**
+  - privileged containers refused on user-defined networks;
+  - generated `resolv.conf` and `hosts`;
+  - holder `started` (pidfd), `connect` and `disconnect`;
+  - CLI hot-plug.
+- **B2b part 2 (`8c5f2ff`):**
+  - every start attaches to the holder and points `config.json` at its namespaces, without mappings; the container's own mappings are kept in `id-mappings.json`;
+  - `started` is sent after launch, and `detach` from the monitor, foreground runs and failed launches;
+  - running members are re-attached when the holder died;
+  - long store paths reach the socket through `/proc/self/fd`.
+- **B2c (`ba15ccc`):** the resolver at `127.0.0.11`, covering names, aliases and short IDs, A, empty AAAA and PTR, with forwarding to the host's resolvers (`BOCKER_DNS_UPSTREAM` overrides).
+- **B2d:** a Compose test that a service reaches another by name; it passed at once, because B1 already stored service names as aliases. Docs, deviations, changelogs, SPEC, the dashboard and the design note are updated.
+
+The new `container_networks` suite tests connectivity for real with a fake runtime that joins namespaces given by path through `nsenter`. youki's own handling of such a spec is the one unverified piece.
 
 ## Verification
 
-At umask 022, as `tester`:
+At umask 022, as `tester`, every suite passes. The new suites:
 
 | Suite | Passed |
 |---|---|
-| `network_holder` | 6 (3 consecutive runs, no holders left) |
-| unit tests | 20 |
-| lifecycle | 70 |
-| features | 36 |
-| local_registry | 12 |
-| registry_push | 10 |
-| container_files | 10 |
-| oci_archive | 3 |
-| standalone | 30, plus the rust-version test passing as root |
+| `container_networks` (new) | 7 |
+| `network_holder` | 8 |
+| unit tests | 27 |
 
-`cargo fmt` is clean; clippy shows only the three older "can be collapsed" warnings. The dashboard test passes.
-
-## Waiting on the user
-
-The user runs `sh tests/packages/bocker/shared_namespace.sh /abs/path/to/bocker alpine.tar` on a Linux machine with the bundled youki and pastes its output. That decides the rest of B2b (attach at every start, the `config.json` namespace rewrite, `started` after the runtime starts):
-- **Both cases start:** keep the plan.
-- **Only the `newuidmap` case starts:** networked containers require `uidmap`, recorded as a deviation.
-- **Neither starts:** use the design note's re-exec fallback.
+lifecycle 70, features 36, local_registry 12, registry_push 10, container_files 10, oci_archive 3 and standalone 30 also pass; the rust-version test passes as root. No holders are left behind, and clippy shows only the three older warnings.
 
 ## Open work
 
-- After B2b: B2c (resolver) and B2d (Compose and docs).
-- Nothing from the networks, mount, `inspect` or `ps` slices has run on the bundled runtime. The checklist in the PR body is still outstanding.
-- Breaking changes to call out on release: `inspect` returns an array; `ps` columns and status words changed; privileged containers are refused on user-defined networks (including Compose's default network).
-- Gaps: SCTP; volume drivers, options, propagation and `--volumes-from`; `ps`/`inspect` formats and filters; image file ownership for non-root users.
-- Decision still open: containers start with no capabilities and no-new-privileges, which is stricter than Docker.
+- **User to-do:** run `shared_namespace.sh` on a Linux machine, then the design note's verification list.
+  - If only the `newuidmap` case starts, require `uidmap` for networked containers (a deviation).
+  - If neither starts, switch to the re-exec alternative.
+- **B3:** outbound access from user-defined networks (rootless NAT; makes `--internal` meaningful). Then `--dns`, `--dns-search` and `--add-host`.
+- **Breaking changes to call out on release:**
+  - `inspect` returns an array;
+  - `ps` columns changed;
+  - privileged containers are refused on user-defined networks, including Compose's default network;
+  - networked containers share one user namespace and need `uidmap` for non-root users.
+- **Gaps:**
+  - SCTP;
+  - volume drivers, options, propagation and `--volumes-from`;
+  - `ps`/`inspect` formats and filters;
+  - image file ownership for non-root users.
+- **Still open:** the stricter-than-Docker capability defaults.

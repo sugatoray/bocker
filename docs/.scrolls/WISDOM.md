@@ -34,6 +34,10 @@ Specific bugs that have bitten this project before — avoid repeating them.
 - An integration test that starts a background helper must stop it even when an assertion fails. The `network_holder` suite uses a `Cleanup` guard that implements `Drop`. Check for leftovers with `pgrep -fa internal-network-holder`.
 - The network holder, running in its own user namespace, gets `EACCES` reading `/proc/<pid>/ns/net` of a process outside that namespace, such as a test process. For `started`, treat that as "not a member" rather than an error; a real workload lives inside the shared namespace and is visible.
 - Two code paths rewriting `config.json` at start (the port relay's hook and the generated network files) must share one read and one write. Separate rewrites would each read the file and the second would drop the first's change. `start_locked` reads once, applies both, and writes only when something changed.
+- A Unix socket address holds at most 108 bytes, and test stores under `target/debug/.tmpXXXX/...` exceed it. `holder::SocketPath` reaches a long path through `/proc/self/fd/<directory fd>/holder.sock`. Any new Unix socket in the store needs the same.
+- Once the holder has unshared its network namespace it can't go back: `setns` into the host's namespace needs privilege there. Anything that must talk to the host network, such as the DNS upstream socket, is opened before the `unshare`.
+- `started` can lose a race with the monitor: a short-lived workload exits, the monitor sends `detach`, and the CLI's `started` then finds nothing attached, or a PID that is gone. Both mean the workload finished, so they are not errors. A PID that exists but is outside the member's namespace is an error.
+- A fake runtime that ignores namespace paths makes networked tests fail in confusing ways, because the holder checks that the workload lives in the member's namespace. Both fakes now join namespaces given by path with `nsenter --preserve-credentials`.
 
 ## Ditches — bad patterns or decisions to avoid
 Bad patterns or decisions to never take, and why they were rejected.

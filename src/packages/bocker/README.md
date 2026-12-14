@@ -308,7 +308,9 @@ A network records which containers belong to it and gives each one an address. B
 
 Each start writes a read-only `/etc/hosts` with the container's hostname on each of its addresses, and an `/etc/resolv.conf` that points at Docker's resolver address, `127.0.0.11`. A mount you give for either path wins. Bocker refuses `--privileged` and `--cap-add SYS_ADMIN`, `NET_ADMIN` or `ALL` on a user-defined network, because members will share one user namespace. Use `--network none` or `host` for such a container.
 
-This release does not yet connect members to each other: every container on a user-defined network still runs in its own isolated network namespace, and nothing answers at `127.0.0.11` yet. See [Docker deviations](https://github.com/sugatoray/devx/blob/codex/add_bocker/src/experiments/expt_create_bocker/meta/DOCKER_DEVIATION.md).
+Containers on the same user-defined network reach each other, and containers on different networks don't. Each one resolves the others by container name, network alias (Compose service names included) and 12-character short ID through `127.0.0.11`; other names go to the host's resolvers. `network connect` and `disconnect` change a running container's networks in place. Published ports work from networked containers as before.
+
+Rootless containers can't share a network namespace without also sharing its user namespace, so every container on a user-defined network runs in one user namespace, owned by a helper process that Bocker starts on demand and that exits a minute after the last networked container stops. Non-root container users on a network need `newuidmap` and `newgidmap` (the `uidmap` package). User-defined networks have no outbound access yet; use `--network host` for that. See [Docker deviations](https://github.com/sugatoray/devx/blob/codex/add_bocker/src/experiments/expt_create_bocker/meta/DOCKER_DEVIATION.md).
 
 ## Run a Compose project
 
@@ -349,9 +351,9 @@ If you used Crateport, Bocker can use your existing data in place. It honors `CR
 
 ## Compatibility
 
-Containers without an explicit network option use an isolated network namespace and have no outbound network. `--network host` opts into sharing the host's network. User-defined networks assign addresses but do not yet connect their members. The runtime maps the calling user to root inside the container, and other container users through subordinate ID ranges.
+Containers without an explicit network option use an isolated network namespace and have no outbound network. `--network host` opts into sharing the host's network. Containers on a user-defined network reach each other and resolve each other's names, but have no outbound access yet. The runtime maps the calling user to root inside the container, and other container users through subordinate ID ranges.
 
-This release supports a subset of Dockerfile and Compose syntax. BuildKit caching, Compose service DNS, SCTP publishing, and a macOS or Windows VM backend are outside this release. npm enforces the Linux x86-64 package target.
+This release supports a subset of Dockerfile and Compose syntax. BuildKit caching, outbound access from user-defined networks, SCTP publishing, and a macOS or Windows VM backend are outside this release. npm enforces the Linux x86-64 package target.
 
 ## Build and test
 
