@@ -9,19 +9,12 @@ use std::{fs, path::Path};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 
-use super::{Endpoint, holder, ordered_endpoints};
+use super::{holder, ordered_endpoints};
 use crate::{containers::Container, store::Store};
 
 /// The container's own `uidMappings` and `gidMappings`, while it uses the
 /// holder's user namespace.
 const SAVED_MAPPINGS: &str = "id-mappings.json";
-
-fn attachment(endpoint: &Endpoint) -> Value {
-    json!({
-        "network_id": endpoint.network_id, "address": endpoint.ip_address,
-        "prefix_len": endpoint.prefix, "gateway": endpoint.gateway,
-    })
-}
 
 /// Whether every range of OCI `mappings` lies inside one line of a kernel
 /// `uid_map`/`gid_map` with the same host IDs.
@@ -111,7 +104,9 @@ impl Store {
         spec: &mut Value,
     ) -> Result<Option<String>> {
         let saved = bundle.join(SAVED_MAPPINGS);
-        let endpoints: Vec<Value> = ordered_endpoints(record).map(attachment).collect();
+        let endpoints: Vec<Value> = ordered_endpoints(record)
+            .map(|endpoint| super::attachment(&record.name, &record.id, endpoint))
+            .collect();
         if endpoints.is_empty() {
             if saved.exists() {
                 own_namespaces(spec, &crate::store::read_json(&saved)?)?;
@@ -202,7 +197,9 @@ impl Store {
             let (true, Some(pid)) = (state["status"] == "running", pid) else {
                 continue;
             };
-            let endpoints: Vec<Value> = ordered_endpoints(&record).map(attachment).collect();
+            let endpoints: Vec<Value> = ordered_endpoints(&record)
+                .map(|endpoint| super::attachment(&record.name, &record.id, endpoint))
+                .collect();
             let body =
                 json!({"op": "attach", "container": record.id, "endpoints": endpoints, "pid": pid});
             let result = holder::request(&self.root, &body)

@@ -31,6 +31,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::netlink::{self, Socket};
+
+mod resolver;
 use crate::containers::users;
 
 const DEFAULT_IDLE: Duration = Duration::from_secs(60);
@@ -45,6 +47,10 @@ pub struct Attachment {
     pub address: Ipv4Addr,
     pub prefix_len: u8,
     pub gateway: Ipv4Addr,
+    /// Names the container answers to on this network: its name, aliases
+    /// and short ID.
+    #[serde(default)]
+    pub names: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -91,6 +97,8 @@ struct Link {
     prefix_len: u8,
     gateway: Ipv4Addr,
     default_route: bool,
+    /// Lowercase, without a trailing dot.
+    names: Vec<String>,
 }
 
 impl Link {
@@ -144,6 +152,12 @@ fn link(container: &str, index: usize, endpoint: &Attachment, default_route: boo
         prefix_len: endpoint.prefix_len,
         gateway: endpoint.gateway,
         default_route,
+        names: endpoint
+            .names
+            .iter()
+            .map(|name| name.trim_end_matches('.').to_ascii_lowercase())
+            .filter(|name| !name.is_empty())
+            .collect(),
     })
 }
 
@@ -260,6 +274,8 @@ struct Member {
     links: Vec<Link>,
     /// Exits when the member's workload does, once `started` names it.
     workload: Option<OwnedFd>,
+    /// The resolver's sockets in the member's namespace.
+    resolver: Option<resolver::Resolver>,
 }
 
 struct Holder {
@@ -268,6 +284,10 @@ struct Holder {
     members: BTreeMap<String, Member>,
     /// Bridges and how many links use each.
     bridges: BTreeMap<String, usize>,
+    /// Forwards names the holder doesn't know to the host's resolvers.
+    upstream: Option<resolver::Upstream>,
+    pending: resolver::PendingQueries,
+    next_id: u16,
 }
 
 impl Holder {
@@ -324,8 +344,13 @@ impl Holder {
             namespace,
             links: Vec::new(),
             workload: None,
+            resolver: None,
         };
-        if let Err(error) = self.wire(&mut member, links) {
+        let wired = self.wire(&mut member, links).and_then(|()| {
+            member.resolver = Some(resolver::bind(&member.namespace)?);
+            Ok(())
+        });
+        if let Err(error) = wired {
             self.unwire(&member);
             return Err(error);
         }
@@ -636,6 +661,15 @@ fn os_ok(status: libc::c_int, what: &str) -> Result<()> {
     Ok(())
 }
 
+/// What the holder's event loop waits on.
+enum Watch {
+    Control,
+    Upstream,
+    Udp(String),
+    Tcp(String),
+    Workload(String),
+}
+
 /// The holder process (`bocker internal-network-holder`). It must start
 /// single-threaded: entering a user namespace requires that.
 pub fn serve(root: &Path, join: Option<PathBuf>) -> Result<()> {
@@ -663,6 +697,8 @@ pub fn serve(root: &Path, join: Option<PathBuf>) -> Result<()> {
             "the client did not map the user namespace"
         );
     }
+    // Opened in the host's network namespace, before leaving it.
+    let upstream = resolver::upstream();
     os_ok(
         unsafe { libc::unshare(libc::CLONE_NEWNET) },
         "create the holder's network namespace",
@@ -677,6 +713,9 @@ pub fn serve(root: &Path, join: Option<PathBuf>) -> Result<()> {
         netlink: Socket::open()?,
         members: BTreeMap::new(),
         bridges: BTreeMap::new(),
+        upstream,
+        pending: BTreeMap::new(),
+        next_id: 1,
     };
     println!("ready");
     std::io::stdout().flush()?;
@@ -700,36 +739,58 @@ pub fn serve(root: &Path, join: Option<PathBuf>) -> Result<()> {
         } else {
             -1
         };
-        // The listener, then each member's workload.
-        let watched: Vec<(String, RawFd)> = holder
-            .members
+        // Forwarded queries need their timeouts checked.
+        let timeout = if holder.pending.is_empty() {
+            timeout
+        } else {
+            1000
+        };
+        let mut watched: Vec<(Watch, RawFd)> = vec![(Watch::Control, listener.as_raw_fd())];
+        if let Some(upstream) = &holder.upstream {
+            watched.push((Watch::Upstream, upstream.socket.as_raw_fd()));
+        }
+        for (id, member) in &holder.members {
+            if let Some(resolver) = &member.resolver {
+                watched.push((Watch::Udp(id.clone()), resolver.udp.as_raw_fd()));
+                watched.push((Watch::Tcp(id.clone()), resolver.tcp.as_raw_fd()));
+            }
+            if let Some(workload) = &member.workload {
+                watched.push((Watch::Workload(id.clone()), workload.as_raw_fd()));
+            }
+        }
+        let mut polls: Vec<libc::pollfd> = watched
             .iter()
-            .filter_map(|(id, member)| Some((id.clone(), member.workload.as_ref()?.as_raw_fd())))
-            .collect();
-        let mut polls: Vec<libc::pollfd> = std::iter::once(listener.as_raw_fd())
-            .chain(watched.iter().map(|(_, fd)| *fd))
-            .map(|fd| libc::pollfd {
-                fd,
+            .map(|(_, fd)| libc::pollfd {
+                fd: *fd,
                 events: libc::POLLIN,
                 revents: 0,
             })
             .collect();
-        if unsafe { libc::poll(polls.as_mut_ptr(), polls.len() as libc::nfds_t, timeout) } <= 0 {
+        let ready = unsafe { libc::poll(polls.as_mut_ptr(), polls.len() as libc::nfds_t, timeout) };
+        holder.expire();
+        if ready <= 0 {
             continue;
         }
-        let exited: Vec<String> = watched
-            .into_iter()
-            .zip(&polls[1..])
-            .filter(|(_, poll)| poll.revents != 0)
-            .map(|((id, _), _)| id)
-            .collect();
-        holder.reap(&exited);
-        if polls[0].revents != 0
-            && let Ok((stream, _)) = listener.accept()
-            && let Err(error) = holder.serve_connection(stream)
-        {
-            eprintln!("bocker network holder: {error:#}");
+        let mut exited = Vec::new();
+        for ((watch, _), poll) in watched.into_iter().zip(&polls) {
+            if poll.revents == 0 {
+                continue;
+            }
+            match watch {
+                Watch::Control => {
+                    if let Ok((stream, _)) = listener.accept()
+                        && let Err(error) = holder.serve_connection(stream)
+                    {
+                        eprintln!("bocker network holder: {error:#}");
+                    }
+                }
+                Watch::Upstream => holder.on_upstream(),
+                Watch::Udp(id) => holder.on_udp(&id),
+                Watch::Tcp(id) => holder.on_tcp(&id),
+                Watch::Workload(id) => exited.push(id),
+            }
         }
+        holder.reap(&exited);
         if holder.members.is_empty() {
             idle_since = Instant::now();
         }
@@ -924,6 +985,7 @@ mod tests {
             address: Ipv4Addr::from(address),
             prefix_len: 16,
             gateway: Ipv4Addr::from(gateway),
+            names: Vec::new(),
         }
     }
 
@@ -984,6 +1046,7 @@ mod tests {
                     prefix_len: 16,
                     gateway: Ipv4Addr::new(172, 30, 0, 1),
                     default_route: true,
+                    names: Vec::new(),
                 },
                 Link {
                     bridge: "bk-bbbbbbbbbbbb".into(),
@@ -993,6 +1056,7 @@ mod tests {
                     prefix_len: 16,
                     gateway: Ipv4Addr::new(172, 31, 0, 1),
                     default_route: false,
+                    names: Vec::new(),
                 },
             ]
         );

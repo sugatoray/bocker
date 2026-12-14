@@ -399,3 +399,112 @@ fn a_store_with_a_long_path_still_reaches_its_holder() {
     attach(home, A, vec![endpoint(NET1, "172.30.0.2")]);
     assert_eq!(links(home, A), json!(["vbaaaaaaaaaa0"]));
 }
+
+/// Asks the resolver at 127.0.0.11 inside a member's namespace, printing the
+/// response code, then each A address or PTR name.
+pub const QUERY: &str = r#"import socket,struct,sys
+name,qtype,proto=sys.argv[1],int(sys.argv[2]),sys.argv[3]
+q=struct.pack('>HHHHHH',0x1234,0x0100,1,0,0,0)+b''.join(bytes([len(p)])+p.encode() for p in name.split('.') if p)+b'\0'+struct.pack('>HH',qtype,1)
+if proto=='udp':
+    s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.settimeout(3); s.sendto(q,('127.0.0.11',53)); r=s.recv(4096)
+else:
+    s=socket.create_connection(('127.0.0.11',53),timeout=3); s.sendall(struct.pack('>H',len(q))+q)
+    n=struct.unpack('>H',s.recv(2))[0]; r=b''
+    while len(r)<n: r+=s.recv(n-len(r))
+assert r[:2]==q[:2], 'wrong ID'
+flags,an=struct.unpack('>H',r[2:4])[0],struct.unpack('>H',r[6:8])[0]
+def skip(i):
+    while r[i] and r[i]<0xc0: i+=r[i]+1
+    return i+(2 if r[i] else 1)
+def read(i):
+    labels=[]
+    while r[i]:
+        if r[i]>=0xc0: return '.'.join(labels+[read(((r[i]&0x3f)<<8)|r[i+1])])
+        labels.append(r[i+1:i+1+r[i]].decode()); i+=r[i]+1
+    return '.'.join(labels)
+i=skip(12)+4
+out=['rcode=%d'%(flags&15)]
+for _ in range(an):
+    i=skip(i); t,c,ttl,l=struct.unpack('>HHIH',r[i:i+10]); i+=10
+    out.append(socket.inet_ntoa(r[i:i+l]) if t==1 else read(i)); i+=l
+print(' '.join(out))"#;
+
+fn lookup(reply: &Value, name: &str, kind: u16, protocol: &str) -> String {
+    let output = enter(reply)
+        .args(["python3", "-c", QUERY, name, &kind.to_string(), protocol])
+        .output()
+        .unwrap();
+    String::from_utf8(output.stdout).unwrap().trim().to_string()
+        + &String::from_utf8_lossy(&output.stderr)
+}
+
+fn named(network: &str, address: &str, names: &[&str]) -> Value {
+    let mut endpoint = endpoint(network, address);
+    endpoint["names"] = json!(names);
+    endpoint
+}
+
+/// Stands in for the host's resolver: answers every A query with 1.2.3.4.
+struct Upstream(String);
+
+impl Upstream {
+    fn start() -> Self {
+        let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let address = socket.local_addr().unwrap().to_string();
+        thread::spawn(move || {
+            let mut buffer = [0u8; 512];
+            while let Ok((size, from)) = socket.recv_from(&mut buffer) {
+                let mut reply = buffer[..size].to_vec();
+                reply[2..4].copy_from_slice(&0x8180u16.to_be_bytes());
+                reply[6..8].copy_from_slice(&1u16.to_be_bytes());
+                reply.extend_from_slice(&[0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 1, 2, 3, 4]);
+                let _ = socket.send_to(&reply, from);
+            }
+        });
+        Self(address)
+    }
+}
+
+#[test]
+fn members_resolve_names_on_shared_networks_and_other_names_are_forwarded() {
+    let root = tempfile::tempdir().unwrap();
+    let home = &root.path().join("store");
+    let _cleanup = Cleanup(home.clone());
+    let upstream = Upstream::start();
+    let reply = request_with(
+        home,
+        json!({"op": "attach", "container": A,
+            "endpoints": [named(NET1, "172.30.0.2", &["alpha", "web", "aaaaaaaaaaaa"])]}),
+        &[("BOCKER_DNS_UPSTREAM", &upstream.0)],
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    let b = attach(home, B, vec![named(NET1, "172.30.0.3", &["beta"])]);
+    attach(home, C, vec![named(NET2, "172.31.0.2", &["gamma"])]);
+
+    assert_eq!(lookup(&b, "alpha", 1, "udp"), "rcode=0 172.30.0.2");
+    assert_eq!(lookup(&b, "WEB.", 1, "udp"), "rcode=0 172.30.0.2");
+    assert_eq!(lookup(&b, "aaaaaaaaaaaa", 1, "udp"), "rcode=0 172.30.0.2");
+    assert_eq!(lookup(&b, "alpha", 1, "tcp"), "rcode=0 172.30.0.2");
+    assert_eq!(lookup(&b, "beta", 1, "udp"), "rcode=0 172.30.0.3");
+    // A known name has no IPv6 address.
+    assert_eq!(lookup(&b, "alpha", 28, "udp"), "rcode=0");
+    assert_eq!(
+        lookup(&b, "2.0.30.172.in-addr.arpa", 12, "udp"),
+        "rcode=0 alpha"
+    );
+
+    // Names of other networks' members, and everything else, go upstream.
+    assert_eq!(lookup(&b, "gamma", 1, "udp"), "rcode=0 1.2.3.4");
+    assert_eq!(lookup(&b, "example.com", 1, "tcp"), "rcode=0 1.2.3.4");
+
+    let reply = request(
+        home,
+        json!({"op": "connect", "container": C,
+            "endpoint": named(NET1, "172.30.0.9", &["gamma"])}),
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert_eq!(lookup(&b, "gamma", 1, "udp"), "rcode=0 172.30.0.9");
+
+    request(home, json!({"op": "detach", "container": A}));
+    assert_eq!(lookup(&b, "alpha", 1, "udp"), "rcode=0 1.2.3.4");
+}

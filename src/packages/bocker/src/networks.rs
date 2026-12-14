@@ -9,6 +9,7 @@ use std::{
     net::{IpAddr, Ipv4Addr},
 };
 
+mod dns;
 pub mod files;
 pub mod holder;
 mod netlink;
@@ -319,6 +320,19 @@ pub struct NewNetwork {
     pub gateway: Option<Ipv4Addr>,
     pub internal: bool,
     pub attachable: bool,
+}
+
+/// What the holder needs to wire and resolve a container on one network:
+/// its address, and the names it answers to there (container name,
+/// network-scoped aliases and short ID, as in Docker).
+pub(crate) fn attachment(name: &str, id: &str, endpoint: &Endpoint) -> serde_json::Value {
+    let mut names = vec![name.to_owned()];
+    names.extend(endpoint.aliases.iter().cloned());
+    names.push(id.chars().take(12).collect());
+    json!({
+        "network_id": endpoint.network_id, "address": endpoint.ip_address,
+        "prefix_len": endpoint.prefix, "gateway": endpoint.gateway, "names": names,
+    })
 }
 
 /// A container's endpoints in interface order: the primary network first,
@@ -633,10 +647,7 @@ impl Store {
         let endpoint = self.new_endpoint(&network, ip, aliases)?;
         self.hot_plug(json!({
             "op": "connect", "container": record.id,
-            "endpoint": {
-                "network_id": endpoint.network_id, "address": endpoint.ip_address,
-                "prefix_len": endpoint.prefix, "gateway": endpoint.gateway,
-            },
+            "endpoint": attachment(&record.name, &record.id, &endpoint),
         }))?;
         record.networks.insert(network.name, endpoint);
         self.save_record(&record)

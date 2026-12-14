@@ -109,6 +109,34 @@ while True:
         print('failed', e, flush=True)
     time.sleep(0.1)";
 
+/// Asks the resolver at 127.0.0.11, printing the response code and answers.
+const QUERY: &str = r#"import socket,struct,sys
+name,qtype,proto=sys.argv[1],int(sys.argv[2]),sys.argv[3]
+q=struct.pack('>HHHHHH',0x1234,0x0100,1,0,0,0)+b''.join(bytes([len(p)])+p.encode() for p in name.split('.') if p)+b'\0'+struct.pack('>HH',qtype,1)
+if proto=='udp':
+    s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.settimeout(3); s.sendto(q,('127.0.0.11',53)); r=s.recv(4096)
+else:
+    s=socket.create_connection(('127.0.0.11',53),timeout=3); s.sendall(struct.pack('>H',len(q))+q)
+    n=struct.unpack('>H',s.recv(2))[0]; r=b''
+    while len(r)<n: r+=s.recv(n-len(r))
+assert r[:2]==q[:2], 'wrong ID'
+flags,an=struct.unpack('>H',r[2:4])[0],struct.unpack('>H',r[6:8])[0]
+def skip(i):
+    while r[i] and r[i]<0xc0: i+=r[i]+1
+    return i+(2 if r[i] else 1)
+def read(i):
+    labels=[]
+    while r[i]:
+        if r[i]>=0xc0: return '.'.join(labels+[read(((r[i]&0x3f)<<8)|r[i+1])])
+        labels.append(r[i+1:i+1+r[i]].decode()); i+=r[i]+1
+    return '.'.join(labels)
+i=skip(12)+4
+out=['rcode=%d'%(flags&15)]
+for _ in range(an):
+    i=skip(i); t,c,ttl,l=struct.unpack('>HHIH',r[i:i+10]); i+=10
+    out.append(socket.inet_ntoa(r[i:i+l]) if t==1 else read(i)); i+=l
+print(' '.join(out))"#;
+
 struct Fixture {
     root: tempfile::TempDir,
 }
@@ -416,4 +444,51 @@ fn published_ports_reach_a_networked_container() {
         .read_to_string(&mut reply)
         .unwrap();
     assert_eq!(reply, "pong");
+}
+
+impl Fixture {
+    fn resolve(&self, network: &str, name: &str) -> String {
+        self.ok(&[
+            "run",
+            "--rm",
+            "--network",
+            network,
+            "fixture",
+            "/usr/bin/python3",
+            "-c",
+            QUERY,
+            name,
+            "1",
+            "udp",
+        ])
+        .trim()
+        .to_owned()
+    }
+}
+
+#[test]
+fn members_find_each_other_by_name_alias_and_short_id() {
+    let f = Fixture::new();
+    networks(&f);
+    f.ok(&[
+        "run",
+        "-d",
+        "--name",
+        "db",
+        "--network",
+        "app",
+        "--network-alias",
+        "database",
+        "fixture",
+        "/usr/bin/python3",
+        "-c",
+        SERVER,
+    ]);
+    let short = f.id("db")[..12].to_owned();
+    for name in ["db", "database", short.as_str()] {
+        assert_eq!(f.resolve("app", name), "rcode=0 10.50.0.2", "{name}");
+    }
+    // A container connected later is known by the alias it joined with.
+    f.ok(&["network", "connect", "--alias", "cache", "other", "db"]);
+    assert_eq!(f.resolve("other", "cache"), "rcode=0 10.51.0.2");
 }
