@@ -326,13 +326,19 @@ pub struct NewNetwork {
 /// What the holder needs to wire and resolve a container on one network:
 /// its address, and the names it answers to there (container name,
 /// network-scoped aliases and short ID, as in Docker).
-pub(crate) fn attachment(name: &str, id: &str, endpoint: &Endpoint) -> serde_json::Value {
+pub(crate) fn attachment(
+    name: &str,
+    id: &str,
+    endpoint: &Endpoint,
+    internal: bool,
+) -> serde_json::Value {
     let mut names = vec![name.to_owned()];
     names.extend(endpoint.aliases.iter().cloned());
     names.push(id.chars().take(12).collect());
     json!({
         "network_id": endpoint.network_id, "address": endpoint.ip_address,
         "prefix_len": endpoint.prefix, "gateway": endpoint.gateway, "names": names,
+        "internal": internal,
     })
 }
 
@@ -648,7 +654,7 @@ impl Store {
         let endpoint = self.new_endpoint(&network, ip, aliases)?;
         self.hot_plug(json!({
             "op": "connect", "container": record.id,
-            "endpoint": attachment(&record.name, &record.id, &endpoint),
+            "endpoint": attachment(&record.name, &record.id, &endpoint, network.internal),
         }))?;
         record.networks.insert(network.name, endpoint);
         self.save_record(&record)

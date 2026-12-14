@@ -38,6 +38,8 @@ Specific bugs that have bitten this project before — avoid repeating them.
 - Once the holder has unshared its network namespace it can't go back: `setns` into the host's namespace needs privilege there. Anything that must talk to the host network, such as the DNS upstream socket, is opened before the `unshare`.
 - `started` can lose a race with the monitor: a short-lived workload exits, the monitor sends `detach`, and the CLI's `started` then finds nothing attached, or a PID that is gone. Both mean the workload finished, so they are not errors. A PID that exists but is outside the member's namespace is an error.
 - A fake runtime that ignores namespace paths makes networked tests fail in confusing ways, because the holder checks that the workload lives in the member's namespace. Both fakes now join namespaces given by path with `nsenter --preserve-credentials`.
+- A fake runtime that wraps the workload in `nsenter` reports `nsenter`'s PID before `nsenter` has joined anything, so the holder's `started` check intermittently says "process N is not in the network namespace". Join in the forked child before exec (`preexec_fn` calling `os.setns`), as youki does, so `Popen` returns only once the PID is a member.
+- Tests run Bocker with a `PATH` of `/no-external-container-engine`, and users' `PATH` often lacks `sbin`. Look up host tools such as `nft` on `PATH` and then in `/usr/sbin`, `/sbin`, `/usr/bin` and `/bin`.
 
 ## Ditches — bad patterns or decisions to avoid
 Bad patterns or decisions to never take, and why they were rejected.
@@ -85,3 +87,5 @@ Best practices worth reusing.
 - The monitor writes `exit-code` after the runtime already reports the workload stopped. Anything reading the exit code right after `stop` must wait briefly for it, or tests flake with a bare "Exited". Wait only for executions that have `started-at`, so older records without an exit code never stall.
 - `compose up` stdout lists container names, and tests compare it. Print progress such as created networks to stderr, as Docker does.
 - Keep `CHANGELOG.md` in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format with [SemVer](https://semver.org/) version numbers — start entries under `[Unreleased]` and cut a dated, versioned section only once there's an actual release/milestone.
+- To reach the host network from a process that must leave it, start a thread before `unshare(CLONE_NEWNET)`: namespaces belong to threads, so that thread, and every thread it starts, stays in the host's namespace. The holder's outbound relay works this way, and sockets it creates can then be used from any thread.
+- A rootless user and network namespace can run `nft` with NAT: a `redirect` rule plus `getsockopt(SOL_IP, SO_ORIGINAL_DST)` gives a userspace proxy every TCP destination without root on the host. Check the destination against your own subnets in the proxy itself; the rule's exclusion set is only an optimization.

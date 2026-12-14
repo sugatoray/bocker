@@ -153,7 +153,13 @@ impl Holder {
             return Some(dns::reply(&query, dns::NOERROR, &records));
         }
         let failed = || Some(dns::reply(&query, dns::SERVFAIL, &[]));
-        let Some(upstream) = &self.upstream else {
+        // A member with only internal networks has no way out, as in
+        // Docker, and a forwarded query would be one.
+        let has_way_out = self
+            .members
+            .get(container)
+            .is_some_and(|member| member.links.iter().any(|link| !link.internal));
+        let (true, Some(upstream)) = (has_way_out, &self.upstream) else {
             return failed();
         };
         let mut id = self.next_id;

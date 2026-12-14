@@ -2,11 +2,12 @@
 //! holder's namespaces.
 //!
 //! The fake runtime does what youki is expected to do with a spec whose
-//! user and network namespaces are given by path: it joins them, here with
-//! `nsenter`, and runs the process on the host filesystem. That lets these
+//! user and network namespaces are given by path: it joins them before it
+//! starts the process, and runs it on the host filesystem. That lets these
 //! tests check real connectivity between containers on a host where youki
-//! itself cannot run. They need unprivileged user and network namespaces,
-//! `nsenter` and `python3`.
+//! itself cannot run. They need unprivileged user and network namespaces
+//! and `python3` 3.12 or later (for `os.setns`); the outbound tests also
+//! need `nft`.
 
 use std::{
     fs,
@@ -57,15 +58,20 @@ if command == "run":
     env = dict(entry.split("=", 1) for entry in spec["process"].get("env", []))
     env["PATH"] = "/usr/bin:/bin"
     mapped = "uidMappings" in linux or "gidMappings" in linux
+    join = None
     if paths.get("network"):
         if not paths.get("user") or mapped:
             sys.exit("fake runtime: a joined network namespace needs the owning user namespace and no mappings")
-        argv = ["/usr/bin/nsenter", "--preserve-credentials", "--user=" + paths["user"],
-                "--net=" + paths["network"], "--"] + argv
+
+        def join():
+            # Before exec, as youki does, so the reported PID is already a member.
+            for kind, flag in (("user", os.CLONE_NEWUSER), ("network", os.CLONE_NEWNET)):
+                with open(paths[kind]) as namespace:
+                    os.setns(namespace.fileno(), flag)
     os.makedirs(directory(name), exist_ok=True)
     with open(os.path.join(root, "..", "trace"), "a") as trace:
         trace.write(json.dumps({"run": name, "network": paths.get("network"), "mapped": mapped}) + "\n")
-    child = subprocess.Popen(argv, env=env)
+    child = subprocess.Popen(argv, env=env, preexec_fn=join)
     open(os.path.join(directory(name), "pid"), "w").write(str(child.pid))
     open(pid_file, "w").write(str(child.pid))
     code = child.wait()
@@ -555,4 +561,100 @@ fn compose_services_reach_each_other_by_service_name() {
     assert!(wait_until(Duration::from_secs(5), || f
         .attached()
         .is_empty()));
+}
+
+/// Slice B3: connects to `address:port` outside the container's networks.
+const OUTBOUND: &str = "import socket,sys
+try:
+    c=socket.create_connection((sys.argv[1], int(sys.argv[2])), timeout=3)
+    print(c.recv(64).decode())
+except OSError as e:
+    print('failed', e)";
+
+/// A TCP server on the host that tells each client the address it came
+/// from, and the host address containers should use to reach it.
+fn host_server() -> (String, u16) {
+    let probe = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+    probe.connect("192.0.2.254:9").ok();
+    let host = probe
+        .local_addr()
+        .ok()
+        .map(|address| address.ip())
+        .filter(|ip| !ip.is_unspecified() && !ip.is_loopback())
+        .or_else(|| {
+            // No route to that address: take any non-loopback IPv4 address.
+            let output = Command::new("hostname").arg("-I").output().ok()?;
+            String::from_utf8_lossy(&output.stdout)
+                .split_whitespace()
+                .find_map(|word| word.parse::<std::net::Ipv4Addr>().ok())
+                .map(std::net::IpAddr::V4)
+        })
+        .expect("a non-loopback host address");
+    let listener = std::net::TcpListener::bind("0.0.0.0:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    thread::spawn(move || {
+        use std::io::Write;
+        for stream in listener.incoming().flatten() {
+            let peer = stream.peer_addr().map(|a| a.ip().to_string());
+            let _ =
+                (&stream).write_all(format!("out from {}", peer.unwrap_or_default()).as_bytes());
+        }
+    });
+    (host.to_string(), port)
+}
+
+impl Fixture {
+    fn outbound(&self, network: &str, host: &str, port: u16) -> String {
+        self.ok(&[
+            "run",
+            "--rm",
+            "--network",
+            network,
+            "fixture",
+            "/usr/bin/python3",
+            "-c",
+            OUTBOUND,
+            host,
+            &port.to_string(),
+        ])
+        .trim()
+        .to_owned()
+    }
+}
+
+#[test]
+fn members_of_a_network_reach_hosts_outside_it() {
+    let f = Fixture::new();
+    networks(&f);
+    let (host, port) = host_server();
+    let reply = f.outbound("app", &host, port);
+    // The connection leaves from the host, not from the container's address.
+    assert!(reply.starts_with("out from "), "{reply}");
+    assert!(!reply.contains("10.50."), "{reply}");
+}
+
+#[test]
+fn an_internal_network_has_no_way_out() {
+    let f = Fixture::new();
+    f.ok(&[
+        "network",
+        "create",
+        "--internal",
+        "--subnet",
+        "10.52.0.0/24",
+        "sealed",
+    ]);
+    let (host, port) = host_server();
+    let reply = f.outbound("sealed", &host, port);
+    assert!(reply.starts_with("failed"), "{reply}");
+    assert!(reply.contains("unreachable"), "{reply}");
+}
+
+#[test]
+fn a_member_cannot_use_the_way_out_to_reach_another_network() {
+    let f = Fixture::new();
+    networks(&f);
+    f.server("server", "other");
+    // 10.51.0.2 is the server, on a network the client is not on.
+    assert!(f.client("app", "10.51.0.2", "1").starts_with("failed"));
 }

@@ -16,9 +16,11 @@ use serde_json::{Value, json};
 
 const NET1: &str = "1111111111111111111111111111111111111111111111111111111111111111";
 const NET2: &str = "2222222222222222222222222222222222222222222222222222222222222222";
+const NET3: &str = "3333333333333333333333333333333333333333333333333333333333333333";
 const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 const C: &str = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
+const D: &str = "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd";
 
 fn request(home: &Path, body: Value) -> Value {
     request_with(home, body, &[])
@@ -507,4 +509,20 @@ fn members_resolve_names_on_shared_networks_and_other_names_are_forwarded() {
 
     request(home, json!({"op": "detach", "container": A}));
     assert_eq!(lookup(&b, "alpha", 1, "udp"), "rcode=0 1.2.3.4");
+
+    // Slice B3: with only internal networks, nothing leaves, names included.
+    let mut sealed = named(NET3, "172.32.0.2", &["delta"]);
+    sealed["internal"] = json!(true);
+    let d = attach(home, D, vec![sealed.clone()]);
+    assert_eq!(lookup(&d, "delta", 1, "udp"), "rcode=0 172.32.0.2");
+    assert_eq!(lookup(&d, "example.com", 1, "udp"), "rcode=2");
+    assert_eq!(lookup(&d, "example.com", 1, "tcp"), "rcode=2");
+    // A network with a way out lets its names out too.
+    sealed["address"] = json!("172.32.0.3");
+    let reply = request(
+        home,
+        json!({"op": "connect", "container": B, "endpoint": sealed}),
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert_eq!(lookup(&b, "example.com", 1, "udp"), "rcode=0 1.2.3.4");
 }

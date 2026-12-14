@@ -32,6 +32,7 @@ use serde_json::{Value, json};
 
 use super::netlink::{self, Socket};
 
+mod outbound;
 mod resolver;
 use crate::containers::users;
 
@@ -51,6 +52,9 @@ pub struct Attachment {
     /// and short ID.
     #[serde(default)]
     pub names: Vec<String>,
+    /// An internal network has no way out of the holder.
+    #[serde(default)]
+    pub internal: bool,
 }
 
 #[derive(Deserialize)]
@@ -99,6 +103,7 @@ struct Link {
     default_route: bool,
     /// Lowercase, without a trailing dot.
     names: Vec<String>,
+    internal: bool,
 }
 
 impl Link {
@@ -158,20 +163,23 @@ fn link(container: &str, index: usize, endpoint: &Attachment, default_route: boo
             .map(|name| name.trim_end_matches('.').to_ascii_lowercase())
             .filter(|name| !name.is_empty())
             .collect(),
+        internal: endpoint.internal,
     })
 }
 
 /// Names and routes for a container's links. The first endpoint is the
-/// primary network and carries the default route, as in Docker.
+/// primary network and carries the default route, as in Docker, unless it is
+/// internal: then the first network with a way out does, if any.
 fn plan(container: &str, endpoints: &[Attachment]) -> Result<Vec<Link>> {
     ensure!(is_hex(container, 12), "invalid container ID {container:?}");
     ensure!(!endpoints.is_empty(), "attach needs at least one network");
+    let routed = endpoints.iter().position(|endpoint| !endpoint.internal);
     let mut seen = BTreeSet::new();
     endpoints
         .iter()
         .enumerate()
         .map(|(index, endpoint)| {
-            let link = link(container, index, endpoint, index == 0)?;
+            let link = link(container, index, endpoint, routed == Some(index))?;
             ensure!(
                 seen.insert(link.bridge.clone()),
                 "network {} is listed twice",
@@ -278,12 +286,23 @@ struct Member {
     resolver: Option<resolver::Resolver>,
 }
 
+/// A bridge, how many links use it, and what the way out needs to know.
+struct Bridge {
+    users: usize,
+    /// `address/prefix` of the network's subnet.
+    subnet: String,
+    network: u32,
+    mask: u32,
+    internal: bool,
+}
+
 struct Holder {
     pid: u32,
     netlink: Socket,
     members: BTreeMap<String, Member>,
-    /// Bridges and how many links use each.
-    bridges: BTreeMap<String, usize>,
+    bridges: BTreeMap<String, Bridge>,
+    /// Outbound TCP for networks that are not internal, when nftables works.
+    outbound: Option<outbound::Outbound>,
     /// Forwards names the holder doesn't know to the host's resolvers.
     upstream: Option<resolver::Upstream>,
     pending: resolver::PendingQueries,
@@ -406,8 +425,8 @@ impl Holder {
     }
 
     fn retain_bridge(&mut self, link: &Link) -> Result<()> {
-        if let Some(users) = self.bridges.get_mut(&link.bridge) {
-            *users += 1;
+        if let Some(bridge) = self.bridges.get_mut(&link.bridge) {
+            bridge.users += 1;
             return Ok(());
         }
         let created = (|| {
@@ -429,17 +448,53 @@ impl Holder {
             let _ = self.netlink.send(&netlink::delete_link(&link.bridge));
             return Err(error);
         }
-        self.bridges.insert(link.bridge.clone(), 1);
+        let mask = u32::MAX << (32 - u32::from(link.prefix_len));
+        let network = u32::from(link.gateway) & mask;
+        let bridge = Bridge {
+            users: 1,
+            subnet: format!("{}/{}", Ipv4Addr::from(network), link.prefix_len),
+            network,
+            mask,
+            internal: link.internal,
+        };
+        if let Some(outbound) = &self.outbound
+            && let Err(error) = outbound.add_bridge(&link.bridge, &bridge.subnet, bridge.internal)
+        {
+            eprintln!(
+                "bocker network holder: outbound access for {}: {error:#}",
+                link.bridge
+            );
+        }
+        self.bridges.insert(link.bridge.clone(), bridge);
         Ok(())
     }
 
+    /// Whether `address` is inside any active network's subnet.
+    fn inside(&self, address: Ipv4Addr) -> bool {
+        let address = u32::from(address);
+        self.bridges
+            .values()
+            .any(|bridge| address & bridge.mask == bridge.network)
+    }
+
+    fn on_outbound(&self) {
+        if let Some(outbound) = &self.outbound {
+            outbound.accept(|address| self.inside(address));
+        }
+    }
+
     fn release_bridge(&mut self, bridge: &str) {
-        let Some(users) = self.bridges.get_mut(bridge) else {
+        let Some(entry) = self.bridges.get_mut(bridge) else {
             return;
         };
-        *users -= 1;
-        if *users == 0 {
-            self.bridges.remove(bridge);
+        entry.users -= 1;
+        if entry.users == 0 {
+            let entry = self.bridges.remove(bridge).unwrap();
+            if let Some(outbound) = &self.outbound
+                && let Err(error) = outbound.remove_bridge(bridge, &entry.subnet, entry.internal)
+            {
+                eprintln!("bocker network holder: outbound access for {bridge}: {error:#}");
+            }
             if let Err(error) =
                 netlink::ignore_missing(self.netlink.send(&netlink::delete_link(bridge)))
             {
@@ -516,7 +571,8 @@ impl Holder {
                 member.links.iter().all(|link| link.peer != peer)
             })
             .unwrap();
-        let new = link(container, index, endpoint, member.links.is_empty())?;
+        let routed = !endpoint.internal && member.links.iter().all(|link| !link.default_route);
+        let new = link(container, index, endpoint, routed)?;
         self.add_link(member, new.clone())?;
         if let Err(error) = configure(&member.namespace, std::slice::from_ref(&new)) {
             member.links.pop();
@@ -538,12 +594,17 @@ impl Holder {
                 format!("container {container} is not connected to network {network_id}")
             })?;
         let removed = member.links.remove(position);
-        // Its route went with the link; the lowest remaining one takes over.
+        // Its route went with the link; the lowest remaining one with a way
+        // out takes over.
         let next = if removed.default_route {
-            member.links.first_mut().map(|link| {
-                link.default_route = true;
-                link.clone()
-            })
+            member
+                .links
+                .iter_mut()
+                .find(|link| !link.internal)
+                .map(|link| {
+                    link.default_route = true;
+                    link.clone()
+                })
         } else {
             None
         };
@@ -592,6 +653,7 @@ impl Holder {
             "pid": self.pid,
             "containers": containers,
             "bridges": self.bridges.keys().collect::<Vec<_>>(),
+            "outbound": self.outbound.is_some(),
         })
     }
 
@@ -664,6 +726,7 @@ fn os_ok(status: libc::c_int, what: &str) -> Result<()> {
 /// What the holder's event loop waits on.
 enum Watch {
     Control,
+    Outbound,
     Upstream,
     Udp(String),
     Tcp(String),
@@ -699,6 +762,7 @@ pub fn serve(root: &Path, join: Option<PathBuf>) -> Result<()> {
     }
     // Opened in the host's network namespace, before leaving it.
     let upstream = resolver::upstream();
+    let host_side = outbound::host_side();
     os_ok(
         unsafe { libc::unshare(libc::CLONE_NEWNET) },
         "create the holder's network namespace",
@@ -713,6 +777,11 @@ pub fn serve(root: &Path, join: Option<PathBuf>) -> Result<()> {
         netlink: Socket::open()?,
         members: BTreeMap::new(),
         bridges: BTreeMap::new(),
+        outbound: outbound::Outbound::new(host_side)
+            .inspect_err(|error| {
+                eprintln!("bocker network holder: no outbound access: {error:#}");
+            })
+            .ok(),
         upstream,
         pending: BTreeMap::new(),
         next_id: 1,
@@ -748,6 +817,9 @@ pub fn serve(root: &Path, join: Option<PathBuf>) -> Result<()> {
         let mut watched: Vec<(Watch, RawFd)> = vec![(Watch::Control, listener.as_raw_fd())];
         if let Some(upstream) = &holder.upstream {
             watched.push((Watch::Upstream, upstream.socket.as_raw_fd()));
+        }
+        if let Some(outbound) = &holder.outbound {
+            watched.push((Watch::Outbound, outbound.listener.as_raw_fd()));
         }
         for (id, member) in &holder.members {
             if let Some(resolver) = &member.resolver {
@@ -785,6 +857,7 @@ pub fn serve(root: &Path, join: Option<PathBuf>) -> Result<()> {
                     }
                 }
                 Watch::Upstream => holder.on_upstream(),
+                Watch::Outbound => holder.on_outbound(),
                 Watch::Udp(id) => holder.on_udp(&id),
                 Watch::Tcp(id) => holder.on_tcp(&id),
                 Watch::Workload(id) => exited.push(id),
@@ -986,6 +1059,7 @@ mod tests {
             prefix_len: 16,
             gateway: Ipv4Addr::from(gateway),
             names: Vec::new(),
+            internal: false,
         }
     }
 
@@ -1047,6 +1121,7 @@ mod tests {
                     gateway: Ipv4Addr::new(172, 30, 0, 1),
                     default_route: true,
                     names: Vec::new(),
+                    internal: false,
                 },
                 Link {
                     bridge: "bk-bbbbbbbbbbbb".into(),
@@ -1057,6 +1132,7 @@ mod tests {
                     gateway: Ipv4Addr::new(172, 31, 0, 1),
                     default_route: false,
                     names: Vec::new(),
+                    internal: false,
                 },
             ]
         );
@@ -1065,6 +1141,23 @@ mod tests {
                 .iter()
                 .all(|link| link.bridge.len() <= 15 && link.host.len() <= 15)
         );
+    }
+
+    #[test]
+    fn an_internal_network_carries_no_default_route() {
+        let mut sealed = endpoint('a', [172, 30, 0, 2], [172, 30, 0, 1]);
+        sealed.internal = true;
+        let open = endpoint('b', [172, 31, 0, 9], [172, 31, 0, 1]);
+        let routes = |endpoints: &[Attachment]| -> Vec<bool> {
+            plan(ID, endpoints)
+                .unwrap()
+                .iter()
+                .map(|link| link.default_route)
+                .collect()
+        };
+        // As in Docker, the way out is the first network that has one.
+        assert_eq!(routes(&[sealed.clone(), open]), [false, true]);
+        assert_eq!(routes(std::slice::from_ref(&sealed)), [false]);
     }
 
     #[test]

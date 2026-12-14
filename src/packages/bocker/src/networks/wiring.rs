@@ -94,6 +94,22 @@ fn reply_ok(reply: Value) -> Result<Value> {
 }
 
 impl Store {
+    /// What the holder needs for each of `record`'s networks, in interface
+    /// order.
+    fn attachments(&self, record: &Container) -> Result<Vec<Value>> {
+        ordered_endpoints(record)
+            .map(|endpoint| {
+                let network = self.find_network(&endpoint.network_id)?;
+                Ok(super::attachment(
+                    &record.name,
+                    &record.id,
+                    endpoint,
+                    network.internal,
+                ))
+            })
+            .collect()
+    }
+
     /// Prepares `spec` for a start of `record`. On a user-defined network
     /// the container is attached to the holder and its ID is returned, so
     /// the caller can report the workload with [`Store::network_started`].
@@ -104,9 +120,7 @@ impl Store {
         spec: &mut Value,
     ) -> Result<Option<String>> {
         let saved = bundle.join(SAVED_MAPPINGS);
-        let endpoints: Vec<Value> = ordered_endpoints(record)
-            .map(|endpoint| super::attachment(&record.name, &record.id, endpoint))
-            .collect();
+        let endpoints = self.attachments(record)?;
         if endpoints.is_empty() {
             if saved.exists() {
                 own_namespaces(spec, &crate::store::read_json(&saved)?)?;
@@ -197,9 +211,13 @@ impl Store {
             let (true, Some(pid)) = (state["status"] == "running", pid) else {
                 continue;
             };
-            let endpoints: Vec<Value> = ordered_endpoints(&record)
-                .map(|endpoint| super::attachment(&record.name, &record.id, endpoint))
-                .collect();
+            let endpoints = match self.attachments(&record) {
+                Ok(endpoints) => endpoints,
+                Err(error) => {
+                    eprintln!("bocker: reconnect {}: {error:#}", record.name);
+                    continue;
+                }
+            };
             let body =
                 json!({"op": "attach", "container": record.id, "endpoints": endpoints, "pid": pid});
             let result = holder::request(&self.root, &body)

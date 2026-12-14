@@ -11,7 +11,7 @@ Containers on the same user-defined network, including Compose services, can:
 
 Containers on different networks stay unable to reach each other. A container on several networks reaches the members of each.
 
-Out of scope, planned as slice B3: outbound access from user-defined networks (which makes `--internal` meaningful), the default `bridge` network, and IPv6.
+Out of scope: outbound access from user-defined networks (which makes `--internal` meaningful), built in slice B3 (see [`networks-b3.md`](networks-b3.md)), the default `bridge` network, and IPv6.
 
 ## Constraints
 
@@ -119,7 +119,7 @@ Each of these goes into `meta/DOCKER_DEVIATION.md` with the slice:
 - **Shared user namespace.** Containers on user-defined networks share one user namespace. For containers with no added capabilities, the default, this changes nothing visible. A container given `--privileged` or `CAP_SYS_ADMIN`/`CAP_NET_ADMIN` would have power over the shared namespace, including the bridges and other members' endpoints. Decision needed, see below.
 - **Changing subordinate ranges.** The ID mapping is fixed when the holder starts. A change to `/etc/subuid` takes effect after the holder's next start, which happens once no networked container is running.
 - **Stable addresses.** B1 gives each member a stable address. Docker allocates a new dynamic address at each start unless `--ip` is used. Keeping B1's behaviour is simpler and doesn't break anything that relies on Docker's.
-- **Still no outbound access**, the same deviation B1 recorded, until B3.
+- **Still no outbound access**, the same deviation B1 recorded, until B3 (see [`networks-b3.md`](networks-b3.md)).
 
 These B1 deviations are removed: "members are isolated with no DNS", and "Compose service DNS unavailable".
 
