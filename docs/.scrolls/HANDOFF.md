@@ -2,20 +2,24 @@
 
 ## Current state
 
-PR #110 (`claude/funny-gates-pgspc0` into `codex/add_bocker`) is open with 34 commits. The user does not want to merge yet.
+PR #110 (`claude/funny-gates-pgspc0` into `codex/add_bocker`) is open with 36 commits. The user does not want to merge yet.
 
-Networks slices B2 (`08f5ce6`, `8c5f2ff`, `ba15ccc`, `14d8566`) and B3 (`653d41a`) are built. Both use the planned approach, in which youki joins the holder's user and network namespaces by path. That approach is unverified on a real Linux machine; it is the **user to-do** at the top of `docs/.scrolls/PLAN.md`.
+Networks are built through slice B3 (`653d41a`): outbound TCP, and `--internal` with no route and no forwarded names. The DNS options followed in `36ecca6`. All of it uses the planned approach, in which youki joins the holder's namespaces by path. That approach is unverified on a real Linux machine; it is the **user to-do** at the top of `docs/.scrolls/PLAN.md`.
 
-B3, outbound access from user-defined networks (design: `docs/design/networks-b3.md`):
+What `36ecca6` added:
 
-- **Outbound TCP.**
-  - An nftables table `ip bocker` in the holder's namespace redirects TCP from bridges of non-internal networks, unless it is bound for a Bocker subnet, to a holder listener.
-  - The holder reads `SO_ORIGINAL_DST` and refuses destinations inside any active subnet.
-  - A thread started before `unshare(CLONE_NEWNET)` stays in the host's namespace, then connects and relays (`networks/holder/outbound.rs`).
-- **No `nft`.** If `nft` is missing or fails, the holder logs "no outbound access" and `status` reports `"outbound": false`.
-- **`--internal`.** It now gives no default route; the route goes through the first non-internal network, and `disconnect` follows the same rule. A member with only internal networks gets SERVFAIL for outside names. `Attachment` carries `internal`, read from the network record by `Store::attachments`.
-- **Test fake.** The `container_networks` fake runtime now joins namespaces with `os.setns` in `preexec_fn`. Wrapping the workload in `nsenter` raced the `started` check.
-- **Docs.** Deviations (TCP only, needs `nft`, reset instead of refusal, two threads per connection) are recorded in `meta/DOCKER_DEVIATION.md`. Docs, changelogs, the dashboard and the scrolls are updated.
+- **Options.** `create`, `run` and Compose take `--dns`, `--dns-search`, `--dns-option` (alias `--dns-opt`) and `--add-host`. In Compose the keys are `dns` and `dns_search` (a string or a list), `dns_opt`, and `extra_hosts` (a list or a mapping).
+- **The record.** It stores them as `dns`, `dns_search`, `dns_options` and `extra_hosts`. `DnsSettings` is flattened into `Container`, and `inspect` shows them.
+- **Generated files.** `networks::files::apply(bundle, record, spec)` now handles every mode:
+  - **user-defined network:** `127.0.0.11`, with the search domains and options (`ndots:0` unless set), and `hosts` ending with the `--add-host` entries;
+  - **isolated:** a generated `resolv.conf` and `hosts` only when options are given;
+  - **host network:** the host's `resolv.conf` bind, now added at start, not create (older containers' create-time mount is stripped), or a generated one when options are given; with `--add-host`, the host's `/etc/hosts` plus the entries.
+- **`host-gateway`.** It maps to `BOCKER_HOST_GATEWAY_IP`, or to the host's default-route address, worked out at start.
+- **Holder.**
+  - `attach` takes `dns` (`IP` or `IP:PORT`), and a member forwards to its first IPv4 server.
+  - The upstream socket is opened even with no host resolvers.
+  - A reply counts only from the server asked.
+  - `status` lists each member's `dns`.
 
 ## Verification
 
@@ -23,20 +27,20 @@ At umask 022, as `tester`, every suite passes:
 
 | Suite | Passed |
 |---|---|
-| `container_networks` (3 new, run 3 times) | 10 |
-| `network_holder` (resolver test extended) | 8 |
-| unit tests (1 new) | 28 |
+| features (1 new) | 37 |
+| lifecycle (3 new) | 73 |
+| network_holder (1 new) | 9 |
+| container_networks (1 new) | 11 |
+| unit tests (2 new) | 30 |
 
-lifecycle 70, features 36, local_registry 12, registry_push 10, container_files 10, oci_archive 3 and standalone 30 also pass. The rust-version test passes as root. No holders are left behind, and clippy shows only the three older warnings.
-
-One new test passed at once: `a_member_cannot_use_the_way_out_to_reach_another_network`. It is a regression guard, not Red.
+standalone 30 (the rust-version test passes as root), container_files 10, local_registry 12, oci_archive 3 and registry_push 10 also pass. No holders are left behind. clippy shows two older warnings: the third disappeared with the moved host `resolv.conf` code. Every new test failed first (unknown flags, an unknown Compose field, host-resolver answers, no `dns` in `status`) and passes now.
 
 ## Open work
 
 - **User to-do:** run `shared_namespace.sh` on a Linux machine, then the design note's verification list.
   - If only the `newuidmap` case starts, require `uidmap` for networked containers (a deviation).
   - If neither starts, switch to the re-exec alternative.
-- **Next:** `--dns`, `--dns-search` and `--add-host`. Then decide whether outbound UDP and ICMP are worth a userspace relay.
+- **Next:** decide whether outbound UDP and ICMP are worth a userspace relay. IPv6 `--dns` servers are not forwarded to.
 - **Breaking changes to call out on release:**
   - `inspect` returns an array;
   - `ps` columns changed;
