@@ -2,50 +2,47 @@
 
 ## Current state
 
-PR #110 (`claude/funny-gates-pgspc0` into `codex/add_bocker`) is open with 31 commits, and its description covers B2b to B2d. The user does not want to merge yet.
+PR #110 (`claude/funny-gates-pgspc0` into `codex/add_bocker`) is open with 34 commits. The user does not want to merge yet.
 
-The user has no Linux machine for `tests/packages/bocker/shared_namespace.sh`, so it is now a **user to-do** at the top of `docs/.scrolls/PLAN.md`. They asked to finish slice B2 without it, Red/Green, on the planned approach: youki joins the holder's user and network namespaces by path.
+Networks slices B2 (`08f5ce6`, `8c5f2ff`, `ba15ccc`, `14d8566`) and B3 (`653d41a`) are built. Both use the planned approach, in which youki joins the holder's user and network namespaces by path. That approach is unverified on a real Linux machine; it is the **user to-do** at the top of `docs/.scrolls/PLAN.md`.
 
-Networks slice B2 is built:
+B3, outbound access from user-defined networks (design: `docs/design/networks-b3.md`):
 
-- **B2b part 1 (`08f5ce6`):**
-  - privileged containers refused on user-defined networks;
-  - generated `resolv.conf` and `hosts`;
-  - holder `started` (pidfd), `connect` and `disconnect`;
-  - CLI hot-plug.
-- **B2b part 2 (`8c5f2ff`):**
-  - every start attaches to the holder and points `config.json` at its namespaces, without mappings; the container's own mappings are kept in `id-mappings.json`;
-  - `started` is sent after launch, and `detach` from the monitor, foreground runs and failed launches;
-  - running members are re-attached when the holder died;
-  - long store paths reach the socket through `/proc/self/fd`.
-- **B2c (`ba15ccc`):** the resolver at `127.0.0.11`, covering names, aliases and short IDs, A, empty AAAA and PTR, with forwarding to the host's resolvers (`BOCKER_DNS_UPSTREAM` overrides).
-- **B2d (`14d8566`):** a Compose test that a service reaches another by name; it passed at once, because B1 already stored service names as aliases. Docs, deviations, changelogs, SPEC, the dashboard and the design note are updated.
-
-The new `container_networks` suite tests connectivity for real with a fake runtime that joins namespaces given by path through `nsenter`. youki's own handling of such a spec is the one unverified piece.
+- **Outbound TCP.**
+  - An nftables table `ip bocker` in the holder's namespace redirects TCP from bridges of non-internal networks, unless it is bound for a Bocker subnet, to a holder listener.
+  - The holder reads `SO_ORIGINAL_DST` and refuses destinations inside any active subnet.
+  - A thread started before `unshare(CLONE_NEWNET)` stays in the host's namespace, then connects and relays (`networks/holder/outbound.rs`).
+- **No `nft`.** If `nft` is missing or fails, the holder logs "no outbound access" and `status` reports `"outbound": false`.
+- **`--internal`.** It now gives no default route; the route goes through the first non-internal network, and `disconnect` follows the same rule. A member with only internal networks gets SERVFAIL for outside names. `Attachment` carries `internal`, read from the network record by `Store::attachments`.
+- **Test fake.** The `container_networks` fake runtime now joins namespaces with `os.setns` in `preexec_fn`. Wrapping the workload in `nsenter` raced the `started` check.
+- **Docs.** Deviations (TCP only, needs `nft`, reset instead of refusal, two threads per connection) are recorded in `meta/DOCKER_DEVIATION.md`. Docs, changelogs, the dashboard and the scrolls are updated.
 
 ## Verification
 
-At umask 022, as `tester`, every suite passes. The new suites:
+At umask 022, as `tester`, every suite passes:
 
 | Suite | Passed |
 |---|---|
-| `container_networks` (new) | 7 |
-| `network_holder` | 8 |
-| unit tests | 27 |
+| `container_networks` (3 new, run 3 times) | 10 |
+| `network_holder` (resolver test extended) | 8 |
+| unit tests (1 new) | 28 |
 
-lifecycle 70, features 36, local_registry 12, registry_push 10, container_files 10, oci_archive 3 and standalone 30 also pass; the rust-version test passes as root. No holders are left behind, and clippy shows only the three older warnings.
+lifecycle 70, features 36, local_registry 12, registry_push 10, container_files 10, oci_archive 3 and standalone 30 also pass. The rust-version test passes as root. No holders are left behind, and clippy shows only the three older warnings.
+
+One new test passed at once: `a_member_cannot_use_the_way_out_to_reach_another_network`. It is a regression guard, not Red.
 
 ## Open work
 
 - **User to-do:** run `shared_namespace.sh` on a Linux machine, then the design note's verification list.
   - If only the `newuidmap` case starts, require `uidmap` for networked containers (a deviation).
   - If neither starts, switch to the re-exec alternative.
-- **B3:** outbound access from user-defined networks (rootless NAT; makes `--internal` meaningful). Then `--dns`, `--dns-search` and `--add-host`.
+- **Next:** `--dns`, `--dns-search` and `--add-host`. Then decide whether outbound UDP and ICMP are worth a userspace relay.
 - **Breaking changes to call out on release:**
   - `inspect` returns an array;
   - `ps` columns changed;
   - privileged containers are refused on user-defined networks, including Compose's default network;
-  - networked containers share one user namespace and need `uidmap` for non-root users.
+  - networked containers share one user namespace and need `uidmap` for non-root users;
+  - outbound access from user-defined networks needs `nft` and carries TCP only.
 - **Gaps:**
   - SCTP;
   - volume drivers, options, propagation and `--volumes-from`;
