@@ -49,10 +49,14 @@ case "$command" in
   run)
     detach=false
     next_pid=false
+    next_bundle=false
     pid_file=
+    bundle=
     for name in "$@"; do
       if [ "$next_pid" = true ]; then pid_file=$name; next_pid=false; fi
+      if [ "$next_bundle" = true ]; then bundle=$name; next_bundle=false; fi
       if [ "$name" = "--pid-file" ]; then next_pid=true; fi
+      if [ "$name" = "--bundle" ]; then next_bundle=true; fi
       if [ "$name" = "--detach" ]; then detach=true; fi
     done
     printf 'run %s\n' "$name" >> "$trace"
@@ -75,7 +79,17 @@ case "$command" in
       done
       exit 0
     fi
-    if [ -n "$pid_file" ]; then printf '%s\n' "$$" > "$pid_file"; fi
+    # Like youki, join namespaces the spec names by path; the workload is
+    # then a process inside them.
+    workload=$$
+    joined=$(/usr/bin/python3 -c 'import json,sys
+paths={n["type"]: n.get("path") for n in json.load(open(sys.argv[1]))["linux"]["namespaces"]}
+print(paths.get("user") or "", paths.get("network") or "")' "$bundle/config.json")
+    if [ -n "${joined% *}" ]; then
+      /usr/bin/nsenter --preserve-credentials --user="${joined% *}" --net="${joined#* }" /bin/sleep 1 &
+      workload=$!
+    fi
+    if [ -n "$pid_file" ]; then printf '%s\n' "$workload" > "$pid_file"; fi
     if [ "$name" = "splitter" ]; then
       echo out-before
       echo err-before >&2
@@ -143,6 +157,19 @@ esac
         self.root.path().join("store")
     }
 
+    /// Stops the network holder a networked test started.
+    fn stop_holder(&self) {
+        if !self.home().join("network/holder.sock").exists() {
+            return;
+        }
+        let result = self.run(&["internal-network-request", r#"{"op":"status"}"#]);
+        if let Ok(status) = serde_json::from_slice::<serde_json::Value>(&result.stdout)
+            && let Some(pid) = status["pid"].as_i64()
+        {
+            unsafe { libc::kill(pid as i32, libc::SIGKILL) };
+        }
+    }
+
     fn run(&self, args: &[&str]) -> Output {
         self.command(args).output().unwrap()
     }
@@ -177,6 +204,12 @@ esac
         }
         args.push("fixture");
         self.ok(&args);
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        self.stop_holder();
     }
 }
 

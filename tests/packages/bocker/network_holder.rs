@@ -318,6 +318,14 @@ fn a_started_member_is_detached_when_its_workload_exits() {
     assert!(wait_until(Duration::from_secs(5), || links(home, A).is_null()));
     // The other member stays attached.
     assert_eq!(links(home, B), json!(["vbbbbbbbbbbb0"]));
+
+    // A workload that is already gone detaches its member at once.
+    let mut finished = Command::new("true").spawn().unwrap();
+    let gone = finished.id();
+    finished.wait().unwrap();
+    let reply = request(home, json!({"op": "started", "container": B, "pid": gone}));
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert!(links(home, B).is_null());
 }
 
 #[test]
@@ -374,4 +382,20 @@ fn running_members_are_connected_and_disconnected_in_place() {
     assert_eq!(reply["ok"], true, "{reply}");
     assert_eq!(links(home, A), json!(["vbaaaaaaaaaa0", "vbaaaaaaaaaa1"]));
     assert_eq!(default_route(&a).as_deref(), Some("eth1"));
+}
+
+#[test]
+fn a_store_with_a_long_path_still_reaches_its_holder() {
+    // A Unix socket path is limited to 108 bytes.
+    let root = tempfile::tempdir().unwrap();
+    let home = &root
+        .path()
+        .join("a".repeat(60))
+        .join("b".repeat(60))
+        .join("store");
+    std::fs::create_dir_all(home.parent().unwrap()).unwrap();
+    let _cleanup = Cleanup(home.clone());
+    assert!(home.join("network/holder.sock").as_os_str().len() > 108);
+    attach(home, A, vec![endpoint(NET1, "172.30.0.2")]);
+    assert_eq!(links(home, A), json!(["vbaaaaaaaaaa0"]));
 }

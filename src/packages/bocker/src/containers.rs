@@ -824,6 +824,7 @@ impl Store {
             crate::networks::ordered_endpoints(&record),
             &mut config,
         )?;
+        let network = self.join_networks(&record, bundle, &mut config)?;
         let relay = if bundle.join("publish.json").is_file() {
             let old_bindings = bundle.join("ports.json");
             if old_bindings.exists() {
@@ -843,7 +844,8 @@ impl Store {
             serde_json::to_writer(file.as_file_mut(), &config)?;
             file.persist(config_path)?;
         }
-        self.launch(name, bundle, detach, interactive, relay, client)
+        let startup = execution::Startup { relay, network };
+        self.launch(name, bundle, detach, interactive, startup, client)
     }
 
     /// Changes a container's stored limits and restart policy, and the live
@@ -1097,7 +1099,8 @@ impl Store {
         process["terminal"] = json!(tty);
         if let Some(text) = user {
             let resolved = users::resolve(&bundle.join("rootfs"), text, &[])?;
-            users::ensure_mapped(&config, &resolved, text)?;
+            let mapped = crate::networks::wiring::mapping_spec(&bundle, &config)?;
+            users::ensure_mapped(&mapped, &resolved, text)?;
             process["user"] = resolved.process();
         }
         let mut process_file = tempfile::NamedTempFile::new_in(bundle)?;

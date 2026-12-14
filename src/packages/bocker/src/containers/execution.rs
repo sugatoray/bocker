@@ -122,6 +122,20 @@ pub(super) fn run_times(bundle: &Path, exited: bool) -> Result<RunTimes> {
     Ok(RunTimes { started, exited })
 }
 
+/// What a start must do once the workload has a process ID.
+pub(super) struct Startup {
+    /// Publishes ports from the host into the container.
+    pub relay: Option<Relay>,
+    /// The container's ID, when it is attached to the network holder.
+    pub network: Option<String>,
+}
+
+impl Startup {
+    fn needs_pid(&self) -> bool {
+        self.relay.is_some() || self.network.is_some()
+    }
+}
+
 fn read_pid(execution: &Path) -> Result<Option<i32>> {
     Ok(read_text(&execution.join("init.pid"))?
         .and_then(|value| value.trim().parse().ok())
@@ -135,7 +149,7 @@ impl Store {
         bundle: &Path,
         detach: bool,
         interactive: bool,
-        relay: Option<Relay>,
+        startup: Startup,
         client: Option<&Client>,
     ) -> Result<Launched> {
         // Check the bundled runtime before creating a new execution record.
@@ -155,17 +169,32 @@ impl Store {
         } else {
             None
         };
-        let execution = new_execution(bundle)?;
+        let network = startup.network.clone();
+        let execution = match new_execution(bundle) {
+            Ok(execution) => execution,
+            Err(error) => {
+                if let Some(network) = &network {
+                    self.leave_networks(network);
+                }
+                return Err(error);
+            }
+        };
         let result = self.launch_execution(
             name,
             bundle,
             &execution,
             detach || foreground_tty,
             interactive,
-            relay,
+            startup,
         );
-        if result.is_err() && !execution.join("exit-code").exists() {
-            write_atomic(&execution.join("exit-code"), "125").context("record failed launch")?;
+        if result.is_err() {
+            if let Some(network) = &network {
+                self.leave_networks(network);
+            }
+            if !execution.join("exit-code").exists() {
+                write_atomic(&execution.join("exit-code"), "125")
+                    .context("record failed launch")?;
+            }
         }
         let status = result?;
         let Some(session) = session else {
@@ -203,7 +232,7 @@ impl Store {
         execution: &Path,
         detach: bool,
         interactive: bool,
-        relay: Option<Relay>,
+        startup: Startup,
     ) -> Result<ExitStatus> {
         if detach {
             write_atomic(&execution.join("detached"), "1")?;
@@ -229,7 +258,7 @@ impl Store {
                     }
                 });
             }
-            return self.await_launch(name, execution, relay, command.spawn()?);
+            return self.await_launch(name, execution, startup, command.spawn()?);
         }
 
         let mut command = self.execution_command(name, bundle, execution)?;
@@ -240,15 +269,19 @@ impl Store {
         if tty {
             terminal::watch_window()?;
         }
+        let network = startup.network.clone();
         let mut runtime = command.spawn()?;
-        if let Some(relay) = relay {
-            self.await_attached_ports(name, execution, relay, &mut runtime)?;
+        if startup.needs_pid() {
+            self.await_attached_start(name, execution, startup, &mut runtime)?;
         }
         let status = if tty {
             wait_resizing(execution, runtime)?
         } else {
             runtime.wait()?
         };
+        if let Some(network) = &network {
+            self.leave_networks(network);
+        }
         write_atomic(
             &execution.join("exit-code"),
             &status_code(status).to_string(),
@@ -333,6 +366,12 @@ impl Store {
             }
         }
         let code = status_code(status);
+        // The holder also notices by pidfd; this is the fast path.
+        if let Ok(record) = self.resolve_container(name)
+            && !record.networks.is_empty()
+        {
+            self.leave_networks(&record.id);
+        }
         write_atomic(&execution.join("exit-code"), &code.to_string())?;
         if let Some(id) = read_text(&bundle.join(REMOVE_ON_EXIT))? {
             self.remove_exited(id.trim())?;
@@ -378,7 +417,7 @@ impl Store {
         &self,
         name: &str,
         execution: &Path,
-        relay: Option<Relay>,
+        startup: Startup,
         mut monitor: Child,
     ) -> Result<ExitStatus> {
         let began = Instant::now();
@@ -389,7 +428,7 @@ impl Store {
             if let Some(pid) = pid
                 && state == Some("running")
             {
-                self.connect_ports(name, relay, pid, &mut monitor)?;
+                self.on_started(name, startup, pid, &mut monitor)?;
                 return Ok(ExitStatus::from_raw(0));
             }
             if let Some(status) = monitor.try_wait()? {
@@ -398,6 +437,9 @@ impl Store {
                 let pid = read_pid(execution)?;
                 if pid.is_some() && self.state(name)?["status"] == "stopped" {
                     // A short-lived command may finish before the first poll.
+                    if let Some(network) = &startup.network {
+                        self.leave_networks(network);
+                    }
                     return Ok(ExitStatus::from_raw(0));
                 }
                 ensure!(
@@ -416,19 +458,20 @@ impl Store {
         }
     }
 
-    /// Publishes ports once the foreground workload has a PID. Returns early
-    /// if the runtime exits first; the caller then collects its status.
-    fn await_attached_ports(
+    /// Publishes ports and reports the workload to the network holder once
+    /// the foreground workload has a PID. Returns early if the runtime exits
+    /// first; the caller then collects its status.
+    fn await_attached_start(
         &self,
         name: &str,
         execution: &Path,
-        relay: Relay,
+        startup: Startup,
         runtime: &mut Child,
     ) -> Result<()> {
         let began = Instant::now();
         loop {
             if let Some(pid) = read_pid(execution)? {
-                return self.connect_ports(name, Some(relay), pid, runtime);
+                return self.on_started(name, startup, pid, runtime);
             }
             if runtime.try_wait()?.is_some() {
                 return Ok(());
@@ -442,16 +485,33 @@ impl Store {
         }
     }
 
-    fn connect_ports(
+    fn on_started(
         &self,
         name: &str,
-        relay: Option<Relay>,
+        startup: Startup,
         pid: i32,
         process: &mut Child,
     ) -> Result<()> {
-        if let Some(relay) = relay
-            && let Err(error) = relay.activate(pid)
-        {
+        let result = (|| {
+            if let Some(container) = &startup.network
+                && let Err(error) = self.network_started(container, pid)
+            {
+                // A workload that already finished has nothing to report.
+                if self
+                    .state(name)
+                    .is_ok_and(|state| state["status"] == "stopped")
+                {
+                    self.leave_networks(container);
+                } else {
+                    return Err(error);
+                }
+            }
+            if let Some(relay) = startup.relay {
+                relay.activate(pid)?;
+            }
+            Ok(())
+        })();
+        if let Err(error) = result {
             let _ = self.stop_with_signal(name, "TERM", Some(Duration::from_secs(1)));
             let _ = process.wait();
             return Err(error);

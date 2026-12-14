@@ -14,7 +14,7 @@ use std::{
     os::{
         fd::{AsRawFd, FromRawFd, OwnedFd, RawFd},
         unix::{
-            fs::DirBuilderExt,
+            fs::{DirBuilderExt, OpenOptionsExt},
             net::{UnixListener, UnixStream},
             process::CommandExt,
         },
@@ -448,6 +448,10 @@ impl Holder {
     fn started(&mut self, container: &str, pid: i32) -> Result<Value> {
         ensure!(pid > 0, "invalid process ID {pid}");
         let member = self.member(container)?;
+        // The workload already exited, so the member is done.
+        if !Path::new(&format!("/proc/{pid}")).exists() {
+            return self.detach(container);
+        }
         ensure!(
             in_same_namespace(&member.namespace, pid)?,
             "process {pid} is not in the network namespace of container {container}"
@@ -578,6 +582,35 @@ impl Holder {
     }
 }
 
+/// The control socket's address. A Unix socket path is limited to 108
+/// bytes, so a long store path is reached through the directory's open file
+/// descriptor under `/proc/self/fd`, which stays short.
+struct SocketPath {
+    path: PathBuf,
+    _directory: Option<File>,
+}
+
+impl SocketPath {
+    fn new(directory: &Path) -> Result<Self> {
+        let path = directory.join("holder.sock");
+        if path.as_os_str().len() < 100 {
+            return Ok(Self {
+                path,
+                _directory: None,
+            });
+        }
+        let handle = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_PATH | libc::O_DIRECTORY)
+            .open(directory)
+            .with_context(|| format!("open {}", directory.display()))?;
+        Ok(Self {
+            path: PathBuf::from(format!("/proc/self/fd/{}/holder.sock", handle.as_raw_fd())),
+            _directory: Some(handle),
+        })
+    }
+}
+
 fn idle_time() -> Duration {
     std::env::var("BOCKER_NETWORK_HOLDER_IDLE_MS")
         .ok()
@@ -636,7 +669,8 @@ pub fn serve(root: &Path, join: Option<PathBuf>) -> Result<()> {
     )?;
     let socket_path = directory.join("holder.sock");
     let _ = fs::remove_file(&socket_path);
-    let listener = UnixListener::bind(&socket_path)
+    let address = SocketPath::new(&directory)?;
+    let listener = UnixListener::bind(&address.path)
         .with_context(|| format!("listen on {}", socket_path.display()))?;
     let mut holder = Holder {
         pid: std::process::id(),
@@ -713,7 +747,8 @@ pub fn request(root: &Path, body: &Value) -> Result<Value> {
         .with_context(|| format!("create {}", directory.display()))?;
     // Serializes clients, so only one of them starts a holder.
     let _start = lock_file(&directory.join("start.lock"))?;
-    let socket = directory.join("holder.sock");
+    let address = SocketPath::new(&directory)?;
+    let socket = &address.path;
     let line = format!("{body}\n");
     let join = (body["op"] == "attach")
         .then(|| body["pid"].as_i64())
@@ -722,11 +757,11 @@ pub fn request(root: &Path, body: &Value) -> Result<Value> {
     let mut last = None;
     // A second try covers a holder that left between connect and reply.
     for _ in 0..2 {
-        let stream = match UnixStream::connect(&socket) {
+        let stream = match UnixStream::connect(socket) {
             Ok(stream) => stream,
             Err(_) => {
                 start(root, &directory, join.as_deref())?;
-                UnixStream::connect(&socket).context("connect to the network holder")?
+                UnixStream::connect(socket).context("connect to the network holder")?
             }
         };
         match exchange(stream, &line) {
@@ -740,7 +775,12 @@ pub fn request(root: &Path, body: &Value) -> Result<Value> {
 /// Sends one request to the store's holder only if one is running; `None`
 /// when none is, or when it left before replying.
 pub fn request_running(root: &Path, body: &Value) -> Result<Option<Value>> {
-    let Ok(stream) = UnixStream::connect(root.join("network/holder.sock")) else {
+    let directory = root.join("network");
+    if !directory.join("holder.sock").exists() {
+        return Ok(None);
+    }
+    let address = SocketPath::new(&directory)?;
+    let Ok(stream) = UnixStream::connect(&address.path) else {
         return Ok(None);
     };
     Ok(exchange(stream, &format!("{body}\n")).ok())

@@ -12,6 +12,7 @@ use std::{
 pub mod files;
 pub mod holder;
 mod netlink;
+pub mod wiring;
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, Subcommand};
