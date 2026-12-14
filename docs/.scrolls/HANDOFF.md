@@ -2,7 +2,7 @@
 
 ## Current state
 
-PR #110 (`claude/funny-gates-pgspc0` into `codex/add_bocker`) is open; the user does not want to merge yet.
+PR #110 (`claude/funny-gates-pgspc0` into `codex/add_bocker`) is open with 31 commits, and its description covers B2b to B2d. The user does not want to merge yet.
 
 The user has no Linux machine for `tests/packages/bocker/shared_namespace.sh`, so it is now a **user to-do** at the top of `docs/.scrolls/PLAN.md`. They asked to finish slice B2 without it, Red/Green, on the planned approach: youki joins the holder's user and network namespaces by path.
 
@@ -19,7 +19,7 @@ Networks slice B2 is built:
   - running members are re-attached when the holder died;
   - long store paths reach the socket through `/proc/self/fd`.
 - **B2c (`ba15ccc`):** the resolver at `127.0.0.11`, covering names, aliases and short IDs, A, empty AAAA and PTR, with forwarding to the host's resolvers (`BOCKER_DNS_UPSTREAM` overrides).
-- **B2d:** a Compose test that a service reaches another by name; it passed at once, because B1 already stored service names as aliases. Docs, deviations, changelogs, SPEC, the dashboard and the design note are updated.
+- **B2d (`14d8566`):** a Compose test that a service reaches another by name; it passed at once, because B1 already stored service names as aliases. Docs, deviations, changelogs, SPEC, the dashboard and the design note are updated.
 
 The new `container_networks` suite tests connectivity for real with a fake runtime that joins namespaces given by path through `nsenter`. youki's own handling of such a spec is the one unverified piece.
 
