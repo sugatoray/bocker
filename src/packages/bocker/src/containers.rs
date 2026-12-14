@@ -78,6 +78,18 @@ pub struct Create {
     /// IPv4 address on a user-defined network with a configured subnet
     #[arg(long, value_parser = crate::networks::parse_ip)]
     pub ip: Option<std::net::Ipv4Addr>,
+    /// Set a DNS server
+    #[arg(long = "dns", value_name = "IP", value_parser = crate::networks::files::parse_dns)]
+    pub dns: Vec<std::net::IpAddr>,
+    /// Set a DNS search domain (`.` for none)
+    #[arg(long = "dns-search", value_name = "DOMAIN")]
+    pub dns_search: Vec<String>,
+    /// Set a DNS resolver option
+    #[arg(long = "dns-option", alias = "dns-opt", value_name = "OPTION")]
+    pub dns_options: Vec<String>,
+    /// Add a host-to-IP mapping to /etc/hosts (IP may be host-gateway)
+    #[arg(long = "add-host", value_name = "HOST:IP")]
+    pub add_hosts: Vec<String>,
     /// Publish a container port or range (`/tcp` or `/udp`) on the host
     #[arg(
         short = 'p',
@@ -164,6 +176,8 @@ pub struct Container {
     pub network_mode: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub networks: BTreeMap<String, crate::networks::Endpoint>,
+    #[serde(flatten)]
+    pub dns: crate::networks::files::DnsSettings,
 }
 
 pub struct Workspace {
@@ -203,7 +217,22 @@ impl Create {
         if let Some(user) = &self.user {
             users::validate(user)?;
         }
+        self.dns_settings()?;
         self.runtime.validate()
+    }
+
+    /// The DNS options and `--add-host` entries, normalized for the record.
+    pub fn dns_settings(&self) -> Result<crate::networks::files::DnsSettings> {
+        Ok(crate::networks::files::DnsSettings {
+            dns: self.dns.clone(),
+            dns_search: self.dns_search.clone(),
+            dns_options: self.dns_options.clone(),
+            extra_hosts: self
+                .add_hosts
+                .iter()
+                .map(|entry| crate::networks::files::parse_extra_host(entry))
+                .collect::<Result<_>>()?,
+        })
     }
 
     /// True when the container restarts itself after it exits.
@@ -453,14 +482,6 @@ pub fn make_spec(
     if options.network != "host" {
         namespaces.push(json!({"type": "network"}));
     }
-    if options.network == "host" {
-        if let Ok(source) = Path::new("/etc/resolv.conf").canonicalize() {
-            mounts.push(
-                json!({"destination": "/etc/resolv.conf", "type": "bind", "source": source,
-                "options": ["bind", "ro", "nosuid", "noexec", "nodev"]}),
-            );
-        }
-    }
     let mut spec = json!({
         "ociVersion": "1.1.0",
         "hostname": name,
@@ -597,6 +618,7 @@ impl Store {
             mounts: mount_records,
             network_mode: Some(network_mode),
             networks,
+            dns: options.dns_settings()?,
         };
         write_json(&temp.path().join("config.json"), &spec)?;
         write_json(&temp.path().join("container.json"), &record)?;
@@ -819,11 +841,7 @@ impl Store {
         let config_path = bundle.join("config.json");
         let original: Value = read_json(&config_path)?;
         let mut config = original.clone();
-        crate::networks::files::apply(
-            bundle,
-            crate::networks::ordered_endpoints(&record),
-            &mut config,
-        )?;
+        crate::networks::files::apply(bundle, &record, &mut config)?;
         let network = self.join_networks(&record, bundle, &mut config)?;
         let relay = if bundle.join("publish.json").is_file() {
             let old_bindings = bundle.join("ports.json");

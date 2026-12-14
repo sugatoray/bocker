@@ -133,7 +133,8 @@ impl Store {
         }
         let reply = reply_ok(holder::request(
             &self.root,
-            &json!({"op": "attach", "container": record.id, "endpoints": endpoints}),
+            &json!({"op": "attach", "container": record.id, "endpoints": endpoints,
+                "dns": record.dns.dns}),
         )?)?;
         let (Some(userns), Some(netns)) =
             (reply["userns_path"].as_str(), reply["netns_path"].as_str())
@@ -218,8 +219,8 @@ impl Store {
                     continue;
                 }
             };
-            let body =
-                json!({"op": "attach", "container": record.id, "endpoints": endpoints, "pid": pid});
+            let body = json!({"op": "attach", "container": record.id, "endpoints": endpoints, "pid": pid,
+                    "dns": record.dns.dns});
             let result = holder::request(&self.root, &body)
                 .and_then(reply_ok)
                 .and_then(|_| self.network_started(&record.id, pid as i32));

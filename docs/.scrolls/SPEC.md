@@ -152,3 +152,14 @@ Containers on the same user-defined network reach each other, and containers on 
 ## Outbound access from user-defined networks
 
 Members of a user-defined network that isn't `--internal` open TCP connections to hosts outside Bocker's networks. The connection reaches its destination from the host's address, as with Docker's masquerading. DNS for outside names goes through `127.0.0.11`. An `--internal` network gives no default route. A container whose networks are all internal fails at once with "Network is unreachable" and gets SERVFAIL for outside names. A container that is also on a network with a way out uses that network. Other UDP and ICMP don't leave. Needs `nft` on the host; without it, members stay local and the holder logs why. Tested with the namespace-joining fake runtime. Code: `src/packages/bocker/src/networks/holder/outbound.rs`.
+
+## DNS options and extra hosts
+
+`create`, `run` and Compose services take `--dns`, `--dns-search`, `--dns-option` and `--add-host`.
+- **On a user-defined network.** The container keeps `nameserver 127.0.0.11`, with your search domains and options; `ndots:0` is added unless you set `ndots`. Outside names go to your `--dns` servers.
+- **Isolated or host network.** A generated `resolv.conf` lists your servers, or the host's if you gave only search domains or options.
+- **`--add-host`.** Entries take `HOST:IP` or `HOST=IP`, and are appended to `/etc/hosts`. With host networking they go after the host's own entries. `host-gateway` maps to the host's address.
+- **Inspect.** `inspect` shows the values.
+
+Code: `src/packages/bocker/src/networks/files.rs`.
+

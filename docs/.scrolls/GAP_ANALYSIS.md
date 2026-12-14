@@ -16,7 +16,7 @@ Concrete list of what is NOT implemented yet, or is a known partial/simplified i
 - Container copy uses the stored root filesystem. Live mounts and extended archive metadata need additional support.
 - Dockerfile builds support a subset of instructions. BuildKit caching is unavailable.
 - Compose supports a subset of service configuration.
-- Outbound access from user-defined networks is TCP only (plus DNS), and needs `nft` on the host; no other UDP and no ICMP. Only the `bridge` driver exists, without `-o` options or IPv6. `--dns`, `--dns-search` and `--add-host` are missing.
+- Outbound access from user-defined networks is TCP only (plus DNS), and needs `nft` on the host; no other UDP and no ICMP. Only the `bridge` driver exists, without `-o` options or IPv6. The embedded resolver ignores IPv6 `--dns` servers.
 - Shared networking has not run on the bundled youki; it rests on youki joining namespaces by path (user to-do in PLAN.md).
 - `ps` and `inspect` have no `--format` or filters, and `inspect` covers containers only, in Bocker's own layout. `ps` shows a container waiting to restart as `Exited` and lists only published ports.
 - Port publishing forwards TCP and UDP. SCTP is rejected.

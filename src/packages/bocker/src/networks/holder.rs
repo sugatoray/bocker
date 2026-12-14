@@ -67,6 +67,10 @@ enum Request {
         endpoints: Vec<Attachment>,
         #[serde(default)]
         pid: Option<i32>,
+        /// The container's own DNS servers (`--dns`), as `IP` or `IP:PORT`.
+        /// Names the holder doesn't know go there instead of the host's.
+        #[serde(default)]
+        dns: Vec<String>,
     },
     Detach {
         container: String,
@@ -284,6 +288,8 @@ struct Member {
     workload: Option<OwnedFd>,
     /// The resolver's sockets in the member's namespace.
     resolver: Option<resolver::Resolver>,
+    /// Where its forwarded queries go; empty for the host's resolvers.
+    dns: Vec<std::net::SocketAddr>,
 }
 
 /// A bridge, how many links use it, and what the way out needs to know.
@@ -316,7 +322,8 @@ impl Holder {
                 container,
                 endpoints,
                 pid,
-            } => self.attach(&container, &endpoints, pid),
+                dns,
+            } => self.attach(&container, &endpoints, pid, &dns),
             Request::Detach { container } => self.detach(&container),
             Request::Started { container, pid } => self.started(&container, pid),
             Request::Connect {
@@ -346,11 +353,16 @@ impl Holder {
         container: &str,
         endpoints: &[Attachment],
         pid: Option<i32>,
+        dns: &[String],
     ) -> Result<Value> {
         if self.members.contains_key(container) {
             return Ok(self.paths(container));
         }
         let links = plan(container, endpoints)?;
+        let dns = dns
+            .iter()
+            .map(|server| resolver::server(server))
+            .collect::<Result<Vec<_>>>()?;
         let namespace = match pid {
             Some(pid) => {
                 ensure!(pid > 0, "invalid process ID {pid}");
@@ -364,6 +376,7 @@ impl Holder {
             links: Vec::new(),
             workload: None,
             resolver: None,
+            dns,
         };
         let wired = self.wire(&mut member, links).and_then(|()| {
             member.resolver = Some(resolver::bind(&member.namespace)?);
@@ -642,6 +655,13 @@ impl Holder {
                         .links
                         .iter()
                         .map(|link| &link.host)
+                        .collect::<Vec<_>>()
+                );
+                entry["dns"] = json!(
+                    member
+                        .dns
+                        .iter()
+                        .map(ToString::to_string)
                         .collect::<Vec<_>>()
                 );
                 entry.as_object_mut().unwrap().remove("ok");

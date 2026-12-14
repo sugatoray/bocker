@@ -451,6 +451,11 @@ struct Upstream(String);
 
 impl Upstream {
     fn start() -> Self {
+        Self::answering([1, 2, 3, 4])
+    }
+
+    /// A resolver that answers every A query with `address`.
+    fn answering(answer: [u8; 4]) -> Self {
         let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         let address = socket.local_addr().unwrap().to_string();
         thread::spawn(move || {
@@ -459,7 +464,8 @@ impl Upstream {
                 let mut reply = buffer[..size].to_vec();
                 reply[2..4].copy_from_slice(&0x8180u16.to_be_bytes());
                 reply[6..8].copy_from_slice(&1u16.to_be_bytes());
-                reply.extend_from_slice(&[0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 1, 2, 3, 4]);
+                reply.extend_from_slice(&[0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4]);
+                reply.extend_from_slice(&answer);
                 let _ = socket.send_to(&reply, from);
             }
         });
@@ -525,4 +531,35 @@ fn members_resolve_names_on_shared_networks_and_other_names_are_forwarded() {
     );
     assert_eq!(reply["ok"], true, "{reply}");
     assert_eq!(lookup(&b, "example.com", 1, "udp"), "rcode=0 1.2.3.4");
+}
+
+#[test]
+fn a_member_with_its_own_dns_servers_forwards_to_them() {
+    let root = tempfile::tempdir().unwrap();
+    let home = &root.path().join("store");
+    let _cleanup = Cleanup(home.clone());
+    let host = Upstream::start();
+    let own = Upstream::answering([5, 6, 7, 8]);
+    let reply = request_with(
+        home,
+        json!({"op": "attach", "container": A,
+            "endpoints": [named(NET1, "172.30.0.2", &["alpha"])], "dns": [own.0]}),
+        &[("BOCKER_DNS_UPSTREAM", &host.0)],
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    let b = attach(home, B, vec![named(NET1, "172.30.0.3", &["beta"])]);
+
+    assert_eq!(lookup(&reply, "example.com", 1, "udp"), "rcode=0 5.6.7.8");
+    assert_eq!(lookup(&reply, "example.com", 1, "tcp"), "rcode=0 5.6.7.8");
+    // Names on its networks are still answered locally.
+    assert_eq!(lookup(&reply, "beta", 1, "udp"), "rcode=0 172.30.0.3");
+    // Other members keep the host's resolvers.
+    assert_eq!(lookup(&b, "example.com", 1, "udp"), "rcode=0 1.2.3.4");
+    // A server given without a port gets port 53; invalid entries are refused.
+    refused(
+        home,
+        json!({"op": "attach", "container": C,
+            "endpoints": [named(NET1, "172.30.0.4", &[])], "dns": ["resolver"]}),
+        "invalid DNS server",
+    );
 }

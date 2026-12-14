@@ -40,6 +40,7 @@ Specific bugs that have bitten this project before — avoid repeating them.
 - A fake runtime that ignores namespace paths makes networked tests fail in confusing ways, because the holder checks that the workload lives in the member's namespace. Both fakes now join namespaces given by path with `nsenter --preserve-credentials`.
 - A fake runtime that wraps the workload in `nsenter` reports `nsenter`'s PID before `nsenter` has joined anything, so the holder's `started` check intermittently says "process N is not in the network namespace". Join in the forked child before exec (`preexec_fn` calling `os.setns`), as youki does, so `Popen` returns only once the PID is a member.
 - Tests run Bocker with a `PATH` of `/no-external-container-engine`, and users' `PATH` often lacks `sbin`. Look up host tools such as `nft` on `PATH` and then in `/usr/sbin`, `/sbin`, `/usr/bin` and `/bin`.
+- Mounts written into `config.json` at create stay there for every later start. Moving one to start time, as the host-network `resolv.conf` bind moved into `networks::files::apply`, must strip the old entry by its source. Otherwise the "a mount the user chose wins" check mistakes it for the user's and keeps it.
 
 ## Ditches — bad patterns or decisions to avoid
 Bad patterns or decisions to never take, and why they were rejected.

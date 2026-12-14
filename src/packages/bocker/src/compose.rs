@@ -151,6 +151,57 @@ struct Service {
     user: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     group_add: Vec<serde_yaml_ng::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dns: Option<OneOrMany>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dns_search: Option<OneOrMany>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    dns_opt: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    extra_hosts: Option<ExtraHosts>,
+}
+
+/// A Compose value written as one string or a list of them.
+#[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+enum OneOrMany {
+    One(String),
+    Many(Vec<String>),
+}
+
+impl OneOrMany {
+    fn values(value: &Option<Self>) -> Vec<String> {
+        match value {
+            None => Vec::new(),
+            Some(Self::One(text)) => vec![text.clone()],
+            Some(Self::Many(list)) => list.clone(),
+        }
+    }
+}
+
+/// `extra_hosts` as `HOST:IP` entries or a `HOST: IP` mapping.
+#[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+enum ExtraHosts {
+    List(Vec<String>),
+    Map(serde_yaml_ng::Mapping),
+}
+
+impl ExtraHosts {
+    fn entries(value: &Option<Self>) -> Result<Vec<String>> {
+        match value {
+            None => Ok(Vec::new()),
+            Some(Self::List(list)) => Ok(list.clone()),
+            Some(Self::Map(map)) => map
+                .iter()
+                .map(|(host, ip)| {
+                    let host = scalar(&Some(host.clone()), "extra_hosts")?.unwrap_or_default();
+                    let ip = scalar(&Some(ip.clone()), "extra_hosts")?.unwrap_or_default();
+                    Ok(format!("{host}={ip}"))
+                })
+                .collect(),
+        }
+    }
 }
 
 fn scalar(value: &Option<serde_yaml_ng::Value>, key: &str) -> Result<Option<String>> {
@@ -550,6 +601,16 @@ impl Service {
                 .map(|group| scalar(&Some(group.clone()), "group_add"))
                 .collect::<Result<Option<Vec<_>>>>()?
                 .unwrap_or_default(),
+            dns: OneOrMany::values(&self.dns)
+                .iter()
+                .map(|server| {
+                    crate::networks::files::parse_dns(server)
+                        .map_err(|error| anyhow::anyhow!("invalid Compose dns value: {error}"))
+                })
+                .collect::<Result<_>>()?,
+            dns_search: OneOrMany::values(&self.dns_search),
+            dns_options: self.dns_opt.clone(),
+            add_hosts: ExtraHosts::entries(&self.extra_hosts)?,
             project: Some(project.to_owned()),
             image: self.image(project, name),
             command,

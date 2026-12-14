@@ -1,32 +1,171 @@
-//! The `resolv.conf` and `hosts` files a container on user-defined networks
-//! gets, written into its bundle at each start and bind-mounted read-only.
+//! The `resolv.conf` and `hosts` files Bocker gives a container, written
+//! into its bundle at each start and bind-mounted read-only.
+//!
+//! On a user-defined network both are always generated, with the embedded
+//! resolver as the nameserver. Otherwise `--dns`, `--dns-search`,
+//! `--dns-option` and `--add-host` decide: an isolated container keeps the
+//! image's files unless one of them is given, and a host-network container
+//! gets the host's `resolv.conf` (and its own `hosts` only with
+//! `--add-host`), as in Docker.
 
 use std::{
     fs,
-    net::Ipv4Addr,
+    net::{IpAddr, Ipv4Addr, UdpSocket},
     path::{Path, PathBuf},
 };
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::Endpoint;
+use crate::containers::Container;
 
 /// The embedded resolver's address, as in Docker.
 pub const RESOLVER: &str = "127.0.0.11";
 
+/// `--add-host` IP that stands for the host's own address.
+const HOST_GATEWAY: &str = "host-gateway";
+
 const FILES: [(&str, &str); 2] = [("resolv.conf", "/etc/resolv.conf"), ("hosts", "/etc/hosts")];
 
-/// Points at the embedded resolver, keeping the host's search domains.
-fn resolv_conf(host: &str) -> String {
+/// A container's `--dns`, `--dns-search`, `--dns-option` and `--add-host`
+/// values, as stored in its record.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+pub struct DnsSettings {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dns: Vec<IpAddr>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dns_search: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dns_options: Vec<String>,
+    /// `HOST:IP`, with `IP` possibly `host-gateway`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extra_hosts: Vec<String>,
+}
+
+impl DnsSettings {
+    /// Whether the container's `resolv.conf` differs from the default.
+    fn changes_resolv(&self) -> bool {
+        !(self.dns.is_empty() && self.dns_search.is_empty() && self.dns_options.is_empty())
+    }
+}
+
+/// `--dns`: an IP address, with Docker's message otherwise.
+pub fn parse_dns(text: &str) -> std::result::Result<IpAddr, String> {
+    text.parse()
+        .map_err(|_| format!("{text} is not an ip address"))
+}
+
+/// `--add-host HOST:IP` or `HOST=IP`, with an IPv6 address optionally in
+/// brackets, normalized to `HOST:IP`.
+pub fn parse_extra_host(text: &str) -> Result<String> {
+    let (host, ip) = text
+        .split_once('=')
+        .or_else(|| text.split_once(':'))
+        .filter(|(host, _)| !host.is_empty() && !host.contains(char::is_whitespace))
+        .with_context(|| format!("bad format for add-host: {text:?}"))?;
+    let ip = ip
+        .strip_prefix('[')
+        .and_then(|ip| ip.strip_suffix(']'))
+        .unwrap_or(ip);
+    if ip != HOST_GATEWAY && ip.parse::<IpAddr>().is_err() {
+        bail!("invalid IP address in add-host: {ip:?}");
+    }
+    Ok(format!("{host}:{ip}"))
+}
+
+/// The address `host-gateway` stands for: `BOCKER_HOST_GATEWAY_IP`, or the
+/// host's address on its default route. Containers reach it through
+/// outbound access on a network, or directly with host networking.
+fn host_gateway() -> Result<IpAddr> {
+    if let Ok(text) = std::env::var("BOCKER_HOST_GATEWAY_IP") {
+        return text
+            .parse()
+            .with_context(|| format!("invalid BOCKER_HOST_GATEWAY_IP {text:?}"));
+    }
+    // Connecting a UDP socket picks a route without sending anything.
+    let socket = UdpSocket::bind("0.0.0.0:0")?;
+    socket
+        .connect("192.0.2.1:9")
+        .ok()
+        .and_then(|()| socket.local_addr().ok())
+        .map(|address| address.ip())
+        .filter(|ip| !ip.is_unspecified() && !ip.is_loopback())
+        .context("cannot find the host's address for host-gateway; set BOCKER_HOST_GATEWAY_IP")
+}
+
+/// `IP\tHOST` lines for `--add-host`.
+fn extra_host_lines(settings: &DnsSettings) -> Result<String> {
+    let mut text = String::new();
+    for entry in &settings.extra_hosts {
+        let (host, ip) = entry.split_once(':').context("stored extra host")?;
+        let ip = if ip == HOST_GATEWAY {
+            host_gateway()?.to_string()
+        } else {
+            ip.to_owned()
+        };
+        text.push_str(&format!("{ip}\t{host}\n"));
+    }
+    Ok(text)
+}
+
+/// The `search` line: `--dns-search` if given, where `.` means none, or the
+/// host's.
+fn search_line(host: &str, settings: &DnsSettings) -> String {
+    if settings.dns_search.is_empty() {
+        return host_lines(host, "search");
+    }
+    let domains: Vec<&str> = settings
+        .dns_search
+        .iter()
+        .map(String::as_str)
+        .filter(|domain| *domain != ".")
+        .collect();
+    if domains.is_empty() {
+        String::new()
+    } else {
+        format!("search {}\n", domains.join(" "))
+    }
+}
+
+/// The host's lines that start with `keyword`.
+fn host_lines(host: &str, keyword: &str) -> String {
+    host.lines()
+        .filter(|line| line.split_whitespace().next() == Some(keyword))
+        .map(|line| format!("{}\n", line.trim()))
+        .collect()
+}
+
+/// Points at the embedded resolver, which forwards to `--dns` servers. The
+/// options get `ndots:0` unless the user set `ndots`.
+fn resolv_conf(host: &str, settings: &DnsSettings) -> String {
     let mut text = format!("# Generated by Bocker.\nnameserver {RESOLVER}\n");
-    for line in host.lines() {
-        if line.split_whitespace().next() == Some("search") {
-            text.push_str(line.trim());
-            text.push('\n');
+    text.push_str(&search_line(host, settings));
+    let mut options = settings.dns_options.clone();
+    if !options.iter().any(|option| option.starts_with("ndots:")) {
+        options.push("ndots:0".into());
+    }
+    text.push_str(&format!("options {}\n", options.join(" ")));
+    text
+}
+
+/// Without the embedded resolver: the `--dns` servers or the host's, then
+/// the search domains and options, each the user's or the host's.
+fn direct_resolv_conf(host: &str, settings: &DnsSettings) -> String {
+    let mut text = String::from("# Generated by Bocker.\n");
+    if settings.dns.is_empty() {
+        text.push_str(&host_lines(host, "nameserver"));
+    } else {
+        for server in &settings.dns {
+            text.push_str(&format!("nameserver {server}\n"));
         }
     }
-    text.push_str("options ndots:0\n");
+    text.push_str(&search_line(host, settings));
+    if settings.dns_options.is_empty() {
+        text.push_str(&host_lines(host, "options"));
+    } else {
+        text.push_str(&format!("options {}\n", settings.dns_options.join(" ")));
+    }
     text
 }
 
@@ -43,39 +182,80 @@ fn hosts(hostname: &str, addresses: &[Ipv4Addr]) -> String {
     text
 }
 
-/// Writes the files for a container on `endpoints` and mounts them in
-/// `spec`, or removes Bocker's mounts when it is on no user-defined network.
-/// A mount the user chose for either path wins. The endpoints come in the
-/// container's network order.
-pub fn apply<'a>(
-    bundle: &Path,
-    endpoints: impl IntoIterator<Item = &'a Endpoint>,
-    spec: &mut Value,
-) -> Result<()> {
+/// What one of the files becomes.
+enum Content {
+    Generated(String),
+    /// A bind mount of the host's own file.
+    Host(PathBuf),
+}
+
+/// Writes the files `record` needs and mounts them in `spec`, removing
+/// Bocker's earlier mounts first. A mount the user chose for either path
+/// wins.
+pub fn apply(bundle: &Path, record: &Container, spec: &mut Value) -> Result<()> {
     let bundle = bundle.canonicalize()?;
     let sources: Vec<PathBuf> = FILES.iter().map(|(file, _)| bundle.join(file)).collect();
+    let host_resolv = Path::new("/etc/resolv.conf").canonicalize().ok();
     let mounts = spec["mounts"].as_array_mut().context("spec mounts")?;
     mounts.retain(|mount| {
-        !mount["source"]
-            .as_str()
-            .is_some_and(|source| sources.iter().any(|ours| ours.as_os_str() == source))
+        let source = mount["source"].as_str().map(Path::new);
+        let ours = source.is_some_and(|source| sources.iter().any(|ours| ours == source));
+        // Older releases mounted the host's file at create.
+        let old_host_bind = mount["destination"] == "/etc/resolv.conf"
+            && source.is_some_and(|source| host_resolv.as_deref() == Some(source));
+        !(ours || old_host_bind)
     });
-    let addresses: Vec<Ipv4Addr> = endpoints.into_iter().map(|e| e.ip_address).collect();
-    if addresses.is_empty() {
-        return Ok(());
-    }
+
+    let settings = &record.dns;
+    let host_network = record.network_mode.as_deref() == Some("host");
+    let addresses: Vec<Ipv4Addr> = super::ordered_endpoints(record)
+        .map(|endpoint| endpoint.ip_address)
+        .collect();
+    let host_text = fs::read_to_string("/etc/resolv.conf").unwrap_or_default();
+    let resolv = if !addresses.is_empty() {
+        Some(Content::Generated(resolv_conf(&host_text, settings)))
+    } else if settings.changes_resolv() {
+        Some(Content::Generated(direct_resolv_conf(&host_text, settings)))
+    } else {
+        host_network
+            .then_some(host_resolv)
+            .flatten()
+            .map(Content::Host)
+    };
     let hostname = spec["hostname"].as_str().unwrap_or_default().to_owned();
-    let host_resolv = fs::read_to_string("/etc/resolv.conf").unwrap_or_default();
-    let contents = [resolv_conf(&host_resolv), hosts(&hostname, &addresses)];
+    let hosts = if !addresses.is_empty() {
+        Some(hosts(&hostname, &addresses) + &extra_host_lines(settings)?)
+    } else if settings.extra_hosts.is_empty() {
+        None
+    } else if host_network {
+        let mut text = fs::read_to_string("/etc/hosts").unwrap_or_default();
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        Some(text + &extra_host_lines(settings)?)
+    } else {
+        Some(hosts(&hostname, &[]) + &extra_host_lines(settings)?)
+    };
+
     let mounts = spec["mounts"].as_array_mut().context("spec mounts")?;
-    for (((_, destination), source), text) in FILES.iter().zip(&sources).zip(contents) {
-        fs::write(source, text).with_context(|| format!("write {}", source.display()))?;
+    let contents = [resolv, hosts.map(Content::Generated)];
+    for (((_, destination), ours), content) in FILES.iter().zip(&sources).zip(contents) {
+        let Some(content) = content else {
+            continue;
+        };
         if mounts
             .iter()
             .any(|mount| mount["destination"] == *destination)
         {
             continue;
         }
+        let source = match content {
+            Content::Generated(text) => {
+                fs::write(ours, text).with_context(|| format!("write {}", ours.display()))?;
+                ours.clone()
+            }
+            Content::Host(path) => path,
+        };
         mounts.push(json!({
             "destination": destination, "type": "bind", "source": source,
             "options": ["bind", "ro", "nosuid", "noexec", "nodev"],
@@ -90,7 +270,10 @@ mod tests {
 
     #[test]
     fn resolv_conf_points_at_the_resolver_and_keeps_search_domains() {
-        let text = resolv_conf("nameserver 10.0.0.1\nsearch corp.example\n# search no\n");
+        let text = resolv_conf(
+            "nameserver 10.0.0.1\nsearch corp.example\n# search no\n",
+            &DnsSettings::default(),
+        );
         assert_eq!(
             text,
             "# Generated by Bocker.\nnameserver 127.0.0.11\nsearch corp.example\noptions ndots:0\n"
@@ -105,5 +288,40 @@ mod tests {
         );
         assert!(text.starts_with("127.0.0.1\tlocalhost\n"));
         assert!(text.ends_with("10.40.0.2\tweb\n10.41.0.2\tweb\n"));
+    }
+
+    #[test]
+    fn extra_hosts_take_either_separator_and_bracketed_ipv6() {
+        assert_eq!(parse_extra_host("db:10.0.0.9").unwrap(), "db:10.0.0.9");
+        assert_eq!(parse_extra_host("db=10.0.0.9").unwrap(), "db:10.0.0.9");
+        assert_eq!(parse_extra_host("v6=[::1]").unwrap(), "v6:::1");
+        assert_eq!(parse_extra_host("v6:::1").unwrap(), "v6:::1");
+        assert_eq!(
+            parse_extra_host("gw:host-gateway").unwrap(),
+            "gw:host-gateway"
+        );
+        assert!(parse_extra_host("bad host:10.0.0.9").is_err());
+    }
+
+    #[test]
+    fn direct_resolv_conf_uses_the_users_values_or_the_hosts() {
+        let host = "nameserver 10.0.0.1\nsearch corp.example\noptions edns0\n";
+        let mine = DnsSettings {
+            dns: vec!["192.0.2.53".parse().unwrap()],
+            dns_search: vec![".".into()],
+            ..Default::default()
+        };
+        assert_eq!(
+            direct_resolv_conf(host, &mine),
+            "# Generated by Bocker.\nnameserver 192.0.2.53\noptions edns0\n"
+        );
+        let options = DnsSettings {
+            dns_options: vec!["rotate".into()],
+            ..Default::default()
+        };
+        assert_eq!(
+            direct_resolv_conf(host, &options),
+            "# Generated by Bocker.\nnameserver 10.0.0.1\nsearch corp.example\noptions rotate\n"
+        );
     }
 }

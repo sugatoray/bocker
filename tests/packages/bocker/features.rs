@@ -2501,3 +2501,69 @@ fn bind_mounts_are_recursive_and_volume_flags_create_missing_host_directories() 
     ));
     assert!(error.contains("unexpected key 'bind-recursive'"), "{error}");
 }
+
+#[test]
+fn dns_options_and_extra_hosts_are_validated_and_recorded() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    for (args, expected) in [
+        (
+            &["--dns", "not-an-ip"][..],
+            "not-an-ip is not an ip address",
+        ),
+        (
+            &["--add-host", "nocolon"][..],
+            "bad format for add-host: \"nocolon\"",
+        ),
+        (
+            &["--add-host", ":10.0.0.1"][..],
+            "bad format for add-host: \":10.0.0.1\"",
+        ),
+        (
+            &["--add-host", "db:10.0.0"][..],
+            "invalid IP address in add-host: \"10.0.0\"",
+        ),
+    ] {
+        let mut all = vec!["create"];
+        all.extend_from_slice(args);
+        all.push("missing-image");
+        let error = failure(cli(&home, &all));
+        assert!(error.contains(expected), "{args:?}: {error}");
+    }
+
+    scratch_image(root.path(), &home);
+    output(cli(
+        &home,
+        &[
+            "create",
+            "--name",
+            "web",
+            "--dns",
+            "192.0.2.53",
+            "--dns",
+            "2001:db8::53",
+            "--dns-search",
+            "corp.example",
+            "--dns-opt",
+            "timeout:2",
+            "--dns-option",
+            "attempts:3",
+            "--add-host",
+            "db:10.0.0.9",
+            "--add-host",
+            "v6=[2001:db8::9]",
+            "--add-host",
+            "gw:host-gateway",
+            "limits",
+        ],
+    ));
+    let inspected: Value = serde_json::from_str(&output(cli(&home, &["inspect", "web"]))).unwrap();
+    let container = &inspected[0]["container"];
+    assert_eq!(container["dns"], json!(["192.0.2.53", "2001:db8::53"]));
+    assert_eq!(container["dns_search"], json!(["corp.example"]));
+    assert_eq!(container["dns_options"], json!(["timeout:2", "attempts:3"]));
+    assert_eq!(
+        container["extra_hosts"],
+        json!(["db:10.0.0.9", "v6:2001:db8::9", "gw:host-gateway"])
+    );
+}

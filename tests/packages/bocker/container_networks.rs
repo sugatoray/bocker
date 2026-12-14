@@ -658,3 +658,30 @@ fn a_member_cannot_use_the_way_out_to_reach_another_network() {
     // 10.51.0.2 is the server, on a network the client is not on.
     assert!(f.client("app", "10.51.0.2", "1").starts_with("failed"));
 }
+
+#[test]
+fn a_members_dns_servers_reach_the_holder() {
+    let f = Fixture::new();
+    networks(&f);
+    f.ok(&[
+        "run",
+        "-d",
+        "--name",
+        "web",
+        "--network",
+        "app",
+        "--dns",
+        "192.0.2.53",
+        "fixture",
+        "/usr/bin/python3",
+        "-c",
+        SERVER,
+    ]);
+    let id = f.id("web");
+    let status = f.holder(json!({"op": "status"}));
+    assert_eq!(
+        status["containers"][&id]["dns"],
+        json!(["192.0.2.53:53"]),
+        "{status}"
+    );
+}

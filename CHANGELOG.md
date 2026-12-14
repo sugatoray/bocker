@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `create`, `run` and Compose accept `--dns`, `--dns-search`, `--dns-option` (or `--dns-opt`) and `--add-host` (`dns`, `dns_search`, `dns_opt` and `extra_hosts` in Compose). On a user-defined network the resolver at `127.0.0.11` forwards that container's outside names to its `--dns` servers; on `none` or `host` the servers go into a generated `/etc/resolv.conf`. `--add-host NAME:host-gateway` maps to the host's address, or to `BOCKER_HOST_GATEWAY_IP`. `inspect` shows the values.
+
 - Containers on a user-defined network that isn't `--internal` can now open TCP connections to hosts outside Bocker's networks. The network helper relays them from the host, using an `nftables` redirect in its own namespace, so `nft` must be installed. DNS still goes through `127.0.0.11`; other UDP and ICMP (`ping`) don't leave. An `--internal` network gives no default route, and a container with only internal networks gets no answers for outside names.
 
 - Containers on the same user-defined network now reach each other and resolve each other's names, network aliases (including Compose service names) and short IDs through `127.0.0.11`; other names are forwarded to the host's resolvers. Containers on different networks stay isolated. `network connect` and `disconnect` take effect on running containers. Networked containers share one rootless user namespace owned by a helper that Bocker starts on demand; non-root container users on a network need `newuidmap` and `newgidmap`. This has not yet been run with the bundled runtime.

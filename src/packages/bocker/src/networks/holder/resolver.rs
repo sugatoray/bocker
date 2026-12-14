@@ -69,10 +69,8 @@ fn upstream_servers() -> Vec<SocketAddr> {
 /// Opens the forwarding socket. Call it while still in the host's network
 /// namespace.
 pub(super) fn upstream() -> Option<Upstream> {
+    // Opened even without host resolvers: members can bring their own.
     let servers = upstream_servers();
-    if servers.is_empty() {
-        return None;
-    }
     let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
     socket.set_nonblocking(true).ok()?;
     Some(Upstream { socket, servers })
@@ -83,8 +81,17 @@ pub(super) enum ReplyTo {
     Tcp(TcpStream),
 }
 
+/// A container's `--dns` entry: `IP` (port 53) or `IP:PORT`.
+pub(super) fn server(text: &str) -> anyhow::Result<SocketAddr> {
+    text.parse::<SocketAddr>()
+        .or_else(|_| text.parse::<IpAddr>().map(|ip| SocketAddr::new(ip, 53)))
+        .map_err(|_| anyhow::anyhow!("invalid DNS server {text:?}"))
+}
+
 pub(super) struct Pending {
     id: u16,
+    /// The server asked; only its reply counts.
+    server: SocketAddr,
     reply_to: ReplyTo,
     since: Instant,
 }
@@ -162,6 +169,15 @@ impl Holder {
         let (true, Some(upstream)) = (has_way_out, &self.upstream) else {
             return failed();
         };
+        let own = self.members.get(container).map(|member| &member.dns);
+        let Some(&server) = own
+            .filter(|servers| !servers.is_empty())
+            .unwrap_or(&upstream.servers)
+            .iter()
+            .find(|server| server.is_ipv4())
+        else {
+            return failed();
+        };
         let mut id = self.next_id;
         while self.pending.contains_key(&id) {
             id = id.wrapping_add(1);
@@ -169,7 +185,7 @@ impl Holder {
         self.next_id = id.wrapping_add(1);
         if upstream
             .socket
-            .send_to(&dns::with_id(message, id), upstream.servers[0])
+            .send_to(&dns::with_id(message, id), server)
             .is_err()
         {
             return failed();
@@ -178,6 +194,7 @@ impl Holder {
             id,
             Pending {
                 id: query.id,
+                server,
                 reply_to,
                 since: Instant::now(),
             },
@@ -253,15 +270,16 @@ impl Holder {
             let Some(upstream) = &self.upstream else {
                 return;
             };
-            let size = match upstream.socket.recv_from(&mut buffer) {
-                Ok((size, from)) if upstream.servers.contains(&from) => size,
-                Ok(_) => continue,
+            let (size, from) = match upstream.socket.recv_from(&mut buffer) {
+                Ok(received) => received,
                 Err(_) => return,
             };
-            let Some(pending) = dns::id(&buffer[..size]).and_then(|id| self.pending.remove(&id))
+            let Some(id) = dns::id(&buffer[..size])
+                .filter(|id| self.pending.get(id).is_some_and(|p| p.server == from))
             else {
                 continue;
             };
+            let pending = self.pending.remove(&id).unwrap();
             let reply = dns::with_id(&buffer[..size], pending.id);
             match pending.reply_to {
                 ReplyTo::Udp { container, to } => {
