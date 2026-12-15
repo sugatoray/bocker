@@ -357,12 +357,35 @@ fn start() -> Result<()> {
         );
         return register(&running.socket);
     }
+    // With bocker-buildkit.socket installed, systemd listens here and starts
+    // serve on the first connection, so don't connect just to look.
+    let unit = crate::service_units::BUILDKIT_SOCKET;
+    if place.socket.exists()
+        && crate::service_units::unit_dir().is_ok_and(|dir| dir.join(unit).exists())
+    {
+        println!(
+            "BuildKit starts on demand at unix://{} ({unit})",
+            place.socket.display()
+        );
+        return register(&place.socket);
+    }
     place.clear(&place.socket);
-    ensure!(
-        !place.socket.exists(),
-        "another process is already listening on {}",
-        place.socket.display()
-    );
+    if place.socket.exists() {
+        // Connecting may just have had systemd start serve: give it a moment
+        // to record itself.
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline {
+            if let Some(front) = place.front() {
+                println!("{}", on_demand(&front));
+                return register(&front.socket);
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        bail!(
+            "another process is already listening on {}",
+            place.socket.display()
+        );
+    }
     let pid = launch(&place, &place.socket)?.id();
     println!(
         "BuildKit is running (PID {pid}) at unix://{}",

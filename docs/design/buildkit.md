@@ -69,6 +69,7 @@ buildx's remote driver dials BuildKit's socket itself, so starting the Engine AP
 
 - Considered: socket-activating `buildkitd` itself (`--addr fd://`). RootlessKit re-executes into a user namespace and doesn't pass extra descriptors on, and `buildkitd` has no idle exit, so it would run forever once started.
 - The builder is registered when the units are installed (`system service --install`), because a socket-activated `serve` runs only after buildx has connected, and buildx connects only to a registered builder.
+- `serve` starts `buildkitd` only once a client sends bytes (buildx sends the HTTP/2 preface first), so status probes that connect and leave, and `bocker buildkit start` with the units installed, start nothing.
 - `serve` blocks SIGTERM and SIGINT for a signal thread that stops `buildkitd`; `buildkitd` is started with no signal blocked, so `stop` and the idle exit can still end it.
 
 ## Options

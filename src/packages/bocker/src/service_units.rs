@@ -16,7 +16,7 @@ use std::process::{Command, Stdio};
 
 const SOCKET: &str = "bocker.socket";
 const SERVICE: &str = "bocker.service";
-const BUILDKIT_SOCKET: &str = "bocker-buildkit.socket";
+pub(crate) const BUILDKIT_SOCKET: &str = "bocker-buildkit.socket";
 const BUILDKIT_SERVICE: &str = "bocker-buildkit.service";
 const DEFAULT_IDLE: &str = "10m";
 /// Settings the service needs from the installing shell, if set there.
@@ -27,7 +27,7 @@ const CARRIED: [&str; 4] = [
     "BOCKER_ROOTLESSKIT",
 ];
 
-fn unit_dir() -> Result<PathBuf> {
+pub(crate) fn unit_dir() -> Result<PathBuf> {
     let config = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))

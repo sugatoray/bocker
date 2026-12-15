@@ -13,7 +13,7 @@ Things you must respect or conform to (external requirements, API contracts, pla
 
 ## Traps
 
-- buildx's remote driver dials BuildKit's socket directly, so starting the Engine API on demand never starts BuildKit. Put something on BuildKit's socket that starts `buildkitd` and relays (`bocker buildkit serve`); a byte relay is enough for gRPC. And register the builder when installing units: a socket-activated front runs only after buildx connects, which needs a registered builder. — avoid them always
+- buildx's remote driver dials BuildKit's socket directly, so starting the Engine API on demand never starts BuildKit. Put something on BuildKit's socket that starts `buildkitd` and relays (`bocker buildkit serve`); a byte relay is enough for gRPC. And register the builder when installing units: a socket-activated front runs only after buildx connects, which needs a registered builder. Any `connect` to a socket-activated socket starts the service, so status checks must not probe it (look for the unit file), and the front should launch its backend only once a client sends bytes. — avoid them always
 Specific bugs that have bitten this project before — avoid repeating them.
 
 - `buildkitd --oci-worker-binary=youki` alone gives `skipping oci worker, as runc does not exist` and `no worker found`: with the default `--oci-worker=auto` it only looks for `runc` or `buildkit-runc` on `PATH`. Pass `--oci-worker=true`. It worked on the host only because `buildkit-runc` was there.

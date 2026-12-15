@@ -5,13 +5,15 @@
 //! the first connection, and relays each connection's bytes both ways
 //! (BuildKit's gRPC passes through unchanged). With `--idle-timeout` it
 //! stops `buildkitd` and exits once no connection has been open that long;
-//! SIGTERM and SIGINT stop `buildkitd` too. Design: docs/design/buildkit.md.
+//! SIGTERM and SIGINT stop `buildkitd` too. A connection that sends nothing
+//! (a probe) starts nothing. Design: docs/design/buildkit.md.
 
 use crate::buildkit::{Place, launch, register, terminate};
 use crate::engine_api::{Activity, activated_listener, bind, humantime_like, idle_timeout};
 use anyhow::{Result, bail};
 use serde_json::json;
 use std::fs;
+use std::io::{Read, Write};
 use std::net::Shutdown;
 use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::UnixStream;
@@ -191,10 +193,23 @@ pub fn serve(idle: Option<&str>) -> Result<()> {
         activity.opened();
         let (activity, backend) = (activity.clone(), backend.clone());
         thread::spawn(move || {
+            // Start buildkitd only for a client that sends something, not for
+            // probes that connect and leave (start, info, systemd's own).
+            let mut first = vec![0; 64 * 1024];
+            let read = (&client).read(&mut first).unwrap_or(0);
+            if read == 0 {
+                activity.closed();
+                return;
+            }
+            first.truncate(read);
             match backend.ensure() {
                 Err(error) => eprintln!("bocker: could not start buildkitd: {error:#}"),
                 Ok(()) => match UnixStream::connect(&backend.socket) {
-                    Ok(upstream) => relay(client, upstream),
+                    Ok(mut upstream) => {
+                        if upstream.write_all(&first).is_ok() {
+                            relay(client, upstream);
+                        }
+                    }
                     Err(error) => eprintln!(
                         "bocker: could not reach buildkitd at {}: {error}",
                         backend.socket.display()

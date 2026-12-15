@@ -1472,7 +1472,106 @@ fn start_while_serve_listens_says_buildkit_starts_on_demand() {
         )),
         "{stdout}"
     );
-    assert!(starts(&daemon).is_empty(), "start launched nothing");
+    // Probes that connect and send nothing (start, info) start nothing.
+    let info = daemon.bocker(&["buildkit", "info"], &[]);
+    assert!(info.status.success());
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert!(
+        starts(&daemon).is_empty(),
+        "start and info launched nothing"
+    );
+}
+
+#[test]
+fn start_with_the_buildkit_unit_installed_says_it_starts_on_demand() {
+    let daemon = Daemon::new();
+    let socket = daemon.socket();
+    fs::create_dir_all(socket.parent().unwrap()).unwrap();
+    // systemd's listener, waiting to start bocker buildkit serve.
+    let systemd = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    systemd.set_nonblocking(true).unwrap();
+    let units = daemon.scene.path("home/.config/systemd/user");
+    fs::create_dir_all(&units).unwrap();
+    fs::write(units.join("bocker-buildkit.socket"), "[Socket]\n").unwrap();
+
+    let output = daemon.bocker(&["buildkit", "start"], &[]);
+    let stdout = text(&output.stdout);
+    assert!(output.status.success(), "{}{stdout}", text(&output.stderr));
+    assert!(
+        stdout.contains(&format!(
+            "BuildKit starts on demand at unix://{} (bocker-buildkit.socket)",
+            socket.display()
+        )),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("docker buildx was not found, so no builder was registered"),
+        "registers the builder: {stdout}"
+    );
+    assert!(
+        systemd.accept().is_err(),
+        "start didn't connect, so systemd started nothing"
+    );
+    assert!(starts(&daemon).is_empty());
+}
+
+#[test]
+fn start_while_systemd_activates_serve_reports_serve() {
+    let found = Command::new("sh")
+        .args(["-c", "command -v systemd-socket-activate"])
+        .output()
+        .unwrap();
+    let activate = text(&found.stdout).trim().to_string();
+    if activate.is_empty() {
+        eprintln!("skipped: needs systemd-socket-activate");
+        return;
+    }
+    let daemon = Daemon::new();
+    let socket = daemon.socket();
+    fs::create_dir_all(socket.parent().unwrap()).unwrap();
+    let mut command = Command::new(&activate);
+    command.arg("-l").arg(&socket);
+    for (key, value) in [
+        ("HOME", daemon.scene.path("home")),
+        ("BOCKER_HOME", daemon.scene.path("store")),
+        ("PATH", daemon.scene.path("bin")),
+        ("XDG_RUNTIME_DIR", daemon.scene.path("run")),
+        ("STANDIN_RECORD", daemon.scene.path("record")),
+    ] {
+        command.arg("-E").arg(format!("{key}={}", value.display()));
+    }
+    let log = daemon.scene.path("serve.log");
+    let file = fs::File::create(&log).unwrap();
+    let child = command
+        .arg(&daemon.bocker)
+        .args(["buildkit", "serve"])
+        .env_clear()
+        .stdin(std::process::Stdio::null())
+        .stdout(file.try_clone().unwrap())
+        .stderr(file)
+        .spawn()
+        .unwrap();
+    // systemd-socket-activate becomes serve on the first connection.
+    let front = Front { child, log };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !socket.exists() {
+        assert!(std::time::Instant::now() < deadline, "no socket");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+
+    let output = daemon.bocker(&["buildkit", "start"], &[]);
+    let stdout = text(&output.stdout);
+    assert!(output.status.success(), "{}{stdout}", text(&output.stderr));
+    assert!(
+        stdout.contains(&format!(
+            "BuildKit starts on demand at unix://{} (bocker buildkit serve, PID {})",
+            socket.display(),
+            front.child.id()
+        )),
+        "{stdout}"
+    );
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert!(starts(&daemon).is_empty(), "the probe launched nothing");
 }
 
 #[test]
