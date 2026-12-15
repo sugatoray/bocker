@@ -9,6 +9,8 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- `bocker system service [-H unix:///PATH]` starts serving the Docker Engine API on a private Unix socket (default `$XDG_RUNTIME_DIR/bocker/docker.sock`), so Docker clients can reach Bocker with `DOCKER_HOST`. This first slice answers `/_ping`, `/version` and `/info`, reporting API version 1.47 and accepting 1.24 and later, so `docker version` and `docker info` work. Other endpoints answer 404 until later slices (`docs/design/engine-api.md`).
+
 - `bocker guest-agent --listen unix:PATH|vsock:PORT` and `BOCKER_HOST=unix:///PATH|vsock://CID:PORT` make up the command bridge that macOS and Windows will use to run Bocker in its Linux VM. The client sends the whole command line, and the agent runs it with the client's input, output, terminal size, signals and exit status. `BOCKER_SHARES` maps shared folders, so the working directory and absolute host paths in bind mounts, file options, build contexts, import archives and `cp` are rewritten for the guest, and unshared paths are refused. The client's environment is forwarded except machine-specific variables.
 
 - `scripts/build-guest.sh x64|arm64` builds the guest image for those VMs: Alpine's kernel and pinned packages with Bocker, youki, `nft` and `uidmap`, written reproducibly as a kernel, an initramfs and a WSL root filesystem with `manifest.json` and `SHA256SUMS`. The guest keeps data on a virtio disk, mounts virtiofs shares, delegates cgroups so resource limits work, and serves the bridge on vsock. `scripts/boot-guest-qemu.sh` boots it, and its self-test runs a rootless container on both architectures under QEMU.

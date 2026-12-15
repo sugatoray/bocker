@@ -1,6 +1,6 @@
 # Docker Engine API server
 
-Status: accepted. Slice E1 is in progress.
+Status: accepted. Slice E1 is done; E2 is next.
 
 ## Goal
 

@@ -357,6 +357,17 @@ Bocker keeps its data under `$XDG_DATA_HOME/bocker` or `~/.local/share/bocker`. 
 
 If you used Crateport, Bocker can use your existing data in place. It honors `CRATEPORT_HOME` when `BOCKER_HOME` is unset, or uses the old default directory if the new one does not exist.
 
+## Serve the Docker Engine API
+
+```sh
+bocker system service &
+export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/bocker/docker.sock
+docker version
+docker info
+```
+
+`bocker system service` serves the Docker Engine API on a Unix socket that only you can open (`-H unix:///PATH` picks another path). This early version answers `docker version` and `docker info`; images, containers and the other endpoints are being added ([design](https://github.com/sugatoray/devx/blob/codex/add_bocker/src/experiments/expt_create_bocker/docs/design/engine-api.md)). It reports API version 1.47, and newer Docker clients adjust to it.
+
 ## Compatibility
 
 Containers without an explicit network option use an isolated network namespace and have no outbound network. `--network host` opts into sharing the host's network. Containers on a user-defined network reach each other and resolve each other's names, and use TCP and UDP outside unless the network is `--internal`. The runtime maps the calling user to root inside the container, and other container users through subordinate ID ranges.

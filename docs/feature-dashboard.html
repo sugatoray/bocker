@@ -159,7 +159,8 @@ footer a{color:var(--blue)}
 <section class="panel" style="margin-top:20px"><details><summary style="display:flex;justify-content:space-between"><strong>Known limitations</strong><span class="muted">View details ⌄</span></summary><div class="inventory" id="limits"></div></details></section>
 <footer class="row"><span>Offline snapshot · Checklist items vary in scope. The percentage measures completed tasks only.</span><a href="https://github.com/sugatoray/devx/blob/codex/add_bocker/src/experiments/expt_create_bocker/docs/docker-cli-parity.md">Docker CLI comparison ↗</a></footer>
 </main>
-<script type="application/json" id="snapshot">{
+<script type="application/json" id="snapshot">
+{
   "date": "2026-12-15",
   "items": [
     {
@@ -512,9 +513,15 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Engine & platforms",
-      "title": "Engine API, remote contexts and plugins",
+      "title": "Docker Engine API server",
       "done": false,
-      "detail": "Specify and implement Docker Engine API compatibility, contexts, remote connections and TLS, events, and plugin management."
+      "detail": "Serve the Docker Engine API from `bocker system service` on a Unix socket, so the `docker` CLI, Compose v2, SDKs and Testcontainers work with Bocker. Design: [`docs/design/engine-api.md`](../design/engine-api.md), in slices E1 to E6, each starting with failing tests in `tests/packages/bocker/engine_api.rs` that use raw HTTP and the real `docker` CLI. E1 is done: the service, `/_ping`, `/version`, `/info`, version prefixes and errors. Next, E2: read-only images, containers, networks and volumes. E3: changes without streams. E4: pull progress, logs, attach, exec and events. E5: build, load and save, push, login and a Compose v2 smoke test. E6: the API through the macOS and Windows VM, `docker context`, on-demand start and TLS."
+    },
+    {
+      "area": "Engine & platforms",
+      "title": "Docker contexts and plugins",
+      "done": false,
+      "detail": "Add Docker contexts and plugin management."
     },
     {
       "area": "Engine & platforms",
@@ -535,6 +542,7 @@ footer a{color:var(--blue)}
       "On macOS and Windows, `bocker` explains that Linux containers need its managed Linux VM, which is not available yet, and exits with status 125. A missing Linux platform package (for example after `--omit=optional`) gets a message naming it. The managed VM is planned in `docs/design/desktop-platforms.md`.",
       "`BOCKER_HOST=unix:///PATH` or `vsock://CID:PORT` makes `bocker` a client of `bocker guest-agent`, which runs each command line in a Linux guest with the client's input, output, terminal, resizes, signals (HUP, INT, QUIT, TERM) and exit status. `BOCKER_SHARES=HOST=GUEST;...` maps shared folders: the working directory and absolute host paths in bind mounts, file options, build contexts, import archives and `cp` are rewritten, and unshared paths are refused. The client's environment is forwarded except variables that describe the client machine. This is the bridge the macOS and Windows clients will use.",
       "`scripts/build-guest.sh x64|arm64` builds the reproducible guest image those clients will boot: Alpine's kernel and pinned packages with Bocker, youki, `nft` and `uidmap`, as a kernel, an initramfs and a WSL root filesystem, with `manifest.json` and `SHA256SUMS`. The guest keeps its data on a virtio disk, mounts virtiofs shares, delegates cgroups so limits work, and serves the bridge on vsock port 1024.",
+      "`system service [-H unix:///PATH]` serves the Docker Engine API on a private Unix socket (default `$XDG_RUNTIME_DIR/bocker/docker.sock`). It answers `/_ping`, `/version` and `/info` with API version 1.47, accepts version-prefixed paths from 1.24, and gives Docker's errors for other versions and unknown paths, so `docker version` and `docker info` work with `DOCKER_HOST`. Images, containers and the remaining endpoints follow in the slices of `docs/design/engine-api.md`.",
       "An on-disk image and container store. Set `BOCKER_HOME` to use another directory. Bocker also recognizes the earlier `CRATEPORT_HOME` setting and can reuse the previous default store."
     ],
     "Images and registries": [
@@ -616,6 +624,7 @@ footer a{color:var(--blue)}
     ]
   },
   "limits": [
+    "The Engine API serves only `/_ping`, `/version` and `/info`. Docker clients can't list, create or run anything through it yet (slices E2 to E6).",
     "Native binaries exist for Linux x86-64 and arm64 only. The guest image and the command bridge are built, but nothing starts the VM on macOS or Windows yet, so `bocker` there only explains the plan. arm64 containers have run only in the emulated arm64 guest under QEMU, not on arm64 hardware. Guest images aren't published.",
     "Non-root container users rely on subordinate ID ranges, `newuidmap` and `newgidmap`, which were not verified with the bundled runtime. Root filesystem files stay owned by the invoking user, so other container users see them as root-owned.",
     "Bocker reads Docker credential helpers and plaintext config entries, but `login` and `logout` change only its own store. Docker identity tokens are unsupported.",
@@ -635,7 +644,8 @@ footer a{color:var(--blue)}
     "`ps` and `inspect` have no `--format` or filters, and `inspect` covers containers only, in Bocker's own layout. `ps` shows a container waiting to restart as `Exited` and lists only published ports.",
     "Port publishing forwards TCP and UDP. SCTP is rejected."
   ]
-}</script>
+}
+</script>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);

@@ -22,6 +22,11 @@ The user wants Bocker to work like Docker Desktop: one `npm install` on Linux, m
 - **Phase 3 (bridge), commit `001c1d4`.**
   - **Modules.** `src/bridge/` has `protocol.rs` (frames), `paths.rs` (`BOCKER_SHARES` rewriting through the clap definition), `client.rs` (`BOCKER_HOST`, raw terminal, a `sigwait` thread, the environment filter) and `agent.rs` (`bocker guest-agent --listen unix:PATH|vsock:PORT`, hidden `--exec`, pipes or a pty with `setsid` and `TIOCSCTTY`).
   - **Wiring.** `main()` checks `BOCKER_HOST` before clap parses anything.
+- **Engine API, slice E1 (commit `7842131`).** The user asked for the Engine API server in the plan with Red/Green TDD.
+  - **Plan.** `docs/design/engine-api.md` plans slices E1 to E6, and PLAN has the item.
+  - **Server.** `src/engine_api.rs` adds `bocker system service [-H unix:///PATH]`: tiny_http on a 0600 Unix socket, default `$XDG_RUNTIME_DIR/bocker/docker.sock`. It serves `/_ping`, `/version` and `/info`, reports API 1.47, accepts 1.24 and later, and returns Docker's error messages.
+  - **Crate change.** `main.rs` gained `#![recursion_limit = "256"]` for the large `json!` in `info`.
+  - **Docs.** There is a new DOCKER_DEVIATION row, "Engine API server"; call it out in the PR.
 - **Docs.** The design note has phase 2 and phase 3 sections. These are updated too:
   - MAINTAINERS (layout, tests, release step 7);
   - FEATURES;
@@ -33,6 +38,8 @@ The user wants Bocker to work like Docker Desktop: one `npm install` on Linux, m
   - the dashboard.
 
 ## Verification
+
+- **Engine API.** `engine_api.rs`: 6 tests, all failing first, now passing, including the real `docker` CLI test. The CLI is `/usr/bin/docker` 29.9.3, which negotiates down to API 1.47; the Compose v5 plugin is also installed. Engine API unit tests bring the binary's total to 48. standalone, features, lifecycle, bridge and container_files were rerun and pass, apart from the standalone test that needs `cargo` as `tester`.
 
 - **Guest image.** `BOCKER_GUEST_BUILD="x64 arm64" python3 tests/packages/bocker/guest_image.py`: 14 pass. The fast tests failed first.
   - Both architectures boot twice under QEMU without KVM, in about 10 s on x64 and 40 s on arm64.
@@ -62,6 +69,8 @@ The user wants Bocker to work like Docker Desktop: one `npm install` on Linux, m
 - **Native binaries** were rebuilt for both architectures. `codeload` refused youki again, so `BOCKER_YOUKI_ARCHIVE` pointed at the `git archive` copy (see WISDOM).
 
 ## Open work
+
+- **Engine API E2 (next when asked).** Read-only `images/json`, `images/{name}/json` and history, `containers/json`, `containers/{id}/json`, networks, volumes and `system/df`, each starting with failing tests that compare `docker images`, `ps -a` and `inspect` with the Bocker CLI. Then E3 to E6 (`docs/design/engine-api.md`).
 
 - **Next: phase 4, macOS.**
   - `bocker machine` (start, stop, status, rm, resources);

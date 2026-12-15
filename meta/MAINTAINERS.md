@@ -2,7 +2,7 @@
 
 ## Layout
 
-- [`src/packages/bocker/`](../src/packages/bocker/) contains the Rust CLI, npm wrapper for `@sugatoray-ai/bocker`, and native build scripts. `bin/platform.cjs` decides which native package serves a machine; `scripts/stage-platform-package.cjs` writes each per-platform package into the ignored `npm/` directory. `src/bridge/` is the command bridge: `bocker guest-agent` and the `BOCKER_HOST` client. `guest/` holds the files and Alpine package locks for the guest image that macOS and Windows will run in a VM, built by `scripts/build-guest.sh` into the ignored `dist/guest/`. The design for macOS and Windows is in [`docs/design/desktop-platforms.md`](../docs/design/desktop-platforms.md).
+- [`src/packages/bocker/`](../src/packages/bocker/) contains the Rust CLI, npm wrapper for `@sugatoray-ai/bocker`, and native build scripts. `bin/platform.cjs` decides which native package serves a machine; `scripts/stage-platform-package.cjs` writes each per-platform package into the ignored `npm/` directory. `src/engine_api.rs` is the Docker Engine API server (`bocker system service`). `src/bridge/` is the command bridge: `bocker guest-agent` and the `BOCKER_HOST` client. `guest/` holds the files and Alpine package locks for the guest image that macOS and Windows will run in a VM, built by `scripts/build-guest.sh` into the ignored `dist/guest/`. The design for macOS and Windows is in [`docs/design/desktop-platforms.md`](../docs/design/desktop-platforms.md).
 - [`tests/packages/bocker/`](../tests/packages/bocker/) mirrors the package path. Cargo discovers the Rust integration tests through explicit targets in the package manifest. The Linux runtime checks are shell scripts in the same directory.
 - [Experiment Scrolls](../docs/.scrolls/STARTER.md) explain how to update the handoff, gap notes, and backlog. Record user-facing changes in the [experiment changelog](../CHANGELOG.md).
 
@@ -30,6 +30,8 @@ Registry and URL import tests use loopback HTTP fixtures. The `Routes` fixture i
 Run `tests/packages/bocker/identity.sh` with the binary and Alpine archive to check live rename, name reuse and container IDs across lifecycle, file and runtime commands.
 
 `tests/packages/bocker/bridge.rs` runs `bocker guest-agent` on a Unix socket and the client through `BOCKER_HOST`. Its hidden `--exec` option makes the agent run `/bin/sh` in place of Bocker, so the tests can check terminals, resizes, signals, input and the environment without containers.
+
+`tests/packages/bocker/engine_api.rs` tests `bocker system service` over its socket with raw HTTP, and with the real `docker` CLI when one is on `PATH` (or named by `BOCKER_TEST_DOCKER`). No Docker daemon is involved. Each Engine API slice in `docs/design/engine-api.md` starts with failing tests there. The Ubuntu `docker.io` package provides the CLI and the Compose plugin.
 
 `tests/packages/bocker/guest_image.py` checks the guest image. Its fast tests need no network. With `BOCKER_GUEST_BUILD="x64 arm64"` it also builds both images from `native/` (so run `scripts/build-linux.sh` first, after any Rust change) and boots each one twice under QEMU (`apt-get install qemu-system-x86 qemu-system-arm`). The guest self-test runs a rootless container, checks a memory limit and calls the bridge over vsock. Without KVM each boot takes about 10 seconds on x86-64 and 40 on arm64. `BOCKER_GUEST_OUT` reuses an existing `dist/guest`. Refresh the Alpine pins with `scripts/build-guest.sh --update-lock x64` and `arm64` when Alpine removes a pinned version from its mirror; the build fails until then.
 

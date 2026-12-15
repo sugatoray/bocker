@@ -107,3 +107,4 @@ Best practices worth reusing.
 - Test vsock code without a hypervisor's vsock device: inside a guest with `vsock_loopback` loaded, CID 1 reaches the guest's own listeners.
 - Rewrite paths in a forwarded command line by walking the CLI's own clap definition (`Command::build`, then `get_arguments`, `get_action().takes_values()` and `is_trailing_var_arg_set()`), so option values and container commands are never taken for paths.
 - Give a test-only `--exec PROGRAM` hook to an agent that runs commands, so `/bin/sh` scripts can test terminals, signals and input without the real workload.
+- A Docker CLI without a daemon is a good Engine API test client: point `DOCKER_HOST` at the server and set `DOCKER_CONFIG` to a temporary directory. Bocker refuses to run as root, so start the service as the test user when trying it by hand.
