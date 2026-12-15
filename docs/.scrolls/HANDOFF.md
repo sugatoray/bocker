@@ -25,7 +25,7 @@ The user wants Bocker to work like Docker Desktop: one `npm install` on Linux, m
 - **Engine API, slices E1 and E2.** The user asked for the Engine API server in the plan with Red/Green TDD, then for E2.
   - **Plan.** `docs/design/engine-api.md` plans slices E1 to E6, and PLAN has the item.
   - **E1 (commit `7842131`).** `src/engine_api.rs` adds `bocker system service [-H unix:///PATH]`: tiny_http on a 0600 Unix socket, default `$XDG_RUNTIME_DIR/bocker/docker.sock`. It serves `/_ping`, `/version` and `/info`, reports API 1.47, accepts 1.24 and later, and returns Docker's error messages. `main.rs` gained `#![recursion_limit = "256"]` for the large `json!` in `info`.
-  - **E2 (commit `76d1023`).** Read-only `GET /images/json`, `/images/{name}/json` and `/history`, `/containers/json` (`all`, filters `id`, `name`, `label`, `status`), `/containers/{id}/json`, `/networks`, `/networks/{id}`, `/volumes`, `/volumes/{name}` and `/system/df`, with Docker's 404 messages and 400 `invalid filter '<key>'`.
+  - **E2 (commit `76d1023`).** Read-only `GET /images/json`, `/images/{name}/json` and `/history`, `/containers/json` (`all` and filters), `/containers/{id}/json`, `/networks`, `/networks/{id}`, `/volumes`, `/volumes/{name}` and `/system/df`, with Docker's 404 messages and 400 `invalid filter '<key>'`.
     - `src/engine_api/read.rs` has the handlers, `Query` and filter parsing; `ApiError` in `engine_api.rs` carries the HTTP status.
     - `src/containers/engine.rs` builds container summaries and inspect documents and owns the `ps` status text, which `ps` now calls.
     - `image_list::select` reuses the CLI's image filters for `/images/json` and `/system/df`.
@@ -77,6 +77,8 @@ The user wants Bocker to work like Docker Desktop: one `npm install` on Linux, m
 - **Native binaries** were rebuilt for both architectures. `codeload` refused youki again, so `BOCKER_YOUKI_ARCHIVE` pointed at the `git archive` copy (see WISDOM).
 
 ## Open work
+
+- **CLI catch-up (new, not started).** The CLI lags the API: `bocker ps` has no `--filter` (the matching in `src/containers/engine.rs` could serve it), and `bocker images --digests` and `bocker image inspect` don't show the registry digests now kept in the store index. PLAN has the ticket.
 
 - **Engine API E3 (next when asked).** Changes without streams: container create, start, stop, restart, kill, pause, unpause, wait, rename, update and delete, prunes, image tag and delete, network and volume create, delete, connect and disconnect, starting with failing tests that run `docker run -d`, `stop`, `rm` and friends against the disposable runtime fixture from `lifecycle.rs`. Then E4 to E6 (`docs/design/engine-api.md`).
 
