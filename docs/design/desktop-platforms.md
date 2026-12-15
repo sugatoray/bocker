@@ -1,6 +1,6 @@
 # Bocker on Linux, macOS and Windows from one npm install
 
-Status: accepted. Phase 1 is in progress.
+Status: accepted. Phases 1–3 are built. Phase 4 (macOS) is next.
 
 ## Goal
 
@@ -57,6 +57,54 @@ Native Windows containers are a separate item in PLAN.
   - **Any other platform:** names the platform and lists the supported ones.
 - **Tarball installs** before the packages are on the registry: install the platform tarball and the main tarball in one command. npm skips the optional dependency it can't fetch, and the launcher then finds the platform package next to the main package.
 
+## Phase 2 details: the guest image
+
+- `scripts/build-guest.sh x64|arm64` builds the image from Alpine 3.22 and `native/linux-<arch>/`. The packages come from `dl-cdn.alpinelinux.org` through a pinned `apk.static`. Every installed package is pinned in `guest/alpine-<arch>.lock` and checked against Alpine's signing keys. `--update-lock` resolves `guest/packages` again and rewrites the lock.
+- The output in `dist/guest/linux-<arch>/`:
+  - **The kernel:** Alpine's `linux-virt` kernel. On x86-64 it is `vmlinuz`. On arm64 it is `Image`, unwrapped from Alpine's EFI zboot file, because Virtualization.framework boots only an uncompressed arm64 kernel.
+  - **`initramfs.gz`:** the whole root filesystem, which the VM boots.
+  - **`rootfs.tar.gz`:** the same files, for `wsl --import` on Windows.
+  - **`manifest.json` and `SHA256SUMS`:** the checksum and size of each file. The macOS and Windows clients will pin these to their own version.
+- `scripts/guest-archive.py` writes both archives reproducibly. Names are sorted and timestamps come from `SOURCE_DATE_EPOCH`. Files are owned by root except `/home/bocker`, and `newuidmap` and `newgidmap` are setuid. Two builds give the same bytes, whoever runs them.
+- The guest's `/init`:
+  1. Copies the system from the initramfs into a tmpfs and switches to it, because the kernel refuses `pivot_root` from the initramfs and youki needs it.
+  2. Mounts the kernel filesystems and cgroup v2, loads the drivers in `guest/modules`, and asks DHCP for an address.
+  3. Keeps Bocker's data on the first virtio disk (`bocker.data=DEVICE` names another), formatting it with ext4 on first boot.
+  4. Mounts each `bocker.share=TAG:PATH` virtiofs share at `PATH`.
+  5. Hands over to busybox init, which keeps `bocker guest-agent --listen vsock:1024` running as the `bocker` user.
+- **Cgroups:** rootless youki puts each container in a sibling of its caller's cgroup. So `/sys/fs/cgroup/bocker` belongs to the `bocker` user, with the cpu, cpuset, io, memory and pids controllers enabled, and Bocker runs in a leaf below it. Memory and CPU limits work in the guest.
+- `scripts/boot-guest-qemu.sh` boots an image under QEMU, using KVM when it can. With `bocker.selftest=1` the guest runs a self-test and powers off:
+  - it imports an image and runs a rootless container;
+  - it checks a memory limit;
+  - it runs a command through the bridge over vsock loopback.
+- `tests/packages/bocker/guest_image.py` boots both architectures twice with the same data disk, to check that data persists.
+- **Not yet done:**
+  - Publishing the files as release assets is a maintainer step (`meta/MAINTAINERS.md`).
+  - The client doesn't download them yet; that comes with phase 4.
+
+## Phase 3 details: the command bridge
+
+- **The client.** `BOCKER_HOST=unix:///PATH` or `vsock://CID:PORT` makes `bocker` a client:
+  - It sends the whole command line to `bocker guest-agent` and exits with the command's status.
+  - The macOS and Windows builds will set the address themselves.
+  - The protocol, path and client code use only portable APIs. The agent is Linux-only.
+- **The protocol.** Each frame is a one-byte kind, a big-endian length and a payload (`src/bridge/protocol.rs`). One connection carries one command:
+  1. The client sends a JSON `Hello`: protocol version, arguments, working directory, environment, and terminal size if it wants a terminal.
+  2. Then it sends input, input end, resizes, and the signals HUP, INT, QUIT and TERM.
+  3. The agent sends stdout and stderr, and ends with an exit status or an error.
+- **The command in the guest.** The agent runs it as its own user, in a new process group:
+  - **Terminal:** when the client's stdin and stdout are terminals and it is in the foreground, the command gets a terminal of the same size as its controlling terminal, so keyboard signals and `SIGWINCH` work as they do locally. Otherwise it gets pipes.
+  - **Exit status:** a command killed by a signal exits with 128 plus the signal number.
+  - **Disconnects:** if the client disconnects, the command gets `SIGHUP`.
+- **Paths.** `BOCKER_SHARES=HOST=GUEST;...` lists the shared folders. The macOS and Windows clients will fill this in from the VM's shares.
+  - The working directory is sent as the guest sees it, so relative paths work unchanged. A directory outside the shares becomes an empty one.
+  - Absolute host paths are rewritten in `-v`/`--volume` sources, `--mount` sources, files given to `-f`/`--file`, `--env-file`, `--label-file`, `-o`/`--output`, `-i`/`--input` and `--project-directory`, the `build` context, the `import` archive, and local `cp` paths.
+  - Bocker's own clap definition says which options take values, so option values and the container's command are never rewritten.
+  - Windows drive paths are handled.
+  - A path outside every share is refused with exit status 125, as Docker Desktop refuses unshared mounts.
+- **The environment.** The client's environment is forwarded, because `-e NAME`, `--env-file` and Compose read it. Variables that describe the client machine (`PATH`, `HOME`, `PWD`, `SHELL`, `TMPDIR`, `USER` and others, `LD_*`, `DYLD_*`, `XDG_*`, `SSH_*` and `BOCKER_*`) are not.
+- **Verification.** `tests/packages/bocker/bridge.rs` runs the client and agent over a Unix socket. The guest self-test runs the bridge over vsock in both architectures.
+
 ## Docker differences
 
-Docker Desktop is a signed desktop app with a GUI, and the Docker CLI talks to the engine API over a socket. Bocker installs from npm, has no GUI, and passes command lines to the guest. The `docker context` and `DOCKER_HOST` workflows don't apply until the Engine API item in PLAN. `meta/DOCKER_DEVIATION.md` records these differences.
+Docker Desktop is a signed desktop app with a GUI, and the Docker CLI talks to the engine API over a socket. Bocker installs from npm, has no GUI, and passes command lines to the guest. `BOCKER_HOST` names a Bocker guest agent, not an Engine API socket, so Docker tools that set `DOCKER_HOST` or use `docker context` can't use it until the Engine API item in PLAN. The client also forwards its environment, which a Docker client doesn't send to the engine. `meta/DOCKER_DEVIATION.md` records these differences.

@@ -53,7 +53,7 @@ for (const file of files) {
 // become absolute.
 const source = 'https://github.com/sugatoray/devx/blob/codex/add_bocker/src/experiments/expt_create_bocker/src/packages/bocker/';
 fs.writeFileSync(path.join(out, 'THIRD_PARTY.md'),
-  fs.readFileSync(path.join(root, 'THIRD_PARTY.md'), 'utf8').replaceAll('](scripts/', `](${source}scripts/`));
+  fs.readFileSync(path.join(root, 'THIRD_PARTY.md'), 'utf8').replaceAll('](scripts/', `](${source}scripts/`).replaceAll('](guest/', `](${source}guest/`));
 fs.cpSync(path.join(root, 'licenses'), path.join(out, 'licenses'), { recursive: true });
 files.push('THIRD_PARTY.md', 'licenses');
 

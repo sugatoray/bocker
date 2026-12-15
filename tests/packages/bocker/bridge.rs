@@ -40,10 +40,17 @@ impl Agent {
         let child = command.spawn().unwrap();
         let deadline = Instant::now() + Duration::from_secs(10);
         while !socket.exists() {
-            assert!(Instant::now() < deadline, "the agent didn't create its socket");
+            assert!(
+                Instant::now() < deadline,
+                "the agent didn't create its socket"
+            );
             thread::sleep(Duration::from_millis(20));
         }
-        Self { child, socket, _temp: temp }
+        Self {
+            child,
+            socket,
+            _temp: temp,
+        }
     }
 
     fn client(&self) -> Command {
@@ -72,7 +79,9 @@ fn rootfs(path: &Path) {
     header.set_size(5);
     header.set_mode(0o644);
     header.set_cksum();
-    archive.append_data(&mut header, "hello.txt", Cursor::new(b"hello")).unwrap();
+    archive
+        .append_data(&mut header, "hello.txt", Cursor::new(b"hello"))
+        .unwrap();
     fs::write(path, archive.into_inner().unwrap()).unwrap();
 }
 
@@ -99,9 +108,17 @@ fn runs_bocker_commands_in_the_guest() {
     assert!(remote.status.success(), "{}", text(&remote.stderr));
     assert_eq!(text(&remote.stdout), text(&local.stdout));
 
-    let missing = agent.client().args(["inspect", "no-such-container"]).output().unwrap();
+    let missing = agent
+        .client()
+        .args(["inspect", "no-such-container"])
+        .output()
+        .unwrap();
     assert_eq!(missing.status.code(), Some(1), "{}", text(&missing.stderr));
-    assert!(text(&missing.stderr).contains("no-such-container"), "{}", text(&missing.stderr));
+    assert!(
+        text(&missing.stderr).contains("no-such-container"),
+        "{}",
+        text(&missing.stderr)
+    );
     assert!(missing.stdout.is_empty() || text(&missing.stdout).trim() == "[]");
 }
 
@@ -125,7 +142,9 @@ fn rewrites_shared_paths_and_forwards_input() {
             .args(args);
         command
     };
-    let relative = client(&["import", "rootfs.tar", "relative:local"]).output().unwrap();
+    let relative = client(&["import", "rootfs.tar", "relative:local"])
+        .output()
+        .unwrap();
     assert!(relative.status.success(), "{}", text(&relative.stderr));
     let absolute_path = host.join("project/rootfs.tar");
     let absolute = client(&["import", absolute_path.to_str().unwrap(), "absolute:local"])
@@ -138,12 +157,16 @@ fn rewrites_shared_paths_and_forwards_input() {
     );
     assert!(piped.status.success(), "{}", text(&piped.stderr));
 
-    let images = client(&["images", "--format", "{{.Repository}}"]).output().unwrap();
+    let images = client(&["images", "--format", "{{.Repository}}"])
+        .output()
+        .unwrap();
     let mut names: Vec<_> = text(&images.stdout).lines().map(str::to_owned).collect();
     names.sort();
     assert_eq!(names, ["absolute", "piped", "relative"]);
 
-    let elsewhere = client(&["import", "/opt/elsewhere/rootfs.tar", "nope:local"]).output().unwrap();
+    let elsewhere = client(&["import", "/opt/elsewhere/rootfs.tar", "nope:local"])
+        .output()
+        .unwrap();
     assert_eq!(elsewhere.status.code(), Some(125));
     assert_eq!(
         text(&elsewhere.stderr),
@@ -159,7 +182,10 @@ fn passes_output_exit_status_environment_and_directory() {
     let agent = Agent::start(Some("/bin/sh"));
     let output = agent
         .client()
-        .args(["-c", "echo out; echo err >&2; echo \"$GREETING|$HOME|$PATH\"; exit 7"])
+        .args([
+            "-c",
+            "echo out; echo err >&2; echo \"$GREETING|$HOME|$PATH\"; exit 7",
+        ])
         .env("GREETING", "hello")
         .env("HOME", "/client/home")
         .env("PATH", "/client/bin:/usr/bin:/bin")
@@ -174,7 +200,11 @@ fn passes_output_exit_status_environment_and_directory() {
     assert!(fields[1].ends_with("guest-home"), "{}", fields[1]);
     assert!(!fields[2].contains("/client/bin"), "{}", fields[2]);
 
-    let killed = agent.client().args(["-c", "kill -TERM $$"]).output().unwrap();
+    let killed = agent
+        .client()
+        .args(["-c", "kill -TERM $$"])
+        .output()
+        .unwrap();
     assert_eq!(killed.status.code(), Some(143));
 
     // Without a share for the working directory, commands run in an empty one.
@@ -199,7 +229,11 @@ fn forwards_large_input_and_end_of_file() {
     command.args(["-c", "cat"]);
     let output = with_input(command, &data);
     assert!(output.status.success(), "{}", text(&output.stderr));
-    assert!(output.stdout == data, "got {} bytes back", output.stdout.len());
+    assert!(
+        output.stdout == data,
+        "got {} bytes back",
+        output.stdout.len()
+    );
 }
 
 #[test]
@@ -207,7 +241,10 @@ fn forwards_signals_to_the_command() {
     let agent = Agent::start(Some("/bin/sh"));
     let mut child = agent
         .client()
-        .args(["-c", "trap 'echo got-int; exit 3' INT; echo ready; while :; do sleep 0.1; done"])
+        .args([
+            "-c",
+            "trap 'echo got-int; exit 3' INT; echo ready; while :; do sleep 0.1; done",
+        ])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .spawn()
@@ -228,14 +265,23 @@ fn forwards_signals_to_the_command() {
 }
 
 fn winsize(rows: u16, cols: u16) -> libc::winsize {
-    libc::winsize { ws_row: rows, ws_col: cols, ws_xpixel: 0, ws_ypixel: 0 }
+    libc::winsize {
+        ws_row: rows,
+        ws_col: cols,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    }
 }
 
 fn read_until(master: &mut fs::File, seen: &mut Vec<u8>, needle: &str) {
     let mut buffer = [0; 256];
     let deadline = Instant::now() + Duration::from_secs(20);
     while !text(seen).contains(needle) {
-        assert!(Instant::now() < deadline, "no {needle:?} in {:?}", text(seen));
+        assert!(
+            Instant::now() < deadline,
+            "no {needle:?} in {:?}",
+            text(seen)
+        );
         match master.read(&mut buffer) {
             Ok(0) | Err(_) => panic!("terminal closed before {needle:?}: {:?}", text(seen)),
             Ok(n) => seen.extend_from_slice(&buffer[..n]),
@@ -250,7 +296,13 @@ fn gives_the_command_a_terminal_that_follows_resizes() {
     let size = winsize(33, 101);
     assert_eq!(
         unsafe {
-            libc::openpty(&mut master_fd, &mut slave_fd, std::ptr::null_mut(), std::ptr::null(), &size)
+            libc::openpty(
+                &mut master_fd,
+                &mut slave_fd,
+                std::ptr::null_mut(),
+                std::ptr::null(),
+                &size,
+            )
         },
         0
     );
@@ -295,11 +347,16 @@ fn reports_an_unreachable_guest() {
         .unwrap();
     assert_eq!(output.status.code(), Some(125));
     assert!(
-        text(&output.stderr).starts_with("bocker: can't reach the Bocker VM at unix:///nonexistent/bocker.sock: "),
+        text(&output.stderr)
+            .starts_with("bocker: can't reach the Bocker VM at unix:///nonexistent/bocker.sock: "),
         "{}",
         text(&output.stderr)
     );
-    let output = Command::new(BOCKER).env("BOCKER_HOST", "tcp://example:1").arg("ps").output().unwrap();
+    let output = Command::new(BOCKER)
+        .env("BOCKER_HOST", "tcp://example:1")
+        .arg("ps")
+        .output()
+        .unwrap();
     assert_eq!(output.status.code(), Some(125));
     assert_eq!(
         text(&output.stderr),

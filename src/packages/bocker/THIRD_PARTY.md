@@ -17,3 +17,12 @@ Bocker uses the Rust crates `gtmpl` and `gtmpl_value` to render Go templates. Bo
 ## Local registry
 
 The registry uses `tiny_http_dh`, a maintained fork of `tiny_http`, for HTTP and HTTPS, Rustls for TLS, and `argon2` for password hashing. The packaged notices are available in the included [tiny-http license](licenses/tiny-http-MIT) and [Argon2 license](licenses/argon2-MIT).
+
+## Guest image
+
+The guest image from `scripts/build-guest.sh` isn't part of the npm packages. It contains Alpine Linux 3.22 packages under their own licences, including the Linux kernel and BusyBox (GPL-2.0), musl (MIT), e2fsprogs (GPL-2.0 and LGPL), nftables (GPL-2.0) and shadow (BSD-3-Clause). [`guest/alpine-x86_64.lock`](guest/alpine-x86_64.lock) and [`guest/alpine-aarch64.lock`](guest/alpine-aarch64.lock) name every package and version, and the image keeps Alpine's package database in `/lib/apk/db/installed`, which records each package's licence. Their sources are Alpine's packaging at those versions:
+
+- [Alpine aports 3.22](https://gitlab.alpinelinux.org/alpine/aports/-/tree/3.22-stable)
+- [Alpine source archives](https://dl-cdn.alpinelinux.org/alpine/v3.22/)
+
+Before publishing a guest image, publish or link the corresponding sources for the GPL packages in it alongside the release, as the GPL requires for binary distribution.

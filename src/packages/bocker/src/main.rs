@@ -554,7 +554,9 @@ fn run(action: Action) -> Result<i32> {
     }
     let store = Store::open()?;
     match action {
-        Action::GuestAgent { .. } | Action::InternalLoopback | Action::InternalPortProxy { .. } => unreachable!(),
+        Action::GuestAgent { .. } | Action::InternalLoopback | Action::InternalPortProxy { .. } => {
+            unreachable!()
+        }
         Action::InternalMonitor { name, execution } => return store.monitor(&name, &execution),
         Action::InternalNetworkHolder { join_userns } => {
             return networks::holder::serve(&store.root, join_userns).map(|()| 0);
@@ -882,7 +884,10 @@ fn run(action: Action) -> Result<i32> {
 fn main() {
     // With BOCKER_HOST set, this process is a client of a Bocker guest.
     if let Some(host) = std::env::var_os("BOCKER_HOST") {
-        let args: Option<Vec<String>> = std::env::args_os().skip(1).map(|a| a.into_string().ok()).collect();
+        let args: Option<Vec<String>> = std::env::args_os()
+            .skip(1)
+            .map(|a| a.into_string().ok())
+            .collect();
         match args {
             Some(args) if args.first().map(String::as_str) != Some("guest-agent") => {
                 std::process::exit(bridge::client::run(&host.to_string_lossy(), args))

@@ -31,16 +31,24 @@ impl Listener {
     fn bind(address: &str) -> Result<Self> {
         if let Some(path) = address.strip_prefix("unix:") {
             let path = Path::new(path);
-            if std::fs::symlink_metadata(path).is_ok_and(|m| std::os::unix::fs::FileTypeExt::is_socket(&m.file_type())) {
-                std::fs::remove_file(path).with_context(|| format!("remove the old socket {}", path.display()))?;
+            if std::fs::symlink_metadata(path)
+                .is_ok_and(|m| std::os::unix::fs::FileTypeExt::is_socket(&m.file_type()))
+            {
+                std::fs::remove_file(path)
+                    .with_context(|| format!("remove the old socket {}", path.display()))?;
             }
-            let listener = UnixListener::bind(path).with_context(|| format!("listen on {}", path.display()))?;
+            let listener = UnixListener::bind(path)
+                .with_context(|| format!("listen on {}", path.display()))?;
             std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
             return Ok(Listener::Unix(listener));
         }
         if let Some(port) = address.strip_prefix("vsock:") {
-            let port: u32 = port.parse().with_context(|| format!("invalid vsock port {port:?}"))?;
-            return vsock_listen(port).map(Listener::Vsock).with_context(|| format!("listen on vsock port {port}"));
+            let port: u32 = port
+                .parse()
+                .with_context(|| format!("invalid vsock port {port:?}"))?;
+            return vsock_listen(port)
+                .map(Listener::Vsock)
+                .with_context(|| format!("listen on vsock port {port}"));
         }
         bail!("--listen takes unix:PATH or vsock:PORT, not {address:?}")
     }
@@ -50,7 +58,12 @@ impl Listener {
             Listener::Unix(listener) => listener.accept().map(|(stream, _)| stream),
             Listener::Vsock(socket) => {
                 let fd = unsafe {
-                    libc::accept4(socket.as_raw_fd(), std::ptr::null_mut(), std::ptr::null_mut(), libc::SOCK_CLOEXEC)
+                    libc::accept4(
+                        socket.as_raw_fd(),
+                        std::ptr::null_mut(),
+                        std::ptr::null_mut(),
+                        libc::SOCK_CLOEXEC,
+                    )
                 };
                 if fd < 0 {
                     return Err(io::Error::last_os_error());
@@ -93,7 +106,9 @@ pub fn serve(listen: &str, exec: Option<PathBuf>) -> Result<i32> {
         Some(program) => program,
         None => std::env::current_exe().context("find the bocker executable")?,
     };
-    let empty = tempfile::Builder::new().prefix("bocker-unshared-").tempdir()?;
+    let empty = tempfile::Builder::new()
+        .prefix("bocker-unshared-")
+        .tempdir()?;
     std::fs::set_permissions(empty.path(), std::fs::Permissions::from_mode(0o555))?;
     let agent = Arc::new(Agent { program, empty });
     loop {
@@ -108,7 +123,9 @@ pub fn serve(listen: &str, exec: Option<PathBuf>) -> Result<i32> {
 }
 
 fn exit_code(status: ExitStatus) -> i32 {
-    status.code().unwrap_or_else(|| 128 + status.signal().unwrap_or(0))
+    status
+        .code()
+        .unwrap_or_else(|| 128 + status.signal().unwrap_or(0))
 }
 
 fn signal_group(leader: i32, number: i32, finished: &AtomicBool) {
@@ -121,14 +138,21 @@ fn set_cloexec(fd: i32) {
     unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) };
 }
 
-fn pump(mut source: impl Read + Send + 'static, writer: Arc<Mutex<UnixStream>>, frame: fn(Vec<u8>) -> Frame) -> thread::JoinHandle<()> {
+fn pump(
+    mut source: impl Read + Send + 'static,
+    writer: Arc<Mutex<UnixStream>>,
+    frame: fn(Vec<u8>) -> Frame,
+) -> thread::JoinHandle<()> {
     thread::spawn(move || {
         let mut buffer = vec![0; 32 * 1024];
         loop {
             match source.read(&mut buffer) {
                 Ok(0) | Err(_) => return,
                 Ok(n) => {
-                    if frame(buffer[..n].to_vec()).write_to(&mut *writer.lock().unwrap()).is_err() {
+                    if frame(buffer[..n].to_vec())
+                        .write_to(&mut *writer.lock().unwrap())
+                        .is_err()
+                    {
                         return;
                     }
                 }
@@ -174,7 +198,11 @@ impl Agent {
     fn command(&self, hello: &Hello) -> Result<Command> {
         let mut command = Command::new(&self.program);
         command.args(&hello.argv);
-        let env: BTreeMap<_, _> = hello.env.iter().filter(|(name, _)| forwarded(name)).collect();
+        let env: BTreeMap<_, _> = hello
+            .env
+            .iter()
+            .filter(|(name, _)| forwarded(name))
+            .collect();
         command.envs(env);
         match &hello.cwd {
             Some(dir) if Path::new(dir).is_dir() => command.current_dir(dir),
@@ -189,14 +217,30 @@ impl Agent {
         command: &mut Command,
         writer: &Arc<Mutex<UnixStream>>,
     ) -> Result<(Child, Input, Vec<thread::JoinHandle<()>>)> {
-        command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0);
-        let mut child = command.spawn().with_context(|| format!("run {}", self.program.display()))?;
+        command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .process_group(0);
+        let mut child = command
+            .spawn()
+            .with_context(|| format!("run {}", self.program.display()))?;
         let pumps = vec![
             pump(child.stdout.take().unwrap(), writer.clone(), Frame::Stdout),
             pump(child.stderr.take().unwrap(), writer.clone(), Frame::Stderr),
         ];
-        let stdin = child.stdin.take().map(|stdin| Box::new(stdin) as Box<dyn Write + Send>);
-        Ok((child, Input { stdin, terminal: None }, pumps))
+        let stdin = child
+            .stdin
+            .take()
+            .map(|stdin| Box::new(stdin) as Box<dyn Write + Send>);
+        Ok((
+            child,
+            Input {
+                stdin,
+                terminal: None,
+            },
+            pumps,
+        ))
     }
 
     fn spawn_with_terminal(
@@ -206,8 +250,22 @@ impl Agent {
         writer: &Arc<Mutex<UnixStream>>,
     ) -> Result<(Child, Input, Vec<thread::JoinHandle<()>>)> {
         let (mut master, mut slave) = (0, 0);
-        let window = libc::winsize { ws_row: size.rows, ws_col: size.cols, ws_xpixel: 0, ws_ypixel: 0 };
-        if unsafe { libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null(), &window) } != 0 {
+        let window = libc::winsize {
+            ws_row: size.rows,
+            ws_col: size.cols,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        };
+        if unsafe {
+            libc::openpty(
+                &mut master,
+                &mut slave,
+                std::ptr::null_mut(),
+                std::ptr::null(),
+                &window,
+            )
+        } != 0
+        {
             return Err(io::Error::last_os_error()).context("open a terminal");
         }
         set_cloexec(master);
@@ -228,12 +286,21 @@ impl Agent {
                 Ok(())
             });
         }
-        let child = command.spawn().with_context(|| format!("run {}", self.program.display()))?;
+        let child = command
+            .spawn()
+            .with_context(|| format!("run {}", self.program.display()))?;
         drop(command);
         let output = File::from(master.try_clone()?);
         let pumps = vec![pump(output, writer.clone(), Frame::Stdout)];
         let terminal = File::from(master);
-        Ok((child, Input { stdin: None, terminal: Some(terminal) }, pumps))
+        Ok((
+            child,
+            Input {
+                stdin: None,
+                terminal: Some(terminal),
+            },
+            pumps,
+        ))
     }
 }
 
@@ -257,7 +324,12 @@ fn relay_input(mut reader: impl Read, mut input: Input, leader: i32, finished: &
             Ok(Some(Frame::StdinEof)) => input.stdin = None,
             Ok(Some(Frame::Resize(size))) => {
                 if let Some(terminal) = &input.terminal {
-                    let window = libc::winsize { ws_row: size.rows, ws_col: size.cols, ws_xpixel: 0, ws_ypixel: 0 };
+                    let window = libc::winsize {
+                        ws_row: size.rows,
+                        ws_col: size.cols,
+                        ws_xpixel: 0,
+                        ws_ypixel: 0,
+                    };
                     unsafe { libc::ioctl(terminal.as_raw_fd(), libc::TIOCSWINSZ, &window) };
                 }
             }

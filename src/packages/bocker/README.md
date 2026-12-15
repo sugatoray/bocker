@@ -23,6 +23,8 @@ bocker run --rm my-image:tag
 
 Containers need the Linux kernel. Docker Desktop runs them in a hidden Linux virtual machine, and Bocker is getting the same: a managed Linux VM that starts by itself, so `bocker` works on macOS and Windows after the same npm install. The plan is in [the design note](https://github.com/sugatoray/devx/blob/codex/add_bocker/src/experiments/expt_create_bocker/docs/design/desktop-platforms.md). Until it lands, `bocker` on macOS or Windows explains this and exits with status 125. Meanwhile, install Bocker inside a Linux VM (Lima, UTM or OrbStack on macOS) or a WSL2 distribution on Windows.
 
+The parts that run on Linux are ready: the guest image the VM will boot, and the bridge that runs commands in it. `bocker guest-agent --listen unix:/path/agent.sock` (or `vsock:PORT`) serves commands, and `BOCKER_HOST=unix:///path/agent.sock bocker ps` sends one. The client passes its input, output, terminal, signals and exit status, and forwards its environment except machine-specific variables such as `PATH` and `HOME`. `BOCKER_SHARES="/Users/me=/Users/me"` lists the folders the guest can see (`HOST=GUEST`, separated by `;`). The client then translates its working directory and absolute paths in `-v`, `-f`, `--env-file`, `-o`, `-i`, build contexts and `cp`, and refuses a path outside every share.
+
 Export local images with `bocker save -o image.tar my-image:tag`. Omit `-o` to stream the archive to stdout. Images already in a store created by an earlier Bocker version can be exported from their saved metadata. Their config may be reserialized, which can change the image ID on reimport.
 
 ## Exchange OCI archives
@@ -372,6 +374,9 @@ cargo test --locked
 node --test ../../../tests/packages/bocker/platform_packages.cjs
 scripts/build-linux.sh x64
 scripts/build-linux.sh arm64
+scripts/build-guest.sh x64
+scripts/build-guest.sh arm64
+BOCKER_GUEST_BUILD="x64 arm64" python3 ../../../tests/packages/bocker/guest_image.py
 sh ../../../tests/packages/bocker/runtime.sh "$PWD/native/linux-x64/bocker" /path/to/alpine-save.tar
 sh ../../../tests/packages/bocker/workflows.sh "$PWD/native/linux-x64/bocker" /path/to/alpine-save.tar
 node scripts/stage-platform-package.cjs linux-x64
@@ -382,6 +387,8 @@ npm pack
 ```
 
 `stage-platform-package.cjs` writes `npm/<platform>/` from `native/<platform>/`, with the binaries and their licence notices. It checks the binary's version when the platform matches the host. Run the runtime and workflow tests with the arm64 binaries on an arm64 host.
+
+`build-guest.sh` writes the guest image for macOS and Windows VMs to `dist/guest/linux-<arch>/` from Alpine packages pinned in `guest/alpine-<arch>.lock`, and needs `dl-cdn.alpinelinux.org`. `scripts/boot-guest-qemu.sh x64 dist/guest/linux-x64 data.img bocker.selftest=1` boots it under QEMU with an empty raw disk file and runs its self-test.
 
 Export an `alpine:3.22` image with `docker save` to create the runtime test fixture. The runtime test prepares a root filesystem tar from the fixture, imports it, and runs a command from the imported image. Bocker's PATH excludes Docker, Podman, and other external tools throughout the acceptance workflow.
 

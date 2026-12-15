@@ -64,10 +64,16 @@ fn invalid(message: impl Into<String>) -> io::Error {
 impl Frame {
     pub fn encode(&self) -> Vec<u8> {
         let (kind, payload) = match self {
-            Frame::Hello(hello) => (HELLO, serde_json::to_vec(hello).expect("a hello serializes")),
+            Frame::Hello(hello) => (
+                HELLO,
+                serde_json::to_vec(hello).expect("a hello serializes"),
+            ),
             Frame::Stdin(data) => (STDIN, data.clone()),
             Frame::StdinEof => (STDIN_EOF, Vec::new()),
-            Frame::Resize(size) => (RESIZE, [size.rows.to_be_bytes(), size.cols.to_be_bytes()].concat()),
+            Frame::Resize(size) => (
+                RESIZE,
+                [size.rows.to_be_bytes(), size.cols.to_be_bytes()].concat(),
+            ),
             Frame::Signal(number) => (SIGNAL, vec![*number]),
             Frame::Stdout(data) => (STDOUT, data.clone()),
             Frame::Stderr(data) => (STDERR, data.clone()),
@@ -100,7 +106,9 @@ impl Frame {
         }
         let length = u32::from_be_bytes(header[1..].try_into().unwrap()) as usize;
         if length > MAX_FRAME {
-            return Err(invalid(format!("a {length}-byte frame is larger than {MAX_FRAME} bytes")));
+            return Err(invalid(format!(
+                "a {length}-byte frame is larger than {MAX_FRAME} bytes"
+            )));
         }
         let mut payload = vec![0; length];
         reader.read_exact(&mut payload)?;
@@ -108,11 +116,17 @@ impl Frame {
             if payload.len() == size {
                 Ok(())
             } else {
-                Err(invalid(format!("frame {} has {} bytes, not {size}", header[0], payload.len())))
+                Err(invalid(format!(
+                    "frame {} has {} bytes, not {size}",
+                    header[0],
+                    payload.len()
+                )))
             }
         };
         let frame = match header[0] {
-            HELLO => Frame::Hello(serde_json::from_slice(&payload).map_err(|e| invalid(format!("hello: {e}")))?),
+            HELLO => Frame::Hello(
+                serde_json::from_slice(&payload).map_err(|e| invalid(format!("hello: {e}")))?,
+            ),
             STDIN => Frame::Stdin(payload),
             STDIN_EOF => {
                 fixed(0)?;
@@ -165,7 +179,10 @@ mod tests {
         }));
         round_trip(Frame::Stdin(b"input".to_vec()));
         round_trip(Frame::StdinEof);
-        round_trip(Frame::Resize(Size { rows: 50, cols: 200 }));
+        round_trip(Frame::Resize(Size {
+            rows: 50,
+            cols: 200,
+        }));
         round_trip(Frame::Signal(2));
         round_trip(Frame::Stdout(vec![0, 255, 10]));
         round_trip(Frame::Stderr(Vec::new()));
@@ -177,24 +194,53 @@ mod tests {
     #[test]
     fn layout_is_kind_length_payload() {
         assert_eq!(Frame::Exit(3).encode(), [18, 0, 0, 0, 4, 0, 0, 0, 3]);
-        assert_eq!(Frame::Resize(Size { rows: 1, cols: 258 }).encode(), [4, 0, 0, 0, 4, 0, 1, 1, 2]);
+        assert_eq!(
+            Frame::Resize(Size { rows: 1, cols: 258 }).encode(),
+            [4, 0, 0, 0, 4, 0, 1, 1, 2]
+        );
     }
 
     #[test]
     fn end_of_stream_between_frames_is_not_an_error() {
         assert_eq!(Frame::read_from(&[][..]).unwrap(), None);
         let truncated = &Frame::Stdout(b"abc".to_vec()).encode()[..6];
-        assert_eq!(Frame::read_from(truncated).unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
-        assert_eq!(Frame::read_from(&[16, 0][..]).unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
+        assert_eq!(
+            Frame::read_from(truncated).unwrap_err().kind(),
+            io::ErrorKind::UnexpectedEof
+        );
+        assert_eq!(
+            Frame::read_from(&[16, 0][..]).unwrap_err().kind(),
+            io::ErrorKind::UnexpectedEof
+        );
     }
 
     #[test]
     fn refuses_bad_frames() {
         let oversized = [16, 0x7f, 0xff, 0xff, 0xff];
-        assert!(Frame::read_from(&oversized[..]).unwrap_err().to_string().contains("larger than"));
-        assert!(Frame::read_from(&[99, 0, 0, 0, 0][..]).unwrap_err().to_string().contains("unknown frame kind 99"));
-        assert!(Frame::read_from(&[5, 0, 0, 0, 1, 9][..]).unwrap_err().to_string().contains("signal 9"));
+        assert!(
+            Frame::read_from(&oversized[..])
+                .unwrap_err()
+                .to_string()
+                .contains("larger than")
+        );
+        assert!(
+            Frame::read_from(&[99, 0, 0, 0, 0][..])
+                .unwrap_err()
+                .to_string()
+                .contains("unknown frame kind 99")
+        );
+        assert!(
+            Frame::read_from(&[5, 0, 0, 0, 1, 9][..])
+                .unwrap_err()
+                .to_string()
+                .contains("signal 9")
+        );
         assert!(Frame::read_from(&[18, 0, 0, 0, 1, 0][..]).is_err());
-        assert!(Frame::read_from(&[1, 0, 0, 0, 2, b'{', b'x'][..]).unwrap_err().to_string().starts_with("hello:"));
+        assert!(
+            Frame::read_from(&[1, 0, 0, 0, 2, b'{', b'x'][..])
+                .unwrap_err()
+                .to_string()
+                .starts_with("hello:")
+        );
     }
 }

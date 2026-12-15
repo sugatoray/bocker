@@ -23,9 +23,14 @@ pub enum Address {
 
 impl Address {
     pub fn parse(value: &str) -> Result<Self, String> {
-        let invalid = || format!("BOCKER_HOST must be unix:///PATH or vsock://CID:PORT, not {value:?}");
+        let invalid =
+            || format!("BOCKER_HOST must be unix:///PATH or vsock://CID:PORT, not {value:?}");
         if let Some(path) = value.strip_prefix("unix://") {
-            return if path.starts_with('/') { Ok(Address::Unix(path.to_owned())) } else { Err(invalid()) };
+            return if path.starts_with('/') {
+                Ok(Address::Unix(path.to_owned()))
+            } else {
+                Err(invalid())
+            };
         }
         if let Some(rest) = value.strip_prefix("vsock://") {
             let (cid, port) = rest.split_once(':').ok_or_else(invalid)?;
@@ -73,7 +78,10 @@ fn vsock_connect(cid: u32, port: u32) -> io::Result<UnixStream> {
 
 #[cfg(not(target_os = "linux"))]
 fn vsock_connect(_cid: u32, _port: u32) -> io::Result<UnixStream> {
-    Err(io::Error::new(io::ErrorKind::Unsupported, "vsock addresses work only on Linux"))
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "vsock addresses work only on Linux",
+    ))
 }
 
 /// Client variables that describe the client's own system and would be
@@ -81,19 +89,24 @@ fn vsock_connect(_cid: u32, _port: u32) -> io::Result<UnixStream> {
 /// `--env-file` and Compose interpolation read the client's environment.
 pub fn forwarded(name: &str) -> bool {
     const LOCAL: [&str; 14] = [
-        "PATH", "HOME", "PWD", "OLDPWD", "SHELL", "USER", "LOGNAME", "TMPDIR", "TMP", "TEMP", "HOSTNAME", "SHLVL",
-        "MAIL", "_",
+        "PATH", "HOME", "PWD", "OLDPWD", "SHELL", "USER", "LOGNAME", "TMPDIR", "TMP", "TEMP",
+        "HOSTNAME", "SHLVL", "MAIL", "_",
     ];
     const PREFIXES: [&str; 5] = ["LD_", "DYLD_", "XDG_", "SSH_", "BOCKER_"];
     let upper = name.to_ascii_uppercase();
-    !name.is_empty() && !LOCAL.contains(&upper.as_str()) && !PREFIXES.iter().any(|prefix| upper.starts_with(prefix))
+    !name.is_empty()
+        && !LOCAL.contains(&upper.as_str())
+        && !PREFIXES.iter().any(|prefix| upper.starts_with(prefix))
 }
 
 fn terminal_size() -> Option<Size> {
     let mut size: libc::winsize = unsafe { std::mem::zeroed() };
     for fd in [libc::STDOUT_FILENO, libc::STDIN_FILENO] {
         if unsafe { libc::ioctl(fd, libc::TIOCGWINSZ, &mut size) } == 0 && size.ws_row > 0 {
-            return Some(Size { rows: size.ws_row, cols: size.ws_col });
+            return Some(Size {
+                rows: size.ws_row,
+                cols: size.ws_col,
+            });
         }
     }
     None
@@ -114,7 +127,8 @@ impl RawTerminal {
         }
         let mut raw = original;
         unsafe { libc::cfmakeraw(&mut raw) };
-        (unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &raw) } == 0).then_some(Self(original))
+        (unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &raw) } == 0)
+            .then_some(Self(original))
     }
 
     fn restore(&self) {
@@ -131,7 +145,9 @@ fn hello(args: Vec<String>, tty: Option<Size>) -> Result<Hello, String> {
         Ok(spec) => Some(Shares::parse(&spec, paths::Style::native())?),
         Err(_) => None,
     };
-    let cwd = std::env::current_dir().ok().map(|dir| dir.to_string_lossy().into_owned());
+    let cwd = std::env::current_dir()
+        .ok()
+        .map(|dir| dir.to_string_lossy().into_owned());
     let (argv, cwd) = match &shares {
         Some(shares) => (
             paths::rewrite(&crate::Cli::command(), &args, shares)?,
@@ -139,8 +155,16 @@ fn hello(args: Vec<String>, tty: Option<Size>) -> Result<Hello, String> {
         ),
         None => (args, cwd),
     };
-    let env: BTreeMap<_, _> = std::env::vars().filter(|(name, _)| forwarded(name)).collect();
-    Ok(Hello { version: protocol::VERSION, argv, cwd, env, tty })
+    let env: BTreeMap<_, _> = std::env::vars()
+        .filter(|(name, _)| forwarded(name))
+        .collect();
+    Ok(Hello {
+        version: protocol::VERSION,
+        argv,
+        cwd,
+        env,
+        tty,
+    })
 }
 
 /// Runs `args` through the agent at `host` and returns the exit status.
@@ -165,7 +189,11 @@ pub fn run(host: &str, args: Vec<String>) -> i32 {
     };
     let writer = Arc::new(Mutex::new(match stream.try_clone() {
         Ok(stream) => stream,
-        Err(error) => return fail(format!("can't use the connection to the Bocker VM: {error}")),
+        Err(error) => {
+            return fail(format!(
+                "can't use the connection to the Bocker VM: {error}"
+            ));
+        }
     }));
     if let Err(error) = send(&writer, &Frame::Hello(hello)) {
         return fail(format!("can't talk to the Bocker VM at {host}: {error}"));
@@ -175,31 +203,43 @@ pub fn run(host: &str, args: Vec<String>) -> i32 {
     let mut signals: libc::sigset_t = unsafe { std::mem::zeroed() };
     unsafe {
         libc::sigemptyset(&mut signals);
-        for number in [libc::SIGHUP, libc::SIGINT, libc::SIGQUIT, libc::SIGTERM, libc::SIGWINCH] {
+        for number in [
+            libc::SIGHUP,
+            libc::SIGINT,
+            libc::SIGQUIT,
+            libc::SIGTERM,
+            libc::SIGWINCH,
+        ] {
             libc::sigaddset(&mut signals, number);
         }
         libc::pthread_sigmask(libc::SIG_BLOCK, &signals, std::ptr::null_mut());
     }
     let signal_writer = writer.clone();
-    thread::spawn(move || loop {
-        let mut number = 0;
-        if unsafe { libc::sigwait(&signals, &mut number) } != 0 {
-            return;
-        }
-        let frame = if number == libc::SIGWINCH {
-            match terminal_size() {
-                Some(size) => Frame::Resize(size),
-                None => continue,
+    thread::spawn(move || {
+        loop {
+            let mut number = 0;
+            if unsafe { libc::sigwait(&signals, &mut number) } != 0 {
+                return;
             }
-        } else {
-            Frame::Signal(number as u8)
-        };
-        if send(&signal_writer, &frame).is_err() {
-            return;
+            let frame = if number == libc::SIGWINCH {
+                match terminal_size() {
+                    Some(size) => Frame::Resize(size),
+                    None => continue,
+                }
+            } else {
+                Frame::Signal(number as u8)
+            };
+            if send(&signal_writer, &frame).is_err() {
+                return;
+            }
         }
     });
 
-    let raw = if tty.is_some() { RawTerminal::enter() } else { None };
+    let raw = if tty.is_some() {
+        RawTerminal::enter()
+    } else {
+        None
+    };
     // A background client leaves the terminal alone, as the shell expects.
     if tty.is_some() || !io::stdin().is_terminal() || in_foreground() {
         let input_writer = writer.clone();
@@ -264,19 +304,51 @@ mod tests {
 
     #[test]
     fn parses_addresses() {
-        assert_eq!(Address::parse("unix:///run/bocker.sock"), Ok(Address::Unix("/run/bocker.sock".into())));
-        assert_eq!(Address::parse("vsock://3:1024"), Ok(Address::Vsock { cid: 3, port: 1024 }));
-        for bad in ["unix://relative", "vsock://3", "vsock://x:1", "tcp://h:1", ""] {
+        assert_eq!(
+            Address::parse("unix:///run/bocker.sock"),
+            Ok(Address::Unix("/run/bocker.sock".into()))
+        );
+        assert_eq!(
+            Address::parse("vsock://3:1024"),
+            Ok(Address::Vsock { cid: 3, port: 1024 })
+        );
+        for bad in [
+            "unix://relative",
+            "vsock://3",
+            "vsock://x:1",
+            "tcp://h:1",
+            "",
+        ] {
             assert!(Address::parse(bad).is_err(), "{bad}");
         }
     }
 
     #[test]
     fn keeps_client_specific_variables_out_of_the_guest() {
-        for local in ["PATH", "Path", "HOME", "PWD", "SHELL", "TMPDIR", "LD_PRELOAD", "DYLD_LIBRARY_PATH", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK", "BOCKER_HOST", "BOCKER_HOME", ""] {
+        for local in [
+            "PATH",
+            "Path",
+            "HOME",
+            "PWD",
+            "SHELL",
+            "TMPDIR",
+            "LD_PRELOAD",
+            "DYLD_LIBRARY_PATH",
+            "XDG_RUNTIME_DIR",
+            "SSH_AUTH_SOCK",
+            "BOCKER_HOST",
+            "BOCKER_HOME",
+            "",
+        ] {
             assert!(!forwarded(local), "{local}");
         }
-        for kept in ["TERM", "LANG", "GREETING", "COMPOSE_PROJECT_NAME", "HTTP_PROXY"] {
+        for kept in [
+            "TERM",
+            "LANG",
+            "GREETING",
+            "COMPOSE_PROJECT_NAME",
+            "HTTP_PROXY",
+        ] {
             assert!(forwarded(kept), "{kept}");
         }
     }

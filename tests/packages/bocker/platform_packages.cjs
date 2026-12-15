@@ -172,6 +172,7 @@ test('staging writes a platform package that npm can pack', (t) => {
   assert.deepEqual(files, ['README.md', 'THIRD_PARTY.md', 'bocker', ...notices, 'package.json', 'youki', 'youki-LICENSE'].sort());
   const third = fs.readFileSync(path.join(out, 'THIRD_PARTY.md'), 'utf8');
   assert.ok(!third.includes('](scripts/'), 'the patch is not in the platform package');
+  assert.ok(!third.includes('](guest/'), 'the guest package locks are not in the platform package');
   assert.match(third, /\]\(https:\/\/github\.com\/sugatoray\/devx\/blob\/[^)]*\/src\/packages\/bocker\/scripts\/youki-rootless\.patch\)/);
   assert.match(third, /\]\(licenses\/gtmpl-MIT\)/);
 });

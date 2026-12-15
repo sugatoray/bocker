@@ -150,17 +150,16 @@ footer a{color:var(--blue)}
 </section>
 <aside>
 <section class="panel box next" id="next"><div class="kicker">Up next</div>
-<h3>Bocker on macOS and Windows</h3><p>One <code>npm install</code> now picks the native package for Linux x86-64 or arm64. Next, a managed Linux VM, as Docker Desktop has: a guest image, then the command bridge, then Virtualization.framework on macOS and WSL2 on Windows. Networking is built through outbound TCP and UDP, pending a check on a Linux machine.</p>
+<h3>Bocker on macOS and Windows</h3><p>The guest image and the command bridge into it are built and tested under QEMU on x86-64 and arm64. Next, starting that VM by itself: Virtualization.framework on macOS, checked on a real Mac, then WSL2 on Windows. Networking is built through outbound TCP and UDP, pending a check on a Linux machine.</p>
 <button class="link" id="see">View platform work →</button></section>
 <section class="panel box"><div class="row"><h3 id="areaHeading">Checklist by area</h3><button class="link" id="allAreas">All areas</button></div><div id="areas"></div></section>
-<section class="panel box"><h3>Runtime support</h3><p class="muted" style="margin:8px 0">Linux x86-64 and arm64 · Node.js 22+<br>macOS and Windows: managed VM planned<br>Rootless OCI runtime included</p><code>@sugatoray-ai/bocker</code></section>
+<section class="panel box"><h3>Runtime support</h3><p class="muted" style="margin:8px 0">Linux x86-64 and arm64 · Node.js 22+<br>macOS and Windows: guest image and bridge built, VM next<br>Rootless OCI runtime included</p><code>@sugatoray-ai/bocker</code></section>
 </aside>
 </div>
 <section class="panel" style="margin-top:20px"><details><summary style="display:flex;justify-content:space-between"><strong>Known limitations</strong><span class="muted">View details ⌄</span></summary><div class="inventory" id="limits"></div></details></section>
 <footer class="row"><span>Offline snapshot · Checklist items vary in scope. The percentage measures completed tasks only.</span><a href="https://github.com/sugatoray/devx/blob/codex/add_bocker/src/experiments/expt_create_bocker/docs/docker-cli-parity.md">Docker CLI comparison ↗</a></footer>
 </main>
-<script type="application/json" id="snapshot">
-{
+<script type="application/json" id="snapshot">{
   "date": "2026-12-15",
   "items": [
     {
@@ -521,7 +520,7 @@ footer a{color:var(--blue)}
       "area": "Engine & platforms",
       "title": "Linux ARM64, macOS and Windows",
       "done": false,
-      "detail": "Add Linux architecture builds, managed Linux guests on macOS and Windows, and platform-specific release verification, so one `npm install` works on Linux, macOS and Windows as Docker Desktop does. Design: [`docs/design/desktop-platforms.md`](../design/desktop-platforms.md), in five phases. Phase 1 is done: per-platform npm packages (`@sugatoray-ai/bocker-linux-x64`, `-linux-arm64`), the launcher's lookup and its macOS/Windows message, `scripts/build-linux.sh x64|arm64` and staging. Next: phase 2, the guest image (kernel and root filesystem with Bocker, youki, `nft` and `uidmap`, published with checksums); then phase 3, the command bridge; phase 4, macOS through Virtualization.framework (needs the user's Mac for end-to-end checks); phase 5, Windows through WSL2. Track native Windows container support separately."
+      "detail": "Add Linux architecture builds, managed Linux guests on macOS and Windows, and platform-specific release verification, so one `npm install` works on Linux, macOS and Windows as Docker Desktop does. Design: [`docs/design/desktop-platforms.md`](../design/desktop-platforms.md), in five phases. Phases 1–3 are done: per-platform npm packages (`@sugatoray-ai/bocker-linux-x64`, `-linux-arm64`) with the launcher's lookup and macOS/Windows message, and `scripts/build-linux.sh x64|arm64` and staging (phase 1); the reproducible guest image from `scripts/build-guest.sh x64|arm64`, booted and self-tested under QEMU on both architectures (phase 2); and the command bridge, `bocker guest-agent` with the `BOCKER_HOST` client and `BOCKER_SHARES` path rewriting (phase 3). Next: publish the guest image as release assets, with the GPL sources; phase 4, macOS through Virtualization.framework (`bocker machine`, downloading and verifying the image, virtiofs, the vsock port forwarder and signing), which needs the user's Mac for end-to-end checks; phase 5, Windows through WSL2. Track native Windows container support separately."
     },
     {
       "area": "Engine & platforms",
@@ -534,6 +533,8 @@ footer a{color:var(--blue)}
     "Runtime and distribution": [
       "Rootless Linux container execution through the bundled Rust OCI runtime, on Linux x86-64 and arm64. `@sugatoray-ai/bocker` requires Node.js 22 or newer, installs on any system and provides the `bocker` command. npm adds the native binaries for the machine from `@sugatoray-ai/bocker-linux-x64` or `@sugatoray-ai/bocker-linux-arm64`. Installation needs no separate engine, daemon, compiler, or runtime download.",
       "On macOS and Windows, `bocker` explains that Linux containers need its managed Linux VM, which is not available yet, and exits with status 125. A missing Linux platform package (for example after `--omit=optional`) gets a message naming it. The managed VM is planned in `docs/design/desktop-platforms.md`.",
+      "`BOCKER_HOST=unix:///PATH` or `vsock://CID:PORT` makes `bocker` a client of `bocker guest-agent`, which runs each command line in a Linux guest with the client's input, output, terminal, resizes, signals (HUP, INT, QUIT, TERM) and exit status. `BOCKER_SHARES=HOST=GUEST;...` maps shared folders: the working directory and absolute host paths in bind mounts, file options, build contexts, import archives and `cp` are rewritten, and unshared paths are refused. The client's environment is forwarded except variables that describe the client machine. This is the bridge the macOS and Windows clients will use.",
+      "`scripts/build-guest.sh x64|arm64` builds the reproducible guest image those clients will boot: Alpine's kernel and pinned packages with Bocker, youki, `nft` and `uidmap`, as a kernel, an initramfs and a WSL root filesystem, with `manifest.json` and `SHA256SUMS`. The guest keeps its data on a virtio disk, mounts virtiofs shares, delegates cgroups so limits work, and serves the bridge on vsock port 1024.",
       "An on-disk image and container store. Set `BOCKER_HOME` to use another directory. Bocker also recognizes the earlier `CRATEPORT_HOME` setting and can reuse the previous default store."
     ],
     "Images and registries": [
@@ -615,7 +616,7 @@ footer a{color:var(--blue)}
     ]
   },
   "limits": [
-    "Native binaries exist for Linux x86-64 and arm64 only. macOS and Windows lack the managed Linux VM, so `bocker` there only explains the plan. The arm64 binaries were cross-built but not run on arm64 hardware.",
+    "Native binaries exist for Linux x86-64 and arm64 only. The guest image and the command bridge are built, but nothing starts the VM on macOS or Windows yet, so `bocker` there only explains the plan. arm64 containers have run only in the emulated arm64 guest under QEMU, not on arm64 hardware. Guest images aren't published.",
     "Non-root container users rely on subordinate ID ranges, `newuidmap` and `newgidmap`, which were not verified with the bundled runtime. Root filesystem files stay owned by the invoking user, so other container users see them as root-owned.",
     "Bocker reads Docker credential helpers and plaintext config entries, but `login` and `logout` change only its own store. Docker identity tokens are unsupported.",
     "`pull --platform` selects one platform per tag. `create` and `run --platform` work only for platforms the host runs, and search results from a registry catalog have no descriptions or stars.",
@@ -634,8 +635,7 @@ footer a{color:var(--blue)}
     "`ps` and `inspect` have no `--format` or filters, and `inspect` covers containers only, in Bocker's own layout. `ps` shows a container waiting to restart as `Exited` and lists only published ports.",
     "Port publishing forwards TCP and UDP. SCTP is rejected."
   ]
-}
-</script>
+}</script>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
