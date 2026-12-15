@@ -59,6 +59,9 @@ Specific bugs that have bitten this project before — avoid repeating them.
 - The runtime reports a container "stopped" before its monitor writes the exit code. Anything that must come after the exit (Docker's `stop` event after `die`) has to wait for the exit code, not the runtime state; bound the wait, and skip it in cleanup paths where the same thread writes the exit code later.
 - `dockerd` replays its event history whenever `since` **or** `until` is given; `until` alone is not "from now". Tests that watch events need a `since`, or they see the setup's events too.
 - Record events where the change is made, in the store, not by watching from the service: the CLI, monitors and the network holder change the store too, and a watcher misses changes undone between polls. One `O_APPEND` write per line keeps concurrent writers' lines whole. Rotation can't take the store lock (callers may hold it, and `flock` blocks the same process), so it uses its own lock file.
+- A server that answers before reading the whole request body, then closes, makes the kernel reset the connection, and the client sees a broken pipe or a reset instead of the answer. Drain the rest of the body before closing, within its framing (`Content-Length` or chunks), never "to end of file": the client keeps its side open for the answer, so reading to EOF hangs. Bocker's `http::Body` drains itself on drop.
+- The Docker CLI builds through the buildx plugin (BuildKit) whenever buildx is installed. To reach the classic `POST /build`, set `DOCKER_BUILDKIT=0`.
+- The Engine API tests' stand-in runtime must join the network holder's user and network namespaces itself when the spec names them, or the holder refuses the container ("not in the network namespace"); a shell can't call `setns`, so it re-runs itself under Python's `os.setns`.
 
 ## Ditches — bad patterns or decisions to avoid
 Bad patterns or decisions to never take, and why they were rejected.

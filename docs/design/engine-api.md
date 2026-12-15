@@ -1,6 +1,6 @@
 # Docker Engine API server
 
-Status: accepted. Slices E1 to E4 are done; E5 is next.
+Status: accepted. Slices E1 to E5 are done; E6 is next.
 
 ## Goal
 
@@ -64,7 +64,15 @@ Contexts, plugins and Swarm endpoints stay outside these slices. Plugins and Swa
   - `GET /events` reads the store's event log (`src/events.rs`, designed in [`engine-api-events.md`](engine-api-events.md)): `since` or `until` replays history as Docker does, then new events follow until `until`.
   - Detach keys apply to any attached input, terminal or not, as in Docker.
   - Docker differences: only container and image events exist so far; exec instances vanish when the service stops and containers' `ExecIDs` stay null; identity tokens in `X-Registry-Auth` are ignored. Network and volume events and saved exec sessions are slices 2 and 3 of [`engine-api-events.md`](engine-api-events.md).
-  - Request bodies are read into memory, which is fine for JSON and small imports; builds in E5 need them streamed.
+- **Archives, builds and registries (E5).** Handlers live in `src/engine_api/images.rs` (save, load, build, and imports via `images/create`) and `src/engine_api/push.rs` (`/auth` and push); `commit` is in `write.rs`.
+  - Request bodies stream. `POST /build`, `/images/load` and `/images/create` get the body as a reader that decodes `Content-Length` or chunked framing as the handler reads it, so a large build context or image archive is never held in memory. Other requests read their body into memory up to 16 MiB; a larger one gets 413. Whatever a handler leaves unread (a refused build, a bad archive) is read and discarded, up to 256 MiB, before the connection closes, so the client gets the answer instead of a reset.
+  - `GET /images/get?names=...` and `/images/{name}/get` stream Docker's `docker save` archive, written by the same code as `bocker save`. A missing name gets 404 before any bytes. `POST /images/load` loads what `bocker load` loads and answers with Docker's `Loaded image:` (or `Loaded image ID:`) JSON lines; a bad archive gets 400.
+  - `POST /auth` checks a username and password against the registry as `bocker login` does and answers `Login Succeeded`, or 401 when the registry refuses them. Like `dockerd`, it saves nothing: the Docker CLI keeps the login in its own config and sends it with each push or pull in `X-Registry-Auth`.
+  - `POST /images/{name}/push` streams Docker's lines: `The push refers to repository`, then per layer `Preparing`, `Layer already exists` or `Pushing` with byte counts and `Pushed`, then `<tag>: digest: <digest> size: <n>` and an `aux` record with the tag, digest and size. A missing image gets 404 before any progress. Loopback registries are insecure, as for pulls.
+  - `POST /build` is Docker's classic builder endpoint. Bocker's builder runs the context's Dockerfile (or `dockerfile`, a path inside the context) and streams `Step N/M : ...` lines, then `Successfully built` and `Successfully tagged` for each `t`, with the image ID in an `aux` record. An error becomes an `errorDetail` line, as in Docker. The Docker CLI uses BuildKit through the buildx plugin by default, which Bocker doesn't serve: set `DOCKER_BUILDKIT=0` for `docker build`.
+  - `POST /commit` turns Docker's query (`container`, `repo`, `tag`, `author`, `comment`, `changes`, `pause`) into `bocker commit` arguments and answers 201 with the new image ID.
+  - Docker Compose v2 runs a project through the API: `up -d` with `depends_on`, `ps`, `logs` and `down`, with or without the project's default network.
+  - Docker differences: `build` needs a tag (`-t`), and refuses `buildargs`, `labels` and `target` with 400 because Bocker's builder doesn't take them yet; there is no BuildKit (`/session`, `/grpc`) and no build cache API. `push` without a tag pushes `latest` only, where Docker pushes every tag of the repository.
 
 ## Removing the E2 deviations
 
