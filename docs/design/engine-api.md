@@ -1,6 +1,6 @@
 # Docker Engine API server
 
-Status: accepted. Slice E1 is done; E2 is next.
+Status: accepted. Slices E1 and E2 are done; E3 is next.
 
 ## Goal
 
@@ -42,3 +42,9 @@ Contexts, plugins and Swarm endpoints stay outside these slices. Plugins and Swa
 - **Lifetime.** The server is a per-user process the user starts, not a system daemon. Containers keep running when it stops, because Bocker's per-container monitors own them, as they do for the CLI.
 - **Version.** Bocker reports its own version, and API version 1.47 whatever Docker version the client is.
 - **Driver.** `info` reports the storage driver as `bocker`, and `rootless` and `seccomp` in its security options.
+- **Objects (E2).** The documents follow Docker's shapes from the same store records the CLI reads, with these differences:
+  - There is no `bridge` network; `/networks` lists `host`, `none` and user-defined networks. Predefined networks have Docker's zero time as `Created`, because the CLI parses it.
+  - A container's whole command is `Config.Cmd` and `Entrypoint` is null, because Bocker stores the resolved command, not the split. `HostConfig.NetworkMode` is `none` by default.
+  - `RepoDigests` is empty and `Containers` in `/images/json` is -1, as Docker gives it without `shared-size`; `/system/df` counts containers per image.
+  - Each container has its own copy of its image, so `/system/df` reports the whole root filesystem as `SizeRw`.
+  - Filters: images take `dangling`, `label`, `reference`, `before` and `since`; containers `id`, `name`, `label` and `status`; networks `name`, `id`, `driver`, `label`, `type` and `scope`; volumes `name`, `driver`, `label` and `dangling`. Other keys get 400 `invalid filter '<key>'`. `name` matches a substring, not a regular expression.

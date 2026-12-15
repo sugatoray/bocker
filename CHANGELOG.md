@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `bocker system service` now serves the store read-only over the Engine API: `/images/json`, `/images/{name}/json` and `/history`, `/containers/json` (with `all` and the `id`, `name`, `label` and `status` filters), `/containers/{id}/json`, `/networks` and `/networks/{id}`, `/volumes` and `/volumes/{name}`, and `/system/df`. `docker images`, `ps`, `inspect`, `history`, `network ls` and `inspect`, `volume ls` and `inspect`, and `system df` work against it, with Docker's 404 messages for unknown names and 400 for unsupported filters. Differences, such as no `bridge` network, are in `meta/DOCKER_DEVIATION.md`.
+
 - `bocker system service [-H unix:///PATH]` starts serving the Docker Engine API on a private Unix socket (default `$XDG_RUNTIME_DIR/bocker/docker.sock`), so Docker clients can reach Bocker with `DOCKER_HOST`. This first slice answers `/_ping`, `/version` and `/info`, reporting API version 1.47 and accepting 1.24 and later, so `docker version` and `docker info` work. Other endpoints answer 404 until later slices (`docs/design/engine-api.md`).
 
 - `bocker guest-agent --listen unix:PATH|vsock:PORT` and `BOCKER_HOST=unix:///PATH|vsock://CID:PORT` make up the command bridge that macOS and Windows will use to run Bocker in its Linux VM. The client sends the whole command line, and the agent runs it with the client's input, output, terminal size, signals and exit status. `BOCKER_SHARES` maps shared folders, so the working directory and absolute host paths in bind mounts, file options, build contexts, import archives and `cp` are rewritten for the guest, and unshared paths are refused. The client's environment is forwarded except machine-specific variables.
