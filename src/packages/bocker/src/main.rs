@@ -1,4 +1,5 @@
 mod archive;
+mod bridge;
 mod builder;
 mod compose;
 mod container_files;
@@ -77,6 +78,16 @@ enum Action {
     Compose(compose::Compose),
     /// Show the published ports for a running container
     Port { name: String, port: Option<String> },
+    /// Serve commands from Bocker clients on macOS and Windows (runs in the Bocker VM)
+    #[command(hide = true)]
+    GuestAgent {
+        /// unix:PATH or vsock:PORT
+        #[arg(long)]
+        listen: String,
+        /// Run this program instead of bocker (for tests)
+        #[arg(long, hide = true)]
+        exec: Option<PathBuf>,
+    },
     #[command(hide = true)]
     InternalLoopback,
     #[command(hide = true)]
@@ -536,13 +547,14 @@ fn run_batch<T: std::fmt::Display>(
 
 fn run(action: Action) -> Result<i32> {
     match &action {
+        Action::GuestAgent { listen, exec } => return bridge::agent::serve(listen, exec.clone()),
         Action::InternalLoopback => return ports::loopback_up().map(|()| 0),
         Action::InternalPortProxy { bundle } => return ports::proxy(bundle).map(|()| 0),
         _ => {}
     }
     let store = Store::open()?;
     match action {
-        Action::InternalLoopback | Action::InternalPortProxy { .. } => unreachable!(),
+        Action::GuestAgent { .. } | Action::InternalLoopback | Action::InternalPortProxy { .. } => unreachable!(),
         Action::InternalMonitor { name, execution } => return store.monitor(&name, &execution),
         Action::InternalNetworkHolder { join_userns } => {
             return networks::holder::serve(&store.root, join_userns).map(|()| 0);
@@ -868,6 +880,20 @@ fn run(action: Action) -> Result<i32> {
 }
 
 fn main() {
+    // With BOCKER_HOST set, this process is a client of a Bocker guest.
+    if let Some(host) = std::env::var_os("BOCKER_HOST") {
+        let args: Option<Vec<String>> = std::env::args_os().skip(1).map(|a| a.into_string().ok()).collect();
+        match args {
+            Some(args) if args.first().map(String::as_str) != Some("guest-agent") => {
+                std::process::exit(bridge::client::run(&host.to_string_lossy(), args))
+            }
+            Some(_) => {}
+            None => {
+                eprintln!("bocker: arguments must be valid UTF-8 to reach the Bocker VM");
+                std::process::exit(125);
+            }
+        }
+    }
     let cli = Cli::parse();
     let result = (|| {
         ensure!(

@@ -11,3 +11,4 @@ tun
 veth
 bridge
 nf_tables
+vsock_loopback

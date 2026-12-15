@@ -1,0 +1,200 @@
+//! The bridge's wire format: frames of a one-byte kind, a big-endian u32
+//! length and a payload. The client opens with one `Hello` frame, then sends
+//! input, resizes and signals; the agent sends output and ends with `Exit` or
+//! `Error`. One connection carries one command.
+
+use std::collections::BTreeMap;
+use std::io::{self, Read, Write};
+
+use serde::{Deserialize, Serialize};
+
+pub const VERSION: u32 = 1;
+/// Larger frames are refused, so a corrupt length can't exhaust memory.
+pub const MAX_FRAME: usize = 1 << 20;
+
+/// POSIX signal numbers, which are the same on Linux, macOS and Windows
+/// clients. Other signals aren't forwarded.
+pub const SIGNALS: [u8; 4] = [1, 2, 3, 15];
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Size {
+    pub rows: u16,
+    pub cols: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Hello {
+    pub version: u32,
+    pub argv: Vec<String>,
+    /// The working directory as the guest sees it, or none when the client's
+    /// directory isn't shared.
+    pub cwd: Option<String>,
+    pub env: BTreeMap<String, String>,
+    /// The client's terminal size, when the command should get a terminal.
+    pub tty: Option<Size>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Frame {
+    Hello(Hello),
+    Stdin(Vec<u8>),
+    StdinEof,
+    Resize(Size),
+    Signal(u8),
+    Stdout(Vec<u8>),
+    Stderr(Vec<u8>),
+    Exit(i32),
+    Error(String),
+}
+
+const HELLO: u8 = 1;
+const STDIN: u8 = 2;
+const STDIN_EOF: u8 = 3;
+const RESIZE: u8 = 4;
+const SIGNAL: u8 = 5;
+const STDOUT: u8 = 16;
+const STDERR: u8 = 17;
+const EXIT: u8 = 18;
+const ERROR: u8 = 19;
+
+fn invalid(message: impl Into<String>) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message.into())
+}
+
+impl Frame {
+    pub fn encode(&self) -> Vec<u8> {
+        let (kind, payload) = match self {
+            Frame::Hello(hello) => (HELLO, serde_json::to_vec(hello).expect("a hello serializes")),
+            Frame::Stdin(data) => (STDIN, data.clone()),
+            Frame::StdinEof => (STDIN_EOF, Vec::new()),
+            Frame::Resize(size) => (RESIZE, [size.rows.to_be_bytes(), size.cols.to_be_bytes()].concat()),
+            Frame::Signal(number) => (SIGNAL, vec![*number]),
+            Frame::Stdout(data) => (STDOUT, data.clone()),
+            Frame::Stderr(data) => (STDERR, data.clone()),
+            Frame::Exit(code) => (EXIT, code.to_be_bytes().to_vec()),
+            Frame::Error(message) => (ERROR, message.as_bytes().to_vec()),
+        };
+        let mut frame = Vec::with_capacity(5 + payload.len());
+        frame.push(kind);
+        frame.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+        frame.extend_from_slice(&payload);
+        frame
+    }
+
+    pub fn write_to(&self, mut writer: impl Write) -> io::Result<()> {
+        writer.write_all(&self.encode())?;
+        writer.flush()
+    }
+
+    /// Reads one frame. `None` means the peer closed the connection between
+    /// frames.
+    pub fn read_from(mut reader: impl Read) -> io::Result<Option<Frame>> {
+        let mut header = [0; 5];
+        let mut filled = 0;
+        while filled < header.len() {
+            match reader.read(&mut header[filled..])? {
+                0 if filled == 0 => return Ok(None),
+                0 => return Err(io::ErrorKind::UnexpectedEof.into()),
+                n => filled += n,
+            }
+        }
+        let length = u32::from_be_bytes(header[1..].try_into().unwrap()) as usize;
+        if length > MAX_FRAME {
+            return Err(invalid(format!("a {length}-byte frame is larger than {MAX_FRAME} bytes")));
+        }
+        let mut payload = vec![0; length];
+        reader.read_exact(&mut payload)?;
+        let fixed = |size: usize| -> io::Result<()> {
+            if payload.len() == size {
+                Ok(())
+            } else {
+                Err(invalid(format!("frame {} has {} bytes, not {size}", header[0], payload.len())))
+            }
+        };
+        let frame = match header[0] {
+            HELLO => Frame::Hello(serde_json::from_slice(&payload).map_err(|e| invalid(format!("hello: {e}")))?),
+            STDIN => Frame::Stdin(payload),
+            STDIN_EOF => {
+                fixed(0)?;
+                Frame::StdinEof
+            }
+            RESIZE => {
+                fixed(4)?;
+                Frame::Resize(Size {
+                    rows: u16::from_be_bytes([payload[0], payload[1]]),
+                    cols: u16::from_be_bytes([payload[2], payload[3]]),
+                })
+            }
+            SIGNAL => {
+                fixed(1)?;
+                if !SIGNALS.contains(&payload[0]) {
+                    return Err(invalid(format!("signal {} isn't forwarded", payload[0])));
+                }
+                Frame::Signal(payload[0])
+            }
+            STDOUT => Frame::Stdout(payload),
+            STDERR => Frame::Stderr(payload),
+            EXIT => {
+                fixed(4)?;
+                Frame::Exit(i32::from_be_bytes(payload.try_into().unwrap()))
+            }
+            ERROR => Frame::Error(String::from_utf8_lossy(&payload).into_owned()),
+            other => return Err(invalid(format!("unknown frame kind {other}"))),
+        };
+        Ok(Some(frame))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn round_trip(frame: Frame) {
+        let bytes = frame.encode();
+        assert_eq!(Frame::read_from(&bytes[..]).unwrap(), Some(frame));
+    }
+
+    #[test]
+    fn frames_round_trip() {
+        round_trip(Frame::Hello(Hello {
+            version: VERSION,
+            argv: vec!["run".into(), "-it".into(), "alpine".into()],
+            cwd: Some("/Users/me/project".into()),
+            env: BTreeMap::from([("TERM".into(), "xterm".into())]),
+            tty: Some(Size { rows: 24, cols: 80 }),
+        }));
+        round_trip(Frame::Stdin(b"input".to_vec()));
+        round_trip(Frame::StdinEof);
+        round_trip(Frame::Resize(Size { rows: 50, cols: 200 }));
+        round_trip(Frame::Signal(2));
+        round_trip(Frame::Stdout(vec![0, 255, 10]));
+        round_trip(Frame::Stderr(Vec::new()));
+        round_trip(Frame::Exit(-1));
+        round_trip(Frame::Exit(130));
+        round_trip(Frame::Error("no such command".into()));
+    }
+
+    #[test]
+    fn layout_is_kind_length_payload() {
+        assert_eq!(Frame::Exit(3).encode(), [18, 0, 0, 0, 4, 0, 0, 0, 3]);
+        assert_eq!(Frame::Resize(Size { rows: 1, cols: 258 }).encode(), [4, 0, 0, 0, 4, 0, 1, 1, 2]);
+    }
+
+    #[test]
+    fn end_of_stream_between_frames_is_not_an_error() {
+        assert_eq!(Frame::read_from(&[][..]).unwrap(), None);
+        let truncated = &Frame::Stdout(b"abc".to_vec()).encode()[..6];
+        assert_eq!(Frame::read_from(truncated).unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
+        assert_eq!(Frame::read_from(&[16, 0][..]).unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
+    }
+
+    #[test]
+    fn refuses_bad_frames() {
+        let oversized = [16, 0x7f, 0xff, 0xff, 0xff];
+        assert!(Frame::read_from(&oversized[..]).unwrap_err().to_string().contains("larger than"));
+        assert!(Frame::read_from(&[99, 0, 0, 0, 0][..]).unwrap_err().to_string().contains("unknown frame kind 99"));
+        assert!(Frame::read_from(&[5, 0, 0, 0, 1, 9][..]).unwrap_err().to_string().contains("signal 9"));
+        assert!(Frame::read_from(&[18, 0, 0, 0, 1, 0][..]).is_err());
+        assert!(Frame::read_from(&[1, 0, 0, 0, 2, b'{', b'x'][..]).unwrap_err().to_string().starts_with("hello:"));
+    }
+}

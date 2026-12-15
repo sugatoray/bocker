@@ -34,6 +34,18 @@ limit=$(cat /sys/fs/cgroup/bocker/*/memory.max 2>/dev/null | grep -v max | head 
 say "memory limit ${limit}"
 as_bocker 'bocker rm -f limited >/dev/null' || fail "rm -f"
 
+# The command bridge over vsock loopback (CID 1), the way the host reaches
+# the agent over virtio vsock.
+as_bocker 'bocker guest-agent --listen vsock:1025 >/dev/null 2>&1 &'
+bridged=
+for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    bridged=$(as_bocker 'BOCKER_HOST=vsock://1:1025 bocker --version' 2>/dev/null) && break
+    sleep 1
+done
+say "bridge over vsock says ${bridged}"
+as_bocker 'BOCKER_HOST=vsock://1:1025 bocker inspect no-such-container >/dev/null 2>&1'
+say "bridge exit status $?"
+
 say "$status"
 sync
 poweroff -f

@@ -1,0 +1,381 @@
+//! Host paths in a client's command line, rewritten to where the guest sees
+//! them. The client sends its working directory translated the same way, so
+//! relative paths need no change; only absolute host paths in arguments that
+//! name files are rewritten. The client's own command definition says which
+//! options take values, so option values and container commands are never
+//! mistaken for paths.
+
+use clap::Command;
+
+/// How the client's system writes absolute paths.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Style {
+    Posix,
+    Windows,
+}
+
+impl Style {
+    pub fn native() -> Self {
+        if cfg!(windows) { Style::Windows } else { Style::Posix }
+    }
+}
+
+/// Folders the guest can see, as (host prefix, guest prefix) pairs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shares {
+    style: Style,
+    entries: Vec<(String, String)>,
+}
+
+impl Shares {
+    /// Parses `HOST=GUEST` entries separated by `;`, the format of
+    /// BOCKER_SHARES.
+    pub fn parse(spec: &str, style: Style) -> Result<Self, String> {
+        let mut entries = Vec::new();
+        for entry in spec.split(';').filter(|entry| !entry.is_empty()) {
+            let Some((host, guest)) = entry.split_once('=') else {
+                return Err(format!("BOCKER_SHARES entry {entry:?} must be HOST=GUEST"));
+            };
+            if !is_absolute(host, style) || !guest.starts_with('/') {
+                return Err(format!("BOCKER_SHARES entry {entry:?} must join two absolute paths"));
+            }
+            entries.push((trim(host, style).to_owned(), guest.trim_end_matches('/').to_owned()));
+        }
+        // Longest host prefix first, so a nested share wins.
+        entries.sort_by_key(|(host, _)| std::cmp::Reverse(host.len()));
+        Ok(Self { style, entries })
+    }
+
+    pub fn style(&self) -> Style {
+        self.style
+    }
+
+    /// The guest path for an absolute host path, if a share contains it.
+    pub fn to_guest(&self, path: &str) -> Option<String> {
+        for (host, guest) in &self.entries {
+            let Some(rest) = strip_prefix(path, host, self.style) else { continue };
+            let rest = match self.style {
+                Style::Posix => rest.to_owned(),
+                Style::Windows => rest.replace('\\', "/"),
+            };
+            let rest = rest.trim_start_matches('/');
+            return Some(if rest.is_empty() {
+                if guest.is_empty() { "/".into() } else { guest.clone() }
+            } else {
+                format!("{guest}/{rest}")
+            });
+        }
+        None
+    }
+
+    fn require(&self, path: &str) -> Result<String, String> {
+        self.to_guest(path).ok_or_else(|| {
+            let hosts: Vec<_> = self.entries.iter().map(|(host, _)| host.as_str()).collect();
+            format!("{path} is not in a folder shared with the Bocker VM ({})", hosts.join(", "))
+        })
+    }
+
+    fn rewrite_absolute(&self, value: &str) -> Result<String, String> {
+        if is_absolute(value, self.style) { self.require(value) } else { Ok(value.to_owned()) }
+    }
+}
+
+pub fn is_absolute(path: &str, style: Style) -> bool {
+    match style {
+        Style::Posix => path.starts_with('/'),
+        Style::Windows => {
+            let bytes = path.as_bytes();
+            path.starts_with("\\\\")
+                || (bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && matches!(bytes[2], b'\\' | b'/'))
+        }
+    }
+}
+
+fn trim(path: &str, style: Style) -> &str {
+    let separators: &[char] = match style {
+        Style::Posix => &['/'],
+        Style::Windows => &['/', '\\'],
+    };
+    let trimmed = path.trim_end_matches(separators);
+    if trimmed.is_empty() || (style == Style::Windows && trimmed.len() == 2) { &path[..trimmed.len() + 1] } else { trimmed }
+}
+
+/// `path` with the share `host` removed, when `path` is `host` or inside it.
+fn strip_prefix<'a>(path: &'a str, host: &str, style: Style) -> Option<&'a str> {
+    let matches = match style {
+        Style::Posix => path.starts_with(host),
+        Style::Windows => path.len() >= host.len()
+            && path.is_char_boundary(host.len())
+            && path[..host.len()].replace('/', "\\").eq_ignore_ascii_case(&host.replace('/', "\\")),
+    };
+    if !matches {
+        return None;
+    }
+    let rest = &path[host.len()..];
+    let boundary = rest.is_empty()
+        || host.ends_with(['/', '\\'])
+        || rest.starts_with('/')
+        || (style == Style::Windows && rest.starts_with('\\'));
+    boundary.then_some(rest)
+}
+
+/// Options whose values are host files, by long name.
+const FILE_OPTIONS: [&str; 7] = ["file", "env-file", "label-file", "cidfile", "iidfile", "output", "input"];
+
+/// Rewrites the absolute host paths in `args` (without the program name).
+pub fn rewrite(command: &Command, args: &[String], shares: &Shares) -> Result<Vec<String>, String> {
+    let mut command = command.clone();
+    command.build();
+    let mut current = &command;
+    let mut out = Vec::with_capacity(args.len());
+    let mut positional = 0;
+    let mut index = 0;
+    while index < args.len() {
+        let arg = &args[index];
+        index += 1;
+        if arg == "--" {
+            out.extend(args[index - 1..].iter().cloned());
+            break;
+        }
+        if let Some(long) = arg.strip_prefix("--") {
+            let (name, inline) = match long.split_once('=') {
+                Some((name, value)) => (name, Some(value)),
+                None => (long, None),
+            };
+            let takes_value = current
+                .get_arguments()
+                .find(|a| a.get_long() == Some(name) || a.get_all_aliases().is_some_and(|all| all.contains(&name)))
+                .is_some_and(|a| a.get_action().takes_values());
+            match (inline, takes_value) {
+                (Some(value), _) => out.push(format!("--{name}={}", rewrite_option(name, value, shares)?)),
+                (None, true) if index < args.len() => {
+                    out.push(arg.clone());
+                    out.push(rewrite_option(name, &args[index], shares)?);
+                    index += 1;
+                }
+                _ => out.push(arg.clone()),
+            }
+            continue;
+        }
+        if arg.len() > 1 && arg.starts_with('-') && positional_number(arg).is_none() {
+            // A cluster of short options; the first that takes a value takes
+            // the rest of the cluster or the next argument.
+            out.push(arg.clone());
+            for (offset, short) in arg.char_indices().skip(1) {
+                let Some(option) = current.get_arguments().find(|a| a.get_short() == Some(short)) else { continue };
+                if !option.get_action().takes_values() {
+                    continue;
+                }
+                let name = option.get_long().unwrap_or_default();
+                let rest = &arg[offset + short.len_utf8()..];
+                if !rest.is_empty() {
+                    let value = rewrite_option(name, rest, shares)?;
+                    *out.last_mut().unwrap() = format!("{}{value}", &arg[..offset + short.len_utf8()]);
+                } else if index < args.len() {
+                    out.push(rewrite_option(name, &args[index], shares)?);
+                    index += 1;
+                }
+                break;
+            }
+            continue;
+        }
+        // A positional: a subcommand, or an argument of the current command.
+        if positional == 0 {
+            if let Some(sub) = current.find_subcommand(arg) {
+                current = sub;
+                out.push(arg.clone());
+                continue;
+            }
+        }
+        let positionals: Vec<_> = current.get_positionals().collect();
+        let id = positionals.get(positional).map(|a| a.get_id().as_str().to_owned());
+        out.push(rewrite_positional(current.get_name(), id.as_deref(), arg, shares)?);
+        positional += 1;
+        if positionals.iter().any(|a| a.is_trailing_var_arg_set()) {
+            // Everything after the image is the container's own command.
+            out.extend(args[index..].iter().cloned());
+            break;
+        }
+    }
+    Ok(out)
+}
+
+fn positional_number(arg: &str) -> Option<f64> {
+    arg.parse().ok()
+}
+
+fn rewrite_option(name: &str, value: &str, shares: &Shares) -> Result<String, String> {
+    if FILE_OPTIONS.contains(&name) || name == "project-directory" {
+        if value == "-" {
+            return Ok(value.to_owned());
+        }
+        return shares.rewrite_absolute(value);
+    }
+    match name {
+        "volume" => rewrite_volume(value, shares),
+        "mount" => value
+            .split(',')
+            .map(|field| match field.split_once('=') {
+                Some((key @ ("source" | "src"), path)) => Ok(format!("{key}={}", shares.rewrite_absolute(path)?)),
+                _ => Ok(field.to_owned()),
+            })
+            .collect::<Result<Vec<_>, _>>()
+            .map(|fields| fields.join(",")),
+        _ => Ok(value.to_owned()),
+    }
+}
+
+/// `SOURCE:TARGET[:OPTIONS]`, where only an absolute SOURCE is a host path.
+fn rewrite_volume(value: &str, shares: &Shares) -> Result<String, String> {
+    let split = match shares.style() {
+        Style::Windows if is_absolute(value, Style::Windows) && !value.starts_with("\\\\") => {
+            value[2..].find(':').map(|i| i + 2)
+        }
+        _ => value.find(':'),
+    };
+    let Some(split) = split else { return Ok(value.to_owned()) };
+    let (source, rest) = value.split_at(split);
+    Ok(format!("{}{rest}", shares.rewrite_absolute(source)?))
+}
+
+fn rewrite_positional(command: &str, id: Option<&str>, value: &str, shares: &Shares) -> Result<String, String> {
+    match (command, id) {
+        ("build", Some("context")) => shares.rewrite_absolute(value),
+        ("import", Some("archive")) if value != "-" && !value.contains("://") => shares.rewrite_absolute(value),
+        ("cp", Some("source" | "destination")) => {
+            // CONTAINER:PATH names a path inside a container.
+            let container = match value.split_once(':') {
+                Some((name, _)) => !name.contains(['/', '\\']) && !is_absolute(value, shares.style()),
+                None => false,
+            };
+            if container { Ok(value.to_owned()) } else { shares.rewrite_absolute(value) }
+        }
+        _ => Ok(value.to_owned()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::CommandFactory;
+
+    fn posix() -> Shares {
+        Shares::parse("/Users/me=/Users/me;/Volumes/data=/mnt/data;/Users/me/inner=/inner", Style::Posix).unwrap()
+    }
+
+    fn windows() -> Shares {
+        Shares::parse("C:\\=/mnt/c;D:\\Work=/mnt/d/Work", Style::Windows).unwrap()
+    }
+
+    fn args(line: &str) -> Vec<String> {
+        shell_words::split(line).unwrap()
+    }
+
+    fn rewritten(line: &str, shares: &Shares) -> Result<String, String> {
+        rewrite(&crate::Cli::command(), &args(line), shares).map(|out| out.join(" "))
+    }
+
+    #[test]
+    fn maps_paths_inside_shares() {
+        let shares = posix();
+        assert_eq!(shares.to_guest("/Users/me").as_deref(), Some("/Users/me"));
+        assert_eq!(shares.to_guest("/Users/me/project/a.txt").as_deref(), Some("/Users/me/project/a.txt"));
+        assert_eq!(shares.to_guest("/Users/me/inner/x").as_deref(), Some("/inner/x"));
+        assert_eq!(shares.to_guest("/Volumes/data/").as_deref(), Some("/mnt/data"));
+        assert_eq!(shares.to_guest("/Users/meadow"), None);
+        assert_eq!(shares.to_guest("/opt"), None);
+    }
+
+    #[test]
+    fn maps_windows_drives_case_insensitively() {
+        let shares = windows();
+        assert_eq!(shares.to_guest("C:\\Users\\Me\\app").as_deref(), Some("/mnt/c/Users/Me/app"));
+        assert_eq!(shares.to_guest("c:/Users/Me").as_deref(), Some("/mnt/c/Users/Me"));
+        assert_eq!(shares.to_guest("D:\\work\\site").as_deref(), Some("/mnt/d/Work/site"));
+        assert_eq!(shares.to_guest("D:\\Workshop"), None);
+        assert_eq!(shares.to_guest("E:\\x"), None);
+        assert!(is_absolute("\\\\server\\share", Style::Windows));
+        assert!(!is_absolute("/data", Style::Windows));
+    }
+
+    #[test]
+    fn refuses_malformed_shares() {
+        assert!(Shares::parse("/a", Style::Posix).unwrap_err().contains("HOST=GUEST"));
+        assert!(Shares::parse("relative=/x", Style::Posix).unwrap_err().contains("absolute"));
+        assert!(Shares::parse("C:\\x=relative", Style::Windows).unwrap_err().contains("absolute"));
+    }
+
+    #[test]
+    fn rewrites_bind_mounts_and_files_but_not_container_paths() {
+        let shares = posix();
+        assert_eq!(
+            rewritten("run --rm -v /Users/me/inner/src:/src:ro -v named:/data -v /anon --env-file /Users/me/inner/.env alpine ls /Users/me/inner", &shares).unwrap(),
+            "run --rm -v /inner/src:/src:ro -v named:/data -v /anon --env-file /inner/.env alpine ls /Users/me/inner"
+        );
+        assert_eq!(
+            rewritten("create --volume=/Volumes/data/db:/db --name x -w /work img", &shares).unwrap(),
+            "create --volume=/mnt/data/db:/db --name x -w /work img"
+        );
+        assert_eq!(rewritten("run -itv/Volumes/data:/d img", &shares).unwrap(), "run -itv/mnt/data:/d img");
+        assert_eq!(rewritten("run img -v /Volumes/data:/d", &shares).unwrap(), "run img -v /Volumes/data:/d");
+        assert_eq!(rewritten("container run -e A=/opt img", &shares).unwrap(), "container run -e A=/opt img");
+    }
+
+    #[test]
+    fn rewrites_build_compose_archive_and_copy_paths() {
+        let shares = posix();
+        assert_eq!(
+            rewritten("build -t app -f /Users/me/inner/Dockerfile /Users/me/inner", &shares).unwrap(),
+            "build -t app -f /inner/Dockerfile /inner"
+        );
+        assert_eq!(rewritten("build -t app .", &shares).unwrap(), "build -t app .");
+        assert_eq!(
+            rewritten("compose -f /Volumes/data/compose.yaml up -d", &shares).unwrap(),
+            "compose -f /mnt/data/compose.yaml up -d"
+        );
+        assert_eq!(
+            rewritten("compose up -d -f /Volumes/data/compose.yaml", &shares).unwrap(),
+            "compose up -d -f /mnt/data/compose.yaml"
+        );
+        assert_eq!(rewritten("save -o /Volumes/data/a.tar img", &shares).unwrap(), "save -o /mnt/data/a.tar img");
+        assert_eq!(rewritten("load --input=/Volumes/data/a.tar", &shares).unwrap(), "load --input=/mnt/data/a.tar");
+        assert_eq!(rewritten("export -o /Volumes/data/c.tar web", &shares).unwrap(), "export -o /mnt/data/c.tar web");
+        assert_eq!(
+            rewritten("import -m note /Volumes/data/root.tar img:1", &shares).unwrap(),
+            "import -m note /mnt/data/root.tar img:1"
+        );
+        assert_eq!(rewritten("import https://example.org/r.tar img", &shares).unwrap(), "import https://example.org/r.tar img");
+        assert_eq!(rewritten("image import - img", &shares).unwrap(), "image import - img");
+        assert_eq!(
+            rewritten("cp web:/etc/hosts /Volumes/data/hosts", &shares).unwrap(),
+            "cp web:/etc/hosts /mnt/data/hosts"
+        );
+        assert_eq!(rewritten("container cp /Volumes/data/x web:/x", &shares).unwrap(), "container cp /mnt/data/x web:/x");
+        assert_eq!(rewritten("tag /a /b", &shares).unwrap(), "tag /a /b");
+    }
+
+    #[test]
+    fn refuses_unshared_paths() {
+        let shares = posix();
+        assert_eq!(
+            rewritten("run -v /opt/data:/data img", &shares).unwrap_err(),
+            "/opt/data is not in a folder shared with the Bocker VM (/Users/me/inner, /Volumes/data, /Users/me)"
+        );
+        assert!(rewritten("build -t x /tmp/ctx", &shares).unwrap_err().starts_with("/tmp/ctx is not"));
+    }
+
+    #[test]
+    fn rewrites_windows_command_lines() {
+        let shares = windows();
+        assert_eq!(
+            rewritten(r#"run -v "C:\Users\Me\src:/src:ro" -v data:/data img"#, &shares).unwrap(),
+            "run -v /mnt/c/Users/Me/src:/src:ro -v data:/data img"
+        );
+        assert_eq!(rewritten(r#"cp "C:\notes.txt" web:/tmp"#, &shares).unwrap(), "cp /mnt/c/notes.txt web:/tmp");
+        assert_eq!(
+            rewritten(r#"build -f "D:\Work\app\Dockerfile" -t a "D:\Work\app""#, &shares).unwrap(),
+            "build -f /mnt/d/Work/app/Dockerfile -t a /mnt/d/Work/app"
+        );
+        assert!(rewritten(r#"run -v "E:\x:/x" img"#, &shares).unwrap_err().starts_with(r"E:\x is not"));
+    }
+}

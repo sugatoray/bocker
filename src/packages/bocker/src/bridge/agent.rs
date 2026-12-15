@@ -1,0 +1,273 @@
+//! `bocker guest-agent`: runs each client's command line in the guest. It
+//! listens on vsock in the VM (`vsock:PORT`) or on a Unix socket
+//! (`unix:PATH`). Every connection carries one command, which runs as the
+//! agent's user, in its own process group, with pipes or with a terminal of
+//! the client's size.
+
+use std::collections::BTreeMap;
+use std::fs::File;
+use std::io::{self, Read, Write};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::process::{CommandExt, ExitStatusExt};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+use anyhow::{Context, Result, bail};
+
+use super::client::forwarded;
+use super::protocol::{Frame, Hello, Size, VERSION};
+
+enum Listener {
+    Unix(UnixListener),
+    Vsock(OwnedFd),
+}
+
+impl Listener {
+    fn bind(address: &str) -> Result<Self> {
+        if let Some(path) = address.strip_prefix("unix:") {
+            let path = Path::new(path);
+            if std::fs::symlink_metadata(path).is_ok_and(|m| std::os::unix::fs::FileTypeExt::is_socket(&m.file_type())) {
+                std::fs::remove_file(path).with_context(|| format!("remove the old socket {}", path.display()))?;
+            }
+            let listener = UnixListener::bind(path).with_context(|| format!("listen on {}", path.display()))?;
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+            return Ok(Listener::Unix(listener));
+        }
+        if let Some(port) = address.strip_prefix("vsock:") {
+            let port: u32 = port.parse().with_context(|| format!("invalid vsock port {port:?}"))?;
+            return vsock_listen(port).map(Listener::Vsock).with_context(|| format!("listen on vsock port {port}"));
+        }
+        bail!("--listen takes unix:PATH or vsock:PORT, not {address:?}")
+    }
+
+    fn accept(&self) -> io::Result<UnixStream> {
+        match self {
+            Listener::Unix(listener) => listener.accept().map(|(stream, _)| stream),
+            Listener::Vsock(socket) => {
+                let fd = unsafe {
+                    libc::accept4(socket.as_raw_fd(), std::ptr::null_mut(), std::ptr::null_mut(), libc::SOCK_CLOEXEC)
+                };
+                if fd < 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                Ok(UnixStream::from(unsafe { OwnedFd::from_raw_fd(fd) }))
+            }
+        }
+    }
+}
+
+fn vsock_listen(port: u32) -> io::Result<OwnedFd> {
+    let fd = unsafe { libc::socket(libc::AF_VSOCK, libc::SOCK_STREAM | libc::SOCK_CLOEXEC, 0) };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let socket = unsafe { OwnedFd::from_raw_fd(fd) };
+    let mut address: libc::sockaddr_vm = unsafe { std::mem::zeroed() };
+    address.svm_family = libc::AF_VSOCK as libc::sa_family_t;
+    address.svm_cid = libc::VMADDR_CID_ANY;
+    address.svm_port = port;
+    let size = std::mem::size_of::<libc::sockaddr_vm>() as libc::socklen_t;
+    if unsafe { libc::bind(fd, (&address as *const libc::sockaddr_vm).cast(), size) } < 0
+        || unsafe { libc::listen(fd, 64) } < 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(socket)
+}
+
+struct Agent {
+    program: PathBuf,
+    /// Commands from an unshared client directory run here.
+    empty: tempfile::TempDir,
+}
+
+/// Serves until the listener fails.
+pub fn serve(listen: &str, exec: Option<PathBuf>) -> Result<i32> {
+    let listener = Listener::bind(listen)?;
+    let program = match exec {
+        Some(program) => program,
+        None => std::env::current_exe().context("find the bocker executable")?,
+    };
+    let empty = tempfile::Builder::new().prefix("bocker-unshared-").tempdir()?;
+    std::fs::set_permissions(empty.path(), std::fs::Permissions::from_mode(0o555))?;
+    let agent = Arc::new(Agent { program, empty });
+    loop {
+        let stream = listener.accept().context("accept a connection")?;
+        let agent = agent.clone();
+        thread::spawn(move || {
+            if let Err(error) = agent.handle(&stream) {
+                let _ = Frame::Error(format!("{error:#}")).write_to(&stream);
+            }
+        });
+    }
+}
+
+fn exit_code(status: ExitStatus) -> i32 {
+    status.code().unwrap_or_else(|| 128 + status.signal().unwrap_or(0))
+}
+
+fn signal_group(leader: i32, number: i32, finished: &AtomicBool) {
+    if !finished.load(Ordering::SeqCst) {
+        unsafe { libc::kill(-leader, number) };
+    }
+}
+
+fn set_cloexec(fd: i32) {
+    unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) };
+}
+
+fn pump(mut source: impl Read + Send + 'static, writer: Arc<Mutex<UnixStream>>, frame: fn(Vec<u8>) -> Frame) -> thread::JoinHandle<()> {
+    thread::spawn(move || {
+        let mut buffer = vec![0; 32 * 1024];
+        loop {
+            match source.read(&mut buffer) {
+                Ok(0) | Err(_) => return,
+                Ok(n) => {
+                    if frame(buffer[..n].to_vec()).write_to(&mut *writer.lock().unwrap()).is_err() {
+                        return;
+                    }
+                }
+            }
+        }
+    })
+}
+
+impl Agent {
+    fn handle(&self, stream: &UnixStream) -> Result<()> {
+        let mut reader = io::BufReader::new(stream.try_clone()?);
+        let hello = match Frame::read_from(&mut reader)? {
+            Some(Frame::Hello(hello)) => hello,
+            Some(_) => bail!("the client didn't start with a command"),
+            None => return Ok(()),
+        };
+        if hello.version != VERSION {
+            bail!(
+                "this Bocker VM speaks bridge protocol {VERSION}, but the client speaks {}. Install the same Bocker version in both.",
+                hello.version
+            );
+        }
+        let mut command = self.command(&hello)?;
+        let writer = Arc::new(Mutex::new(stream.try_clone()?));
+        let finished = Arc::new(AtomicBool::new(false));
+        let (mut child, input, pumps) = match &hello.tty {
+            None => self.spawn_with_pipes(&mut command, &writer)?,
+            Some(size) => self.spawn_with_terminal(command, size, &writer)?,
+        };
+        let leader = child.id() as i32;
+        let input_finished = finished.clone();
+        thread::spawn(move || relay_input(reader, input, leader, &input_finished));
+        let status = child.wait()?;
+        for pump in pumps {
+            let _ = pump.join();
+        }
+        finished.store(true, Ordering::SeqCst);
+        Frame::Exit(exit_code(status)).write_to(&mut *writer.lock().unwrap())?;
+        let _ = stream.shutdown(std::net::Shutdown::Both);
+        Ok(())
+    }
+
+    fn command(&self, hello: &Hello) -> Result<Command> {
+        let mut command = Command::new(&self.program);
+        command.args(&hello.argv);
+        let env: BTreeMap<_, _> = hello.env.iter().filter(|(name, _)| forwarded(name)).collect();
+        command.envs(env);
+        match &hello.cwd {
+            Some(dir) if Path::new(dir).is_dir() => command.current_dir(dir),
+            Some(dir) => bail!("the working directory {dir} doesn't exist in the Bocker VM"),
+            None => command.current_dir(self.empty.path()),
+        };
+        Ok(command)
+    }
+
+    fn spawn_with_pipes(
+        &self,
+        command: &mut Command,
+        writer: &Arc<Mutex<UnixStream>>,
+    ) -> Result<(Child, Input, Vec<thread::JoinHandle<()>>)> {
+        command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0);
+        let mut child = command.spawn().with_context(|| format!("run {}", self.program.display()))?;
+        let pumps = vec![
+            pump(child.stdout.take().unwrap(), writer.clone(), Frame::Stdout),
+            pump(child.stderr.take().unwrap(), writer.clone(), Frame::Stderr),
+        ];
+        let stdin = child.stdin.take().map(|stdin| Box::new(stdin) as Box<dyn Write + Send>);
+        Ok((child, Input { stdin, terminal: None }, pumps))
+    }
+
+    fn spawn_with_terminal(
+        &self,
+        mut command: Command,
+        size: &Size,
+        writer: &Arc<Mutex<UnixStream>>,
+    ) -> Result<(Child, Input, Vec<thread::JoinHandle<()>>)> {
+        let (mut master, mut slave) = (0, 0);
+        let window = libc::winsize { ws_row: size.rows, ws_col: size.cols, ws_xpixel: 0, ws_ypixel: 0 };
+        if unsafe { libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null(), &window) } != 0 {
+            return Err(io::Error::last_os_error()).context("open a terminal");
+        }
+        set_cloexec(master);
+        set_cloexec(slave);
+        let master = unsafe { OwnedFd::from_raw_fd(master) };
+        let slave = unsafe { OwnedFd::from_raw_fd(slave) };
+        command
+            .stdin(Stdio::from(slave.try_clone()?))
+            .stdout(Stdio::from(slave.try_clone()?))
+            .stderr(Stdio::from(slave));
+        // The command leads a new session with the terminal as its own, so
+        // keyboard signals and SIGWINCH reach it as they would locally.
+        unsafe {
+            command.pre_exec(|| {
+                if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY, 0) < 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        let child = command.spawn().with_context(|| format!("run {}", self.program.display()))?;
+        drop(command);
+        let output = File::from(master.try_clone()?);
+        let pumps = vec![pump(output, writer.clone(), Frame::Stdout)];
+        let terminal = File::from(master);
+        Ok((child, Input { stdin: None, terminal: Some(terminal) }, pumps))
+    }
+}
+
+struct Input {
+    stdin: Option<Box<dyn Write + Send>>,
+    terminal: Option<File>,
+}
+
+fn relay_input(mut reader: impl Read, mut input: Input, leader: i32, finished: &AtomicBool) {
+    loop {
+        match Frame::read_from(&mut reader) {
+            Ok(Some(Frame::Stdin(data))) => {
+                if let Some(terminal) = &mut input.terminal {
+                    let _ = terminal.write_all(&data);
+                } else if let Some(stdin) = &mut input.stdin
+                    && stdin.write_all(&data).and_then(|()| stdin.flush()).is_err()
+                {
+                    input.stdin = None;
+                }
+            }
+            Ok(Some(Frame::StdinEof)) => input.stdin = None,
+            Ok(Some(Frame::Resize(size))) => {
+                if let Some(terminal) = &input.terminal {
+                    let window = libc::winsize { ws_row: size.rows, ws_col: size.cols, ws_xpixel: 0, ws_ypixel: 0 };
+                    unsafe { libc::ioctl(terminal.as_raw_fd(), libc::TIOCSWINSZ, &window) };
+                }
+            }
+            Ok(Some(Frame::Signal(number))) => signal_group(leader, number as i32, finished),
+            Ok(Some(_)) => {}
+            // The client went away: hang up, as a closed terminal would.
+            Ok(None) | Err(_) => {
+                signal_group(leader, libc::SIGHUP, finished);
+                return;
+            }
+        }
+    }
+}

@@ -267,6 +267,8 @@ class BuiltImageTest(unittest.TestCase):
             self.assertIn('bocker-selftest: image imported', first, first[-6000:])
             self.assertIn('bocker-selftest: container says hello-from-the-guest', first, first[-6000:])
             self.assertIn('bocker-selftest: memory limit 67108864', first, first[-6000:])
+            self.assertIn(f'bocker-selftest: bridge over vsock says bocker {VERSION}', first, first[-6000:])
+            self.assertIn('bocker-selftest: bridge exit status 1', first, first[-6000:])
             self.assertIn('bocker-selftest: ok', first, first[-6000:])
             second = self.boot(arch, disk, 'bocker.selftest=1')
             self.assertIn('bocker-selftest: image reused', second, second[-6000:])

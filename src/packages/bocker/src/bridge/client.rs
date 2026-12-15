@@ -1,0 +1,283 @@
+//! The client side: send this command line to the agent named by
+//! BOCKER_HOST, relay input, output, terminal size and signals, and exit with
+//! the command's status.
+
+use std::collections::BTreeMap;
+use std::io::{self, IsTerminal, Read, Write};
+use std::os::fd::{FromRawFd, OwnedFd};
+use std::os::unix::net::UnixStream;
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+use clap::CommandFactory;
+
+use super::paths::{self, Shares};
+use super::protocol::{self, Frame, Hello, Size};
+
+/// Where the agent listens.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Address {
+    Unix(String),
+    Vsock { cid: u32, port: u32 },
+}
+
+impl Address {
+    pub fn parse(value: &str) -> Result<Self, String> {
+        let invalid = || format!("BOCKER_HOST must be unix:///PATH or vsock://CID:PORT, not {value:?}");
+        if let Some(path) = value.strip_prefix("unix://") {
+            return if path.starts_with('/') { Ok(Address::Unix(path.to_owned())) } else { Err(invalid()) };
+        }
+        if let Some(rest) = value.strip_prefix("vsock://") {
+            let (cid, port) = rest.split_once(':').ok_or_else(invalid)?;
+            return Ok(Address::Vsock {
+                cid: cid.parse().map_err(|_| invalid())?,
+                port: port.parse().map_err(|_| invalid())?,
+            });
+        }
+        Err(invalid())
+    }
+
+    fn connect(&self) -> io::Result<UnixStream> {
+        match self {
+            Address::Unix(path) => UnixStream::connect(path),
+            Address::Vsock { cid, port } => vsock_connect(*cid, *port),
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn vsock_connect(cid: u32, port: u32) -> io::Result<UnixStream> {
+    let fd = unsafe { libc::socket(libc::AF_VSOCK, libc::SOCK_STREAM | libc::SOCK_CLOEXEC, 0) };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let socket = unsafe { OwnedFd::from_raw_fd(fd) };
+    let mut address: libc::sockaddr_vm = unsafe { std::mem::zeroed() };
+    address.svm_family = libc::AF_VSOCK as libc::sa_family_t;
+    address.svm_cid = cid;
+    address.svm_port = port;
+    let result = unsafe {
+        libc::connect(
+            fd,
+            (&address as *const libc::sockaddr_vm).cast(),
+            std::mem::size_of::<libc::sockaddr_vm>() as libc::socklen_t,
+        )
+    };
+    if result < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // std's UnixStream only reads, writes and shuts down the socket, which
+    // works the same for vsock.
+    Ok(UnixStream::from(socket))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn vsock_connect(_cid: u32, _port: u32) -> io::Result<UnixStream> {
+    Err(io::Error::new(io::ErrorKind::Unsupported, "vsock addresses work only on Linux"))
+}
+
+/// Client variables that describe the client's own system and would be
+/// wrong in the guest. Everything else is forwarded, because `-e NAME`,
+/// `--env-file` and Compose interpolation read the client's environment.
+pub fn forwarded(name: &str) -> bool {
+    const LOCAL: [&str; 14] = [
+        "PATH", "HOME", "PWD", "OLDPWD", "SHELL", "USER", "LOGNAME", "TMPDIR", "TMP", "TEMP", "HOSTNAME", "SHLVL",
+        "MAIL", "_",
+    ];
+    const PREFIXES: [&str; 5] = ["LD_", "DYLD_", "XDG_", "SSH_", "BOCKER_"];
+    let upper = name.to_ascii_uppercase();
+    !name.is_empty() && !LOCAL.contains(&upper.as_str()) && !PREFIXES.iter().any(|prefix| upper.starts_with(prefix))
+}
+
+fn terminal_size() -> Option<Size> {
+    let mut size: libc::winsize = unsafe { std::mem::zeroed() };
+    for fd in [libc::STDOUT_FILENO, libc::STDIN_FILENO] {
+        if unsafe { libc::ioctl(fd, libc::TIOCGWINSZ, &mut size) } == 0 && size.ws_row > 0 {
+            return Some(Size { rows: size.ws_row, cols: size.ws_col });
+        }
+    }
+    None
+}
+
+fn in_foreground() -> bool {
+    unsafe { libc::tcgetpgrp(libc::STDIN_FILENO) == libc::getpgrp() }
+}
+
+/// Raw mode on the client terminal while the guest's terminal is in use.
+struct RawTerminal(libc::termios);
+
+impl RawTerminal {
+    fn enter() -> Option<Self> {
+        let mut original: libc::termios = unsafe { std::mem::zeroed() };
+        if unsafe { libc::tcgetattr(libc::STDIN_FILENO, &mut original) } != 0 {
+            return None;
+        }
+        let mut raw = original;
+        unsafe { libc::cfmakeraw(&mut raw) };
+        (unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &raw) } == 0).then_some(Self(original))
+    }
+
+    fn restore(&self) {
+        unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &self.0) };
+    }
+}
+
+fn send(writer: &Mutex<UnixStream>, frame: &Frame) -> io::Result<()> {
+    frame.write_to(&mut *writer.lock().unwrap())
+}
+
+fn hello(args: Vec<String>, tty: Option<Size>) -> Result<Hello, String> {
+    let shares = match std::env::var("BOCKER_SHARES") {
+        Ok(spec) => Some(Shares::parse(&spec, paths::Style::native())?),
+        Err(_) => None,
+    };
+    let cwd = std::env::current_dir().ok().map(|dir| dir.to_string_lossy().into_owned());
+    let (argv, cwd) = match &shares {
+        Some(shares) => (
+            paths::rewrite(&crate::Cli::command(), &args, shares)?,
+            cwd.and_then(|dir| shares.to_guest(&dir)),
+        ),
+        None => (args, cwd),
+    };
+    let env: BTreeMap<_, _> = std::env::vars().filter(|(name, _)| forwarded(name)).collect();
+    Ok(Hello { version: protocol::VERSION, argv, cwd, env, tty })
+}
+
+/// Runs `args` through the agent at `host` and returns the exit status.
+pub fn run(host: &str, args: Vec<String>) -> i32 {
+    let fail = |message: String| {
+        eprintln!("bocker: {message}");
+        125
+    };
+    let address = match Address::parse(host) {
+        Ok(address) => address,
+        Err(message) => return fail(message),
+    };
+    let interactive = io::stdin().is_terminal() && io::stdout().is_terminal() && in_foreground();
+    let tty = if interactive { terminal_size() } else { None };
+    let hello = match hello(args, tty.clone()) {
+        Ok(hello) => hello,
+        Err(message) => return fail(message),
+    };
+    let stream = match address.connect() {
+        Ok(stream) => stream,
+        Err(error) => return fail(format!("can't reach the Bocker VM at {host}: {error}")),
+    };
+    let writer = Arc::new(Mutex::new(match stream.try_clone() {
+        Ok(stream) => stream,
+        Err(error) => return fail(format!("can't use the connection to the Bocker VM: {error}")),
+    }));
+    if let Err(error) = send(&writer, &Frame::Hello(hello)) {
+        return fail(format!("can't talk to the Bocker VM at {host}: {error}"));
+    }
+
+    // Signals arrive in one thread that forwards them; block them elsewhere.
+    let mut signals: libc::sigset_t = unsafe { std::mem::zeroed() };
+    unsafe {
+        libc::sigemptyset(&mut signals);
+        for number in [libc::SIGHUP, libc::SIGINT, libc::SIGQUIT, libc::SIGTERM, libc::SIGWINCH] {
+            libc::sigaddset(&mut signals, number);
+        }
+        libc::pthread_sigmask(libc::SIG_BLOCK, &signals, std::ptr::null_mut());
+    }
+    let signal_writer = writer.clone();
+    thread::spawn(move || loop {
+        let mut number = 0;
+        if unsafe { libc::sigwait(&signals, &mut number) } != 0 {
+            return;
+        }
+        let frame = if number == libc::SIGWINCH {
+            match terminal_size() {
+                Some(size) => Frame::Resize(size),
+                None => continue,
+            }
+        } else {
+            Frame::Signal(number as u8)
+        };
+        if send(&signal_writer, &frame).is_err() {
+            return;
+        }
+    });
+
+    let raw = if tty.is_some() { RawTerminal::enter() } else { None };
+    // A background client leaves the terminal alone, as the shell expects.
+    if tty.is_some() || !io::stdin().is_terminal() || in_foreground() {
+        let input_writer = writer.clone();
+        thread::spawn(move || {
+            let mut stdin = io::stdin().lock();
+            let mut buffer = vec![0; 32 * 1024];
+            loop {
+                match stdin.read(&mut buffer) {
+                    Ok(0) | Err(_) => {
+                        let _ = send(&input_writer, &Frame::StdinEof);
+                        return;
+                    }
+                    Ok(n) => {
+                        if send(&input_writer, &Frame::Stdin(buffer[..n].to_vec())).is_err() {
+                            return;
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    let finish = |code: i32| {
+        if let Some(raw) = &raw {
+            raw.restore();
+        }
+        code
+    };
+    let mut reader = io::BufReader::new(stream);
+    loop {
+        match Frame::read_from(&mut reader) {
+            Ok(Some(Frame::Stdout(data))) => {
+                let mut out = io::stdout().lock();
+                let _ = out.write_all(&data).and_then(|()| out.flush());
+            }
+            Ok(Some(Frame::Stderr(data))) => {
+                let _ = io::stderr().lock().write_all(&data);
+            }
+            Ok(Some(Frame::Exit(code))) => return finish(code),
+            Ok(Some(Frame::Error(message))) => {
+                let code = finish(125);
+                eprintln!("bocker: {message}");
+                return code;
+            }
+            Ok(Some(other)) => {
+                let code = finish(125);
+                eprintln!("bocker: unexpected message from the Bocker VM: {other:?}");
+                return code;
+            }
+            Ok(None) | Err(_) => {
+                let code = finish(125);
+                eprintln!("bocker: lost the connection to the Bocker VM");
+                return code;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_addresses() {
+        assert_eq!(Address::parse("unix:///run/bocker.sock"), Ok(Address::Unix("/run/bocker.sock".into())));
+        assert_eq!(Address::parse("vsock://3:1024"), Ok(Address::Vsock { cid: 3, port: 1024 }));
+        for bad in ["unix://relative", "vsock://3", "vsock://x:1", "tcp://h:1", ""] {
+            assert!(Address::parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn keeps_client_specific_variables_out_of_the_guest() {
+        for local in ["PATH", "Path", "HOME", "PWD", "SHELL", "TMPDIR", "LD_PRELOAD", "DYLD_LIBRARY_PATH", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK", "BOCKER_HOST", "BOCKER_HOME", ""] {
+            assert!(!forwarded(local), "{local}");
+        }
+        for kept in ["TERM", "LANG", "GREETING", "COMPOSE_PROJECT_NAME", "HTTP_PROXY"] {
+            assert!(forwarded(kept), "{kept}");
+        }
+    }
+}
