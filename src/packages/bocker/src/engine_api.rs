@@ -17,6 +17,7 @@ mod events;
 pub(crate) use events::parse_timestamp;
 mod exec;
 mod http;
+mod images;
 mod pull;
 mod read;
 mod stream;
@@ -150,7 +151,7 @@ fn handle(connection: UnixStream, root: &Path) {
         return;
     };
     let mut reader = BufReader::new(connection);
-    let request = match http::read_request(&mut reader) {
+    let mut request = match http::read_request(&mut reader) {
         Ok(Some(request)) => request,
         Ok(None) => return,
         Err(error) => {
@@ -158,6 +159,35 @@ fn handle(connection: UnixStream, root: &Path) {
             return;
         }
     };
+    // Archive bodies stream to their handler; others are read into memory.
+    let mut reader = Some(reader);
+    if streams_body(&request.method, &request.target) {
+        let Some(reader) = reader.take() else { return };
+        match http::Body::new(reader, &request) {
+            Ok(body) => {
+                if let Ok(mut stream) = request.stream.lock() {
+                    *stream = Some(Box::new(body));
+                }
+            }
+            Err(error) => {
+                let _ = respond(&mut writer, "GET", Reply::error(400, error.to_string()));
+                return;
+            }
+        }
+    } else if let Some(reader) = reader.as_mut() {
+        match http::read_body(reader, &request) {
+            Ok(body) => request.body = body,
+            Err(error) => {
+                let status = if error.kind() == std::io::ErrorKind::FileTooLarge {
+                    413
+                } else {
+                    400
+                };
+                let _ = respond(&mut writer, "GET", Reply::error(status, error.to_string()));
+                return;
+            }
+        }
+    }
     match route(&request.method, &request.target, &request, root) {
         Outcome::Reply(reply) => {
             let _ = respond(&mut writer, &request.method, reply);
@@ -185,7 +215,10 @@ fn handle(connection: UnixStream, root: &Path) {
             } else {
                 200
             };
-            if http::write_head(&mut writer, status, &headers).is_ok() {
+            // Routes that stream their body never take over the connection.
+            if let Some(reader) = reader
+                && http::write_head(&mut writer, status, &headers).is_ok()
+            {
                 run(Box::new(reader), writer);
             }
         }
@@ -203,6 +236,13 @@ fn respond(out: &mut UnixStream, method: &str, reply: Reply) -> std::io::Result<
         out.write_all(&reply.body)?;
     }
     out.flush()
+}
+
+/// Whether a request's body is an archive its handler reads as it arrives.
+fn streams_body(method: &str, target: &str) -> bool {
+    let path = target.split('?').next().unwrap_or(target);
+    let (_, path) = split_version(path);
+    method == "POST" && matches!(path, "/images/load" | "/images/create" | "/build")
 }
 
 /// Splits `/v1.47/info` into the requested API version and `/info`.
@@ -342,6 +382,7 @@ fn route(method: &str, url: &str, request: &http::Request, root: &Path) -> Outco
         .or_else(|| stream::route(method, path, &query, request, root))
         .or_else(|| events::route(method, path, &query, root))
         .or_else(|| pull::route(method, path, &query, request, root))
+        .or_else(|| images::route(method, path, &query, request, root))
     {
         return match result {
             Ok(outcome) => outcome,
@@ -375,7 +416,6 @@ fn route_reply(method: &str, path: &str, query: &Query, body: &[u8], root: &Path
         },
         ("POST", "/containers/create") => write::create_container(root, query, body),
         ("POST", "/containers/prune") => write::prune_containers(root, query),
-        ("POST", "/images/create") => write::create_image(root, query, body),
         ("POST", "/images/prune") => write::prune_images(root, query),
         ("POST", "/networks/create") => write::create_network(root, body),
         ("POST", "/networks/prune") => write::prune_networks(root, query),

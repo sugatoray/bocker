@@ -528,7 +528,12 @@ pub(super) fn container_action(
 
 /// `POST /images/create?fromSrc=`: imports a root filesystem archive from
 /// the request body (`-`) or a URL, as `bocker import` does.
-fn import_image(root: &Path, query: &Query, source: &str, body: &[u8]) -> Result<Reply> {
+pub(super) fn import_image(
+    root: &Path,
+    query: &Query,
+    source: &str,
+    body: super::http::BodyStream,
+) -> Result<Reply> {
     let url = source.starts_with("http://") || source.starts_with("https://");
     if source != "-" && !url {
         return Err(bad(format!(
@@ -558,8 +563,7 @@ fn import_image(root: &Path, query: &Query, source: &str, body: &[u8]) -> Result
     let id = if url {
         crate::image::import(&store, options)
     } else {
-        let reader = Box::new(std::io::Cursor::new(body.to_vec()));
-        crate::image::import_from(&store, options, reader, "-")
+        crate::image::import_from(&store, options, body, "-")
     }
     .map_err(|error| bad(format!("{error:#}")))?;
     let mut reply = serde_json::to_vec(&json!({ "status": id }))?;
@@ -572,13 +576,6 @@ fn import_image(root: &Path, query: &Query, source: &str, body: &[u8]) -> Result
 }
 
 /// `POST /images/create` with `fromSrc`; pulls are in `pull.rs`.
-pub(super) fn create_image(root: &Path, query: &Query, body: &[u8]) -> Result<Reply> {
-    if let Some(source) = query.get("fromSrc") {
-        return import_image(root, query, source, body);
-    }
-    Err(bad("fromImage or fromSrc is required"))
-}
-
 /// Turns Docker's prune filters into the CLI's `key=value` filter arguments.
 fn prune_filters(query: &Query, allowed: &[&str]) -> Result<Vec<String>> {
     Ok(filters(query, allowed)?

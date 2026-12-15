@@ -3087,6 +3087,154 @@ impl Service {
     }
 }
 
+impl Service {
+    /// Sends a body in chunks of `chunk` bytes.
+    fn send_chunked(&self, method: &str, path: &str, body: &[u8], chunk: usize) -> Response {
+        let mut stream = UnixStream::connect(&self.socket).unwrap();
+        write!(
+            stream,
+            "{method} {path} HTTP/1.1\r\nHost: docker\r\nConnection: close\r\n\
+             Content-Type: application/x-tar\r\nTransfer-Encoding: chunked\r\n\r\n"
+        )
+        .unwrap();
+        for part in body.chunks(chunk) {
+            write!(stream, "{:x}\r\n", part.len()).unwrap();
+            stream.write_all(part).unwrap();
+            stream.write_all(b"\r\n").unwrap();
+        }
+        stream.write_all(b"0\r\n\r\n").unwrap();
+        let mut raw = Vec::new();
+        stream.read_to_end(&mut raw).unwrap();
+        Response::parse(&raw)
+    }
+}
+
+/// The names of the entries in a tar archive.
+fn tar_entries(bytes: &[u8]) -> Vec<String> {
+    tar::Archive::new(bytes)
+        .entries()
+        .unwrap()
+        .map(|entry| entry.unwrap().path().unwrap().display().to_string())
+        .collect()
+}
+
+/// The `manifest.json` of a Docker image archive.
+fn archive_manifest(bytes: &[u8]) -> Value {
+    let mut archive = tar::Archive::new(bytes);
+    for entry in archive.entries().unwrap() {
+        let mut entry = entry.unwrap();
+        if entry.path().unwrap().to_str() == Some("manifest.json") {
+            let mut text = String::new();
+            entry.read_to_string(&mut text).unwrap();
+            return serde_json::from_str(&text).unwrap();
+        }
+    }
+    panic!("no manifest.json in {:?}", tar_entries(bytes));
+}
+
+#[test]
+fn saves_and_loads_images() {
+    let service = Service::start();
+    let id = service.sample_image();
+    let saved = service.request("GET", "/images/sample:local/get");
+    assert_eq!(saved.status, 200, "{}", text(&saved.body));
+    assert_eq!(saved.header("content-type"), Some("application/x-tar"));
+    let manifest = archive_manifest(&saved.body);
+    assert_eq!(manifest[0]["RepoTags"], serde_json::json!(["sample:local"]));
+    let both = service.request("GET", "/images/get?names=sample:local&names=sample:local");
+    assert_eq!(both.status, 200);
+    assert_eq!(archive_manifest(&both.body).as_array().unwrap().len(), 1);
+    service.missing("/images/missing:1/get", "No such image: missing:1");
+    service.missing(
+        "/images/get?names=sample:local&names=missing:1",
+        "No such image: missing:1",
+    );
+
+    service.expect("DELETE", "/images/sample:local", None, 200);
+    service.missing("/images/sample:local/json", "No such image: sample:local");
+    let loaded = service.send_bytes("POST", "/images/load", &saved.body);
+    assert_eq!(loaded.status, 200, "{}", text(&loaded.body));
+    assert_eq!(loaded.header("content-type"), Some("application/json"));
+    assert_eq!(
+        json_lines(&loaded.body),
+        [serde_json::json!({"stream": "Loaded image: sample:local\n"})]
+    );
+    assert_eq!(service.get("/images/sample:local/json")["Id"], id.as_str());
+    let quiet = service.send_bytes("POST", "/images/load?quiet=1", &saved.body);
+    assert_eq!(quiet.status, 200, "{}", text(&quiet.body));
+    let bad = service.send_bytes("POST", "/images/load", b"not a tar");
+    assert_eq!(bad.status, 400, "{}", text(&bad.body));
+
+    let Some(docker) = service.docker() else {
+        eprintln!("skipping the docker CLI: not installed");
+        return;
+    };
+    drop(docker);
+    let archive = service.temp.path().join("saved.tar");
+    let docker = |args: &[&str]| {
+        let output = service.docker().unwrap().args(args).output().unwrap();
+        assert!(
+            output.status.success(),
+            "docker {args:?}: {}",
+            text(&output.stderr)
+        );
+        text(&output.stdout)
+    };
+    docker(&["save", "-o", archive.to_str().unwrap(), "sample:local"]);
+    assert_eq!(
+        archive_manifest(&fs::read(&archive).unwrap())[0]["RepoTags"][0],
+        "sample:local"
+    );
+    docker(&["rmi", "sample:local"]);
+    let printed = docker(&["load", "-i", archive.to_str().unwrap()]);
+    assert!(printed.contains("Loaded image: sample:local"), "{printed}");
+    assert_eq!(service.get("/images/sample:local/json")["Id"], id.as_str());
+}
+
+#[test]
+fn streams_large_request_bodies() {
+    let service = Service::start();
+    // Bodies read into memory are capped, as JSON bodies are small.
+    let huge = serde_json::json!({
+        "Image": "sample:local",
+        "Labels": {"big": "x".repeat(17 << 20)},
+    });
+    let refused = service.send("POST", "/containers/create?name=huge", Some(&huge));
+    assert_eq!(refused.status, 413, "{}", text(&refused.body));
+
+    // An archive body is streamed: a layer larger than that cap still loads,
+    // sent in chunks.
+    let rootfs = service.temp.path().join("big.tar");
+    let mut archive = tar::Builder::new(Vec::new());
+    let mut state = 1_u32;
+    let content: Vec<u8> = (0..(20 << 20))
+        .map(|_| {
+            state = state.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            (state >> 16) as u8
+        })
+        .collect();
+    let mut header = tar::Header::new_gnu();
+    header.set_size(content.len() as u64);
+    header.set_mode(0o644);
+    header.set_cksum();
+    archive
+        .append_data(&mut header, "big.bin", content.as_slice())
+        .unwrap();
+    fs::write(&rootfs, archive.into_inner().unwrap()).unwrap();
+    let id = service.run(&["import", rootfs.to_str().unwrap(), "big:1"]);
+    let saved = service.request("GET", "/images/big:1/get");
+    assert_eq!(saved.status, 200);
+    assert!(saved.body.len() > 20 << 20);
+    service.expect("DELETE", "/images/big:1", None, 200);
+    let loaded = service.send_chunked("POST", "/images/load", &saved.body, 1 << 20);
+    assert_eq!(loaded.status, 200, "{}", text(&loaded.body));
+    assert_eq!(service.get("/images/big:1/json")["Id"], id.as_str());
+    // A streamed import takes chunks too.
+    let tar = fs::read(&rootfs).unwrap();
+    let imported = service.send_chunked("POST", "/images/create?fromSrc=-&repo=again", &tar, 65536);
+    assert_eq!(imported.status, 200, "{}", text(&imported.body));
+}
+
 #[test]
 fn imports_root_filesystems() {
     let service = Service::start();

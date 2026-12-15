@@ -116,6 +116,15 @@ fn write_docker(store: &Store, selected: SelectedImages<'_>, output: impl Write)
     Ok(())
 }
 
+/// Writes a Docker image archive of `refs`, as `bocker save` does.
+pub(crate) fn write_docker_archive(
+    store: &Store,
+    refs: &[String],
+    output: impl Write,
+) -> Result<()> {
+    write_archive(store, refs, Format::Docker, output)
+}
+
 pub fn save(store: &Store, options: Save) -> Result<()> {
     write_output(options.output.as_deref(), |writer| {
         write_archive(store, &options.images, options.format, writer)

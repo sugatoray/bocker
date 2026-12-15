@@ -1,18 +1,28 @@
 //! A small HTTP/1.1 server for the Engine API on a Unix socket. It answers
-//! one request per connection, streams chunked bodies, and hands the raw
-//! socket to attach and exec handlers ("hijacking"), which need to read and
-//! write at the same time.
+//! one request per connection, streams chunked bodies both ways, and hands
+//! the raw socket to attach and exec handlers ("hijacking"), which need to
+//! read and write at the same time.
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
+use std::sync::Mutex;
 
 const MAX_HEAD: usize = 64 * 1024;
+/// The largest body read into memory. Archive bodies (load, import, build)
+/// are streamed instead.
+pub(crate) const MAX_BODY: u64 = 16 << 20;
+
+/// A request body a handler reads as it arrives.
+pub(crate) type BodyStream = Box<dyn Read + Send>;
 
 pub(crate) struct Request {
     pub method: String,
     pub target: String,
     headers: Vec<(String, String)>,
+    /// The body, for requests whose body is read into memory.
     pub body: Vec<u8>,
+    /// The body, for requests that stream it.
+    pub stream: Mutex<Option<BodyStream>>,
 }
 
 impl Request {
@@ -21,6 +31,32 @@ impl Request {
             .iter()
             .find(|(n, _)| n.eq_ignore_ascii_case(name))
             .map(|(_, v)| v.as_str())
+    }
+
+    /// The streamed body, or the in-memory one. Can be taken once.
+    pub fn take_body(&self) -> BodyStream {
+        let stream = self.stream.lock().ok().and_then(|mut s| s.take());
+        stream.unwrap_or_else(|| Box::new(io::Cursor::new(self.body.clone())))
+    }
+
+    fn framing(&self) -> io::Result<Framing> {
+        if self
+            .header("transfer-encoding")
+            .is_some_and(|v| v.eq_ignore_ascii_case("chunked"))
+        {
+            return Ok(Framing::Chunked {
+                left: 0,
+                done: false,
+            });
+        }
+        match self.header("content-length") {
+            Some(length) => Ok(Framing::Length(
+                length
+                    .parse()
+                    .map_err(|_| invalid("malformed Content-Length"))?,
+            )),
+            None => Ok(Framing::Length(0)),
+        }
     }
 
     /// True when the client asked to take over the connection (`Upgrade: tcp`).
@@ -73,40 +109,108 @@ pub(crate) fn read_request(reader: &mut BufReader<UnixStream>) -> io::Result<Opt
             .ok_or_else(|| invalid(format!("malformed header {line:?}")))?;
         headers.push((name.trim().to_owned(), value.trim().to_owned()));
     }
-    let mut request = Request {
+    let request = Request {
         method: method.to_owned(),
         target: target.to_owned(),
         headers,
         body: Vec::new(),
+        stream: Mutex::new(None),
     };
-    if request
-        .header("transfer-encoding")
-        .is_some_and(|v| v.eq_ignore_ascii_case("chunked"))
-    {
-        loop {
-            let mut budget = MAX_HEAD;
-            let size = read_line(reader, &mut budget)?;
-            let size = usize::from_str_radix(size.split(';').next().unwrap_or("").trim(), 16)
-                .map_err(|_| invalid("malformed chunk size"))?;
-            if size == 0 {
-                // Trailers end with an empty line.
-                while !read_line(reader, &mut budget)?.is_empty() {}
-                break;
-            }
-            let start = request.body.len();
-            request.body.resize(start + size, 0);
-            reader.read_exact(&mut request.body[start..])?;
-            let mut end = [0; 2];
-            reader.read_exact(&mut end)?;
-        }
-    } else if let Some(length) = request.header("content-length") {
-        let length: usize = length
-            .parse()
-            .map_err(|_| invalid("malformed Content-Length"))?;
-        request.body.resize(length, 0);
-        reader.read_exact(&mut request.body)?;
-    }
+    request.framing()?;
     Ok(Some(request))
+}
+
+/// How a request body is delimited.
+enum Framing {
+    Length(u64),
+    Chunked { left: u64, done: bool },
+}
+
+/// A request body, decoded from its framing as it is read.
+pub(crate) struct Body<R> {
+    inner: R,
+    framing: Framing,
+}
+
+impl<R: BufRead> Body<R> {
+    pub fn new(inner: R, request: &Request) -> io::Result<Self> {
+        Ok(Self {
+            inner,
+            framing: request.framing()?,
+        })
+    }
+}
+
+impl<R: BufRead> Read for Body<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        match &mut self.framing {
+            Framing::Length(left) => {
+                if *left == 0 {
+                    return Ok(0);
+                }
+                let want = buf.len().min(usize::try_from(*left).unwrap_or(usize::MAX));
+                let read = self.inner.read(&mut buf[..want])?;
+                if read == 0 {
+                    return Err(io::ErrorKind::UnexpectedEof.into());
+                }
+                *left -= read as u64;
+                Ok(read)
+            }
+            Framing::Chunked { left, done } => {
+                if *done {
+                    return Ok(0);
+                }
+                if *left == 0 {
+                    let mut budget = MAX_HEAD;
+                    let size = read_line(&mut self.inner, &mut budget)?;
+                    let size = u64::from_str_radix(size.split(';').next().unwrap_or("").trim(), 16)
+                        .map_err(|_| invalid("malformed chunk size"))?;
+                    if size == 0 {
+                        // Trailers end with an empty line.
+                        while !read_line(&mut self.inner, &mut budget)?.is_empty() {}
+                        *done = true;
+                        return Ok(0);
+                    }
+                    *left = size;
+                }
+                let want = buf.len().min(usize::try_from(*left).unwrap_or(usize::MAX));
+                let read = self.inner.read(&mut buf[..want])?;
+                if read == 0 {
+                    return Err(io::ErrorKind::UnexpectedEof.into());
+                }
+                *left -= read as u64;
+                if *left == 0 {
+                    let mut end = [0; 2];
+                    self.inner.read_exact(&mut end)?;
+                }
+                Ok(read)
+            }
+        }
+    }
+}
+
+/// How much of a refused body is read and discarded, so the client can
+/// finish sending and read the answer.
+const DRAIN_LIMIT: u64 = 256 << 20;
+
+/// Reads a whole body into memory, up to [`MAX_BODY`]. A larger body is an
+/// error of kind `FileTooLarge`, after the rest of it (up to a limit) has
+/// been read and discarded.
+pub(crate) fn read_body(reader: &mut impl BufRead, request: &Request) -> io::Result<Vec<u8>> {
+    let mut body = Vec::new();
+    let mut source = Body::new(reader, request)?;
+    source.by_ref().take(MAX_BODY + 1).read_to_end(&mut body)?;
+    if body.len() as u64 > MAX_BODY {
+        let _ = io::copy(&mut source.take(DRAIN_LIMIT), &mut io::sink());
+        return Err(io::Error::new(
+            io::ErrorKind::FileTooLarge,
+            format!("request body is larger than {} MiB", MAX_BODY >> 20),
+        ));
+    }
+    Ok(body)
 }
 
 pub(crate) fn reason(status: u16) -> &'static str {
@@ -120,6 +224,7 @@ pub(crate) fn reason(status: u16) -> &'static str {
         403 => "Forbidden",
         404 => "Not Found",
         409 => "Conflict",
+        413 => "Request Entity Too Large",
         500 => "Internal Server Error",
         _ => "Unknown",
     }
@@ -176,7 +281,12 @@ mod tests {
         let (mut client, server) = UnixStream::pair().unwrap();
         client.write_all(raw).unwrap();
         client.shutdown(std::net::Shutdown::Write).unwrap();
-        read_request(&mut BufReader::new(server))
+        let mut reader = BufReader::new(server);
+        let Some(mut request) = read_request(&mut reader)? else {
+            return Ok(None);
+        };
+        request.body = read_body(&mut reader, &request)?;
+        Ok(Some(request))
     }
 
     #[test]
