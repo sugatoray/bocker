@@ -54,6 +54,10 @@ enum SystemAction {
         /// unix:///PATH (default: $XDG_RUNTIME_DIR/bocker/docker.sock)
         #[arg(short = 'H', long)]
         host: Option<String>,
+        /// Exit after this long with no open connections (such as 10m),
+        /// for socket activation
+        #[arg(long, value_name = "DURATION")]
+        idle_timeout: Option<String>,
     },
     /// Show events from the store, as docker system events does
     Events(events::Options),
@@ -585,8 +589,8 @@ fn run(action: Action) -> Result<i32> {
     match &action {
         Action::GuestAgent { listen, exec } => return bridge::agent::serve(listen, exec.clone()),
         Action::System {
-            command: SystemAction::Service { host },
-        } => return engine_api::serve(host.as_deref()),
+            command: SystemAction::Service { host, idle_timeout },
+        } => return engine_api::serve(host.as_deref(), idle_timeout.as_deref()),
         Action::InternalLoopback => return ports::loopback_up().map(|()| 0),
         Action::InternalPortProxy { bundle } => return ports::proxy(bundle).map(|()| 0),
         _ => {}

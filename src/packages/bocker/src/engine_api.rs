@@ -7,6 +7,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::thread;
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
@@ -48,47 +49,178 @@ pub fn socket_path(host: Option<&str>, store: &Store) -> Result<PathBuf> {
     }
 }
 
-/// Serves until the process is stopped.
-pub fn serve(host: Option<&str>) -> Result<i32> {
+/// The listening socket systemd passed (`LISTEN_FDS`/`LISTEN_PID`, the
+/// first descriptor is 3), if this process was socket-activated.
+fn activated_listener() -> Option<UnixListener> {
+    let pid = std::env::var("LISTEN_PID").ok()?.parse::<u32>().ok()?;
+    let count = std::env::var("LISTEN_FDS").ok()?.parse::<u32>().ok()?;
+    if pid != std::process::id() || count == 0 {
+        return None;
+    }
+    // Children (containers, BuildKit) must not take the socket for theirs.
+    unsafe {
+        std::env::remove_var("LISTEN_PID");
+        std::env::remove_var("LISTEN_FDS");
+        std::env::remove_var("LISTEN_FDNAMES");
+        libc::fcntl(3, libc::F_SETFD, libc::FD_CLOEXEC);
+    }
+    use std::os::unix::io::FromRawFd;
+    Some(unsafe { UnixListener::from_raw_fd(3) })
+}
+
+/// `--idle-timeout` as a duration.
+fn idle_timeout(text: &str) -> Result<Duration> {
+    crate::image_config::duration_nanos(text)
+        .ok()
+        .filter(|nanos| *nanos > 0)
+        .map(Duration::from_nanos)
+        .with_context(|| {
+            format!("--idle-timeout must be a duration such as 10m or 30s, not {text:?}")
+        })
+}
+
+/// Counts open connections, so an idle timeout never cuts one off.
+struct Activity {
+    open: std::sync::Mutex<(usize, std::time::Instant)>,
+}
+
+impl Activity {
+    fn new() -> Self {
+        Self {
+            open: std::sync::Mutex::new((0, std::time::Instant::now())),
+        }
+    }
+
+    fn opened(&self) {
+        let mut open = self.open.lock().unwrap();
+        open.0 += 1;
+    }
+
+    fn closed(&self) {
+        let mut open = self.open.lock().unwrap();
+        open.0 -= 1;
+        open.1 = std::time::Instant::now();
+    }
+
+    /// How long nothing has been open, or None while something is.
+    fn idle(&self) -> Option<Duration> {
+        let open = self.open.lock().unwrap();
+        (open.0 == 0).then(|| open.1.elapsed())
+    }
+}
+
+/// Serves until the process is stopped, or until `idle` passes with no open
+/// connection.
+pub fn serve(host: Option<&str>, idle: Option<&str>) -> Result<i32> {
+    let idle = idle.map(idle_timeout).transpose()?;
     let store = Store::open()?;
-    let socket = socket_path(host, &store)?;
-    let parent = socket
-        .parent()
-        .context("the socket path has no directory")?;
-    std::fs::create_dir_all(parent).with_context(|| format!("create {}", parent.display()))?;
-    if socket.exists() {
-        if UnixStream::connect(&socket).is_ok() {
-            bail!(
-                "another service is already listening on {}",
+    let (listener, socket, owned) = match activated_listener() {
+        Some(listener) => {
+            let socket = listener
+                .local_addr()
+                .ok()
+                .and_then(|address| address.as_pathname().map(Path::to_path_buf))
+                .context("the socket systemd passed is not a Unix socket with a path")?;
+            eprintln!(
+                "bocker: serving the Docker Engine API on unix://{} (socket activation)",
                 socket.display()
             );
+            (listener, socket, false)
         }
-        std::fs::remove_file(&socket)
-            .with_context(|| format!("remove the old socket {}", socket.display()))?;
-    }
-    // Bind under a private umask so the socket is never reachable by others.
-    let previous = unsafe { libc::umask(0o177) };
-    let listener = UnixListener::bind(&socket);
-    unsafe { libc::umask(previous) };
-    let listener = listener.with_context(|| format!("listen on {}", socket.display()))?;
-    std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))?;
-    eprintln!(
-        "bocker: serving the Docker Engine API on unix://{}",
-        socket.display()
-    );
+        None => {
+            let socket = socket_path(host, &store)?;
+            let listener = bind(&socket)?;
+            eprintln!(
+                "bocker: serving the Docker Engine API on unix://{}",
+                socket.display()
+            );
+            (listener, socket, true)
+        }
+    };
     // A custom --host is the user's own setup; the default socket gets the
     // Docker context `bocker`.
     if host.is_none() {
         let socket = socket.clone();
         thread::spawn(move || crate::buildkit::link_context(&socket));
     }
+    let activity = std::sync::Arc::new(Activity::new());
+    if let Some(limit) = idle {
+        let activity = activity.clone();
+        let socket = socket.clone();
+        thread::spawn(move || {
+            loop {
+                thread::sleep(Duration::from_millis(200));
+                if activity.idle().is_some_and(|quiet| quiet >= limit) {
+                    eprintln!(
+                        "bocker: no connections for {}, exiting",
+                        humantime_like(limit)
+                    );
+                    // systemd keeps an activated socket for the next start.
+                    if owned {
+                        let _ = std::fs::remove_file(&socket);
+                    }
+                    std::process::exit(0);
+                }
+            }
+        });
+    }
     let root = store.root.clone();
     for connection in listener.incoming() {
         let Ok(connection) = connection else { continue };
         let root = root.clone();
-        thread::spawn(move || handle(connection, &root));
+        let activity = activity.clone();
+        activity.opened();
+        thread::spawn(move || {
+            handle(connection, &root);
+            activity.closed();
+        });
     }
     Ok(0)
+}
+
+/// `1s`, `90s`, `10m`, `1h30m`: the way the user wrote a whole duration.
+fn humantime_like(duration: Duration) -> String {
+    let seconds = duration.as_secs();
+    if seconds == 0 || duration.subsec_nanos() != 0 {
+        return format!("{duration:?}");
+    }
+    let (hours, minutes, rest) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    let mut text = String::new();
+    if hours > 0 {
+        text += &format!("{hours}h");
+    }
+    if minutes > 0 {
+        text += &format!("{minutes}m");
+    }
+    if rest > 0 {
+        text += &format!("{rest}s");
+    }
+    text
+}
+
+/// Binds `socket` privately, replacing a stale socket file.
+fn bind(socket: &Path) -> Result<UnixListener> {
+    let parent = socket
+        .parent()
+        .context("the socket path has no directory")?;
+    std::fs::create_dir_all(parent).with_context(|| format!("create {}", parent.display()))?;
+    if socket.exists() {
+        if UnixStream::connect(socket).is_ok() {
+            bail!(
+                "another service is already listening on {}",
+                socket.display()
+            );
+        }
+        std::fs::remove_file(socket)
+            .with_context(|| format!("remove the old socket {}", socket.display()))?;
+    }
+    // Bind under a private umask so the socket is never reachable by others.
+    let previous = unsafe { libc::umask(0o177) };
+    let listener = UnixListener::bind(socket);
+    unsafe { libc::umask(previous) };
+    let listener = listener.with_context(|| format!("listen on {}", socket.display()))?;
+    std::fs::set_permissions(socket, std::fs::Permissions::from_mode(0o600))?;
+    Ok(listener)
 }
 
 struct Reply {
