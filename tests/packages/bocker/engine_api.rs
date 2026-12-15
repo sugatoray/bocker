@@ -3235,6 +3235,205 @@ fn streams_large_request_bodies() {
     assert_eq!(imported.status, 200, "{}", text(&imported.body));
 }
 
+/// A build context as a tar archive: a Dockerfile, a program, an ignored
+/// file, and a second Dockerfile in a subdirectory.
+fn build_context() -> Vec<u8> {
+    let mut archive = tar::Builder::new(Vec::new());
+    let mut add = |path: &str, body: &str| {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(body.len() as u64);
+        header.set_mode(0o644);
+        header.set_cksum();
+        archive
+            .append_data(&mut header, path, body.as_bytes())
+            .unwrap();
+    };
+    add(
+        "Dockerfile",
+        "FROM scratch\nWORKDIR /app\nCOPY . .\nENV EXAMPLE=one\nCMD [\"/app/program\"]\n",
+    );
+    add("build/Other.dockerfile", "FROM scratch\nLABEL kind=other\n");
+    add(".dockerignore", "private\n");
+    add("program", "executable fixture");
+    add("private", "excluded");
+    archive.into_inner().unwrap()
+}
+
+/// The file names in an image's layers, from its saved archive.
+fn layer_files(archive: &[u8]) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut outer = tar::Archive::new(archive);
+    for entry in outer.entries().unwrap() {
+        let mut entry = entry.unwrap();
+        if entry
+            .path()
+            .unwrap()
+            .to_string_lossy()
+            .ends_with("layer.tar")
+        {
+            let mut bytes = Vec::new();
+            entry.read_to_end(&mut bytes).unwrap();
+            names.extend(tar_entries(&bytes));
+        }
+    }
+    names
+}
+
+fn streams(lines: &[Value]) -> String {
+    lines.iter().filter_map(|l| l["stream"].as_str()).collect()
+}
+
+#[test]
+fn builds_images_from_a_context() {
+    let service = Service::start();
+    let context = build_context();
+    let built = service.send_bytes("POST", "/build?t=built:1&t=built:latest", &context);
+    assert_eq!(built.status, 200, "{}", text(&built.body));
+    let lines = json_lines(&built.body);
+    let output = streams(&lines);
+    assert!(output.contains("Step 1/5 : FROM scratch\n"), "{output}");
+    assert!(
+        output.contains("Step 5/5 : CMD [\"/app/program\"]\n"),
+        "{output}"
+    );
+    let id = lines
+        .iter()
+        .find_map(|l| l["aux"]["ID"].as_str())
+        .unwrap_or_else(|| panic!("no aux ID in {lines:?}"))
+        .to_owned();
+    let short = &id.trim_start_matches("sha256:")[..12];
+    assert!(
+        output.contains(&format!("Successfully built {short}\n")),
+        "{output}"
+    );
+    assert!(output.contains("Successfully tagged built:1\n"), "{output}");
+    assert!(
+        output.contains("Successfully tagged built:latest\n"),
+        "{output}"
+    );
+    let image = service.get("/images/built:1/json");
+    assert_eq!(image["Id"], id.as_str());
+    assert_eq!(image["Config"]["Cmd"], serde_json::json!(["/app/program"]));
+    assert_eq!(image["Config"]["WorkingDir"], "/app");
+    assert_eq!(service.get("/images/built:latest/json")["Id"], id.as_str());
+    let files = layer_files(&service.request("GET", "/images/built:1/get").body);
+    assert!(
+        files.iter().any(|f| f.ends_with("app/program")),
+        "{files:?}"
+    );
+    assert!(
+        !files.iter().any(|f| f.ends_with("app/private")),
+        "{files:?}"
+    );
+
+    let other = service.send_bytes(
+        "POST",
+        "/build?t=other:1&dockerfile=build%2FOther.dockerfile",
+        &context,
+    );
+    assert_eq!(other.status, 200, "{}", text(&other.body));
+    assert_eq!(
+        service.get("/images/other:1/json")["Config"]["Labels"]["kind"],
+        "other"
+    );
+
+    // A failing step ends the stream with Docker's error line.
+    let mut broken = tar::Builder::new(Vec::new());
+    let dockerfile = b"FROM scratch\nBOGUS step\n";
+    let mut header = tar::Header::new_gnu();
+    header.set_size(dockerfile.len() as u64);
+    header.set_mode(0o644);
+    header.set_cksum();
+    broken
+        .append_data(&mut header, "Dockerfile", &dockerfile[..])
+        .unwrap();
+    let failed = service.send_bytes("POST", "/build?t=broken:1", &broken.into_inner().unwrap());
+    assert_eq!(failed.status, 200, "{}", text(&failed.body));
+    let lines = json_lines(&failed.body);
+    let message = lines.last().unwrap()["errorDetail"]["message"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no error in {lines:?}"))
+        .to_owned();
+    assert!(message.contains("BOGUS"), "{message}");
+    let untagged = service.send_bytes("POST", "/build", &context);
+    assert_eq!(untagged.status, 400, "{}", text(&untagged.body));
+    let args = service.send_bytes(
+        "POST",
+        &format!("/build?t=x:1&buildargs={}", encode(r#"{"A":"1"}"#)),
+        &context,
+    );
+    assert_eq!(args.status, 400, "{}", text(&args.body));
+
+    let Some(_) = service.docker() else {
+        eprintln!("skipping the docker CLI: not installed");
+        return;
+    };
+    let directory = service.temp.path().join("context");
+    tar::Archive::new(context.as_slice())
+        .unpack(&directory)
+        .unwrap();
+    let output = service
+        .docker()
+        .unwrap()
+        .env("DOCKER_BUILDKIT", "0")
+        .args(["build", "-t", "cli:1"])
+        .arg(&directory)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert!(
+        text(&output.stdout).contains("Successfully tagged cli:1"),
+        "{}",
+        text(&output.stdout)
+    );
+    assert_eq!(
+        service.get("/images/cli:1/json")["Config"]["Cmd"],
+        serde_json::json!(["/app/program"])
+    );
+}
+
+#[test]
+fn commits_containers() {
+    let service = Service::start();
+    service.sample_image();
+    service.shell("c", "exit 0", serde_json::json!({}));
+    let committed = service.expect(
+        "POST",
+        &format!(
+            "/commit?container=c&repo=committed&tag=1&comment=saved&author=me&changes={}",
+            encode("ENV MODE=x")
+        ),
+        None,
+        201,
+    );
+    let id = committed["Id"].as_str().unwrap().to_owned();
+    assert!(id.starts_with("sha256:"), "{committed}");
+    let image = service.get("/images/committed:1/json");
+    assert_eq!(image["Id"], id.as_str());
+    assert_eq!(image["Author"], "me");
+    assert!(
+        image["Config"]["Env"]
+            .as_array()
+            .unwrap()
+            .contains(&serde_json::json!("MODE=x")),
+        "{image}"
+    );
+    assert_eq!(
+        service.get("/images/committed:1/history")[0]["Comment"],
+        "saved"
+    );
+    let missing = service.send("POST", "/commit?container=nope&repo=x", None);
+    assert_eq!(missing.status, 404, "{}", text(&missing.body));
+    assert_eq!(missing.json()["message"], "No such container: nope");
+
+    let Some(output) = service.docker_output(&["commit", "c", "committed:2"]) else {
+        eprintln!("skipping the docker CLI: not installed");
+        return;
+    };
+    assert!(output.trim().starts_with("sha256:"), "{output}");
+    service.get("/images/committed:2/json");
+}
+
 #[test]
 fn imports_root_filesystems() {
     let service = Service::start();

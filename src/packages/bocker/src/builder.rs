@@ -301,6 +301,16 @@ fn step(
 }
 
 pub fn build(store: &Store, options: &Build) -> Result<String> {
+    Ok(build_with(store, options, &mut |_| {})?.0)
+}
+
+/// Builds an image and returns its tag and ID. `step` gets Docker's
+/// `Step N/M : INSTRUCTION args` line before each instruction runs.
+pub fn build_with(
+    store: &Store,
+    options: &Build,
+    step_line: &mut dyn FnMut(&str),
+) -> Result<(String, String)> {
     let tag = parse_tag(&options.tag)?;
     ensure!(!tag.contains('@'), "build tag cannot be a digest");
     let context = options
@@ -322,7 +332,13 @@ pub fn build(store: &Store, options: &Build) -> Result<String> {
     let mut previous = BTreeMap::new();
     let mut number = 0;
     let mut alias = None;
-    for (line, instruction, args) in instructions(&source)? {
+    let parsed = instructions(&source)?;
+    let total = parsed.len();
+    for (position, (line, instruction, args)) in parsed.into_iter().enumerate() {
+        step_line(&format!(
+            "Step {}/{total} : {instruction} {args}",
+            position + 1
+        ));
         let execute = || -> Result<()> {
             if instruction == "FROM" {
                 if let Some(stage) = current.take() {
@@ -377,6 +393,6 @@ pub fn build(store: &Store, options: &Build) -> Result<String> {
     final_stage.config["created"] = json!(created);
     final_stage.config["history"] = json!(final_stage.history);
     let config = serde_json::to_vec(&final_stage.config)?;
-    store.install_image(Some(&tag), &config, &[layer.path().to_owned()])?;
-    Ok(tag)
+    let id = store.install_image(Some(&tag), &config, &[layer.path().to_owned()])?;
+    Ok((tag, id))
 }

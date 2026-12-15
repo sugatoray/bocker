@@ -94,6 +94,43 @@ struct CreateArgs {
 
 #[derive(Parser)]
 #[command(no_binary_name = true)]
+struct CommitArgs {
+    #[command(flatten)]
+    commit: crate::container_files::Commit,
+}
+
+/// `POST /commit`
+pub(super) fn commit(root: &Path, query: &Query) -> Result<Reply> {
+    let store = store(root);
+    let container = query.get("container").unwrap_or_default();
+    find_container(&store, container)?;
+    let mut args = Vec::new();
+    for (flag, name) in [("--author", "author"), ("--message", "comment")] {
+        if let Some(value) = query.get(name).filter(|v| !v.is_empty()) {
+            args.extend([flag.to_owned(), value.to_owned()]);
+        }
+    }
+    for change in query.get_all("changes") {
+        for line in change.lines().filter(|line| !line.trim().is_empty()) {
+            args.extend(["--change".to_owned(), line.to_owned()]);
+        }
+    }
+    let pause = query.get("pause").is_none_or(|p| truthy(Some(p)));
+    args.push(format!("--pause={pause}"));
+    args.push(container.to_owned());
+    if let Some(repo) = query.get("repo").filter(|r| !r.is_empty()) {
+        args.push(match query.get("tag").filter(|t| !t.is_empty()) {
+            Some(tag) => format!("{repo}:{tag}"),
+            None => repo.to_owned(),
+        });
+    }
+    let parsed = CommitArgs::try_parse_from(&args).map_err(|e| bad(e.to_string()))?;
+    let id = crate::container_files::commit(&store, parsed.commit).map_err(as_bad)?;
+    Ok(Reply::json(201, json!({ "Id": id })))
+}
+
+#[derive(Parser)]
+#[command(no_binary_name = true)]
 struct UpdateArgs {
     #[command(flatten)]
     update: Update,

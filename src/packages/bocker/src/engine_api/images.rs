@@ -1,8 +1,9 @@
 //! Image archives through the Engine API (slice E5): `GET /images/get` and
-//! `/images/{name}/get` (save), `POST /images/load`, and imports through
-//! `POST /images/create?fromSrc=`. Bodies stream from the client.
+//! `/images/{name}/get` (save), `POST /images/load`, imports through
+//! `POST /images/create?fromSrc=`, and `POST /build` (Docker's classic
+//! builder API). Bodies stream from the client.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use serde_json::json;
@@ -30,6 +31,7 @@ pub(super) fn route(
             Some(save(root, vec![percent_decode(name)]))
         }
         ("POST", "/images/load") => Some(load(root, request)),
+        ("POST", "/build") => Some(build(root, query, request)),
         ("POST", "/images/create") => {
             let source = query.get("fromSrc")?;
             Some(import_image(root, query, source, request.take_body()).map(Outcome::from))
@@ -79,4 +81,100 @@ fn load(root: &Path, request: &Request) -> Result<Outcome> {
         content_type: "application/json",
     }
     .into())
+}
+
+/// Whether a JSON object parameter (`buildargs`, `labels`) has entries.
+fn has_entries(query: &Query, name: &str) -> Result<bool> {
+    match query.get(name).filter(|text| !text.is_empty()) {
+        None => Ok(false),
+        Some(text) => {
+            let value: serde_json::Value =
+                serde_json::from_str(text).map_err(|e| bad(format!("invalid {name}: {e}")))?;
+            Ok(value.as_object().is_some_and(|map| !map.is_empty()))
+        }
+    }
+}
+
+/// `POST /build`: builds from a tar context in the body with Bocker's
+/// builder, streaming Docker's classic builder output.
+fn build(root: &Path, query: &Query, request: &Request) -> Result<Outcome> {
+    let tags = query.get_all("t");
+    let Some(tag) = tags.first().cloned() else {
+        return Err(bad("Bocker needs a tag to build an image: use -t"));
+    };
+    for name in ["buildargs", "labels"] {
+        if has_entries(query, name)? {
+            return Err(bad(format!("Bocker's builder does not support {name} yet")));
+        }
+    }
+    if query.get("target").is_some_and(|t| !t.is_empty()) {
+        return Err(bad("Bocker's builder does not support --target yet"));
+    }
+    let file = match query.get("dockerfile").filter(|f| !f.is_empty()) {
+        Some(file) => Some(
+            crate::layers::safe_relative(Path::new(file))
+                .map_err(|e| bad(format!("invalid dockerfile path: {e:#}")))?,
+        ),
+        None => None,
+    };
+    let network = match query.get("networkmode") {
+        Some("host") => "host",
+        _ => "none",
+    }
+    .to_owned();
+    let store = store(root);
+    // The context lives in the store, outside any directory it names.
+    let directory = tempfile::Builder::new()
+        .prefix("build-context-")
+        .tempdir_in(&store.root)?;
+    let context: PathBuf = directory.path().join("context");
+    std::fs::create_dir(&context)?;
+    tar::Archive::new(crate::layers::decoded(request.take_body())?)
+        .unpack(&context)
+        .map_err(|e| bad(format!("invalid build context: {e}")))?;
+    let options = crate::builder::Build {
+        tag,
+        file: file.map(|file| context.join(file)),
+        network,
+        context,
+    };
+    Ok(Outcome::Stream {
+        content_type: "application/json",
+        write: Box::new(move |out| {
+            let _directory = directory;
+            let mut send = |line: serde_json::Value| -> std::io::Result<()> {
+                serde_json::to_writer(&mut *out, &line)?;
+                out.write_all(b"\n")?;
+                out.flush()
+            };
+            let mut lines = Vec::new();
+            let result = crate::builder::build_with(&store, &options, &mut |step| {
+                lines.push(json!({ "stream": format!("{step}\n") }));
+            });
+            for line in lines {
+                send(line)?;
+            }
+            let built = result.and_then(|(first, id)| {
+                for extra in &tags[1..] {
+                    store.tag_image(&first, extra)?;
+                }
+                Ok(id)
+            });
+            match built {
+                Ok(id) => {
+                    send(json!({ "aux": { "ID": id } }))?;
+                    let short: String = id.trim_start_matches("sha256:").chars().take(12).collect();
+                    send(json!({ "stream": format!("Successfully built {short}\n") }))?;
+                    for tag in &tags {
+                        send(json!({ "stream": format!("Successfully tagged {tag}\n") }))?;
+                    }
+                    Ok(())
+                }
+                Err(error) => {
+                    let message = format!("{error:#}");
+                    send(json!({ "errorDetail": { "message": message }, "error": message }))
+                }
+            }
+        }),
+    })
 }
