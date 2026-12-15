@@ -13,7 +13,7 @@ use crate::image::{created, layer_size};
 use crate::image_list;
 use crate::store::{Image, Index, Store};
 
-fn store(root: &Path) -> Store {
+pub(super) fn store(root: &Path) -> Store {
     Store {
         root: root.to_path_buf(),
     }
@@ -187,7 +187,7 @@ pub(super) fn images(root: &Path, query: &Query) -> Result<Value> {
 }
 
 /// Docker's not-found name: a bare repository means its `latest` tag.
-fn image_not_found(name: &str) -> anyhow::Error {
+pub(super) fn image_not_found(name: &str) -> anyhow::Error {
     let last = name.rsplit('/').next().unwrap_or(name);
     let id_like = name.starts_with("sha256:")
         || (name.len() >= 12 && name.bytes().all(|b| b.is_ascii_hexdigit()));
@@ -408,7 +408,7 @@ pub(super) fn volumes(root: &Path, query: &Query) -> Result<Value> {
 }
 
 /// `GET /volumes/{name}`
-fn volume(root: &Path, name: &str) -> Result<Value> {
+pub(super) fn volume(root: &Path, name: &str) -> Result<Value> {
     let found = crate::volumes::validate_name(name)
         .ok()
         .and_then(|()| store(root).volume(name).transpose())

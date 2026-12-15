@@ -27,7 +27,31 @@ impl Store {
                 return Ok(());
             }
         }
-        let guard = self.lock()?;
+        let (deleted, reclaimed) = self.prune_containers_matching(&filters)?;
+        if !deleted.is_empty() {
+            writeln!(out, "Deleted Containers:")?;
+            for name in deleted {
+                writeln!(out, "{name}")?;
+            }
+            writeln!(out)?;
+        }
+        writeln!(
+            out,
+            "Total reclaimed space: {}",
+            reclaimed
+                .map(|n| size_text(n, true))
+                .unwrap_or_else(|| "unknown".into())
+        )?;
+        Ok(())
+    }
+
+    /// Removes the stopped containers the filters match and returns their IDs
+    /// and the space their own changes took, when every image was found.
+    pub(crate) fn prune_containers_matching(
+        &self,
+        filters: &Filters,
+    ) -> Result<(Vec<String>, Option<u64>)> {
+        let _guard = self.lock()?;
         let mut records = self.container_records()?;
         records.sort_by(|a, b| a.name.cmp(&b.name));
         let mut reclaimed = Some(0u64);
@@ -54,21 +78,6 @@ impl Store {
                 .map(|(total, n)| total.saturating_add(n));
             deleted.push(record.id);
         }
-        drop(guard);
-        if !deleted.is_empty() {
-            writeln!(out, "Deleted Containers:")?;
-            for name in deleted {
-                writeln!(out, "{name}")?;
-            }
-            writeln!(out)?;
-        }
-        writeln!(
-            out,
-            "Total reclaimed space: {}",
-            reclaimed
-                .map(|n| size_text(n, true))
-                .unwrap_or_else(|| "unknown".into())
-        )?;
-        Ok(())
+        Ok((deleted, reclaimed))
     }
 }

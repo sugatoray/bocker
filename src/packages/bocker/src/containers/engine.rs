@@ -526,6 +526,7 @@ impl Store {
         let (_, times) = status_text(&bundle, status, SystemTime::now())?;
         let config: Value = read_json(&bundle.join("config.json"))?;
         let process = &config["process"];
+        let resources = &config["linux"]["resources"];
         let args = process_args(&config);
         let (entrypoint, cmd) = split_command(entrypoint(self, &container)?, &args);
         let running = matches!(status, "running" | "paused");
@@ -586,6 +587,16 @@ impl Store {
                 "RestartPolicy": restart_policy(container.restart_policy.as_deref()),
                 "PortBindings": port_map(&bindings),
                 "Runtime": "youki",
+                "Memory": resources["memory"]["limit"].as_i64().unwrap_or(0),
+                "MemoryReservation": resources["memory"]["reservation"].as_i64().unwrap_or(0),
+                "MemorySwap": resources["memory"]["swap"].as_i64().unwrap_or(0),
+                "CpuShares": resources["cpu"]["shares"].as_i64().unwrap_or(0),
+                "CpuPeriod": resources["cpu"]["period"].as_i64().unwrap_or(0),
+                "CpuQuota": resources["cpu"]["quota"].as_i64().unwrap_or(0),
+                "CpusetCpus": resources["cpu"]["cpus"].as_str().unwrap_or_default(),
+                "CpusetMems": resources["cpu"]["mems"].as_str().unwrap_or_default(),
+                "PidsLimit": resources["pids"]["limit"].as_i64().filter(|n| *n > 0),
+                "ReadonlyRootfs": config["root"]["readonly"].as_bool().unwrap_or(false),
             },
             "GraphDriver": { "Name": "bocker", "Data": null },
             "Mounts": container.mounts,

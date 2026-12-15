@@ -51,6 +51,9 @@ case "$command" in
       done
     fi ;;
   exec) exit 0 ;;
+  pause) printf '{"status":"paused"}\n' > "$root/$1/state" ;;
+  resume) printf '{"status":"running"}\n' > "$root/$1/state" ;;
+  update) exit 0 ;;
   *) exit 99 ;;
 esac
 "#;
@@ -113,12 +116,21 @@ impl Service {
     }
 
     fn request(&self, method: &str, path: &str) -> Response {
+        self.send(method, path, None)
+    }
+
+    /// Sends a request with an optional JSON body.
+    fn send(&self, method: &str, path: &str, body: Option<&Value>) -> Response {
         let mut stream = UnixStream::connect(&self.socket).unwrap();
+        let body = body.map_or_else(Vec::new, |b| serde_json::to_vec(b).unwrap());
         write!(
             stream,
-            "{method} {path} HTTP/1.1\r\nHost: docker\r\nConnection: close\r\n\r\n"
+            "{method} {path} HTTP/1.1\r\nHost: docker\r\nConnection: close\r\n\
+             Content-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+            body.len()
         )
         .unwrap();
+        stream.write_all(&body).unwrap();
         let mut raw = Vec::new();
         stream.read_to_end(&mut raw).unwrap();
         Response::parse(&raw)
@@ -1207,4 +1219,732 @@ fn images_keep_the_digests_registries_gave_them() {
     {
         assert!(digests.contains(&format!("1 {digest}")), "{digests}");
     }
+}
+
+impl Service {
+    /// Expects `status` and returns the reply's JSON, or null for no body.
+    fn expect(&self, method: &str, path: &str, body: Option<Value>, status: u16) -> Value {
+        let response = self.send(method, path, body.as_ref());
+        assert_eq!(
+            response.status,
+            status,
+            "{method} {path}: {}",
+            text(&response.body)
+        );
+        if response.body.is_empty() {
+            Value::Null
+        } else {
+            response.json()
+        }
+    }
+
+    fn conflict(&self, method: &str, path: &str, body: Option<Value>, message: &str) {
+        let reply = self.expect(method, path, body, 409);
+        let found = reply["message"].as_str().unwrap();
+        assert!(found.contains(message), "{method} {path}: {found}");
+    }
+
+    fn container_status(&self, name: &str) -> String {
+        self.get(&format!("/containers/{name}/json"))["State"]["Status"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+}
+
+#[test]
+fn creates_and_controls_containers() {
+    let service = Service::start();
+    let image = service.sample_image();
+    let body = serde_json::json!({
+        "Image": "sample:local",
+        "Cmd": ["/hello.txt", "now"],
+        "Env": ["GREETING=hi"],
+        "Labels": {"app": "demo"},
+        "WorkingDir": "/",
+        "StopTimeout": 1,
+        "HostConfig": {
+            "RestartPolicy": {"Name": "on-failure", "MaximumRetryCount": 2},
+            "Memory": 67108864,
+            "NetworkMode": "default",
+        },
+    });
+    let created = service.expect(
+        "POST",
+        "/containers/create?name=web",
+        Some(body.clone()),
+        201,
+    );
+    let id = created["Id"].as_str().unwrap().to_owned();
+    assert_eq!(id.len(), 64, "{created}");
+    assert_eq!(created["Warnings"], serde_json::json!([]));
+    assert_eq!(service.run(&["ps", "-aq", "--no-trunc"]), id);
+    let inspect = service.get("/containers/web/json");
+    assert_eq!(inspect["Image"], image.as_str());
+    assert_eq!(inspect["Config"]["Labels"]["app"], "demo");
+    assert_eq!(
+        inspect["Config"]["Cmd"],
+        serde_json::json!(["/hello.txt", "now"])
+    );
+    assert!(
+        inspect["Config"]["Env"]
+            .as_array()
+            .unwrap()
+            .contains(&serde_json::json!("GREETING=hi")),
+        "{inspect}"
+    );
+    assert_eq!(inspect["Config"]["StopTimeout"], 1);
+    assert_eq!(inspect["HostConfig"]["RestartPolicy"]["Name"], "on-failure");
+    assert_eq!(
+        inspect["HostConfig"]["RestartPolicy"]["MaximumRetryCount"],
+        2
+    );
+    assert_eq!(inspect["HostConfig"]["Memory"], 67108864);
+    assert_eq!(inspect["HostConfig"]["NetworkMode"], "none");
+
+    service.conflict(
+        "POST",
+        "/containers/create?name=web",
+        Some(body),
+        &format!(r#"The container name "/web" is already in use by container "{id}""#),
+    );
+    let missing = service.expect(
+        "POST",
+        "/containers/create",
+        Some(serde_json::json!({"Image": "nope"})),
+        404,
+    );
+    assert_eq!(missing["message"], "No such image: nope:latest");
+    let bad = service.expect(
+        "POST",
+        "/containers/create",
+        Some(serde_json::json!({"Image": "sample:local", "HostConfig": {"RestartPolicy": {"Name": "sometimes"}}})),
+        400,
+    );
+    assert!(
+        bad["message"].as_str().unwrap().contains("sometimes"),
+        "{bad}"
+    );
+    // A name is optional, as in Docker.
+    let unnamed = service.expect(
+        "POST",
+        "/containers/create",
+        Some(serde_json::json!({"Image": "sample:local", "Cmd": ["/hello.txt"]})),
+        201,
+    );
+
+    service.expect("POST", "/containers/web/start", None, 204);
+    assert_eq!(service.container_status("web"), "running");
+    service.expect("POST", "/containers/web/start", None, 304);
+    service.expect("POST", "/containers/web/pause", None, 204);
+    assert_eq!(service.container_status("web"), "paused");
+    service.conflict("POST", "/containers/web/pause", None, "is already paused");
+    service.expect("POST", "/containers/web/unpause", None, 204);
+    assert_eq!(service.container_status("web"), "running");
+    service.conflict("POST", "/containers/web/unpause", None, "is not paused");
+    service.expect("POST", "/containers/web/stop?t=1", None, 204);
+    assert_eq!(service.container_status("web"), "exited");
+    service.expect("POST", "/containers/web/stop", None, 304);
+    service.conflict("POST", "/containers/web/kill", None, "is not running");
+    service.conflict("POST", "/containers/web/pause", None, "is not running");
+    service.expect("POST", "/containers/web/restart?t=1", None, 204);
+    assert_eq!(service.container_status("web"), "running");
+    service.expect("POST", "/containers/web/kill?signal=SIGKILL", None, 204);
+    assert_eq!(service.container_status("web"), "exited");
+    assert_eq!(
+        service.expect("POST", "/containers/web/start", None, 204),
+        Value::Null
+    );
+    service.expect("POST", "/containers/web/kill?signal=NOPE", None, 400);
+
+    service.expect(
+        "POST",
+        "/containers/web/update",
+        Some(serde_json::json!({"Memory": 33554432, "RestartPolicy": {"Name": "always"}})),
+        200,
+    );
+    let updated = service.get("/containers/web/json");
+    assert_eq!(updated["HostConfig"]["Memory"], 33554432);
+    assert_eq!(updated["HostConfig"]["RestartPolicy"]["Name"], "always");
+
+    let other = unnamed["Id"].as_str().unwrap();
+    service.conflict(
+        "POST",
+        &format!("/containers/{other}/rename?name=web"),
+        None,
+        r#"name "/web" is already in use"#,
+    );
+    service.expect("POST", "/containers/web/rename?name=front", None, 204);
+    assert_eq!(
+        service.get(&format!("/containers/{id}/json"))["Name"],
+        "/front"
+    );
+
+    service.conflict(
+        "DELETE",
+        "/containers/front",
+        None,
+        "cannot remove container \"/front\": container is running",
+    );
+    service.expect("DELETE", "/containers/front?force=1", None, 204);
+    service.missing("/containers/front/json", "No such container: front");
+    let gone = service.expect("DELETE", "/containers/front", None, 404);
+    assert_eq!(gone["message"], "No such container: front");
+    for path in [
+        "start",
+        "stop",
+        "restart",
+        "kill",
+        "pause",
+        "unpause",
+        "wait",
+        "rename?name=x",
+    ] {
+        let reply = service.expect("POST", &format!("/containers/front/{path}"), None, 404);
+        assert_eq!(reply["message"], "No such container: front", "{path}");
+    }
+
+    let pruned = service.expect("POST", "/containers/prune", None, 200);
+    assert_eq!(pruned["ContainersDeleted"], serde_json::json!([other]));
+    assert!(pruned["SpaceReclaimed"].is_u64(), "{pruned}");
+    assert_eq!(service.get("/containers/json?all=1"), serde_json::json!([]));
+}
+
+#[test]
+fn waits_for_containers_to_exit() {
+    let service = Service::start();
+    service.sample_image();
+    service.expect(
+        "POST",
+        "/containers/create?name=exits",
+        Some(serde_json::json!({"Image": "sample:local", "Cmd": ["/hello.txt"]})),
+        201,
+    );
+    service.expect("POST", "/containers/exits/start", None, 204);
+    let waited = service.expect("POST", "/containers/exits/wait", None, 200);
+    assert_eq!(waited["StatusCode"], 37, "{waited}");
+    let pruned = service.expect(
+        "POST",
+        &format!(
+            "/containers/prune?filters={}",
+            query(r#"{"label":["app=none"]}"#)
+        ),
+        None,
+        200,
+    );
+    assert_eq!(pruned["ContainersDeleted"], serde_json::json!([]));
+    let bad = service.expect(
+        "POST",
+        &format!("/containers/prune?filters={}", query(r#"{"name":["x"]}"#)),
+        None,
+        400,
+    );
+    assert_eq!(bad["message"], "invalid filter 'name'");
+}
+
+#[test]
+fn the_docker_cli_runs_and_removes_containers() {
+    let service = Service::start();
+    service.sample_image();
+    let Some(id) = service.docker_output(&[
+        "run",
+        "-d",
+        "--name",
+        "web",
+        "--label",
+        "app=demo",
+        "--restart",
+        "on-failure:3",
+        "--memory",
+        "64m",
+        "-e",
+        "GREETING=hi",
+        "sample:local",
+        "/hello.txt",
+    ]) else {
+        eprintln!("skipping: no docker CLI");
+        return;
+    };
+    assert_eq!(id.len(), 64, "{id}");
+    assert_eq!(service.container_status("web"), "running");
+    let inspect = service.get("/containers/web/json");
+    assert_eq!(
+        inspect["HostConfig"]["RestartPolicy"]["MaximumRetryCount"],
+        3
+    );
+    assert_eq!(inspect["HostConfig"]["Memory"], 67108864);
+    service.docker_output(&["pause", "web"]);
+    assert_eq!(service.container_status("web"), "paused");
+    service.docker_output(&["unpause", "web"]);
+    service.docker_output(&["stop", "-t", "1", "web"]);
+    assert_eq!(service.container_status("web"), "exited");
+    service.docker_output(&["start", "web"]);
+    service.docker_output(&["restart", "-t", "1", "web"]);
+    service.docker_output(&["kill", "web"]);
+    service.docker_output(&["update", "--restart", "always", "web"]);
+    assert_eq!(
+        service.get("/containers/web/json")["HostConfig"]["RestartPolicy"]["Name"],
+        "always"
+    );
+    service.docker_output(&["rename", "web", "front"]);
+    service.docker_output(&["create", "--name", "spare", "sample:local", "/hello.txt"]);
+    let failed = service
+        .docker()
+        .unwrap()
+        .args(["create", "--name", "spare", "sample:local"])
+        .output()
+        .unwrap();
+    assert!(!failed.status.success());
+    assert!(
+        text(&failed.stderr).contains("already in use"),
+        "{}",
+        text(&failed.stderr)
+    );
+    service.docker_output(&["rm", "-f", "front"]);
+    assert_eq!(
+        service
+            .docker_output(&["container", "prune", "-f"])
+            .map(|o| o.contains("Deleted Containers")),
+        Some(true)
+    );
+    assert_eq!(service.run(&["ps", "-aq"]), "");
+    service.docker_output(&["run", "-d", "--name", "exits", "sample:local", "/hello.txt"]);
+    assert_eq!(
+        service.docker_output(&["wait", "exits"]).as_deref(),
+        Some("37")
+    );
+}
+
+#[test]
+fn tags_removes_and_prunes_images() {
+    let service = Service::start();
+    let image = service.sample_image();
+    let short = &image[7..19];
+
+    service.expect(
+        "POST",
+        "/images/sample:local/tag?repo=copy&tag=v1",
+        None,
+        201,
+    );
+    service.expect(
+        "POST",
+        "/images/sample:local/tag?repo=localhost:5000/team/copy",
+        None,
+        201,
+    );
+    let tags = service.get("/images/sample:local/json")["RepoTags"].clone();
+    assert_eq!(
+        tags,
+        serde_json::json!(["copy:v1", "localhost:5000/team/copy:latest", "sample:local"]),
+    );
+    let missing = service.expect("POST", "/images/nope/tag?repo=copy", None, 404);
+    assert_eq!(missing["message"], "No such image: nope:latest");
+    service.expect("POST", "/images/sample:local/tag", None, 400);
+    service.expect(
+        "POST",
+        "/images/sample:local/tag?repo=Bad%20Name",
+        None,
+        400,
+    );
+
+    let removed = service.expect("DELETE", "/images/localhost:5000/team/copy", None, 200);
+    assert_eq!(
+        removed,
+        serde_json::json!([{"Untagged": "localhost:5000/team/copy:latest"}])
+    );
+    let gone = service.expect("DELETE", "/images/nope", None, 404);
+    assert_eq!(gone["message"], "No such image: nope:latest");
+    // An ID that names more than one repository needs force.
+    service.conflict(
+        "DELETE",
+        &format!("/images/{short}"),
+        None,
+        "image is referenced in multiple repositories",
+    );
+
+    service.run(&["create", "--name", "user", "sample:local", "/hello.txt"]);
+    let container = service.run(&["ps", "-aq"]);
+    assert_eq!(
+        service.expect("DELETE", "/images/sample:local", None, 200),
+        serde_json::json!([{"Untagged": "sample:local"}])
+    );
+    service.conflict(
+        "DELETE",
+        "/images/copy:v1",
+        None,
+        &format!(
+            "unable to remove repository reference \"copy:v1\" (must force) - container {} is using its referenced image {short}",
+            &container[..12]
+        ),
+    );
+    assert_eq!(
+        service.expect("DELETE", "/images/copy:v1?force=1", None, 200),
+        serde_json::json!([{"Untagged": "copy:v1"}, {"Deleted": image}])
+    );
+    assert_eq!(service.get("/images/json"), serde_json::json!([]));
+    service.run(&["rm", "user"]);
+
+    // A dangling image, then a tagged one.
+    let old = service.sample_image();
+    let archive = service.temp.path().join("rootfs.tar");
+    let new = service.run(&[
+        "import",
+        "--change",
+        r#"CMD ["/hello.txt"]"#,
+        archive.to_str().unwrap(),
+        "sample:local",
+    ]);
+    assert_ne!(old, new);
+    let dangling = service.expect("POST", "/images/prune", None, 200);
+    assert_eq!(
+        dangling["ImagesDeleted"],
+        serde_json::json!([{"Deleted": old}])
+    );
+    assert!(dangling["SpaceReclaimed"].is_u64(), "{dangling}");
+    let labelled = service.expect(
+        "POST",
+        &format!(
+            "/images/prune?filters={}",
+            query(r#"{"dangling":["false"],"label":["none=here"]}"#)
+        ),
+        None,
+        200,
+    );
+    assert_eq!(labelled["ImagesDeleted"], serde_json::json!([]));
+    let all = service.expect(
+        "POST",
+        &format!(
+            "/images/prune?filters={}",
+            query(r#"{"dangling":["false"]}"#)
+        ),
+        None,
+        200,
+    );
+    assert_eq!(
+        all["ImagesDeleted"],
+        serde_json::json!([{"Untagged": "sample:local"}, {"Deleted": new}])
+    );
+    let bad = service.expect(
+        "POST",
+        &format!("/images/prune?filters={}", query(r#"{"reference":["x"]}"#)),
+        None,
+        400,
+    );
+    assert_eq!(bad["message"], "invalid filter 'reference'");
+}
+
+#[test]
+fn the_docker_cli_tags_and_removes_images() {
+    let service = Service::start();
+    let image = service.sample_image();
+    if service
+        .docker_output(&["tag", "sample:local", "copy:v1"])
+        .is_none()
+    {
+        eprintln!("skipping: no docker CLI");
+        return;
+    }
+    assert!(service.run(&["images"]).contains("copy"));
+    assert_eq!(
+        service.docker_output(&["rmi", "copy:v1"]).as_deref(),
+        Some("Untagged: copy:v1")
+    );
+    let pruned = service.docker_output(&["image", "prune", "-af"]).unwrap();
+    assert!(pruned.contains(&format!("deleted: {image}")), "{pruned}");
+    assert!(pruned.contains("untagged: sample:local"), "{pruned}");
+    assert_eq!(service.get("/images/json"), serde_json::json!([]));
+}
+
+#[test]
+fn creates_connects_and_removes_networks() {
+    let service = Service::start();
+    service.sample_image();
+    service.run(&["create", "--name", "web", "sample:local", "/hello.txt"]);
+    let web = service.run(&["ps", "-aq", "--no-trunc"]);
+
+    let created = service.expect(
+        "POST",
+        "/networks/create",
+        Some(serde_json::json!({
+            "Name": "back",
+            "Driver": "bridge",
+            "Labels": {"tier": "db"},
+            "Internal": true,
+            "Attachable": true,
+            "IPAM": {"Driver": "default", "Config": [{"Subnet": "10.89.7.0/24", "Gateway": "10.89.7.1"}]},
+        })),
+        201,
+    );
+    let id = created["Id"].as_str().unwrap().to_owned();
+    assert_eq!(id.len(), 64, "{created}");
+    let inspect: Value =
+        serde_json::from_str(&service.run(&["network", "inspect", "back"])).unwrap();
+    assert_eq!(inspect[0]["Id"], id.as_str());
+    assert_eq!(inspect[0]["Labels"]["tier"], "db");
+    assert_eq!(inspect[0]["Internal"], true);
+    assert_eq!(inspect[0]["IPAM"]["Config"][0]["Subnet"], "10.89.7.0/24");
+    service.conflict(
+        "POST",
+        "/networks/create",
+        Some(serde_json::json!({"Name": "back"})),
+        "network with name back already exists",
+    );
+    service.conflict(
+        "POST",
+        "/networks/create",
+        Some(serde_json::json!({"Name": "host"})),
+        "network with name host already exists",
+    );
+    service.expect("POST", "/networks/create", Some(serde_json::json!({})), 400);
+    service.expect(
+        "POST",
+        "/networks/create",
+        Some(serde_json::json!({"Name": "x", "Driver": "overlay"})),
+        400,
+    );
+
+    service.expect(
+        "POST",
+        "/networks/back/connect",
+        Some(serde_json::json!({
+            "Container": "web",
+            "EndpointConfig": {"Aliases": ["db"], "IPAMConfig": {"IPv4Address": "10.89.7.9"}},
+        })),
+        200,
+    );
+    let members = service.get("/networks/back")["Containers"].clone();
+    assert_eq!(members[&web]["IPv4Address"], "10.89.7.9/24", "{members}");
+    let endpoint =
+        service.get("/containers/web/json")["NetworkSettings"]["Networks"]["back"].clone();
+    assert_eq!(endpoint["Aliases"], serde_json::json!(["db"]), "{endpoint}");
+    let again = service.expect(
+        "POST",
+        "/networks/back/connect",
+        Some(serde_json::json!({"Container": "web"})),
+        403,
+    );
+    assert!(
+        again["message"]
+            .as_str()
+            .unwrap()
+            .contains("already exists"),
+        "{again}"
+    );
+    let nobody = service.expect(
+        "POST",
+        "/networks/back/connect",
+        Some(serde_json::json!({"Container": "nope"})),
+        404,
+    );
+    assert_eq!(nobody["message"], "No such container: nope");
+    let nowhere = service.expect(
+        "POST",
+        "/networks/nope/connect",
+        Some(serde_json::json!({"Container": "web"})),
+        404,
+    );
+    assert_eq!(nowhere["message"], "network nope not found");
+
+    let busy = service.expect("DELETE", "/networks/back", None, 403);
+    assert!(
+        busy["message"]
+            .as_str()
+            .unwrap()
+            .contains("has active endpoints"),
+        "{busy}"
+    );
+    let predefined = service.expect("DELETE", "/networks/host", None, 403);
+    assert_eq!(
+        predefined["message"],
+        "host is a pre-defined network and cannot be removed"
+    );
+    service.expect(
+        "POST",
+        "/networks/back/disconnect",
+        Some(serde_json::json!({"Container": "web"})),
+        200,
+    );
+    assert_eq!(
+        service.get("/networks/back")["Containers"],
+        serde_json::json!({})
+    );
+    service.expect(
+        "POST",
+        "/networks/back/disconnect",
+        Some(serde_json::json!({"Container": "web"})),
+        403,
+    );
+    service.expect(
+        "POST",
+        "/networks/back/disconnect",
+        Some(serde_json::json!({"Container": "web", "Force": true})),
+        200,
+    );
+    service.expect("DELETE", &format!("/networks/{}", &id[..12]), None, 204);
+    service.missing("/networks/back", "network back not found");
+    let gone = service.expect("DELETE", "/networks/back", None, 404);
+    assert_eq!(gone["message"], "network back not found");
+
+    for name in ["one", "two"] {
+        service.run(&[
+            "network",
+            "create",
+            "--label",
+            &format!("name={name}"),
+            name,
+        ]);
+    }
+    let kept = service.expect(
+        "POST",
+        &format!(
+            "/networks/prune?filters={}",
+            query(r#"{"label!":["name=two"]}"#)
+        ),
+        None,
+        200,
+    );
+    assert_eq!(kept["NetworksDeleted"], serde_json::json!(["one"]));
+    let rest = service.expect("POST", "/networks/prune", None, 200);
+    assert_eq!(rest["NetworksDeleted"], serde_json::json!(["two"]));
+    let bad = service.expect(
+        "POST",
+        &format!("/networks/prune?filters={}", query(r#"{"name":["x"]}"#)),
+        None,
+        400,
+    );
+    assert_eq!(bad["message"], "invalid filter 'name'");
+}
+
+#[test]
+fn creates_and_removes_volumes() {
+    let service = Service::start();
+    service.sample_image();
+    let created = service.expect(
+        "POST",
+        "/volumes/create",
+        Some(serde_json::json!({"Name": "data", "Driver": "local", "Labels": {"keep": "yes"}})),
+        201,
+    );
+    assert_eq!(created["Name"], "data");
+    assert_eq!(created["Labels"]["keep"], "yes");
+    assert_eq!(created, service.get("/volumes/data"));
+    // Creating a volume that exists returns it, as in Docker.
+    let again = service.expect(
+        "POST",
+        "/volumes/create",
+        Some(serde_json::json!({"Name": "data"})),
+        201,
+    );
+    assert_eq!(again["Labels"]["keep"], "yes");
+    let anonymous = service.expect("POST", "/volumes/create", Some(serde_json::json!({})), 201);
+    let anonymous = anonymous["Name"].as_str().unwrap().to_owned();
+    assert_eq!(anonymous.len(), 64, "{anonymous}");
+    service.expect(
+        "POST",
+        "/volumes/create",
+        Some(serde_json::json!({"Name": "x", "Driver": "nfs"})),
+        400,
+    );
+    service.expect(
+        "POST",
+        "/volumes/create",
+        Some(serde_json::json!({"Name": "x", "DriverOpts": {"type": "tmpfs"}})),
+        400,
+    );
+
+    service.run(&[
+        "create",
+        "--name",
+        "user",
+        "-v",
+        "data:/data",
+        "sample:local",
+        "/hello.txt",
+    ]);
+    let user = service.run(&["ps", "-aq"]);
+    service.conflict(
+        "DELETE",
+        "/volumes/data",
+        None,
+        &format!("remove data: volume is in use - [{user}]"),
+    );
+    let missing = service.expect("DELETE", "/volumes/nope", None, 404);
+    assert_eq!(missing["message"], "get nope: no such volume");
+    service.expect("DELETE", "/volumes/nope?force=1", None, 204);
+
+    // Prune removes only anonymous volumes, which only containers make,
+    // unless all=true. An unnamed volume from the API is not anonymous.
+    let pruned = service.expect("POST", "/volumes/prune", None, 200);
+    assert_eq!(pruned["VolumesDeleted"], serde_json::json!([]));
+    assert!(pruned["SpaceReclaimed"].is_u64(), "{pruned}");
+    let labelled = service.expect(
+        "POST",
+        &format!(
+            "/volumes/prune?filters={}",
+            query(r#"{"all":["true"],"label":["keep=no"]}"#)
+        ),
+        None,
+        200,
+    );
+    assert_eq!(labelled["VolumesDeleted"], serde_json::json!([]));
+    let all = format!("/volumes/prune?filters={}", query(r#"{"all":["true"]}"#));
+    let unused = service.expect("POST", &all, None, 200);
+    assert_eq!(unused["VolumesDeleted"], serde_json::json!([anonymous]));
+    service.run(&["rm", "user"]);
+    let freed = service.expect("POST", &all, None, 200);
+    assert_eq!(freed["VolumesDeleted"], serde_json::json!(["data"]));
+    service.expect(
+        "POST",
+        "/volumes/create",
+        Some(serde_json::json!({"Name": "data"})),
+        201,
+    );
+    service.expect("DELETE", "/volumes/data", None, 204);
+    service.missing("/volumes/data", "get data: no such volume");
+}
+
+#[test]
+fn the_docker_cli_manages_networks_and_volumes() {
+    let service = Service::start();
+    service.sample_image();
+    service.run(&["create", "--name", "web", "sample:local", "/hello.txt"]);
+    let Some(id) = service.docker_output(&["network", "create", "--label", "tier=db", "back"])
+    else {
+        eprintln!("skipping: no docker CLI");
+        return;
+    };
+    assert_eq!(id.len(), 64, "{id}");
+    service.docker_output(&["network", "connect", "--alias", "db", "back", "web"]);
+    let inspect: Value =
+        serde_json::from_str(&service.run(&["network", "inspect", "back"])).unwrap();
+    assert_eq!(
+        inspect[0]["Containers"].as_object().unwrap().len(),
+        1,
+        "{inspect}"
+    );
+    service.docker_output(&["network", "disconnect", "back", "web"]);
+    assert_eq!(
+        service.docker_output(&["network", "rm", "back"]).as_deref(),
+        Some("back")
+    );
+    service.docker_output(&["network", "create", "spare"]);
+    let pruned = service.docker_output(&["network", "prune", "-f"]).unwrap();
+    assert!(pruned.contains("spare"), "{pruned}");
+
+    assert_eq!(
+        service
+            .docker_output(&["volume", "create", "data"])
+            .as_deref(),
+        Some("data")
+    );
+    assert!(service.run(&["volume", "ls"]).contains("data"));
+    assert_eq!(
+        service.docker_output(&["volume", "rm", "data"]).as_deref(),
+        Some("data")
+    );
+    service.docker_output(&["volume", "create", "extra"]);
+    let pruned = service.docker_output(&["volume", "prune", "-af"]).unwrap();
+    assert!(pruned.contains("extra"), "{pruned}");
+    assert!(!service.run(&["volume", "ls", "-q"]).contains("extra"));
 }

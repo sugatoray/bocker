@@ -14,6 +14,7 @@ use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 use crate::store::Store;
 
 mod read;
+mod write;
 
 pub(crate) use read::tree_size;
 
@@ -107,8 +108,12 @@ fn header(name: &str, value: &str) -> Header {
     Header::from_bytes(name.as_bytes(), value.as_bytes()).expect("valid header")
 }
 
-fn handle(request: Request, root: &Path) {
-    let reply = route(request.method(), request.url(), root);
+fn handle(mut request: Request, root: &Path) {
+    let mut body = Vec::new();
+    let reply = match std::io::Read::read_to_end(request.as_reader(), &mut body) {
+        Ok(_) => route(request.method(), request.url(), &body, root),
+        Err(error) => Reply::error(400, format!("read the request body: {error}")),
+    };
     let response = Response::from_data(reply.body)
         .with_status_code(StatusCode(reply.status))
         .with_header(header("Content-Type", reply.content_type))
@@ -215,7 +220,7 @@ impl Query {
     }
 }
 
-fn route(method: &Method, url: &str, root: &Path) -> Reply {
+fn route(method: &Method, url: &str, body: &[u8], root: &Path) -> Reply {
     let path = url.split('?').next().unwrap_or(url);
     let query = Query::parse(url);
     let (version, path) = split_version(path);
@@ -241,23 +246,76 @@ fn route(method: &Method, url: &str, root: &Path) -> Reply {
             );
         }
     }
+    let ok = |value: Result<Value>| value.map(|v| Reply::json(200, v));
     let result = match (method, path) {
         (Method::Get | Method::Head, "/_ping") => return Reply::text("OK"),
-        (Method::Get, "/version") => Ok(version_document()),
-        (Method::Get, "/info") => info_document(root),
-        (Method::Get, "/images/json") => read::images(root, &query),
-        (Method::Get, "/containers/json") => read::containers(root, &query),
-        (Method::Get, "/networks") => read::networks(root, &query),
-        (Method::Get, "/volumes") => read::volumes(root, &query),
-        (Method::Get, "/system/df") => read::disk_usage(root),
+        (Method::Get, "/version") => Ok(Reply::json(200, version_document())),
+        (Method::Get, "/info") => ok(info_document(root)),
+        (Method::Get, "/images/json") => ok(read::images(root, &query)),
+        (Method::Get, "/containers/json") => ok(read::containers(root, &query)),
+        (Method::Get, "/networks") => ok(read::networks(root, &query)),
+        (Method::Get, "/volumes") => ok(read::volumes(root, &query)),
+        (Method::Get, "/system/df") => ok(read::disk_usage(root)),
         (Method::Get, path) => match read::object(root, path) {
-            Some(result) => result,
+            Some(result) => ok(result),
             None => return Reply::error(404, "page not found"),
         },
+        (Method::Post, "/containers/create") => write::create_container(root, &query, body),
+        (Method::Post, "/containers/prune") => write::prune_containers(root, &query),
+        (Method::Post, "/images/prune") => write::prune_images(root, &query),
+        (Method::Post, "/networks/create") => write::create_network(root, body),
+        (Method::Post, "/networks/prune") => write::prune_networks(root, &query),
+        (Method::Post, "/volumes/create") => write::create_volume(root, body),
+        (Method::Post, "/volumes/prune") => write::prune_volumes(root, &query),
+        (Method::Post, path) => {
+            if let Some((id, action)) = path
+                .strip_prefix("/containers/")
+                .and_then(|rest| rest.split_once('/'))
+                .filter(|(id, action)| !id.is_empty() && !action.contains('/'))
+            {
+                write::container_action(root, &percent_decode(id), action, &query, body)
+            } else if let Some(name) = path
+                .strip_prefix("/images/")
+                .and_then(|rest| rest.strip_suffix("/tag"))
+                .filter(|name| !name.is_empty())
+            {
+                write::tag_image(root, &percent_decode(name), &query)
+            } else if let Some((id, action)) = path
+                .strip_prefix("/networks/")
+                .and_then(|rest| rest.split_once('/'))
+                .filter(|(id, action)| !id.is_empty() && !action.contains('/'))
+            {
+                write::network_action(root, &percent_decode(id), action, body)
+            } else {
+                return Reply::error(404, "page not found");
+            }
+        }
+        (Method::Delete, path) => {
+            if let Some(id) = path
+                .strip_prefix("/containers/")
+                .filter(|id| !id.is_empty() && !id.contains('/'))
+            {
+                write::container_action(root, &percent_decode(id), "delete", &query, body)
+            } else if let Some(name) = path.strip_prefix("/images/").filter(|n| !n.is_empty()) {
+                write::remove_image(root, &percent_decode(name), &query)
+            } else if let Some(id) = path
+                .strip_prefix("/networks/")
+                .filter(|id| !id.is_empty() && !id.contains('/'))
+            {
+                write::network_action(root, &percent_decode(id), "delete", body)
+            } else if let Some(name) = path
+                .strip_prefix("/volumes/")
+                .filter(|name| !name.is_empty() && !name.contains('/'))
+            {
+                write::remove_volume(root, &percent_decode(name), &query)
+            } else {
+                return Reply::error(404, "page not found");
+            }
+        }
         _ => return Reply::error(404, "page not found"),
     };
     match result {
-        Ok(value) => Reply::json(200, value),
+        Ok(reply) => reply,
         Err(error) => match error.downcast_ref::<ApiError>() {
             Some(api) => Reply::error(api.status, api.message.clone()),
             None => Reply::error(500, format!("{error:#}")),

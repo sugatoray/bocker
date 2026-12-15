@@ -699,6 +699,24 @@ impl Store {
         self.save_record(&record)
     }
 
+    /// Removes the unused user-defined networks the filters match and
+    /// returns their names.
+    pub(crate) fn prune_networks(&self, filters: &Filters) -> Result<Vec<String>> {
+        let _lock = self.lock()?;
+        let mut deleted = Vec::new();
+        for network in self.networks()? {
+            if is_predefined(&network.name)
+                || !network.containers.is_empty()
+                || !filters.matches_record(Some(&network.created), &network.labels)
+            {
+                continue;
+            }
+            self.remove_network_locked(&network)?;
+            deleted.push(network.name);
+        }
+        Ok(deleted)
+    }
+
     /// Removes a user-defined network with no members. The caller holds the
     /// store lock.
     pub(crate) fn remove_network_locked(&self, network: &Network) -> Result<()> {
@@ -976,18 +994,7 @@ pub fn run(store: &Store, action: Action) -> Result<()> {
             if !force && !confirm()? {
                 return Ok(());
             }
-            let _lock = store.lock()?;
-            let mut deleted = Vec::new();
-            for network in store.networks()? {
-                if is_predefined(&network.name)
-                    || !network.containers.is_empty()
-                    || !filters.matches_record(Some(&network.created), &network.labels)
-                {
-                    continue;
-                }
-                store.remove_network_locked(&network)?;
-                deleted.push(network.name);
-            }
+            let deleted = store.prune_networks(&filters)?;
             if !deleted.is_empty() {
                 println!("Deleted Networks:");
                 for name in deleted {

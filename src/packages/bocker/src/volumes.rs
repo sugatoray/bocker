@@ -226,6 +226,32 @@ impl Store {
         Ok(users)
     }
 
+    /// Removes unused volumes, anonymous ones unless `all`, whose labels match
+    /// every `include` and no `exclude`. Returns their names and size.
+    pub(crate) fn prune_volumes(
+        &self,
+        all: bool,
+        include: &[Label],
+        exclude: &[Label],
+    ) -> Result<(Vec<String>, u64)> {
+        let _lock = self.lock()?;
+        let users = self.volume_users()?;
+        let mut deleted = Vec::new();
+        let mut reclaimed = 0u64;
+        for volume in self.volumes()? {
+            if users.contains_key(&volume.name)
+                || !(all || volume.anonymous())
+                || !include.iter().all(|l| l.matches_map(&volume.labels))
+                || exclude.iter().any(|l| l.matches_map(&volume.labels))
+            {
+                continue;
+            }
+            reclaimed = reclaimed.saturating_add(self.remove_volume_locked(&volume.name)?);
+            deleted.push(volume.name);
+        }
+        Ok((deleted, reclaimed))
+    }
+
     /// Removes a volume. The caller holds the store lock.
     pub(crate) fn remove_volume_locked(&self, name: &str) -> Result<u64> {
         let root = self.volume_root(name);
@@ -402,22 +428,7 @@ fn prune(store: &Store, options: PruneOptions) -> Result<()> {
     if !options.force && !confirm(scope)? {
         return Ok(());
     }
-    let lock = store.lock()?;
-    let users = store.volume_users()?;
-    let mut deleted = Vec::new();
-    let mut reclaimed = 0u64;
-    for volume in store.volumes()? {
-        if users.contains_key(&volume.name)
-            || !(options.all || volume.anonymous())
-            || !include.iter().all(|l| l.matches_map(&volume.labels))
-            || exclude.iter().any(|l| l.matches_map(&volume.labels))
-        {
-            continue;
-        }
-        reclaimed = reclaimed.saturating_add(store.remove_volume_locked(&volume.name)?);
-        deleted.push(volume.name);
-    }
-    drop(lock);
+    let (deleted, reclaimed) = store.prune_volumes(options.all, &include, &exclude)?;
     let mut out = io::stdout().lock();
     if !deleted.is_empty() {
         writeln!(out, "Deleted Volumes:")?;

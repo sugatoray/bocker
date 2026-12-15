@@ -85,7 +85,7 @@ impl<'a> Filters<'a> {
                 .any(|label| label.matches_map(labels))
     }
 
-    fn matches(&self, image: &Image) -> bool {
+    pub(crate) fn matches(&self, image: &Image) -> bool {
         self.until
             .is_none_or(|until| created(image).is_some_and(|date| date.to_utc() < until))
             && self.include_labels.iter().all(|label| label.matches(image))
@@ -130,7 +130,30 @@ pub fn prune(store: &Store, options: Options) -> Result<()> {
         }
     }
 
-    let lock = store.lock()?;
+    let (untagged, removed, reclaimed) = prune_images(store, options.all, &filters)?;
+    if !removed.is_empty() {
+        writeln!(out, "Deleted Images:")?;
+        for tag in untagged {
+            writeln!(out, "untagged: {tag}")?;
+        }
+        for id in removed {
+            writeln!(out, "deleted: {id}")?;
+        }
+        writeln!(out)?;
+    }
+    writeln!(out, "Total reclaimed space: {}", size_text(reclaimed, true))?;
+    Ok(())
+}
+
+/// Removes unused images: dangling ones, or with `all` every image no
+/// container uses, that the filters match. Returns the tags removed, the
+/// image IDs removed and the bytes reclaimed.
+pub(crate) fn prune_images(
+    store: &Store,
+    all: bool,
+    filters: &Filters,
+) -> Result<(Vec<String>, BTreeSet<String>, u64)> {
+    let _lock = store.lock()?;
     let mut index = store.index()?;
     let in_use: BTreeSet<_> = store
         .container_records()?
@@ -143,7 +166,7 @@ pub fn prune(store: &Store, options: Options) -> Result<()> {
         .values()
         .filter(|image| {
             !in_use.contains(&image.id)
-                && (options.all || !tagged.contains(&image.id))
+                && (all || !tagged.contains(&image.id))
                 && filters.matches(image)
         })
         .map(|image| image.id.clone())
@@ -160,17 +183,5 @@ pub fn prune(store: &Store, options: Options) -> Result<()> {
     });
     index.images.retain(|id, _| !removed.contains(id));
     let reclaimed = store.save_after_image_removal(&index)?;
-    drop(lock);
-    if !removed.is_empty() {
-        writeln!(out, "Deleted Images:")?;
-        for tag in untagged {
-            writeln!(out, "untagged: {tag}")?;
-        }
-        for id in removed {
-            writeln!(out, "deleted: {id}")?;
-        }
-        writeln!(out)?;
-    }
-    writeln!(out, "Total reclaimed space: {}", size_text(reclaimed, true))?;
-    Ok(())
+    Ok((untagged, removed, reclaimed))
 }
