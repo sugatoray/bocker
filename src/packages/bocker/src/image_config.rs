@@ -210,6 +210,49 @@ pub(crate) fn normalize_signal(signal: &str) -> Result<String> {
     Ok(upper.strip_prefix("SIG").unwrap_or(&upper).to_owned())
 }
 
+/// A signal as Docker reports it in events: its number, for a name this
+/// host knows; otherwise the normalized name.
+pub(crate) fn signal_number(signal: &str) -> String {
+    let Ok(name) = normalize_signal(signal) else {
+        return signal.to_owned();
+    };
+    let number = match name.as_str() {
+        "ABRT" | "IOT" => libc::SIGABRT,
+        "ALRM" => libc::SIGALRM,
+        "BUS" => libc::SIGBUS,
+        "CHLD" | "CLD" => libc::SIGCHLD,
+        "CONT" => libc::SIGCONT,
+        "FPE" => libc::SIGFPE,
+        "HUP" => libc::SIGHUP,
+        "ILL" => libc::SIGILL,
+        "INT" => libc::SIGINT,
+        "IO" | "POLL" => libc::SIGIO,
+        "KILL" => libc::SIGKILL,
+        "PIPE" => libc::SIGPIPE,
+        "PROF" => libc::SIGPROF,
+        "PWR" => libc::SIGPWR,
+        "QUIT" => libc::SIGQUIT,
+        "SEGV" => libc::SIGSEGV,
+        "STKFLT" => libc::SIGSTKFLT,
+        "STOP" => libc::SIGSTOP,
+        "SYS" => libc::SIGSYS,
+        "TERM" => libc::SIGTERM,
+        "TRAP" => libc::SIGTRAP,
+        "TSTP" => libc::SIGTSTP,
+        "TTIN" => libc::SIGTTIN,
+        "TTOU" => libc::SIGTTOU,
+        "URG" => libc::SIGURG,
+        "USR1" => libc::SIGUSR1,
+        "USR2" => libc::SIGUSR2,
+        "VTALRM" => libc::SIGVTALRM,
+        "WINCH" => libc::SIGWINCH,
+        "XCPU" => libc::SIGXCPU,
+        "XFSZ" => libc::SIGXFSZ,
+        _ => return name,
+    };
+    number.to_string()
+}
+
 fn valid_signal(signal: &str) -> bool {
     if let Ok(number) = signal.parse::<u8>() {
         return (1..=64).contains(&number);

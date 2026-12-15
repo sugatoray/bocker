@@ -149,7 +149,9 @@ pub(crate) fn import_from(
     if let Some(variant) = platform.variant {
         config["variant"] = json!(variant);
     }
-    store.install_image(tag.as_deref(), &serde_json::to_vec(&config)?, &[layer])
+    let id = store.install_image(tag.as_deref(), &serde_json::to_vec(&config)?, &[layer])?;
+    store.image_added("import", &id, &id);
+    Ok(id)
 }
 
 fn download(url: &Url) -> Result<Box<dyn Read>> {

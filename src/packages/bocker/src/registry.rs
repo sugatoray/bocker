@@ -884,6 +884,7 @@ pub fn pull_image_with(
     }
     let id = store.install_image(Some(&reference.name), &config, &paths)?;
     store.add_digest(&id, reference.repository_name(), &named_digest)?;
+    store.image_added("pull", &id, &reference.name);
     Ok(Pulled {
         name: reference.name,
         digest: named_digest,

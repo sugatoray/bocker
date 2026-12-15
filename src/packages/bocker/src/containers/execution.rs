@@ -187,6 +187,7 @@ impl Store {
                 return Err(error);
             }
         };
+        self.container_event_for(name, "start", &[]);
         let result = self.launch_execution(
             name,
             bundle,
@@ -324,6 +325,11 @@ impl Store {
             &execution.join("exit-code"),
             &status_code(status).to_string(),
         )?;
+        self.container_event_for(
+            name,
+            "die",
+            &[("exitCode", status_code(status).to_string())],
+        );
         Ok(status)
     }
 
@@ -424,6 +430,7 @@ impl Store {
             self.leave_networks(&record.id);
         }
         write_atomic(&execution.join("exit-code"), &code.to_string())?;
+        self.container_event_for(name, "die", &[("exitCode", code.to_string())]);
         if let Some(id) = read_text(&bundle.join(REMOVE_ON_EXIT))? {
             self.remove_exited(id.trim())?;
         } else if bundle.is_dir() {

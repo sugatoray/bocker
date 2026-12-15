@@ -8,6 +8,7 @@ mod container_files;
 mod containers;
 mod docker_config;
 mod engine_api;
+mod events;
 mod history_format;
 mod image;
 mod image_config;
@@ -51,6 +52,8 @@ enum SystemAction {
         #[arg(short = 'H', long)]
         host: Option<String>,
     },
+    /// Show events from the store, as docker system events does
+    Events(events::Options),
 }
 
 #[derive(Subcommand)]
@@ -91,6 +94,8 @@ enum Action {
     Compose(compose::Compose),
     /// Show the published ports for a running container
     Port { name: String, port: Option<String> },
+    /// Show events from the store: containers and images
+    Events(events::Options),
     /// Manage Bocker as a service
     System {
         #[command(subcommand)]
@@ -575,6 +580,10 @@ fn run(action: Action) -> Result<i32> {
     }
     let store = Store::open()?;
     match action {
+        Action::Events(options)
+        | Action::System {
+            command: SystemAction::Events(options),
+        } => events::print(&store, &options)?,
         Action::GuestAgent { .. }
         | Action::System { .. }
         | Action::InternalLoopback

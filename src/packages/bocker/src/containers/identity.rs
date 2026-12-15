@@ -80,9 +80,11 @@ impl Store {
         let mut container = self.resolve_container(reference)?;
         let target = target.strip_prefix('/').unwrap_or(target);
         self.check_name_available(target)?;
-        container.name = target.to_owned();
+        let old = std::mem::replace(&mut container.name, target.to_owned());
         // Keep the OCI runtime key and monitor paths pinned throughout a live rename.
-        self.save_record(&container)
+        self.save_record(&container)?;
+        self.container_event(&container, "rename", &[("oldName", format!("/{old}"))]);
+        Ok(())
     }
 
     /// Atomically rewrites a container record. The caller holds the store lock.

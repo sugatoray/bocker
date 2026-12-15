@@ -2619,16 +2619,27 @@ fn now_seconds() -> u64 {
         .as_secs()
 }
 
+/// Now as a Docker timestamp with nanoseconds.
+fn now_precise() -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap();
+    format!("{}.{:09}", now.as_secs(), now.subsec_nanos())
+}
+
 #[test]
 fn streams_events() {
     let service = Service::start();
     let image = service.sample_image();
+    // Docker replays history whenever since or until is given, so start
+    // after the sample image's events.
+    let since = now_precise();
     let until = now_seconds() + 4;
     let watch = |filters: Value| {
         service.later(
             "GET",
             format!(
-                "/events?until={until}&filters={}",
+                "/events?since={since}&until={until}&filters={}",
                 encode(&filters.to_string())
             ),
         )
@@ -2686,10 +2697,14 @@ fn streams_events() {
     assert_eq!(lines[0]["Actor"]["ID"], image.as_str());
     assert!(json_lines(&named.join().unwrap().body).is_empty());
 
-    // An until in the past ends the stream at once.
+    // An until in the past ends the stream at once, after any history.
     let past = service.send(
         "GET",
-        &format!("/events?until={}", now_seconds() - 10),
+        &format!(
+            "/events?since={}&until={}",
+            now_seconds() - 20,
+            now_seconds() - 10
+        ),
         None,
     );
     assert_eq!(past.status, 200);
@@ -2705,10 +2720,12 @@ fn streams_events() {
         eprintln!("skipping the docker CLI: not installed");
         return;
     };
+    let since = now_precise();
     let until = (now_seconds() + 3).to_string();
     let events = thread::spawn(move || {
         docker
-            .args(["events", "--until", &until, "--filter", "event=start"])
+            .args(["events", "--since", &since, "--until", &until])
+            .args(["--filter", "event=start"])
             .output()
             .unwrap()
     });
@@ -2721,6 +2738,292 @@ fn streams_events() {
     assert_eq!(printed.lines().count(), 1, "{printed}");
     assert!(printed.contains("container start"), "{printed}");
     assert!(printed.contains("name=cli"), "{printed}");
+}
+
+/// The actions of container events, in order.
+fn actions(lines: &[Value]) -> Vec<String> {
+    lines
+        .iter()
+        .map(|e| e["Action"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn events_keep_a_history() {
+    let service = Service::start();
+    let image = service.sample_image();
+    let since = now_precise();
+    // Created and removed faster than any poll.
+    service.shell("brief", "exit 0", serde_json::json!({}));
+    service.expect("DELETE", "/containers/brief", None, 204);
+    let id = service.shell("hist", "exit 4", serde_json::json!({}));
+    service.expect("POST", "/containers/hist/start", None, 204);
+    service.expect("POST", "/containers/hist/wait", None, 200);
+    service.expect("POST", "/containers/hist/rename?name=kept", None, 204);
+    service.expect(
+        "POST",
+        "/images/sample:local/tag?repo=other&tag=1",
+        None,
+        201,
+    );
+    service.expect("DELETE", "/images/other:1", None, 200);
+    service.expect("DELETE", "/containers/kept", None, 204);
+    thread::sleep(Duration::from_millis(50));
+    let until = now_precise();
+
+    let history = |filters: &str| {
+        let response = service.send(
+            "GET",
+            &format!(
+                "/events?since={since}&until={until}&filters={}",
+                encode(filters)
+            ),
+            None,
+        );
+        assert_eq!(response.status, 200, "{}", text(&response.body));
+        json_lines(&response.body)
+    };
+    let containers = history(r#"{"type":["container"]}"#);
+    assert_eq!(
+        actions(&containers),
+        [
+            "create", "destroy", "create", "start", "die", "rename", "destroy"
+        ],
+        "{containers:?}"
+    );
+    assert_eq!(containers[0]["Actor"]["Attributes"]["name"], "brief");
+    assert_eq!(containers[2]["Actor"]["ID"], id.as_str());
+    assert_eq!(containers[4]["Actor"]["Attributes"]["exitCode"], "4");
+    assert_eq!(containers[5]["Actor"]["Attributes"]["oldName"], "/hist");
+    assert_eq!(containers[5]["Actor"]["Attributes"]["name"], "kept");
+    assert_eq!(containers[6]["Actor"]["Attributes"]["name"], "kept");
+    let stamps: Vec<u64> = containers
+        .iter()
+        .map(|e| e["timeNano"].as_u64().unwrap())
+        .collect();
+    assert!(stamps.windows(2).all(|w| w[0] <= w[1]), "{stamps:?}");
+
+    let images = history(r#"{"type":["image"]}"#);
+    let tags: Vec<(String, &str)> = images
+        .iter()
+        .map(|e| {
+            (
+                e["Action"].as_str().unwrap().to_owned(),
+                e["Actor"]["Attributes"]["name"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        tags,
+        [
+            ("tag".to_owned(), "other:1"),
+            ("untag".to_owned(), "other:1")
+        ],
+        "{images:?}"
+    );
+    assert_eq!(images[0]["Actor"]["ID"], image.as_str());
+
+    // A window after the changes is empty.
+    let later = service.send(
+        "GET",
+        &format!("/events?since={until}&until={}", now_precise()),
+        None,
+    );
+    assert!(json_lines(&later.body).is_empty(), "{}", text(&later.body));
+    // The sample image's import is in the history too: like Docker, the
+    // tag comes first.
+    let all = service.send("GET", &format!("/events?until={until}"), None);
+    let all = json_lines(&all.body);
+    let first: Vec<(&str, &str)> = all[..2]
+        .iter()
+        .map(|e| {
+            (
+                e["Action"].as_str().unwrap(),
+                e["Actor"]["ID"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        first,
+        [("tag", image.as_str()), ("import", image.as_str())],
+        "{all:?}"
+    );
+
+    let Some(mut docker) = service.docker() else {
+        eprintln!("skipping the docker CLI: not installed");
+        return;
+    };
+    let output = docker
+        .args(["events", "--since", &since, "--until", &until])
+        .args(["--filter", "type=container", "--format", "{{.Action}}"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert_eq!(
+        text(&output.stdout).lines().collect::<Vec<_>>(),
+        [
+            "create", "destroy", "create", "start", "die", "rename", "destroy"
+        ]
+    );
+}
+
+#[test]
+fn events_record_container_controls() {
+    let service = Service::start();
+    service.sample_image();
+    let since = now_precise();
+    service.expect(
+        "POST",
+        "/containers/create?name=web",
+        Some(serde_json::json!({"Image": "sample:local", "Cmd": ["serve"]})),
+        201,
+    );
+    service.expect("POST", "/containers/web/start", None, 204);
+    service.expect("POST", "/containers/web/pause", None, 204);
+    service.expect("POST", "/containers/web/unpause", None, 204);
+    service.expect("POST", "/containers/web/stop?t=1", None, 204);
+    service.expect("POST", "/containers/web/restart?t=1", None, 204);
+    service.expect("POST", "/containers/web/kill?signal=SIGKILL", None, 204);
+    service.expect(
+        "POST",
+        "/containers/web/update",
+        Some(serde_json::json!({"RestartPolicy": {"Name": "no"}})),
+        200,
+    );
+    thread::sleep(Duration::from_millis(300));
+    let until = now_precise();
+    let response = service.send(
+        "GET",
+        &format!(
+            "/events?since={since}&until={until}&filters={}",
+            encode(r#"{"container":["web"]}"#)
+        ),
+        None,
+    );
+    let lines = json_lines(&response.body);
+    let actions = actions(&lines);
+    let position = |action: &str| {
+        actions
+            .iter()
+            .position(|a| a == action)
+            .unwrap_or_else(|| panic!("no {action} in {actions:?}"))
+    };
+    assert_eq!(&actions[..4], ["create", "start", "pause", "unpause"]);
+    for action in ["kill", "die", "stop", "restart", "update"] {
+        position(action);
+    }
+    // Docker's order for stop and restart: kill, die, stop, then start, restart.
+    assert_eq!(
+        &actions[4..9],
+        ["kill", "die", "stop", "start", "restart"],
+        "{actions:?}"
+    );
+    let kills: Vec<&Value> = lines.iter().filter(|e| e["Action"] == "kill").collect();
+    assert_eq!(kills[0]["Actor"]["Attributes"]["signal"], "15", "{kills:?}");
+    assert_eq!(kills.last().unwrap()["Actor"]["Attributes"]["signal"], "9");
+    // A kill returns before the exit is recorded, as in Docker.
+    assert!(actions[9..].contains(&"update".to_owned()), "{actions:?}");
+}
+
+#[test]
+fn bocker_events_reads_the_same_history() {
+    let service = Service::start();
+    service.sample_image();
+    let since = now_precise();
+    let id = service.shell(
+        "cli",
+        "exit 0",
+        serde_json::json!({"Labels": {"team": "a"}}),
+    );
+    service.expect("POST", "/containers/cli/start", None, 204);
+    service.expect("POST", "/containers/cli/wait", None, 200);
+    let until = now_precise();
+
+    let printed = service.run(&["events", "--since", &since, "--until", &until]);
+    let lines: Vec<&str> = printed.lines().collect();
+    assert_eq!(lines.len(), 3, "{printed}");
+    // Docker's format: time, type, action, ID, then sorted attributes.
+    let first: Vec<&str> = lines[0].splitn(5, ' ').collect();
+    assert!(
+        first[0].ends_with('Z') && first[0].contains('T'),
+        "{printed}"
+    );
+    assert_eq!(first[1..4], ["container", "create", id.as_str()]);
+    assert_eq!(first[4], "(image=sample:local, name=cli, team=a)");
+    assert!(lines[2].contains(" container die "), "{printed}");
+    assert!(lines[2].contains("exitCode=0"), "{printed}");
+
+    let json = service.run(&[
+        "events",
+        "--since",
+        &since,
+        "--until",
+        &until,
+        "--filter",
+        "event=start",
+        "--format",
+        "json",
+    ]);
+    let events = json_lines(json.as_bytes());
+    assert_eq!(events.len(), 1, "{json}");
+    assert_eq!(events[0]["Action"], "start");
+    assert_eq!(events[0]["Actor"]["ID"], id.as_str());
+    let template = service.run(&[
+        "system",
+        "events",
+        "--since",
+        &since,
+        "--until",
+        &until,
+        "--format",
+        "{{.Type}} {{.Action}} {{.Actor.Attributes.name}}",
+    ]);
+    assert_eq!(
+        template.lines().collect::<Vec<_>>(),
+        [
+            "container create cli",
+            "container start cli",
+            "container die cli"
+        ]
+    );
+
+    // Without until, it follows new events.
+    let mut follow = service
+        .bocker()
+        .args([
+            "events",
+            "--filter",
+            "container=later",
+            "--format",
+            "{{.Action}}",
+        ])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    thread::sleep(Duration::from_millis(500));
+    service.shell("later", "exit 0", serde_json::json!({}));
+    let mut stdout = follow.stdout.take().unwrap();
+    let mut line = Vec::new();
+    let mut byte = [0];
+    while !line.ends_with(b"\n") {
+        assert_eq!(stdout.read(&mut byte).unwrap(), 1, "{}", text(&line));
+        line.push(byte[0]);
+    }
+    follow.kill().unwrap();
+    follow.wait().unwrap();
+    assert_eq!(text(&line), "create\n");
+
+    let bad = service
+        .bocker()
+        .args(["events", "--filter", "colour=red"])
+        .output()
+        .unwrap();
+    assert!(!bad.status.success());
+    assert!(
+        text(&bad.stderr).contains("colour"),
+        "{}",
+        text(&bad.stderr)
+    );
 }
 
 #[test]

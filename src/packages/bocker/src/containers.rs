@@ -654,7 +654,38 @@ impl Store {
             }
         }
         fs::rename(temp.path(), final_path)?;
+        self.container_event(&record, "create", &[]);
         Ok(record)
+    }
+
+    /// Records an event for a container, with Docker's attributes: its
+    /// labels, image and name, then `extra`.
+    pub(crate) fn container_event(
+        &self,
+        record: &Container,
+        action: &str,
+        extra: &[(&str, String)],
+    ) {
+        let mut attributes = record.labels.clone();
+        attributes.insert("image".into(), record.image.clone());
+        attributes.insert("name".into(), record.name.clone());
+        for (key, value) in extra {
+            attributes.insert((*key).into(), value.clone());
+        }
+        self.record_event("container", action, &record.id, attributes);
+    }
+
+    /// Records an event for the container a key or name refers to, if it
+    /// still exists.
+    pub(crate) fn container_event_for(
+        &self,
+        reference: &str,
+        action: &str,
+        extra: &[(&str, String)],
+    ) {
+        if let Ok(record) = self.resolve_container(reference) {
+            self.container_event(&record, action, extra);
+        }
     }
 
     pub fn runtime(&self) -> Result<Command> {
@@ -932,6 +963,7 @@ impl Store {
             serde_json::to_writer(file.as_file_mut(), &stored)?;
             file.persist(&path)?;
         }
+        self.container_event(&record, "update", &[]);
         Ok(())
     }
 
@@ -948,7 +980,9 @@ impl Store {
             self.state(name)?["status"] == expected,
             "container {name} is not {expected}"
         );
-        self.freeze(name, pause)
+        self.freeze(name, pause)?;
+        self.container_event(&record, if pause { "pause" } else { "unpause" }, &[]);
+        Ok(())
     }
 
     pub(crate) fn freeze(&self, name: &str, pause: bool) -> Result<()> {
@@ -966,7 +1000,7 @@ impl Store {
         let record = self.resolve_container(name)?;
         let signal =
             crate::image_config::normalize_signal(record.stop_signal.as_deref().unwrap_or("TERM"))?;
-        self.stop_with_signal(&record.key, &signal, Some(grace))
+        self.stop_recorded(&record.key, &signal, Some(grace))
     }
 
     pub fn stop_or_restart(
@@ -986,7 +1020,7 @@ impl Store {
         if restart {
             self.restart(&record.key, &signal, grace)
         } else {
-            self.stop_with_signal(&record.key, &signal, grace)
+            self.stop_recorded(&record.key, &signal, grace)
         }
     }
 
@@ -1010,7 +1044,7 @@ impl Store {
             }
             Err(error) => return Err(error.into()),
         };
-        self.stop_with_signal(name, signal, grace)?;
+        self.stop_recorded(name, signal, grace)?;
         if !already_locked {
             // An attached start holds this lock until its runtime process exits.
             wait_operation_lock(&lock)?;
@@ -1028,17 +1062,33 @@ impl Store {
                 .success(),
             "container startup failed; see bocker logs {name}"
         );
+        self.container_event_for(name, "restart", &[]);
         Ok(())
     }
 
-    fn stop_with_signal(&self, name: &str, signal: &str, grace: Option<Duration>) -> Result<()> {
+    /// Stops a container and, if it was running, waits briefly for its
+    /// exit to be recorded, then records Docker's `stop` event after `die`.
+    fn stop_recorded(&self, name: &str, signal: &str, grace: Option<Duration>) -> Result<()> {
+        if self.stop_with_signal(name, signal, grace)? {
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while Instant::now() < deadline && matches!(self.current_run(name), Ok(Some((_, None))))
+            {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            self.container_event_for(name, "stop", &[]);
+        }
+        Ok(())
+    }
+
+    /// Stops a container; returns whether it was running.
+    fn stop_with_signal(&self, name: &str, signal: &str, grace: Option<Duration>) -> Result<bool> {
         let bundle = self.bundle(name)?;
         ensure!(bundle.is_dir(), "container {name} does not exist");
         supervision::mark_stopped(&bundle)?;
         match self.state(name)?["status"].as_str() {
             Some("paused") => self.freeze(name, false)?,
             Some("running") => (),
-            _ => return Ok(()),
+            _ => return Ok(false),
         }
         self.signal(name, signal)?;
         if !self.wait_stopped(name, grace)? {
@@ -1048,7 +1098,7 @@ impl Store {
                 "container {name} did not stop"
             );
         }
-        Ok(())
+        Ok(true)
     }
 
     fn signal(&self, name: &str, signal: &str) -> Result<()> {
@@ -1060,6 +1110,8 @@ impl Store {
                 || self.state(name)?["status"] == "stopped",
             "could not send {signal} to container {name}"
         );
+        let number = crate::image_config::signal_number(signal);
+        self.container_event_for(name, "kill", &[("signal", number)]);
         Ok(())
     }
 
@@ -1240,6 +1292,7 @@ impl Store {
         }
         self.record_removed_exit(key, &record.id)?;
         self.remove_locked(key, force)?;
+        self.container_event(&record, "destroy", &[]);
         if volumes {
             let users = self.volume_users()?;
             for name in record.mounts.iter().filter_map(|m| m.name.as_deref()) {

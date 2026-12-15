@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use crate::store::Store;
 
 mod events;
+pub(crate) use events::parse_timestamp;
 mod exec;
 mod http;
 mod pull;

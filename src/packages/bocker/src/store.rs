@@ -157,6 +157,8 @@ impl Store {
     }
 
     pub fn save_index(&self, index: &Index) -> Result<()> {
+        // Callers hold the store lock, so this is the index being replaced.
+        let before = self.index().unwrap_or_default();
         let mut file = tempfile::NamedTempFile::new_in(&self.root)?;
         // Digests go with their image, however it was removed.
         let mut digests = index.digests.clone();
@@ -171,7 +173,54 @@ impl Store {
         serde_json::to_writer(file.as_file_mut(), &saved)?;
         file.as_file().sync_all()?;
         file.persist(self.root.join("images.json"))?;
+        self.record_image_changes(&before, index);
         Ok(())
+    }
+
+    /// Records Docker's `untag`, `tag` and `delete` events for the changes
+    /// from one index to the next.
+    fn record_image_changes(&self, before: &Index, after: &Index) {
+        for (name, id) in &before.tags {
+            if after.tags.get(name) != Some(id) {
+                self.image_event(before, "untag", id, name);
+            }
+        }
+        for (name, id) in &after.tags {
+            if before.tags.get(name) != Some(id) {
+                self.image_event(after, "tag", id, name);
+            }
+        }
+        for id in before.images.keys() {
+            if !after.images.contains_key(id) {
+                self.image_event(before, "delete", id, id);
+            }
+        }
+    }
+
+    /// Records an image event with Docker's attributes: the image's labels
+    /// and a name.
+    pub fn image_event(&self, index: &Index, action: &str, id: &str, name: &str) {
+        let mut attributes: BTreeMap<String, String> = index
+            .images
+            .get(id)
+            .and_then(|image| image.config["config"]["Labels"].as_object())
+            .map(|labels| {
+                labels
+                    .iter()
+                    .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
+                    .collect()
+            })
+            .unwrap_or_default();
+        attributes.insert("name".into(), name.to_owned());
+        self.record_event("image", action, id, attributes);
+    }
+
+    /// Records an event for an image just added, as `import`, `load` or
+    /// `pull` (whose actor is the reference, as in Docker).
+    pub fn image_added(&self, action: &str, id: &str, name: &str) {
+        let index = self.index().unwrap_or_default();
+        let actor = if action == "pull" { name } else { id };
+        self.image_event(&index, action, actor, name);
     }
 
     /// Records that a registry knows `id` as `repository@digest`.
@@ -376,7 +425,15 @@ impl Store {
         } else {
             Self::load_docker(&files, platform)?
         };
-        self.register_images(images)
+        let loaded = self.register_images(images)?;
+        if let Ok(index) = self.index() {
+            for reference in &loaded {
+                if let Ok(image) = index.resolve(reference) {
+                    self.image_event(&index, "load", &image.id, reference);
+                }
+            }
+        }
+        Ok(loaded)
     }
 
     pub fn tag_image(&self, source: &str, target: &str) -> Result<()> {
