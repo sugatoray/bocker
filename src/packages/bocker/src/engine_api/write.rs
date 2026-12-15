@@ -966,3 +966,28 @@ pub(super) fn prune_volumes(root: &Path, query: &Query) -> Result<Reply> {
         json!({ "VolumesDeleted": deleted, "SpaceReclaimed": reclaimed }),
     ))
 }
+
+/// `POST /build/prune`. Bocker keeps only cache mounts, so `all` changes
+/// nothing; space limits are refused.
+pub(super) fn prune_build_cache(root: &Path, query: &Query) -> Result<Reply> {
+    for limit in [
+        "keep-storage",
+        "reserved-space",
+        "max-used-space",
+        "min-free-space",
+    ] {
+        if query
+            .get(limit)
+            .is_some_and(|value| !value.is_empty() && value != "0")
+        {
+            return Err(bad(format!("{limit} is not supported: use filters")));
+        }
+    }
+    let args = prune_filters(query, &["until", "id"])?;
+    let filters = crate::build_cache::Filters::parse(&args).map_err(as_bad)?;
+    let (deleted, reclaimed) = crate::build_cache::prune(root, &filters)?;
+    Ok(Reply::json(
+        200,
+        json!({"CachesDeleted": deleted, "SpaceReclaimed": reclaimed}),
+    ))
+}

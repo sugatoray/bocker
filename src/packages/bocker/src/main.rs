@@ -2,6 +2,7 @@
 
 mod archive;
 mod bridge;
+mod build_cache;
 mod builder;
 mod compose;
 mod container_files;
@@ -93,6 +94,11 @@ enum Action {
     Build(builder::Build),
     /// Manage a Compose project
     Compose(compose::Compose),
+    /// Manage the build cache
+    Builder {
+        #[command(subcommand)]
+        command: build_cache::BuilderAction,
+    },
     /// Show the published ports for a running container
     Port { name: String, port: Option<String> },
     /// Show events from the store: containers and images
@@ -635,6 +641,9 @@ fn run(action: Action) -> Result<i32> {
             let registry = registry::logout(&store, &registry)?;
             println!("Logged out of {registry}");
         }
+        Action::Builder {
+            command: build_cache::BuilderAction::Prune(options),
+        } => build_cache::prune_command(&store, options)?,
         Action::Build(options) => println!("Built {}", builder::build(&store, &options)?),
         Action::Save(options)
         | Action::Image {

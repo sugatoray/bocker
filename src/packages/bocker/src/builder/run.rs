@@ -11,9 +11,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail, ensure};
-use fs2::FileExt;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 
 use super::{Stage, container_path, stage as open_stage};
 use crate::{
@@ -109,7 +107,7 @@ fn flag(fields: &BTreeMap<String, String>, keys: &[&str]) -> Result<bool> {
 /// and stages opened from images.
 #[derive(Default)]
 struct Held {
-    locks: Vec<File>,
+    caches: Vec<crate::build_cache::Held>,
     temporary: Vec<tempfile::TempDir>,
     stages: Vec<Stage>,
 }
@@ -206,19 +204,11 @@ pub(super) fn run(
                     "cache mounts from= is not supported"
                 );
                 let id = fields.get("id").cloned().unwrap_or_else(|| target.clone());
-                let caches = inputs.store.root.join("build-cache");
-                fs::create_dir_all(&caches)?;
-                let name = format!("{:x}", Sha256::digest(id.as_bytes()));
-                let mut directory = caches.join(&name);
-                if !directory.exists() {
-                    fs::create_dir(&directory)?;
-                    let mode = match fields.get("mode") {
-                        Some(mode) => u32::from_str_radix(mode, 8)
-                            .with_context(|| format!("invalid cache mode {mode}"))?,
-                        None => 0o755,
-                    };
-                    fs::set_permissions(&directory, fs::Permissions::from_mode(mode))?;
-                }
+                let mode = match fields.get("mode") {
+                    Some(mode) => u32::from_str_radix(mode, 8)
+                        .with_context(|| format!("invalid cache mode {mode}"))?,
+                    None => 0o755,
+                };
                 for key in ["uid", "gid"] {
                     if let Some(value) = fields.get(key) {
                         value
@@ -226,31 +216,11 @@ pub(super) fn run(
                             .with_context(|| format!("invalid cache {key} {value}"))?;
                     }
                 }
-                let lock = || File::create(caches.join(format!("{name}.lock")));
-                match fields
-                    .get("sharing")
-                    .map(String::as_str)
-                    .unwrap_or("shared")
-                {
-                    "shared" => {}
-                    "locked" => {
-                        let file = lock()?;
-                        file.lock_exclusive()?;
-                        held.locks.push(file);
-                    }
-                    "private" => {
-                        // Another build is using it: this one gets its own.
-                        let file = lock()?;
-                        if file.try_lock_exclusive().is_ok() {
-                            held.locks.push(file);
-                        } else {
-                            let own = tempfile::tempdir_in(&caches)?;
-                            directory = own.path().to_owned();
-                            held.temporary.push(own);
-                        }
-                    }
-                    other => bail!("invalid sharing {other}: use shared, private or locked"),
-                }
+                let sharing = fields.get("sharing").map_or("shared", String::as_str);
+                let cache =
+                    crate::build_cache::open(&inputs.store.root, &id, &target, sharing, mode)?;
+                let directory = cache.directory.clone();
+                held.caches.push(cache);
                 specs.push(bind(&target, &directory, readonly));
             }
             "tmpfs" => {

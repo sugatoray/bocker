@@ -4023,3 +4023,82 @@ fn pulls_report_layers_and_use_the_clients_credentials() {
         text(&pulled.stdout)
     );
 }
+
+/// Cache mounts show in `/system/df` and go with `/build/prune`, which
+/// `docker system df` and `docker system prune` use.
+#[test]
+fn reports_and_prunes_the_build_cache() {
+    let service = Service::start();
+    let context = dockerfile_context(
+        "FROM scratch\nRUN --mount=type=cache,target=/cache true\n\
+         RUN --mount=type=cache,id=second,target=/cache true\n",
+    );
+    let built = service.send_bytes("POST", "/build?t=cached:1", &context);
+    assert_eq!(built.status, 200, "{}", text(&built.body));
+    let df = service.get("/system/df");
+    let caches = df["BuildCache"].as_array().unwrap();
+    assert_eq!(caches.len(), 2, "{df}");
+    for cache in caches {
+        assert_eq!(cache["Type"], "exec.cachemount");
+        assert_eq!(cache["InUse"], false);
+        assert_eq!(cache["Shared"], false);
+        assert_eq!(cache["UsageCount"], 1);
+        assert!(cache["ID"].as_str().unwrap().len() == 25, "{cache}");
+        assert!(
+            cache["CreatedAt"].as_str().unwrap().ends_with('Z'),
+            "{cache}"
+        );
+        assert!(cache["LastUsedAt"].as_str().is_some(), "{cache}");
+        assert!(cache["Size"].is_u64(), "{cache}");
+        assert!(
+            cache["Description"]
+                .as_str()
+                .unwrap()
+                .starts_with("cached mount /cache"),
+            "{cache}"
+        );
+    }
+    if let Some(summary) = service.docker_output(&["system", "df"]) {
+        let row = summary
+            .lines()
+            .find(|l| l.starts_with("Build Cache"))
+            .unwrap();
+        assert!(row.split_whitespace().nth(2) == Some("2"), "{summary}");
+    }
+    let refused = service.request("POST", "/build/prune?reserved-space=1000");
+    assert_eq!(refused.status, 400, "{}", text(&refused.body));
+    let filters = encode(r#"{"until":{"1h":true}}"#);
+    let none: Value = serde_json::from_slice(
+        &service
+            .request("POST", &format!("/build/prune?filters={filters}"))
+            .body,
+    )
+    .unwrap();
+    assert_eq!(none["CachesDeleted"], serde_json::json!([]), "{none}");
+    assert_eq!(none["SpaceReclaimed"], 0);
+    match service.docker() {
+        Some(mut docker) => {
+            let output = docker.args(["system", "prune", "-f"]).output().unwrap();
+            assert!(output.status.success(), "{}", text(&output.stderr));
+            assert!(
+                text(&output.stdout).contains("Deleted build cache objects"),
+                "{}",
+                text(&output.stdout)
+            );
+        }
+        None => {
+            let pruned = service.request("POST", "/build/prune?all=1");
+            assert_eq!(pruned.status, 200);
+            let pruned: Value = serde_json::from_slice(&pruned.body).unwrap();
+            assert_eq!(
+                pruned["CachesDeleted"].as_array().unwrap().len(),
+                2,
+                "{pruned}"
+            );
+        }
+    }
+    assert_eq!(
+        service.get("/system/df")["BuildCache"],
+        serde_json::json!([])
+    );
+}

@@ -351,3 +351,97 @@ fn run_options_are_checked() {
     let stderr = f.fails(&["build", "--secret", "src=/nowhere", "-t", "fails:1", dir]);
     assert!(stderr.contains("--secret requires id="), "{stderr}");
 }
+
+#[test]
+fn builder_prune_clears_unused_cache_mounts() {
+    let f = Fixture::new();
+    let context = f.path("context");
+    fs::create_dir_all(context.join("signal")).unwrap();
+    let dir = context.to_str().unwrap();
+    let probe = |tag: &str| -> String {
+        fs::write(
+            context.join("Dockerfile"),
+            "FROM tools:1\nRUN --mount=type=cache,target=/cache \
+             if [ -e /cache/data ]; then echo kept; else echo gone; fi > /state\n",
+        )
+        .unwrap();
+        f.ok(&["build", "-t", tag, dir]);
+        text(&f.layer(tag), "state")
+    };
+    fs::write(
+        context.join("Dockerfile"),
+        "FROM tools:1\nRUN --mount=type=cache,target=/cache echo x > /cache/data\n\
+         RUN --mount=type=cache,id=other,target=/o echo y > /o/data\n",
+    )
+    .unwrap();
+    f.ok(&["build", "-t", "fill:1", dir]);
+    assert_eq!(probe("probe:1"), "kept");
+
+    // Without -f it asks first; anything but y keeps the cache.
+    let declined = Command::new(f.bin.join("bocker"))
+        .env("BOCKER_HOME", f.path("store"))
+        .args(["builder", "prune"])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert!(declined.status.success());
+    let prompt = String::from_utf8_lossy(&declined.stdout);
+    assert!(
+        prompt.contains("WARNING! This will remove all dangling build cache."),
+        "{prompt}"
+    );
+    assert_eq!(probe("probe:2"), "kept");
+
+    // An until filter keeps caches used more recently.
+    let kept = f.ok(&["builder", "prune", "-f", "--filter", "until=1h"]);
+    assert!(kept.contains("Total reclaimed space: 0B"), "{kept}");
+    assert_eq!(probe("probe:3"), "kept");
+
+    // A cache a running build uses is left alone.
+    fs::write(
+        context.join("Dockerfile"),
+        "FROM tools:1\nRUN --mount=type=cache,id=busy,target=/b \
+         --mount=type=bind,source=signal,target=/signal \
+         echo on > /b/running; until [ -e /signal/go ]; do :; done\n",
+    )
+    .unwrap();
+    let mut busy = Command::new(f.bin.join("bocker"))
+        .env("BOCKER_HOME", f.path("store"))
+        .args(["build", "-t", "busy:1", dir])
+        .spawn()
+        .unwrap();
+    let caches = f.path("store/build-cache");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !fs::read_dir(&caches)
+        .unwrap()
+        .any(|entry| entry.unwrap().path().join("running").exists())
+    {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "busy build never started"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let pruned = f.ok(&["builder", "prune", "-a", "-f"]);
+    assert!(pruned.contains("Deleted build cache objects:"), "{pruned}");
+    let deleted = pruned
+        .lines()
+        .filter(|l| l.len() == 25 && l.chars().all(|c| c.is_ascii_hexdigit()))
+        .count();
+    assert_eq!(deleted, 2, "{pruned}");
+    assert!(
+        fs::read_dir(&caches)
+            .unwrap()
+            .any(|entry| entry.unwrap().path().join("running").exists()),
+        "the cache in use was removed"
+    );
+    fs::write(context.join("signal/go"), "").unwrap();
+    assert!(busy.wait().unwrap().success());
+    assert_eq!(probe("probe:4"), "gone");
+
+    let all = f.ok(&["builder", "prune", "-f"]);
+    assert!(all.contains("Deleted build cache objects:"), "{all}");
+    assert!(!all.contains("Total reclaimed space: 0B"), "{all}");
+    let stderr = f.fails(&["builder", "prune", "-f", "--filter", "bogus=1"]);
+    assert!(stderr.contains("invalid filter"), "{stderr}");
+}

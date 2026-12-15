@@ -420,6 +420,7 @@ fn route_reply(method: &str, path: &str, query: &Query, body: &[u8], root: &Path
         ("POST", "/containers/prune") => write::prune_containers(root, query),
         ("POST", "/commit") => write::commit(root, query),
         ("POST", "/images/prune") => write::prune_images(root, query),
+        ("POST", "/build/prune") => write::prune_build_cache(root, query),
         ("POST", "/networks/create") => write::create_network(root, body),
         ("POST", "/networks/prune") => write::prune_networks(root, query),
         ("POST", "/volumes/create") => write::create_volume(root, body),

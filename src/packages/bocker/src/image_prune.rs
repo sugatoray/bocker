@@ -93,7 +93,7 @@ impl<'a> Filters<'a> {
     }
 }
 
-fn parse_until(value: &str) -> Option<DateTime<Utc>> {
+pub(crate) fn parse_until(value: &str) -> Option<DateTime<Utc>> {
     if let Ok(date) = DateTime::parse_from_rfc3339(value) {
         return Some(date.to_utc());
     }
