@@ -15,10 +15,50 @@ use std::{
 use serde_json::Value;
 
 const BOCKER: &str = env!("CARGO_BIN_EXE_bocker");
+
+/// A stand-in for youki, enough to start, stop and probe containers. A
+/// container named `exits` exits with status 37; others run until killed.
+const RUNTIME: &str = r#"#!/bin/sh
+set -eu
+[ "$1" = "--root" ]
+root=$2
+shift 2
+command=$1
+shift
+case "$command" in
+  state) /bin/cat "$root/$1/state" ;;
+  kill) printf '{"status":"stopped"}\n' > "$root/$1/state" ;;
+  delete) /bin/rm -rf "$root/$1" ;;
+  run)
+    detach=false
+    next_pid=false
+    pid_file=
+    for name in "$@"; do
+      if [ "$next_pid" = true ]; then pid_file=$name; next_pid=false; fi
+      if [ "$name" = "--pid-file" ]; then next_pid=true; fi
+      if [ "$name" = "--detach" ]; then detach=true; fi
+    done
+    /bin/mkdir -p "$root/$name"
+    printf '{"status":"running"}\n' > "$root/$name/state"
+    if [ -n "$pid_file" ]; then printf '%s\n' "$$" > "$pid_file"; fi
+    if [ "$name" = exits ]; then
+      printf '{"status":"stopped"}\n' > "$root/$name/state"
+      exit 37
+    fi
+    if [ "$detach" = false ]; then
+      while [ -f "$root/$name/state" ] && [ "$(/bin/cat "$root/$name/state")" != '{"status":"stopped"}' ]; do
+        /bin/sleep 0.05
+      done
+    fi ;;
+  exec) exit 0 ;;
+  *) exit 99 ;;
+esac
+"#;
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 struct Service {
     child: Child,
+    bin: PathBuf,
     socket: PathBuf,
     home: PathBuf,
     temp: tempfile::TempDir,
@@ -29,7 +69,16 @@ impl Service {
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path().join("store");
         let socket = temp.path().join("run/docker.sock");
-        let child = Command::new(BOCKER)
+        // Bocker runs youki from its own directory: link the binary next to a
+        // stand-in runtime, on the binary's filesystem.
+        let source = Path::new(BOCKER);
+        let bin = tempfile::tempdir_in(source.parent().unwrap())
+            .unwrap()
+            .keep();
+        fs::hard_link(source, bin.join("bocker")).unwrap();
+        fs::write(bin.join("youki"), RUNTIME).unwrap();
+        fs::set_permissions(bin.join("youki"), fs::Permissions::from_mode(0o700)).unwrap();
+        let child = Command::new(bin.join("bocker"))
             .args(["system", "service", "--host"])
             .arg(format!("unix://{}", socket.display()))
             .env("BOCKER_HOME", &home)
@@ -47,6 +96,7 @@ impl Service {
         }
         Self {
             child,
+            bin,
             socket,
             home,
             temp,
@@ -54,7 +104,7 @@ impl Service {
     }
 
     fn bocker(&self) -> Command {
-        let mut command = Command::new(BOCKER);
+        let mut command = Command::new(self.bin.join("bocker"));
         command
             .env("BOCKER_HOME", &self.home)
             .env_remove("BOCKER_HOST");
@@ -91,6 +141,7 @@ impl Drop for Service {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+        let _ = fs::remove_dir_all(&self.bin);
     }
 }
 
@@ -806,5 +857,197 @@ fn container_documents_split_entrypoint_and_cmd() {
             json!("/bin/echo"),
             json!(["-n", "bye", "now"])
         )
+    );
+}
+
+fn eventually(what: &str, mut check: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !check() {
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+impl Service {
+    /// Names (without the slash) of all containers matching the filters.
+    fn containers_matching(&self, filters: &str) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .get(&format!(
+                "/containers/json?all=1&filters={}",
+                query(filters)
+            ))
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["Names"][0].as_str().unwrap()[1..].to_owned())
+            .collect();
+        names.sort();
+        names
+    }
+}
+
+#[test]
+fn container_lists_take_dockers_filters() {
+    let service = Service::start();
+    service.sample_image();
+    let archive = service.temp.path().join("rootfs.tar");
+    let echo = service.run(&[
+        "import",
+        "--change",
+        "EXPOSE 8080",
+        "--change",
+        r#"CMD ["/hello.txt"]"#,
+        archive.to_str().unwrap(),
+        "echo:local",
+    ]);
+    let network = service.run(&["network", "create", "front"]);
+    service.run(&["volume", "create", "data"]);
+    service.run(&[
+        "create",
+        "--name",
+        "first",
+        "-v",
+        "data:/data",
+        "--network",
+        "front",
+        "--expose",
+        "9090",
+        "sample:local",
+        "/hello.txt",
+    ]);
+    thread::sleep(Duration::from_millis(20));
+    service.run(&["create", "--name", "exits", "echo:local"]);
+    service.run(&["start", "exits"]);
+    assert_eq!(service.run(&["wait", "exits"]), "37");
+    thread::sleep(Duration::from_millis(20));
+    service.run(&[
+        "run",
+        "-d",
+        "--name",
+        "healthy",
+        "--health-cmd",
+        "true",
+        "--health-interval",
+        "100ms",
+        "echo:local",
+    ]);
+    fs::write(
+        service.home.join("containers/healthy/ports.json"),
+        r#"[{"address":"127.0.0.1:18080","target":80,"protocol":"tcp"}]"#,
+    )
+    .unwrap();
+    eventually("a healthy container", || {
+        service.get("/containers/healthy/json")["State"]["Health"]["Status"] == "healthy"
+    });
+
+    let all = ["exits", "first", "healthy"];
+    for (filters, expected) in [
+        (r#"{"ancestor":["sample:local"]}"#, &["first"][..]),
+        (r#"{"ancestor":["echo:local"]}"#, &["exits", "healthy"]),
+        (
+            &format!(r#"{{"ancestor":["{}"]}}"#, &echo[7..19]),
+            &["exits", "healthy"],
+        ),
+        (r#"{"ancestor":["nope"]}"#, &[]),
+        (r#"{"before":["healthy"]}"#, &["exits", "first"]),
+        (r#"{"since":["first"]}"#, &["exits", "healthy"]),
+        (r#"{"exited":["37"]}"#, &["exits"]),
+        (r#"{"exited":["0"]}"#, &[]),
+        (r#"{"health":["healthy"]}"#, &["healthy"]),
+        (r#"{"health":["none"]}"#, &["exits", "first"]),
+        (r#"{"network":["front"]}"#, &["first"]),
+        (&format!(r#"{{"network":["{network}"]}}"#), &["first"]),
+        (r#"{"volume":["data"]}"#, &["first"]),
+        (r#"{"volume":["/data"]}"#, &["first"]),
+        (r#"{"publish":["80"]}"#, &["healthy"]),
+        (r#"{"publish":["79-81/tcp"]}"#, &["healthy"]),
+        (r#"{"publish":["80/udp"]}"#, &[]),
+        (r#"{"expose":["9090"]}"#, &["first"]),
+        (r#"{"expose":["8080/tcp"]}"#, &["exits", "healthy"]),
+        (r#"{"name":["^fi"]}"#, &["first"]),
+        (r#"{"name":["s$"]}"#, &["exits"]),
+        (r#"{"name":["^/first$"]}"#, &["first"]),
+        (r#"{"is-task":["false"]}"#, &all),
+        (r#"{"isolation":["default"]}"#, &all),
+    ] {
+        assert_eq!(service.containers_matching(filters), expected, "{filters}");
+    }
+    let bad = service.request(
+        "GET",
+        &format!("/containers/json?filters={}", query(r#"{"name":["("]}"#)),
+    );
+    assert_eq!(bad.status, 400, "{}", text(&bad.body));
+    service.missing(
+        &format!(
+            "/containers/json?filters={}",
+            query(r#"{"before":["nope"]}"#)
+        ),
+        "No such container: nope",
+    );
+
+    let exposed = |name: &str| {
+        let ports =
+            service.get(&format!("/containers/{name}/json"))["Config"]["ExposedPorts"].clone();
+        let mut keys: Vec<String> = ports
+            .as_object()
+            .map_or(Vec::new(), |m| m.keys().cloned().collect());
+        keys.sort();
+        keys
+    };
+    assert_eq!(exposed("first"), ["9090/tcp"]);
+    assert_eq!(exposed("exits"), ["8080/tcp"]);
+    service.run(&["kill", "healthy"]);
+}
+
+#[test]
+fn image_and_network_lists_take_dockers_filters() {
+    let service = Service::start();
+    let image = service.sample_image();
+    let images = |filters: &str| {
+        names(
+            &service.get(&format!("/images/json?filters={}", query(filters))),
+            "Id",
+        )
+    };
+    assert_eq!(
+        images(r#"{"until":["2999-01-01T00:00:00Z"]}"#),
+        [image.clone()]
+    );
+    assert!(images(r#"{"until":["1970-01-02"]}"#).is_empty());
+    assert!(images(r#"{"until":["10m"]}"#).is_empty());
+    assert!(images(r#"{"until":["86400"]}"#).is_empty());
+    assert_eq!(
+        service.run(&["images", "--filter", "until=2999-01-01", "-q"]),
+        &image[7..19]
+    );
+    let bad = service.request(
+        "GET",
+        &format!("/images/json?filters={}", query(r#"{"until":["soon"]}"#)),
+    );
+    assert_eq!(bad.status, 400, "{}", text(&bad.body));
+
+    service.run(&["network", "create", "front"]);
+    service.run(&["network", "create", "back"]);
+    let networks = |filters: &str| {
+        names(
+            &service.get(&format!("/networks?filters={}", query(filters))),
+            "Name",
+        )
+    };
+    assert_eq!(networks(r#"{"dangling":["true"]}"#), ["back", "front"]);
+    service.run(&[
+        "create",
+        "--name",
+        "web",
+        "--network",
+        "front",
+        "sample:local",
+        "/hello.txt",
+    ]);
+    assert_eq!(networks(r#"{"dangling":["true"]}"#), ["back"]);
+    // In use, or predefined.
+    assert_eq!(
+        networks(r#"{"dangling":["false"]}"#),
+        ["front", "host", "none"]
     );
 }

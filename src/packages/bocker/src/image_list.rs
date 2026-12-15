@@ -23,7 +23,7 @@ use crate::{
 pub struct Options {
     /// List images with this repository and optional tag
     repository: Option<String>,
-    /// Filter by reference, dangling, label, before, or since
+    /// Filter by reference, dangling, label, before, since, or until
     #[arg(short, long)]
     filter: Vec<String>,
     /// Output a table, newline-delimited JSON, or a Go template
@@ -47,6 +47,38 @@ struct Filters<'a> {
     references: Vec<GlobMatcher>,
     before: Option<DateTime<FixedOffset>>,
     since: Option<DateTime<FixedOffset>>,
+    until: Option<DateTime<FixedOffset>>,
+}
+
+/// Docker's `until` value: Unix seconds, an RFC 3339 time, a date, a time
+/// without zone (UTC), or a duration such as `10m` or `1h30m` before now.
+pub(crate) fn until_time(value: &str, now: DateTime<Utc>) -> Result<DateTime<FixedOffset>> {
+    let utc = |time: DateTime<Utc>| time.fixed_offset();
+    if let Ok(seconds) = value.parse::<f64>() {
+        let whole = seconds.trunc() as i64;
+        let nanos = ((seconds - seconds.trunc()) * 1e9) as u32;
+        return DateTime::from_timestamp(whole, nanos)
+            .map(utc)
+            .with_context(|| format!("invalid until time {value:?}"));
+    }
+    if let Ok(time) = DateTime::parse_from_rfc3339(value) {
+        return Ok(time);
+    }
+    for format in [
+        "%Y-%m-%dT%H:%M:%S%.f",
+        "%Y-%m-%dT%H:%M:%S",
+        "%Y-%m-%dT%H:%M",
+    ] {
+        if let Ok(time) = chrono::NaiveDateTime::parse_from_str(value, format) {
+            return Ok(utc(time.and_utc()));
+        }
+    }
+    if let Ok(date) = chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d") {
+        return Ok(utc(date.and_hms_opt(0, 0, 0).expect("midnight").and_utc()));
+    }
+    let nanos = crate::image_config::duration_nanos(value)
+        .with_context(|| format!("invalid until time {value:?}"))?;
+    Ok(utc(now - chrono::Duration::nanoseconds(nanos as i64)))
 }
 
 impl<'a> Filters<'a> {
@@ -83,6 +115,10 @@ impl<'a> Filters<'a> {
                         parsed.since = Some(parsed.since.map_or(date, |current| current.max(date)));
                     }
                 }
+                "until" => {
+                    let date = until_time(value, DateTime::<Utc>::from(SystemTime::now()))?;
+                    parsed.until = Some(parsed.until.map_or(date, |current| current.min(date)));
+                }
                 _ => bail!("invalid image filter {key:?}"),
             }
         }
@@ -98,6 +134,9 @@ impl<'a> Filters<'a> {
             && self
                 .since
                 .is_none_or(|cutoff| entry.created.is_some_and(|date| date > cutoff))
+            && self
+                .until
+                .is_none_or(|cutoff| entry.created.is_some_and(|date| date < cutoff))
             && (self.references.is_empty()
                 || entry
                     .reference

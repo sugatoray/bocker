@@ -21,7 +21,7 @@ use crate::{
     store::{Store, read_json},
 };
 
-mod engine;
+pub(crate) mod engine;
 mod execution;
 mod listing;
 pub use execution::{Attach, Client, DEFAULT_DETACH_KEYS, Launched};
@@ -179,10 +179,26 @@ pub struct Container {
     pub networks: BTreeMap<String, crate::networks::Endpoint>,
     #[serde(flatten)]
     pub dns: crate::networks::files::DnsSettings,
+    /// `80/tcp` keys from the image's EXPOSE and `--expose`. Older records
+    /// omit it; readers fall back to the image.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exposed_ports: Option<Vec<String>>,
 }
 
 pub struct Workspace {
     pub read_only: bool,
+}
+
+/// The image's exposed ports plus `--expose`, as `80/tcp` keys.
+fn exposed_ports(config: &Value, expose: &[String]) -> Result<Vec<String>> {
+    let mut exposed = json!({ "ExposedPorts": config["ExposedPorts"].clone() });
+    for spec in expose {
+        crate::image_config::expose(&mut exposed, spec)?;
+    }
+    Ok(exposed["ExposedPorts"]
+        .as_object()
+        .map(|ports| ports.keys().cloned().collect())
+        .unwrap_or_default())
 }
 
 impl Create {
@@ -620,6 +636,7 @@ impl Store {
             network_mode: Some(network_mode),
             networks,
             dns: options.dns_settings()?,
+            exposed_ports: Some(exposed_ports(&image.config["config"], &options.expose)?),
         };
         write_json(&temp.path().join("config.json"), &spec)?;
         write_json(&temp.path().join("container.json"), &record)?;

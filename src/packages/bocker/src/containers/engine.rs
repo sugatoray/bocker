@@ -8,7 +8,255 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use serde_json::{Map, Value, json};
 
 use super::{Container, Store, execution, listing, read_json, supervision};
+use crate::engine_api::ApiError;
 use crate::ports;
+use crate::store::Index;
+
+/// Docker list filters: each key's values are alternatives, and every key
+/// must match.
+pub(crate) type Filters = std::collections::BTreeMap<String, Vec<String>>;
+
+/// The filter keys `GET /containers/json` takes.
+pub(crate) const FILTER_KEYS: [&str; 15] = [
+    "id",
+    "name",
+    "label",
+    "status",
+    "ancestor",
+    "before",
+    "since",
+    "exited",
+    "health",
+    "network",
+    "volume",
+    "publish",
+    "expose",
+    "is-task",
+    "isolation",
+];
+
+/// What the filters look at for one container.
+struct Facts<'a> {
+    container: &'a Container,
+    state: &'static str,
+    exit_code: Option<i32>,
+    health: String,
+    bindings: &'a [ports::Binding],
+    exposed: Vec<String>,
+    layers: Option<&'a [String]>,
+}
+
+/// `80`, `80/udp` or `8000-8080/tcp`.
+struct PortRange {
+    first: u16,
+    last: u16,
+    protocol: String,
+}
+
+impl PortRange {
+    fn parse(key: &str, text: &str) -> Result<Self> {
+        let invalid = || ApiError::new(400, format!("invalid filter '{key}={text}'"));
+        let (ports, protocol) = text.split_once('/').unwrap_or((text, "tcp"));
+        let (first, last) = ports.split_once('-').unwrap_or((ports, ports));
+        let first: u16 = first.parse().map_err(|_| invalid())?;
+        let last: u16 = last.parse().map_err(|_| invalid())?;
+        if first > last || !matches!(protocol, "tcp" | "udp" | "sctp") {
+            return Err(invalid().into());
+        }
+        Ok(Self {
+            first,
+            last,
+            protocol: protocol.to_owned(),
+        })
+    }
+
+    fn contains(&self, port: u16, protocol: &str) -> bool {
+        (self.first..=self.last).contains(&port) && self.protocol == protocol
+    }
+}
+
+struct ContainerFilter<'a> {
+    filters: &'a Filters,
+    names: Vec<regex::Regex>,
+    ancestors: Vec<Vec<String>>,
+    ancestor_ids: Vec<String>,
+    before: Option<i64>,
+    since: Option<i64>,
+    exited: Vec<i32>,
+    publish: Vec<PortRange>,
+    expose: Vec<PortRange>,
+}
+
+fn values<'a>(filters: &'a Filters, key: &str) -> &'a [String] {
+    filters.get(key).map_or(&[], Vec::as_slice)
+}
+
+impl<'a> ContainerFilter<'a> {
+    fn parse(store: &Store, filters: &'a Filters, records: &[Container]) -> Result<Self> {
+        let invalid =
+            |key: &str, value: &str| ApiError::new(400, format!("invalid filter '{key}={value}'"));
+        let mut names = Vec::new();
+        for value in values(filters, "name") {
+            names.push(regex::Regex::new(value).map_err(|_| invalid("name", value))?);
+        }
+        let index = store.index()?;
+        let (mut ancestors, mut ancestor_ids) = (Vec::new(), Vec::new());
+        for value in values(filters, "ancestor") {
+            // Docker ignores ancestors it can't find.
+            if let Ok(Some(resolved)) = index.lookup(value) {
+                ancestor_ids.push(resolved.image.id.clone());
+                ancestors.push(resolved.image.layers.clone());
+            }
+        }
+        let created = |key: &str| -> Result<Option<i64>> {
+            let mut cutoff = None;
+            for value in values(filters, key) {
+                let reference = value.strip_prefix('/').unwrap_or(value);
+                let record = records
+                    .iter()
+                    .find(|r| r.id == reference || r.name == reference)
+                    .or_else(|| {
+                        let mut found = records.iter().filter(|r| r.id.starts_with(reference));
+                        found.next().filter(|_| found.next().is_none())
+                    })
+                    .ok_or_else(|| ApiError::new(404, format!("No such container: {value}")))?;
+                cutoff = Some(unix_created_nanos(record));
+            }
+            Ok(cutoff)
+        };
+        let mut exited = Vec::new();
+        for value in values(filters, "exited") {
+            exited.push(value.parse().map_err(|_| invalid("exited", value))?);
+        }
+        for value in values(filters, "status") {
+            if !matches!(
+                value.as_str(),
+                "created" | "restarting" | "running" | "removing" | "paused" | "exited" | "dead"
+            ) {
+                return Err(invalid("status", value).into());
+            }
+        }
+        for value in values(filters, "health") {
+            if !matches!(
+                value.as_str(),
+                "starting" | "healthy" | "unhealthy" | "none"
+            ) {
+                return Err(invalid("health", value).into());
+            }
+        }
+        let ranges = |key: &str| -> Result<Vec<PortRange>> {
+            values(filters, key)
+                .iter()
+                .map(|value| PortRange::parse(key, value))
+                .collect()
+        };
+        Ok(Self {
+            filters,
+            names,
+            ancestors,
+            ancestor_ids,
+            before: created("before")?,
+            since: created("since")?,
+            exited,
+            publish: ranges("publish")?,
+            expose: ranges("expose")?,
+        })
+    }
+
+    fn any(&self, key: &str, accepts: impl Fn(&str) -> bool) -> bool {
+        self.filters
+            .get(key)
+            .is_none_or(|values| values.iter().any(|value| accepts(value)))
+    }
+
+    fn matches(&self, facts: &Facts<'_>) -> bool {
+        let container = facts.container;
+        let created = unix_created_nanos(container);
+        let name = format!("/{}", container.name);
+        self.any("id", |value| container.id.starts_with(value))
+            && self.any("status", |value| value == facts.state)
+            && self.any("label", |value| match value.split_once('=') {
+                Some((key, value)) => container.labels.get(key).is_some_and(|v| v == value),
+                None => container.labels.contains_key(value),
+            })
+            && (self.names.is_empty()
+                || self
+                    .names
+                    .iter()
+                    .any(|pattern| pattern.is_match(&container.name) || pattern.is_match(&name)))
+            && (!self.filters.contains_key("ancestor")
+                || self.ancestor_ids.contains(&container.image_id)
+                || self.ancestors.iter().any(|ancestor| {
+                    // An image built on the ancestor extends its layers.
+                    !ancestor.is_empty()
+                        && facts.layers.is_some_and(|layers| {
+                            layers.len() > ancestor.len() && layers.starts_with(ancestor)
+                        })
+                }))
+            && self.before.is_none_or(|cutoff| created < cutoff)
+            && self.since.is_none_or(|cutoff| created > cutoff)
+            && (self.exited.is_empty()
+                || facts.state == "exited"
+                    && facts
+                        .exit_code
+                        .is_some_and(|code| self.exited.contains(&code)))
+            && self.any("health", |value| value == facts.health)
+            && self.any("network", |value| {
+                container
+                    .networks
+                    .iter()
+                    .any(|(name, endpoint)| name == value || endpoint.network_id.starts_with(value))
+                    || container.network_mode.as_deref() == Some(value)
+            })
+            && self.any("volume", |value| {
+                container.mounts.iter().any(|mount| {
+                    mount.name.as_deref() == Some(value)
+                        || mount.destination == value
+                        || mount.source == value
+                })
+            })
+            && (self.publish.is_empty()
+                || self.publish.iter().any(|range| {
+                    facts
+                        .bindings
+                        .iter()
+                        .any(|binding| range.contains(binding.target, protocol(binding)))
+                }))
+            && (self.expose.is_empty()
+                || self.expose.iter().any(|range| {
+                    facts.exposed.iter().any(|key| {
+                        key.split_once('/').is_some_and(|(port, protocol)| {
+                            port.parse()
+                                .is_ok_and(|port| range.contains(port, protocol))
+                        })
+                    })
+                }))
+            && self.any("is-task", |value| matches!(value, "false" | "0"))
+            && self.any("isolation", |value| value == "default")
+    }
+}
+
+/// The container's exposed ports, from its record or, for older records,
+/// its image.
+fn exposed_ports(index: &Index, container: &Container) -> Vec<String> {
+    container.exposed_ports.clone().unwrap_or_else(|| {
+        index
+            .images
+            .get(&container.image_id)
+            .and_then(|image| image.config["config"]["ExposedPorts"].as_object())
+            .map(|ports| ports.keys().cloned().collect())
+            .unwrap_or_default()
+    })
+}
+
+fn unix_created_nanos(container: &Container) -> i64 {
+    container
+        .created
+        .as_deref()
+        .and_then(|text| DateTime::parse_from_rfc3339(text).ok())
+        .and_then(|at| at.timestamp_nanos_opt())
+        .unwrap_or(0)
+}
 
 /// Docker's zero time, used for times that never happened.
 const ZERO_TIME: &str = "0001-01-01T00:00:00Z";
@@ -169,47 +417,72 @@ fn restart_policy(policy: Option<&str>) -> Value {
 }
 
 impl Store {
-    /// One `GET /containers/json` summary per container, running or not.
-    pub(crate) fn engine_containers(&self) -> Result<Vec<Value>> {
+    /// The `GET /containers/json` summaries, newest first: running and
+    /// paused containers, or all with `all`, that pass every filter.
+    pub(crate) fn engine_containers(&self, filters: &Filters, all: bool) -> Result<Vec<Value>> {
         let now = SystemTime::now();
-        let mut summaries = Vec::new();
         let mut records = self.container_records()?;
         records.sort_by_key(|record| std::cmp::Reverse(unix_created(record)));
-        for container in records {
+        let filter = ContainerFilter::parse(self, filters, &records)?;
+        let index = self.index()?;
+        let mut summaries = Vec::new();
+        for container in &records {
             let bundle = self.bundle(&container.key)?;
             let state = self.state(&container.key)?;
             let status = state["status"].as_str().context("missing runtime status")?;
-            let (status_text, _) = status_text(&bundle, status, now)?;
-            let config: Value = read_json(&bundle.join("config.json"))?;
             let running = matches!(status, "running" | "paused");
-            let ports: Vec<Value> = if running {
+            if !all && !running {
+                continue;
+            }
+            let (status_text, times) = status_text(&bundle, status, now)?;
+            let bindings = if running {
                 ports::bindings(&bundle)?
-                    .iter()
-                    .map(|binding| {
-                        json!({
-                            "IP": binding.address.ip().to_string(),
-                            "PrivatePort": binding.target,
-                            "PublicPort": binding.address.port(),
-                            "Type": protocol(binding),
-                        })
-                    })
-                    .collect()
             } else {
                 Vec::new()
             };
+            let facts = Facts {
+                container,
+                state: docker_state(status),
+                exit_code: times.exited.map(|(code, _)| code),
+                health: supervision::health(&bundle)?["status"]
+                    .as_str()
+                    .unwrap_or("none")
+                    .to_owned(),
+                bindings: &bindings,
+                exposed: exposed_ports(&index, container),
+                layers: index
+                    .images
+                    .get(&container.image_id)
+                    .map(|image| image.layers.as_slice()),
+            };
+            if !filter.matches(&facts) {
+                continue;
+            }
+            let config: Value = read_json(&bundle.join("config.json"))?;
+            let ports: Vec<Value> = bindings
+                .iter()
+                .map(|binding| {
+                    json!({
+                        "IP": binding.address.ip().to_string(),
+                        "PrivatePort": binding.target,
+                        "PublicPort": binding.address.port(),
+                        "Type": protocol(binding),
+                    })
+                })
+                .collect();
             summaries.push(json!({
                 "Id": container.id,
                 "Names": [format!("/{}", container.name)],
                 "Image": container.image,
                 "ImageID": container.image_id,
                 "Command": process_args(&config).join(" "),
-                "Created": unix_created(&container),
+                "Created": unix_created(container),
                 "Ports": ports,
                 "Labels": container.labels,
-                "State": docker_state(status),
+                "State": facts.state,
                 "Status": status_text,
-                "HostConfig": { "NetworkMode": network_mode(&container) },
-                "NetworkSettings": { "Networks": networks(&container) },
+                "HostConfig": { "NetworkMode": network_mode(container) },
+                "NetworkSettings": { "Networks": networks(container) },
                 "Mounts": container.mounts,
             }));
         }
@@ -258,6 +531,10 @@ impl Store {
         let running = matches!(status, "running" | "paused");
         let bindings = ports::bindings(&bundle)?;
         let health = supervision::health(&bundle)?;
+        let exposed: Map<String, Value> = exposed_ports(&self.index()?, &container)
+            .into_iter()
+            .map(|key| (key, json!({})))
+            .collect();
         let mut docker_state = json!({
             "Status": docker_state(status),
             "Running": running,
@@ -325,6 +602,7 @@ impl Store {
                 "Env": process["env"],
                 "Cmd": cmd,
                 "Image": container.image,
+                "ExposedPorts": if exposed.is_empty() { Value::Null } else { Value::Object(exposed) },
                 "Volumes": null,
                 "WorkingDir": process["cwd"],
                 "Entrypoint": entrypoint,

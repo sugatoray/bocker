@@ -63,6 +63,7 @@ globset = "0.4"
 gtmpl = "0.7.1"
 ignore = "0.4.35"
 libc = "0.2"
+regex = "1"
 rustix = { version = "1", features = ["fs"] }
 ruzstd = "0.9.1"
 serde = { version = "1", features = ["derive"] }

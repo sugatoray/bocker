@@ -145,7 +145,7 @@ fn image_summary(image: &Image, tags: &[&str], size: u64, containers: i64) -> Va
 pub(super) fn images(root: &Path, query: &Query) -> Result<Value> {
     let filters = filters(
         query,
-        &["dangling", "label", "reference", "before", "since"],
+        &["dangling", "label", "reference", "before", "since", "until"],
     )?;
     let store = store(root);
     let _lock = store.lock()?;
@@ -284,33 +284,9 @@ fn history(root: &Path, name: &str) -> Result<Value> {
 
 /// `GET /containers/json`
 pub(super) fn containers(root: &Path, query: &Query) -> Result<Value> {
-    let filters = filters(query, &["id", "name", "label", "status"])?;
+    let filters = filters(query, &crate::containers::engine::FILTER_KEYS)?;
     let all = truthy(query.get("all")) || filters.contains_key("status");
-    let summaries = store(root).engine_containers()?;
-    Ok(Value::Array(
-        summaries
-            .into_iter()
-            .filter(|summary| {
-                let state = summary["State"].as_str().unwrap_or_default();
-                (all || matches!(state, "running" | "paused"))
-                    && any(&filters, "status", |value| value == state)
-                    && any(&filters, "id", |value| {
-                        summary["Id"]
-                            .as_str()
-                            .is_some_and(|id| id.starts_with(value))
-                    })
-                    && any(&filters, "name", |value| {
-                        let value = value.trim_start_matches('/');
-                        summary["Names"][0]
-                            .as_str()
-                            .is_some_and(|name| name[1..].contains(value))
-                    })
-                    && any(&filters, "label", |value| {
-                        label_matches(&summary["Labels"], value)
-                    })
-            })
-            .collect(),
-    ))
+    Ok(Value::Array(store(root).engine_containers(&filters, all)?))
 }
 
 /// `GET /containers/{id}/json`
@@ -332,7 +308,15 @@ fn network_value(network: &crate::networks::Network) -> Result<Value> {
 
 /// `GET /networks`
 pub(super) fn networks(root: &Path, query: &Query) -> Result<Value> {
-    let filters = filters(query, &["name", "id", "driver", "label", "type", "scope"])?;
+    let filters = filters(
+        query,
+        &["name", "id", "driver", "label", "type", "scope", "dangling"],
+    )?;
+    for value in filters.get("dangling").into_iter().flatten() {
+        if !matches!(value.as_str(), "true" | "1" | "false" | "0") {
+            return Err(ApiError::new(400, format!("invalid filter 'dangling={value}'")).into());
+        }
+    }
     let mut listed = Vec::new();
     for network in store(root).networks()? {
         let builtin = crate::networks::is_predefined(&network.name);
@@ -344,6 +328,11 @@ pub(super) fn networks(root: &Path, query: &Query) -> Result<Value> {
             && any(&filters, "label", |v| label_matches(&value["Labels"], v))
             && any(&filters, "type", |v| {
                 (v == "builtin" && builtin) || (v == "custom" && !builtin)
+            })
+            // Dangling: a user-defined network no container uses.
+            && any(&filters, "dangling", |v| {
+                let dangling = !builtin && network.containers.is_empty();
+                dangling == matches!(v, "true" | "1")
             })
         {
             listed.push(value);
@@ -425,7 +414,7 @@ pub(super) fn disk_usage(root: &Path) -> Result<Value> {
         }
     }
     let mut containers = Vec::new();
-    for mut summary in store.engine_containers()? {
+    for mut summary in store.engine_containers(&BTreeMap::new(), true)? {
         let id = summary["Id"].as_str().unwrap_or_default().to_owned();
         let (own, image) = store.container_sizes(&id)?;
         summary["SizeRw"] = json!(own);
