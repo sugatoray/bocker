@@ -720,7 +720,26 @@ fn verify_bytes(data: &[u8], expected: &str) -> Result<()> {
 
 /// Pulls an image, selecting `platform` (`OS/ARCH[/VARIANT]`) from an image
 /// index, or the host platform when none is given.
+/// What a pull installed.
+pub struct Pulled {
+    /// The reference as Docker names it, e.g. `alpine:latest`.
+    pub name: String,
+    /// The digest of what the reference named: a manifest or a list.
+    pub digest: String,
+    /// The image's ID.
+    pub id: String,
+}
+
 pub fn pull(store: &Store, input: &str, insecure: bool, platform: Option<&str>) -> Result<String> {
+    Ok(pull_image(store, input, insecure, platform)?.name)
+}
+
+pub fn pull_image(
+    store: &Store,
+    input: &str,
+    insecure: bool,
+    platform: Option<&str>,
+) -> Result<Pulled> {
     let requested = platform
         .map(ImagePlatform::parse)
         .transpose()?
@@ -816,7 +835,11 @@ pub fn pull(store: &Store, input: &str, insecure: bool, platform: Option<&str>) 
     }
     let id = store.install_image(Some(&reference.name), &config, &paths)?;
     store.add_digest(&id, reference.repository_name(), &named_digest)?;
-    Ok(reference.name)
+    Ok(Pulled {
+        name: reference.name,
+        digest: named_digest,
+        id,
+    })
 }
 
 /// A manifest as a registry serves it.

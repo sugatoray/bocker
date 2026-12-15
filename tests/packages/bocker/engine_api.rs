@@ -2499,3 +2499,102 @@ fn the_docker_cli_runs_commands_in_containers() {
     assert!(piped.status.success(), "{}", text(&piped.stderr));
     assert_eq!(text(&piped.stdout), "piped\n");
 }
+
+/// The JSON lines of a streamed reply.
+fn json_lines(body: &[u8]) -> Vec<Value> {
+    text(body)
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+#[test]
+fn pulls_images_and_reports_progress() {
+    let source = Service::start();
+    let registry = Registry::start(&source);
+    registry.login(&source);
+    let image = source.sample_image();
+    let repository = format!("{}/sample", registry.authority);
+    for tag in ["1", "2"] {
+        let reference = format!("{repository}:{tag}");
+        source.run(&["tag", "sample:local", &reference]);
+        source.run(&["push", "--insecure-registry", &reference]);
+    }
+    let reference = format!("{repository}:1");
+
+    let consumer = Service::start();
+    registry.login(&consumer);
+    // Docker treats registries on loopback addresses as insecure.
+    let pull = |tag: &str| {
+        consumer.send(
+            "POST",
+            &format!("/images/create?fromImage={repository}&tag={tag}"),
+            None,
+        )
+    };
+    let first = pull("1");
+    assert_eq!(first.status, 200, "{}", text(&first.body));
+    let lines = json_lines(&first.body);
+    assert_eq!(lines[0]["status"], "Pulling from sample");
+    assert_eq!(lines[0]["id"], "1");
+    assert!(
+        lines.iter().any(|l| l["status"]
+            .as_str()
+            .is_some_and(|s| s.starts_with("Digest: sha256:"))),
+        "{lines:?}"
+    );
+    assert_eq!(
+        lines.last().unwrap()["status"],
+        format!("Status: Downloaded newer image for {reference}")
+    );
+    assert_eq!(
+        consumer.get(&format!("/images/{reference}/json"))["Id"],
+        image.as_str()
+    );
+    assert_eq!(
+        json_lines(&pull("1").body).last().unwrap()["status"],
+        format!("Status: Image is up to date for {reference}")
+    );
+
+    let missing = pull("nope");
+    assert_eq!(missing.status, 404, "{}", text(&missing.body));
+    assert!(
+        missing.json()["message"]
+            .as_str()
+            .unwrap()
+            .contains("not found"),
+        "{}",
+        text(&missing.body)
+    );
+    consumer.expect("POST", "/images/create?fromSrc=-", None, 400);
+
+    let Some(mut docker) = consumer.docker() else {
+        eprintln!("skipping the docker CLI: not installed");
+        return;
+    };
+    consumer.run(&["rmi", &reference]);
+    let pulled = docker.args(["pull", &reference]).output().unwrap();
+    assert!(pulled.status.success(), "{}", text(&pulled.stderr));
+    assert!(
+        text(&pulled.stdout).contains("Downloaded newer image"),
+        "{}",
+        text(&pulled.stdout)
+    );
+    // run pulls an image it does not have.
+    let run = consumer
+        .docker()
+        .unwrap()
+        .args([
+            "run",
+            "--rm",
+            &format!("{repository}:2"),
+            "/bin/sh",
+            "-c",
+            "echo pulled",
+        ])
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", text(&run.stderr));
+    assert_eq!(text(&run.stdout), "pulled\n");
+}

@@ -361,6 +361,7 @@ fn route_reply(method: &str, path: &str, query: &Query, body: &[u8], root: &Path
         },
         ("POST", "/containers/create") => write::create_container(root, query, body),
         ("POST", "/containers/prune") => write::prune_containers(root, query),
+        ("POST", "/images/create") => write::create_image(root, query),
         ("POST", "/images/prune") => write::prune_images(root, query),
         ("POST", "/networks/create") => write::create_network(root, body),
         ("POST", "/networks/prune") => write::prune_networks(root, query),
