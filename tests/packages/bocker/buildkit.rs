@@ -614,3 +614,375 @@ fn help_lists_start_and_stop() {
     assert!(help.contains("start "), "{help}");
     assert!(help.contains("stop "), "{help}");
 }
+
+// Registering the buildx remote builder. A stand-in `docker` keeps builders
+// and contexts in a JSON file and logs each command line; the real
+// `docker buildx` was checked by hand against the real buildkitd.
+
+const DOCKER: &str = r#"
+import json, os, sys
+state_path = os.environ["STANDIN_RECORD"] + ".docker.json"
+state = json.load(open(state_path)) if os.path.exists(state_path) else {"builders": {}, "contexts": [], "uses": []}
+args = sys.argv[1:]
+with open(os.environ["STANDIN_RECORD"] + ".docker.log", "a") as log:
+    log.write(" ".join(args) + "\n")
+context = None
+if args[:1] == ["--context"]:
+    context, args = args[1], args[2:]
+def save():
+    json.dump(state, open(state_path, "w"))
+if args == ["buildx", "version"]:
+    print("github.com/docker/buildx v0.39.0 360040a"); sys.exit(0)
+if args[:2] == ["buildx", "inspect"]:
+    builder = state["builders"].get(args[2])
+    if builder is None:
+        print(f'ERROR: no builder "{args[2]}" found', file=sys.stderr); sys.exit(1)
+    print(f"Name:          {args[2]}\nDriver:        {builder['driver']}\n\nNodes:\nName:             {args[2]}0\nEndpoint:         {builder['endpoint']}")
+    sys.exit(0)
+if args[:2] == ["buildx", "create"]:
+    if os.environ.get("STANDIN_DOCKER_FAIL"):
+        print("ERROR: buildx is broken", file=sys.stderr); sys.exit(1)
+    name = args[args.index("--name") + 1]
+    if name in state["builders"]:
+        print(f'ERROR: existing instance for "{name}"', file=sys.stderr); sys.exit(1)
+    state["builders"][name] = {"driver": args[args.index("--driver") + 1], "endpoint": args[-1]}
+    save(); print(name); sys.exit(0)
+if args[:2] == ["buildx", "rm"]:
+    state["builders"].pop(args[2], None); save(); sys.exit(0)
+if args[:2] == ["buildx", "use"]:
+    state["uses"].append([context, args[2]]); save(); sys.exit(0)
+if args[:2] == ["context", "inspect"]:
+    sys.exit(0 if args[2] in state["contexts"] else 1)
+print("stand-in docker: unexpected " + " ".join(args), file=sys.stderr); sys.exit(2)
+"#;
+
+impl Daemon {
+    fn with_docker() -> Self {
+        let daemon = Daemon::new();
+        standin(&daemon.scene.path("bin/docker"), DOCKER);
+        daemon
+    }
+
+    fn docker_state(&self) -> serde_json::Value {
+        let path = self.scene.path("record.docker.json");
+        match fs::read_to_string(path) {
+            Ok(text) => serde_json::from_str(&text).unwrap(),
+            Err(_) => serde_json::json!({"builders": {}, "contexts": [], "uses": []}),
+        }
+    }
+
+    fn set_docker_state(&self, state: serde_json::Value) {
+        fs::write(self.scene.path("record.docker.json"), state.to_string()).unwrap();
+    }
+
+    fn docker_log(&self) -> Vec<String> {
+        fs::read_to_string(self.scene.path("record.docker.log"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_string)
+            .collect()
+    }
+}
+
+#[test]
+fn start_registers_the_buildx_remote_builder() {
+    let daemon = Daemon::with_docker();
+    let endpoint = format!("unix://{}", daemon.socket().display());
+    let output = daemon.bocker(&["buildkit", "start"], &[]);
+    let stdout = text(&output.stdout);
+    assert!(output.status.success(), "{}{stdout}", text(&output.stderr));
+    assert!(
+        stdout.contains(&format!(
+            "Registered the docker buildx builder bocker at {endpoint}"
+        )),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("Build with: docker build --builder bocker"),
+        "{stdout}"
+    );
+    let creates: Vec<String> = daemon
+        .docker_log()
+        .into_iter()
+        .filter(|line| line.starts_with("buildx create"))
+        .collect();
+    assert_eq!(
+        creates,
+        vec![format!(
+            "buildx create --name bocker --driver remote --driver-opt default-load=true {endpoint}"
+        )]
+    );
+    // Not made every context's builder: the user's default docker build
+    // stays theirs.
+    assert!(!daemon.docker_log().iter().any(|line| line.contains("use")));
+
+    let again = daemon.bocker(&["buildkit", "start"], &[]);
+    let again_out = text(&again.stdout);
+    assert!(again.status.success(), "{}", text(&again.stderr));
+    assert!(
+        again_out.contains(&format!("The docker buildx builder bocker uses {endpoint}")),
+        "{again_out}"
+    );
+    let count = daemon
+        .docker_log()
+        .iter()
+        .filter(|line| line.starts_with("buildx create"))
+        .count();
+    assert_eq!(count, 1);
+}
+
+#[test]
+fn start_replaces_a_bocker_builder_with_another_endpoint() {
+    let daemon = Daemon::with_docker();
+    daemon.set_docker_state(serde_json::json!({
+        "builders": {"bocker": {"driver": "remote", "endpoint": "unix:///old/buildkitd.sock"}},
+        "contexts": [], "uses": []
+    }));
+    let output = daemon.bocker(&["buildkit", "start"], &[]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let endpoint = format!("unix://{}", daemon.socket().display());
+    assert_eq!(
+        daemon.docker_state()["builders"]["bocker"]["endpoint"],
+        endpoint.as_str()
+    );
+    assert!(
+        daemon
+            .docker_log()
+            .contains(&"buildx rm bocker".to_string())
+    );
+}
+
+#[test]
+fn start_makes_it_the_builder_of_a_bocker_docker_context() {
+    let daemon = Daemon::with_docker();
+    daemon.set_docker_state(serde_json::json!({
+        "builders": {}, "contexts": ["bocker"], "uses": []
+    }));
+    let output = daemon.bocker(&["buildkit", "start"], &[]);
+    let stdout = text(&output.stdout);
+    assert!(output.status.success(), "{}{stdout}", text(&output.stderr));
+    assert_eq!(
+        daemon.docker_state()["uses"],
+        serde_json::json!([["bocker", "bocker"]])
+    );
+    assert!(
+        stdout.contains("In the Docker context bocker, docker build uses it."),
+        "{stdout}"
+    );
+}
+
+#[test]
+fn start_without_docker_buildx_says_how_to_register() {
+    let daemon = Daemon::new();
+    let output = daemon.bocker(&["buildkit", "start"], &[]);
+    let stdout = text(&output.stdout);
+    assert!(output.status.success(), "{}{stdout}", text(&output.stderr));
+    assert!(
+        stdout.contains(&format!(
+            "note: docker buildx was not found, so no builder was registered. To register it: \
+             docker buildx create --name bocker --driver remote --driver-opt default-load=true unix://{}",
+            daemon.socket().display()
+        )),
+        "{stdout}"
+    );
+}
+
+#[test]
+fn start_reports_a_failed_registration() {
+    let daemon = Daemon::with_docker();
+    let output = daemon.bocker(&["buildkit", "start"], &[("STANDIN_DOCKER_FAIL", "1")]);
+    assert_eq!(output.status.code(), Some(125), "{}", text(&output.stdout));
+    let stderr = text(&output.stderr);
+    assert!(
+        stderr.contains(
+            "BuildKit is running, but registering the docker buildx builder bocker failed"
+        ),
+        "{stderr}"
+    );
+    assert!(stderr.contains("ERROR: buildx is broken"), "{stderr}");
+}
+
+// The real stack, when this machine has it: the fetched buildkitd and
+// rootlesskit (scripts/fetch-buildkit.sh), the built youki, the docker CLI
+// with buildx, and Bocker's Engine API. The Dockerfile has no RUN step, so
+// it also passes on cgroup v1, where youki can't run BuildKit's steps.
+
+struct RealStack {
+    dir: tempfile::TempDir,
+    app: PathBuf,
+    service: Option<std::process::Child>,
+}
+
+impl RealStack {
+    fn path(&self, name: &str) -> PathBuf {
+        self.dir.path().join(name)
+    }
+
+    fn env(&self, command: &mut Command) {
+        let native = Path::new(env!("CARGO_MANIFEST_DIR")).join("native");
+        let fetched = native.join(format!("buildkit-{}", platform()));
+        command
+            .env("HOME", self.path("home"))
+            .env("BOCKER_HOME", self.path("store"))
+            .env("XDG_RUNTIME_DIR", self.path("run"))
+            .env("DOCKER_CONFIG", self.path("docker"))
+            .env("BOCKER_BUILDKITD", fetched.join("buildkitd"))
+            .env("BOCKER_ROOTLESSKIT", fetched.join("rootlesskit"))
+            .env_remove("DOCKER_HOST")
+            .env_remove("DOCKER_CONTEXT")
+            .env_remove("BUILDX_BUILDER")
+            .env_remove("BOCKER_HOST");
+    }
+
+    fn bocker(&self, args: &[&str]) -> Output {
+        let mut command = Command::new(self.app.join("bocker"));
+        command.args(args);
+        self.env(&mut command);
+        command.output().unwrap()
+    }
+
+    fn docker(&self, args: &[&str]) -> Output {
+        let mut command = Command::new("docker");
+        command.args(args);
+        self.env(&mut command);
+        command.output().unwrap()
+    }
+}
+
+impl Drop for RealStack {
+    fn drop(&mut self) {
+        self.bocker(&["buildkit", "stop"]);
+        if let Some(mut service) = self.service.take() {
+            let _ = service.kill();
+            let _ = service.wait();
+        }
+    }
+}
+
+fn real_stack() -> Option<RealStack> {
+    let native = Path::new(env!("CARGO_MANIFEST_DIR")).join("native");
+    let youki = native.join(platform()).join("youki");
+    let fetched = native.join(format!("buildkit-{}", platform()));
+    let docker_buildx = Command::new("docker")
+        .args(["buildx", "version"])
+        .output()
+        .is_ok_and(|output| output.status.success());
+    let newuidmap = Command::new("sh")
+        .args(["-c", "command -v newuidmap"])
+        .output()
+        .is_ok_and(|output| output.status.success());
+    if !(youki.is_file() && fetched.join("buildkitd").is_file() && docker_buildx && newuidmap) {
+        eprintln!("skipped: needs native youki, fetched BuildKit, docker buildx and newuidmap");
+        return None;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("app");
+    fs::create_dir_all(&app).unwrap();
+    fs::copy(BOCKER, app.join("bocker")).unwrap();
+    fs::copy(&youki, app.join("youki")).unwrap();
+    for sub in ["home", "run", "docker", "ctx"] {
+        fs::create_dir_all(dir.path().join(sub)).unwrap();
+    }
+    let mut stack = RealStack {
+        dir,
+        app,
+        service: None,
+    };
+    let mut service = Command::new(stack.app.join("bocker"));
+    service
+        .args(["system", "service"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    stack.env(&mut service);
+    stack.service = Some(service.spawn().unwrap());
+    let socket = stack.path("run/bocker/docker.sock");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while std::os::unix::net::UnixStream::connect(&socket).is_err() {
+        assert!(std::time::Instant::now() < deadline, "no Engine API socket");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    Some(stack)
+}
+
+#[test]
+fn real_docker_buildx_builds_into_bocker() {
+    let Some(stack) = real_stack() else { return };
+    let (buildkit, _) = pins();
+    let started = stack.bocker(&["buildkit", "start"]);
+    let started_out = text(&started.stdout);
+    assert!(
+        started.status.success(),
+        "{}{started_out}",
+        text(&started.stderr)
+    );
+    assert!(
+        started_out.contains("Registered the docker buildx builder bocker"),
+        "{started_out}"
+    );
+
+    let inspect = stack.docker(&["buildx", "inspect", "bocker", "--bootstrap"]);
+    let inspect_out = text(&inspect.stdout);
+    assert!(
+        inspect.status.success(),
+        "{}{inspect_out}",
+        text(&inspect.stderr)
+    );
+    assert!(
+        inspect_out.contains("Driver:        remote"),
+        "{inspect_out}"
+    );
+    assert!(
+        inspect_out.contains("default-load=\"true\""),
+        "{inspect_out}"
+    );
+    assert!(
+        inspect_out.contains("Status:           running"),
+        "{inspect_out}"
+    );
+    assert!(
+        inspect_out.contains(&format!("BuildKit version: {buildkit}")),
+        "{inspect_out}"
+    );
+
+    // The Docker context E6 will create; start makes bocker its builder.
+    let host = format!(
+        "host=unix://{}",
+        stack.path("run/bocker/docker.sock").display()
+    );
+    let context = stack.docker(&["context", "create", "bocker", "--docker", &host]);
+    assert!(context.status.success(), "{}", text(&context.stderr));
+    let again = text(&stack.bocker(&["buildkit", "start"]).stdout);
+    assert!(
+        again.contains("In the Docker context bocker, docker build uses it."),
+        "{again}"
+    );
+
+    let ctx = stack.path("ctx");
+    fs::write(ctx.join("hello.txt"), "hello from buildkit\n").unwrap();
+    fs::write(
+        ctx.join("Dockerfile"),
+        "FROM scratch\nCOPY hello.txt /\nLABEL via=buildkit\n",
+    )
+    .unwrap();
+    let built = stack.docker(&[
+        "--context",
+        "bocker",
+        "build",
+        "-t",
+        "viabk:1",
+        ctx.to_str().unwrap(),
+    ]);
+    let built_err = text(&built.stderr);
+    assert!(built.status.success(), "{built_err}");
+    assert!(built_err.contains("importing to docker"), "{built_err}");
+
+    let inspected = stack.bocker(&["image", "inspect", "viabk:1"]);
+    assert!(inspected.status.success(), "{}", text(&inspected.stderr));
+    // Bocker's inspect prints the stored image: its OCI config under "config".
+    let json: serde_json::Value = serde_json::from_slice(&inspected.stdout).unwrap();
+    assert_eq!(
+        json["config"]["config"]["Labels"]["via"], "buildkit",
+        "{json}"
+    );
+}
