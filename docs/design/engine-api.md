@@ -1,6 +1,6 @@
 # Docker Engine API server
 
-Status: accepted. Slices E1 to E5 are done. E6 has started: on Linux, `bocker system service` creates the Docker context `bocker` for its default socket, without switching to it; the service also takes a socket from systemd socket activation and exits after `--idle-timeout`, and `bocker system service --install` writes and enables the systemd user units for it; BuildKit on demand, the VM socket and TLS remain.
+Status: accepted. Slices E1 to E5 are done. E6 has started: on Linux, `bocker system service` creates the Docker context `bocker` for its default socket, without switching to it; the service also takes a socket from systemd socket activation and exits after `--idle-timeout`, and `bocker system service --install` writes and enables the systemd user units for it and for BuildKit on demand (`bocker buildkit serve`); the VM socket and TLS remain.
 
 ## Goal
 

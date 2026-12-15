@@ -11,7 +11,9 @@ Things you must respect or conform to (external requirements, API contracts, pla
 - Without `newuidmap`/`newgidmap`, a user namespace can map only its creator's own IDs, and `setgroups` must be denied first. It then stays denied for that namespace's whole life, so anything inside that calls `setgroups` gets EPERM.
 - The Cloud host blocks the mount namespace operations youki needs, but allows unprivileged user and network namespaces, bridges, veth pairs and binding `127.0.0.11:53` inside a namespace. Network plumbing can be tested here as the `tester` user; youki itself cannot. `ip` isn't installed by default, so don't make Bocker or its tests depend on it.
 
-## Traps — avoid them always
+## Traps
+
+- buildx's remote driver dials BuildKit's socket directly, so starting the Engine API on demand never starts BuildKit. Put something on BuildKit's socket that starts `buildkitd` and relays (`bocker buildkit serve`); a byte relay is enough for gRPC. And register the builder when installing units: a socket-activated front runs only after buildx connects, which needs a registered builder. — avoid them always
 Specific bugs that have bitten this project before — avoid repeating them.
 
 - `buildkitd --oci-worker-binary=youki` alone gives `skipping oci worker, as runc does not exist` and `no worker found`: with the default `--oci-worker=auto` it only looks for `runc` or `buildkit-runc` on `PATH`. Pass `--oci-worker=true`. It worked on the host only because `buildkit-runc` was there.

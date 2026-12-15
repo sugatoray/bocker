@@ -5,6 +5,7 @@ mod bridge;
 mod build_cache;
 mod builder;
 mod buildkit;
+mod buildkit_serve;
 mod compose;
 mod container_files;
 mod containers;

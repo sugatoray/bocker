@@ -51,7 +51,7 @@ pub fn socket_path(host: Option<&str>, store: &Store) -> Result<PathBuf> {
 
 /// The listening socket systemd passed (`LISTEN_FDS`/`LISTEN_PID`, the
 /// first descriptor is 3), if this process was socket-activated.
-fn activated_listener() -> Option<UnixListener> {
+pub(crate) fn activated_listener() -> Option<UnixListener> {
     let pid = std::env::var("LISTEN_PID").ok()?.parse::<u32>().ok()?;
     let count = std::env::var("LISTEN_FDS").ok()?.parse::<u32>().ok()?;
     if pid != std::process::id() || count == 0 {
@@ -80,30 +80,30 @@ pub fn idle_timeout(text: &str) -> Result<Duration> {
 }
 
 /// Counts open connections, so an idle timeout never cuts one off.
-struct Activity {
+pub(crate) struct Activity {
     open: std::sync::Mutex<(usize, std::time::Instant)>,
 }
 
 impl Activity {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             open: std::sync::Mutex::new((0, std::time::Instant::now())),
         }
     }
 
-    fn opened(&self) {
+    pub(crate) fn opened(&self) {
         let mut open = self.open.lock().unwrap();
         open.0 += 1;
     }
 
-    fn closed(&self) {
+    pub(crate) fn closed(&self) {
         let mut open = self.open.lock().unwrap();
         open.0 -= 1;
         open.1 = std::time::Instant::now();
     }
 
     /// How long nothing has been open, or None while something is.
-    fn idle(&self) -> Option<Duration> {
+    pub(crate) fn idle(&self) -> Option<Duration> {
         let open = self.open.lock().unwrap();
         (open.0 == 0).then(|| open.1.elapsed())
     }
@@ -179,7 +179,7 @@ pub fn serve(host: Option<&str>, idle: Option<&str>) -> Result<i32> {
 }
 
 /// `1s`, `90s`, `10m`, `1h30m`: the way the user wrote a whole duration.
-fn humantime_like(duration: Duration) -> String {
+pub(crate) fn humantime_like(duration: Duration) -> String {
     let seconds = duration.as_secs();
     if seconds == 0 || duration.subsec_nanos() != 0 {
         return format!("{duration:?}");
@@ -199,7 +199,7 @@ fn humantime_like(duration: Duration) -> String {
 }
 
 /// Binds `socket` privately, replacing a stale socket file.
-fn bind(socket: &Path) -> Result<UnixListener> {
+pub(crate) fn bind(socket: &Path) -> Result<UnixListener> {
     let parent = socket
         .parent()
         .context("the socket path has no directory")?;

@@ -63,6 +63,14 @@ docker buildx create --name bocker --driver remote \
 - Secrets, SSH, cache import and export and multi-platform output go straight between the client and `buildkitd`, so they need nothing from Bocker.
 - `docker build` picked the builder only with `BUILDX_BUILDER=bocker`, because the Docker endpoint came from `DOCKER_HOST`. With a Docker context (slice E6), `--use` is stored for that context and no variable is needed. `bocker buildkit start` now does this registration itself (above).
 
+## On demand: `bocker buildkit serve`
+
+buildx's remote driver dials BuildKit's socket itself, so starting the Engine API on demand doesn't start BuildKit. `bocker buildkit serve` takes BuildKit's socket instead (its own, or one systemd passes from `bocker-buildkit.socket`) and stays small until a build connects: the first connection starts rootless `buildkitd` as `start` would, but on `buildkit/daemon.sock` in the store, and every connection is relayed byte for byte, so the gRPC stream (sessions, secrets, image export) is untouched. With `--idle-timeout` it stops `buildkitd` and exits once no connection has been open that long; systemd starts it again at the next build.
+
+- Considered: socket-activating `buildkitd` itself (`--addr fd://`). RootlessKit re-executes into a user namespace and doesn't pass extra descriptors on, and `buildkitd` has no idle exit, so it would run forever once started.
+- The builder is registered when the units are installed (`system service --install`), because a socket-activated `serve` runs only after buildx has connected, and buildx connects only to a registered builder.
+- `serve` blocks SIGTERM and SIGINT for a signal thread that stops `buildkitd`; `buildkitd` is started with no signal blocked, so `stop` and the idle exit can still end it.
+
 ## Options
 
 | Option | Work in Bocker | Verdict |

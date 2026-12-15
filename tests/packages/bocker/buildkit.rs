@@ -5,6 +5,7 @@
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -340,7 +341,7 @@ sys.exit(child.wait())
 "#;
 
 const BUILDKITD: &str = r#"
-import os, signal, socket, sys
+import os, signal, socket, sys, threading
 args = sys.argv[1:]
 if args == ["--version"]:
     print("buildkitd github.com/moby/buildkit v0.35.2 0123abc"); sys.exit(0)
@@ -349,14 +350,28 @@ with open(os.environ["STANDIN_RECORD"] + ".buildkitd", "w") as f:
 if os.environ.get("STANDIN_FAIL"):
     print("buildkitd: no worker found", file=sys.stderr); sys.exit(1)
 path = args[args.index("--addr") + 1].removeprefix("unix://")
+with open(os.environ["STANDIN_RECORD"] + ".starts", "a") as f:
+    f.write(str(os.getpid()) + "\n")
 server = socket.socket(socket.AF_UNIX)
 server.bind(path)
 server.listen()
 def stop(*_):
-    os.unlink(path); sys.exit(0)
+    os.unlink(path); os._exit(0)
 signal.signal(signal.SIGTERM, stop)
+def answer(conn):
+    # One line in, one line out, so tests can see bytes pass through.
+    data = b""
+    while not data.endswith(b"\n"):
+        chunk = conn.recv(4096)
+        if not chunk:
+            break
+        data += chunk
+    if data:
+        conn.sendall(b"buildkitd heard: " + data)
+    conn.close()
 while True:
-    server.accept()[0].close()
+    conn = server.accept()[0]
+    threading.Thread(target=answer, args=(conn,), daemon=True).start()
 "#;
 
 struct Daemon {
@@ -1232,4 +1247,351 @@ fn service_without_docker_still_serves() {
     service.wait_for("serving the Docker Engine API");
     let socket = daemon.scene.path("run/bocker/docker.sock");
     assert!(std::os::unix::net::UnixStream::connect(&socket).is_ok());
+}
+
+// `bocker buildkit serve` starts BuildKit on demand: it listens on BuildKit's
+// socket, starts buildkitd behind it on the first connection and relays.
+
+struct Front {
+    child: std::process::Child,
+    log: PathBuf,
+}
+
+impl Front {
+    fn spawn(daemon: &Daemon, args: &[&str], env: &[(&str, &str)]) -> Self {
+        let log = daemon.scene.path("serve.log");
+        let file = fs::File::create(&log).unwrap();
+        let mut command = Command::new(&daemon.bocker);
+        command
+            .args(["buildkit", "serve"])
+            .args(args)
+            .env_clear()
+            .env("HOME", daemon.scene.path("home"))
+            .env("BOCKER_HOME", daemon.scene.path("store"))
+            .env("PATH", daemon.scene.path("bin"))
+            .env("XDG_RUNTIME_DIR", daemon.scene.path("run"))
+            .env("STANDIN_RECORD", daemon.scene.path("record"))
+            .stdin(std::process::Stdio::null())
+            .stdout(file.try_clone().unwrap())
+            .stderr(file);
+        for (key, value) in env {
+            command.env(key, value);
+        }
+        Front {
+            child: command.spawn().unwrap(),
+            log,
+        }
+    }
+
+    fn start(daemon: &Daemon, args: &[&str], env: &[(&str, &str)]) -> Self {
+        let front = Front::spawn(daemon, args, env);
+        front.wait_for("BuildKit starts on demand at unix://");
+        front
+    }
+
+    fn wait_for(&self, want: &str) -> String {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            let log = fs::read_to_string(&self.log).unwrap_or_default();
+            if log.contains(want) {
+                return log;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "no {want:?} in: {log}"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
+    fn exited_within(&mut self, seconds: u64) -> Option<std::process::ExitStatus> {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(seconds);
+        loop {
+            if let Some(status) = self.child.try_wait().unwrap() {
+                return Some(status);
+            }
+            if std::time::Instant::now() > deadline {
+                return None;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
+}
+
+impl Drop for Front {
+    fn drop(&mut self) {
+        unsafe { libc::kill(self.child.id() as i32, libc::SIGTERM) };
+        if self.exited_within(10).is_none() {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+}
+
+/// Sends a line through `socket` and returns what came back.
+fn exchange(socket: &Path, line: &str) -> String {
+    use std::io::{Read, Write};
+    let mut stream = std::os::unix::net::UnixStream::connect(socket).unwrap();
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_secs(20)))
+        .unwrap();
+    stream.write_all(format!("{line}\n").as_bytes()).unwrap();
+    let mut reply = String::new();
+    let _ = stream.read_to_string(&mut reply);
+    reply
+}
+
+fn starts(daemon: &Daemon) -> Vec<i32> {
+    fs::read_to_string(daemon.scene.path("record.starts"))
+        .unwrap_or_default()
+        .lines()
+        .map(|line| line.parse().unwrap())
+        .collect()
+}
+
+#[test]
+fn serve_starts_buildkitd_on_the_first_connection_and_relays() {
+    let daemon = Daemon::new();
+    let front = Front::start(&daemon, &[], &[]);
+    let socket = daemon.socket();
+    let log = front.wait_for("BuildKit starts on demand");
+    assert!(
+        log.contains(&format!(
+            "bocker: BuildKit starts on demand at unix://{}",
+            socket.display()
+        )),
+        "{log}"
+    );
+    assert!(
+        starts(&daemon).is_empty(),
+        "nothing started before a client"
+    );
+
+    assert_eq!(exchange(&socket, "hello"), "buildkitd heard: hello\n");
+    let log = front.wait_for("started buildkitd (PID ");
+    let backend = daemon.scene.path("store/buildkit/daemon.sock");
+    let buildkitd = daemon.recorded("buildkitd");
+    assert!(
+        buildkitd.contains(&format!("unix://{}", backend.display())),
+        "{buildkitd:?}"
+    );
+    assert!(
+        buildkitd.contains(&"--rootless".to_string()),
+        "{buildkitd:?}"
+    );
+    assert!(
+        log.contains(&format!("unix://{}", backend.display())),
+        "{log}"
+    );
+
+    assert_eq!(exchange(&socket, "again"), "buildkitd heard: again\n");
+    assert_eq!(starts(&daemon).len(), 1, "one buildkitd for both clients");
+
+    let info = text(&daemon.bocker(&["buildkit", "info"], &[]).stdout);
+    assert!(
+        info.contains(&format!(
+            "BuildKit starts on demand at unix://{} (bocker buildkit serve, PID {})",
+            socket.display(),
+            front.child.id()
+        )),
+        "{info}"
+    );
+}
+
+#[test]
+fn serve_idle_timeout_stops_buildkitd_and_exits() {
+    let daemon = Daemon::new();
+    let mut front = Front::start(&daemon, &["--idle-timeout", "1s"], &[]);
+    let socket = daemon.socket();
+    assert_eq!(exchange(&socket, "hi"), "buildkitd heard: hi\n");
+    let pid = starts(&daemon)[0];
+    let status = front.exited_within(15).expect("serve exits when idle");
+    assert!(status.success(), "{status}");
+    let log = fs::read_to_string(&front.log).unwrap();
+    assert!(
+        log.contains("bocker: no BuildKit connections for 1s; stopped buildkitd and exiting"),
+        "{log}"
+    );
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while alive(pid) && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(!alive(pid), "buildkitd stopped");
+    assert!(!socket.exists(), "its own socket removed");
+}
+
+#[test]
+fn serve_idle_timeout_must_be_a_duration() {
+    let daemon = Daemon::new();
+    let output = daemon.bocker(&["buildkit", "serve", "--idle-timeout", "soon"], &[]);
+    assert_eq!(output.status.code(), Some(125));
+    assert!(
+        text(&output.stderr).contains("--idle-timeout must be a duration"),
+        "{}",
+        text(&output.stderr)
+    );
+}
+
+#[test]
+fn serve_reports_a_failed_start_and_keeps_listening() {
+    let daemon = Daemon::new();
+    let mut front = Front::start(&daemon, &[], &[("STANDIN_FAIL", "1")]);
+    let socket = daemon.socket();
+    assert_eq!(exchange(&socket, "hi"), "", "the client is hung up on");
+    let log = front.wait_for("could not start buildkitd");
+    assert!(log.contains("no worker found"), "{log}");
+    assert!(front.exited_within(0).is_none(), "still serving");
+    assert!(std::os::unix::net::UnixStream::connect(&socket).is_ok());
+}
+
+#[test]
+fn serve_stops_buildkitd_when_stopped() {
+    let daemon = Daemon::new();
+    let mut front = Front::start(&daemon, &[], &[]);
+    assert_eq!(exchange(&daemon.socket(), "hi"), "buildkitd heard: hi\n");
+    let pid = starts(&daemon)[0];
+    unsafe { libc::kill(front.child.id() as i32, libc::SIGTERM) };
+    let status = front.exited_within(20).expect("serve exits on SIGTERM");
+    assert!(status.success(), "{status}");
+    assert!(!alive(pid), "buildkitd stopped with it");
+    assert!(!daemon.socket().exists());
+}
+
+#[test]
+fn start_while_serve_listens_says_buildkit_starts_on_demand() {
+    let daemon = Daemon::new();
+    let front = Front::start(&daemon, &[], &[]);
+    let output = daemon.bocker(&["buildkit", "start"], &[]);
+    let stdout = text(&output.stdout);
+    assert!(output.status.success(), "{}{stdout}", text(&output.stderr));
+    assert!(
+        stdout.contains(&format!(
+            "BuildKit starts on demand at unix://{} (bocker buildkit serve, PID {})",
+            daemon.socket().display(),
+            front.child.id()
+        )),
+        "{stdout}"
+    );
+    assert!(starts(&daemon).is_empty(), "start launched nothing");
+}
+
+#[test]
+fn serve_takes_a_socket_from_systemd() {
+    use std::os::unix::io::AsRawFd;
+    let daemon = Daemon::new();
+    let socket = daemon.scene.path("activated.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    let fd = listener.as_raw_fd();
+    let log = daemon.scene.path("serve.log");
+    let file = fs::File::create(&log).unwrap();
+    let mut command = Command::new("/bin/sh");
+    command
+        .args([
+            "-c",
+            r#"LISTEN_FDS=1 LISTEN_PID=$$ exec "$0" "$@""#,
+            daemon.bocker.to_str().unwrap(),
+            "buildkit",
+            "serve",
+            "--idle-timeout",
+            "1s",
+        ])
+        .env_clear()
+        .env("HOME", daemon.scene.path("home"))
+        .env("BOCKER_HOME", daemon.scene.path("store"))
+        .env("PATH", daemon.scene.path("bin"))
+        .env("XDG_RUNTIME_DIR", daemon.scene.path("run"))
+        .env("STANDIN_RECORD", daemon.scene.path("record"))
+        .stdin(std::process::Stdio::null())
+        .stdout(file.try_clone().unwrap())
+        .stderr(file);
+    unsafe {
+        command.pre_exec(move || {
+            if fd == 3 {
+                libc::fcntl(3, libc::F_SETFD, 0);
+            } else {
+                libc::dup2(fd, 3);
+            }
+            Ok(())
+        });
+    }
+    let child = command.spawn().unwrap();
+    drop(listener);
+    let mut front = Front { child, log };
+    let text = front.wait_for("BuildKit starts on demand");
+    assert!(
+        text.contains(&format!(
+            "bocker: BuildKit starts on demand at unix://{} (socket activation)",
+            socket.display()
+        )),
+        "{text}"
+    );
+    assert!(!daemon.socket().exists(), "no socket of its own");
+    assert_eq!(exchange(&socket, "hi"), "buildkitd heard: hi\n");
+    let status = front.exited_within(15).expect("idle exit");
+    assert!(status.success());
+    assert!(socket.exists(), "systemd's socket stays");
+}
+
+#[test]
+fn real_on_demand_buildkit_builds_into_bocker() {
+    let Some(stack) = real_stack() else { return };
+    let log = stack.path("serve.log");
+    let file = fs::File::create(&log).unwrap();
+    let mut command = Command::new(stack.app.join("bocker"));
+    command
+        .args(["buildkit", "serve", "--idle-timeout", "2s"])
+        .stdin(std::process::Stdio::null())
+        .stdout(file.try_clone().unwrap())
+        .stderr(file);
+    stack.env(&mut command);
+    let mut serve = command.spawn().unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+        let text = fs::read_to_string(&log).unwrap_or_default();
+        if text.contains("Registered the docker buildx builder bocker") {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "{text}");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let ctx = stack.path("ctx");
+    fs::write(ctx.join("hello.txt"), "hello on demand\n").unwrap();
+    fs::write(
+        ctx.join("Dockerfile"),
+        "FROM scratch\nCOPY hello.txt /\nLABEL via=ondemand\n",
+    )
+    .unwrap();
+    let built = stack.docker(&[
+        "--context",
+        "bocker",
+        "build",
+        "-t",
+        "viaod:1",
+        ctx.to_str().unwrap(),
+    ]);
+    let built_err = text(&built.stderr);
+    assert!(
+        built.status.success(),
+        "{built_err}{}",
+        fs::read_to_string(&log).unwrap_or_default()
+    );
+    assert!(
+        stack
+            .bocker(&["image", "inspect", "viaod:1"])
+            .status
+            .success()
+    );
+    let text = fs::read_to_string(&log).unwrap();
+    assert!(text.contains("started buildkitd (PID "), "{text}");
+    // Idle for 2s after the build: buildkitd stops and serve exits.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(40);
+    while serve.try_wait().unwrap().is_none() {
+        assert!(std::time::Instant::now() < deadline, "serve did not exit");
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert!(
+        fs::read_to_string(&log)
+            .unwrap()
+            .contains("stopped buildkitd and exiting")
+    );
 }

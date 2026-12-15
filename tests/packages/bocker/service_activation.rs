@@ -462,3 +462,154 @@ fn installed_units_pass_systemd_analyze_verify() {
         "warnings about the units: {stderr}"
     );
 }
+
+// With BuildKit installed, --install also sets up `bocker buildkit serve`
+// behind BuildKit's socket, so `docker build` starts BuildKit on demand.
+
+impl Scene {
+    fn standin_buildkit(&self) {
+        use std::os::unix::fs::PermissionsExt;
+        for (name, version) in [
+            (
+                "buildkitd",
+                "buildkitd github.com/moby/buildkit v0.35.2 0123abc",
+            ),
+            ("rootlesskit", "rootlesskit version 2.3.6"),
+        ] {
+            let path = self.path(&format!("bin/{name}"));
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, format!("#!/bin/sh\necho '{version}'\n")).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+}
+
+const BUILDKIT_UNITS: [&str; 2] = ["bocker-buildkit.socket", "bocker-buildkit.service"];
+
+#[test]
+fn install_adds_on_demand_buildkit_when_installed() {
+    let scene = Scene::new();
+    scene.standin_systemctl();
+    scene.standin_buildkit();
+    let output = scene.run(&["--install", "--idle-timeout", "20m"], &[]);
+    let stdout = text(&output.stdout);
+    assert!(output.status.success(), "{}{stdout}", text(&output.stderr));
+
+    let socket = fs::read_to_string(scene.units().join("bocker-buildkit.socket")).unwrap();
+    for line in [
+        "ListenStream=%t/bocker/buildkitd.sock",
+        "SocketMode=0600",
+        "DirectoryMode=0700",
+        "WantedBy=sockets.target",
+    ] {
+        assert!(socket.lines().any(|l| l == line), "{line}: {socket}");
+    }
+    let service = fs::read_to_string(scene.units().join("bocker-buildkit.service")).unwrap();
+    for line in [
+        format!("ExecStart={BOCKER} buildkit serve --idle-timeout 20m"),
+        "Requires=bocker-buildkit.socket".to_string(),
+        format!("Environment=BOCKER_HOME={}", scene.path("store").display()),
+    ] {
+        assert!(service.lines().any(|l| l == line), "{line}: {service}");
+    }
+    assert_eq!(
+        scene.systemctl_log(),
+        [
+            "--user daemon-reload",
+            "--user enable --now bocker.socket bocker-buildkit.socket"
+        ]
+    );
+    assert!(
+        stdout.contains(&format!(
+            "Enabled bocker-buildkit.socket: docker build starts BuildKit on demand at unix://{}",
+            scene.path("run/bocker/buildkitd.sock").display()
+        )),
+        "{stdout}"
+    );
+    // Registering the buildx builder: here, without docker, it says how.
+    assert!(
+        stdout.contains("docker buildx was not found, so no builder was registered"),
+        "{stdout}"
+    );
+}
+
+#[test]
+fn install_without_buildkit_says_how_to_add_it() {
+    let scene = Scene::new();
+    scene.standin_systemctl();
+    let output = scene.run(&["--install"], &[]);
+    let stdout = text(&output.stdout);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert!(
+        stdout.contains("BuildKit isn't installed, so docker build doesn't start it on demand. After npm install --global @sugatoray-ai/bocker-buildkit, run bocker system service --install again."),
+        "{stdout}"
+    );
+    for unit in BUILDKIT_UNITS {
+        assert!(!scene.units().join(unit).exists(), "{unit}");
+    }
+}
+
+#[test]
+fn install_with_buildkit_and_failing_systemctl_names_both_sockets() {
+    let scene = Scene::new();
+    scene.standin_systemctl();
+    scene.standin_buildkit();
+    let output = scene.run(&["--install"], &[("STANDIN_SYSTEMCTL_FAIL", "1")]);
+    assert_eq!(output.status.code(), Some(125));
+    let stderr = text(&output.stderr);
+    assert!(
+        stderr.contains("systemctl --user daemon-reload && systemctl --user enable --now bocker.socket bocker-buildkit.socket"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn uninstall_removes_the_buildkit_units_too() {
+    let scene = Scene::new();
+    scene.standin_systemctl();
+    scene.standin_buildkit();
+    assert!(scene.run(&["--install"], &[]).status.success());
+    fs::remove_file(scene.path("systemctl.log")).unwrap();
+    let output = scene.run(&["--uninstall"], &[]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert_eq!(
+        scene.systemctl_log(),
+        [
+            "--user disable --now bocker.socket bocker.service bocker-buildkit.socket bocker-buildkit.service",
+            "--user daemon-reload"
+        ]
+    );
+    for unit in BUILDKIT_UNITS {
+        assert!(!scene.units().join(unit).exists(), "{unit}");
+    }
+}
+
+#[test]
+fn buildkit_units_pass_systemd_analyze_verify() {
+    let found = Command::new("sh")
+        .args(["-c", "command -v systemd-analyze"])
+        .output()
+        .unwrap();
+    let analyze = text(&found.stdout).trim().to_string();
+    if analyze.is_empty() {
+        eprintln!("skipped: needs systemd-analyze");
+        return;
+    }
+    let scene = Scene::new();
+    scene.standin_systemctl();
+    scene.standin_buildkit();
+    assert!(scene.run(&["--install"], &[]).status.success());
+    let verify = Command::new(&analyze)
+        .args(["--user", "verify"])
+        .args(BUILDKIT_UNITS.map(|unit| scene.units().join(unit)))
+        .env("XDG_RUNTIME_DIR", scene.path("run"))
+        .env("XDG_CONFIG_HOME", scene.path("config"))
+        .output()
+        .unwrap();
+    let stderr = text(&verify.stderr);
+    assert!(verify.status.success(), "{stderr}");
+    assert!(
+        !stderr.contains("bocker-buildkit.s"),
+        "warnings about the units: {stderr}"
+    );
+}
