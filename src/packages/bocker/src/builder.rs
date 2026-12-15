@@ -10,7 +10,7 @@ use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use serde_json::{Value, json};
 
 use crate::{
-    containers::{Create, make_spec, platform},
+    containers::platform,
     image_config::{add_env, command, instructions, timestamp},
     layers,
     reference::parse_tag,
@@ -18,6 +18,8 @@ use crate::{
     store::{Store, digest},
     substitution::{Words, expand},
 };
+
+mod run;
 
 #[derive(Args, Default)]
 pub struct Build {
@@ -39,6 +41,14 @@ pub struct Build {
     pub build_args: Vec<String>,
     #[arg(long, default_value = "none", value_parser = ["none", "host"])]
     pub network: String,
+    /// Give `RUN --mount=type=secret` a secret: id=ID with src=PATH or
+    /// env=VAR
+    #[arg(long = "secret", value_name = "id=ID,src=PATH")]
+    pub secrets: Vec<String>,
+    /// Give `RUN --mount=type=ssh` an SSH agent: default (SSH_AUTH_SOCK) or
+    /// ID=SOCKET
+    #[arg(long, value_name = "default|ID=SOCKET")]
+    pub ssh: Vec<String>,
     pub context: PathBuf,
 }
 
@@ -82,7 +92,8 @@ fn layer_owners(layer: &Path, owners: &mut Owners) -> Result<()> {
             continue;
         }
         let header = entry.header();
-        let owner = (header.uid()?, header.gid()?);
+        // A blank or malformed ID field reads as 0, as other tar readers do.
+        let owner = (header.uid().unwrap_or(0), header.gid().unwrap_or(0));
         if owner == (0, 0) {
             owners.remove(&path);
         } else {
@@ -595,50 +606,8 @@ fn copy(
     Ok(())
 }
 
-fn step(
-    store: &Store,
-    stage: &mut Stage,
-    instruction: &str,
-    args: &str,
-    network: &str,
-    run_env: &[String],
-) -> Result<()> {
+fn step(stage: &mut Stage, instruction: &str, args: &str) -> Result<()> {
     match instruction {
-        "RUN" => {
-            let options = Create {
-                command: command(args, &stage.shell)?,
-                entrypoint: Some(String::new()),
-                network: network.to_owned(),
-                ..Default::default()
-            };
-            let name = stage
-                .directory
-                .path()
-                .file_name()
-                .unwrap()
-                .to_str()
-                .context("invalid build name")?;
-            // Build arguments reach RUN's environment, not the image's.
-            let mut config = stage.config.clone();
-            let mut env: Vec<Value> = config["config"]["Env"]
-                .as_array()
-                .cloned()
-                .unwrap_or_default();
-            env.extend(run_env.iter().map(|entry| json!(entry)));
-            config["config"]["Env"] = json!(env);
-            let spec = make_spec(&options, &config, name, &stage.root(), None)?;
-            serde_json::to_writer(
-                File::create(stage.directory.path().join("config.json"))?,
-                &spec,
-            )?;
-            let status = store
-                .runtime()?
-                .args(["run", "--no-new-keyring", "--bundle"])
-                .arg(stage.directory.path())
-                .arg(name)
-                .status()?;
-            ensure!(status.success(), "RUN failed with {status}");
-        }
         "WORKDIR" => {
             let relative = container_path(stage.cwd(), args)?;
             let root = stage.root();
@@ -724,6 +693,8 @@ pub fn build_with(
     let source = fs::read_to_string(&file).with_context(|| format!("read {}", file.display()))?;
     let filter = context_filter(&context)?;
     let build_args = parse_build_args(&options.build_args)?;
+    let secrets = run::parse_secrets(&options.secrets)?;
+    let ssh = run::parse_ssh(&options.ssh)?;
     // Arguments declared before the first FROM, for FROM lines and for
     // stages that declare them again.
     let mut globals: BTreeMap<String, Option<String>> = BTreeMap::new();
@@ -878,16 +849,19 @@ pub fn build_with(
                         &previous,
                         instruction == "ADD",
                     )?;
-                } else {
+                } else if instruction == "RUN" {
                     let run_env = stage.run_env(&build_args);
-                    step(
+                    let inputs = run::Inputs {
                         store,
-                        stage,
-                        &instruction,
-                        &args,
-                        &options.network,
-                        &run_env,
-                    )?;
+                        context: &context,
+                        previous: &previous,
+                        network: &options.network,
+                        secrets: &secrets,
+                        ssh: &ssh,
+                    };
+                    run::run(stage, &args, &inputs, &run_env)?;
+                } else {
+                    step(stage, &instruction, &args)?;
                 }
                 stage.history.push(json!({
                     "created": timestamp(),

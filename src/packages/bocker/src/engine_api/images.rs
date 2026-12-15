@@ -142,6 +142,9 @@ fn build(root: &Path, query: &Query, request: &Request) -> Result<Outcome> {
         network,
         context,
         build_args,
+        // Secrets and SSH agents need BuildKit's session; the classic API
+        // has no way to send them.
+        ..Default::default()
     };
     Ok(Outcome::Stream {
         content_type: "application/json",

@@ -40,6 +40,7 @@ pub use runtime_options::{Resources, RuntimeOptions};
 mod mounts;
 pub(crate) mod users;
 pub use mounts::MountRecord;
+pub(crate) use mounts::copy_tree;
 
 #[derive(Args, Default)]
 pub struct Create {

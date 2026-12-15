@@ -328,7 +328,7 @@ fn mount_point(root: &Path, target: &str, file: bool) -> Result<PathBuf> {
     Ok(path)
 }
 
-fn copy_tree(from: &Path, to: &Path) -> Result<()> {
+pub(crate) fn copy_tree(from: &Path, to: &Path) -> Result<()> {
     fs::set_permissions(to, fs::metadata(from)?.permissions())?;
     for entry in fs::read_dir(from)? {
         let entry = entry?;

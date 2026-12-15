@@ -1,0 +1,450 @@
+//! `RUN` with BuildKit's `--mount` and `--network` options.
+//!
+//! Each mount becomes an OCI mount in the step's spec. Mount points the
+//! runtime had to create in the root filesystem are removed afterwards, so
+//! neither mounted content nor its stubs reach the image.
+use std::{
+    collections::BTreeMap,
+    fs::{self, File},
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+};
+
+use anyhow::{Context, Result, bail, ensure};
+use fs2::FileExt;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+
+use super::{Stage, container_path, stage as open_stage};
+use crate::{
+    containers::{Create, copy_tree, make_spec},
+    image_config::command,
+    store::Store,
+};
+
+/// What `RUN` can reach besides the stage itself.
+pub(super) struct Inputs<'a> {
+    pub store: &'a Store,
+    pub context: &'a Path,
+    pub previous: &'a BTreeMap<String, Stage>,
+    /// The build's network: `none` or `host`.
+    pub network: &'a str,
+    pub secrets: &'a BTreeMap<String, Vec<u8>>,
+    pub ssh: &'a BTreeMap<String, PathBuf>,
+}
+
+/// Reads `bocker build --secret` values: `id=ID` with `src=PATH` (a file)
+/// or `env=VAR`; with neither, the environment variable named ID.
+pub(super) fn parse_secrets(values: &[String]) -> Result<BTreeMap<String, Vec<u8>>> {
+    let mut secrets = BTreeMap::new();
+    for value in values {
+        let fields = fields(value);
+        let id = fields
+            .get("id")
+            .filter(|id| !id.is_empty())
+            .with_context(|| format!("--secret requires id=: {value}"))?;
+        let source = fields.get("src").or_else(|| fields.get("source"));
+        let kind = fields.get("type").map(String::as_str);
+        let content = match (kind, source, fields.get("env")) {
+            (Some("env"), Some(name), _) | (_, None, Some(name)) => std::env::var_os(name)
+                .with_context(|| format!("--secret {id}: {name} is not set"))?
+                .into_encoded_bytes(),
+            (_, Some(path), _) => {
+                fs::read(path).with_context(|| format!("--secret {id}: read {path}"))?
+            }
+            (_, None, None) => std::env::var_os(id)
+                .with_context(|| format!("--secret {id}: give src=PATH or env=VAR"))?
+                .into_encoded_bytes(),
+        };
+        secrets.insert(id.clone(), content);
+    }
+    Ok(secrets)
+}
+
+/// Reads `bocker build --ssh` values: `ID` (the agent in `SSH_AUTH_SOCK`)
+/// or `ID=SOCKET`.
+pub(super) fn parse_ssh(values: &[String]) -> Result<BTreeMap<String, PathBuf>> {
+    let mut agents = BTreeMap::new();
+    for value in values {
+        let (id, socket) = match value.split_once('=') {
+            Some((id, sockets)) => (id, PathBuf::from(sockets.split(',').next().unwrap_or(""))),
+            None => (
+                value.as_str(),
+                std::env::var_os("SSH_AUTH_SOCK")
+                    .map(PathBuf::from)
+                    .with_context(|| format!("--ssh {value}: SSH_AUTH_SOCK is not set"))?,
+            ),
+        };
+        ensure!(!id.is_empty(), "invalid --ssh value {value:?}");
+        agents.insert(id.to_owned(), socket);
+    }
+    Ok(agents)
+}
+
+/// `KEY=VALUE` fields separated by commas; a bare key is `KEY=true`.
+fn fields(text: &str) -> BTreeMap<String, String> {
+    text.split(',')
+        .filter(|field| !field.is_empty())
+        .map(|field| match field.split_once('=') {
+            Some((key, value)) => (key.to_ascii_lowercase(), value.to_owned()),
+            None => (field.to_ascii_lowercase(), "true".to_owned()),
+        })
+        .collect()
+}
+
+fn flag(fields: &BTreeMap<String, String>, keys: &[&str]) -> Result<bool> {
+    for key in keys {
+        if let Some(value) = fields.get(*key) {
+            return match value.as_str() {
+                "true" | "1" => Ok(true),
+                "false" | "0" => Ok(false),
+                _ => bail!("invalid value {value:?} for mount option {key}"),
+            };
+        }
+    }
+    Ok(false)
+}
+
+/// What a `RUN` needs alive while it runs: lock files, copies, secret files
+/// and stages opened from images.
+#[derive(Default)]
+struct Held {
+    locks: Vec<File>,
+    temporary: Vec<tempfile::TempDir>,
+    stages: Vec<Stage>,
+}
+
+pub(super) fn run(
+    stage: &mut Stage,
+    args: &str,
+    inputs: &Inputs,
+    run_env: &[String],
+) -> Result<()> {
+    let mut rest = args.trim_start();
+    let mut mounts = Vec::new();
+    let mut network = inputs.network.to_owned();
+    while rest.starts_with("--") {
+        let (option, after) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+        let (name, value) = option.split_once('=').unwrap_or((option, ""));
+        match name {
+            "--mount" => mounts.push(fields(value)),
+            "--network" => {
+                network = match value {
+                    "default" => inputs.network.to_owned(),
+                    "none" => "none".to_owned(),
+                    "host" => {
+                        ensure!(
+                            inputs.network == "host",
+                            "RUN --network=host needs bocker build --network host"
+                        );
+                        "host".to_owned()
+                    }
+                    other => bail!("unsupported RUN --network {other}"),
+                }
+            }
+            "--security" => match value {
+                "sandbox" => {}
+                "insecure" => bail!("RUN --security=insecure is not supported"),
+                other => bail!("unsupported RUN --security {other}"),
+            },
+            _ => bail!("unsupported RUN option {name}"),
+        }
+        rest = after.trim_start();
+    }
+    ensure!(!rest.is_empty(), "RUN requires a command");
+    let root = stage.root();
+    let mut held = Held::default();
+    let mut specs = Vec::new();
+    let mut env = run_env.to_vec();
+    let mut agents = 0;
+    for fields in &mounts {
+        let kind = fields.get("type").map(String::as_str).unwrap_or("bind");
+        let target = fields
+            .get("target")
+            .or_else(|| fields.get("dst"))
+            .or_else(|| fields.get("destination"))
+            .map(String::as_str);
+        let given = target;
+        let readonly = flag(fields, &["ro", "readonly"])?;
+        let writable = flag(fields, &["rw", "readwrite"])?;
+        let required = flag(fields, &["required"])?;
+        let target = |default: Option<String>| -> Result<String> {
+            let target = given
+                .map(str::to_owned)
+                .or(default)
+                .with_context(|| format!("{kind} mount requires a target"))?;
+            Ok(format!(
+                "/{}",
+                container_path(stage.cwd(), &target)?.display()
+            ))
+        };
+        match kind {
+            "bind" => {
+                let target = target(None)?;
+                let source = bind_source(fields, inputs, &mut held)?;
+                let source = if writable {
+                    // Writes go to a copy and are thrown away.
+                    let copy = tempfile::tempdir_in(&inputs.store.root)?;
+                    let path = copy.path().join("data");
+                    if source.is_dir() {
+                        fs::create_dir(&path)?;
+                        copy_tree(&source, &path)?;
+                    } else {
+                        fs::copy(&source, &path)?;
+                    }
+                    held.temporary.push(copy);
+                    path
+                } else {
+                    source
+                };
+                specs.push(bind(&target, &source, !writable));
+            }
+            "cache" => {
+                let target = target(None)?;
+                ensure!(
+                    !fields.contains_key("from"),
+                    "cache mounts from= is not supported"
+                );
+                let id = fields.get("id").cloned().unwrap_or_else(|| target.clone());
+                let caches = inputs.store.root.join("build-cache");
+                fs::create_dir_all(&caches)?;
+                let name = format!("{:x}", Sha256::digest(id.as_bytes()));
+                let mut directory = caches.join(&name);
+                if !directory.exists() {
+                    fs::create_dir(&directory)?;
+                    let mode = match fields.get("mode") {
+                        Some(mode) => u32::from_str_radix(mode, 8)
+                            .with_context(|| format!("invalid cache mode {mode}"))?,
+                        None => 0o755,
+                    };
+                    fs::set_permissions(&directory, fs::Permissions::from_mode(mode))?;
+                }
+                for key in ["uid", "gid"] {
+                    if let Some(value) = fields.get(key) {
+                        value
+                            .parse::<u32>()
+                            .with_context(|| format!("invalid cache {key} {value}"))?;
+                    }
+                }
+                let lock = || File::create(caches.join(format!("{name}.lock")));
+                match fields
+                    .get("sharing")
+                    .map(String::as_str)
+                    .unwrap_or("shared")
+                {
+                    "shared" => {}
+                    "locked" => {
+                        let file = lock()?;
+                        file.lock_exclusive()?;
+                        held.locks.push(file);
+                    }
+                    "private" => {
+                        // Another build is using it: this one gets its own.
+                        let file = lock()?;
+                        if file.try_lock_exclusive().is_ok() {
+                            held.locks.push(file);
+                        } else {
+                            let own = tempfile::tempdir_in(&caches)?;
+                            directory = own.path().to_owned();
+                            held.temporary.push(own);
+                        }
+                    }
+                    other => bail!("invalid sharing {other}: use shared, private or locked"),
+                }
+                specs.push(bind(&target, &directory, readonly));
+            }
+            "tmpfs" => {
+                let target = target(None)?;
+                let mut options = vec!["nosuid".to_owned(), "nodev".to_owned()];
+                if let Some(size) = fields.get("size") {
+                    options.push(format!("size={size}"));
+                }
+                specs.push(json!({
+                    "destination": target, "type": "tmpfs", "source": "tmpfs",
+                    "options": options,
+                }));
+            }
+            "secret" => {
+                let id = fields
+                    .get("id")
+                    .cloned()
+                    .or_else(|| given.map(|t| t.rsplit('/').next().unwrap_or(t).to_owned()))
+                    .context("secret mount requires an id")?;
+                let Some(content) = inputs.secrets.get(&id) else {
+                    ensure!(!required, "secret {id} is required but was not given");
+                    continue;
+                };
+                if let Some(name) = fields.get("env") {
+                    let value = String::from_utf8(content.clone())
+                        .with_context(|| format!("secret {id} is not text"))?;
+                    env.push(format!("{name}={value}"));
+                    if given.is_none() {
+                        continue;
+                    }
+                }
+                let target = target(Some(format!("/run/secrets/{id}")))?;
+                let directory = tempfile::tempdir_in(&inputs.store.root)?;
+                let file = directory.path().join("secret");
+                fs::write(&file, content)?;
+                let mode = match fields.get("mode") {
+                    Some(mode) => u32::from_str_radix(mode, 8)
+                        .with_context(|| format!("invalid secret mode {mode}"))?,
+                    None => 0o400,
+                };
+                fs::set_permissions(&file, fs::Permissions::from_mode(mode))?;
+                held.temporary.push(directory);
+                specs.push(bind(&target, &file, true));
+            }
+            "ssh" => {
+                let id = fields
+                    .get("id")
+                    .cloned()
+                    .unwrap_or_else(|| "default".into());
+                let Some(socket) = inputs.ssh.get(&id) else {
+                    ensure!(!required, "ssh agent {id} is required but was not given");
+                    continue;
+                };
+                let target = target(Some(format!("/run/buildkit/ssh_agent.{agents}")))?;
+                agents += 1;
+                if id == "default" {
+                    env.push(format!("SSH_AUTH_SOCK={target}"));
+                }
+                specs.push(bind(&target, socket, false));
+            }
+            other => bail!("unsupported mount type {other}"),
+        }
+    }
+
+    // The first missing directory or file on the way to each mount point,
+    // to remove after the step if it only holds mount stubs.
+    let mut stubs = Vec::new();
+    for spec in &specs {
+        let destination = spec["destination"].as_str().unwrap_or("/");
+        let mut path = root.clone();
+        for part in Path::new(destination).components().skip(1) {
+            path.push(part);
+            if fs::symlink_metadata(&path).is_err() {
+                stubs.push(path);
+                break;
+            }
+        }
+    }
+
+    let options = Create {
+        command: command(rest, &stage.shell)?,
+        entrypoint: Some(String::new()),
+        network,
+        ..Default::default()
+    };
+    let name = stage
+        .directory
+        .path()
+        .file_name()
+        .unwrap()
+        .to_str()
+        .context("invalid build name")?
+        .to_owned();
+    // Build arguments reach RUN's environment, not the image's.
+    let mut config = stage.config.clone();
+    let mut image_env: Vec<Value> = config["config"]["Env"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    image_env.extend(env.iter().map(|entry| json!(entry)));
+    config["config"]["Env"] = json!(image_env);
+    let mut spec = make_spec(&options, &config, &name, &root, None)?;
+    spec["mounts"]
+        .as_array_mut()
+        .context("spec without mounts")?
+        .extend(specs);
+    serde_json::to_writer(
+        File::create(stage.directory.path().join("config.json"))?,
+        &spec,
+    )?;
+    let status = inputs
+        .store
+        .runtime()?
+        .args(["run", "--no-new-keyring", "--bundle"])
+        .arg(stage.directory.path())
+        .arg(&name)
+        .status();
+    for stub in stubs.iter().rev() {
+        remove_stub(stub)?;
+    }
+    drop(held);
+    let status = status?;
+    ensure!(status.success(), "RUN failed with {status}");
+    Ok(())
+}
+
+fn bind(target: &str, source: &Path, readonly: bool) -> Value {
+    json!({
+        "destination": target, "type": "bind", "source": source,
+        "options": ["rbind", if readonly { "ro" } else { "rw" }],
+    })
+}
+
+/// The host path a bind mount reads: in the build context, or with
+/// `from=`, in a stage or an image.
+fn bind_source(
+    fields: &BTreeMap<String, String>,
+    inputs: &Inputs,
+    held: &mut Held,
+) -> Result<PathBuf> {
+    let source = fields
+        .get("source")
+        .or_else(|| fields.get("src"))
+        .map(String::as_str)
+        .unwrap_or("/");
+    let base = match fields.get("from") {
+        Some(from) => match inputs.previous.get(from) {
+            Some(stage) => stage.root(),
+            None => {
+                let stage = open_stage(inputs.store, from, inputs.previous)?;
+                let root = stage.root();
+                held.stages.push(stage);
+                root
+            }
+        },
+        None => inputs.context.to_owned(),
+    };
+    let base = base.canonicalize()?;
+    let mut depth = 0i32;
+    for part in Path::new(source).components() {
+        match part {
+            std::path::Component::ParentDir => depth -= 1,
+            std::path::Component::Normal(_) => depth += 1,
+            _ => {}
+        }
+        ensure!(
+            depth >= 0,
+            "mount source {source} is outside the build context"
+        );
+    }
+    let path = base
+        .join(source.trim_start_matches('/'))
+        .canonicalize()
+        .with_context(|| format!("mount source {source} not found"))?;
+    ensure!(
+        path.starts_with(&base),
+        "mount source {source} is outside the build context"
+    );
+    Ok(path)
+}
+
+/// Removes a mount point the runtime created, and the directories it
+/// created for it, unless the step put real content there.
+fn remove_stub(path: &Path) -> Result<()> {
+    let Ok(metadata) = fs::symlink_metadata(path) else {
+        return Ok(());
+    };
+    if metadata.is_dir() {
+        for entry in fs::read_dir(path)? {
+            remove_stub(&entry?.path())?;
+        }
+        let _ = fs::remove_dir(path);
+    } else if metadata.is_file() && metadata.len() == 0 {
+        fs::remove_file(path)?;
+    }
+    Ok(())
+}
