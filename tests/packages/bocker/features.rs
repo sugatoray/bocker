@@ -417,6 +417,21 @@ fn copy_options_set_owners_and_modes_in_the_layer() {
     )
     .unwrap();
     fs::write(context.join("group"), "root:x:0:\nstaff:x:50:app\n").unwrap();
+    // COPY keeps the context's modes, so don't let the umask choose them.
+    for file in [
+        "tree/a",
+        "tree/sub/b",
+        "program",
+        "plain.txt",
+        "passwd",
+        "group",
+    ] {
+        fs::set_permissions(
+            context.join(file),
+            std::os::unix::fs::PermissionsExt::from_mode(0o644),
+        )
+        .unwrap();
+    }
     let mut archive = tar::Builder::new(Vec::new());
     let mut header = tar::Header::new_gnu();
     header.set_size(6);

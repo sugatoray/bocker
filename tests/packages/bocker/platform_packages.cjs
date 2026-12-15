@@ -46,12 +46,12 @@ function installPlatform(parent, key, script) {
 }
 
 // Run the launcher as if on another platform.
-function launch(main, args, platform = process.platform, arch = process.arch) {
+function launch(main, args, platform = process.platform, arch = process.arch, env = process.env) {
   const entry = path.join(main, 'bin', 'bocker.cjs');
   const prelude = `Object.defineProperty(process, 'platform', { value: ${JSON.stringify(platform)} });`
     + `Object.defineProperty(process, 'arch', { value: ${JSON.stringify(arch)} });`
     + 'require(process.argv[1]);';
-  return spawnSync(process.execPath, ['-e', prelude, '--', entry, ...args], { encoding: 'utf8' });
+  return spawnSync(process.execPath, ['-e', prelude, '--', entry, ...args], { encoding: 'utf8', env });
 }
 
 const host = `${process.platform}-${process.arch}`;
@@ -100,6 +100,41 @@ test('a developer checkout prefers native/ inside the main package', { skip: !li
   installPlatform(root, host, 'echo package');
   fakeBinary(path.join(main, 'native', host), 'echo checkout');
   assert.equal(launch(main, []).stdout, 'checkout\n');
+});
+
+function installBuildkit(parent, key) {
+  const directory = path.join(parent, 'node_modules', '@sugatoray-ai', `bocker-buildkit-${key}`);
+  fs.mkdirSync(directory, { recursive: true });
+  fs.writeFileSync(path.join(directory, 'package.json'),
+    JSON.stringify({ name: `@sugatoray-ai/bocker-buildkit-${key}`, version: manifest.version }));
+  return directory;
+}
+
+const withoutBuildkit = Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== 'BOCKER_BUILDKIT_PACKAGE'));
+
+test('the launcher tells Bocker where the BuildKit package is', { skip: !linux.includes(host) }, (t) => {
+  // npm install -g @sugatoray-ai/bocker-buildkit puts it beside the main package.
+  const root = scratch(t);
+  const main = installMain(root);
+  installPlatform(root, host, 'echo "buildkit:$BOCKER_BUILDKIT_PACKAGE"');
+  const buildkit = installBuildkit(root, host);
+  assert.equal(launch(main, [], undefined, undefined, withoutBuildkit).stdout, `buildkit:${fs.realpathSync(buildkit)}\n`);
+});
+
+test('without the BuildKit package the launcher names none', { skip: !linux.includes(host) }, (t) => {
+  const root = scratch(t);
+  const main = installMain(root);
+  installPlatform(root, host, 'echo "buildkit:${BOCKER_BUILDKIT_PACKAGE-unset}"');
+  assert.equal(launch(main, [], undefined, undefined, withoutBuildkit).stdout, 'buildkit:unset\n');
+});
+
+test('the launcher keeps a BuildKit package the user named', { skip: !linux.includes(host) }, (t) => {
+  const root = scratch(t);
+  const main = installMain(root);
+  installPlatform(root, host, 'echo "buildkit:$BOCKER_BUILDKIT_PACKAGE"');
+  installBuildkit(root, host);
+  const env = { ...withoutBuildkit, BOCKER_BUILDKIT_PACKAGE: '/opt/my-buildkit' };
+  assert.equal(launch(main, [], undefined, undefined, env).stdout, 'buildkit:/opt/my-buildkit\n');
 });
 
 test('a Linux platform without its package says how to reinstall', (t) => {

@@ -4,6 +4,7 @@ mod archive;
 mod bridge;
 mod build_cache;
 mod builder;
+mod buildkit;
 mod compose;
 mod container_files;
 mod containers;
@@ -98,6 +99,11 @@ enum Action {
     Builder {
         #[command(subcommand)]
         command: build_cache::BuilderAction,
+    },
+    /// Find and manage rootless BuildKit for docker build
+    Buildkit {
+        #[command(subcommand)]
+        command: buildkit::BuildkitAction,
     },
     /// Show the published ports for a running container
     Port { name: String, port: Option<String> },
@@ -644,6 +650,7 @@ fn run(action: Action) -> Result<i32> {
         Action::Builder {
             command: build_cache::BuilderAction::Prune(options),
         } => build_cache::prune_command(&store, options)?,
+        Action::Buildkit { command } => buildkit::run(command)?,
         Action::Build(options) => println!("Built {}", builder::build(&store, &options)?),
         Action::Save(options)
         | Action::Image {

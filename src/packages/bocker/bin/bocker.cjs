@@ -4,9 +4,14 @@
 const { spawn } = require('node:child_process');
 const { constants } = require('node:os');
 const path = require('node:path');
-const { locate } = require('./platform.cjs');
+const { locate, locateBuildkit } = require('./platform.cjs');
 
-const found = locate(`${process.platform}-${process.arch}`, path.join(__dirname, '..'));
+const key = `${process.platform}-${process.arch}`;
+const found = locate(key, path.join(__dirname, '..'));
+if (found.binary && !process.env.BOCKER_BUILDKIT_PACKAGE) {
+  const buildkit = locateBuildkit(key, path.join(__dirname, '..'));
+  if (buildkit) process.env.BOCKER_BUILDKIT_PACKAGE = buildkit;
+}
 const native = found.binary;
 const args = process.argv.slice(2);
 const attach = args[0] === 'attach' || (args[0] === 'container' && args[1] === 'attach');

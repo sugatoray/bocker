@@ -375,6 +375,15 @@ docker rm -f web
 
 `bocker events` shows what happened to containers and images, as `docker events` does. Every change is written to a log in the store, so `bocker events --since 10m` (or a timestamp) shows the past too; without `--until` it keeps following. `--filter` takes Docker's filters (`type=container`, `container=web`, `event=die`, `label=team`), and `--format json` or a Go template such as `'{{.Action}} {{.Actor.Attributes.name}}'` changes the output. `docker events` through `bocker system service` reads the same log.
 
+### Rootless BuildKit (in progress)
+
+```sh
+npm install --global @sugatoray-ai/bocker-buildkit
+bocker buildkit status
+```
+
+BuildKit will let `docker build` and `docker compose build` work without `DOCKER_BUILDKIT=0`. It comes as a separate npm package for Linux, installed only when you want it (it's about 45 MB), and needs cgroup v2 and subordinate user IDs. `bocker buildkit status` shows which `buildkitd` and `rootlesskit` Bocker found, where from, and their versions, with a note when a version differs from the one Bocker is tested with. Bocker takes each binary from `BOCKER_BUILDKITD` or `BOCKER_ROOTLESSKIT` if set, then the installed package (which must match Bocker's version), then `PATH`. When nothing is found it says how to install the package. Bocker doesn't start BuildKit yet, so `docker build` still needs `DOCKER_BUILDKIT=0` for now.
+
 ## Compatibility
 
 Containers without an explicit network option use an isolated network namespace and have no outbound network. `--network host` opts into sharing the host's network. Containers on a user-defined network reach each other and resolve each other's names, and use TCP and UDP outside unless the network is `--internal`. The runtime maps the calling user to root inside the container, and other container users through subordinate ID ranges.

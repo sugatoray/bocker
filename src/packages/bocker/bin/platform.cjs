@@ -41,6 +41,17 @@ function locate(key, root) {
   return { message: explain(key) };
 }
 
+// The directory of the optional BuildKit package for this platform
+// (npm install --global @sugatoray-ai/bocker-buildkit), if it is installed.
+// Bocker checks its version and binaries itself.
+function locateBuildkit(key, root) {
+  try {
+    return path.dirname(require.resolve(`${SCOPE}/bocker-buildkit-${key}/package.json`, { paths: [root] }));
+  } catch {
+    return undefined;
+  }
+}
+
 function explain(key) {
   const supported = Object.keys(LINUX).join(' and ');
   if (key in LINUX) {
@@ -64,4 +75,4 @@ function explain(key) {
   return `No Bocker build for ${key}. Bocker runs on ${supported}.`;
 }
 
-module.exports = { SCOPE, LINUX, VM_PLANNED, packageName, executable, locate, explain };
+module.exports = { SCOPE, LINUX, VM_PLANNED, packageName, executable, locate, locateBuildkit, explain };
