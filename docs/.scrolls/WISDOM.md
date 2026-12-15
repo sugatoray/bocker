@@ -13,6 +13,8 @@ Things you must respect or conform to (external requirements, API contracts, pla
 
 ## Traps
 
+- Binding an `AF_VSOCK` socket can succeed on a host where connecting to CID 1 (loopback) just times out (no `vsock_loopback` transport, as on this cloud host). Test vsock code paths through a Unix-socket stand-in, and the real vsock in the QEMU guest, where the loopback transport is loaded.
+
 - buildx's remote driver dials BuildKit's socket directly, so starting the Engine API on demand never starts BuildKit. Put something on BuildKit's socket that starts `buildkitd` and relays (`bocker buildkit serve`); a byte relay is enough for gRPC. And register the builder when installing units: a socket-activated front runs only after buildx connects, which needs a registered builder. Any `connect` to a socket-activated socket starts the service, so status checks must not probe it (look for the unit file), and the front should launch its backend only once a client sends bytes. — avoid them always
 Specific bugs that have bitten this project before — avoid repeating them.
 

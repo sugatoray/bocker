@@ -53,9 +53,15 @@ struct Cli {
 enum SystemAction {
     /// Serve the Docker Engine API on a Unix socket for Docker clients
     Service {
-        /// unix:///PATH (default: $XDG_RUNTIME_DIR/bocker/docker.sock)
+        /// unix:///PATH (default: $XDG_RUNTIME_DIR/bocker/docker.sock), or
+        /// vsock://:PORT in the Bocker VM
         #[arg(short = 'H', long)]
         host: Option<String>,
+        /// Relay each connection to the Engine API at unix:///PATH or
+        /// vsock://CID:PORT, such as the Bocker VM's (default with
+        /// BOCKER_HOST=vsock://CID:PORT: vsock://CID:2375)
+        #[arg(long, value_name = "ADDRESS", conflicts_with_all = ["install", "uninstall"])]
+        forward: Option<String>,
         /// Exit after this long with no open connections (such as 10m),
         /// for socket activation
         #[arg(long, value_name = "DURATION")]
@@ -604,6 +610,7 @@ fn run(action: Action) -> Result<i32> {
                     idle_timeout,
                     install,
                     uninstall,
+                    forward,
                 },
         } => {
             return if *install {
@@ -611,7 +618,7 @@ fn run(action: Action) -> Result<i32> {
             } else if *uninstall {
                 service_units::uninstall()
             } else {
-                engine_api::serve(host.as_deref(), idle_timeout.as_deref())
+                engine_api::serve(host.as_deref(), idle_timeout.as_deref(), forward.as_deref())
             };
         }
         Action::InternalLoopback => return ports::loopback_up().map(|()| 0),
@@ -966,7 +973,13 @@ fn main() {
             .map(|a| a.into_string().ok())
             .collect();
         match args {
-            Some(args) if args.first().map(String::as_str) != Some("guest-agent") => {
+            // The agent runs in the guest, and the Engine API service stays
+            // here, forwarding to the guest's (`--forward`).
+            Some(args)
+                if args.first().map(String::as_str) != Some("guest-agent")
+                    && args.get(..2)
+                        != Some(&["system".to_string(), "service".to_string()][..]) =>
+            {
                 std::process::exit(bridge::client::run(&host.to_string_lossy(), args))
             }
             Some(_) => {}

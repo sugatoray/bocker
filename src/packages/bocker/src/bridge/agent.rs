@@ -22,13 +22,13 @@ use anyhow::{Context, Result, bail};
 use super::client::forwarded;
 use super::protocol::{Frame, Hello, Size, VERSION};
 
-enum Listener {
+pub(crate) enum Listener {
     Unix(UnixListener),
     Vsock(OwnedFd),
 }
 
 impl Listener {
-    fn bind(address: &str) -> Result<Self> {
+    pub(crate) fn bind(address: &str) -> Result<Self> {
         if let Some(path) = address.strip_prefix("unix:") {
             let path = Path::new(path);
             if std::fs::symlink_metadata(path)
@@ -53,7 +53,7 @@ impl Listener {
         bail!("--listen takes unix:PATH or vsock:PORT, not {address:?}")
     }
 
-    fn accept(&self) -> io::Result<UnixStream> {
+    pub(crate) fn accept(&self) -> io::Result<UnixStream> {
         match self {
             Listener::Unix(listener) => listener.accept().map(|(stream, _)| stream),
             Listener::Vsock(socket) => {

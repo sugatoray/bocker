@@ -42,10 +42,19 @@ impl Address {
         Err(invalid())
     }
 
-    fn connect(&self) -> io::Result<UnixStream> {
+    pub fn connect(&self) -> io::Result<UnixStream> {
         match self {
             Address::Unix(path) => UnixStream::connect(path),
             Address::Vsock { cid, port } => vsock_connect(*cid, *port),
+        }
+    }
+}
+
+impl std::fmt::Display for Address {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Address::Unix(path) => write!(f, "unix://{path}"),
+            Address::Vsock { cid, port } => write!(f, "vsock://{cid}:{port}"),
         }
     }
 }

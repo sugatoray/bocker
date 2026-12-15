@@ -90,7 +90,7 @@ class ScriptArgumentsTest(unittest.TestCase):
 
 class GuestFilesTest(unittest.TestCase):
     def test_init_scripts_parse(self):
-        for name in ['init', 'selftest', 'agent']:
+        for name in ['init', 'selftest', 'agent', 'engine']:
             result = run('sh', '-n', GUEST / name)
             self.assertEqual(result.returncode, 0, f'{name}: {result.stderr}')
             self.assertTrue(os.access(GUEST / name, os.X_OK), f'{name} is not executable')
@@ -116,6 +116,16 @@ class GuestFilesTest(unittest.TestCase):
         inittab = (GUEST / 'inittab').read_text()
         self.assertIn('/usr/local/lib/bocker-guest/selftest', inittab)
         self.assertIn('/usr/local/lib/bocker-guest/agent', inittab)
+        self.assertIn('::respawn:/usr/local/lib/bocker-guest/engine', inittab)
+        self.assertIn('for leaf in agent engine selftest', init)
+
+    def test_guest_serves_the_engine_api_on_vsock(self):
+        engine = (GUEST / 'engine').read_text()
+        self.assertIn('bocker system service --host vsock://:2375', engine)
+        self.assertIn('/sys/fs/cgroup/bocker/engine/cgroup.procs', engine)
+        self.assertIn('"$guest/engine"', BUILD.read_text())
+        selftest = (GUEST / 'selftest').read_text()
+        self.assertIn('--forward vsock://1:2375', selftest)
 
     def test_locks_pin_every_package_for_both_architectures(self):
         wanted = (GUEST / 'packages').read_text().split()
@@ -256,7 +266,7 @@ class BuiltImageTest(unittest.TestCase):
         for path in ['init', 'sbin/init', 'bin/sh', 'usr/local/bin/bocker', 'usr/local/bin/youki',
                      'usr/sbin/nft', 'usr/bin/newuidmap', 'sbin/mkfs.ext4', 'etc/subuid', 'etc/subgid',
                      'etc/inittab', 'etc/ssl/certs/ca-certificates.crt', 'usr/local/lib/bocker-guest/selftest',
-                     'usr/local/lib/bocker-guest/agent', 'home/bocker', 'usr/local/bin/buildkitd',
+                     'usr/local/lib/bocker-guest/agent', 'usr/local/lib/bocker-guest/engine', 'home/bocker', 'usr/local/bin/buildkitd',
                      'usr/local/bin/buildctl', 'usr/local/bin/rootlesskit', 'usr/share/licenses/youki/LICENSE',
                      'usr/share/licenses/buildkit/LICENSE', 'usr/share/licenses/rootlesskit/LICENSE']:
             self.assertIn(path, names)
@@ -285,6 +295,10 @@ class BuiltImageTest(unittest.TestCase):
             self.assertIn('bocker-selftest: memory limit 67108864', first, first[-6000:])
             self.assertIn(f'bocker-selftest: bridge over vsock says bocker {VERSION}', first, first[-6000:])
             self.assertIn('bocker-selftest: bridge exit status 1', first, first[-6000:])
+            # The Engine API that init keeps on vsock port 2375, reached the
+            # way the host's forwarder reaches it.
+            self.assertIn(f'bocker-selftest: engine api forwarded to vsock://1:2375 (Bocker {VERSION}, API 1.47)',
+                          first, first[-6000:])
             # BuildKit builds with Bocker's youki on cgroup v2, and Bocker runs
             # the result.
             self.assertIn('bocker-selftest: buildkit says hello-from-buildkit', first, first[-6000:])

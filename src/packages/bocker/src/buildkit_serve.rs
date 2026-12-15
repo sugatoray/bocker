@@ -66,7 +66,7 @@ impl Backend {
 }
 
 /// Copies both ways until the backend is done, then hangs up on the client.
-fn relay(client: UnixStream, backend: UnixStream) {
+pub(crate) fn relay(client: UnixStream, backend: UnixStream) {
     let (Ok(mut client_in), Ok(mut backend_out)) = (client.try_clone(), backend.try_clone()) else {
         return;
     };

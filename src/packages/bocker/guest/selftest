@@ -46,6 +46,17 @@ say "bridge over vsock says ${bridged}"
 as_bocker 'BOCKER_HOST=vsock://1:1025 bocker inspect no-such-container >/dev/null 2>&1'
 say "bridge exit status $?"
 
+# The Engine API that init keeps on vsock port 2375, reached the way the
+# host's bocker system service --forward reaches it: it asks for /version
+# over vsock before it serves.
+api='XDG_RUNTIME_DIR=/tmp/bocker-api; export XDG_RUNTIME_DIR; mkdir -p $XDG_RUNTIME_DIR;'
+engine=
+for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    engine=$(as_bocker "$api timeout 5 bocker system service -H unix:///tmp/bocker-api/api.sock --forward vsock://1:2375 2>&1" | grep -o 'forwarded to .*') && break
+    sleep 1
+done
+say "engine api ${engine}"
+
 # BuildKit, as docker build uses it: bocker buildkit start runs buildkitd
 # rootless under RootlessKit with Bocker's youki as its OCI runtime, builds an image with a
 # RUN step from a local context, and Bocker loads and runs the result.

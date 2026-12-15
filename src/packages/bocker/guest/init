@@ -82,7 +82,7 @@ done < /run/bocker-guest/shares
 echo "+cpu +cpuset +io +memory +pids" > /sys/fs/cgroup/cgroup.subtree_control
 mkdir -p /sys/fs/cgroup/bocker
 echo "+cpu +cpuset +io +memory +pids" > /sys/fs/cgroup/bocker/cgroup.subtree_control
-for leaf in agent selftest; do
+for leaf in agent engine selftest; do
     mkdir -p /sys/fs/cgroup/bocker/$leaf
 done
 chown -R bocker:bocker /sys/fs/cgroup/bocker

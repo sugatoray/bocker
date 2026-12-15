@@ -1,6 +1,6 @@
 # Docker Engine API server
 
-Status: accepted. Slices E1 to E5 are done. E6 has started: on Linux, `bocker system service` creates the Docker context `bocker` for its default socket, without switching to it; the service also takes a socket from systemd socket activation and exits after `--idle-timeout`, and `bocker system service --install` writes and enables the systemd user units for it and for BuildKit on demand (`bocker buildkit serve`); the VM socket and TLS remain.
+Status: accepted. Slices E1 to E5 are done. E6 has started: on Linux, `bocker system service` creates the Docker context `bocker` for its default socket, without switching to it; the service also takes a socket from systemd socket activation and exits after `--idle-timeout`, and `bocker system service --install` writes and enables the systemd user units for it and for BuildKit on demand (`bocker buildkit serve`). The VM socket has started: the guest serves the API on vsock port 2375 and `system service --forward` relays the host socket to it; rewriting bind-mount paths through the shares, and the macOS and Windows clients starting the forwarder, remain, with TLS.
 
 ## Goal
 
@@ -36,6 +36,13 @@ Each slice starts with failing tests in `tests/packages/bocker/engine_api.rs`. T
 | E6 | Reach and lifecycle: the guest agent serves the API on vsock, and the macOS and Windows clients expose it as a host socket; `docker context` setup; starting the service on demand; TLS on TCP | A `docker context` pointing at the guest's socket runs `docker run --rm` through the bridge, in the QEMU guest test. TLS: a client certificate is required. |
 
 Contexts, plugins and Swarm endpoints stay outside these slices. Plugins and Swarm are separate PLAN items.
+
+## Through the Bocker VM (E6)
+
+- **In the guest**, `bocker system service -H vsock://:2375` serves the API on vsock; `guest/engine`, run by init like the command agent, keeps it up.
+- **On the host**, `bocker system service --forward vsock://CID:2375` serves the usual socket (and creates the `bocker` Docker context) and relays each connection to the guest byte for byte, so chunked streams and hijacked attach and exec connections pass unchanged. It asks `/version` before it listens, so a guest that isn't up is an error, not a dead socket. With `BOCKER_HOST=vsock://CID:PORT` (the command bridge's address) that is the default, and `system service` isn't bridged: the service belongs on the host, beside the Docker client.
+- **Paths:** request bodies pass unchanged, so `-v /Users/me/src:/src` names a guest path. Rewriting `HostConfig.Binds` and `Mounts` through `BOCKER_SHARES`, as the bridge rewrites command lines, is the next slice.
+- **Testing:** vsock loopback doesn't connect on every host, so `engine_vm.rs` relays to a second service on a Unix socket; the QEMU self-test forwards to the guest's port 2375 over vsock loopback.
 
 ## Docker differences
 

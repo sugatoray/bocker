@@ -1,6 +1,8 @@
 //! `bocker system service`: the Docker Engine API on a Unix socket, so Docker
 //! clients can use Bocker. Handlers use the same store and container code as
-//! the CLI. Design and slices: docs/design/engine-api.md.
+//! the CLI. In the Bocker VM it serves on vsock (`-H vsock://:PORT`), and on
+//! the host `--forward ADDRESS` relays the host socket to that. Design and
+//! slices: docs/design/engine-api.md.
 
 use std::io::{BufReader, Read, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -9,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 
 use crate::store::Store;
@@ -35,12 +37,80 @@ fn version_text((major, minor): (u32, u32)) -> String {
     format!("{major}.{minor}")
 }
 
+/// The vsock port the guest serves the Engine API on, which the host
+/// forwards to by default.
+pub const GUEST_PORT: u32 = 2375;
+
+/// The port of `--host vsock://:PORT`, if the host is a vsock one.
+fn vsock_port(host: Option<&str>) -> Result<Option<u32>> {
+    let Some(rest) = host.and_then(|host| host.strip_prefix("vsock://")) else {
+        return Ok(None);
+    };
+    rest.strip_prefix(':')
+        .and_then(|port| port.parse().ok())
+        .map(Some)
+        .with_context(|| {
+            format!(
+                "--host must be unix:///PATH or vsock://:PORT, not {:?}",
+                host.unwrap_or_default()
+            )
+        })
+}
+
+/// Where `--forward` (or `BOCKER_HOST`) says the guest's Engine API is.
+fn forward_address(forward: Option<&str>) -> Result<Option<crate::bridge::client::Address>> {
+    use crate::bridge::client::Address;
+    if let Some(forward) = forward {
+        return Address::parse(forward).map(Some).map_err(|_| {
+            anyhow::anyhow!("--forward must be unix:///PATH or vsock://CID:PORT, not {forward:?}")
+        });
+    }
+    let Some(host) = std::env::var_os("BOCKER_HOST") else {
+        return Ok(None);
+    };
+    match Address::parse(&host.to_string_lossy()).map_err(anyhow::Error::msg)? {
+        Address::Vsock { cid, .. } => Ok(Some(Address::Vsock {
+            cid,
+            port: GUEST_PORT,
+        })),
+        Address::Unix(_) => bail!(
+            "BOCKER_HOST names a Unix socket, so name the guest's Engine API with --forward unix:///PATH or vsock://CID:PORT"
+        ),
+    }
+}
+
+/// Asks the Engine API at `address` for its version: "Bocker V, API A".
+fn probe(address: &crate::bridge::client::Address) -> Result<String> {
+    let answer = (|| -> Result<String> {
+        let mut stream = address.connect()?;
+        stream.set_read_timeout(Some(Duration::from_secs(10)))?;
+        stream.write_all(b"GET /version HTTP/1.1\r\nHost: docker\r\nConnection: close\r\n\r\n")?;
+        let mut reply = Vec::new();
+        stream.read_to_end(&mut reply)?;
+        let reply = String::from_utf8_lossy(&reply);
+        let (head, body) = reply.split_once("\r\n\r\n").context("no HTTP response")?;
+        ensure!(
+            head.starts_with("HTTP/1.1 200"),
+            "{}",
+            head.lines().next().unwrap_or_default()
+        );
+        let version: Value =
+            serde_json::from_str(body).context("no JSON in the /version response")?;
+        Ok(format!(
+            "Bocker {}, API {}",
+            version["Version"].as_str().unwrap_or("?"),
+            version["ApiVersion"].as_str().unwrap_or("?")
+        ))
+    })();
+    answer.with_context(|| format!("the Engine API at {address} doesn't answer"))
+}
+
 /// The socket path for `--host unix:///PATH`, or the default.
 pub fn socket_path(host: Option<&str>, store: &Store) -> Result<PathBuf> {
     match host {
         Some(host) => match host.strip_prefix("unix://") {
             Some(path) if path.starts_with('/') => Ok(PathBuf::from(path)),
-            _ => bail!("--host must be unix:///PATH, not {host:?}"),
+            _ => bail!("--host must be unix:///PATH or vsock://:PORT, not {host:?}"),
         },
         None => Ok(match std::env::var_os("XDG_RUNTIME_DIR") {
             Some(runtime) => PathBuf::from(runtime).join("bocker/docker.sock"),
@@ -111,36 +181,60 @@ impl Activity {
 
 /// Serves until the process is stopped, or until `idle` passes with no open
 /// connection.
-pub fn serve(host: Option<&str>, idle: Option<&str>) -> Result<i32> {
+pub fn serve(host: Option<&str>, idle: Option<&str>, forward: Option<&str>) -> Result<i32> {
     let idle = idle.map(idle_timeout).transpose()?;
+    let forward = forward_address(forward)?;
     let store = Store::open()?;
-    let (listener, socket, owned) = match activated_listener() {
-        Some(listener) => {
-            let socket = listener
-                .local_addr()
-                .ok()
-                .and_then(|address| address.as_pathname().map(Path::to_path_buf))
-                .context("the socket systemd passed is not a Unix socket with a path")?;
-            eprintln!(
-                "bocker: serving the Docker Engine API on unix://{} (socket activation)",
-                socket.display()
-            );
-            (listener, socket, false)
-        }
-        None => {
-            let socket = socket_path(host, &store)?;
-            let listener = bind(&socket)?;
-            eprintln!(
-                "bocker: serving the Docker Engine API on unix://{}",
-                socket.display()
-            );
-            (listener, socket, true)
-        }
-    };
+    let port = vsock_port(host)?;
+    // What the guest says it is, checked before the host socket appears.
+    let guest = forward.as_ref().map(probe).transpose()?;
+    type Accept = Box<dyn Fn() -> std::io::Result<UnixStream> + Send>;
+    let (accept, socket, owned, place): (Accept, Option<PathBuf>, bool, String) =
+        match (activated_listener(), port) {
+            (Some(listener), _) => {
+                let socket = listener
+                    .local_addr()
+                    .ok()
+                    .and_then(|address| address.as_pathname().map(Path::to_path_buf))
+                    .context("the socket systemd passed is not a Unix socket with a path")?;
+                let place = format!("unix://{} (socket activation)", socket.display());
+                (
+                    Box::new(move || listener.accept().map(|(stream, _)| stream)),
+                    Some(socket),
+                    false,
+                    place,
+                )
+            }
+            (None, Some(port)) => {
+                let listener = crate::bridge::agent::Listener::bind(&format!("vsock:{port}"))?;
+                (
+                    Box::new(move || listener.accept()),
+                    None,
+                    false,
+                    format!("vsock port {port}"),
+                )
+            }
+            (None, None) => {
+                let socket = socket_path(host, &store)?;
+                let listener = bind(&socket)?;
+                let place = format!("unix://{}", socket.display());
+                (
+                    Box::new(move || listener.accept().map(|(stream, _)| stream)),
+                    Some(socket),
+                    true,
+                    place,
+                )
+            }
+        };
+    match (&forward, &guest) {
+        (Some(address), Some(guest)) => eprintln!(
+            "bocker: serving the Docker Engine API on {place}, forwarded to {address} ({guest})"
+        ),
+        _ => eprintln!("bocker: serving the Docker Engine API on {place}"),
+    }
     // A custom --host is the user's own setup; the default socket gets the
     // Docker context `bocker`.
-    if host.is_none() {
-        let socket = socket.clone();
+    if let (None, Some(socket)) = (host, socket.clone()) {
         thread::spawn(move || crate::buildkit::link_context(&socket));
     }
     let activity = std::sync::Arc::new(Activity::new());
@@ -156,8 +250,8 @@ pub fn serve(host: Option<&str>, idle: Option<&str>) -> Result<i32> {
                         humantime_like(limit)
                     );
                     // systemd keeps an activated socket for the next start.
-                    if owned {
-                        let _ = std::fs::remove_file(&socket);
+                    if let (true, Some(socket)) = (owned, &socket) {
+                        let _ = std::fs::remove_file(socket);
                     }
                     std::process::exit(0);
                 }
@@ -165,17 +259,25 @@ pub fn serve(host: Option<&str>, idle: Option<&str>) -> Result<i32> {
         });
     }
     let root = store.root.clone();
-    for connection in listener.incoming() {
-        let Ok(connection) = connection else { continue };
+    let forward = forward.map(std::sync::Arc::new);
+    loop {
+        let Ok(connection) = accept() else { continue };
         let root = root.clone();
         let activity = activity.clone();
+        let forward = forward.clone();
         activity.opened();
         thread::spawn(move || {
-            handle(connection, &root);
+            match forward {
+                // Bytes both ways, so streams and hijacked connections work.
+                Some(address) => match address.connect() {
+                    Ok(guest) => crate::buildkit_serve::relay(connection, guest),
+                    Err(error) => eprintln!("bocker: the Engine API at {address}: {error}"),
+                },
+                None => handle(connection, &root),
+            }
             activity.closed();
         });
     }
-    Ok(0)
 }
 
 /// `1s`, `90s`, `10m`, `1h30m`: the way the user wrote a whole duration.
@@ -827,5 +929,8 @@ mod tests {
                 .to_string()
                 .contains("unix:///PATH")
         );
+        assert_eq!(vsock_port(Some("vsock://:2375")).unwrap(), Some(2375));
+        assert_eq!(vsock_port(Some("unix:///run/d.sock")).unwrap(), None);
+        assert!(vsock_port(Some("vsock://3:2375")).is_err());
     }
 }
