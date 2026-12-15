@@ -73,6 +73,7 @@ Contexts, plugins and Swarm endpoints stay outside these slices. Plugins and Swa
   - `POST /commit` turns Docker's query (`container`, `repo`, `tag`, `author`, `comment`, `changes`, `pause`) into `bocker commit` arguments and answers 201 with the new image ID.
   - Docker Compose v2 runs a project through the API: `up -d` with `depends_on`, `ps`, `logs` and `down`, with or without the project's default network.
   - After E5, `/build` gained what `bocker build` gained: `buildargs` (declared arguments, and the predefined proxy ones, reach `RUN`), `labels`, `target`, any number of `t` (none stores the image untagged, as Docker does), and `q` (only the image ID, for `docker build -q`). `push` without a tag (`docker push --all-tags`) pushes every local tag of the repository, each with its digest line and `aux` record; plain `docker push NAME` sends `latest`, as with `dockerd`.
+  - The builder later closed its own gaps, and `/build` gets them too: `COPY`/`ADD` `--chown`, `--chmod` and `--link`, `ONBUILD` (the stream prints `# Executing N build triggers`), `RUN --mount` and `RUN --network`, and the `#`, `%` and `/` substitution forms. Secret and SSH mounts get nothing through `/build`, which has no BuildKit session to carry them.
   - Docker differences: there is no BuildKit (`/session`, `/grpc`) and no build cache API, so the Docker CLI needs `DOCKER_BUILDKIT=0`.
 
 ## Removing the E2 deviations

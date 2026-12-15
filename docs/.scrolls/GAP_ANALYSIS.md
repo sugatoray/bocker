@@ -17,7 +17,7 @@ Concrete list of what is NOT implemented yet, or is a known partial/simplified i
 - Cgroup limits need delegated cgroup v2 controllers and were not verified with the bundled runtime. `--security-opt` accepts only `no-new-privileges` and `seccomp=unconfined`; seccomp profile files, AppArmor and SELinux labels, `--device`, `--sysctl`, `--oom-kill-disable`, block I/O weights and `--init` are unsupported. Containers start without Docker's default capabilities.
 - Stats estimates usage without a dedicated cgroup and reports zero for shared or unreadable network namespaces.
 - Container copy uses the stored root filesystem. Live mounts and extended archive metadata need additional support.
-- Dockerfile builds lack `ONBUILD`, `--chown`/`--chmod`/`--link` on `COPY` and `ADD`, `RUN --mount`, and the `#`, `%` and `/` substitution forms. BuildKit and its cache are unavailable.
+- Dockerfile builds have no BuildKit and no layer cache (one flattened layer); cache mounts ignore `uid`/`gid` and have no `builder prune`.
 - Compose supports a subset of service configuration.
 - Outbound access from user-defined networks covers TCP and UDP and needs `nft` with `tproxy` on the host; no ICMP (`ping`), and no UDP broadcast or multicast. Only the `bridge` driver exists, without `-o` options or IPv6. The embedded resolver ignores IPv6 `--dns` servers.
 - Shared networking has not run on the bundled youki; it rests on youki joining namespaces by path (user to-do in PLAN.md).

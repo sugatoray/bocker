@@ -68,6 +68,10 @@ Specific bugs that have bitten this project before — avoid repeating them.
 - `docker build -q` sends `q=1` and prints whatever stream text comes back; the daemon must send only the image ID then.
 - `bocker image inspect` prints the store record, so an image's settings are under `config.config`, not Docker's `Config`.
 
+- **A builder change needs the standalone suite too.** Reading owners from base layers broke builds on images whose tar headers have a blank uid field (`numeric field was not a number`); only `standalone` builds from such an image. Tar readers treat a blank ID as 0, so read it with `unwrap_or(0)`, and run `t.sh all` after any builder change, not just `features`.
+- **`bocker build` prints no step lines.** `Step N/M` and `# Executing N build triggers` go only to the `/build` stream; the CLI prints warnings. Test step output through the Engine API, not the CLI's stdout.
+- **A mount the runtime needs leaves a stub in the snapshot.** The runtime creates missing mount points in the root filesystem, and the snapshot would keep them. `RUN --mount` records the first missing path before the step and removes it afterwards if it holds only empty files and directories.
+
 ## Ditches — bad patterns or decisions to avoid
 Bad patterns or decisions to never take, and why they were rejected.
 

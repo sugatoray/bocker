@@ -159,8 +159,7 @@ footer a{color:var(--blue)}
 <section class="panel" style="margin-top:20px"><details><summary style="display:flex;justify-content:space-between"><strong>Known limitations</strong><span class="muted">View details ⌄</span></summary><div class="inventory" id="limits"></div></details></section>
 <footer class="row"><span>Offline snapshot · Checklist items vary in scope. The percentage measures completed tasks only.</span><a href="https://github.com/sugatoray/devx/blob/codex/add_bocker/src/experiments/expt_create_bocker/docs/docker-cli-parity.md">Docker CLI comparison ↗</a></footer>
 </main>
-<script type="application/json" id="snapshot">
-{
+<script type="application/json" id="snapshot">{
   "date": "2026-12-15",
   "items": [
     {
@@ -549,6 +548,12 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Engine & platforms",
+      "title": "Builder gaps: ONBUILD, COPY options, RUN --mount",
+      "done": true,
+      "detail": "Builder gaps (done: `9bc0bab`, `063dd4e`, `8d97c2d`, `2f996a3`): the `#`, `%` and `/` substitution forms; `COPY`/`ADD` `--chown`, `--chmod`, `--link` with layer owners; `ONBUILD`; `RUN --mount` (bind, cache, tmpfs, secret, ssh) with `bocker build --secret`/`--ssh`, `RUN --network` and `--security`. Tested by `features` and the new `build_mounts` suite, whose stand-in runtime makes the mounts for real."
+    },
+    {
+      "area": "Engine & platforms",
       "title": "BuildKit check",
       "done": false,
       "detail": "BuildKit check, time-boxed, before choosing how to serve `docker build` without `DOCKER_BUILDKIT=0`: does rootless `buildkitd` run with youki as its OCI worker in Bocker's user namespace, and which BuildKit gRPC services (control, gateway LLB bridge, session file sync, auth) does buildx call with the `docker` driver? Then plan option A (BuildKit's API in Bocker, over Bocker's builder) or B (real `buildkitd` behind `/grpc` and `/session`, results loaded into the store)."
@@ -660,7 +665,7 @@ footer a{color:var(--blue)}
       "TCP and UDP port publishing (`-p [IP:][HOST[-END]:]CONTAINER[-END][/tcp|udp]`) supports an explicit host IP and port, an automatically assigned host port, matching host and container ranges, and a host range from which the first free port is taken. Bocker binds to host loopback by default; `BOCKER_PUBLISH_ADDRESS` sets another default address for `-p` without an IP, `-P` and Compose `ports`, read when the container is created. UDP clients each get their own flow, closed after 90 idle seconds. `-P`/`--publish-all` publishes the image's `EXPOSE` ports and any `--expose` ports on free loopback ports; it is ignored with `--network host`. `port` displays the active mappings with their protocol, and `port NAME PORT[/PROTO]` filters them. The relay closes when the container exits. SCTP is rejected."
     ],
     "Builds": [
-      "`build` builds an image from a local Dockerfile and build context, tagged with each `-t` (or untagged, printing its ID). Bocker pulls missing base images and supports named stages, `--target`, `COPY --from`, `ADD` (local tar archives unpacked, URLs downloaded), `ARG` with `--build-arg`, Docker's variable substitution, `--label`, basic `.dockerignore` patterns, and shell and JSON forms where applicable.",
+      "`build` builds an image from a local Dockerfile and build context, tagged with each `-t` (or untagged, printing its ID). Bocker pulls missing base images and supports named stages, `--target`, `COPY --from`, `ADD` (local tar archives unpacked, URLs downloaded), `COPY`/`ADD` `--chown`, `--chmod` and `--link`, `ONBUILD`, `RUN --mount` (bind, cache, tmpfs, secret with `--secret`, ssh with `--ssh`) and `RUN --network`, `ARG` with `--build-arg`, Docker's variable substitution (including `#`, `%` and `/`), `--label`, basic `.dockerignore` patterns, and shell and JSON forms where applicable.",
       "Supported instructions are `FROM`, `RUN`, `COPY`, `WORKDIR`, `ENV`, `CMD`, `ENTRYPOINT`, `SHELL`, `USER`, `EXPOSE`, `STOPSIGNAL`, `HEALTHCHECK`, `VOLUME`, and `LABEL`. `EXPOSE` ranges are expanded to one port each. Build steps use isolated networking by default and can explicitly use the host network.",
       "Build output records Dockerfile steps in OCI history and associates the filesystem size with the single stored snapshot."
     ],
@@ -688,15 +693,14 @@ footer a{color:var(--blue)}
     "Cgroup limits need delegated cgroup v2 controllers and were not verified with the bundled runtime. `--security-opt` accepts only `no-new-privileges` and `seccomp=unconfined`; seccomp profile files, AppArmor and SELinux labels, `--device`, `--sysctl`, `--oom-kill-disable`, block I/O weights and `--init` are unsupported. Containers start without Docker's default capabilities.",
     "Stats estimates usage without a dedicated cgroup and reports zero for shared or unreadable network namespaces.",
     "Container copy uses the stored root filesystem. Live mounts and extended archive metadata need additional support.",
-    "Dockerfile builds lack `ONBUILD`, `--chown`/`--chmod`/`--link` on `COPY` and `ADD`, `RUN --mount`, and the `#`, `%` and `/` substitution forms. BuildKit and its cache are unavailable.",
+    "Dockerfile builds have no BuildKit and no layer cache (one flattened layer); cache mounts ignore `uid`/`gid` and have no `builder prune`.",
     "Compose supports a subset of service configuration.",
     "Outbound access from user-defined networks covers TCP and UDP and needs `nft` with `tproxy` on the host; no ICMP (`ping`), and no UDP broadcast or multicast. Only the `bridge` driver exists, without `-o` options or IPv6. The embedded resolver ignores IPv6 `--dns` servers.",
     "Shared networking has not run on the bundled youki; it rests on youki joining namespaces by path (user to-do in PLAN.md).",
     "`ps` and `inspect` have no `--format` or filters, and `inspect` covers containers only, in Bocker's own layout. `ps` shows a container waiting to restart as `Exited` and lists only published ports.",
     "Port publishing forwards TCP and UDP. SCTP is rejected."
   ]
-}
-</script>
+}</script>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);

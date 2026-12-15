@@ -83,7 +83,7 @@ This inventory describes the implementation on `codex/add_bocker`, including add
 
 ## Builds
 
-- `build` builds an image from a local Dockerfile and build context, tagged with each `-t` (or untagged, printing its ID). Bocker pulls missing base images and supports named stages, `--target`, `COPY --from`, `ADD` (local tar archives unpacked, URLs downloaded), `ARG` with `--build-arg`, Docker's variable substitution, `--label`, basic `.dockerignore` patterns, and shell and JSON forms where applicable.
+- `build` builds an image from a local Dockerfile and build context, tagged with each `-t` (or untagged, printing its ID). Bocker pulls missing base images and supports named stages, `--target`, `COPY --from`, `ADD` (local tar archives unpacked, URLs downloaded), `COPY`/`ADD` `--chown`, `--chmod` and `--link`, `ONBUILD`, `RUN --mount` (bind, cache, tmpfs, secret with `--secret`, ssh with `--ssh`) and `RUN --network`, `ARG` with `--build-arg`, Docker's variable substitution (including `#`, `%` and `/`), `--label`, basic `.dockerignore` patterns, and shell and JSON forms where applicable.
 - Supported instructions are `FROM`, `RUN`, `COPY`, `WORKDIR`, `ENV`, `CMD`, `ENTRYPOINT`, `SHELL`, `USER`, `EXPOSE`, `STOPSIGNAL`, `HEALTHCHECK`, `VOLUME`, and `LABEL`. `EXPOSE` ranges are expanded to one port each. Build steps use isolated networking by default and can explicitly use the host network.
 - Build output records Dockerfile steps in OCI history and associates the filesystem size with the single stored snapshot.
 
