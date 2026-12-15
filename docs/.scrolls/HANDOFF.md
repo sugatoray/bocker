@@ -73,6 +73,8 @@ The user wants Bocker to work like Docker Desktop: one `npm install` on Linux, m
 
 ## Open work
 
+- **E2 deviation review (waiting for the user's go-ahead).** Four of the five "Engine API objects" deviations can be removed: real `SizeRw`, the `Entrypoint`/`Cmd` split, the missing filters, and `RepoDigests`. The missing `bridge` network stays. Details and order: "Removing the E2 deviations" in `docs/design/engine-api.md`; PLAN has the item. I suggested starting with `SizeRw` and the split.
+
 - **Engine API E3 (next when asked).** Changes without streams: container create, start, stop, restart, kill, pause, unpause, wait, rename, update and delete, prunes, image tag and delete, network and volume create, delete, connect and disconnect, starting with failing tests that run `docker run -d`, `stop`, `rm` and friends against the disposable runtime fixture from `lifecycle.rs`. Then E4 to E6 (`docs/design/engine-api.md`).
 
 - **Next: phase 4, macOS.**
