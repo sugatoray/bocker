@@ -17,8 +17,14 @@
 //! `start` also registers `buildkitd` with the user's `docker buildx` as
 //! the remote builder `bocker` (`default-load=true`, so images load into
 //! the Engine API's store), and makes it the builder of a Docker context
-//! named `bocker` when one exists. It never becomes the builder of other
-//! contexts, so the user's own `docker build` stays theirs.
+//! named `bocker` when one exists (`docker build` there uses the builder of
+//! the same name). It never becomes the builder of other contexts, so the
+//! user's own `docker build` stays theirs.
+//!
+//! `bocker system service` on its default socket creates that Docker
+//! context (`link_context`), so after `docker context use bocker` plain
+//! `docker` commands, `docker build` included, reach Bocker. It never
+//! switches the user's current context.
 
 use crate::store::Store;
 use anyhow::{Context, Result, bail, ensure};
@@ -412,7 +418,11 @@ fn start() -> Result<()> {
 
 /// The buildx remote builder's name, shared with the Docker context E6
 /// creates.
-const BUILDER: &str = "bocker";
+/// The name of both the buildx remote builder and the Docker context.
+/// `docker build` in a context uses the builder named after that context, so
+/// they must match; buildx refuses to create a builder named like an
+/// existing context, so the builder has to come first.
+const NAME: &str = "bocker";
 
 fn docker(args: &[&str]) -> Option<std::process::Output> {
     Command::new("docker")
@@ -422,61 +432,153 @@ fn docker(args: &[&str]) -> Option<std::process::Output> {
         .ok()
 }
 
-/// Register `socket` as the buildx builder `bocker`, replacing a `bocker`
-/// builder that points elsewhere.
+fn succeeds(args: &[&str]) -> bool {
+    docker(args).is_some_and(|output| output.status.success())
+}
+
+fn stderr_of(output: &std::process::Output) -> String {
+    String::from_utf8_lossy(&output.stderr).trim().to_string()
+}
+
+/// The `bocker` builder's endpoint, if it is Bocker's remote builder rather
+/// than buildx's own builder for the `bocker` context.
+fn builder_endpoint() -> Option<String> {
+    let output = docker(&["buildx", "inspect", NAME]).filter(|output| output.status.success())?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    let field = |name: &str| {
+        text.lines()
+            .find_map(|line| line.strip_prefix(name))
+            .map(|value| value.trim().to_string())
+    };
+    (field("Driver:").as_deref() == Some("remote"))
+        .then(|| field("Endpoint:"))
+        .flatten()
+}
+
+/// The `bocker` context's Engine API endpoint, if the context exists.
+fn context_host() -> Option<String> {
+    let output = docker(&[
+        "context",
+        "inspect",
+        NAME,
+        "--format",
+        "{{.Endpoints.docker.Host}}",
+    ])
+    .filter(|output| output.status.success())?;
+    Some(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+/// Create the Docker context `bocker` for the Engine API on `socket`, or
+/// point it back there. Reports on standard error; a missing or failing
+/// `docker` changes nothing for the service.
+pub fn link_context(socket: &Path) {
+    let host = format!("unix://{}", socket.display());
+    if docker(&["--version"]).is_none() {
+        return;
+    }
+    let target = format!("host={host}");
+    let changed = match context_host() {
+        None => docker(&[
+            "context",
+            "create",
+            NAME,
+            "--description",
+            "Bocker",
+            "--docker",
+            &target,
+        ]),
+        Some(current) if current != host => {
+            docker(&["context", "update", NAME, "--docker", &target])
+        }
+        Some(_) => None,
+    };
+    if let Some(output) = changed.filter(|output| !output.status.success()) {
+        eprintln!(
+            "bocker: note: could not set up the Docker context {NAME}: {}",
+            stderr_of(&output)
+        );
+        return;
+    }
+    eprintln!(
+        "bocker: the Docker context {NAME} points to {host}; select it with: docker context use {NAME}"
+    );
+    if builder_endpoint().is_some() {
+        eprintln!("bocker: In the Docker context {NAME}, docker build uses Bocker's BuildKit.");
+    }
+}
+
+/// Register `socket` as the buildx builder `bocker`, replacing one that
+/// points elsewhere. An existing `bocker` context is set aside while the
+/// builder is created, then put back as it was, current or not.
 fn register(socket: &Path) -> Result<()> {
     let endpoint = format!("unix://{}", socket.display());
     let create = [
         "buildx",
         "create",
         "--name",
-        BUILDER,
+        NAME,
         "--driver",
         "remote",
         "--driver-opt",
         "default-load=true",
         &endpoint,
     ];
-    if !docker(&["buildx", "version"]).is_some_and(|output| output.status.success()) {
+    if !succeeds(&["buildx", "version"]) {
         println!(
             "note: docker buildx was not found, so no builder was registered. To register it: docker {}",
             create.join(" ")
         );
         return Ok(());
     }
-    let existing = docker(&["buildx", "inspect", BUILDER])
-        .filter(|output| output.status.success())
-        .map(|output| String::from_utf8_lossy(&output.stdout).into_owned());
-    let current = existing.as_deref().is_some_and(|text| {
-        let field = |name: &str| {
-            text.lines()
-                .find_map(|line| line.strip_prefix(name))
-                .map(str::trim)
-        };
-        field("Driver:") == Some("remote") && field("Endpoint:") == Some(endpoint.as_str())
-    });
-    if current {
-        println!("The docker buildx builder {BUILDER} uses {endpoint}");
-    } else {
-        if existing.is_some() {
-            docker(&["buildx", "rm", BUILDER]);
+    let context = context_host();
+    match builder_endpoint() {
+        Some(current) if current == endpoint => {
+            println!("The docker buildx builder {NAME} uses {endpoint}");
         }
-        let output = docker(&create).context("run docker buildx create")?;
-        ensure!(
-            output.status.success(),
-            "BuildKit is running, but registering the docker buildx builder {BUILDER} failed:\n{}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
-        println!("Registered the docker buildx builder {BUILDER} at {endpoint}");
-    }
-    if docker(&["context", "inspect", BUILDER]).is_some_and(|output| output.status.success()) {
-        let used = docker(&["--context", BUILDER, "buildx", "use", BUILDER])
-            .is_some_and(|output| output.status.success());
-        if used {
-            println!("In the Docker context {BUILDER}, docker build uses it.");
+        existing => {
+            if existing.is_some() {
+                docker(&["buildx", "rm", NAME]);
+            }
+            let current = context.as_ref().and_then(|_| {
+                docker(&["context", "show"])
+                    .map(|output| String::from_utf8_lossy(&output.stdout).trim() == NAME)
+            });
+            if context.is_some() {
+                docker(&["context", "rm", "-f", NAME]);
+            }
+            let output = docker(&create).context("run docker buildx create");
+            if let Some(host) = &context {
+                let target = format!("host={host}");
+                let restored = succeeds(&[
+                    "context",
+                    "create",
+                    NAME,
+                    "--description",
+                    "Bocker",
+                    "--docker",
+                    &target,
+                ]);
+                ensure!(
+                    restored,
+                    "could not put back the Docker context {NAME} ({host}); recreate it with: docker context create {NAME} --docker {target}"
+                );
+                if current == Some(true) {
+                    docker(&["context", "use", NAME]);
+                }
+            }
+            let output = output?;
+            ensure!(
+                output.status.success(),
+                "BuildKit is running, but registering the docker buildx builder {NAME} failed:\n{}",
+                stderr_of(&output)
+            );
+            println!("Registered the docker buildx builder {NAME} at {endpoint}");
         }
     }
-    println!("Build with: docker build --builder {BUILDER} ... (or set BUILDX_BUILDER={BUILDER})");
+    if context.is_some() {
+        println!("In the Docker context {NAME}, docker build uses it.");
+    }
+    println!("Build with: docker build --builder {NAME} ... (or set BUILDX_BUILDER={NAME})");
     Ok(())
 }
 

@@ -76,6 +76,12 @@ pub fn serve(host: Option<&str>) -> Result<i32> {
         "bocker: serving the Docker Engine API on unix://{}",
         socket.display()
     );
+    // A custom --host is the user's own setup; the default socket gets the
+    // Docker context `bocker`.
+    if host.is_none() {
+        let socket = socket.clone();
+        thread::spawn(move || crate::buildkit::link_context(&socket));
+    }
     let root = store.root.clone();
     for connection in listener.incoming() {
         let Ok(connection) = connection else { continue };

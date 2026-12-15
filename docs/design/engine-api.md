@@ -1,6 +1,6 @@
 # Docker Engine API server
 
-Status: accepted. Slices E1 to E5 are done; E6 is next.
+Status: accepted. Slices E1 to E5 are done. E6 has started: on Linux, `bocker system service` creates the Docker context `bocker` for its default socket, without switching to it; the VM socket, on-demand start and TLS remain.
 
 ## Goal
 
@@ -76,7 +76,7 @@ Contexts, plugins and Swarm endpoints stay outside these slices. Plugins and Swa
   - The builder later closed its own gaps, and `/build` gets them too: `COPY`/`ADD` `--chown`, `--chmod` and `--link`, `ONBUILD` (the stream prints `# Executing N build triggers`), `RUN --mount` and `RUN --network`, and the `#`, `%` and `/` substitution forms. Secret and SSH mounts get nothing through `/build`, which has no BuildKit session to carry them.
   - Build cache: `/system/df` lists cache mounts in `BuildCache` (`exec.cachemount`, from `src/build_cache.rs`), and `POST /build/prune` removes the unused ones (filters `until` and `id`; `all` changes nothing; space limits get 400). `docker system df` and `docker system prune` use them; `docker builder prune` runs buildx and needs `DOCKER_BUILDKIT=0`.
   - The BuildKit check is in `docs/design/buildkit.md`: a buildx remote builder on rootless `buildkitd` already works with this API; serving `/grpc` and `/session` would not be enough on its own.
-  - Docker differences: the service has no BuildKit endpoint (`/session`, `/grpc`). `bocker buildkit start` runs rootless `buildkitd` and registers it as the buildx remote builder `bocker` with `default-load=true`, so `docker build --builder bocker` (or the `bocker` Docker context) builds with BuildKit and loads the image through `/images/load`; otherwise the Docker CLI needs `DOCKER_BUILDKIT=0`.
+  - Docker differences: the service has no BuildKit endpoint (`/session`, `/grpc`). `bocker buildkit start` runs rootless `buildkitd` and registers it as the buildx remote builder `bocker` with `default-load=true`, so `docker build` in the `bocker` Docker context (which the service creates on its default socket, without switching to it) or with `--builder bocker` builds with BuildKit and loads the image through `/images/load`; otherwise the Docker CLI needs `DOCKER_BUILDKIT=0`.
 
 ## Removing the E2 deviations
 

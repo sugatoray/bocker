@@ -622,37 +622,70 @@ fn help_lists_start_and_stop() {
 const DOCKER: &str = r#"
 import json, os, sys
 state_path = os.environ["STANDIN_RECORD"] + ".docker.json"
-state = json.load(open(state_path)) if os.path.exists(state_path) else {"builders": {}, "contexts": [], "uses": []}
+state = {"builders": {}, "contexts": {}, "current": "default", "descriptions": {}}
+if os.path.exists(state_path):
+    state.update(json.load(open(state_path)))
 args = sys.argv[1:]
 with open(os.environ["STANDIN_RECORD"] + ".docker.log", "a") as log:
     log.write(" ".join(args) + "\n")
-context = None
-if args[:1] == ["--context"]:
-    context, args = args[1], args[2:]
+builders, contexts = state["builders"], state["contexts"]
 def save():
     json.dump(state, open(state_path, "w"))
+def fail(message):
+    print(message, file=sys.stderr); sys.exit(1)
 if args == ["buildx", "version"]:
     print("github.com/docker/buildx v0.39.0 360040a"); sys.exit(0)
 if args[:2] == ["buildx", "inspect"]:
-    builder = state["builders"].get(args[2])
-    if builder is None:
-        print(f'ERROR: no builder "{args[2]}" found', file=sys.stderr); sys.exit(1)
-    print(f"Name:          {args[2]}\nDriver:        {builder['driver']}\n\nNodes:\nName:             {args[2]}0\nEndpoint:         {builder['endpoint']}")
+    name = args[2]
+    if name in builders:
+        driver, endpoint = builders[name]["driver"], builders[name]["endpoint"]
+    elif name in contexts:
+        # buildx's own builder for each Docker context
+        driver, endpoint = "docker", name
+    else:
+        fail(f'ERROR: no builder "{name}" found')
+    print(f"Name:          {name}\nDriver:        {driver}\n\nNodes:\nName:             {name}0\nEndpoint:         {endpoint}")
     sys.exit(0)
 if args[:2] == ["buildx", "create"]:
     if os.environ.get("STANDIN_DOCKER_FAIL"):
-        print("ERROR: buildx is broken", file=sys.stderr); sys.exit(1)
+        fail("ERROR: buildx is broken")
     name = args[args.index("--name") + 1]
-    if name in state["builders"]:
-        print(f'ERROR: existing instance for "{name}"', file=sys.stderr); sys.exit(1)
-    state["builders"][name] = {"driver": args[args.index("--driver") + 1], "endpoint": args[-1]}
+    if name in contexts:
+        fail(f'ERROR: instance name "{name}" already exists as context builder')
+    if name in builders:
+        fail(f'ERROR: existing instance for "{name}"')
+    builders[name] = {"driver": args[args.index("--driver") + 1], "endpoint": args[-1]}
     save(); print(name); sys.exit(0)
 if args[:2] == ["buildx", "rm"]:
-    state["builders"].pop(args[2], None); save(); sys.exit(0)
-if args[:2] == ["buildx", "use"]:
-    state["uses"].append([context, args[2]]); save(); sys.exit(0)
+    if args[2] not in builders:
+        fail(f'ERROR: no builder "{args[2]}" found')
+    del builders[args[2]]; save(); sys.exit(0)
 if args[:2] == ["context", "inspect"]:
-    sys.exit(0 if args[2] in state["contexts"] else 1)
+    if args[2] not in contexts:
+        fail(f'context "{args[2]}" does not exist')
+    if "--format" in args:
+        print(contexts[args[2]])
+    sys.exit(0)
+if args[:2] in (["context", "create"], ["context", "update"]):
+    name = args[2]
+    if (args[1] == "create") == (name in contexts):
+        fail(f"context {name}: wrong command")
+    contexts[name] = args[args.index("--docker") + 1].removeprefix("host=")
+    if args[1] == "create":
+        state["descriptions"][name] = args[args.index("--description") + 1]
+    save(); print(name); sys.exit(0)
+if args[:2] == ["context", "rm"]:
+    name = args[-1]
+    if state["current"] == name and "-f" not in args:
+        fail("cannot remove the current context")
+    contexts.pop(name, None)
+    if state["current"] == name:
+        state["current"] = "default"
+    save(); print(name); sys.exit(0)
+if args == ["context", "show"]:
+    print(state["current"]); sys.exit(0)
+if args[:2] == ["context", "use"]:
+    state["current"] = args[2]; save(); sys.exit(0)
 print("stand-in docker: unexpected " + " ".join(args), file=sys.stderr); sys.exit(2)
 "#;
 
@@ -667,7 +700,7 @@ impl Daemon {
         let path = self.scene.path("record.docker.json");
         match fs::read_to_string(path) {
             Ok(text) => serde_json::from_str(&text).unwrap(),
-            Err(_) => serde_json::json!({"builders": {}, "contexts": [], "uses": []}),
+            Err(_) => serde_json::json!({}),
         }
     }
 
@@ -698,7 +731,7 @@ fn start_registers_the_buildx_remote_builder() {
         "{stdout}"
     );
     assert!(
-        stdout.contains("Build with: docker build --builder bocker"),
+        stdout.contains("Build with: docker build --builder bocker ..."),
         "{stdout}"
     );
     let creates: Vec<String> = daemon
@@ -735,8 +768,7 @@ fn start_registers_the_buildx_remote_builder() {
 fn start_replaces_a_bocker_builder_with_another_endpoint() {
     let daemon = Daemon::with_docker();
     daemon.set_docker_state(serde_json::json!({
-        "builders": {"bocker": {"driver": "remote", "endpoint": "unix:///old/buildkitd.sock"}},
-        "contexts": [], "uses": []
+        "builders": {"bocker": {"driver": "remote", "endpoint": "unix:///old/buildkitd.sock"}}
     }));
     let output = daemon.bocker(&["buildkit", "start"], &[]);
     assert!(output.status.success(), "{}", text(&output.stderr));
@@ -753,21 +785,60 @@ fn start_replaces_a_bocker_builder_with_another_endpoint() {
 }
 
 #[test]
-fn start_makes_it_the_builder_of_a_bocker_docker_context() {
+fn start_registers_the_builder_ahead_of_an_existing_bocker_context() {
+    // docker build in a context uses the builder named after it, and buildx
+    // refuses to create one while that context exists: so the context is
+    // set aside, the builder created, and the context put back as it was.
     let daemon = Daemon::with_docker();
     daemon.set_docker_state(serde_json::json!({
-        "builders": {}, "contexts": ["bocker"], "uses": []
+        "contexts": {"bocker": "unix:///run/docker.sock"},
+        "descriptions": {"bocker": "Bocker"},
+        "current": "bocker"
     }));
     let output = daemon.bocker(&["buildkit", "start"], &[]);
     let stdout = text(&output.stdout);
     assert!(output.status.success(), "{}{stdout}", text(&output.stderr));
+    let state = daemon.docker_state();
+    assert_eq!(state["builders"]["bocker"]["driver"], "remote", "{state}");
     assert_eq!(
-        daemon.docker_state()["uses"],
-        serde_json::json!([["bocker", "bocker"]])
+        state["contexts"]["bocker"], "unix:///run/docker.sock",
+        "{state}"
     );
+    assert_eq!(state["current"], "bocker", "{state}");
+    let log = daemon.docker_log();
+    let at = |prefix: &str| {
+        log.iter()
+            .position(|line| line.starts_with(prefix))
+            .unwrap_or_else(|| panic!("no {prefix:?} in {log:?}"))
+    };
+    assert!(at("context rm -f bocker") < at("buildx create --name bocker"));
+    assert!(at("buildx create --name bocker") < at("context create bocker"));
+    assert!(at("context create bocker") < at("context use bocker"));
     assert!(
         stdout.contains("In the Docker context bocker, docker build uses it."),
         "{stdout}"
+    );
+}
+
+#[test]
+fn start_leaves_the_current_context_alone() {
+    let daemon = Daemon::with_docker();
+    daemon.set_docker_state(serde_json::json!({
+        "contexts": {"bocker": "unix:///run/docker.sock"}
+    }));
+    let output = daemon.bocker(&["buildkit", "start"], &[]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let state = daemon.docker_state();
+    assert_eq!(state["current"], "default", "{state}");
+    assert_eq!(
+        state["contexts"]["bocker"], "unix:///run/docker.sock",
+        "{state}"
+    );
+    assert!(
+        !daemon
+            .docker_log()
+            .iter()
+            .any(|line| line.starts_with("context use"))
     );
 }
 
@@ -902,6 +973,18 @@ fn real_stack() -> Option<RealStack> {
         assert!(std::time::Instant::now() < deadline, "no Engine API socket");
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
+    // The service creates the Docker context bocker just after it listens.
+    while !stack
+        .docker(&["context", "inspect", "bocker"])
+        .status
+        .success()
+    {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "no Docker context bocker"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
     Some(stack)
 }
 
@@ -945,18 +1028,23 @@ fn real_docker_buildx_builds_into_bocker() {
         "{inspect_out}"
     );
 
-    // The Docker context E6 will create; start makes bocker its builder.
-    let host = format!(
-        "host=unix://{}",
-        stack.path("run/bocker/docker.sock").display()
-    );
-    let context = stack.docker(&["context", "create", "bocker", "--docker", &host]);
-    assert!(context.status.success(), "{}", text(&context.stderr));
-    let again = text(&stack.bocker(&["buildkit", "start"]).stdout);
+    // The service created the Docker context bocker, start put the builder
+    // bocker ahead of it, and the current context didn't change.
     assert!(
-        again.contains("In the Docker context bocker, docker build uses it."),
-        "{again}"
+        started_out.contains("In the Docker context bocker, docker build uses it."),
+        "{started_out}"
     );
+    let contexts = text(&stack.docker(&["context", "ls"]).stdout);
+    let socket = format!("unix://{}", stack.path("run/bocker/docker.sock").display());
+    assert!(
+        contexts
+            .lines()
+            .any(|line| line.starts_with("bocker ") && line.contains(&socket)),
+        "{contexts}"
+    );
+    assert!(!contexts.contains("bocker *"), "not switched: {contexts}");
+    let current = text(&stack.docker(&["context", "show"]).stdout);
+    assert_eq!(current.trim(), "default");
 
     let ctx = stack.path("ctx");
     fs::write(ctx.join("hello.txt"), "hello from buildkit\n").unwrap();
@@ -979,10 +1067,169 @@ fn real_docker_buildx_builds_into_bocker() {
 
     let inspected = stack.bocker(&["image", "inspect", "viabk:1"]);
     assert!(inspected.status.success(), "{}", text(&inspected.stderr));
+    // What a user does: switch once, then plain docker build.
+    let switched = stack.docker(&["context", "use", "bocker"]);
+    assert!(switched.status.success(), "{}", text(&switched.stderr));
+    let plain = stack.docker(&["build", "-t", "viabk:2", ctx.to_str().unwrap()]);
+    let plain_err = text(&plain.stderr);
+    assert!(plain.status.success(), "{plain_err}");
+    assert!(plain_err.contains("importing to docker"), "{plain_err}");
+    assert!(
+        stack
+            .bocker(&["image", "inspect", "viabk:2"])
+            .status
+            .success()
+    );
+
     // Bocker's inspect prints the stored image: its OCI config under "config".
     let json: serde_json::Value = serde_json::from_slice(&inspected.stdout).unwrap();
     assert_eq!(
         json["config"]["config"]["Labels"]["via"], "buildkit",
         "{json}"
     );
+}
+
+// `bocker system service` on its default socket creates the Docker context
+// `bocker` (or points it back at the socket), without switching to it, and
+// gives it the buildx builder `bocker` when that exists.
+
+struct Service {
+    child: std::process::Child,
+    log: PathBuf,
+}
+
+impl Service {
+    fn start(daemon: &Daemon, host: Option<&str>) -> Self {
+        let log = daemon.scene.path("service.log");
+        let mut command = Command::new(&daemon.bocker);
+        command.args(["system", "service"]);
+        if let Some(host) = host {
+            command.args(["--host", host]);
+        }
+        let child = command
+            .env_clear()
+            .env("HOME", daemon.scene.path("home"))
+            .env("BOCKER_HOME", daemon.scene.path("store"))
+            .env("PATH", daemon.scene.path("bin"))
+            .env("XDG_RUNTIME_DIR", daemon.scene.path("run"))
+            .env("STANDIN_RECORD", daemon.scene.path("record"))
+            .stdin(std::process::Stdio::null())
+            .stderr(fs::File::create(&log).unwrap())
+            .spawn()
+            .unwrap();
+        Service { child, log }
+    }
+
+    /// The service's output once it has said `want`, within ten seconds.
+    fn wait_for(&self, want: &str) -> String {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            let log = fs::read_to_string(&self.log).unwrap_or_default();
+            if log.contains(want) {
+                return log;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "no {want:?} in: {log}"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+}
+
+impl Drop for Service {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn engine_socket(daemon: &Daemon) -> String {
+    format!(
+        "unix://{}",
+        daemon.scene.path("run/bocker/docker.sock").display()
+    )
+}
+
+#[test]
+fn service_creates_the_bocker_docker_context_without_switching() {
+    let daemon = Daemon::with_docker();
+    let service = Service::start(&daemon, None);
+    let log = service.wait_for("docker context use bocker");
+    let socket = engine_socket(&daemon);
+    assert!(
+        log.contains(&format!(
+            "bocker: the Docker context bocker points to {socket}"
+        )),
+        "{log}"
+    );
+    let state = daemon.docker_state();
+    assert_eq!(state["contexts"]["bocker"], socket.as_str());
+    assert_eq!(state["descriptions"]["bocker"], "Bocker");
+    assert_eq!(state["current"], "default", "{state}");
+    assert!(
+        !daemon
+            .docker_log()
+            .iter()
+            .any(|line| line.starts_with("context use"))
+    );
+}
+
+#[test]
+fn service_points_an_existing_bocker_context_back_at_its_socket() {
+    let daemon = Daemon::with_docker();
+    daemon.set_docker_state(serde_json::json!({
+        "contexts": {"bocker": "unix:///old/docker.sock"}
+    }));
+    let service = Service::start(&daemon, None);
+    service.wait_for("docker context use bocker");
+    assert_eq!(
+        daemon.docker_state()["contexts"]["bocker"],
+        engine_socket(&daemon).as_str()
+    );
+    assert!(
+        daemon
+            .docker_log()
+            .iter()
+            .any(|line| line.starts_with("context update bocker"))
+    );
+}
+
+#[test]
+fn service_gives_the_context_the_registered_buildkit_builder() {
+    let daemon = Daemon::with_docker();
+    daemon.set_docker_state(serde_json::json!({
+        "builders": {"bocker": {"driver": "remote", "endpoint": "unix:///run/buildkitd.sock"}}
+    }));
+    let service = Service::start(&daemon, None);
+    let log = service.wait_for("docker build uses Bocker's BuildKit.");
+    // Created after the builder, which buildx allows; the builder of the
+    // same name then serves docker build in that context.
+    assert_eq!(
+        daemon.docker_state()["contexts"]["bocker"],
+        engine_socket(&daemon).as_str()
+    );
+    assert!(
+        log.contains("In the Docker context bocker, docker build uses Bocker's BuildKit."),
+        "{log}"
+    );
+}
+
+#[test]
+fn service_on_an_explicit_host_leaves_docker_contexts_alone() {
+    let daemon = Daemon::with_docker();
+    let socket = daemon.scene.path("elsewhere.sock");
+    let service = Service::start(&daemon, Some(&format!("unix://{}", socket.display())));
+    service.wait_for("serving the Docker Engine API");
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(daemon.docker_log().is_empty(), "{:?}", daemon.docker_log());
+}
+
+#[test]
+fn service_without_docker_still_serves() {
+    let daemon = Daemon::new();
+    let service = Service::start(&daemon, None);
+    service.wait_for("serving the Docker Engine API");
+    let socket = daemon.scene.path("run/bocker/docker.sock");
+    assert!(std::os::unix::net::UnixStream::connect(&socket).is_ok());
 }
