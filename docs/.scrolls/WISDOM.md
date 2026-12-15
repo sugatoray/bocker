@@ -56,6 +56,9 @@ Specific bugs that have bitten this project before — avoid repeating them.
 
 - To stream a long operation yet still answer a failure with an HTTP status, run it on a thread that sends progress over a channel, and wait for the first message before replying: an error first becomes the status, progress first starts the stream (`src/engine_api/pull.rs`).
 - The Docker CLI sends `X-Registry-Auth` as base64url JSON, and `e30=` (`{}`) when it has no login. Treat an empty username as no credentials, so saved logins still apply.
+- The runtime reports a container "stopped" before its monitor writes the exit code. Anything that must come after the exit (Docker's `stop` event after `die`) has to wait for the exit code, not the runtime state; bound the wait, and skip it in cleanup paths where the same thread writes the exit code later.
+- `dockerd` replays its event history whenever `since` **or** `until` is given; `until` alone is not "from now". Tests that watch events need a `since`, or they see the setup's events too.
+- Record events where the change is made, in the store, not by watching from the service: the CLI, monitors and the network holder change the store too, and a watcher misses changes undone between polls. One `O_APPEND` write per line keeps concurrent writers' lines whole. Rotation can't take the store lock (callers may hold it, and `flock` blocks the same process), so it uses its own lock file.
 
 ## Ditches — bad patterns or decisions to avoid
 Bad patterns or decisions to never take, and why they were rejected.

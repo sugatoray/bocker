@@ -1,10 +1,10 @@
 # Engine API events and saved exec sessions
 
-Status: proposed. Follows slice E4 of [`engine-api.md`](engine-api.md); each part starts with failing tests in `tests/packages/bocker/engine_api.rs`, and finishing it removes its part of the "Engine API streams" row in `meta/DOCKER_DEVIATION.md`.
+Status: slice 1 done, with `bocker events`; slices 2 and 3 proposed. Follows slice E4 of [`engine-api.md`](engine-api.md); each part starts with failing tests in `tests/packages/bocker/engine_api.rs`, and finishing it removes its part of the "Engine API streams" row in `meta/DOCKER_DEVIATION.md`.
 
 ## Why
 
-`GET /events` compares snapshots of the store every 100 ms (`src/engine_api/events.rs`). That leaves three differences from Docker:
+Before slice 1, `GET /events` compared snapshots of the store every 100 ms. That left three differences from Docker:
 
 - **No history.** `since` adds nothing; `docker events --since 10m` shows only new events.
 - **Missed changes.** A container created and removed within one poll, or a tag added and removed, never appears.
@@ -39,6 +39,17 @@ Docker's daemon sees every change because every change goes through it. Bocker h
 
 **Cost.** An append per change, a few hundred bytes. No locks beyond the ones callers already hold.
 
+## What slice 1 built
+
+- `src/events.rs` holds the log: `Store::record_event`, `append`, rotation, `read` (shared by `GET /events` and the CLI) and Docker's filters. `Store::container_event` adds a container's labels, image and name.
+- **Docker's replay rule.** `dockerd` replays its buffer whenever `since` or `until` is given, so `until` alone also replays history. Without either, only new events follow.
+- **Reading is a linear scan**, not a binary search: two files of at most about 1 MiB each read in milliseconds. Events are written in nearly but not exactly time order, so the scan also tolerates a few out of order.
+- **Image `tag`, `untag` and `delete`** come from comparing the old and new index in `save_index`, so every path that changes tags records them, whatever it is. Docker's order on import is `tag`, then `import`.
+- **`stop` after `die`.** The runtime reports "stopped" before the monitor writes the exit code. To keep Docker's order (kill, die, stop), a user's stop or restart waits up to 2 s for the exit to be recorded before it records `stop`; `docker stop` also returns only after the exit is handled. Cleanup after a failed start doesn't wait. `kill` returns at once, as in Docker, so its `die` can come after later events.
+- **No snapshot fallback.** No Bocker release has shipped, so no older binary writes to a store without logging; the snapshot comparison was removed rather than kept for a release.
+- **`bocker events`** (and `bocker system events`) reads the same log: `--since`/`--until` take a Unix timestamp, an RFC 3339 time, a date, or a duration before now; `--filter key=value`; `--format json` or a Go template with Docker's field names (`.Type`, `.Action`, `.Actor.ID`, `.Actor.Attributes`, `.TimeNano` …). Times print in UTC; Docker prints local time.
+- Tests: `events_keep_a_history`, `events_record_container_controls` and `bocker_events_reads_the_same_history` in `engine_api.rs` (all failed first), and unit tests for concurrent writers, rotation, windows and following.
+
 ## Saved exec sessions
 
 - `POST /containers/{id}/exec` writes `<bundle>/execs/<id>.json` (the command, user, environment, working directory, terminal and attach flags) instead of keeping it in memory. `GET /exec/{id}/json` reads it; container documents list the files as `ExecIDs`. Removing the container removes them, as Docker does.
@@ -54,5 +65,5 @@ Docker's daemon sees every change because every change goes through it. Bocker h
 
 ## Open questions
 
-- Should the CLI gain `bocker events`, reading the same log? It would be nearly free once the log exists.
+- ~~Should the CLI gain `bocker events`?~~ Yes; built with slice 1.
 - Docker reports `health_status` events; the monitor runs health checks and could record them too.

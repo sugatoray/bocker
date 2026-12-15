@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `bocker events` (also `bocker system events`) shows what happened to containers and images, as `docker events` does, with `--since`, `--until`, `--filter` and `--format`. Every change is now written to an event log in the store, so `docker events --since` through the Engine API shows history too, and a change made and undone quickly is no longer missed. Containers also report `kill`, `stop`, `restart`, `rename` and `update`, and images `import`, `load` and `pull`.
+
 - The Engine API's pulls now report progress per layer as Docker does and use the login the Docker client sends, so `docker pull` shows its usual progress and works with `docker login`. `docker import` works through the service, and detach keys (Ctrl+P, Ctrl+Q) now work on any attached input, not only a terminal.
 
 - `bocker system service` now streams over the Engine API: container logs (with `follow` and `tail`), attach (before or after start, with input), `wait` with `next-exit` and `removed`, `AutoRemove`, terminal resize, `exec` (with pipes or a terminal), pulls through `images/create`, and `/events` for containers and images. `docker run` in the foreground, `run -i --rm`, `start -a`, `logs -f`, `exec`, `pull` (and `run` pulling a missing image) and `events` work against it. Events have no history; `meta/DOCKER_DEVIATION.md` lists the differences.
