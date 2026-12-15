@@ -483,6 +483,7 @@ impl Service {
                     file: dockerfile,
                     network: "none".into(),
                     context,
+                    ..Default::default()
                 },
             )?;
             println!("Built {image}");

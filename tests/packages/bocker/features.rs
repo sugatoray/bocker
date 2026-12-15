@@ -62,6 +62,155 @@ fn builds_a_scratch_image_from_the_context() {
     );
 }
 
+/// The image's runtime settings (the OCI config's `config`), from
+/// `bocker image inspect`.
+fn image_config(home: &std::path::Path, reference: &str) -> Value {
+    let inspected: Value =
+        serde_json::from_str(&output(cli(home, &["image", "inspect", reference]))).unwrap();
+    let inspected = if inspected.is_array() {
+        inspected[0].clone()
+    } else {
+        inspected
+    };
+    inspected["config"]["config"].clone()
+}
+
+#[test]
+fn build_args_and_variables_follow_docker() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    let context = root.path().join("context");
+    fs::create_dir(&context).unwrap();
+    fs::write(context.join("program"), "fixture").unwrap();
+    fs::write(
+        context.join("Dockerfile"),
+        "FROM scratch\nENV BASEVAR=from-base\n",
+    )
+    .unwrap();
+    output(cli(
+        &home,
+        &["build", "-t", "base:1", context.to_str().unwrap()],
+    ));
+
+    fs::write(
+        context.join("Dockerfile"),
+        r#"# Global arguments only reach FROM, or a stage that declares them again.
+ARG BASE=base:missing
+ARG GLOBAL=global
+FROM ${BASE} AS first
+ARG ONLY_FIRST=1
+FROM $BASE
+ARG BASE
+ARG DIR=/srv
+ARG NAME
+ARG SPACED="two words"
+ARG EMPTY=
+ENV HOME_DIR=$DIR/home GREETING="hello ${NAME:-nobody}"
+WORKDIR ${DIR}
+COPY ${SOURCE:-program} ./bin/
+LABEL name=$NAME spaced=$SPACED kept='$NAME' escaped=\$NAME alt=${NAME:+set} \
+      unset_alt=${MISSING:+set} empty=${EMPTY-unset} empty_colon=${EMPTY:-unset} \
+      base=$BASE global=${GLOBAL:-hidden} only_first=${ONLY_FIRST:-hidden} \
+      from_base=$BASEVAR quoted="${SPACED} here"
+ARG UID
+USER ${UID:-0}
+EXPOSE ${PORT:-8080}
+VOLUME ["${DIR}/data"]
+STOPSIGNAL ${SIGNAL:-SIGTERM}
+ENV DIR=/override
+LABEL env_wins=$DIR
+CMD ["echo", "$NAME"]
+"#,
+    )
+    .unwrap();
+    output(cli(
+        &home,
+        &[
+            "build",
+            "-t",
+            "args:1",
+            "--build-arg",
+            "BASE=base:1",
+            "--build-arg",
+            "NAME=app",
+            "--build-arg",
+            "UID=4321",
+            context.to_str().unwrap(),
+        ],
+    ));
+    let config = image_config(&home, "args:1");
+    let env: Vec<&str> = config["Env"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    for expected in [
+        "BASEVAR=from-base",
+        "HOME_DIR=/srv/home",
+        "GREETING=hello app",
+        "DIR=/override",
+    ] {
+        assert!(env.contains(&expected), "{expected}: {env:?}");
+    }
+    // Build arguments are not kept in the image.
+    assert!(!env.iter().any(|e| e.starts_with("NAME=")), "{env:?}");
+    assert_eq!(config["WorkingDir"], "/srv");
+    assert_eq!(config["User"], "4321");
+    assert_eq!(config["ExposedPorts"], json!({"8080/tcp": {}}));
+    assert_eq!(config["Volumes"], json!({"/srv/data": {}}));
+    assert_eq!(config["StopSignal"], "SIGTERM");
+    // Exec-form CMD is not substituted.
+    assert_eq!(config["Cmd"], json!(["echo", "$NAME"]));
+    let labels = &config["Labels"];
+    for (key, value) in [
+        ("name", "app"),
+        ("spaced", "two words"),
+        ("kept", "$NAME"),
+        ("escaped", "$NAME"),
+        ("alt", "set"),
+        ("unset_alt", ""),
+        ("empty", ""),
+        ("empty_colon", "unset"),
+        ("base", "base:1"),
+        ("global", "hidden"),
+        ("only_first", "hidden"),
+        ("from_base", "from-base"),
+        ("quoted", "two words here"),
+        ("env_wins", "/override"),
+    ] {
+        assert_eq!(labels[key], value, "{key}: {labels}");
+    }
+    // Check the copied file as root (the image runs as a numeric user).
+    fs::write(context.join("Dockerfile"), "FROM args:1\nUSER 0\n").unwrap();
+    output(cli(
+        &home,
+        &["build", "-t", "check:1", context.to_str().unwrap()],
+    ));
+    output(cli(&home, &["create", "--name", "check", "check:1"]));
+    assert_eq!(
+        fs::read_to_string(home.join("containers/check/rootfs/srv/bin/program")).unwrap(),
+        "fixture"
+    );
+
+    // ${VAR:?message} fails the build when VAR is unset or empty.
+    fs::write(
+        context.join("Dockerfile"),
+        "FROM scratch\nARG NEEDED\nLABEL x=${NEEDED:?set NEEDED}\n",
+    )
+    .unwrap();
+    let failed = cli(
+        &home,
+        &["build", "-t", "fails:1", context.to_str().unwrap()],
+    );
+    assert!(!failed.status.success());
+    assert!(
+        String::from_utf8_lossy(&failed.stderr).contains("NEEDED: set NEEDED"),
+        "{}",
+        String::from_utf8_lossy(&failed.stderr)
+    );
+}
+
 #[test]
 fn compose_config_preserves_service_options_and_rejects_cycles() {
     let root = tempfile::tempdir().unwrap();

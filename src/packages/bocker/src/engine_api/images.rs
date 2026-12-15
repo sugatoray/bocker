@@ -95,6 +95,20 @@ fn has_entries(query: &Query, name: &str) -> Result<bool> {
     }
 }
 
+/// `buildargs`, a JSON object, as `KEY=VALUE` build arguments. A null
+/// value is an argument the client left unset.
+fn build_args(query: &Query) -> Result<Vec<String>> {
+    let Some(text) = query.get("buildargs").filter(|text| !text.is_empty()) else {
+        return Ok(Vec::new());
+    };
+    let map: std::collections::BTreeMap<String, Option<String>> =
+        serde_json::from_str(text).map_err(|e| bad(format!("invalid buildargs: {e}")))?;
+    Ok(map
+        .into_iter()
+        .filter_map(|(name, value)| Some(format!("{name}={}", value?)))
+        .collect())
+}
+
 /// `POST /build`: builds from a tar context in the body with Bocker's
 /// builder, streaming Docker's classic builder output.
 fn build(root: &Path, query: &Query, request: &Request) -> Result<Outcome> {
@@ -102,11 +116,10 @@ fn build(root: &Path, query: &Query, request: &Request) -> Result<Outcome> {
     let Some(tag) = tags.first().cloned() else {
         return Err(bad("Bocker needs a tag to build an image: use -t"));
     };
-    for name in ["buildargs", "labels"] {
-        if has_entries(query, name)? {
-            return Err(bad(format!("Bocker's builder does not support {name} yet")));
-        }
+    if has_entries(query, "labels")? {
+        return Err(bad("Bocker's builder does not support labels yet"));
     }
+    let build_args = build_args(query)?;
     if query.get("target").is_some_and(|t| !t.is_empty()) {
         return Err(bad("Bocker's builder does not support --target yet"));
     }
@@ -137,6 +150,7 @@ fn build(root: &Path, query: &Query, request: &Request) -> Result<Outcome> {
         file: file.map(|file| context.join(file)),
         network,
         context,
+        build_args,
     };
     Ok(Outcome::Stream {
         content_type: "application/json",

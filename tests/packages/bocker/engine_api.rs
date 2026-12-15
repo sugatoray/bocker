@@ -3313,6 +3313,84 @@ fn refuses_streamed_bodies_without_resetting() {
     }
 }
 
+/// A build context holding only `dockerfile`.
+fn dockerfile_context(dockerfile: &str) -> Vec<u8> {
+    let mut archive = tar::Builder::new(Vec::new());
+    let mut header = tar::Header::new_gnu();
+    header.set_size(dockerfile.len() as u64);
+    header.set_mode(0o644);
+    header.set_cksum();
+    archive
+        .append_data(&mut header, "Dockerfile", dockerfile.as_bytes())
+        .unwrap();
+    archive.into_inner().unwrap()
+}
+
+/// `RUN` sees declared build arguments and the predefined proxy ones, as
+/// in Docker, but not undeclared ones, and none of them stay in the image.
+#[test]
+fn builds_with_build_arguments() {
+    let service = Service::start();
+    let out = service.temp.path().join("run-output");
+    let context = dockerfile_context(
+        "FROM scratch\nARG OUT\nARG WHO=default\nENV FIXED=env\n\
+         RUN echo \"$WHO $FIXED $HTTP_PROXY ${IGNORED:--}\" > \"$OUT\"\n",
+    );
+    let args = serde_json::json!({
+        "OUT": out.to_str().unwrap(),
+        "WHO": "api",
+        "HTTP_PROXY": "http://proxy",
+        "IGNORED": "x",
+    });
+    let built = service.send_bytes(
+        "POST",
+        &format!("/build?t=args:1&buildargs={}", encode(&args.to_string())),
+        &context,
+    );
+    assert_eq!(built.status, 200, "{}", text(&built.body));
+    let lines = json_lines(&built.body);
+    assert!(
+        lines.iter().all(|l| l["errorDetail"].is_null()),
+        "{lines:?}"
+    );
+    assert_eq!(
+        fs::read_to_string(&out).unwrap(),
+        "api env http://proxy -\n"
+    );
+    let env = service.get("/images/args:1/json")["Config"]["Env"].clone();
+    assert!(
+        !env.to_string().contains("api") && !env.to_string().contains("proxy"),
+        "{env}"
+    );
+
+    let Some(_) = service.docker() else {
+        eprintln!("skipping the docker CLI: not installed");
+        return;
+    };
+    let directory = service.temp.path().join("args-context");
+    tar::Archive::new(context.as_slice())
+        .unpack(&directory)
+        .unwrap();
+    let output = service
+        .docker()
+        .unwrap()
+        .env("DOCKER_BUILDKIT", "0")
+        .args([
+            "build",
+            "-t",
+            "cli-args:1",
+            "--build-arg",
+            "WHO=cli",
+            "--build-arg",
+        ])
+        .arg(format!("OUT={}", out.display()))
+        .arg(&directory)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert_eq!(fs::read_to_string(&out).unwrap(), "cli env  -\n");
+}
+
 #[test]
 fn builds_images_from_a_context() {
     let service = Service::start();
@@ -3387,12 +3465,6 @@ fn builds_images_from_a_context() {
     assert!(message.contains("BOGUS"), "{message}");
     let untagged = service.send_bytes("POST", "/build", &context);
     assert_eq!(untagged.status, 400, "{}", text(&untagged.body));
-    let args = service.send_bytes(
-        "POST",
-        &format!("/build?t=x:1&buildargs={}", encode(r#"{"A":"1"}"#)),
-        &context,
-    );
-    assert_eq!(args.status, 400, "{}", text(&args.body));
 
     let Some(_) = service.docker() else {
         eprintln!("skipping the docker CLI: not installed");

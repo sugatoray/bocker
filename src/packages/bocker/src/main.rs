@@ -26,6 +26,7 @@ mod registry;
 mod registry_auth;
 mod registry_search;
 mod store;
+mod substitution;
 mod volumes;
 
 use std::{

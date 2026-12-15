@@ -94,11 +94,12 @@ fn layer_line(status: &str, digest: &str) -> Value {
 fn tags_to_push(root: &Path, name: &str, tag: Option<&str>) -> Result<Vec<String>> {
     let index = store(root).index()?;
     if let Some(tag) = tag {
-        return Ok(index
-            .resolve_reference(&format!("{name}:{tag}"))
-            .is_ok()
-            .then(|| vec![tag.to_owned()])
-            .unwrap_or_default());
+        let found = index.resolve_reference(&format!("{name}:{tag}")).is_ok();
+        return Ok(if found {
+            vec![tag.to_owned()]
+        } else {
+            Vec::new()
+        });
     }
     let Ok(wanted) = crate::reference::Reference::parse(name) else {
         return Ok(Vec::new());

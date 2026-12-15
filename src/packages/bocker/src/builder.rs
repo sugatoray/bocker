@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     path::{Path, PathBuf},
 };
@@ -16,14 +16,19 @@ use crate::{
     reference::parse_tag,
     registry::{self, PullPolicy},
     store::{Store, digest},
+    substitution::{Words, expand},
 };
 
-#[derive(Args)]
+#[derive(Args, Default)]
 pub struct Build {
     #[arg(short, long)]
     pub tag: String,
     #[arg(short, long)]
     pub file: Option<PathBuf>,
+    /// Set a build argument: KEY=VALUE, or KEY to take its value from the
+    /// environment
+    #[arg(long = "build-arg", value_name = "KEY=VALUE")]
+    pub build_args: Vec<String>,
     #[arg(long, default_value = "none", value_parser = ["none", "host"])]
     pub network: String,
     pub context: PathBuf,
@@ -34,9 +39,116 @@ struct Stage {
     config: Value,
     shell: Vec<String>,
     history: Vec<Value>,
+    /// The build arguments this stage declared, with their values.
+    args: BTreeMap<String, String>,
+}
+
+/// Build arguments Docker passes to `RUN` without an `ARG` instruction.
+const PROXY_ARGS: [&str; 10] = [
+    "HTTP_PROXY",
+    "http_proxy",
+    "HTTPS_PROXY",
+    "https_proxy",
+    "FTP_PROXY",
+    "ftp_proxy",
+    "NO_PROXY",
+    "no_proxy",
+    "ALL_PROXY",
+    "all_proxy",
+];
+
+/// `--build-arg` values: `KEY=VALUE`, or `KEY` for the variable's value in
+/// this environment (skipped when it isn't set), as the Docker CLI does.
+fn parse_build_args(values: &[String]) -> Result<BTreeMap<String, String>> {
+    let mut args = BTreeMap::new();
+    for value in values {
+        let (name, value) = match value.split_once('=') {
+            Some((name, value)) => (name, Some(value.to_owned())),
+            None => (value.as_str(), std::env::var(value).ok()),
+        };
+        ensure!(!name.is_empty(), "invalid build argument {value:?}");
+        if let Some(value) = value {
+            args.insert(name.to_owned(), value);
+        }
+    }
+    Ok(args)
+}
+
+/// The names and defaults an `ARG` instruction declares.
+fn declared_args(text: &str) -> Result<Vec<(String, Option<String>)>> {
+    shell_words::split(text)?
+        .into_iter()
+        .map(|word| {
+            let (name, default) = match word.split_once('=') {
+                Some((name, default)) => (name.to_owned(), Some(default.to_owned())),
+                None => (word, None),
+            };
+            ensure!(
+                name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+                    && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'),
+                "invalid ARG name {name:?}"
+            );
+            Ok((name, default))
+        })
+        .collect()
+}
+
+/// How an instruction's arguments are read after substitution, or `None`
+/// when Docker doesn't substitute in it.
+fn substitution(instruction: &str, args: &str) -> Option<Words> {
+    match instruction {
+        "ENV" | "LABEL" | "ARG" => Some(Words::Shell),
+        "COPY" | "ADD" | "VOLUME" if args.starts_with('[') => Some(Words::Json),
+        "COPY" | "ADD" => Some(Words::Shell),
+        "FROM" | "WORKDIR" | "USER" | "EXPOSE" | "VOLUME" | "STOPSIGNAL" => Some(Words::Raw),
+        _ => None,
+    }
 }
 
 impl Stage {
+    /// A variable's value for substitution: the image environment wins over
+    /// a build argument, as in Docker.
+    fn variable(&self, name: &str, build_args: &BTreeMap<String, String>) -> Option<String> {
+        self.config["config"]["Env"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .find_map(|entry| {
+                entry
+                    .split_once('=')
+                    .filter(|(key, _)| *key == name)
+                    .map(|(_, value)| value.to_owned())
+            })
+            .or_else(|| self.args.get(name).cloned())
+            .or_else(|| {
+                PROXY_ARGS
+                    .contains(&name)
+                    .then(|| build_args.get(name).cloned())
+                    .flatten()
+            })
+    }
+
+    /// `KEY=VALUE` entries for the build arguments `RUN` sees, leaving out
+    /// names the image environment sets.
+    fn run_env(&self, build_args: &BTreeMap<String, String>) -> Vec<String> {
+        let set: BTreeSet<&str> = self.config["config"]["Env"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| entry.as_str()?.split_once('=').map(|(key, _)| key))
+            .collect();
+        let proxies = build_args
+            .iter()
+            .filter(|(name, _)| PROXY_ARGS.contains(&name.as_str()));
+        self.args
+            .iter()
+            .chain(proxies)
+            .filter(|(name, _)| !set.contains(name.as_str()))
+            .map(|(name, value)| format!("{name}={value}"))
+            .collect()
+    }
+
     fn root(&self) -> PathBuf {
         self.directory.path().join("rootfs")
     }
@@ -63,6 +175,7 @@ fn stage(store: &Store, base: &str, previous: &BTreeMap<String, Stage>) -> Resul
             config: base.config.clone(),
             shell: base.shell.clone(),
             history: base.history.clone(),
+            args: BTreeMap::new(),
         });
     }
     let config = if base.eq_ignore_ascii_case("scratch") {
@@ -83,6 +196,7 @@ fn stage(store: &Store, base: &str, previous: &BTreeMap<String, Stage>) -> Resul
         config,
         shell: vec!["/bin/sh".into(), "-c".into()],
         history,
+        args: BTreeMap::new(),
     })
 }
 
@@ -232,6 +346,7 @@ fn step(
     instruction: &str,
     args: &str,
     network: &str,
+    run_env: &[String],
 ) -> Result<()> {
     match instruction {
         "RUN" => {
@@ -248,7 +363,15 @@ fn step(
                 .unwrap()
                 .to_str()
                 .context("invalid build name")?;
-            let spec = make_spec(&options, &stage.config, name, &stage.root(), None)?;
+            // Build arguments reach RUN's environment, not the image's.
+            let mut config = stage.config.clone();
+            let mut env: Vec<Value> = config["config"]["Env"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            env.extend(run_env.iter().map(|entry| json!(entry)));
+            config["config"]["Env"] = json!(env);
+            let spec = make_spec(&options, &config, name, &stage.root(), None)?;
             serde_json::to_writer(
                 File::create(stage.directory.path().join("config.json"))?,
                 &spec,
@@ -301,7 +424,12 @@ fn step(
 }
 
 pub fn build(store: &Store, options: &Build) -> Result<String> {
-    Ok(build_with(store, options, &mut |_| {})?.0)
+    Ok(build_with(store, options, &mut |line| {
+        if line.starts_with("[Warning]") {
+            eprintln!("{line}");
+        }
+    })?
+    .0)
 }
 
 /// Builds an image and returns its tag and ID. `step` gets Docker's
@@ -328,7 +456,12 @@ pub fn build_with(
         .unwrap_or_else(|| context.join("Dockerfile"));
     let source = fs::read_to_string(&file).with_context(|| format!("read {}", file.display()))?;
     let filter = context_filter(&context)?;
-    let mut current = None;
+    let build_args = parse_build_args(&options.build_args)?;
+    // Arguments declared before the first FROM, for FROM lines and for
+    // stages that declare them again.
+    let mut globals: BTreeMap<String, Option<String>> = BTreeMap::new();
+    let mut consumed = BTreeSet::new();
+    let mut current: Option<Stage> = None;
     let mut previous = BTreeMap::new();
     let mut number = 0;
     let mut alias = None;
@@ -340,6 +473,47 @@ pub fn build_with(
             position + 1
         ));
         let execute = || -> Result<()> {
+            let args = match substitution(&instruction, &args) {
+                Some(words) if instruction == "FROM" || current.is_none() => {
+                    let lookup = |name: &str| globals.get(name).cloned().flatten();
+                    expand(&args, &lookup, words)?
+                }
+                Some(words) => {
+                    let stage = current
+                        .as_ref()
+                        .context("Dockerfile must start with FROM")?;
+                    let lookup = |name: &str| stage.variable(name, &build_args);
+                    expand(&args, &lookup, words)?
+                }
+                None => args.clone(),
+            };
+            if instruction == "ARG" {
+                for (name, default) in declared_args(&args)? {
+                    consumed.insert(name.clone());
+                    let given = build_args.get(&name).cloned();
+                    match current.as_mut() {
+                        None => {
+                            globals.insert(name, given.or(default));
+                        }
+                        Some(stage) => {
+                            let value = given
+                                .or(default)
+                                .or_else(|| globals.get(&name).cloned().flatten());
+                            match value {
+                                Some(value) => stage.args.insert(name, value),
+                                None => stage.args.remove(&name),
+                            };
+                        }
+                    }
+                }
+                if let Some(stage) = current.as_mut() {
+                    stage.history.push(json!({
+                        "created": timestamp(),
+                        "created_by": format!("ARG {args}"),
+                    }));
+                }
+                return Ok(());
+            }
             if instruction == "FROM" {
                 if let Some(stage) = current.take() {
                     if let Some(alias) = alias.take() {
@@ -363,7 +537,15 @@ pub fn build_with(
                 if instruction == "COPY" {
                     copy(stage, &context, &args, &filter, &previous)?;
                 } else {
-                    step(store, stage, &instruction, &args, &options.network)?;
+                    let run_env = stage.run_env(&build_args);
+                    step(
+                        store,
+                        stage,
+                        &instruction,
+                        &args,
+                        &options.network,
+                        &run_env,
+                    )?;
                 }
                 stage.history.push(json!({
                     "created": timestamp(),
@@ -374,6 +556,17 @@ pub fn build_with(
         };
         let mut execute = execute;
         execute().with_context(|| format!("{}:{line}: {instruction}", file.display()))?;
+    }
+    let unused: Vec<&str> = build_args
+        .keys()
+        .filter(|name| !consumed.contains(*name) && !PROXY_ARGS.contains(&name.as_str()))
+        .map(String::as_str)
+        .collect();
+    if !unused.is_empty() {
+        step_line(&format!(
+            "[Warning] One or more build-args [{}] were not consumed",
+            unused.join(" ")
+        ));
     }
     let mut final_stage = current.context("Dockerfile has no FROM instruction")?;
     let layer = snapshot(&final_stage.root(), final_stage.directory.path())?;
