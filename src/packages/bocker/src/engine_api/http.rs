@@ -126,8 +126,11 @@ enum Framing {
     Chunked { left: u64, done: bool },
 }
 
-/// A request body, decoded from its framing as it is read.
-pub(crate) struct Body<R> {
+/// A request body, decoded from its framing as it is read. Whatever a
+/// handler leaves unread is read and discarded (up to a limit) when it is
+/// dropped, so the client can finish sending and read the answer instead of
+/// having the connection reset.
+pub(crate) struct Body<R: BufRead> {
     inner: R,
     framing: Framing,
 }
@@ -192,6 +195,12 @@ impl<R: BufRead> Read for Body<R> {
     }
 }
 
+impl<R: BufRead> Drop for Body<R> {
+    fn drop(&mut self) {
+        let _ = io::copy(&mut self.by_ref().take(DRAIN_LIMIT), &mut io::sink());
+    }
+}
+
 /// How much of a refused body is read and discarded, so the client can
 /// finish sending and read the answer.
 const DRAIN_LIMIT: u64 = 256 << 20;
@@ -204,7 +213,8 @@ pub(crate) fn read_body(reader: &mut impl BufRead, request: &Request) -> io::Res
     let mut source = Body::new(reader, request)?;
     source.by_ref().take(MAX_BODY + 1).read_to_end(&mut body)?;
     if body.len() as u64 > MAX_BODY {
-        let _ = io::copy(&mut source.take(DRAIN_LIMIT), &mut io::sink());
+        // Dropping the body reads and discards the rest of it.
+        drop(source);
         return Err(io::Error::new(
             io::ErrorKind::FileTooLarge,
             format!("request body is larger than {} MiB", MAX_BODY >> 20),

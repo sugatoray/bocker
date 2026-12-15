@@ -7,7 +7,7 @@ use std::{
     io::{Cursor, Read, Write},
     os::unix::{fs::PermissionsExt, net::UnixStream},
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
+    process::{Child, Command, Output, Stdio},
     thread,
     time::{Duration, Instant},
 };
@@ -20,7 +20,9 @@ const BOCKER: &str = env!("CARGO_BIN_EXE_bocker");
 /// container named `exits` exits with status 37. A container whose command
 /// starts with `/bin/sh` runs that command on the host, with the stdio the
 /// runtime gets, and exits with its status; `exec` does the same. Other
-/// containers run until killed.
+/// containers run until killed. A spec that names a network namespace by
+/// path (a container on a user-defined network) makes it join the holder's
+/// user and network namespaces first, as youki does, keeping its PID.
 const RUNTIME: &str = r#"#!/bin/sh
 set -eu
 # Whether a process (in a spec, or a process file with key ".") runs /bin/sh.
@@ -35,6 +37,19 @@ p = p if sys.argv[2] == "." else p["process"]
 env = dict(e.split("=", 1) for e in p.get("env", []))
 os.path.isdir(p.get("cwd", "")) and os.chdir(p["cwd"])
 os.execve(p["args"][0], p["args"], env)'
+# Exits 0 when the spec joins a network namespace by path.
+JOINS_NETWORK='import json, sys
+spec = json.load(open(sys.argv[1]))
+sys.exit(0 if any(n["type"] == "network" and n.get("path") for n in spec["linux"]["namespaces"]) else 1)'
+# Joins the spec's user and network namespaces, then runs the rest again.
+JOIN='import json, os, sys
+spec = json.load(open(sys.argv[1]))
+paths = {n["type"]: n.get("path") for n in spec["linux"]["namespaces"]}
+for kind, flag in (("user", os.CLONE_NEWUSER), ("network", os.CLONE_NEWNET)):
+    with open(paths[kind]) as namespace:
+        os.setns(namespace.fileno(), flag)
+os.environ["FAKE_JOINED"] = "1"
+os.execv("/bin/sh", ["/bin/sh"] + sys.argv[2:])'
 [ "$1" = "--root" ]
 root=$2
 shift 2
@@ -57,6 +72,9 @@ case "$command" in
       if [ "$name" = "--bundle" ]; then next_bundle=true; fi
       if [ "$name" = "--detach" ]; then detach=true; fi
     done
+    if [ -z "${FAKE_JOINED:-}" ] && [ -n "$bundle" ] && /usr/bin/python3 -c "$JOINS_NETWORK" "$bundle/config.json"; then
+      exec /usr/bin/python3 -c "$JOIN" "$bundle/config.json" "$0" --root "$root" run "$@"
+    fi
     /bin/mkdir -p "$root/$name"
     printf '{"status":"running"}\n' > "$root/$name/state"
     if [ -n "$pid_file" ]; then printf '%s\n' "$$" > "$pid_file"; fi
@@ -3283,6 +3301,18 @@ fn streams(lines: &[Value]) -> String {
     lines.iter().filter_map(|l| l["stream"].as_str()).collect()
 }
 
+/// A streamed body the handler refuses before reading is still read and
+/// discarded, so the client can finish sending and read the refusal.
+#[test]
+fn refuses_streamed_bodies_without_resetting() {
+    let service = Service::start();
+    let body = vec![0; 8 << 20];
+    for path in ["/build", "/build?t=x&target=y", "/images/load"] {
+        let refused = service.send_bytes("POST", path, &body);
+        assert_eq!(refused.status, 400, "{path}");
+    }
+}
+
 #[test]
 fn builds_images_from_a_context() {
     let service = Service::start();
@@ -3432,6 +3462,89 @@ fn commits_containers() {
     };
     assert!(output.trim().starts_with("sha256:"), "{output}");
     service.get("/images/committed:2/json");
+}
+
+impl Service {
+    /// Runs `docker compose` for a project, or None without the Docker CLI.
+    fn compose(&self, file: &Path, args: &[&str]) -> Option<Output> {
+        let mut docker = self.docker()?;
+        Some(
+            docker
+                .args(["compose", "-p", "smoke", "-f"])
+                .arg(file)
+                .args(args)
+                .output()
+                .unwrap(),
+        )
+    }
+}
+
+fn compose_smoke(network: &str) {
+    let service = Service::start();
+    service.sample_image();
+    let file = service.temp.path().join("compose.yaml");
+    fs::write(
+        &file,
+        format!(
+            "services:\n  web:\n    image: sample:local\n    command: [\"serve\"]\n    depends_on: [db]\n{network}  db:\n    image: sample:local\n    command: [\"/bin/sh\", \"-c\", \"echo db ready\"]\n{network}"
+        ),
+    )
+    .unwrap();
+    let Some(up) = service.compose(&file, &["up", "-d"]) else {
+        eprintln!("skipping the docker CLI: not installed");
+        return;
+    };
+    assert!(up.status.success(), "up: {}", text(&up.stderr));
+    let containers = service.get("/containers/json?all=1");
+    assert_eq!(containers.as_array().unwrap().len(), 2, "{containers}");
+    for container in containers.as_array().unwrap() {
+        assert_eq!(
+            container["Labels"]["com.docker.compose.project"], "smoke",
+            "{container}"
+        );
+    }
+    eventually("web running", || {
+        service.container_status("smoke-web-1") == "running"
+    });
+
+    let ps = service
+        .compose(&file, &["ps", "-a", "--format", "json"])
+        .unwrap();
+    assert!(ps.status.success(), "ps: {}", text(&ps.stderr));
+    let listed = text(&ps.stdout);
+    let services: Vec<Value> = listed
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let mut names: Vec<&str> = services
+        .iter()
+        .map(|s| s["Service"].as_str().unwrap())
+        .collect();
+    names.sort_unstable();
+    assert_eq!(names, ["db", "web"], "{listed}");
+    let web = services.iter().find(|s| s["Service"] == "web").unwrap();
+    assert_eq!(web["State"], "running", "{listed}");
+
+    eventually("db logs", || {
+        let logs = service.compose(&file, &["logs", "db"]).unwrap();
+        text(&logs.stdout).contains("db ready")
+    });
+
+    let down = service.compose(&file, &["down"]).unwrap();
+    assert!(down.status.success(), "down: {}", text(&down.stderr));
+    let containers = service.get("/containers/json?all=1");
+    assert!(containers.as_array().unwrap().is_empty(), "{containers}");
+}
+
+#[test]
+fn compose_runs_a_project_without_networks() {
+    compose_smoke("    network_mode: none\n");
+}
+
+#[test]
+fn compose_runs_a_project_on_its_default_network() {
+    compose_smoke("");
 }
 
 #[test]
