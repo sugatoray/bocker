@@ -108,6 +108,8 @@ test('a Linux platform without its package says how to reinstall', (t) => {
   assert.equal(result.status, 125);
   assert.match(result.stderr, /@sugatoray-ai\/bocker-linux-arm64 is not installed/);
   assert.match(result.stderr, /--omit=optional/);
+  assert.match(result.stderr, /or when it can't download it/);
+  assert.match(result.stderr, /install sugatoray-ai-bocker-linux-arm64-[\d.]+\.tgz in the same npm install command/);
 });
 
 for (const [platform, arch, name] of [['darwin', 'arm64', 'macOS'], ['darwin', 'x64', 'macOS'], ['win32', 'x64', 'Windows'], ['win32', 'arm64', 'Windows']]) {

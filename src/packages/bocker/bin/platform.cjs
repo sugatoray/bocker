@@ -44,9 +44,12 @@ function locate(key, root) {
 function explain(key) {
   const supported = Object.keys(LINUX).join(' and ');
   if (key in LINUX) {
+    const version = require('../package.json').version;
     return `${packageName(key)} is not installed, so there is no Bocker binary for ${key}.\n`
-      + 'npm skips that optional package when installing with --omit=optional (or --no-optional). '
-      + 'Reinstall without that flag: npm install --global @sugatoray-ai/bocker';
+      + "npm skips that optional package with --omit=optional (or --no-optional), or when it can't download it.\n"
+      + 'Reinstall without that flag: npm install --global @sugatoray-ai/bocker\n'
+      + `From release tarballs, install ${packageName(key).slice(1).replace('/', '-')}-${version}.tgz`
+      + ' in the same npm install command as the main tarball.';
   }
   if (VM_PLANNED.includes(key)) {
     const windows = key.startsWith('win32-');

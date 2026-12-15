@@ -79,7 +79,8 @@ From the package directory:
 1. Run `scripts/build-linux.sh x64` and `scripts/build-linux.sh arm64`. On an x86-64 host, arm64 builds through `cargo-zigbuild`; install it with `cargo install --locked cargo-zigbuild` and Zig with `pip install ziglang`. Set `BOCKER_YOUKI_ARCHIVE` when `codeload.github.com` is unreachable (see the package README).
 2. Run `node scripts/stage-platform-package.cjs linux-x64` and `linux-arm64`, then `npm pack` in each `npm/<platform>/`.
 3. Run `npm pack` in the package directory. The prepack check refuses an `os` or `cpu` field, and refuses platform pins that differ from the version.
-4. Install the platform tarball and the main tarball together into a temporary npm prefix, check `bocker --version` and the changed commands, and run the runtime checks with the arm64 binaries on an arm64 host.
-5. Publish the platform packages before the main package, so a fresh install finds them.
+4. On an x86-64 host, smoke-test the arm64 binary with `qemu-aarch64-static native/linux-arm64/bocker --version` (package `qemu-user-static`). youki fails there ("failed to seal /proc/self/exe") without binfmt; that is the emulator, not the build.
+5. Install the platform tarball and the main tarball together into a temporary npm prefix, check `bocker --version` and the changed commands, and run the runtime checks with the arm64 binaries on an arm64 host.
+6. Publish the platform packages before the main package, so a fresh install finds them.
 
 See the [native build and license notes](../src/packages/bocker/THIRD_PARTY.md).
