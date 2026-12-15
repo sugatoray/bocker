@@ -34,6 +34,10 @@ pub struct Image {
 pub struct Index {
     pub tags: BTreeMap<String, String>,
     pub images: BTreeMap<String, Image>,
+    /// `repository@sha256:...` names a registry gave each image ID, at pull
+    /// or push. Older stores omit it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub digests: BTreeMap<String, std::collections::BTreeSet<String>>,
 }
 
 pub struct ResolvedImage<'a> {
@@ -154,9 +158,34 @@ impl Store {
 
     pub fn save_index(&self, index: &Index) -> Result<()> {
         let mut file = tempfile::NamedTempFile::new_in(&self.root)?;
-        serde_json::to_writer(file.as_file_mut(), index)?;
+        // Digests go with their image, however it was removed.
+        let mut digests = index.digests.clone();
+        digests.retain(|id, names| index.images.contains_key(id) && !names.is_empty());
+        let mut saved = serde_json::json!({
+            "tags": index.tags,
+            "images": index.images,
+        });
+        if !digests.is_empty() {
+            saved["digests"] = serde_json::to_value(&digests)?;
+        }
+        serde_json::to_writer(file.as_file_mut(), &saved)?;
         file.as_file().sync_all()?;
         file.persist(self.root.join("images.json"))?;
+        Ok(())
+    }
+
+    /// Records that a registry knows `id` as `repository@digest`.
+    pub fn add_digest(&self, id: &str, repository: &str, digest: &str) -> Result<()> {
+        let _lock = self.lock()?;
+        let mut index = self.index()?;
+        if index.images.contains_key(id) {
+            index
+                .digests
+                .entry(id.to_owned())
+                .or_default()
+                .insert(format!("{repository}@{digest}"));
+            self.save_index(&index)?;
+        }
         Ok(())
     }
 

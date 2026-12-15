@@ -127,12 +127,27 @@ fn unix_time(image: &Image) -> i64 {
     created(image).map_or(0, |at| at.timestamp())
 }
 
-fn image_summary(image: &Image, tags: &[&str], size: u64, containers: i64) -> Value {
+/// The `repository@sha256:...` names registries gave the image.
+fn repo_digests<'a>(index: &'a Index, image: &Image) -> Vec<&'a str> {
+    index
+        .digests
+        .get(&image.id)
+        .map(|names| names.iter().map(String::as_str).collect())
+        .unwrap_or_default()
+}
+
+fn image_summary(
+    image: &Image,
+    tags: &[&str],
+    digests: &[&str],
+    size: u64,
+    containers: i64,
+) -> Value {
     json!({
         "Id": image.id,
         "ParentId": "",
         "RepoTags": tags,
-        "RepoDigests": [],
+        "RepoDigests": digests,
         "Created": unix_time(image),
         "Size": size,
         "SharedSize": -1,
@@ -159,7 +174,14 @@ pub(super) fn images(root: &Path, query: &Query) -> Result<Value> {
     let mut sizes = Sizes::new(&store);
     let mut summaries = Vec::new();
     for (image, tags) in selected {
-        summaries.push(image_summary(image, &tags, sizes.image(image)?, -1));
+        let digests = repo_digests(&index, image);
+        summaries.push(image_summary(
+            image,
+            &tags,
+            &digests,
+            sizes.image(image)?,
+            -1,
+        ));
     }
     Ok(Value::Array(summaries))
 }
@@ -178,8 +200,17 @@ fn image_not_found(name: &str) -> anyhow::Error {
 }
 
 fn find_image<'a>(index: &'a Index, name: &str) -> Result<&'a Image> {
+    // `repository@sha256:...` as a registry named the image.
+    let by_digest = || {
+        index
+            .digests
+            .iter()
+            .find(|(_, names)| names.contains(name))
+            .and_then(|(id, _)| index.images.get(id))
+    };
     match index.lookup(name) {
         Ok(Some(resolved)) => Ok(resolved.image),
+        _ if name.contains('@') && by_digest().is_some() => Ok(by_digest().expect("found")),
         Ok(None) => Err(image_not_found(name)),
         Err(error) if format!("{error:#}").contains("ambiguous") => {
             Err(ApiError::new(400, format!("{error:#}")).into())
@@ -207,7 +238,7 @@ fn image(root: &Path, name: &str) -> Result<Value> {
     let mut document = json!({
         "Id": image.id,
         "RepoTags": tags(&index, image),
-        "RepoDigests": [],
+        "RepoDigests": repo_digests(&index, image),
         "Parent": "",
         "Comment": config["comment"].as_str().unwrap_or_default(),
         "Created": created(image)
@@ -405,7 +436,8 @@ pub(super) fn disk_usage(root: &Path) -> Result<Value> {
         for (image, tags) in image_list::select(&index, &[])? {
             let size = sizes.image(image)?;
             let containers = per_image.get(image.id.as_str()).copied().unwrap_or(0);
-            let mut summary = image_summary(image, &tags, size, containers);
+            let digests = repo_digests(&index, image);
+            let mut summary = image_summary(image, &tags, &digests, size, containers);
             summary["SharedSize"] = json!(0);
             images.push(summary);
         }

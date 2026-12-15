@@ -660,7 +660,7 @@ pub fn push(store: &Store, options: Push) -> Result<(String, String)> {
     let reference = Reference::parse(&target)?;
     let mut registry = Registry::new(store, &reference, options.insecure_registry, "pull,push")?;
     let mut blobs = BTreeMap::new();
-    let (manifest, _) = {
+    let (manifest, id) = {
         let _lock = store.lock()?;
         let index = store.index()?;
         let resolved = index.resolve_reference(&target)?;
@@ -668,7 +668,8 @@ pub fn push(store: &Store, options: Push) -> Result<(String, String)> {
             resolved.reference.is_some(),
             "push requires a tagged local image"
         );
-        oci_archive::prepare_manifest(store, resolved.image, &mut blobs)?
+        let (manifest, _) = oci_archive::prepare_manifest(store, resolved.image, &mut blobs)?;
+        (manifest, resolved.image.id.clone())
     };
 
     // The open layer files keep the local image snapshot readable after releasing
@@ -690,6 +691,7 @@ pub fn push(store: &Store, options: Push) -> Result<(String, String)> {
         response.status()
     );
     verify_response_digest(&response, &digest)?;
+    store.add_digest(&id, reference.repository_name(), &digest)?;
     Ok((target, digest))
 }
 
@@ -729,6 +731,8 @@ pub fn pull(store: &Store, input: &str, insecure: bool, platform: Option<&str>) 
     if reference.selector.starts_with("sha256:") {
         verify_bytes(&bytes, &reference.selector)?;
     }
+    // What the reference named: an image manifest or a platform list.
+    let named_digest = format!("sha256:{:x}", Sha256::digest(&bytes));
     let mut manifest: Manifest = serde_json::from_slice(&bytes)?;
     ensure!(
         manifest.schema_version == 2,
@@ -810,7 +814,8 @@ pub fn pull(store: &Store, input: &str, insecure: bool, platform: Option<&str>) 
         );
         paths.push(path);
     }
-    store.install_image(Some(&reference.name), &config, &paths)?;
+    let id = store.install_image(Some(&reference.name), &config, &paths)?;
+    store.add_digest(&id, reference.repository_name(), &named_digest)?;
     Ok(reference.name)
 }
 

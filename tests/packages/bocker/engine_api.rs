@@ -107,6 +107,7 @@ impl Service {
         let mut command = Command::new(self.bin.join("bocker"));
         command
             .env("BOCKER_HOME", &self.home)
+            .env("DOCKER_CONFIG", self.temp.path().join("no-docker-config"))
             .env_remove("BOCKER_HOST");
         command
     }
@@ -1050,4 +1051,160 @@ fn image_and_network_lists_take_dockers_filters() {
         networks(r#"{"dangling":["false"]}"#),
         ["front", "host", "none"]
     );
+}
+
+/// `bocker registry serve` on a free loopback port, with user `builder`.
+struct Registry {
+    child: Child,
+    authority: String,
+}
+
+impl Registry {
+    fn start(service: &Service) -> Self {
+        use std::io::BufRead;
+        let home = service.temp.path().join("registry");
+        let mut add = service
+            .bocker()
+            .env("BOCKER_HOME", &home)
+            .args(["registry", "user", "add", "builder", "--password-stdin"])
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        add.stdin
+            .take()
+            .unwrap()
+            .write_all(b"secret-password\n")
+            .unwrap();
+        assert!(add.wait().unwrap().success());
+        let mut child = service
+            .bocker()
+            .env("BOCKER_HOME", &home)
+            .env("BOCKER_REGISTRY_PORT", "0")
+            .args(["registry", "serve"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut line = String::new();
+        std::io::BufReader::new(child.stdout.take().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        let url = line.split_whitespace().last().expect("registry URL");
+        let authority = url
+            .trim_start_matches("http://")
+            .trim_end_matches('/')
+            .to_owned();
+        Self { child, authority }
+    }
+
+    fn login(&self, service: &Service) {
+        let mut login = service
+            .bocker()
+            .args([
+                "login",
+                "--insecure-registry",
+                "-u",
+                "builder",
+                "--password-stdin",
+            ])
+            .arg(&self.authority)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        login
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(b"secret-password\n")
+            .unwrap();
+        assert!(login.wait().unwrap().success());
+    }
+}
+
+impl Drop for Registry {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+#[test]
+fn images_keep_the_digests_registries_gave_them() {
+    let source = Service::start();
+    let registry = Registry::start(&source);
+    registry.login(&source);
+    let image = source.sample_image();
+    let repository = format!("{}/sample", registry.authority);
+    let reference = format!("{repository}:1");
+    source.run(&["tag", "sample:local", &reference]);
+    assert_eq!(
+        source.get("/images/sample:local/json")["RepoDigests"],
+        serde_json::json!([])
+    );
+    let pushed = source.run(&["push", "--insecure-registry", &reference]);
+    let digest = pushed
+        .rsplit_once('(')
+        .and_then(|(_, rest)| rest.strip_suffix(')'))
+        .unwrap_or_else(|| panic!("{pushed}"))
+        .to_owned();
+    assert!(digest.starts_with("sha256:"), "{pushed}");
+    let expected = serde_json::json!([format!("{repository}@{digest}")]);
+    // Pushing records the digest, for every reference to the image.
+    assert_eq!(
+        source.get(&format!("/images/{reference}/json"))["RepoDigests"],
+        expected
+    );
+    assert_eq!(source.get("/images/json")[0]["RepoDigests"], expected);
+
+    // A list names one platform's image; the image keeps the list's digest.
+    let list = format!("{repository}:multi");
+    let manifest = |args: &[&str]| source.run(&[&["manifest"][..], args].concat());
+    manifest(&["create", "--insecure", &list, &reference]);
+    let list_digest = manifest(&["push", "--insecure", "--purge", &list]);
+    assert!(list_digest.starts_with("sha256:"), "{list_digest}");
+
+    let consumer = Service::start();
+    registry.login(&consumer);
+    consumer.run(&["pull", "--insecure-registry", &reference]);
+    assert_eq!(
+        consumer.get(&format!("/images/{reference}/json"))["Id"],
+        image.as_str()
+    );
+    assert_eq!(
+        consumer.get(&format!("/images/{reference}/json"))["RepoDigests"],
+        expected
+    );
+    consumer.run(&["pull", "--insecure-registry", &list]);
+    let mut digests: Vec<String> = consumer.get(&format!("/images/{list}/json"))["RepoDigests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d.as_str().unwrap().to_owned())
+        .collect();
+    digests.sort();
+    let mut wanted = vec![
+        format!("{repository}@{digest}"),
+        format!("{repository}@{list_digest}"),
+    ];
+    wanted.sort();
+    assert_eq!(digests, wanted);
+    let digest_reference = format!("{repository}@{digest}");
+    assert_eq!(
+        consumer.get(&format!("/images/{digest_reference}/json"))["Id"],
+        image.as_str()
+    );
+
+    // Removing every tag forgets the digests with the image.
+    consumer.run(&["rmi", &reference, &list]);
+    consumer.missing(
+        &format!("/images/{reference}/json"),
+        &format!("No such image: {reference}"),
+    );
+
+    if let Some(digests) =
+        source.docker_output(&["images", "--digests", "--format", "{{.Tag}} {{.Digest}}"])
+    {
+        assert!(digests.contains(&format!("1 {digest}")), "{digests}");
+    }
 }

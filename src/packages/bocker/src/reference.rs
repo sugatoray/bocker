@@ -13,6 +13,15 @@ pub struct Reference {
 }
 
 impl Reference {
+    /// The repository as Docker names it in `RepoDigests`: `alpine`,
+    /// `user/app` or `host:5000/app`, without tag or digest.
+    pub fn repository_name(&self) -> &str {
+        self.name
+            .strip_suffix(&format!("@{}", self.selector))
+            .or_else(|| self.name.strip_suffix(&format!(":{}", self.selector)))
+            .unwrap_or(&self.name)
+    }
+
     pub fn parse(input: &str) -> Result<Self> {
         ensure!(
             !(input.len() == 64 && is_hex(input)),
