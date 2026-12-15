@@ -27,6 +27,7 @@ mod reference;
 mod registry;
 mod registry_auth;
 mod registry_search;
+mod service_units;
 mod store;
 mod substitution;
 mod volumes;
@@ -58,6 +59,13 @@ enum SystemAction {
         /// for socket activation
         #[arg(long, value_name = "DURATION")]
         idle_timeout: Option<String>,
+        /// Install and enable systemd user units that start the service on
+        /// demand (idle timeout 10m unless given)
+        #[arg(long, conflicts_with = "uninstall")]
+        install: bool,
+        /// Disable and remove the systemd user units
+        #[arg(long)]
+        uninstall: bool,
     },
     /// Show events from the store, as docker system events does
     Events(events::Options),
@@ -589,8 +597,22 @@ fn run(action: Action) -> Result<i32> {
     match &action {
         Action::GuestAgent { listen, exec } => return bridge::agent::serve(listen, exec.clone()),
         Action::System {
-            command: SystemAction::Service { host, idle_timeout },
-        } => return engine_api::serve(host.as_deref(), idle_timeout.as_deref()),
+            command:
+                SystemAction::Service {
+                    host,
+                    idle_timeout,
+                    install,
+                    uninstall,
+                },
+        } => {
+            return if *install {
+                service_units::install(host.as_deref(), idle_timeout.as_deref())
+            } else if *uninstall {
+                service_units::uninstall()
+            } else {
+                engine_api::serve(host.as_deref(), idle_timeout.as_deref())
+            };
+        }
         Action::InternalLoopback => return ports::loopback_up().map(|()| 0),
         Action::InternalPortProxy { bundle } => return ports::proxy(bundle).map(|()| 0),
         _ => {}

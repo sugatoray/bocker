@@ -261,3 +261,204 @@ fn idle_timeout_must_be_a_duration() {
         "{stderr}"
     );
 }
+
+// `bocker system service --install` writes systemd user units, the socket
+// on the default path and the service with an idle timeout, and enables the
+// socket; `--uninstall` undoes it. A stand-in `systemctl` logs its
+// arguments; `systemd-analyze verify` checks the real unit syntax.
+
+impl Scene {
+    fn standin_systemctl(&self) {
+        let path = self.path("bin/systemctl");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(
+            &path,
+            format!(
+                "#!/bin/sh\necho \"$*\" >> {}\n[ -z \"$STANDIN_SYSTEMCTL_FAIL\" ] || {{ echo 'Failed to connect to bus' >&2; exit 1; }}\n",
+                self.path("systemctl.log").display()
+            ),
+        )
+        .unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    fn systemctl_log(&self) -> Vec<String> {
+        fs::read_to_string(self.path("systemctl.log"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_string)
+            .collect()
+    }
+
+    fn units(&self) -> PathBuf {
+        self.path("config/systemd/user")
+    }
+
+    fn run(&self, args: &[&str], env: &[(&str, &str)]) -> std::process::Output {
+        let mut command = self.service(args);
+        command
+            .env("XDG_CONFIG_HOME", self.path("config"))
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        for (key, value) in env {
+            command.env(key, value);
+        }
+        command.output().unwrap()
+    }
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+#[test]
+fn install_writes_and_enables_systemd_user_units() {
+    let scene = Scene::new();
+    scene.standin_systemctl();
+    let output = scene.run(&["--install"], &[]);
+    let stdout = text(&output.stdout);
+    assert!(output.status.success(), "{}{stdout}", text(&output.stderr));
+
+    let socket = fs::read_to_string(scene.units().join("bocker.socket")).unwrap();
+    for line in [
+        "ListenStream=%t/bocker/docker.sock",
+        "SocketMode=0600",
+        "DirectoryMode=0700",
+        "WantedBy=sockets.target",
+    ] {
+        assert!(socket.lines().any(|l| l == line), "{line}: {socket}");
+    }
+    let service = fs::read_to_string(scene.units().join("bocker.service")).unwrap();
+    for line in [
+        format!("ExecStart={BOCKER} system service --idle-timeout 10m"),
+        "Requires=bocker.socket".to_string(),
+        format!("Environment=BOCKER_HOME={}", scene.path("store").display()),
+    ] {
+        assert!(service.lines().any(|l| l == line), "{line}: {service}");
+    }
+
+    assert_eq!(
+        scene.systemctl_log(),
+        ["--user daemon-reload", "--user enable --now bocker.socket"]
+    );
+    let socket_path = scene.path("run/bocker/docker.sock");
+    assert!(
+        stdout.contains(&format!(
+            "Enabled bocker.socket: Docker clients on unix://{} start Bocker on demand, and it exits after 10m with no connections.",
+            socket_path.display()
+        )),
+        "{stdout}"
+    );
+}
+
+#[test]
+fn install_takes_the_idle_timeout() {
+    let scene = Scene::new();
+    scene.standin_systemctl();
+    let output = scene.run(&["--install", "--idle-timeout", "30m"], &[]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let service = fs::read_to_string(scene.units().join("bocker.service")).unwrap();
+    assert!(
+        service.contains(&format!(
+            "ExecStart={BOCKER} system service --idle-timeout 30m"
+        )),
+        "{service}"
+    );
+    let bad = scene.run(&["--install", "--idle-timeout", "never"], &[]);
+    assert_eq!(bad.status.code(), Some(125));
+    assert!(text(&bad.stderr).contains("--idle-timeout must be a duration"));
+}
+
+#[test]
+fn install_refuses_a_custom_host() {
+    let scene = Scene::new();
+    scene.standin_systemctl();
+    let output = scene.run(&["--install", "-H", "unix:///tmp/other.sock"], &[]);
+    assert_eq!(output.status.code(), Some(125));
+    let stderr = text(&output.stderr);
+    assert!(
+        stderr.contains("--install serves the default socket; leave out -H"),
+        "{stderr}"
+    );
+    assert!(!scene.units().join("bocker.socket").exists());
+}
+
+#[test]
+fn install_without_a_working_systemctl_says_what_to_run() {
+    let scene = Scene::new();
+    scene.standin_systemctl();
+    let output = scene.run(&["--install"], &[("STANDIN_SYSTEMCTL_FAIL", "1")]);
+    assert_eq!(output.status.code(), Some(125), "{}", text(&output.stdout));
+    let stderr = text(&output.stderr);
+    assert!(stderr.contains("Failed to connect to bus"), "{stderr}");
+    assert!(
+        stderr.contains("Wrote the units, but systemctl --user failed. Once systemd runs for you: systemctl --user daemon-reload && systemctl --user enable --now bocker.socket"),
+        "{stderr}"
+    );
+    assert!(scene.units().join("bocker.socket").exists());
+    assert!(scene.units().join("bocker.service").exists());
+}
+
+#[test]
+fn uninstall_disables_and_removes_the_units() {
+    let scene = Scene::new();
+    scene.standin_systemctl();
+    assert!(scene.run(&["--install"], &[]).status.success());
+    fs::remove_file(scene.path("systemctl.log")).unwrap();
+
+    let output = scene.run(&["--uninstall"], &[]);
+    let stdout = text(&output.stdout);
+    assert!(output.status.success(), "{}{stdout}", text(&output.stderr));
+    assert_eq!(
+        scene.systemctl_log(),
+        [
+            "--user disable --now bocker.socket bocker.service",
+            "--user daemon-reload"
+        ]
+    );
+    assert!(!scene.units().join("bocker.socket").exists());
+    assert!(!scene.units().join("bocker.service").exists());
+    assert!(
+        stdout.contains("Removed Bocker's systemd user units"),
+        "{stdout}"
+    );
+
+    let again = scene.run(&["--uninstall"], &[]);
+    assert!(again.status.success());
+    assert!(
+        text(&again.stdout).contains("Bocker's systemd user units are not installed"),
+        "{}",
+        text(&again.stdout)
+    );
+}
+
+#[test]
+fn installed_units_pass_systemd_analyze_verify() {
+    let found = Command::new("sh")
+        .args(["-c", "command -v systemd-analyze"])
+        .output()
+        .unwrap();
+    let analyze = text(&found.stdout).trim().to_string();
+    if analyze.is_empty() {
+        eprintln!("skipped: needs systemd-analyze");
+        return;
+    }
+    let scene = Scene::new();
+    scene.standin_systemctl();
+    assert!(scene.run(&["--install"], &[]).status.success());
+    let verify = Command::new(&analyze)
+        .args(["--user", "verify"])
+        .arg(scene.units().join("bocker.socket"))
+        .arg(scene.units().join("bocker.service"))
+        .env("XDG_RUNTIME_DIR", scene.path("run"))
+        .env("XDG_CONFIG_HOME", scene.path("config"))
+        .output()
+        .unwrap();
+    let stderr = text(&verify.stderr);
+    assert!(verify.status.success(), "{stderr}");
+    assert!(
+        !stderr.contains("bocker.s"),
+        "warnings about the units: {stderr}"
+    );
+}

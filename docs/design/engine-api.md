@@ -1,6 +1,6 @@
 # Docker Engine API server
 
-Status: accepted. Slices E1 to E5 are done. E6 has started: on Linux, `bocker system service` creates the Docker context `bocker` for its default socket, without switching to it; the service also takes a socket from systemd socket activation and exits after `--idle-timeout`; installing systemd units, BuildKit on demand, the VM socket and TLS remain.
+Status: accepted. Slices E1 to E5 are done. E6 has started: on Linux, `bocker system service` creates the Docker context `bocker` for its default socket, without switching to it; the service also takes a socket from systemd socket activation and exits after `--idle-timeout`, and `bocker system service --install` writes and enables the systemd user units for it; BuildKit on demand, the VM socket and TLS remain.
 
 ## Goal
 
@@ -12,7 +12,7 @@ Tools that speak the Docker Engine API should work with Bocker. These include th
   - `--host unix:///PATH` names the socket. The default is `$XDG_RUNTIME_DIR/bocker/docker.sock`, or `docker.sock` in the Bocker store when `XDG_RUNTIME_DIR` is unset.
   - The socket is mode 0600, because whoever can reach it can run containers as the user.
   - No TCP listener until the TLS slice.
-  - The server runs in the foreground until stopped. Starting it on demand is part of E6.
+  - The server runs in the foreground until stopped. Starting it on demand is part of E6: `bocker system service --install` writes `bocker.socket` (the default socket) and `bocker.service` (`system service --idle-timeout 10m`) as systemd user units and enables the socket, as Docker's `docker.socket` does; the service serves on the socket systemd passes and exits when idle.
 - **One process, the same store.** Handlers call the same store and container code as the CLI, in the server process, so the CLI and the API see the same images and containers and share the store's locks. Long operations (pull, build, attach, logs) stream from their own threads.
 - **API version.** The server reports API version 1.47 (Docker Engine 27), the schema the handlers follow, and accepts 1.24 and later:
   - `/_ping` and `/version` say so, and clients negotiate down to it.
