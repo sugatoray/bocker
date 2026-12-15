@@ -211,6 +211,141 @@ CMD ["echo", "$NAME"]
     );
 }
 
+/// Serves `body` once at `path` with `Last-Modified`, returning the URL.
+fn serve_file(path: &'static str, body: &'static str) -> (String, thread::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        socket
+            .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+            .unwrap();
+        let mut request = Vec::new();
+        while !request.ends_with(b"\r\n\r\n") {
+            let mut byte = [0];
+            socket.read_exact(&mut byte).unwrap();
+            request.push(byte[0]);
+        }
+        assert!(
+            String::from_utf8_lossy(&request).starts_with(&format!("GET {path} ")),
+            "{}",
+            String::from_utf8_lossy(&request)
+        );
+        write!(
+            socket,
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\
+             Last-Modified: Wed, 21 Oct 2015 07:28:00 GMT\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+    });
+    (format!("http://{addr}{path}"), server)
+}
+
+#[test]
+fn build_options_and_add_follow_docker() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    let context = root.path().join("context");
+    fs::create_dir(&context).unwrap();
+    fs::write(context.join("program"), "fixture").unwrap();
+    fs::write(context.join("plain.txt"), "plain").unwrap();
+    // A gzipped tar archive, which ADD unpacks.
+    let mut archive = tar::Builder::new(flate2::write::GzEncoder::new(
+        Vec::new(),
+        flate2::Compression::default(),
+    ));
+    let mut header = tar::Header::new_gnu();
+    header.set_size(6);
+    header.set_mode(0o644);
+    header.set_cksum();
+    archive
+        .append_data(&mut header, "inner/file.txt", &b"packed"[..])
+        .unwrap();
+    fs::write(
+        context.join("archive.tar.gz"),
+        archive.into_inner().unwrap().finish().unwrap(),
+    )
+    .unwrap();
+    let (first_url, first) = serve_file("/download/remote.txt", "remote");
+    let (second_url, second) = serve_file("/download/remote.txt", "remote");
+    fs::write(
+        context.join("Dockerfile"),
+        format!(
+            "FROM scratch AS base\nCOPY program /base-program\nLABEL stage=base\n\
+             FROM base AS Final\nADD archive.tar.gz /unpacked/\nADD plain.txt /files/\n\
+             ADD {first_url} /files/\nADD {second_url} /named.txt\nLABEL stage=final\n\
+             FROM scratch\nLABEL stage=last\n"
+        ),
+    )
+    .unwrap();
+    let dir = context.to_str().unwrap();
+
+    // Several tags, a target stage (case-insensitive) and labels that win
+    // over the Dockerfile's.
+    let built = output(cli(
+        &home,
+        &[
+            "build",
+            "-t",
+            "one:1",
+            "-t",
+            "one:2",
+            "--target",
+            "final",
+            "--label",
+            "extra=yes",
+            "--label",
+            "stage=cli",
+            dir,
+        ],
+    ));
+    first.join().unwrap();
+    second.join().unwrap();
+    assert!(built.contains("one:1"), "{built}");
+    let labels = image_config(&home, "one:1")["Labels"].clone();
+    assert_eq!(labels, json!({"stage": "cli", "extra": "yes"}));
+    assert_eq!(image_config(&home, "one:2"), image_config(&home, "one:1"));
+    output(cli(
+        &home,
+        &["create", "--name", "check", "one:1", "/base-program"],
+    ));
+    let rootfs = home.join("containers/check/rootfs");
+    let read = |path: &str| fs::read_to_string(rootfs.join(path)).unwrap();
+    assert_eq!(read("base-program"), "fixture");
+    assert_eq!(read("unpacked/inner/file.txt"), "packed");
+    assert!(!rootfs.join("unpacked/archive.tar.gz").exists());
+    assert_eq!(read("files/plain.txt"), "plain");
+    assert_eq!(read("files/remote.txt"), "remote");
+    assert_eq!(read("named.txt"), "remote");
+    let downloaded = fs::metadata(rootfs.join("named.txt")).unwrap();
+    assert_eq!(downloaded.permissions().mode() & 0o777, 0o600);
+    assert_eq!(downloaded.mtime(), 1445412480);
+
+    // Without -t the image is stored untagged; the build prints its ID.
+    let images = |home| {
+        output(cli(home, &["images", "-q", "--no-trunc"]))
+            .lines()
+            .count()
+    };
+    let before = images(&home);
+    let untagged = output(cli(&home, &["build", "--target", "base", dir]));
+    let id = untagged.trim().rsplit(' ').next().unwrap().to_owned();
+    assert!(id.starts_with("sha256:"), "{untagged}");
+    assert_eq!(images(&home), before + 1);
+    assert_eq!(image_config(&home, &id)["Labels"], json!({"stage": "base"}));
+
+    let missing = cli(&home, &["build", "--target", "missing", dir]);
+    assert!(!missing.status.success());
+    assert!(
+        String::from_utf8_lossy(&missing.stderr)
+            .contains("failed to reach build target missing in Dockerfile"),
+        "{}",
+        String::from_utf8_lossy(&missing.stderr)
+    );
+}
+
 #[test]
 fn compose_config_preserves_service_options_and_rejects_cycles() {
     let root = tempfile::tempdir().unwrap();

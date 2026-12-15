@@ -21,8 +21,16 @@ use crate::{
 
 #[derive(Args, Default)]
 pub struct Build {
+    /// Name the image (repeat for several names; without it the image is
+    /// stored untagged)
     #[arg(short, long)]
-    pub tag: String,
+    pub tag: Vec<String>,
+    /// Build only up to this stage (`FROM ... AS STAGE`)
+    #[arg(long)]
+    pub target: Option<String>,
+    /// Set an image label: KEY=VALUE
+    #[arg(long = "label", value_name = "KEY=VALUE")]
+    pub labels: Vec<String>,
     #[arg(short, long)]
     pub file: Option<PathBuf>,
     /// Set a build argument: KEY=VALUE, or KEY to take its value from the
@@ -269,13 +277,91 @@ fn append_tree(
     Ok(())
 }
 
+/// Whether `path` is a tar archive, compressed or not, which `ADD` unpacks.
+fn is_archive(path: &Path) -> Result<bool> {
+    let input = layers::decoded(File::open(path)?)?;
+    let mut archive = tar::Archive::new(input);
+    Ok(matches!(archive.entries()?.next(), Some(Ok(_))))
+}
+
+/// Adds the entries of the archive at `source` under `destination`.
+fn unpack_into(archive: &mut tar::Builder<&File>, source: &Path, destination: &Path) -> Result<()> {
+    let mut input = tar::Archive::new(layers::decoded(File::open(source)?)?);
+    for entry in input.entries()? {
+        let mut entry = entry?;
+        let path = layers::safe_relative(&entry.path()?)?;
+        if path.as_os_str().is_empty() {
+            continue;
+        }
+        let target = destination.join(&path);
+        let mut header = entry.header().clone();
+        match header.entry_type() {
+            tar::EntryType::Symlink => {
+                let link = entry.link_name()?.context("symlink without a target")?;
+                archive.append_link(&mut header, &target, link)?;
+            }
+            tar::EntryType::Link => {
+                let link = entry.link_name()?.context("hard link without a target")?;
+                let link = destination.join(layers::safe_relative(&link)?);
+                archive.append_link(&mut header, &target, link)?;
+            }
+            _ => archive.append_data(&mut header, &target, &mut entry)?,
+        }
+    }
+    Ok(())
+}
+
+/// Downloads `url` as one file, mode 0600, dated by `Last-Modified`, as
+/// Docker's `ADD` does. Remote archives are not unpacked.
+fn add_url(
+    archive: &mut tar::Builder<&File>,
+    url: &str,
+    destination: &Path,
+    directory: bool,
+    temp: &Path,
+) -> Result<()> {
+    let parsed = url::Url::parse(url).with_context(|| format!("invalid ADD URL {url}"))?;
+    let target = if directory {
+        let name = parsed
+            .path_segments()
+            .and_then(|mut segments| segments.next_back())
+            .filter(|name| !name.is_empty())
+            .with_context(|| format!("cannot determine a file name from {url}"))?;
+        destination.join(layers::safe_relative(Path::new(name))?)
+    } else {
+        destination.to_owned()
+    };
+    let response = crate::image::http_get(&parsed).with_context(|| format!("download {url}"))?;
+    let modified = response
+        .headers()
+        .get("last-modified")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| chrono::DateTime::parse_from_rfc2822(value).ok())
+        .map_or(0, |time| time.timestamp().max(0) as u64);
+    let mut file = tempfile::NamedTempFile::new_in(temp)?;
+    std::io::copy(&mut response.into_body().into_reader(), &mut file)?;
+    let mut header = tar::Header::new_gnu();
+    header.set_size(file.as_file().metadata()?.len());
+    header.set_mode(0o600);
+    header.set_mtime(modified);
+    header.set_entry_type(tar::EntryType::Regular);
+    archive.append_data(&mut header, &target, File::open(file.path())?)?;
+    Ok(())
+}
+
 fn copy(
     stage: &Stage,
     context: &Path,
     args: &str,
     ignore: &Gitignore,
     previous: &BTreeMap<String, Stage>,
+    add: bool,
 ) -> Result<()> {
+    let name = if add { "ADD" } else { "COPY" };
+    ensure!(
+        !(add && args.starts_with("--from=")),
+        "ADD does not support --from"
+    );
     let (base, args, from_stage) = if let Some(rest) = args.strip_prefix("--from=") {
         let (name, args) = rest
             .split_once(char::is_whitespace)
@@ -287,13 +373,13 @@ fn copy(
     } else {
         (context.to_owned(), args, false)
     };
-    ensure!(!args.starts_with("--"), "unsupported COPY option");
+    ensure!(!args.starts_with("--"), "unsupported {name} option");
     let mut items: Vec<String> = if args.starts_with('[') {
         serde_json::from_str(args)?
     } else {
         shell_words::split(args)?
     };
-    ensure!(items.len() >= 2, "COPY needs a source and destination");
+    ensure!(items.len() >= 2, "{name} needs a source and destination");
     let dest = items.pop().unwrap();
     let relative = container_path(stage.cwd(), &dest)?;
     let root = stage.root();
@@ -306,24 +392,42 @@ fn copy(
         let mut archive = tar::Builder::new(file.as_file());
         archive.follow_symlinks(false);
         for entry in &items {
+            if add && (entry.starts_with("http://") || entry.starts_with("https://")) {
+                ensure!(
+                    items.len() == 1 || directory,
+                    "ADD with multiple sources requires a directory destination"
+                );
+                add_url(
+                    &mut archive,
+                    entry,
+                    &relative,
+                    directory,
+                    stage.directory.path(),
+                )?;
+                continue;
+            }
             let rel = layers::safe_relative(Path::new(entry.trim_start_matches('/')))?;
             let source = layers::safe_parent(&base, &rel, false)?;
             let meta =
-                fs::symlink_metadata(&source).with_context(|| format!("COPY source {entry}"))?;
+                fs::symlink_metadata(&source).with_context(|| format!("{name} source {entry}"))?;
             if !from_stage {
                 ensure!(
                     !ignore
                         .matched_path_or_any_parents(&rel, meta.is_dir())
                         .is_ignore(),
-                    "COPY source {entry} is excluded by .dockerignore"
+                    "{name} source {entry} is excluded by .dockerignore"
                 );
             }
+            if add && meta.is_file() && is_archive(&source)? {
+                unpack_into(&mut archive, &source, &relative)?;
+                continue;
+            }
             let target = if directory && !meta.is_dir() {
-                relative.join(rel.file_name().context("invalid COPY source name")?)
+                relative.join(rel.file_name().context("invalid source name")?)
             } else {
                 ensure!(
                     items.len() == 1 || directory,
-                    "COPY with multiple sources requires a directory destination"
+                    "{name} with multiple sources requires a directory destination"
                 );
                 relative.clone()
             };
@@ -423,24 +527,36 @@ fn step(
     Ok(())
 }
 
+/// Builds an image and returns its first name, or its ID when untagged.
 pub fn build(store: &Store, options: &Build) -> Result<String> {
-    Ok(build_with(store, options, &mut |line| {
+    let id = build_with(store, options, &mut |line| {
         if line.starts_with("[Warning]") {
             eprintln!("{line}");
         }
-    })?
-    .0)
+    })?;
+    match options.tag.first() {
+        Some(tag) => parse_tag(tag),
+        None => Ok(id),
+    }
 }
 
-/// Builds an image and returns its tag and ID. `step` gets Docker's
-/// `Step N/M : INSTRUCTION args` line before each instruction runs.
+/// Builds an image, tags it with every `tag`, and returns its ID. `step`
+/// gets Docker's `Step N/M : INSTRUCTION args` line before each instruction
+/// runs, and warnings.
 pub fn build_with(
     store: &Store,
     options: &Build,
     step_line: &mut dyn FnMut(&str),
-) -> Result<(String, String)> {
-    let tag = parse_tag(&options.tag)?;
-    ensure!(!tag.contains('@'), "build tag cannot be a digest");
+) -> Result<String> {
+    let tags = options
+        .tag
+        .iter()
+        .map(|tag| {
+            let tag = parse_tag(tag)?;
+            ensure!(!tag.contains('@'), "build tag cannot be a digest");
+            Ok(tag)
+        })
+        .collect::<Result<Vec<_>>>()?;
     let context = options
         .context
         .canonicalize()
@@ -465,7 +581,25 @@ pub fn build_with(
     let mut previous = BTreeMap::new();
     let mut number = 0;
     let mut alias = None;
-    let parsed = instructions(&source)?;
+    let mut parsed = instructions(&source)?;
+    if let Some(target) = options.target.as_deref().filter(|t| !t.is_empty()) {
+        // Keep the instructions up to the end of the target stage.
+        let mut found = false;
+        let mut end = parsed.len();
+        for (position, (_, instruction, args)) in parsed.iter().enumerate() {
+            if instruction != "FROM" {
+                continue;
+            }
+            if found {
+                end = position;
+                break;
+            }
+            let words: Vec<&str> = args.split_whitespace().collect();
+            found = words.len() == 3 && words[2].eq_ignore_ascii_case(target);
+        }
+        ensure!(found, "failed to reach build target {target} in Dockerfile");
+        parsed.truncate(end);
+    }
     let total = parsed.len();
     for (position, (line, instruction, args)) in parsed.into_iter().enumerate() {
         step_line(&format!(
@@ -534,8 +668,15 @@ pub fn build_with(
                 let stage = current
                     .as_mut()
                     .context("Dockerfile must start with FROM")?;
-                if instruction == "COPY" {
-                    copy(stage, &context, &args, &filter, &previous)?;
+                if instruction == "COPY" || instruction == "ADD" {
+                    copy(
+                        stage,
+                        &context,
+                        &args,
+                        &filter,
+                        &previous,
+                        instruction == "ADD",
+                    )?;
                 } else {
                     let run_env = stage.run_env(&build_args);
                     step(
@@ -585,7 +726,19 @@ pub fn build_with(
     }));
     final_stage.config["created"] = json!(created);
     final_stage.config["history"] = json!(final_stage.history);
+    for label in &options.labels {
+        let (name, value) = label.split_once('=').unwrap_or((label, ""));
+        ensure!(!name.is_empty(), "invalid label {label:?}");
+        final_stage.config["config"]["Labels"][name] = json!(value);
+    }
     let config = serde_json::to_vec(&final_stage.config)?;
-    let id = store.install_image(Some(&tag), &config, &[layer.path().to_owned()])?;
-    Ok((tag, id))
+    let id = store.install_image(
+        tags.first().map(String::as_str),
+        &config,
+        &[layer.path().to_owned()],
+    )?;
+    for extra in tags.iter().skip(1) {
+        store.tag_image(&tags[0], extra)?;
+    }
+    Ok(id)
 }

@@ -479,7 +479,7 @@ impl Service {
             let image = builder::build(
                 store,
                 &Build {
-                    tag: self.image(project, name),
+                    tag: vec![self.image(project, name)],
                     file: dockerfile,
                     network: "none".into(),
                     context,

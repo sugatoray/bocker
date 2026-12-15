@@ -3307,7 +3307,11 @@ fn streams(lines: &[Value]) -> String {
 fn refuses_streamed_bodies_without_resetting() {
     let service = Service::start();
     let body = vec![0; 8 << 20];
-    for path in ["/build", "/build?t=x&target=y", "/images/load"] {
+    for path in [
+        "/build?t=x&buildargs=not-json",
+        "/build?t=x&dockerfile=../outside",
+        "/images/load",
+    ] {
         let refused = service.send_bytes("POST", path, &body);
         assert_eq!(refused.status, 400, "{path}");
     }
@@ -3391,6 +3395,79 @@ fn builds_with_build_arguments() {
     assert_eq!(fs::read_to_string(&out).unwrap(), "cli env  -\n");
 }
 
+/// Labels, a target stage and builds without a tag, as in Docker.
+#[test]
+fn builds_with_labels_targets_and_no_tag() {
+    let service = Service::start();
+    let context =
+        dockerfile_context("FROM scratch AS base\nLABEL stage=base\nFROM base\nLABEL stage=last\n");
+    let labels = encode(r#"{"extra":"yes","stage":"api"}"#);
+    let built = service.send_bytes(
+        "POST",
+        &format!("/build?t=labelled:1&labels={labels}"),
+        &context,
+    );
+    assert_eq!(built.status, 200, "{}", text(&built.body));
+    assert_eq!(
+        service.get("/images/labelled:1/json")["Config"]["Labels"],
+        serde_json::json!({"extra": "yes", "stage": "api"})
+    );
+
+    let before = service.get("/images/json").as_array().unwrap().len();
+    let untagged = service.send_bytes("POST", "/build?target=base", &context);
+    assert_eq!(untagged.status, 200, "{}", text(&untagged.body));
+    let lines = json_lines(&untagged.body);
+    let id = lines
+        .iter()
+        .find_map(|l| l["aux"]["ID"].as_str())
+        .unwrap_or_else(|| panic!("no ID in {lines:?}"))
+        .to_owned();
+    let output = streams(&lines);
+    assert!(output.contains("Successfully built"), "{output}");
+    assert!(!output.contains("Successfully tagged"), "{output}");
+    assert_eq!(
+        service.get("/images/json").as_array().unwrap().len(),
+        before + 1
+    );
+    let image = service.get(&format!("/images/{id}/json"));
+    assert_eq!(
+        image["Config"]["Labels"],
+        serde_json::json!({"stage": "base"})
+    );
+    assert_eq!(image["RepoTags"], serde_json::json!([]));
+
+    let missing = service.send_bytes("POST", "/build?t=x:1&target=missing", &context);
+    let lines = json_lines(&missing.body);
+    let message = lines.last().unwrap()["errorDetail"]["message"].to_string();
+    assert!(
+        message.contains("failed to reach build target missing"),
+        "{message}"
+    );
+
+    let Some(_) = service.docker() else {
+        eprintln!("skipping the docker CLI: not installed");
+        return;
+    };
+    let directory = service.temp.path().join("targets-context");
+    tar::Archive::new(context.as_slice())
+        .unpack(&directory)
+        .unwrap();
+    let output = service
+        .docker()
+        .unwrap()
+        .env("DOCKER_BUILDKIT", "0")
+        .args(["build", "--target", "base", "--label", "via=cli", "-q"])
+        .arg(&directory)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let id = text(&output.stdout).trim().to_owned();
+    assert_eq!(
+        service.get(&format!("/images/{id}/json"))["Config"]["Labels"],
+        serde_json::json!({"stage": "base", "via": "cli"})
+    );
+}
+
 #[test]
 fn builds_images_from_a_context() {
     let service = Service::start();
@@ -3463,8 +3540,6 @@ fn builds_images_from_a_context() {
         .unwrap_or_else(|| panic!("no error in {lines:?}"))
         .to_owned();
     assert!(message.contains("BOGUS"), "{message}");
-    let untagged = service.send_bytes("POST", "/build", &context);
-    assert_eq!(untagged.status, 400, "{}", text(&untagged.body));
 
     let Some(_) = service.docker() else {
         eprintln!("skipping the docker CLI: not installed");

@@ -83,26 +83,14 @@ fn load(root: &Path, request: &Request) -> Result<Outcome> {
     .into())
 }
 
-/// Whether a JSON object parameter (`buildargs`, `labels`) has entries.
-fn has_entries(query: &Query, name: &str) -> Result<bool> {
-    match query.get(name).filter(|text| !text.is_empty()) {
-        None => Ok(false),
-        Some(text) => {
-            let value: serde_json::Value =
-                serde_json::from_str(text).map_err(|e| bad(format!("invalid {name}: {e}")))?;
-            Ok(value.as_object().is_some_and(|map| !map.is_empty()))
-        }
-    }
-}
-
-/// `buildargs`, a JSON object, as `KEY=VALUE` build arguments. A null
-/// value is an argument the client left unset.
-fn build_args(query: &Query) -> Result<Vec<String>> {
-    let Some(text) = query.get("buildargs").filter(|text| !text.is_empty()) else {
+/// A JSON object parameter (`buildargs`, `labels`) as `KEY=VALUE` entries.
+/// A null value is an argument the client left unset.
+fn object_entries(query: &Query, name: &str) -> Result<Vec<String>> {
+    let Some(text) = query.get(name).filter(|text| !text.is_empty()) else {
         return Ok(Vec::new());
     };
     let map: std::collections::BTreeMap<String, Option<String>> =
-        serde_json::from_str(text).map_err(|e| bad(format!("invalid buildargs: {e}")))?;
+        serde_json::from_str(text).map_err(|e| bad(format!("invalid {name}: {e}")))?;
     Ok(map
         .into_iter()
         .filter_map(|(name, value)| Some(format!("{name}={}", value?)))
@@ -112,17 +100,18 @@ fn build_args(query: &Query) -> Result<Vec<String>> {
 /// `POST /build`: builds from a tar context in the body with Bocker's
 /// builder, streaming Docker's classic builder output.
 fn build(root: &Path, query: &Query, request: &Request) -> Result<Outcome> {
-    let tags = query.get_all("t");
-    let Some(tag) = tags.first().cloned() else {
-        return Err(bad("Bocker needs a tag to build an image: use -t"));
-    };
-    if has_entries(query, "labels")? {
-        return Err(bad("Bocker's builder does not support labels yet"));
-    }
-    let build_args = build_args(query)?;
-    if query.get("target").is_some_and(|t| !t.is_empty()) {
-        return Err(bad("Bocker's builder does not support --target yet"));
-    }
+    let tags: Vec<String> = query
+        .get_all("t")
+        .into_iter()
+        .filter(|tag| !tag.is_empty())
+        .collect();
+    let labels = object_entries(query, "labels")?;
+    let build_args = object_entries(query, "buildargs")?;
+    let target = query
+        .get("target")
+        .filter(|t| !t.is_empty())
+        .map(str::to_owned);
+    let quiet = matches!(query.get("q"), Some("1" | "true" | "True"));
     let file = match query.get("dockerfile").filter(|f| !f.is_empty()) {
         Some(file) => Some(
             crate::layers::safe_relative(Path::new(file))
@@ -146,7 +135,9 @@ fn build(root: &Path, query: &Query, request: &Request) -> Result<Outcome> {
         .unpack(&context)
         .map_err(|e| bad(format!("invalid build context: {e}")))?;
     let options = crate::builder::Build {
-        tag,
+        tag: tags.clone(),
+        target,
+        labels,
         file: file.map(|file| context.join(file)),
         network,
         context,
@@ -165,16 +156,17 @@ fn build(root: &Path, query: &Query, request: &Request) -> Result<Outcome> {
             let result = crate::builder::build_with(&store, &options, &mut |step| {
                 lines.push(json!({ "stream": format!("{step}\n") }));
             });
-            for line in lines {
-                send(line)?;
-            }
-            let built = result.and_then(|(first, id)| {
-                for extra in &tags[1..] {
-                    store.tag_image(&first, extra)?;
+            // `q` (`docker build -q`): no progress, only the image ID.
+            if !quiet {
+                for line in lines {
+                    send(line)?;
                 }
-                Ok(id)
-            });
-            match built {
+            }
+            match result {
+                Ok(id) if quiet => {
+                    send(json!({ "aux": { "ID": id } }))?;
+                    send(json!({ "stream": format!("{id}\n") }))
+                }
                 Ok(id) => {
                     send(json!({ "aux": { "ID": id } }))?;
                     let short: String = id.trim_start_matches("sha256:").chars().take(12).collect();

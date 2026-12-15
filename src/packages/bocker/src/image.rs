@@ -155,6 +155,13 @@ pub(crate) fn import_from(
 }
 
 fn download(url: &Url) -> Result<Box<dyn Read>> {
+    let response = http_get(url).context("download root filesystem archive")?;
+    Ok(Box::new(response.into_body().into_reader()))
+}
+
+/// GETs `url` with the platform's certificates; loopback hosts skip any
+/// proxy. Shared by `import` and the builder's `ADD`.
+pub(crate) fn http_get(url: &Url) -> Result<ureq::http::Response<ureq::Body>> {
     let mut config = Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(20)))
         .timeout_recv_body(Some(Duration::from_secs(900)))
@@ -167,11 +174,7 @@ fn download(url: &Url) -> Result<Box<dyn Read>> {
         config = config.proxy(None);
     }
     let agent: Agent = config.build().into();
-    let response = agent
-        .get(url.as_str())
-        .call()
-        .context("download root filesystem archive")?;
-    Ok(Box::new(response.into_body().into_reader()))
+    Ok(agent.get(url.as_str()).call()?)
 }
 
 fn validate_tar(path: &Path) -> Result<()> {
