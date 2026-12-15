@@ -2598,3 +2598,127 @@ fn pulls_images_and_reports_progress() {
     assert!(run.status.success(), "{}", text(&run.stderr));
     assert_eq!(text(&run.stdout), "pulled\n");
 }
+
+/// Percent-encodes a query value.
+fn encode(value: &str) -> String {
+    value
+        .bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+fn now_seconds() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+}
+
+#[test]
+fn streams_events() {
+    let service = Service::start();
+    let image = service.sample_image();
+    let until = now_seconds() + 4;
+    let watch = |filters: Value| {
+        service.later(
+            "GET",
+            format!(
+                "/events?until={until}&filters={}",
+                encode(&filters.to_string())
+            ),
+        )
+    };
+    let containers = watch(serde_json::json!({"type": ["container"]}));
+    let images = watch(serde_json::json!({"type": ["image"], "event": ["tag", "untag"]}));
+    let named = watch(serde_json::json!({"container": ["other"]}));
+    thread::sleep(Duration::from_millis(500));
+
+    let id = service.shell("ev", "exit 3", serde_json::json!({"Labels": {"team": "a"}}));
+    service.expect("POST", "/containers/ev/start", None, 204);
+    service.expect("POST", "/containers/ev/wait", None, 200);
+    thread::sleep(Duration::from_millis(300));
+    service.expect("DELETE", "/containers/ev", None, 204);
+    service.expect(
+        "POST",
+        "/images/sample:local/tag?repo=other&tag=1",
+        None,
+        201,
+    );
+    thread::sleep(Duration::from_millis(300));
+    service.expect("DELETE", "/images/other:1", None, 200);
+
+    let lines = json_lines(&containers.join().unwrap().body);
+    let actions: Vec<&str> = lines
+        .iter()
+        .map(|e| e["Action"].as_str().unwrap())
+        .collect();
+    assert_eq!(actions, ["create", "start", "die", "destroy"], "{lines:?}");
+    for event in &lines {
+        assert_eq!(event["Type"], "container");
+        assert_eq!(event["Actor"]["ID"], id.as_str());
+        assert_eq!(event["Actor"]["Attributes"]["name"], "ev");
+        assert_eq!(event["Actor"]["Attributes"]["team"], "a");
+        assert_eq!(event["Actor"]["Attributes"]["image"], "sample:local");
+        assert!(event["timeNano"].as_u64().unwrap() > 0);
+    }
+    assert_eq!(lines[2]["Actor"]["Attributes"]["exitCode"], "3");
+
+    let lines = json_lines(&images.join().unwrap().body);
+    let actions: Vec<(&str, &str)> = lines
+        .iter()
+        .map(|e| {
+            (
+                e["Action"].as_str().unwrap(),
+                e["Actor"]["Attributes"]["name"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        actions,
+        [("tag", "other:1"), ("untag", "other:1")],
+        "{lines:?}"
+    );
+    assert_eq!(lines[0]["Actor"]["ID"], image.as_str());
+    assert!(json_lines(&named.join().unwrap().body).is_empty());
+
+    // An until in the past ends the stream at once.
+    let past = service.send(
+        "GET",
+        &format!("/events?until={}", now_seconds() - 10),
+        None,
+    );
+    assert_eq!(past.status, 200);
+    assert!(json_lines(&past.body).is_empty());
+    service.expect(
+        "GET",
+        &format!("/events?filters={}", encode(r#"{"colour":["red"]}"#)),
+        None,
+        400,
+    );
+
+    let Some(mut docker) = service.docker() else {
+        eprintln!("skipping the docker CLI: not installed");
+        return;
+    };
+    let until = (now_seconds() + 3).to_string();
+    let events = thread::spawn(move || {
+        docker
+            .args(["events", "--until", &until, "--filter", "event=start"])
+            .output()
+            .unwrap()
+    });
+    thread::sleep(Duration::from_millis(800));
+    service.shell("cli", "exit 0", serde_json::json!({}));
+    service.expect("POST", "/containers/cli/start", None, 204);
+    let events = events.join().unwrap();
+    assert!(events.status.success(), "{}", text(&events.stderr));
+    let printed = text(&events.stdout);
+    assert_eq!(printed.lines().count(), 1, "{printed}");
+    assert!(printed.contains("container start"), "{printed}");
+    assert!(printed.contains("name=cli"), "{printed}");
+}
