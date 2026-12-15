@@ -9,7 +9,7 @@ use crate::store::Store;
 
 const FILE: &str = "registry-auth.json";
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub struct Credentials {
     pub username: String,
     pub password: String,

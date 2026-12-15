@@ -734,11 +734,41 @@ pub fn pull(store: &Store, input: &str, insecure: bool, platform: Option<&str>) 
     Ok(pull_image(store, input, insecure, platform)?.name)
 }
 
+/// Progress of a pull, for clients that show it.
+pub enum PullEvent<'a> {
+    /// The manifest is resolved; these layers follow, by digest.
+    Layers(&'a [String]),
+    /// Bytes of a layer received so far, of its size.
+    Downloading {
+        layer: &'a str,
+        current: u64,
+        total: u64,
+    },
+    /// A layer arrived and matched its digest.
+    Downloaded(&'a str),
+}
+
+/// How the bytes of a layer are counted between progress reports.
+const PROGRESS_STEP: u64 = 512 * 1024;
+
 pub fn pull_image(
     store: &Store,
     input: &str,
     insecure: bool,
     platform: Option<&str>,
+) -> Result<Pulled> {
+    pull_image_with(store, input, insecure, platform, None, &mut |_| {})
+}
+
+/// Pulls with the given credentials in place of saved logins, reporting
+/// progress as it goes.
+pub fn pull_image_with(
+    store: &Store,
+    input: &str,
+    insecure: bool,
+    platform: Option<&str>,
+    credentials: Option<Credentials>,
+    progress: &mut dyn FnMut(PullEvent<'_>),
 ) -> Result<Pulled> {
     let requested = platform
         .map(ImagePlatform::parse)
@@ -746,6 +776,10 @@ pub fn pull_image(
         .unwrap_or_else(ImagePlatform::host);
     let reference = Reference::parse(input)?;
     let mut registry = Registry::new(store, &reference, insecure, "pull")?;
+    if let Some(credentials) = credentials {
+        registry.credentials = Some(credentials);
+        registry.docker_lookup = None;
+    }
     let bytes = metadata(registry.get("manifests", &reference.selector)?)?;
     if reference.selector.starts_with("sha256:") {
         verify_bytes(&bytes, &reference.selector)?;
@@ -799,12 +833,10 @@ pub fn pull_image(
 
     let temp = tempfile::tempdir_in(&store.root)?;
     let mut paths = Vec::new();
-    for (position, layer) in manifest
-        .layers
-        .context("registry manifest has no layers")?
-        .iter()
-        .enumerate()
-    {
+    let layers = manifest.layers.context("registry manifest has no layers")?;
+    let digests: Vec<String> = layers.iter().map(|layer| layer.digest.clone()).collect();
+    progress(PullEvent::Layers(&digests));
+    for (position, layer) in layers.iter().enumerate() {
         validate_digest(&layer.digest)?;
         let path = temp.path().join(position.to_string());
         let mut file = fs::OpenOptions::new()
@@ -813,13 +845,29 @@ pub fn pull_image(
             .write(true)
             .open(&path)?;
         let response = registry.get("blobs", &layer.digest)?;
-        let written = io::copy(
-            &mut response
-                .into_body()
-                .into_reader()
-                .take(layer.size.saturating_add(1)),
-            &mut file,
-        )?;
+        let mut reader = response
+            .into_body()
+            .into_reader()
+            .take(layer.size.saturating_add(1));
+        let mut written = 0;
+        let mut reported = 0;
+        let mut buffer = vec![0; 64 * 1024];
+        loop {
+            let count = reader.read(&mut buffer)?;
+            if count == 0 {
+                break;
+            }
+            io::Write::write_all(&mut file, &buffer[..count])?;
+            written += count as u64;
+            if written - reported >= PROGRESS_STEP || written >= layer.size {
+                reported = written;
+                progress(PullEvent::Downloading {
+                    layer: &layer.digest,
+                    current: written,
+                    total: layer.size,
+                });
+            }
+        }
         ensure!(
             written == layer.size,
             "registry layer size mismatch for {}",
@@ -831,6 +879,7 @@ pub fn pull_image(
             "registry layer digest mismatch for {}",
             layer.digest
         );
+        progress(PullEvent::Downloaded(&layer.digest));
         paths.push(path);
     }
     let id = store.install_image(Some(&reference.name), &config, &paths)?;

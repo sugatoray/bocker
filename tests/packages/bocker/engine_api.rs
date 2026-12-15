@@ -2837,3 +2837,94 @@ fn imports_root_filesystems() {
         serde_json::json!(["/hello.txt"])
     );
 }
+
+impl Service {
+    /// Sends a request with extra headers.
+    fn send_with(&self, method: &str, path: &str, headers: &[(&str, String)]) -> Response {
+        let mut stream = UnixStream::connect(&self.socket).unwrap();
+        let mut head = format!("{method} {path} HTTP/1.1\r\nHost: docker\r\nConnection: close\r\n");
+        for (name, value) in headers {
+            head.push_str(&format!("{name}: {value}\r\n"));
+        }
+        head.push_str("Content-Length: 0\r\n\r\n");
+        stream.write_all(head.as_bytes()).unwrap();
+        let mut raw = Vec::new();
+        stream.read_to_end(&mut raw).unwrap();
+        Response::parse(&raw)
+    }
+}
+
+#[test]
+fn pulls_report_layers_and_use_the_clients_credentials() {
+    use base64::Engine;
+    let source = Service::start();
+    let registry = Registry::start(&source);
+    registry.login(&source);
+    source.sample_image();
+    let repository = format!("{}/sample", registry.authority);
+    let reference = format!("{repository}:1");
+    source.run(&["tag", "sample:local", &reference]);
+    source.run(&["push", "--insecure-registry", &reference]);
+
+    // The consumer has no Bocker login for the registry.
+    let consumer = Service::start();
+    let path = format!("/images/create?fromImage={repository}&tag=1");
+    let refused = consumer.send_with("POST", &path, &[]);
+    assert!(refused.status >= 400, "{}", text(&refused.body));
+
+    let auth = serde_json::json!({
+        "username": "builder",
+        "password": "secret-password",
+        "serveraddress": registry.authority,
+    });
+    let header = base64::engine::general_purpose::URL_SAFE.encode(auth.to_string());
+    let pulled = consumer.send_with("POST", &path, &[("X-Registry-Auth", header)]);
+    assert_eq!(pulled.status, 200, "{}", text(&pulled.body));
+    let lines = json_lines(&pulled.body);
+    let position = |status: &str| {
+        lines
+            .iter()
+            .position(|l| l["status"] == status)
+            .unwrap_or_else(|| panic!("no {status:?} in {lines:?}"))
+    };
+    let layer = lines[position("Pulling fs layer")]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(layer.len(), 12, "{layer}");
+    let downloading = &lines[position("Downloading")];
+    assert_eq!(downloading["id"], layer.as_str());
+    assert!(downloading["progressDetail"]["total"].as_u64().unwrap() > 0);
+    assert!(downloading["progressDetail"]["current"].as_u64().unwrap() > 0);
+    assert!(position("Pulling from sample") < position("Pulling fs layer"));
+    assert!(position("Pulling fs layer") < position("Download complete"));
+    assert!(position("Download complete") < position("Pull complete"));
+    assert_eq!(lines[position("Pull complete")]["id"], layer.as_str());
+    assert!(position("Pull complete") < lines.len() - 2);
+    assert_eq!(
+        lines.last().unwrap()["status"],
+        format!("Status: Downloaded newer image for {reference}")
+    );
+
+    // The Docker CLI sends the login from its own configuration.
+    let Some(mut docker) = consumer.docker() else {
+        eprintln!("skipping the docker CLI: not installed");
+        return;
+    };
+    consumer.run(&["rmi", &reference]);
+    let config = consumer.temp.path().join("docker-config");
+    std::fs::create_dir_all(&config).unwrap();
+    let basic = base64::engine::general_purpose::STANDARD.encode("builder:secret-password");
+    std::fs::write(
+        config.join("config.json"),
+        serde_json::json!({"auths": {registry.authority.clone(): {"auth": basic}}}).to_string(),
+    )
+    .unwrap();
+    let pulled = docker.args(["pull", &reference]).output().unwrap();
+    assert!(pulled.status.success(), "{}", text(&pulled.stderr));
+    assert!(
+        text(&pulled.stdout).contains("Pull complete"),
+        "{}",
+        text(&pulled.stdout)
+    );
+}

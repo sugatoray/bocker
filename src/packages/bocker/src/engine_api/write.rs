@@ -571,79 +571,12 @@ fn import_image(root: &Path, query: &Query, source: &str, body: &[u8]) -> Result
     })
 }
 
-/// Whether Docker treats a registry as insecure without configuration: one
-/// on a loopback address.
-fn loopback(registry: &str) -> bool {
-    let host = match registry.strip_prefix('[') {
-        Some(rest) => rest.split(']').next().unwrap_or(rest),
-        None => registry.rsplit_once(':').map_or(registry, |(host, _)| host),
-    };
-    host == "localhost"
-        || host
-            .parse::<std::net::IpAddr>()
-            .is_ok_and(|address| address.is_loopback())
-}
-
-/// `POST /images/create`: pulls `fromImage`, reporting progress as Docker's
-/// JSON lines. The pull finishes before the reply, so failures get an HTTP
-/// status as Docker gives them for a missing image.
+/// `POST /images/create` with `fromSrc`; pulls are in `pull.rs`.
 pub(super) fn create_image(root: &Path, query: &Query, body: &[u8]) -> Result<Reply> {
     if let Some(source) = query.get("fromSrc") {
         return import_image(root, query, source, body);
     }
-    let image = query
-        .get("fromImage")
-        .filter(|i| !i.is_empty())
-        .ok_or_else(|| bad("fromImage is required"))?;
-    let input = match query.get("tag").filter(|t| !t.is_empty()) {
-        Some(tag) if tag.starts_with("sha256:") => format!("{image}@{tag}"),
-        Some(tag) => format!("{image}:{tag}"),
-        None => image.to_owned(),
-    };
-    let reference = crate::reference::Reference::parse(&input).map_err(as_bad)?;
-    let platform = query.get("platform").filter(|p| !p.is_empty());
-    let store = store(root);
-    let before = store
-        .index()?
-        .lookup(&reference.name)
-        .ok()
-        .flatten()
-        .map(|found| found.image.id.clone());
-    let insecure = loopback(&reference.registry);
-    let pulled =
-        crate::registry::pull_image(&store, &input, insecure, platform).map_err(|error| {
-            let message = format!("{error:#}");
-            let status = if message.contains("404") || message.contains("MANIFEST_UNKNOWN") {
-                404
-            } else {
-                500
-            };
-            anyhow::Error::from(ApiError::new(
-                status,
-                format!("manifest for {} not found: {message}", reference.name),
-            ))
-            .context(message)
-        })?;
-    let status = if before.as_deref() == Some(pulled.id.as_str()) {
-        format!("Status: Image is up to date for {}", pulled.name)
-    } else {
-        format!("Status: Downloaded newer image for {}", pulled.name)
-    };
-    let path = reference.repository.as_str();
-    let mut body = Vec::new();
-    for line in [
-        json!({ "status": format!("Pulling from {path}"), "id": reference.selector }),
-        json!({ "status": format!("Digest: {}", pulled.digest) }),
-        json!({ "status": status }),
-    ] {
-        serde_json::to_writer(&mut body, &line)?;
-        body.push(b'\n');
-    }
-    Ok(Reply {
-        status: 200,
-        body,
-        content_type: "application/json",
-    })
+    Err(bad("fromImage or fromSrc is required"))
 }
 
 /// Turns Docker's prune filters into the CLI's `key=value` filter arguments.
