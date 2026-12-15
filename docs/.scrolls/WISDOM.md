@@ -49,6 +49,11 @@ Specific bugs that have bitten this project before — avoid repeating them.
 - Alpine's arm64 `vmlinuz-virt` is an EFI zboot file (`MZ`, then `zimg` with a gzip payload offset and size). QEMU boots it, but Virtualization.framework needs the uncompressed `Image`, so unwrap it at build time.
 - GitHub access in Cloud sessions is per repository, so the build script's `codeload.github.com` download of youki is refused even when the host is allowed, while an anonymous `git clone` of the same public repository works. `git -c tar.tar.gz.command="gzip -cn" archive --format=tar.gz --prefix=youki-0.8.0/ v0.8.0` reproduces codeload's archive byte for byte, so the pinned digest still holds; pass it as `BOCKER_YOUKI_ARCHIVE`. Archive the tag name, not `HEAD`: the tag commit ID goes into the archive's header.
 
+- The Docker CLI sends `start` only after the `wait` request's response head arrives, as `dockerd` flushes it at once. A `wait` that replies only when the container exits deadlocks `docker run`. Stream `wait`: head first, body at exit.
+- A container that exits while its `start` holds the operation lock can't be removed by its monitor, which then gives up. Whoever holds the lock must finish the removal after letting go (`finish_removal`).
+- After a container is removed, reading its bundle's files finds nothing, which looks like "never started". Anything that polls a container must check that the bundle still exists, or it waits forever for a container that ran and went between two polls.
+- A FIFO opened read and write by the workload never reaches end of input. For `StdinOnce`, give the workload the read end only, and let one keeper process hold a writer that it closes when the client is done.
+
 ## Ditches — bad patterns or decisions to avoid
 Bad patterns or decisions to never take, and why they were rejected.
 

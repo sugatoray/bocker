@@ -368,7 +368,7 @@ docker ps
 docker rm -f web
 ```
 
-`bocker system service` serves the Docker Engine API on a Unix socket that only you can open (`-H unix:///PATH` picks another path). It answers `docker version` and `docker info`, lists and inspects images, containers, networks and volumes (`docker images`, `ps`, `inspect`, `history`, `network ls`, `volume ls`, `system df`), and changes them (`docker run -d`, `create`, `start`, `stop`, `restart`, `kill`, `pause`, `rm`, `rename`, `update`, `wait`, `tag`, `rmi`, the prunes, and the `network` and `volume` commands). Pulling with progress, logs, attaching, `exec` and building through it are being added ([design](https://github.com/sugatoray/devx/blob/codex/add_bocker/src/experiments/expt_create_bocker/docs/design/engine-api.md)). It reports API version 1.47, and newer Docker clients adjust to it.
+`bocker system service` serves the Docker Engine API on a Unix socket that only you can open (`-H unix:///PATH` picks another path). It answers `docker version` and `docker info`, lists and inspects images, containers, networks and volumes (`docker images`, `ps`, `inspect`, `history`, `network ls`, `volume ls`, `system df`), changes them (`docker run -d`, `create`, `start`, `stop`, `restart`, `kill`, `pause`, `rm`, `rename`, `update`, `wait`, `tag`, `rmi`, the prunes, and the `network` and `volume` commands), and streams (`docker run` in the foreground, `run -i --rm`, `start -a`, `logs -f`, `exec`, `pull` and `events`). Building, loading, saving and pushing through it are being added ([design](https://github.com/sugatoray/devx/blob/codex/add_bocker/src/experiments/expt_create_bocker/docs/design/engine-api.md)). It reports API version 1.47, and newer Docker clients adjust to it.
 
 ## Compatibility
 

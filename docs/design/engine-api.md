@@ -1,6 +1,6 @@
 # Docker Engine API server
 
-Status: accepted. Slices E1 to E3 are done; E4 is next.
+Status: accepted. Slices E1 to E4 are done; E5 is next.
 
 ## Goal
 
@@ -50,11 +50,19 @@ Contexts, plugins and Swarm endpoints stay outside these slices. Plugins and Swa
   - `RepoDigests` lists what registries gave at `pull` and `push`; images pulled by earlier releases have none until pulled again.
   - Filters are Docker's: images `dangling`, `label`, `reference`, `before`, `since`, `until`; containers `id`, `name` (a regular expression), `label`, `status`, `ancestor`, `before`, `since`, `exited`, `health`, `network`, `volume`, `publish`, `expose`, `is-task`, `isolation`; networks `name`, `id`, `driver`, `label`, `type`, `scope`, `dangling`; volumes `name`, `driver`, `label`, `dangling`. Other keys get 400 `invalid filter '<key>'`.
 - **Changes (E3).** The handlers in `src/engine_api/write.rs` call the store code of the matching `bocker` command, and container, image, network and volume prune share one function with the CLI.
-  - `POST /containers/create` turns Docker's body into `bocker create` arguments and parses them with the CLI's clap definition, so validation and errors match the CLI. Fields with no Bocker flag are ignored. An `Entrypoint` of several words keeps the first as `--entrypoint` and puts the others before `Cmd`. `NetworkMode` `default` means `none`. `AutoRemove` gets 400 until E4. Create doesn't pull: a missing image gets 404 `No such image: X:latest`, and the Docker CLI pulls, as with `dockerd`.
+  - `POST /containers/create` turns Docker's body into `bocker create` arguments and parses them with the CLI's clap definition, so validation and errors match the CLI. Fields with no Bocker flag are ignored. An `Entrypoint` of several words keeps the first as `--entrypoint` and puts the others before `Cmd`. `NetworkMode` `default` means `none`. `AutoRemove` arrived with E4 (below). Create doesn't pull: a missing image gets 404 `No such image: X:latest`, and the Docker CLI pulls, as with `dockerd`.
   - Docker's statuses: 304 for starting a running container or stopping a stopped one; 409 for name conflicts, killing or pausing a stopped container, unpausing one that isn't paused, removing a running container without `force`, and removing an image a container uses without `force` (or ever, while it runs); 403 for removing a predefined network or one with members, and for connecting twice or disconnecting a container that isn't connected.
-  - `wait` takes only the `not-running` condition until E4. `update` takes memory, CPU and PIDs limits and the restart policy, and container documents now show the limits in `HostConfig`.
+  - `wait` conditions arrived with E4 (below). `update` takes memory, CPU and PIDs limits and the restart policy, and container documents now show the limits in `HostConfig`.
   - Prune filters are Docker's: containers and networks `until`, `label`, `label!`; images also `dangling`; volumes `label`, `label!` and `all` (without `all`, only anonymous volumes, which only containers make).
   - `DELETE /images` checks containers as Docker does, but `bocker rmi` doesn't yet (a CLI gap).
+- **Streams (E4).** tiny_http's upgraded connection can't be read and written at once, so the service has its own small HTTP layer (`src/engine_api/http.rs`): one request per connection (`Connection: close`), chunked bodies for streams, and hijacking with `101 UPGRADED` when the client asks for `Upgrade: tcp` (200 otherwise). Streaming handlers live in `src/engine_api/stream.rs`, `exec.rs` and `events.rs`.
+  - `logs` and `attach` read the monitor's `output.frames` and send Docker's multiplexed frames, or the raw bytes for a terminal. `attach` follows the current execution, or the next one when the container isn't running, so a client can attach before `start`; `logs=1` replays first. Input goes to the execution's FIFO. With `StdinOnce`, the FIFO's only lasting writer is a keeper the monitor holds, which it drops when the first client closes its input, so the workload sees end of input.
+  - `wait` sends its response head at once, as `dockerd` does: the Docker CLI waits for it before it sends `start`. `next-exit` waits for the current execution, or the next. `removed` waits for the container to go, and reports the exit code that removal recorded in `<store>/exits/<id>` (kept ten minutes).
+  - `AutoRemove` writes the monitor's `remove-on-exit` marker. A workload that exits while `start` still holds the container's lock is removed by `start` once it lets go.
+  - `exec` instances live in the service's memory. Start runs the command through the runtime's `exec`, with pipes, or with a new terminal for `Tty`; `Detach` runs it in the background.
+  - `POST /images/create` pulls with Bocker's registry client, then sends `Pulling from`, `Digest` and `Status` lines. A failure before any output gets an HTTP status (404 for a missing manifest). Registries on loopback addresses are insecure, as in Docker.
+  - `GET /events` compares snapshots of the store every 100 ms and reports the differences as container and image events.
+  - Docker differences: no per-layer pull progress; `X-Registry-Auth` is ignored in favor of `bocker login`; `fromSrc` (import) gets 400; events have no history (`since` adds nothing), changes undone within one poll aren't seen, and only container and image events exist; exec instances vanish when the service stops and containers' `ExecIDs` stay null; detach keys apply only on a terminal.
 
 ## Removing the E2 deviations
 
