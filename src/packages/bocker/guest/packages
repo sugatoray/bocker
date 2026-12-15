@@ -7,3 +7,4 @@ e2fsprogs
 nftables
 shadow-subids
 linux-virt
+rootlesskit

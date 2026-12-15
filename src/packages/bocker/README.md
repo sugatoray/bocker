@@ -406,7 +406,7 @@ npm pack
 
 `stage-platform-package.cjs` writes `npm/<platform>/` from `native/<platform>/`, with the binaries and their licence notices. It checks the binary's version when the platform matches the host. Run the runtime and workflow tests with the arm64 binaries on an arm64 host.
 
-`build-guest.sh` writes the guest image for macOS and Windows VMs to `dist/guest/linux-<arch>/` from Alpine packages pinned in `guest/alpine-<arch>.lock`, and needs `dl-cdn.alpinelinux.org`. `scripts/boot-guest-qemu.sh x64 dist/guest/linux-x64 data.img bocker.selftest=1` boots it under QEMU with an empty raw disk file and runs its self-test.
+`build-guest.sh` writes the guest image for macOS and Windows VMs to `dist/guest/linux-<arch>/` from Alpine packages pinned in `guest/alpine-<arch>.lock` and the pinned BuildKit release, and needs `dl-cdn.alpinelinux.org`, `github.com` and `raw.githubusercontent.com`. `scripts/boot-guest-qemu.sh x64 dist/guest/linux-x64 data.img bocker.selftest=1` boots it under QEMU with an empty raw disk file and runs its self-test.
 
 Export an `alpine:3.22` image with `docker save` to create the runtime test fixture. The runtime test prepares a root filesystem tar from the fixture, imports it, and runs a command from the imported image. Bocker's PATH excludes Docker, Podman, and other external tools throughout the acceptance workflow.
 

@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The guest image now carries rootless BuildKit: `buildkitd` and `buildctl` from the pinned v0.35.2 release (checked against pinned digests) and Alpine's `rootlesskit`. Its self-test builds a Dockerfile with a `RUN` step using Bocker's youki as BuildKit's worker on cgroup v2, then loads and runs the result with Bocker, on x86-64 and arm64. The image also carries the youki and BuildKit licences in `/usr/share/licenses/`.
+
 - `bocker builder prune` removes build caches that no build is using (`-a`, `-f`, `--filter until=` and `id=`). Through `bocker system service`, `docker system df` now shows the build cache and `docker system prune` clears it.
 
 - `bocker build` now covers the rest of the Dockerfile reference: `COPY` and `ADD` take `--chown`, `--chmod` and `--link` (owners and modes are kept in the built image), `ONBUILD` triggers run in images built from the image, `RUN --mount` gives a step bind, cache, tmpfs, secret and SSH mounts (with the new `--secret` and `--ssh` options) without any of it reaching the image, `RUN --network` picks a step's network, and the `${NAME#…}`, `${NAME%…}` and `${NAME/…}` substitution forms work. Builds sent through `bocker system service` get the same features, except secrets and SSH agents, which need BuildKit.

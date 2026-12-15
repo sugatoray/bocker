@@ -95,6 +95,18 @@ class GuestFilesTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, f'{name}: {result.stderr}')
             self.assertTrue(os.access(GUEST / name, os.X_OK), f'{name} is not executable')
 
+    def test_build_pins_buildkit_for_both_architectures(self):
+        script = BUILD.read_text()
+        self.assertRegex(script, r'buildkit_version=v0\.\d+\.\d+')
+        for arch in ['amd64', 'arm64']:
+            self.assertRegex(script, rf'buildkit_{arch}=[0-9a-f]{{64}}')
+        for needed in ['buildkitd', 'buildctl', 'sha256sum -c', 'usr/share/licenses/buildkit']:
+            self.assertIn(needed, script)
+        self.assertRegex(script, r'buildkit_license=[0-9a-f]{64}')
+        selftest = (GUEST / 'selftest').read_text()
+        for needed in ['rootlesskit', 'buildkitd', '--oci-worker-binary=/usr/local/bin/youki', 'buildctl']:
+            self.assertIn(needed, selftest)
+
     def test_init_sets_up_what_rootless_containers_need(self):
         init = (GUEST / 'init').read_text()
         for needed in ['mount -t cgroup2', 'cgroup.subtree_control', 'mkfs.ext4', 'bocker.share=',
@@ -106,7 +118,8 @@ class GuestFilesTest(unittest.TestCase):
 
     def test_locks_pin_every_package_for_both_architectures(self):
         wanted = (GUEST / 'packages').read_text().split()
-        for needed in ['busybox', 'nftables', 'shadow-subids', 'e2fsprogs', 'linux-virt', 'ca-certificates-bundle']:
+        for needed in ['busybox', 'nftables', 'shadow-subids', 'e2fsprogs', 'linux-virt', 'ca-certificates-bundle',
+                       'rootlesskit']:
             self.assertIn(needed, wanted)
         for arch in ['x86_64', 'aarch64']:
             pins = (GUEST / f'alpine-{arch}.lock').read_text().split()
@@ -242,7 +255,9 @@ class BuiltImageTest(unittest.TestCase):
         for path in ['init', 'sbin/init', 'bin/sh', 'usr/local/bin/bocker', 'usr/local/bin/youki',
                      'usr/sbin/nft', 'usr/bin/newuidmap', 'sbin/mkfs.ext4', 'etc/subuid', 'etc/subgid',
                      'etc/inittab', 'etc/ssl/certs/ca-certificates.crt', 'usr/local/lib/bocker-guest/selftest',
-                     'usr/local/lib/bocker-guest/agent', 'home/bocker']:
+                     'usr/local/lib/bocker-guest/agent', 'home/bocker', 'usr/local/bin/buildkitd',
+                     'usr/local/bin/buildctl', 'usr/bin/rootlesskit', 'usr/share/licenses/youki/LICENSE',
+                     'usr/share/licenses/buildkit/LICENSE']:
             self.assertIn(path, names)
         self.assertTrue(any(n.endswith('/virtio_net.ko.gz') for n in names))
         if arch == 'arm64':
@@ -269,6 +284,10 @@ class BuiltImageTest(unittest.TestCase):
             self.assertIn('bocker-selftest: memory limit 67108864', first, first[-6000:])
             self.assertIn(f'bocker-selftest: bridge over vsock says bocker {VERSION}', first, first[-6000:])
             self.assertIn('bocker-selftest: bridge exit status 1', first, first[-6000:])
+            # BuildKit builds with Bocker's youki on cgroup v2, and Bocker runs
+            # the result.
+            self.assertIn('bocker-selftest: buildkit says hello-from-buildkit', first, first[-6000:])
+            self.assertIn('bocker-selftest: buildkit image says hello-from-buildkit', first, first[-6000:])
             self.assertIn('bocker-selftest: ok', first, first[-6000:])
             second = self.boot(arch, disk, 'bocker.selftest=1')
             self.assertIn('bocker-selftest: image reused', second, second[-6000:])

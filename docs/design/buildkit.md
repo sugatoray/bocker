@@ -18,7 +18,23 @@ To see what the docker driver needs beyond `/grpc`, a second proxy answered `/gr
 
 - `buildkitd --rootless` with `--oci-worker-binary buildkit-runc`, `--oci-worker-net host` and `--containerd-worker=false` starts inside `unshare -Urm`. The first `RUN` step then fails, because busybox has files owned by 65534 and a one-ID user namespace can't map them.
 - Under `rootlesskit --net=host --copy-up=/etc --disable-host-loopback`, with the user's subordinate IDs (`newuidmap` from the `uidmap` package), the same build runs: busybox is pulled, `RUN echo hello` prints `hello` in a real container, and the result exports as a Docker archive that `bocker load` accepts.
-- **youki as the worker fails here**: rootless youki tries to create `/sys/fs/cgroup/cpuset/<id>` on cgroup v1 and gets permission denied, where runc skips cgroups it can't create. That still has to be checked on a cgroup v2 host with a delegated cgroup, such as Bocker's guest image.
+- **youki as the worker fails here**: rootless youki tries to create `/sys/fs/cgroup/cpuset/<id>` on cgroup v1 and gets permission denied, where runc skips cgroups it can't create.
+
+## youki as the worker on cgroup v2 (the guest image)
+
+Bocker's guest image (Alpine 3.22, Linux 6.12, cgroup v2 with a delegated cgroup) now carries `buildkitd` and `buildctl` from the pinned v0.35.2 release and Alpine's `rootlesskit` package. Its self-test, on x86-64 and arm64 under QEMU, runs as the unprivileged `bocker` user:
+
+```sh
+rootlesskit --net=host --copy-up=/etc --disable-host-loopback \
+  buildkitd --rootless --addr unix://$XDG_RUNTIME_DIR/buildkitd.sock \
+  --oci-worker=true --oci-worker-binary=/usr/local/bin/youki \
+  --oci-worker-net=host --containerd-worker=false
+```
+
+It builds a Dockerfile with a `RUN` step twice: once exported as a Docker archive that `bocker load` loads and `bocker run` runs, and once to a local directory. Both print the line the `RUN` step wrote, so **Bocker's patched youki works as BuildKit's worker on cgroup v2**, and Bocker doesn't need to ship runc.
+
+- `--oci-worker=true` is required. With the default `auto`, `buildkitd` looks only for `runc` or `buildkit-runc` on `PATH`, logs `skipping oci worker, as runc does not exist` and exits with `no worker found`, whatever `--oci-worker-binary` says.
+- BuildKit's release archive has no licence file, so the build script fetches `LICENSE` at the same tag, checks its pinned digest and installs it in `/usr/share/licenses/buildkit/`, next to youki's.
 
 ## What works today: a buildx remote builder
 
@@ -45,7 +61,7 @@ docker buildx create --name bocker --driver remote \
 **Recommendation: C**, set up with E6's Docker context, then B's `/grpc` pipe only if zero-setup builds still matter. Costs and open points:
 
 - **Size.** `buildkitd` is 82 MB (38 MB gzipped), plus `buildkit-runc` (14 MB) or youki, which Bocker already ships, and RootlessKit (14 MB) unless Bocker sets up the namespace itself. It could be a separate optional npm package, fetched the first time it's needed.
-- **youki or runc.** youki must be proved as BuildKit's worker on cgroup v2. Otherwise Bocker would ship runc as well.
+- **youki or runc.** youki works as BuildKit's worker on cgroup v2 (proved in the guest image, above), so Bocker needs no runc there. Linux hosts with cgroup v1 would still need runc or a youki change.
 - **Copying.** Each build sends the whole image to Bocker as a tar through `/images/load`. That is fine for small images and slow for large ones. Option B's content-store import, or sharing `buildkitd`'s store, would avoid it later.
 - **Two builders.** `bocker build` keeps its own builder. Once `buildkitd` ships, `bocker build` could use it too, which would bring a layer cache and one layer per step to the CLI as well.
 - **Requirements.** The Docker CLI needs buildx 0.14 or later for `default-load`, and the host needs subordinate IDs, as `run -u` already does.

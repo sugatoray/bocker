@@ -14,6 +14,9 @@ Things you must respect or conform to (external requirements, API contracts, pla
 ## Traps — avoid them always
 Specific bugs that have bitten this project before — avoid repeating them.
 
+- `buildkitd --oci-worker-binary=youki` alone gives `skipping oci worker, as runc does not exist` and `no worker found`: with the default `--oci-worker=auto` it only looks for `runc` or `buildkit-runc` on `PATH`. Pass `--oci-worker=true`. It worked on the host only because `buildkit-runc` was there.
+- In `guest/selftest`, `as_bocker` commands run in the `bocker` user's home directory, so a relative glob such as `lib/ld-musl-*.so.1` matches nothing there. `cd /` first (in a subshell) instead of relying on `tar -C /`, which doesn't change where the shell expands the glob.
+
 - Joining the container network namespace from the OCI pre-start hook failed with `EPERM`. Reserve host listeners first, configure loopback inside the container namespace, and attach the relay once the init process's namespace handles are accessible.
 - A single read from stdin can return only part of a compression signature. Read up to four bytes before detecting gzip or Zstandard, then replay those bytes to the decoder.
 - A bare hex prefix can also be an image name. Check named references first and propagate ambiguous lookups before deciding whether to pull.
