@@ -347,3 +347,43 @@ pub fn list(store: &Store, options: Options) -> Result<()> {
         .chain(rows.iter().map(Row::context));
     write_template(output, &template, body.is_some(), contexts)
 }
+
+/// Images matching `docker images --filter` style filters, newest first, each
+/// with the references that matched. The caller holds the store lock.
+pub(crate) fn select<'a>(
+    index: &'a Index,
+    filters: &[String],
+) -> Result<Vec<(&'a Image, Vec<&'a str>)>> {
+    let filters = Filters::parse(index, filters)?;
+    let mut selected: Vec<(&Image, Vec<&str>)> = Vec::new();
+    let mut named = BTreeSet::new();
+    for (name, id) in &index.tags {
+        let Some(image) = index.images.get(id) else {
+            continue;
+        };
+        named.insert(id.as_str());
+        let entry = EntryRow {
+            reference: Some(name),
+            image,
+            created: created(image),
+        };
+        if filters.matches(entry) {
+            match selected.iter_mut().find(|(seen, _)| seen.id == image.id) {
+                Some((_, names)) => names.push(name),
+                None => selected.push((image, vec![name])),
+            }
+        }
+    }
+    for image in index.images.values() {
+        let entry = EntryRow {
+            reference: None,
+            image,
+            created: created(image),
+        };
+        if !named.contains(image.id.as_str()) && filters.matches(entry) {
+            selected.push((image, Vec::new()));
+        }
+    }
+    selected.sort_by_key(|(image, _)| Reverse(created(image)));
+    Ok(selected)
+}

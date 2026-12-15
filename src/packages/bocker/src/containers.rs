@@ -21,6 +21,7 @@ use crate::{
     store::{Store, read_json},
 };
 
+mod engine;
 mod execution;
 mod listing;
 pub use execution::{Attach, Client, DEFAULT_DETACH_KEYS, Launched};
@@ -716,22 +717,7 @@ impl Store {
                 continue;
             }
             let bundle = self.bundle(&container.key)?;
-            let times = execution::run_times(
-                &bundle,
-                !matches!(status, "running" | "paused" | "created" | "creating"),
-            )?;
-            let up = || listing::human_duration(now, times.started.unwrap_or(now));
-            let status_text = match status {
-                "running" => format!("Up {}{}", up(), supervision::health_suffix(&bundle)?),
-                "paused" => format!("Up {} (Paused)", up()),
-                "created" | "creating" => "Created".to_owned(),
-                _ => match times.exited {
-                    Some((code, at)) => {
-                        format!("Exited ({code}) {} ago", listing::human_duration(now, at))
-                    }
-                    None => "Exited".to_owned(),
-                },
-            };
+            let (status_text, _) = engine::status_text(&bundle, status, now)?;
             let config: Value = read_json(&bundle.join("config.json"))?;
             let command = config["process"]["args"]
                 .as_array()

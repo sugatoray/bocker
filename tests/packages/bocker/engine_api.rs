@@ -344,3 +344,355 @@ fn the_docker_cli_talks_to_bocker() {
         format!("1|{VERSION}|linux|bocker")
     );
 }
+
+// Slice E2: read-only images, containers, networks, volumes and disk usage.
+
+impl Service {
+    /// Runs bocker against this service's store and returns its stdout.
+    fn run(&self, args: &[&str]) -> String {
+        let output = self.bocker().args(args).output().unwrap();
+        assert!(
+            output.status.success(),
+            "bocker {args:?}: {}",
+            text(&output.stderr)
+        );
+        text(&output.stdout).trim().to_owned()
+    }
+
+    /// Imports a one-file image as `sample:local` and returns its ID.
+    fn sample_image(&self) -> String {
+        let archive = self.temp.path().join("rootfs.tar");
+        rootfs(&archive);
+        self.run(&["import", archive.to_str().unwrap(), "sample:local"])
+    }
+
+    fn get(&self, path: &str) -> Value {
+        let response = self.request("GET", path);
+        assert_eq!(response.status, 200, "{path}: {}", text(&response.body));
+        response.json()
+    }
+
+    fn missing(&self, path: &str, message: &str) {
+        let response = self.request("GET", path);
+        assert_eq!(response.status, 404, "{path}: {}", text(&response.body));
+        assert_eq!(response.json()["message"], message, "{path}");
+    }
+
+    fn docker_output(&self, args: &[&str]) -> Option<String> {
+        let output = self.docker()?.args(args).output().unwrap();
+        assert!(
+            output.status.success(),
+            "docker {args:?}: {}",
+            text(&output.stderr)
+        );
+        Some(text(&output.stdout).trim().to_owned())
+    }
+}
+
+/// Percent-encodes a query parameter value.
+fn query(value: &str) -> String {
+    value
+        .bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+fn names(list: &Value, field: &str) -> Vec<String> {
+    list.as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item[field].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn lists_and_inspects_images() {
+    let service = Service::start();
+    assert_eq!(service.get("/images/json"), serde_json::json!([]));
+    let id = service.sample_image();
+    assert!(id.starts_with("sha256:"), "{id}");
+
+    let images = service.get("/v1.47/images/json");
+    assert_eq!(images.as_array().unwrap().len(), 1, "{images}");
+    let image = &images[0];
+    assert_eq!(image["Id"], id.as_str());
+    assert_eq!(image["RepoTags"], serde_json::json!(["sample:local"]));
+    assert_eq!(image["ParentId"], "");
+    assert!(image["Created"].is_i64(), "{image}");
+    assert!(image["Size"].as_u64().unwrap() > 0, "{image}");
+
+    let other = query(r#"{"reference":["other*"]}"#);
+    assert_eq!(
+        service.get(&format!("/images/json?filters={other}")),
+        serde_json::json!([])
+    );
+    let sample = query(r#"{"reference":["sample"]}"#);
+    assert_eq!(
+        names(
+            &service.get(&format!("/images/json?filters={sample}")),
+            "Id"
+        ),
+        [id.clone()]
+    );
+    let dangling = query(r#"{"dangling":["true"]}"#);
+    assert_eq!(
+        service.get(&format!("/images/json?filters={dangling}")),
+        serde_json::json!([])
+    );
+
+    for name in ["sample:local", id.as_str(), &id[7..19]] {
+        let inspect = service.get(&format!("/images/{name}/json"));
+        assert_eq!(inspect["Id"], id.as_str(), "{name}");
+        assert_eq!(inspect["RepoTags"], serde_json::json!(["sample:local"]));
+        assert_eq!(inspect["Os"], "linux");
+        assert_eq!(inspect["RootFS"]["Type"], "layers");
+        assert!(inspect["Created"].is_string(), "{inspect}");
+        assert!(inspect["Size"].as_u64().unwrap() > 0);
+    }
+    let history = service.get("/images/sample:local/history");
+    assert!(history.is_array(), "{history}");
+    assert_eq!(history[0]["Id"], id.as_str());
+
+    service.missing("/images/nope/json", "No such image: nope:latest");
+    service.missing("/images/nope:1/history", "No such image: nope:1");
+}
+
+#[test]
+fn lists_and_inspects_containers() {
+    let service = Service::start();
+    let image = service.sample_image();
+    service.run(&[
+        "create",
+        "--name",
+        "web",
+        "--label",
+        "app=demo",
+        "sample:local",
+        "/hello.txt",
+        "now",
+    ]);
+    let id = service.run(&["ps", "-aq", "--no-trunc"]);
+    assert_eq!(id.len(), 64, "{id}");
+
+    assert_eq!(service.get("/containers/json"), serde_json::json!([]));
+    let all = service.get("/containers/json?all=1");
+    assert_eq!(all.as_array().unwrap().len(), 1, "{all}");
+    let summary = &all[0];
+    assert_eq!(summary["Id"], id.as_str());
+    assert_eq!(summary["Names"], serde_json::json!(["/web"]));
+    assert_eq!(summary["Image"], "sample:local");
+    assert_eq!(summary["ImageID"], image.as_str());
+    assert_eq!(summary["Command"], "/hello.txt now");
+    assert_eq!(summary["State"], "created");
+    assert_eq!(summary["Status"], "Created");
+    assert_eq!(summary["Labels"]["app"], "demo");
+    assert!(summary["Created"].is_i64(), "{summary}");
+    assert_eq!(summary["Ports"], serde_json::json!([]));
+
+    for (filters, expected) in [
+        (r#"{"label":["app=demo"]}"#, 1),
+        (r#"{"label":["app=other"]}"#, 0),
+        (r#"{"name":["we"]}"#, 1),
+        (r#"{"name":["nope"]}"#, 0),
+        (r#"{"status":["created"]}"#, 1),
+        (r#"{"status":["exited"]}"#, 0),
+    ] {
+        let found = service.get(&format!(
+            "/containers/json?all=true&filters={}",
+            query(filters)
+        ));
+        assert_eq!(found.as_array().unwrap().len(), expected, "{filters}");
+    }
+    let prefix = &id[..12];
+    let by_id = service.get(&format!(
+        "/containers/json?all=1&filters={}",
+        query(&format!(r#"{{"id":["{prefix}"]}}"#))
+    ));
+    assert_eq!(names(&by_id, "Id"), [id.clone()]);
+    let bad = service.request(
+        "GET",
+        &format!("/containers/json?filters={}", query(r#"{"bogus":["x"]}"#)),
+    );
+    assert_eq!(bad.status, 400);
+    assert_eq!(bad.json()["message"], "invalid filter 'bogus'");
+
+    for name in ["web", "/web", prefix, id.as_str()] {
+        let inspect = service.get(&format!("/containers/{name}/json"));
+        assert_eq!(inspect["Id"], id.as_str(), "{name}");
+        assert_eq!(inspect["Name"], "/web");
+        assert_eq!(inspect["Image"], image.as_str());
+        assert_eq!(inspect["Path"], "/hello.txt");
+        assert_eq!(inspect["Args"], serde_json::json!(["now"]));
+        assert_eq!(inspect["State"]["Status"], "created");
+        assert_eq!(inspect["State"]["Running"], false);
+        assert_eq!(inspect["State"]["ExitCode"], 0);
+        assert_eq!(inspect["Config"]["Image"], "sample:local");
+        assert_eq!(inspect["Config"]["Labels"]["app"], "demo");
+        assert_eq!(inspect["Config"]["Hostname"], "web");
+        assert!(inspect["Created"].is_string(), "{inspect}");
+        assert_eq!(inspect["HostConfig"]["NetworkMode"], "none");
+    }
+    service.missing("/containers/nope/json", "No such container: nope");
+}
+
+#[test]
+fn lists_and_inspects_networks_and_volumes() {
+    let service = Service::start();
+    let network = service.run(&["network", "create", "front"]);
+    service.run(&["volume", "create", "data"]);
+
+    // Bocker has no bridge network; its default is none.
+    assert_eq!(
+        names(&service.get("/networks"), "Name"),
+        ["front", "host", "none"]
+    );
+    let expected: Value =
+        serde_json::from_str(&service.run(&["network", "inspect", "front"])).unwrap();
+    for name in ["front", &network[..12]] {
+        let inspect = service.get(&format!("/networks/{name}"));
+        assert_eq!(inspect["Id"], network.as_str(), "{name}");
+        assert_eq!(inspect["IPAM"], expected[0]["IPAM"]);
+        assert_eq!(inspect["Driver"], "bridge");
+    }
+    let custom = query(r#"{"name":["fro"]}"#);
+    assert_eq!(
+        names(&service.get(&format!("/networks?filters={custom}")), "Name"),
+        ["front"]
+    );
+    // The Docker CLI parses every creation time.
+    assert_eq!(
+        service.get("/networks/host")["Created"],
+        "0001-01-01T00:00:00Z"
+    );
+    service.missing("/networks/nope", "network nope not found");
+
+    let volumes = service.get("/volumes");
+    assert_eq!(names(&volumes["Volumes"], "Name"), ["data"]);
+    assert_eq!(volumes["Warnings"], serde_json::json!([]));
+    let volume = service.get("/v1.47/volumes/data");
+    assert_eq!(volume["Name"], "data");
+    assert_eq!(volume["Driver"], "local");
+    assert_eq!(
+        volume["Mountpoint"],
+        service.home.join("volumes/data/_data").to_str().unwrap()
+    );
+    for (filters, expected) in [
+        (r#"{"name":["dat"]}"#, 1),
+        (r#"{"name":["other"]}"#, 0),
+        (r#"{"dangling":["true"]}"#, 1),
+        (r#"{"dangling":["false"]}"#, 0),
+    ] {
+        let found = service.get(&format!("/volumes?filters={}", query(filters)));
+        assert_eq!(
+            found["Volumes"].as_array().unwrap().len(),
+            expected,
+            "{filters}"
+        );
+    }
+    service.missing("/volumes/nope", "get nope: no such volume");
+}
+
+#[test]
+fn system_df_reports_disk_usage() {
+    let service = Service::start();
+    let image = service.sample_image();
+    service.run(&["create", "--name", "web", "sample:local", "/hello.txt"]);
+    service.run(&["volume", "create", "data"]);
+    let df = service.get("/system/df");
+    assert!(df["LayersSize"].as_u64().unwrap() > 0, "{df}");
+    assert_eq!(names(&df["Images"], "Id"), [image]);
+    assert_eq!(df["Images"][0]["Containers"], 1);
+    assert_eq!(names(&df["Containers"], "Image"), ["sample:local"]);
+    assert_eq!(names(&df["Volumes"], "Name"), ["data"]);
+    assert_eq!(df["Volumes"][0]["UsageData"]["RefCount"], 0);
+    assert_eq!(df["BuildCache"], serde_json::json!([]));
+}
+
+#[test]
+fn the_docker_cli_reads_the_store() {
+    let service = Service::start();
+    if service.docker().is_none() {
+        eprintln!("skipped: no docker CLI");
+        return;
+    }
+    let image = service.sample_image();
+    service.run(&["create", "--name", "web", "sample:local", "/hello.txt"]);
+    let id = service.run(&["ps", "-aq", "--no-trunc"]);
+    service.run(&["network", "create", "front"]);
+    service.run(&["volume", "create", "data"]);
+    let docker = |args: &[&str]| service.docker_output(args).unwrap();
+
+    assert_eq!(
+        docker(&[
+            "images",
+            "--no-trunc",
+            "--format",
+            "{{.Repository}}:{{.Tag}} {{.ID}}"
+        ]),
+        format!("sample:local {image}")
+    );
+    assert_eq!(
+        docker(&[
+            "image",
+            "inspect",
+            "sample:local",
+            "--format",
+            "{{.Id}} {{.Os}}"
+        ]),
+        format!("{image} linux")
+    );
+    assert!(docker(&["history", "sample:local"]).contains("CREATED"));
+    assert_eq!(docker(&["ps", "--format", "{{.Names}}"]), "");
+    assert_eq!(
+        docker(&["ps", "-a", "--format", "{{.Names}} {{.Image}} {{.Status}}"]),
+        "web sample:local Created"
+    );
+    assert_eq!(
+        docker(&[
+            "inspect",
+            "web",
+            "--format",
+            "{{.Id}} {{.State.Status}} {{.Name}}"
+        ]),
+        format!("{id} created /web")
+    );
+    let networks = docker(&["network", "ls", "--format", "{{.Name}}"]);
+    assert_eq!(
+        networks.lines().collect::<Vec<_>>(),
+        ["front", "host", "none"]
+    );
+    assert_eq!(
+        docker(&[
+            "network",
+            "inspect",
+            "front",
+            "--format",
+            "{{.Name}} {{.Driver}}"
+        ]),
+        "front bridge"
+    );
+    assert_eq!(docker(&["volume", "ls", "--format", "{{.Name}}"]), "data");
+    assert_eq!(
+        docker(&["volume", "inspect", "data", "--format", "{{.Mountpoint}}"]),
+        service.home.join("volumes/data/_data").to_str().unwrap()
+    );
+    let df = docker(&["system", "df", "--format", "{{.Type}} {{.TotalCount}}"]);
+    assert!(df.contains("Images 1"), "{df}");
+    assert!(df.contains("Containers 1"), "{df}");
+    assert!(df.contains("Local Volumes 1"), "{df}");
+
+    let missing = service
+        .docker()
+        .unwrap()
+        .args(["inspect", "nope"])
+        .output()
+        .unwrap();
+    assert!(!missing.status.success());
+    let error = text(&missing.stderr).to_lowercase();
+    assert!(error.contains("no such object: nope"), "{error}");
+}

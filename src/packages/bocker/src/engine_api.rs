@@ -13,6 +13,8 @@ use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 
 use crate::store::Store;
 
+mod read;
+
 pub const API_VERSION: (u32, u32) = (1, 47);
 pub const MIN_API_VERSION: (u32, u32) = (1, 24);
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -133,8 +135,87 @@ fn split_version(path: &str) -> (Option<(u32, u32)>, &str) {
     }
 }
 
+/// An error with the HTTP status Docker gives it.
+#[derive(Debug)]
+pub(crate) struct ApiError {
+    status: u16,
+    message: String,
+}
+
+impl ApiError {
+    fn new(status: u16, message: impl Into<String>) -> Self {
+        Self {
+            status,
+            message: message.into(),
+        }
+    }
+}
+
+impl std::fmt::Display for ApiError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for ApiError {}
+
+/// Decodes `%XX` escapes and `+`. Invalid escapes are kept as they are.
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'%' if i + 2 < bytes.len() => {
+                match std::str::from_utf8(&bytes[i + 1..i + 3])
+                    .ok()
+                    .and_then(|hex| u8::from_str_radix(hex, 16).ok())
+                {
+                    Some(byte) => {
+                        out.push(byte);
+                        i += 3;
+                        continue;
+                    }
+                    None => out.push(b'%'),
+                }
+            }
+            b'+' => out.push(b' '),
+            byte => out.push(byte),
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// The query parameters of a request URL, decoded.
+pub(crate) struct Query(Vec<(String, String)>);
+
+impl Query {
+    fn parse(url: &str) -> Self {
+        let query = url.split_once('?').map_or("", |(_, query)| query);
+        Self(
+            query
+                .split('&')
+                .filter(|pair| !pair.is_empty())
+                .map(|pair| {
+                    let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
+                    (percent_decode(name), percent_decode(value))
+                })
+                .collect(),
+        )
+    }
+
+    fn get(&self, name: &str) -> Option<&str> {
+        self.0
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.as_str())
+    }
+}
+
 fn route(method: &Method, url: &str, root: &Path) -> Reply {
     let path = url.split('?').next().unwrap_or(url);
+    let query = Query::parse(url);
     let (version, path) = split_version(path);
     if let Some(version) = version {
         if version > API_VERSION {
@@ -162,11 +243,23 @@ fn route(method: &Method, url: &str, root: &Path) -> Reply {
         (Method::Get | Method::Head, "/_ping") => return Reply::text("OK"),
         (Method::Get, "/version") => Ok(version_document()),
         (Method::Get, "/info") => info_document(root),
+        (Method::Get, "/images/json") => read::images(root, &query),
+        (Method::Get, "/containers/json") => read::containers(root, &query),
+        (Method::Get, "/networks") => read::networks(root, &query),
+        (Method::Get, "/volumes") => read::volumes(root, &query),
+        (Method::Get, "/system/df") => read::disk_usage(root),
+        (Method::Get, path) => match read::object(root, path) {
+            Some(result) => result,
+            None => return Reply::error(404, "page not found"),
+        },
         _ => return Reply::error(404, "page not found"),
     };
     match result {
         Ok(value) => Reply::json(200, value),
-        Err(error) => Reply::error(500, format!("{error:#}")),
+        Err(error) => match error.downcast_ref::<ApiError>() {
+            Some(api) => Reply::error(api.status, api.message.clone()),
+            None => Reply::error(500, format!("{error:#}")),
+        },
     }
 }
 
@@ -350,6 +443,17 @@ mod tests {
         assert_eq!(split_version("/info"), (None, "/info"));
         assert_eq!(split_version("/volumes/x"), (None, "/volumes/x"));
         assert_eq!(split_version("/vx.1/info"), (None, "/vx.1/info"));
+    }
+
+    #[test]
+    fn decodes_query_parameters() {
+        assert_eq!(percent_decode("a%2Fb+c%"), "a/b c%");
+        assert_eq!(percent_decode("%7B%22x%22%7D"), r#"{"x"}"#);
+        assert_eq!(percent_decode("%zz"), "%zz");
+        let query = Query::parse("/containers/json?all=1&filters=%7B%7D");
+        assert_eq!(query.get("all"), Some("1"));
+        assert_eq!(query.get("filters"), Some("{}"));
+        assert_eq!(query.get("size"), None);
     }
 
     #[test]
