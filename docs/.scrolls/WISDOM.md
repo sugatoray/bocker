@@ -79,6 +79,7 @@ Specific bugs that have bitten this project before — avoid repeating them.
 - **`pkill -f` can match its own shell.** `su tester -c '...; pkill -u tester -f "bk/bin/buildkitd"; ...'` killed the `su` shell, whose command line contained the pattern. Put the commands in a script file, or stop processes by PID (`pgrep -x name`).
 - **buildx ignores `--use` when the endpoint comes from `DOCKER_HOST`.** `docker build` kept the default builder until `BUILDX_BUILDER=bocker` was set; with a Docker context the selection is stored per context.
 - **Rootless BuildKit needs subordinate IDs.** In a one-ID user namespace (`unshare -Ur`) the first `RUN` on busybox fails with `Lchown ... 65534: invalid argument`. Run `buildkitd` under RootlessKit (or another `newuidmap` setup) with the user's `/etc/subuid` range.
+- **A recorded PID is not proof the daemon is alive.** PIDs are reused, so `bocker buildkit` trusts `buildkitd.json` only while `/proc/PID/stat` isn't a zombie and `/proc/PID/cmdline` still has the recorded RootlessKit path as an argument (a Python stand-in shows up as `python3 <path>`, which the same check accepts). Test fixtures that create the store themselves must make it mode 0700, or Bocker refuses it before reaching the code under test.
 
 ## Ditches — bad patterns or decisions to avoid
 Bad patterns or decisions to never take, and why they were rejected.

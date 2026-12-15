@@ -103,9 +103,10 @@ class GuestFilesTest(unittest.TestCase):
             self.assertIn(needed, script)
         self.assertNotIn('github.com/moby/buildkit', script, 'the pins and downloads live in fetch-buildkit.sh')
         selftest = (GUEST / 'selftest').read_text()
-        for needed in ['rootlesskit', 'buildkitd', '--oci-worker=true', '--oci-worker-binary=/usr/local/bin/youki',
-                       'buildctl']:
+        for needed in ['bocker buildkit start', 'bocker buildkit info', 'bocker buildkit stop', 'buildctl',
+                       'bocker/buildkitd.sock']:
             self.assertIn(needed, selftest)
+        self.assertNotIn('rootlesskit --net', selftest, 'Bocker starts buildkitd itself')
 
     def test_init_sets_up_what_rootless_containers_need(self):
         init = (GUEST / 'init').read_text()

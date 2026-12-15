@@ -303,3 +303,314 @@ fn info_replaces_status() {
     assert!(help.contains("info "), "{help}");
     assert!(!help.contains("status"), "{help}");
 }
+
+// `bocker buildkit start` and `stop` with stand-ins: a rootlesskit that
+// records its arguments and runs the rest of its command line as a child,
+// forwarding SIGTERM, and a buildkitd that serves its --addr socket until
+// SIGTERM. The real binaries run in the guest image's self-test.
+
+fn python() -> String {
+    let output = Command::new("sh")
+        .args(["-c", "command -v python3"])
+        .output()
+        .unwrap();
+    let path = text(&output.stdout).trim().to_string();
+    assert!(!path.is_empty(), "these tests need python3");
+    path
+}
+
+fn standin(path: &Path, body: &str) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, format!("#!{}\n{body}", python())).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+const ROOTLESSKIT: &str = r#"
+import os, signal, subprocess, sys
+args = sys.argv[1:]
+if args == ["--version"]:
+    print("rootlesskit version 2.3.6"); sys.exit(0)
+with open(os.environ["STANDIN_RECORD"] + ".rootlesskit", "w") as f:
+    f.write("\n".join(args))
+while args and args[0].startswith("--"):
+    args.pop(0)
+child = subprocess.Popen(args)
+signal.signal(signal.SIGTERM, lambda *_: child.terminate())
+sys.exit(child.wait())
+"#;
+
+const BUILDKITD: &str = r#"
+import os, signal, socket, sys
+args = sys.argv[1:]
+if args == ["--version"]:
+    print("buildkitd github.com/moby/buildkit v0.35.2 0123abc"); sys.exit(0)
+with open(os.environ["STANDIN_RECORD"] + ".buildkitd", "w") as f:
+    f.write("\n".join(args))
+if os.environ.get("STANDIN_FAIL"):
+    print("buildkitd: no worker found", file=sys.stderr); sys.exit(1)
+path = args[args.index("--addr") + 1].removeprefix("unix://")
+server = socket.socket(socket.AF_UNIX)
+server.bind(path)
+server.listen()
+def stop(*_):
+    os.unlink(path); sys.exit(0)
+signal.signal(signal.SIGTERM, stop)
+while True:
+    server.accept()[0].close()
+"#;
+
+struct Daemon {
+    scene: Scene,
+    bocker: PathBuf,
+}
+
+impl Daemon {
+    // Bocker copied beside a youki, as the npm package installs it, with
+    // stand-in BuildKit binaries on PATH.
+    fn new() -> Self {
+        let scene = Scene::new();
+        let bocker = scene.path("app/bocker");
+        fs::create_dir_all(bocker.parent().unwrap()).unwrap();
+        fs::copy(BOCKER, &bocker).unwrap();
+        script(&scene.path("app/youki"), "exit 0");
+        standin(&scene.path("bin/rootlesskit"), ROOTLESSKIT);
+        standin(&scene.path("bin/buildkitd"), BUILDKITD);
+        fs::create_dir_all(scene.path("run")).unwrap();
+        Daemon { scene, bocker }
+    }
+
+    fn socket(&self) -> PathBuf {
+        self.scene.path("run/bocker/buildkitd.sock")
+    }
+
+    fn bocker(&self, args: &[&str], env: &[(&str, &str)]) -> Output {
+        let mut command = Command::new(&self.bocker);
+        command
+            .args(args)
+            .env_clear()
+            .env("HOME", self.scene.path("home"))
+            .env("BOCKER_HOME", self.scene.path("store"))
+            .env("PATH", self.scene.path("bin"))
+            .env("XDG_RUNTIME_DIR", self.scene.path("run"))
+            .env("STANDIN_RECORD", self.scene.path("record"));
+        for (key, value) in env {
+            command.env(key, value);
+        }
+        command.output().unwrap()
+    }
+
+    fn recorded(&self, which: &str) -> Vec<String> {
+        fs::read_to_string(self.scene.path(&format!("record.{which}")))
+            .unwrap()
+            .lines()
+            .map(str::to_string)
+            .collect()
+    }
+}
+
+impl Drop for Daemon {
+    fn drop(&mut self) {
+        self.bocker(&["buildkit", "stop"], &[]);
+    }
+}
+
+fn pid_in(stdout: &str) -> i32 {
+    let start = stdout.find("(PID ").expect(stdout) + 5;
+    let end = start + stdout[start..].find(')').unwrap();
+    stdout[start..end].parse().unwrap()
+}
+
+fn alive(pid: i32) -> bool {
+    match fs::read_to_string(format!("/proc/{pid}/stat")) {
+        Ok(stat) => !stat
+            .rsplit(')')
+            .next()
+            .unwrap()
+            .trim_start()
+            .starts_with('Z'),
+        Err(_) => false,
+    }
+}
+
+#[test]
+fn start_runs_rootless_buildkitd_and_stop_stops_it() {
+    let daemon = Daemon::new();
+    let socket = daemon.socket();
+
+    let output = daemon.bocker(&["buildkit", "start"], &[]);
+    let stdout = text(&output.stdout);
+    assert!(output.status.success(), "{}{stdout}", text(&output.stderr));
+    assert!(stdout.contains("BuildKit is running (PID "), "{stdout}");
+    assert!(
+        stdout.contains(&format!("at unix://{}", socket.display())),
+        "{stdout}"
+    );
+    let pid = pid_in(&stdout);
+    assert!(alive(pid));
+    assert!(std::os::unix::net::UnixStream::connect(&socket).is_ok());
+
+    let rootlesskit = daemon.recorded("rootlesskit");
+    for flag in ["--net=host", "--copy-up=/etc", "--disable-host-loopback"] {
+        assert!(rootlesskit.contains(&flag.to_string()), "{rootlesskit:?}");
+    }
+    let buildkitd = daemon.recorded("buildkitd");
+    let store = daemon.scene.path("store");
+    let youki = daemon.scene.path("app/youki");
+    for expected in [
+        "--rootless".to_string(),
+        format!("unix://{}", socket.display()),
+        format!("{}", store.join("buildkit/root").display()),
+        "--oci-worker=true".to_string(),
+        format!("--oci-worker-binary={}", youki.display()),
+        "--oci-worker-net=host".to_string(),
+        "--containerd-worker=false".to_string(),
+    ] {
+        assert!(buildkitd.contains(&expected), "{expected}: {buildkitd:?}");
+    }
+
+    let info = text(&daemon.bocker(&["buildkit", "info"], &[]).stdout);
+    assert!(
+        info.contains(&format!(
+            "buildkitd is running (PID {pid}) at unix://{}",
+            socket.display()
+        )),
+        "{info}"
+    );
+
+    let again = daemon.bocker(&["buildkit", "start"], &[]);
+    let again_out = text(&again.stdout);
+    assert!(again.status.success(), "{}", text(&again.stderr));
+    assert!(
+        again_out.contains(&format!("BuildKit is already running (PID {pid})")),
+        "{again_out}"
+    );
+
+    let stopped = daemon.bocker(&["buildkit", "stop"], &[]);
+    let stopped_out = text(&stopped.stdout);
+    assert!(stopped.status.success(), "{}", text(&stopped.stderr));
+    assert!(
+        stopped_out.contains(&format!("Stopped BuildKit (PID {pid})")),
+        "{stopped_out}"
+    );
+    assert!(!alive(pid));
+    assert!(!socket.exists());
+
+    let info = text(&daemon.bocker(&["buildkit", "info"], &[]).stdout);
+    assert!(
+        info.contains("buildkitd is not running; start it with: bocker buildkit start"),
+        "{info}"
+    );
+    let again = text(&daemon.bocker(&["buildkit", "stop"], &[]).stdout);
+    assert!(again.contains("BuildKit is not running"), "{again}");
+}
+
+#[test]
+fn start_reports_why_buildkitd_failed() {
+    let daemon = Daemon::new();
+    let output = daemon.bocker(&["buildkit", "start"], &[("STANDIN_FAIL", "1")]);
+    assert_eq!(output.status.code(), Some(125), "{}", text(&output.stdout));
+    let stderr = text(&output.stderr);
+    assert!(
+        stderr.contains("buildkitd exited before serving"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("buildkitd: no worker found"), "{stderr}");
+    let log = daemon.scene.path("store/buildkit/buildkitd.log");
+    assert!(stderr.contains(&log.display().to_string()), "{stderr}");
+    let info = text(&daemon.bocker(&["buildkit", "info"], &[]).stdout);
+    assert!(info.contains("buildkitd is not running"), "{info}");
+}
+
+#[test]
+fn start_clears_what_a_dead_buildkitd_left() {
+    let daemon = Daemon::new();
+    let mut gone = Command::new("true").spawn().unwrap();
+    let dead = gone.id();
+    gone.wait().unwrap();
+    let socket = daemon.socket();
+    fs::create_dir_all(socket.parent().unwrap()).unwrap();
+    drop(std::os::unix::net::UnixListener::bind(&socket).unwrap());
+    let state = daemon.scene.path("store/buildkit");
+    fs::create_dir_all(&state).unwrap();
+    // Bocker refuses a store others can read.
+    let store = daemon.scene.path("store");
+    fs::set_permissions(&store, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(
+        state.join("buildkitd.json"),
+        format!(
+            r#"{{"pid": {dead}, "socket": "{}", "rootlesskit": "{}"}}"#,
+            socket.display(),
+            daemon.scene.path("bin/rootlesskit").display()
+        ),
+    )
+    .unwrap();
+
+    let info = daemon.bocker(&["buildkit", "info"], &[]);
+    let (out, err) = (text(&info.stdout), text(&info.stderr));
+    assert!(out.contains("buildkitd is not running"), "{out}{err}");
+    let output = daemon.bocker(&["buildkit", "start"], &[]);
+    let stdout = text(&output.stdout);
+    assert!(output.status.success(), "{}{stdout}", text(&output.stderr));
+    assert!(alive(pid_in(&stdout)));
+}
+
+#[test]
+fn start_refuses_a_socket_another_process_serves() {
+    let daemon = Daemon::new();
+    let socket = daemon.socket();
+    fs::create_dir_all(socket.parent().unwrap()).unwrap();
+    let _other = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    let output = daemon.bocker(&["buildkit", "start"], &[]);
+    assert_eq!(output.status.code(), Some(125), "{}", text(&output.stdout));
+    let stderr = text(&output.stderr);
+    assert!(
+        stderr.contains(&format!(
+            "another process is already listening on {}",
+            socket.display()
+        )),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn without_a_runtime_dir_the_socket_is_in_the_store() {
+    let daemon = Daemon::new();
+    let mut command = Command::new(&daemon.bocker);
+    let output = command
+        .args(["buildkit", "start"])
+        .env_clear()
+        .env("HOME", daemon.scene.path("home"))
+        .env("BOCKER_HOME", daemon.scene.path("store"))
+        .env("PATH", daemon.scene.path("bin"))
+        .env("STANDIN_RECORD", daemon.scene.path("record"))
+        .output()
+        .unwrap();
+    let stdout = text(&output.stdout);
+    assert!(output.status.success(), "{}{stdout}", text(&output.stderr));
+    let socket = daemon.scene.path("store/buildkit/buildkitd.sock");
+    assert!(
+        stdout.contains(&format!("at unix://{}", socket.display())),
+        "{stdout}"
+    );
+    let stopped = Command::new(&daemon.bocker)
+        .args(["buildkit", "stop"])
+        .env_clear()
+        .env("HOME", daemon.scene.path("home"))
+        .env("BOCKER_HOME", daemon.scene.path("store"))
+        .env("PATH", daemon.scene.path("bin"))
+        .output()
+        .unwrap();
+    assert!(text(&stopped.stdout).contains("Stopped BuildKit"));
+    assert!(!socket.exists());
+}
+
+#[test]
+fn help_lists_start_and_stop() {
+    let help = Command::new(BOCKER)
+        .args(["buildkit", "--help"])
+        .output()
+        .unwrap();
+    let help = text(&help.stdout);
+    assert!(help.contains("start "), "{help}");
+    assert!(help.contains("stop "), "{help}");
+}

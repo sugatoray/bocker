@@ -46,28 +46,31 @@ say "bridge over vsock says ${bridged}"
 as_bocker 'BOCKER_HOST=vsock://1:1025 bocker inspect no-such-container >/dev/null 2>&1'
 say "bridge exit status $?"
 
-# BuildKit, as docker build uses it: buildkitd runs rootless under
-# RootlessKit with Bocker's youki as its OCI runtime, builds an image with a
+# BuildKit, as docker build uses it: bocker buildkit start runs buildkitd
+# rootless under RootlessKit with Bocker's youki as its OCI runtime, builds an image with a
 # RUN step from a local context, and Bocker loads and runs the result.
 as_bocker 'mkdir -p ~/buildkit-test && (cd / && tar -cf - bin/busybox lib/ld-musl-*.so.1) | tar -C ~/buildkit-test -xf -'
 as_bocker 'printf "FROM scratch\nCOPY . /\nRUN [\"/bin/busybox\", \"sh\", \"-c\", \"echo hello-from-buildkit > /said\"]\n" > ~/buildkit-test/Dockerfile'
-as_bocker 'XDG_RUNTIME_DIR=/tmp/bocker-run; export XDG_RUNTIME_DIR; mkdir -p $XDG_RUNTIME_DIR; rootlesskit --net=host --copy-up=/etc --disable-host-loopback buildkitd --rootless --root ~/.local/share/buildkit --addr unix://$XDG_RUNTIME_DIR/buildkitd.sock --oci-worker=true --oci-worker-binary=/usr/local/bin/youki --oci-worker-net=host --containerd-worker=false > /tmp/buildkitd.log 2>&1 &'
-ready=
-for attempt in $(seq 1 60); do
-    as_bocker 'buildctl --addr unix:///tmp/bocker-run/buildkitd.sock debug workers >/dev/null 2>&1' && ready=1 && break
-    sleep 1
-done
-[ -n "$ready" ] || { fail "buildkitd did not start"; tail -n 20 /tmp/buildkitd.log; }
-if as_bocker 'cd ~/buildkit-test && buildctl --addr unix:///tmp/bocker-run/buildkitd.sock build --progress plain --frontend dockerfile.v0 --local context=. --local dockerfile=. --output type=docker,name=buildkit-test:1,dest=$HOME/buildkit-test.tar > /tmp/buildctl.log 2>&1'; then
+bk='XDG_RUNTIME_DIR=/tmp/bocker-run; export XDG_RUNTIME_DIR; mkdir -p $XDG_RUNTIME_DIR;'
+bklog=/home/bocker/.local/share/bocker/buildkit/buildkitd.log
+if started=$(as_bocker "$bk bocker buildkit start" 2>&1); then
+    say "$started"
+    as_bocker "$bk bocker buildkit info" | grep -q 'buildkitd is running' || fail "bocker buildkit info"
+else
+    fail "bocker buildkit start"; echo "$started"
+fi
+if as_bocker 'cd ~/buildkit-test && buildctl --addr unix:///tmp/bocker-run/bocker/buildkitd.sock build --progress plain --frontend dockerfile.v0 --local context=. --local dockerfile=. --output type=docker,name=buildkit-test:1,dest=$HOME/buildkit-test.tar > /tmp/buildctl.log 2>&1'; then
     said=$(as_bocker 'bocker load -i ~/buildkit-test.tar >/dev/null && bocker run --rm buildkit-test:1 /bin/busybox cat /said')
     say "buildkit image says ${said}"
-    out=$(as_bocker 'cd ~/buildkit-test && buildctl --addr unix:///tmp/bocker-run/buildkitd.sock build --frontend dockerfile.v0 --local context=. --local dockerfile=. --output type=local,dest=$HOME/buildkit-out >/dev/null 2>&1 && cat ~/buildkit-out/said')
+    out=$(as_bocker 'cd ~/buildkit-test && buildctl --addr unix:///tmp/bocker-run/bocker/buildkitd.sock build --frontend dockerfile.v0 --local context=. --local dockerfile=. --output type=local,dest=$HOME/buildkit-out >/dev/null 2>&1 && cat ~/buildkit-out/said')
     say "buildkit says ${out}"
 else
     fail "buildctl build"
     tail -n 30 /tmp/buildctl.log
-    tail -n 10 /tmp/buildkitd.log
+    tail -n 10 $bklog
 fi
+
+as_bocker "$bk bocker buildkit stop" | grep -q 'Stopped BuildKit' || fail "bocker buildkit stop"
 
 say "$status"
 sync

@@ -7,13 +7,24 @@
 //! (`BOCKER_BUILDKIT_PACKAGE`, which must match Bocker's version); a
 //! checkout's `native/buildkit-linux-<arch>/` beside `native/linux-<arch>/`;
 //! then `PATH`, as in the guest image.
+//!
+//! `bocker buildkit start` runs `buildkitd --rootless` under RootlessKit,
+//! detached, one per store, with Bocker's youki as its OCI worker. Its
+//! socket is `$XDG_RUNTIME_DIR/bocker/buildkitd.sock` (else in the store),
+//! and `buildkit/` in the store holds its root, log and `buildkitd.json`
+//! (PID, socket, RootlessKit path), which `info` and `stop` read.
 
+use crate::store::Store;
 use anyhow::{Context, Result, bail, ensure};
 use clap::Subcommand;
+use serde_json::json;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 /// The versions Bocker is tested with, from the same file that pins the
 /// npm packages and the guest image.
@@ -25,6 +36,10 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub enum BuildkitAction {
     /// Show which buildkitd and rootlesskit Bocker uses, and their versions
     Info,
+    /// Start rootless buildkitd in the background
+    Start,
+    /// Stop the buildkitd that start began
+    Stop,
 }
 
 pub struct Binary {
@@ -207,7 +222,235 @@ fn version(path: &Path) -> Result<String> {
 pub fn run(action: BuildkitAction) -> Result<()> {
     match action {
         BuildkitAction::Info => info(),
+        BuildkitAction::Start => start(),
+        BuildkitAction::Stop => stop(),
     }
+}
+
+/// Where a running `buildkitd` is recorded, and what it serves on.
+struct Place {
+    dir: PathBuf,
+    socket: PathBuf,
+}
+
+impl Place {
+    fn open() -> Result<Self> {
+        let store = Store::open()?;
+        let dir = store.root.join("buildkit");
+        let socket = match std::env::var_os("XDG_RUNTIME_DIR") {
+            Some(runtime) => PathBuf::from(runtime).join("bocker/buildkitd.sock"),
+            None => dir.join("buildkitd.sock"),
+        };
+        Ok(Place { dir, socket })
+    }
+
+    fn record(&self) -> PathBuf {
+        self.dir.join("buildkitd.json")
+    }
+
+    fn log(&self) -> PathBuf {
+        self.dir.join("buildkitd.log")
+    }
+
+    /// The recorded `buildkitd`, if its RootlessKit is still running.
+    fn running(&self) -> Option<Running> {
+        let text = fs::read_to_string(self.record()).ok()?;
+        let json: serde_json::Value = serde_json::from_str(&text).ok()?;
+        let running = Running {
+            pid: i32::try_from(json["pid"].as_i64()?).ok()?,
+            socket: PathBuf::from(json["socket"].as_str()?),
+        };
+        let rootlesskit = json["rootlesskit"].as_str()?;
+        alive(running.pid, rootlesskit).then_some(running)
+    }
+
+    /// Forget a `buildkitd` that is gone.
+    fn clear(&self, socket: &Path) {
+        let _ = fs::remove_file(self.record());
+        if socket.exists() && UnixStream::connect(socket).is_err() {
+            let _ = fs::remove_file(socket);
+        }
+    }
+}
+
+struct Running {
+    pid: i32,
+    socket: PathBuf,
+}
+
+/// Whether `pid` is a live process started from `program`, so a PID the
+/// kernel has given to something else since doesn't count.
+fn alive(pid: i32, program: &str) -> bool {
+    let Ok(stat) = fs::read_to_string(format!("/proc/{pid}/stat")) else {
+        return false;
+    };
+    let state = stat.rsplit(')').next().unwrap_or_default().trim_start();
+    if state.starts_with('Z') {
+        return false;
+    }
+    fs::read(format!("/proc/{pid}/cmdline"))
+        .map(|line| line.split(|b| *b == 0).any(|arg| arg == program.as_bytes()))
+        .unwrap_or(false)
+}
+
+fn start() -> Result<()> {
+    let place = Place::open()?;
+    if let Some(running) = place.running() {
+        println!(
+            "BuildKit is already running (PID {}) at unix://{}",
+            running.pid,
+            running.socket.display()
+        );
+        return Ok(());
+    }
+    place.clear(&place.socket);
+    ensure!(
+        !place.socket.exists(),
+        "another process is already listening on {}",
+        place.socket.display()
+    );
+    ensure!(
+        unsafe { libc::geteuid() } != 0,
+        "run Bocker as a regular, non-root user"
+    );
+    let binaries = locate()?;
+    let youki = std::env::current_exe()?.with_file_name("youki");
+    ensure!(
+        executable(&youki),
+        "bundled OCI runtime missing: {}",
+        youki.display()
+    );
+    let parent = place
+        .socket
+        .parent()
+        .context("the socket path has no directory")?;
+    for dir in [parent, &place.dir] {
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)
+            .with_context(|| format!("create {}", dir.display()))?;
+    }
+    let log = fs::File::create(place.log())
+        .with_context(|| format!("create {}", place.log().display()))?;
+    let state = place.dir.join("rootlesskit");
+    let _ = fs::remove_dir_all(&state);
+    let mut command = Command::new(&binaries.rootlesskit.path);
+    command
+        .arg(format!("--state-dir={}", state.display()))
+        .args(["--net=host", "--copy-up=/etc", "--disable-host-loopback"])
+        .arg(&binaries.buildkitd.path)
+        .arg("--rootless")
+        .arg("--addr")
+        .arg(format!("unix://{}", place.socket.display()))
+        .arg("--root")
+        .arg(place.dir.join("root"))
+        .arg("--oci-worker=true")
+        .arg(format!("--oci-worker-binary={}", youki.display()))
+        .args(["--oci-worker-net=host", "--containerd-worker=false"])
+        .stdin(Stdio::null())
+        .stdout(log.try_clone()?)
+        .stderr(log);
+    // Its own session, so it outlives this command and the terminal.
+    unsafe {
+        command.pre_exec(|| {
+            if libc::setsid() < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let mut child = command
+        .spawn()
+        .with_context(|| format!("run {}", binaries.rootlesskit.path.display()))?;
+    let pid = i32::try_from(child.id())?;
+    fs::write(
+        place.record(),
+        serde_json::to_vec_pretty(&json!({
+            "pid": pid,
+            "socket": place.socket,
+            "rootlesskit": binaries.rootlesskit.path,
+        }))?,
+    )?;
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        if let Some(status) = child.try_wait()? {
+            place.clear(&place.socket);
+            bail!(
+                "buildkitd exited before serving ({status}). The end of {}:\n{}",
+                place.log().display(),
+                tail(&place.log())
+            );
+        }
+        if UnixStream::connect(&place.socket).is_ok() {
+            break;
+        }
+        if Instant::now() > deadline {
+            terminate(pid);
+            place.clear(&place.socket);
+            bail!(
+                "buildkitd did not serve unix://{} within a minute. The end of {}:\n{}",
+                place.socket.display(),
+                place.log().display(),
+                tail(&place.log())
+            );
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    println!(
+        "BuildKit is running (PID {pid}) at unix://{}",
+        place.socket.display()
+    );
+    Ok(())
+}
+
+fn tail(log: &Path) -> String {
+    let text = fs::read_to_string(log).unwrap_or_default();
+    let lines: Vec<&str> = text.lines().collect();
+    lines[lines.len().saturating_sub(20)..].join("\n")
+}
+
+fn gone(pid: i32) -> bool {
+    match fs::read_to_string(format!("/proc/{pid}/stat")) {
+        Ok(stat) => stat
+            .rsplit(')')
+            .next()
+            .unwrap_or_default()
+            .trim_start()
+            .starts_with('Z'),
+        Err(_) => true,
+    }
+}
+
+/// SIGTERM, which RootlessKit passes to `buildkitd`; SIGKILL after 15 s.
+fn terminate(pid: i32) {
+    unsafe { libc::kill(pid, libc::SIGTERM) };
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while !gone(pid) {
+        if Instant::now() > deadline {
+            unsafe { libc::kill(pid, libc::SIGKILL) };
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn stop() -> Result<()> {
+    let place = Place::open()?;
+    let Some(running) = place.running() else {
+        place.clear(&place.socket);
+        println!("BuildKit is not running");
+        return Ok(());
+    };
+    terminate(running.pid);
+    // Leave a moment for buildkitd to remove its socket itself.
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while running.socket.exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    place.clear(&running.socket);
+    println!("Stopped BuildKit (PID {})", running.pid);
+    Ok(())
 }
 
 fn info() -> Result<()> {
@@ -235,6 +478,15 @@ fn info() -> Result<()> {
     }
     for note in notes {
         println!("{note}");
+    }
+    let place = Place::open()?;
+    match place.running() {
+        Some(running) => println!(
+            "buildkitd is running (PID {}) at unix://{}",
+            running.pid,
+            running.socket.display()
+        ),
+        None => println!("buildkitd is not running; start it with: bocker buildkit start"),
     }
     Ok(())
 }

@@ -379,10 +379,12 @@ docker rm -f web
 
 ```sh
 npm install --global @sugatoray-ai/bocker-buildkit
+bocker buildkit start
 bocker buildkit info
+bocker buildkit stop
 ```
 
-BuildKit will let `docker build` and `docker compose build` work without `DOCKER_BUILDKIT=0`. It comes as a separate npm package for Linux, installed only when you want it (it's about 45 MB), and needs cgroup v2 and subordinate user IDs. `bocker buildkit info` shows which `buildkitd` and `rootlesskit` Bocker found, where from, and their versions, with a note when a version differs from the one Bocker is tested with. Bocker takes each binary from `BOCKER_BUILDKITD` or `BOCKER_ROOTLESSKIT` if set, then the installed package (which must match Bocker's version), then `PATH`. When nothing is found it says how to install the package. Bocker doesn't start BuildKit yet, so `docker build` still needs `DOCKER_BUILDKIT=0` for now.
+BuildKit will let `docker build` and `docker compose build` work without `DOCKER_BUILDKIT=0`. It comes as a separate npm package for Linux, installed only when you want it (it's about 45 MB), and needs cgroup v2 and subordinate user IDs. `bocker buildkit info` shows which `buildkitd` and `rootlesskit` Bocker found, where from, and their versions, with a note when a version differs from the one Bocker is tested with. Bocker takes each binary from `BOCKER_BUILDKITD` or `BOCKER_ROOTLESSKIT` if set, then the installed package (which must match Bocker's version), then `PATH`. When nothing is found it says how to install the package. `bocker buildkit start` runs `buildkitd` in the background as you, inside a user namespace set up by RootlessKit, with Bocker's youki running the build steps; it serves on `$XDG_RUNTIME_DIR/bocker/buildkitd.sock` and logs to `buildkit/buildkitd.log` in Bocker's data directory. `bocker buildkit info` then shows its PID and socket, and `bocker buildkit stop` stops it. Bocker doesn't register it with `docker buildx` yet, so `docker build` still needs `DOCKER_BUILDKIT=0` for now.
 
 ## Compatibility
 
