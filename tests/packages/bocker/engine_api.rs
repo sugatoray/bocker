@@ -696,3 +696,115 @@ fn the_docker_cli_reads_the_store() {
     let error = text(&missing.stderr).to_lowercase();
     assert!(error.contains("no such object: nope"), "{error}");
 }
+
+// Removing the E2 deviations ("Removing the E2 deviations" in
+// docs/design/engine-api.md).
+
+#[test]
+fn system_df_counts_only_a_containers_own_changes() {
+    let service = Service::start();
+    service.sample_image();
+    service.run(&["create", "--name", "web", "sample:local", "/hello.txt"]);
+    let df = service.get("/system/df");
+    let fresh = df["Containers"][0]["SizeRw"].as_u64().unwrap();
+    let image_size = df["Images"][0]["Size"].as_u64().unwrap();
+    assert_eq!(fresh, 0, "{df}");
+    assert_eq!(df["Containers"][0]["SizeRootFs"], image_size);
+
+    let file = service.temp.path().join("data.bin");
+    fs::write(&file, vec![7u8; 1000]).unwrap();
+    service.run(&["cp", file.to_str().unwrap(), "web:/data.bin"]);
+    let df = service.get("/system/df");
+    assert_eq!(df["Containers"][0]["SizeRw"], 1000, "{df}");
+    assert_eq!(df["Containers"][0]["SizeRootFs"], image_size + 1000);
+}
+
+#[test]
+fn container_documents_split_entrypoint_and_cmd() {
+    let service = Service::start();
+    let archive = service.temp.path().join("rootfs.tar");
+    rootfs(&archive);
+    service.run(&[
+        "import",
+        "--change",
+        r#"ENTRYPOINT ["/bin/echo", "-n"]"#,
+        "--change",
+        r#"CMD ["hi"]"#,
+        archive.to_str().unwrap(),
+        "echo:local",
+    ]);
+    service.sample_image();
+    service.run(&["create", "--name", "defaults", "echo:local"]);
+    service.run(&["create", "--name", "args", "echo:local", "bye", "now"]);
+    service.run(&[
+        "create",
+        "--name",
+        "override",
+        "--entrypoint",
+        "/x",
+        "echo:local",
+    ]);
+    service.run(&[
+        "create",
+        "--name",
+        "plain",
+        "sample:local",
+        "/hello.txt",
+        "a",
+    ]);
+
+    let config = |name: &str| {
+        let inspect = service.get(&format!("/containers/{name}/json"));
+        (
+            inspect["Config"]["Entrypoint"].clone(),
+            inspect["Config"]["Cmd"].clone(),
+            inspect["Path"].clone(),
+            inspect["Args"].clone(),
+        )
+    };
+    use serde_json::json;
+    assert_eq!(
+        config("defaults"),
+        (
+            json!(["/bin/echo", "-n"]),
+            json!(["hi"]),
+            json!("/bin/echo"),
+            json!(["-n", "hi"])
+        )
+    );
+    assert_eq!(
+        config("args"),
+        (
+            json!(["/bin/echo", "-n"]),
+            json!(["bye", "now"]),
+            json!("/bin/echo"),
+            json!(["-n", "bye", "now"])
+        )
+    );
+    // --entrypoint drops the image's CMD, as in Docker.
+    assert_eq!(
+        config("override"),
+        (json!(["/x"]), Value::Null, json!("/x"), json!([]))
+    );
+    assert_eq!(
+        config("plain"),
+        (
+            Value::Null,
+            json!(["/hello.txt", "a"]),
+            json!("/hello.txt"),
+            json!(["a"])
+        )
+    );
+
+    // Without its image, the whole command stays in Cmd.
+    service.run(&["rmi", "echo:local"]);
+    assert_eq!(
+        config("args"),
+        (
+            Value::Null,
+            json!(["/bin/echo", "-n", "bye", "now"]),
+            json!("/bin/echo"),
+            json!(["-n", "bye", "now"])
+        )
+    );
+}

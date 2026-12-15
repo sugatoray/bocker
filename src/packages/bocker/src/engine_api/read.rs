@@ -69,7 +69,7 @@ fn truthy(value: Option<&str>) -> bool {
 }
 
 /// The bytes of regular files under a path. Unreadable parts count as empty.
-pub(super) fn tree_size(path: &Path) -> u64 {
+pub(crate) fn tree_size(path: &Path) -> u64 {
     let Ok(metadata) = std::fs::symlink_metadata(path) else {
         return 0;
     };
@@ -407,10 +407,10 @@ pub(super) fn disk_usage(root: &Path) -> Result<Value> {
     for record in &records {
         *per_image.entry(record.image_id.as_str()).or_default() += 1;
     }
+    let _lock = store.lock()?;
     let mut images = Vec::new();
     let mut layers_size = 0_u64;
     {
-        let _lock = store.lock()?;
         let index = store.index()?;
         let mut sizes = Sizes::new(&store);
         for (image, tags) in image_list::select(&index, &[])? {
@@ -427,10 +427,9 @@ pub(super) fn disk_usage(root: &Path) -> Result<Value> {
     let mut containers = Vec::new();
     for mut summary in store.engine_containers()? {
         let id = summary["Id"].as_str().unwrap_or_default().to_owned();
-        let size = tree_size(&store.container_rootfs(&id)?);
-        // Each container has its own copy of the image, so all of it is its own.
-        summary["SizeRw"] = json!(size);
-        summary["SizeRootFs"] = json!(size);
+        let (own, image) = store.container_sizes(&id)?;
+        summary["SizeRw"] = json!(own);
+        summary["SizeRootFs"] = json!(own + image.unwrap_or(0));
         containers.push(summary);
     }
     let users = store.volume_users()?;

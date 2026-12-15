@@ -15,6 +15,8 @@ use crate::store::Store;
 
 mod read;
 
+pub(crate) use read::tree_size;
+
 pub const API_VERSION: (u32, u32) = (1, 47);
 pub const MIN_API_VERSION: (u32, u32) = (1, 24);
 const VERSION: &str = env!("CARGO_PKG_VERSION");

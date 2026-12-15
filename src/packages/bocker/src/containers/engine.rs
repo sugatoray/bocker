@@ -119,6 +119,48 @@ fn process_args(config: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The entrypoint the container started from: `--entrypoint`, or else its
+/// image's. `None` when the image is gone and the split can't be known.
+fn entrypoint(store: &Store, container: &Container) -> Result<Option<Vec<String>>> {
+    match container.entrypoint_override.as_deref() {
+        Some("") => return Ok(Some(Vec::new())),
+        Some(value) => return Ok(Some(vec![value.to_owned()])),
+        None => {}
+    }
+    let index = store.index()?;
+    Ok(index.images.get(&container.image_id).map(|image| {
+        image.config["config"]["Entrypoint"]
+            .as_array()
+            .map(|parts| {
+                parts
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }))
+}
+
+/// Docker's `Config.Entrypoint` and `Config.Cmd` for the stored arguments:
+/// null for an empty part, and the whole command as `Cmd` when the
+/// entrypoint can't be known.
+fn split_command(entrypoint: Option<Vec<String>>, args: &[String]) -> (Value, Value) {
+    let list = |parts: &[String]| {
+        if parts.is_empty() {
+            Value::Null
+        } else {
+            json!(parts)
+        }
+    };
+    match entrypoint {
+        Some(entrypoint) if args.starts_with(&entrypoint) => {
+            (list(&entrypoint), list(&args[entrypoint.len()..]))
+        }
+        _ => (Value::Null, list(args)),
+    }
+}
+
 /// Splits a restart policy such as `on-failure:3` into Docker's name and count.
 fn restart_policy(policy: Option<&str>) -> Value {
     let policy = policy.unwrap_or("no");
@@ -174,11 +216,29 @@ impl Store {
         Ok(summaries)
     }
 
-    /// The bundle's root filesystem, which holds the container's own copy of
-    /// its image.
-    pub(crate) fn container_rootfs(&self, id: &str) -> Result<std::path::PathBuf> {
+    /// Bytes a container added or changed relative to its image, and the
+    /// size of its image, or `None` when the image is gone. The caller holds
+    /// the store lock.
+    pub(crate) fn container_sizes(&self, id: &str) -> Result<(u64, Option<u64>)> {
         let container = self.resolve_container(id)?;
-        Ok(self.bundle(&container.key)?.join("rootfs"))
+        let index = self.index()?;
+        match index.images.get(&container.image_id) {
+            Some(image) => {
+                let mut size = 0_u64;
+                for layer in &image.layers {
+                    size = size.saturating_add(crate::image::layer_size(&self.layer(layer))?);
+                }
+                Ok((
+                    crate::container_files::writable_size(self, &container, image)?,
+                    Some(size),
+                ))
+            }
+            // Without its image, all of the container's files are its own.
+            None => Ok((
+                crate::engine_api::tree_size(&self.bundle(&container.key)?.join("rootfs")),
+                None,
+            )),
+        }
     }
 
     /// The `GET /containers/{id}/json` document, or `None` if there is no
@@ -194,6 +254,7 @@ impl Store {
         let config: Value = read_json(&bundle.join("config.json"))?;
         let process = &config["process"];
         let args = process_args(&config);
+        let (entrypoint, cmd) = split_command(entrypoint(self, &container)?, &args);
         let running = matches!(status, "running" | "paused");
         let bindings = ports::bindings(&bundle)?;
         let health = supervision::health(&bundle)?;
@@ -262,11 +323,11 @@ impl Store {
                 "OpenStdin": container.interactive,
                 "StdinOnce": false,
                 "Env": process["env"],
-                "Cmd": args,
+                "Cmd": cmd,
                 "Image": container.image,
                 "Volumes": null,
                 "WorkingDir": process["cwd"],
-                "Entrypoint": null,
+                "Entrypoint": entrypoint,
                 "Labels": container.labels,
                 "StopSignal": container.stop_signal,
                 "StopTimeout": container.stop_timeout,
