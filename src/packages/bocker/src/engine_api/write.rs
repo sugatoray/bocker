@@ -168,9 +168,11 @@ fn create_args(body: &Value, query: &Query) -> Result<(Vec<String>, bool)> {
     if let Some(platform) = query.get("platform").filter(|p| !p.is_empty()) {
         args.push(format!("--platform={platform}"));
     }
-    if host["AutoRemove"].as_bool() == Some(true) {
+    if host["AutoRemove"].as_bool() == Some(true)
+        && restart_arg(&host["RestartPolicy"]).is_some_and(|policy| policy != "no")
+    {
         return Err(bad(
-            "AutoRemove is not supported yet; remove the container after it exits",
+            "conflicting options: cannot specify both --restart and --rm",
         ));
     }
     if body["Tty"].as_bool() == Some(true) {
@@ -376,6 +378,12 @@ pub(super) fn create_container(root: &Path, query: &Query, body: &[u8]) -> Resul
     }
     create.validate().map_err(as_bad)?;
     let record = store.create_record(&create, None).map_err(as_bad)?;
+    if body["HostConfig"]["AutoRemove"].as_bool() == Some(true) {
+        store.set_remove_on_exit(&record.key, &record.id)?;
+    }
+    if body["StdinOnce"].as_bool() == Some(true) && create.interactive {
+        store.set_stdin_once(&record.key)?;
+    }
     Ok(Reply::json(201, json!({ "Id": record.id, "Warnings": [] })))
 }
 
@@ -456,21 +464,23 @@ pub(super) fn container_action(
                 (false, _) => return Err(conflict(format!("Container {id} is not paused"))),
             }
         }
-        "wait" => {
-            match query.get("condition").unwrap_or("not-running") {
-                "" | "not-running" => {}
-                other => {
-                    return Err(bad(format!(
-                        "wait condition {other:?} is not supported yet"
-                    )));
-                }
-            }
-            let code = if state == "created" {
-                0
-            } else {
-                store.wait_exit(&id)?
+        "resize" => {
+            let size = |key| {
+                query
+                    .get(key)
+                    .unwrap_or("0")
+                    .parse::<u16>()
+                    .map_err(|_| bad(format!("invalid {key}: {:?}", query.get(key))))
             };
-            return Ok(Reply::json(200, json!({ "StatusCode": code })));
+            let (rows, columns) = (size("h")?, size("w")?);
+            if !running(&state) {
+                return Err(conflict(format!("Container {id} is not running")));
+            }
+            store.resize_terminal(&container.key, rows, columns)?;
+            return Ok(Reply {
+                status: 200,
+                ..no_content()
+            });
         }
         "rename" => {
             let name = query

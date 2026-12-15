@@ -1,7 +1,7 @@
 use anyhow::{Result, bail};
 use std::io::{self, IsTerminal, Read, Write};
 
-pub(super) fn keys(spec: &str) -> Result<Vec<u8>> {
+pub(crate) fn keys(spec: &str) -> Result<Vec<u8>> {
     spec.split(',')
         .map(|part| {
             let byte = match part.as_bytes() {
@@ -47,8 +47,17 @@ impl Drop for RawInput {
 
 // Preserve a possible prefix across reads, even for overlapping key sequences.
 // A closed client stdin leaves the output side of the attachment connected.
-pub(super) fn forward(mut output: impl Write, keys: &[u8]) -> io::Result<bool> {
-    let mut input = io::stdin().lock();
+pub(super) fn forward(output: impl Write, keys: &[u8]) -> io::Result<bool> {
+    forward_from(io::stdin().lock(), output, keys)
+}
+
+/// Copies input to output until the input ends (false) or carries the
+/// detach keys (true), which are not forwarded.
+pub(crate) fn forward_from(
+    mut input: impl Read,
+    mut output: impl Write,
+    keys: &[u8],
+) -> io::Result<bool> {
     if keys.is_empty() {
         io::copy(&mut input, &mut output)?;
         return Ok(false);
@@ -112,6 +121,24 @@ fn client_window() -> Option<libc::winsize> {
 /// signals the workload with SIGWINCH. The rootless workload runs as the
 /// invoking user, so its terminal is reachable through procfs. Like Docker,
 /// treat a failed resize as non-fatal.
+/// Sets the terminal size of a process whose input is a terminal.
+pub(super) fn set_size(pid: i32, rows: u16, columns: u16) {
+    use std::os::{fd::AsRawFd, unix::fs::OpenOptionsExt};
+    let size = libc::winsize {
+        ws_row: rows,
+        ws_col: columns,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
+    if let Ok(terminal) = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK)
+        .open(format!("/proc/{pid}/fd/0"))
+    {
+        unsafe { libc::ioctl(terminal.as_raw_fd(), libc::TIOCSWINSZ, &size) };
+    }
+}
+
 pub(super) fn resize(pid: i32) {
     use std::os::{fd::AsRawFd, unix::fs::OpenOptionsExt};
     let Some(size) = client_window() else {

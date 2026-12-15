@@ -2,18 +2,20 @@
 //! clients can use Bocker. Handlers use the same store and container code as
 //! the CLI. Design and slices: docs/design/engine-api.md.
 
+use std::io::{BufReader, Read, Write};
 use std::os::unix::fs::PermissionsExt;
-use std::os::unix::net::UnixStream;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::thread;
 
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
-use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 
 use crate::store::Store;
 
+mod http;
 mod read;
+mod stream;
 mod write;
 
 pub(crate) use read::tree_size;
@@ -60,18 +62,19 @@ pub fn serve(host: Option<&str>) -> Result<i32> {
     }
     // Bind under a private umask so the socket is never reachable by others.
     let previous = unsafe { libc::umask(0o177) };
-    let server = Server::http_unix(&socket);
+    let listener = UnixListener::bind(&socket);
     unsafe { libc::umask(previous) };
-    let server = server.map_err(|e| anyhow::anyhow!("listen on {}: {e}", socket.display()))?;
+    let listener = listener.with_context(|| format!("listen on {}", socket.display()))?;
     std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))?;
     eprintln!(
         "bocker: serving the Docker Engine API on unix://{}",
         socket.display()
     );
     let root = store.root.clone();
-    for request in server.incoming_requests() {
+    for connection in listener.incoming() {
+        let Ok(connection) = connection else { continue };
         let root = root.clone();
-        thread::spawn(move || handle(request, &root));
+        thread::spawn(move || handle(connection, &root));
     }
     Ok(0)
 }
@@ -104,24 +107,98 @@ impl Reply {
     }
 }
 
-fn header(name: &str, value: &str) -> Header {
-    Header::from_bytes(name.as_bytes(), value.as_bytes()).expect("valid header")
+/// A response that streams its body as it is produced.
+type StreamFn = Box<dyn FnOnce(&mut dyn Write) -> std::io::Result<()> + Send>;
+/// Takes over the connection after the response head: the reader holds what
+/// the client sends, and the socket is for writing.
+type HijackFn = Box<dyn FnOnce(Box<dyn Read + Send>, UnixStream) + Send>;
+
+enum Outcome {
+    Reply(Reply),
+    Stream {
+        content_type: &'static str,
+        write: StreamFn,
+    },
+    Hijack {
+        content_type: &'static str,
+        run: HijackFn,
+    },
 }
 
-fn handle(mut request: Request, root: &Path) {
-    let mut body = Vec::new();
-    let reply = match std::io::Read::read_to_end(request.as_reader(), &mut body) {
-        Ok(_) => route(request.method(), request.url(), &body, root),
-        Err(error) => Reply::error(400, format!("read the request body: {error}")),
+impl From<Reply> for Outcome {
+    fn from(reply: Reply) -> Self {
+        Self::Reply(reply)
+    }
+}
+
+fn common_headers(content_type: &str) -> Vec<(&'static str, String)> {
+    vec![
+        ("Content-Type", content_type.to_owned()),
+        ("Api-Version", version_text(API_VERSION)),
+        ("Docker-Experimental", "false".to_owned()),
+        ("Ostype", "linux".to_owned()),
+        ("Server", format!("Bocker/{VERSION} (linux)")),
+    ]
+}
+
+fn handle(connection: UnixStream, root: &Path) {
+    let Ok(mut writer) = connection.try_clone() else {
+        return;
     };
-    let response = Response::from_data(reply.body)
-        .with_status_code(StatusCode(reply.status))
-        .with_header(header("Content-Type", reply.content_type))
-        .with_header(header("Api-Version", &version_text(API_VERSION)))
-        .with_header(header("Docker-Experimental", "false"))
-        .with_header(header("Ostype", "linux"))
-        .with_header(header("Server", &format!("Bocker/{VERSION} (linux)")));
-    let _ = request.respond(response);
+    let mut reader = BufReader::new(connection);
+    let request = match http::read_request(&mut reader) {
+        Ok(Some(request)) => request,
+        Ok(None) => return,
+        Err(error) => {
+            let _ = respond(&mut writer, "GET", Reply::error(400, error.to_string()));
+            return;
+        }
+    };
+    match route(&request.method, &request.target, &request, root) {
+        Outcome::Reply(reply) => {
+            let _ = respond(&mut writer, &request.method, reply);
+        }
+        Outcome::Stream {
+            content_type,
+            write,
+        } => {
+            let mut headers = common_headers(content_type);
+            headers.push(("Transfer-Encoding", "chunked".to_owned()));
+            headers.push(("Connection", "close".to_owned()));
+            if http::write_head(&mut writer, 200, &headers).is_ok() {
+                let mut chunked = http::Chunked(&mut writer);
+                if write(&mut chunked).is_ok() {
+                    let _ = chunked.finish();
+                }
+            }
+        }
+        Outcome::Hijack { content_type, run } => {
+            let mut headers = common_headers(content_type);
+            let status = if request.wants_upgrade() {
+                headers.push(("Connection", "Upgrade".to_owned()));
+                headers.push(("Upgrade", "tcp".to_owned()));
+                101
+            } else {
+                200
+            };
+            if http::write_head(&mut writer, status, &headers).is_ok() {
+                run(Box::new(reader), writer);
+            }
+        }
+    }
+}
+
+fn respond(out: &mut UnixStream, method: &str, reply: Reply) -> std::io::Result<()> {
+    let mut headers = common_headers(reply.content_type);
+    if !matches!(reply.status, 204 | 304) {
+        headers.push(("Content-Length", reply.body.len().to_string()));
+    }
+    headers.push(("Connection", "close".to_owned()));
+    http::write_head(out, reply.status, &headers)?;
+    if method != "HEAD" && !matches!(reply.status, 204 | 304) {
+        out.write_all(&reply.body)?;
+    }
+    out.flush()
 }
 
 /// Splits `/v1.47/info` into the requested API version and `/info`.
@@ -220,7 +297,7 @@ impl Query {
     }
 }
 
-fn route(method: &Method, url: &str, body: &[u8], root: &Path) -> Reply {
+fn route(method: &str, url: &str, request: &http::Request, root: &Path) -> Outcome {
     let path = url.split('?').next().unwrap_or(url);
     let query = Query::parse(url);
     let (version, path) = split_version(path);
@@ -233,7 +310,8 @@ fn route(method: &Method, url: &str, body: &[u8], root: &Path) -> Reply {
                     version_text(version),
                     version_text(API_VERSION)
                 ),
-            );
+            )
+            .into();
         }
         if version < MIN_API_VERSION {
             return Reply::error(
@@ -243,43 +321,61 @@ fn route(method: &Method, url: &str, body: &[u8], root: &Path) -> Reply {
                     version_text(version),
                     version_text(MIN_API_VERSION)
                 ),
-            );
+            )
+            .into();
         }
     }
+    if let Some(result) = stream::route(method, path, &query, request, root) {
+        return match result {
+            Ok(outcome) => outcome,
+            Err(error) => failure(error).into(),
+        };
+    }
+    route_reply(method, path, &query, &request.body, root).into()
+}
+
+fn failure(error: anyhow::Error) -> Reply {
+    match error.downcast_ref::<ApiError>() {
+        Some(api) => Reply::error(api.status, api.message.clone()),
+        None => Reply::error(500, format!("{error:#}")),
+    }
+}
+
+fn route_reply(method: &str, path: &str, query: &Query, body: &[u8], root: &Path) -> Reply {
     let ok = |value: Result<Value>| value.map(|v| Reply::json(200, v));
     let result = match (method, path) {
-        (Method::Get | Method::Head, "/_ping") => return Reply::text("OK"),
-        (Method::Get, "/version") => Ok(Reply::json(200, version_document())),
-        (Method::Get, "/info") => ok(info_document(root)),
-        (Method::Get, "/images/json") => ok(read::images(root, &query)),
-        (Method::Get, "/containers/json") => ok(read::containers(root, &query)),
-        (Method::Get, "/networks") => ok(read::networks(root, &query)),
-        (Method::Get, "/volumes") => ok(read::volumes(root, &query)),
-        (Method::Get, "/system/df") => ok(read::disk_usage(root)),
-        (Method::Get, path) => match read::object(root, path) {
+        ("GET" | "HEAD", "/_ping") => return Reply::text("OK"),
+        ("GET", "/version") => Ok(Reply::json(200, version_document())),
+        ("GET", "/info") => ok(info_document(root)),
+        ("GET", "/images/json") => ok(read::images(root, query)),
+        ("GET", "/containers/json") => ok(read::containers(root, query)),
+        ("GET", "/networks") => ok(read::networks(root, query)),
+        ("GET", "/volumes") => ok(read::volumes(root, query)),
+        ("GET", "/system/df") => ok(read::disk_usage(root)),
+        ("GET", path) => match read::object(root, path) {
             Some(result) => ok(result),
             None => return Reply::error(404, "page not found"),
         },
-        (Method::Post, "/containers/create") => write::create_container(root, &query, body),
-        (Method::Post, "/containers/prune") => write::prune_containers(root, &query),
-        (Method::Post, "/images/prune") => write::prune_images(root, &query),
-        (Method::Post, "/networks/create") => write::create_network(root, body),
-        (Method::Post, "/networks/prune") => write::prune_networks(root, &query),
-        (Method::Post, "/volumes/create") => write::create_volume(root, body),
-        (Method::Post, "/volumes/prune") => write::prune_volumes(root, &query),
-        (Method::Post, path) => {
+        ("POST", "/containers/create") => write::create_container(root, query, body),
+        ("POST", "/containers/prune") => write::prune_containers(root, query),
+        ("POST", "/images/prune") => write::prune_images(root, query),
+        ("POST", "/networks/create") => write::create_network(root, body),
+        ("POST", "/networks/prune") => write::prune_networks(root, query),
+        ("POST", "/volumes/create") => write::create_volume(root, body),
+        ("POST", "/volumes/prune") => write::prune_volumes(root, query),
+        ("POST", path) => {
             if let Some((id, action)) = path
                 .strip_prefix("/containers/")
                 .and_then(|rest| rest.split_once('/'))
                 .filter(|(id, action)| !id.is_empty() && !action.contains('/'))
             {
-                write::container_action(root, &percent_decode(id), action, &query, body)
+                write::container_action(root, &percent_decode(id), action, query, body)
             } else if let Some(name) = path
                 .strip_prefix("/images/")
                 .and_then(|rest| rest.strip_suffix("/tag"))
                 .filter(|name| !name.is_empty())
             {
-                write::tag_image(root, &percent_decode(name), &query)
+                write::tag_image(root, &percent_decode(name), query)
             } else if let Some((id, action)) = path
                 .strip_prefix("/networks/")
                 .and_then(|rest| rest.split_once('/'))
@@ -290,14 +386,14 @@ fn route(method: &Method, url: &str, body: &[u8], root: &Path) -> Reply {
                 return Reply::error(404, "page not found");
             }
         }
-        (Method::Delete, path) => {
+        ("DELETE", path) => {
             if let Some(id) = path
                 .strip_prefix("/containers/")
                 .filter(|id| !id.is_empty() && !id.contains('/'))
             {
-                write::container_action(root, &percent_decode(id), "delete", &query, body)
+                write::container_action(root, &percent_decode(id), "delete", query, body)
             } else if let Some(name) = path.strip_prefix("/images/").filter(|n| !n.is_empty()) {
-                write::remove_image(root, &percent_decode(name), &query)
+                write::remove_image(root, &percent_decode(name), query)
             } else if let Some(id) = path
                 .strip_prefix("/networks/")
                 .filter(|id| !id.is_empty() && !id.contains('/'))
@@ -307,20 +403,14 @@ fn route(method: &Method, url: &str, body: &[u8], root: &Path) -> Reply {
                 .strip_prefix("/volumes/")
                 .filter(|name| !name.is_empty() && !name.contains('/'))
             {
-                write::remove_volume(root, &percent_decode(name), &query)
+                write::remove_volume(root, &percent_decode(name), query)
             } else {
                 return Reply::error(404, "page not found");
             }
         }
         _ => return Reply::error(404, "page not found"),
     };
-    match result {
-        Ok(reply) => reply,
-        Err(error) => match error.downcast_ref::<ApiError>() {
-            Some(api) => Reply::error(api.status, api.message.clone()),
-            None => Reply::error(500, format!("{error:#}")),
-        },
-    }
+    result.unwrap_or_else(failure)
 }
 
 fn uname() -> (String, String) {

@@ -17,9 +17,23 @@ use serde_json::Value;
 const BOCKER: &str = env!("CARGO_BIN_EXE_bocker");
 
 /// A stand-in for youki, enough to start, stop and probe containers. A
-/// container named `exits` exits with status 37; others run until killed.
+/// container named `exits` exits with status 37. A container whose command
+/// starts with `/bin/sh` runs that command on the host, with the stdio the
+/// runtime gets, and exits with its status; `exec` does the same. Other
+/// containers run until killed.
 const RUNTIME: &str = r#"#!/bin/sh
 set -eu
+# Whether a process (in a spec, or a process file with key ".") runs /bin/sh.
+SHELL_COMMAND='import json, sys
+p = json.load(open(sys.argv[1]))
+p = p if sys.argv[2:] == ["."] else p["process"]
+sys.exit(0 if p["args"][:1] == ["/bin/sh"] else 1)'
+# Runs that process on the host with its environment.
+RUN_PROCESS='import json, os, sys
+p = json.load(open(sys.argv[1]))
+p = p if sys.argv[2] == "." else p["process"]
+env = dict(e.split("=", 1) for e in p.get("env", []))
+os.execve(p["args"][0], p["args"], env)'
 [ "$1" = "--root" ]
 root=$2
 shift 2
@@ -32,15 +46,26 @@ case "$command" in
   run)
     detach=false
     next_pid=false
+    next_bundle=false
     pid_file=
+    bundle=
     for name in "$@"; do
       if [ "$next_pid" = true ]; then pid_file=$name; next_pid=false; fi
+      if [ "$next_bundle" = true ]; then bundle=$name; next_bundle=false; fi
       if [ "$name" = "--pid-file" ]; then next_pid=true; fi
+      if [ "$name" = "--bundle" ]; then next_bundle=true; fi
       if [ "$name" = "--detach" ]; then detach=true; fi
     done
     /bin/mkdir -p "$root/$name"
     printf '{"status":"running"}\n' > "$root/$name/state"
     if [ -n "$pid_file" ]; then printf '%s\n' "$$" > "$pid_file"; fi
+    if [ -n "$bundle" ] && /usr/bin/python3 -c "$SHELL_COMMAND" "$bundle/config.json"; then
+      set +e
+      /usr/bin/python3 -c "$RUN_PROCESS" "$bundle/config.json" process
+      code=$?
+      printf '{"status":"stopped"}\n' > "$root/$name/state"
+      exit $code
+    fi
     if [ "$name" = exits ]; then
       printf '{"status":"stopped"}\n' > "$root/$name/state"
       exit 37
@@ -50,7 +75,11 @@ case "$command" in
         /bin/sleep 0.05
       done
     fi ;;
-  exec) exit 0 ;;
+  exec)
+    if [ "$1" = "--process" ] && /usr/bin/python3 -c "$SHELL_COMMAND" "$2" .; then
+      exec /usr/bin/python3 -c "$RUN_PROCESS" "$2" .
+    fi
+    exit 0 ;;
   pause) printf '{"status":"paused"}\n' > "$root/$1/state" ;;
   resume) printf '{"status":"running"}\n' > "$root/$1/state" ;;
   update) exit 0 ;;
@@ -1947,4 +1976,358 @@ fn the_docker_cli_manages_networks_and_volumes() {
     let pruned = service.docker_output(&["volume", "prune", "-af"]).unwrap();
     assert!(pruned.contains("extra"), "{pruned}");
     assert!(!service.run(&["volume", "ls", "-q"]).contains("extra"));
+}
+
+/// Splits Docker's multiplexed stream into (stdout, stderr).
+fn demux(mut bytes: &[u8]) -> (String, String) {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    while !bytes.is_empty() {
+        assert!(bytes.len() >= 8, "partial frame header: {bytes:?}");
+        let length = u32::from_be_bytes(bytes[4..8].try_into().unwrap()) as usize;
+        let payload = &bytes[8..8 + length];
+        match bytes[0] {
+            1 => out.extend_from_slice(payload),
+            2 => err.extend_from_slice(payload),
+            other => panic!("unexpected stream {other}"),
+        }
+        bytes = &bytes[8 + length..];
+    }
+    (text(&out), text(&err))
+}
+
+impl Service {
+    /// Creates a container that runs a shell command on the host and returns its ID.
+    fn shell(&self, name: &str, script: &str, extra: Value) -> String {
+        let mut body = serde_json::json!({
+            "Image": "sample:local",
+            "Cmd": ["/bin/sh", "-c", script],
+        });
+        for (key, value) in extra.as_object().unwrap() {
+            body[key] = value.clone();
+        }
+        let created = self.expect(
+            "POST",
+            &format!("/containers/create?name={name}"),
+            Some(body),
+            201,
+        );
+        created["Id"].as_str().unwrap().to_owned()
+    }
+}
+
+#[test]
+fn reads_container_logs() {
+    let service = Service::start();
+    service.sample_image();
+    service.shell(
+        "talk",
+        "echo one; echo two >&2; echo three",
+        serde_json::json!({}),
+    );
+    let never = service.request("GET", "/containers/talk/logs?stdout=1&stderr=1");
+    assert_eq!(never.status, 200);
+    assert!(never.body.is_empty(), "{}", text(&never.body));
+    service.expect("POST", "/containers/talk/start", None, 204);
+    assert_eq!(
+        service.expect("POST", "/containers/talk/wait", None, 200)["StatusCode"],
+        0
+    );
+
+    let both = service.request("GET", "/containers/talk/logs?stdout=1&stderr=1");
+    assert_eq!(both.status, 200);
+    assert_eq!(
+        both.header("content-type"),
+        Some("application/vnd.docker.multiplexed-stream")
+    );
+    assert_eq!(demux(&both.body), ("one\nthree\n".into(), "two\n".into()));
+    let out = service.request("GET", "/v1.47/containers/talk/logs?stdout=true");
+    assert_eq!(demux(&out.body), ("one\nthree\n".into(), String::new()));
+    let err = service.request("GET", "/containers/talk/logs?stderr=1");
+    assert_eq!(demux(&err.body), (String::new(), "two\n".into()));
+    let tail = service.request("GET", "/containers/talk/logs?stdout=1&tail=1");
+    assert_eq!(demux(&tail.body), ("three\n".into(), String::new()));
+    let none = service.request("GET", "/containers/talk/logs?stdout=1&tail=0");
+    assert!(none.body.is_empty());
+    let neither = service.request("GET", "/containers/talk/logs");
+    assert_eq!(neither.status, 400);
+    assert_eq!(
+        neither.json()["message"],
+        "Bad parameters: you must choose at least one stream"
+    );
+    service.missing("/containers/nope/logs?stdout=1", "No such container: nope");
+
+    // Follow streams until the container exits.
+    service.shell(
+        "slow",
+        "echo start; sleep 1; echo end",
+        serde_json::json!({}),
+    );
+    service.expect("POST", "/containers/slow/start", None, 204);
+    let began = Instant::now();
+    let followed = service.request("GET", "/containers/slow/logs?stdout=1&follow=1");
+    assert!(
+        began.elapsed() >= Duration::from_millis(500),
+        "{:?}",
+        began.elapsed()
+    );
+    assert_eq!(
+        demux(&followed.body),
+        ("start\nend\n".into(), String::new())
+    );
+
+    // A terminal has one stream, sent without frame headers.
+    service.shell(
+        "tty",
+        "echo on a terminal",
+        serde_json::json!({"Tty": true}),
+    );
+    service.expect("POST", "/containers/tty/start", None, 204);
+    service.expect("POST", "/containers/tty/wait", None, 200);
+    let raw = service.request("GET", "/containers/tty/logs?stdout=1&stderr=1");
+    assert_eq!(
+        raw.header("content-type"),
+        Some("application/vnd.docker.raw-stream")
+    );
+    assert_eq!(text(&raw.body), "on a terminal\n");
+
+    let Some(mut docker) = service.docker() else {
+        eprintln!("skipping the docker CLI: not installed");
+        return;
+    };
+    let logs = docker.args(["logs", "talk"]).output().unwrap();
+    assert!(logs.status.success(), "{}", text(&logs.stderr));
+    assert_eq!(text(&logs.stdout), "one\nthree\n");
+    assert_eq!(text(&logs.stderr), "two\n");
+    assert_eq!(
+        service
+            .docker_output(&["logs", "--tail", "1", "-f", "slow"])
+            .as_deref(),
+        Some("end")
+    );
+}
+
+impl Service {
+    /// Sends a request that takes over the connection and returns the socket
+    /// after the response head, with the status.
+    fn hijack(&self, method: &str, path: &str, body: Option<&Value>) -> (UnixStream, u16) {
+        let mut stream = UnixStream::connect(&self.socket).unwrap();
+        let body = body.map_or_else(Vec::new, |b| serde_json::to_vec(b).unwrap());
+        write!(
+            stream,
+            "{method} {path} HTTP/1.1\r\nHost: docker\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\
+             Content-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        )
+        .unwrap();
+        stream.write_all(&body).unwrap();
+        let mut head = Vec::new();
+        let mut byte = [0];
+        while !head.ends_with(b"\r\n\r\n") {
+            assert_eq!(stream.read(&mut byte).unwrap(), 1, "{}", text(&head));
+            head.push(byte[0]);
+        }
+        let status = text(&head).split(' ').nth(1).unwrap().parse().unwrap();
+        (stream, status)
+    }
+
+    /// Sends a request on another thread, for calls that block.
+    fn later(&self, method: &'static str, path: String) -> thread::JoinHandle<Response> {
+        let socket = self.socket.clone();
+        thread::spawn(move || {
+            let mut stream = UnixStream::connect(&socket).unwrap();
+            write!(
+                stream,
+                "{method} {path} HTTP/1.1\r\nHost: docker\r\nContent-Length: 0\r\n\r\n"
+            )
+            .unwrap();
+            let mut raw = Vec::new();
+            stream.read_to_end(&mut raw).unwrap();
+            Response::parse(&raw)
+        })
+    }
+}
+
+fn read_all(mut stream: UnixStream) -> Vec<u8> {
+    let mut out = Vec::new();
+    stream.read_to_end(&mut out).unwrap();
+    out
+}
+
+#[test]
+fn attaches_to_containers_and_waits_for_exits() {
+    let service = Service::start();
+    service.sample_image();
+    service.shell(
+        "greet",
+        "echo hello; echo oops >&2; exit 3",
+        serde_json::json!({}),
+    );
+    let (attached, status) = service.hijack(
+        "POST",
+        "/containers/greet/attach?stream=1&stdout=1&stderr=1",
+        None,
+    );
+    assert_eq!(status, 101);
+    let waiting = service.later("POST", "/containers/greet/wait?condition=next-exit".into());
+    thread::sleep(Duration::from_millis(200));
+    service.expect("POST", "/containers/greet/start", None, 204);
+    assert_eq!(
+        demux(&read_all(attached)),
+        ("hello\n".into(), "oops\n".into())
+    );
+    assert_eq!(waiting.join().unwrap().json()["StatusCode"], 3);
+
+    // next-exit ignores the exit that already happened.
+    let next = service.later("POST", "/containers/greet/wait?condition=next-exit".into());
+    thread::sleep(Duration::from_millis(400));
+    assert!(!next.is_finished());
+    service.expect("POST", "/containers/greet/start", None, 204);
+    assert_eq!(next.join().unwrap().json()["StatusCode"], 3);
+    service.expect(
+        "POST",
+        "/containers/greet/wait?condition=sometime",
+        None,
+        400,
+    );
+
+    // logs=1 replays what the container wrote before.
+    let (replay, _) = service.hijack("POST", "/containers/greet/attach?logs=1&stdout=1", None);
+    assert_eq!(demux(&read_all(replay)).0, "hello\nhello\n");
+
+    // Input reaches the container; with StdinOnce, closing it ends the input.
+    service.shell(
+        "echo",
+        "cat; echo done",
+        serde_json::json!({"OpenStdin": true, "StdinOnce": true, "AttachStdin": true}),
+    );
+    let (mut attached, _) = service.hijack(
+        "POST",
+        "/containers/echo/attach?stream=1&stdin=1&stdout=1&stderr=1",
+        None,
+    );
+    service.expect("POST", "/containers/echo/start", None, 204);
+    attached.write_all(b"ping\n").unwrap();
+    attached.shutdown(std::net::Shutdown::Write).unwrap();
+    assert_eq!(demux(&read_all(attached)).0, "ping\ndone\n");
+    assert_eq!(
+        service.expect("POST", "/containers/echo/wait", None, 200)["StatusCode"],
+        0
+    );
+
+    let missing = service.expect(
+        "POST",
+        "/containers/nope/attach?stream=1&stdout=1",
+        None,
+        404,
+    );
+    assert_eq!(missing["message"], "No such container: nope");
+}
+
+#[test]
+fn removes_containers_that_exit_when_asked() {
+    let service = Service::start();
+    service.sample_image();
+    service.shell(
+        "temp",
+        "exit 4",
+        serde_json::json!({"HostConfig": {"AutoRemove": true}}),
+    );
+    assert_eq!(
+        service.get("/containers/temp/json")["HostConfig"]["AutoRemove"],
+        true
+    );
+    let removed = service.later("POST", "/containers/temp/wait?condition=removed".into());
+    thread::sleep(Duration::from_millis(200));
+    service.expect("POST", "/containers/temp/start", None, 204);
+    assert_eq!(removed.join().unwrap().json()["StatusCode"], 4);
+    service.missing("/containers/temp/json", "No such container: temp");
+    let conflict = service.expect(
+        "POST",
+        "/containers/create",
+        Some(serde_json::json!({
+            "Image": "sample:local",
+            "HostConfig": {"AutoRemove": true, "RestartPolicy": {"Name": "always"}},
+        })),
+        400,
+    );
+    assert!(
+        conflict["message"].as_str().unwrap().contains("restart"),
+        "{conflict}"
+    );
+}
+
+#[test]
+fn resizes_container_terminals() {
+    let service = Service::start();
+    service.sample_image();
+    service.shell("term", "sleep 2", serde_json::json!({"Tty": true}));
+    service.conflict(
+        "POST",
+        "/containers/term/resize?h=24&w=80",
+        None,
+        "is not running",
+    );
+    service.expect("POST", "/containers/term/start", None, 204);
+    service.expect("POST", "/containers/term/resize?h=24&w=80", None, 200);
+    service.expect("POST", "/containers/term/resize?h=x&w=80", None, 400);
+    let missing = service.expect("POST", "/containers/nope/resize?h=1&w=1", None, 404);
+    assert_eq!(missing["message"], "No such container: nope");
+}
+
+#[test]
+fn the_docker_cli_runs_in_the_foreground() {
+    let service = Service::start();
+    service.sample_image();
+    let Some(mut docker) = service.docker() else {
+        eprintln!("skipping: no docker CLI");
+        return;
+    };
+    let run = docker
+        .args([
+            "run",
+            "--name",
+            "fg",
+            "sample:local",
+            "/bin/sh",
+            "-c",
+            "echo out; echo err >&2; exit 7",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(run.status.code(), Some(7), "{}", text(&run.stderr));
+    assert_eq!(text(&run.stdout), "out\n");
+    assert_eq!(text(&run.stderr), "err\n");
+
+    let again = service
+        .docker()
+        .unwrap()
+        .args(["start", "-a", "fg"])
+        .output()
+        .unwrap();
+    assert_eq!(again.status.code(), Some(7), "{}", text(&again.stderr));
+    assert_eq!(text(&again.stdout), "out\n");
+
+    let mut piped = service
+        .docker()
+        .unwrap()
+        .args([
+            "run",
+            "-i",
+            "--rm",
+            "sample:local",
+            "/bin/sh",
+            "-c",
+            "cat; echo end",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    piped.stdin.take().unwrap().write_all(b"piped\n").unwrap();
+    let piped = piped.wait_with_output().unwrap();
+    assert!(piped.status.success(), "{}", text(&piped.stderr));
+    assert_eq!(text(&piped.stdout), "piped\nend\n");
+    // --rm removed it; only fg is left.
+    assert_eq!(service.run(&["ps", "-aq"]).lines().count(), 1);
 }

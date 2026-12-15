@@ -25,6 +25,7 @@ pub(crate) mod engine;
 mod execution;
 mod listing;
 pub use execution::{Attach, Client, DEFAULT_DETACH_KEYS, Launched};
+pub(crate) use execution::{Follower, detach_keys, forward_from};
 pub(crate) mod identity;
 mod processes;
 mod stats;
@@ -818,7 +819,12 @@ impl Store {
         FileExt::try_lock_exclusive(&lock)
             .context("another operation is in progress for this container")?;
         supervision::reset(&bundle)?;
-        self.start_locked(name, &bundle, detach, interactive, client)
+        let launched = self.start_locked(name, &bundle, detach, interactive, client);
+        drop(lock);
+        // A workload that exits while the start holds the lock leaves its
+        // removal to the start.
+        self.finish_removal(name)?;
+        launched
     }
 
     fn start_locked(
@@ -1196,6 +1202,7 @@ impl Store {
                 "container {name} did not stop"
             );
         }
+        self.record_removed_exit(key, &record.id)?;
         self.remove_locked(key, force)?;
         if volumes {
             let users = self.volume_users()?;

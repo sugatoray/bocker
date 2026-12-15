@@ -19,6 +19,14 @@ const OUTPUT_DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
 const ATTACH_INTERVAL: Duration = Duration::from_millis(10);
 pub const DEFAULT_DETACH_KEYS: &str = "ctrl-p,ctrl-q";
 const REMOVE_ON_EXIT: &str = "remove-on-exit";
+// With this marker in a bundle, each execution's input ends when its first
+// client closes it (Docker's StdinOnce).
+const STDIN_ONCE: &str = "stdin-once";
+// Written in an execution when its StdinOnce client closed the input.
+const STDIN_CLOSED: &str = "stdin-closed";
+// The monitor holds the write end of a StdinOnce input on this descriptor.
+const KEEPER_FD: i32 = 3;
+const KEEPER_ENV: &str = "BOCKER_STDIN_KEEPER";
 
 fn read_text(path: &Path) -> Result<Option<String>> {
     match fs::read_to_string(path) {
@@ -217,6 +225,19 @@ impl Store {
         )))
     }
 
+    /// Removes a container marked for removal whose workload has exited.
+    pub(super) fn finish_removal(&self, key: &str) -> Result<()> {
+        let Ok(bundle) = self.bundle(key) else {
+            return Ok(());
+        };
+        if let Some(id) = read_text(&bundle.join(REMOVE_ON_EXIT))?
+            && let Ok(Some((_, Some(_)))) = self.current_run(key)
+        {
+            self.remove_exited(id.trim())?;
+        }
+        Ok(())
+    }
+
     /// Removes an exited container unless another process already did.
     fn remove_exited(&self, id: &str) -> Result<()> {
         match self.remove_container(id, false, true) {
@@ -239,23 +260,40 @@ impl Store {
             // The monitor frames the runtime's output itself. Its own stderr
             // must stay out of the frame file.
             let output = streams::create(bundle)?;
+            let (input, keeper) = detached_input(bundle, execution, interactive)?;
             let mut command = Command::new(std::env::current_exe()?);
             command
                 .arg("internal-monitor")
                 .arg(name)
                 .arg(execution.file_name().context("missing execution ID")?)
                 .env("BOCKER_HOME", &self.root)
-                .stdin(detached_input(execution, interactive)?)
+                .stdin(input)
                 .stdout(output)
                 .stderr(Stdio::null());
-            // Keep the monitor and runtime alive after the launching terminal closes.
+            let keeper_fd = keeper.as_ref().map(std::os::fd::AsRawFd::as_raw_fd);
+            if keeper_fd.is_some() {
+                command.env(KEEPER_ENV, KEEPER_FD.to_string());
+            } else {
+                command.env_remove(KEEPER_ENV);
+            }
+            // Keep the monitor and runtime alive after the launching terminal
+            // closes, and hand the monitor the input's keeper.
             unsafe {
-                command.pre_exec(|| {
+                command.pre_exec(move || {
                     if libc::setsid() < 0 {
-                        Err(std::io::Error::last_os_error())
-                    } else {
-                        Ok(())
+                        return Err(std::io::Error::last_os_error());
                     }
+                    if let Some(fd) = keeper_fd {
+                        let moved = if fd == KEEPER_FD {
+                            libc::fcntl(fd, libc::F_SETFD, 0)
+                        } else {
+                            libc::dup2(fd, KEEPER_FD)
+                        };
+                        if moved < 0 {
+                            return Err(std::io::Error::last_os_error());
+                        }
+                    }
+                    Ok(())
                 });
             }
             return self.await_launch(name, execution, startup, command.spawn()?);
@@ -303,7 +341,20 @@ impl Store {
     /// Runs a detached execution. The launcher connects stdout to the
     /// container's frame file.
     pub fn monitor(&self, name: &str, id: &str) -> Result<i32> {
-        use std::os::fd::{AsFd, OwnedFd};
+        use std::os::fd::{AsFd, FromRawFd, OwnedFd};
+        if std::env::var_os(KEEPER_ENV).is_some() {
+            // Keep the runtime from inheriting the keeper, and let it go when
+            // the client closes the input.
+            unsafe { libc::fcntl(KEEPER_FD, libc::F_SETFD, libc::FD_CLOEXEC) };
+            let keeper = unsafe { fs::File::from_raw_fd(KEEPER_FD) };
+            let closed = execution_path(&self.bundle(name)?, id)?.join(STDIN_CLOSED);
+            thread::spawn(move || {
+                while !closed.exists() {
+                    thread::sleep(POLL_INTERVAL);
+                }
+                drop(keeper);
+            });
+        }
         let output: OwnedFd = io::stdout().as_fd().try_clone_to_owned()?;
         let sink = streams::Sink::new(fs::File::from(output));
         let result = self.monitor_runtime(name, id, &sink);
@@ -524,6 +575,7 @@ mod streams;
 mod terminal;
 
 pub(crate) use streams::Follower;
+pub(crate) use terminal::{forward_from, keys as detach_keys};
 
 fn terminal_enabled(bundle: &Path) -> Result<bool> {
     let config: serde_json::Value = crate::store::read_json(&bundle.join("config.json"))?;
@@ -562,23 +614,138 @@ pub struct Attach {
     container: String,
 }
 
-fn detached_input(execution: &Path, interactive: bool) -> Result<Stdio> {
-    use std::os::unix::ffi::OsStrExt;
+/// The workload's input, and for StdinOnce the write end the monitor keeps
+/// until the first client closes the input.
+fn detached_input(
+    bundle: &Path,
+    execution: &Path,
+    interactive: bool,
+) -> Result<(Stdio, Option<fs::File>)> {
+    use std::os::{fd::AsRawFd, unix::ffi::OsStrExt, unix::fs::OpenOptionsExt};
     if !interactive {
-        return Ok(Stdio::null());
+        return Ok((Stdio::null(), None));
     }
     let path = execution.join("stdin");
     let name = std::ffi::CString::new(path.as_os_str().as_bytes())?;
-    // Each execution gets its own private FIFO. Keeping both ends open
-    // preserves interactive stdin between successive attach clients.
     if unsafe { libc::mkfifo(name.as_ptr(), 0o600) } != 0 {
         return Err(std::io::Error::last_os_error().into());
     }
-    Ok(fs::OpenOptions::new()
+    if !bundle.join(STDIN_ONCE).exists() {
+        // Each execution gets its own private FIFO. Keeping both ends open
+        // preserves interactive stdin between successive attach clients.
+        let both = fs::OpenOptions::new().read(true).write(true).open(path)?;
+        return Ok((both.into(), None));
+    }
+    // A read-only end sees end of input once every writer has closed.
+    let reader = fs::OpenOptions::new()
         .read(true)
-        .write(true)
-        .open(path)?
-        .into())
+        .custom_flags(libc::O_NONBLOCK)
+        .open(&path)?;
+    let keeper = fs::OpenOptions::new().write(true).open(&path)?;
+    if unsafe { libc::fcntl(reader.as_raw_fd(), libc::F_SETFL, 0) } < 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok((reader.into(), Some(keeper)))
+}
+
+fn ensure_plain(id: &str) -> Result<()> {
+    ensure!(
+        !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric()),
+        "invalid container ID"
+    );
+    Ok(())
+}
+
+/// Facts and controls the Engine API needs about executions.
+impl Store {
+    /// The current execution's ID and, once it has exited, its exit code.
+    pub(crate) fn current_run(&self, key: &str) -> Result<Option<(String, Option<i32>)>> {
+        let bundle = self.bundle(key)?;
+        ensure!(bundle.is_dir(), "container {key} does not exist");
+        let Some(id) = read_text(&bundle.join("current-execution"))? else {
+            return Ok(None);
+        };
+        let id = id.trim().to_owned();
+        let code = read_text(&execution_path(&bundle, &id)?.join("exit-code"))?
+            .and_then(|code| code.trim().parse().ok());
+        Ok(Some((id, code)))
+    }
+
+    /// The input FIFO of an execution, once it exists.
+    pub(crate) fn run_input(&self, key: &str, run: &str) -> Result<Option<PathBuf>> {
+        let path = execution_path(&self.bundle(key)?, run)?.join("stdin");
+        Ok(path.exists().then_some(path))
+    }
+
+    /// Ends a StdinOnce execution's input after its client closed it.
+    pub(crate) fn close_run_input(&self, key: &str, run: &str) -> Result<()> {
+        let execution = execution_path(&self.bundle(key)?, run)?;
+        if execution.is_dir() {
+            write_atomic(&execution.join(STDIN_CLOSED), "1")?;
+        }
+        Ok(())
+    }
+
+    /// Whether input ends with its first client (`StdinOnce`).
+    pub(crate) fn stdin_once(&self, key: &str) -> Result<bool> {
+        Ok(self.bundle(key)?.join(STDIN_ONCE).exists())
+    }
+
+    pub(crate) fn set_stdin_once(&self, key: &str) -> Result<()> {
+        write_atomic(&self.bundle(key)?.join(STDIN_ONCE), "1")
+    }
+
+    /// Makes the monitor remove the container when its workload exits.
+    pub(crate) fn set_remove_on_exit(&self, key: &str, id: &str) -> Result<()> {
+        write_atomic(&self.bundle(key)?.join(REMOVE_ON_EXIT), id)
+    }
+
+    pub(crate) fn removes_on_exit(&self, key: &str) -> Result<bool> {
+        Ok(self.bundle(key)?.join(REMOVE_ON_EXIT).exists())
+    }
+
+    /// Keeps a removed container's last exit code for a while, so a client
+    /// waiting for the removal can report it.
+    pub(super) fn record_removed_exit(&self, key: &str, id: &str) -> Result<()> {
+        let Some((_, Some(code))) = self.current_run(key)? else {
+            return Ok(());
+        };
+        let exits = self.root.join("exits");
+        fs::create_dir_all(&exits)?;
+        let stale = std::time::SystemTime::now() - Duration::from_secs(600);
+        for entry in fs::read_dir(&exits)?.flatten() {
+            if entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .is_ok_and(|at| at < stale)
+            {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+        write_atomic(&exits.join(id), &code.to_string())
+    }
+
+    /// The last exit code of a container removed in the last few minutes.
+    pub(crate) fn removed_exit(&self, id: &str) -> Option<i32> {
+        ensure_plain(id).ok()?;
+        read_text(&self.root.join("exits").join(id))
+            .ok()
+            .flatten()?
+            .trim()
+            .parse()
+            .ok()
+    }
+
+    /// Sets the window size of a running workload's terminal.
+    pub(crate) fn resize_terminal(&self, key: &str, rows: u16, columns: u16) -> Result<()> {
+        let bundle = self.bundle(key)?;
+        let id = read_text(&bundle.join("current-execution"))?
+            .context("the container has not started")?;
+        let pid = read_pid(&execution_path(&bundle, id.trim())?)?
+            .context("the container has no process")?;
+        terminal::set_size(pid, rows, columns);
+        Ok(())
+    }
 }
 
 mod proxy {

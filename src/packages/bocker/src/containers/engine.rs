@@ -585,6 +585,7 @@ impl Store {
             "HostConfig": {
                 "NetworkMode": network_mode(&container),
                 "RestartPolicy": restart_policy(container.restart_policy.as_deref()),
+                "AutoRemove": self.removes_on_exit(&container.key)?,
                 "PortBindings": port_map(&bindings),
                 "Runtime": "youki",
                 "Memory": resources["memory"]["limit"].as_i64().unwrap_or(0),
@@ -609,7 +610,7 @@ impl Store {
                 "AttachStderr": false,
                 "Tty": process["terminal"].as_bool().unwrap_or(false),
                 "OpenStdin": container.interactive,
-                "StdinOnce": false,
+                "StdinOnce": self.stdin_once(&container.key)?,
                 "Env": process["env"],
                 "Cmd": cmd,
                 "Image": container.image,
