@@ -1,0 +1,51 @@
+# BuildKit check
+
+The time-boxed check from PLAN: can `docker build` work against Bocker without `DOCKER_BUILDKIT=0`, and how? Run on the Linux x64 cloud host with Docker CLI 29.9.3 (buildx v0.39.0, Compose v5.7.1), BuildKit v0.35.2, RootlessKit v2.3.6, youki v0.8.0 and runc 1.5.3, as a regular user with a subordinate ID range (`tester:100000:65536`). The host has cgroup v1.
+
+## What `docker build` asks Bocker for
+
+A logging proxy in front of `bocker system service` recorded the requests.
+
+1. buildx's default builder uses the **docker driver**. It sends `POST /grpc` with `Upgrade: h2c`, expecting dockerd's built-in BuildKit.
+2. When `/grpc` answers 404, buildx falls back to the **docker-container driver**. It looks for a `buildx_buildkit_default` container, pulls `moby/buildkit:buildx-stable-1` through `/images/create`, and would run it as a privileged container through Bocker's API.
+
+To see what the docker driver needs beyond `/grpc`, a second proxy answered `/grpc` with 101 and piped the bytes to a real `buildkitd`. `docker buildx ls` then showed the builder running BuildKit v0.35.2, but `docker build` failed:
+
+- buildx also opens `POST /session` (with the `X-Docker-Expose-Session-*` headers) to serve the client's session: the build context, credentials, secrets and SSH. `buildkitd` has no such endpoint. It takes the session as a `moby.buildkit.v1.Control/Session` gRPC stream, so `/session` would need translating, not piping.
+- The solve asks for the **`moby` exporter**, which exists only inside dockerd, where it writes into dockerd's image store: `exporter "moby" could not be found`.
+
+## Rootless `buildkitd` on this host
+
+- `buildkitd --rootless` with `--oci-worker-binary buildkit-runc`, `--oci-worker-net host` and `--containerd-worker=false` starts inside `unshare -Urm`. The first `RUN` step then fails, because busybox has files owned by 65534 and a one-ID user namespace can't map them.
+- Under `rootlesskit --net=host --copy-up=/etc --disable-host-loopback`, with the user's subordinate IDs (`newuidmap` from the `uidmap` package), the same build runs: busybox is pulled, `RUN echo hello` prints `hello` in a real container, and the result exports as a Docker archive that `bocker load` accepts.
+- **youki as the worker fails here**: rootless youki tries to create `/sys/fs/cgroup/cpuset/<id>` on cgroup v1 and gets permission denied, where runc skips cgroups it can't create. That still has to be checked on a cgroup v2 host with a delegated cgroup, such as Bocker's guest image.
+
+## What works today: a buildx remote builder
+
+With rootless `buildkitd` running (runc worker) and Bocker serving the Engine API:
+
+```sh
+docker buildx create --name bocker --driver remote \
+  --driver-opt default-load=true unix://$XDG_RUNTIME_DIR/buildkitd.sock --use
+```
+
+- Plain `docker build --build-arg WHO=remote -t viabk:1 ctx` (BuildKit, a cache mount, `ARG`, `COPY`, `LABEL`) builds on `buildkitd` and loads the image into Bocker. Bocker saw only `/_ping`, `/info`, `/images/load` (chunked) and `/images/json`. The image keeps BuildKit's three layers and per-step history, and `docker image inspect` shows the label.
+- `docker compose build` loads `composed:1` the same way.
+- Secrets, SSH, cache import and export and multi-platform output go straight between the client and `buildkitd`, so they need nothing from Bocker.
+- `docker build` picked the builder only with `BUILDX_BUILDER=bocker`, because the Docker endpoint came from `DOCKER_HOST`. With a Docker context (slice E6), `--use` is stored for that context and no variable is needed.
+
+## Options
+
+| Option | Work in Bocker | Verdict |
+| --- | --- | --- |
+| A. Implement BuildKit's API in Bocker, over Bocker's builder | `/grpc` as HTTP/2 gRPC: `Control` (Solve, Status, Info, ListWorkers, DiskUsage, Prune) and the gateway `LLBBridge` that buildx drives, and `/session` as a gRPC client of the user's file sync (fsutil's DiffCopy), auth, secrets and SSH services. Status must stream BuildKit's vertex progress. Needs an HTTP/2 and gRPC stack (`h2`, `prost`, an async runtime), which Bocker has avoided so far. | Largest by far, and still Bocker's single-layer builder underneath. |
+| B. Real `buildkitd` behind `/grpc` and `/session` (docker driver) | Pipe `/grpc`; translate `/session` into `Control/Session`; replace the `moby` exporter, either by rewriting the Solve request inside the HTTP/2 stream (HPACK and protobuf) or by building a patched `buildkitd`; then load the result into the store from `buildkitd`'s content store. | Works with no client setup, but needs gRPC plumbing and either stream rewriting or a BuildKit fork. |
+| C. Real `buildkitd` as a buildx **remote** builder with `default-load=true` | Ship and supervise rootless `buildkitd` (with RootlessKit, or Bocker's own user namespace setup), and register the builder: the `docker buildx create` above, or writing buildx's builder files when E6 creates the Docker context. No new API. | **Verified here**: `docker build` and `docker compose build` work without `DOCKER_BUILDKIT=0`. |
+
+**Recommendation: C**, set up with E6's Docker context, then B's `/grpc` pipe only if zero-setup builds still matter. Costs and open points:
+
+- **Size.** `buildkitd` is 82 MB (38 MB gzipped), plus `buildkit-runc` (14 MB) or youki, which Bocker already ships, and RootlessKit (14 MB) unless Bocker sets up the namespace itself. It could be a separate optional npm package, fetched the first time it's needed.
+- **youki or runc.** youki must be proved as BuildKit's worker on cgroup v2. Otherwise Bocker would ship runc as well.
+- **Copying.** Each build sends the whole image to Bocker as a tar through `/images/load`. That is fine for small images and slow for large ones. Option B's content-store import, or sharing `buildkitd`'s store, would avoid it later.
+- **Two builders.** `bocker build` keeps its own builder. Once `buildkitd` ships, `bocker build` could use it too, which would bring a layer cache and one layer per step to the CLI as well.
+- **Requirements.** The Docker CLI needs buildx 0.14 or later for `default-load`, and the host needs subordinate IDs, as `run -u` already does.

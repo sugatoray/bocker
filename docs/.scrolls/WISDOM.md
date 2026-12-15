@@ -72,6 +72,10 @@ Specific bugs that have bitten this project before — avoid repeating them.
 - **`bocker build` prints no step lines.** `Step N/M` and `# Executing N build triggers` go only to the `/build` stream; the CLI prints warnings. Test step output through the Engine API, not the CLI's stdout.
 - **A mount the runtime needs leaves a stub in the snapshot.** The runtime creates missing mount points in the root filesystem, and the snapshot would keep them. `RUN --mount` records the first missing path before the step and removes it afterwards if it holds only empty files and directories.
 
+- **`pkill -f` can match its own shell.** `su tester -c '...; pkill -u tester -f "bk/bin/buildkitd"; ...'` killed the `su` shell, whose command line contained the pattern. Put the commands in a script file, or stop processes by PID (`pgrep -x name`).
+- **buildx ignores `--use` when the endpoint comes from `DOCKER_HOST`.** `docker build` kept the default builder until `BUILDX_BUILDER=bocker` was set; with a Docker context the selection is stored per context.
+- **Rootless BuildKit needs subordinate IDs.** In a one-ID user namespace (`unshare -Ur`) the first `RUN` on busybox fails with `Lchown ... 65534: invalid argument`. Run `buildkitd` under RootlessKit (or another `newuidmap` setup) with the user's `/etc/subuid` range.
+
 ## Ditches — bad patterns or decisions to avoid
 Bad patterns or decisions to never take, and why they were rejected.
 

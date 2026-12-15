@@ -561,8 +561,14 @@ footer a{color:var(--blue)}
     {
       "area": "Engine & platforms",
       "title": "BuildKit check",
+      "done": true,
+      "detail": "BuildKit check (done; `docs/design/buildkit.md`): rootless `buildkitd` (RootlessKit, runc worker, subordinate IDs) runs real `RUN` steps here; with a buildx remote builder and `default-load=true`, plain `docker build` and `docker compose build` load into Bocker through `/images/load` with no API change. The docker driver would need `/grpc`, a `/session` translation and dockerd's `moby` exporter. youki as BuildKit's worker fails on this host's cgroup v1."
+    },
+    {
+      "area": "Engine & platforms",
+      "title": "Ship BuildKit as a remote builder",
       "done": false,
-      "detail": "BuildKit check, time-boxed, before choosing how to serve `docker build` without `DOCKER_BUILDKIT=0`: does rootless `buildkitd` run with youki as its OCI worker in Bocker's user namespace, and which BuildKit gRPC services (control, gateway LLB bridge, session file sync, auth) does buildx call with the `docker` driver? Then plan option A (BuildKit's API in Bocker, over Bocker's builder) or B (real `buildkitd` behind `/grpc` and `/session`, results loaded into the store)."
+      "detail": "Ship BuildKit as a remote builder (option C in `docs/design/buildkit.md`), asking the user first: prove youki as BuildKit's worker on cgroup v2 (the QEMU guest), package `buildkitd` (an optional npm package fetched on first use?), start and supervise it rootless from `bocker system service` or a `bocker buildkit` command, register the buildx builder (with E6's Docker context), then drop `DOCKER_BUILDKIT=0` from the docs and the deviation register. Later, decide whether `bocker build` uses it too (layer cache, one layer per step)."
     },
     {
       "area": "Engine and platform compatibility",
@@ -685,7 +691,7 @@ footer a{color:var(--blue)}
     ]
   },
   "limits": [
-    "The Engine API doesn't reach the macOS and Windows VM (slice E6). Builds are classic only (no BuildKit; `DOCKER_BUILDKIT=0`). Create ignores settings with no Bocker flag. Events cover only containers and images (no network, volume, exec, `commit` or `health_status` events); exec instances are lost when the service stops; identity tokens in `X-Registry-Auth` are ignored.",
+    "The Engine API doesn't reach the macOS and Windows VM (slice E6). Builds are classic only (no BuildKit; `DOCKER_BUILDKIT=0`), until Bocker ships rootless `buildkitd` as a buildx remote builder (`docs/design/buildkit.md`). Create ignores settings with no Bocker flag. Events cover only containers and images (no network, volume, exec, `commit` or `health_status` events); exec instances are lost when the service stops; identity tokens in `X-Registry-Auth` are ignored.",
     "The lifecycle tests leave `bocker internal-monitor attached` processes running after their temporary stores are removed.",
     "`bocker ps` has no `--filter`, `bocker images --digests` and `bocker image inspect` don't show registry digests, and `bocker rmi` removes images that containers use without asking for `--force`, although the Engine API does all three as Docker does.",
     "Native binaries exist for Linux x86-64 and arm64 only. The guest image and the command bridge are built, but nothing starts the VM on macOS or Windows yet, so `bocker` there only explains the plan. arm64 containers have run only in the emulated arm64 guest under QEMU, not on arm64 hardware. Guest images aren't published.",
