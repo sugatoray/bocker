@@ -89,24 +89,51 @@ fn layer_line(status: &str, digest: &str) -> Value {
     json!({ "status": status, "progressDetail": {}, "id": short(digest) })
 }
 
+/// The local tags of `name`'s repository, in order: the one asked for, or
+/// all of them when no tag is given (`docker push --all-tags`).
+fn tags_to_push(root: &Path, name: &str, tag: Option<&str>) -> Result<Vec<String>> {
+    let index = store(root).index()?;
+    if let Some(tag) = tag {
+        return Ok(index
+            .resolve_reference(&format!("{name}:{tag}"))
+            .is_ok()
+            .then(|| vec![tag.to_owned()])
+            .unwrap_or_default());
+    }
+    let Ok(wanted) = crate::reference::Reference::parse(name) else {
+        return Ok(Vec::new());
+    };
+    let mut tags = Vec::new();
+    for key in index.tags.keys() {
+        let Ok(reference) = crate::reference::Reference::parse(key) else {
+            continue;
+        };
+        if reference.registry == wanted.registry
+            && reference.repository == wanted.repository
+            && !reference.name.contains('@')
+            && let Some((_, tag)) = reference.name.rsplit_once(':')
+            && !tags.iter().any(|known| known == tag)
+        {
+            tags.push(tag.to_owned());
+        }
+    }
+    tags.sort();
+    Ok(tags)
+}
+
 /// `POST /images/{name}/push`
 fn push(root: &Path, name: &str, query: &Query, request: &Request) -> Result<Outcome> {
-    let tag = query
-        .get("tag")
-        .filter(|tag| !tag.is_empty())
-        .unwrap_or("latest")
-        .to_owned();
-    let target = format!("{name}:{tag}");
-    let store = store(root);
-    if store.index()?.resolve_reference(&target).is_err() {
+    let tags = tags_to_push(root, name, query.get("tag").filter(|tag| !tag.is_empty()))?;
+    if tags.is_empty() {
         return Err(ApiError::new(
             404,
             format!("An image does not exist locally with the tag: {name}"),
         )
         .into());
     }
+    let store = store(root);
     let credentials = client_credentials(request.header("x-registry-auth"));
-    let registry = crate::reference::Reference::parse(&target)
+    let registry = crate::reference::Reference::parse(name)
         .map(|reference| reference.registry)
         .unwrap_or_default();
     let insecure = loopback(&registry);
@@ -120,13 +147,13 @@ fn push(root: &Path, name: &str, query: &Query, request: &Request) -> Result<Out
                 out.flush()
             };
             send(json!({ "status": format!("The push refers to repository [{name}]") }))?;
-            let mut lines = Vec::new();
-            let result =
-                push_image_with(
+            for tag in tags {
+                let mut lines = Vec::new();
+                let result = push_image_with(
                     &store,
-                    &target,
+                    &format!("{name}:{tag}"),
                     insecure,
-                    credentials,
+                    credentials.clone(),
                     &mut |event| match event {
                         PushEvent::Layers(layers) => {
                             lines.extend(layers.iter().map(|l| layer_line("Preparing", l)));
@@ -143,24 +170,28 @@ fn push(root: &Path, name: &str, query: &Query, request: &Request) -> Result<Out
                         PushEvent::Pushed(layer) => lines.push(layer_line("Pushed", layer)),
                     },
                 );
-            for line in lines.drain(..) {
-                send(line)?;
-            }
-            match result {
-                Ok(pushed) => {
-                    send(json!({
-                        "status": format!("{tag}: digest: {} size: {}", pushed.digest, pushed.size)
-                    }))?;
-                    send(json!({
-                        "progressDetail": {},
-                        "aux": { "Tag": tag, "Digest": pushed.digest, "Size": pushed.size },
-                    }))
+                for line in lines.drain(..) {
+                    send(line)?;
                 }
-                Err(error) => {
-                    let message = format!("{error:#}");
-                    send(json!({ "errorDetail": { "message": message }, "error": message }))
+                match result {
+                    Ok(pushed) => {
+                        send(json!({
+                            "status": format!("{tag}: digest: {} size: {}", pushed.digest, pushed.size)
+                        }))?;
+                        send(json!({
+                            "progressDetail": {},
+                            "aux": { "Tag": tag, "Digest": pushed.digest, "Size": pushed.size },
+                        }))?;
+                    }
+                    Err(error) => {
+                        let message = format!("{error:#}");
+                        return send(
+                            json!({ "errorDetail": { "message": message }, "error": message }),
+                        );
+                    }
                 }
             }
+            Ok(())
         }),
     })
 }

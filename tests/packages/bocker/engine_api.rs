@@ -3768,6 +3768,38 @@ fn logs_in_and_pushes_images() {
         "{}",
         text(&pushed.stdout)
     );
+
+    // Without a tag (`docker push --all-tags`), every local tag of the
+    // repository is pushed, in order, each with its own digest record.
+    let third = format!("{repository}:3");
+    assert!(
+        docker(&["tag", "sample:local", &third], "")
+            .status
+            .success()
+    );
+    let header =
+        base64::engine::general_purpose::URL_SAFE.encode(auth("secret-password").to_string());
+    let all = service.send_with(
+        "POST",
+        &format!("/images/{repository}/push"),
+        &[("X-Registry-Auth", header)],
+    );
+    assert_eq!(all.status, 200, "{}", text(&all.body));
+    let lines = json_lines(&all.body);
+    let tags: Vec<&str> = lines
+        .iter()
+        .filter_map(|l| l["aux"]["Tag"].as_str())
+        .collect();
+    assert_eq!(tags, ["1", "2", "3"], "{lines:?}");
+    let pushed = docker(&["push", "--all-tags", &repository], "");
+    assert!(pushed.status.success(), "{}", text(&pushed.stderr));
+    for tag in ["1", "2", "3"] {
+        assert!(
+            text(&pushed.stdout).contains(&format!("{tag}: digest: sha256:")),
+            "{}",
+            text(&pushed.stdout)
+        );
+    }
 }
 
 #[test]
