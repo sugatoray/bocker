@@ -1,4 +1,4 @@
-// How Bocker finds rootless BuildKit: `bocker buildkit status`.
+// How Bocker finds rootless BuildKit: `bocker buildkit info`.
 // Order: BOCKER_BUILDKITD and BOCKER_ROOTLESSKIT, the npm package the
 // launcher found (BOCKER_BUILDKIT_PACKAGE), a checkout's
 // native/buildkit-linux-<arch>/, then PATH.
@@ -86,10 +86,10 @@ impl Scene {
         dir
     }
 
-    fn status(&self, env: &[(&str, &Path)]) -> Output {
+    fn info(&self, env: &[(&str, &Path)]) -> Output {
         let mut command = Command::new(BOCKER);
         command
-            .args(["buildkit", "status"])
+            .args(["buildkit", "info"])
             .env_clear()
             .env("HOME", self.path("home"))
             .env("BOCKER_HOME", self.path("store"))
@@ -106,9 +106,9 @@ fn text(bytes: &[u8]) -> String {
 }
 
 #[test]
-fn status_explains_how_to_install_buildkit() {
+fn info_explains_how_to_install_buildkit() {
     let scene = Scene::new();
-    let output = scene.status(&[]);
+    let output = scene.info(&[]);
     assert_eq!(output.status.code(), Some(125), "{}", text(&output.stdout));
     let stderr = text(&output.stderr);
     assert!(
@@ -126,7 +126,7 @@ fn status_explains_how_to_install_buildkit() {
 }
 
 #[test]
-fn status_uses_the_npm_package_the_launcher_found() {
+fn info_uses_the_npm_package_the_launcher_found() {
     let scene = Scene::new();
     let (buildkit, rootlesskit) = pins();
     let name = format!("bocker-buildkit-{}", platform());
@@ -137,7 +137,7 @@ fn status_uses_the_npm_package_the_launcher_found() {
     fake_buildkitd(&scene.path("bin/buildkitd"), "v0.1.0");
     fake_rootlesskit(&scene.path("bin/rootlesskit"), "v0.1.0");
 
-    let output = scene.status(&[("BOCKER_BUILDKIT_PACKAGE", &package)]);
+    let output = scene.info(&[("BOCKER_BUILDKIT_PACKAGE", &package)]);
     let stdout = text(&output.stdout);
     assert!(output.status.success(), "{}{stdout}", text(&output.stderr));
     let source = format!("@sugatoray-ai/{name} {VERSION}");
@@ -160,7 +160,7 @@ fn status_uses_the_npm_package_the_launcher_found() {
 }
 
 #[test]
-fn status_refuses_a_package_for_another_bocker_version() {
+fn info_refuses_a_package_for_another_bocker_version() {
     let scene = Scene::new();
     let (buildkit, rootlesskit) = pins();
     let name = format!("bocker-buildkit-{}", platform());
@@ -168,7 +168,7 @@ fn status_refuses_a_package_for_another_bocker_version() {
     fake_buildkitd(&package.join("buildkitd"), &buildkit);
     fake_rootlesskit(&package.join("rootlesskit"), &rootlesskit);
 
-    let output = scene.status(&[("BOCKER_BUILDKIT_PACKAGE", &package)]);
+    let output = scene.info(&[("BOCKER_BUILDKIT_PACKAGE", &package)]);
     assert_eq!(output.status.code(), Some(125));
     let stderr = text(&output.stderr);
     assert!(
@@ -186,7 +186,7 @@ fn status_refuses_a_package_for_another_bocker_version() {
 }
 
 #[test]
-fn status_refuses_a_package_missing_a_binary() {
+fn info_refuses_a_package_missing_a_binary() {
     let scene = Scene::new();
     let (buildkit, rootlesskit) = pins();
     let name = format!("bocker-buildkit-{}", platform());
@@ -194,7 +194,7 @@ fn status_refuses_a_package_missing_a_binary() {
     fake_buildkitd(&package.join("buildkitd"), &buildkit);
     fake_rootlesskit(&scene.path("bin/rootlesskit"), &rootlesskit);
 
-    let output = scene.status(&[("BOCKER_BUILDKIT_PACKAGE", &package)]);
+    let output = scene.info(&[("BOCKER_BUILDKIT_PACKAGE", &package)]);
     assert_eq!(output.status.code(), Some(125));
     let stderr = text(&output.stderr);
     assert!(
@@ -215,7 +215,7 @@ fn overrides_and_path_are_used_and_untested_versions_noted() {
     fake_buildkitd(&own, "v0.30.0");
     fake_rootlesskit(&scene.path("bin/rootlesskit"), &rootlesskit);
 
-    let output = scene.status(&[("BOCKER_BUILDKITD", &own)]);
+    let output = scene.info(&[("BOCKER_BUILDKITD", &own)]);
     let stdout = text(&output.stdout);
     assert!(output.status.success(), "{}{stdout}", text(&output.stderr));
     assert!(
@@ -243,11 +243,11 @@ fn overrides_and_path_are_used_and_untested_versions_noted() {
 }
 
 #[test]
-fn status_refuses_an_override_that_is_not_executable() {
+fn info_refuses_an_override_that_is_not_executable() {
     let scene = Scene::new();
     let file = scene.path("plain");
     fs::write(&file, "not a program").unwrap();
-    let output = scene.status(&[("BOCKER_ROOTLESSKIT", &file)]);
+    let output = scene.info(&[("BOCKER_ROOTLESSKIT", &file)]);
     assert_eq!(output.status.code(), Some(125));
     let stderr = text(&output.stderr);
     assert!(
@@ -272,7 +272,7 @@ fn a_checkout_uses_native_buildkit_beside_native_bocker() {
     fake_rootlesskit(&fetched.join("rootlesskit"), &rootlesskit);
 
     let output = Command::new(&bocker)
-        .args(["buildkit", "status"])
+        .args(["buildkit", "info"])
         .env_clear()
         .env("HOME", scene.path("home"))
         .env("BOCKER_HOME", scene.path("store"))
@@ -289,4 +289,17 @@ fn a_checkout_uses_native_buildkit_beside_native_bocker() {
         )),
         "{stdout}"
     );
+}
+
+#[test]
+fn info_replaces_status() {
+    let scene = Scene::new();
+    let help = Command::new(BOCKER)
+        .args(["buildkit", "--help"])
+        .env("BOCKER_HOME", scene.path("store"))
+        .output()
+        .unwrap();
+    let help = text(&help.stdout);
+    assert!(help.contains("info "), "{help}");
+    assert!(!help.contains("status"), "{help}");
 }

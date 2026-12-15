@@ -9,7 +9,7 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
-- `bocker buildkit status` shows which `buildkitd` and `rootlesskit` Bocker found and their versions, noting versions it isn't tested with. It looks at `BOCKER_BUILDKITD` and `BOCKER_ROOTLESSKIT`, then the `@sugatoray-ai/bocker-buildkit` package installed beside Bocker (it must match Bocker's version), then `PATH`, and says how to install the package when nothing is found. Bocker doesn't start BuildKit yet.
+- `bocker buildkit info` shows which `buildkitd` and `rootlesskit` Bocker found and their versions, noting versions it isn't tested with. It looks at `BOCKER_BUILDKITD` and `BOCKER_ROOTLESSKIT`, then the `@sugatoray-ai/bocker-buildkit` package installed beside Bocker (it must match Bocker's version), then `PATH`, and says how to install the package when nothing is found. Bocker doesn't start BuildKit yet.
 
 - Optional BuildKit npm packages: `@sugatoray-ai/bocker-buildkit` and its `-linux-x64` and `-linux-arm64` packages carry the unmodified `buildkitd` and `rootlesskit` releases pinned in `scripts/buildkit.pins`, with their licences, so BuildKit installs from npm where `github.com` is blocked. `scripts/fetch-buildkit.sh` checks every download against its pinned digest, and `scripts/stage-buildkit-package.cjs` writes the packages. The main package doesn't depend on them, and Bocker doesn't start BuildKit yet. The guest image now takes the same binaries, so it uses upstream RootlessKit instead of Alpine's package and its build no longer downloads from GitHub.
 

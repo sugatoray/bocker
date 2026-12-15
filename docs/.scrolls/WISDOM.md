@@ -83,7 +83,7 @@ Specific bugs that have bitten this project before — avoid repeating them.
 ## Ditches — bad patterns or decisions to avoid
 Bad patterns or decisions to never take, and why they were rejected.
 
-- (none recorded yet)
+- Don't name a Bocker-only command after a Docker one it doesn't implement (`bocker buildx inspect` for daemon management): the name promises Docker's whole command family and output. Put Bocker's own management under its own namespace (`bocker buildkit`, `bocker system service`), and check first whether a matching command such as `info` already exists.
 
 ## Wisdom — best practices and Red/Green TDD
 

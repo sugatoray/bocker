@@ -379,10 +379,10 @@ docker rm -f web
 
 ```sh
 npm install --global @sugatoray-ai/bocker-buildkit
-bocker buildkit status
+bocker buildkit info
 ```
 
-BuildKit will let `docker build` and `docker compose build` work without `DOCKER_BUILDKIT=0`. It comes as a separate npm package for Linux, installed only when you want it (it's about 45 MB), and needs cgroup v2 and subordinate user IDs. `bocker buildkit status` shows which `buildkitd` and `rootlesskit` Bocker found, where from, and their versions, with a note when a version differs from the one Bocker is tested with. Bocker takes each binary from `BOCKER_BUILDKITD` or `BOCKER_ROOTLESSKIT` if set, then the installed package (which must match Bocker's version), then `PATH`. When nothing is found it says how to install the package. Bocker doesn't start BuildKit yet, so `docker build` still needs `DOCKER_BUILDKIT=0` for now.
+BuildKit will let `docker build` and `docker compose build` work without `DOCKER_BUILDKIT=0`. It comes as a separate npm package for Linux, installed only when you want it (it's about 45 MB), and needs cgroup v2 and subordinate user IDs. `bocker buildkit info` shows which `buildkitd` and `rootlesskit` Bocker found, where from, and their versions, with a note when a version differs from the one Bocker is tested with. Bocker takes each binary from `BOCKER_BUILDKITD` or `BOCKER_ROOTLESSKIT` if set, then the installed package (which must match Bocker's version), then `PATH`. When nothing is found it says how to install the package. Bocker doesn't start BuildKit yet, so `docker build` still needs `DOCKER_BUILDKIT=0` for now.
 
 ## Compatibility
 

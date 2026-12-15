@@ -1,5 +1,6 @@
 //! Rootless BuildKit for `docker build`: finding `buildkitd` and
-//! `rootlesskit`. Design: docs/design/buildkit.md in the Bocker experiment.
+//! `rootlesskit`, shown by `bocker buildkit info`. Design:
+//! docs/design/buildkit.md in the Bocker experiment.
 //!
 //! Each binary comes from the first of: its override (`BOCKER_BUILDKITD`,
 //! `BOCKER_ROOTLESSKIT`); the optional npm package the launcher found
@@ -23,7 +24,7 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 #[derive(Subcommand)]
 pub enum BuildkitAction {
     /// Show which buildkitd and rootlesskit Bocker uses, and their versions
-    Status,
+    Info,
 }
 
 pub struct Binary {
@@ -205,11 +206,11 @@ fn version(path: &Path) -> Result<String> {
 
 pub fn run(action: BuildkitAction) -> Result<()> {
     match action {
-        BuildkitAction::Status => status(),
+        BuildkitAction::Info => info(),
     }
 }
 
-fn status() -> Result<()> {
+fn info() -> Result<()> {
     let binaries = locate()?;
     let mut notes = Vec::new();
     for (name, binary, tested) in [
