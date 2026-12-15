@@ -33,6 +33,7 @@ RUN_PROCESS='import json, os, sys
 p = json.load(open(sys.argv[1]))
 p = p if sys.argv[2] == "." else p["process"]
 env = dict(e.split("=", 1) for e in p.get("env", []))
+os.path.isdir(p.get("cwd", "")) and os.chdir(p["cwd"])
 os.execve(p["args"][0], p["args"], env)'
 [ "$1" = "--root" ]
 root=$2
@@ -2330,4 +2331,171 @@ fn the_docker_cli_runs_in_the_foreground() {
     assert_eq!(text(&piped.stdout), "piped\nend\n");
     // --rm removed it; only fg is left.
     assert_eq!(service.run(&["ps", "-aq"]).lines().count(), 1);
+}
+
+/// Creates an exec instance and returns its ID.
+fn create_exec(service: &Service, container: &str, config: Value) -> String {
+    service.expect(
+        "POST",
+        &format!("/containers/{container}/exec"),
+        Some(config),
+        201,
+    )["Id"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+#[test]
+fn runs_commands_in_containers() {
+    let service = Service::start();
+    service.sample_image();
+    let container = service.shell("box", "sleep 5", serde_json::json!({}));
+    let echo = serde_json::json!({"Cmd": ["/bin/sh", "-c", "true"]});
+    service.conflict("POST", "/containers/box/exec", Some(echo), "is not running");
+    service.expect("POST", "/containers/box/start", None, 204);
+    service.expect(
+        "POST",
+        "/containers/box/exec",
+        Some(serde_json::json!({"AttachStdout": true})),
+        400,
+    );
+
+    let id = create_exec(
+        &service,
+        "box",
+        serde_json::json!({
+            "AttachStdout": true,
+            "AttachStderr": true,
+            "Cmd": ["/bin/sh", "-c", "echo $GREETING from $(pwd); echo bad >&2; exit 5"],
+            "Env": ["GREETING=hi"],
+            "WorkingDir": "/tmp",
+        }),
+    );
+    let before = service.get(&format!("/exec/{id}/json"));
+    assert_eq!(before["ID"], id.as_str());
+    assert_eq!(before["Running"], false);
+    assert_eq!(before["ContainerID"], container.as_str());
+    assert_eq!(before["ProcessConfig"]["entrypoint"], "/bin/sh");
+    let (stream, status) = service.hijack(
+        "POST",
+        &format!("/exec/{id}/start"),
+        Some(&serde_json::json!({"Detach": false, "Tty": false})),
+    );
+    assert_eq!(status, 101);
+    assert_eq!(
+        demux(&read_all(stream)),
+        ("hi from /tmp\n".into(), "bad\n".into())
+    );
+    let after = service.get(&format!("/exec/{id}/json"));
+    assert_eq!(after["ExitCode"], 5);
+    assert_eq!(after["Running"], false);
+    service.conflict(
+        "POST",
+        &format!("/exec/{id}/resize?h=24&w=80"),
+        None,
+        "is not running",
+    );
+
+    // Input reaches the command and ends when the client closes it.
+    let id = create_exec(
+        &service,
+        "box",
+        serde_json::json!({
+            "AttachStdin": true,
+            "AttachStdout": true,
+            "Cmd": ["/bin/sh", "-c", "cat; echo end"],
+        }),
+    );
+    let (mut stream, _) = service.hijack(
+        "POST",
+        &format!("/exec/{id}/start"),
+        Some(&serde_json::json!({})),
+    );
+    stream.write_all(b"ping\n").unwrap();
+    stream.shutdown(std::net::Shutdown::Write).unwrap();
+    assert_eq!(demux(&read_all(stream)).0, "ping\nend\n");
+
+    // A terminal carries raw output.
+    let id = create_exec(
+        &service,
+        "box",
+        serde_json::json!({
+            "AttachStdout": true,
+            "Tty": true,
+            "Cmd": ["/bin/sh", "-c", "tty >/dev/null && echo terminal"],
+        }),
+    );
+    let (stream, _) = service.hijack(
+        "POST",
+        &format!("/exec/{id}/start"),
+        Some(&serde_json::json!({"Tty": true})),
+    );
+    assert_eq!(text(&read_all(stream)).trim_end(), "terminal");
+
+    // Detached commands run in the background.
+    let id = create_exec(
+        &service,
+        "box",
+        serde_json::json!({"Cmd": ["/bin/sh", "-c", "sleep 0.2; exit 2"]}),
+    );
+    service.expect(
+        "POST",
+        &format!("/exec/{id}/start"),
+        Some(serde_json::json!({"Detach": true})),
+        200,
+    );
+    let mut inspect = service.get(&format!("/exec/{id}/json"));
+    for _ in 0..100 {
+        if inspect["Running"] == false {
+            break;
+        }
+        thread::sleep(Duration::from_millis(50));
+        inspect = service.get(&format!("/exec/{id}/json"));
+    }
+    assert_eq!(inspect["ExitCode"], 2);
+    service.expect("POST", &format!("/exec/{id}/resize?h=x&w=1"), None, 400);
+    let missing = service.expect("POST", "/exec/nope/start", Some(serde_json::json!({})), 404);
+    assert_eq!(missing["message"], "No such exec instance: nope");
+    service.expect("GET", "/exec/nope/json", None, 404);
+}
+
+#[test]
+fn the_docker_cli_runs_commands_in_containers() {
+    let service = Service::start();
+    service.sample_image();
+    service.shell("box", "sleep 5", serde_json::json!({}));
+    service.expect("POST", "/containers/box/start", None, 204);
+    let Some(mut docker) = service.docker() else {
+        eprintln!("skipping: no docker CLI");
+        return;
+    };
+    let run = docker
+        .args([
+            "exec",
+            "-e",
+            "WHO=cli",
+            "box",
+            "/bin/sh",
+            "-c",
+            "echo $WHO; exit 3",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(run.status.code(), Some(3), "{}", text(&run.stderr));
+    assert_eq!(text(&run.stdout), "cli\n");
+
+    let mut piped = service
+        .docker()
+        .unwrap()
+        .args(["exec", "-i", "box", "/bin/sh", "-c", "cat"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    piped.stdin.take().unwrap().write_all(b"piped\n").unwrap();
+    let piped = piped.wait_with_output().unwrap();
+    assert!(piped.status.success(), "{}", text(&piped.stderr));
+    assert_eq!(text(&piped.stdout), "piped\n");
 }

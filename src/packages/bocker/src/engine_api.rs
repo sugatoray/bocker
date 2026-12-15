@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 
 use crate::store::Store;
 
+mod exec;
 mod http;
 mod read;
 mod stream;
@@ -325,7 +326,9 @@ fn route(method: &str, url: &str, request: &http::Request, root: &Path) -> Outco
             .into();
         }
     }
-    if let Some(result) = stream::route(method, path, &query, request, root) {
+    if let Some(result) = exec::route(method, path, &query, request, root)
+        .or_else(|| stream::route(method, path, &query, request, root))
+    {
         return match result {
             Ok(outcome) => outcome,
             Err(error) => failure(error).into(),

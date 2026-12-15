@@ -13,11 +13,11 @@ use super::{ApiError, Query, Reply};
 use crate::containers::{Container, Create, Update};
 use crate::store::Store;
 
-fn bad(message: impl Into<String>) -> anyhow::Error {
+pub(super) fn bad(message: impl Into<String>) -> anyhow::Error {
     ApiError::new(400, message).into()
 }
 
-fn conflict(message: impl Into<String>) -> anyhow::Error {
+pub(super) fn conflict(message: impl Into<String>) -> anyhow::Error {
     ApiError::new(409, message).into()
 }
 
@@ -30,7 +30,7 @@ fn as_bad(error: anyhow::Error) -> anyhow::Error {
     }
 }
 
-fn no_content() -> Reply {
+pub(super) fn no_content() -> Reply {
     Reply {
         status: 204,
         body: Vec::new(),
@@ -45,7 +45,7 @@ fn not_modified() -> Reply {
     }
 }
 
-fn parse_body(body: &[u8]) -> Result<Value> {
+pub(super) fn parse_body(body: &[u8]) -> Result<Value> {
     if body.iter().all(u8::is_ascii_whitespace) {
         return Ok(json!({}));
     }
@@ -99,7 +99,7 @@ struct UpdateArgs {
     update: Update,
 }
 
-fn strings(value: &Value) -> Vec<String> {
+pub(super) fn strings(value: &Value) -> Vec<String> {
     match value {
         Value::Array(items) => items
             .iter()

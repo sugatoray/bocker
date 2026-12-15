@@ -1113,6 +1113,26 @@ impl Store {
         tty: bool,
         user: Option<&str>,
     ) -> Result<ExitStatus> {
+        let spec = ExecSpec {
+            args: args.to_vec(),
+            tty,
+            user: user.map(str::to_owned),
+            ..ExecSpec::default()
+        };
+        let (mut command, _process) = self.exec_command(name, &spec)?;
+        if !interactive {
+            command.stdin(Stdio::null());
+        }
+        Ok(command.status()?)
+    }
+
+    /// The runtime command that runs a process in a running container, and
+    /// the process file it reads, which must outlive the command's start.
+    pub(crate) fn exec_command(
+        &self,
+        name: &str,
+        spec: &ExecSpec,
+    ) -> Result<(Command, tempfile::NamedTempFile)> {
         let name = self.resolve_container(name)?.key;
         let name = name.as_str();
         let bundle = self.bundle(name)?;
@@ -1122,25 +1142,41 @@ impl Store {
         );
         let config: Value = read_json(&bundle.join("config.json"))?;
         let mut process = config["process"].clone();
-        process["args"] = json!(args);
-        process["terminal"] = json!(tty);
-        if let Some(text) = user {
+        process["args"] = json!(spec.args);
+        process["terminal"] = json!(spec.tty);
+        if let Some(text) = &spec.user {
             let resolved = users::resolve(&bundle.join("rootfs"), text, &[])?;
             let mapped = crate::networks::wiring::mapping_spec(&bundle, &config)?;
             users::ensure_mapped(&mapped, &resolved, text)?;
             process["user"] = resolved.process();
         }
+        if let Some(dir) = &spec.workdir {
+            process["cwd"] = json!(dir);
+        }
+        if !spec.env.is_empty() {
+            let mut env: Vec<String> = process["env"]
+                .as_array()
+                .map(|vars| {
+                    vars.iter()
+                        .filter_map(|v| v.as_str().map(str::to_owned))
+                        .collect()
+                })
+                .unwrap_or_default();
+            for var in &spec.env {
+                let key = var.split('=').next().unwrap_or_default();
+                env.retain(|old| old.split('=').next() != Some(key));
+                env.push(var.clone());
+            }
+            process["env"] = json!(env);
+        }
         let mut process_file = tempfile::NamedTempFile::new_in(bundle)?;
         serde_json::to_writer(process_file.as_file_mut(), &process)?;
         let mut command = self.runtime()?;
-        if !interactive {
-            command.stdin(Stdio::null());
-        }
-        Ok(command
+        command
             .args(["exec", "--process"])
             .arg(process_file.path())
-            .arg(name)
-            .status()?)
+            .arg(name);
+        Ok((command, process_file))
     }
 
     pub fn logs(&self, name: &str, follow: bool) -> Result<()> {
@@ -1267,4 +1303,15 @@ fn wait_operation_lock(lock: &File) -> Result<()> {
             }
         }
     }
+}
+
+/// What `exec` runs beyond the container's own process settings.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ExecSpec {
+    pub args: Vec<String>,
+    pub tty: bool,
+    pub user: Option<String>,
+    /// `KEY=value` settings that override the container's.
+    pub env: Vec<String>,
+    pub workdir: Option<String>,
 }
