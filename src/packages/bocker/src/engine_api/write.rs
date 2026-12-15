@@ -526,6 +526,51 @@ pub(super) fn container_action(
     Ok(no_content())
 }
 
+/// `POST /images/create?fromSrc=`: imports a root filesystem archive from
+/// the request body (`-`) or a URL, as `bocker import` does.
+fn import_image(root: &Path, query: &Query, source: &str, body: &[u8]) -> Result<Reply> {
+    let url = source.starts_with("http://") || source.starts_with("https://");
+    if source != "-" && !url {
+        return Err(bad(format!(
+            "fromSrc must be - (the request body) or an HTTP(S) URL, not {source:?}"
+        )));
+    }
+    let reference = query.get("repo").filter(|r| !r.is_empty()).map(|repo| {
+        match query.get("tag").filter(|t| !t.is_empty()) {
+            Some(tag) => format!("{repo}:{tag}"),
+            None => repo.to_owned(),
+        }
+    });
+    let options = crate::image::Import {
+        message: query
+            .get("message")
+            .filter(|m| !m.is_empty())
+            .map(str::to_owned),
+        changes: query.get_all("changes"),
+        platform: query
+            .get("platform")
+            .filter(|p| !p.is_empty())
+            .map(str::to_owned),
+        archive: source.into(),
+        reference,
+    };
+    let store = store(root);
+    let id = if url {
+        crate::image::import(&store, options)
+    } else {
+        let reader = Box::new(std::io::Cursor::new(body.to_vec()));
+        crate::image::import_from(&store, options, reader, "-")
+    }
+    .map_err(|error| bad(format!("{error:#}")))?;
+    let mut reply = serde_json::to_vec(&json!({ "status": id }))?;
+    reply.push(b'\n');
+    Ok(Reply {
+        status: 200,
+        body: reply,
+        content_type: "application/json",
+    })
+}
+
 /// Whether Docker treats a registry as insecure without configuration: one
 /// on a loopback address.
 fn loopback(registry: &str) -> bool {
@@ -542,11 +587,9 @@ fn loopback(registry: &str) -> bool {
 /// `POST /images/create`: pulls `fromImage`, reporting progress as Docker's
 /// JSON lines. The pull finishes before the reply, so failures get an HTTP
 /// status as Docker gives them for a missing image.
-pub(super) fn create_image(root: &Path, query: &Query) -> Result<Reply> {
-    if query.get("fromSrc").is_some() {
-        return Err(bad(
-            "importing images (fromSrc) is not supported; use bocker import",
-        ));
+pub(super) fn create_image(root: &Path, query: &Query, body: &[u8]) -> Result<Reply> {
+    if let Some(source) = query.get("fromSrc") {
+        return import_image(root, query, source, body);
     }
     let image = query
         .get("fromImage")

@@ -61,20 +61,50 @@ impl<'a> Label<'a> {
 pub struct Import {
     /// Record a comment in the image history
     #[arg(short, long)]
-    message: Option<String>,
+    pub(crate) message: Option<String>,
     /// Apply a Dockerfile configuration instruction
     #[arg(short = 'c', long = "change", value_name = "INSTRUCTION")]
-    changes: Vec<String>,
+    pub(crate) changes: Vec<String>,
     /// Set image platform as OS/ARCH[/VARIANT]
     #[arg(long)]
-    platform: Option<String>,
+    pub(crate) platform: Option<String>,
     /// Root filesystem tar archive, HTTP(S) URL, or - for stdin
-    archive: PathBuf,
+    pub(crate) archive: PathBuf,
     /// Tag the resulting image as REPOSITORY[:TAG]
-    reference: Option<String>,
+    pub(crate) reference: Option<String>,
 }
 
 pub fn import(store: &Store, options: Import) -> Result<String> {
+    let url = options
+        .archive
+        .to_str()
+        .filter(|name| name.starts_with("http://") || name.starts_with("https://"));
+    let url = url
+        .map(Url::parse)
+        .transpose()
+        .context("invalid import URL")?;
+    let source: Box<dyn Read> = if options.archive == Path::new("-") {
+        Box::new(io::stdin().lock())
+    } else if let Some(url) = &url {
+        download(url)?
+    } else {
+        Box::new(
+            File::open(&options.archive)
+                .with_context(|| format!("open {}", options.archive.display()))?,
+        )
+    };
+    let origin = url.as_ref().map_or("-", Url::as_str).to_owned();
+    import_from(store, options, source, &origin)
+}
+
+/// Imports a root filesystem archive read from `source`; `origin` names it
+/// in the default history comment.
+pub(crate) fn import_from(
+    store: &Store,
+    options: Import,
+    source: Box<dyn Read>,
+    origin: &str,
+) -> Result<String> {
     let tag = options
         .reference
         .as_deref()
@@ -91,26 +121,8 @@ pub fn import(store: &Store, options: Import) -> Result<String> {
         platform.os == "linux",
         "import platform {platform} is unsupported: expected Linux"
     );
-    let url = options
-        .archive
-        .to_str()
-        .filter(|name| name.starts_with("http://") || name.starts_with("https://"));
-    let url = url
-        .map(Url::parse)
-        .transpose()
-        .context("invalid import URL")?;
     let staging = tempfile::tempdir_in(&store.root)?;
     let layer = staging.path().join("layer.tar");
-    let source: Box<dyn Read> = if options.archive == Path::new("-") {
-        Box::new(io::stdin().lock())
-    } else if let Some(url) = &url {
-        download(url)?
-    } else {
-        Box::new(
-            File::open(&options.archive)
-                .with_context(|| format!("open {}", options.archive.display()))?,
-        )
-    };
     let root = staging.path().join("rootfs");
     fs::create_dir(&root)?;
     let diff_id = (|| -> Result<String> {
@@ -123,10 +135,9 @@ pub fn import(store: &Store, options: Import) -> Result<String> {
     .context("invalid root filesystem archive")?;
 
     let created = timestamp();
-    let comment = options.message.unwrap_or_else(|| {
-        let source = url.as_ref().map_or("-", Url::as_str);
-        format!("Imported from {source}")
-    });
+    let comment = options
+        .message
+        .unwrap_or_else(|| format!("Imported from {origin}"));
     let mut config = json!({
         "os": platform.os,
         "architecture": platform.architecture,

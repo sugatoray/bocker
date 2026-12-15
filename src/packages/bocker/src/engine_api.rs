@@ -297,6 +297,15 @@ impl Query {
             .find(|(n, _)| n == name)
             .map(|(_, v)| v.as_str())
     }
+
+    /// Every value of a parameter that may repeat.
+    fn get_all(&self, name: &str) -> Vec<String> {
+        self.0
+            .iter()
+            .filter(|(n, _)| n == name)
+            .map(|(_, v)| v.clone())
+            .collect()
+    }
 }
 
 fn route(method: &str, url: &str, request: &http::Request, root: &Path) -> Outcome {
@@ -363,7 +372,7 @@ fn route_reply(method: &str, path: &str, query: &Query, body: &[u8], root: &Path
         },
         ("POST", "/containers/create") => write::create_container(root, query, body),
         ("POST", "/containers/prune") => write::prune_containers(root, query),
-        ("POST", "/images/create") => write::create_image(root, query),
+        ("POST", "/images/create") => write::create_image(root, query, body),
         ("POST", "/images/prune") => write::prune_images(root, query),
         ("POST", "/networks/create") => write::create_network(root, body),
         ("POST", "/networks/prune") => write::prune_networks(root, query),

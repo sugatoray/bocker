@@ -266,7 +266,7 @@ fn attach(root: &Path, reference: &str, query: &Query) -> Result<Outcome> {
                 let (store, target, detached) = (store.clone(), target.clone(), detached.clone());
                 let socket = socket.try_clone();
                 thread::spawn(move || {
-                    if let Ok(true) = send_input(&store, &target, input, tty.then_some(&keys)) {
+                    if let Ok(true) = send_input(&store, &target, input, &keys) {
                         detached.store(true, Ordering::SeqCst);
                         if let Ok(socket) = socket {
                             let _ = socket.shutdown(Shutdown::Both);
@@ -326,12 +326,13 @@ fn send_output(
     Ok(())
 }
 
-/// Copies the client's input to the workload. True when the client detached.
+/// Copies the client's input to the workload, watching for the detach keys.
+/// True when the client detached.
 fn send_input(
     store: &Store,
     target: &Target,
     mut input: Box<dyn Read + Send>,
-    keys: Option<&Vec<u8>>,
+    keys: &[u8],
 ) -> Result<bool> {
     use std::os::{fd::AsRawFd, unix::fs::OpenOptionsExt};
     let run = loop {
@@ -353,13 +354,8 @@ fn send_input(
     if unsafe { libc::fcntl(fifo.as_raw_fd(), libc::F_SETFL, 0) } < 0 {
         return Err(io::Error::last_os_error().into());
     }
-    let detached = match keys {
-        Some(keys) => forward_from(input, &fifo, keys)?,
-        None => {
-            io::copy(&mut input, &mut &fifo)?;
-            false
-        }
-    };
+    // Docker applies the detach keys to any attached input, terminal or not.
+    let detached = forward_from(input, &fifo, keys)?;
     if !detached && store.stdin_once(&target.key)? {
         store.close_run_input(&target.key, &run)?;
     }

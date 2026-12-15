@@ -2567,7 +2567,7 @@ fn pulls_images_and_reports_progress() {
         "{}",
         text(&missing.body)
     );
-    consumer.expect("POST", "/images/create?fromSrc=-", None, 400);
+    consumer.expect("POST", "/images/create?fromSrc=ftp://example", None, 400);
 
     let Some(mut docker) = consumer.docker() else {
         eprintln!("skipping the docker CLI: not installed");
@@ -2721,4 +2721,119 @@ fn streams_events() {
     assert_eq!(printed.lines().count(), 1, "{printed}");
     assert!(printed.contains("container start"), "{printed}");
     assert!(printed.contains("name=cli"), "{printed}");
+}
+
+#[test]
+fn detach_keys_end_attach_without_a_terminal() {
+    let service = Service::start();
+    service.sample_image();
+    service.shell(
+        "keep",
+        "cat",
+        serde_json::json!({"OpenStdin": true, "AttachStdin": true}),
+    );
+    service.expect("POST", "/containers/keep/start", None, 204);
+    let (mut attached, status) = service.hijack(
+        "POST",
+        "/containers/keep/attach?stream=1&stdin=1&stdout=1",
+        None,
+    );
+    assert_eq!(status, 101);
+    attached.write_all(b"hi\n").unwrap();
+    thread::sleep(Duration::from_millis(300));
+    // Ctrl+P, Ctrl+Q: Docker's default detach keys, on any attached input.
+    attached.write_all(&[0x10, 0x11]).unwrap();
+    attached
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    assert_eq!(demux(&read_all(attached)).0, "hi\n");
+    assert_eq!(service.container_status("keep"), "running");
+
+    // Custom keys, and a lone first key that passes through.
+    let (mut attached, _) = service.hijack(
+        "POST",
+        "/containers/keep/attach?stream=1&stdin=1&stdout=1&detachKeys=ctrl-a,x",
+        None,
+    );
+    attached.write_all(b"\x01y\n").unwrap();
+    thread::sleep(Duration::from_millis(300));
+    attached.write_all(b"\x01x").unwrap();
+    attached
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    assert_eq!(demux(&read_all(attached)).0, "\x01y\n");
+    assert_eq!(service.container_status("keep"), "running");
+    service.expect("POST", "/containers/keep/kill", None, 204);
+}
+
+impl Service {
+    /// Sends raw bytes as a request body.
+    fn send_bytes(&self, method: &str, path: &str, body: &[u8]) -> Response {
+        let mut stream = UnixStream::connect(&self.socket).unwrap();
+        write!(
+            stream,
+            "{method} {path} HTTP/1.1\r\nHost: docker\r\nConnection: close\r\n\
+             Content-Type: application/x-tar\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        )
+        .unwrap();
+        stream.write_all(body).unwrap();
+        let mut raw = Vec::new();
+        stream.read_to_end(&mut raw).unwrap();
+        Response::parse(&raw)
+    }
+}
+
+#[test]
+fn imports_root_filesystems() {
+    let service = Service::start();
+    let archive = service.temp.path().join("import.tar");
+    rootfs(&archive);
+    let tar = std::fs::read(&archive).unwrap();
+    let change = encode("CMD [\"/hello.txt\"]");
+    let response = service.send_bytes(
+        "POST",
+        &format!(
+            "/images/create?fromSrc=-&repo=imported&tag=1&message=from+api&changes={change}&changes={}",
+            encode("ENV GREETING=hi")
+        ),
+        &tar,
+    );
+    assert_eq!(response.status, 200, "{}", text(&response.body));
+    let lines = json_lines(&response.body);
+    let id = lines.last().unwrap()["status"].as_str().unwrap().to_owned();
+    assert!(id.starts_with("sha256:"), "{lines:?}");
+    let image = service.get("/images/imported:1/json");
+    assert_eq!(image["Id"], id.as_str());
+    assert_eq!(image["Config"]["Cmd"], serde_json::json!(["/hello.txt"]));
+    assert!(
+        image["Config"]["Env"]
+            .as_array()
+            .unwrap()
+            .contains(&serde_json::json!("GREETING=hi")),
+        "{image}"
+    );
+    assert_eq!(
+        service.get("/images/imported:1/history")[0]["Comment"],
+        "from api"
+    );
+    let bad = service.send_bytes("POST", "/images/create?fromSrc=-&repo=broken", b"not a tar");
+    assert_eq!(bad.status, 400, "{}", text(&bad.body));
+
+    let Some(mut docker) = service.docker() else {
+        eprintln!("skipping the docker CLI: not installed");
+        return;
+    };
+    let imported = docker
+        .args(["import", "--change", "CMD [\"/hello.txt\"]"])
+        .arg(&archive)
+        .arg("cli:1")
+        .output()
+        .unwrap();
+    assert!(imported.status.success(), "{}", text(&imported.stderr));
+    assert!(text(&imported.stdout).trim().starts_with("sha256:"));
+    assert_eq!(
+        service.get("/images/cli:1/json")["Config"]["Cmd"],
+        serde_json::json!(["/hello.txt"])
+    );
 }
