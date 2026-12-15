@@ -1,3 +1,5 @@
+#![recursion_limit = "256"]
+
 mod archive;
 mod bridge;
 mod builder;
@@ -5,6 +7,7 @@ mod compose;
 mod container_files;
 mod containers;
 mod docker_config;
+mod engine_api;
 mod history_format;
 mod image;
 mod image_config;
@@ -38,6 +41,16 @@ use store::Store;
 struct Cli {
     #[command(subcommand)]
     command: Action,
+}
+
+#[derive(Subcommand)]
+enum SystemAction {
+    /// Serve the Docker Engine API on a Unix socket for Docker clients
+    Service {
+        /// unix:///PATH (default: $XDG_RUNTIME_DIR/bocker/docker.sock)
+        #[arg(short = 'H', long)]
+        host: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -78,6 +91,11 @@ enum Action {
     Compose(compose::Compose),
     /// Show the published ports for a running container
     Port { name: String, port: Option<String> },
+    /// Manage Bocker as a service
+    System {
+        #[command(subcommand)]
+        command: SystemAction,
+    },
     /// Serve commands from Bocker clients on macOS and Windows (runs in the Bocker VM)
     #[command(hide = true)]
     GuestAgent {
@@ -548,13 +566,19 @@ fn run_batch<T: std::fmt::Display>(
 fn run(action: Action) -> Result<i32> {
     match &action {
         Action::GuestAgent { listen, exec } => return bridge::agent::serve(listen, exec.clone()),
+        Action::System {
+            command: SystemAction::Service { host },
+        } => return engine_api::serve(host.as_deref()),
         Action::InternalLoopback => return ports::loopback_up().map(|()| 0),
         Action::InternalPortProxy { bundle } => return ports::proxy(bundle).map(|()| 0),
         _ => {}
     }
     let store = Store::open()?;
     match action {
-        Action::GuestAgent { .. } | Action::InternalLoopback | Action::InternalPortProxy { .. } => {
+        Action::GuestAgent { .. }
+        | Action::System { .. }
+        | Action::InternalLoopback
+        | Action::InternalPortProxy { .. } => {
             unreachable!()
         }
         Action::InternalMonitor { name, execution } => return store.monitor(&name, &execution),

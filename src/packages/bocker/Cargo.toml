@@ -46,6 +46,10 @@ path = "../../../tests/packages/bocker/container_files.rs"
 name = "bridge"
 path = "../../../tests/packages/bocker/bridge.rs"
 
+[[test]]
+name = "engine_api"
+path = "../../../tests/packages/bocker/engine_api.rs"
+
 [dependencies]
 anyhow = "1"
 argon2 = "0.6.0"
