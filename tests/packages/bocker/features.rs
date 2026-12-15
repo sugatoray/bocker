@@ -105,6 +105,8 @@ ARG DIR=/srv
 ARG NAME
 ARG SPACED="two words"
 ARG EMPTY=
+ARG FILE=archive.tar.gz
+LABEL ext=${FILE##*.} stem=${FILE%%.*} renamed=${FILE/tar/zip}
 ENV HOME_DIR=$DIR/home GREETING="hello ${NAME:-nobody}"
 WORKDIR ${DIR}
 COPY ${SOURCE:-program} ./bin/
@@ -178,6 +180,9 @@ CMD ["echo", "$NAME"]
         ("from_base", "from-base"),
         ("quoted", "two words here"),
         ("env_wins", "/override"),
+        ("ext", "gz"),
+        ("stem", "archive"),
+        ("renamed", "archive.zip.gz"),
     ] {
         assert_eq!(labels[key], value, "{key}: {labels}");
     }
