@@ -2,7 +2,7 @@
 
 Concrete list of what is NOT implemented yet, or is a known partial/simplified implementation. One line per gap, terse. Remove a line the moment it's closed — don't mark it done, delete it; `GAP_CONTEXT.md` keeps the historical reasoning if that's ever needed.
 
-- The Engine API has no builds, load, save, push or login yet (slices E5 and E6), and doesn't reach the macOS and Windows VM. Create ignores settings with no Bocker flag. Pulls report no per-layer progress and ignore `X-Registry-Auth`; events have no history and cover only containers and images; exec instances are lost when the service stops.
+- The Engine API has no builds, load, save, push or login yet (slices E5 and E6), and doesn't reach the macOS and Windows VM. Create ignores settings with no Bocker flag. Events have no history and cover only containers and images; exec instances are lost when the service stops; identity tokens in `X-Registry-Auth` are ignored; request bodies are read into memory.
 - The lifecycle tests leave `bocker internal-monitor attached` processes running after their temporary stores are removed.
 - `bocker ps` has no `--filter`, `bocker images --digests` and `bocker image inspect` don't show registry digests, and `bocker rmi` removes images that containers use without asking for `--force`, although the Engine API does all three as Docker does.
 - Native binaries exist for Linux x86-64 and arm64 only. The guest image and the command bridge are built, but nothing starts the VM on macOS or Windows yet, so `bocker` there only explains the plan. arm64 containers have run only in the emulated arm64 guest under QEMU, not on arm64 hardware. Guest images aren't published.

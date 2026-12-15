@@ -29,7 +29,8 @@ The user wants Bocker to work like Docker Desktop: one `npm install` on Linux, m
     - `23575c6`: `src/engine_api/exec.rs`: exec create, start (pipes, or `openpty` with `setsid`/`TIOCSCTTY` for `Tty`; `Detach`), inspect, resize, in an in-memory map. `Store::exec_command` with `ExecSpec` (args, tty, user, env, workdir) now also serves `bocker exec`.
     - `089a309`: `POST /images/create` in `write.rs` via `registry::pull_image` (returns name, digest, ID); loopback registries are insecure; 404 for a missing manifest; `fromSrc` 400.
     - `f0b7873`: `src/engine_api/events.rs`: snapshot diffs every 100 ms; container and image events; `type`, `event`, `container`, `image`, `label` filters; `until`.
-  - **Deviations.** DOCKER_DEVIATION rows: "Engine API server", "Engine API changes" (now only create's ignored fields, `Entrypoint` split, `default` network, limited `update`), the new "Engine API streams" (pull lines without per-layer progress, `bocker login` instead of `X-Registry-Auth`, `fromSrc` 400, events without history or other object types, exec in memory with null `ExecIDs`, detach keys only on a terminal) and "Engine API objects". Call out "Engine API streams" and the shrunk "changes" row in the PR.
+  - **After E4 (this session, the user approved the recommendation):** `b5fa54e` applies detach keys to any attached input (`send_input` always uses `forward_from`) and adds `docker import` through `images/create?fromSrc` (`image::import_from` takes a reader; `Query::get_all` for repeated `changes`). `eceffc4` moves pulls to `src/engine_api/pull.rs`: the pull runs on a thread with a progress callback (`registry::pull_image_with`, `PullEvent`), the handler waits for the first message so early failures keep an HTTP status (404, 401), then streams Docker's per-layer lines; `X-Registry-Auth` username and password replace saved logins. `docs/design/engine-api-events.md` designs the event log and saved exec sessions (not built).
+  - **Deviations.** DOCKER_DEVIATION rows: "Engine API server", "Engine API changes" (now only create's ignored fields, `Entrypoint` split, `default` network, limited `update`), "Engine API streams" (now only: events without history or other object types, exec in memory with null `ExecIDs`, identity tokens ignored) and "Engine API objects". Call out "Engine API streams" and the shrunk "changes" row in the PR.
 - **Docs.** The design note has phase 2 and phase 3 sections. These are updated too:
   - MAINTAINERS (layout, tests, release step 7);
   - FEATURES;
@@ -42,6 +43,7 @@ The user wants Bocker to work like Docker Desktop: one `npm install` on Linux, m
 
 ## Verification
 
+- **After the E4 deviation fixes.** `engine_api.rs`: 36 tests, three runs in a row; the 3 new ones (detach keys without a terminal, import, layer progress and the client's login, each with the Docker CLI) failed first, and the pull test's `fromSrc` 400 now checks an unsupported scheme. Unit tests: 58. local_registry 12, registry_push 10 and features 37 pass after the changes.
 - **Engine API.** `engine_api.rs`: 33 tests, passing three runs in a row after each E4 part. The 9 E4 tests (logs; attach and waits; AutoRemove; resize; the `docker` CLI in the foreground; exec; `docker exec`; pull; events) all failed first. The real `docker` CLI 29.9.3 runs `logs -f --tail`, `run` in the foreground, `start -a`, `run -i --rm` with piped input, `exec` (with `-e` and `-i`), `pull`, `run` pulling a missing image and `events --until --filter` against the service. The fake runtime runs `/bin/sh` processes on the host (for `run` and `exec`), changing to `cwd`. The binary's unit tests: 55. Clippy adds nothing new (three collapsible-`if` warnings in untouched files come from a newer clippy). After E4 every Rust suite in the table below was rerun and passes, with the same counts.
 
 - **Guest image.** `BOCKER_GUEST_BUILD="x64 arm64" python3 tests/packages/bocker/guest_image.py`: 14 pass. The fast tests failed first.
@@ -75,6 +77,7 @@ The user wants Bocker to work like Docker Desktop: one `npm install` on Linux, m
 
 - **CLI catch-up (not started).** The CLI lags the API: `bocker ps` has no `--filter` (the matching in `src/containers/engine.rs` could serve it), `bocker images --digests` and `bocker image inspect` don't show the registry digests now kept in the store index, and `bocker rmi` lacks the in-use check that `DELETE /images` has. PLAN has the ticket.
 
+- **Event log and saved exec sessions (designed, next if the user agrees).** Three slices in `docs/design/engine-api-events.md`.
 - **Engine API E5 (next when asked).** Build, load and save, push, login and a Compose v2 smoke test; then E6 (the API through the macOS and Windows VM, `docker context`, on-demand start, TLS). Untested with the real CLI: `run -it`/`exec -it` (the test host has no terminal for the CLI); the API's terminal paths are tested with raw HTTP.
 - **Lifecycle test leak (pre-existing).** The lifecycle suite leaves `bocker internal-monitor attached` processes (and their stand-in runtime) behind after the temporary store is gone, the same before and after E4. Kill them after test runs; worth a fix.
 

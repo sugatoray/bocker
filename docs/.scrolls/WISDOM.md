@@ -54,6 +54,9 @@ Specific bugs that have bitten this project before — avoid repeating them.
 - After a container is removed, reading its bundle's files finds nothing, which looks like "never started". Anything that polls a container must check that the bundle still exists, or it waits forever for a container that ran and went between two polls.
 - A FIFO opened read and write by the workload never reaches end of input. For `StdinOnce`, give the workload the read end only, and let one keeper process hold a writer that it closes when the client is done.
 
+- To stream a long operation yet still answer a failure with an HTTP status, run it on a thread that sends progress over a channel, and wait for the first message before replying: an error first becomes the status, progress first starts the stream (`src/engine_api/pull.rs`).
+- The Docker CLI sends `X-Registry-Auth` as base64url JSON, and `e30=` (`{}`) when it has no login. Treat an empty username as no credentials, so saved logins still apply.
+
 ## Ditches — bad patterns or decisions to avoid
 Bad patterns or decisions to never take, and why they were rejected.
 
