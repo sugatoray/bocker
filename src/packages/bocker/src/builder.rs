@@ -752,12 +752,18 @@ pub fn build_with(
         parsed.truncate(end);
     }
     let total = parsed.len();
-    for (position, (line, instruction, args)) in parsed.into_iter().enumerate() {
-        step_line(&format!(
-            "Step {}/{total} : {instruction} {args}",
-            position + 1
-        ));
-        let execute = || -> Result<()> {
+    // Instructions to run, with their step number; ONBUILD triggers from a
+    // base are queued ahead of the rest without a number of their own.
+    let mut queue: std::collections::VecDeque<_> = parsed
+        .into_iter()
+        .enumerate()
+        .map(|(position, (line, instruction, args))| (Some(position + 1), line, instruction, args))
+        .collect();
+    while let Some((position, line, instruction, args)) = queue.pop_front() {
+        if let Some(position) = position {
+            step_line(&format!("Step {position}/{total} : {instruction} {args}"));
+        }
+        let execute = || -> Result<Vec<String>> {
             let args = match substitution(&instruction, &args) {
                 Some(words) if instruction == "FROM" || current.is_none() => {
                     let lookup = |name: &str| globals.get(name).cloned().flatten();
@@ -797,7 +803,7 @@ pub fn build_with(
                         "created_by": format!("ARG {args}"),
                     }));
                 }
-                return Ok(());
+                return Ok(Vec::new());
             }
             if instruction == "FROM" {
                 if let Some(stage) = current.take() {
@@ -813,8 +819,52 @@ pub fn build_with(
                     "expected FROM image [AS stage]"
                 );
                 alias = words.get(2).map(|name| name.to_string());
-                current = Some(stage(store, words[0], &previous)?);
+                let mut next = stage(store, words[0], &previous)?;
+                // Run the base's triggers now; they do not pass on further.
+                let triggers = match next.config["config"]
+                    .as_object_mut()
+                    .and_then(|config| config.remove("OnBuild"))
+                {
+                    Some(Value::Array(triggers)) => triggers
+                        .into_iter()
+                        .filter_map(|trigger| trigger.as_str().map(str::to_owned))
+                        .collect(),
+                    _ => Vec::new(),
+                };
+                current = Some(next);
                 number += 1;
+                return Ok(triggers);
+            } else if instruction == "ONBUILD" {
+                let stage = current
+                    .as_mut()
+                    .context("Dockerfile must start with FROM")?;
+                let (trigger, rest) = args
+                    .split_once(char::is_whitespace)
+                    .unwrap_or((args.as_str(), ""));
+                let trigger = trigger.to_ascii_uppercase();
+                match trigger.as_str() {
+                    "ONBUILD" => bail!("Chaining ONBUILD via `ONBUILD ONBUILD` isn't allowed"),
+                    "FROM" | "MAINTAINER" => {
+                        bail!("{trigger} isn't allowed as an ONBUILD trigger")
+                    }
+                    _ => {}
+                }
+                ensure!(
+                    !rest.trim().is_empty(),
+                    "{trigger} requires at least one argument"
+                );
+                let config = &mut stage.config["config"];
+                if !config["OnBuild"].is_array() {
+                    config["OnBuild"] = json!([]);
+                }
+                config["OnBuild"]
+                    .as_array_mut()
+                    .expect("OnBuild is an array")
+                    .push(json!(format!("{trigger} {}", rest.trim())));
+                stage.history.push(json!({
+                    "created": timestamp(),
+                    "created_by": format!("ONBUILD {args}"),
+                }));
             } else {
                 let stage = current
                     .as_mut()
@@ -844,10 +894,35 @@ pub fn build_with(
                     "created_by": format!("{instruction} {args}"),
                 }));
             }
-            Ok(())
+            Ok(Vec::new())
         };
         let mut execute = execute;
-        execute().with_context(|| format!("{}:{line}: {instruction}", file.display()))?;
+        let triggers =
+            execute().with_context(|| format!("{}:{line}: {instruction}", file.display()))?;
+        if !triggers.is_empty() {
+            step_line(&format!(
+                "# Executing {} build trigger{}",
+                triggers.len(),
+                if triggers.len() == 1 { "" } else { "s" }
+            ));
+            for trigger in triggers.into_iter().rev() {
+                let (name, rest) = trigger
+                    .split_once(char::is_whitespace)
+                    .unwrap_or((trigger.as_str(), ""));
+                ensure!(
+                    !["FROM", "ONBUILD", "MAINTAINER"]
+                        .contains(&name.to_ascii_uppercase().as_str()),
+                    "{}:{line}: {name} isn't allowed as an ONBUILD trigger",
+                    file.display()
+                );
+                queue.push_front((
+                    None,
+                    line,
+                    name.to_ascii_uppercase(),
+                    rest.trim().to_owned(),
+                ));
+            }
+        }
     }
     let unused: Vec<&str> = build_args
         .keys()

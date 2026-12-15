@@ -26,7 +26,14 @@ pub fn instructions(source: &str) -> Result<Vec<(usize, String, String)>> {
             pending.push_str(line);
             let (instruction, arguments) = pending
                 .split_once(char::is_whitespace)
-                .with_context(|| format!("line {start}: instruction has no arguments"))?;
+                .filter(|(_, arguments)| !arguments.trim().is_empty())
+                .with_context(|| {
+                    let name = pending.split_whitespace().next().unwrap_or_default();
+                    format!(
+                        "line {start}: {} requires at least one argument",
+                        name.to_ascii_uppercase()
+                    )
+                })?;
             result.push((
                 start,
                 instruction.to_ascii_uppercase(),

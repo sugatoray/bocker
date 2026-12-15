@@ -493,6 +493,76 @@ fn copy_options_set_owners_and_modes_in_the_layer() {
 }
 
 #[test]
+fn onbuild_triggers_run_in_the_child_build() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    let context = root.path().join("context");
+    fs::create_dir_all(&context).unwrap();
+    fs::write(context.join("plain.txt"), "plain").unwrap();
+    fs::write(
+        context.join("Dockerfile"),
+        "FROM scratch\nENV NAME=world\n\
+         ONBUILD COPY plain.txt /triggered.txt\n\
+         onbuild label greeting=hello-$NAME\n",
+    )
+    .unwrap();
+    let dir = context.to_str().unwrap();
+    output(cli(&home, &["build", "-t", "base:1", dir]));
+    let config = image_config(&home, "base:1");
+    assert_eq!(
+        config["OnBuild"],
+        serde_json::json!([
+            "COPY plain.txt /triggered.txt",
+            "LABEL greeting=hello-$NAME"
+        ])
+    );
+    // The triggers do not run in the image that declares them.
+    assert!(config["Labels"]["greeting"].is_null(), "{config}");
+    assert!(!layer_entries(&home, "base:1").contains_key("triggered.txt"));
+
+    fs::write(context.join("Dockerfile"), "FROM base:1\nENV AFTER=1\n").unwrap();
+    output(cli(&home, &["build", "-t", "child:1", dir]));
+    let config = image_config(&home, "child:1");
+    assert_eq!(config["Labels"]["greeting"], "hello-world");
+    // Docker does not pass triggers on to grandchildren.
+    assert!(
+        config["OnBuild"].is_null() || config["OnBuild"] == serde_json::json!([]),
+        "{config}"
+    );
+    assert!(layer_entries(&home, "child:1").contains_key("triggered.txt"));
+
+    // A stage built from a stage with triggers runs them too.
+    fs::write(
+        context.join("Dockerfile"),
+        "FROM scratch AS first\nONBUILD COPY plain.txt /from-stage.txt\n\
+         FROM first\nENV DONE=1\n",
+    )
+    .unwrap();
+    output(cli(&home, &["build", "-t", "staged:1", dir]));
+    assert!(layer_entries(&home, "staged:1").contains_key("from-stage.txt"));
+
+    for (dockerfile, message) in [
+        (
+            "FROM scratch\nONBUILD ONBUILD COPY plain.txt /x\n",
+            "Chaining ONBUILD via `ONBUILD ONBUILD` isn't allowed",
+        ),
+        (
+            "FROM scratch\nONBUILD FROM scratch\n",
+            "FROM isn't allowed as an ONBUILD trigger",
+        ),
+        (
+            "FROM scratch\nONBUILD MAINTAINER someone\n",
+            "MAINTAINER isn't allowed as an ONBUILD trigger",
+        ),
+        ("FROM scratch\nONBUILD\n", "ONBUILD requires"),
+    ] {
+        fs::write(context.join("Dockerfile"), dockerfile).unwrap();
+        let stderr = failure(cli(&home, &["build", "-t", "fails:1", dir]));
+        assert!(stderr.contains(message), "{dockerfile}: {stderr}");
+    }
+}
+
+#[test]
 fn compose_config_preserves_service_options_and_rejects_cycles() {
     let root = tempfile::tempdir().unwrap();
     let home = root.path().join("store");
