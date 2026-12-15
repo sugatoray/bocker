@@ -150,10 +150,10 @@ footer a{color:var(--blue)}
 </section>
 <aside>
 <section class="panel box next" id="next"><div class="kicker">Up next</div>
-<h3>SCTP and other network drivers</h3><p>Containers on a user-defined network reach each other, resolve names through <code>127.0.0.11</code>, take DNS options and extra hosts, and use TCP and UDP outside unless the network is <code>--internal</code>, pending a check on a Linux machine. <code>ping</code> stays unsupported by decision. Next, evaluating SCTP and other network drivers against Docker.</p>
-<button class="link" id="see">View networking gaps →</button></section>
+<h3>Bocker on macOS and Windows</h3><p>One <code>npm install</code> now picks the native package for Linux x86-64 or arm64. Next, a managed Linux VM, as Docker Desktop has: a guest image, then the command bridge, then Virtualization.framework on macOS and WSL2 on Windows. Networking is built through outbound TCP and UDP, pending a check on a Linux machine.</p>
+<button class="link" id="see">View platform work →</button></section>
 <section class="panel box"><div class="row"><h3 id="areaHeading">Checklist by area</h3><button class="link" id="allAreas">All areas</button></div><div id="areas"></div></section>
-<section class="panel box"><h3>Runtime support</h3><p class="muted" style="margin:8px 0">Linux x86-64 · Node.js 22+<br>Rootless OCI runtime included</p><code>@sugatoray-ai/bocker</code></section>
+<section class="panel box"><h3>Runtime support</h3><p class="muted" style="margin:8px 0">Linux x86-64 and arm64 · Node.js 22+<br>macOS and Windows: managed VM planned<br>Rootless OCI runtime included</p><code>@sugatoray-ai/bocker</code></section>
 </aside>
 </div>
 <section class="panel" style="margin-top:20px"><details><summary style="display:flex;justify-content:space-between"><strong>Known limitations</strong><span class="muted">View details ⌄</span></summary><div class="inventory" id="limits"></div></details></section>
@@ -161,7 +161,7 @@ footer a{color:var(--blue)}
 </main>
 <script type="application/json" id="snapshot">
 {
-  "date": "2026-12-14",
+  "date": "2026-12-15",
   "items": [
     {
       "area": "User to-do",
@@ -521,7 +521,7 @@ footer a{color:var(--blue)}
       "area": "Engine & platforms",
       "title": "Linux ARM64, macOS and Windows",
       "done": false,
-      "detail": "Add Linux architecture builds, managed Linux guests on macOS and Windows, and platform-specific release verification. Track native Windows container support separately."
+      "detail": "Add Linux architecture builds, managed Linux guests on macOS and Windows, and platform-specific release verification, so one `npm install` works on Linux, macOS and Windows as Docker Desktop does. Design: [`docs/design/desktop-platforms.md`](../design/desktop-platforms.md), in five phases. Phase 1 is done: per-platform npm packages (`@sugatoray-ai/bocker-linux-x64`, `-linux-arm64`), the launcher's lookup and its macOS/Windows message, `scripts/build-linux.sh x64|arm64` and staging. Next: phase 2, the guest image (kernel and root filesystem with Bocker, youki, `nft` and `uidmap`, published with checksums); then phase 3, the command bridge; phase 4, macOS through Virtualization.framework (needs the user's Mac for end-to-end checks); phase 5, Windows through WSL2. Track native Windows container support separately."
     },
     {
       "area": "Engine & platforms",
@@ -532,7 +532,8 @@ footer a{color:var(--blue)}
   ],
   "features": {
     "Runtime and distribution": [
-      "Rootless Linux container execution through the bundled Rust OCI runtime. The current npm package targets Linux x86-64, requires Node.js 22 or newer, and installs the `bocker` command as `@sugatoray-ai/bocker`. Installation from the packed tarball needs no separate engine, daemon, compiler, or runtime download.",
+      "Rootless Linux container execution through the bundled Rust OCI runtime, on Linux x86-64 and arm64. `@sugatoray-ai/bocker` requires Node.js 22 or newer, installs on any system and provides the `bocker` command. npm adds the native binaries for the machine from `@sugatoray-ai/bocker-linux-x64` or `@sugatoray-ai/bocker-linux-arm64`. Installation needs no separate engine, daemon, compiler, or runtime download.",
+      "On macOS and Windows, `bocker` explains that Linux containers need its managed Linux VM, which is not available yet, and exits with status 125. A missing Linux platform package (for example after `--omit=optional`) gets a message naming it. The managed VM is planned in `docs/design/desktop-platforms.md`.",
       "An on-disk image and container store. Set `BOCKER_HOME` to use another directory. Bocker also recognizes the earlier `CRATEPORT_HOME` setting and can reuse the previous default store."
     ],
     "Images and registries": [
@@ -572,7 +573,7 @@ footer a{color:var(--blue)}
       "`create` and `run` accept resource limits: `-m`/`--memory`, `--memory-reservation`, `--memory-swap` (`-1` for unlimited swap), `--cpus`, `-c`/`--cpu-shares`, `--cpu-period`, `--cpu-quota`, `--cpuset-cpus`, `--cpuset-mems`, `--pids-limit`, repeated `--ulimit TYPE=SOFT[:HARD]` and `--shm-size`. Sizes use Docker's binary units (`64m`, `1g`), and Docker's checks apply, such as the 6 MB memory minimum. A rootless user needs delegated cgroup v2 controllers for the runtime to apply cgroup limits. `update` and `container update` change the limits and `--restart` policy of existing containers, applying limits to running containers through the runtime.",
       "`create` and `run` accept `--read-only`, `--cap-add` and `--cap-drop` (with or without `CAP_`, or `ALL`), `--privileged`, and `--security-opt no-new-privileges[=true|false]` or `seccomp=unconfined`. Bocker starts from no capabilities and no-new-privileges, which is stricter than Docker's defaults. `--privileged` grants every capability and lifts the seccomp filter and path masks, all within the rootless user namespace.",
       "`create`, `run` and `exec` accept `-u`/`--user USER[:GROUP]` by name or numeric ID, and `create` and `run` accept repeated `--group-add`. Names resolve through the image's `/etc/passwd` and `/etc/group`, which Bocker reads without following symbolic links. A user named without a group gets its supplementary groups, and `HOME` follows the passwd entry unless set explicitly. The image `USER` applies when `--user` is absent. Non-root IDs map through the invoking user's ranges in `/etc/subuid` and `/etc/subgid` and need `newuidmap` and `newgidmap`. `exec --user` must fit the container's existing mapping.",
-      "`volume create`, `volume ls`, `volume inspect`, `volume rm` and `volume prune` manage local volumes under the store's `volumes/\u003cname>/_data`. `create` takes a name or generates one, accepts `--label` and only the `local` driver, and returns an existing volume of the same name unchanged. `ls` accepts `-q`, `--filter dangling=|name=|label=|driver=` and `--format table|json|TEMPLATE`. `rm` refuses volumes used by a container and accepts `-f` for missing ones. `prune` removes unused anonymous volumes, or every unused volume with `-a`, after a confirmation that `-f` skips, and accepts `label=` and `label!=` filters.",
+      "`volume create`, `volume ls`, `volume inspect`, `volume rm` and `volume prune` manage local volumes under the store's `volumes/<name>/_data`. `create` takes a name or generates one, accepts `--label` and only the `local` driver, and returns an existing volume of the same name unchanged. `ls` accepts `-q`, `--filter dangling=|name=|label=|driver=` and `--format table|json|TEMPLATE`. `rm` refuses volumes used by a container and accepts `-f` for missing ones. `prune` removes unused anonymous volumes, or every unused volume with `-a`, after a confirmation that `-f` skips, and accepts `label=` and `label!=` filters.",
       "`create` and `run` take `-v [SOURCE:]TARGET[:ro|rw|nocopy|z|Z]`. A source that starts with `.` or contains `/` is a file or directory bind, and a missing source directory is created, as in Docker; any other source is a named volume, created on first use; a lone target is an anonymous volume. `--mount` takes `type=bind|volume|tmpfs` with `source`/`src`, `target`/`destination`/`dst`, `readonly`, `volume-nocopy`, `bind-recursive=enabled|disabled`, `tmpfs-size` and `tmpfs-mode`, and `--tmpfs PATH[:OPTIONS]` mounts a `noexec,nosuid,nodev` tmpfs. An empty volume receives a copy of the image content at its mount point unless `nocopy` is set. Image `VOLUME` paths without an explicit mount get anonymous volumes. Binds and volumes are mounted recursively (`rbind`), so mounts under a bind source stay visible, unless `bind-recursive=disabled` is given; `--mount` never creates a missing bind source. Mounts under `/proc`, `/dev` and `/sys` and duplicate mount points are rejected. `inspect` lists the mounts, `rm -v` removes a container's unshared anonymous volumes, and `run --rm` always does.",
       "`create` and `run` inherit the image stop signal. `--stop-signal` and `--stop-timeout` set per-container defaults. `stop` and `restart` accept one-time overrides. Commit preserves the effective signal.",
       "`stats` and `container stats` stream CPU, memory, network, block I/O and thread counts. Use `--no-stream` for one sample, `-a` to include inactive containers, `--no-trunc` for full IDs and `--format` for JSON or templates.",
@@ -608,13 +609,13 @@ footer a{color:var(--blue)}
     "Compose": [
       "`compose config`, `build`, `pull`, `up -d`, `ps`, `logs`, and `down` manage projects within the supported Compose subset. Choose a Compose file with `-f` and a project name with `-p`.",
       "Services support images or local builds, commands, entrypoints, working directories, environment, startup dependencies, directory binds, local named volumes, TCP and UDP ports and ranges, `restart` policies, `healthcheck` settings, and the `mem_limit`, `cpus`, `pids_limit`, `read_only`, `cap_add`, `cap_drop`, `privileged`, `security_opt`, `user` and `group_add` keys. Detached startup can select services, build images, or recreate containers.",
-      "Compose named volumes are store volumes named `\u003cproject>_\u003cvolume>` with `com.docker.compose.project` and `com.docker.compose.volume` labels, so `volume ls` shows them. Data from the earlier `volumes/\u003cproject>/\u003cvolume>` layout moves into the volume on the next `compose up`.",
-      "Services join a `\u003cproject>_default` network unless they set `networks` or `network_mode`. Declared networks become `\u003cproject>_\u003cnetwork>` with `com.docker.compose.project` and `com.docker.compose.network` labels and accept `driver: bridge`, `internal`, `attachable` and `labels`. Services list networks or map them to `aliases` and `ipv4_address`; the service name is always an alias. `compose down` removes the project's networks.",
+      "Compose named volumes are store volumes named `<project>_<volume>` with `com.docker.compose.project` and `com.docker.compose.volume` labels, so `volume ls` shows them. Data from the earlier `volumes/<project>/<volume>` layout moves into the volume on the next `compose up`.",
+      "Services join a `<project>_default` network unless they set `networks` or `network_mode`. Declared networks become `<project>_<network>` with `com.docker.compose.project` and `com.docker.compose.network` labels and accept `driver: bridge`, `internal`, `attachable` and `labels`. Services list networks or map them to `aliases` and `ipv4_address`; the service name is always an alias. `compose down` removes the project's networks.",
       "`compose down` preserves named volume data by default. `compose down --volumes` removes the project's unused volumes."
     ]
   },
   "limits": [
-    "Native release packaging targets Linux x86-64. macOS and Windows lack a Linux VM backend.",
+    "Native binaries exist for Linux x86-64 and arm64 only. macOS and Windows lack the managed Linux VM, so `bocker` there only explains the plan. The arm64 binaries were cross-built but not run on arm64 hardware.",
     "Non-root container users rely on subordinate ID ranges, `newuidmap` and `newgidmap`, which were not verified with the bundled runtime. Root filesystem files stay owned by the invoking user, so other container users see them as root-owned.",
     "Bocker reads Docker credential helpers and plaintext config entries, but `login` and `logout` change only its own store. Docker identity tokens are unsupported.",
     "`pull --platform` selects one platform per tag. `create` and `run --platform` work only for platforms the host runs, and search results from a registry catalog have no descriptions or stars.",
@@ -694,7 +695,7 @@ $('inventory').onclick=()=>{inventory=true;reset()};
 $('query').oninput=render;
 $('clear').onclick=reset;
 $('allAreas').onclick=()=>{area='';render()};
-$('see').onclick=()=>{area='Networking & storage';status='Remaining';$('query').value='';render()};
+$('see').onclick=()=>{area='Engine & platforms';status='Remaining';$('query').value='';render()};
 $('download').onclick=()=>{
   const rows=[['Area','Feature','Status','Details'],...visible.map(x=>[x.area,x.title,state(x),x.detail])];
   const csv=rows.map(row=>row.map(value=>'"'+value.replaceAll('"','""')+'"').join(',')).join('\r\n');

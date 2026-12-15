@@ -1,18 +1,30 @@
 'use strict';
 
-const { accessSync, constants } = require('node:fs');
-const { execFileSync } = require('node:child_process');
-const path = require('node:path');
-const { version } = require('../package.json');
+// npm prepack check for the main @sugatoray-ai/bocker package. The native
+// binaries ship in per-platform packages (scripts/stage-platform-package.cjs).
+// BOCKER_PACKAGE_ROOT overrides the package directory (used by tests).
 
-const native = path.resolve(__dirname, '../native/linux-x64');
-for (const binary of ['bocker', 'youki']) {
-  try {
-    accessSync(path.join(native, binary), constants.X_OK);
-  } catch {
-    throw new Error(`Missing Linux binary ${binary}. Run scripts/build-linux-x64.sh before packing.`);
+const { existsSync, readFileSync } = require('node:fs');
+const path = require('node:path');
+
+const root = process.env.BOCKER_PACKAGE_ROOT || path.resolve(__dirname, '..');
+const manifest = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
+const { LINUX, packageName } = require(path.join(root, 'bin', 'platform.cjs'));
+
+const problems = [];
+for (const field of ['os', 'cpu']) {
+  if (field in manifest) problems.push(`The main package must install on every platform: remove "${field}".`);
+}
+const optional = manifest.optionalDependencies || {};
+for (const key of Object.keys(LINUX)) {
+  if (optional[packageName(key)] !== manifest.version) {
+    problems.push(`optionalDependencies must pin ${packageName(key)} to ${manifest.version}.`);
   }
 }
-if (execFileSync(path.join(native, 'bocker'), ['--version'], { encoding: 'utf8' }).trim() !== `bocker ${version}`) {
-  throw new Error('The npm version and native bocker version must match.');
+for (const file of ['bin/bocker.cjs', 'bin/platform.cjs']) {
+  if (!existsSync(path.join(root, file))) problems.push(`Missing ${file}.`);
+}
+if (problems.length) {
+  console.error(problems.join('\n'));
+  process.exit(1);
 }

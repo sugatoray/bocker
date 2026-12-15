@@ -5,17 +5,15 @@
   "bin": {
     "bocker": "bin/bocker.cjs"
   },
-  "os": [
-    "linux"
-  ],
-  "cpu": [
-    "x64"
-  ],
+  "optionalDependencies": {
+    "@sugatoray-ai/bocker-linux-x64": "0.3.0",
+    "@sugatoray-ai/bocker-linux-arm64": "0.3.0"
+  },
   "files": [
     "CHANGELOG.md",
     "bin",
-    "native/linux-x64",
-    "scripts/build-linux-x64.sh",
+    "scripts/build-linux.sh",
+    "scripts/stage-platform-package.cjs",
     "scripts/youki-rootless.patch",
     "THIRD_PARTY.md",
     "Cargo.toml",

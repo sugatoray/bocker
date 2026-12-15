@@ -163,3 +163,7 @@ Members of a user-defined network that isn't `--internal` exchange TCP and UDP w
 
 Code: `src/packages/bocker/src/networks/files.rs`.
 
+
+## One npm install on every system
+
+`npm install --global @sugatoray-ai/bocker` works on any system. npm adds the native `bocker` and youki for the machine from `@sugatoray-ai/bocker-linux-x64` or `@sugatoray-ai/bocker-linux-arm64`. On macOS and Windows, `bocker` says that Linux containers need its managed Linux VM, which isn't available yet, suggests a Linux VM or WSL2 meanwhile, and exits with status 125. A missing Linux platform package (after `--omit=optional`) gets a message naming it. Releases are built with `scripts/build-linux.sh x64|arm64` and staged with `scripts/stage-platform-package.cjs`. Code: `src/packages/bocker/bin/platform.cjs`. Plan for the VM: `docs/design/desktop-platforms.md`.

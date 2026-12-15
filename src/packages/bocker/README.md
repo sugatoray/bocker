@@ -1,21 +1,27 @@
 # Bocker
 
-Bocker pulls, builds, and runs Linux container images without a Docker or Podman installation. It also imports local Docker image archives. The npm tarball bundles the Rust CLI and OCI runtime. Installation needs no compiler, runtime download, or system service.
+Bocker pulls, builds, and runs Linux container images without a Docker or Podman installation. It also imports local Docker image archives. npm installs the Rust CLI and OCI runtime prebuilt for your machine. Installation needs no compiler, runtime download, or system service.
 
-## Linux x86-64 release
+## Install
 
-Use Node.js 22 or newer on a Linux x86-64 host where regular users can create user namespaces and mount the filesystems needed for rootless containers. The host needs cgroup v2. Run Bocker from a normal user account.
+Use Node.js 22 or newer on a Linux host, x86-64 or arm64, where regular users can create user namespaces and mount the filesystems needed for rootless containers. The host needs cgroup v2. Run Bocker from a normal user account.
 
-The npm package name is `@sugatoray-ai/bocker`, and the installed command is `bocker`. Install the current build from the release tarball.
+The npm package name is `@sugatoray-ai/bocker`, and the installed command is `bocker`. It installs on any system and adds the native package for the machine it runs on: `@sugatoray-ai/bocker-linux-x64` or `@sugatoray-ai/bocker-linux-arm64`. Don't install with `--omit=optional`, which skips that package.
+
+Until the packages are on the npm registry, install the release tarballs for your architecture together, in one command:
 
 ```sh
-npm install --global ./sugatoray-ai-bocker-0.3.0.tgz
+npm install --global ./sugatoray-ai-bocker-linux-x64-0.3.0.tgz ./sugatoray-ai-bocker-0.3.0.tgz
 bocker load -i image.tar
 bocker images
 bocker run --rm my-image:tag
 ```
 
 `load` reads a Docker or OCI image-layout tar archive from a file or stdin. Plain tar, gzip, and Zstandard archives are supported. The image must match the host Linux architecture to run.
+
+### macOS and Windows
+
+Containers need the Linux kernel. Docker Desktop runs them in a hidden Linux virtual machine, and Bocker is getting the same: a managed Linux VM that starts by itself, so `bocker` works on macOS and Windows after the same npm install. The plan is in [the design note](https://github.com/sugatoray/devx/blob/codex/add_bocker/src/experiments/expt_create_bocker/docs/design/desktop-platforms.md). Until it lands, `bocker` on macOS or Windows explains this and exits with status 125. Meanwhile, install Bocker inside a Linux VM (Lima, UTM or OrbStack on macOS) or a WSL2 distribution on Windows.
 
 Export local images with `bocker save -o image.tar my-image:tag`. Omit `-o` to stream the archive to stdout. Images already in a store created by an earlier Bocker version can be exported from their saved metadata. Their config may be reserialized, which can change the image ID on reimport.
 
@@ -353,21 +359,29 @@ If you used Crateport, Bocker can use your existing data in place. It honors `CR
 
 Containers without an explicit network option use an isolated network namespace and have no outbound network. `--network host` opts into sharing the host's network. Containers on a user-defined network reach each other and resolve each other's names, and use TCP and UDP outside unless the network is `--internal`. The runtime maps the calling user to root inside the container, and other container users through subordinate ID ranges.
 
-This release supports a subset of Dockerfile and Compose syntax. BuildKit caching, `ping` from user-defined networks, SCTP publishing, and a macOS or Windows VM backend are outside this release. npm enforces the Linux x86-64 package target.
+This release supports a subset of Dockerfile and Compose syntax. BuildKit caching, `ping` from user-defined networks, and SCTP publishing are outside this release. On macOS and Windows, Bocker needs the managed Linux VM that is still being built (see Install).
 
 ## Build and test
 
-A packager needs Rust 1.98.1 or newer with the `x86_64-unknown-linux-musl` target, a musl C compiler, and the shell tools used by the release script. The release script checks upstream source and library digests. See [native dependencies](THIRD_PARTY.md).
+A packager needs Rust 1.98.1 or newer with the `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl` targets, a C compiler for each target, and the shell tools used by the release script. On an x86-64 host, `musl-gcc` serves x64 builds, and [cargo-zigbuild](https://github.com/rust-cross/cargo-zigbuild) with Zig serves arm64 cross builds. The release script checks upstream source and library digests. If `codeload.github.com` is unreachable, set `BOCKER_YOUKI_ARCHIVE` to a local copy of the youki archive; `git archive` of youki's `v0.8.0` tag through `gzip -cn` reproduces it, and the script still checks its digest. See [native dependencies](THIRD_PARTY.md).
 
 Run these commands from `src/packages/bocker/` inside `expt_create_bocker`.
 
 ```sh
 cargo test --locked
-scripts/build-linux-x64.sh
+node --test ../../../tests/packages/bocker/platform_packages.cjs
+scripts/build-linux.sh x64
+scripts/build-linux.sh arm64
 sh ../../../tests/packages/bocker/runtime.sh "$PWD/native/linux-x64/bocker" /path/to/alpine-save.tar
 sh ../../../tests/packages/bocker/workflows.sh "$PWD/native/linux-x64/bocker" /path/to/alpine-save.tar
+node scripts/stage-platform-package.cjs linux-x64
+node scripts/stage-platform-package.cjs linux-arm64
+(cd npm/linux-x64 && npm pack)
+(cd npm/linux-arm64 && npm pack)
 npm pack
 ```
+
+`stage-platform-package.cjs` writes `npm/<platform>/` from `native/<platform>/`, with the binaries and their licence notices. It checks the binary's version when the platform matches the host. Run the runtime and workflow tests with the arm64 binaries on an arm64 host.
 
 Export an `alpine:3.22` image with `docker save` to create the runtime test fixture. The runtime test prepares a root filesystem tar from the fixture, imports it, and runs a command from the imported image. Bocker's PATH excludes Docker, Podman, and other external tools throughout the acceptance workflow.
 

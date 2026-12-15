@@ -1,18 +1,18 @@
 #!/usr/bin/env node
 'use strict';
 
-const fs = require('node:fs');
 const { spawn } = require('node:child_process');
 const { constants } = require('node:os');
 const path = require('node:path');
+const { locate } = require('./platform.cjs');
 
-const platform = `${process.platform}-${process.arch}`;
-const native = path.join(__dirname, '..', 'native', platform, 'bocker');
+const found = locate(`${process.platform}-${process.arch}`, path.join(__dirname, '..'));
+const native = found.binary;
 const args = process.argv.slice(2);
 const attach = args[0] === 'attach' || (args[0] === 'container' && args[1] === 'attach');
 
-if (!fs.existsSync(native)) {
-  console.error(`bocker: No packaged binary for ${platform}. This release supports Linux x64.`);
+if (!native) {
+  console.error(`bocker: ${found.message.replaceAll('\n', '\nbocker: ')}`);
   process.exitCode = 125;
 } else if (attach && typeof process.execve === 'function') {
   // Preserve the original PID and deliver terminal signals exactly once.

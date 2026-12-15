@@ -12,6 +12,7 @@ Each entry gives Docker's behavior, Bocker's behavior, the reason, and a way to 
 | --- | --- | --- | --- | --- |
 | Engine | A daemon (`dockerd`) runs containers and owns their state. | No daemon. Each command runs the bundled OCI runtime, and a per-container monitor supervises detached runs. State lives in `BOCKER_HOME`. | One standalone rootless binary is the project's goal. | None. |
 | Running as root | Allowed, and the usual setup. | Refused: "run Bocker as a regular, non-root user". | Rootless operation is the security model. | None. |
+| Installation and host systems | Docker Engine packages on Linux; Docker Desktop, a desktop app with a hidden Linux VM, on macOS and Windows. | One npm install everywhere: `@sugatoray-ai/bocker` adds a native package for Linux x86-64 or arm64. On macOS and Windows the command explains that its managed Linux VM is not available yet and exits with status 125. | npm is the single distribution channel; the managed VM is being built (`docs/design/desktop-platforms.md`). | Until the VM lands, install Bocker inside a Linux VM or a WSL2 distribution. |
 | Platforms | Runs foreign architectures through emulation such as QEMU and binfmt. | Refuses to create a container for a platform the host cannot run. | No emulation is bundled. | None. Pull other platforms only to save or push them. |
 
 ## Users and file ownership

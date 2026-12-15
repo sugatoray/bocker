@@ -4,7 +4,8 @@ This inventory describes the implementation on `codex/add_bocker`, including add
 
 ## Runtime and distribution
 
-- Rootless Linux container execution through the bundled Rust OCI runtime. The current npm package targets Linux x86-64, requires Node.js 22 or newer, and installs the `bocker` command as `@sugatoray-ai/bocker`. Installation from the packed tarball needs no separate engine, daemon, compiler, or runtime download.
+- Rootless Linux container execution through the bundled Rust OCI runtime, on Linux x86-64 and arm64. `@sugatoray-ai/bocker` requires Node.js 22 or newer, installs on any system and provides the `bocker` command. npm adds the native binaries for the machine from `@sugatoray-ai/bocker-linux-x64` or `@sugatoray-ai/bocker-linux-arm64`. Installation needs no separate engine, daemon, compiler, or runtime download.
+- On macOS and Windows, `bocker` explains that Linux containers need its managed Linux VM, which is not available yet, and exits with status 125. A missing Linux platform package (for example after `--omit=optional`) gets a message naming it. The managed VM is planned in `docs/design/desktop-platforms.md`.
 - An on-disk image and container store. Set `BOCKER_HOME` to use another directory. Bocker also recognizes the earlier `CRATEPORT_HOME` setting and can reuse the previous default store.
 
 ## Images and registries

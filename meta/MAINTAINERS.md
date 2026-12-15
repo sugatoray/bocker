@@ -2,7 +2,7 @@
 
 ## Layout
 
-- [`src/packages/bocker/`](../src/packages/bocker/) contains the Rust CLI, npm wrapper for `@sugatoray-ai/bocker`, and native build scripts.
+- [`src/packages/bocker/`](../src/packages/bocker/) contains the Rust CLI, npm wrapper for `@sugatoray-ai/bocker`, and native build scripts. `bin/platform.cjs` decides which native package serves a machine; `scripts/stage-platform-package.cjs` writes each per-platform package into the ignored `npm/` directory. The design for macOS and Windows is in [`docs/design/desktop-platforms.md`](../docs/design/desktop-platforms.md).
 - [`tests/packages/bocker/`](../tests/packages/bocker/) mirrors the package path. Cargo discovers the Rust integration tests through explicit targets in the package manifest. The Linux runtime checks are shell scripts in the same directory.
 - [Experiment Scrolls](../docs/.scrolls/STARTER.md) explain how to update the handoff, gap notes, and backlog. Record user-facing changes in the [experiment changelog](../CHANGELOG.md).
 
@@ -41,7 +41,7 @@ Use `tests/packages/bocker/detach.sh` for two disconnects and a final read from 
 For a real terminal comparison, run `python tests/packages/bocker/terminal_reference.py docker` and repeat with `bocker` on a supported host. Both engines need a local Alpine 3.22 image.
 Keep the short-lived workload test in `lifecycle.rs` synchronized with the status poll so the launch race stays reproducible.
 The `splitter` and `resizer` fixture workloads in `lifecycle.rs` cover separate output streams and terminal resizing. `resizer` adopts a test-owned pseudoterminal named by `BOCKER_TEST_PTS` as its stdin, so the test can read the window size the client applied. Tests that inject stored output append multiplexed frames to `output.frames`. The fixture's `exec` copies the process file to `runtime/<name>/probe.json` and exits with the code in `<store>/<name>.probe-exit` (sleeping when `<name>.probe-sleep` exists), so health tests can steer probes before the container starts. The monitor never passes `--detach` to the runtime, so `attached` keeps running and `exits` exits 37 under it, which suits the restart and health tests. The fixture's `update` copies the `-r` resources file to `runtime/<name>/resources.json`. Spec-level checks for limits and security options create containers in `features.rs` and read `containers/<name>/config.json`, which needs no runtime. User tests in `features.rs` use the `Users` fixture: images with passwd and group files, `BOCKER_SUBUID_FILE` and `BOCKER_SUBGID_FILE` pointing at test ranges, and a `PATH` holding stub `newuidmap` and `newgidmap`, so they never depend on the host's `/etc/subuid`. The foreground detach tests capture client output in files, because a client that fails to detach leaves the fixture runtime holding its pipes.
-Run `node --test tests/packages/bocker/attach_launcher.cjs` for direct-PID signals and the older Node fallback.
+Run `node --test tests/packages/bocker/attach_launcher.cjs` for direct-PID signals and the older Node fallback. Run `node --test tests/packages/bocker/platform_packages.cjs` for the per-platform packages: it lays out fake `node_modules` trees, and overrides `process.platform` and `process.arch` to check the launcher's lookup order and its messages for macOS, Windows, a missing Linux package and an unknown platform. It also covers the prepack check, staging (packed with `npm pack --dry-run`), and the build script's argument check. `BOCKER_PACKAGE_ROOT` points the scripts at a test directory.
 Volume and mount tests in `features.rs` read `volumes/<name>/volume.json` and `_data` and the container's `config.json`, with no runtime. Compose volume and `run --rm` cleanup tests run in `lifecycle.rs`, because they need `compose up` and an attached run to finish; `run --rm` uses the `exits` workload so the container exits on its own.
 `inspect` prints an array, so tests read `[0]` of it. Lifecycle tests read `ps` through `ps_rows`/`ps_row`, which slice each line at the header's column offsets; match STATUS by prefix or suffix (`Up `, `Exited (37) `, `(Paused)`), since durations vary. Each execution records `started-at`; the exit time is the `exit-code` file's modification time. Network tests in `features.rs` read `network inspect` and the container record's `networks` map from `inspect`, with no runtime. Compose network tests run in `lifecycle.rs`. Until shared namespaces exist, a member's `config.json` keeps its own network namespace; assert that, and change the assertion when the shared-namespace slice lands. Network records live in `networks/<name>.json` and change only under the store lock; container membership is computed from container records, so a removed container leaves no stale endpoint.
 
@@ -69,4 +69,17 @@ The local registry tests cover uploads, persistence across restarts, dashboard d
 
 ## npm packaging
 
-Build the Linux x86-64 binaries before running `npm pack` from the package directory. Install the tarball into a temporary npm prefix and check `bocker --version` and the changed commands. See the [native build and license notes](../src/packages/bocker/THIRD_PARTY.md).
+A release is three npm packages at one version:
+
+- `@sugatoray-ai/bocker`, the launcher, which installs everywhere;
+- `@sugatoray-ai/bocker-linux-x64` and `@sugatoray-ai/bocker-linux-arm64`, the native binaries, which the launcher names as exact-version `optionalDependencies`.
+
+From the package directory:
+
+1. Run `scripts/build-linux.sh x64` and `scripts/build-linux.sh arm64`. On an x86-64 host, arm64 builds through `cargo-zigbuild`; install it with `cargo install --locked cargo-zigbuild` and Zig with `pip install ziglang`. Set `BOCKER_YOUKI_ARCHIVE` when `codeload.github.com` is unreachable (see the package README).
+2. Run `node scripts/stage-platform-package.cjs linux-x64` and `linux-arm64`, then `npm pack` in each `npm/<platform>/`.
+3. Run `npm pack` in the package directory. The prepack check refuses an `os` or `cpu` field, and refuses platform pins that differ from the version.
+4. Install the platform tarball and the main tarball together into a temporary npm prefix, check `bocker --version` and the changed commands, and run the runtime checks with the arm64 binaries on an arm64 host.
+5. Publish the platform packages before the main package, so a fresh install finds them.
+
+See the [native build and license notes](../src/packages/bocker/THIRD_PARTY.md).

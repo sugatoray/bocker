@@ -16,7 +16,9 @@ for (const args of [['attach', 'job'], ['container', 'attach', 'job']]) for (con
     fs.mkdirSync(native, { recursive: true });
     fs.mkdirSync(path.join(root, 'bin'));
     const entry = path.join(root, 'bin/bocker.cjs');
-    fs.copyFileSync(path.resolve(__dirname, '../../../src/packages/bocker/bin/bocker.cjs'), entry);
+    for (const file of ['bocker.cjs', 'platform.cjs']) {
+      fs.copyFileSync(path.resolve(__dirname, '../../../src/packages/bocker/bin', file), path.join(root, 'bin', file));
+    }
     fs.writeFileSync(path.join(native, 'bocker'), `#!/usr/bin/env node
 process.on('${signal}', () => process.exit(${code}));
 setTimeout(() => process.exit(100), 4000);
