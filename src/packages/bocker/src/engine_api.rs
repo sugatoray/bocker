@@ -19,6 +19,7 @@ mod exec;
 mod http;
 mod images;
 mod pull;
+mod push;
 mod read;
 mod stream;
 mod write;
@@ -383,6 +384,7 @@ fn route(method: &str, url: &str, request: &http::Request, root: &Path) -> Outco
         .or_else(|| events::route(method, path, &query, root))
         .or_else(|| pull::route(method, path, &query, request, root))
         .or_else(|| images::route(method, path, &query, request, root))
+        .or_else(|| push::route(method, path, &query, request, root))
     {
         return match result {
             Ok(outcome) => outcome,

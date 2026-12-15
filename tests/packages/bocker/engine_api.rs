@@ -3306,6 +3306,159 @@ impl Service {
 }
 
 #[test]
+fn logs_in_and_pushes_images() {
+    use base64::Engine;
+    let service = Service::start();
+    // The registry has a user, but this store has no Bocker login for it.
+    let registry = Registry::start(&service);
+    let id = service.sample_image();
+    let auth = |password: &str| {
+        serde_json::json!({
+            "username": "builder",
+            "password": password,
+            "serveraddress": registry.authority,
+        })
+    };
+    let ok = service.expect("POST", "/auth", Some(auth("secret-password")), 200);
+    assert_eq!(ok["Status"], "Login Succeeded");
+    let refused = service.send("POST", "/auth", Some(&auth("wrong")));
+    assert_eq!(refused.status, 401, "{}", text(&refused.body));
+    assert!(
+        refused.json()["message"]
+            .as_str()
+            .unwrap()
+            .to_lowercase()
+            .contains("unauthorized"),
+        "{}",
+        text(&refused.body)
+    );
+
+    let repository = format!("{}/sample", registry.authority);
+    service.expect(
+        "POST",
+        &format!("/images/sample:local/tag?repo={repository}&tag=1"),
+        None,
+        201,
+    );
+    let push = format!("/images/{repository}/push?tag=1");
+    // Without the client's login the push fails, after Docker's first line.
+    let anonymous = service.send_with("POST", &push, &[]);
+    assert_eq!(anonymous.status, 200, "{}", text(&anonymous.body));
+    let lines = json_lines(&anonymous.body);
+    assert_eq!(
+        lines[0]["status"],
+        format!("The push refers to repository [{repository}]")
+    );
+    assert!(
+        lines.last().unwrap()["errorDetail"]["message"].is_string(),
+        "{lines:?}"
+    );
+
+    let header =
+        base64::engine::general_purpose::URL_SAFE.encode(auth("secret-password").to_string());
+    let pushed = service.send_with("POST", &push, &[("X-Registry-Auth", header.clone())]);
+    assert_eq!(pushed.status, 200, "{}", text(&pushed.body));
+    let lines = json_lines(&pushed.body);
+    let statuses: Vec<&str> = lines.iter().filter_map(|l| l["status"].as_str()).collect();
+    assert_eq!(
+        statuses[0],
+        format!("The push refers to repository [{repository}]")
+    );
+    let layer = lines
+        .iter()
+        .find(|l| l["status"] == "Pushed")
+        .unwrap_or_else(|| panic!("no Pushed in {lines:?}"));
+    assert_eq!(layer["id"].as_str().unwrap().len(), 12, "{layer}");
+    assert!(statuses.contains(&"Preparing"), "{statuses:?}");
+    let aux = &lines.last().unwrap()["aux"];
+    let digest = aux["Digest"].as_str().unwrap().to_owned();
+    assert!(digest.starts_with("sha256:"), "{lines:?}");
+    assert_eq!(aux["Tag"], "1");
+    assert!(aux["Size"].as_u64().unwrap() > 0);
+    assert!(
+        statuses.contains(&format!("1: digest: {digest} size: {}", aux["Size"]).as_str()),
+        "{statuses:?}"
+    );
+    let image = service.get(&format!("/images/{repository}:1/json"));
+    assert_eq!(image["Id"], id.as_str());
+    assert!(
+        image["RepoDigests"]
+            .as_array()
+            .unwrap()
+            .contains(&serde_json::json!(format!("{repository}@{digest}"))),
+        "{image}"
+    );
+    let again = service.send_with("POST", &push, &[("X-Registry-Auth", header)]);
+    let lines = json_lines(&again.body);
+    assert!(
+        lines.iter().any(|l| l["status"] == "Layer already exists"),
+        "{lines:?}"
+    );
+    let missing = service.send_with(
+        "POST",
+        &format!("/images/{}/missing/push?tag=1", registry.authority),
+        &[],
+    );
+    assert_eq!(missing.status, 404, "{}", text(&missing.body));
+    assert_eq!(
+        missing.json()["message"],
+        format!(
+            "An image does not exist locally with the tag: {}/missing",
+            registry.authority
+        )
+    );
+
+    let Some(_) = service.docker() else {
+        eprintln!("skipping the docker CLI: not installed");
+        return;
+    };
+    let docker = |args: &[&str], input: &str| {
+        let mut child = service
+            .docker()
+            .unwrap()
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        child.wait_with_output().unwrap()
+    };
+    let login = [
+        "login",
+        "-u",
+        "builder",
+        "--password-stdin",
+        registry.authority.as_str(),
+    ];
+    let wrong = docker(&login, "wrong\n");
+    assert!(!wrong.status.success(), "{}", text(&wrong.stdout));
+    let login = docker(&login, "secret-password\n");
+    assert!(login.status.success(), "{}", text(&login.stderr));
+    assert!(
+        text(&login.stdout).contains("Login Succeeded"),
+        "{}",
+        text(&login.stdout)
+    );
+    let second = format!("{repository}:2");
+    let tagged = docker(&["tag", "sample:local", &second], "");
+    assert!(tagged.status.success(), "{}", text(&tagged.stderr));
+    let pushed = docker(&["push", &second], "");
+    assert!(pushed.status.success(), "{}", text(&pushed.stderr));
+    assert!(
+        text(&pushed.stdout).contains("2: digest: sha256:"),
+        "{}",
+        text(&pushed.stdout)
+    );
+}
+
+#[test]
 fn pulls_report_layers_and_use_the_clients_credentials() {
     use base64::Engine;
     let source = Service::start();

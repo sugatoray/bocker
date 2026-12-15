@@ -415,11 +415,18 @@ impl Registry {
         authorization_header("Bearer", &token)
     }
 
-    fn upload(&mut self, digest: &str, mut blob: Blob) -> Result<()> {
+    /// Uploads a blob unless the registry has it; returns whether it did.
+    /// `uploading` gets the size before the upload starts.
+    fn upload(
+        &mut self,
+        digest: &str,
+        mut blob: Blob,
+        uploading: &mut dyn FnMut(u64),
+    ) -> Result<bool> {
         let url = self.url(&format!("blobs/{digest}"))?;
         let response = self.request(Method::HEAD, &url, None, Payload::Empty)?;
         match response.status() {
-            StatusCode::OK => return verify_response_digest(&response, digest),
+            StatusCode::OK => return verify_response_digest(&response, digest).map(|()| false),
             StatusCode::NOT_FOUND => {}
             status => bail!("registry blob lookup returned HTTP {status} for {digest}"),
         }
@@ -449,6 +456,10 @@ impl Registry {
         );
         drop(response);
         upload.query_pairs_mut().append_pair("digest", digest);
+        uploading(match &blob {
+            Blob::Bytes(bytes) => bytes.len() as u64,
+            Blob::File { file, .. } => file.metadata().map(|m| m.len()).unwrap_or(0),
+        });
         let payload = match &mut blob {
             Blob::Bytes(bytes) => Payload::Bytes(bytes, "application/octet-stream"),
             Blob::File { file, .. } => Payload::File(file),
@@ -459,7 +470,7 @@ impl Registry {
             "registry blob upload returned HTTP {} for {digest}",
             response.status()
         );
-        verify_response_digest(&response, digest)
+        verify_response_digest(&response, digest).map(|()| true)
     }
 }
 
@@ -626,23 +637,58 @@ pub fn login(store: &Store, options: Login) -> Result<String> {
         username: options.username,
         password,
     };
+    drop(base);
+    let (origin, name) = try_login(&options.registry, options.insecure_registry, &credentials)?;
+    registry_auth::set(store, origin, credentials)?;
+    Ok(name)
+}
+
+/// A registry refused a login.
+#[derive(Debug)]
+pub struct LoginRefused {
+    pub status: u16,
+    pub url: String,
+}
+
+impl std::fmt::Display for LoginRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let reason = StatusCode::from_u16(self.status)
+            .ok()
+            .and_then(|status| status.canonical_reason())
+            .unwrap_or("");
+        write!(
+            f,
+            "login attempt to {} failed with status: {} {reason}",
+            self.url, self.status
+        )
+    }
+}
+
+impl std::error::Error for LoginRefused {}
+
+/// Checks a login against a registry's `/v2/` without saving it. Returns
+/// the registry's origin (where `bocker login` saves logins) and its name.
+/// A refusal is a [`LoginRefused`] error.
+pub fn try_login(
+    registry: &str,
+    insecure: bool,
+    credentials: &Credentials,
+) -> Result<(String, String)> {
+    let base = endpoint(registry, insecure)?;
     let name = authority(&base).to_owned();
     let origin = base.origin().ascii_serialization();
     let ping = base.join("v2/")?;
-    let mut registry = Registry::connect(base);
-    registry.credentials = Some(credentials);
-    let response = registry.request(Method::GET, &ping, None, Payload::Empty)?;
-    ensure!(
-        response.status().is_success(),
-        "registry login returned HTTP {}",
-        response.status()
-    );
-    registry_auth::set(
-        store,
-        origin,
-        registry.credentials.context("missing login credentials")?,
-    )?;
-    Ok(name)
+    let mut client = Registry::connect(base);
+    client.credentials = Some(credentials.clone());
+    let response = client.request(Method::GET, &ping, None, Payload::Empty)?;
+    if !response.status().is_success() {
+        return Err(LoginRefused {
+            status: response.status().as_u16(),
+            url: ping.to_string(),
+        }
+        .into());
+    }
+    Ok((origin, name))
 }
 
 pub fn logout(store: &Store, registry: &str) -> Result<String> {
@@ -656,9 +702,52 @@ pub fn logout(store: &Store, registry: &str) -> Result<String> {
 }
 
 pub fn push(store: &Store, options: Push) -> Result<(String, String)> {
-    let target = parse_tag(&options.image)?;
+    let pushed = push_image_with(
+        store,
+        &options.image,
+        options.insecure_registry,
+        None,
+        &mut |_| {},
+    )?;
+    Ok((pushed.name, pushed.digest))
+}
+
+/// Progress of a push, for callers that show it.
+pub enum PushEvent<'a> {
+    /// The image's layers, in order.
+    Layers(&'a [String]),
+    /// The registry already has this layer.
+    Exists(&'a str),
+    /// A layer is being uploaded: its size.
+    Uploading(&'a str, u64),
+    /// A layer finished uploading.
+    Pushed(&'a str),
+}
+
+/// What a push published.
+pub struct Pushed {
+    pub name: String,
+    pub digest: String,
+    /// The manifest's size in bytes.
+    pub size: u64,
+}
+
+/// Pushes a tagged local image. `credentials`, when given, replace saved
+/// logins (as a Docker client's own login does).
+pub fn push_image_with(
+    store: &Store,
+    image: &str,
+    insecure: bool,
+    credentials: Option<Credentials>,
+    progress: &mut dyn FnMut(PushEvent<'_>),
+) -> Result<Pushed> {
+    let target = parse_tag(image)?;
     let reference = Reference::parse(&target)?;
-    let mut registry = Registry::new(store, &reference, options.insecure_registry, "pull,push")?;
+    let mut registry = Registry::new(store, &reference, insecure, "pull,push")?;
+    if let Some(credentials) = credentials {
+        registry.credentials = Some(credentials);
+        registry.docker_lookup = None;
+    }
     let mut blobs = BTreeMap::new();
     let (manifest, id) = {
         let _lock = store.lock()?;
@@ -674,8 +763,37 @@ pub fn push(store: &Store, options: Push) -> Result<(String, String)> {
 
     // The open layer files keep the local image snapshot readable after releasing
     // the store lock, even if another process removes the tag during the push.
-    for (digest, blob) in blobs {
-        registry.upload(&digest, blob)?;
+    let parsed: serde_json::Value = serde_json::from_slice(&manifest)?;
+    let layers: Vec<String> = parsed["layers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|layer| layer["digest"].as_str().map(str::to_owned))
+        .collect();
+    progress(PushEvent::Layers(&layers));
+    let mut blobs = blobs;
+    // The config first, then the layers in order, as Docker reports them.
+    let rest: Vec<String> = blobs
+        .keys()
+        .filter(|digest| !layers.contains(digest))
+        .cloned()
+        .collect();
+    for digest in rest {
+        let blob = blobs.remove(&digest).context("missing blob")?;
+        registry.upload(&digest, blob, &mut |_| {})?;
+    }
+    for digest in &layers {
+        let Some(blob) = blobs.remove(digest) else {
+            continue;
+        };
+        let uploaded = registry.upload(digest, blob, &mut |size| {
+            progress(PushEvent::Uploading(digest, size))
+        })?;
+        progress(if uploaded {
+            PushEvent::Pushed(digest)
+        } else {
+            PushEvent::Exists(digest)
+        });
     }
     let digest = format!("sha256:{:x}", Sha256::digest(&manifest));
     let url = registry.url(&format!("manifests/{}", reference.selector))?;
@@ -692,7 +810,11 @@ pub fn push(store: &Store, options: Push) -> Result<(String, String)> {
     );
     verify_response_digest(&response, &digest)?;
     store.add_digest(&id, reference.repository_name(), &digest)?;
-    Ok((target, digest))
+    Ok(Pushed {
+        name: target,
+        digest,
+        size: manifest.len() as u64,
+    })
 }
 
 fn metadata(response: Response<Body>) -> Result<Vec<u8>> {

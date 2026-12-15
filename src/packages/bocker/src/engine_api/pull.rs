@@ -30,7 +30,7 @@ pub(super) fn route(
 
 /// Whether Docker treats a registry as insecure without configuration: one
 /// on a loopback address.
-fn loopback(registry: &str) -> bool {
+pub(super) fn loopback(registry: &str) -> bool {
     let host = match registry.strip_prefix('[') {
         Some(rest) => rest.split(']').next().unwrap_or(rest),
         None => registry.rsplit_once(':').map_or(registry, |(host, _)| host),
@@ -43,7 +43,7 @@ fn loopback(registry: &str) -> bool {
 
 /// The login a client sends in `X-Registry-Auth`: base64url JSON with a
 /// username and password. Identity tokens and empty logins give None.
-fn client_credentials(header: Option<&str>) -> Option<Credentials> {
+pub(super) fn client_credentials(header: Option<&str>) -> Option<Credentials> {
     let text = header?.trim();
     let engines = [
         base64::engine::general_purpose::URL_SAFE,
@@ -60,7 +60,7 @@ fn client_credentials(header: Option<&str>) -> Option<Credentials> {
 }
 
 /// Docker's short layer ID: the first 12 hex digits of the digest.
-fn short(digest: &str) -> String {
+pub(super) fn short(digest: &str) -> String {
     digest
         .trim_start_matches("sha256:")
         .chars()
@@ -73,7 +73,7 @@ fn megabytes(bytes: u64) -> String {
 }
 
 /// Docker's text progress bar, e.g. `[=====>    ]  1.2MB/2.4MB`.
-fn bar(current: u64, total: u64) -> String {
+pub(super) fn bar(current: u64, total: u64) -> String {
     const WIDTH: u64 = 50;
     let filled = (current.min(total) * WIDTH)
         .checked_div(total)
