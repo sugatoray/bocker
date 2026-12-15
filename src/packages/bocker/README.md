@@ -190,6 +190,8 @@ Pulls support public and private OCI and Docker V2 registries, Linux platform se
 
 The builder supports `FROM`, `ARG`, `RUN`, `COPY`, `ADD`, `WORKDIR`, `ENV`, `CMD`, `ENTRYPOINT`, `SHELL`, `USER`, `EXPOSE`, `VOLUME`, `HEALTHCHECK`, `STOPSIGNAL`, `LABEL`, and `ONBUILD`, with Docker's variable substitution (`$NAME`, `${NAME:-default}`, `${NAME:+value}`, `${NAME:?message}`, and `${NAME#pattern}`, `${NAME%pattern}`, `${NAME/pattern/text}` with their doubled forms). It supports named stages and `--target`, `COPY --from`, `COPY` and `ADD` with `--chown`, `--chmod` and `--link`, `RUN --mount` (`bind`, `cache`, `tmpfs`, `secret` and `ssh`; give secrets with `--secret id=ID,src=PATH` or `env=VAR`, and agents with `--ssh default`), `RUN --network`, `ADD` of local tar archives (unpacked) and URLs, `--build-arg`, `--label`, several `-t` (or none, for an untagged image), shell and JSON forms where applicable, and basic `.dockerignore` patterns. Bocker pulls missing base images. `RUN` uses the bundled OCI runtime. It defaults to an isolated network. Use `--network host` when a build step needs the host network.
 
+`RUN --mount=type=cache` keeps its caches under `BOCKER_HOME/build-cache` between builds. `bocker builder prune` removes the ones no build is using; add `-f` to skip the question and `--filter until=24h` or `--filter id=ID` to choose.
+
 ## Log in and push images
 
 ```sh

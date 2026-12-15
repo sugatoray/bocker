@@ -9,6 +9,8 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- `bocker builder prune` removes build caches that no build is using (`-a`, `-f`, `--filter until=` and `id=`). Through `bocker system service`, `docker system df` now shows the build cache and `docker system prune` clears it.
+
 - `bocker build` now covers the rest of the Dockerfile reference: `COPY` and `ADD` take `--chown`, `--chmod` and `--link` (owners and modes are kept in the built image), `ONBUILD` triggers run in images built from the image, `RUN --mount` gives a step bind, cache, tmpfs, secret and SSH mounts (with the new `--secret` and `--ssh` options) without any of it reaching the image, `RUN --network` picks a step's network, and the `${NAME#…}`, `${NAME%…}` and `${NAME/…}` substitution forms work. Builds sent through `bocker system service` get the same features, except secrets and SSH agents, which need BuildKit.
 
 - `bocker build` now handles more Dockerfiles: `ARG` with `--build-arg`, Docker's variable substitution (`$NAME`, `${NAME:-default}` and friends), `ADD` (local tar archives are unpacked, URLs downloaded), `--target` to stop at a stage, `--label`, and `-t` any number of times or not at all. `docker build` through the Engine API takes the same options and `-q`, and `docker push --all-tags` pushes every tag.
