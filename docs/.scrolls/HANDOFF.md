@@ -22,7 +22,7 @@ The user wants Bocker to work like Docker Desktop: one `npm install` on Linux, m
 - **Phase 3 (bridge), commit `001c1d4`.**
   - **Modules.** `src/bridge/` has `protocol.rs` (frames), `paths.rs` (`BOCKER_SHARES` rewriting through the clap definition), `client.rs` (`BOCKER_HOST`, raw terminal, a `sigwait` thread, the environment filter) and `agent.rs` (`bocker guest-agent --listen unix:PATH|vsock:PORT`, hidden `--exec`, pipes or a pty with `setsid` and `TIOCSCTTY`).
   - **Wiring.** `main()` checks `BOCKER_HOST` before clap parses anything.
-- **Engine API, slices E1 and E2.** The user asked for the Engine API server in the plan with Red/Green TDD, then for E2.
+- **Engine API, slices E1 to E3.** The user asked for the Engine API server in the plan with Red/Green TDD, then for E2, then E3.
   - **Plan.** `docs/design/engine-api.md` plans slices E1 to E6, and PLAN has the item.
   - **E1 (commit `7842131`).** `src/engine_api.rs` adds `bocker system service [-H unix:///PATH]`: tiny_http on a 0600 Unix socket, default `$XDG_RUNTIME_DIR/bocker/docker.sock`. It serves `/_ping`, `/version` and `/info`, reports API 1.47, accepts 1.24 and later, and returns Docker's error messages. `main.rs` gained `#![recursion_limit = "256"]` for the large `json!` in `info`.
   - **E2 (commit `76d1023`).** Read-only `GET /images/json`, `/images/{name}/json` and `/history`, `/containers/json` (`all` and filters), `/containers/{id}/json`, `/networks`, `/networks/{id}`, `/volumes`, `/volumes/{name}` and `/system/df`, with Docker's 404 messages and 400 `invalid filter '<key>'`.
@@ -34,7 +34,14 @@ The user wants Bocker to work like Docker Desktop: one `npm install` on Linux, m
     - container documents split `Config.Entrypoint` from `Config.Cmd` (from `entrypoint_override` or the image) and show `Config.ExposedPorts` (a new `exposed_ports` record field, with an image fallback for old records);
     - Docker's list filters, with container `name` as a regex (new `regex` dependency), image `until` (also in `bocker images`) and network `dangling`;
     - `pull` and `push` save `repository@sha256:...` in a new `digests` map in the store index, reported as `RepoDigests`.
-  - **Deviations.** DOCKER_DEVIATION has "Engine API server" (E1) and "Engine API objects", now only: no `bridge` network, `NetworkMode` default `none`, `ancestor` by layer extension, `RepoDigests` only for images pulled or pushed by this release, `isolation`/`is-task` matching everything. Call both out in the PR.
+  - **E3 (commit `d5cd0b6`).** `src/engine_api/write.rs` changes the store, calling the CLI's store code:
+    - containers: `POST /containers/create` (Docker's body → `bocker create` arguments, parsed by the CLI's clap `Create` through a `no_binary_name` wrapper), `start`, `stop`, `restart`, `kill`, `pause`, `unpause`, `wait` (`not-running` only), `rename`, `update` (resources and restart policy, also through clap), `DELETE` and `prune`;
+    - images: `POST /images/{name}/tag`, `DELETE /images/{name}` with Docker's in-use and multiple-repository checks, `prune` (with `dangling`);
+    - networks: `create`, `connect`, `disconnect`, `DELETE`, `prune`; volumes: `create`, `DELETE`, `prune` (anonymous only unless `all`).
+    - Statuses as Docker: 201, 204, 304 (start running, stop stopped), 403 (network removal and endpoint errors), 404, 409 (name conflicts, state conflicts, removing running containers or used images).
+    - Shared with the CLI: `prune_containers_matching`, `image_prune::prune_images`, `prune_networks`, `prune_volumes`, and `Index::remove_reference` (reports untagged tags and the deleted ID). Container documents gained `HostConfig` limits (`Memory`, CPU, `PidsLimit`, `ReadonlyRootfs`).
+    - `route` now reads the request body and handlers return a `Reply`.
+  - **Deviations.** DOCKER_DEVIATION has "Engine API server" (E1), "Engine API changes" (E3: create ignores fields without a Bocker flag, multi-word `Entrypoint` split, `default` network is `none`, `AutoRemove` 400 and `wait` conditions until E4, `update` limited to resources and restart policy) and "Engine API objects", now only: no `bridge` network, `NetworkMode` default `none`, `ancestor` by layer extension, `RepoDigests` only for images pulled or pushed by this release, `isolation`/`is-task` matching everything. Call all three out in the PR.
 - **Docs.** The design note has phase 2 and phase 3 sections. These are updated too:
   - MAINTAINERS (layout, tests, release step 7);
   - FEATURES;
@@ -47,7 +54,7 @@ The user wants Bocker to work like Docker Desktop: one `npm install` on Linux, m
 
 ## Verification
 
-- **Engine API.** `engine_api.rs`: 16 tests. The 5 new ones (SizeRw, Entrypoint/Cmd split, container filters, image and network filters, registry digests) all failed first and pass now. The test service now has a stand-in runtime and a registry helper. The real `docker` CLI round trips still pass, including `docker images --digests`. The binary has 49 unit tests. After the last change every Rust suite below was rerun and passes, and the minimum-Rust-version test passes as root with `regex` added.
+- **Engine API.** `engine_api.rs`: 24 tests. The 8 new E3 tests (create and control containers, wait and prune filters, the `docker` CLI on containers, image tag/remove/prune, the `docker` CLI on images, networks, volumes, the `docker` CLI on networks and volumes) all failed first with 404 "page not found" and pass now, three runs in a row. The real `docker` CLI 29.9.3 runs `run -d`, `create`, `pause`, `stop`, `start`, `restart`, `kill`, `update`, `rename`, `rm -f`, `container prune`, `wait`, `tag`, `rmi`, `image prune -af`, `network create/connect/disconnect/rm/prune` and `volume create/rm/prune -af` against the service. The fake runtime gained `pause`, `resume` and `update`. After E3 every Rust suite below was rerun and passes; the binary's 49 unit tests pass; clippy adds nothing new.
 
 - **Guest image.** `BOCKER_GUEST_BUILD="x64 arm64" python3 tests/packages/bocker/guest_image.py`: 14 pass. The fast tests failed first.
   - Both architectures boot twice under QEMU without KVM, in about 10 s on x64 and 40 s on arm64.
@@ -78,9 +85,9 @@ The user wants Bocker to work like Docker Desktop: one `npm install` on Linux, m
 
 ## Open work
 
-- **CLI catch-up (new, not started).** The CLI lags the API: `bocker ps` has no `--filter` (the matching in `src/containers/engine.rs` could serve it), and `bocker images --digests` and `bocker image inspect` don't show the registry digests now kept in the store index. PLAN has the ticket.
+- **CLI catch-up (not started).** The CLI lags the API: `bocker ps` has no `--filter` (the matching in `src/containers/engine.rs` could serve it), `bocker images --digests` and `bocker image inspect` don't show the registry digests now kept in the store index, and `bocker rmi` lacks the in-use check that `DELETE /images` has. PLAN has the ticket.
 
-- **Engine API E3 (next when asked).** Changes without streams: container create, start, stop, restart, kill, pause, unpause, wait, rename, update and delete, prunes, image tag and delete, network and volume create, delete, connect and disconnect, starting with failing tests that run `docker run -d`, `stop`, `rm` and friends against the disposable runtime fixture from `lifecycle.rs`. Then E4 to E6 (`docs/design/engine-api.md`).
+- **Engine API E4 (next when asked).** Streams: `images/create` pull progress as JSON lines, `containers/{id}/logs` with Docker's multiplexed frames and `follow`, `attach` and `exec` with connection hijacking (tiny_http `Request::upgrade`), `exec/{id}/start`, `resize`, `/events`; then `AutoRemove` and the `next-exit` and `removed` wait conditions, so `docker run --rm` and `docker run` without `-d` work. Then E5 and E6 (`docs/design/engine-api.md`).
 
 - **Next: phase 4, macOS.**
   - `bocker machine` (start, stop, status, rm, resources);

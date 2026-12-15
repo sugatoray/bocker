@@ -2,8 +2,8 @@
 
 Concrete list of what is NOT implemented yet, or is a known partial/simplified implementation. One line per gap, terse. Remove a line the moment it's closed — don't mark it done, delete it; `GAP_CONTEXT.md` keeps the historical reasoning if that's ever needed.
 
-- The Engine API is read-only: Docker clients can list and inspect images, containers, networks and volumes, but can't create, run, pull or build through it yet (slices E3 to E6).
-- `bocker ps` has no `--filter`, and `bocker images --digests` and `bocker image inspect` don't show registry digests, although the Engine API offers both.
+- The Engine API has no streams or builds: Docker clients can list, inspect, create, start, stop and remove containers, images, networks and volumes, but can't pull with progress, read logs, attach, exec, watch events, build, load, save or push through it yet (slices E4 to E6). Create ignores settings with no Bocker flag, and `AutoRemove` and wait conditions other than `not-running` wait for E4.
+- `bocker ps` has no `--filter`, `bocker images --digests` and `bocker image inspect` don't show registry digests, and `bocker rmi` removes images that containers use without asking for `--force`, although the Engine API does all three as Docker does.
 - Native binaries exist for Linux x86-64 and arm64 only. The guest image and the command bridge are built, but nothing starts the VM on macOS or Windows yet, so `bocker` there only explains the plan. arm64 containers have run only in the emulated arm64 guest under QEMU, not on arm64 hardware. Guest images aren't published.
 - Non-root container users rely on subordinate ID ranges, `newuidmap` and `newgidmap`, which were not verified with the bundled runtime. Root filesystem files stay owned by the invoking user, so other container users see them as root-owned.
 - Bocker reads Docker credential helpers and plaintext config entries, but `login` and `logout` change only its own store. Docker identity tokens are unsupported.

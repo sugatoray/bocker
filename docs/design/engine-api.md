@@ -1,6 +1,6 @@
 # Docker Engine API server
 
-Status: accepted. Slices E1 and E2 are done; E3 is next.
+Status: accepted. Slices E1 to E3 are done; E4 is next.
 
 ## Goal
 
@@ -49,6 +49,12 @@ Contexts, plugins and Swarm endpoints stay outside these slices. Plugins and Swa
   - The `ancestor` filter counts an image as built on another when its layers extend the other's, because the store keeps no parent chain.
   - `RepoDigests` lists what registries gave at `pull` and `push`; images pulled by earlier releases have none until pulled again.
   - Filters are Docker's: images `dangling`, `label`, `reference`, `before`, `since`, `until`; containers `id`, `name` (a regular expression), `label`, `status`, `ancestor`, `before`, `since`, `exited`, `health`, `network`, `volume`, `publish`, `expose`, `is-task`, `isolation`; networks `name`, `id`, `driver`, `label`, `type`, `scope`, `dangling`; volumes `name`, `driver`, `label`, `dangling`. Other keys get 400 `invalid filter '<key>'`.
+- **Changes (E3).** The handlers in `src/engine_api/write.rs` call the store code of the matching `bocker` command, and container, image, network and volume prune share one function with the CLI.
+  - `POST /containers/create` turns Docker's body into `bocker create` arguments and parses them with the CLI's clap definition, so validation and errors match the CLI. Fields with no Bocker flag are ignored. An `Entrypoint` of several words keeps the first as `--entrypoint` and puts the others before `Cmd`. `NetworkMode` `default` means `none`. `AutoRemove` gets 400 until E4. Create doesn't pull: a missing image gets 404 `No such image: X:latest`, and the Docker CLI pulls, as with `dockerd`.
+  - Docker's statuses: 304 for starting a running container or stopping a stopped one; 409 for name conflicts, killing or pausing a stopped container, unpausing one that isn't paused, removing a running container without `force`, and removing an image a container uses without `force` (or ever, while it runs); 403 for removing a predefined network or one with members, and for connecting twice or disconnecting a container that isn't connected.
+  - `wait` takes only the `not-running` condition until E4. `update` takes memory, CPU and PIDs limits and the restart policy, and container documents now show the limits in `HostConfig`.
+  - Prune filters are Docker's: containers and networks `until`, `label`, `label!`; images also `dangling`; volumes `label`, `label!` and `all` (without `all`, only anonymous volumes, which only containers make).
+  - `DELETE /images` checks containers as Docker does, but `bocker rmi` doesn't yet (a CLI gap).
 
 ## Removing the E2 deviations
 
