@@ -1,0 +1,6 @@
+#!/bin/sh
+# Serve Bocker commands from the host over vsock port 1024. busybox init
+# restarts this when it exits. The self-test boot doesn't start it.
+[ -e /run/bocker-guest/selftest ] && exec sleep 2147483647
+echo $$ > /sys/fs/cgroup/bocker/agent/cgroup.procs
+exec su -s /bin/sh bocker -c 'PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin; export PATH; cd; exec bocker guest-agent --listen vsock:1024'

@@ -1,0 +1,39 @@
+#!/bin/sh
+# Run with bocker.selftest=1 on the kernel command line. Checks that the guest
+# can run rootless containers, prints one line per check to the console and
+# powers off. The QEMU boot test reads these lines.
+[ -e /run/bocker-guest/selftest ] || exit 0
+exec > /dev/console 2>&1
+say() { echo "bocker-selftest: $*"; }
+status=ok
+fail() { say "FAILED: $*"; status=failed; }
+
+echo $$ > /sys/fs/cgroup/bocker/selftest/cgroup.procs
+say "data disk $(cat /run/bocker-guest/data)"
+as_bocker() { su -s /bin/sh bocker -c "PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin; export PATH; cd; $1"; }
+
+version=$(as_bocker 'bocker --version') || fail "bocker --version"
+say "${version}"
+nft list ruleset >/dev/null || fail "nft"
+[ -u /usr/bin/newuidmap ] || fail "newuidmap is not setuid"
+grep -q nsdelegate /proc/mounts || fail "cgroup2 is not mounted"
+
+if as_bocker 'bocker images --quiet selftest:local' | grep -q .; then
+    say "image reused"
+else
+    tar -C / -cf /tmp/selftest.tar bin/busybox bin/sh lib/ld-musl-*.so.1 || fail "selftest archive"
+    chmod 644 /tmp/selftest.tar
+    as_bocker 'bocker import /tmp/selftest.tar selftest:local >/dev/null' && say "image imported" || fail "import"
+fi
+said=$(as_bocker 'bocker run --rm selftest:local /bin/busybox echo hello-from-the-guest') || fail "run"
+say "container says ${said}"
+# Read the limit from outside: Bocker's container cgroups sit beside its own.
+as_bocker 'bocker run -d --name limited -m 64m selftest:local /bin/busybox sleep 600 >/dev/null' || fail "run -d"
+limit=$(cat /sys/fs/cgroup/bocker/*/memory.max 2>/dev/null | grep -v max | head -n 1)
+[ -n "$limit" ] || fail "memory limit"
+say "memory limit ${limit}"
+as_bocker 'bocker rm -f limited >/dev/null' || fail "rm -f"
+
+say "$status"
+sync
+poweroff -f

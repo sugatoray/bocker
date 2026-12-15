@@ -1,0 +1,8 @@
+# busybox init for the Bocker guest. /init mounts and configures the system
+# before it hands over to /sbin/init.
+::sysinit:/bin/true
+::once:/usr/local/lib/bocker-guest/selftest
+::respawn:/usr/local/lib/bocker-guest/agent
+::ctrlaltdel:/sbin/poweroff
+::shutdown:/bin/sync
+::shutdown:/bin/umount -a -r

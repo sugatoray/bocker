@@ -1,0 +1,9 @@
+alpine-baselayout
+busybox
+busybox-binsh
+musl
+ca-certificates-bundle
+e2fsprogs
+nftables
+shadow-subids
+linux-virt
