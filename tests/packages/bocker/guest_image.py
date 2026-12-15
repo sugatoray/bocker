@@ -95,16 +95,16 @@ class GuestFilesTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, f'{name}: {result.stderr}')
             self.assertTrue(os.access(GUEST / name, os.X_OK), f'{name} is not executable')
 
-    def test_build_pins_buildkit_for_both_architectures(self):
+    def test_build_takes_buildkit_from_the_fetched_binaries(self):
         script = BUILD.read_text()
-        self.assertRegex(script, r'buildkit_version=v0\.\d+\.\d+')
-        for arch in ['amd64', 'arm64']:
-            self.assertRegex(script, rf'buildkit_{arch}=[0-9a-f]{{64}}')
-        for needed in ['buildkitd', 'buildctl', 'sha256sum -c', 'usr/share/licenses/buildkit']:
+        self.assertIn('native/buildkit-linux-$arch', script)
+        for needed in ['buildkitd', 'buildctl', 'rootlesskit', 'usr/share/licenses/buildkit',
+                       'usr/share/licenses/rootlesskit', 'fetch-buildkit.sh']:
             self.assertIn(needed, script)
-        self.assertRegex(script, r'buildkit_license=[0-9a-f]{64}')
+        self.assertNotIn('github.com/moby/buildkit', script, 'the pins and downloads live in fetch-buildkit.sh')
         selftest = (GUEST / 'selftest').read_text()
-        for needed in ['rootlesskit', 'buildkitd', '--oci-worker-binary=/usr/local/bin/youki', 'buildctl']:
+        for needed in ['rootlesskit', 'buildkitd', '--oci-worker=true', '--oci-worker-binary=/usr/local/bin/youki',
+                       'buildctl']:
             self.assertIn(needed, selftest)
 
     def test_init_sets_up_what_rootless_containers_need(self):
@@ -118,9 +118,9 @@ class GuestFilesTest(unittest.TestCase):
 
     def test_locks_pin_every_package_for_both_architectures(self):
         wanted = (GUEST / 'packages').read_text().split()
-        for needed in ['busybox', 'nftables', 'shadow-subids', 'e2fsprogs', 'linux-virt', 'ca-certificates-bundle',
-                       'rootlesskit']:
+        for needed in ['busybox', 'nftables', 'shadow-subids', 'e2fsprogs', 'linux-virt', 'ca-certificates-bundle']:
             self.assertIn(needed, wanted)
+        self.assertNotIn('rootlesskit', wanted, "RootlessKit comes from BuildKit's npm package, as on hosts")
         for arch in ['x86_64', 'aarch64']:
             pins = (GUEST / f'alpine-{arch}.lock').read_text().split()
             names = {pin.split('=')[0] for pin in pins}
@@ -256,8 +256,8 @@ class BuiltImageTest(unittest.TestCase):
                      'usr/sbin/nft', 'usr/bin/newuidmap', 'sbin/mkfs.ext4', 'etc/subuid', 'etc/subgid',
                      'etc/inittab', 'etc/ssl/certs/ca-certificates.crt', 'usr/local/lib/bocker-guest/selftest',
                      'usr/local/lib/bocker-guest/agent', 'home/bocker', 'usr/local/bin/buildkitd',
-                     'usr/local/bin/buildctl', 'usr/bin/rootlesskit', 'usr/share/licenses/youki/LICENSE',
-                     'usr/share/licenses/buildkit/LICENSE']:
+                     'usr/local/bin/buildctl', 'usr/local/bin/rootlesskit', 'usr/share/licenses/youki/LICENSE',
+                     'usr/share/licenses/buildkit/LICENSE', 'usr/share/licenses/rootlesskit/LICENSE']:
             self.assertIn(path, names)
         self.assertTrue(any(n.endswith('/virtio_net.ko.gz') for n in names))
         if arch == 'arm64':

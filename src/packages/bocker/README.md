@@ -390,8 +390,11 @@ Run these commands from `src/packages/bocker/` inside `expt_create_bocker`.
 ```sh
 cargo test --locked
 node --test ../../../tests/packages/bocker/platform_packages.cjs
+node --test ../../../tests/packages/bocker/buildkit_packages.cjs
 scripts/build-linux.sh x64
 scripts/build-linux.sh arm64
+scripts/fetch-buildkit.sh x64
+scripts/fetch-buildkit.sh arm64
 scripts/build-guest.sh x64
 scripts/build-guest.sh arm64
 BOCKER_GUEST_BUILD="x64 arm64" python3 ../../../tests/packages/bocker/guest_image.py
@@ -402,11 +405,19 @@ node scripts/stage-platform-package.cjs linux-arm64
 (cd npm/linux-x64 && npm pack)
 (cd npm/linux-arm64 && npm pack)
 npm pack
+node scripts/stage-buildkit-package.cjs main
+node scripts/stage-buildkit-package.cjs linux-x64
+node scripts/stage-buildkit-package.cjs linux-arm64
+(cd npm/buildkit && npm pack)
+(cd npm/buildkit-linux-x64 && npm pack)
+(cd npm/buildkit-linux-arm64 && npm pack)
 ```
 
 `stage-platform-package.cjs` writes `npm/<platform>/` from `native/<platform>/`, with the binaries and their licence notices. It checks the binary's version when the platform matches the host. Run the runtime and workflow tests with the arm64 binaries on an arm64 host.
 
-`build-guest.sh` writes the guest image for macOS and Windows VMs to `dist/guest/linux-<arch>/` from Alpine packages pinned in `guest/alpine-<arch>.lock` and the pinned BuildKit release, and needs `dl-cdn.alpinelinux.org`, `github.com` and `raw.githubusercontent.com`. `scripts/boot-guest-qemu.sh x64 dist/guest/linux-x64 data.img bocker.selftest=1` boots it under QEMU with an empty raw disk file and runs its self-test.
+`fetch-buildkit.sh` downloads the BuildKit and RootlessKit releases pinned in `scripts/buildkit.pins`, checks their digests, and writes `native/buildkit-linux-<arch>/`. `stage-buildkit-package.cjs` packs `buildkitd` and `rootlesskit` from there into `@sugatoray-ai/bocker-buildkit-linux-<arch>`, and writes `@sugatoray-ai/bocker-buildkit`, which pins both. Bocker doesn't use these packages yet; starting `buildkitd` and registering it as Docker's builder come next.
+
+`build-guest.sh` writes the guest image for macOS and Windows VMs to `dist/guest/linux-<arch>/` from Alpine packages pinned in `guest/alpine-<arch>.lock`, `native/linux-<arch>/` and `native/buildkit-linux-<arch>/`, and needs `dl-cdn.alpinelinux.org`. `scripts/boot-guest-qemu.sh x64 dist/guest/linux-x64 data.img bocker.selftest=1` boots it under QEMU with an empty raw disk file and runs its self-test.
 
 Export an `alpine:3.22` image with `docker save` to create the runtime test fixture. The runtime test prepares a root filesystem tar from the fixture, imports it, and runs a command from the imported image. Bocker's PATH excludes Docker, Podman, and other external tools throughout the acceptance workflow.
 

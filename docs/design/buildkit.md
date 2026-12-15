@@ -22,7 +22,7 @@ To see what the docker driver needs beyond `/grpc`, a second proxy answered `/gr
 
 ## youki as the worker on cgroup v2 (the guest image)
 
-Bocker's guest image (Alpine 3.22, Linux 6.12, cgroup v2 with a delegated cgroup) now carries `buildkitd` and `buildctl` from the pinned v0.35.2 release and Alpine's `rootlesskit` package. Its self-test, on x86-64 and arm64 under QEMU, runs as the unprivileged `bocker` user:
+Bocker's guest image (Alpine 3.22, Linux 6.12, cgroup v2 with a delegated cgroup) now carries `buildkitd` and `buildctl` from the pinned v0.35.2 release and RootlessKit (first Alpine's package, now the upstream v2.3.6 release, as in the npm packages). Its self-test, on x86-64 and arm64 under QEMU, runs as the unprivileged `bocker` user:
 
 ```sh
 rootlesskit --net=host --copy-up=/etc --disable-host-loopback \
@@ -35,6 +35,15 @@ It builds a Dockerfile with a `RUN` step twice: once exported as a Docker archiv
 
 - `--oci-worker=true` is required. With the default `auto`, `buildkitd` looks only for `runc` or `buildkit-runc` on `PATH`, logs `skipping oci worker, as runc does not exist` and exits with `no worker found`, whatever `--oci-worker-binary` says.
 - BuildKit's release archive has no licence file, so the build script fetches `LICENSE` at the same tag, checks its pinned digest and installs it in `/usr/share/licenses/buildkit/`, next to youki's.
+
+## Packaging: optional npm packages
+
+BuildKit reaches Linux hosts through npm, not downloads from GitHub, so it installs wherever npm does, including networks that block `github.com` but mirror npm (Artifactory, Nexus, Verdaccio), and lockfiles record its integrity.
+
+- `@sugatoray-ai/bocker-buildkit` is installed on request (`npm install --global @sugatoray-ai/bocker-buildkit`). It has `os: ["linux"]` and pins `@sugatoray-ai/bocker-buildkit-linux-x64` and `-linux-arm64` as exact-version optional dependencies, as the main package does for Bocker's binaries. The main package doesn't depend on it, so ordinary installs don't download about 45 MB they may never use.
+- Each platform package carries the unmodified upstream `buildkitd` and `rootlesskit`, their `LICENSE` files and a `THIRD_PARTY.md`; `package.json` records the versions in a `bocker` field. Packed sizes: 46 MB (x64) and 43 MB (arm64). `buildctl` stays out, because buildx talks to `buildkitd` itself.
+- `scripts/buildkit.pins` holds the versions and SHA-256 digests for both architectures and both licences. `scripts/fetch-buildkit.sh x64|arm64` checks every download against them and writes `native/buildkit-linux-<arch>/`; `scripts/stage-buildkit-package.cjs main|linux-x64|linux-arm64` packs from there. The guest image takes the same files (plus `buildctl` for its self-test), so it now uses upstream RootlessKit v2.3.6 instead of Alpine's package, and its build no longer reaches GitHub.
+- **No runc.** On cgroup v1 hosts youki can't be BuildKit's worker, but Bocker's own containers don't run there either, and cgroup v1 is being retired. If it matters later, the fix is in Bocker's youki patch (skip cgroups rootless youki can't create, as runc does), which would serve `bocker run` and BuildKit alike.
 
 ## What works today: a buildx remote builder
 

@@ -2,7 +2,8 @@
 # Build the Bocker guest image for one architecture: the small Linux system
 # that Bocker runs in a VM on macOS and Windows. It holds Alpine's kernel and
 # packages, pinned in guest/alpine-<arch>.lock, plus native/linux-<arch>/
-# from scripts/build-linux.sh. Writes dist/guest/linux-<arch>/ (or
+# from scripts/build-linux.sh and native/buildkit-linux-<arch>/ (rootless
+# BuildKit, with youki as its worker) from scripts/fetch-buildkit.sh. Writes dist/guest/linux-<arch>/ (or
 # $BOCKER_GUEST_OUT/linux-<arch>/): the kernel, initramfs.gz, rootfs.tar.gz,
 # manifest.json and SHA256SUMS. --update-lock resolves guest/packages afresh
 # and rewrites the lock file instead of installing the pinned versions.
@@ -19,21 +20,13 @@ if [ "${1:-}" = --update-lock ]; then
     shift
 fi
 case "${1:-}" in
-x64) alpine_arch=x86_64 kernel_name=vmlinuz buildkit_arch=amd64 ;;
-arm64) alpine_arch=aarch64 kernel_name=Image buildkit_arch=arm64 ;;
+x64) alpine_arch=x86_64 kernel_name=vmlinuz ;;
+arm64) alpine_arch=aarch64 kernel_name=Image ;;
 *) usage ;;
 esac
 arch=$1
 alpine=3.22
 mirror=https://dl-cdn.alpinelinux.org/alpine/v$alpine
-# BuildKit's release, for docker build in the guest: buildkitd runs rootless
-# with Bocker's youki as its OCI runtime. BOCKER_BUILDKIT_ARCHIVE may name a
-# local copy of the archive, and BOCKER_BUILDKIT_LICENSE of its LICENSE file,
-# which the release archive doesn't include.
-buildkit_version=v0.35.2
-buildkit_license=c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4
-buildkit_amd64=4c4f173e211d644cc02b04f6af5701d570888edcc28509e2b2835fa1cff49b67
-buildkit_arm64=57def7822b3159b49843bcce41adde80f5622d0f28352acd5779a082b6ab9eb1
 
 cd "$(dirname "$0")/.."
 scripts=$PWD/scripts
@@ -43,6 +36,13 @@ native=$project/native/linux-$arch
 for file in bocker youki; do
     if [ ! -x "$native/$file" ]; then
         echo "native/linux-$arch/$file is missing. Run scripts/build-linux.sh $arch first." >&2
+        exit 1
+    fi
+done
+buildkit=$project/native/buildkit-linux-$arch
+for file in buildkitd buildctl rootlesskit buildkit-LICENSE rootlesskit-LICENSE; do
+    if [ ! -f "$buildkit/$file" ]; then
+        echo "native/buildkit-linux-$arch/$file is missing. Run scripts/fetch-buildkit.sh $arch first." >&2
         exit 1
     fi
 done
@@ -111,29 +111,11 @@ install -d "$root/etc/bocker-guest" "$root/usr/local/lib/bocker-guest" "$root/ho
 install -m 644 "$guest/modules" "$root/etc/bocker-guest/modules"
 install -m 755 "$guest/selftest" "$guest/agent" "$root/usr/local/lib/bocker-guest/"
 install -m 755 "$native/bocker" "$native/youki" "$root/usr/local/bin/"
-buildkit_archive=$cache/buildkit-$buildkit_version.linux-$buildkit_arch.tar.gz
-if [ -n "${BOCKER_BUILDKIT_ARCHIVE:-}" ]; then
-    cp "$BOCKER_BUILDKIT_ARCHIVE" "$buildkit_archive"
-elif [ ! -f "$buildkit_archive" ]; then
-    curl -fsSL "https://github.com/moby/buildkit/releases/download/$buildkit_version/buildkit-$buildkit_version.linux-$buildkit_arch.tar.gz" -o "$buildkit_archive.part"
-    mv "$buildkit_archive.part" "$buildkit_archive"
-fi
-eval "buildkit_sum=\$buildkit_$buildkit_arch"
-printf '%s  %s\n' "$buildkit_sum" "$buildkit_archive" | sha256sum -c --quiet
-mkdir -p "$work/buildkit"
-tar -xzf "$buildkit_archive" -C "$work/buildkit" bin/buildkitd bin/buildctl
-install -m 755 "$work/buildkit/bin/buildkitd" "$work/buildkit/bin/buildctl" "$root/usr/local/bin/"
-buildkit_license_file=$cache/buildkit-$buildkit_version.LICENSE
-if [ -n "${BOCKER_BUILDKIT_LICENSE:-}" ]; then
-    cp "$BOCKER_BUILDKIT_LICENSE" "$buildkit_license_file"
-elif [ ! -f "$buildkit_license_file" ]; then
-    curl -fsSL "https://raw.githubusercontent.com/moby/buildkit/$buildkit_version/LICENSE" -o "$buildkit_license_file.part"
-    mv "$buildkit_license_file.part" "$buildkit_license_file"
-fi
-printf '%s  %s\n' "$buildkit_license" "$buildkit_license_file" | sha256sum -c --quiet
-install -d "$root/usr/share/licenses/youki" "$root/usr/share/licenses/buildkit"
+install -m 755 "$buildkit/buildkitd" "$buildkit/buildctl" "$buildkit/rootlesskit" "$root/usr/local/bin/"
+install -d "$root/usr/share/licenses/youki" "$root/usr/share/licenses/buildkit" "$root/usr/share/licenses/rootlesskit"
 install -m 644 "$native/youki-LICENSE" "$root/usr/share/licenses/youki/LICENSE"
-install -m 644 "$buildkit_license_file" "$root/usr/share/licenses/buildkit/LICENSE"
+install -m 644 "$buildkit/buildkit-LICENSE" "$root/usr/share/licenses/buildkit/LICENSE"
+install -m 644 "$buildkit/rootlesskit-LICENSE" "$root/usr/share/licenses/rootlesskit/LICENSE"
 echo "$version" > "$root/etc/bocker-guest/version"
 echo bocker > "$root/etc/hostname"
 echo 'bocker:x:1000:1000:Bocker:/home/bocker:/bin/sh' >> "$root/etc/passwd"

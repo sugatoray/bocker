@@ -9,7 +9,9 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
-- The guest image now carries rootless BuildKit: `buildkitd` and `buildctl` from the pinned v0.35.2 release (checked against pinned digests) and Alpine's `rootlesskit`. Its self-test builds a Dockerfile with a `RUN` step using Bocker's youki as BuildKit's worker on cgroup v2, then loads and runs the result with Bocker, on x86-64 and arm64. The image also carries the youki and BuildKit licences in `/usr/share/licenses/`.
+- Optional BuildKit npm packages: `@sugatoray-ai/bocker-buildkit` and its `-linux-x64` and `-linux-arm64` packages carry the unmodified `buildkitd` and `rootlesskit` releases pinned in `scripts/buildkit.pins`, with their licences, so BuildKit installs from npm where `github.com` is blocked. `scripts/fetch-buildkit.sh` checks every download against its pinned digest, and `scripts/stage-buildkit-package.cjs` writes the packages. The main package doesn't depend on them, and Bocker doesn't start BuildKit yet. The guest image now takes the same binaries, so it uses upstream RootlessKit instead of Alpine's package and its build no longer downloads from GitHub.
+
+- The guest image now carries rootless BuildKit: `buildkitd`, `buildctl` and `rootlesskit` from the pinned upstream releases (checked against pinned digests). Its self-test builds a Dockerfile with a `RUN` step using Bocker's youki as BuildKit's worker on cgroup v2, then loads and runs the result with Bocker, on x86-64 and arm64. The image also carries the youki and BuildKit licences in `/usr/share/licenses/`.
 
 - `bocker builder prune` removes build caches that no build is using (`-a`, `-f`, `--filter until=` and `id=`). Through `bocker system service`, `docker system df` now shows the build cache and `docker system prune` clears it.
 
