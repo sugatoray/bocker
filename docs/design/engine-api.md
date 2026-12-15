@@ -72,7 +72,8 @@ Contexts, plugins and Swarm endpoints stay outside these slices. Plugins and Swa
   - `POST /build` is Docker's classic builder endpoint. Bocker's builder runs the context's Dockerfile (or `dockerfile`, a path inside the context) and streams `Step N/M : ...` lines, then `Successfully built` and `Successfully tagged` for each `t`, with the image ID in an `aux` record. An error becomes an `errorDetail` line, as in Docker. The Docker CLI uses BuildKit through the buildx plugin by default, which Bocker doesn't serve: set `DOCKER_BUILDKIT=0` for `docker build`.
   - `POST /commit` turns Docker's query (`container`, `repo`, `tag`, `author`, `comment`, `changes`, `pause`) into `bocker commit` arguments and answers 201 with the new image ID.
   - Docker Compose v2 runs a project through the API: `up -d` with `depends_on`, `ps`, `logs` and `down`, with or without the project's default network.
-  - Docker differences: `build` needs a tag (`-t`), and refuses `buildargs`, `labels` and `target` with 400 because Bocker's builder doesn't take them yet; there is no BuildKit (`/session`, `/grpc`) and no build cache API. `push` without a tag pushes `latest` only, where Docker pushes every tag of the repository.
+  - After E5, `/build` gained what `bocker build` gained: `buildargs` (declared arguments, and the predefined proxy ones, reach `RUN`), `labels`, `target`, any number of `t` (none stores the image untagged, as Docker does), and `q` (only the image ID, for `docker build -q`). `push` without a tag (`docker push --all-tags`) pushes every local tag of the repository, each with its digest line and `aux` record; plain `docker push NAME` sends `latest`, as with `dockerd`.
+  - Docker differences: there is no BuildKit (`/session`, `/grpc`) and no build cache API, so the Docker CLI needs `DOCKER_BUILDKIT=0`.
 
 ## Removing the E2 deviations
 

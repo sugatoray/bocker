@@ -2,7 +2,7 @@
 
 Concrete list of what is NOT implemented yet, or is a known partial/simplified implementation. One line per gap, terse. Remove a line the moment it's closed — don't mark it done, delete it; `GAP_CONTEXT.md` keeps the historical reasoning if that's ever needed.
 
-- The Engine API doesn't reach the macOS and Windows VM (slice E6). Builds are classic only (no BuildKit; `DOCKER_BUILDKIT=0`), need a tag and take no build arguments, labels or target; push without a tag pushes only `latest`. Create ignores settings with no Bocker flag. Events cover only containers and images (no network, volume, exec, `commit` or `health_status` events); exec instances are lost when the service stops; identity tokens in `X-Registry-Auth` are ignored.
+- The Engine API doesn't reach the macOS and Windows VM (slice E6). Builds are classic only (no BuildKit; `DOCKER_BUILDKIT=0`). Create ignores settings with no Bocker flag. Events cover only containers and images (no network, volume, exec, `commit` or `health_status` events); exec instances are lost when the service stops; identity tokens in `X-Registry-Auth` are ignored.
 - The lifecycle tests leave `bocker internal-monitor attached` processes running after their temporary stores are removed.
 - `bocker ps` has no `--filter`, `bocker images --digests` and `bocker image inspect` don't show registry digests, and `bocker rmi` removes images that containers use without asking for `--force`, although the Engine API does all three as Docker does.
 - Native binaries exist for Linux x86-64 and arm64 only. The guest image and the command bridge are built, but nothing starts the VM on macOS or Windows yet, so `bocker` there only explains the plan. arm64 containers have run only in the emulated arm64 guest under QEMU, not on arm64 hardware. Guest images aren't published.
@@ -17,7 +17,7 @@ Concrete list of what is NOT implemented yet, or is a known partial/simplified i
 - Cgroup limits need delegated cgroup v2 controllers and were not verified with the bundled runtime. `--security-opt` accepts only `no-new-privileges` and `seccomp=unconfined`; seccomp profile files, AppArmor and SELinux labels, `--device`, `--sysctl`, `--oom-kill-disable`, block I/O weights and `--init` are unsupported. Containers start without Docker's default capabilities.
 - Stats estimates usage without a dedicated cgroup and reports zero for shared or unreadable network namespaces.
 - Container copy uses the stored root filesystem. Live mounts and extended archive metadata need additional support.
-- Dockerfile builds support a subset of instructions. BuildKit caching is unavailable.
+- Dockerfile builds lack `ONBUILD`, `--chown`/`--chmod`/`--link` on `COPY` and `ADD`, `RUN --mount`, and the `#`, `%` and `/` substitution forms. BuildKit and its cache are unavailable.
 - Compose supports a subset of service configuration.
 - Outbound access from user-defined networks covers TCP and UDP and needs `nft` with `tproxy` on the host; no ICMP (`ping`), and no UDP broadcast or multicast. Only the `bridge` driver exists, without `-o` options or IPv6. The embedded resolver ignores IPv6 `--dns` servers.
 - Shared networking has not run on the bundled youki; it rests on youki joining namespaces by path (user to-do in PLAN.md).

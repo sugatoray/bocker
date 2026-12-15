@@ -62,6 +62,11 @@ Specific bugs that have bitten this project before — avoid repeating them.
 - A server that answers before reading the whole request body, then closes, makes the kernel reset the connection, and the client sees a broken pipe or a reset instead of the answer. Drain the rest of the body before closing, within its framing (`Content-Length` or chunks), never "to end of file": the client keeps its side open for the answer, so reading to EOF hangs. Bocker's `http::Body` drains itself on drop.
 - The Docker CLI builds through the buildx plugin (BuildKit) whenever buildx is installed. To reach the classic `POST /build`, set `DOCKER_BUILDKIT=0`.
 - The Engine API tests' stand-in runtime must join the network holder's user and network namespaces itself when the spec names them, or the holder refuses the container ("not in the network namespace"); a shell can't call `setns`, so it re-runs itself under Python's `os.setns`.
+- The Docker CLI decides on BuildKit by itself: only `DOCKER_BUILDKIT` or a `builder` alias in its config changes it, and otherwise it is on for every Linux daemon. Nothing a server reports in `/_ping` or `/version` turns it off.
+- `docker push NAME` adds `:latest` in the CLI; only `docker push --all-tags` sends the API push without a tag, which means "every local tag of the repository".
+- Substituting Dockerfile variables before the instruction's own parser runs means escaping each value for that parser: one shell word (backslashes), a JSON string, or nothing. Otherwise a value with a space splits an `ENV` or `LABEL` in two.
+- `docker build -q` sends `q=1` and prints whatever stream text comes back; the daemon must send only the image ID then.
+- `bocker image inspect` prints the store record, so an image's settings are under `config.config`, not Docker's `Config`.
 
 ## Ditches — bad patterns or decisions to avoid
 Bad patterns or decisions to never take, and why they were rejected.

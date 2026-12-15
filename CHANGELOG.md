@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `bocker build` now handles more Dockerfiles: `ARG` with `--build-arg`, Docker's variable substitution (`$NAME`, `${NAME:-default}` and friends), `ADD` (local tar archives are unpacked, URLs downloaded), `--target` to stop at a stage, `--label`, and `-t` any number of times or not at all. `docker build` through the Engine API takes the same options and `-q`, and `docker push --all-tags` pushes every tag.
+
 - The Engine API now moves images by archive and registry: `docker save`, `load`, `login`, `push` (with Docker's progress) and `commit` work through `bocker system service`, and so does `docker build` with the classic builder (`DOCKER_BUILDKIT=0 docker build -t NAME .`, showing `Step N/M` lines). Build contexts and image archives stream instead of being held in memory; other request bodies are limited to 16 MiB. Docker Compose v2 runs `up -d`, `ps`, `logs` and `down` through it, on a project's default network too.
 
 - `bocker events` (also `bocker system events`) shows what happened to containers and images, as `docker events` does, with `--since`, `--until`, `--filter` and `--format`. Every change is now written to an event log in the store, so `docker events --since` through the Engine API shows history too, and a change made and undone quickly is no longer missed. Containers also report `kill`, `stop`, `restart`, `rename` and `update`, and images `import`, `load` and `pull`.
