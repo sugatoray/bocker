@@ -29,7 +29,12 @@ The user wants Bocker to work like Docker Desktop: one `npm install` on Linux, m
     - `src/engine_api/read.rs` has the handlers, `Query` and filter parsing; `ApiError` in `engine_api.rs` carries the HTTP status.
     - `src/containers/engine.rs` builds container summaries and inspect documents and owns the `ps` status text, which `ps` now calls.
     - `image_list::select` reuses the CLI's image filters for `/images/json` and `/system/df`.
-  - **Deviations.** DOCKER_DEVIATION has "Engine API server" (E1) and "Engine API objects" (E2: no `bridge` network, `Cmd` holds the whole command, empty `RepoDigests`, `SizeRw` is the whole root filesystem, filter subset). Call both out in the PR.
+  - **Removed deviations (commits `31db183`, `3771fa9`, `c6f611f`).** The user approved removing four of the five E2 deviations:
+    - `/system/df` `SizeRw` is the container's own changes (`writable_size`, as `bocker diff`), and `SizeRootFs` adds the image;
+    - container documents split `Config.Entrypoint` from `Config.Cmd` (from `entrypoint_override` or the image) and show `Config.ExposedPorts` (a new `exposed_ports` record field, with an image fallback for old records);
+    - Docker's list filters, with container `name` as a regex (new `regex` dependency), image `until` (also in `bocker images`) and network `dangling`;
+    - `pull` and `push` save `repository@sha256:...` in a new `digests` map in the store index, reported as `RepoDigests`.
+  - **Deviations.** DOCKER_DEVIATION has "Engine API server" (E1) and "Engine API objects", now only: no `bridge` network, `NetworkMode` default `none`, `ancestor` by layer extension, `RepoDigests` only for images pulled or pushed by this release, `isolation`/`is-task` matching everything. Call both out in the PR.
 - **Docs.** The design note has phase 2 and phase 3 sections. These are updated too:
   - MAINTAINERS (layout, tests, release step 7);
   - FEATURES;
@@ -42,7 +47,7 @@ The user wants Bocker to work like Docker Desktop: one `npm install` on Linux, m
 
 ## Verification
 
-- **Engine API.** `engine_api.rs`: 11 tests. The 5 E2 tests all failed first (404), now pass, including the real `docker` CLI round trip (`images`, `image inspect`, `history`, `ps`, `inspect`, `network ls`/`inspect`, `volume ls`/`inspect`, `system df`, and `inspect nope`). The CLI is `/usr/bin/docker` 29.9.3, which negotiates down to API 1.47. The binary has 49 unit tests. After E2, every Rust suite below was rerun and passes.
+- **Engine API.** `engine_api.rs`: 16 tests. The 5 new ones (SizeRw, Entrypoint/Cmd split, container filters, image and network filters, registry digests) all failed first and pass now. The test service now has a stand-in runtime and a registry helper. The real `docker` CLI round trips still pass, including `docker images --digests`. The binary has 49 unit tests. After the last change every Rust suite below was rerun and passes, and the minimum-Rust-version test passes as root with `regex` added.
 
 - **Guest image.** `BOCKER_GUEST_BUILD="x64 arm64" python3 tests/packages/bocker/guest_image.py`: 14 pass. The fast tests failed first.
   - Both architectures boot twice under QEMU without KVM, in about 10 s on x64 and 40 s on arm64.
@@ -72,8 +77,6 @@ The user wants Bocker to work like Docker Desktop: one `npm install` on Linux, m
 - **Native binaries** were rebuilt for both architectures. `codeload` refused youki again, so `BOCKER_YOUKI_ARCHIVE` pointed at the `git archive` copy (see WISDOM).
 
 ## Open work
-
-- **E2 deviation review (waiting for the user's go-ahead).** Four of the five "Engine API objects" deviations can be removed: real `SizeRw`, the `Entrypoint`/`Cmd` split, the missing filters, and `RepoDigests`. The missing `bridge` network stays. Details and order: "Removing the E2 deviations" in `docs/design/engine-api.md`; PLAN has the item. I suggested starting with `SizeRw` and the split.
 
 - **Engine API E3 (next when asked).** Changes without streams: container create, start, stop, restart, kill, pause, unpause, wait, rename, update and delete, prunes, image tag and delete, network and volume create, delete, connect and disconnect, starting with failing tests that run `docker run -d`, `stop`, `rm` and friends against the disposable runtime fixture from `lifecycle.rs`. Then E4 to E6 (`docs/design/engine-api.md`).
 

@@ -9,6 +9,8 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- The Engine API matches Docker more closely: container lists take Docker's filters (`ancestor`, `before`, `since`, `exited`, `health`, `network`, `volume`, `publish`, `expose`, and `name` as a regular expression), images take `until` (in `bocker images` too) and networks `dangling`. Container documents split `Config.Entrypoint` from `Config.Cmd` and show `Config.ExposedPorts`. `docker system df` counts only the files a container changed. `pull` and `push` keep the registry's digest, shown as `RepoDigests` (and by `docker images --digests`).
+
 - `bocker system service` now serves the store read-only over the Engine API: `/images/json`, `/images/{name}/json` and `/history`, `/containers/json` (with `all` and the `id`, `name`, `label` and `status` filters), `/containers/{id}/json`, `/networks` and `/networks/{id}`, `/volumes` and `/volumes/{name}`, and `/system/df`. `docker images`, `ps`, `inspect`, `history`, `network ls` and `inspect`, `volume ls` and `inspect`, and `system df` work against it, with Docker's 404 messages for unknown names and 400 for unsupported filters. Differences, such as no `bridge` network, are in `meta/DOCKER_DEVIATION.md`.
 
 - `bocker system service [-H unix:///PATH]` starts serving the Docker Engine API on a private Unix socket (default `$XDG_RUNTIME_DIR/bocker/docker.sock`), so Docker clients can reach Bocker with `DOCKER_HOST`. This first slice answers `/_ping`, `/version` and `/info`, reporting API version 1.47 and accepting 1.24 and later, so `docker version` and `docker info` work. Other endpoints answer 404 until later slices (`docs/design/engine-api.md`).

@@ -44,12 +44,15 @@ Contexts, plugins and Swarm endpoints stay outside these slices. Plugins and Swa
 - **Driver.** `info` reports the storage driver as `bocker`, and `rootless` and `seccomp` in its security options.
 - **Objects (E2).** The documents follow Docker's shapes from the same store records the CLI reads, with these differences:
   - There is no `bridge` network; `/networks` lists `host`, `none` and user-defined networks. Predefined networks have Docker's zero time as `Created`, because the CLI parses it.
-  - A container's whole command is `Config.Cmd` and `Entrypoint` is null, because Bocker stores the resolved command, not the split. `HostConfig.NetworkMode` is `none` by default.
-  - `RepoDigests` is empty and `Containers` in `/images/json` is -1, as Docker gives it without `shared-size`; `/system/df` counts containers per image.
-  - Each container has its own copy of its image, so `/system/df` reports the whole root filesystem as `SizeRw`.
-  - Filters: images take `dangling`, `label`, `reference`, `before` and `since`; containers `id`, `name`, `label` and `status`; networks `name`, `id`, `driver`, `label`, `type` and `scope`; volumes `name`, `driver`, `label` and `dangling`. Other keys get 400 `invalid filter '<key>'`. `name` matches a substring, not a regular expression.
+  - `HostConfig.NetworkMode` is `none` by default.
+  - `Containers` in `/images/json` is -1, as Docker gives it without `shared-size`; `/system/df` counts containers per image.
+  - The `ancestor` filter counts an image as built on another when its layers extend the other's, because the store keeps no parent chain.
+  - `RepoDigests` lists what registries gave at `pull` and `push`; images pulled by earlier releases have none until pulled again.
+  - Filters are Docker's: images `dangling`, `label`, `reference`, `before`, `since`, `until`; containers `id`, `name` (a regular expression), `label`, `status`, `ancestor`, `before`, `since`, `exited`, `health`, `network`, `volume`, `publish`, `expose`, `is-task`, `isolation`; networks `name`, `id`, `driver`, `label`, `type`, `scope`, `dangling`; volumes `name`, `driver`, `label`, `dangling`. Other keys get 400 `invalid filter '<key>'`.
 
 ## Removing the E2 deviations
+
+Status: items 1 to 4 are done (commits `31db183`, `3771fa9`, `c6f611f`); item 5 stays as designed.
 
 Four of the five "Engine API objects" deviations can be removed; the missing `bridge` network should stay. Reviewed after E2, ordered by effort. Each one gets failing tests first, and removing it deletes its part of the `meta/DOCKER_DEVIATION.md` row and is called out in the PR.
 
