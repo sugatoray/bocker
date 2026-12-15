@@ -49,6 +49,95 @@ struct Stage {
     history: Vec<Value>,
     /// The build arguments this stage declared, with their values.
     args: BTreeMap<String, String>,
+    /// Owners (uid, gid) of the files not owned by root, by path relative
+    /// to the root filesystem. Files on disk all belong to the user running
+    /// the build, so the snapshot takes owners from here.
+    owners: Owners,
+}
+
+type Owners = BTreeMap<PathBuf, (u64, u64)>;
+
+/// A path inside a layer or snapshot, without a leading `./` or `/`.
+fn layer_path(path: &Path) -> PathBuf {
+    path.components()
+        .filter(|component| matches!(component, std::path::Component::Normal(_)))
+        .collect()
+}
+
+/// Records the owners a layer gives its files, after its whiteouts.
+fn layer_owners(layer: &Path, owners: &mut Owners) -> Result<()> {
+    let mut archive = tar::Archive::new(layers::decoded(File::open(layer)?)?);
+    for entry in archive.entries()? {
+        let entry = entry?;
+        let path = layer_path(&entry.path()?);
+        if let Some(name) = layers::whiteout(&path) {
+            let parent = path.parent().unwrap_or(Path::new("")).to_owned();
+            let removed = if name == b".wh..opq" {
+                parent.clone()
+            } else {
+                use std::os::unix::ffi::OsStrExt;
+                parent.join(std::ffi::OsStr::from_bytes(name))
+            };
+            owners.retain(|owned, _| !(owned.starts_with(&removed) && owned != &parent));
+            continue;
+        }
+        let header = entry.header();
+        let owner = (header.uid()?, header.gid()?);
+        if owner == (0, 0) {
+            owners.remove(&path);
+        } else {
+            owners.insert(path, owner);
+        }
+    }
+    Ok(())
+}
+
+/// `--chown` as numeric IDs, resolved against the stage's own passwd and
+/// group files. Without a group, the group ID is the user ID, as in Docker.
+fn chown_ids(root: &Path, spec: &str) -> Result<(u64, u64)> {
+    let user = crate::containers::users::resolve(root, spec, &[])?;
+    let gid = if spec.contains(':') {
+        user.gid
+    } else {
+        user.uid
+    };
+    Ok((user.uid.into(), gid.into()))
+}
+
+/// Options before the sources of `COPY` and `ADD`.
+#[derive(Default)]
+struct CopyOptions {
+    from: Option<String>,
+    chown: Option<String>,
+    chmod: Option<u32>,
+}
+
+/// Splits `--flag[=value]` words off the front of `COPY`/`ADD` arguments.
+fn copy_options<'a>(name: &str, mut args: &'a str) -> Result<(CopyOptions, &'a str)> {
+    let mut options = CopyOptions::default();
+    while args.starts_with("--") {
+        let (flag, rest) = args.split_once(char::is_whitespace).unwrap_or((args, ""));
+        let (key, value) = flag
+            .split_once('=')
+            .map_or((flag, None), |(key, value)| (key, Some(value)));
+        match (key, value) {
+            ("--from", Some(stage)) if name == "COPY" => options.from = Some(stage.to_owned()),
+            ("--chown", Some(owner)) if !owner.is_empty() => options.chown = Some(owner.to_owned()),
+            ("--chmod", Some(mode)) => {
+                options.chmod = Some(
+                    u32::from_str_radix(mode, 8)
+                        .ok()
+                        .filter(|mode| *mode <= 0o7777)
+                        .with_context(|| format!("invalid --chmod value {mode:?}: use octal"))?,
+                )
+            }
+            // Bocker publishes one flattened layer, so --link changes nothing.
+            ("--link", None | Some("true" | "false")) => {}
+            _ => bail!("unsupported {name} option {flag}"),
+        }
+        args = rest.trim_start();
+    }
+    Ok((options, args))
 }
 
 /// Build arguments Docker passes to `RUN` without an `ARG` instruction.
@@ -176,7 +265,7 @@ fn stage(store: &Store, base: &str, previous: &BTreeMap<String, Stage>) -> Resul
     let root = directory.path().join("rootfs");
     fs::create_dir(&root)?;
     if let Some(base) = previous.get(base) {
-        let tar = snapshot(&base.root(), directory.path())?;
+        let tar = snapshot(&base.root(), directory.path(), &Owners::new())?;
         layers::apply(tar.path(), &root)?;
         return Ok(Stage {
             directory,
@@ -184,8 +273,10 @@ fn stage(store: &Store, base: &str, previous: &BTreeMap<String, Stage>) -> Resul
             shell: base.shell.clone(),
             history: base.history.clone(),
             args: BTreeMap::new(),
+            owners: base.owners.clone(),
         });
     }
+    let mut owners = Owners::new();
     let config = if base.eq_ignore_ascii_case("scratch") {
         json!({"os":"linux","architecture":platform(),"config": {}})
     } else {
@@ -195,6 +286,7 @@ fn stage(store: &Store, base: &str, previous: &BTreeMap<String, Stage>) -> Resul
         let image = index.resolve(base)?;
         for layer in &image.layers {
             layers::apply(&store.layer(layer), &root)?;
+            layer_owners(&store.layer(layer), &mut owners)?;
         }
         image.config.clone()
     };
@@ -205,14 +297,56 @@ fn stage(store: &Store, base: &str, previous: &BTreeMap<String, Stage>) -> Resul
         shell: vec!["/bin/sh".into(), "-c".into()],
         history,
         args: BTreeMap::new(),
+        owners,
     })
 }
 
-fn snapshot(root: &Path, temp: &Path) -> Result<tempfile::NamedTempFile> {
+fn snapshot(root: &Path, temp: &Path, owners: &Owners) -> Result<tempfile::NamedTempFile> {
     let mut archive = tar::Builder::new(tempfile::NamedTempFile::new_in(temp)?);
     archive.follow_symlinks(false);
     archive.append_dir_all(".", root)?;
-    Ok(archive.into_inner()?)
+    let raw = archive.into_inner()?;
+    // Every file on disk belongs to the user running the build: give each
+    // entry its recorded owner, or root.
+    rewrite(raw.path(), temp, |path, header| {
+        let (uid, gid) = owners.get(&layer_path(path)).copied().unwrap_or((0, 0));
+        header.set_uid(uid);
+        header.set_gid(gid);
+        header.set_username("")?;
+        header.set_groupname("")?;
+        Ok(())
+    })
+}
+
+/// Copies an archive, letting `change` adjust each entry's header.
+fn rewrite(
+    source: &Path,
+    temp: &Path,
+    mut change: impl FnMut(&Path, &mut tar::Header) -> Result<()>,
+) -> Result<tempfile::NamedTempFile> {
+    let output = tempfile::NamedTempFile::new_in(temp)?;
+    {
+        let mut archive = tar::Builder::new(output.as_file());
+        let mut input = tar::Archive::new(File::open(source)?);
+        for entry in input.entries()? {
+            let mut entry = entry?;
+            let path = entry.path()?.into_owned();
+            let mut header = entry.header().clone();
+            change(&path, &mut header)?;
+            let kind = header.entry_type();
+            if kind.is_symlink() || kind.is_hard_link() {
+                let link = entry
+                    .link_name()?
+                    .context("link without a target")?
+                    .into_owned();
+                archive.append_link(&mut header, &path, link)?;
+            } else {
+                archive.append_data(&mut header, &path, &mut entry)?;
+            }
+        }
+        archive.finish()?;
+    }
+    Ok(output)
 }
 
 fn container_path(cwd: &str, path: &str) -> Result<PathBuf> {
@@ -350,7 +484,7 @@ fn add_url(
 }
 
 fn copy(
-    stage: &Stage,
+    stage: &mut Stage,
     context: &Path,
     args: &str,
     ignore: &Gitignore,
@@ -358,22 +492,20 @@ fn copy(
     add: bool,
 ) -> Result<()> {
     let name = if add { "ADD" } else { "COPY" };
-    ensure!(
-        !(add && args.starts_with("--from=")),
-        "ADD does not support --from"
-    );
-    let (base, args, from_stage) = if let Some(rest) = args.strip_prefix("--from=") {
-        let (name, args) = rest
-            .split_once(char::is_whitespace)
-            .context("COPY --from needs sources")?;
-        let previous = previous
-            .get(name)
-            .with_context(|| format!("unknown build stage {name}"))?;
-        (previous.root(), args.trim(), true)
-    } else {
-        (context.to_owned(), args, false)
+    let (options, args) = copy_options(name, args)?;
+    let (base, from_stage) = match &options.from {
+        Some(from) => {
+            let previous = previous
+                .get(from)
+                .with_context(|| format!("unknown build stage {from}"))?;
+            (previous.root(), true)
+        }
+        None => (context.to_owned(), false),
     };
-    ensure!(!args.starts_with("--"), "unsupported {name} option");
+    let owner = match &options.chown {
+        Some(spec) => chown_ids(&stage.root(), spec)?,
+        None => (0, 0),
+    };
     let mut items: Vec<String> = if args.starts_with('[') {
         serde_json::from_str(args)?
     } else {
@@ -441,7 +573,26 @@ fn copy(
         }
         archive.finish()?;
     }
-    layers::apply(file.path(), &root)
+    // Apply --chmod, and record the owner of every copied path.
+    let mut copied = Vec::new();
+    let file = rewrite(file.path(), stage.directory.path(), |path, header| {
+        if let Some(mode) = options.chmod
+            && !header.entry_type().is_symlink()
+        {
+            header.set_mode(mode);
+        }
+        copied.push(layer_path(path));
+        Ok(())
+    })?;
+    layers::apply(file.path(), &root)?;
+    for path in copied {
+        if owner == (0, 0) {
+            stage.owners.remove(&path);
+        } else {
+            stage.owners.insert(path, owner);
+        }
+    }
+    Ok(())
 }
 
 fn step(
@@ -710,7 +861,11 @@ pub fn build_with(
         ));
     }
     let mut final_stage = current.context("Dockerfile has no FROM instruction")?;
-    let layer = snapshot(&final_stage.root(), final_stage.directory.path())?;
+    let layer = snapshot(
+        &final_stage.root(),
+        final_stage.directory.path(),
+        &final_stage.owners,
+    )?;
     final_stage.config["rootfs"] =
         json!({"type":"layers","diff_ids":[format!("sha256:{}", digest(layer.reopen()?)?)]});
     // The builder publishes one flattened layer. Keep the step and base

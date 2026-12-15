@@ -351,6 +351,147 @@ fn build_options_and_add_follow_docker() {
     );
 }
 
+/// Each path in the last layer of a saved image, with its owner and mode.
+fn layer_entries(
+    home: &std::path::Path,
+    image: &str,
+) -> std::collections::BTreeMap<String, (u64, u64, u32)> {
+    let saved = home.with_file_name(format!("{}.tar", image.replace([':', '/'], "_")));
+    output(cli(home, &["save", "-o", saved.to_str().unwrap(), image]));
+    let bytes = fs::read(&saved).unwrap();
+    let mut files = std::collections::BTreeMap::new();
+    for entry in tar::Archive::new(bytes.as_slice()).entries().unwrap() {
+        let mut entry = entry.unwrap();
+        let name = entry.path().unwrap().to_string_lossy().into_owned();
+        let mut body = Vec::new();
+        entry.read_to_end(&mut body).unwrap();
+        files.insert(name, body);
+    }
+    let manifest: Value = serde_json::from_slice(&files["manifest.json"]).unwrap();
+    let layer = manifest[0]["Layers"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()
+        .as_str()
+        .unwrap();
+    let mut entries = std::collections::BTreeMap::new();
+    for entry in tar::Archive::new(files[layer].as_slice())
+        .entries()
+        .unwrap()
+    {
+        let entry = entry.unwrap();
+        let header = entry.header();
+        let path = entry
+            .path()
+            .unwrap()
+            .to_string_lossy()
+            .trim_start_matches("./")
+            .trim_end_matches('/')
+            .to_owned();
+        entries.insert(
+            path,
+            (
+                header.uid().unwrap(),
+                header.gid().unwrap(),
+                header.mode().unwrap() & 0o7777,
+            ),
+        );
+    }
+    entries
+}
+
+#[test]
+fn copy_options_set_owners_and_modes_in_the_layer() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    let context = root.path().join("context");
+    fs::create_dir_all(context.join("tree/sub")).unwrap();
+    fs::write(context.join("tree/a"), "a").unwrap();
+    fs::write(context.join("tree/sub/b"), "b").unwrap();
+    fs::write(context.join("program"), "fixture").unwrap();
+    fs::write(context.join("plain.txt"), "plain").unwrap();
+    fs::write(
+        context.join("passwd"),
+        "root:x:0:0:root:/root:/bin/sh\napp:x:1000:1000::/home/app:/bin/sh\n",
+    )
+    .unwrap();
+    fs::write(context.join("group"), "root:x:0:\nstaff:x:50:app\n").unwrap();
+    let mut archive = tar::Builder::new(Vec::new());
+    let mut header = tar::Header::new_gnu();
+    header.set_size(6);
+    header.set_mode(0o644);
+    header.set_uid(77);
+    header.set_cksum();
+    archive
+        .append_data(&mut header, "inner/file.txt", &b"packed"[..])
+        .unwrap();
+    fs::write(context.join("archive.tar"), archive.into_inner().unwrap()).unwrap();
+    fs::write(
+        context.join("Dockerfile"),
+        "FROM scratch\nCOPY passwd group /etc/\n\
+         COPY --chown=app:staff --chmod=640 program /owned/program\n\
+         COPY --chown=1234 tree /tree/\n\
+         ADD --chown=app --chmod=0700 archive.tar /unpacked/\n\
+         COPY --link plain.txt /linked.txt\n\
+         COPY --link=false --chmod=755 plain.txt /exec.txt\n",
+    )
+    .unwrap();
+    let dir = context.to_str().unwrap();
+    output(cli(&home, &["build", "-t", "owned:1", dir]));
+    let entries = layer_entries(&home, "owned:1");
+    let at = |path: &str| {
+        *entries
+            .get(path)
+            .unwrap_or_else(|| panic!("{path}: {entries:?}"))
+    };
+    assert_eq!(at("etc/passwd"), (0, 0, 0o644));
+    assert_eq!(at("owned/program"), (1000, 50, 0o640));
+    assert_eq!(at("tree/a").0, 1234);
+    assert_eq!(at("tree/a").1, 1234);
+    assert_eq!(at("tree/sub").0, 1234);
+    assert_eq!(at("tree/sub/b").1, 1234);
+    assert_eq!(at("unpacked/inner/file.txt"), (1000, 1000, 0o700));
+    assert_eq!(at("linked.txt").0, 0);
+    assert_eq!(at("exec.txt"), (0, 0, 0o755));
+
+    // Owners carry through an image used as a base.
+    fs::write(
+        context.join("Dockerfile"),
+        "FROM owned:1\nCOPY plain.txt /again.txt\n",
+    )
+    .unwrap();
+    output(cli(&home, &["build", "-t", "child:1", dir]));
+    let entries = layer_entries(&home, "child:1");
+    assert_eq!(entries["owned/program"], (1000, 50, 0o640));
+    assert_eq!(entries["again.txt"].0, 0);
+
+    for (dockerfile, message) in [
+        (
+            "FROM owned:1\nCOPY --chown=nobody plain.txt /x\n",
+            "unable to find user nobody",
+        ),
+        (
+            "FROM owned:1\nCOPY --chown=app:nogroup plain.txt /x\n",
+            "nogroup",
+        ),
+        (
+            "FROM scratch\nCOPY --chmod=9z plain.txt /x\n",
+            "invalid --chmod",
+        ),
+        (
+            "FROM scratch\nCOPY --bogus plain.txt /x\n",
+            "unsupported COPY option --bogus",
+        ),
+    ] {
+        fs::write(context.join("Dockerfile"), dockerfile).unwrap();
+        let failed = cli(&home, &["build", "-t", "fails:1", dir]);
+        assert!(!failed.status.success(), "{dockerfile}");
+        let stderr = String::from_utf8_lossy(&failed.stderr);
+        assert!(stderr.contains(message), "{dockerfile}: {stderr}");
+    }
+}
+
 #[test]
 fn compose_config_preserves_service_options_and_rejects_cycles() {
     let root = tempfile::tempdir().unwrap();
