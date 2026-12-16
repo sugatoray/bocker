@@ -742,3 +742,169 @@ fn real_docker_socket_mount_through_the_forwarder() {
         [guest_socket.display().to_string()]
     );
 }
+
+// Responses show host paths again: through the forwarder, a container's
+// bind sources in `GET /containers/{id}/json` and `GET /containers/json`
+// are mapped back from the guest's paths through the shares, as Docker
+// Desktop shows the paths the user gave. Paths outside every share (the
+// guest's own Docker socket, guest-only folders) pass unchanged.
+
+/// The containers' bind sources in `/containers/json?all=1` at `socket`.
+fn listed_sources(socket: &Path) -> Vec<String> {
+    let (status, body) = request(socket, "GET", "/v1.47/containers/json?all=1", "");
+    assert!(status.contains("200"), "{status} {body}");
+    let json: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let mut sources: Vec<String> = json
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|c| c["Mounts"].as_array().unwrap().clone())
+        .filter(|m| m["Type"] == "bind")
+        .map(|m| m["Source"].as_str().unwrap().to_string())
+        .collect();
+    sources.sort();
+    sources
+}
+
+#[test]
+fn forward_shows_host_paths_in_inspect_and_lists() {
+    let mut scene = Scene::new();
+    let guest_socket = scene.guest();
+    scene.guest_image();
+    let (host, guest, spec) = scene.shares();
+    let elsewhere = scene.path("vm-only");
+    fs::create_dir_all(&elsewhere).unwrap();
+    let forwarder = scene.socket_forwarder(&guest_socket, &[("BOCKER_SHARES", &spec)]);
+    // One bind made in the guest directly, outside every share.
+    let made = scene.output(
+        true,
+        &[
+            "create",
+            "--name",
+            "guestside",
+            "-v",
+            &format!("{}:/x", elsewhere.display()),
+            "sample:local",
+            "true",
+        ],
+        &[],
+    );
+    assert!(made.status.success(), "{}", text(&made.stderr));
+    let body = serde_json::json!({
+        "Image": "sample:local",
+        "Cmd": ["true"],
+        "HostConfig": {
+            "Binds": [
+                format!("{}/src:/src:ro", host.display()),
+                "/var/run/docker.sock:/var/run/docker.sock"
+            ],
+            "Mounts": [{"Type": "bind", "Source": format!("{}/data", host.display()), "Target": "/data"}]
+        }
+    })
+    .to_string();
+    let (status, reply) = request(&forwarder, "POST", "/v1.47/containers/create", &body);
+    let id = created_id(&status, &reply);
+
+    let socket = guest_socket.display().to_string();
+    let mut host_view = vec![
+        format!("{}/data", host.display()),
+        format!("{}/src", host.display()),
+        socket.clone(),
+    ];
+    host_view.sort();
+    assert_eq!(mount_sources(&forwarder, &id), host_view);
+    // The guest itself still says where it mounted them.
+    let mut guest_view = vec![
+        format!("{}/data", guest.display()),
+        format!("{}/src", guest.display()),
+        socket.clone(),
+    ];
+    guest_view.sort();
+    assert_eq!(mount_sources(&guest_socket, &id), guest_view);
+    // Outside every share: unchanged.
+    assert_eq!(
+        mount_sources(&forwarder, "guestside"),
+        [elsewhere.display().to_string()]
+    );
+    let mut listed = host_view.clone();
+    listed.push(elsewhere.display().to_string());
+    listed.sort();
+    assert_eq!(listed_sources(&forwarder), listed);
+}
+
+#[test]
+fn forward_without_shares_shows_guest_paths() {
+    let mut scene = Scene::new();
+    let guest_socket = scene.guest();
+    scene.guest_image();
+    let (_, guest, _) = scene.shares();
+    let forwarder = scene.forwarder(&guest_socket, &[]);
+    let body = serde_json::json!({
+        "Image": "sample:local",
+        "Cmd": ["true"],
+        "HostConfig": {"Binds": [format!("{}/src:/src", guest.display())]}
+    })
+    .to_string();
+    let (status, reply) = request(&forwarder, "POST", "/containers/create", &body);
+    let id = created_id(&status, &reply);
+    assert_eq!(
+        mount_sources(&forwarder, &id),
+        [format!("{}/src", guest.display())]
+    );
+}
+
+#[test]
+fn forward_passes_errors_and_other_documents_unchanged() {
+    let mut scene = Scene::new();
+    let guest_socket = scene.guest();
+    let (_, _, spec) = scene.shares();
+    let forwarder = scene.forwarder(&guest_socket, &[("BOCKER_SHARES", &spec)]);
+    let (status, body) = request(&forwarder, "GET", "/v1.47/containers/missing/json", "");
+    assert!(status.contains("404"), "{status} {body}");
+    assert!(body.contains("No such container: missing"), "{body}");
+    let (status, body) = request(&forwarder, "GET", "/v1.47/version", "");
+    assert!(
+        status.contains("200") && body.contains("\"ApiVersion\""),
+        "{status} {body}"
+    );
+}
+
+#[test]
+fn real_docker_inspect_through_the_forwarder_shows_host_paths() {
+    let mut scene = Scene::new();
+    let guest_socket = scene.guest();
+    scene.guest_image();
+    let (host, _, spec) = scene.shares();
+    let forwarder = scene.forwarder(&guest_socket, &[("BOCKER_SHARES", &spec)]);
+    let docker = |args: &[&str]| {
+        Command::new("docker")
+            .arg("-H")
+            .arg(format!("unix://{}", forwarder.display()))
+            .args(args)
+            .env("DOCKER_CONFIG", scene.path("docker"))
+            .output()
+    };
+    let source = format!("{}/src", host.display());
+    let Ok(created) = docker(&[
+        "create",
+        "--name",
+        "shown",
+        "-v",
+        &format!("{source}:/src"),
+        "sample:local",
+        "true",
+    ]) else {
+        eprintln!("skipped: needs docker");
+        return;
+    };
+    assert!(created.status.success(), "{}", text(&created.stderr));
+    let inspected = docker(&[
+        "inspect",
+        "-f",
+        "{{range .Mounts}}{{.Source}}{{end}}",
+        "shown",
+    ])
+    .unwrap();
+    assert!(inspected.status.success(), "{}", text(&inspected.stderr));
+    assert_eq!(text(&inspected.stdout).trim(), source);
+}

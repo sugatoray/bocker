@@ -83,6 +83,37 @@ impl Shares {
         None
     }
 
+    /// The host path for a guest path, if a share contains it.
+    pub fn to_host(&self, path: &str) -> Option<String> {
+        let mut entries: Vec<&(String, String)> = self.entries.iter().collect();
+        // Longest guest prefix first, so a nested share wins.
+        entries.sort_by_key(|(_, guest)| std::cmp::Reverse(guest.len()));
+        for (host, guest) in entries {
+            let Some(rest) = path.strip_prefix(guest.as_str()) else {
+                continue;
+            };
+            if !(rest.is_empty() || rest.starts_with('/')) {
+                continue;
+            }
+            let rest = rest.trim_start_matches('/');
+            if rest.is_empty() {
+                return Some(host.clone());
+            }
+            return Some(match self.style {
+                Style::Posix => format!("{}/{rest}", host.trim_end_matches('/')),
+                Style::Windows => {
+                    let rest = rest.replace('/', "\\");
+                    if host.ends_with(['\\', '/']) {
+                        format!("{host}{rest}")
+                    } else {
+                        format!("{host}\\{rest}")
+                    }
+                }
+            });
+        }
+        None
+    }
+
     fn require(&self, path: &str) -> Result<String, String> {
         self.to_guest(path).ok_or_else(|| {
             let hosts: Vec<_> = self.entries.iter().map(|(host, _)| host.as_str()).collect();
@@ -373,6 +404,34 @@ mod tests {
         );
         assert_eq!(shares.to_guest("/Users/meadow"), None);
         assert_eq!(shares.to_guest("/opt"), None);
+    }
+
+    #[test]
+    fn maps_guest_paths_back_to_host_paths() {
+        let shares =
+            Shares::parse("/Users/me=/Users/me;/Users/me/work=/mnt/work", Style::Posix).unwrap();
+        assert_eq!(
+            shares.to_host("/mnt/work/app").as_deref(),
+            Some("/Users/me/work/app")
+        );
+        assert_eq!(
+            shares.to_host("/Users/me/src").as_deref(),
+            Some("/Users/me/src")
+        );
+        assert_eq!(
+            shares.to_host("/mnt/work").as_deref(),
+            Some("/Users/me/work")
+        );
+        assert_eq!(shares.to_host("/mnt/workshop"), None);
+        assert_eq!(shares.to_host("/run/bocker/docker.sock"), None);
+        let windows =
+            Shares::parse("C:\\Users\\me=/mnt/c/Users/me;D:\\=/mnt/d", Style::Windows).unwrap();
+        assert_eq!(
+            windows.to_host("/mnt/c/Users/me/src/app").as_deref(),
+            Some("C:\\Users\\me\\src\\app")
+        );
+        assert_eq!(windows.to_host("/mnt/d/data").as_deref(), Some("D:\\data"));
+        assert_eq!(windows.to_host("/mnt/d").as_deref(), Some("D:\\"));
     }
 
     #[test]

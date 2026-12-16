@@ -11,8 +11,15 @@
 //! as Docker Desktop points them at its VM's, so a container that drives
 //! Docker (Testcontainers, CI runners, dev containers) reaches the engine it
 //! runs in. That rule comes before the shares.
+//!
+//! On the way back, with `BOCKER_SHARES`, bind sources in container
+//! documents (`GET /containers/{id}/json` and `GET /containers/json`) are
+//! mapped from the guest's paths to the host's, so `docker inspect`, Compose
+//! and dev-container tools see the paths the user gave. The guest answers
+//! one request per connection and closes, so its whole reply is read, and a
+//! path outside every share (the guest's Docker socket, say) is left alone.
 
-use std::io::{BufReader, Write};
+use std::io::{BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 
@@ -99,8 +106,113 @@ pub(crate) fn connection(client: UnixStream, target: &Target) {
             .write_all(head.as_bytes())
             .and_then(|()| upstream.write_all(reader.buffer()))
     };
-    if sent.is_ok() {
-        crate::buildkit_serve::relay(client, guest);
+    if sent.is_err() {
+        return;
+    }
+    match &target.shares {
+        Some(shares) if request.method == "GET" && shows_mounts(endpoint(&request.target)) => {
+            answer_with_host_paths(client, guest, shares)
+        }
+        _ => crate::buildkit_serve::relay(client, guest),
+    }
+}
+
+/// Container documents, which carry bind sources: `/containers/json` and
+/// `/containers/{id}/json`.
+fn shows_mounts(endpoint: &str) -> bool {
+    endpoint == "/containers/json"
+        || endpoint
+            .strip_prefix("/containers/")
+            .and_then(|rest| rest.strip_suffix("/json"))
+            .is_some_and(|id| !id.is_empty() && !id.contains('/'))
+}
+
+/// Reads the guest's whole reply and sends it on with bind sources mapped
+/// back to host paths. A reply that isn't a JSON document with a
+/// Content-Length goes on as it came.
+fn answer_with_host_paths(mut client: UnixStream, mut guest: UnixStream, shares: &Shares) {
+    let mut reply = Vec::new();
+    if guest.read_to_end(&mut reply).is_err() {
+        return;
+    }
+    let rewritten = (|| {
+        let split = reply.windows(4).position(|w| w == b"\r\n\r\n")?;
+        let head = std::str::from_utf8(&reply[..split]).ok()?;
+        let body = &reply[split + 4..];
+        let length = head.lines().skip(1).find_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            name.trim()
+                .eq_ignore_ascii_case("content-length")
+                .then(|| value.trim().parse::<usize>().ok())?
+        })?;
+        if length != body.len() || !head.starts_with("HTTP/1.1 200") {
+            return None;
+        }
+        let mut json: Value = serde_json::from_slice(body).ok()?;
+        match &mut json {
+            Value::Array(containers) => containers
+                .iter_mut()
+                .for_each(|container| host_paths(container, shares)),
+            container => host_paths(container, shares),
+        }
+        let body = serde_json::to_vec(&json).ok()?;
+        let mut out = String::new();
+        for line in head.lines() {
+            match line.split_once(':') {
+                Some((name, _)) if name.trim().eq_ignore_ascii_case("content-length") => {
+                    out.push_str(&format!("Content-Length: {}\r\n", body.len()))
+                }
+                _ => out.push_str(&format!("{line}\r\n")),
+            }
+        }
+        out.push_str("\r\n");
+        let mut bytes = out.into_bytes();
+        bytes.extend(body);
+        Some(bytes)
+    })();
+    let _ = client.write_all(rewritten.as_deref().unwrap_or(&reply));
+    let _ = client.shutdown(std::net::Shutdown::Both);
+}
+
+/// Maps bind sources in one container document back to host paths: the
+/// `Mounts` list, and `HostConfig.Binds`/`HostConfig.Mounts` where present.
+fn host_paths(container: &mut Value, shares: &Shares) {
+    let Some(container) = container.as_object_mut() else {
+        return;
+    };
+    let mut mounts: Vec<&mut Value> = Vec::new();
+    let mut binds: Vec<&mut Value> = Vec::new();
+    for (key, value) in container.iter_mut() {
+        match (key.as_str(), value) {
+            ("Mounts", Value::Array(list)) => mounts.extend(list.iter_mut()),
+            ("HostConfig", Value::Object(host_config)) => {
+                for (key, value) in host_config.iter_mut() {
+                    match (key.as_str(), value) {
+                        ("Mounts", Value::Array(list)) => mounts.extend(list.iter_mut()),
+                        ("Binds", Value::Array(list)) => binds.extend(list.iter_mut()),
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    for bind in binds {
+        if let Some((source, rest)) = bind.as_str().and_then(|spec| spec.split_once(':'))
+            && let Some(host) = shares.to_host(source)
+        {
+            *bind = Value::String(format!("{host}:{rest}"));
+        }
+    }
+    for mount in mounts {
+        if mount["Type"] != "bind" {
+            continue;
+        }
+        if let Some(source) = mount.get_mut("Source")
+            && let Some(host) = source.as_str().and_then(|path| shares.to_host(path))
+        {
+            *source = Value::String(host);
+        }
     }
 }
 
@@ -218,6 +330,31 @@ mod tests {
             out["HostConfig"]["Mounts"][0]["Source"],
             "/run/bocker/docker.sock"
         );
+    }
+
+    #[test]
+    fn maps_bind_sources_back_in_container_documents() {
+        let shares = Shares::parse("C:\\Users\\me=/mnt/c/Users/me", Style::Windows).unwrap();
+        let mut document = json!({
+            "Mounts": [
+                {"Type": "bind", "Source": "/mnt/c/Users/me/src", "Destination": "/src"},
+                {"Type": "bind", "Source": "/run/bocker/docker.sock", "Destination": "/d.sock"},
+                {"Type": "volume", "Source": "/mnt/c/Users/me/v", "Name": "v"}
+            ],
+            "HostConfig": {"Binds": ["/mnt/c/Users/me/data:/data:ro", "named:/n"]}
+        });
+        host_paths(&mut document, &shares);
+        assert_eq!(document["Mounts"][0]["Source"], "C:\\Users\\me\\src");
+        assert_eq!(document["Mounts"][1]["Source"], "/run/bocker/docker.sock");
+        assert_eq!(document["Mounts"][2]["Source"], "/mnt/c/Users/me/v");
+        assert_eq!(
+            document["HostConfig"]["Binds"],
+            json!(["C:\\Users\\me\\data:/data:ro", "named:/n"])
+        );
+        assert!(shows_mounts("/containers/json"));
+        assert!(shows_mounts("/containers/abc/json"));
+        assert!(!shows_mounts("/containers/abc/logs"));
+        assert!(!shows_mounts("/containers//json"));
     }
 
     #[test]
