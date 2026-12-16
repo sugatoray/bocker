@@ -109,7 +109,7 @@ install -m 755 "$guest/init" "$root/init"
 install -m 644 "$guest/inittab" "$root/etc/inittab"
 install -d "$root/etc/bocker-guest" "$root/usr/local/lib/bocker-guest" "$root/home/bocker" "$root/var/lib/bocker"
 install -m 644 "$guest/modules" "$root/etc/bocker-guest/modules"
-install -m 755 "$guest/selftest" "$guest/agent" "$guest/engine" "$guest/buildkit" "$guest/wsl-setup" "$guest/wsl-agent" "$root/usr/local/lib/bocker-guest/"
+install -m 755 "$guest/selftest" "$guest/agent" "$guest/engine" "$guest/buildkit" "$guest/wsl-setup" "$guest/wsl-agent" "$guest/wsl-relay" "$root/usr/local/lib/bocker-guest/"
 # WSL reads this when the root filesystem is imported as a distribution.
 install -m 644 "$guest/wsl.conf" "$root/etc/wsl.conf"
 install -m 755 "$native/bocker" "$native/youki" "$root/usr/local/bin/"

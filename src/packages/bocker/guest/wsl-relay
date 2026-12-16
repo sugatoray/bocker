@@ -1,0 +1,20 @@
+#!/bin/sh
+# Carries one Docker tools connection for Bocker on Windows: for each
+# connection to `bocker system service` (port 2375) or `bocker buildkit serve`
+# (port 2376), wsl.exe starts this as root in the bocker distribution with
+# the port and the Windows drive shares. bocker internal-relay starts the
+# service once, then carries the connection on standard input and output,
+# so no socket crosses the WSL boundary.
+set -e
+export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+/usr/local/lib/bocker-guest/wsl-setup
+case "${1:-}" in
+2375) service=engine ;;
+2376) service=buildkit ;;
+*) echo "bocker-guest: no Bocker service on port ${1:-}" >&2; exit 2 ;;
+esac
+# The service the relay starts lands in the same leaf, as in the vfkit VM.
+echo $$ > /sys/fs/cgroup/bocker/$service/cgroup.procs
+BOCKER_SHARES=$2
+export BOCKER_SHARES
+exec su -s /bin/sh bocker -c "PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin; XDG_RUNTIME_DIR=/run/bocker; export PATH XDG_RUNTIME_DIR; cd; exec bocker internal-relay $service"

@@ -68,6 +68,8 @@ mod store;
 mod substitution;
 #[cfg(engine)]
 mod volumes;
+#[cfg(engine)]
+mod wsl_relay;
 
 #[cfg(engine)]
 use cli::status_code;

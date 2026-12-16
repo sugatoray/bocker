@@ -13,6 +13,10 @@ Things you must respect or conform to (external requirements, API contracts, pla
 
 ## Traps
 
+- `std::io::copy` on Linux splices when one side is a pipe. Copying a child's stdout pipe into a socket can then block in `splice()` holding the pipe's lock, and a second thread reading that pipe sleeps uninterruptibly: SIGKILL stays pending and the test hangs for good. Relay pipes and sockets with a plain read/write loop (`bridge::client::pump`), and run suites that spawn relays under `timeout`.
+
+- A relay through a process (wsl.exe) "connects" as soon as the process spawns, so a connect-only probe proves nothing. Make the far side say it is ready (the WSL relay writes one byte, 0x06, once its service answers) and wait for that before treating the connection as open.
+
 - Binding an `AF_VSOCK` socket can succeed on a host where connecting to CID 1 (loopback) just times out (no `vsock_loopback` transport, as on this cloud host). Test vsock code paths through a Unix-socket stand-in, and the real vsock in the QEMU guest, where the loopback transport is loaded.
 
 - buildx's remote driver dials BuildKit's socket directly, so starting the Engine API on demand never starts BuildKit. Put something on BuildKit's socket that starts `buildkitd` and relays (`bocker buildkit serve`); a byte relay is enough for gRPC. And register the builder when installing units: a socket-activated front runs only after buildx connects, which needs a registered builder. Any `connect` to a socket-activated socket starts the service, so status checks must not probe it (look for the unit file), and the front should launch its backend only once a client sends bytes. — avoid them always

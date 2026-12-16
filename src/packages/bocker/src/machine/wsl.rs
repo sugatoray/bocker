@@ -18,6 +18,8 @@ pub const DISTRO: &str = "bocker";
 pub const AGENT: &str = "/usr/local/lib/bocker-guest/wsl-agent";
 /// Sets up what WSL's own /init doesn't (root).
 pub const SETUP: &str = "/usr/local/lib/bocker-guest/wsl-setup";
+/// Relays one connection to a guest service (`wsl-relay PORT SHARES`).
+pub const RELAY: &str = "/usr/local/lib/bocker-guest/wsl-relay";
 
 /// `BOCKER_WSL`, else `wsl.exe` on `PATH` or in System32.
 pub fn program() -> Result<PathBuf> {
@@ -158,6 +160,17 @@ pub fn ensure() -> Result<super::Target> {
     Ok(super::Target {
         host: format!("wsl://{DISTRO}"),
         shares: shares(),
+    })
+}
+
+/// The guest service on `port` (2375 the Engine API, 2376 BuildKit), with
+/// the distribution imported first if it isn't there. Each connection runs
+/// the guest's relay through wsl.exe, so no socket crosses the WSL boundary.
+pub fn forward(port: u32) -> Result<Address> {
+    ensure()?;
+    Ok(Address::WslService {
+        distro: DISTRO.to_owned(),
+        port,
     })
 }
 

@@ -141,12 +141,12 @@ class GuestFilesTest(unittest.TestCase):
 
     def test_guest_runs_under_wsl(self):
         # WSL brings its own /init, so these scripts do /init's set-up there.
-        for name in ['wsl-setup', 'wsl-agent']:
+        for name in ['wsl-setup', 'wsl-agent', 'wsl-relay']:
             result = run('sh', '-n', GUEST / name)
             self.assertEqual(result.returncode, 0, f'{name}: {result.stderr}')
             self.assertTrue(os.access(GUEST / name, os.X_OK), f'{name} is not executable')
         build = BUILD.read_text()
-        self.assertIn('"$guest/wsl-setup" "$guest/wsl-agent"', build)
+        self.assertIn('"$guest/wsl-setup" "$guest/wsl-agent" "$guest/wsl-relay"', build)
         self.assertIn('"$guest/wsl.conf" "$root/etc/wsl.conf"', build)
         conf = (GUEST / 'wsl.conf').read_text()
         for needed in ['[user]\ndefault=bocker', '[boot]\nsystemd=false', 'appendWindowsPath=false']:
@@ -160,6 +160,13 @@ class GuestFilesTest(unittest.TestCase):
         self.assertIn('/usr/local/lib/bocker-guest/wsl-setup', agent)
         self.assertIn('/sys/fs/cgroup/bocker/agent/cgroup.procs', agent)
         self.assertIn('exec bocker guest-agent --stdio', agent)
+        # Docker tools: one relay per connection, into the service's own
+        # cgroup leaf, with the Windows shares for the Engine API forwarder.
+        relay = (GUEST / 'wsl-relay').read_text()
+        for needed in ['/usr/local/lib/bocker-guest/wsl-setup', '2375) service=engine', '2376) service=buildkit',
+                       '/sys/fs/cgroup/bocker/$service/cgroup.procs', 'BOCKER_SHARES=$2', 'XDG_RUNTIME_DIR=/run/bocker',
+                       'exec bocker internal-relay $service']:
+            self.assertIn(needed, relay)
 
     def test_locks_pin_every_package_for_both_architectures(self):
         wanted = (GUEST / 'packages').read_text().split()
@@ -338,6 +345,8 @@ class BuiltImageTest(unittest.TestCase):
             self.assertIn(f'bocker-selftest: engine socket forwarded to unix:///run/bocker/docker.sock (Bocker {VERSION}, API 1.47)',
                           first, first[-6000:])
             self.assertIn('bocker-selftest: socket mount is a socket', first, first[-6000:])
+            # The relay wsl.exe runs for Docker tools under WSL, run here.
+            self.assertIn('bocker-selftest: wsl relay says HTTP/1.1 200 OK', first, first[-6000:])
             # BuildKit builds with Bocker's youki on cgroup v2, and Bocker runs
             # the result.
             self.assertIn('bocker-selftest: buildkit says hello-from-buildkit', first, first[-6000:])

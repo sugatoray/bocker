@@ -385,9 +385,7 @@ pub fn forward(driver: Driver, port: u32) -> Result<crate::bridge::client::Addre
         Driver::Vfkit => vfkit::forward(port),
         #[cfg(not(unix))]
         Driver::Vfkit => bail!("the vfkit driver runs only on macOS (not port {port})"),
-        Driver::Wsl => bail!(
-            "Docker tools can't reach the Bocker VM under WSL yet; use bocker commands, or name an Engine API with --forward"
-        ),
+        Driver::Wsl => wsl::forward(port),
     }
 }
 

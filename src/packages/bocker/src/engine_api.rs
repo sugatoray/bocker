@@ -19,7 +19,7 @@ use crate::store::Store;
 mod events;
 pub(crate) use events::parse_timestamp;
 mod exec;
-mod forward;
+pub(crate) mod forward;
 mod http;
 mod images;
 mod pull;
@@ -85,7 +85,10 @@ pub(crate) fn guest_address(
     };
     match Address::parse(&host.to_string_lossy()).map_err(anyhow::Error::msg)? {
         Address::Vsock { cid, .. } => Ok(Some(Address::Vsock { cid, port })),
-        Address::Unix(_) | Address::Wsl { .. } => bail!(
+        Address::Wsl { distro } | Address::WslService { distro, .. } => {
+            Ok(Some(Address::WslService { distro, port }))
+        }
+        Address::Unix(_) => bail!(
             "BOCKER_HOST names a Unix socket, so name the guest's {what} with --forward unix:///PATH or vsock://CID:PORT"
         ),
     }
@@ -214,6 +217,8 @@ pub fn serve(hosts: &[String], idle: Option<&str>, forward: Option<&str>) -> Res
         Err(_) => machine_shares(forward_flag)?,
     };
     let shares = match (&forward, spec) {
+        // The guest's relay applies the shares under WSL.
+        (Some(crate::bridge::client::Address::WslService { .. }), _) => None,
         (Some(_), Some(spec)) => Some(
             crate::bridge::paths::Shares::parse(&spec, crate::bridge::paths::Style::native())
                 .map_err(anyhow::Error::msg)?,

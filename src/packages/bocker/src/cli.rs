@@ -127,6 +127,10 @@ enum Action {
     /// Forwards the Bocker VM's ports to this computer (macOS)
     #[command(hide = true)]
     InternalPortForwarder { directory: PathBuf },
+    /// Carries one connection to a guest service on standard input and
+    /// output, starting the service first (WSL)
+    #[command(hide = true)]
+    InternalRelay { service: crate::wsl_relay::Service },
     #[command(hide = true)]
     InternalMonitor { name: String, execution: String },
     #[command(hide = true)]
@@ -612,6 +616,7 @@ fn run(action: Action) -> Result<i32> {
             };
         }
         Action::InternalLoopback => return ports::loopback_up().map(|()| 0),
+        Action::InternalRelay { service } => return crate::wsl_relay::run(*service),
         Action::InternalPortProxy { bundle } => return ports::proxy(bundle).map(|()| 0),
         #[cfg(unix)]
         Action::InternalPortForwarder { directory } => {
@@ -630,6 +635,7 @@ fn run(action: Action) -> Result<i32> {
         | Action::System { .. }
         | Action::InternalLoopback
         | Action::InternalPortForwarder { .. }
+        | Action::InternalRelay { .. }
         | Action::InternalPortProxy { .. } => {
             unreachable!()
         }

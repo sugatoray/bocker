@@ -47,10 +47,11 @@ enum Action {
 
 #[derive(Subcommand)]
 enum SystemAction {
-    /// Serve the Bocker VM's Docker Engine API on a Unix socket for Docker
-    /// clients
+    /// Serve the Bocker VM's Docker Engine API for Docker clients (a Unix
+    /// socket; a named pipe on Windows)
     Service {
-        /// unix:///PATH (default: docker.sock in Bocker's data folder)
+        /// unix:///PATH (default: docker.sock in Bocker's data folder); on
+        /// Windows npipe:////./pipe/NAME (default: bocker_engine)
         #[arg(short = 'H', long)]
         host: Option<String>,
         /// Relay to the Engine API at unix:///PATH instead of the Bocker VM's
@@ -61,9 +62,11 @@ enum SystemAction {
 
 #[derive(Subcommand)]
 enum BuildkitAction {
-    /// Serve the Bocker VM's BuildKit on a Unix socket for docker buildx
+    /// Serve the Bocker VM's BuildKit for docker buildx (a Unix socket; a
+    /// named pipe on Windows)
     Serve {
-        /// unix:///PATH (default: buildkitd.sock in Bocker's data folder)
+        /// unix:///PATH (default: buildkitd.sock in Bocker's data folder); on
+        /// Windows npipe:////./pipe/NAME (default: bocker_buildkit)
         #[arg(short = 'H', long)]
         host: Option<String>,
         /// Relay to the BuildKit at unix:///PATH instead of the Bocker VM's
@@ -122,9 +125,10 @@ pub(crate) fn main() -> ! {
     }
 }
 
-/// Where the service relays to: `--forward`, else the Bocker VM's socket for
-/// `port`, starting the VM if it isn't running.
-fn target(forward: Option<&str>, port: u32) -> Result<String> {
+/// Where the service relays to: `--forward`, else the Bocker VM's service on
+/// `port` (vfkit's socket, or the WSL distribution's relay), starting the VM
+/// if it isn't running.
+fn target(forward: Option<&str>, port: u32) -> Result<crate::bridge::client::Address> {
     use crate::bridge::client::Address;
     let address = match forward {
         Some(forward) => Address::parse(forward)
@@ -137,14 +141,15 @@ fn target(forward: Option<&str>, port: u32) -> Result<String> {
         }
     };
     match address {
-        Address::Unix(path) => Ok(path),
+        Address::Unix(_) | Address::WslService { .. } => Ok(address),
         other => bail!("--forward must be unix:///PATH, not {other}"),
     }
 }
 
 /// Serves a Unix socket on this computer and relays each connection, byte
 /// for byte, to the same service in the Bocker VM. vfkit shares the home
-/// folder at the same path, so paths in requests need no rewriting.
+/// folder at the same path, so paths in requests need no rewriting; under
+/// WSL the guest's relay rewrites them.
 #[cfg(unix)]
 fn serve(
     host: Option<&str>,
@@ -154,7 +159,7 @@ fn serve(
     name: &str,
 ) -> Result<i32> {
     use std::os::unix::fs::PermissionsExt;
-    use std::os::unix::net::{UnixListener, UnixStream};
+    use std::os::unix::net::UnixListener;
     use std::path::PathBuf;
 
     let path = match host {
@@ -168,6 +173,11 @@ fn serve(
             .join(name),
     };
     let target = target(forward, port)?;
+    // A guest service that isn't up is an error now, not a dead socket
+    // later (under WSL this also starts it).
+    target
+        .connect()
+        .with_context(|| format!("the {what} in the Bocker VM at {target} doesn't answer"))?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -180,7 +190,7 @@ fn serve(
         UnixListener::bind(&path).with_context(|| format!("listen on {}", path.display()))?;
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
     println!(
-        "bocker: serving the {what} on unix://{}, forwarded to the Bocker VM at unix://{target}",
+        "bocker: serving the {what} on unix://{}, forwarded to the Bocker VM at {target}",
         path.display()
     );
     if port == ENGINE_PORT {
@@ -197,27 +207,83 @@ fn serve(
     for client in listener.incoming() {
         let Ok(client) = client else { continue };
         let target = target.clone();
-        std::thread::spawn(move || match UnixStream::connect(&target) {
+        std::thread::spawn(move || match target.connect() {
             Ok(upstream) => crate::bridge::splice::join(client, upstream),
-            Err(error) => {
-                eprintln!("bocker: can't reach the Bocker VM at unix://{target}: {error}")
-            }
+            Err(error) => eprintln!("bocker: can't reach the Bocker VM at {target}: {error}"),
         });
     }
     Ok(0)
 }
 
-/// Windows: the WSL VM has no socket that reaches Windows yet.
-#[cfg(not(unix))]
+/// Windows: serves a named pipe, as Docker Desktop does, and relays each
+/// connection to the service in the WSL distribution through the guest's
+/// relay (`wsl.exe`), which also maps Windows paths in Engine API requests.
+#[cfg(windows)]
 fn serve(
-    _host: Option<&str>,
+    host: Option<&str>,
     forward: Option<&str>,
     port: u32,
-    _what: &str,
+    what: &str,
     _name: &str,
 ) -> Result<i32> {
+    use crate::bridge::npipe::{self, Pipe};
+
     if forward.is_some() {
-        bail!("on Windows, Docker tools can't use --forward yet");
+        bail!("on Windows, Docker tools reach the Bocker VM through WSL; leave out --forward");
     }
-    target(None, port).map(|_| 0)
+    let address = match host {
+        Some(host) => host.to_string(),
+        None if port == ENGINE_PORT => "npipe:////./pipe/bocker_engine".to_string(),
+        None => "npipe:////./pipe/bocker_buildkit".to_string(),
+    };
+    let path = npipe::path(&address)
+        .with_context(|| format!("--host must be npipe:////./pipe/NAME, not {address:?}"))?;
+    let target = target(None, port)?;
+    // A guest service that isn't up is an error now (this also starts it).
+    drop(
+        target
+            .open()
+            .with_context(|| format!("the {what} in the Bocker VM at {target} doesn't answer"))?,
+    );
+    let mut pipe = Pipe::create(&path, true)
+        .with_context(|| format!("serve {address} (is another program serving it?)"))?;
+    println!("bocker: serving the {what} on {address}, forwarded to the Bocker VM at {target}");
+    if port == ENGINE_PORT {
+        println!("bocker: point Docker at it with: $env:DOCKER_HOST = \"{address}\"");
+    } else {
+        println!(
+            "bocker: add it to buildx with: docker buildx create --name bocker --driver remote {address}"
+        );
+    }
+    loop {
+        pipe.accept()?;
+        let client = pipe;
+        // The next client gets a new instance of the pipe.
+        pipe = Pipe::create(&path, false)?;
+        let target = target.clone();
+        std::thread::spawn(move || match target.open() {
+            Ok(connection) => relay_pipe(client, connection),
+            Err(error) => eprintln!("bocker: can't reach the Bocker VM at {target}: {error}"),
+        });
+    }
+}
+
+/// Carries one pipe client to and from a guest connection until the guest
+/// side ends, then ends the client's.
+#[cfg(windows)]
+fn relay_pipe(client: crate::bridge::npipe::Pipe, connection: crate::bridge::client::Connection) {
+    use crate::bridge::client::pump;
+    let (mut reader, mut writer, child) = connection.into_parts();
+    let inbound = client.clone();
+    let forward = std::thread::spawn(move || {
+        let _ = pump(&mut &inbound, &mut writer);
+        // Dropping the writer ends the guest's input.
+    });
+    let _ = pump(&mut reader, &mut &client);
+    client.cancel();
+    let _ = forward.join();
+    if let Some(mut child) = child {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
 }

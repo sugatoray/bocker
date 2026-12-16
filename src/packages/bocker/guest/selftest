@@ -68,6 +68,13 @@ say "engine socket ${socket}"
 as_bocker 'bocker run --rm -v /run/bocker/docker.sock:/docker.sock selftest:local /bin/busybox test -S /docker.sock' \
     && say "socket mount is a socket" || fail "socket mount"
 
+# Docker tools under WSL: wsl.exe runs wsl-relay for each connection, here
+# with one request on standard input. Its first byte says the service
+# answers; the rest is the Engine API's reply.
+relayed=$(printf 'GET /version HTTP/1.1\r\nHost: docker\r\nConnection: close\r\n\r\n' \
+    | timeout 30 /usr/local/lib/bocker-guest/wsl-relay 2375 'C:\=/mnt/c' | tail -c +2 | head -n 1 | tr -d '\r')
+say "wsl relay says ${relayed}"
+
 # BuildKit, as docker build uses it: bocker buildkit start runs buildkitd
 # rootless under RootlessKit with Bocker's youki as its OCI runtime, builds an image with a
 # RUN step from a local context, and Bocker loads and runs the result.

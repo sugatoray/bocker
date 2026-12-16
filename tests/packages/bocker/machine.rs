@@ -183,28 +183,6 @@ fn bocker(home: &Path, driver: Option<&str>, release: &Release, pin: Option<&str
     command
 }
 
-/// Runs `command`, killing it after `seconds` so a mistake fails the test
-/// instead of hanging it.
-fn within(mut command: Command, seconds: u64) -> Output {
-    let child = command
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
-    let pid = child.id();
-    let (tx, rx) = std::sync::mpsc::channel();
-    thread::spawn(move || {
-        let _ = tx.send(child.wait_with_output().unwrap());
-    });
-    match rx.recv_timeout(std::time::Duration::from_secs(seconds)) {
-        Ok(output) => output,
-        Err(_) => {
-            let _ = Command::new("kill").arg(pid.to_string()).status();
-            panic!("the command didn't finish within {seconds}s");
-        }
-    }
-}
-
 fn fails_with(output: &Output, message: &str) {
     assert_eq!(output.status.code(), Some(125), "{}", text(&output.stderr));
     assert!(
@@ -919,7 +897,7 @@ if args[:1] == ['-d']:
     if name not in state['distros']:
         sys.stderr.buffer.write('There is no distribution with the supplied name.\r\n'.encode('utf-16-le'))
         sys.exit(1)
-    command = args[args.index('--') + 1:]
+    command = args[args.index('--exec') + 1:] if '--exec' in args else args[args.index('--') + 1:]
     if name not in state['running']:
         state['running'].append(name)
         save()
@@ -932,6 +910,18 @@ if args[:1] == ['-d']:
         env = {k: v for k, v in os.environ.items() if not k.startswith('BOCKER_')}
         env['BOCKER_HOME'] = os.environ['STANDIN_GUEST_HOME']
         os.execvpe(os.environ['STANDIN_BOCKER'], [os.environ['STANDIN_BOCKER'], 'guest-agent', '--stdio'], env)
+    # wsl-relay PORT SHARES: what the guest script does after its set-up,
+    # with the guest's /run/bocker in the test's folder.
+    if command[:1] == ['/usr/local/lib/bocker-guest/wsl-relay'] and len(command) == 3:
+        service = {'2375': 'engine', '2376': 'buildkit'}[command[1]]
+        run = os.environ['STANDIN_GUEST_RUN']
+        env = {k: v for k, v in os.environ.items() if not k.startswith('BOCKER_')}
+        env['BOCKER_HOME'] = os.environ['STANDIN_GUEST_HOME']
+        env['BOCKER_SHARES'] = command[2]
+        env['BOCKER_GUEST_DOCKER_SOCKET'] = os.path.join(run, 'docker.sock')
+        env['BOCKER_GUEST_BUILDKIT_SOCKET'] = os.path.join(run, 'buildkit.sock')
+        env['XDG_RUNTIME_DIR'] = run
+        os.execvpe(os.environ['STANDIN_BOCKER'], [os.environ['STANDIN_BOCKER'], 'internal-relay', service], env)
 sys.stderr.write('stand-in wsl: unexpected arguments\n')
 sys.exit(2)
 "#;
@@ -949,6 +939,7 @@ impl Wsl {
         fs::write(&script, STAND_IN_WSL).unwrap();
         fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         fs::create_dir(temp.path().join("state")).unwrap();
+        fs::create_dir(temp.path().join("run")).unwrap();
         let guest = Guest::current();
         let release = Release::serve(guest.assets());
         Self {
@@ -969,6 +960,7 @@ impl Wsl {
             .env("STANDIN_LOG", self.temp.path().join("wsl.log"))
             .env("STANDIN_BOCKER", BOCKER)
             .env("STANDIN_GUEST_HOME", self.temp.path().join("guest"))
+            .env("STANDIN_GUEST_RUN", self.temp.path().join("run"))
             .env_remove("STANDIN_SETUP_FAIL");
     }
 
@@ -1025,6 +1017,17 @@ impl Wsl {
             .iter()
             .filter(|line| line.first().map(String::as_str) == Some(first))
             .count()
+    }
+}
+
+/// The guest services the relay started stop with the test.
+impl Drop for Wsl {
+    fn drop(&mut self) {
+        for name in ["engine.pid", "buildkit.pid"] {
+            if let Ok(pid) = fs::read_to_string(self.temp.path().join("run").join(name)) {
+                let _ = Command::new("kill").arg(pid.trim()).status();
+            }
+        }
     }
 }
 
@@ -1348,22 +1351,127 @@ fn wsl_commands_import_the_distribution_and_run_in_it() {
     assert_eq!(vm.count("--import"), 1);
 }
 
+/// Starts `command` (a service on `socket`), sends each request on its own
+/// connection once the socket answers, and stops the service.
+fn ask_service(mut command: Command, socket: &Path, requests: &[&[u8]]) -> Vec<String> {
+    let mut service = command
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    for _ in 0..600 {
+        if std::os::unix::net::UnixStream::connect(socket).is_ok() {
+            break;
+        }
+        if let Ok(Some(status)) = service.try_wait() {
+            let mut stderr = String::new();
+            std::io::Read::read_to_string(&mut service.stderr.take().unwrap(), &mut stderr)
+                .unwrap();
+            panic!("the service exited with {status}: {stderr}");
+        }
+        thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let mut replies = Vec::new();
+    for request in requests {
+        let mut stream = std::os::unix::net::UnixStream::connect(socket).unwrap();
+        stream
+            .set_read_timeout(Some(std::time::Duration::from_secs(60)))
+            .unwrap();
+        stream.write_all(request).unwrap();
+        let mut reply = String::new();
+        let _ = std::io::Read::read_to_string(&mut stream, &mut reply);
+        replies.push(reply);
+    }
+    let _ = service.kill();
+    let _ = service.wait();
+    replies
+}
+
+/// The wsl.exe calls that ran the guest's relay.
+fn relays(vm: &Wsl) -> Vec<Vec<String>> {
+    vm.log()
+        .into_iter()
+        .filter(|line| {
+            line.iter()
+                .any(|arg| arg == "/usr/local/lib/bocker-guest/wsl-relay")
+        })
+        .collect()
+}
+
 #[test]
-fn system_service_under_wsl_says_docker_tools_cannot_reach_it_yet() {
+fn system_service_forwards_to_the_wsl_distribution_by_default() {
     let vm = Wsl::new();
     let socket = vm.temp.path().join("docker.sock");
-    let output = within(
-        vm.bare(&[
-            "system",
-            "service",
-            "--host",
-            &format!("unix://{}", socket.display()),
-        ]),
-        30,
+    let shares = format!("{}=/mnt/c", vm.temp.path().join("shared").display());
+    let mut command = vm.bare(&[
+        "system",
+        "service",
+        "--host",
+        &format!("unix://{}", socket.display()),
+    ]);
+    command.env("BOCKER_SHARES", &shares);
+    let body = format!(
+        "{{\"Image\":\"alpine\",\"HostConfig\":{{\"Binds\":[\"{}:/data\"]}}}}",
+        vm.temp.path().join("elsewhere").display()
     );
-    fails_with(
-        &output,
-        "Docker tools can't reach the Bocker VM under WSL yet; use bocker commands, or name an Engine API with --forward",
+    let create = format!(
+        "POST /containers/create HTTP/1.1\r\nHost: docker\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let version: &[u8] = b"GET /version HTTP/1.1\r\nHost: docker\r\nConnection: close\r\n\r\n";
+    let replies = ask_service(command, &socket, &[version, create.as_bytes(), version]);
+    assert!(replies[0].starts_with("HTTP/1.1 200"), "{}", replies[0]);
+    assert!(replies[0].contains("Bocker"), "{}", replies[0]);
+    // The guest applies the shares: a folder outside them is refused there.
+    assert!(replies[1].starts_with("HTTP/1.1 400"), "{}", replies[1]);
+    assert!(replies[1].contains("Mounts denied"), "{}", replies[1]);
+    assert!(replies[2].starts_with("HTTP/1.1 200"), "{}", replies[2]);
+    // Each connection is one wsl.exe running the guest's relay for port
+    // 2375 with the shares, and the guest's Engine API started once.
+    let relays = relays(&vm);
+    assert!(relays.len() >= 3, "{relays:?}");
+    assert_eq!(
+        relays[0],
+        strings(&[
+            "-d",
+            "bocker",
+            "-u",
+            "root",
+            "--exec",
+            "/usr/local/lib/bocker-guest/wsl-relay",
+            "2375",
+            &shares,
+        ])
+    );
+    let log = fs::read_to_string(vm.temp.path().join("run/engine.log")).unwrap();
+    assert_eq!(
+        log.matches("serving the Docker Engine API").count(),
+        1,
+        "{log}"
+    );
+    assert_eq!(vm.count("--import"), 1);
+}
+
+#[test]
+fn buildkit_serve_forwards_to_the_wsl_distribution_by_default() {
+    let vm = Wsl::new();
+    let socket = vm.temp.path().join("buildkit.sock");
+    let command = vm.bare(&[
+        "buildkit",
+        "serve",
+        "--host",
+        &format!("unix://{}", socket.display()),
+    ]);
+    ask_service(command, &socket, &[]);
+    let relays = relays(&vm);
+    assert!(!relays.is_empty(), "{:?}", vm.log());
+    assert_eq!(relays[0][6], "2376", "{relays:?}");
+    // The guest's BuildKit service listens, ready to start buildkitd for a
+    // client that sends something.
+    assert!(
+        vm.temp.path().join("run/buildkit.sock").exists(),
+        "{}",
+        fs::read_to_string(vm.temp.path().join("run/buildkit.log")).unwrap_or_default()
     );
 }
 

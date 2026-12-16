@@ -27,7 +27,37 @@ pub enum Address {
     Wsl {
         distro: String,
     },
+    /// A service in a WSL distribution (2375 the Engine API, 2376
+    /// BuildKit): each connection runs the guest's relay through wsl.exe,
+    /// which carries its bytes on its standard input and output.
+    WslService {
+        distro: String,
+        port: u32,
+    },
 }
+
+/// Copies `reader` to `writer` until the end of input, a read at a time.
+/// Unlike `io::copy`, it never splices a pipe into a socket: Linux can hold
+/// the pipe's lock through a blocked splice, leaving a reader of the same
+/// pipe stuck where even SIGKILL waits.
+pub fn pump(reader: &mut impl Read, writer: &mut impl Write) -> io::Result<u64> {
+    let mut buffer = vec![0u8; 64 * 1024];
+    let mut total = 0;
+    loop {
+        let read = match reader.read(&mut buffer) {
+            Ok(0) => return Ok(total),
+            Ok(read) => read,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        };
+        writer.write_all(&buffer[..read])?;
+        writer.flush()?;
+        total += read as u64;
+    }
+}
+
+/// What the guest's WSL relay writes first once its service answers.
+pub const RELAY_READY: u8 = 0x06;
 
 /// One command's connection to an agent.
 pub struct Connection {
@@ -35,6 +65,23 @@ pub struct Connection {
     pub writer: Box<dyn Write + Send>,
     /// wsl.exe, for a WSL address.
     child: Option<std::process::Child>,
+}
+
+impl Connection {
+    /// The reading and writing halves, and wsl.exe (for a WSL address),
+    /// which the caller then stops.
+    pub fn into_parts(
+        mut self,
+    ) -> (
+        Box<dyn Read + Send>,
+        Box<dyn Write + Send>,
+        Option<std::process::Child>,
+    ) {
+        let child = self.child.take();
+        let reader = std::mem::replace(&mut self.reader, Box::new(io::empty()));
+        let writer = std::mem::replace(&mut self.writer, Box::new(io::sink()));
+        (reader, writer, child)
+    }
 }
 
 impl Drop for Connection {
@@ -53,14 +100,19 @@ impl Address {
                 "BOCKER_HOST must be unix:///PATH, vsock://CID:PORT or wsl://DISTRIBUTION, not {value:?}"
             )
         };
-        if let Some(distro) = value.strip_prefix("wsl://") {
-            return if !distro.is_empty() && !distro.contains(['/', ' ']) {
-                Ok(Address::Wsl {
-                    distro: distro.to_owned(),
-                })
-            } else {
-                Err(invalid())
+        if let Some(rest) = value.strip_prefix("wsl://") {
+            let (distro, port) = match rest.split_once(':') {
+                Some((distro, port)) => (distro, Some(port.parse().map_err(|_| invalid())?)),
+                None => (rest, None),
             };
+            if distro.is_empty() || distro.contains(['/', ' ']) {
+                return Err(invalid());
+            }
+            let distro = distro.to_owned();
+            return Ok(match port {
+                Some(port) => Address::WslService { distro, port },
+                None => Address::Wsl { distro },
+            });
         }
         if let Some(path) = value.strip_prefix("unix://") {
             return if path.starts_with('/') {
@@ -88,6 +140,25 @@ impl Address {
                 io::ErrorKind::Unsupported,
                 "a WSL distribution carries only Bocker commands, not sockets",
             )),
+            Address::WslService { .. } => {
+                let (mut reader, mut writer, child) = self.open()?.into_parts();
+                let (near, far) = UnixStream::pair()?;
+                let mut inbound = far.try_clone()?;
+                // Bytes for the guest go to wsl.exe; its end of input ends
+                // the guest's side of the connection.
+                thread::spawn(move || {
+                    let _ = pump(&mut inbound, &mut writer);
+                });
+                let mut outbound = far;
+                thread::spawn(move || {
+                    let _ = pump(&mut reader, &mut outbound);
+                    let _ = outbound.shutdown(std::net::Shutdown::Both);
+                    if let Some(mut child) = child {
+                        let _ = child.wait();
+                    }
+                });
+                Ok(near)
+            }
         }
     }
 
@@ -106,6 +177,41 @@ impl Address {
                 Ok(Connection {
                     writer: Box::new(child.stdin.take().unwrap()),
                     reader: Box::new(child.stdout.take().unwrap()),
+                    child: Some(child),
+                })
+            }
+            Address::WslService { distro, port } => {
+                let wsl = crate::machine::wsl::program().map_err(io::Error::other)?;
+                // The guest maps Windows paths in Engine API requests to
+                // where WSL mounts them, so it gets the shares.
+                let shares = std::env::var("BOCKER_SHARES")
+                    .ok()
+                    .or_else(crate::machine::wsl::shares)
+                    .unwrap_or_default();
+                let mut child = std::process::Command::new(wsl)
+                    .args(["-d", distro, "-u", "root", "--exec"])
+                    .arg(crate::machine::wsl::RELAY)
+                    .arg(port.to_string())
+                    .arg(shares)
+                    .stdin(std::process::Stdio::piped())
+                    .stdout(std::process::Stdio::piped())
+                    .stderr(std::process::Stdio::inherit())
+                    .spawn()?;
+                let mut reader = child.stdout.take().unwrap();
+                // The relay says the guest's service answers before any of
+                // the service's own bytes; without that, it failed (its
+                // reason is on standard error).
+                let mut ready = [0u8];
+                if reader.read_exact(&mut ready).is_err() || ready[0] != RELAY_READY {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(io::Error::other(format!(
+                        "the guest's service on port {port} didn't start"
+                    )));
+                }
+                Ok(Connection {
+                    writer: Box::new(child.stdin.take().unwrap()),
+                    reader: Box::new(reader),
                     child: Some(child),
                 })
             }
@@ -133,6 +239,7 @@ impl std::fmt::Display for Address {
             Address::Unix(path) => write!(f, "unix://{path}"),
             Address::Vsock { cid, port } => write!(f, "vsock://{cid}:{port}"),
             Address::Wsl { distro } => write!(f, "wsl://{distro}"),
+            Address::WslService { distro, port } => write!(f, "wsl://{distro}:{port}"),
         }
     }
 }
@@ -584,11 +691,30 @@ mod tests {
             Address::parse("vsock://3:1024"),
             Ok(Address::Vsock { cid: 3, port: 1024 })
         );
+        assert_eq!(
+            Address::parse("wsl://bocker"),
+            Ok(Address::Wsl {
+                distro: "bocker".into()
+            })
+        );
+        // A service in the distribution, as Docker tools reach it.
+        let service = Address::parse("wsl://bocker:2375").unwrap();
+        assert_eq!(
+            service,
+            Address::WslService {
+                distro: "bocker".into(),
+                port: 2375
+            }
+        );
+        assert_eq!(service.to_string(), "wsl://bocker:2375");
         for bad in [
             "unix://relative",
             "vsock://3",
             "vsock://x:1",
             "tcp://h:1",
+            "wsl://",
+            "wsl://:2375",
+            "wsl://bocker:port",
             "",
         ] {
             assert!(Address::parse(bad).is_err(), "{bad}");

@@ -1203,6 +1203,21 @@
       ]
     },
     {
+      "name": "internal-relay",
+      "options": [
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "service"
+        }
+      ]
+    },
+    {
       "name": "internal-monitor",
       "options": [
         {
@@ -4394,6 +4409,9 @@
         },
         {
           "name": "internal-port-forwarder"
+        },
+        {
+          "name": "internal-relay"
         },
         {
           "name": "internal-monitor"
