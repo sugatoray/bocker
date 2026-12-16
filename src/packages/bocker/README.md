@@ -6,7 +6,7 @@ Bocker pulls, builds, and runs Linux container images without a Docker or Podman
 
 Use Node.js 22 or newer on a Linux host, x86-64 or arm64, where regular users can create user namespaces and mount the filesystems needed for rootless containers. The host needs cgroup v2. Run Bocker from a normal user account.
 
-The npm package name is `@sugatoray-ai/bocker`, and the installed command is `bocker`. It installs on any system and adds the native package for the machine it runs on: `@sugatoray-ai/bocker-linux-x64` or `@sugatoray-ai/bocker-linux-arm64`, or on macOS and Windows `@sugatoray-ai/bocker-darwin-arm64`, `-darwin-x64` or `-win32-x64` (see below). Don't install with `--omit=optional`, which skips that package.
+The npm package name is `@sugatoray-ai/bocker`, and the installed command is `bocker`. It installs on any system and adds the native package for the machine it runs on: `@sugatoray-ai/bocker-linux-x64` or `@sugatoray-ai/bocker-linux-arm64`, or on macOS and Windows `@sugatoray-ai/bocker-darwin-arm64`, `-darwin-x64`, `-win32-x64` or `-win32-arm64` (see below). Don't install with `--omit=optional`, which skips that package.
 
 Until the packages are on the npm registry, install the release tarballs for your architecture together, in one command:
 
@@ -23,7 +23,7 @@ bocker run --rm my-image:tag
 
 Containers need the Linux kernel. Docker Desktop runs them in a hidden Linux virtual machine, and Bocker does the same: a managed Linux VM, the Bocker VM, that starts by itself, so `bocker` works on macOS and Windows after the same npm install. The design is in [the design note](https://github.com/sugatoray/devx/blob/codex/add_bocker/src/experiments/expt_create_bocker/docs/design/desktop-platforms.md).
 
-On macOS (Apple silicon or Intel) and on Windows x64, npm adds a package with the Bocker client, which runs every container command in the VM. The macOS packages also carry [vfkit](https://github.com/crc-org/vfkit), which runs the VM with Apple's Virtualization framework; Windows runs it as a WSL2 distribution named `bocker`, so turn on WSL first (`wsl --install`, as an administrator). Install the platform tarball with the main one, as on Linux:
+On macOS (Apple silicon or Intel) and on Windows (x64 or Arm), npm adds a package with the Bocker client, which runs every container command in the VM. The macOS packages also carry [vfkit](https://github.com/crc-org/vfkit), which runs the VM with Apple's Virtualization framework; Windows runs it as a WSL2 distribution named `bocker`, so turn on WSL first (`wsl --install`, as an administrator). Install the platform tarball with the main one, as on Linux:
 
 ```sh
 npm install --global ./sugatoray-ai-bocker-darwin-arm64-0.3.0.tgz ./sugatoray-ai-bocker-0.3.0.tgz
@@ -33,7 +33,6 @@ bocker run --rm alpine echo hello
 - Ordinary commands start the VM first when needed ("Starting the Bocker VM..." on standard error), with your home folder (macOS) or your drives (Windows) shared at the same paths, so `-v`, `-f`, `--env-file` and build contexts in them work.
 - `bocker machine status`, `stop`, `rm` and `start` (with `--cpus`, `--memory` and `--disk-size` on macOS) manage the VM; `bocker machine fetch` downloads its guest image and checks every file against a SHA-256 the build pins.
 - On macOS, published TCP ports (`-p 8080:80`) open on the Mac too, as with Docker Desktop (not UDP yet); WSL does this itself on Windows. `bocker system service` and `bocker buildkit serve` forward Docker tools to the VM on macOS.
-- Windows on Arm has no package yet: install Bocker inside a WSL2 distribution there.
 
 These packages are built and tested on macOS and Windows in CI, but not yet published, and the VM itself hasn't been run end to end on a Mac or under WSL2: GitHub's runners can't boot it. The guest image isn't published yet either, so `bocker machine fetch` needs `BOCKER_GUEST_URL` and `BOCKER_GUEST_SHA256` naming one you built (see Build and test). Until then, a Linux VM (Lima, UTM or OrbStack on macOS) or a WSL2 distribution on Windows runs the Linux package.
 
@@ -436,7 +435,7 @@ node scripts/stage-platform-package.cjs linux-x64
 node scripts/stage-platform-package.cjs linux-arm64
 (cd npm/linux-x64 && npm pack)
 (cd npm/linux-arm64 && npm pack)
-scripts/build-desktop.sh win32-x64
+scripts/build-desktop.sh win32-x64      # or win32-arm64
 node scripts/stage-platform-package.cjs win32-x64
 (cd npm/win32-x64 && npm pack)
 npm pack

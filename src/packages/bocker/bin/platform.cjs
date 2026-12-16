@@ -20,12 +20,13 @@ const DESKTOP = {
   'darwin-arm64': { os: 'darwin', cpu: 'arm64', target: 'aarch64-apple-darwin' },
   'darwin-x64': { os: 'darwin', cpu: 'x64', target: 'x86_64-apple-darwin' },
   'win32-x64': { os: 'win32', cpu: 'x64', target: 'x86_64-pc-windows-gnu' },
+  'win32-arm64': { os: 'win32', cpu: 'arm64', target: 'aarch64-pc-windows-gnullvm' },
 };
 
 const PACKAGES = { ...LINUX, ...DESKTOP };
 
 // Platforms that will get a package later.
-const VM_PLANNED = ['win32-arm64'];
+const VM_PLANNED = [];
 
 function packageName(key) {
   return `${SCOPE}/bocker-${key}`;
@@ -74,9 +75,7 @@ function explain(key) {
       + ' in the same npm install command as the main tarball.';
   }
   if (VM_PLANNED.includes(key)) {
-    return 'No Bocker package for Windows on Arm yet.\n'
-      + 'Until then, install Bocker inside a WSL2 Linux distribution and run it there.\n'
-      + `Bocker runs on ${supported}.`;
+    return `No Bocker package for ${key} yet. Bocker runs on ${supported}.`;
   }
   return `No Bocker build for ${key}. Bocker runs on ${supported}.`;
 }

@@ -1,7 +1,8 @@
 # Bocker on macOS and Windows: build the client-only binaries, run their unit
 # tests on each system, and install the npm packages the way users will.
-# The Linux job cross-builds the Windows package; macOS binaries need the
-# macOS SDK, so the macOS job builds its own.
+# The Linux job cross-builds the Windows packages; macOS binaries need the
+# macOS SDK, so the macOS job builds its own. Windows on Arm runners aren't
+# free for private repositories, so its package is built and checked here only.
 name: Bocker desktop
 
 on:
@@ -25,7 +26,7 @@ env:
 
 jobs:
   linux:
-    name: Linux (client build, Windows cross build)
+    name: Linux (client build, Windows cross builds)
     runs-on: ubuntu-24.04
     defaults:
       run:
@@ -37,7 +38,7 @@ jobs:
           node-version: 22
       - name: Rust toolchain, zig and cargo-zigbuild
         run: |
-          rustup toolchain install stable --profile minimal --target x86_64-pc-windows-gnu
+          rustup toolchain install stable --profile minimal --target x86_64-pc-windows-gnu,aarch64-pc-windows-gnullvm
           rustup default stable
           pip install ziglang
           cargo install --locked cargo-zigbuild
@@ -63,6 +64,23 @@ jobs:
         with:
           name: bocker-win32-x64
           path: ${{ env.PACKAGE }}/dist/*.tgz
+          if-no-files-found: error
+      - name: Type-check the Windows on Arm unit tests
+        run: cargo-zigbuild clippy --locked --bin bocker --profile test --target aarch64-pc-windows-gnullvm
+      - name: Build and pack the Windows on Arm package
+        run: |
+          sh scripts/build-desktop.sh win32-arm64
+          file native/win32-arm64/bocker.exe > kind.txt
+          cat kind.txt
+          grep -q 'PE32+ executable (console) Aarch64' kind.txt
+          node scripts/stage-platform-package.cjs win32-arm64
+          mkdir -p dist-arm64
+          (cd npm/win32-arm64 && npm pack --pack-destination ../../dist-arm64)
+          ls -l dist-arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bocker-win32-arm64
+          path: ${{ env.PACKAGE }}/dist-arm64/*.tgz
           if-no-files-found: error
 
   macos:

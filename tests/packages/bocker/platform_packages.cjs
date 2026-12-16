@@ -12,7 +12,7 @@ const { spawnSync } = require('node:child_process');
 const pkg = path.resolve(__dirname, '../../../src/packages/bocker');
 const manifest = JSON.parse(fs.readFileSync(path.join(pkg, 'package.json'), 'utf8'));
 const linux = ['linux-x64', 'linux-arm64'];
-const desktop = ['darwin-arm64', 'darwin-x64', 'win32-x64'];
+const desktop = ['darwin-arm64', 'darwin-x64', 'win32-x64', 'win32-arm64'];
 
 function scratch(t) {
   const root = fs.mkdtempSync(path.join(__dirname, 'bocker-platform-'));
@@ -82,9 +82,11 @@ test('the platform table names every package and planned platform', () => {
   assert.deepEqual(platform.DESKTOP['darwin-arm64'], { os: 'darwin', cpu: 'arm64', target: 'aarch64-apple-darwin' });
   assert.deepEqual(platform.DESKTOP['darwin-x64'], { os: 'darwin', cpu: 'x64', target: 'x86_64-apple-darwin' });
   assert.deepEqual(platform.DESKTOP['win32-x64'], { os: 'win32', cpu: 'x64', target: 'x86_64-pc-windows-gnu' });
+  assert.deepEqual(platform.DESKTOP['win32-arm64'], { os: 'win32', cpu: 'arm64', target: 'aarch64-pc-windows-gnullvm' });
   assert.deepEqual(Object.keys(platform.PACKAGES), [...linux, ...desktop]);
-  assert.deepEqual(platform.VM_PLANNED, ['win32-arm64']);
+  assert.deepEqual(platform.VM_PLANNED, []);
   assert.equal(platform.executable('win32-x64'), 'bocker.exe');
+  assert.equal(platform.executable('win32-arm64'), 'bocker.exe');
   assert.equal(platform.executable('darwin-arm64'), 'bocker');
 });
 
@@ -181,20 +183,11 @@ test('the launcher runs a macOS package as it does a Linux one', { skip: process
   assert.equal(result.status, 3);
 });
 
-test('Windows on Arm explains how to run Bocker until it has a package', (t) => {
-  const main = installMain(scratch(t));
-  const result = launch(main, ['run', 'alpine'], 'win32', 'arm64');
-  assert.equal(result.status, 125);
-  assert.equal(result.stdout, '');
-  assert.match(result.stderr, /No Bocker package for Windows on Arm yet/);
-  assert.match(result.stderr, /WSL2/);
-});
-
 test('an unknown platform lists the supported ones', (t) => {
   const main = installMain(scratch(t));
   const result = launch(main, [], 'freebsd', 'x64');
   assert.equal(result.status, 125);
-  assert.match(result.stderr, /No Bocker build for freebsd-x64\. Bocker runs on linux-x64, linux-arm64, darwin-arm64, darwin-x64 and win32-x64\./);
+  assert.match(result.stderr, /No Bocker build for freebsd-x64\. Bocker runs on linux-x64, linux-arm64, darwin-arm64, darwin-x64, win32-x64 and win32-arm64\./);
 });
 
 function stage(root, key) {
@@ -261,9 +254,9 @@ test('staging refuses a binary built for another version', { skip: host !== 'lin
 });
 
 test('staging refuses platforms without a package', (t) => {
-  const result = stage(scratch(t), 'win32-arm64');
+  const result = stage(scratch(t), 'freebsd-x64');
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /Unknown platform win32-arm64\. Choose linux-x64, linux-arm64, darwin-arm64, darwin-x64 or win32-x64\./);
+  assert.match(result.stderr, /Unknown platform freebsd-x64\. Choose linux-x64, linux-arm64, darwin-arm64, darwin-x64, win32-x64 or win32-arm64\./);
 });
 
 function desktopTree(root, key) {
@@ -308,18 +301,20 @@ for (const key of ['darwin-arm64', 'darwin-x64']) {
   });
 }
 
-test('staging win32-x64 packs bocker.exe', (t) => {
-  const root = scratch(t);
-  desktopTree(root, 'win32-x64');
-  const result = stage(root, 'win32-x64');
-  assert.equal(result.status, 0, result.stderr);
-  const out = path.join(root, 'npm', 'win32-x64');
-  const staged = JSON.parse(fs.readFileSync(path.join(out, 'package.json'), 'utf8'));
-  assert.deepEqual(staged.os, ['win32']);
-  assert.deepEqual(staged.cpu, ['x64']);
-  const [files, notices] = packed(out);
-  assert.deepEqual(files, ['README.md', 'THIRD_PARTY.md', 'bocker.exe', ...notices, 'package.json'].sort());
-});
+for (const key of ['win32-x64', 'win32-arm64']) {
+  test(`staging ${key} packs bocker.exe`, (t) => {
+    const root = scratch(t);
+    desktopTree(root, key);
+    const result = stage(root, key);
+    assert.equal(result.status, 0, result.stderr);
+    const out = path.join(root, 'npm', key);
+    const staged = JSON.parse(fs.readFileSync(path.join(out, 'package.json'), 'utf8'));
+    assert.deepEqual(staged.os, ['win32']);
+    assert.deepEqual(staged.cpu, [key.split('-')[1]]);
+    const [files, notices] = packed(out);
+    assert.deepEqual(files, ['README.md', 'THIRD_PARTY.md', 'bocker.exe', ...notices, 'package.json'].sort());
+  });
+}
 
 test('staging a desktop package refuses a missing vfkit', (t) => {
   const root = scratch(t);
@@ -331,9 +326,9 @@ test('staging a desktop package refuses a missing vfkit', (t) => {
 });
 
 test('the desktop build script accepts only the desktop packages', () => {
-  const result = spawnSync('sh', [path.join(pkg, 'scripts', 'build-desktop.sh'), 'win32-arm64'], { encoding: 'utf8' });
+  const result = spawnSync('sh', [path.join(pkg, 'scripts', 'build-desktop.sh'), 'linux-x64'], { encoding: 'utf8' });
   assert.equal(result.status, 2);
-  assert.match(result.stderr, /usage: scripts\/build-desktop\.sh darwin-arm64\|darwin-x64\|win32-x64/);
+  assert.match(result.stderr, /usage: scripts\/build-desktop\.sh darwin-arm64\|darwin-x64\|win32-x64\|win32-arm64/);
 });
 
 test('the desktop build script builds macOS binaries only on a Mac', { skip: process.platform === 'darwin' }, (t) => {

@@ -11,7 +11,8 @@ case "${1:-}" in
 darwin-arm64) target=aarch64-apple-darwin ;;
 darwin-x64) target=x86_64-apple-darwin ;;
 win32-x64) target=x86_64-pc-windows-gnu ;;
-*) echo "usage: scripts/build-desktop.sh darwin-arm64|darwin-x64|win32-x64" >&2; exit 2 ;;
+win32-arm64) target=aarch64-pc-windows-gnullvm ;;
+*) echo "usage: scripts/build-desktop.sh darwin-arm64|darwin-x64|win32-x64|win32-arm64" >&2; exit 2 ;;
 esac
 key=$1
 

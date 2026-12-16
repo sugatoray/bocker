@@ -10,7 +10,8 @@
     "@sugatoray-ai/bocker-linux-arm64": "0.3.0",
     "@sugatoray-ai/bocker-darwin-arm64": "0.3.0",
     "@sugatoray-ai/bocker-darwin-x64": "0.3.0",
-    "@sugatoray-ai/bocker-win32-x64": "0.3.0"
+    "@sugatoray-ai/bocker-win32-x64": "0.3.0",
+    "@sugatoray-ai/bocker-win32-arm64": "0.3.0"
   },
   "files": [
     "CHANGELOG.md",
