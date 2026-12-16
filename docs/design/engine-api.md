@@ -41,7 +41,7 @@ Contexts, plugins and Swarm endpoints stay outside these slices. Plugins and Swa
 
 - **In the guest**, `bocker system service -H vsock://:2375` serves the API on vsock; `guest/engine`, run by init like the command agent, keeps it up.
 - **On the host**, `bocker system service --forward vsock://CID:2375` serves the usual socket (and creates the `bocker` Docker context) and relays each connection to the guest byte for byte, so chunked streams and hijacked attach and exec connections pass unchanged. It asks `/version` before it listens, so a guest that isn't up is an error, not a dead socket. With `BOCKER_HOST=vsock://CID:PORT` (the command bridge's address) that is the default, and `system service` isn't bridged: the service belongs on the host, beside the Docker client.
-- **Paths:** request bodies pass unchanged, so `-v /Users/me/src:/src` names a guest path. Rewriting `HostConfig.Binds` and `Mounts` through `BOCKER_SHARES`, as the bridge rewrites command lines, is the next slice.
+- **Paths:** with `BOCKER_SHARES`, the forwarder parses each request with the service's own HTTP reader. `POST /containers/create` gets its `HostConfig.Binds` sources and bind `HostConfig.Mounts` sources rewritten with the bridge's `Shares` (`src/engine_api/forward.rs`), and an unshared path is answered with 400 `Mounts denied: …` without reaching the guest, much as Docker Desktop refuses unshared mounts. Every other request, and every request without `BOCKER_SHARES`, is relayed unchanged; `build`, `cp`, `save` and `load` carry archives, not paths.
 - **Testing:** vsock loopback doesn't connect on every host, so `engine_vm.rs` relays to a second service on a Unix socket; the QEMU self-test forwards to the guest's port 2375 over vsock loopback.
 
 ## Docker differences

@@ -93,7 +93,7 @@ impl Shares {
         })
     }
 
-    fn rewrite_absolute(&self, value: &str) -> Result<String, String> {
+    pub(crate) fn rewrite_absolute(&self, value: &str) -> Result<String, String> {
         if is_absolute(value, self.style) {
             self.require(value)
         } else {
@@ -287,7 +287,7 @@ fn rewrite_option(name: &str, value: &str, shares: &Shares) -> Result<String, St
 }
 
 /// `SOURCE:TARGET[:OPTIONS]`, where only an absolute SOURCE is a host path.
-fn rewrite_volume(value: &str, shares: &Shares) -> Result<String, String> {
+pub(crate) fn rewrite_volume(value: &str, shares: &Shares) -> Result<String, String> {
     let split = match shares.style() {
         Style::Windows if is_absolute(value, Style::Windows) && !value.starts_with("\\\\") => {
             value[2..].find(':').map(|i| i + 2)

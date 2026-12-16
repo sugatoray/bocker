@@ -26,6 +26,11 @@ pub(crate) struct Request {
 }
 
 impl Request {
+    /// The headers as the client sent them, in order.
+    pub fn headers(&self) -> &[(String, String)] {
+        &self.headers
+    }
+
     pub fn header(&self, name: &str) -> Option<&str> {
         self.headers
             .iter()

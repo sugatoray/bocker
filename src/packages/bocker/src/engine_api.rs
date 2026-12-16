@@ -19,6 +19,7 @@ use crate::store::Store;
 mod events;
 pub(crate) use events::parse_timestamp;
 mod exec;
+mod forward;
 mod http;
 mod images;
 mod pull;
@@ -184,6 +185,14 @@ impl Activity {
 pub fn serve(host: Option<&str>, idle: Option<&str>, forward: Option<&str>) -> Result<i32> {
     let idle = idle.map(idle_timeout).transpose()?;
     let forward = forward_address(forward)?;
+    // Host paths in create requests go to the guest through these shares.
+    let shares = match (&forward, std::env::var("BOCKER_SHARES")) {
+        (Some(_), Ok(spec)) => Some(std::sync::Arc::new(
+            crate::bridge::paths::Shares::parse(&spec, crate::bridge::paths::Style::native())
+                .map_err(anyhow::Error::msg)?,
+        )),
+        _ => None,
+    };
     let store = Store::open()?;
     let port = vsock_port(host)?;
     // What the guest says it is, checked before the host socket appears.
@@ -265,14 +274,11 @@ pub fn serve(host: Option<&str>, idle: Option<&str>, forward: Option<&str>) -> R
         let root = root.clone();
         let activity = activity.clone();
         let forward = forward.clone();
+        let shares = shares.clone();
         activity.opened();
         thread::spawn(move || {
             match forward {
-                // Bytes both ways, so streams and hijacked connections work.
-                Some(address) => match address.connect() {
-                    Ok(guest) => crate::buildkit_serve::relay(connection, guest),
-                    Err(error) => eprintln!("bocker: the Engine API at {address}: {error}"),
-                },
+                Some(address) => forward::connection(connection, &address, shares.as_deref()),
                 None => handle(connection, &root),
             }
             activity.closed();
