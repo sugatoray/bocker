@@ -107,9 +107,27 @@ struct Attachment {
     ip: Option<std::net::Ipv4Addr>,
 }
 
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct LocalVolume {}
+/// A top-level Compose volume, created as `<project>_<name>`. The local
+/// driver's options make a host-folder volume (`type: none`, `o: bind`,
+/// `device: /PATH`), as `volume create -o` does.
+#[derive(Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+struct LocalVolume {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    driver: Option<String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    driver_opts: BTreeMap<String, String>,
+}
+
+impl LocalVolume {
+    /// Checked driver options, empty for a plain volume.
+    fn options(&self) -> Result<BTreeMap<String, String>> {
+        if let Some(driver) = &self.driver {
+            ensure!(driver == "local", "unsupported volume driver {driver:?}");
+        }
+        crate::volumes::local_options(self.driver_opts.clone())
+    }
+}
 
 #[derive(Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
@@ -535,7 +553,14 @@ impl Service {
         }
     }
 
-    fn create(&self, project: &str, name: &str, directory: &Path, store: &Store) -> Result<Create> {
+    fn create(
+        &self,
+        project: &str,
+        name: &str,
+        directory: &Path,
+        store: &Store,
+        volumes: &BTreeMap<String, Option<LocalVolume>>,
+    ) -> Result<Create> {
         let mut command = self
             .command
             .as_ref()
@@ -558,7 +583,11 @@ impl Service {
             let source = if bind_source(source) {
                 directory.join(source).display().to_string()
             } else {
-                project_volume(store, project, source)?
+                let options = match volumes.get(source) {
+                    Some(Some(volume)) => volume.options()?,
+                    _ => BTreeMap::new(),
+                };
+                project_volume(store, project, source, options)?
             };
             mounts.push(format!("{source}:{target}"));
         }
@@ -623,14 +652,24 @@ impl Service {
 /// Returns the store volume `<project>_<volume>` for a Compose volume,
 /// creating it and moving in data from the legacy `volumes/<project>/<volume>`
 /// directory on first use.
-fn project_volume(store: &Store, project: &str, volume: &str) -> Result<String> {
+fn project_volume(
+    store: &Store,
+    project: &str,
+    volume: &str,
+    options: BTreeMap<String, String>,
+) -> Result<String> {
     let name = format!("{project}_{volume}");
     let labels = BTreeMap::from([
         ("com.docker.compose.project".to_owned(), project.to_owned()),
         ("com.docker.compose.volume".to_owned(), volume.to_owned()),
     ]);
     let _lock = store.lock()?;
-    let (created, _) = store.ensure_volume(Some(&name), labels, BTreeMap::new())?;
+    let (created, new) = store.ensure_volume(Some(&name), labels, options.clone())?;
+    // A volume's options are fixed when it is created.
+    ensure!(
+        new || created.options == options,
+        "volume {name} exists with other driver options; remove it (bocker compose down --volumes, or bocker volume rm {name}) to create it from the Compose file"
+    );
     let legacy_root = store.root.join("volumes").join(project);
     let legacy = legacy_root.join(volume);
     if legacy.is_dir() && !legacy_root.join("volume.json").exists() {
@@ -726,6 +765,13 @@ fn load_project(file: Option<&Path>, name: Option<&str>) -> Result<(PathBuf, Pro
                     .all(|byte| byte.is_ascii_alphanumeric() || b"_.-".contains(&byte)),
             "invalid Compose volume name {volume:?}"
         );
+    }
+    for (volume, config) in &project.volumes {
+        if let Some(config) = config {
+            config
+                .options()
+                .with_context(|| format!("volume {volume}"))?;
+        }
     }
     for (network, options) in &project.networks {
         crate::networks::validate_name(network)
@@ -857,7 +903,8 @@ pub fn run(store: &Store, options: Compose) -> Result<()> {
             let start = (|| -> Result<()> {
                 for service in order(&project, &services)? {
                     let config = &project.services[service];
-                    let options = config.create(&name, service, &directory, store)?;
+                    let options =
+                        config.create(&name, service, &directory, store, &project.volumes)?;
                     let container = options
                         .name
                         .as_deref()

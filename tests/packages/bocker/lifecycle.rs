@@ -2814,3 +2814,119 @@ fn compose_services_take_dns_options_and_extra_hosts() {
     );
     compose(&["down"]);
 }
+
+// Compose `driver_opts` make host-folder volumes, as `volume create -o`
+// does: `type: none`, `o: bind` and an absolute `device`.
+#[test]
+fn compose_driver_opts_make_host_folder_volumes() {
+    let f = Fixture::new();
+    let project = f.root.path().join("project");
+    let folder = f.root.path().join("folder");
+    fs::create_dir_all(&project).unwrap();
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("note.txt"), "mine").unwrap();
+    let file = project.join("compose.yaml");
+    let write = |device: &std::path::Path| {
+        fs::write(
+            &file,
+            format!(
+                "services:\n  web:\n    image: fixture\n    volumes: ['data:/data']\nvolumes:\n  data:\n    driver: local\n    driver_opts:\n      type: none\n      o: bind\n      device: {}\n",
+                device.display()
+            ),
+        )
+        .unwrap();
+    };
+    write(&folder);
+    let compose = |args: &[&str]| {
+        let mut all = vec!["compose", "-p", "demo", "-f", file.to_str().unwrap()];
+        all.extend(args);
+        f.run(&all)
+    };
+    let up = compose(&["up", "-d"]);
+    assert!(
+        up.status.success(),
+        "{}",
+        String::from_utf8_lossy(&up.stderr)
+    );
+    let inspected: serde_json::Value =
+        serde_json::from_str(&f.ok(&["volume", "inspect", "demo_data"])).unwrap();
+    assert_eq!(
+        inspected[0]["Options"],
+        serde_json::json!({"type": "none", "o": "bind", "device": folder.display().to_string()})
+    );
+    assert_eq!(inspected[0]["Labels"]["com.docker.compose.volume"], "data");
+    let spec: serde_json::Value = serde_json::from_slice(
+        &fs::read(f.home().join("containers/demo-web-1/config.json")).unwrap(),
+    )
+    .unwrap();
+    let data = spec["mounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["destination"] == "/data")
+        .unwrap()
+        .clone();
+    assert_eq!(data["source"], folder.to_str().unwrap());
+
+    // The volume exists with that folder, so another folder is refused.
+    let elsewhere = f.root.path().join("elsewhere");
+    fs::create_dir_all(&elsewhere).unwrap();
+    write(&elsewhere);
+    assert!(compose(&["down"]).status.success());
+    let changed = compose(&["up", "-d"]);
+    let stderr = String::from_utf8_lossy(&changed.stderr);
+    assert!(
+        stderr.contains("volume demo_data exists with other driver options; remove it (bocker compose down --volumes, or bocker volume rm demo_data) to create it from the Compose file"),
+        "{stderr}"
+    );
+    write(&folder);
+    assert!(compose(&["down", "--volumes"]).status.success());
+    assert!(!volume_names(&f).contains(&"demo_data".to_owned()));
+    assert_eq!(
+        fs::read_to_string(folder.join("note.txt")).unwrap(),
+        "mine",
+        "down --volumes leaves the folder"
+    );
+}
+
+#[test]
+fn compose_refuses_volume_options_it_cannot_mount() {
+    let f = Fixture::new();
+    let project = f.root.path().join("project");
+    fs::create_dir_all(&project).unwrap();
+    let file = project.join("compose.yaml");
+    let check = |volume: &str, want: &str| {
+        fs::write(
+            &file,
+            format!("services:\n  web:\n    image: fixture\n    volumes: ['data:/data']\nvolumes:\n  data:\n{volume}"),
+        )
+        .unwrap();
+        let out = f.run(&[
+            "compose",
+            "-p",
+            "demo",
+            "-f",
+            file.to_str().unwrap(),
+            "up",
+            "-d",
+        ]);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success() && stderr.contains(want),
+            "{volume}: {stderr}"
+        );
+    };
+    check(
+        "    driver: nfs\n",
+        "volume data: unsupported volume driver \"nfs\"",
+    );
+    check(
+        "    driver_opts:\n      type: nfs\n      device: ':/x'\n",
+        "volume data: only host-folder volumes are supported",
+    );
+    check(
+        "    driver_opts:\n      type: none\n      o: bind\n      device: ./data\n",
+        "volume data: volume device must be an absolute path, not \"./data\"",
+    );
+    assert!(volume_names(&f).is_empty(), "nothing was created");
+}
