@@ -9,14 +9,14 @@ const path = require('node:path');
 
 const root = process.env.BOCKER_PACKAGE_ROOT || path.resolve(__dirname, '..');
 const manifest = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
-const { LINUX, packageName } = require(path.join(root, 'bin', 'platform.cjs'));
+const { PACKAGES, packageName } = require(path.join(root, 'bin', 'platform.cjs'));
 
 const problems = [];
 for (const field of ['os', 'cpu']) {
   if (field in manifest) problems.push(`The main package must install on every platform: remove "${field}".`);
 }
 const optional = manifest.optionalDependencies || {};
-for (const key of Object.keys(LINUX)) {
+for (const key of Object.keys(PACKAGES)) {
   if (optional[packageName(key)] !== manifest.version) {
     problems.push(`optionalDependencies must pin ${packageName(key)} to ${manifest.version}.`);
   }

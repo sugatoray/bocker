@@ -84,6 +84,7 @@ impl Shares {
     }
 
     /// The host path for a guest path, if a share contains it.
+    #[cfg_attr(not(engine), allow(dead_code))]
     pub fn to_host(&self, path: &str) -> Option<String> {
         let mut entries: Vec<&(String, String)> = self.entries.iter().collect();
         // Longest guest prefix first, so a nested share wins.
@@ -193,6 +194,126 @@ const FILE_OPTIONS: [&str; 7] = [
     "output",
     "input",
 ];
+
+/// What path rewriting needs to know about the command line: each
+/// command's options and positionals and its subcommands. The client-only
+/// build (macOS and Windows) has no engine, and so not the types the full
+/// command line is made of; it rebuilds this from `src/cli.json`.
+#[cfg_attr(engine, allow(dead_code))]
+#[derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Schema {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<OptionSchema>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub positionals: Vec<PositionalSchema>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subcommands: Vec<Schema>,
+}
+
+#[cfg_attr(engine, allow(dead_code))]
+#[derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct OptionSchema {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub long: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub short: Option<char>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<String>,
+    /// Whether it takes a value.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub value: bool,
+}
+
+#[cfg_attr(engine, allow(dead_code))]
+#[derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PositionalSchema {
+    pub id: String,
+    /// Everything after it belongs to it (a container's own command).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub trailing: bool,
+}
+
+#[allow(dead_code)]
+/// The schema of `command`.
+pub fn schema(command: &Command) -> Schema {
+    let mut command = command.clone();
+    command.build();
+    describe(&command)
+}
+
+#[allow(dead_code)]
+fn describe(command: &Command) -> Schema {
+    Schema {
+        name: command.get_name().to_owned(),
+        aliases: command.get_all_aliases().map(str::to_owned).collect(),
+        options: command
+            .get_arguments()
+            .filter(|a| !a.is_positional())
+            .map(|a| OptionSchema {
+                id: a.get_id().as_str().to_owned(),
+                long: a.get_long().map(str::to_owned),
+                short: a.get_short(),
+                aliases: a
+                    .get_all_aliases()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect(),
+                value: a.get_action().takes_values(),
+            })
+            .collect(),
+        positionals: command
+            .get_positionals()
+            .map(|a| PositionalSchema {
+                id: a.get_id().as_str().to_owned(),
+                trailing: a.is_trailing_var_arg_set(),
+            })
+            .collect(),
+        subcommands: command.get_subcommands().map(describe).collect(),
+    }
+}
+
+#[cfg_attr(engine, allow(dead_code))]
+/// A command line that path rewriting reads as it reads the one `schema`
+/// describes.
+pub fn command(schema: &Schema) -> Command {
+    let mut command = Command::new(schema.name.clone())
+        .aliases(schema.aliases.clone())
+        .disable_help_flag(true)
+        .disable_version_flag(true)
+        .disable_help_subcommand(true);
+    for option in &schema.options {
+        let mut arg = clap::Arg::new(option.id.clone())
+            .aliases(option.aliases.clone())
+            .action(if option.value {
+                clap::ArgAction::Set
+            } else {
+                clap::ArgAction::SetTrue
+            });
+        if let Some(long) = &option.long {
+            arg = arg.long(long.clone());
+        }
+        if let Some(short) = option.short {
+            arg = arg.short(short);
+        }
+        command = command.arg(arg);
+    }
+    for positional in &schema.positionals {
+        let mut arg = clap::Arg::new(positional.id.clone());
+        if positional.trailing {
+            arg = arg.num_args(1..).trailing_var_arg(true);
+        }
+        command = command.arg(arg);
+    }
+    for sub in &schema.subcommands {
+        command = command.subcommand(self::command(sub));
+    }
+    command
+}
 
 /// Rewrites the absolute host paths in `args` (without the program name).
 pub fn rewrite(command: &Command, args: &[String], shares: &Shares) -> Result<Vec<String>, String> {
@@ -373,7 +494,6 @@ fn rewrite_positional(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clap::CommandFactory;
 
     fn posix() -> Shares {
         Shares::parse(
@@ -392,7 +512,44 @@ mod tests {
     }
 
     fn rewritten(line: &str, shares: &Shares) -> Result<String, String> {
-        rewrite(&crate::Cli::command(), &args(line), shares).map(|out| out.join(" "))
+        rewrite(&crate::cli_command(), &args(line), shares).map(|out| out.join(" "))
+    }
+
+    #[cfg(engine)]
+    #[test]
+    fn the_committed_cli_schema_is_current() {
+        let live = serde_json::to_string_pretty(&schema(&crate::cli_command())).unwrap() + "\n";
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/src/cli.json");
+        if std::env::var_os("BOCKER_WRITE_CLI_SCHEMA").is_some() {
+            std::fs::write(path, &live).unwrap();
+        }
+        assert!(
+            std::fs::read_to_string(path).unwrap_or_default() == live,
+            "src/cli.json is out of date: run BOCKER_WRITE_CLI_SCHEMA=1 cargo test --bin bocker the_committed_cli_schema_is_current"
+        );
+    }
+
+    #[test]
+    fn a_command_rebuilt_from_its_schema_rewrites_paths_the_same_way() {
+        let committed: Schema = serde_json::from_str(include_str!("../cli.json")).unwrap();
+        let rebuilt = command(&committed);
+        assert_eq!(schema(&rebuilt), committed);
+        let shares = posix();
+        for line in [
+            "run -v /Users/me/src:/src -it --rm alpine sh -c 'ls /Users/me'",
+            "run --env-file=/Users/me/.env -w /app alpine",
+            "build -f /Users/me/app/Dockerfile -t app /Users/me/app",
+            "compose -f /Users/me/app/compose.yaml up -d",
+            "cp /Users/me/file demo:/tmp",
+            "volume create -o type=none -o o=bind -o device=/Users/me/data data",
+            "run --mount type=bind,source=/Users/me/src,target=/src alpine",
+        ] {
+            assert_eq!(
+                rewrite(&rebuilt, &args(line), &shares),
+                rewrite(&crate::cli_command(), &args(line), &shares),
+                "{line}"
+            );
+        }
     }
 
     #[test]

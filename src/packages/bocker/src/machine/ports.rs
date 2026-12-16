@@ -106,7 +106,7 @@ fn relay(agent: &Address, address: SocketAddr, tcp: std::net::TcpStream) -> Resu
         Some(Frame::Error(message)) => bail!("{message}"),
         _ => bail!("the guest agent didn't connect"),
     }
-    crate::bridge::agent::splice(unix.try_clone()?, unix, tcp);
+    crate::bridge::splice::splice(unix.try_clone()?, unix, tcp);
     Ok(())
 }
 

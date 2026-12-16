@@ -14,8 +14,18 @@ const LINUX = {
   'linux-arm64': { os: 'linux', cpu: 'arm64', target: 'aarch64-unknown-linux-musl' },
 };
 
-// Platforms that will run Bocker in a managed Linux VM (phases 2 to 5).
-const VM_PLANNED = ['darwin-arm64', 'darwin-x64', 'win32-x64', 'win32-arm64'];
+// Platforms whose package runs containers in the Bocker VM: vfkit on macOS
+// (bundled beside bocker), a WSL2 distribution on Windows.
+const DESKTOP = {
+  'darwin-arm64': { os: 'darwin', cpu: 'arm64', target: 'aarch64-apple-darwin' },
+  'darwin-x64': { os: 'darwin', cpu: 'x64', target: 'x86_64-apple-darwin' },
+  'win32-x64': { os: 'win32', cpu: 'x64', target: 'x86_64-pc-windows-gnu' },
+};
+
+const PACKAGES = { ...LINUX, ...DESKTOP };
+
+// Platforms that will get a package later.
+const VM_PLANNED = ['win32-arm64'];
 
 function packageName(key) {
   return `${SCOPE}/bocker-${key}`;
@@ -53,8 +63,9 @@ function locateBuildkit(key, root) {
 }
 
 function explain(key) {
-  const supported = Object.keys(LINUX).join(' and ');
-  if (key in LINUX) {
+  const keys = Object.keys(PACKAGES);
+  const supported = `${keys.slice(0, -1).join(', ')} and ${keys.at(-1)}`;
+  if (key in PACKAGES) {
     const version = require('../package.json').version;
     return `${packageName(key)} is not installed, so there is no Bocker binary for ${key}.\n`
       + "npm skips that optional package with --omit=optional (or --no-optional), or when it can't download it.\n"
@@ -63,16 +74,11 @@ function explain(key) {
       + ' in the same npm install command as the main tarball.';
   }
   if (VM_PLANNED.includes(key)) {
-    const windows = key.startsWith('win32-');
-    const system = windows ? 'Windows' : 'macOS';
-    const workaround = windows
-      ? 'Until then, install Bocker inside a WSL2 Linux distribution and run it there.'
-      : 'Until then, run Bocker inside a Linux VM such as Lima, UTM or OrbStack.';
-    return `On ${system}, Linux containers run in a Linux virtual machine, as they do with Docker Desktop.\n`
-      + `Bocker's managed Linux VM for ${system} is not available yet. ${workaround}\n`
-      + `Bocker runs natively on ${supported}.`;
+    return 'No Bocker package for Windows on Arm yet.\n'
+      + 'Until then, install Bocker inside a WSL2 Linux distribution and run it there.\n'
+      + `Bocker runs on ${supported}.`;
   }
   return `No Bocker build for ${key}. Bocker runs on ${supported}.`;
 }
 
-module.exports = { SCOPE, LINUX, VM_PLANNED, packageName, executable, locate, locateBuildkit, explain };
+module.exports = { SCOPE, LINUX, DESKTOP, PACKAGES, VM_PLANNED, packageName, executable, locate, locateBuildkit, explain };

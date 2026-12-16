@@ -292,6 +292,58 @@ pub struct Target {
     pub shares: Option<String>,
 }
 
+/// `bocker machine`: the Bocker VM on macOS and Windows.
+#[derive(clap::Subcommand)]
+pub enum Action {
+    /// Download and check the guest image for this Bocker
+    Fetch,
+    /// Start the Bocker VM, creating it on first use
+    Start {
+        /// Virtual CPUs (default: half of this machine's)
+        #[arg(long)]
+        cpus: Option<u32>,
+        /// Memory in MiB (default 4096)
+        #[arg(long)]
+        memory: Option<u64>,
+        /// Data disk size in GiB, when the disk is created (default 64)
+        #[arg(long = "disk-size")]
+        disk_size: Option<u64>,
+    },
+    /// Stop the Bocker VM
+    Stop,
+    /// Show the Bocker VM's state and settings
+    Status,
+    /// Remove the Bocker VM and its data disk (the downloaded image stays)
+    Rm {
+        /// Stop it first if it is running
+        #[arg(short, long)]
+        force: bool,
+    },
+}
+
+/// Runs a `bocker machine` command.
+pub fn run(command: &Action) -> Result<i32> {
+    let driver = Driver::current()?;
+    match command {
+        Action::Fetch => {
+            let directory = fetch(driver)?;
+            println!(
+                "Guest image for Bocker {VERSION} is ready in {}",
+                directory.display()
+            );
+        }
+        Action::Start {
+            cpus,
+            memory,
+            disk_size,
+        } => start(driver, *cpus, *memory, *disk_size)?,
+        Action::Stop => stop(driver)?,
+        Action::Status => status(driver)?,
+        Action::Rm { force } => remove(driver, *force)?,
+    }
+    Ok(0)
+}
+
 /// The machine ordinary commands run in: on macOS and Windows, or wherever
 /// `BOCKER_MACHINE_DRIVER` names one. `None` on Linux, where Bocker runs
 /// containers itself.
@@ -303,6 +355,7 @@ pub fn automatic() -> Option<Result<Driver>> {
 }
 
 /// The `BOCKER_SHARES` value for the folders the machine shares.
+#[cfg_attr(not(engine), allow(dead_code))]
 pub fn shares(driver: Driver) -> Result<Option<String>> {
     match driver {
         #[cfg(unix)]
@@ -331,7 +384,7 @@ pub fn forward(driver: Driver, port: u32) -> Result<crate::bridge::client::Addre
         #[cfg(unix)]
         Driver::Vfkit => vfkit::forward(port),
         #[cfg(not(unix))]
-        Driver::Vfkit => bail!("the vfkit driver runs only on macOS"),
+        Driver::Vfkit => bail!("the vfkit driver runs only on macOS (not port {port})"),
         Driver::Wsl => bail!(
             "Docker tools can't reach the Bocker VM under WSL yet; use bocker commands, or name an Engine API with --forward"
         ),
@@ -367,6 +420,7 @@ pub mod wsl;
 /// The machine's resources, kept in `machine/machine.json` so later starts
 /// reuse them.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, Deserialize)]
+#[cfg_attr(not(unix), allow(dead_code))]
 pub struct Settings {
     pub cpus: u32,
     /// MiB.
@@ -375,6 +429,7 @@ pub struct Settings {
     pub disk: u64,
 }
 
+#[cfg_attr(not(unix), allow(dead_code))]
 impl Settings {
     fn defaults() -> Self {
         let cpus = std::thread::available_parallelism()

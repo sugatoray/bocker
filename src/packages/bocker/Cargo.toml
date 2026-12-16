@@ -72,30 +72,49 @@ path = "../../../tests/packages/bocker/machine.rs"
 
 [dependencies]
 anyhow = "1"
-argon2 = "0.6.0"
 base64 = "0.23.1"
-chrono = { version = "0.4", default-features = false, features = ["std"] }
-clap = { version = "4", features = ["derive", "env"] }
+clap = { version = "4", features = ["derive", "env", "string"] }
 flate2 = "1"
 fs2 = "0.4"
 getrandom = "0.4"
-globset = "0.4"
-gtmpl = "0.7.1"
-ignore = "0.4.35"
-libc = "0.2"
-regex = "1"
-rustix = { version = "1", features = ["fs"] }
-ruzstd = "0.9.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-serde_yaml_ng = "0.10.0"
 sha2 = "0.10"
-shell-words = "1.1.1"
-tar = "0.4"
 tempfile = "3"
-tiny_http = { package = "tiny_http_dh", version = "0.12.4", features = ["ssl-rustls"] }
 ureq = { version = "3.6.0", features = ["platform-verifier"] }
 url = "2.5.9"
+
+[features]
+# The engine runs containers itself, on Linux. Without it (--no-default-features,
+# and always on macOS and Windows) only the parts that reach the Bocker VM are
+# built.
+default = ["engine"]
+engine = ["dep:argon2", "dep:globset", "dep:rustix", "dep:chrono", "dep:gtmpl", "dep:ignore", "dep:regex", "dep:ruzstd", "dep:serde_yaml_ng", "dep:shell-words", "dep:tar", "dep:tiny_http"]
+
+# Only the engine needs these.
+[target.'cfg(target_os = "linux")'.dependencies]
+globset = { version = "0.4", optional = true }
+rustix = { version = "1", features = ["fs"], optional = true }
+argon2 = { version = "0.6.0", optional = true }
+chrono = { version = "0.4", default-features = false, features = ["std"], optional = true }
+gtmpl = { version = "0.7.1", optional = true }
+ignore = { version = "0.4.35", optional = true }
+regex = { version = "1", optional = true }
+ruzstd = { version = "0.9.1", optional = true }
+serde_yaml_ng = { version = "0.10.0", optional = true }
+shell-words = { version = "1.1.1", optional = true }
+tar = { version = "0.4", optional = true }
+tiny_http = { package = "tiny_http_dh", version = "0.12.4", features = ["ssl-rustls"], optional = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Console"] }
+
+[dev-dependencies]
+shell-words = "1.1.1"
+tar = "0.4"
 
 [profile.release]
 strip = true

@@ -4,12 +4,12 @@
 
 use std::collections::BTreeMap;
 use std::io::{self, IsTerminal, Read, Write};
+#[cfg(target_os = "linux")]
 use std::os::fd::{FromRawFd, OwnedFd};
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex};
 use std::thread;
-
-use clap::CommandFactory;
 
 use super::paths::{self, Shares};
 use super::protocol::{self, Frame, Hello, Size};
@@ -79,6 +79,7 @@ impl Address {
         Err(invalid())
     }
 
+    #[cfg(unix)]
     pub fn connect(&self) -> io::Result<UnixStream> {
         match self {
             Address::Unix(path) => UnixStream::connect(path),
@@ -108,6 +109,7 @@ impl Address {
                     child: Some(child),
                 })
             }
+            #[cfg(unix)]
             _ => {
                 let stream = self.connect()?;
                 Ok(Connection {
@@ -116,6 +118,11 @@ impl Address {
                     child: None,
                 })
             }
+            #[cfg(not(unix))]
+            _ => Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "on Windows, Bocker reaches the Bocker VM only through WSL (wsl://DISTRIBUTION)",
+            )),
         }
     }
 }
@@ -156,7 +163,7 @@ fn vsock_connect(cid: u32, port: u32) -> io::Result<UnixStream> {
     Ok(UnixStream::from(socket))
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(all(unix, not(target_os = "linux")))]
 fn vsock_connect(_cid: u32, _port: u32) -> io::Result<UnixStream> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
@@ -179,44 +186,223 @@ pub fn forwarded(name: &str) -> bool {
         && !PREFIXES.iter().any(|prefix| upper.starts_with(prefix))
 }
 
-fn terminal_size() -> Option<Size> {
-    let mut size: libc::winsize = unsafe { std::mem::zeroed() };
-    for fd in [libc::STDOUT_FILENO, libc::STDIN_FILENO] {
-        if unsafe { libc::ioctl(fd, libc::TIOCGWINSZ, &mut size) } == 0 && size.ws_row > 0 {
-            return Some(Size {
-                rows: size.ws_row,
-                cols: size.ws_col,
-            });
+use terminal::{RawTerminal, forward_signals, in_foreground, terminal_size};
+
+/// The client's terminal and signals on macOS and Linux.
+#[cfg(unix)]
+mod terminal {
+    use std::sync::{Arc, Mutex};
+    use std::thread;
+
+    use super::{Frame, Size, Write, send};
+
+    pub fn terminal_size() -> Option<Size> {
+        let mut size: libc::winsize = unsafe { std::mem::zeroed() };
+        for fd in [libc::STDOUT_FILENO, libc::STDIN_FILENO] {
+            if unsafe { libc::ioctl(fd, libc::TIOCGWINSZ, &mut size) } == 0 && size.ws_row > 0 {
+                return Some(Size {
+                    rows: size.ws_row,
+                    cols: size.ws_col,
+                });
+            }
+        }
+        None
+    }
+
+    pub fn in_foreground() -> bool {
+        unsafe { libc::tcgetpgrp(libc::STDIN_FILENO) == libc::getpgrp() }
+    }
+
+    /// Raw mode on the client terminal while the guest's terminal is in use.
+    pub struct RawTerminal(libc::termios);
+
+    impl RawTerminal {
+        pub fn enter() -> Option<Self> {
+            let mut original: libc::termios = unsafe { std::mem::zeroed() };
+            if unsafe { libc::tcgetattr(libc::STDIN_FILENO, &mut original) } != 0 {
+                return None;
+            }
+            let mut raw = original;
+            unsafe { libc::cfmakeraw(&mut raw) };
+            (unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &raw) } == 0)
+                .then_some(Self(original))
+        }
+
+        pub fn restore(&self) {
+            unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &self.0) };
         }
     }
-    None
+
+    /// Forwards SIGHUP, SIGINT, SIGQUIT and SIGTERM to the guest command,
+    /// and terminal size changes (SIGWINCH). They arrive in one thread;
+    /// every other thread blocks them.
+    pub fn forward_signals(writer: Arc<Mutex<Box<dyn Write + Send>>>) {
+        let mut signals: libc::sigset_t = unsafe { std::mem::zeroed() };
+        unsafe {
+            libc::sigemptyset(&mut signals);
+            for number in [
+                libc::SIGHUP,
+                libc::SIGINT,
+                libc::SIGQUIT,
+                libc::SIGTERM,
+                libc::SIGWINCH,
+            ] {
+                libc::sigaddset(&mut signals, number);
+            }
+            libc::pthread_sigmask(libc::SIG_BLOCK, &signals, std::ptr::null_mut());
+        }
+        thread::spawn(move || {
+            loop {
+                let mut number = 0;
+                if unsafe { libc::sigwait(&signals, &mut number) } != 0 {
+                    return;
+                }
+                let frame = if number == libc::SIGWINCH {
+                    match terminal_size() {
+                        Some(size) => Frame::Resize(size),
+                        None => continue,
+                    }
+                } else {
+                    Frame::Signal(number as u8)
+                };
+                if send(&writer, &frame).is_err() {
+                    return;
+                }
+            }
+        });
+    }
 }
 
-fn in_foreground() -> bool {
-    unsafe { libc::tcgetpgrp(libc::STDIN_FILENO) == libc::getpgrp() }
-}
+/// The client's console and Ctrl+C on Windows. The console passes keys
+/// through raw with virtual terminal input, and shows the guest's escape
+/// sequences with virtual terminal processing.
+#[cfg(windows)]
+mod terminal {
+    use std::sync::{Arc, Mutex, OnceLock, mpsc};
+    use std::thread;
+    use std::time::Duration;
 
-/// Raw mode on the client terminal while the guest's terminal is in use.
-struct RawTerminal(libc::termios);
+    use windows_sys::Win32::Foundation::HANDLE;
+    use windows_sys::Win32::System::Console::{
+        CONSOLE_MODE, CONSOLE_SCREEN_BUFFER_INFO, CTRL_BREAK_EVENT, CTRL_C_EVENT, CTRL_CLOSE_EVENT,
+        DISABLE_NEWLINE_AUTO_RETURN, ENABLE_ECHO_INPUT, ENABLE_LINE_INPUT, ENABLE_PROCESSED_INPUT,
+        ENABLE_VIRTUAL_TERMINAL_INPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING, GetConsoleMode,
+        GetConsoleScreenBufferInfo, GetStdHandle, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+        SetConsoleCtrlHandler, SetConsoleMode,
+    };
 
-impl RawTerminal {
-    fn enter() -> Option<Self> {
-        let mut original: libc::termios = unsafe { std::mem::zeroed() };
-        if unsafe { libc::tcgetattr(libc::STDIN_FILENO, &mut original) } != 0 {
+    use super::{Frame, Size, Write, send};
+
+    pub fn terminal_size() -> Option<Size> {
+        let mut info: CONSOLE_SCREEN_BUFFER_INFO = unsafe { std::mem::zeroed() };
+        let output = unsafe { GetStdHandle(STD_OUTPUT_HANDLE) };
+        if unsafe { GetConsoleScreenBufferInfo(output, &mut info) } == 0 {
             return None;
         }
-        let mut raw = original;
-        unsafe { libc::cfmakeraw(&mut raw) };
-        (unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &raw) } == 0)
-            .then_some(Self(original))
+        let rows = info.srWindow.Bottom - info.srWindow.Top + 1;
+        let cols = info.srWindow.Right - info.srWindow.Left + 1;
+        (rows > 0 && cols > 0).then_some(Size {
+            rows: rows as u16,
+            cols: cols as u16,
+        })
     }
 
-    fn restore(&self) {
-        unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &self.0) };
+    /// Windows has no background process groups.
+    pub fn in_foreground() -> bool {
+        true
+    }
+
+    fn mode(handle: HANDLE) -> Option<CONSOLE_MODE> {
+        let mut mode = 0;
+        (unsafe { GetConsoleMode(handle, &mut mode) } != 0).then_some(mode)
+    }
+
+    pub struct RawTerminal {
+        input: (HANDLE, CONSOLE_MODE),
+        output: (HANDLE, CONSOLE_MODE),
+    }
+
+    // The handles are the process's standard ones, valid for its lifetime.
+    unsafe impl Send for RawTerminal {}
+    unsafe impl Sync for RawTerminal {}
+
+    impl RawTerminal {
+        pub fn enter() -> Option<Self> {
+            let input = unsafe { GetStdHandle(STD_INPUT_HANDLE) };
+            let output = unsafe { GetStdHandle(STD_OUTPUT_HANDLE) };
+            let (input_mode, output_mode) = (mode(input)?, mode(output)?);
+            let raw_input = (input_mode
+                & !(ENABLE_ECHO_INPUT | ENABLE_LINE_INPUT | ENABLE_PROCESSED_INPUT))
+                | ENABLE_VIRTUAL_TERMINAL_INPUT;
+            let raw_output =
+                output_mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING | DISABLE_NEWLINE_AUTO_RETURN;
+            if unsafe { SetConsoleMode(input, raw_input) } == 0 {
+                return None;
+            }
+            unsafe { SetConsoleMode(output, raw_output) };
+            Some(Self {
+                input: (input, input_mode),
+                output: (output, output_mode),
+            })
+        }
+
+        pub fn restore(&self) {
+            unsafe {
+                SetConsoleMode(self.input.0, self.input.1);
+                SetConsoleMode(self.output.0, self.output.1);
+            }
+        }
+    }
+
+    static EVENTS: OnceLock<Mutex<mpsc::Sender<u8>>> = OnceLock::new();
+
+    unsafe extern "system" fn handler(event: u32) -> i32 {
+        let signal = match event {
+            CTRL_C_EVENT => 2,
+            CTRL_BREAK_EVENT => 3,
+            CTRL_CLOSE_EVENT => 1,
+            _ => return 0,
+        };
+        if let Some(events) = EVENTS.get() {
+            let _ = events.lock().unwrap().send(signal);
+        }
+        1
+    }
+
+    /// Forwards Ctrl+C (SIGINT), Ctrl+Break (SIGQUIT) and closing the
+    /// console (SIGHUP) to the guest command, and console size changes,
+    /// which Windows has no signal for, by checking twice a second.
+    pub fn forward_signals(writer: Arc<Mutex<Box<dyn Write + Send>>>) {
+        let (sender, receiver) = mpsc::channel();
+        let _ = EVENTS.set(Mutex::new(sender));
+        unsafe { SetConsoleCtrlHandler(Some(handler), 1) };
+        let signal_writer = writer.clone();
+        thread::spawn(move || {
+            for signal in receiver {
+                if send(&signal_writer, &Frame::Signal(signal)).is_err() {
+                    return;
+                }
+            }
+        });
+        thread::spawn(move || {
+            let mut last = terminal_size();
+            loop {
+                thread::sleep(Duration::from_millis(500));
+                let now = terminal_size();
+                if now != last {
+                    if let Some(size) = now.clone()
+                        && send(&writer, &Frame::Resize(size)).is_err()
+                    {
+                        return;
+                    }
+                    last = now;
+                }
+            }
+        });
     }
 }
 
-fn send(writer: &Mutex<Box<dyn Write + Send>>, frame: &Frame) -> io::Result<()> {
+pub(super) fn send(writer: &Mutex<Box<dyn Write + Send>>, frame: &Frame) -> io::Result<()> {
     let mut writer = writer.lock().unwrap();
     frame.write_to(&mut *writer)?;
     writer.flush()
@@ -232,7 +418,7 @@ fn hello(args: Vec<String>, tty: Option<Size>, shares: Option<&str>) -> Result<H
         .map(|dir| dir.to_string_lossy().into_owned());
     let (argv, cwd) = match &shares {
         Some(shares) => (
-            paths::rewrite(&crate::Cli::command(), &args, shares)?,
+            paths::rewrite(&crate::cli_command(), &args, shares)?,
             cwd.and_then(|dir| shares.to_guest(&dir)),
         ),
         None => (args, cwd),
@@ -317,41 +503,7 @@ pub fn run(host: &str, args: Vec<String>, shares: Option<&str>) -> i32 {
         return fail(format!("can't talk to the Bocker VM at {host}: {error}"));
     }
 
-    // Signals arrive in one thread that forwards them; block them elsewhere.
-    let mut signals: libc::sigset_t = unsafe { std::mem::zeroed() };
-    unsafe {
-        libc::sigemptyset(&mut signals);
-        for number in [
-            libc::SIGHUP,
-            libc::SIGINT,
-            libc::SIGQUIT,
-            libc::SIGTERM,
-            libc::SIGWINCH,
-        ] {
-            libc::sigaddset(&mut signals, number);
-        }
-        libc::pthread_sigmask(libc::SIG_BLOCK, &signals, std::ptr::null_mut());
-    }
-    let signal_writer = writer.clone();
-    thread::spawn(move || {
-        loop {
-            let mut number = 0;
-            if unsafe { libc::sigwait(&signals, &mut number) } != 0 {
-                return;
-            }
-            let frame = if number == libc::SIGWINCH {
-                match terminal_size() {
-                    Some(size) => Frame::Resize(size),
-                    None => continue,
-                }
-            } else {
-                Frame::Signal(number as u8)
-            };
-            if send(&signal_writer, &frame).is_err() {
-                return;
-            }
-        }
-    });
+    forward_signals(writer.clone());
 
     let raw = if tty.is_some() {
         RawTerminal::enter()

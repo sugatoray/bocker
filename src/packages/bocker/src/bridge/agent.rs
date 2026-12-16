@@ -136,7 +136,7 @@ pub fn serve(listen: &str, exec: Option<PathBuf>) -> Result<i32> {
                 Ok(Handled::Done) => {}
                 Ok(Handled::Dialed(tcp, reader)) => {
                     if let Ok(unix) = stream.try_clone() {
-                        splice(reader, unix, tcp);
+                        super::splice::splice(reader, unix, tcp);
                     }
                 }
                 Err(error) => {
@@ -216,27 +216,6 @@ enum Handled<R> {
     Done,
     /// A guest TCP connection, to splice with the client's connection.
     Dialed(std::net::TcpStream, io::BufReader<R>),
-}
-
-/// Copies bytes both ways between a client connection and a TCP connection,
-/// passing on each side's end of input, until both sides are done.
-pub(crate) fn splice(
-    reader: impl Read + Send + 'static,
-    unix: UnixStream,
-    tcp: std::net::TcpStream,
-) {
-    let (Ok(mut tcp_reader), Ok(mut unix_writer)) = (tcp.try_clone(), unix.try_clone()) else {
-        return;
-    };
-    let back = thread::spawn(move || {
-        let _ = io::copy(&mut tcp_reader, &mut unix_writer);
-        let _ = unix.shutdown(std::net::Shutdown::Write);
-    });
-    let mut reader = reader;
-    let mut tcp_writer = &tcp;
-    let _ = io::copy(&mut reader, &mut tcp_writer);
-    let _ = tcp.shutdown(std::net::Shutdown::Write);
-    let _ = back.join();
 }
 
 /// The guest's listening TCP addresses that the host can forward: those on

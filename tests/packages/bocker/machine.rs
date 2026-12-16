@@ -17,6 +17,13 @@ use std::{
 use sha2::{Digest, Sha256};
 
 const BOCKER: &str = env!("CARGO_BIN_EXE_bocker");
+
+/// The `bocker` that runs on the user's computer: the client-only build
+/// (as on macOS and Windows) when `BOCKER_CLIENT_BINARY` names one, else this
+/// one. The stand-in guests always run this full build.
+fn client_bocker() -> String {
+    std::env::var("BOCKER_CLIENT_BINARY").unwrap_or_else(|_| BOCKER.to_owned())
+}
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[cfg(target_arch = "x86_64")]
@@ -157,7 +164,7 @@ fn machine(home: &Path, driver: Option<&str>, release: &Release, pin: Option<&st
 
 /// `bocker` with no arguments yet, set up for the machine at `home`.
 fn bocker(home: &Path, driver: Option<&str>, release: &Release, pin: Option<&str>) -> Command {
-    let mut command = Command::new(BOCKER);
+    let mut command = Command::new(client_bocker());
     command
         .env_remove("BOCKER_HOST")
         .env_remove("BOCKER_SHARES")
@@ -605,7 +612,7 @@ impl Vfkit {
 
 impl Drop for Vfkit {
     fn drop(&mut self) {
-        let _ = Command::new(BOCKER)
+        let _ = Command::new(client_bocker())
             .args(["machine", "stop"])
             .env("BOCKER_HOME", self.home())
             .env("BOCKER_MACHINE_DRIVER", "vfkit")
@@ -718,7 +725,7 @@ fn vfkit_start_boots_the_guest_and_the_agent_answers() {
     assert_eq!(fs::metadata(dir.join("data.img")).unwrap().len(), 8 << 30);
 
     // The agent answers through the socket vfkit exposes.
-    let client = Command::new(BOCKER)
+    let client = Command::new(client_bocker())
         .args(["images", "-q"])
         .env(
             "BOCKER_HOST",
@@ -996,7 +1003,7 @@ impl Wsl {
 
     /// A client of the distribution, as Bocker on Windows will be.
     fn client(&self, args: &[&str]) -> Output {
-        let mut command = Command::new(BOCKER);
+        let mut command = Command::new(client_bocker());
         command
             .args(args)
             .env("BOCKER_HOST", "wsl://bocker")
@@ -1085,7 +1092,7 @@ fn wsl_start_imports_once_and_the_agent_answers() {
         text(&missing.stderr)
     );
     let input = {
-        let mut child = Command::new(BOCKER);
+        let mut child = Command::new(client_bocker());
         child
             .arg("load")
             .env("BOCKER_HOST", "wsl://bocker")
@@ -1469,4 +1476,42 @@ fn machine_start_forwards_ports_too() {
     let again = vm.forwarder().expect("ports.pid");
     assert_ne!(again, forwarder);
     assert!(alive(again));
+}
+
+#[test]
+fn the_client_build_runs_containers_only_in_the_vm() {
+    // Only for the client-only build (cargo build --no-default-features).
+    if std::env::var_os("BOCKER_CLIENT_BINARY").is_none() {
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let release = Release::serve(Guest::current().assets());
+    let output = bocker(&temp.path().join("bocker"), None, &release, None)
+        .args(["ps"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(125));
+    assert_eq!(
+        text(&output.stderr),
+        "bocker: this Bocker runs containers in the Bocker VM, which runs only on macOS and Windows; set BOCKER_MACHINE_DRIVER to use one here\n"
+    );
+    let help = bocker(&temp.path().join("bocker"), None, &release, None)
+        .args(["--help"])
+        .output()
+        .unwrap();
+    assert!(help.status.success());
+    let help = text(&help.stdout);
+    assert!(help.contains("machine"), "{help}");
+    assert!(
+        help.contains("Other commands (run, ps, build, compose and the rest) run in the Bocker VM"),
+        "{help}"
+    );
+    let version = bocker(&temp.path().join("bocker"), None, &release, None)
+        .args(["--version"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        text(&version.stdout),
+        format!("bocker {}\n", env!("CARGO_PKG_VERSION"))
+    );
 }

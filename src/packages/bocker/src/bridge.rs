@@ -6,7 +6,10 @@
 //! protocol, path and client modules use only portable APIs, ready for the
 //! macOS and Windows clients; the agent runs only on Linux.
 
+#[cfg(engine)]
 pub mod agent;
 pub mod client;
 pub mod paths;
 pub mod protocol;
+#[cfg(unix)]
+pub mod splice;

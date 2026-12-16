@@ -1,6 +1,6 @@
 # Native runtime components
 
-The per-platform packages (`@sugatoray-ai/bocker-linux-x64` and `@sugatoray-ai/bocker-linux-arm64`) carry the native binaries and these notices. The release includes Youki 0.8.0, a Rust implementation of the OCI runtime specification, under Apache-2.0. Its license is packaged with the binary. Bocker's patch lets Youki honor the selected cgroup manager when it configures a user namespace, so rootless execution can use its existing cgroup v2 permission fallback when no limits are requested. It also joins the user namespace before entering the other namespaces for `exec` and carries over the container seccomp configuration. The build script checks the upstream archive digest and applies the packaged patch.
+The per-platform packages carry the native binaries and these notices. The Linux packages (`@sugatoray-ai/bocker-linux-x64` and `@sugatoray-ai/bocker-linux-arm64`) also carry Youki; the macOS and Windows packages are described [below](#macos-and-windows-packages). The release includes Youki 0.8.0, a Rust implementation of the OCI runtime specification, under Apache-2.0. Its license is packaged with the binary. Bocker's patch lets Youki honor the selected cgroup manager when it configures a user namespace, so rootless execution can use its existing cgroup v2 permission fallback when no limits are requested. It also joins the user namespace before entering the other namespaces for `exec` and carries over the container seccomp configuration. The build script checks the upstream archive digest and applies the packaged patch.
 
 - [Youki 0.8.0 source](https://github.com/youki-dev/youki/tree/v0.8.0)
 - [Youki patch](scripts/youki-rootless.patch)
@@ -9,6 +9,12 @@ Youki is statically linked with Alpine's libseccomp 2.6.2-r0 build (LGPL-2.1). T
 
 - [libseccomp 2.6.2 source and license](https://github.com/seccomp/libseccomp/tree/v2.6.2)
 - [Alpine libseccomp source packaging](https://gitlab.alpinelinux.org/alpine/aports/-/tree/3.22-stable/main/libseccomp)
+
+## macOS and Windows packages
+
+`@sugatoray-ai/bocker-darwin-arm64`, `-darwin-x64` and `-win32-x64` carry the Bocker client, which leaves out the Linux engine (and with it Youki, the history templates and the registry below) and runs containers in the Bocker VM. The Windows package holds only `bocker.exe`. The macOS packages also carry an unmodified vfkit release under the Apache License 2.0, with its `LICENSE` as `vfkit-LICENSE`: one universal binary for arm64 and x86-64, signed by the vfkit project, at the version in [`scripts/vfkit.pins`](scripts/vfkit.pins). `scripts/fetch-vfkit.sh` checks the binary and licence against the pinned digests. vfkit is a Go program that includes Go's standard library (BSD-3-Clause) and the modules its `go.mod` names at the same tag, each under its own licence.
+
+- [vfkit 0.6.4 source](https://github.com/crc-org/vfkit/tree/v0.6.4)
 
 ## Image history templates
 

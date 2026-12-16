@@ -1,0 +1,146 @@
+# Bocker on macOS and Windows: build the client-only binaries, run their unit
+# tests on each system, and install the npm packages the way users will.
+# The Linux job cross-builds the Windows package; macOS binaries need the
+# macOS SDK, so the macOS job builds its own.
+name: Bocker desktop
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/bocker-desktop.yml
+      - src/experiments/expt_create_bocker/src/packages/bocker/**
+      - src/experiments/expt_create_bocker/tests/packages/bocker/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bocker-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  PACKAGE: src/experiments/expt_create_bocker/src/packages/bocker
+
+jobs:
+  linux:
+    name: Linux (client build, Windows cross build)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: ${{ env.PACKAGE }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Rust toolchain, zig and cargo-zigbuild
+        run: |
+          rustup toolchain install stable --profile minimal --target x86_64-pc-windows-gnu
+          rustup default stable
+          pip install ziglang
+          cargo install --locked cargo-zigbuild
+      - name: Unit tests of the client build
+        run: cargo test --locked --no-default-features --bin bocker
+      - name: Machine suite against the client build
+        run: |
+          # The vfkit stand-in runs its guest in an unprivileged user namespace.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          cargo build --locked --no-default-features --target-dir target/client
+          BOCKER_CLIENT_BINARY=$PWD/target/client/debug/bocker cargo test --locked --test machine
+      - name: npm package tests
+        run: node --test ../../../tests/packages/bocker/platform_packages.cjs
+      - name: Build and pack the Windows package
+        run: |
+          sh scripts/build-desktop.sh win32-x64
+          node scripts/stage-platform-package.cjs win32-x64
+          mkdir -p dist
+          npm pack --pack-destination dist
+          (cd npm/win32-x64 && npm pack --pack-destination ../../dist)
+          ls -l dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bocker-win32-x64
+          path: ${{ env.PACKAGE }}/dist/*.tgz
+          if-no-files-found: error
+
+  macos:
+    name: macOS (${{ matrix.key }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - key: darwin-arm64
+            runner: macos-15
+          - key: darwin-x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        working-directory: ${{ env.PACKAGE }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Unit tests
+        run: cargo test --locked --bin bocker
+      - name: Build the package with vfkit
+        run: |
+          sh scripts/build-desktop.sh ${{ matrix.key }}
+          node scripts/stage-platform-package.cjs ${{ matrix.key }}
+          codesign --verify --verbose npm/${{ matrix.key }}/vfkit
+          npm/${{ matrix.key }}/vfkit --version
+      - name: npm package tests
+        run: node --test ../../../tests/packages/bocker/platform_packages.cjs
+      - name: Install from the tarballs and run
+        run: |
+          mkdir -p dist
+          npm pack --pack-destination dist
+          (cd npm/${{ matrix.key }} && npm pack --pack-destination ../../dist)
+          npm install --global --omit=optional dist/*.tgz
+          bocker --version > version.txt
+          grep -qx "bocker $(node -p 'require("./package.json").version')" version.txt
+          bocker --help > help.txt
+          grep -q 'run in the Bocker VM' help.txt
+          BOCKER_HOME=$RUNNER_TEMP/bocker bocker machine status > status.txt
+          grep -qx 'State: not created' status.txt
+          grep -qx 'Driver: vfkit' status.txt
+          cat version.txt status.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bocker-${{ matrix.key }}
+          path: ${{ env.PACKAGE }}/dist/sugatoray-ai-bocker-${{ matrix.key }}-*.tgz
+          if-no-files-found: error
+
+  windows:
+    name: Windows (unit tests, installed package)
+    needs: linux
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: ${{ env.PACKAGE }}
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Unit tests
+        run: cargo test --locked --bin bocker
+      - uses: actions/download-artifact@v4
+        with:
+          name: bocker-win32-x64
+          path: ${{ env.PACKAGE }}/dist
+      - name: Install the cross-built package and run it
+        run: |
+          npm install --global --omit=optional dist/*.tgz
+          bocker --version > version.txt
+          grep -qx "bocker $(node -p 'require("./package.json").version')" version.txt
+          bocker --help > help.txt
+          grep -q 'run in the Bocker VM' help.txt
