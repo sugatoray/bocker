@@ -395,22 +395,32 @@ impl Store {
                     } else {
                         BTreeMap::new()
                     };
-                    let (volume, new) = self.ensure_volume(name.as_deref(), labels)?;
+                    let (volume, new) =
+                        self.ensure_volume(name.as_deref(), labels, BTreeMap::new())?;
                     if new {
                         created.push(volume.name.clone());
                     }
+                    let source = volume.source();
+                    if let Some(device) = volume.device() {
+                        fs::metadata(device).map_err(|error| {
+                            anyhow::anyhow!(
+                                "mount volume {}: device {device}: {error}",
+                                volume.name
+                            )
+                        })?;
+                    }
                     let directory = mount_point(root, target, false)?;
-                    if !nocopy && fs::read_dir(&volume.mountpoint)?.next().is_none() {
-                        copy_tree(&directory, &volume.mountpoint).with_context(|| {
+                    if !nocopy && fs::read_dir(&source)?.next().is_none() {
+                        copy_tree(&directory, &source).with_context(|| {
                             format!("copy {target} into volume {}", volume.name)
                         })?;
                     }
                     spec.push(json!({"destination": target, "type": "bind",
-                        "source": volume.mountpoint, "options": bind_options(mount.readonly, true)}));
+                        "source": source, "options": bind_options(mount.readonly, true)}));
                     records.push(MountRecord {
                         kind: "volume".into(),
                         name: Some(volume.name.clone()),
-                        source: volume.mountpoint.display().to_string(),
+                        source: source.display().to_string(),
                         destination: target.clone(),
                         rw,
                     });

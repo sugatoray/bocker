@@ -1900,6 +1900,43 @@ fn creates_and_removes_volumes() {
         Some(serde_json::json!({"Name": "x", "DriverOpts": {"type": "tmpfs"}})),
         400,
     );
+    // A host folder, as Docker's local driver binds it.
+    let folder = service.temp.path().join("folder");
+    std::fs::create_dir_all(&folder).unwrap();
+    let device = folder.display().to_string();
+    let bound = service.expect(
+        "POST",
+        "/volumes/create",
+        Some(serde_json::json!({"Name": "hostdir", "DriverOpts": {"type": "none", "o": "bind", "device": device}})),
+        201,
+    );
+    assert_eq!(
+        bound["Options"],
+        serde_json::json!({"type": "none", "o": "bind", "device": device})
+    );
+    assert_eq!(
+        service.get("/volumes/hostdir")["Options"]["device"],
+        device.as_str()
+    );
+    let refused = service.expect(
+        "POST",
+        "/volumes/create",
+        Some(serde_json::json!({"Name": "bad", "DriverOpts": {"type": "none", "o": "bind", "device": "rel"}})),
+        400,
+    );
+    assert_eq!(
+        refused["message"],
+        "volume device must be an absolute path, not \"rel\""
+    );
+    let refused = service.expect(
+        "POST",
+        "/volumes/create",
+        Some(serde_json::json!({"Name": "bad", "DriverOpts": {"size": "1g"}})),
+        400,
+    );
+    assert_eq!(refused["message"], "invalid option key: \"size\"");
+    service.expect("DELETE", "/volumes/hostdir", None, 204);
+    assert!(folder.is_dir(), "removing the volume keeps the folder");
 
     service.run(&[
         "create",

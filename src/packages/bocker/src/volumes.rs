@@ -1,4 +1,6 @@
-//! Local named and anonymous volumes under `<store>/volumes/<name>/`.
+//! Local named and anonymous volumes under `<store>/volumes/<name>/`, and
+//! host-folder volumes (`type=none`, `o=bind`, `device=PATH`), which mount
+//! PATH wherever they are used, as Docker's local driver binds it.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -29,7 +31,7 @@ pub enum Action {
         /// Volume driver (only local is supported)
         #[arg(short, long, default_value = "local")]
         driver: String,
-        /// Driver-specific option (not supported by the local driver)
+        /// Driver option: type=none, o=bind and device=/PATH make a host-folder volume
         #[arg(short = 'o', long = "opt", value_name = "KEY=VALUE")]
         options: Vec<String>,
         /// Set a volume label
@@ -100,6 +102,63 @@ impl Volume {
     pub fn anonymous(&self) -> bool {
         self.labels.contains_key(ANONYMOUS_LABEL)
     }
+
+    /// The host folder a host-folder volume binds.
+    pub fn device(&self) -> Option<&str> {
+        (self.options.get("type").map(String::as_str) == Some("none"))
+            .then(|| self.options.get("device").map(String::as_str))
+            .flatten()
+    }
+
+    /// What a container mounts: the host folder, or the store's `_data`.
+    pub fn source(&self) -> PathBuf {
+        self.device()
+            .map(PathBuf::from)
+            .unwrap_or_else(|| self.mountpoint.clone())
+    }
+}
+
+/// `KEY=VALUE` driver options, as `volume create -o` takes them.
+pub fn parse_options(options: &[String]) -> Result<BTreeMap<String, String>> {
+    options
+        .iter()
+        .map(|option| {
+            option
+                .split_once('=')
+                .map(|(key, value)| (key.to_owned(), value.to_owned()))
+                .with_context(|| format!("invalid option {option:?}: use KEY=VALUE"))
+        })
+        .collect()
+}
+
+/// Checks local driver options. The local driver's keys are `type`, `o` and
+/// `device`; a rootless Bocker mounts only host folders: `type=none`, `o`
+/// of `bind` (or `rbind`) and an absolute `device`.
+pub fn local_options(options: BTreeMap<String, String>) -> Result<BTreeMap<String, String>> {
+    if options.is_empty() {
+        return Ok(options);
+    }
+    for key in options.keys() {
+        ensure!(
+            matches!(key.as_str(), "type" | "o" | "device"),
+            "invalid option key: {key:?}"
+        );
+    }
+    let bind = options
+        .get("o")
+        .is_some_and(|o| o.split(',').all(|flag| matches!(flag, "bind" | "rbind")));
+    ensure!(
+        options.get("type").map(String::as_str) == Some("none")
+            && bind
+            && options.contains_key("device"),
+        "only host-folder volumes are supported: --opt type=none --opt o=bind --opt device=/PATH"
+    );
+    let device = &options["device"];
+    ensure!(
+        device.starts_with('/'),
+        "volume device must be an absolute path, not {device:?}"
+    );
+    Ok(options)
 }
 
 pub fn validate_name(name: &str) -> Result<()> {
@@ -177,6 +236,7 @@ impl Store {
         &self,
         name: Option<&str>,
         labels: BTreeMap<String, String>,
+        options: BTreeMap<String, String>,
     ) -> Result<(Volume, bool)> {
         let name = match name {
             Some(name) => name.to_owned(),
@@ -202,7 +262,7 @@ impl Store {
             labels,
             mountpoint: root.join("_data"),
             name,
-            options: BTreeMap::new(),
+            options,
             scope: "local".into(),
         };
         serde_json::to_writer_pretty(fs::File::create(temp.path().join(METADATA))?, &volume)?;
@@ -450,16 +510,13 @@ pub fn run(store: &Store, action: Action) -> Result<()> {
             name,
         } => {
             ensure!(driver == "local", "unsupported volume driver {driver:?}");
-            ensure!(
-                options.is_empty(),
-                "volume driver options are not supported"
-            );
+            let options = local_options(parse_options(&options)?)?;
             if let Some(name) = &name {
                 validate_name(name)?;
             }
             let labels = parse_labels(&labels)?;
             let _lock = store.lock()?;
-            let (volume, _) = store.ensure_volume(name.as_deref(), labels)?;
+            let (volume, _) = store.ensure_volume(name.as_deref(), labels, options)?;
             println!("{}", volume.name);
         }
         Action::Ls {

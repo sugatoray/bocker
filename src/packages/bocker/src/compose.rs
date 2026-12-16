@@ -630,7 +630,7 @@ fn project_volume(store: &Store, project: &str, volume: &str) -> Result<String> 
         ("com.docker.compose.volume".to_owned(), volume.to_owned()),
     ]);
     let _lock = store.lock()?;
-    let (created, _) = store.ensure_volume(Some(&name), labels)?;
+    let (created, _) = store.ensure_volume(Some(&name), labels, BTreeMap::new())?;
     let legacy_root = store.root.join("volumes").join(project);
     let legacy = legacy_root.join(volume);
     if legacy.is_dir() && !legacy_root.join("volume.json").exists() {

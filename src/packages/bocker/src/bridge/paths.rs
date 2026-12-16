@@ -303,6 +303,11 @@ fn rewrite_option(name: &str, value: &str, shares: &Shares) -> Result<String, St
     }
     match name {
         "volume" => rewrite_volume(value, shares),
+        // A host-folder volume's folder (`volume create -o device=PATH`).
+        "opt" => match value.split_once('=') {
+            Some(("device", path)) => Ok(format!("device={}", shares.rewrite_absolute(path)?)),
+            _ => Ok(value.to_owned()),
+        },
         "mount" => value
             .split(',')
             .map(|field| match field.split_once('=') {
@@ -471,6 +476,20 @@ mod tests {
             Shares::parse("C:\\x=relative", Style::Windows)
                 .unwrap_err()
                 .contains("absolute")
+        );
+    }
+
+    #[test]
+    fn rewrites_host_folder_volume_devices() {
+        let shares = posix();
+        assert_eq!(
+            rewritten("volume create -o type=none --opt o=bind -o device=/Users/me/inner/db --opt=device=/Volumes/data/x db", &shares).unwrap(),
+            "volume create -o type=none --opt o=bind -o device=/inner/db --opt=device=/mnt/data/x db"
+        );
+        assert!(
+            rewritten("volume create -o device=/etc/x db", &shares)
+                .unwrap_err()
+                .contains("/etc/x is not in a folder shared")
         );
     }
 

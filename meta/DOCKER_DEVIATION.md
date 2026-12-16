@@ -69,7 +69,7 @@ Each entry gives Docker's behavior, Bocker's behavior, the reason, and a way to 
 | Feature | Docker | Bocker | Why | To get Docker's behavior |
 | --- | --- | --- | --- | --- |
 | `z` and `Z` options | Relabel for SELinux. | Accepted and ignored. | Relabeling has no effect in a rootless user namespace. | None. |
-| Volume drivers | Plugins and `local` driver options such as NFS or tmpfs through `-o`. | Only `local`. `-o` and other drivers are rejected. | A rootless runtime cannot mount those sources. | Use `--tmpfs` or `--mount type=tmpfs` for memory-backed storage. |
+| Volume drivers | Plugins and `local` driver options such as NFS or tmpfs through `-o`. | Only `local`, and of its options only host folders (`type=none`, `o=bind`, absolute `device`); other types, keys and drivers are rejected. A container's mount `Source` for a host-folder volume is the folder, where Docker shows the volume's `_data` (onto which it bind-mounts the folder). | A rootless runtime cannot mount those sources, and with no daemon nothing mounts the folder onto `_data`, so containers bind the folder directly. | Use `--tmpfs` or `--mount type=tmpfs` for memory-backed storage. |
 | `--mount` keys | Also `bind-propagation`, `bind-recursive=writable` and `readonly`, `volume-driver`, `volume-opt`, `volume-subpath` and others. | These fail with "unexpected key". | Not implemented. | None. |
 | `compose down --volumes` | Removes the project's volumes. | Removes the project's volumes that no remaining container uses. | Refuses to pull a volume from under another container. | Remove the other container first. |
 

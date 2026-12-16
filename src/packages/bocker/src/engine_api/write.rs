@@ -910,16 +910,23 @@ pub(super) fn create_volume(root: &Path, body: &[u8]) -> Result<Reply> {
     if driver != "local" {
         return Err(bad(format!("unsupported volume driver {driver:?}")));
     }
-    if body["DriverOpts"]
-        .as_object()
-        .is_some_and(|o| !o.is_empty())
-    {
-        return Err(bad("volume driver options are not supported"));
+    let mut options = std::collections::BTreeMap::new();
+    if let Some(given) = body["DriverOpts"].as_object() {
+        for (key, value) in given {
+            let Some(value) = value.as_str() else {
+                return Err(bad(format!("volume option {key:?} must be a string")));
+            };
+            options.insert(key.clone(), value.to_owned());
+        }
     }
+    let options = crate::volumes::local_options(options).map_err(as_bad)?;
     let store = store(root);
     let name = {
         let _lock = store.lock()?;
-        store.ensure_volume(name, labels(&body["Labels"]))?.0.name
+        store
+            .ensure_volume(name, labels(&body["Labels"]), options)?
+            .0
+            .name
     };
     Ok(Reply::json(201, super::read::volume(root, &name)?))
 }

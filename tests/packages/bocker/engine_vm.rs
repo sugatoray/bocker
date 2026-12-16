@@ -908,3 +908,114 @@ fn real_docker_inspect_through_the_forwarder_shows_host_paths() {
     assert!(inspected.status.success(), "{}", text(&inspected.stderr));
     assert_eq!(text(&inspected.stdout).trim(), source);
 }
+
+// Host-folder volumes through the VM: `DriverOpts.device` in
+// `POST /volumes/create` is a host path, rewritten through the shares like
+// a bind source (an unshared one is refused), and volume documents show it
+// as the host path again.
+
+fn host_folder_volume(device: &str) -> String {
+    serde_json::json!({
+        "Name": "hostdir",
+        "DriverOpts": {"type": "none", "o": "bind", "device": device}
+    })
+    .to_string()
+}
+
+#[test]
+fn forward_rewrites_host_folder_volume_devices_both_ways() {
+    let mut scene = Scene::new();
+    let guest_socket = scene.guest();
+    let (host, guest, spec) = scene.shares();
+    let forwarder = scene.forwarder(&guest_socket, &[("BOCKER_SHARES", &spec)]);
+    let host_device = format!("{}/data", host.display());
+    let guest_device = format!("{}/data", guest.display());
+    let (status, reply) = request(
+        &forwarder,
+        "POST",
+        "/v1.47/volumes/create",
+        &host_folder_volume(&host_device),
+    );
+    assert!(status.contains("201"), "{status} {reply}");
+    let created: serde_json::Value = serde_json::from_str(&reply).unwrap();
+    assert_eq!(created["Options"]["device"], host_device.as_str());
+    // The guest stored its own path.
+    let (_, body) = request(&guest_socket, "GET", "/v1.47/volumes/hostdir", "");
+    let stored: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(stored["Options"]["device"], guest_device.as_str());
+    // Through the forwarder, inspect and the list show the host's.
+    let (_, body) = request(&forwarder, "GET", "/v1.47/volumes/hostdir", "");
+    let shown: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(shown["Options"]["device"], host_device.as_str());
+    let (status, body) = request(&forwarder, "GET", "/v1.47/volumes", "");
+    assert!(status.contains("200"), "{status} {body}");
+    let listed: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(
+        listed["Volumes"][0]["Options"]["device"],
+        host_device.as_str()
+    );
+}
+
+#[test]
+fn forward_refuses_a_volume_device_outside_every_share() {
+    let mut scene = Scene::new();
+    let guest_socket = scene.guest();
+    let (_, _, spec) = scene.shares();
+    let forwarder = scene.forwarder(&guest_socket, &[("BOCKER_SHARES", &spec)]);
+    let (status, reply) = request(
+        &forwarder,
+        "POST",
+        "/volumes/create",
+        &host_folder_volume("/etc/secrets"),
+    );
+    assert!(status.contains("400"), "{status} {reply}");
+    assert!(
+        reply.contains("Mounts denied: /etc/secrets is not in a folder shared with the Bocker VM"),
+        "{reply}"
+    );
+    let (_, body) = request(&guest_socket, "GET", "/volumes/hostdir", "");
+    assert!(
+        body.contains("no such volume"),
+        "nothing reached the guest: {body}"
+    );
+}
+
+#[test]
+fn real_docker_volume_through_the_forwarder_uses_host_folders() {
+    let mut scene = Scene::new();
+    let guest_socket = scene.guest();
+    let (host, guest, spec) = scene.shares();
+    let forwarder = scene.forwarder(&guest_socket, &[("BOCKER_SHARES", &spec)]);
+    let docker = |args: &[&str]| {
+        Command::new("docker")
+            .arg("-H")
+            .arg(format!("unix://{}", forwarder.display()))
+            .args(args)
+            .env("DOCKER_CONFIG", scene.path("docker"))
+            .output()
+    };
+    let device = format!("{}/src", host.display());
+    let Ok(created) = docker(&[
+        "volume",
+        "create",
+        "--opt",
+        "type=none",
+        "--opt",
+        "o=bind",
+        "--opt",
+        &format!("device={device}"),
+        "code",
+    ]) else {
+        eprintln!("skipped: needs docker");
+        return;
+    };
+    assert!(created.status.success(), "{}", text(&created.stderr));
+    let shown = docker(&["volume", "inspect", "-f", "{{.Options.device}}", "code"]).unwrap();
+    assert_eq!(text(&shown.stdout).trim(), device);
+    let stored = scene.output(true, &["volume", "inspect", "code"], &[]);
+    assert!(
+        text(&stored.stdout).contains(&format!("{}/src", guest.display())),
+        "{}",
+        text(&stored.stdout)
+    );
+}

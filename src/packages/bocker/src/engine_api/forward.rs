@@ -18,6 +18,11 @@
 //! and dev-container tools see the paths the user gave. The guest answers
 //! one request per connection and closes, so its whole reply is read, and a
 //! path outside every share (the guest's Docker socket, say) is left alone.
+//!
+//! Host-folder volumes work the same way: `DriverOpts.device` in
+//! `POST /volumes/create` is rewritten through the shares (an unshared
+//! folder is refused), and volume documents (`/volumes`, `/volumes/{name}`
+//! and the create reply) show it as the host path again.
 
 use std::io::{BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
@@ -28,6 +33,9 @@ use serde_json::{Value, json};
 use super::http::{read_body, read_request};
 use crate::bridge::client::Address;
 use crate::bridge::paths::{Shares, rewrite_volume};
+
+/// Turns a request body into the one the guest gets, or a refusal.
+type Rewrite = fn(&[u8], &Target) -> Result<Vec<u8>, String>;
 
 /// The guest's Engine API socket when `BOCKER_GUEST_DOCKER_SOCKET` doesn't
 /// name another: where the Bocker VM serves it.
@@ -76,12 +84,17 @@ pub(crate) fn connection(client: UnixStream, target: &Target) {
         return;
     };
     let mut head = format!("{} {} HTTP/1.1\r\n", request.method, request.target);
-    let sent = if request.method == "POST" && endpoint(&request.target) == "/containers/create" {
+    let rewrite: Option<Rewrite> = match (request.method.as_str(), endpoint(&request.target)) {
+        ("POST", "/containers/create") => Some(rewrite_create),
+        ("POST", "/volumes/create") if target.shares.is_some() => Some(rewrite_volume_create),
+        _ => None,
+    };
+    let sent = if let Some(rewrite) = rewrite {
         let body = match read_body(&mut reader, &request) {
             Ok(body) => body,
             Err(error) => return refuse(&client, &error.to_string()),
         };
-        let body = match rewrite_create(&body, target) {
+        let body = match rewrite(&body, target) {
             Ok(body) => body,
             Err(message) => return refuse(&client, &format!("Mounts denied: {message}")),
         };
@@ -110,21 +123,49 @@ pub(crate) fn connection(client: UnixStream, target: &Target) {
         return;
     }
     match &target.shares {
-        Some(shares) if request.method == "GET" && shows_mounts(endpoint(&request.target)) => {
+        Some(shares) if shows_host_paths(&request.method, endpoint(&request.target)) => {
             answer_with_host_paths(client, guest, shares)
         }
         _ => crate::buildkit_serve::relay(client, guest),
     }
 }
 
-/// Container documents, which carry bind sources: `/containers/json` and
-/// `/containers/{id}/json`.
-fn shows_mounts(endpoint: &str) -> bool {
-    endpoint == "/containers/json"
-        || endpoint
-            .strip_prefix("/containers/")
-            .and_then(|rest| rest.strip_suffix("/json"))
+/// Replies that carry host paths: container documents (`/containers/json`,
+/// `/containers/{id}/json`) and volume documents (`/volumes`,
+/// `/volumes/{name}`, and the reply to `POST /volumes/create`).
+fn shows_host_paths(method: &str, endpoint: &str) -> bool {
+    let one = |prefix: &str, suffix: &str| {
+        endpoint
+            .strip_prefix(prefix)
+            .and_then(|rest| rest.strip_suffix(suffix))
             .is_some_and(|id| !id.is_empty() && !id.contains('/'))
+    };
+    match method {
+        "GET" => {
+            endpoint == "/containers/json"
+                || one("/containers/", "/json")
+                || endpoint == "/volumes"
+                || (one("/volumes/", "") && endpoint != "/volumes/prune")
+        }
+        "POST" => endpoint == "/volumes/create",
+        _ => false,
+    }
+}
+
+/// The volume create body with a host folder's `device` as the guest sees it.
+fn rewrite_volume_create(body: &[u8], target: &Target) -> Result<Vec<u8>, String> {
+    let Some(shares) = &target.shares else {
+        return Ok(body.to_vec());
+    };
+    let Ok(mut json) = serde_json::from_slice::<Value>(body) else {
+        return Ok(body.to_vec());
+    };
+    if let Some(device) = json.pointer_mut("/DriverOpts/device")
+        && let Some(path) = device.as_str()
+    {
+        *device = Value::String(shares.rewrite_absolute(path)?);
+    }
+    serde_json::to_vec(&json).map_err(|error| error.to_string())
 }
 
 /// Reads the guest's whole reply and sends it on with bind sources mapped
@@ -145,7 +186,9 @@ fn answer_with_host_paths(mut client: UnixStream, mut guest: UnixStream, shares:
                 .eq_ignore_ascii_case("content-length")
                 .then(|| value.trim().parse::<usize>().ok())?
         })?;
-        if length != body.len() || !head.starts_with("HTTP/1.1 200") {
+        if length != body.len()
+            || !(head.starts_with("HTTP/1.1 200") || head.starts_with("HTTP/1.1 201"))
+        {
             return None;
         }
         let mut json: Value = serde_json::from_slice(body).ok()?;
@@ -153,7 +196,14 @@ fn answer_with_host_paths(mut client: UnixStream, mut guest: UnixStream, shares:
             Value::Array(containers) => containers
                 .iter_mut()
                 .for_each(|container| host_paths(container, shares)),
-            container => host_paths(container, shares),
+            Value::Object(list) if list.contains_key("Volumes") => {
+                if let Some(Value::Array(volumes)) = list.get_mut("Volumes") {
+                    volumes
+                        .iter_mut()
+                        .for_each(|volume| host_paths(volume, shares));
+                }
+            }
+            document => host_paths(document, shares),
         }
         let body = serde_json::to_vec(&json).ok()?;
         let mut out = String::new();
@@ -184,6 +234,13 @@ fn host_paths(container: &mut Value, shares: &Shares) {
     let mut binds: Vec<&mut Value> = Vec::new();
     for (key, value) in container.iter_mut() {
         match (key.as_str(), value) {
+            ("Options", Value::Object(options)) => {
+                if let Some(device) = options.get_mut("device")
+                    && let Some(host) = device.as_str().and_then(|path| shares.to_host(path))
+                {
+                    *device = Value::String(host);
+                }
+            }
             ("Mounts", Value::Array(list)) => mounts.extend(list.iter_mut()),
             ("HostConfig", Value::Object(host_config)) => {
                 for (key, value) in host_config.iter_mut() {
@@ -204,8 +261,10 @@ fn host_paths(container: &mut Value, shares: &Shares) {
             *bind = Value::String(format!("{host}:{rest}"));
         }
     }
+    // A host-folder volume's folder is a source too, so volume mounts are
+    // mapped as well; a store volume's path is in no share.
     for mount in mounts {
-        if mount["Type"] != "bind" {
+        if mount["Type"] != "bind" && mount["Type"] != "volume" {
             continue;
         }
         if let Some(source) = mount.get_mut("Source")
@@ -346,15 +405,24 @@ mod tests {
         host_paths(&mut document, &shares);
         assert_eq!(document["Mounts"][0]["Source"], "C:\\Users\\me\\src");
         assert_eq!(document["Mounts"][1]["Source"], "/run/bocker/docker.sock");
-        assert_eq!(document["Mounts"][2]["Source"], "/mnt/c/Users/me/v");
+        // A host-folder volume's folder maps back too.
+        assert_eq!(document["Mounts"][2]["Source"], "C:\\Users\\me\\v");
         assert_eq!(
             document["HostConfig"]["Binds"],
             json!(["C:\\Users\\me\\data:/data:ro", "named:/n"])
         );
-        assert!(shows_mounts("/containers/json"));
-        assert!(shows_mounts("/containers/abc/json"));
-        assert!(!shows_mounts("/containers/abc/logs"));
-        assert!(!shows_mounts("/containers//json"));
+        assert!(shows_host_paths("GET", "/containers/json"));
+        assert!(shows_host_paths("GET", "/containers/abc/json"));
+        assert!(!shows_host_paths("GET", "/containers/abc/logs"));
+        assert!(!shows_host_paths("GET", "/containers//json"));
+        assert!(shows_host_paths("GET", "/volumes"));
+        assert!(shows_host_paths("GET", "/volumes/data"));
+        assert!(shows_host_paths("POST", "/volumes/create"));
+        assert!(!shows_host_paths("POST", "/volumes/prune"));
+        assert!(!shows_host_paths("DELETE", "/volumes/data"));
+        let mut volume = json!({"Name": "v", "Options": {"type": "none", "o": "bind", "device": "/mnt/c/Users/me/db"}});
+        host_paths(&mut volume, &shares);
+        assert_eq!(volume["Options"]["device"], "C:\\Users\\me\\db");
     }
 
     #[test]

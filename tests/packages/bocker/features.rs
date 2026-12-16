@@ -1962,7 +1962,7 @@ fn volume_create_list_inspect_and_remove() {
             &home,
             &["volume", "create", "-o", "type=tmpfs", "opts"]
         ))
-        .contains("volume driver options are not supported")
+        .contains("only host-folder volumes are supported")
     );
     assert!(
         failure(cli(&home, &["volume", "create", "-d", "nfs", "remote"]))
@@ -3080,5 +3080,163 @@ fn dns_options_and_extra_hosts_are_validated_and_recorded() {
     assert_eq!(
         container["extra_hosts"],
         json!(["db:10.0.0.9", "v6:2001:db8::9", "gw:host-gateway"])
+    );
+}
+
+// Host-folder volumes: Docker's local driver with `type=none`, `o=bind` and
+// `device=PATH` mounts PATH wherever the volume is used.
+#[test]
+fn host_folder_volumes_bind_their_device() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    let context = root.path().join("ctx");
+    fs::create_dir(&context).unwrap();
+    fs::write(
+        context.join("Dockerfile"),
+        "FROM scratch\nCOPY seed /seed/file\n",
+    )
+    .unwrap();
+    fs::write(context.join("seed"), "seeded").unwrap();
+    output(cli(
+        &home,
+        &["build", "-t", "seedimg", context.to_str().unwrap()],
+    ));
+    let folder = root.path().join("folder");
+    fs::create_dir(&folder).unwrap();
+    let device = format!("device={}", folder.display());
+    assert_eq!(
+        output(cli(
+            &home,
+            &[
+                "volume",
+                "create",
+                "--opt",
+                "type=none",
+                "-o",
+                "o=bind",
+                "-o",
+                &device,
+                "hostdir"
+            ]
+        )),
+        "hostdir\n"
+    );
+    let inspected: Value =
+        serde_json::from_str(&output(cli(&home, &["volume", "inspect", "hostdir"]))).unwrap();
+    assert_eq!(
+        inspected[0]["Options"],
+        serde_json::json!({"type": "none", "o": "bind", "device": folder.display().to_string()})
+    );
+    output(cli(
+        &home,
+        &[
+            "create",
+            "--name",
+            "user",
+            "-v",
+            "hostdir:/seed",
+            "seedimg",
+            "/x",
+        ],
+    ));
+    let spec = spec(&home, "user");
+    assert_eq!(
+        find_mount(&spec, "/seed")["source"],
+        folder.to_str().unwrap()
+    );
+    // An empty folder is filled from the image, as an empty volume is.
+    assert_eq!(fs::read_to_string(folder.join("file")).unwrap(), "seeded");
+    let mounts: Value = serde_json::from_str(&output(cli(&home, &["inspect", "user"]))).unwrap();
+    let mount = &mounts[0]["container"]["mounts"][0];
+    assert_eq!(mount["Type"], "volume");
+    assert_eq!(mount["Name"], "hostdir");
+    output(cli(&home, &["rm", "user"]));
+    output(cli(&home, &["volume", "rm", "hostdir"]));
+    assert_eq!(
+        fs::read_to_string(folder.join("file")).unwrap(),
+        "seeded",
+        "removing the volume leaves the folder"
+    );
+}
+
+#[test]
+fn host_folder_volumes_refuse_what_they_cannot_mount() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    assert!(
+        failure(cli(&home, &["volume", "create", "-o", "type=nfs", "-o", "device=:/x", "n"]))
+            .contains("only host-folder volumes are supported: --opt type=none --opt o=bind --opt device=/PATH")
+    );
+    assert!(
+        failure(cli(
+            &home,
+            &[
+                "volume",
+                "create",
+                "-o",
+                "type=none",
+                "-o",
+                "device=/x",
+                "n"
+            ]
+        ))
+        .contains("only host-folder volumes are supported")
+    );
+    assert!(
+        failure(cli(
+            &home,
+            &[
+                "volume",
+                "create",
+                "-o",
+                "type=none",
+                "-o",
+                "o=bind",
+                "-o",
+                "device=rel",
+                "n"
+            ]
+        ))
+        .contains("volume device must be an absolute path, not \"rel\"")
+    );
+    assert!(
+        failure(cli(&home, &["volume", "create", "-o", "colour=red", "n"]))
+            .contains("invalid option key: \"colour\"")
+    );
+    assert!(
+        failure(cli(&home, &["volume", "create", "-o", "novalue", "n"]))
+            .contains("invalid option \"novalue\": use KEY=VALUE")
+    );
+    // A missing folder fails where the volume is mounted, as in Docker.
+    let gone = root.path().join("gone");
+    output(cli(
+        &home,
+        &[
+            "volume",
+            "create",
+            "-o",
+            "type=none",
+            "-o",
+            "o=bind",
+            "-o",
+            &format!("device={}", gone.display()),
+            "lost",
+        ],
+    ));
+    let context = root.path().join("ctx");
+    fs::create_dir(&context).unwrap();
+    fs::write(context.join("Dockerfile"), "FROM scratch\nCOPY f /f\n").unwrap();
+    fs::write(context.join("f"), "x").unwrap();
+    output(cli(
+        &home,
+        &["build", "-t", "tiny", context.to_str().unwrap()],
+    ));
+    let error = failure(cli(&home, &["create", "-v", "lost:/data", "tiny", "/f"]));
+    assert!(
+        error.contains(&format!(
+            "mount volume lost: device {}: No such file or directory",
+            gone.display()
+        )),
+        "{error}"
     );
 }
