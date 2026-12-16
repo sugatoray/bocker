@@ -316,6 +316,17 @@ fn rewrite_create(body: &[u8], target: &Target) -> Result<Vec<u8>, String> {
     }
     if let Some(mounts) = host.get_mut("Mounts").and_then(Value::as_array_mut) {
         for mount in mounts {
+            // A volume this mount creates may be a host folder.
+            if mount["Type"] == "volume" {
+                if let Some(shares) = &target.shares
+                    && let Some(device) =
+                        mount.pointer_mut("/VolumeOptions/DriverConfig/Options/device")
+                    && let Some(path) = device.as_str()
+                {
+                    *device = Value::String(shares.rewrite_absolute(path)?);
+                }
+                continue;
+            }
             if mount["Type"] != "bind" {
                 continue;
             }

@@ -3240,3 +3240,132 @@ fn host_folder_volumes_refuse_what_they_cannot_mount() {
         "{error}"
     );
 }
+
+// Volume options at container create: `--mount type=volume,volume-opt=…`
+// creates the volume with those options, as Docker does, when the mount
+// creates it (an existing volume keeps its own).
+#[test]
+fn mount_volume_opts_create_host_folder_volumes() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    let context = root.path().join("ctx");
+    fs::create_dir(&context).unwrap();
+    fs::write(
+        context.join("Dockerfile"),
+        "FROM scratch\nCOPY seed /seed/file\n",
+    )
+    .unwrap();
+    fs::write(context.join("seed"), "seeded").unwrap();
+    output(cli(
+        &home,
+        &["build", "-t", "seedimg", context.to_str().unwrap()],
+    ));
+    let folder = root.path().join("folder");
+    fs::create_dir(&folder).unwrap();
+    let opts = format!(
+        "volume-driver=local,volume-opt=type=none,volume-opt=o=bind,volume-opt=device={}",
+        folder.display()
+    );
+    output(cli(
+        &home,
+        &[
+            "create",
+            "--name",
+            "named",
+            "--mount",
+            &format!("type=volume,source=viamount,target=/seed,{opts}"),
+            "seedimg",
+            "/x",
+        ],
+    ));
+    let inspected: Value =
+        serde_json::from_str(&output(cli(&home, &["volume", "inspect", "viamount"]))).unwrap();
+    assert_eq!(inspected[0]["Options"]["device"], folder.to_str().unwrap());
+    assert_eq!(
+        find_mount(&spec(&home, "named"), "/seed")["source"],
+        folder.to_str().unwrap()
+    );
+    assert_eq!(fs::read_to_string(folder.join("file")).unwrap(), "seeded");
+
+    // An anonymous volume with options binds the folder too.
+    let other = root.path().join("other");
+    fs::create_dir(&other).unwrap();
+    output(cli(
+        &home,
+        &[
+            "create",
+            "--name",
+            "anon",
+            "--mount",
+            &format!(
+                "type=volume,target=/data,volume-opt=type=none,volume-opt=o=bind,volume-opt=device={}",
+                other.display()
+            ),
+            "seedimg",
+            "/x",
+        ],
+    ));
+    assert_eq!(
+        find_mount(&spec(&home, "anon"), "/data")["source"],
+        other.to_str().unwrap()
+    );
+
+    // The volume exists now, so new options are ignored, as in Docker.
+    output(cli(
+        &home,
+        &[
+            "create",
+            "--name",
+            "again",
+            "--mount",
+            &format!(
+                "type=volume,source=viamount,target=/seed,volume-opt=type=none,volume-opt=o=bind,volume-opt=device={}",
+                other.display()
+            ),
+            "seedimg",
+            "/x",
+        ],
+    ));
+    assert_eq!(
+        find_mount(&spec(&home, "again"), "/seed")["source"],
+        folder.to_str().unwrap()
+    );
+}
+
+#[test]
+fn mount_volume_opts_are_checked() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    let context = root.path().join("ctx");
+    fs::create_dir(&context).unwrap();
+    fs::write(context.join("Dockerfile"), "FROM scratch\nCOPY f /f\n").unwrap();
+    fs::write(context.join("f"), "x").unwrap();
+    output(cli(
+        &home,
+        &["build", "-t", "img", context.to_str().unwrap()],
+    ));
+    let check = |mount: &str, want: &str| {
+        let error = failure(cli(&home, &["create", "--mount", mount, "img", "/x"]));
+        assert!(error.contains(want), "{mount}: {error}");
+    };
+    check(
+        "type=bind,source=/tmp,target=/x,volume-opt=type=none",
+        "unexpected key 'volume-opt' for mount type \"bind\"",
+    );
+    check(
+        "type=tmpfs,target=/x,volume-driver=local",
+        "unexpected key 'volume-driver' for mount type \"tmpfs\"",
+    );
+    check(
+        "type=volume,target=/x,volume-driver=nfs",
+        "unsupported volume driver \"nfs\"",
+    );
+    check(
+        "type=volume,target=/x,volume-opt=type=nfs",
+        "only host-folder volumes are supported",
+    );
+    check(
+        "type=volume,target=/x,volume-opt=junk",
+        "invalid option \"junk\": use KEY=VALUE",
+    );
+}

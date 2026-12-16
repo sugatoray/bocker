@@ -1019,3 +1019,91 @@ fn real_docker_volume_through_the_forwarder_uses_host_folders() {
         text(&stored.stdout)
     );
 }
+
+#[test]
+fn forward_rewrites_volume_devices_in_container_mounts() {
+    let mut scene = Scene::new();
+    let guest_socket = scene.guest();
+    scene.guest_image();
+    let (host, guest, spec) = scene.shares();
+    let forwarder = scene.forwarder(&guest_socket, &[("BOCKER_SHARES", &spec)]);
+    let body = |device: String| {
+        serde_json::json!({
+            "Image": "sample:local",
+            "Cmd": ["true"],
+            "HostConfig": {"Mounts": [{
+                "Type": "volume", "Source": "code", "Target": "/code",
+                "VolumeOptions": {"DriverConfig": {"Name": "local", "Options": {"type": "none", "o": "bind", "device": device}}}
+            }]}
+        })
+        .to_string()
+    };
+    let (status, reply) = request(
+        &forwarder,
+        "POST",
+        "/v1.47/containers/create",
+        &body("/etc/secrets".into()),
+    );
+    assert!(status.contains("400"), "{status} {reply}");
+    assert!(
+        reply.contains("Mounts denied: /etc/secrets is not in a folder shared"),
+        "{reply}"
+    );
+    let (status, reply) = request(
+        &forwarder,
+        "POST",
+        "/v1.47/containers/create",
+        &body(format!("{}/src", host.display())),
+    );
+    let id = created_id(&status, &reply);
+    let (_, stored) = request(&guest_socket, "GET", "/volumes/code", "");
+    let stored: serde_json::Value = serde_json::from_str(&stored).unwrap();
+    assert_eq!(
+        stored["Options"]["device"],
+        format!("{}/src", guest.display()).as_str()
+    );
+    // Through the forwarder the container's volume mount shows the host folder.
+    let (_, shown) = request(&forwarder, "GET", &format!("/containers/{id}/json"), "");
+    let shown: serde_json::Value = serde_json::from_str(&shown).unwrap();
+    assert_eq!(
+        shown["Mounts"][0]["Source"],
+        format!("{}/src", host.display()).as_str()
+    );
+}
+
+#[test]
+fn real_docker_mount_volume_opt_through_the_forwarder() {
+    let mut scene = Scene::new();
+    let guest_socket = scene.guest();
+    scene.guest_image();
+    let (host, guest, spec) = scene.shares();
+    let forwarder = scene.forwarder(&guest_socket, &[("BOCKER_SHARES", &spec)]);
+    let mount = format!(
+        "type=volume,source=code,target=/code,volume-driver=local,volume-opt=type=none,volume-opt=o=bind,volume-opt=device={}/src",
+        host.display()
+    );
+    let Ok(output) = Command::new("docker")
+        .arg("-H")
+        .arg(format!("unix://{}", forwarder.display()))
+        .args([
+            "create",
+            "--name",
+            "withvol",
+            "--mount",
+            &mount,
+            "sample:local",
+            "true",
+        ])
+        .env("DOCKER_CONFIG", scene.path("docker"))
+        .output()
+    else {
+        eprintln!("skipped: needs docker");
+        return;
+    };
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let (_, stored) = request(&guest_socket, "GET", "/volumes/code", "");
+    assert!(
+        stored.contains(&format!("{}/src", guest.display())),
+        "{stored}"
+    );
+}

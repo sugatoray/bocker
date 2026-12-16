@@ -4139,3 +4139,64 @@ fn reports_and_prunes_the_build_cache() {
         serde_json::json!([])
     );
 }
+
+#[test]
+fn container_create_makes_volumes_with_driver_options() {
+    let service = Service::start();
+    service.sample_image();
+    let folder = service.temp.path().join("folder");
+    std::fs::create_dir_all(&folder).unwrap();
+    let device = folder.display().to_string();
+    let mount = |source: &str, options: serde_json::Value| {
+        serde_json::json!({
+            "Image": "sample:local",
+            "Cmd": ["/hello.txt"],
+            "HostConfig": {"Mounts": [{
+                "Type": "volume", "Source": source, "Target": "/data",
+                "VolumeOptions": {"NoCopy": true, "DriverConfig": {"Name": "local", "Options": options}}
+            }]}
+        })
+    };
+    service.expect(
+        "POST",
+        "/containers/create?name=withopts",
+        Some(mount(
+            "fromapi",
+            serde_json::json!({"type": "none", "o": "bind", "device": device}),
+        )),
+        201,
+    );
+    let volume = service.get("/volumes/fromapi");
+    assert_eq!(
+        volume["Options"],
+        serde_json::json!({"type": "none", "o": "bind", "device": device})
+    );
+    let container = service.get("/containers/withopts/json");
+    assert_eq!(container["Mounts"][0]["Source"], device.as_str());
+    let refused = service.expect(
+        "POST",
+        "/containers/create",
+        Some(mount("other", serde_json::json!({"type": "nfs"}))),
+        400,
+    );
+    assert!(
+        refused["message"]
+            .as_str()
+            .unwrap()
+            .contains("only host-folder volumes are supported"),
+        "{refused}"
+    );
+    let refused = service.expect(
+        "POST",
+        "/containers/create",
+        Some(mount(
+            "other",
+            serde_json::json!({"type": "none", "o": "bind,rbind", "device": device}),
+        )),
+        400,
+    );
+    assert_eq!(
+        refused["message"],
+        "volume option o=\"bind,rbind\" has a comma, which a --mount field can't carry"
+    );
+}

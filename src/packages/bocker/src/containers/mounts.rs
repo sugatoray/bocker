@@ -44,6 +44,8 @@ enum Source {
     Volume {
         name: Option<String>,
         nocopy: bool,
+        /// Driver options for a volume this mount creates (`volume-opt`).
+        options: BTreeMap<String, String>,
     },
     Tmpfs(Vec<String>),
 }
@@ -132,6 +134,7 @@ fn parse_volume(text: &str) -> Result<Planned> {
             Source::Volume {
                 name: name.map(str::to_owned),
                 nocopy,
+                options: BTreeMap::new(),
             }
         }
     };
@@ -160,6 +163,8 @@ fn parse_mount(text: &str) -> Result<Planned> {
     let mut nocopy = None;
     let mut tmpfs = Vec::new();
     let mut recursive = None;
+    let mut volume_opts: Vec<String> = Vec::new();
+    let mut volume_key = None;
     for field in text.split(',') {
         let (key, value) = field
             .split_once('=')
@@ -171,6 +176,15 @@ fn parse_mount(text: &str) -> Result<Planned> {
             "dst" | "destination" | "target" => destination = Some(required()?),
             "readonly" | "ro" => readonly = flag(value, field)?,
             "volume-nocopy" => nocopy = Some(flag(value, field)?),
+            "volume-opt" => {
+                volume_opts.push(required()?.to_owned());
+                volume_key.get_or_insert(key);
+            }
+            "volume-driver" => {
+                let driver = required()?;
+                ensure!(driver == "local", "unsupported volume driver {driver:?}");
+                volume_key.get_or_insert(key);
+            }
             "tmpfs-size" => {
                 let bytes = super::runtime_options::size(required()?)?;
                 tmpfs.push((key, format!("size={bytes}")));
@@ -203,6 +217,9 @@ fn parse_mount(text: &str) -> Result<Planned> {
     if kind != "volume" && nocopy.is_some() {
         bail!("unexpected key 'volume-nocopy' for mount type {kind:?}");
     }
+    if let Some(key) = volume_key.filter(|_| kind != "volume") {
+        bail!("unexpected key '{key}' for mount type {kind:?}");
+    }
     if let Some((key, _)) = tmpfs.first().filter(|_| kind != "tmpfs") {
         bail!("unexpected key '{key}' for mount type {kind:?}");
     }
@@ -223,6 +240,7 @@ fn parse_mount(text: &str) -> Result<Planned> {
             Source::Volume {
                 name: source.map(str::to_owned),
                 nocopy: nocopy.unwrap_or(false),
+                options: volumes::local_options(volumes::parse_options(&volume_opts)?)?,
             }
         }
         "tmpfs" => {
@@ -290,6 +308,7 @@ pub(crate) fn plan(options: &Create, config: &Value) -> Result<Vec<Planned>> {
             if targets.insert(target.clone()) {
                 planned.push(Planned {
                     source: Source::Volume {
+                        options: BTreeMap::new(),
                         name: None,
                         nocopy: false,
                     },
@@ -389,14 +408,18 @@ impl Store {
                         rw,
                     });
                 }
-                Source::Volume { name, nocopy } => {
+                Source::Volume {
+                    name,
+                    nocopy,
+                    options,
+                } => {
                     let labels = if name.is_none() {
                         BTreeMap::from([(ANONYMOUS_LABEL.to_owned(), String::new())])
                     } else {
                         BTreeMap::new()
                     };
                     let (volume, new) =
-                        self.ensure_volume(name.as_deref(), labels, BTreeMap::new())?;
+                        self.ensure_volume(name.as_deref(), labels, options.clone())?;
                     if new {
                         created.push(volume.name.clone());
                     }

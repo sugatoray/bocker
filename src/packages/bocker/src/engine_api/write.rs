@@ -275,6 +275,28 @@ fn create_args(body: &Value, query: &Query) -> Result<(Vec<String>, bool)> {
             if mount["ReadOnly"].as_bool() == Some(true) {
                 spec.push_str(",readonly");
             }
+            let volume = &mount["VolumeOptions"];
+            if volume["NoCopy"].as_bool() == Some(true) {
+                spec.push_str(",volume-nocopy");
+            }
+            if let Some(driver) = volume["DriverConfig"]["Name"]
+                .as_str()
+                .filter(|d| !d.is_empty())
+            {
+                spec.push_str(&format!(",volume-driver={driver}"));
+            }
+            if let Some(options) = volume["DriverConfig"]["Options"].as_object() {
+                for (key, value) in options {
+                    let value = value.as_str().unwrap_or_default();
+                    // The --mount syntax splits fields at commas.
+                    if value.contains(',') {
+                        return Err(bad(format!(
+                            "volume option {key}={value:?} has a comma, which a --mount field can't carry"
+                        )));
+                    }
+                    spec.push_str(&format!(",volume-opt={key}={value}"));
+                }
+            }
             args.push(format!("--mount={spec}"));
         }
     }

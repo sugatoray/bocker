@@ -314,6 +314,10 @@ fn rewrite_option(name: &str, value: &str, shares: &Shares) -> Result<String, St
                 Some((key @ ("source" | "src"), path)) => {
                     Ok(format!("{key}={}", shares.rewrite_absolute(path)?))
                 }
+                Some(("volume-opt", option)) if option.starts_with("device=") => Ok(format!(
+                    "volume-opt=device={}",
+                    shares.rewrite_absolute(&option["device=".len()..])?
+                )),
                 _ => Ok(field.to_owned()),
             })
             .collect::<Result<Vec<_>, _>>()
@@ -490,6 +494,15 @@ mod tests {
             rewritten("volume create -o device=/etc/x db", &shares)
                 .unwrap_err()
                 .contains("/etc/x is not in a folder shared")
+        );
+    }
+
+    #[test]
+    fn rewrites_volume_devices_in_mounts() {
+        let shares = posix();
+        assert_eq!(
+            rewritten("run --mount type=volume,target=/db,volume-opt=type=none,volume-opt=o=bind,volume-opt=device=/Users/me/inner/db img", &shares).unwrap(),
+            "run --mount type=volume,target=/db,volume-opt=type=none,volume-opt=o=bind,volume-opt=device=/inner/db img"
         );
     }
 
