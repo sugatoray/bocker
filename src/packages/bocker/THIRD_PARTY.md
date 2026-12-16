@@ -33,7 +33,7 @@ The image also carries Youki (above) and the same BuildKit and RootlessKit binar
 - [Alpine aports 3.22](https://gitlab.alpinelinux.org/alpine/aports/-/tree/3.22-stable)
 - [Alpine source archives](https://dl-cdn.alpinelinux.org/alpine/v3.22/)
 
-Before publishing a guest image, publish or link the corresponding sources for the GPL packages in it alongside the release, as the GPL requires for binary distribution.
+Each guest image release carries `bocker-guest-sources.tar`, the corresponding sources of every package in the image (Alpine's packaging at the commit that built it and the source archives it names) and of libseccomp, from `scripts/guest-release.py`; `bocker-guest-sources.json` lists them with their licences. [`guest/sources.extra`](guest/sources.extra) adds libseccomp, which the image's package database doesn't list because youki links it.
 
 ## BuildKit packages
 

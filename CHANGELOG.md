@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Guest image releases: `scripts/guest-release.py` lists the Alpine packages in both guest images, bundles their corresponding sources into `bocker-guest-sources.tar` (each package's aports directory at the commit that built it and the source archives its APKBUILD names, checked against its sha512sums, plus libseccomp, which youki links), and assembles the release assets `bocker machine fetch` downloads, printing the manifest pins for the macOS and Windows clients. The `Bocker guest release` workflow runs it all by hand after booting both images, and creates a draft release only when asked. Nothing is published yet.
+
 - UDP ports on macOS: published UDP ports (`-p 5353:53/udp`) open on the Mac too. The forwarder finds the guest's UDP listeners alongside its TCP ones and gives each client address its own flow to the guest, closed after 90 idle seconds as Docker's userland proxy does; `machine status` lists them as `ADDRESS/udp`.
 
 - Docker tools under WSL: on Windows, `bocker system service` and `bocker buildkit serve` serve the named pipes `npipe:////./pipe/bocker_engine` and `npipe:////./pipe/bocker_buildkit`, and each connection runs the guest's `wsl-relay` through `wsl.exe`. The relay (`bocker internal-relay`) starts the guest's Engine API or BuildKit service once and carries the connection; Engine API requests go through the same forwarder as on macOS, so `C:\...` paths in `-v`, `--mount` and volume devices become `/mnt/c/...`. The service fails at start when the guest's service doesn't come up.

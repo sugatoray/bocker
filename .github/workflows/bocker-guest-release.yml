@@ -1,0 +1,132 @@
+# Bocker guest images: build both architectures, boot them under QEMU, bundle
+# the sources of the Alpine packages in them (GPL and LGPL), and assemble the
+# release assets that `bocker machine fetch` downloads. It runs only by hand:
+# without "publish" it is a dry run that leaves the assets as an artifact;
+# with it, it also creates a draft release for a maintainer to check and
+# publish. Bundling the sources reads each package's APKBUILD (a shell
+# script from Alpine's aports) with bash, on the runner.
+name: Bocker guest release
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Create a draft GitHub release with the assets
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bocker-guest-release-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  PACKAGE: src/experiments/expt_create_bocker/src/packages/bocker
+
+jobs:
+  build:
+    name: Build, boot and bundle the guest images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    outputs:
+      tag: ${{ steps.assemble.outputs.tag }}
+    defaults:
+      run:
+        working-directory: ${{ env.PACKAGE }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Rust toolchain, zig, cargo-zigbuild and QEMU
+        run: |
+          rustup toolchain install stable --profile minimal --target x86_64-unknown-linux-musl,aarch64-unknown-linux-musl
+          rustup default stable
+          pip install ziglang
+          cargo install --locked cargo-zigbuild
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 qemu-system-arm
+          # Let QEMU use KVM for the x64 boot.
+          if [ -e /dev/kvm ]; then sudo chmod 666 /dev/kvm; fi
+      - name: Bocker and youki for both architectures
+        run: |
+          sh scripts/build-linux.sh x64
+          sh scripts/build-linux.sh arm64
+      - name: BuildKit and RootlessKit for both architectures
+        run: |
+          sh scripts/fetch-buildkit.sh x64
+          sh scripts/fetch-buildkit.sh arm64
+      - name: Build the guest images
+        run: |
+          sh scripts/build-guest.sh x64
+          sh scripts/build-guest.sh arm64
+      - name: Boot both images and run their self-tests
+        env:
+          BOCKER_GUEST_BUILD: x64 arm64
+          BOCKER_GUEST_OUT: ${{ github.workspace }}/${{ env.PACKAGE }}/dist/guest
+        run: python3 ../../../tests/packages/bocker/guest_image.py
+      - name: Bundle the sources of every package in the images
+        run: |
+          python3 -I scripts/guest-release.py list dist/sources.json dist/guest/linux-x64/rootfs.tar.gz dist/guest/linux-arm64/rootfs.tar.gz
+          python3 -I scripts/guest-release.py fetch dist/sources.json dist/bocker-guest-sources.tar
+      - name: Assemble the release assets
+        id: assemble
+        run: |
+          python3 -I scripts/guest-release.py assemble dist/guest dist/bocker-guest-sources.tar dist/release | tee dist/pins.env
+          tag=$(sed -n 's/^BOCKER_RELEASE_TAG=//p' dist/pins.env)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          cp dist/pins.env dist/release/
+          {
+            echo "### Guest image pins"
+            echo
+            echo "Build the macOS and Windows clients with:"
+            echo
+            echo '```'
+            grep '^BOCKER_GUEST_SHA256_' dist/pins.env
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          ls -l dist/release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bocker-guest-release
+          path: ${{ env.PACKAGE }}/dist/release/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Create a draft release
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: bocker-guest-release
+          path: release
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; delete it or bump the version first." >&2
+            exit 1
+          fi
+          cd release
+          {
+            echo "Bocker guest images for macOS (vfkit) and Windows (WSL2), checked by \`bocker machine fetch\` against the pins below."
+            echo
+            echo "bocker-guest-sources.tar holds the corresponding sources for every Alpine package in the images, and libseccomp, which youki in them links; bocker-guest-sources.json lists them with their licences."
+            echo
+            echo '```'
+            grep '^BOCKER_GUEST_SHA256_' pins.env
+            echo '```'
+          } > ../notes.md
+          rm pins.env
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \
+            --title "Bocker guest images ${TAG#bocker-v}" --notes-file ../notes.md ./*

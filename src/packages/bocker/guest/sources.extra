@@ -1,0 +1,5 @@
+# Sources for code linked into the guest image's own binaries, which Alpine's
+# package database in the image doesn't list. scripts/guest-release.py list
+# adds them. Keep in step with the pins in scripts/build-linux.sh.
+# origin version aports-commit licence binary-packages...
+libseccomp 2.6.2-r0 47ac10ea2d200484248714305bb6f3b56240548d LGPL-2.1-or-later libseccomp-static libseccomp-dev

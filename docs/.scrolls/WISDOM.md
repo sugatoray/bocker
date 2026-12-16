@@ -13,6 +13,10 @@ Things you must respect or conform to (external requirements, API contracts, pla
 
 ## Traps
 
+- Alpine's GitLab answers scripted requests for `/-/archive/...` and `/-/raw/...` with HTTP 418 (bot protection), while the REST API serves the same content: `api/v4/projects/alpine%2Faports/repository/archive.tar.gz?sha=COMMIT&path=main/ORIGIN` returns one aports directory (404 when the origin lives in `community`). The archive's top folder name and timestamps vary, so repack its files rather than keeping the archive.
+
+- An APKBUILD's `source` can depend on `$CARCH` and on variables the script computes, so it can't be read reliably without running it, which means running code downloaded from aports. Keep anything that does so out of automatic triggers (the guest release workflow runs by hand only), and expect a sandboxed session to refuse it.
+
 - `std::io::copy` on Linux splices when one side is a pipe. Copying a child's stdout pipe into a socket can then block in `splice()` holding the pipe's lock, and a second thread reading that pipe sleeps uninterruptibly: SIGKILL stays pending and the test hangs for good. Relay pipes and sockets with a plain read/write loop (`bridge::client::pump`), and run suites that spawn relays under `timeout`.
 
 - A relay through a process (wsl.exe) "connects" as soon as the process spawns, so a connect-only probe proves nothing. Make the far side say it is ready (the WSL relay writes one byte, 0x06, once its service answers) and wait for that before treating the connection as open.
