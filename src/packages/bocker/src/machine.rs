@@ -281,6 +281,8 @@ fn write_atomically(directory: &Path, name: &str, bytes: &[u8]) -> Result<()> {
 }
 
 #[cfg(unix)]
+pub mod ports;
+#[cfg(unix)]
 pub mod vfkit;
 
 /// Where a command for the machine goes: a `BOCKER_HOST` value, and the

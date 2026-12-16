@@ -2,6 +2,11 @@
 //! length and a payload. The client opens with one `Hello` frame, then sends
 //! input, resizes and signals; the agent sends output and ends with `Exit` or
 //! `Error`. One connection carries one command.
+//!
+//! A connection can instead start with `Ports`, answered by `Listening`, or
+//! with `Dial`, answered by `Connected` (or `Error`), after which the
+//! connection carries raw bytes to and from that guest TCP port. The macOS
+//! port forwarder uses them.
 
 use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
@@ -45,6 +50,14 @@ pub enum Frame {
     Stderr(Vec<u8>),
     Exit(i32),
     Error(String),
+    /// Which guest TCP ports to forward.
+    Ports,
+    /// Connect to this guest TCP address.
+    Dial(std::net::SocketAddr),
+    /// The guest's listening TCP addresses on loopback or every address.
+    Listening(Vec<std::net::SocketAddr>),
+    /// `Dial` succeeded; raw bytes follow.
+    Connected,
 }
 
 const HELLO: u8 = 1;
@@ -52,10 +65,14 @@ const STDIN: u8 = 2;
 const STDIN_EOF: u8 = 3;
 const RESIZE: u8 = 4;
 const SIGNAL: u8 = 5;
+const PORTS: u8 = 6;
+const DIAL: u8 = 7;
 const STDOUT: u8 = 16;
 const STDERR: u8 = 17;
 const EXIT: u8 = 18;
 const ERROR: u8 = 19;
+const LISTENING: u8 = 20;
+const CONNECTED: u8 = 21;
 
 fn invalid(message: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message.into())
@@ -79,6 +96,13 @@ impl Frame {
             Frame::Stderr(data) => (STDERR, data.clone()),
             Frame::Exit(code) => (EXIT, code.to_be_bytes().to_vec()),
             Frame::Error(message) => (ERROR, message.as_bytes().to_vec()),
+            Frame::Ports => (PORTS, Vec::new()),
+            Frame::Dial(address) => (DIAL, address.to_string().into_bytes()),
+            Frame::Listening(addresses) => (
+                LISTENING,
+                serde_json::to_vec(addresses).expect("addresses serialize"),
+            ),
+            Frame::Connected => (CONNECTED, Vec::new()),
         };
         let mut frame = Vec::with_capacity(5 + payload.len());
         frame.push(kind);
@@ -153,6 +177,23 @@ impl Frame {
                 Frame::Exit(i32::from_be_bytes(payload.try_into().unwrap()))
             }
             ERROR => Frame::Error(String::from_utf8_lossy(&payload).into_owned()),
+            PORTS => {
+                fixed(0)?;
+                Frame::Ports
+            }
+            DIAL => Frame::Dial(
+                std::str::from_utf8(&payload)
+                    .ok()
+                    .and_then(|text| text.parse().ok())
+                    .ok_or_else(|| invalid("dial: not an address"))?,
+            ),
+            LISTENING => Frame::Listening(
+                serde_json::from_slice(&payload).map_err(|e| invalid(format!("listening: {e}")))?,
+            ),
+            CONNECTED => {
+                fixed(0)?;
+                Frame::Connected
+            }
             other => return Err(invalid(format!("unknown frame kind {other}"))),
         };
         Ok(Some(frame))
@@ -189,6 +230,14 @@ mod tests {
         round_trip(Frame::Exit(-1));
         round_trip(Frame::Exit(130));
         round_trip(Frame::Error("no such command".into()));
+        round_trip(Frame::Ports);
+        round_trip(Frame::Dial("127.0.0.1:5000".parse().unwrap()));
+        round_trip(Frame::Dial("[::1]:80".parse().unwrap()));
+        round_trip(Frame::Listening(vec![
+            "127.0.0.1:5000".parse().unwrap(),
+            "[::]:8080".parse().unwrap(),
+        ]));
+        round_trip(Frame::Connected);
     }
 
     #[test]

@@ -440,13 +440,25 @@ for i, arg in enumerate(args):
             engine_socket = fields['socketURL']
     if arg == '--restful-uri':
         rest = args[i + 1][len('unix://'):]
+def guest_network():
+    # Like a VM, the guest has its own network: its own loopback, so a port
+    # it listens on is not the host's.
+    import fcntl, struct
+    uid, gid = os.getuid(), os.getgid()
+    os.unshare(os.CLONE_NEWUSER | os.CLONE_NEWNET)
+    open('/proc/self/uid_map', 'w').write(f'{uid} {uid} 1')
+    open('/proc/self/setgroups', 'w').write('deny')
+    open('/proc/self/gid_map', 'w').write(f'{gid} {gid} 1')
+    with socket.socket() as s:
+        flags = struct.unpack('16sh', fcntl.ioctl(s, 0x8913, struct.pack('16sh', b'lo', 0))[:18])[1]
+        fcntl.ioctl(s, 0x8914, struct.pack('16sh', b'lo', flags | 1))
 agent = engine = None
 if not os.environ.get('STANDIN_NO_AGENT'):
     # The guest is its own system: none of the host's Bocker settings.
     env = {k: v for k, v in os.environ.items() if not k.startswith('BOCKER_')}
     env['BOCKER_HOME'] = os.environ['STANDIN_GUEST_HOME']
-    agent = subprocess.Popen([os.environ['STANDIN_BOCKER'], 'guest-agent', '--listen', 'unix:' + agent_socket], env=env, stdin=subprocess.DEVNULL)
-    engine = subprocess.Popen([os.environ['STANDIN_BOCKER'], 'system', 'service', '--host', 'unix://' + engine_socket], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    agent = subprocess.Popen([os.environ['STANDIN_BOCKER'], 'guest-agent', '--listen', 'unix:' + agent_socket], env=env, stdin=subprocess.DEVNULL, preexec_fn=guest_network)
+    engine = subprocess.Popen([os.environ['STANDIN_BOCKER'], 'system', 'service', '--host', 'unix://' + engine_socket], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, preexec_fn=guest_network)
 def finish(*_):
     for child in (agent, engine):
         if child:
@@ -577,6 +589,13 @@ impl Vfkit {
             .collect()
     }
 
+    /// The port forwarder's PID, from `ports.pid`.
+    fn forwarder(&self) -> Option<i32> {
+        fs::read_to_string(self.machine_dir().join("ports.pid"))
+            .ok()
+            .and_then(|pid| pid.trim().parse().ok())
+    }
+
     fn pid(&self) -> Option<i32> {
         fs::read_to_string(self.machine_dir().join("vfkit.pid"))
             .ok()
@@ -591,7 +610,7 @@ impl Drop for Vfkit {
             .env("BOCKER_HOME", self.home())
             .env("BOCKER_MACHINE_DRIVER", "vfkit")
             .output();
-        if let Some(pid) = self.pid() {
+        for pid in [self.pid(), self.forwarder()].into_iter().flatten() {
             let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
         }
     }
@@ -1339,4 +1358,115 @@ fn system_service_under_wsl_says_docker_tools_cannot_reach_it_yet() {
         &output,
         "Docker tools can't reach the Bocker VM under WSL yet; use bocker commands, or name an Engine API with --forward",
     );
+}
+
+/// A port no one on the host listens on now.
+fn free_port() -> u16 {
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
+/// The reply to `GET /v2/` at 127.0.0.1:PORT on the host, if anything answers.
+fn registry_reply(port: u16) -> Option<String> {
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).ok()?;
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_secs(10)))
+        .unwrap();
+    stream
+        .write_all(b"GET /v2/ HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .ok()?;
+    let mut reply = String::new();
+    std::io::Read::read_to_string(&mut stream, &mut reply).ok()?;
+    (!reply.is_empty()).then_some(reply)
+}
+
+#[test]
+fn vfkit_forwards_ports_the_guest_listens_on_to_the_host() {
+    let vm = Vfkit::new();
+    let port = free_port();
+    // A real server in the guest: the local registry, on the guest's own
+    // loopback, which the host can't reach by itself.
+    let mut registry = vm
+        .bare(&["registry", "serve", "--port", &port.to_string()])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    std::io::BufRead::read_line(
+        &mut std::io::BufReader::new(registry.stdout.take().unwrap()),
+        &mut line,
+    )
+    .unwrap();
+    assert!(line.contains("Bocker Registry listening"), "{line:?}");
+    let mut reply = None;
+    for _ in 0..100 {
+        reply = registry_reply(port);
+        if reply.is_some() {
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let reply = reply.unwrap_or_else(|| {
+        panic!(
+            "nothing answers on host port {port}; forwarder log: {}",
+            fs::read_to_string(vm.machine_dir().join("ports.log")).unwrap_or_default()
+        )
+    });
+    assert!(
+        reply
+            .to_ascii_lowercase()
+            .contains("docker-distribution-api-version"),
+        "{reply}"
+    );
+    let status = vm.run(&["status"]);
+    assert!(
+        text(&status.stdout).contains(&format!("127.0.0.1:{port}")),
+        "{}",
+        text(&status.stdout)
+    );
+
+    // When the guest stops listening, so does the host.
+    let _ = Command::new("kill")
+        .args(["-TERM", &registry.id().to_string()])
+        .status();
+    let _ = registry.wait();
+    let mut closed = false;
+    for _ in 0..100 {
+        if std::net::TcpStream::connect(("127.0.0.1", port)).is_err() {
+            closed = true;
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert!(closed, "host port {port} is still open");
+
+    // The forwarder goes with the VM.
+    let forwarder = vm.forwarder().expect("ports.pid");
+    assert!(alive(forwarder));
+    let stop = vm.run(&["stop"]);
+    assert!(stop.status.success(), "{}", text(&stop.stderr));
+    wait_gone(forwarder);
+}
+
+#[test]
+fn machine_start_forwards_ports_too() {
+    let vm = Vfkit::new();
+    let output = vm.run(&["start"]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let forwarder = vm.forwarder().expect("ports.pid after start");
+    assert!(alive(forwarder));
+    // A forwarder that died is started again by the next command.
+    let _ = Command::new("kill")
+        .args(["-9", &forwarder.to_string()])
+        .status();
+    wait_gone(forwarder);
+    let output = vm.bare(&["volume", "ls", "-q"]).output().unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let again = vm.forwarder().expect("ports.pid");
+    assert_ne!(again, forwarder);
+    assert!(alive(again));
 }

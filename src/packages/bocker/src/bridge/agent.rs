@@ -132,8 +132,16 @@ pub fn serve(listen: &str, exec: Option<PathBuf>) -> Result<i32> {
                 return;
             };
             let writer: Writer = Arc::new(Mutex::new(Box::new(writer)));
-            if let Err(error) = agent.handle(reader, &writer) {
-                let _ = write_frame(&writer, &Frame::Error(format!("{error:#}")));
+            match agent.handle(reader, &writer, true) {
+                Ok(Handled::Done) => {}
+                Ok(Handled::Dialed(tcp, reader)) => {
+                    if let Ok(unix) = stream.try_clone() {
+                        splice(reader, unix, tcp);
+                    }
+                }
+                Err(error) => {
+                    let _ = write_frame(&writer, &Frame::Error(format!("{error:#}")));
+                }
             }
             let _ = stream.shutdown(std::net::Shutdown::Both);
         });
@@ -161,7 +169,7 @@ pub fn serve_stdio(exec: Option<PathBuf>) -> Result<i32> {
     }
     let agent = agent(exec)?;
     let writer: Writer = Arc::new(Mutex::new(Box::new(output)));
-    if let Err(error) = agent.handle(input, &writer) {
+    if let Err(error) = agent.handle(input, &writer, false) {
         let _ = write_frame(&writer, &Frame::Error(format!("{error:#}")));
     }
     Ok(0)
@@ -203,13 +211,120 @@ fn pump(
     })
 }
 
+/// What a connection asked for, once its first request is answered.
+enum Handled<R> {
+    Done,
+    /// A guest TCP connection, to splice with the client's connection.
+    Dialed(std::net::TcpStream, io::BufReader<R>),
+}
+
+/// Copies bytes both ways between a client connection and a TCP connection,
+/// passing on each side's end of input, until both sides are done.
+pub(crate) fn splice(
+    reader: impl Read + Send + 'static,
+    unix: UnixStream,
+    tcp: std::net::TcpStream,
+) {
+    let (Ok(mut tcp_reader), Ok(mut unix_writer)) = (tcp.try_clone(), unix.try_clone()) else {
+        return;
+    };
+    let back = thread::spawn(move || {
+        let _ = io::copy(&mut tcp_reader, &mut unix_writer);
+        let _ = unix.shutdown(std::net::Shutdown::Write);
+    });
+    let mut reader = reader;
+    let mut tcp_writer = &tcp;
+    let _ = io::copy(&mut reader, &mut tcp_writer);
+    let _ = tcp.shutdown(std::net::Shutdown::Write);
+    let _ = back.join();
+}
+
+/// The guest's listening TCP addresses that the host can forward: those on
+/// loopback or on every address, from `/proc/net/tcp` and `tcp6`.
+fn listening() -> Vec<std::net::SocketAddr> {
+    let mut addresses: Vec<_> = ["/proc/net/tcp", "/proc/net/tcp6"]
+        .iter()
+        .flat_map(|path| parse_listening(&std::fs::read_to_string(path).unwrap_or_default()))
+        .filter(|address| address.ip().is_loopback() || address.ip().is_unspecified())
+        .collect();
+    addresses.sort();
+    addresses.dedup();
+    addresses
+}
+
+/// Listening sockets (state `0A`) in a `/proc/net/tcp` or `tcp6` table. The
+/// kernel prints each 32-bit word of the address in the machine's own byte
+/// order, and the port in hex.
+fn parse_listening(table: &str) -> Vec<std::net::SocketAddr> {
+    table
+        .lines()
+        .skip(1)
+        .filter_map(|line| {
+            let fields: Vec<&str> = line.split_whitespace().collect();
+            if fields.get(3) != Some(&"0A") {
+                return None;
+            }
+            let (address, port) = fields.get(1)?.split_once(':')?;
+            let port = u16::from_str_radix(port, 16).ok()?;
+            let words = address
+                .as_bytes()
+                .chunks(8)
+                .map(|word| {
+                    u32::from_str_radix(std::str::from_utf8(word).ok()?, 16)
+                        .ok()
+                        .map(u32::to_ne_bytes)
+                })
+                .collect::<Option<Vec<_>>>()?;
+            let ip: std::net::IpAddr = match words.as_slice() {
+                [one] => std::net::Ipv4Addr::from(*one).into(),
+                [_, _, _, _] => {
+                    let bytes: [u8; 16] = words.concat().try_into().ok()?;
+                    std::net::Ipv6Addr::from(bytes).into()
+                }
+                _ => return None,
+            };
+            Some(std::net::SocketAddr::new(ip, port))
+        })
+        .collect()
+}
+
 impl Agent {
-    fn handle(&self, reader: impl Read + Send + 'static, writer: &Writer) -> Result<()> {
+    fn handle<R: Read + Send + 'static>(
+        &self,
+        reader: R,
+        writer: &Writer,
+        can_dial: bool,
+    ) -> Result<Handled<R>> {
         let mut reader = io::BufReader::new(reader);
         let hello = match Frame::read_from(&mut reader)? {
             Some(Frame::Hello(hello)) => hello,
+            Some(Frame::Ports) => {
+                write_frame(writer, &Frame::Listening(listening()))?;
+                return Ok(Handled::Done);
+            }
+            Some(Frame::Dial(address)) => {
+                if !can_dial {
+                    bail!("this connection carries only Bocker commands, not ports");
+                }
+                if !listening().contains(&address) {
+                    bail!("nothing in the Bocker VM listens on {address}");
+                }
+                let target = match address.ip() {
+                    std::net::IpAddr::V4(ip) if ip.is_unspecified() => {
+                        std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, address.port()))
+                    }
+                    std::net::IpAddr::V6(ip) if ip.is_unspecified() => {
+                        std::net::SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, address.port()))
+                    }
+                    _ => address,
+                };
+                let tcp = std::net::TcpStream::connect(target)
+                    .with_context(|| format!("connect to {target} in the Bocker VM"))?;
+                write_frame(writer, &Frame::Connected)?;
+                return Ok(Handled::Dialed(tcp, reader));
+            }
             Some(_) => bail!("the client didn't start with a command"),
-            None => return Ok(()),
+            None => return Ok(Handled::Done),
         };
         if hello.version != VERSION {
             bail!(
@@ -232,7 +347,7 @@ impl Agent {
         }
         finished.store(true, Ordering::SeqCst);
         write_frame(writer, &Frame::Exit(exit_code(status)))?;
-        Ok(())
+        Ok(Handled::Done)
     }
 
     fn command(&self, hello: &Hello) -> Result<Command> {
@@ -381,5 +496,43 @@ fn relay_input(mut reader: impl Read, mut input: Input, leader: i32, finished: &
                 return;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn listening_sockets_come_from_proc_net_tcp() {
+        // 127.0.0.1:5000 listening, 0.0.0.0:8080 listening, one connection.
+        let word = |ip: [u8; 4]| format!("{:08X}", u32::from_ne_bytes(ip));
+        let table = format!(
+            "  sl  local_address rem_address   st\n\
+             0: {}:1388 00000000:0000 0A 0\n\
+             1: {}:1F90 00000000:0000 0A 0\n\
+             2: {}:1388 {}:C350 01 0\n",
+            word([127, 0, 0, 1]),
+            word([0, 0, 0, 0]),
+            word([127, 0, 0, 1]),
+            word([127, 0, 0, 1]),
+        );
+        assert_eq!(
+            parse_listening(&table),
+            vec![
+                "127.0.0.1:5000".parse().unwrap(),
+                "0.0.0.0:8080".parse().unwrap()
+            ]
+        );
+        let loopback6: String = std::net::Ipv6Addr::LOCALHOST
+            .octets()
+            .chunks(4)
+            .map(|chunk| word(chunk.try_into().unwrap()))
+            .collect();
+        let table6 = format!(
+            "  sl  local_address\n   0: {loopback6}:0050 {}:0000 0A 0\n",
+            "0".repeat(32)
+        );
+        assert_eq!(parse_listening(&table6), vec!["[::1]:80".parse().unwrap()]);
     }
 }

@@ -156,6 +156,9 @@ enum Action {
     InternalLoopback,
     #[command(hide = true)]
     InternalPortProxy { bundle: PathBuf },
+    /// Forwards the Bocker VM's ports to this computer (macOS)
+    #[command(hide = true)]
+    InternalPortForwarder { directory: PathBuf },
     #[command(hide = true)]
     InternalMonitor { name: String, execution: String },
     #[command(hide = true)]
@@ -691,6 +694,10 @@ fn run(action: Action) -> Result<i32> {
         }
         Action::InternalLoopback => return ports::loopback_up().map(|()| 0),
         Action::InternalPortProxy { bundle } => return ports::proxy(bundle).map(|()| 0),
+        #[cfg(unix)]
+        Action::InternalPortForwarder { directory } => {
+            return machine::ports::run(directory.clone());
+        }
         _ => {}
     }
     let store = Store::open()?;
@@ -703,6 +710,7 @@ fn run(action: Action) -> Result<i32> {
         | Action::Machine { .. }
         | Action::System { .. }
         | Action::InternalLoopback
+        | Action::InternalPortForwarder { .. }
         | Action::InternalPortProxy { .. } => {
             unreachable!()
         }
@@ -1042,7 +1050,14 @@ fn routed(args: &[String]) -> bool {
     !args.is_empty()
         && !matches!(
             args[0].as_str(),
-            "guest-agent" | "machine" | "help" | "--help" | "-h" | "--version" | "-V"
+            "guest-agent"
+                | "machine"
+                | "internal-port-forwarder"
+                | "help"
+                | "--help"
+                | "-h"
+                | "--version"
+                | "-V"
         )
         && !pair("system", "service")
         && !pair("buildkit", "serve")

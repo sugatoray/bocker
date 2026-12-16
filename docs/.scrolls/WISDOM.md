@@ -89,6 +89,7 @@ Specific bugs that have bitten this project before — avoid repeating them.
 - **A stand-in guest must strip `BOCKER_*` from the guest's environment.** Once a plain `bocker` command uses the machine by default, a guest-side `bocker` that inherits `BOCKER_MACHINE_DRIVER` (or `BOCKER_HOST`) becomes a client of the machine again and recurses. The real guest has a clean environment; the test stand-ins have to build one.
 - **Create the machine folder private.** `create_dir_all` under umask 022 made the Bocker data folder 0755 before the store ever opened it, and the store then refused it ("must be private"). Anything that may create the data folder first creates it with mode 0700 (`machine::create_private`).
 - **A Red test of a command that never ends needs a timeout.** Before the routing existed, `system service` ran locally and served forever, so the Red run hung. Wrap such commands in a deadline (`within(command, seconds)` in `machine.rs`).
+- **Give a stand-in VM guest its own loopback with an unprivileged network namespace.** In the guest process (Python `preexec_fn`), `os.unshare(CLONE_NEWUSER | CLONE_NEWNET)`, map the user's own UID and GID (`setgroups` deny first for the GID), and bring `lo` up with `SIOCGIFFLAGS`/`SIOCSIFFLAGS`. The guest keeps a non-root UID (Bocker refuses root), Unix sockets still cross over, and a guest port can share its number with a host port, as on a real VM.
 
 ## Ditches — bad patterns or decisions to avoid
 Bad patterns or decisions to never take, and why they were rejected.

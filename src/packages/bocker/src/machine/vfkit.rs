@@ -53,7 +53,7 @@ fn vfkit() -> Result<PathBuf> {
         )
 }
 
-fn alive(pid: i32) -> bool {
+pub(super) fn alive(pid: i32) -> bool {
     if unsafe { libc::kill(pid, 0) } != 0 {
         return false;
     }
@@ -66,14 +66,14 @@ fn alive(pid: i32) -> bool {
         .unwrap_or(false)
 }
 
-fn running_pid(directory: &Path) -> Option<i32> {
+pub(super) fn running_pid(directory: &Path) -> Option<i32> {
     fs::read_to_string(directory.join("vfkit.pid"))
         .ok()
         .and_then(|pid| pid.trim().parse().ok())
         .filter(|&pid| alive(pid))
 }
 
-fn agent(directory: &Path) -> Address {
+pub(super) fn agent(directory: &Path) -> Address {
     Address::Unix(directory.join("agent.sock").to_string_lossy().into_owned())
 }
 
@@ -128,6 +128,7 @@ fn halt(directory: &Path, pid: i32, state: &str, timeout: Duration) {
 }
 
 fn clean_up(directory: &Path) {
+    super::ports::stop(directory);
     let _ = fs::remove_file(directory.join("vfkit.pid"));
     let _ = fs::remove_file(directory.join("vfkit.sock"));
     for (_, name) in SOCKETS {
@@ -159,6 +160,9 @@ pub fn ensure() -> Result<super::Target> {
         eprintln!("Starting the Bocker VM...");
         let settings = Settings::resolve(&directory, None, None, None)?;
         boot(&directory, &settings)?;
+    } else {
+        // A forwarder that died, or a VM started without one, gets one now.
+        super::ports::ensure(&directory)?;
     }
     Ok(super::Target {
         host: agent(&directory).to_string(),
@@ -284,7 +288,7 @@ fn boot(directory: &Path, settings: &Settings) -> Result<()> {
             );
         }
         if client::answers(&address, Duration::from_secs(5)) {
-            return Ok(());
+            return super::ports::ensure(&directory);
         }
         if Instant::now() >= deadline {
             halt(&directory, pid, "HardStop", Duration::from_secs(5));
@@ -338,6 +342,13 @@ pub fn status() -> Result<()> {
         directory.join("docker.sock").display(),
         directory.join("buildkit.sock").display(),
     );
+    let ports: Vec<String> = super::ports::forwarded(&directory)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    if !ports.is_empty() {
+        println!("Forwarded ports: {}", ports.join(", "));
+    }
     Ok(())
 }
 

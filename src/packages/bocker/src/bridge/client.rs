@@ -15,7 +15,7 @@ use super::paths::{self, Shares};
 use super::protocol::{self, Frame, Hello, Size};
 
 /// Where the agent listens.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Address {
     Unix(String),
     Vsock {

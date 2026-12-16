@@ -9,6 +9,8 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- On macOS, published TCP ports open on the Mac: a forwarder beside the Bocker VM opens each TCP port the VM listens on at loopback or every address, at the same address and port, relays connections through the guest agent, and closes it when the VM stops listening. `bocker machine status` lists them. UDP isn't forwarded yet.
+
 - On macOS and Windows, `bocker` commands run in the Bocker VM by themselves, starting it when needed (one start for concurrent commands; progress on standard error). The home folder (vfkit) or each Windows drive (WSL, at `/mnt/<drive>`) is shared, `BOCKER_SHARES` overrides it, and `system service` and `buildkit serve` forward to the vfkit VM's sockets by default. Under WSL, Docker tools still need `--forward`. Folders the machine creates are private (0700).
 
 - `bocker machine start`, `stop`, `status` and `rm` manage the Bocker VM on Windows through WSL2. `start` imports the guest's root filesystem once as the WSL distribution `bocker`, sets up cgroup v2 for rootless containers in it, and waits until a command runs. `BOCKER_HOST=wsl://bocker` runs each command through `wsl.exe`, with the bridge protocol on the guest agent's standard input and output (`bocker guest-agent --stdio`), so input, output and exit status pass as over vsock. `stop` terminates the distribution, `rm [--force]` unregisters it and keeps the downloaded image. CPUs, memory and disk size come from `%UserProfile%\.wslconfig`, so `start` refuses `--cpus`, `--memory` and `--disk-size` there. wsl.exe is found through `BOCKER_WSL`, `PATH` or System32.
