@@ -1,0 +1,281 @@
+//! `bocker machine`: the managed Linux VM that Bocker on macOS and Windows
+//! runs containers in (`docs/design/desktop-platforms.md`, phases 4 and 5).
+//!
+//! The guest image comes from the release that matches this Bocker. This
+//! build pins the SHA-256 of the image's `manifest.json`, and the manifest
+//! gives the size and SHA-256 of every other file, so each download is
+//! checked before it is kept.
+
+use std::fs;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use anyhow::{Context, Result, bail, ensure};
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use ureq::Agent;
+use ureq::tls::{RootCerts, TlsConfig};
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// How the VM runs: Virtualization.framework through vfkit on macOS, WSL2 on
+/// Windows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Driver {
+    Vfkit,
+    Wsl,
+}
+
+impl Driver {
+    /// `BOCKER_MACHINE_DRIVER`, else the one this system uses.
+    pub fn current() -> Result<Self> {
+        match std::env::var("BOCKER_MACHINE_DRIVER") {
+            Ok(name) => match name.as_str() {
+                "vfkit" => Ok(Driver::Vfkit),
+                "wsl" => Ok(Driver::Wsl),
+                _ => bail!("unknown BOCKER_MACHINE_DRIVER {name:?}: use vfkit or wsl"),
+            },
+            Err(_) if cfg!(target_os = "macos") => Ok(Driver::Vfkit),
+            Err(_) if cfg!(windows) => Ok(Driver::Wsl),
+            Err(_) => bail!(
+                "Bocker runs containers directly on Linux, so it has no machine to manage; `bocker machine` is for macOS and Windows"
+            ),
+        }
+    }
+
+    /// The guest image files this driver boots from.
+    fn files(self, guest: &Guest) -> Vec<&'static str> {
+        match self {
+            Driver::Vfkit => vec![guest.kernel, "initramfs.gz"],
+            Driver::Wsl => vec!["rootfs.tar.gz"],
+        }
+    }
+}
+
+/// The guest image for this machine's architecture.
+pub struct Guest {
+    pub arch: &'static str,
+    pub platform: &'static str,
+    pub kernel: &'static str,
+    pin: Option<&'static str>,
+}
+
+impl Guest {
+    pub fn current() -> Result<Self> {
+        match std::env::consts::ARCH {
+            "x86_64" => Ok(Guest {
+                arch: "x64",
+                platform: "linux/amd64",
+                kernel: "vmlinuz",
+                pin: option_env!("BOCKER_GUEST_SHA256_X64"),
+            }),
+            "aarch64" => Ok(Guest {
+                arch: "arm64",
+                platform: "linux/arm64",
+                kernel: "Image",
+                pin: option_env!("BOCKER_GUEST_SHA256_ARM64"),
+            }),
+            other => bail!("the Bocker VM needs an x86-64 or arm64 machine, not {other}"),
+        }
+    }
+
+    /// The SHA-256 of the guest's `manifest.json` this Bocker accepts.
+    fn pin(&self) -> Result<String> {
+        match std::env::var("BOCKER_GUEST_SHA256") {
+            Ok(pin) => Ok(pin.to_ascii_lowercase()),
+            Err(_) => self.pin.map(str::to_owned).context(
+                "this Bocker build has no pinned guest image; set BOCKER_GUEST_SHA256 to the SHA-256 of its manifest.json",
+            ),
+        }
+    }
+
+    fn asset(&self, file: &str) -> String {
+        format!("bocker-guest-linux-{}-{file}", self.arch)
+    }
+}
+
+#[derive(Deserialize)]
+struct Manifest {
+    bocker: String,
+    platform: String,
+    files: std::collections::BTreeMap<String, Entry>,
+}
+
+#[derive(Deserialize)]
+struct Entry {
+    sha256: String,
+    size: u64,
+}
+
+/// Where the machine keeps its files: `$BOCKER_HOME/machine`, else Bocker's
+/// data directory.
+pub fn home() -> Result<PathBuf> {
+    if let Some(home) = std::env::var_os("BOCKER_HOME") {
+        return Ok(PathBuf::from(home).join("machine"));
+    }
+    if cfg!(windows)
+        && let Some(local) = std::env::var_os("LOCALAPPDATA")
+    {
+        return Ok(PathBuf::from(local).join("bocker").join("machine"));
+    }
+    let data = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")))
+        .context("set BOCKER_HOME or HOME")?;
+    Ok(data.join("bocker").join("machine"))
+}
+
+fn base_url() -> String {
+    match std::env::var("BOCKER_GUEST_URL") {
+        Ok(url) if url.ends_with('/') => url,
+        Ok(url) => format!("{url}/"),
+        Err(_) => {
+            format!("https://github.com/sugatoray/devx/releases/download/bocker-v{VERSION}/")
+        }
+    }
+}
+
+fn agent(url: &str) -> Agent {
+    let mut config = Agent::config_builder()
+        .http_status_as_error(false)
+        .timeout_connect(Some(Duration::from_secs(20)))
+        .timeout_recv_body(Some(Duration::from_secs(1800)))
+        .tls_config(
+            TlsConfig::builder()
+                .root_certs(RootCerts::PlatformVerifier)
+                .build(),
+        );
+    if url::Url::parse(url)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_owned))
+        .is_some_and(|host| host == "localhost" || host == "127.0.0.1" || host == "[::1]")
+    {
+        config = config.proxy(None);
+    }
+    config.build().into()
+}
+
+fn get(url: &str) -> Result<impl Read> {
+    let response = agent(url)
+        .get(url)
+        .call()
+        .with_context(|| format!("download {url}"))?;
+    let status = response.status().as_u16();
+    ensure!(status == 200, "download {url}: HTTP {status}");
+    Ok(response.into_body().into_reader())
+}
+
+fn sha256_file(path: &Path) -> Result<(String, u64)> {
+    let mut file = fs::File::open(path)?;
+    let mut hasher = Sha256::new();
+    let size = std::io::copy(&mut file, &mut hasher)?;
+    Ok((format!("{:x}", hasher.finalize()), size))
+}
+
+/// Downloads and checks the guest image files `driver` needs, keeping them in
+/// `machine/guest/VERSION-linux-ARCH`. Files already there are checked and
+/// kept. Returns that directory.
+pub fn fetch(driver: Driver) -> Result<PathBuf> {
+    let guest = Guest::current()?;
+    let pin = guest.pin()?;
+    let directory = home()?
+        .join("guest")
+        .join(format!("{VERSION}-linux-{}", guest.arch));
+    fs::create_dir_all(&directory).with_context(|| format!("create {}", directory.display()))?;
+    let base = base_url();
+
+    let cached = directory.join("manifest.json");
+    let manifest = match fs::read(&cached) {
+        Ok(bytes) if format!("{:x}", Sha256::digest(&bytes)) == pin => bytes,
+        _ => {
+            let url = format!("{base}{}", guest.asset("manifest.json"));
+            let mut bytes = Vec::new();
+            get(&url)?
+                .take(1 << 20)
+                .read_to_end(&mut bytes)
+                .with_context(|| format!("download {url}"))?;
+            let digest = format!("{:x}", Sha256::digest(&bytes));
+            ensure!(
+                digest == pin,
+                "the guest image manifest has SHA-256 {digest}, but this Bocker expects {pin}"
+            );
+            bytes
+        }
+    };
+    let parsed: Manifest =
+        serde_json::from_slice(&manifest).context("read the guest image manifest")?;
+    ensure!(
+        parsed.bocker == VERSION,
+        "the guest image is for Bocker {}, not {VERSION}",
+        parsed.bocker
+    );
+    ensure!(
+        parsed.platform == guest.platform,
+        "the guest image is for {}, not {}",
+        parsed.platform,
+        guest.platform
+    );
+    write_atomically(&directory, "manifest.json", &manifest)?;
+
+    for file in driver.files(&guest) {
+        let entry = parsed
+            .files
+            .get(file)
+            .with_context(|| format!("the guest image manifest doesn't list {file}"))?;
+        let path = directory.join(file);
+        if path.is_file() && sha256_file(&path)? == (entry.sha256.clone(), entry.size) {
+            continue;
+        }
+        let asset = guest.asset(file);
+        let url = format!("{base}{asset}");
+        let mut temporary = tempfile::Builder::new()
+            .prefix(&format!(".{file}."))
+            .tempfile_in(&directory)?;
+        let mut hasher = Sha256::new();
+        let mut body = get(&url)?.take(entry.size + 1);
+        let mut buffer = vec![0; 1 << 16];
+        let mut size = 0u64;
+        loop {
+            let read = body
+                .read(&mut buffer)
+                .with_context(|| format!("download {url}"))?;
+            if read == 0 {
+                break;
+            }
+            size += read as u64;
+            ensure!(
+                size <= entry.size,
+                "{asset} is larger than the {} bytes the guest image manifest says",
+                entry.size
+            );
+            hasher.update(&buffer[..read]);
+            temporary.write_all(&buffer[..read])?;
+        }
+        ensure!(
+            size == entry.size,
+            "{asset} has {size} bytes, not {} as the guest image manifest says",
+            entry.size
+        );
+        let digest = format!("{:x}", hasher.finalize());
+        ensure!(
+            digest == entry.sha256,
+            "{asset} has SHA-256 {digest}, not {} as the guest image manifest says",
+            entry.sha256
+        );
+        temporary.as_file().sync_all()?;
+        temporary
+            .persist(&path)
+            .with_context(|| format!("keep {}", path.display()))?;
+    }
+    Ok(directory)
+}
+
+fn write_atomically(directory: &Path, name: &str, bytes: &[u8]) -> Result<()> {
+    let mut temporary = tempfile::Builder::new()
+        .prefix(&format!(".{name}."))
+        .tempfile_in(directory)?;
+    temporary.write_all(bytes)?;
+    temporary.persist(directory.join(name))?;
+    Ok(())
+}

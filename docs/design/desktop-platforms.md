@@ -1,6 +1,6 @@
 # Bocker on Linux, macOS and Windows from one npm install
 
-Status: accepted. Phases 1–3 are built. Phase 4 (macOS) is next.
+Status: accepted. Phases 1–3 are built. Phases 4 (macOS) and 5 (Windows) are in progress: the guest image download is built.
 
 ## Goal
 
@@ -31,7 +31,7 @@ Native Windows containers are a separate item in PLAN.
 3. **The guest image.** This is a small Linux kernel and root filesystem containing Bocker, youki, `nft` and `uidmap`, set up with cgroup v2 and with unprivileged user namespaces allowed. It is published per architecture as a release asset with a SHA-256 checksum, and downloaded and verified on first use. It is too large for the npm tarball.
 4. **The command bridge.** Bocker has no daemon, so the client sends each command line into the guest rather than calling an engine API. An agent in the guest runs the Linux `bocker` with those arguments. Input, output, the terminal (TTY with resize), signals and the exit code pass both ways. The client rewrites host paths in bind mounts, `--env-file`, build contexts and `-f` files to the paths where the guest sees them.
 5. **VM management (`bocker machine`).** The first command that needs the VM starts it. Users only need `bocker machine` for `status`, `stop`, `rm` and resource settings.
-   - **macOS:** Apple's Virtualization.framework, which is built into macOS 13 and later. It needs no extra software, and Docker Desktop, Podman and Lima use it. The client binary must be code-signed with the `com.apple.security.virtualization` entitlement. Ad-hoc signing works on the build machine; releases need a Developer ID signature.
+   - **macOS:** Apple's Virtualization.framework, which is built into macOS 13 and later, through [vfkit](https://github.com/crc-org/vfkit) (Apache-2.0), the launcher Podman and CRC use. The user chose vfkit over calling the framework from Rust: vfkit's release binary is already signed with the `com.apple.security.virtualization` entitlement, so Bocker itself needs no Apple signing, and Bocker drives it with command-line flags, so the whole flow can be tested on Linux with a stand-in. The macOS packages carry vfkit beside `bocker`, as the Linux ones carry youki.
    - **Windows:** WSL2. The guest image is imported as a WSL distribution named `bocker` (`wsl --import`). Turning on WSL is a one-time step that needs admin rights. It is the only setup Bocker can't do for the user.
 6. **File sharing.** macOS shares the user's home directory into the guest with virtiofs, at the same path. WSL2 already shows Windows drives under `/mnt/<drive>`.
 7. **Port publishing.** On macOS the client listens on each published host port and forwards connections into the guest over vsock. WSL2 forwards `localhost` by itself.
@@ -104,6 +104,22 @@ Native Windows containers are a separate item in PLAN.
   - A path outside every share is refused with exit status 125, as Docker Desktop refuses unshared mounts.
 - **The environment.** The client's environment is forwarded, because `-e NAME`, `--env-file` and Compose read it. Variables that describe the client machine (`PATH`, `HOME`, `PWD`, `SHELL`, `TMPDIR`, `USER` and others, `LD_*`, `DYLD_*`, `XDG_*`, `SSH_*` and `BOCKER_*`) are not.
 - **Verification.** `tests/packages/bocker/bridge.rs` runs the client and agent over a Unix socket. The guest self-test runs the bridge over vsock in both architectures.
+
+## Phases 4 and 5 details
+
+Both phases share the guest image download and `bocker machine`. The slices, in order:
+
+1. **The guest image download (built).** `bocker machine fetch` downloads the files its driver boots from: the kernel and `initramfs.gz` for vfkit, `rootfs.tar.gz` for WSL.
+   - Release assets are named `bocker-guest-linux-<arch>-<file>` (flat, as GitHub releases are), under the tag `bocker-v<version>`. `BOCKER_GUEST_URL` names another base URL, for mirrors and tests.
+   - The build pins the SHA-256 of `manifest.json` per architecture (`BOCKER_GUEST_SHA256_X64` and `_ARM64` at compile time, so the macOS and Windows clients are built after the guest images). `BOCKER_GUEST_SHA256` overrides it at run time; a build without a pin refuses and says so.
+   - The manifest must match the pin, this Bocker's version and the machine's platform. Every file must match the manifest's size and SHA-256 while it downloads, into a temporary file that is kept only when it matches. Cached files are checked again and kept, so a second fetch downloads nothing and a damaged file is downloaded again.
+   - Files live in `machine/guest/<version>-linux-<arch>/` under `BOCKER_HOME`, else Bocker's data directory (`%LOCALAPPDATA%\bocker` on Windows).
+   - `BOCKER_MACHINE_DRIVER=vfkit|wsl` picks the driver; macOS defaults to vfkit and Windows to WSL. On Linux there is no machine, and `bocker machine` says so.
+2. **The vfkit driver.** `bocker machine start` creates the data disk (a sparse raw file), runs vfkit with the kernel, initramfs and command line, the data disk, a virtiofs share of the home folder (`bocker.share=home:$HOME`), NAT networking, and vsock ports 1024 (the agent), 2375 (Engine API) and 2376 (BuildKit) exposed as Unix sockets in the machine folder, and waits until the agent answers. `stop` asks the guest to power off; `status` and `rm` report and remove it. Tested on Linux with a stand-in `vfkit` (`BOCKER_VFKIT`) that records its flags and serves the agent socket.
+3. **The WSL driver.** `bocker machine start` imports the root filesystem as the distribution `bocker` (`wsl --import bocker DIR rootfs.tar.gz --version 2`) once, then runs a start script as root in it (cgroup v2 set-up, as the VM's `/init` does, since WSL brings its own `/init`). Each command runs `wsl.exe -d bocker -u bocker -- bocker guest-agent --stdio`, which speaks the bridge protocol over its standard input and output, so no socket crosses the VM boundary. `BOCKER_SHARES` maps each Windows drive to `/mnt/<drive>`. Tested on Linux with a stand-in `wsl` (`BOCKER_WSL`).
+4. **Client mode by default.** On macOS and Windows, a `bocker` command starts the machine if needed and runs through the bridge without `BOCKER_HOST`, with the shares filled in. `system service` and `buildkit serve` forward to the machine's sockets by default.
+5. **Ports on macOS.** The client listens on each published host port and relays it to the guest over vsock (WSL forwards `localhost` itself).
+6. **Builds and packages.** The macOS and Windows builds compile only the client parts (the engine stays Linux-only), the `darwin-*` and `win32-*` packages join `optionalDependencies`, and CI builds them on macOS and Windows runners. End-to-end checks need the user's Mac and a Windows machine with WSL2.
 
 ## Docker differences
 

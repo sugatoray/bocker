@@ -20,6 +20,7 @@ mod image_platform;
 mod image_prune;
 mod layers;
 mod local_registry;
+mod machine;
 mod manifest_list;
 mod networks;
 mod oci_archive;
@@ -132,6 +133,11 @@ enum Action {
     System {
         #[command(subcommand)]
         command: SystemAction,
+    },
+    /// Manage the Linux VM that Bocker on macOS and Windows runs containers in
+    Machine {
+        #[command(subcommand)]
+        command: MachineAction,
     },
     /// Serve commands from Bocker clients on macOS and Windows (runs in the Bocker VM)
     #[command(hide = true)]
@@ -600,8 +606,28 @@ fn run_batch<T: std::fmt::Display>(
     Ok(())
 }
 
+#[derive(Subcommand)]
+enum MachineAction {
+    /// Download and check the guest image for this Bocker
+    Fetch,
+}
+
 fn run(action: Action) -> Result<i32> {
     match &action {
+        Action::Machine { command } => {
+            let driver = machine::Driver::current()?;
+            return match command {
+                MachineAction::Fetch => {
+                    let directory = machine::fetch(driver)?;
+                    println!(
+                        "Guest image for Bocker {} is ready in {}",
+                        machine::VERSION,
+                        directory.display()
+                    );
+                    Ok(0)
+                }
+            };
+        }
         Action::GuestAgent { listen, exec } => return bridge::agent::serve(listen, exec.clone()),
         Action::System {
             command:
@@ -632,6 +658,7 @@ fn run(action: Action) -> Result<i32> {
             command: SystemAction::Events(options),
         } => events::print(&store, &options)?,
         Action::GuestAgent { .. }
+        | Action::Machine { .. }
         | Action::System { .. }
         | Action::InternalLoopback
         | Action::InternalPortProxy { .. } => {
@@ -976,9 +1003,11 @@ fn main() {
             // The agent runs in the guest, and the Engine API service stays
             // here, forwarding to the guest's (`--forward`).
             Some(args)
-                if args.first().map(String::as_str) != Some("guest-agent")
-                    && args.get(..2)
-                        != Some(&["system".to_string(), "service".to_string()][..])
+                if !matches!(
+                    args.first().map(String::as_str),
+                    Some("guest-agent" | "machine")
+                ) && args.get(..2)
+                    != Some(&["system".to_string(), "service".to_string()][..])
                     && args.get(..2)
                         != Some(&["buildkit".to_string(), "serve".to_string()][..]) =>
             {
