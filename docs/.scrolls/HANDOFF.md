@@ -2,7 +2,7 @@
 
 ## Current state
 
-PR #110 (`claude/funny-gates-pgspc0` into `codex/add_bocker`, which is PR #109 into `master`) is open with 113 commits. The user does not want to merge yet. The PR description draft lists every change and calls out each deviation.
+PR #110 (`claude/funny-gates-pgspc0` into `codex/add_bocker`, which is PR #109 into `master`) is open with 114 commits. The user does not want to merge yet. The PR description draft lists every change and calls out each deviation.
 
 The user wants Bocker to work like Docker Desktop: one `npm install` on Linux, macOS and Windows (`docs/design/desktop-platforms.md`, five phases; phases 1–3 done; phases 4 and 5 built in six slices: guest image download, vfkit driver, WSL driver, client mode by default, macOS ports, and the macOS/Windows builds, packages and CI; items 19–24 below. What remains needs the user's Mac and a Windows machine with WSL2). Bocker also serves the Docker Engine API (`bocker system service`, slices E1–E5 done; `docs/design/engine-api.md`).
 
