@@ -5,9 +5,16 @@
 //! `HostConfig.Mounts`) are first rewritten to where the guest sees them, as
 //! the command bridge rewrites command lines, and a path outside every share
 //! is refused with 400, as Docker Desktop refuses unshared mounts.
+//!
+//! Docker socket mounts (`-v /var/run/docker.sock:/var/run/docker.sock`, or
+//! this forwarder's own socket) point at the guest's own Engine API socket,
+//! as Docker Desktop points them at its VM's, so a container that drives
+//! Docker (Testcontainers, CI runners, dev containers) reaches the engine it
+//! runs in. That rule comes before the shares.
 
 use std::io::{BufReader, Write};
 use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
@@ -15,16 +22,41 @@ use super::http::{read_body, read_request};
 use crate::bridge::client::Address;
 use crate::bridge::paths::{Shares, rewrite_volume};
 
-pub(crate) fn connection(client: UnixStream, address: &Address, shares: Option<&Shares>) {
+/// The guest's Engine API socket when `BOCKER_GUEST_DOCKER_SOCKET` doesn't
+/// name another: where the Bocker VM serves it.
+pub(crate) const GUEST_DOCKER_SOCKET: &str = "/run/bocker/docker.sock";
+
+/// Where a forwarded connection goes, and how its create requests change.
+pub(crate) struct Target {
+    pub address: Address,
+    pub shares: Option<Shares>,
+    /// Host paths that mean the Docker engine.
+    pub sockets: Vec<String>,
+    pub guest_socket: String,
+}
+
+/// `/var/run/docker.sock` and the sockets this forwarder serves on.
+pub(crate) fn docker_sockets(served: &[PathBuf]) -> Vec<String> {
+    let mut sockets = vec!["/var/run/docker.sock".to_string()];
+    sockets.extend(served.iter().map(|path| path.display().to_string()));
+    sockets
+}
+
+pub(crate) fn guest_socket() -> String {
+    std::env::var("BOCKER_GUEST_DOCKER_SOCKET")
+        .ok()
+        .filter(|path| !path.is_empty())
+        .unwrap_or_else(|| GUEST_DOCKER_SOCKET.to_string())
+}
+
+pub(crate) fn connection(client: UnixStream, target: &Target) {
+    let address = &target.address;
     let guest = match address.connect() {
         Ok(guest) => guest,
         Err(error) => {
             eprintln!("bocker: the Engine API at {address}: {error}");
             return;
         }
-    };
-    let Some(shares) = shares else {
-        return crate::buildkit_serve::relay(client, guest);
     };
     let Ok(read_side) = client.try_clone() else {
         return;
@@ -42,7 +74,7 @@ pub(crate) fn connection(client: UnixStream, address: &Address, shares: Option<&
             Ok(body) => body,
             Err(error) => return refuse(&client, &error.to_string()),
         };
-        let body = match rewrite_create(&body, shares) {
+        let body = match rewrite_create(&body, target) {
             Ok(body) => body,
             Err(message) => return refuse(&client, &format!("Mounts denied: {message}")),
         };
@@ -85,20 +117,30 @@ fn endpoint(target: &str) -> &str {
     }
 }
 
-/// The create body with host paths turned into guest paths. A body that
-/// isn't JSON goes on unchanged, for the guest to reject.
-fn rewrite_create(body: &[u8], shares: &Shares) -> Result<Vec<u8>, String> {
+/// The create body with Docker socket mounts pointed at the guest's socket
+/// and host paths turned into guest paths. A body that isn't JSON goes on
+/// unchanged, for the guest to reject.
+fn rewrite_create(body: &[u8], target: &Target) -> Result<Vec<u8>, String> {
     let Ok(mut json) = serde_json::from_slice::<Value>(body) else {
         return Ok(body.to_vec());
     };
     let Some(host) = json.get_mut("HostConfig").and_then(Value::as_object_mut) else {
         return Ok(body.to_vec());
     };
+    let engine = |path: &str| target.sockets.iter().any(|socket| socket == path);
     if let Some(binds) = host.get_mut("Binds").and_then(Value::as_array_mut) {
         for bind in binds {
-            if let Some(spec) = bind.as_str() {
-                *bind = Value::String(rewrite_volume(spec, shares)?);
-            }
+            let Some(spec) = bind.as_str() else { continue };
+            let spec = match spec.split_once(':') {
+                Some((source, rest)) if engine(source) => {
+                    format!("{}:{rest}", target.guest_socket)
+                }
+                _ => match &target.shares {
+                    Some(shares) => rewrite_volume(spec, shares)?,
+                    None => continue,
+                },
+            };
+            *bind = Value::String(spec);
         }
     }
     if let Some(mounts) = host.get_mut("Mounts").and_then(Value::as_array_mut) {
@@ -109,7 +151,15 @@ fn rewrite_create(body: &[u8], shares: &Shares) -> Result<Vec<u8>, String> {
             if let Some(source) = mount.get_mut("Source")
                 && let Some(path) = source.as_str()
             {
-                *source = Value::String(shares.rewrite_absolute(path)?);
+                let path = if engine(path) {
+                    target.guest_socket.clone()
+                } else {
+                    match &target.shares {
+                        Some(shares) => shares.rewrite_absolute(path)?,
+                        None => continue,
+                    }
+                };
+                *source = Value::String(path);
             }
         }
     }
@@ -132,9 +182,42 @@ mod tests {
     use super::*;
     use crate::bridge::paths::Style;
 
+    fn target(shares: Option<Shares>) -> Target {
+        Target {
+            address: Address::Unix("/guest.sock".into()),
+            shares,
+            sockets: docker_sockets(&[PathBuf::from("/home/me/.bocker/docker.sock")]),
+            guest_socket: GUEST_DOCKER_SOCKET.to_string(),
+        }
+    }
+
     fn rewritten(body: Value, shares: &Shares) -> Result<Value, String> {
-        rewrite_create(body.to_string().as_bytes(), shares)
+        rewrite_create(body.to_string().as_bytes(), &target(Some(shares.clone())))
             .map(|bytes| serde_json::from_slice(&bytes).unwrap())
+    }
+
+    #[test]
+    fn points_docker_socket_mounts_at_the_vm_socket() {
+        let body = json!({"HostConfig": {
+            "Binds": ["/var/run/docker.sock:/var/run/docker.sock", "/home/me/.bocker/docker.sock:/d.sock:ro", "/src:/src"],
+            "Mounts": [{"Type": "bind", "Source": "/var/run/docker.sock", "Target": "/m.sock"}]
+        }});
+        let out: Value = serde_json::from_slice(
+            &rewrite_create(body.to_string().as_bytes(), &target(None)).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            out["HostConfig"]["Binds"],
+            json!([
+                "/run/bocker/docker.sock:/var/run/docker.sock",
+                "/run/bocker/docker.sock:/d.sock:ro",
+                "/src:/src"
+            ])
+        );
+        assert_eq!(
+            out["HostConfig"]["Mounts"][0]["Source"],
+            "/run/bocker/docker.sock"
+        );
     }
 
     #[test]
@@ -177,6 +260,9 @@ mod tests {
         let shares = Shares::parse("/Users/me=/Users/me", Style::Posix).unwrap();
         let plain = json!({"Image": "x"});
         assert_eq!(rewritten(plain.clone(), &shares).unwrap(), plain);
-        assert_eq!(rewrite_create(b"not json", &shares).unwrap(), b"not json");
+        assert_eq!(
+            rewrite_create(b"not json", &target(Some(shares))).unwrap(),
+            b"not json"
+        );
     }
 }

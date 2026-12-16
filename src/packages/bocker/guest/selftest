@@ -57,6 +57,17 @@ for attempt in 1 2 3 4 5 6 7 8 9 10; do
 done
 say "engine api ${engine}"
 
+# The same Engine API on the guest's own socket, where the host's forwarder
+# points Docker socket mounts, and a container that mounts it sees a socket.
+socket=
+for attempt in 1 2 3 4 5; do
+    socket=$(as_bocker "$api timeout 5 bocker system service -H unix:///tmp/bocker-api/socket.sock --forward unix:///run/bocker/docker.sock 2>&1" | grep -o 'forwarded to .*') && break
+    sleep 1
+done
+say "engine socket ${socket}"
+as_bocker 'bocker run --rm -v /run/bocker/docker.sock:/docker.sock selftest:local /bin/busybox test -S /docker.sock' \
+    && say "socket mount is a socket" || fail "socket mount"
+
 # BuildKit, as docker build uses it: bocker buildkit start runs buildkitd
 # rootless under RootlessKit with Bocker's youki as its OCI runtime, builds an image with a
 # RUN step from a local context, and Bocker loads and runs the result.

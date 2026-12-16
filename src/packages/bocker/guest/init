@@ -68,6 +68,8 @@ else
     echo memory > /run/bocker-guest/data
 fi
 mkdir -p /var/lib/bocker/home
+# The Engine API socket that Docker socket mounts reach (see engine).
+install -d -o bocker -g bocker -m 0700 /run/bocker
 chown bocker:bocker /var/lib/bocker/home
 mount --bind /var/lib/bocker/home /home/bocker
 

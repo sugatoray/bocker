@@ -594,3 +594,151 @@ fn real_docker_create_through_the_forwarder_uses_guest_paths() {
         ]
     );
 }
+
+// Docker socket mounts (`-v /var/run/docker.sock:/var/run/docker.sock`, as
+// Testcontainers, dev containers and CI runners use) point at the guest's own
+// Engine API socket, as Docker Desktop points them at its VM's. The guest
+// serves the API on vsock and on that socket at once (`-H` repeats).
+
+impl Scene {
+    /// The forwarder on `host.sock`, with the guest's own socket as the
+    /// guest Docker socket.
+    fn socket_forwarder(&mut self, guest: &Path, env: &[(&str, &str)]) -> PathBuf {
+        let target = guest.display().to_string();
+        let mut env: Vec<(&str, &str)> = env.to_vec();
+        env.push(("BOCKER_GUEST_DOCKER_SOCKET", &target));
+        self.forwarder(guest, &env)
+    }
+}
+
+#[test]
+fn the_guest_serves_vsock_and_a_unix_socket_at_once() {
+    let mut scene = Scene::new();
+    let port = 40000 + (std::process::id() + 7) % 20000;
+    let socket = scene.path("guest-run/docker.sock");
+    let log = scene.spawn(
+        true,
+        &[
+            "system",
+            "service",
+            "-H",
+            &format!("vsock://:{port}"),
+            "-H",
+            &format!("unix://{}", socket.display()),
+        ],
+        &[],
+        "guest.log",
+        "serving the Docker Engine API on unix://",
+    );
+    assert!(
+        log.contains(&format!(
+            "serving the Docker Engine API on vsock port {port}"
+        )),
+        "{log}"
+    );
+    let (status, body) = request(&socket, "GET", "/_ping", "");
+    assert!(status.contains("200") && body == "OK", "{status} {body}");
+}
+
+#[test]
+fn forward_points_docker_socket_mounts_at_the_guest_socket() {
+    let mut scene = Scene::new();
+    let guest_socket = scene.guest();
+    scene.guest_image();
+    let forwarder = scene.socket_forwarder(&guest_socket, &[]);
+    let body = serde_json::json!({
+        "Image": "sample:local",
+        "Cmd": ["true"],
+        "HostConfig": {
+            "Binds": [
+                "/var/run/docker.sock:/var/run/docker.sock",
+                format!("{}:/host.sock:ro", forwarder.display())
+            ],
+            "Mounts": [{"Type": "bind", "Source": "/var/run/docker.sock", "Target": "/mounted.sock"}]
+        }
+    })
+    .to_string();
+    let (status, reply) = request(&forwarder, "POST", "/v1.47/containers/create", &body);
+    let id = created_id(&status, &reply);
+    let guest = guest_socket.display().to_string();
+    assert_eq!(
+        mount_sources(&guest_socket, &id),
+        [guest.clone(), guest.clone(), guest]
+    );
+}
+
+#[test]
+fn docker_socket_mounts_win_over_shares() {
+    let mut scene = Scene::new();
+    let guest_socket = scene.guest();
+    scene.guest_image();
+    // The forwarder's socket lies inside a share, yet it means the engine.
+    let spec = format!(
+        "{}={}",
+        scene.path("").display(),
+        scene.path("vm").display()
+    );
+    let forwarder = scene.socket_forwarder(&guest_socket, &[("BOCKER_SHARES", &spec)]);
+    let body = serde_json::json!({
+        "Image": "sample:local",
+        "Cmd": ["true"],
+        "HostConfig": {"Binds": [format!("{}:/docker.sock", forwarder.display())]}
+    })
+    .to_string();
+    let (status, reply) = request(&forwarder, "POST", "/containers/create", &body);
+    let id = created_id(&status, &reply);
+    assert_eq!(
+        mount_sources(&guest_socket, &id),
+        [guest_socket.display().to_string()]
+    );
+}
+
+#[test]
+fn docker_socket_mounts_default_to_the_vm_socket() {
+    let mut scene = Scene::new();
+    let guest_socket = scene.guest();
+    scene.guest_image();
+    let forwarder = scene.forwarder(&guest_socket, &[]);
+    let body = serde_json::json!({
+        "Image": "sample:local",
+        "Cmd": ["true"],
+        "HostConfig": {"Binds": ["/var/run/docker.sock:/var/run/docker.sock"]}
+    })
+    .to_string();
+    // This stand-in guest has no /run/bocker/docker.sock, so the guest says
+    // which source it was given.
+    let (status, reply) = request(&forwarder, "POST", "/containers/create", &body);
+    assert!(status.contains("400"), "{status} {reply}");
+    assert!(reply.contains("/run/bocker/docker.sock"), "{reply}");
+}
+
+#[test]
+fn real_docker_socket_mount_through_the_forwarder() {
+    let mut scene = Scene::new();
+    let guest_socket = scene.guest();
+    scene.guest_image();
+    let forwarder = scene.socket_forwarder(&guest_socket, &[]);
+    let Ok(output) = Command::new("docker")
+        .args([
+            "-H",
+            &format!("unix://{}", forwarder.display()),
+            "create",
+            "--name",
+            "ryuklike",
+            "-v",
+            "/var/run/docker.sock:/var/run/docker.sock",
+            "sample:local",
+            "true",
+        ])
+        .env("DOCKER_CONFIG", scene.path("docker"))
+        .output()
+    else {
+        eprintln!("skipped: needs docker");
+        return;
+    };
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert_eq!(
+        mount_sources(&guest_socket, "ryuklike"),
+        [guest_socket.display().to_string()]
+    );
+}

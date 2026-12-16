@@ -54,9 +54,9 @@ enum SystemAction {
     /// Serve the Docker Engine API on a Unix socket for Docker clients
     Service {
         /// unix:///PATH (default: $XDG_RUNTIME_DIR/bocker/docker.sock), or
-        /// vsock://:PORT in the Bocker VM
+        /// vsock://:PORT in the Bocker VM; repeat to serve on several
         #[arg(short = 'H', long)]
-        host: Option<String>,
+        host: Vec<String>,
         /// Relay each connection to the Engine API at unix:///PATH or
         /// vsock://CID:PORT, such as the Bocker VM's (default with
         /// BOCKER_HOST=vsock://CID:PORT: vsock://CID:2375)
@@ -614,11 +614,11 @@ fn run(action: Action) -> Result<i32> {
                 },
         } => {
             return if *install {
-                service_units::install(host.as_deref(), idle_timeout.as_deref())
+                service_units::install(host.first().map(String::as_str), idle_timeout.as_deref())
             } else if *uninstall {
                 service_units::uninstall()
             } else {
-                engine_api::serve(host.as_deref(), idle_timeout.as_deref(), forward.as_deref())
+                engine_api::serve(host, idle_timeout.as_deref(), forward.as_deref())
             };
         }
         Action::InternalLoopback => return ports::loopback_up().map(|()| 0),

@@ -182,74 +182,81 @@ impl Activity {
 
 /// Serves until the process is stopped, or until `idle` passes with no open
 /// connection.
-pub fn serve(host: Option<&str>, idle: Option<&str>, forward: Option<&str>) -> Result<i32> {
+pub fn serve(hosts: &[String], idle: Option<&str>, forward: Option<&str>) -> Result<i32> {
     let idle = idle.map(idle_timeout).transpose()?;
     let forward = forward_address(forward)?;
     // Host paths in create requests go to the guest through these shares.
     let shares = match (&forward, std::env::var("BOCKER_SHARES")) {
-        (Some(_), Ok(spec)) => Some(std::sync::Arc::new(
+        (Some(_), Ok(spec)) => Some(
             crate::bridge::paths::Shares::parse(&spec, crate::bridge::paths::Style::native())
                 .map_err(anyhow::Error::msg)?,
-        )),
+        ),
         _ => None,
     };
     let store = Store::open()?;
-    let port = vsock_port(host)?;
+    let ports = hosts
+        .iter()
+        .map(|host| vsock_port(Some(host)))
+        .collect::<Result<Vec<_>>>()?;
     // What the guest says it is, checked before the host socket appears.
     let guest = forward.as_ref().map(probe).transpose()?;
-    type Accept = Box<dyn Fn() -> std::io::Result<UnixStream> + Send>;
-    let (accept, socket, owned, place): (Accept, Option<PathBuf>, bool, String) =
-        match (activated_listener(), port) {
-            (Some(listener), _) => {
-                let socket = listener
-                    .local_addr()
-                    .ok()
-                    .and_then(|address| address.as_pathname().map(Path::to_path_buf))
-                    .context("the socket systemd passed is not a Unix socket with a path")?;
-                let place = format!("unix://{} (socket activation)", socket.display());
-                (
-                    Box::new(move || listener.accept().map(|(stream, _)| stream)),
-                    Some(socket),
-                    false,
-                    place,
-                )
-            }
-            (None, Some(port)) => {
-                let listener = crate::bridge::agent::Listener::bind(&format!("vsock:{port}"))?;
-                (
-                    Box::new(move || listener.accept()),
-                    None,
-                    false,
-                    format!("vsock port {port}"),
-                )
-            }
-            (None, None) => {
-                let socket = socket_path(host, &store)?;
-                let listener = bind(&socket)?;
-                let place = format!("unix://{}", socket.display());
-                (
-                    Box::new(move || listener.accept().map(|(stream, _)| stream)),
-                    Some(socket),
-                    true,
-                    place,
-                )
-            }
-        };
-    match (&forward, &guest) {
-        (Some(address), Some(guest)) => eprintln!(
-            "bocker: serving the Docker Engine API on {place}, forwarded to {address} ({guest})"
-        ),
-        _ => eprintln!("bocker: serving the Docker Engine API on {place}"),
+    let mut listeners: Vec<Served> = Vec::new();
+    if let Some(listener) = activated_listener() {
+        let socket = listener
+            .local_addr()
+            .ok()
+            .and_then(|address| address.as_pathname().map(Path::to_path_buf))
+            .context("the socket systemd passed is not a Unix socket with a path")?;
+        listeners.push(Served {
+            place: format!("unix://{} (socket activation)", socket.display()),
+            accept: Box::new(move || listener.accept().map(|(stream, _)| stream)),
+            socket: Some(socket),
+            owned: false,
+        });
+    } else if hosts.is_empty() {
+        listeners.push(Served::unix(socket_path(None, &store)?)?);
+    } else {
+        for (host, port) in hosts.iter().zip(ports) {
+            listeners.push(match port {
+                Some(port) => {
+                    let listener = crate::bridge::agent::Listener::bind(&format!("vsock:{port}"))?;
+                    Served {
+                        place: format!("vsock port {port}"),
+                        accept: Box::new(move || listener.accept()),
+                        socket: None,
+                        owned: false,
+                    }
+                }
+                None => Served::unix(socket_path(Some(host), &store)?)?,
+            });
+        }
     }
+    for served in &listeners {
+        match (&forward, &guest) {
+            (Some(address), Some(guest)) => eprintln!(
+                "bocker: serving the Docker Engine API on {}, forwarded to {address} ({guest})",
+                served.place
+            ),
+            _ => eprintln!("bocker: serving the Docker Engine API on {}", served.place),
+        }
+    }
+    let sockets: Vec<PathBuf> = listeners
+        .iter()
+        .filter_map(|served| served.socket.clone())
+        .collect();
     // A custom --host is the user's own setup; the default socket gets the
     // Docker context `bocker`.
-    if let (None, Some(socket)) = (host, socket.clone()) {
+    if let (true, Some(socket)) = (hosts.is_empty(), sockets.first().cloned()) {
         thread::spawn(move || crate::buildkit::link_context(&socket));
     }
     let activity = std::sync::Arc::new(Activity::new());
     if let Some(limit) = idle {
         let activity = activity.clone();
-        let socket = socket.clone();
+        let owned: Vec<PathBuf> = listeners
+            .iter()
+            .filter(|served| served.owned)
+            .filter_map(|served| served.socket.clone())
+            .collect();
         thread::spawn(move || {
             loop {
                 thread::sleep(Duration::from_millis(200));
@@ -259,7 +266,7 @@ pub fn serve(host: Option<&str>, idle: Option<&str>, forward: Option<&str>) -> R
                         humantime_like(limit)
                     );
                     // systemd keeps an activated socket for the next start.
-                    if let (true, Some(socket)) = (owned, &socket) {
+                    for socket in &owned {
                         let _ = std::fs::remove_file(socket);
                     }
                     std::process::exit(0);
@@ -268,21 +275,57 @@ pub fn serve(host: Option<&str>, idle: Option<&str>, forward: Option<&str>) -> R
         });
     }
     let root = store.root.clone();
-    let forward = forward.map(std::sync::Arc::new);
-    loop {
-        let Ok(connection) = accept() else { continue };
+    let forward = forward.map(|address| {
+        std::sync::Arc::new(forward::Target {
+            address,
+            shares,
+            sockets: forward::docker_sockets(&sockets),
+            guest_socket: forward::guest_socket(),
+        })
+    });
+    let mut listeners = listeners.into_iter();
+    let first = listeners.next().context("no socket to serve on")?;
+    let serve_on = move |served: Served| loop {
+        let Ok(connection) = (served.accept)() else {
+            continue;
+        };
         let root = root.clone();
         let activity = activity.clone();
         let forward = forward.clone();
-        let shares = shares.clone();
         activity.opened();
         thread::spawn(move || {
             match forward {
-                Some(address) => forward::connection(connection, &address, shares.as_deref()),
+                Some(target) => forward::connection(connection, &target),
                 None => handle(connection, &root),
             }
             activity.closed();
         });
+    };
+    for served in listeners {
+        let serve_on = serve_on.clone();
+        thread::spawn(move || serve_on(served));
+    }
+    serve_on(first)
+}
+
+/// One place the Engine API is served on.
+struct Served {
+    place: String,
+    accept: Box<dyn Fn() -> std::io::Result<UnixStream> + Send>,
+    socket: Option<PathBuf>,
+    /// Ours to remove on exit (not systemd's).
+    owned: bool,
+}
+
+impl Served {
+    fn unix(socket: PathBuf) -> Result<Self> {
+        let listener = bind(&socket)?;
+        Ok(Served {
+            place: format!("unix://{}", socket.display()),
+            accept: Box::new(move || listener.accept().map(|(stream, _)| stream)),
+            socket: Some(socket),
+            owned: true,
+        })
     }
 }
 

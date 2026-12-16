@@ -122,6 +122,10 @@ class GuestFilesTest(unittest.TestCase):
     def test_guest_serves_the_engine_api_on_vsock(self):
         engine = (GUEST / 'engine').read_text()
         self.assertIn('bocker system service --host vsock://:2375', engine)
+        # Docker socket mounts forwarded from the host land on this socket.
+        self.assertIn('--host unix:///run/bocker/docker.sock', engine)
+        init = (GUEST / 'init').read_text()
+        self.assertIn('install -d -o bocker -g bocker -m 0700 /run/bocker', init)
         self.assertIn('/sys/fs/cgroup/bocker/engine/cgroup.procs', engine)
         self.assertIn('"$guest/engine"', BUILD.read_text())
         selftest = (GUEST / 'selftest').read_text()
@@ -299,6 +303,11 @@ class BuiltImageTest(unittest.TestCase):
             # way the host's forwarder reaches it.
             self.assertIn(f'bocker-selftest: engine api forwarded to vsock://1:2375 (Bocker {VERSION}, API 1.47)',
                           first, first[-6000:])
+            # The guest's own socket answers too, and a container sees it at
+            # a Docker socket mount.
+            self.assertIn(f'bocker-selftest: engine socket forwarded to unix:///run/bocker/docker.sock (Bocker {VERSION}, API 1.47)',
+                          first, first[-6000:])
+            self.assertIn('bocker-selftest: socket mount is a socket', first, first[-6000:])
             # BuildKit builds with Bocker's youki on cgroup v2, and Bocker runs
             # the result.
             self.assertIn('bocker-selftest: buildkit says hello-from-buildkit', first, first[-6000:])

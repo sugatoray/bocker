@@ -1,6 +1,8 @@
 #!/bin/sh
 # Serve the Docker Engine API to the host over vsock port 2375; on the host,
-# bocker system service --forward relays the Docker socket here. busybox init
-# restarts this when it exits.
+# bocker system service --forward relays the Docker socket here. The same API
+# answers on /run/bocker/docker.sock, where the forwarder points Docker socket
+# mounts (-v /var/run/docker.sock:...). busybox init restarts this when it
+# exits.
 echo $$ > /sys/fs/cgroup/bocker/engine/cgroup.procs
-exec su -s /bin/sh bocker -c 'PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin; export PATH; cd; exec bocker system service --host vsock://:2375'
+exec su -s /bin/sh bocker -c 'PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin; export PATH; cd; exec bocker system service --host vsock://:2375 --host unix:///run/bocker/docker.sock'
