@@ -610,6 +610,28 @@ fn run_batch<T: std::fmt::Display>(
 enum MachineAction {
     /// Download and check the guest image for this Bocker
     Fetch,
+    /// Start the Bocker VM, creating it on first use
+    Start {
+        /// Virtual CPUs (default: half of this machine's)
+        #[arg(long)]
+        cpus: Option<u32>,
+        /// Memory in MiB (default 4096)
+        #[arg(long)]
+        memory: Option<u64>,
+        /// Data disk size in GiB, when the disk is created (default 64)
+        #[arg(long = "disk-size")]
+        disk_size: Option<u64>,
+    },
+    /// Stop the Bocker VM
+    Stop,
+    /// Show the Bocker VM's state and settings
+    Status,
+    /// Remove the Bocker VM and its data disk (the downloaded image stays)
+    Rm {
+        /// Stop it first if it is running
+        #[arg(short, long)]
+        force: bool,
+    },
 }
 
 fn run(action: Action) -> Result<i32> {
@@ -626,6 +648,14 @@ fn run(action: Action) -> Result<i32> {
                     );
                     Ok(0)
                 }
+                MachineAction::Start {
+                    cpus,
+                    memory,
+                    disk_size,
+                } => machine::start(driver, *cpus, *memory, *disk_size).map(|()| 0),
+                MachineAction::Stop => machine::stop(driver).map(|()| 0),
+                MachineAction::Status => machine::status(driver).map(|()| 0),
+                MachineAction::Rm { force } => machine::remove(driver, *force).map(|()| 0),
             };
         }
         Action::GuestAgent { listen, exec } => return bridge::agent::serve(listen, exec.clone()),

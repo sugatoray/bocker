@@ -389,3 +389,396 @@ fn machine_on_linux_needs_no_driver() {
         "unknown BOCKER_MACHINE_DRIVER \"hyperkit\": use vfkit or wsl",
     );
 }
+
+/// A stand-in for vfkit: records its arguments, serves the agent socket from
+/// its `virtio-vsock,port=1024` device with a real `bocker guest-agent`, and
+/// answers `POST /vm/state` on its `--restful-uri` socket.
+const STAND_IN_VFKIT: &str = r#"#!/usr/bin/env python3
+import json, os, signal, socket, subprocess, sys
+args = sys.argv[1:]
+with open(os.environ['STANDIN_LOG'], 'a') as log:
+    log.write(json.dumps(args) + '\n')
+if os.environ.get('STANDIN_FAIL'):
+    sys.stderr.write(os.environ['STANDIN_FAIL'] + '\n')
+    sys.exit(3)
+agent_socket = rest = None
+for i, arg in enumerate(args):
+    if arg == '--device' and args[i + 1].startswith('virtio-vsock,'):
+        fields = dict(f.split('=', 1) if '=' in f else (f, '') for f in args[i + 1].split(',')[1:])
+        if fields.get('port') == '1024':
+            agent_socket = fields['socketURL']
+    if arg == '--restful-uri':
+        rest = args[i + 1][len('unix://'):]
+agent = None
+if not os.environ.get('STANDIN_NO_AGENT'):
+    env = dict(os.environ, BOCKER_HOME=os.environ['STANDIN_GUEST_HOME'])
+    env.pop('BOCKER_HOST', None)
+    agent = subprocess.Popen([os.environ['STANDIN_BOCKER'], 'guest-agent', '--listen', 'unix:' + agent_socket], env=env, stdin=subprocess.DEVNULL)
+def finish(*_):
+    if agent:
+        agent.kill()
+    sys.exit(0)
+signal.signal(signal.SIGTERM, finish)
+server = socket.socket(socket.AF_UNIX)
+server.bind(rest)
+server.listen(4)
+while True:
+    connection, _ = server.accept()
+    request = connection.recv(65536).decode()
+    head, _, body = request.partition('\r\n\r\n')
+    line = head.split('\r\n')[0]
+    if line.startswith('POST /vm/state'):
+        state = json.loads(body)['state']
+        with open(os.environ['STANDIN_LOG'], 'a') as log:
+            log.write(json.dumps(['state', state]) + '\n')
+        connection.sendall(b'HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
+        connection.close()
+        finish()
+    reply = json.dumps({'state': 'VirtualMachineStateRunning'}).encode()
+    connection.sendall(b'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n' % len(reply) + reply)
+    connection.close()
+"#;
+
+struct Vfkit {
+    temp: tempfile::TempDir,
+    guest: Guest,
+    release: Release,
+}
+
+impl Vfkit {
+    fn new() -> Self {
+        let temp = tempfile::tempdir().unwrap();
+        let script = temp.path().join("vfkit");
+        fs::write(&script, STAND_IN_VFKIT).unwrap();
+        fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        fs::create_dir(temp.path().join("user-home")).unwrap();
+        let guest = Guest::current();
+        let release = Release::serve(guest.assets());
+        Self {
+            temp,
+            guest,
+            release,
+        }
+    }
+
+    fn home(&self) -> PathBuf {
+        self.temp.path().join("bocker")
+    }
+
+    fn machine_dir(&self) -> PathBuf {
+        self.home().join("machine")
+    }
+
+    fn user_home(&self) -> PathBuf {
+        self.temp.path().join("user-home")
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = machine(
+            &self.home(),
+            Some("vfkit"),
+            &self.release,
+            Some(&self.guest.pin()),
+        );
+        command
+            .args(args)
+            .env("HOME", self.user_home())
+            .env("BOCKER_VFKIT", self.temp.path().join("vfkit"))
+            .env("BOCKER_MACHINE_START_TIMEOUT", "20")
+            .env("STANDIN_LOG", self.temp.path().join("vfkit.log"))
+            .env("STANDIN_BOCKER", BOCKER)
+            .env("STANDIN_GUEST_HOME", self.temp.path().join("guest"))
+            .env_remove("STANDIN_FAIL")
+            .env_remove("STANDIN_NO_AGENT");
+        command
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        self.command(args).output().unwrap()
+    }
+
+    /// Each line the stand-in logged: its arguments, then state requests.
+    fn log(&self) -> Vec<Vec<String>> {
+        fs::read_to_string(self.temp.path().join("vfkit.log"))
+            .unwrap_or_default()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    fn launches(&self) -> Vec<Vec<String>> {
+        self.log()
+            .into_iter()
+            .filter(|line| line.first().map(String::as_str) != Some("state"))
+            .collect()
+    }
+
+    fn pid(&self) -> Option<i32> {
+        fs::read_to_string(self.machine_dir().join("vfkit.pid"))
+            .ok()
+            .and_then(|pid| pid.trim().parse().ok())
+    }
+}
+
+impl Drop for Vfkit {
+    fn drop(&mut self) {
+        let _ = Command::new(BOCKER)
+            .args(["machine", "stop"])
+            .env("BOCKER_HOME", self.home())
+            .env("BOCKER_MACHINE_DRIVER", "vfkit")
+            .output();
+        if let Some(pid) = self.pid() {
+            let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
+        }
+    }
+}
+
+fn alive(pid: i32) -> bool {
+    Path::new(&format!("/proc/{pid}")).exists()
+        && !fs::read_to_string(format!("/proc/{pid}/stat"))
+            .unwrap_or_default()
+            .contains(") Z ")
+}
+
+fn wait_gone(pid: i32) {
+    for _ in 0..200 {
+        if !alive(pid) {
+            return;
+        }
+        thread::sleep(std::time::Duration::from_millis(50));
+    }
+    panic!("process {pid} is still running");
+}
+
+fn flag<'a>(args: &'a [String], name: &str) -> Vec<&'a str> {
+    args.windows(2)
+        .filter(|pair| pair[0] == name)
+        .map(|pair| pair[1].as_str())
+        .collect()
+}
+
+#[test]
+fn vfkit_start_boots_the_guest_and_the_agent_answers() {
+    let vm = Vfkit::new();
+    let output = vm.run(&[
+        "start",
+        "--cpus",
+        "2",
+        "--memory",
+        "2048",
+        "--disk-size",
+        "8",
+    ]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert!(
+        text(&output.stdout).contains("Bocker VM is running"),
+        "{}",
+        text(&output.stdout)
+    );
+
+    let launches = vm.launches();
+    assert_eq!(launches.len(), 1);
+    let args = &launches[0];
+    let images = cache(&vm.home());
+    let dir = vm.machine_dir();
+    let home = vm.user_home();
+    assert_eq!(flag(args, "--cpus"), ["2"]);
+    assert_eq!(flag(args, "--memory"), ["2048"]);
+    let bootloader = flag(args, "--bootloader");
+    assert_eq!(bootloader.len(), 1);
+    assert!(
+        bootloader[0].starts_with(&format!(
+            "linux,kernel={},initrd={},cmdline=",
+            images.join(ARCH.2).display(),
+            images.join("initramfs.gz").display()
+        )),
+        "{bootloader:?}"
+    );
+    assert!(bootloader[0].contains("console=hvc0"), "{bootloader:?}");
+    assert!(
+        bootloader[0].contains(&format!("bocker.share=home:{}", home.display())),
+        "{bootloader:?}"
+    );
+    let devices = flag(args, "--device");
+    for expected in [
+        format!("virtio-blk,path={}", dir.join("data.img").display()),
+        format!("virtio-fs,sharedDir={},mountTag=home", home.display()),
+        "virtio-net,nat".to_string(),
+        "virtio-rng".to_string(),
+        format!(
+            "virtio-serial,logFilePath={}",
+            dir.join("console.log").display()
+        ),
+        format!(
+            "virtio-vsock,port=1024,socketURL={},listen",
+            dir.join("agent.sock").display()
+        ),
+        format!(
+            "virtio-vsock,port=2375,socketURL={},listen",
+            dir.join("docker.sock").display()
+        ),
+        format!(
+            "virtio-vsock,port=2376,socketURL={},listen",
+            dir.join("buildkit.sock").display()
+        ),
+    ] {
+        assert!(
+            devices.contains(&expected.as_str()),
+            "{expected} not in {devices:?}"
+        );
+    }
+    assert_eq!(
+        flag(args, "--restful-uri"),
+        [format!("unix://{}", dir.join("vfkit.sock").display())]
+    );
+    // The data disk is sparse, at the size asked for.
+    assert_eq!(fs::metadata(dir.join("data.img")).unwrap().len(), 8 << 30);
+
+    // The agent answers through the socket vfkit exposes.
+    let client = Command::new(BOCKER)
+        .args(["images", "-q"])
+        .env(
+            "BOCKER_HOST",
+            format!("unix://{}", dir.join("agent.sock").display()),
+        )
+        .env_remove("BOCKER_SHARES")
+        .output()
+        .unwrap();
+    assert!(client.status.success(), "{}", text(&client.stderr));
+
+    let status = vm.run(&["status"]);
+    assert!(status.status.success(), "{}", text(&status.stderr));
+    let shown = text(&status.stdout);
+    for line in [
+        "State: running",
+        "Driver: vfkit",
+        "CPUs: 2",
+        "Memory: 2048 MiB",
+        "Disk: 8 GiB",
+    ] {
+        assert!(shown.contains(line), "{line:?} not in {shown}");
+    }
+
+    // Starting again leaves the running VM alone.
+    let again = vm.run(&["start"]);
+    assert!(again.status.success(), "{}", text(&again.stderr));
+    assert!(text(&again.stdout).contains("Bocker VM is already running"));
+    assert_eq!(vm.launches().len(), 1);
+
+    let pid = vm.pid().expect("vfkit.pid");
+    let stop = vm.run(&["stop"]);
+    assert!(stop.status.success(), "{}", text(&stop.stderr));
+    assert!(text(&stop.stdout).contains("Bocker VM stopped"));
+    assert!(
+        vm.log()
+            .contains(&vec!["state".to_string(), "Stop".to_string()])
+    );
+    wait_gone(pid);
+    assert!(text(&vm.run(&["status"]).stdout).contains("State: stopped"));
+    let stopped_again = vm.run(&["stop"]);
+    assert!(stopped_again.status.success());
+    assert!(text(&stopped_again.stdout).contains("Bocker VM is not running"));
+
+    // The next start keeps the recorded settings.
+    let restart = vm.run(&["start"]);
+    assert!(restart.status.success(), "{}", text(&restart.stderr));
+    let launches = vm.launches();
+    assert_eq!(launches.len(), 2);
+    assert_eq!(flag(&launches[1], "--cpus"), ["2"]);
+    assert_eq!(flag(&launches[1], "--memory"), ["2048"]);
+
+    // A different disk size can't apply to the existing disk.
+    fails_with(
+        &vm.run(&["start", "--disk-size", "16"]),
+        "the Bocker VM's disk has 8 GiB; remove the machine (bocker machine rm) to create it with 16 GiB",
+    );
+
+    fails_with(
+        &vm.run(&["rm"]),
+        "the Bocker VM is running; stop it first (bocker machine stop) or use --force",
+    );
+    let removed = vm.run(&["rm", "--force"]);
+    assert!(removed.status.success(), "{}", text(&removed.stderr));
+    assert!(!dir.join("data.img").exists());
+    assert!(!dir.join("machine.json").exists());
+    // The downloaded guest image stays for the next machine.
+    assert!(images.join("initramfs.gz").exists());
+    assert!(text(&vm.run(&["status"]).stdout).contains("State: not created"));
+}
+
+#[test]
+fn vfkit_start_stops_a_guest_that_never_answers() {
+    let vm = Vfkit::new();
+    let output = vm
+        .command(&["start"])
+        .env("STANDIN_NO_AGENT", "1")
+        .env("BOCKER_MACHINE_START_TIMEOUT", "2")
+        .output()
+        .unwrap();
+    fails_with(
+        &output,
+        &format!(
+            "the Bocker VM didn't answer within 2s; its console log is {}",
+            vm.machine_dir().join("console.log").display()
+        ),
+    );
+    assert!(
+        vm.log()
+            .contains(&vec!["state".to_string(), "HardStop".to_string()]),
+        "{:?}",
+        vm.log()
+    );
+    assert!(text(&vm.run(&["status"]).stdout).contains("State: stopped"));
+}
+
+#[test]
+fn vfkit_start_reports_vfkit_failing() {
+    let vm = Vfkit::new();
+    let output = vm
+        .command(&["start"])
+        .env(
+            "STANDIN_FAIL",
+            "vfkit: the virtualization entitlement is missing",
+        )
+        .output()
+        .unwrap();
+    fails_with(
+        &output,
+        "vfkit exited with status 3: vfkit: the virtualization entitlement is missing",
+    );
+}
+
+#[test]
+fn vfkit_start_needs_vfkit() {
+    let vm = Vfkit::new();
+    let output = vm
+        .command(&["start"])
+        .env_remove("BOCKER_VFKIT")
+        .env("PATH", vm.temp.path().join("empty"))
+        .output()
+        .unwrap();
+    fails_with(
+        &output,
+        "vfkit not found beside bocker or on PATH; reinstall @sugatoray-ai/bocker without --omit=optional, or set BOCKER_VFKIT",
+    );
+}
+
+#[test]
+fn vfkit_start_refuses_a_home_folder_the_kernel_command_line_cannot_carry() {
+    let vm = Vfkit::new();
+    let spaced = vm.temp.path().join("Jane Doe");
+    fs::create_dir(&spaced).unwrap();
+    let output = vm
+        .command(&["start"])
+        .env("HOME", &spaced)
+        .output()
+        .unwrap();
+    fails_with(
+        &output,
+        &format!(
+            "the Bocker VM can't share {} yet: its path has a space or comma",
+            spaced.display()
+        ),
+    );
+    assert!(vm.launches().is_empty());
+}

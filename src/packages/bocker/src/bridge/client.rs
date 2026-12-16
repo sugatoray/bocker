@@ -176,6 +176,37 @@ fn hello(args: Vec<String>, tty: Option<Size>) -> Result<Hello, String> {
     })
 }
 
+/// Whether a guest agent answers at `address`: it runs `bocker --version`
+/// and exits 0 within `timeout`. A socket that accepts and then drops the
+/// connection, as vfkit's does before the guest is up, doesn't answer.
+pub fn answers(address: &Address, timeout: std::time::Duration) -> bool {
+    let Ok(mut stream) = address.connect() else {
+        return false;
+    };
+    if stream.set_read_timeout(Some(timeout)).is_err() {
+        return false;
+    }
+    let hello = Hello {
+        version: protocol::VERSION,
+        argv: vec!["--version".to_owned()],
+        cwd: None,
+        env: BTreeMap::new(),
+        tty: None,
+    };
+    if Frame::Hello(hello).write_to(&mut stream).is_err()
+        || Frame::StdinEof.write_to(&mut stream).is_err()
+    {
+        return false;
+    }
+    loop {
+        match Frame::read_from(&mut stream) {
+            Ok(Some(Frame::Exit(status))) => return status == 0,
+            Ok(Some(Frame::Error(_))) | Ok(None) | Err(_) => return false,
+            Ok(Some(_)) => {}
+        }
+    }
+}
+
 /// Runs `args` through the agent at `host` and returns the exit status.
 pub fn run(host: &str, args: Vec<String>) -> i32 {
     let fail = |message: String| {

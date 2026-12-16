@@ -279,3 +279,119 @@ fn write_atomically(directory: &Path, name: &str, bytes: &[u8]) -> Result<()> {
     temporary.persist(directory.join(name))?;
     Ok(())
 }
+
+#[cfg(unix)]
+pub mod vfkit;
+
+/// The machine's resources, kept in `machine/machine.json` so later starts
+/// reuse them.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, Deserialize)]
+pub struct Settings {
+    pub cpus: u32,
+    /// MiB.
+    pub memory: u64,
+    /// GiB.
+    pub disk: u64,
+}
+
+impl Settings {
+    fn defaults() -> Self {
+        let cpus = std::thread::available_parallelism()
+            .map(|n| n.get() as u32)
+            .unwrap_or(2);
+        Settings {
+            cpus: (cpus / 2).max(1),
+            memory: 4096,
+            disk: 64,
+        }
+    }
+
+    pub fn load(directory: &Path) -> Result<Option<Self>> {
+        match fs::read(directory.join("machine.json")) {
+            Ok(bytes) => Ok(Some(
+                serde_json::from_slice(&bytes).context("read machine.json")?,
+            )),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error).context("read machine.json"),
+        }
+    }
+
+    /// The recorded settings (or defaults) with the requested changes. The
+    /// disk size can't change once the disk exists.
+    pub fn resolve(
+        directory: &Path,
+        cpus: Option<u32>,
+        memory: Option<u64>,
+        disk: Option<u64>,
+    ) -> Result<Self> {
+        let recorded = Self::load(directory)?;
+        let mut settings = recorded.clone().unwrap_or_else(Self::defaults);
+        if let (Some(recorded), Some(disk)) = (&recorded, disk)
+            && recorded.disk != disk
+            && directory.join("data.img").exists()
+        {
+            bail!(
+                "the Bocker VM's disk has {} GiB; remove the machine (bocker machine rm) to create it with {disk} GiB",
+                recorded.disk
+            );
+        }
+        if let Some(cpus) = cpus {
+            ensure!(cpus > 0, "--cpus must be at least 1");
+            settings.cpus = cpus;
+        }
+        if let Some(memory) = memory {
+            ensure!(memory >= 512, "--memory must be at least 512 MiB");
+            settings.memory = memory;
+        }
+        if let Some(disk) = disk {
+            ensure!(disk >= 1, "--disk-size must be at least 1 GiB");
+            settings.disk = disk;
+        }
+        Ok(settings)
+    }
+
+    pub fn save(&self, directory: &Path) -> Result<()> {
+        write_atomically(directory, "machine.json", &serde_json::to_vec_pretty(self)?)
+    }
+}
+
+/// `bocker machine start`.
+pub fn start(
+    driver: Driver,
+    cpus: Option<u32>,
+    memory: Option<u64>,
+    disk: Option<u64>,
+) -> Result<()> {
+    match driver {
+        #[cfg(unix)]
+        Driver::Vfkit => vfkit::start(cpus, memory, disk),
+        _ => bail!("the {driver:?} driver isn't built yet"),
+    }
+}
+
+/// `bocker machine stop`.
+pub fn stop(driver: Driver) -> Result<()> {
+    match driver {
+        #[cfg(unix)]
+        Driver::Vfkit => vfkit::stop(),
+        _ => bail!("the {driver:?} driver isn't built yet"),
+    }
+}
+
+/// `bocker machine status`.
+pub fn status(driver: Driver) -> Result<()> {
+    match driver {
+        #[cfg(unix)]
+        Driver::Vfkit => vfkit::status(),
+        _ => bail!("the {driver:?} driver isn't built yet"),
+    }
+}
+
+/// `bocker machine rm`.
+pub fn remove(driver: Driver, force: bool) -> Result<()> {
+    match driver {
+        #[cfg(unix)]
+        Driver::Vfkit => vfkit::remove(force),
+        _ => bail!("the {driver:?} driver isn't built yet"),
+    }
+}
