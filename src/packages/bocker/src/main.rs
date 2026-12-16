@@ -1034,26 +1034,49 @@ fn run(action: Action) -> Result<i32> {
     Ok(0)
 }
 
+/// Whether a command runs where Bocker's containers are (the guest), rather
+/// than in this process: everything but the agent, `machine`, help and
+/// version, and the host-side services that forward to the guest.
+fn routed(args: &[String]) -> bool {
+    let pair = |a: &str, b: &str| args.get(..2) == Some(&[a.to_string(), b.to_string()][..]);
+    !args.is_empty()
+        && !matches!(
+            args[0].as_str(),
+            "guest-agent" | "machine" | "help" | "--help" | "-h" | "--version" | "-V"
+        )
+        && !pair("system", "service")
+        && !pair("buildkit", "serve")
+}
+
 fn main() {
-    // With BOCKER_HOST set, this process is a client of a Bocker guest.
-    if let Some(host) = std::env::var_os("BOCKER_HOST") {
+    // With BOCKER_HOST set, or on macOS and Windows, this process is a
+    // client of a Bocker guest.
+    let host = std::env::var_os("BOCKER_HOST");
+    let machine = if host.is_none() {
+        machine::automatic()
+    } else {
+        None
+    };
+    if host.is_some() || machine.is_some() {
         let args: Option<Vec<String>> = std::env::args_os()
             .skip(1)
             .map(|a| a.into_string().ok())
             .collect();
         match args {
-            // The agent runs in the guest, and the Engine API service stays
-            // here, forwarding to the guest's (`--forward`).
-            Some(args)
-                if !matches!(
-                    args.first().map(String::as_str),
-                    Some("guest-agent" | "machine")
-                ) && args.get(..2)
-                    != Some(&["system".to_string(), "service".to_string()][..])
-                    && args.get(..2)
-                        != Some(&["buildkit".to_string(), "serve".to_string()][..]) =>
-            {
-                std::process::exit(bridge::client::run(&host.to_string_lossy(), args))
+            Some(args) if routed(&args) => {
+                let shares = std::env::var("BOCKER_SHARES").ok();
+                let (host, shares) = match (host, machine) {
+                    (Some(host), _) => (host.to_string_lossy().into_owned(), shares),
+                    (None, Some(driver)) => match driver.and_then(machine::ensure) {
+                        Ok(target) => (target.host, shares.or(target.shares)),
+                        Err(error) => {
+                            eprintln!("bocker: can't start the Bocker VM: {error:#}");
+                            std::process::exit(125);
+                        }
+                    },
+                    (None, None) => unreachable!(),
+                };
+                std::process::exit(bridge::client::run(&host, args, shares.as_deref()))
             }
             Some(_) => {}
             None => {

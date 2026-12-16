@@ -77,13 +77,28 @@ pub(crate) fn guest_address(
         });
     }
     let Some(host) = std::env::var_os("BOCKER_HOST") else {
-        return Ok(None);
+        // On macOS and Windows, the Bocker VM, started if it isn't running.
+        return match crate::machine::automatic() {
+            Some(driver) => crate::machine::forward(driver?, port).map(Some),
+            None => Ok(None),
+        };
     };
     match Address::parse(&host.to_string_lossy()).map_err(anyhow::Error::msg)? {
         Address::Vsock { cid, .. } => Ok(Some(Address::Vsock { cid, port })),
         Address::Unix(_) | Address::Wsl { .. } => bail!(
             "BOCKER_HOST names a Unix socket, so name the guest's {what} with --forward unix:///PATH or vsock://CID:PORT"
         ),
+    }
+}
+
+/// The Bocker VM's shares, when the service forwards to it by default.
+fn machine_shares(forward: Option<&str>) -> Result<Option<String>> {
+    if forward.is_some() || std::env::var_os("BOCKER_HOST").is_some() {
+        return Ok(None);
+    }
+    match crate::machine::automatic() {
+        Some(driver) => crate::machine::shares(driver?),
+        None => Ok(None),
     }
 }
 
@@ -191,10 +206,15 @@ impl Activity {
 /// connection.
 pub fn serve(hosts: &[String], idle: Option<&str>, forward: Option<&str>) -> Result<i32> {
     let idle = idle.map(idle_timeout).transpose()?;
+    let forward_flag = forward;
     let forward = forward_address(forward)?;
     // Host paths in create requests go to the guest through these shares.
-    let shares = match (&forward, std::env::var("BOCKER_SHARES")) {
-        (Some(_), Ok(spec)) => Some(
+    let spec = match std::env::var("BOCKER_SHARES") {
+        Ok(spec) => Some(spec),
+        Err(_) => machine_shares(forward_flag)?,
+    };
+    let shares = match (&forward, spec) {
+        (Some(_), Some(spec)) => Some(
             crate::bridge::paths::Shares::parse(&spec, crate::bridge::paths::Style::native())
                 .map_err(anyhow::Error::msg)?,
         ),

@@ -106,10 +106,19 @@ pub fn start(cpus: Option<u32>, memory: Option<u64>, disk: Option<u64>) -> Resul
         );
     }
     program()?;
+    let _lock = super::start_lock(&home()?)?;
+    boot()?;
+    println!("Bocker VM is running");
+    Ok(())
+}
+
+/// Imports the distribution if it isn't there, sets it up, and waits until
+/// a command runs.
+fn boot() -> Result<()> {
     if !exists()? {
         let images = fetch(Driver::Wsl)?;
         let directory = home()?.join("wsl");
-        std::fs::create_dir_all(&directory)?;
+        super::create_private(&directory)?;
         checked(
             &[
                 "--import",
@@ -133,8 +142,52 @@ pub fn start(cpus: Option<u32>, memory: Option<u64>, disk: Option<u64>) -> Resul
         client::answers(&address, Duration::from_secs(60)),
         "the bocker WSL distribution doesn't run Bocker commands; try `wsl -d bocker -u root -- {AGENT}` to see why"
     );
-    println!("Bocker VM is running");
     Ok(())
+}
+
+/// The distribution, imported first if it isn't there. WSL starts it on the
+/// first command, and `wsl-agent` sets it up each time, so nothing else is
+/// needed here.
+pub fn ensure() -> Result<super::Target> {
+    let directory = home()?;
+    let _lock = super::start_lock(&directory)?;
+    if !exists()? {
+        eprintln!("Starting the Bocker VM...");
+        boot()?;
+    }
+    Ok(super::Target {
+        host: format!("wsl://{DISTRO}"),
+        shares: shares(),
+    })
+}
+
+/// Each Windows drive, where WSL mounts it.
+pub fn shares() -> Option<String> {
+    drive_shares(&present_drives())
+}
+
+/// The drive letters this Windows system has.
+fn present_drives() -> Vec<char> {
+    if !cfg!(windows) {
+        return Vec::new();
+    }
+    ('A'..='Z')
+        .filter(|letter| std::path::Path::new(&format!("{letter}:\\")).exists())
+        .collect()
+}
+
+/// WSL shows drive `C:` at `/mnt/c`: `C:\=/mnt/c;D:\=/mnt/d`.
+fn drive_shares(drives: &[char]) -> Option<String> {
+    if drives.is_empty() {
+        return None;
+    }
+    Some(
+        drives
+            .iter()
+            .map(|letter| format!("{letter}:\\=/mnt/{}", letter.to_ascii_lowercase()))
+            .collect::<Vec<_>>()
+            .join(";"),
+    )
 }
 
 pub fn stop() -> Result<()> {
@@ -182,4 +235,28 @@ pub fn remove(force: bool) -> Result<()> {
         directory.join("guest").display()
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_drive_is_shared_where_wsl_mounts_it() {
+        assert_eq!(drive_shares(&[]), None);
+        assert_eq!(
+            drive_shares(&['C', 'D']).as_deref(),
+            Some("C:\\=/mnt/c;D:\\=/mnt/d")
+        );
+    }
+
+    #[test]
+    fn lists_from_wsl_exe_are_utf16() {
+        let utf16: Vec<u8> = "bocker\r\nUbuntu\r\n"
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        assert_eq!(decode(&utf16), "bocker\r\nUbuntu\r\n");
+        assert_eq!(decode(b"plain"), "plain");
+    }
 }

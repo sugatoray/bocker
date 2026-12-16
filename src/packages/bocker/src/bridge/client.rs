@@ -222,10 +222,10 @@ fn send(writer: &Mutex<Box<dyn Write + Send>>, frame: &Frame) -> io::Result<()> 
     writer.flush()
 }
 
-fn hello(args: Vec<String>, tty: Option<Size>) -> Result<Hello, String> {
-    let shares = match std::env::var("BOCKER_SHARES") {
-        Ok(spec) => Some(Shares::parse(&spec, paths::Style::native())?),
-        Err(_) => None,
+fn hello(args: Vec<String>, tty: Option<Size>, shares: Option<&str>) -> Result<Hello, String> {
+    let shares = match shares {
+        Some(spec) => Some(Shares::parse(spec, paths::Style::native())?),
+        None => None,
     };
     let cwd = std::env::current_dir()
         .ok()
@@ -290,7 +290,8 @@ fn converse(connection: &mut Connection) -> bool {
 }
 
 /// Runs `args` through the agent at `host` and returns the exit status.
-pub fn run(host: &str, args: Vec<String>) -> i32 {
+/// `shares` is a `BOCKER_SHARES` value, for path rewriting.
+pub fn run(host: &str, args: Vec<String>, shares: Option<&str>) -> i32 {
     let fail = |message: String| {
         eprintln!("bocker: {message}");
         125
@@ -301,7 +302,7 @@ pub fn run(host: &str, args: Vec<String>) -> i32 {
     };
     let interactive = io::stdin().is_terminal() && io::stdout().is_terminal() && in_foreground();
     let tty = if interactive { terminal_size() } else { None };
-    let hello = match hello(args, tty.clone()) {
+    let hello = match hello(args, tty.clone(), shares) {
         Ok(hello) => hello,
         Err(message) => return fail(message),
     };

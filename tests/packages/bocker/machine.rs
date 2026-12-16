@@ -150,10 +150,17 @@ fn cache(home: &Path) -> PathBuf {
 }
 
 fn machine(home: &Path, driver: Option<&str>, release: &Release, pin: Option<&str>) -> Command {
+    let mut command = bocker(home, driver, release, pin);
+    command.arg("machine");
+    command
+}
+
+/// `bocker` with no arguments yet, set up for the machine at `home`.
+fn bocker(home: &Path, driver: Option<&str>, release: &Release, pin: Option<&str>) -> Command {
     let mut command = Command::new(BOCKER);
     command
-        .arg("machine")
         .env_remove("BOCKER_HOST")
+        .env_remove("BOCKER_SHARES")
         .env_remove("BOCKER_GUEST_SHA256")
         .env_remove("BOCKER_MACHINE_DRIVER")
         .env("BOCKER_HOME", home)
@@ -167,6 +174,28 @@ fn machine(home: &Path, driver: Option<&str>, release: &Release, pin: Option<&st
         command.env("BOCKER_GUEST_SHA256", pin);
     }
     command
+}
+
+/// Runs `command`, killing it after `seconds` so a mistake fails the test
+/// instead of hanging it.
+fn within(mut command: Command, seconds: u64) -> Output {
+    let child = command
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let pid = child.id();
+    let (tx, rx) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        let _ = tx.send(child.wait_with_output().unwrap());
+    });
+    match rx.recv_timeout(std::time::Duration::from_secs(seconds)) {
+        Ok(output) => output,
+        Err(_) => {
+            let _ = Command::new("kill").arg(pid.to_string()).status();
+            panic!("the command didn't finish within {seconds}s");
+        }
+    }
 }
 
 fn fails_with(output: &Output, message: &str) {
@@ -401,22 +430,27 @@ with open(os.environ['STANDIN_LOG'], 'a') as log:
 if os.environ.get('STANDIN_FAIL'):
     sys.stderr.write(os.environ['STANDIN_FAIL'] + '\n')
     sys.exit(3)
-agent_socket = rest = None
+agent_socket = engine_socket = rest = None
 for i, arg in enumerate(args):
     if arg == '--device' and args[i + 1].startswith('virtio-vsock,'):
         fields = dict(f.split('=', 1) if '=' in f else (f, '') for f in args[i + 1].split(',')[1:])
         if fields.get('port') == '1024':
             agent_socket = fields['socketURL']
+        if fields.get('port') == '2375':
+            engine_socket = fields['socketURL']
     if arg == '--restful-uri':
         rest = args[i + 1][len('unix://'):]
-agent = None
+agent = engine = None
 if not os.environ.get('STANDIN_NO_AGENT'):
-    env = dict(os.environ, BOCKER_HOME=os.environ['STANDIN_GUEST_HOME'])
-    env.pop('BOCKER_HOST', None)
+    # The guest is its own system: none of the host's Bocker settings.
+    env = {k: v for k, v in os.environ.items() if not k.startswith('BOCKER_')}
+    env['BOCKER_HOME'] = os.environ['STANDIN_GUEST_HOME']
     agent = subprocess.Popen([os.environ['STANDIN_BOCKER'], 'guest-agent', '--listen', 'unix:' + agent_socket], env=env, stdin=subprocess.DEVNULL)
+    engine = subprocess.Popen([os.environ['STANDIN_BOCKER'], 'system', 'service', '--host', 'unix://' + engine_socket], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 def finish(*_):
-    if agent:
-        agent.kill()
+    for child in (agent, engine):
+        if child:
+            child.kill()
     sys.exit(0)
 signal.signal(signal.SIGTERM, finish)
 server = socket.socket(socket.AF_UNIX)
@@ -503,6 +537,28 @@ impl Vfkit {
 
     fn run(&self, args: &[&str]) -> Output {
         self.command(args).output().unwrap()
+    }
+
+    /// An ordinary `bocker` command, as a user on macOS would type it.
+    fn bare(&self, args: &[&str]) -> Command {
+        let mut command = bocker(
+            &self.home(),
+            Some("vfkit"),
+            &self.release,
+            Some(&self.guest.pin()),
+        );
+        command
+            .args(args)
+            .current_dir(self.user_home())
+            .env("HOME", self.user_home())
+            .env("BOCKER_VFKIT", self.temp.path().join("vfkit"))
+            .env("BOCKER_MACHINE_START_TIMEOUT", "20")
+            .env("STANDIN_LOG", self.temp.path().join("vfkit.log"))
+            .env("STANDIN_BOCKER", BOCKER)
+            .env("STANDIN_GUEST_HOME", self.temp.path().join("guest"))
+            .env_remove("STANDIN_FAIL")
+            .env_remove("STANDIN_NO_AGENT");
+        command
     }
 
     /// Each line the stand-in logged: its arguments, then state requests.
@@ -847,8 +903,8 @@ if args[:1] == ['-d']:
             sys.exit(1)
         sys.exit(0)
     if command == ['/usr/local/lib/bocker-guest/wsl-agent']:
-        env = dict(os.environ, BOCKER_HOME=os.environ['STANDIN_GUEST_HOME'])
-        env.pop('BOCKER_HOST', None)
+        env = {k: v for k, v in os.environ.items() if not k.startswith('BOCKER_')}
+        env['BOCKER_HOME'] = os.environ['STANDIN_GUEST_HOME']
         os.execvpe(os.environ['STANDIN_BOCKER'], [os.environ['STANDIN_BOCKER'], 'guest-agent', '--stdio'], env)
 sys.stderr.write('stand-in wsl: unexpected arguments\n')
 sys.exit(2)
@@ -904,6 +960,19 @@ impl Wsl {
 
     fn run(&self, args: &[&str]) -> Output {
         self.command(args).output().unwrap()
+    }
+
+    /// An ordinary `bocker` command, as a user on Windows would type it.
+    fn bare(&self, args: &[&str]) -> Command {
+        let mut command = bocker(
+            &self.home(),
+            Some("wsl"),
+            &self.release,
+            Some(&self.guest.pin()),
+        );
+        command.args(args);
+        self.env(&mut command);
+        command
     }
 
     /// A client of the distribution, as Bocker on Windows will be.
@@ -1091,5 +1160,183 @@ fn wsl_start_needs_wsl() {
     fails_with(
         &output,
         "wsl.exe not found; turn on WSL (wsl --install, as an administrator) and try again, or set BOCKER_WSL",
+    );
+}
+
+#[test]
+fn vfkit_commands_start_the_vm_and_run_in_it() {
+    let vm = Vfkit::new();
+    // Help and the version need no VM.
+    for args in [&["--version"][..], &["--help"][..]] {
+        let output = vm.bare(args).output().unwrap();
+        assert!(output.status.success(), "{}", text(&output.stderr));
+    }
+    assert!(vm.launches().is_empty());
+
+    // The first command starts the VM, saying so on standard error only.
+    let created = vm.bare(&["volume", "create", "demo"]).output().unwrap();
+    assert!(created.status.success(), "{}", text(&created.stderr));
+    assert_eq!(text(&created.stdout), "demo\n");
+    assert!(
+        text(&created.stderr).contains("Starting the Bocker VM"),
+        "{}",
+        text(&created.stderr)
+    );
+    assert_eq!(vm.launches().len(), 1);
+
+    // Later commands use the running VM, and the volume is there.
+    let listed = vm.bare(&["volume", "ls", "-q"]).output().unwrap();
+    assert!(listed.status.success(), "{}", text(&listed.stderr));
+    assert_eq!(text(&listed.stdout), "demo\n");
+    assert!(text(&listed.stderr).is_empty(), "{}", text(&listed.stderr));
+    assert_eq!(vm.launches().len(), 1);
+    assert!(
+        vm.temp.path().join("guest/volumes").exists(),
+        "the command ran in the stand-in guest's store"
+    );
+    assert!(
+        !vm.home().join("volumes").exists(),
+        "not in the host's store"
+    );
+
+    // The home folder is shared, and nothing else is.
+    let outside = vm.temp.path().join("outside.tar");
+    fs::write(&outside, b"not an archive").unwrap();
+    let refused = vm
+        .bare(&["load", "-i", &outside.to_string_lossy()])
+        .output()
+        .unwrap();
+    fails_with(
+        &refused,
+        &format!(
+            "{} is not in a folder shared with the Bocker VM ({})",
+            outside.display(),
+            vm.user_home().display()
+        ),
+    );
+    // BOCKER_SHARES still says otherwise when set.
+    let shared = vm
+        .bare(&["load", "-i", &outside.to_string_lossy()])
+        .env(
+            "BOCKER_SHARES",
+            format!("{0}={0}", vm.temp.path().display()),
+        )
+        .output()
+        .unwrap();
+    assert_eq!(shared.status.code(), Some(125));
+    assert!(
+        !text(&shared.stderr).contains("not in a folder shared"),
+        "{}",
+        text(&shared.stderr)
+    );
+}
+
+#[test]
+fn concurrent_commands_start_one_vm() {
+    let vm = Vfkit::new();
+    let children: Vec<_> = (0..4)
+        .map(|_| {
+            vm.bare(&["volume", "ls", "-q"])
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    for child in children {
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success(), "{}", text(&output.stderr));
+    }
+    assert_eq!(vm.launches().len(), 1, "{:?}", vm.launches());
+}
+
+#[test]
+fn vfkit_command_reports_a_vm_that_cannot_start() {
+    let vm = Vfkit::new();
+    let output = vm
+        .bare(&["ps"])
+        .env("STANDIN_FAIL", "vfkit: boom")
+        .output()
+        .unwrap();
+    fails_with(
+        &output,
+        "bocker: can't start the Bocker VM: vfkit exited with status 3: vfkit: boom",
+    );
+}
+
+#[test]
+fn system_service_forwards_to_the_vfkit_vm_by_default() {
+    let vm = Vfkit::new();
+    let socket = vm.temp.path().join("docker.sock");
+    let mut service = vm
+        .bare(&[
+            "system",
+            "service",
+            "--host",
+            &format!("unix://{}", socket.display()),
+        ])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut reply = String::new();
+    for _ in 0..400 {
+        if let Ok(mut stream) = std::os::unix::net::UnixStream::connect(&socket) {
+            stream
+                .write_all(b"GET /version HTTP/1.1\r\nHost: docker\r\nConnection: close\r\n\r\n")
+                .unwrap();
+            std::io::Read::read_to_string(&mut stream, &mut reply).unwrap();
+            break;
+        }
+        if let Ok(Some(status)) = service.try_wait() {
+            let mut stderr = String::new();
+            std::io::Read::read_to_string(&mut service.stderr.take().unwrap(), &mut stderr)
+                .unwrap();
+            panic!("system service exited with {status}: {stderr}");
+        }
+        thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let _ = service.kill();
+    let _ = service.wait();
+    assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
+    assert!(reply.contains("Bocker"), "{reply}");
+    // The VM started for it.
+    assert_eq!(vm.launches().len(), 1);
+}
+
+#[test]
+fn wsl_commands_import_the_distribution_and_run_in_it() {
+    let vm = Wsl::new();
+    let created = vm.bare(&["volume", "create", "demo"]).output().unwrap();
+    assert!(created.status.success(), "{}", text(&created.stderr));
+    assert_eq!(text(&created.stdout), "demo\n");
+    assert!(
+        text(&created.stderr).contains("Starting the Bocker VM"),
+        "{}",
+        text(&created.stderr)
+    );
+    let listed = vm.bare(&["volume", "ls", "-q"]).output().unwrap();
+    assert!(listed.status.success(), "{}", text(&listed.stderr));
+    assert_eq!(text(&listed.stdout), "demo\n");
+    assert!(text(&listed.stderr).is_empty(), "{}", text(&listed.stderr));
+    assert_eq!(vm.count("--import"), 1);
+}
+
+#[test]
+fn system_service_under_wsl_says_docker_tools_cannot_reach_it_yet() {
+    let vm = Wsl::new();
+    let socket = vm.temp.path().join("docker.sock");
+    let output = within(
+        vm.bare(&[
+            "system",
+            "service",
+            "--host",
+            &format!("unix://{}", socket.display()),
+        ]),
+        30,
+    );
+    fails_with(
+        &output,
+        "Docker tools can't reach the Bocker VM under WSL yet; use bocker commands, or name an Engine API with --forward",
     );
 }

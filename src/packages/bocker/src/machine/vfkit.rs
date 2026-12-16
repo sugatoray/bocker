@@ -135,9 +135,61 @@ fn clean_up(directory: &Path) {
     }
 }
 
+/// The home folder vfkit shares at the same path in the guest.
+fn shared_home() -> Result<String> {
+    let user_home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .context("set HOME, the folder the Bocker VM shares")?;
+    let shown = user_home.to_string_lossy().into_owned();
+    if shown.contains([' ', ',', '"']) {
+        bail!(
+            "the Bocker VM can't share {shown} yet: its path has a space or comma, which vfkit's flags and the kernel command line can't carry"
+        );
+    }
+    Ok(shown)
+}
+
+/// The running VM, started first if it isn't: where commands go and the
+/// folders it shares. Progress goes to standard error, so a command's own
+/// output stays clean.
+pub fn ensure() -> Result<super::Target> {
+    let directory = home()?;
+    let _lock = super::start_lock(&directory)?;
+    if running_pid(&directory).is_none() {
+        eprintln!("Starting the Bocker VM...");
+        let settings = Settings::resolve(&directory, None, None, None)?;
+        boot(&directory, &settings)?;
+    }
+    Ok(super::Target {
+        host: agent(&directory).to_string(),
+        shares: Some(shares()?),
+    })
+}
+
+/// vfkit shares the home folder at the same path: `HOME=HOME`.
+pub fn shares() -> Result<String> {
+    let home = shared_home()?;
+    Ok(format!("{home}={home}"))
+}
+
+/// The guest's Engine API (port 2375) or BuildKit (2376) socket, starting the
+/// VM first if it isn't running.
+pub fn forward(port: u32) -> Result<Address> {
+    ensure()?;
+    let name = SOCKETS
+        .iter()
+        .find(|(p, _)| *p == port)
+        .map(|(_, name)| *name)
+        .context("no such guest port")?;
+    Ok(Address::Unix(
+        home()?.join(name).to_string_lossy().into_owned(),
+    ))
+}
+
 pub fn start(cpus: Option<u32>, memory: Option<u64>, disk: Option<u64>) -> Result<()> {
     let directory = home()?;
-    fs::create_dir_all(&directory)?;
+    super::create_private(&directory)?;
+    let _lock = super::start_lock(&directory)?;
     let settings = Settings::resolve(&directory, cpus, memory, disk)?;
     if running_pid(&directory).is_some() {
         let changed = Settings::load(&directory)?.is_some_and(|recorded| recorded != settings);
@@ -148,16 +200,15 @@ pub fn start(cpus: Option<u32>, memory: Option<u64>, disk: Option<u64>) -> Resul
         }
         return Ok(());
     }
+    boot(&directory, &settings)?;
+    println!("Bocker VM is running");
+    Ok(())
+}
 
-    let user_home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .context("set HOME, the folder the Bocker VM shares")?;
-    let shown = user_home.to_string_lossy();
-    if shown.contains([' ', ',', '"']) {
-        bail!(
-            "the Bocker VM can't share {shown} yet: its path has a space or comma, which vfkit's flags and the kernel command line can't carry"
-        );
-    }
+/// Launches vfkit and waits until the agent answers.
+fn boot(directory: &Path, settings: &Settings) -> Result<()> {
+    let directory = directory.to_path_buf();
+    let shown = shared_home()?;
     let vfkit = vfkit()?;
     let images = fetch(Driver::Vfkit)?;
     let kernel = images.join(super::Guest::current()?.kernel);
@@ -233,7 +284,6 @@ pub fn start(cpus: Option<u32>, memory: Option<u64>, disk: Option<u64>) -> Resul
             );
         }
         if client::answers(&address, Duration::from_secs(5)) {
-            println!("Bocker VM is running");
             return Ok(());
         }
         if Instant::now() >= deadline {

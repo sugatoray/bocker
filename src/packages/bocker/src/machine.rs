@@ -182,7 +182,7 @@ pub fn fetch(driver: Driver) -> Result<PathBuf> {
     let directory = home()?
         .join("guest")
         .join(format!("{VERSION}-linux-{}", guest.arch));
-    fs::create_dir_all(&directory).with_context(|| format!("create {}", directory.display()))?;
+    create_private(&directory).with_context(|| format!("create {}", directory.display()))?;
     let base = base_url();
 
     let cached = directory.join("manifest.json");
@@ -282,6 +282,84 @@ fn write_atomically(directory: &Path, name: &str, bytes: &[u8]) -> Result<()> {
 
 #[cfg(unix)]
 pub mod vfkit;
+
+/// Where a command for the machine goes: a `BOCKER_HOST` value, and the
+/// `BOCKER_SHARES` value for the folders it shares.
+pub struct Target {
+    pub host: String,
+    pub shares: Option<String>,
+}
+
+/// The machine ordinary commands run in: on macOS and Windows, or wherever
+/// `BOCKER_MACHINE_DRIVER` names one. `None` on Linux, where Bocker runs
+/// containers itself.
+pub fn automatic() -> Option<Result<Driver>> {
+    let wanted = std::env::var_os("BOCKER_MACHINE_DRIVER").is_some()
+        || cfg!(target_os = "macos")
+        || cfg!(windows);
+    wanted.then(Driver::current)
+}
+
+/// The `BOCKER_SHARES` value for the folders the machine shares.
+pub fn shares(driver: Driver) -> Result<Option<String>> {
+    match driver {
+        #[cfg(unix)]
+        Driver::Vfkit => vfkit::shares().map(Some),
+        #[cfg(not(unix))]
+        Driver::Vfkit => bail!("the vfkit driver runs only on macOS"),
+        Driver::Wsl => Ok(wsl::shares()),
+    }
+}
+
+/// The running machine, started first if it isn't.
+pub fn ensure(driver: Driver) -> Result<Target> {
+    match driver {
+        #[cfg(unix)]
+        Driver::Vfkit => vfkit::ensure(),
+        #[cfg(not(unix))]
+        Driver::Vfkit => bail!("the vfkit driver runs only on macOS"),
+        Driver::Wsl => wsl::ensure(),
+    }
+}
+
+/// The machine's Engine API (2375) or BuildKit (2376) for `--forward`'s
+/// default, starting the machine first if it isn't running.
+pub fn forward(driver: Driver, port: u32) -> Result<crate::bridge::client::Address> {
+    match driver {
+        #[cfg(unix)]
+        Driver::Vfkit => vfkit::forward(port),
+        #[cfg(not(unix))]
+        Driver::Vfkit => bail!("the vfkit driver runs only on macOS"),
+        Driver::Wsl => bail!(
+            "Docker tools can't reach the Bocker VM under WSL yet; use bocker commands, or name an Engine API with --forward"
+        ),
+    }
+}
+
+/// Creates `directory` and any missing parents for the current user only, so
+/// the Bocker data folder it may make is as private as the store needs.
+fn create_private(directory: &Path) -> std::io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(directory)
+}
+
+/// Holds the machine folder's start lock, so concurrent commands start one
+/// machine.
+fn start_lock(directory: &Path) -> Result<fs::File> {
+    use fs2::FileExt;
+    create_private(directory)?;
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(directory.join("start.lock"))?;
+    file.lock_exclusive()
+        .context("wait for another Bocker VM start")?;
+    Ok(file)
+}
 pub mod wsl;
 
 /// The machine's resources, kept in `machine/machine.json` so later starts
