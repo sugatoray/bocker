@@ -6,7 +6,7 @@ Bocker pulls, builds, and runs Linux container images without a Docker or Podman
 
 Use Node.js 22 or newer on a Linux host, x86-64 or arm64, where regular users can create user namespaces and mount the filesystems needed for rootless containers. The host needs cgroup v2. Run Bocker from a normal user account.
 
-The npm package name is `@sugatoray-ai/bocker`, and the installed command is `bocker`. It installs on any system and adds the native package for the machine it runs on: `@sugatoray-ai/bocker-linux-x64` or `@sugatoray-ai/bocker-linux-arm64`. Don't install with `--omit=optional`, which skips that package.
+The npm package name is `@sugatoray-ai/bocker`, and the installed command is `bocker`. It installs on any system and adds the native package for the machine it runs on: `@sugatoray-ai/bocker-linux-x64` or `@sugatoray-ai/bocker-linux-arm64`, or on macOS and Windows `@sugatoray-ai/bocker-darwin-arm64`, `-darwin-x64` or `-win32-x64` (see below). Don't install with `--omit=optional`, which skips that package.
 
 Until the packages are on the npm registry, install the release tarballs for your architecture together, in one command:
 
@@ -21,7 +21,21 @@ bocker run --rm my-image:tag
 
 ### macOS and Windows
 
-Containers need the Linux kernel. Docker Desktop runs them in a hidden Linux virtual machine, and Bocker is getting the same: a managed Linux VM that starts by itself, so `bocker` works on macOS and Windows after the same npm install. The plan is in [the design note](https://github.com/sugatoray/devx/blob/codex/add_bocker/src/experiments/expt_create_bocker/docs/design/desktop-platforms.md). Until it lands, `bocker` on macOS or Windows explains this and exits with status 125. The first parts are in: `bocker machine fetch` downloads the VM's guest image for this Bocker and checks every file against a SHA-256 the build pins, and on macOS `bocker machine start`, `stop`, `status` and `rm` run the VM through [vfkit](https://github.com/crc-org/vfkit) (`--cpus`, `--memory` and `--disk-size` set its resources); on Windows the same commands import and run a WSL2 distribution named `bocker`, and `BOCKER_HOST=wsl://bocker` sends commands to it through `wsl.exe`. Ordinary commands use the VM by themselves, starting it first when needed ("Starting the Bocker VM..."), with your home folder (macOS) or your drives (Windows) shared, and `bocker system service` and `bocker buildkit serve` forward Docker tools to it on macOS. On macOS, published TCP ports (`-p 8080:80`) open on the Mac too, as with Docker Desktop (not UDP yet); WSL does this itself on Windows. These builds aren't published for macOS and Windows yet. Meanwhile, install Bocker inside a Linux VM (Lima, UTM or OrbStack on macOS) or a WSL2 distribution on Windows.
+Containers need the Linux kernel. Docker Desktop runs them in a hidden Linux virtual machine, and Bocker does the same: a managed Linux VM, the Bocker VM, that starts by itself, so `bocker` works on macOS and Windows after the same npm install. The design is in [the design note](https://github.com/sugatoray/devx/blob/codex/add_bocker/src/experiments/expt_create_bocker/docs/design/desktop-platforms.md).
+
+On macOS (Apple silicon or Intel) and on Windows x64, npm adds a package with the Bocker client, which runs every container command in the VM. The macOS packages also carry [vfkit](https://github.com/crc-org/vfkit), which runs the VM with Apple's Virtualization framework; Windows runs it as a WSL2 distribution named `bocker`, so turn on WSL first (`wsl --install`, as an administrator). Install the platform tarball with the main one, as on Linux:
+
+```sh
+npm install --global ./sugatoray-ai-bocker-darwin-arm64-0.3.0.tgz ./sugatoray-ai-bocker-0.3.0.tgz
+bocker run --rm alpine echo hello
+```
+
+- Ordinary commands start the VM first when needed ("Starting the Bocker VM..." on standard error), with your home folder (macOS) or your drives (Windows) shared at the same paths, so `-v`, `-f`, `--env-file` and build contexts in them work.
+- `bocker machine status`, `stop`, `rm` and `start` (with `--cpus`, `--memory` and `--disk-size` on macOS) manage the VM; `bocker machine fetch` downloads its guest image and checks every file against a SHA-256 the build pins.
+- On macOS, published TCP ports (`-p 8080:80`) open on the Mac too, as with Docker Desktop (not UDP yet); WSL does this itself on Windows. `bocker system service` and `bocker buildkit serve` forward Docker tools to the VM on macOS.
+- Windows on Arm has no package yet: install Bocker inside a WSL2 distribution there.
+
+These packages are built and tested on macOS and Windows in CI, but not yet published, and the VM itself hasn't been run end to end on a Mac or under WSL2: GitHub's runners can't boot it. The guest image isn't published yet either, so `bocker machine fetch` needs `BOCKER_GUEST_URL` and `BOCKER_GUEST_SHA256` naming one you built (see Build and test). Until then, a Linux VM (Lima, UTM or OrbStack on macOS) or a WSL2 distribution on Windows runs the Linux package.
 
 The parts that run on Linux are ready: the guest image the VM will boot, and the bridge that runs commands in it. `bocker guest-agent --listen unix:/path/agent.sock` (or `vsock:PORT`) serves commands, and `BOCKER_HOST=unix:///path/agent.sock bocker ps` sends one. The client passes its input, output, terminal, signals and exit status, and forwards its environment except machine-specific variables such as `PATH` and `HOME`. `BOCKER_SHARES="/Users/me=/Users/me"` lists the folders the guest can see (`HOST=GUEST`, separated by `;`). The client then translates its working directory and absolute paths in `-v`, `-f`, `--env-file`, `-o`, `-i`, build contexts and `cp`, and refuses a path outside every share. Docker tools reach the VM too: the guest serves the Engine API on vsock port 2375 (`bocker system service -H vsock://:2375`), and `bocker system service --forward vsock://CID:2375` on the host (the default when `BOCKER_HOST=vsock://CID:PORT` is set) serves the usual Docker socket and relays it there. With `BOCKER_SHARES` set, it rewrites `-v` and `--mount` paths in those requests to the guest's and refuses folders that aren't shared, as `bocker` itself does through the bridge; `docker inspect` and `docker ps` show your paths, not the guest's. A container that mounts the Docker socket (`-v /var/run/docker.sock:/var/run/docker.sock`, as Testcontainers and CI runners do) gets the guest's own Engine API socket, as with Docker Desktop.
 
@@ -397,7 +411,7 @@ With BuildKit, `docker build` and `docker compose build` work through `bocker sy
 
 Containers without an explicit network option use an isolated network namespace and have no outbound network. `--network host` opts into sharing the host's network. Containers on a user-defined network reach each other and resolve each other's names, and use TCP and UDP outside unless the network is `--internal`. The runtime maps the calling user to root inside the container, and other container users through subordinate ID ranges.
 
-This release supports a subset of Dockerfile and Compose syntax. BuildKit caching, `ping` from user-defined networks, and SCTP publishing are outside this release. On macOS and Windows, Bocker needs the managed Linux VM that is still being built (see Install).
+This release supports a subset of Dockerfile and Compose syntax. BuildKit caching, `ping` from user-defined networks, and SCTP publishing are outside this release. On macOS and Windows, Bocker runs containers in the Bocker VM, which hasn't been checked end to end on real hardware yet (see Install).
 
 ## Build and test
 
@@ -422,6 +436,9 @@ node scripts/stage-platform-package.cjs linux-x64
 node scripts/stage-platform-package.cjs linux-arm64
 (cd npm/linux-x64 && npm pack)
 (cd npm/linux-arm64 && npm pack)
+scripts/build-desktop.sh win32-x64
+node scripts/stage-platform-package.cjs win32-x64
+(cd npm/win32-x64 && npm pack)
 npm pack
 node scripts/stage-buildkit-package.cjs main
 node scripts/stage-buildkit-package.cjs linux-x64
@@ -432,6 +449,8 @@ node scripts/stage-buildkit-package.cjs linux-arm64
 ```
 
 `stage-platform-package.cjs` writes `npm/<platform>/` from `native/<platform>/`, with the binaries and their licence notices. It checks the binary's version when the platform matches the host. Run the runtime and workflow tests with the arm64 binaries on an arm64 host.
+
+On a Mac, build the macOS packages the same way: `scripts/build-desktop.sh darwin-arm64` (or `darwin-x64`), then stage and pack them. `build-desktop.sh` builds the client, which leaves out the Linux engine, into `native/<platform>/`. macOS binaries link against the macOS SDK, so they build only on a Mac; the Windows binary cross-builds anywhere with cargo-zigbuild and Zig. For the macOS packages it also runs `fetch-vfkit.sh`, which downloads the vfkit release pinned in `scripts/vfkit.pins` and checks its digest. Set `BOCKER_GUEST_SHA256_X64` and `BOCKER_GUEST_SHA256_ARM64` to the guest images' `manifest.json` digests when building release binaries, so `bocker machine fetch` trusts those images. On Linux, `cargo test --locked --no-default-features --bin bocker` tests the client build, and `.github/workflows/bocker-desktop.yml` (at the repository root) runs the macOS and Windows builds and tests.
 
 `fetch-buildkit.sh` downloads the BuildKit and RootlessKit releases pinned in `scripts/buildkit.pins`, checks their digests, and writes `native/buildkit-linux-<arch>/`. `stage-buildkit-package.cjs` packs `buildkitd` and `rootlesskit` from there into `@sugatoray-ai/bocker-buildkit-linux-<arch>`, and writes `@sugatoray-ai/bocker-buildkit`, which pins both. Bocker doesn't use these packages yet; starting `buildkitd` and registering it as Docker's builder come next.
 

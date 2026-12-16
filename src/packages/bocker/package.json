@@ -27,6 +27,7 @@
     "THIRD_PARTY.md",
     "Cargo.toml",
     "Cargo.lock",
+    "build.rs",
     "src",
     "scripts/check-package.cjs",
     "licenses"

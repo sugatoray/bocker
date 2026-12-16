@@ -103,7 +103,7 @@ jobs:
           mkdir -p dist
           npm pack --pack-destination dist
           (cd npm/${{ matrix.key }} && npm pack --pack-destination ../../dist)
-          npm install --global --omit=optional dist/*.tgz
+          npm install --global --omit=optional ./dist/*.tgz
           bocker --version > version.txt
           grep -qx "bocker $(node -p 'require("./package.json").version')" version.txt
           bocker --help > help.txt
@@ -139,7 +139,7 @@ jobs:
           path: ${{ env.PACKAGE }}/dist
       - name: Install the cross-built package and run it
         run: |
-          npm install --global --omit=optional dist/*.tgz
+          npm install --global --omit=optional ./dist/*.tgz
           bocker --version > version.txt
           grep -qx "bocker $(node -p 'require("./package.json").version')" version.txt
           bocker --help > help.txt

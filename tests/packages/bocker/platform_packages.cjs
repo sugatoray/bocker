@@ -67,7 +67,8 @@ test('the main package installs everywhere and pins each platform package', () =
   assert.ok(manifest.files.includes('bin'));
   assert.ok(manifest.files.includes('scripts/build-linux.sh'));
   assert.ok(manifest.files.includes('scripts/stage-platform-package.cjs'));
-  for (const file of ['scripts/build-desktop.sh', 'scripts/fetch-vfkit.sh', 'scripts/vfkit.pins']) {
+  // The source in the tarball builds as it does here: build.rs sets cfg(engine).
+  for (const file of ['Cargo.toml', 'Cargo.lock', 'build.rs', 'src', 'scripts/build-desktop.sh', 'scripts/fetch-vfkit.sh', 'scripts/vfkit.pins']) {
     assert.ok(manifest.files.includes(file), file);
   }
 });
