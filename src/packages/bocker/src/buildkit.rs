@@ -62,6 +62,15 @@ pub enum BuildkitAction {
         /// (such as 10m)
         #[arg(long, value_name = "DURATION")]
         idle_timeout: Option<String>,
+        /// Serve on unix:///PATH or, in the Bocker VM, vsock://:PORT instead
+        /// of BuildKit's socket (no buildx builder is registered)
+        #[arg(short = 'H', long)]
+        host: Option<String>,
+        /// Relay each connection to BuildKit at unix:///PATH or
+        /// vsock://CID:PORT, such as the Bocker VM's (default with
+        /// BOCKER_HOST=vsock://CID:PORT: vsock://CID:2376)
+        #[arg(long, value_name = "ADDRESS")]
+        forward: Option<String>,
     },
 }
 
@@ -247,9 +256,15 @@ pub fn run(action: BuildkitAction) -> Result<()> {
         BuildkitAction::Info => info(),
         BuildkitAction::Start => start(),
         BuildkitAction::Stop => stop(),
-        BuildkitAction::Serve { idle_timeout } => {
-            crate::buildkit_serve::serve(idle_timeout.as_deref())
-        }
+        BuildkitAction::Serve {
+            idle_timeout,
+            host,
+            forward,
+        } => crate::buildkit_serve::serve(
+            idle_timeout.as_deref(),
+            host.as_deref(),
+            forward.as_deref(),
+        ),
     }
 }
 

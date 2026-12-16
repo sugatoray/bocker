@@ -978,7 +978,9 @@ fn main() {
             Some(args)
                 if args.first().map(String::as_str) != Some("guest-agent")
                     && args.get(..2)
-                        != Some(&["system".to_string(), "service".to_string()][..]) =>
+                        != Some(&["system".to_string(), "service".to_string()][..])
+                    && args.get(..2)
+                        != Some(&["buildkit".to_string(), "serve".to_string()][..]) =>
             {
                 std::process::exit(bridge::client::run(&host.to_string_lossy(), args))
             }

@@ -1694,3 +1694,292 @@ fn real_on_demand_buildkit_builds_into_bocker() {
             .contains("stopped buildkitd and exiting")
     );
 }
+
+// BuildKit through the Bocker VM. In the guest, `buildkit serve -H
+// vsock://:2376` (or `-H unix:///PATH`) serves BuildKit on demand there; on
+// the host, `buildkit serve --forward ADDRESS` listens on BuildKit's usual
+// socket (where the buildx builder `bocker` points) and relays each
+// connection to the guest's. A "guest" on a Unix socket with its own store
+// stands in, as in engine_vm.rs: vsock loopback doesn't connect here.
+
+/// A guest `buildkit serve` on a Unix socket in its own scene.
+fn guest_buildkit(guest: &Daemon) -> (Front, PathBuf) {
+    let socket = guest.scene.path("guest/buildkitd.sock");
+    let front = Front::start(guest, &["-H", &format!("unix://{}", socket.display())], &[]);
+    (front, socket)
+}
+
+#[test]
+fn serve_on_a_host_socket_serves_there_without_registering() {
+    let daemon = Daemon::with_docker();
+    let (front, socket) = guest_buildkit(&daemon);
+    let log = front.wait_for("BuildKit starts on demand");
+    assert!(
+        log.contains(&format!(
+            "bocker: BuildKit starts on demand at unix://{}",
+            socket.display()
+        )),
+        "{log}"
+    );
+    assert_eq!(exchange(&socket, "hello"), "buildkitd heard: hello\n");
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    // The guest's own setup: no buildx builder, as -H touches no context.
+    assert!(daemon.docker_log().is_empty(), "{:?}", daemon.docker_log());
+}
+
+#[test]
+fn serve_binds_vsock_in_the_guest() {
+    let daemon = Daemon::new();
+    let port = 30000 + std::process::id() % 20000;
+    let front = Front::spawn(&daemon, &["-H", &format!("vsock://:{port}")], &[]);
+    let log = front.wait_for("BuildKit starts on demand");
+    assert!(
+        log.contains(&format!(
+            "bocker: BuildKit starts on demand on vsock port {port}"
+        )),
+        "{log}"
+    );
+}
+
+#[test]
+fn serve_refuses_a_bad_host() {
+    let daemon = Daemon::new();
+    let output = daemon.bocker(&["buildkit", "serve", "-H", "tcp://0.0.0.0:1234"], &[]);
+    assert_eq!(output.status.code(), Some(125));
+    assert!(
+        text(&output.stderr)
+            .contains("--host must be unix:///PATH or vsock://:PORT, not \"tcp://0.0.0.0:1234\""),
+        "{}",
+        text(&output.stderr)
+    );
+}
+
+#[test]
+fn serve_forward_relays_to_the_guest_buildkit_and_registers() {
+    let guest = Daemon::new();
+    let (_guest_front, guest_socket) = guest_buildkit(&guest);
+    let host = Daemon::with_docker();
+    let forward = format!("unix://{}", guest_socket.display());
+    let front = Front::start(&host, &["--forward", &forward], &[]);
+    let socket = host.socket();
+    let log = front.wait_for("forwarded to");
+    assert!(
+        log.contains(&format!(
+            "bocker: BuildKit starts on demand at unix://{}, forwarded to {forward}",
+            socket.display()
+        )),
+        "{log}"
+    );
+    // The probe started nothing in the guest.
+    assert!(starts(&guest).is_empty());
+    assert_eq!(exchange(&socket, "via vm"), "buildkitd heard: via vm\n");
+    assert_eq!(starts(&guest).len(), 1, "the guest's buildkitd answered");
+    assert!(starts(&host).is_empty(), "no buildkitd on the host");
+    front.wait_for("Registered the docker buildx builder bocker");
+    assert_eq!(
+        host.docker_state()["builders"]["bocker"]["endpoint"],
+        format!("unix://{}", socket.display()).as_str()
+    );
+}
+
+#[test]
+fn serve_forward_refuses_a_guest_that_is_not_there() {
+    let daemon = Daemon::new();
+    let missing = daemon.scene.path("nowhere.sock");
+    let output = daemon.bocker(
+        &[
+            "buildkit",
+            "serve",
+            "--forward",
+            &format!("unix://{}", missing.display()),
+        ],
+        &[],
+    );
+    assert_eq!(output.status.code(), Some(125));
+    let stderr = text(&output.stderr);
+    assert!(
+        stderr.contains(&format!(
+            "bocker: BuildKit at unix://{} doesn't answer",
+            missing.display()
+        )),
+        "{stderr}"
+    );
+    assert!(!daemon.socket().exists(), "no socket for a missing guest");
+}
+
+#[test]
+fn serve_forward_refuses_a_bad_address() {
+    let daemon = Daemon::new();
+    let output = daemon.bocker(&["buildkit", "serve", "--forward", "tcp://x:1"], &[]);
+    assert_eq!(output.status.code(), Some(125));
+    assert!(
+        text(&output.stderr)
+            .contains("--forward must be unix:///PATH or vsock://CID:PORT, not \"tcp://x:1\""),
+        "{}",
+        text(&output.stderr)
+    );
+}
+
+#[test]
+fn with_bocker_host_on_vsock_serve_forwards_to_the_guest_buildkit() {
+    let daemon = Daemon::new();
+    // Not sent through the bridge (that would dial port 1024): serve stays
+    // on the host and dials the guest's BuildKit port, 2376.
+    let output = daemon.bocker(&["buildkit", "serve"], &[("BOCKER_HOST", "vsock://3:1024")]);
+    assert_eq!(output.status.code(), Some(125));
+    let stderr = text(&output.stderr);
+    assert!(
+        stderr.contains("bocker: BuildKit at vsock://3:2376 doesn't answer"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn with_bocker_host_on_a_unix_socket_serve_needs_forward() {
+    let daemon = Daemon::new();
+    let output = daemon.bocker(
+        &["buildkit", "serve"],
+        &[("BOCKER_HOST", "unix:///tmp/agent.sock")],
+    );
+    assert_eq!(output.status.code(), Some(125));
+    assert!(
+        text(&output.stderr).contains(
+            "BOCKER_HOST names a Unix socket, so name the guest's BuildKit with --forward unix:///PATH or vsock://CID:PORT"
+        ),
+        "{}",
+        text(&output.stderr)
+    );
+}
+
+#[test]
+fn serve_forward_idle_timeout_exits() {
+    let guest = Daemon::new();
+    let (_guest_front, guest_socket) = guest_buildkit(&guest);
+    let host = Daemon::new();
+    let mut front = Front::start(
+        &host,
+        &[
+            "--forward",
+            &format!("unix://{}", guest_socket.display()),
+            "--idle-timeout",
+            "1s",
+        ],
+        &[],
+    );
+    assert_eq!(exchange(&host.socket(), "hi"), "buildkitd heard: hi\n");
+    let status = front.exited_within(15).expect("serve exits when idle");
+    assert!(status.success(), "{status}");
+    let log = fs::read_to_string(&front.log).unwrap();
+    assert!(
+        log.contains("bocker: no BuildKit connections for 1s; exiting"),
+        "{log}"
+    );
+    assert!(!host.socket().exists(), "its own socket removed");
+}
+
+#[test]
+fn real_docker_build_through_the_vm_forwarders_lands_in_the_guest() {
+    let Some(stack) = real_stack() else { return };
+    // The stack's store, service and BuildKit play the guest; the host has
+    // its own store and runtime directory and only forwards.
+    let spawn = |args: &[&str], host: bool, log: &str| {
+        let file = fs::File::create(stack.path(log)).unwrap();
+        let mut command = Command::new(stack.app.join("bocker"));
+        command
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .stdout(file.try_clone().unwrap())
+            .stderr(file);
+        stack.env(&mut command);
+        if host {
+            command
+                .env("BOCKER_HOME", stack.path("host-store"))
+                .env("XDG_RUNTIME_DIR", stack.path("host-run"));
+        }
+        command.spawn().unwrap()
+    };
+    let wait = |log: &str, want: &str| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        loop {
+            let text = fs::read_to_string(stack.path(log)).unwrap_or_default();
+            if text.contains(want) {
+                return;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "no {want:?} in {text}"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    };
+    fs::create_dir_all(stack.path("host-run")).unwrap();
+    let guest_bk = stack.path("guest-bk.sock");
+    let mut children = vec![spawn(
+        &[
+            "buildkit",
+            "serve",
+            "-H",
+            &format!("unix://{}", guest_bk.display()),
+        ],
+        false,
+        "guest-bk.log",
+    )];
+    wait("guest-bk.log", "BuildKit starts on demand");
+    let guest_api = format!("unix://{}", stack.path("run/bocker/docker.sock").display());
+    children.push(spawn(
+        &["system", "service", "--forward", &guest_api],
+        true,
+        "host-api.log",
+    ));
+    wait("host-api.log", "docker context use bocker");
+    children.push(spawn(
+        &[
+            "buildkit",
+            "serve",
+            "--forward",
+            &format!("unix://{}", guest_bk.display()),
+        ],
+        true,
+        "host-bk.log",
+    ));
+    wait("host-bk.log", "Registered the docker buildx builder bocker");
+    let ctx = stack.path("ctx");
+    fs::write(ctx.join("hello.txt"), "hello through the vm\n").unwrap();
+    fs::write(ctx.join("Dockerfile"), "FROM scratch\nCOPY hello.txt /\n").unwrap();
+    let built = stack.docker(&[
+        "--context",
+        "bocker",
+        "build",
+        "-t",
+        "viavm:1",
+        ctx.to_str().unwrap(),
+    ]);
+    let logs = || {
+        ["guest-bk.log", "host-api.log", "host-bk.log"]
+            .map(|log| fs::read_to_string(stack.path(log)).unwrap_or_default())
+            .join("\n---\n")
+    };
+    assert!(built.status.success(), "{}{}", text(&built.stderr), logs());
+    // Built by the guest's buildkitd, loaded into the guest's store.
+    assert!(
+        stack
+            .bocker(&["image", "inspect", "viavm:1"])
+            .status
+            .success(),
+        "{}",
+        logs()
+    );
+    assert!(logs().contains("started buildkitd (PID "), "{}", logs());
+    let mut host_inspect = Command::new(stack.app.join("bocker"));
+    host_inspect.args(["image", "inspect", "viavm:1"]);
+    stack.env(&mut host_inspect);
+    host_inspect.env("BOCKER_HOME", stack.path("host-store"));
+    assert!(
+        !host_inspect.output().unwrap().status.success(),
+        "not in the host's store"
+    );
+    for mut child in children {
+        unsafe { libc::kill(child.id() as i32, libc::SIGTERM) };
+        let _ = child.wait();
+    }
+}

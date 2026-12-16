@@ -4,6 +4,7 @@
 ::once:/usr/local/lib/bocker-guest/selftest
 ::respawn:/usr/local/lib/bocker-guest/agent
 ::respawn:/usr/local/lib/bocker-guest/engine
+::respawn:/usr/local/lib/bocker-guest/buildkit
 ::ctrlaltdel:/sbin/poweroff
 ::shutdown:/bin/sync
 ::shutdown:/bin/umount -a -r

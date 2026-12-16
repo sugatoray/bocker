@@ -43,7 +43,7 @@ fn version_text((major, minor): (u32, u32)) -> String {
 pub const GUEST_PORT: u32 = 2375;
 
 /// The port of `--host vsock://:PORT`, if the host is a vsock one.
-fn vsock_port(host: Option<&str>) -> Result<Option<u32>> {
+pub(crate) fn vsock_port(host: Option<&str>) -> Result<Option<u32>> {
     let Some(rest) = host.and_then(|host| host.strip_prefix("vsock://")) else {
         return Ok(None);
     };
@@ -60,6 +60,16 @@ fn vsock_port(host: Option<&str>) -> Result<Option<u32>> {
 
 /// Where `--forward` (or `BOCKER_HOST`) says the guest's Engine API is.
 fn forward_address(forward: Option<&str>) -> Result<Option<crate::bridge::client::Address>> {
+    guest_address(forward, GUEST_PORT, "Engine API")
+}
+
+/// `--forward` as given, else the guest at `BOCKER_HOST=vsock://CID:…` on
+/// `port`, else nothing. `what` names the guest's service in errors.
+pub(crate) fn guest_address(
+    forward: Option<&str>,
+    port: u32,
+    what: &str,
+) -> Result<Option<crate::bridge::client::Address>> {
     use crate::bridge::client::Address;
     if let Some(forward) = forward {
         return Address::parse(forward).map(Some).map_err(|_| {
@@ -70,12 +80,9 @@ fn forward_address(forward: Option<&str>) -> Result<Option<crate::bridge::client
         return Ok(None);
     };
     match Address::parse(&host.to_string_lossy()).map_err(anyhow::Error::msg)? {
-        Address::Vsock { cid, .. } => Ok(Some(Address::Vsock {
-            cid,
-            port: GUEST_PORT,
-        })),
+        Address::Vsock { cid, .. } => Ok(Some(Address::Vsock { cid, port })),
         Address::Unix(_) => bail!(
-            "BOCKER_HOST names a Unix socket, so name the guest's Engine API with --forward unix:///PATH or vsock://CID:PORT"
+            "BOCKER_HOST names a Unix socket, so name the guest's {what} with --forward unix:///PATH or vsock://CID:PORT"
         ),
     }
 }

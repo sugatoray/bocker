@@ -90,7 +90,7 @@ class ScriptArgumentsTest(unittest.TestCase):
 
 class GuestFilesTest(unittest.TestCase):
     def test_init_scripts_parse(self):
-        for name in ['init', 'selftest', 'agent', 'engine']:
+        for name in ['init', 'selftest', 'agent', 'engine', 'buildkit']:
             result = run('sh', '-n', GUEST / name)
             self.assertEqual(result.returncode, 0, f'{name}: {result.stderr}')
             self.assertTrue(os.access(GUEST / name, os.X_OK), f'{name} is not executable')
@@ -117,7 +117,15 @@ class GuestFilesTest(unittest.TestCase):
         self.assertIn('/usr/local/lib/bocker-guest/selftest', inittab)
         self.assertIn('/usr/local/lib/bocker-guest/agent', inittab)
         self.assertIn('::respawn:/usr/local/lib/bocker-guest/engine', inittab)
-        self.assertIn('for leaf in agent engine selftest', init)
+        self.assertIn('::respawn:/usr/local/lib/bocker-guest/buildkit', inittab)
+        self.assertIn('for leaf in agent engine buildkit selftest', init)
+
+    def test_guest_serves_buildkit_on_vsock(self):
+        buildkit = (GUEST / 'buildkit').read_text()
+        self.assertIn('bocker buildkit serve -H vsock://:2376', buildkit)
+        self.assertIn('/sys/fs/cgroup/bocker/buildkit/cgroup.procs', buildkit)
+        self.assertIn('XDG_RUNTIME_DIR=/run/bocker', buildkit)
+        self.assertIn('"$guest/buildkit"', BUILD.read_text())
 
     def test_guest_serves_the_engine_api_on_vsock(self):
         engine = (GUEST / 'engine').read_text()
@@ -270,7 +278,7 @@ class BuiltImageTest(unittest.TestCase):
         for path in ['init', 'sbin/init', 'bin/sh', 'usr/local/bin/bocker', 'usr/local/bin/youki',
                      'usr/sbin/nft', 'usr/bin/newuidmap', 'sbin/mkfs.ext4', 'etc/subuid', 'etc/subgid',
                      'etc/inittab', 'etc/ssl/certs/ca-certificates.crt', 'usr/local/lib/bocker-guest/selftest',
-                     'usr/local/lib/bocker-guest/agent', 'usr/local/lib/bocker-guest/engine', 'home/bocker', 'usr/local/bin/buildkitd',
+                     'usr/local/lib/bocker-guest/agent', 'usr/local/lib/bocker-guest/engine', 'usr/local/lib/bocker-guest/buildkit', 'home/bocker', 'usr/local/bin/buildkitd',
                      'usr/local/bin/buildctl', 'usr/local/bin/rootlesskit', 'usr/share/licenses/youki/LICENSE',
                      'usr/share/licenses/buildkit/LICENSE', 'usr/share/licenses/rootlesskit/LICENSE']:
             self.assertIn(path, names)
@@ -312,6 +320,10 @@ class BuiltImageTest(unittest.TestCase):
             # the result.
             self.assertIn('bocker-selftest: buildkit says hello-from-buildkit', first, first[-6000:])
             self.assertIn('bocker-selftest: buildkit image says hello-from-buildkit', first, first[-6000:])
+            # BuildKit on vsock port 2376, reached the way the host's
+            # buildkit serve --forward reaches it, builds a RUN step.
+            self.assertIn('bocker-selftest: buildkit forwarded to vsock://1:2376', first, first[-6000:])
+            self.assertIn('bocker-selftest: buildkit through vsock says hello-from-buildkit', first, first[-6000:])
             self.assertIn('bocker-selftest: ok', first, first[-6000:])
             second = self.boot(arch, disk, 'bocker.selftest=1')
             self.assertIn('bocker-selftest: image reused', second, second[-6000:])

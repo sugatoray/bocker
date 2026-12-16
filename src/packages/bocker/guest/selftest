@@ -94,6 +94,27 @@ fi
 
 as_bocker "$bk bocker buildkit stop" | grep -q 'Stopped BuildKit' || fail "bocker buildkit stop"
 
+# BuildKit through the VM, as the host's docker build reaches it: init keeps
+# bocker buildkit serve on vsock port 2376, and a forwarder (the host's
+# bocker buildkit serve --forward) relays a socket to it. The first build
+# starts buildkitd behind port 2376.
+fwd=/tmp/bocker-api/buildkit.sock
+as_bocker "$api bocker buildkit serve -H unix://$fwd --forward vsock://1:2376 > /tmp/buildkit-forward.log 2>&1 &"
+forwarded=
+for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    forwarded=$(grep -o 'forwarded to .*' /tmp/buildkit-forward.log 2>/dev/null) && break
+    sleep 1
+done
+say "buildkit ${forwarded}"
+if out=$(as_bocker "cd ~/buildkit-test && buildctl --addr unix://$fwd build --frontend dockerfile.v0 --local context=. --local dockerfile=. --output type=local,dest=\$HOME/buildkit-vsock >/tmp/buildctl-vsock.log 2>&1 && cat ~/buildkit-vsock/said"); then
+    say "buildkit through vsock says ${out}"
+else
+    fail "buildctl build through vsock"
+    tail -n 30 /tmp/buildctl-vsock.log
+    cat /tmp/buildkit-forward.log
+fi
+pkill -f "buildkit serve -H unix://$fwd"
+
 say "$status"
 sync
 poweroff -f

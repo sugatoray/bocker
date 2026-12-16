@@ -7,10 +7,20 @@
 //! stops `buildkitd` and exits once no connection has been open that long;
 //! SIGTERM and SIGINT stop `buildkitd` too. A connection that sends nothing
 //! (a probe) starts nothing. Design: docs/design/buildkit.md.
+//!
+//! Through the Bocker VM: in the guest, `-H vsock://:2376` serves there (or
+//! `-H unix:///PATH`), registering no builder; on the host, `--forward
+//! ADDRESS` (the default with `BOCKER_HOST=vsock://CID:…`) relays each
+//! connection to that BuildKit instead of starting one, so `docker build`
+//! on the host builds in the guest, and the image loads into the guest's
+//! store through the forwarded Engine API.
 
+use crate::bridge::client::Address;
 use crate::buildkit::{Place, launch, register, terminate};
-use crate::engine_api::{Activity, activated_listener, bind, humantime_like, idle_timeout};
-use anyhow::{Result, bail};
+use crate::engine_api::{
+    Activity, activated_listener, bind, guest_address, humantime_like, idle_timeout, vsock_port,
+};
+use anyhow::{Context, Result, bail};
 use serde_json::json;
 use std::fs;
 use std::io::{Read, Write};
@@ -97,21 +107,114 @@ fn on_stop_signal(then: impl FnOnce() + Send + 'static) {
     }
 }
 
-pub fn serve(idle: Option<&str>) -> Result<()> {
+/// The guest's BuildKit port, as 2375 is its Engine API's.
+pub const GUEST_PORT: u32 = 2376;
+
+/// Where the bytes of a client that sent something go.
+enum Upstream {
+    /// `buildkitd` on this machine, started on demand.
+    Local(Arc<Backend>),
+    /// BuildKit in the guest.
+    Guest(Address),
+}
+
+impl Upstream {
+    fn connect(&self) -> Result<UnixStream> {
+        match self {
+            Upstream::Local(backend) => {
+                backend.ensure().context("could not start buildkitd")?;
+                UnixStream::connect(&backend.socket).with_context(|| {
+                    format!("could not reach buildkitd at {}", backend.socket.display())
+                })
+            }
+            Upstream::Guest(address) => address
+                .connect()
+                .with_context(|| format!("could not reach BuildKit at {address}")),
+        }
+    }
+
+    fn stop(&self) {
+        if let Upstream::Local(backend) = self {
+            backend.stop();
+        }
+    }
+
+    /// How an exit ends: "stopped buildkitd and exiting" or "exiting".
+    fn exiting(&self) -> &'static str {
+        match self {
+            Upstream::Local(_) => "stopped buildkitd and exiting",
+            Upstream::Guest(_) => "exiting",
+        }
+    }
+}
+
+type Accept = Box<dyn Fn() -> std::io::Result<UnixStream> + Send>;
+
+pub fn serve(idle: Option<&str>, host: Option<&str>, forward: Option<&str>) -> Result<()> {
     let idle = idle.map(idle_timeout).transpose()?;
+    let forward = guest_address(forward, GUEST_PORT, "BuildKit")?;
+    let port = vsock_port(host)?;
+    let host_socket = match (host, port) {
+        (Some(host), None) => match host.strip_prefix("unix://") {
+            Some(path) if path.starts_with('/') => Some(PathBuf::from(path)),
+            _ => bail!("--host must be unix:///PATH or vsock://:PORT, not {host:?}"),
+        },
+        _ => None,
+    };
+    // A guest that isn't up is an error now, not a dead builder later. A
+    // connection that sends nothing starts nothing there.
+    if let Some(address) = &forward {
+        address
+            .connect()
+            .map_err(|error| anyhow::anyhow!("BuildKit at {address} doesn't answer: {error}"))?;
+    }
     let place = Place::open()?;
-    let (listener, socket, owned) = match activated_listener() {
-        Some(listener) => {
+    // (accept, socket, owned, register, where)
+    let (accept, socket, owned, register_builder, at): (
+        Accept,
+        Option<PathBuf>,
+        bool,
+        bool,
+        String,
+    ) = match (activated_listener(), port, host_socket) {
+        (Some(listener), _, _) => {
             let socket = listener
                 .local_addr()
                 .ok()
                 .and_then(|address| address.as_pathname().map(Path::to_path_buf))
-                .ok_or_else(|| {
-                    anyhow::anyhow!("the socket systemd passed is not a Unix socket with a path")
-                })?;
-            (listener, socket, false)
+                .context("the socket systemd passed is not a Unix socket with a path")?;
+            let at = format!("at unix://{} (socket activation)", socket.display());
+            // Under socket activation the units' installer registers the builder.
+            (
+                Box::new(move || listener.accept().map(|(stream, _)| stream)),
+                Some(socket),
+                false,
+                false,
+                at,
+            )
         }
-        None => {
+        (None, Some(port), _) => {
+            let listener = crate::bridge::agent::Listener::bind(&format!("vsock:{port}"))?;
+            (
+                Box::new(move || listener.accept()),
+                None,
+                false,
+                false,
+                format!("on vsock port {port}"),
+            )
+        }
+        (None, None, Some(socket)) => {
+            let listener = bind(&socket)?;
+            let at = format!("at unix://{}", socket.display());
+            (
+                Box::new(move || listener.accept().map(|(stream, _)| stream)),
+                Some(socket),
+                true,
+                false,
+                at,
+            )
+        }
+        (None, None, None) => {
             if let Some(front) = place.front() {
                 bail!(
                     "bocker buildkit serve (PID {}) already serves unix://{}",
@@ -125,48 +228,63 @@ pub fn serve(idle: Option<&str>) -> Result<()> {
                     running.pid
                 );
             }
-            (bind(&place.socket)?, place.socket.clone(), true)
+            let listener = bind(&place.socket)?;
+            (
+                Box::new(move || listener.accept().map(|(stream, _)| stream)),
+                Some(place.socket.clone()),
+                true,
+                true,
+                format!("at unix://{}", place.socket.display()),
+            )
         }
     };
     fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
         .create(&place.dir)?;
-    fs::write(
-        place.front_record(),
-        serde_json::to_vec_pretty(&json!({ "pid": std::process::id(), "socket": socket }))?,
-    )?;
-    eprintln!(
-        "bocker: BuildKit starts on demand at unix://{}{}",
-        socket.display(),
-        if owned { "" } else { " (socket activation)" }
-    );
-    let backend = Arc::new(Backend {
-        socket: place.dir.join("daemon.sock"),
-        place: Place::open()?,
-        child: Mutex::new(None),
+    // `start` and `info` look for the serve on BuildKit's own socket.
+    let front_record = (host.is_none()).then(|| place.front_record());
+    if let (Some(record), Some(socket)) = (&front_record, &socket) {
+        fs::write(
+            record,
+            serde_json::to_vec_pretty(&json!({ "pid": std::process::id(), "socket": socket }))?,
+        )?;
+    }
+    match &forward {
+        Some(address) => {
+            eprintln!("bocker: BuildKit starts on demand {at}, forwarded to {address}")
+        }
+        None => eprintln!("bocker: BuildKit starts on demand {at}"),
+    }
+    let upstream = Arc::new(match forward {
+        Some(address) => Upstream::Guest(address),
+        None => Upstream::Local(Arc::new(Backend {
+            socket: place.dir.join("daemon.sock"),
+            place: Place::open()?,
+            child: Mutex::new(None),
+        })),
     });
-    let front_record = place.front_record();
     let finish = {
-        let backend = backend.clone();
+        let upstream = upstream.clone();
         let socket = socket.clone();
         move |why: String| {
-            backend.stop();
-            if owned {
-                let _ = fs::remove_file(&socket);
+            upstream.stop();
+            if let (true, Some(socket)) = (owned, &socket) {
+                let _ = fs::remove_file(socket);
             }
-            let _ = fs::remove_file(&front_record);
+            if let Some(record) = &front_record {
+                let _ = fs::remove_file(record);
+            }
             eprintln!("bocker: {why}");
             std::process::exit(0);
         }
     };
     {
         let finish = finish.clone();
-        on_stop_signal(move || finish("stopped buildkitd and exiting".into()));
+        let why = upstream.exiting().to_string();
+        on_stop_signal(move || finish(why));
     }
-    // Under socket activation the units' installer registers the builder.
-    if owned {
-        let socket = socket.clone();
+    if let (true, Some(socket)) = (register_builder, socket.clone()) {
         thread::spawn(move || {
             if let Err(error) = register(&socket) {
                 eprintln!("bocker: note: {error:#}");
@@ -176,48 +294,41 @@ pub fn serve(idle: Option<&str>) -> Result<()> {
     let activity = Arc::new(Activity::new());
     if let Some(limit) = idle {
         let activity = activity.clone();
+        let exiting = upstream.exiting();
         thread::spawn(move || {
             loop {
                 thread::sleep(Duration::from_millis(200));
                 if activity.idle().is_some_and(|quiet| quiet >= limit) {
                     finish(format!(
-                        "no BuildKit connections for {}; stopped buildkitd and exiting",
+                        "no BuildKit connections for {}; {exiting}",
                         humantime_like(limit)
                     ));
                 }
             }
         });
     }
-    for client in listener.incoming() {
-        let Ok(client) = client else { continue };
+    loop {
+        let Ok(client) = accept() else { continue };
         activity.opened();
-        let (activity, backend) = (activity.clone(), backend.clone());
+        let (activity, upstream) = (activity.clone(), upstream.clone());
         thread::spawn(move || {
-            // Start buildkitd only for a client that sends something, not for
-            // probes that connect and leave (start, info, systemd's own).
+            // Start buildkitd (or dial the guest) only for a client that
+            // sends something, not for probes that connect and leave
+            // (start, info, systemd's own).
             let mut first = vec![0; 64 * 1024];
             let read = (&client).read(&mut first).unwrap_or(0);
-            if read == 0 {
-                activity.closed();
-                return;
-            }
-            first.truncate(read);
-            match backend.ensure() {
-                Err(error) => eprintln!("bocker: could not start buildkitd: {error:#}"),
-                Ok(()) => match UnixStream::connect(&backend.socket) {
-                    Ok(mut upstream) => {
-                        if upstream.write_all(&first).is_ok() {
-                            relay(client, upstream);
+            if read > 0 {
+                first.truncate(read);
+                match upstream.connect() {
+                    Ok(mut backend) => {
+                        if backend.write_all(&first).is_ok() {
+                            relay(client, backend);
                         }
                     }
-                    Err(error) => eprintln!(
-                        "bocker: could not reach buildkitd at {}: {error}",
-                        backend.socket.display()
-                    ),
-                },
+                    Err(error) => eprintln!("bocker: {error:#}"),
+                }
             }
             activity.closed();
         });
     }
-    Ok(())
 }
