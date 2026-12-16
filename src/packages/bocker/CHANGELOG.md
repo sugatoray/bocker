@@ -9,6 +9,8 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- UDP ports on macOS: published UDP ports (`-p 5353:53/udp`) open on the Mac too. The forwarder finds the guest's UDP listeners alongside its TCP ones and gives each client address its own flow to the guest, closed after 90 idle seconds as Docker's userland proxy does; `machine status` lists them as `ADDRESS/udp`.
+
 - Docker tools under WSL: on Windows, `bocker system service` and `bocker buildkit serve` serve the named pipes `npipe:////./pipe/bocker_engine` and `npipe:////./pipe/bocker_buildkit`, and each connection runs the guest's `wsl-relay` through `wsl.exe`. The relay (`bocker internal-relay`) starts the guest's Engine API or BuildKit service once and carries the connection; Engine API requests go through the same forwarder as on macOS, so `C:\...` paths in `-v`, `--mount` and volume devices become `/mnt/c/...`. The service fails at start when the guest's service doesn't come up.
 
 - Bocker for Windows on Arm: npm installs `@sugatoray-ai/bocker-win32-arm64` there, the client built for `aarch64-pc-windows-gnullvm` (only Windows system DLLs and the Universal CRT), which runs the arm64 Bocker VM under WSL2. `scripts/build-desktop.sh win32-arm64` cross-builds it with cargo-zigbuild, and CI builds, checks and packs it (it hasn't run on Arm Windows yet).

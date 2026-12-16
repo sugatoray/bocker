@@ -139,6 +139,7 @@ pub fn serve(listen: &str, exec: Option<PathBuf>) -> Result<i32> {
                         super::splice::splice(reader, unix, tcp);
                     }
                 }
+                Ok(Handled::Datagrams(udp, reader)) => relay_datagrams(udp, reader, &writer),
                 Err(error) => {
                     let _ = write_frame(&writer, &Frame::Error(format!("{error:#}")));
                 }
@@ -216,6 +217,70 @@ enum Handled<R> {
     Done,
     /// A guest TCP connection, to splice with the client's connection.
     Dialed(std::net::TcpStream, io::BufReader<R>),
+    /// A UDP socket connected to a guest port, whose datagrams travel as
+    /// frames on the client's connection.
+    Datagrams(std::net::UdpSocket, io::BufReader<R>),
+}
+
+/// Sends each `Datagram` frame from the client to the guest port, and each
+/// reply back as a frame, until the client hangs up.
+fn relay_datagrams<R: Read>(
+    udp: std::net::UdpSocket,
+    mut reader: io::BufReader<R>,
+    writer: &Writer,
+) {
+    let done = Arc::new(AtomicBool::new(false));
+    let Ok(receiving) = udp.try_clone() else {
+        return;
+    };
+    let _ = receiving.set_read_timeout(Some(std::time::Duration::from_millis(250)));
+    let (writer, finished) = (writer.clone(), done.clone());
+    let back = thread::spawn(move || {
+        let mut buffer = vec![0u8; 65536];
+        while !finished.load(Ordering::SeqCst) {
+            // Errors include timeouts and the ICMP refusal of a port that
+            // closed; the flow lasts until the client ends it.
+            if let Ok(read) = receiving.recv(&mut buffer)
+                && write_frame(&writer, &Frame::Datagram(buffer[..read].to_vec())).is_err()
+            {
+                return;
+            }
+        }
+    });
+    while let Ok(Some(Frame::Datagram(data))) = Frame::read_from(&mut reader) {
+        let _ = udp.send(&data);
+    }
+    done.store(true, Ordering::SeqCst);
+    let _ = back.join();
+}
+
+/// The guest's bound, unconnected UDP sockets that the host can forward:
+/// those on loopback or on every address, from `/proc/net/udp` and `udp6`.
+fn udp_listening() -> Vec<std::net::SocketAddr> {
+    let mut addresses: Vec<_> = ["/proc/net/udp", "/proc/net/udp6"]
+        .iter()
+        .flat_map(|path| parse_udp(&std::fs::read_to_string(path).unwrap_or_default()))
+        .filter(|address| address.ip().is_loopback() || address.ip().is_unspecified())
+        .collect();
+    addresses.sort();
+    addresses.dedup();
+    addresses
+}
+
+/// Bound UDP sockets with no peer (state `07`, remote address all zeros)
+/// in a `/proc/net/udp` or `udp6` table: servers, not clients.
+fn parse_udp(table: &str) -> Vec<std::net::SocketAddr> {
+    let unconnected = |line: &&str| {
+        line.split_whitespace()
+            .nth(2)
+            .is_some_and(|remote| remote.bytes().all(|b| b == b'0' || b == b':'))
+    };
+    let lines: Vec<&str> = table
+        .lines()
+        .take(1)
+        .chain(table.lines().skip(1).filter(unconnected))
+        .collect();
+    parse_sockets(&lines.join("\n"), "07")
 }
 
 /// The guest's listening TCP addresses that the host can forward: those on
@@ -231,16 +296,21 @@ fn listening() -> Vec<std::net::SocketAddr> {
     addresses
 }
 
-/// Listening sockets (state `0A`) in a `/proc/net/tcp` or `tcp6` table. The
-/// kernel prints each 32-bit word of the address in the machine's own byte
-/// order, and the port in hex.
+/// Listening sockets (state `0A`) in a `/proc/net/tcp` or `tcp6` table.
 fn parse_listening(table: &str) -> Vec<std::net::SocketAddr> {
+    parse_sockets(table, "0A")
+}
+
+/// Local addresses of sockets in `state` in a `/proc/net` table. The kernel
+/// prints each 32-bit word of the address in the machine's own byte order,
+/// and the port in hex.
+fn parse_sockets(table: &str, state: &str) -> Vec<std::net::SocketAddr> {
     table
         .lines()
         .skip(1)
         .filter_map(|line| {
             let fields: Vec<&str> = line.split_whitespace().collect();
-            if fields.get(3) != Some(&"0A") {
+            if fields.get(3) != Some(&state) {
                 return None;
             }
             let (address, port) = fields.get(1)?.split_once(':')?;
@@ -301,6 +371,50 @@ impl Agent {
                     .with_context(|| format!("connect to {target} in the Bocker VM"))?;
                 write_frame(writer, &Frame::Connected)?;
                 return Ok(Handled::Dialed(tcp, reader));
+            }
+            Some(Frame::UdpPorts) => {
+                write_frame(writer, &Frame::Listening(udp_listening()))?;
+                return Ok(Handled::Done);
+            }
+            Some(Frame::DialUdp(address)) => {
+                if !can_dial {
+                    bail!("this connection carries only Bocker commands, not ports");
+                }
+                if !udp_listening().contains(&address) {
+                    bail!("nothing in the Bocker VM listens on UDP {address}");
+                }
+                let (target, local): (std::net::SocketAddr, std::net::SocketAddr) =
+                    match address.ip() {
+                        std::net::IpAddr::V4(ip) => (
+                            (
+                                if ip.is_unspecified() {
+                                    std::net::Ipv4Addr::LOCALHOST
+                                } else {
+                                    ip
+                                },
+                                address.port(),
+                            )
+                                .into(),
+                            (std::net::Ipv4Addr::LOCALHOST, 0).into(),
+                        ),
+                        std::net::IpAddr::V6(ip) => (
+                            (
+                                if ip.is_unspecified() {
+                                    std::net::Ipv6Addr::LOCALHOST
+                                } else {
+                                    ip
+                                },
+                                address.port(),
+                            )
+                                .into(),
+                            (std::net::Ipv6Addr::LOCALHOST, 0).into(),
+                        ),
+                    };
+                let udp = std::net::UdpSocket::bind(local)
+                    .and_then(|udp| udp.connect(target).map(|()| udp))
+                    .with_context(|| format!("reach UDP {target} in the Bocker VM"))?;
+                write_frame(writer, &Frame::Connected)?;
+                return Ok(Handled::Datagrams(udp, reader));
             }
             Some(_) => bail!("the client didn't start with a command"),
             None => return Ok(Handled::Done),
@@ -513,5 +627,29 @@ mod tests {
             "0".repeat(32)
         );
         assert_eq!(parse_listening(&table6), vec!["[::1]:80".parse().unwrap()]);
+    }
+
+    #[test]
+    fn udp_listeners_are_unconnected_sockets_in_proc_net_udp() {
+        // 127.0.0.1:53 and 0.0.0.0:5353 bound, one socket connected to a
+        // peer (a client, not a server).
+        let word = |ip: [u8; 4]| format!("{:08X}", u32::from_ne_bytes(ip));
+        let table = format!(
+            "  sl  local_address rem_address   st\n\
+             0: {}:0035 00000000:0000 07 0\n\
+             1: {}:14E9 00000000:0000 07 0\n\
+             2: {}:C350 {}:0035 01 0\n",
+            word([127, 0, 0, 1]),
+            word([0, 0, 0, 0]),
+            word([127, 0, 0, 1]),
+            word([8, 8, 8, 8]),
+        );
+        assert_eq!(
+            parse_udp(&table),
+            vec![
+                "127.0.0.1:53".parse().unwrap(),
+                "0.0.0.0:5353".parse().unwrap()
+            ]
+        );
     }
 }

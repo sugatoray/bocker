@@ -75,8 +75,8 @@ pub fn run(service: Service) -> Result<i32> {
     ensure_running(service, &socket)?;
     // Standard output, unbuffered: bytes go out as they come.
     let mut stdout = unsafe { File::from_raw_fd(1) };
-    let stream = UnixStream::connect(&socket)
-        .with_context(|| format!("connect to {}", socket.display()))?;
+    let stream =
+        UnixStream::connect(&socket).with_context(|| format!("connect to {}", socket.display()))?;
     stdout.write_all(&[crate::bridge::client::RELAY_READY])?;
     match service {
         Service::Engine => {

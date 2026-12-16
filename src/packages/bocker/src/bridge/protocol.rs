@@ -5,7 +5,9 @@
 //!
 //! A connection can instead start with `Ports`, answered by `Listening`, or
 //! with `Dial`, answered by `Connected` (or `Error`), after which the
-//! connection carries raw bytes to and from that guest TCP port. The macOS
+//! connection carries raw bytes to and from that guest TCP port. For UDP,
+//! `UdpPorts` is answered by `Listening`, and `DialUdp` by `Connected`, after
+//! which each datagram travels as one `Datagram` frame both ways. The macOS
 //! port forwarder uses them.
 
 use std::collections::BTreeMap;
@@ -58,6 +60,12 @@ pub enum Frame {
     Listening(Vec<std::net::SocketAddr>),
     /// `Dial` succeeded; raw bytes follow.
     Connected,
+    /// Which guest UDP ports to forward (answered by `Listening`).
+    UdpPorts,
+    /// Send datagrams to this guest UDP address (answered by `Connected`).
+    DialUdp(std::net::SocketAddr),
+    /// One UDP datagram, either way, after `DialUdp`.
+    Datagram(Vec<u8>),
 }
 
 const HELLO: u8 = 1;
@@ -67,6 +75,9 @@ const RESIZE: u8 = 4;
 const SIGNAL: u8 = 5;
 const PORTS: u8 = 6;
 const DIAL: u8 = 7;
+const UDP_PORTS: u8 = 8;
+const DIAL_UDP: u8 = 9;
+const DATAGRAM: u8 = 10;
 const STDOUT: u8 = 16;
 const STDERR: u8 = 17;
 const EXIT: u8 = 18;
@@ -103,6 +114,9 @@ impl Frame {
                 serde_json::to_vec(addresses).expect("addresses serialize"),
             ),
             Frame::Connected => (CONNECTED, Vec::new()),
+            Frame::UdpPorts => (UDP_PORTS, Vec::new()),
+            Frame::DialUdp(address) => (DIAL_UDP, address.to_string().into_bytes()),
+            Frame::Datagram(data) => (DATAGRAM, data.clone()),
         };
         let mut frame = Vec::with_capacity(5 + payload.len());
         frame.push(kind);
@@ -187,6 +201,17 @@ impl Frame {
                     .and_then(|text| text.parse().ok())
                     .ok_or_else(|| invalid("dial: not an address"))?,
             ),
+            UDP_PORTS => {
+                fixed(0)?;
+                Frame::UdpPorts
+            }
+            DIAL_UDP => Frame::DialUdp(
+                std::str::from_utf8(&payload)
+                    .ok()
+                    .and_then(|text| text.parse().ok())
+                    .ok_or_else(|| invalid("dial udp: not an address"))?,
+            ),
+            DATAGRAM => Frame::Datagram(payload),
             LISTENING => Frame::Listening(
                 serde_json::from_slice(&payload).map_err(|e| invalid(format!("listening: {e}")))?,
             ),
@@ -238,6 +263,10 @@ mod tests {
             "[::]:8080".parse().unwrap(),
         ]));
         round_trip(Frame::Connected);
+        round_trip(Frame::UdpPorts);
+        round_trip(Frame::DialUdp("127.0.0.1:5353".parse().unwrap()));
+        round_trip(Frame::Datagram(b"a datagram".to_vec()));
+        round_trip(Frame::Datagram(Vec::new()));
     }
 
     #[test]

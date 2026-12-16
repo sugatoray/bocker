@@ -242,7 +242,11 @@ mod tests {
             assert_eq!(said, b"hello from the client");
         });
         let mut client = loop {
-            match std::fs::OpenOptions::new().read(true).write(true).open(&name) {
+            match std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&name)
+            {
                 Ok(client) => break client,
                 Err(_) => std::thread::sleep(std::time::Duration::from_millis(20)),
             }

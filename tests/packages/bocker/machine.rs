@@ -437,12 +437,28 @@ def guest_network():
     with socket.socket() as s:
         flags = struct.unpack('16sh', fcntl.ioctl(s, 0x8913, struct.pack('16sh', b'lo', 0))[:18])[1]
         fcntl.ioctl(s, 0x8914, struct.pack('16sh', b'lo', flags | 1))
+def agent_guest():
+    guest_network()
+    # STANDIN_UDP_ECHO=PORT: a UDP echo server on the guest's loopback, in
+    # the agent's network, with its PID in STANDIN_UDP_PID.
+    port = os.environ.get('STANDIN_UDP_ECHO')
+    if port and os.fork() == 0:
+        try:
+            os.closerange(3, 65536)
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.bind(('127.0.0.1', int(port)))
+            open(os.environ['STANDIN_UDP_PID'], 'w').write(str(os.getpid()))
+            while True:
+                data, peer = s.recvfrom(65536)
+                s.sendto(b'echo:' + data, peer)
+        finally:
+            os._exit(0)
 agent = engine = None
 if not os.environ.get('STANDIN_NO_AGENT'):
     # The guest is its own system: none of the host's Bocker settings.
     env = {k: v for k, v in os.environ.items() if not k.startswith('BOCKER_')}
     env['BOCKER_HOME'] = os.environ['STANDIN_GUEST_HOME']
-    agent = subprocess.Popen([os.environ['STANDIN_BOCKER'], 'guest-agent', '--listen', 'unix:' + agent_socket], env=env, stdin=subprocess.DEVNULL, preexec_fn=guest_network)
+    agent = subprocess.Popen([os.environ['STANDIN_BOCKER'], 'guest-agent', '--listen', 'unix:' + agent_socket], env=env, stdin=subprocess.DEVNULL, preexec_fn=agent_guest)
     engine = subprocess.Popen([os.environ['STANDIN_BOCKER'], 'system', 'service', '--host', 'unix://' + engine_socket], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, preexec_fn=guest_network)
 def finish(*_):
     for child in (agent, engine):
@@ -597,6 +613,10 @@ impl Drop for Vfkit {
             .output();
         for pid in [self.pid(), self.forwarder()].into_iter().flatten() {
             let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
+        }
+        // A guest UDP server a test started (STANDIN_UDP_ECHO).
+        if let Ok(pid) = fs::read_to_string(self.temp.path().join("udp.pid")) {
+            let _ = Command::new("kill").args(["-9", pid.trim()]).status();
         }
     }
 }
@@ -1565,6 +1585,76 @@ fn vfkit_forwards_ports_the_guest_listens_on_to_the_host() {
     let stop = vm.run(&["stop"]);
     assert!(stop.status.success(), "{}", text(&stop.stderr));
     wait_gone(forwarder);
+}
+
+/// A UDP port no one on the host uses now.
+fn free_udp_port() -> u16 {
+    std::net::UdpSocket::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
+/// Sends `message` to host port `port` from `socket` until a reply comes.
+fn udp_ask(socket: &std::net::UdpSocket, port: u16, message: &[u8]) -> Option<Vec<u8>> {
+    socket
+        .set_read_timeout(Some(std::time::Duration::from_millis(200)))
+        .unwrap();
+    for _ in 0..100 {
+        let _ = socket.send_to(message, ("127.0.0.1", port));
+        let mut buffer = [0u8; 2048];
+        if let Ok((read, _)) = socket.recv_from(&mut buffer) {
+            return Some(buffer[..read].to_vec());
+        }
+    }
+    None
+}
+
+#[test]
+fn vfkit_forwards_udp_ports_the_guest_listens_on_to_the_host() {
+    let vm = Vfkit::new();
+    let port = free_udp_port();
+    let pid_file = vm.temp.path().join("udp.pid");
+    // The command that boots the VM starts a UDP echo server in the guest.
+    let booted = vm
+        .bare(&["volume", "ls"])
+        .env("STANDIN_UDP_ECHO", port.to_string())
+        .env("STANDIN_UDP_PID", &pid_file)
+        .output()
+        .unwrap();
+    assert!(booted.status.success(), "{}", text(&booted.stderr));
+    let log = || fs::read_to_string(vm.machine_dir().join("ports.log")).unwrap_or_default();
+    // Each client is its own flow: replies go back to the one that asked.
+    let first = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let second = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    assert_eq!(
+        udp_ask(&first, port, b"one").unwrap_or_else(|| panic!("no UDP reply; log: {}", log())),
+        b"echo:one"
+    );
+    assert_eq!(udp_ask(&second, port, b"two").unwrap(), b"echo:two");
+    assert_eq!(udp_ask(&first, port, b"three").unwrap(), b"echo:three");
+    let status = vm.run(&["status"]);
+    assert!(
+        text(&status.stdout).contains(&format!("127.0.0.1:{port}/udp")),
+        "{}",
+        text(&status.stdout)
+    );
+
+    // When the guest stops listening, the host lets the port go.
+    let echo = fs::read_to_string(&pid_file).unwrap();
+    let _ = Command::new("kill").arg(echo.trim()).status();
+    let mut freed = false;
+    for _ in 0..100 {
+        if std::net::UdpSocket::bind(("127.0.0.1", port)).is_ok() {
+            freed = true;
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert!(freed, "host UDP port {port} is still taken; log: {}", log());
+    let stop = vm.run(&["stop"]);
+    assert!(stop.status.success(), "{}", text(&stop.stderr));
 }
 
 #[test]
