@@ -360,6 +360,6 @@ fn reports_an_unreachable_guest() {
     assert_eq!(output.status.code(), Some(125));
     assert_eq!(
         text(&output.stderr),
-        "bocker: BOCKER_HOST must be unix:///PATH or vsock://CID:PORT, not \"tcp://example:1\"\n"
+        "bocker: BOCKER_HOST must be unix:///PATH, vsock://CID:PORT or wsl://DISTRIBUTION, not \"tcp://example:1\"\n"
     );
 }

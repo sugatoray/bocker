@@ -22,6 +22,15 @@ use anyhow::{Context, Result, bail};
 use super::client::forwarded;
 use super::protocol::{Frame, Hello, Size, VERSION};
 
+/// Where frames to the client go; each frame is flushed as a whole.
+type Writer = Arc<Mutex<Box<dyn Write + Send>>>;
+
+fn write_frame(writer: &Writer, frame: &Frame) -> io::Result<()> {
+    let mut writer = writer.lock().unwrap();
+    frame.write_to(&mut *writer)?;
+    writer.flush()
+}
+
 pub(crate) enum Listener {
     Unix(UnixListener),
     Vsock(OwnedFd),
@@ -99,9 +108,7 @@ struct Agent {
     empty: tempfile::TempDir,
 }
 
-/// Serves until the listener fails.
-pub fn serve(listen: &str, exec: Option<PathBuf>) -> Result<i32> {
-    let listener = Listener::bind(listen)?;
+fn agent(exec: Option<PathBuf>) -> Result<Agent> {
     let program = match exec {
         Some(program) => program,
         None => std::env::current_exe().context("find the bocker executable")?,
@@ -110,16 +117,54 @@ pub fn serve(listen: &str, exec: Option<PathBuf>) -> Result<i32> {
         .prefix("bocker-unshared-")
         .tempdir()?;
     std::fs::set_permissions(empty.path(), std::fs::Permissions::from_mode(0o555))?;
-    let agent = Arc::new(Agent { program, empty });
+    Ok(Agent { program, empty })
+}
+
+/// Serves until the listener fails.
+pub fn serve(listen: &str, exec: Option<PathBuf>) -> Result<i32> {
+    let listener = Listener::bind(listen)?;
+    let agent = Arc::new(agent(exec)?);
     loop {
         let stream = listener.accept().context("accept a connection")?;
         let agent = agent.clone();
         thread::spawn(move || {
-            if let Err(error) = agent.handle(&stream) {
-                let _ = Frame::Error(format!("{error:#}")).write_to(&stream);
+            let (Ok(reader), Ok(writer)) = (stream.try_clone(), stream.try_clone()) else {
+                return;
+            };
+            let writer: Writer = Arc::new(Mutex::new(Box::new(writer)));
+            if let Err(error) = agent.handle(reader, &writer) {
+                let _ = write_frame(&writer, &Frame::Error(format!("{error:#}")));
             }
+            let _ = stream.shutdown(std::net::Shutdown::Both);
         });
     }
+}
+
+/// Serves one command on standard input and output, as wsl.exe connects
+/// Bocker on Windows to its WSL distribution. The descriptors are duplicated
+/// close-on-exec, so commands and the processes they leave running don't
+/// hold the client's pipes open.
+pub fn serve_stdio(exec: Option<PathBuf>) -> Result<i32> {
+    let duplicate = |fd: i32| -> Result<File> {
+        let copy = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 3) };
+        if copy < 0 {
+            return Err(io::Error::last_os_error()).context("use standard input and output");
+        }
+        Ok(File::from(unsafe { OwnedFd::from_raw_fd(copy) }))
+    };
+    let (input, output) = (duplicate(0)?, duplicate(1)?);
+    // The originals go to /dev/null, so nothing else writes into the frames.
+    let null = File::options().read(true).write(true).open("/dev/null")?;
+    unsafe {
+        libc::dup2(null.as_raw_fd(), 0);
+        libc::dup2(null.as_raw_fd(), 1);
+    }
+    let agent = agent(exec)?;
+    let writer: Writer = Arc::new(Mutex::new(Box::new(output)));
+    if let Err(error) = agent.handle(input, &writer) {
+        let _ = write_frame(&writer, &Frame::Error(format!("{error:#}")));
+    }
+    Ok(0)
 }
 
 fn exit_code(status: ExitStatus) -> i32 {
@@ -140,7 +185,7 @@ fn set_cloexec(fd: i32) {
 
 fn pump(
     mut source: impl Read + Send + 'static,
-    writer: Arc<Mutex<UnixStream>>,
+    writer: Writer,
     frame: fn(Vec<u8>) -> Frame,
 ) -> thread::JoinHandle<()> {
     thread::spawn(move || {
@@ -149,10 +194,7 @@ fn pump(
             match source.read(&mut buffer) {
                 Ok(0) | Err(_) => return,
                 Ok(n) => {
-                    if frame(buffer[..n].to_vec())
-                        .write_to(&mut *writer.lock().unwrap())
-                        .is_err()
-                    {
+                    if write_frame(&writer, &frame(buffer[..n].to_vec())).is_err() {
                         return;
                     }
                 }
@@ -162,8 +204,8 @@ fn pump(
 }
 
 impl Agent {
-    fn handle(&self, stream: &UnixStream) -> Result<()> {
-        let mut reader = io::BufReader::new(stream.try_clone()?);
+    fn handle(&self, reader: impl Read + Send + 'static, writer: &Writer) -> Result<()> {
+        let mut reader = io::BufReader::new(reader);
         let hello = match Frame::read_from(&mut reader)? {
             Some(Frame::Hello(hello)) => hello,
             Some(_) => bail!("the client didn't start with a command"),
@@ -176,11 +218,10 @@ impl Agent {
             );
         }
         let mut command = self.command(&hello)?;
-        let writer = Arc::new(Mutex::new(stream.try_clone()?));
         let finished = Arc::new(AtomicBool::new(false));
         let (mut child, input, pumps) = match &hello.tty {
-            None => self.spawn_with_pipes(&mut command, &writer)?,
-            Some(size) => self.spawn_with_terminal(command, size, &writer)?,
+            None => self.spawn_with_pipes(&mut command, writer)?,
+            Some(size) => self.spawn_with_terminal(command, size, writer)?,
         };
         let leader = child.id() as i32;
         let input_finished = finished.clone();
@@ -190,8 +231,7 @@ impl Agent {
             let _ = pump.join();
         }
         finished.store(true, Ordering::SeqCst);
-        Frame::Exit(exit_code(status)).write_to(&mut *writer.lock().unwrap())?;
-        let _ = stream.shutdown(std::net::Shutdown::Both);
+        write_frame(writer, &Frame::Exit(exit_code(status)))?;
         Ok(())
     }
 
@@ -215,7 +255,7 @@ impl Agent {
     fn spawn_with_pipes(
         &self,
         command: &mut Command,
-        writer: &Arc<Mutex<UnixStream>>,
+        writer: &Writer,
     ) -> Result<(Child, Input, Vec<thread::JoinHandle<()>>)> {
         command
             .stdin(Stdio::piped())
@@ -247,7 +287,7 @@ impl Agent {
         &self,
         mut command: Command,
         size: &Size,
-        writer: &Arc<Mutex<UnixStream>>,
+        writer: &Writer,
     ) -> Result<(Child, Input, Vec<thread::JoinHandle<()>>)> {
         let (mut master, mut slave) = (0, 0);
         let window = libc::winsize {

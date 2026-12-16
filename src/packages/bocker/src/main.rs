@@ -143,8 +143,11 @@ enum Action {
     #[command(hide = true)]
     GuestAgent {
         /// unix:PATH or vsock:PORT
+        #[arg(long, required_unless_present = "stdio", conflicts_with = "stdio")]
+        listen: Option<String>,
+        /// Serve one command on standard input and output (WSL)
         #[arg(long)]
-        listen: String,
+        stdio: bool,
         /// Run this program instead of bocker (for tests)
         #[arg(long, hide = true)]
         exec: Option<PathBuf>,
@@ -658,7 +661,16 @@ fn run(action: Action) -> Result<i32> {
                 MachineAction::Rm { force } => machine::remove(driver, *force).map(|()| 0),
             };
         }
-        Action::GuestAgent { listen, exec } => return bridge::agent::serve(listen, exec.clone()),
+        Action::GuestAgent {
+            listen,
+            stdio,
+            exec,
+        } => {
+            return match listen {
+                Some(listen) if !*stdio => bridge::agent::serve(listen, exec.clone()),
+                _ => bridge::agent::serve_stdio(exec.clone()),
+            };
+        }
         Action::System {
             command:
                 SystemAction::Service {

@@ -18,13 +18,50 @@ use super::protocol::{self, Frame, Hello, Size};
 #[derive(Debug, PartialEq, Eq)]
 pub enum Address {
     Unix(String),
-    Vsock { cid: u32, port: u32 },
+    Vsock {
+        cid: u32,
+        port: u32,
+    },
+    /// A WSL distribution: each command runs its agent through wsl.exe and
+    /// speaks the protocol on the agent's standard input and output.
+    Wsl {
+        distro: String,
+    },
+}
+
+/// One command's connection to an agent.
+pub struct Connection {
+    pub reader: Box<dyn Read + Send>,
+    pub writer: Box<dyn Write + Send>,
+    /// wsl.exe, for a WSL address.
+    child: Option<std::process::Child>,
+}
+
+impl Drop for Connection {
+    fn drop(&mut self) {
+        if let Some(child) = &mut self.child {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
 }
 
 impl Address {
     pub fn parse(value: &str) -> Result<Self, String> {
-        let invalid =
-            || format!("BOCKER_HOST must be unix:///PATH or vsock://CID:PORT, not {value:?}");
+        let invalid = || {
+            format!(
+                "BOCKER_HOST must be unix:///PATH, vsock://CID:PORT or wsl://DISTRIBUTION, not {value:?}"
+            )
+        };
+        if let Some(distro) = value.strip_prefix("wsl://") {
+            return if !distro.is_empty() && !distro.contains(['/', ' ']) {
+                Ok(Address::Wsl {
+                    distro: distro.to_owned(),
+                })
+            } else {
+                Err(invalid())
+            };
+        }
         if let Some(path) = value.strip_prefix("unix://") {
             return if path.starts_with('/') {
                 Ok(Address::Unix(path.to_owned()))
@@ -46,6 +83,39 @@ impl Address {
         match self {
             Address::Unix(path) => UnixStream::connect(path),
             Address::Vsock { cid, port } => vsock_connect(*cid, *port),
+            Address::Wsl { .. } => Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "a WSL distribution carries only Bocker commands, not sockets",
+            )),
+        }
+    }
+
+    /// Opens a connection for one command.
+    pub fn open(&self) -> io::Result<Connection> {
+        match self {
+            Address::Wsl { distro } => {
+                let wsl = crate::machine::wsl::program().map_err(io::Error::other)?;
+                let mut child = std::process::Command::new(wsl)
+                    .args(["-d", distro, "-u", "root", "--"])
+                    .arg(crate::machine::wsl::AGENT)
+                    .stdin(std::process::Stdio::piped())
+                    .stdout(std::process::Stdio::piped())
+                    .stderr(std::process::Stdio::inherit())
+                    .spawn()?;
+                Ok(Connection {
+                    writer: Box::new(child.stdin.take().unwrap()),
+                    reader: Box::new(child.stdout.take().unwrap()),
+                    child: Some(child),
+                })
+            }
+            _ => {
+                let stream = self.connect()?;
+                Ok(Connection {
+                    reader: Box::new(stream.try_clone()?),
+                    writer: Box::new(stream),
+                    child: None,
+                })
+            }
         }
     }
 }
@@ -55,6 +125,7 @@ impl std::fmt::Display for Address {
         match self {
             Address::Unix(path) => write!(f, "unix://{path}"),
             Address::Vsock { cid, port } => write!(f, "vsock://{cid}:{port}"),
+            Address::Wsl { distro } => write!(f, "wsl://{distro}"),
         }
     }
 }
@@ -145,8 +216,10 @@ impl RawTerminal {
     }
 }
 
-fn send(writer: &Mutex<UnixStream>, frame: &Frame) -> io::Result<()> {
-    frame.write_to(&mut *writer.lock().unwrap())
+fn send(writer: &Mutex<Box<dyn Write + Send>>, frame: &Frame) -> io::Result<()> {
+    let mut writer = writer.lock().unwrap();
+    frame.write_to(&mut *writer)?;
+    writer.flush()
 }
 
 fn hello(args: Vec<String>, tty: Option<Size>) -> Result<Hello, String> {
@@ -180,12 +253,18 @@ fn hello(args: Vec<String>, tty: Option<Size>) -> Result<Hello, String> {
 /// and exits 0 within `timeout`. A socket that accepts and then drops the
 /// connection, as vfkit's does before the guest is up, doesn't answer.
 pub fn answers(address: &Address, timeout: std::time::Duration) -> bool {
-    let Ok(mut stream) = address.connect() else {
+    let Ok(connection) = address.open() else {
         return false;
     };
-    if stream.set_read_timeout(Some(timeout)).is_err() {
-        return false;
-    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        let mut connection = connection;
+        let _ = tx.send(converse(&mut connection));
+    });
+    rx.recv_timeout(timeout).unwrap_or(false)
+}
+
+fn converse(connection: &mut Connection) -> bool {
     let hello = Hello {
         version: protocol::VERSION,
         argv: vec!["--version".to_owned()],
@@ -193,13 +272,16 @@ pub fn answers(address: &Address, timeout: std::time::Duration) -> bool {
         env: BTreeMap::new(),
         tty: None,
     };
-    if Frame::Hello(hello).write_to(&mut stream).is_err()
-        || Frame::StdinEof.write_to(&mut stream).is_err()
+    if Frame::Hello(hello)
+        .write_to(&mut connection.writer)
+        .is_err()
+        || Frame::StdinEof.write_to(&mut connection.writer).is_err()
+        || connection.writer.flush().is_err()
     {
         return false;
     }
     loop {
-        match Frame::read_from(&mut stream) {
+        match Frame::read_from(&mut connection.reader) {
             Ok(Some(Frame::Exit(status))) => return status == 0,
             Ok(Some(Frame::Error(_))) | Ok(None) | Err(_) => return false,
             Ok(Some(_)) => {}
@@ -223,18 +305,13 @@ pub fn run(host: &str, args: Vec<String>) -> i32 {
         Ok(hello) => hello,
         Err(message) => return fail(message),
     };
-    let stream = match address.connect() {
-        Ok(stream) => stream,
+    let mut connection = match address.open() {
+        Ok(connection) => connection,
         Err(error) => return fail(format!("can't reach the Bocker VM at {host}: {error}")),
     };
-    let writer = Arc::new(Mutex::new(match stream.try_clone() {
-        Ok(stream) => stream,
-        Err(error) => {
-            return fail(format!(
-                "can't use the connection to the Bocker VM: {error}"
-            ));
-        }
-    }));
+    let writer: Box<dyn Write + Send> =
+        std::mem::replace(&mut connection.writer, Box::new(io::sink()));
+    let writer = Arc::new(Mutex::new(writer));
     if let Err(error) = send(&writer, &Frame::Hello(hello)) {
         return fail(format!("can't talk to the Bocker VM at {host}: {error}"));
     }
@@ -308,7 +385,9 @@ pub fn run(host: &str, args: Vec<String>) -> i32 {
         }
         code
     };
-    let mut reader = io::BufReader::new(stream);
+    let reader: Box<dyn Read + Send> =
+        std::mem::replace(&mut connection.reader, Box::new(io::empty()));
+    let mut reader = io::BufReader::new(reader);
     loop {
         match Frame::read_from(&mut reader) {
             Ok(Some(Frame::Stdout(data))) => {

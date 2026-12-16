@@ -81,7 +81,7 @@ pub(crate) fn guest_address(
     };
     match Address::parse(&host.to_string_lossy()).map_err(anyhow::Error::msg)? {
         Address::Vsock { cid, .. } => Ok(Some(Address::Vsock { cid, port })),
-        Address::Unix(_) => bail!(
+        Address::Unix(_) | Address::Wsl { .. } => bail!(
             "BOCKER_HOST names a Unix socket, so name the guest's {what} with --forward unix:///PATH or vsock://CID:PORT"
         ),
     }

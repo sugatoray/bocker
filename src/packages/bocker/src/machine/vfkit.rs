@@ -83,11 +83,12 @@ fn request_state(directory: &Path, state: &str) -> Result<()> {
         .context("connect to vfkit's control socket")?;
     stream.set_read_timeout(Some(Duration::from_secs(10)))?;
     let body = format!("{{\"state\":\"{state}\"}}");
-    write!(
-        stream,
+    // One write, so the request arrives whole.
+    let request = format!(
         "POST /vm/state HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
-    )?;
+    );
+    stream.write_all(request.as_bytes())?;
     let mut reply = String::new();
     let _ = stream.read_to_string(&mut reply);
     let status = reply.split(' ').nth(1).unwrap_or("");

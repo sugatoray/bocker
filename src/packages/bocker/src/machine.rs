@@ -282,6 +282,7 @@ fn write_atomically(directory: &Path, name: &str, bytes: &[u8]) -> Result<()> {
 
 #[cfg(unix)]
 pub mod vfkit;
+pub mod wsl;
 
 /// The machine's resources, kept in `machine/machine.json` so later starts
 /// reuse them.
@@ -365,7 +366,9 @@ pub fn start(
     match driver {
         #[cfg(unix)]
         Driver::Vfkit => vfkit::start(cpus, memory, disk),
-        _ => bail!("the {driver:?} driver isn't built yet"),
+        Driver::Wsl => wsl::start(cpus, memory, disk),
+        #[cfg(not(unix))]
+        Driver::Vfkit => bail!("the vfkit driver runs only on macOS"),
     }
 }
 
@@ -374,7 +377,9 @@ pub fn stop(driver: Driver) -> Result<()> {
     match driver {
         #[cfg(unix)]
         Driver::Vfkit => vfkit::stop(),
-        _ => bail!("the {driver:?} driver isn't built yet"),
+        Driver::Wsl => wsl::stop(),
+        #[cfg(not(unix))]
+        Driver::Vfkit => bail!("the vfkit driver runs only on macOS"),
     }
 }
 
@@ -383,7 +388,9 @@ pub fn status(driver: Driver) -> Result<()> {
     match driver {
         #[cfg(unix)]
         Driver::Vfkit => vfkit::status(),
-        _ => bail!("the {driver:?} driver isn't built yet"),
+        Driver::Wsl => wsl::status(),
+        #[cfg(not(unix))]
+        Driver::Vfkit => bail!("the vfkit driver runs only on macOS"),
     }
 }
 
@@ -392,6 +399,8 @@ pub fn remove(driver: Driver, force: bool) -> Result<()> {
     match driver {
         #[cfg(unix)]
         Driver::Vfkit => vfkit::remove(force),
-        _ => bail!("the {driver:?} driver isn't built yet"),
+        Driver::Wsl => wsl::remove(force),
+        #[cfg(not(unix))]
+        Driver::Vfkit => bail!("the vfkit driver runs only on macOS"),
     }
 }

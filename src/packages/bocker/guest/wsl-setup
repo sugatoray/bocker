@@ -1,0 +1,29 @@
+#!/bin/sh
+# Bocker on Windows runs this as root in the bocker WSL distribution before
+# commands (wsl-agent runs it each time; it is quick when nothing is left to
+# do). WSL brings its own /init, so this does the part of the VM's /init that
+# rootless containers need: cgroup v2 delegated to the bocker user, the
+# runtime directory, and unprivileged ping.
+set -e
+export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+
+[ -d /sys/fs/cgroup/bocker/agent ] && [ -d /run/bocker ] && exit 0
+
+if ! grep -q ' /sys/fs/cgroup ' /proc/mounts; then
+    mount -t cgroup2 -o nsdelegate cgroup2 /sys/fs/cgroup
+fi
+if [ ! -e /sys/fs/cgroup/cgroup.controllers ]; then
+    echo "bocker-guest: WSL mounts cgroup v1 here, and Bocker needs cgroup v2. Add these lines to %UserProfile%\\.wslconfig, run wsl --shutdown, and try again:" >&2
+    echo "[wsl2]" >&2
+    echo "kernelCommandLine = cgroup_no_v1=all" >&2
+    exit 1
+fi
+
+echo "+cpu +cpuset +io +memory +pids" > /sys/fs/cgroup/cgroup.subtree_control 2>/dev/null || true
+mkdir -p /sys/fs/cgroup/bocker
+echo "+cpu +cpuset +io +memory +pids" > /sys/fs/cgroup/bocker/cgroup.subtree_control 2>/dev/null || true
+mkdir -p /sys/fs/cgroup/bocker/agent /sys/fs/cgroup/bocker/engine /sys/fs/cgroup/bocker/buildkit
+chown -R bocker:bocker /sys/fs/cgroup/bocker
+
+install -d -o bocker -g bocker -m 0700 /run/bocker
+echo 0 2147483647 > /proc/sys/net/ipv4/ping_group_range

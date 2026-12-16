@@ -424,8 +424,16 @@ server.bind(rest)
 server.listen(4)
 while True:
     connection, _ = server.accept()
-    request = connection.recv(65536).decode()
-    head, _, body = request.partition('\r\n\r\n')
+    request = b''
+    while b'\r\n\r\n' not in request:
+        chunk = connection.recv(65536)
+        if not chunk:
+            break
+        request += chunk
+    head, _, body = request.decode().partition('\r\n\r\n')
+    length = int(([l.split(':', 1)[1] for l in head.split('\r\n') if l.lower().startswith('content-length:')] or ['0'])[0])
+    while len(body.encode()) < length:
+        body += connection.recv(65536).decode()
     line = head.split('\r\n')[0]
     if line.startswith('POST /vm/state'):
         state = json.loads(body)['state']
@@ -781,4 +789,307 @@ fn vfkit_start_refuses_a_home_folder_the_kernel_command_line_cannot_carry() {
         ),
     );
     assert!(vm.launches().is_empty());
+}
+
+/// A stand-in for wsl.exe: keeps its distributions in a state file, prints
+/// lists in UTF-16LE with CRLF as wsl.exe does, checks imports, and runs
+/// the guest's `wsl-agent` as a real `bocker guest-agent --stdio`.
+const STAND_IN_WSL: &str = r#"#!/usr/bin/env python3
+import json, os, shutil, sys
+state_path = os.path.join(os.environ['STANDIN_WSL_STATE'], 'state.json')
+try:
+    state = json.load(open(state_path))
+except FileNotFoundError:
+    state = {'distros': {}, 'running': []}
+def save():
+    json.dump(state, open(state_path, 'w'))
+args = sys.argv[1:]
+with open(os.environ['STANDIN_LOG'], 'a') as log:
+    log.write(json.dumps(args) + '\n')
+def names(items):
+    sys.stdout.buffer.write(''.join(n + '\r\n' for n in items).encode('utf-16-le'))
+    sys.exit(0)
+if args == ['--list', '--quiet']:
+    names(state['distros'])
+if args == ['--list', '--running', '--quiet']:
+    names(state['running'])
+if args[:1] == ['--import']:
+    name, directory, archive, *rest = args[1:]
+    assert rest == ['--version', '2'], rest
+    if open(archive, 'rb').read() != b'rootfs bytes':
+        sys.stderr.write('not the root filesystem\n')
+        sys.exit(1)
+    os.makedirs(directory, exist_ok=True)
+    open(os.path.join(directory, 'ext4.vhdx'), 'w').write('disk')
+    state['distros'][name] = directory
+    save()
+    sys.exit(0)
+if args[:1] in (['--terminate'], ['--unregister']):
+    name = args[1]
+    if name in state['running']:
+        state['running'].remove(name)
+    if args[0] == '--unregister':
+        shutil.rmtree(state['distros'].pop(name))
+    save()
+    sys.exit(0)
+if args[:1] == ['-d']:
+    name = args[1]
+    if name not in state['distros']:
+        sys.stderr.buffer.write('There is no distribution with the supplied name.\r\n'.encode('utf-16-le'))
+        sys.exit(1)
+    command = args[args.index('--') + 1:]
+    if name not in state['running']:
+        state['running'].append(name)
+        save()
+    if command == ['/usr/local/lib/bocker-guest/wsl-setup']:
+        if os.environ.get('STANDIN_SETUP_FAIL'):
+            sys.stderr.write(os.environ['STANDIN_SETUP_FAIL'] + '\n')
+            sys.exit(1)
+        sys.exit(0)
+    if command == ['/usr/local/lib/bocker-guest/wsl-agent']:
+        env = dict(os.environ, BOCKER_HOME=os.environ['STANDIN_GUEST_HOME'])
+        env.pop('BOCKER_HOST', None)
+        os.execvpe(os.environ['STANDIN_BOCKER'], [os.environ['STANDIN_BOCKER'], 'guest-agent', '--stdio'], env)
+sys.stderr.write('stand-in wsl: unexpected arguments\n')
+sys.exit(2)
+"#;
+
+struct Wsl {
+    temp: tempfile::TempDir,
+    guest: Guest,
+    release: Release,
+}
+
+impl Wsl {
+    fn new() -> Self {
+        let temp = tempfile::tempdir().unwrap();
+        let script = temp.path().join("wsl");
+        fs::write(&script, STAND_IN_WSL).unwrap();
+        fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        fs::create_dir(temp.path().join("state")).unwrap();
+        let guest = Guest::current();
+        let release = Release::serve(guest.assets());
+        Self {
+            temp,
+            guest,
+            release,
+        }
+    }
+
+    fn home(&self) -> PathBuf {
+        self.temp.path().join("bocker")
+    }
+
+    fn env(&self, command: &mut Command) {
+        command
+            .env("BOCKER_WSL", self.temp.path().join("wsl"))
+            .env("STANDIN_WSL_STATE", self.temp.path().join("state"))
+            .env("STANDIN_LOG", self.temp.path().join("wsl.log"))
+            .env("STANDIN_BOCKER", BOCKER)
+            .env("STANDIN_GUEST_HOME", self.temp.path().join("guest"))
+            .env_remove("STANDIN_SETUP_FAIL");
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = machine(
+            &self.home(),
+            Some("wsl"),
+            &self.release,
+            Some(&self.guest.pin()),
+        );
+        command.args(args);
+        self.env(&mut command);
+        command
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        self.command(args).output().unwrap()
+    }
+
+    /// A client of the distribution, as Bocker on Windows will be.
+    fn client(&self, args: &[&str]) -> Output {
+        let mut command = Command::new(BOCKER);
+        command
+            .args(args)
+            .env("BOCKER_HOST", "wsl://bocker")
+            .env_remove("BOCKER_SHARES");
+        self.env(&mut command);
+        command.output().unwrap()
+    }
+
+    fn log(&self) -> Vec<Vec<String>> {
+        fs::read_to_string(self.temp.path().join("wsl.log"))
+            .unwrap_or_default()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    fn count(&self, first: &str) -> usize {
+        self.log()
+            .iter()
+            .filter(|line| line.first().map(String::as_str) == Some(first))
+            .count()
+    }
+}
+
+fn strings(items: &[&str]) -> Vec<String> {
+    items.iter().map(|item| item.to_string()).collect()
+}
+
+#[test]
+fn wsl_start_imports_once_and_the_agent_answers() {
+    let vm = Wsl::new();
+    let output = vm.run(&["start"]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert!(
+        text(&output.stdout).contains("Bocker VM is running"),
+        "{}",
+        text(&output.stdout)
+    );
+    let log = vm.log();
+    let distro = vm.home().join("machine/wsl");
+    let rootfs = cache(&vm.home()).join("rootfs.tar.gz");
+    assert!(
+        log.contains(&strings(&[
+            "--import",
+            "bocker",
+            &distro.to_string_lossy(),
+            &rootfs.to_string_lossy(),
+            "--version",
+            "2"
+        ])),
+        "{log:?}"
+    );
+    assert!(
+        log.contains(&strings(&[
+            "-d",
+            "bocker",
+            "-u",
+            "root",
+            "--",
+            "/usr/local/lib/bocker-guest/wsl-setup"
+        ])),
+        "{log:?}"
+    );
+    assert!(
+        log.contains(&strings(&[
+            "-d",
+            "bocker",
+            "-u",
+            "root",
+            "--",
+            "/usr/local/lib/bocker-guest/wsl-agent"
+        ])),
+        "{log:?}"
+    );
+
+    // Commands reach the distribution's agent over wsl.exe's standard input
+    // and output, with their output and exit status.
+    let images = vm.client(&["images", "-q"]);
+    assert!(images.status.success(), "{}", text(&images.stderr));
+    let missing = vm.client(&["inspect", "no-such-thing"]);
+    // `inspect` exits 1 for a missing object, as in Docker; the status comes back.
+    assert_eq!(missing.status.code(), Some(1), "{}", text(&missing.stderr));
+    assert!(
+        text(&missing.stderr).contains("no-such-thing"),
+        "{}",
+        text(&missing.stderr)
+    );
+    let input = {
+        let mut child = Command::new(BOCKER);
+        child
+            .arg("load")
+            .env("BOCKER_HOST", "wsl://bocker")
+            .env_remove("BOCKER_SHARES")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped());
+        vm.env(&mut child);
+        let mut child = child.spawn().unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(b"not an archive")
+            .unwrap();
+        child.wait_with_output().unwrap()
+    };
+    // The bytes reached the guest: `load` read them and refused them.
+    assert_eq!(input.status.code(), Some(125), "{}", text(&input.stderr));
+
+    let status = vm.run(&["status"]);
+    assert!(status.status.success(), "{}", text(&status.stderr));
+    for line in ["State: running", "Driver: wsl", "Distribution: bocker"] {
+        assert!(
+            text(&status.stdout).contains(line),
+            "{line:?} in {}",
+            text(&status.stdout)
+        );
+    }
+
+    // Starting again sets up again (WSL may have restarted) but imports once.
+    let again = vm.run(&["start"]);
+    assert!(again.status.success(), "{}", text(&again.stderr));
+    assert_eq!(vm.count("--import"), 1);
+
+    let stop = vm.run(&["stop"]);
+    assert!(stop.status.success(), "{}", text(&stop.stderr));
+    assert!(text(&stop.stdout).contains("Bocker VM stopped"));
+    assert!(vm.log().contains(&strings(&["--terminate", "bocker"])));
+    assert!(text(&vm.run(&["status"]).stdout).contains("State: stopped"));
+    assert!(text(&vm.run(&["stop"]).stdout).contains("Bocker VM is not running"));
+
+    vm.run(&["start"]);
+    fails_with(
+        &vm.run(&["rm"]),
+        "the Bocker VM is running; stop it first (bocker machine stop) or use --force",
+    );
+    let removed = vm.run(&["rm", "--force"]);
+    assert!(removed.status.success(), "{}", text(&removed.stderr));
+    assert!(vm.log().contains(&strings(&["--unregister", "bocker"])));
+    assert!(text(&vm.run(&["status"]).stdout).contains("State: not created"));
+    assert!(rootfs.exists(), "the downloaded image stays");
+}
+
+#[test]
+fn wsl_start_refuses_resources_wsl_sets_for_every_distribution() {
+    let vm = Wsl::new();
+    fails_with(
+        &vm.run(&["start", "--cpus", "2"]),
+        "WSL sets CPUs, memory and disk size for all its distributions in %UserProfile%\\.wslconfig; leave out --cpus, --memory and --disk-size",
+    );
+    assert!(vm.log().is_empty());
+}
+
+#[test]
+fn wsl_start_reports_set_up_failing() {
+    let vm = Wsl::new();
+    let output = vm
+        .command(&["start"])
+        .env(
+            "STANDIN_SETUP_FAIL",
+            "bocker-guest: cgroup v2 isn't mounted",
+        )
+        .output()
+        .unwrap();
+    fails_with(
+        &output,
+        "setting up the bocker WSL distribution failed: bocker-guest: cgroup v2 isn't mounted",
+    );
+}
+
+#[test]
+fn wsl_start_needs_wsl() {
+    let vm = Wsl::new();
+    let output = vm
+        .command(&["start"])
+        .env_remove("BOCKER_WSL")
+        .env("PATH", vm.temp.path().join("empty"))
+        .output()
+        .unwrap();
+    fails_with(
+        &output,
+        "wsl.exe not found; turn on WSL (wsl --install, as an administrator) and try again, or set BOCKER_WSL",
+    );
 }

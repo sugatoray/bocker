@@ -139,6 +139,28 @@ class GuestFilesTest(unittest.TestCase):
         selftest = (GUEST / 'selftest').read_text()
         self.assertIn('--forward vsock://1:2375', selftest)
 
+    def test_guest_runs_under_wsl(self):
+        # WSL brings its own /init, so these scripts do /init's set-up there.
+        for name in ['wsl-setup', 'wsl-agent']:
+            result = run('sh', '-n', GUEST / name)
+            self.assertEqual(result.returncode, 0, f'{name}: {result.stderr}')
+            self.assertTrue(os.access(GUEST / name, os.X_OK), f'{name} is not executable')
+        build = BUILD.read_text()
+        self.assertIn('"$guest/wsl-setup" "$guest/wsl-agent"', build)
+        self.assertIn('"$guest/wsl.conf" "$root/etc/wsl.conf"', build)
+        conf = (GUEST / 'wsl.conf').read_text()
+        for needed in ['[user]\ndefault=bocker', '[boot]\nsystemd=false', 'appendWindowsPath=false']:
+            self.assertIn(needed, conf)
+        setup = (GUEST / 'wsl-setup').read_text()
+        for needed in ['cgroup.subtree_control', 'mkdir -p /sys/fs/cgroup/bocker/agent',
+                       'chown -R bocker:bocker /sys/fs/cgroup/bocker', 'cgroup_no_v1=all', '.wslconfig',
+                       'install -d -o bocker -g bocker -m 0700 /run/bocker', 'ping_group_range']:
+            self.assertIn(needed, setup)
+        agent = (GUEST / 'wsl-agent').read_text()
+        self.assertIn('/usr/local/lib/bocker-guest/wsl-setup', agent)
+        self.assertIn('/sys/fs/cgroup/bocker/agent/cgroup.procs', agent)
+        self.assertIn('exec bocker guest-agent --stdio', agent)
+
     def test_locks_pin_every_package_for_both_architectures(self):
         wanted = (GUEST / 'packages').read_text().split()
         for needed in ['busybox', 'nftables', 'shadow-subids', 'e2fsprogs', 'linux-virt', 'ca-certificates-bundle']:
