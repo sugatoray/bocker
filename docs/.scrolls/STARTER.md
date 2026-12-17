@@ -1,6 +1,6 @@
 # STARTER.md — Read Me First
 
-You're picking up work on **expt_create_bocker**. Before making changes, read the following files **in this exact order**:
+You're picking up work on **Bocker**. Before making changes, read the following files **in this exact order**:
 
 1. **`docs/.scrolls/SPEC.md`** — What the project does, feature by feature. Read this first so you understand the full surface area before you read anything else. Update this when you SHIP a feature (not when you start one).
 2. **`docs/.scrolls/HANDOFF.md`** — The "change of guard" note: current state, what just happened, recent bugs and their root causes. This is short-lived/tactical — read it to know what the *previous* session left you with. Update this at the **end of every session** (overwrite stale entries, don't let it grow forever — it's a snapshot, not a changelog).
@@ -22,6 +22,6 @@ You're picking up work on **expt_create_bocker**. Before making changes, read th
 - Always use Red/Green TDD while developing or fixing code. _This is also mentioned inside **WISDOM.md**_.
 
 ## Quick orientation
-`expt_create_bocker` tracks the Bocker experiment. Within this experiment, the Rust CLI and npm tooling live in `src/packages/bocker/`. Integration and runtime tests live in `tests/packages/bocker/`. Start with the package README for Linux requirements and test commands.
+The Rust CLI and npm tooling live in `src/packages/bocker/`. Integration and runtime tests live in `tests/packages/bocker/`. Start with the package README for Linux requirements and test commands.
 
 As the project grows, this file may end up pointing to additional `docs/.scrolls/*.md` files for specialized topics (architecture decisions, security reviews, subsystem deep-dives). If you add one, list it here in the numbered order above with the same "read this when / update this when" treatment as the core six, so future sessions don't have to guess whether it's load-bearing.

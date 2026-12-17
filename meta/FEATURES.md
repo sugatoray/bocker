@@ -1,6 +1,6 @@
 # Bocker features
 
-This inventory describes the implementation on `codex/add_bocker`, including additions after the initial Bocker 0.3.0 package. See the [package README](../src/packages/bocker/README.md) for examples and the [Docker CLI comparison](../docs/docker-cli-parity.md) for compatibility gaps.
+This inventory describes Bocker, including additions after the initial Bocker 0.3.0 package. See the [package README](../src/packages/bocker/README.md) for examples and the [Docker CLI comparison](../docs/docker-cli-parity.md) for compatibility gaps.
 
 ## Runtime and distribution
 

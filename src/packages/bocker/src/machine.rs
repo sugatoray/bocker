@@ -131,7 +131,7 @@ fn base_url() -> String {
         Ok(url) if url.ends_with('/') => url,
         Ok(url) => format!("{url}/"),
         Err(_) => {
-            format!("https://github.com/sugatoray/devx/releases/download/bocker-v{VERSION}/")
+            format!("https://github.com/sugatoray/bocker/releases/download/bocker-v{VERSION}/")
         }
     }
 }

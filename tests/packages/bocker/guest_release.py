@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[3]
 PACKAGE = ROOT / 'src/packages/bocker'
 SCRIPT = PACKAGE / 'scripts/guest-release.py'
 EXTRA = PACKAGE / 'guest/sources.extra'
-WORKFLOW = ROOT.parents[2] / '.github/workflows/bocker-guest-release.yml'
+WORKFLOW = ROOT / '.github/workflows/bocker-guest-release.yml'
 VERSION = json.loads((PACKAGE / 'package.json').read_text())['version']
 COMMIT_A = 'a' * 40
 COMMIT_B = 'b' * 40
@@ -387,6 +387,7 @@ class AssembleTest(unittest.TestCase):
 class WorkflowTest(unittest.TestCase):
     def test_publishes_only_a_draft_and_only_when_asked(self):
         text = WORKFLOW.read_text()
+        self.assertIn('  PACKAGE: src/packages/bocker', text.splitlines())
         self.assertIn('workflow_dispatch:', text)
         # It runs APKBUILDs from aports, so only by hand, never on a push or pull request.
         self.assertEqual(text.split('\non:\n', 1)[1].split('\n')[0], '  workflow_dispatch:')

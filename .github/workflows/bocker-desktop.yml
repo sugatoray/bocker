@@ -9,8 +9,8 @@ on:
   pull_request:
     paths:
       - .github/workflows/bocker-desktop.yml
-      - src/experiments/expt_create_bocker/src/packages/bocker/**
-      - src/experiments/expt_create_bocker/tests/packages/bocker/**
+      - src/packages/bocker/**
+      - tests/packages/bocker/**
   workflow_dispatch:
 
 permissions:
@@ -22,7 +22,7 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  PACKAGE: src/experiments/expt_create_bocker/src/packages/bocker
+  PACKAGE: src/packages/bocker
 
 jobs:
   linux:

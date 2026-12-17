@@ -24,7 +24,7 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  PACKAGE: src/experiments/expt_create_bocker/src/packages/bocker
+  PACKAGE: src/packages/bocker
 
 jobs:
   build:

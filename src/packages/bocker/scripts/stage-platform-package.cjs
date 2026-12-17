@@ -57,7 +57,7 @@ for (const file of files) {
 // The binaries statically include the libraries THIRD_PARTY.md describes, so
 // their notices travel with them. Links to files only in the main package
 // become absolute.
-const source = 'https://github.com/sugatoray/devx/blob/codex/add_bocker/src/experiments/expt_create_bocker/src/packages/bocker/';
+const source = 'https://github.com/sugatoray/bocker/blob/feat/add_bocker/src/packages/bocker/';
 fs.writeFileSync(path.join(out, 'THIRD_PARTY.md'),
   fs.readFileSync(path.join(root, 'THIRD_PARTY.md'), 'utf8').replaceAll('](scripts/', `](${source}scripts/`).replaceAll('](guest/', `](${source}guest/`));
 fs.cpSync(path.join(root, 'licenses'), path.join(out, 'licenses'), { recursive: true });
