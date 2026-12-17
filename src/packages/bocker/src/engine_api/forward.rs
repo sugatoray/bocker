@@ -126,7 +126,7 @@ pub(crate) fn connection(client: UnixStream, target: &Target) {
         Some(shares) if shows_host_paths(&request.method, endpoint(&request.target)) => {
             answer_with_host_paths(client, guest, shares)
         }
-        _ => crate::buildkit_serve::relay(client, guest),
+        _ => crate::buildkit::serve::relay(client, guest),
     }
 }
 

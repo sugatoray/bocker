@@ -41,6 +41,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+pub(crate) mod serve;
+
 /// The versions Bocker is tested with, from the same file that pins the
 /// npm packages and the guest image.
 const PINS: &str = include_str!("../scripts/buildkit.pins");
@@ -260,11 +262,7 @@ pub fn run(action: BuildkitAction) -> Result<()> {
             idle_timeout,
             host,
             forward,
-        } => crate::buildkit_serve::serve(
-            idle_timeout.as_deref(),
-            host.as_deref(),
-            forward.as_deref(),
-        ),
+        } => serve::serve(idle_timeout.as_deref(), host.as_deref(), forward.as_deref()),
     }
 }
 

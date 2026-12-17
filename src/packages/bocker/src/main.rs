@@ -6,8 +6,6 @@ mod builder;
 #[cfg(engine)]
 mod buildkit;
 #[cfg(engine)]
-mod buildkit_serve;
-#[cfg(engine)]
 mod cli;
 #[cfg(engine)]
 mod compose;
