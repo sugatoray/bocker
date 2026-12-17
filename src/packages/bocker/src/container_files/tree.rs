@@ -363,7 +363,7 @@ fn archive_entry(
         } else {
             archive.append_data(&mut header, path, source.readable()?)?;
             if source.metadata.nlink() > 1 {
-                links.insert(source.inode(), crate::layers::safe_relative(path)?);
+                links.insert(source.inode(), crate::image::layers::safe_relative(path)?);
             }
         }
     }

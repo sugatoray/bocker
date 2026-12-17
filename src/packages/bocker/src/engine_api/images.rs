@@ -55,7 +55,8 @@ fn save(root: &Path, names: Vec<String>) -> Result<Outcome> {
     Ok(Outcome::Stream {
         content_type: "application/x-tar",
         write: Box::new(move |out| {
-            crate::archive::write_docker_archive(&store, &names, out).map_err(std::io::Error::other)
+            crate::image::save::write_docker_archive(&store, &names, out)
+                .map_err(std::io::Error::other)
         }),
     })
 }
@@ -114,7 +115,7 @@ fn build(root: &Path, query: &Query, request: &Request) -> Result<Outcome> {
     let quiet = matches!(query.get("q"), Some("1" | "true" | "True"));
     let file = match query.get("dockerfile").filter(|f| !f.is_empty()) {
         Some(file) => Some(
-            crate::layers::safe_relative(Path::new(file))
+            crate::image::layers::safe_relative(Path::new(file))
                 .map_err(|e| bad(format!("invalid dockerfile path: {e:#}")))?,
         ),
         None => None,
@@ -131,7 +132,7 @@ fn build(root: &Path, query: &Query, request: &Request) -> Result<Outcome> {
         .tempdir_in(&store.root)?;
     let context: PathBuf = directory.path().join("context");
     std::fs::create_dir(&context)?;
-    tar::Archive::new(crate::layers::decoded(request.take_body())?)
+    tar::Archive::new(crate::image::layers::decoded(request.take_body())?)
         .unpack(&context)
         .map_err(|e| bad(format!("invalid build context: {e}")))?;
     let options = crate::builder::Build {

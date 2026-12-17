@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use super::{Stage, container_path, stage as open_stage};
 use crate::{
     containers::{Create, copy_tree, make_spec},
-    image_config::command,
+    image::config::command,
     store::Store,
 };
 

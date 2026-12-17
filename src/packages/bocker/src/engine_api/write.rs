@@ -464,7 +464,7 @@ fn signal(query: &Query, default: Option<&str>) -> Result<Option<String>> {
         .get("signal")
         .filter(|s| !s.is_empty())
         .or(default)
-        .map(|s| crate::image_config::normalize_signal(s).map_err(as_bad))
+        .map(|s| crate::image::config::normalize_signal(s).map_err(as_bad))
         .transpose()
 }
 
@@ -646,7 +646,7 @@ fn prune_filters(query: &Query, allowed: &[&str]) -> Result<Vec<String>> {
 /// `POST /containers/prune`
 pub(super) fn prune_containers(root: &Path, query: &Query) -> Result<Reply> {
     let args = prune_filters(query, &["until", "label", "label!"])?;
-    let filters = crate::image_prune::Filters::parse(&args).map_err(as_bad)?;
+    let filters = crate::image::prune::Filters::parse(&args).map_err(as_bad)?;
     let (deleted, reclaimed) = store(root).prune_containers_matching(&filters)?;
     Ok(Reply::json(
         200,
@@ -664,7 +664,7 @@ pub(super) fn tag_image(root: &Path, name: &str, query: &Query) -> Result<Reply>
         Some(tag) => format!("{repo}:{tag}"),
         None => repo.to_owned(),
     };
-    let target = crate::reference::parse_tag(&target).map_err(as_bad)?;
+    let target = crate::image::reference::parse_tag(&target).map_err(as_bad)?;
     let store = store(root);
     if store.index()?.lookup(name).ok().flatten().is_none() {
         return Err(image_not_found(name));
@@ -758,9 +758,9 @@ pub(super) fn prune_images(root: &Path, query: &Query) -> Result<Reply> {
             }
         }
     }
-    let filters = crate::image_prune::Filters::parse(&args).map_err(as_bad)?;
+    let filters = crate::image::prune::Filters::parse(&args).map_err(as_bad)?;
     let (untagged, removed, reclaimed) =
-        crate::image_prune::prune_images(&store(root), all, &filters)?;
+        crate::image::prune::prune_images(&store(root), all, &filters)?;
     let mut deleted: Vec<Value> = untagged
         .into_iter()
         .map(|tag| json!({ "Untagged": tag }))
@@ -913,7 +913,7 @@ pub(super) fn network_action(
 /// `POST /networks/prune`
 pub(super) fn prune_networks(root: &Path, query: &Query) -> Result<Reply> {
     let args = prune_filters(query, &["until", "label", "label!"])?;
-    let filters = crate::image_prune::Filters::parse(&args).map_err(as_bad)?;
+    let filters = crate::image::prune::Filters::parse(&args).map_err(as_bad)?;
     let deleted = store(root).prune_networks(&filters)?;
     Ok(Reply::json(200, json!({ "NetworksDeleted": deleted })))
 }

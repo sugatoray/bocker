@@ -11,9 +11,9 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::{
-    image_platform::ImagePlatform,
-    oci_archive::{DOCKER_INDEX, DOCKER_MANIFEST, INDEX},
-    reference::Reference,
+    image::load::{DOCKER_INDEX, DOCKER_MANIFEST, INDEX},
+    image::platform::ImagePlatform,
+    image::reference::Reference,
     registry,
     store::Store,
 };

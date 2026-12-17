@@ -9,8 +9,8 @@ use chrono::{DateTime, SecondsFormat};
 use serde_json::{Value, json};
 
 use super::{ApiError, Query};
+use crate::image::list;
 use crate::image::{created, layer_size};
-use crate::image_list;
 use crate::store::{Image, Index, Store};
 
 pub(super) fn store(root: &Path) -> Store {
@@ -169,8 +169,7 @@ pub(super) fn images(root: &Path, query: &Query) -> Result<Value> {
         .iter()
         .flat_map(|(key, values)| values.iter().map(move |value| format!("{key}={value}")))
         .collect();
-    let selected =
-        image_list::select(&index, &flat).map_err(|e| ApiError::new(400, format!("{e:#}")))?;
+    let selected = list::select(&index, &flat).map_err(|e| ApiError::new(400, format!("{e:#}")))?;
     let mut sizes = Sizes::new(&store);
     let mut summaries = Vec::new();
     for (image, tags) in selected {
@@ -433,7 +432,7 @@ pub(super) fn disk_usage(root: &Path) -> Result<Value> {
     {
         let index = store.index()?;
         let mut sizes = Sizes::new(&store);
-        for (image, tags) in image_list::select(&index, &[])? {
+        for (image, tags) in list::select(&index, &[])? {
             let size = sizes.image(image)?;
             let containers = per_image.get(image.id.as_str()).copied().unwrap_or(0);
             let digests = repo_digests(&index, image);

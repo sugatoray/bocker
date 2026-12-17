@@ -1,7 +1,5 @@
 #![recursion_limit = "256"]
 
-#[cfg(engine)]
-mod archive;
 mod bridge;
 #[cfg(engine)]
 mod build_cache;
@@ -32,28 +30,12 @@ mod history_format;
 #[cfg(engine)]
 mod image;
 #[cfg(engine)]
-mod image_config;
-#[cfg(engine)]
-mod image_list;
-#[cfg(engine)]
-mod image_platform;
-#[cfg(engine)]
-mod image_prune;
-#[cfg(engine)]
-mod layers;
-#[cfg(engine)]
 mod local_registry;
 mod machine;
 #[cfg(engine)]
-mod manifest_list;
-#[cfg(engine)]
 mod networks;
 #[cfg(engine)]
-mod oci_archive;
-#[cfg(engine)]
 mod ports;
-#[cfg(engine)]
-mod reference;
 #[cfg(engine)]
 mod registry;
 #[cfg(engine)]

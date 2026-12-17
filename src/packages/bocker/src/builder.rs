@@ -11,9 +11,9 @@ use serde_json::{Value, json};
 
 use crate::{
     containers::platform,
-    image_config::{add_env, command, instructions, timestamp},
-    layers,
-    reference::parse_tag,
+    image::config::{add_env, command, instructions, timestamp},
+    image::layers,
+    image::reference::parse_tag,
     registry::{self, PullPolicy},
     store::{Store, digest},
     substitution::{Words, expand},
@@ -623,19 +623,19 @@ fn step(stage: &mut Stage, instruction: &str, args: &str) -> Result<()> {
         }
         "ENV" => add_env(&mut stage.config["config"], args)?,
         "STOPSIGNAL" => {
-            crate::image_config::normalize_signal(args)?;
+            crate::image::config::normalize_signal(args)?;
             stage.config["config"]["StopSignal"] = json!(args);
         }
         "HEALTHCHECK" => {
             stage.config["config"]["Healthcheck"] =
-                crate::image_config::healthcheck(args, &stage.shell)?
+                crate::image::config::healthcheck(args, &stage.shell)?
         }
         "CMD" => stage.config["config"]["Cmd"] = json!(command(args, &stage.shell)?),
         "ENTRYPOINT" => stage.config["config"]["Entrypoint"] = json!(command(args, &stage.shell)?),
         "SHELL" => stage.shell = serde_json::from_str(args)?,
         "USER" => stage.config["config"]["User"] = json!(args),
-        "EXPOSE" => crate::image_config::expose(&mut stage.config["config"], args)?,
-        "VOLUME" => crate::image_config::add_volumes(&mut stage.config["config"], args)?,
+        "EXPOSE" => crate::image::config::expose(&mut stage.config["config"], args)?,
+        "VOLUME" => crate::image::config::add_volumes(&mut stage.config["config"], args)?,
         "LABEL" => {
             for label in shell_words::split(args)? {
                 let (name, value) = label.split_once('=').context("LABEL requires KEY=VALUE")?;

@@ -389,7 +389,7 @@ pub fn parse_time(text: &str, now: SystemTime) -> Result<SystemTime> {
     if let Some(time) = crate::engine_api::parse_timestamp(text) {
         return Ok(time);
     }
-    if let Ok(nanos) = crate::image_config::duration_nanos(text) {
+    if let Ok(nanos) = crate::image::config::duration_nanos(text) {
         return Ok(now
             .checked_sub(Duration::from_nanos(nanos))
             .unwrap_or(UNIX_EPOCH));

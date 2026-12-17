@@ -11,10 +11,10 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::{
-    archive::{SelectedImages, append_bytes},
-    image_platform::ImagePlatform,
-    layers::Compression,
-    reference::{parse_tag, validate_digest},
+    image::layers::Compression,
+    image::platform::ImagePlatform,
+    image::reference::{parse_tag, validate_digest},
+    image::save::{SelectedImages, append_bytes},
     store::{ArchiveFiles, Image, StagedImage, Store, archive_file, digest, read_json},
 };
 

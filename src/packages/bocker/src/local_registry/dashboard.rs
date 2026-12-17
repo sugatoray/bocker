@@ -8,7 +8,7 @@ use super::{
     ApiResult, Failure, Role, add_header, authorize, data::Data, empty, endpoint_not_found, header,
     json_response, validate_repo,
 };
-use crate::reference::{valid_tag, validate_digest};
+use crate::image::reference::{valid_tag, validate_digest};
 
 const HTML: &str = include_str!("ui/index.html");
 const STYLES: &str = include_str!("ui/registry.css");

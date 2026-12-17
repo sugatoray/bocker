@@ -166,7 +166,7 @@ pub(crate) fn activated_listener() -> Option<UnixListener> {
 
 /// `--idle-timeout` as a duration.
 pub fn idle_timeout(text: &str) -> Result<Duration> {
-    crate::image_config::duration_nanos(text)
+    crate::image::config::duration_nanos(text)
         .ok()
         .filter(|nanos| *nanos > 0)
         .map(Duration::from_nanos)

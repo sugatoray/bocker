@@ -14,7 +14,7 @@ use super::{
     ApiResult, Failure,
     data::{load_json, save_json},
 };
-use crate::{reference::valid_repository, store::Store};
+use crate::{image::reference::valid_repository, store::Store};
 
 type Users = BTreeMap<String, String>;
 type Grants = BTreeMap<String, BTreeMap<String, Role>>;

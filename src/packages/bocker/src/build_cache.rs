@@ -211,7 +211,7 @@ impl Filters {
             match name {
                 "until" => {
                     filters.until = Some(
-                        crate::image_prune::parse_until(value)
+                        crate::image::prune::parse_until(value)
                             .with_context(|| format!("invalid until filter {value:?}"))?,
                     )
                 }

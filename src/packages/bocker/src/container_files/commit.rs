@@ -10,8 +10,9 @@ use serde_json::{Value, json};
 use super::{Scope, container_scope, tree};
 use crate::{
     containers::Container,
-    image_config::{apply_changes, timestamp},
-    layers, reference,
+    image::config::{apply_changes, timestamp},
+    image::layers,
+    image::reference,
     store::{Store, digest, read_json},
 };
 

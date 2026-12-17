@@ -11,8 +11,8 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use crate::{
-    oci_archive,
-    reference::normalized_name,
+    image::load,
+    image::reference::normalized_name,
     store::{Image, Store},
 };
 
@@ -76,7 +76,7 @@ fn write_archive(store: &Store, refs: &[String], format: Format, output: impl Wr
 
     match format {
         Format::Docker => write_docker(store, selected, output),
-        Format::Oci => oci_archive::write(store, selected, output),
+        Format::Oci => load::write(store, selected, output),
     }
 }
 

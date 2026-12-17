@@ -27,7 +27,7 @@ use crate::{
     containers::identity::new_id,
     history_format::{parse_template, write_template},
     image::Label,
-    image_prune::Filters,
+    image::prune::Filters,
     store::{Store, read_json},
 };
 
@@ -510,7 +510,7 @@ impl Store {
         let network = Network {
             name: name.into(),
             id: new_id()?,
-            created: crate::image_config::timestamp(),
+            created: crate::image::config::timestamp(),
             scope: "local".into(),
             driver: new.driver,
             enable_ipv6: false,

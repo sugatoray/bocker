@@ -13,9 +13,10 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::{
-    image_platform::ImagePlatform,
-    layers, oci_archive,
-    reference::{Reference, id_prefix, normalized_name},
+    image::layers,
+    image::load,
+    image::platform::ImagePlatform,
+    image::reference::{Reference, id_prefix, normalized_name},
 };
 
 #[derive(Clone)]
@@ -421,7 +422,7 @@ impl Store {
         let images = if files.contains_key(Path::new("oci-layout"))
             && !files.contains_key(Path::new("manifest.json"))
         {
-            oci_archive::load(&files, platform.unwrap_or(&ImagePlatform::host()))?
+            load::load(&files, platform.unwrap_or(&ImagePlatform::host()))?
         } else {
             Self::load_docker(&files, platform)?
         };

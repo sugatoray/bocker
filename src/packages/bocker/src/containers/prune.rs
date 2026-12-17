@@ -1,4 +1,4 @@
-use crate::{image::size_text, image_prune::Filters, store::Store};
+use crate::{image::prune::Filters, image::size_text, store::Store};
 use anyhow::Result;
 use clap::Args;
 use std::io::{self, Write};

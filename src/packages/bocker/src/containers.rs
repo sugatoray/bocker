@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::{
-    layers,
+    image::layers,
     ports::{self, PortSpec},
     store::{Store, read_json},
 };
@@ -195,7 +195,7 @@ pub struct Workspace {
 fn exposed_ports(config: &Value, expose: &[String]) -> Result<Vec<String>> {
     let mut exposed = json!({ "ExposedPorts": config["ExposedPorts"].clone() });
     for spec in expose {
-        crate::image_config::expose(&mut exposed, spec)?;
+        crate::image::config::expose(&mut exposed, spec)?;
     }
     Ok(exposed["ExposedPorts"]
         .as_object()
@@ -206,7 +206,7 @@ fn exposed_ports(config: &Value, expose: &[String]) -> Result<Vec<String>> {
 impl Create {
     pub fn validate(&self) -> Result<()> {
         if let Some(signal) = &self.stop_signal {
-            crate::image_config::normalize_signal(signal)?;
+            crate::image::config::normalize_signal(signal)?;
         }
         ensure!(
             self.stop_timeout.is_none_or(|t| t >= -1),
@@ -229,7 +229,7 @@ impl Create {
         }
         let mut exposed = Value::Null;
         for spec in &self.expose {
-            crate::image_config::expose(&mut exposed, spec)?;
+            crate::image::config::expose(&mut exposed, spec)?;
         }
         supervision::RestartPolicy::canonical(self.restart.as_deref())?;
         self.health.validate()?;
@@ -621,7 +621,7 @@ impl Store {
             image: options.image.clone(),
             image_id: image.id.clone(),
             interactive: options.interactive,
-            created: Some(crate::image_config::timestamp()),
+            created: Some(crate::image::config::timestamp()),
             stop_signal: options.stop_signal.clone().or_else(|| {
                 image.config["config"]["StopSignal"]
                     .as_str()
@@ -999,8 +999,9 @@ impl Store {
 
     pub fn stop(&self, name: &str, grace: Duration) -> Result<()> {
         let record = self.resolve_container(name)?;
-        let signal =
-            crate::image_config::normalize_signal(record.stop_signal.as_deref().unwrap_or("TERM"))?;
+        let signal = crate::image::config::normalize_signal(
+            record.stop_signal.as_deref().unwrap_or("TERM"),
+        )?;
         self.stop_recorded(&record.key, &signal, Some(grace))
     }
 
@@ -1012,7 +1013,7 @@ impl Store {
         restart: bool,
     ) -> Result<()> {
         let record = self.resolve_container(name)?;
-        let signal = crate::image_config::normalize_signal(
+        let signal = crate::image::config::normalize_signal(
             signal.or(record.stop_signal.as_deref()).unwrap_or("TERM"),
         )?;
         let seconds = timeout.or(record.stop_timeout).unwrap_or(10);
@@ -1111,7 +1112,7 @@ impl Store {
                 || self.state(name)?["status"] == "stopped",
             "could not send {signal} to container {name}"
         );
-        let number = crate::image_config::signal_number(signal);
+        let number = crate::image::config::signal_number(signal);
         self.container_event_for(name, "kill", &[("signal", number)]);
         Ok(())
     }
@@ -1127,8 +1128,9 @@ impl Store {
             "container {name} is not running"
         );
         // Like Docker, a kill with the stop signal or SIGKILL is a manual stop.
-        let stop_signal =
-            crate::image_config::normalize_signal(record.stop_signal.as_deref().unwrap_or("TERM"))?;
+        let stop_signal = crate::image::config::normalize_signal(
+            record.stop_signal.as_deref().unwrap_or("TERM"),
+        )?;
         if matches!(signal, "KILL" | "9") || signal == stop_signal {
             supervision::mark_stopped(&bundle)?;
         }

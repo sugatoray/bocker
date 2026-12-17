@@ -17,12 +17,21 @@ use url::Url;
 
 use crate::{
     history_format::{HistoryFormat, HistoryRow},
-    image_config::{import_changes, timestamp},
-    image_platform::ImagePlatform,
-    layers, reference,
+    image::config::{import_changes, timestamp},
+    image::platform::ImagePlatform,
     registry::is_loopback,
     store::{Image, Store, digest},
 };
+
+pub(crate) mod config;
+pub(crate) mod layers;
+pub(crate) mod list;
+pub(crate) mod load;
+pub(crate) mod manifest_list;
+pub(crate) mod platform;
+pub(crate) mod prune;
+pub(crate) mod reference;
+pub(crate) mod save;
 
 pub(crate) fn created(image: &Image) -> Option<DateTime<FixedOffset>> {
     DateTime::parse_from_rfc3339(image.config["created"].as_str()?).ok()

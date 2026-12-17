@@ -13,7 +13,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use super::{ApiResult, Failure};
-use crate::{image_config::timestamp, reference::validate_digest, store::digest};
+use crate::{image::config::timestamp, image::reference::validate_digest, store::digest};
 
 mod gc;
 

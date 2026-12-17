@@ -188,7 +188,7 @@ pub fn rules(
     let mut rules: Vec<Publish> = specs.iter().flat_map(|spec| spec.0.clone()).collect();
     let mut exposed = serde_json::json!({"ExposedPorts": config["ExposedPorts"].clone()});
     for spec in expose {
-        crate::image_config::expose(&mut exposed, spec)?;
+        crate::image::config::expose(&mut exposed, spec)?;
     }
     if publish_all && let Some(ports) = exposed["ExposedPorts"].as_object() {
         let host = default_host()?;

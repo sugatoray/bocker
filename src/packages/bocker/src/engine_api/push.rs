@@ -101,12 +101,12 @@ fn tags_to_push(root: &Path, name: &str, tag: Option<&str>) -> Result<Vec<String
             Vec::new()
         });
     }
-    let Ok(wanted) = crate::reference::Reference::parse(name) else {
+    let Ok(wanted) = crate::image::reference::Reference::parse(name) else {
         return Ok(Vec::new());
     };
     let mut tags = Vec::new();
     for key in index.tags.keys() {
-        let Ok(reference) = crate::reference::Reference::parse(key) else {
+        let Ok(reference) = crate::image::reference::Reference::parse(key) else {
             continue;
         };
         if reference.registry == wanted.registry
@@ -134,7 +134,7 @@ fn push(root: &Path, name: &str, query: &Query, request: &Request) -> Result<Out
     }
     let store = store(root);
     let credentials = client_credentials(request.header("x-registry-auth"));
-    let registry = crate::reference::Reference::parse(name)
+    let registry = crate::image::reference::Reference::parse(name)
         .map(|reference| reference.registry)
         .unwrap_or_default();
     let insecure = loopback(&registry);

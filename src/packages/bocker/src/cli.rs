@@ -67,7 +67,7 @@ enum Action {
     /// Create, annotate and push multi-platform manifest lists
     Manifest {
         #[command(subcommand)]
-        command: manifest_list::ManifestAction,
+        command: image::manifest_list::ManifestAction,
     },
     /// Serve and manage a local container registry
     Registry {
@@ -149,13 +149,13 @@ enum Action {
         platform: Option<String>,
     },
     /// Export local images as a Docker or OCI archive
-    Save(archive::Save),
+    Save(image::save::Save),
     /// Create an image from a root filesystem archive
     Import(image::Import),
     /// Show the recorded history of an image
     History(image::History),
     /// List imported images
-    Images(image_list::Options),
+    Images(image::list::Options),
     /// Manage networks
     Network {
         #[command(subcommand)]
@@ -286,7 +286,7 @@ enum Action {
 #[derive(Subcommand)]
 enum ImageAction {
     #[command(alias = "list")]
-    Ls(image_list::Options),
+    Ls(image::list::Options),
     /// Pull a compatible image from an OCI registry
     Pull {
         #[arg(long)]
@@ -299,7 +299,7 @@ enum ImageAction {
     /// Push a tagged local image to an OCI registry
     Push(registry::Push),
     /// Export local images as a Docker or OCI archive
-    Save(archive::Save),
+    Save(image::save::Save),
     /// Create an image from a root filesystem archive
     Import(image::Import),
     /// Show the recorded history of an image
@@ -319,7 +319,7 @@ enum ImageAction {
         images: Vec<String>,
     },
     /// Remove unused local images
-    Prune(image_prune::Options),
+    Prune(image::prune::Options),
 }
 
 #[derive(clap::Args)]
@@ -648,7 +648,7 @@ fn run(action: Action) -> Result<i32> {
             println!("{}", networks::holder::request(&store.root, &body)?);
         }
         Action::Search(options) => registry_search::search(&store, options)?,
-        Action::Manifest { command } => manifest_list::run(&store, command)?,
+        Action::Manifest { command } => image::manifest_list::run(&store, command)?,
         Action::Pull {
             insecure_registry,
             platform,
@@ -691,7 +691,7 @@ fn run(action: Action) -> Result<i32> {
         Action::Save(options)
         | Action::Image {
             command: ImageAction::Save(options),
-        } => archive::save(&store, options)?,
+        } => image::save::save(&store, options)?,
         Action::Import(options)
         | Action::Image {
             command: ImageAction::Import(options),
@@ -732,7 +732,7 @@ fn run(action: Action) -> Result<i32> {
         Action::Load { input, platform } => {
             let platform = platform
                 .as_deref()
-                .map(image_platform::ImagePlatform::parse)
+                .map(image::platform::ImagePlatform::parse)
                 .transpose()?;
             let loaded = match input {
                 Some(path) => store.load(
@@ -748,7 +748,7 @@ fn run(action: Action) -> Result<i32> {
         Action::Images(options)
         | Action::Image {
             command: ImageAction::Ls(options),
-        } => image_list::list(&store, options)?,
+        } => image::list::list(&store, options)?,
         Action::Image {
             command: ImageAction::Inspect { image },
         } => print_json(store.index()?.resolve(&image)?)?,
@@ -758,12 +758,12 @@ fn run(action: Action) -> Result<i32> {
         } => store.remove_images(&images)?,
         Action::Image {
             command: ImageAction::Prune(options),
-        } => image_prune::prune(&store, options)?,
+        } => image::prune::prune(&store, options)?,
         Action::Tag { source, target }
         | Action::Image {
             command: ImageAction::Tag { source, target },
         } => {
-            let target = reference::parse_tag(&target)?;
+            let target = image::reference::parse_tag(&target)?;
             store.tag_image(&source, &target)?;
         }
         Action::CreateContainer {
@@ -910,7 +910,7 @@ fn run(action: Action) -> Result<i32> {
         | Action::Container {
             command: ContainerAction::Kill(KillOptions { signal, names }),
         } => {
-            let signal = image_config::normalize_signal(&signal)?;
+            let signal = image::config::normalize_signal(&signal)?;
             run_named_operations(names, |name| store.kill(name, &signal))?;
         }
         Action::Wait(WaitOptions { names })

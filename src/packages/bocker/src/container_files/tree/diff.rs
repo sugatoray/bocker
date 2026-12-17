@@ -129,7 +129,7 @@ pub fn layer(before: &Entry, current: &super::Scope, output: impl Write) -> Resu
     for (kind, absolute) in changes {
         let path = absolute.strip_prefix("/")?;
         anyhow::ensure!(
-            crate::layers::whiteout(path).is_none(),
+            crate::image::layers::whiteout(path).is_none(),
             "reserved OCI whiteout name {}",
             path.display()
         );

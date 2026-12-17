@@ -18,9 +18,9 @@ use ureq::{
 use url::{Host, Position, Url};
 
 use crate::{
-    image_platform::ImagePlatform,
-    oci_archive::{self, Blob},
-    reference::{Reference, is_explicit_id, parse_tag, registry_url, validate_digest},
+    image::load::{self, Blob},
+    image::platform::ImagePlatform,
+    image::reference::{Reference, is_explicit_id, parse_tag, registry_url, validate_digest},
     registry_auth::{self, Credentials, authorization_header},
     store::{Store, digest},
 };
@@ -757,7 +757,7 @@ pub fn push_image_with(
             resolved.reference.is_some(),
             "push requires a tagged local image"
         );
-        let (manifest, _) = oci_archive::prepare_manifest(store, resolved.image, &mut blobs)?;
+        let (manifest, _) = load::prepare_manifest(store, resolved.image, &mut blobs)?;
         (manifest, resolved.image.id.clone())
     };
 
@@ -801,7 +801,7 @@ pub fn push_image_with(
         Method::PUT,
         &url,
         None,
-        Payload::Bytes(&manifest, oci_archive::MANIFEST),
+        Payload::Bytes(&manifest, load::MANIFEST),
     )?;
     ensure!(
         response.status() == StatusCode::CREATED,
@@ -1056,9 +1056,9 @@ pub fn fetch_manifest(
         .or(served.filter(|value| value != "application/json"))
         .unwrap_or_else(|| {
             if manifest.manifests.is_some() {
-                oci_archive::INDEX.to_owned()
+                load::INDEX.to_owned()
             } else {
-                oci_archive::MANIFEST.to_owned()
+                load::MANIFEST.to_owned()
             }
         });
     let mut platform = None;

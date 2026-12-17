@@ -62,7 +62,7 @@ fn new_execution(bundle: &Path) -> Result<PathBuf> {
         .prefix("run-")
         .tempdir_in(executions)?
         .keep();
-    write_atomic(&path.join("started-at"), &crate::image_config::timestamp())?;
+    write_atomic(&path.join("started-at"), &crate::image::config::timestamp())?;
     write_atomic(
         &bundle.join("current-execution"),
         path.file_name()

@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use super::Create;
 use crate::{
-    layers,
+    image::layers,
     store::Store,
     volumes::{self, ANONYMOUS_LABEL},
 };

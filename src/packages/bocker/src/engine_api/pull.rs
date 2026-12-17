@@ -144,7 +144,7 @@ fn pull(root: &Path, query: &Query, request: &Request) -> Result<Outcome> {
         Some(tag) => format!("{image}:{tag}"),
         None => image.to_owned(),
     };
-    let reference = crate::reference::Reference::parse(&input)
+    let reference = crate::image::reference::Reference::parse(&input)
         .map_err(|e| ApiError::new(400, format!("{e:#}")))?;
     let platform = query
         .get("platform")

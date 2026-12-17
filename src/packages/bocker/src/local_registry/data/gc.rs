@@ -1,5 +1,5 @@
 use super::{Catalog, DOCKER_INDEX, Data, OCI_INDEX, Repository, manifest_dependencies};
-use crate::reference::validate_digest;
+use crate::image::reference::validate_digest;
 use anyhow::{Context, Result, ensure};
 use sha2::{Digest, Sha256};
 use std::{

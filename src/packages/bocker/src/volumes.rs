@@ -257,7 +257,7 @@ impl Store {
             .tempdir_in(self.root.join("volumes"))?;
         fs::create_dir(temp.path().join("_data"))?;
         let volume = Volume {
-            created_at: crate::image_config::timestamp(),
+            created_at: crate::image::config::timestamp(),
             driver: "local".into(),
             labels,
             mountpoint: root.join("_data"),

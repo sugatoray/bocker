@@ -8,7 +8,7 @@ use std::{
 use anyhow::{Context, Result, ensure};
 use clap::Args;
 
-use crate::{archive, layers, store::Store};
+use crate::{image::layers, image::save, store::Store};
 
 mod commit;
 mod tree;
@@ -89,10 +89,10 @@ pub fn export(store: &Store, options: Export) -> Result<()> {
         .open(Path::new("/"), true)?;
     let output = options.output.as_deref();
     if let Some(path) = output {
-        let parent = Scope::host()?.open(archive::output_parent(path), true)?;
+        let parent = Scope::host()?.open(save::output_parent(path), true)?;
         tree::check_overlap(&root, &parent)?;
     }
-    archive::write_output(output, |output| {
+    save::write_output(output, |output| {
         let mut archive = tar::Builder::new(output);
         tree::append_contents(&root, &mut archive)?;
         archive.finish()?;

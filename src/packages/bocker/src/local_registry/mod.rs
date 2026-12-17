@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use tiny_http::{Header, Method, Request, Response, ResponseBox, Server, SslConfig, StatusCode};
 
 use crate::{
-    reference::{valid_repository, valid_tag, validate_digest},
+    image::reference::{valid_repository, valid_tag, validate_digest},
     store::Store,
 };
 use auth::{Access, Role};

@@ -186,7 +186,7 @@ impl HealthOptions {
 }
 
 fn duration(name: &str, value: &str) -> Result<u64> {
-    crate::image_config::duration_nanos(value)
+    crate::image::config::duration_nanos(value)
         .with_context(|| format!("invalid health {name} {value:?}"))
 }
 
@@ -371,7 +371,7 @@ impl Store {
                 Err(RecvTimeoutError::Timeout) => {}
                 _ => return Ok(()),
             }
-            let start = crate::image_config::timestamp();
+            let start = crate::image::config::timestamp();
             let Some((exit_code, output)) = self.probe(name, bundle, &args, timeout, stop)? else {
                 return Ok(());
             };
@@ -386,7 +386,7 @@ impl Store {
             }
             health.log.push(Probe {
                 start,
-                end: crate::image_config::timestamp(),
+                end: crate::image::config::timestamp(),
                 exit_code,
                 output,
             });

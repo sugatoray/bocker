@@ -9,8 +9,8 @@ use chrono::{DateTime, NaiveDate, NaiveDateTime, TimeDelta, Utc};
 use clap::Args;
 
 use crate::{
+    image::config::duration_nanos,
     image::{Label, created, size_text},
-    image_config::duration_nanos,
     store::{Image, Store},
 };
 

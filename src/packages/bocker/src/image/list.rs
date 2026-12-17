@@ -14,8 +14,8 @@ use serde::Serialize;
 
 use crate::{
     history_format::{parse_template, write_template},
+    image::reference::{Reference, id_prefix},
     image::{Label, age_text, created, layer_size, size_text},
-    reference::{Reference, id_prefix},
     store::{Image, Index, Store},
 };
 
@@ -76,7 +76,7 @@ pub(crate) fn until_time(value: &str, now: DateTime<Utc>) -> Result<DateTime<Fix
     if let Ok(date) = chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d") {
         return Ok(utc(date.and_hms_opt(0, 0, 0).expect("midnight").and_utc()));
     }
-    let nanos = crate::image_config::duration_nanos(value)
+    let nanos = crate::image::config::duration_nanos(value)
         .with_context(|| format!("invalid until time {value:?}"))?;
     Ok(utc(now - chrono::Duration::nanoseconds(nanos as i64)))
 }
