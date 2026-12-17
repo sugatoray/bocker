@@ -26,7 +26,7 @@
 //! `docker` commands, `docker build` included, reach Bocker. It never
 //! switches the user's current context.
 //!
-//! `bocker buildkit serve` (src/buildkit_serve.rs) starts BuildKit on demand
+//! `bocker buildkit serve` (src/buildkit/serve.rs) starts BuildKit on demand
 //! behind the same socket, through `launch`.
 
 use crate::store::Store;

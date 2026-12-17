@@ -115,3 +115,75 @@ fn main() {
     #[cfg(not(engine))]
     desktop::main();
 }
+
+#[cfg(test)]
+mod tests {
+    use std::{collections::BTreeSet, fs, path::Path};
+
+    // Each top-level module is an entry point (main, cli, desktop), a module
+    // nearly everything uses, or the root of a folder of the same name that
+    // holds its helpers.
+    #[test]
+    fn top_level_modules_keep_their_helpers_in_folders() {
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let (mut files, mut folders) = (BTreeSet::new(), BTreeSet::new());
+        for entry in fs::read_dir(&src).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+            if path.is_dir() {
+                folders.insert(name);
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                files.insert(name);
+            }
+        }
+        let expected = |names: &[&str]| {
+            names
+                .iter()
+                .map(|name| name.to_string())
+                .collect::<BTreeSet<_>>()
+        };
+        assert_eq!(
+            files,
+            expected(&[
+                "bridge",
+                "builder",
+                "buildkit",
+                "cli",
+                "compose",
+                "containers",
+                "desktop",
+                "engine_api",
+                "events",
+                "image",
+                "machine",
+                "main",
+                "networks",
+                "registry",
+                "store",
+                "volumes",
+            ])
+        );
+        assert_eq!(
+            folders,
+            expected(&[
+                "bridge",
+                "builder",
+                "buildkit",
+                "containers",
+                "engine_api",
+                "events",
+                "image",
+                "local_registry",
+                "machine",
+                "networks",
+                "registry",
+            ])
+        );
+        for folder in &folders {
+            assert!(
+                files.contains(folder) || src.join(folder).join("mod.rs").is_file(),
+                "src/{folder}/ has no module file"
+            );
+        }
+    }
+}

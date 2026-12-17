@@ -557,7 +557,7 @@ footer a{color:var(--blue)}
       "area": "Engine & platforms",
       "title": "Builder prune and build cache API",
       "done": true,
-      "detail": "`builder prune` (done: `0ecb487`): `src/build_cache.rs` keeps a record and lock per cache mount; `bocker builder prune`; `BuildCache` in `/system/df` and `POST /build/prune`. Tests: `builder_prune_clears_unused_cache_mounts` (build_mounts) and `reports_and_prunes_the_build_cache` (engine_api, with `docker system df` and `docker system prune`)."
+      "detail": "`builder prune` (done: `0ecb487`): `src/builder/cache.rs` keeps a record and lock per cache mount; `bocker builder prune`; `BuildCache` in `/system/df` and `POST /build/prune`. Tests: `builder_prune_clears_unused_cache_mounts` (build_mounts) and `reports_and_prunes_the_build_cache` (engine_api, with `docker system df` and `docker system prune`)."
     },
     {
       "area": "Engine & platforms",
