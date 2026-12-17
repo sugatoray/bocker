@@ -107,7 +107,7 @@ fn flag(fields: &BTreeMap<String, String>, keys: &[&str]) -> Result<bool> {
 /// and stages opened from images.
 #[derive(Default)]
 struct Held {
-    caches: Vec<crate::build_cache::Held>,
+    caches: Vec<crate::builder::cache::Held>,
     temporary: Vec<tempfile::TempDir>,
     stages: Vec<Stage>,
 }
@@ -218,7 +218,7 @@ pub(super) fn run(
                 }
                 let sharing = fields.get("sharing").map_or("shared", String::as_str);
                 let cache =
-                    crate::build_cache::open(&inputs.store.root, &id, &target, sharing, mode)?;
+                    crate::builder::cache::open(&inputs.store.root, &id, &target, sharing, mode)?;
                 let directory = cache.directory.clone();
                 held.caches.push(cache);
                 specs.push(bind(&target, &directory, readonly));

@@ -86,7 +86,7 @@ enum Action {
     /// Manage the build cache
     Builder {
         #[command(subcommand)]
-        command: build_cache::BuilderAction,
+        command: builder::cache::BuilderAction,
     },
     /// Find and manage rootless BuildKit for docker build
     Buildkit {
@@ -684,8 +684,8 @@ fn run(action: Action) -> Result<i32> {
             println!("Logged out of {registry}");
         }
         Action::Builder {
-            command: build_cache::BuilderAction::Prune(options),
-        } => build_cache::prune_command(&store, options)?,
+            command: builder::cache::BuilderAction::Prune(options),
+        } => builder::cache::prune_command(&store, options)?,
         Action::Buildkit { command } => buildkit::run(command)?,
         Action::Build(options) => println!("Built {}", builder::build(&store, &options)?),
         Action::Save(options)

@@ -467,9 +467,9 @@ pub(super) fn disk_usage(root: &Path) -> Result<Value> {
         "Images": images,
         "Containers": containers,
         "Volumes": volumes,
-        "BuildCache": crate::build_cache::list(root)?
+        "BuildCache": crate::builder::cache::list(root)?
             .iter()
-            .map(crate::build_cache::Entry::to_json)
+            .map(crate::builder::cache::Entry::to_json)
             .collect::<Vec<_>>(),
     }))
 }

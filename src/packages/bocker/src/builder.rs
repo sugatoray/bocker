@@ -10,14 +10,17 @@ use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use serde_json::{Value, json};
 
 use crate::{
+    builder::substitution::{Words, expand},
     containers::platform,
     image::config::{add_env, command, instructions, timestamp},
     image::layers,
     image::reference::parse_tag,
     registry::{self, PullPolicy},
     store::{Store, digest},
-    substitution::{Words, expand},
 };
+
+pub(crate) mod cache;
+pub(crate) mod substitution;
 
 mod run;
 

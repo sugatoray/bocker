@@ -1013,8 +1013,8 @@ pub(super) fn prune_build_cache(root: &Path, query: &Query) -> Result<Reply> {
         }
     }
     let args = prune_filters(query, &["until", "id"])?;
-    let filters = crate::build_cache::Filters::parse(&args).map_err(as_bad)?;
-    let (deleted, reclaimed) = crate::build_cache::prune(root, &filters)?;
+    let filters = crate::builder::cache::Filters::parse(&args).map_err(as_bad)?;
+    let (deleted, reclaimed) = crate::builder::cache::prune(root, &filters)?;
     Ok(Reply::json(
         200,
         json!({"CachesDeleted": deleted, "SpaceReclaimed": reclaimed}),
