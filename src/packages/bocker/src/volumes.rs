@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     containers::identity::new_id,
-    history_format::{parse_template, write_template},
+    events::format::{parse_template, write_template},
     image::{Label, size_text},
     store::{Store, read_json},
 };

@@ -1,6 +1,6 @@
 use super::{Store, processes::processes};
 use crate::{
-    history_format::{parse_template, write_template},
+    events::format::{parse_template, write_template},
     image::size_text,
 };
 use anyhow::{Context, Result, ensure};

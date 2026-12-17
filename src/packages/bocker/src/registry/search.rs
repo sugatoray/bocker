@@ -6,7 +6,7 @@ use anyhow::{Result, bail, ensure};
 use gtmpl::{Context as TemplateContext, Value};
 
 use crate::{
-    history_format::{parse_template, write_template},
+    events::format::{parse_template, write_template},
     registry::{self, Found},
     store::Store,
 };

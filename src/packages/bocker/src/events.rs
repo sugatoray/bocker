@@ -23,6 +23,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::store::Store;
 
+pub(crate) mod format;
+
 pub const LOG: &str = "events.jsonl";
 pub const ROTATED: &str = "events.1.jsonl";
 const LOCK: &str = "events.lock";
@@ -502,7 +504,7 @@ pub fn print(store: &Store, options: &Options) -> Result<()> {
     };
     let template = match options.format.as_deref() {
         None | Some("" | "json") => None,
-        Some(body) => Some(crate::history_format::parse_template("events", body)?),
+        Some(body) => Some(format::parse_template("events", body)?),
     };
     let json = options.format.as_deref() == Some("json");
     let stdout = std::io::stdout();
@@ -512,12 +514,7 @@ pub fn print(store: &Store, options: &Options) -> Result<()> {
             serde_json::to_writer(&mut out, event)?;
             writeln!(out)?;
         } else if let Some(template) = &template {
-            crate::history_format::write_template(
-                &mut out,
-                template,
-                false,
-                [template_context(event)],
-            )?;
+            format::write_template(&mut out, template, false, [template_context(event)])?;
         } else {
             writeln!(out, "{}", line(event))?;
         }

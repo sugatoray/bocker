@@ -16,7 +16,7 @@ use ureq::{
 use url::Url;
 
 use crate::{
-    history_format::{HistoryFormat, HistoryRow},
+    events::format::{HistoryFormat, HistoryRow},
     image::config::{import_changes, timestamp},
     image::platform::ImagePlatform,
     registry::is_loopback,

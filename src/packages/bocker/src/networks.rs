@@ -25,7 +25,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     containers::identity::new_id,
-    history_format::{parse_template, write_template},
+    events::format::{parse_template, write_template},
     image::Label,
     image::prune::Filters,
     store::{Store, read_json},

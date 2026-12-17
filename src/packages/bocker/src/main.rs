@@ -18,8 +18,6 @@ mod engine_api;
 #[cfg(engine)]
 mod events;
 #[cfg(engine)]
-mod history_format;
-#[cfg(engine)]
 mod image;
 #[cfg(engine)]
 mod local_registry;

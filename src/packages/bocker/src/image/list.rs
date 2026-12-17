@@ -13,7 +13,7 @@ use gtmpl::{Context as TemplateContext, Value};
 use serde::Serialize;
 
 use crate::{
-    history_format::{parse_template, write_template},
+    events::format::{parse_template, write_template},
     image::reference::{Reference, id_prefix},
     image::{Label, age_text, created, layer_size, size_text},
     store::{Image, Index, Store},
