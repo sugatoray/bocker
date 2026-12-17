@@ -387,9 +387,16 @@ test('each platform package is maintained in src/platform-packages', () => {
     const companions = { linux: ['youki', 'youki-LICENSE'], darwin: ['vfkit', 'vfkit-LICENSE'], win32: [] }[os];
     const binary = os === 'win32' ? 'bocker.exe' : 'bocker';
     assert.deepEqual([...template.files].sort(), [binary, ...companions, 'THIRD_PARTY.md', 'licenses'].sort());
-    assert.ok(fs.readFileSync(path.join(directory, 'README.md'), 'utf8').startsWith(`# @sugatoray-ai/bocker-${key}\n`));
-    assert.ok(fs.readFileSync(path.join(directory, '.gitignore'), 'utf8').endsWith(keep), 'only the hand-written files are tracked');
+    assert.ok(fs.readFileSync(path.join(directory, 'README.md'), 'utf8').replace(/\r\n/g, '\n').startsWith(`# @sugatoray-ai/bocker-${key}\n`));
+    assert.ok(fs.readFileSync(path.join(directory, '.gitignore'), 'utf8').replace(/\r\n/g, '\n').endsWith(keep), 'only the hand-written files are tracked');
   }
+});
+
+test('the BuildKit pins are read from a checkout with CRLF line endings', (t) => {
+  const { readPins } = require(path.join(pkg, 'scripts', 'platform-packages.cjs'));
+  const file = path.join(scratch(t), 'buildkit.pins');
+  fs.writeFileSync(file, '# pins\r\nbuildkit_version=0.29.0\r\nrootlesskit_version=2.3.6\r\n');
+  assert.deepEqual(readPins(file), { buildkit_version: '0.29.0', rootlesskit_version: '2.3.6' });
 });
 
 test('staging refuses a platform package that is not checked in', (t) => {

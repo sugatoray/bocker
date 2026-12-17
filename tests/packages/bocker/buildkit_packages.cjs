@@ -246,8 +246,8 @@ test('the BuildKit packages are maintained in src/platform-packages', () => {
     assert.equal(template.version, manifest.version);
     assert.equal(template.license, 'Apache-2.0');
     assert.deepEqual(template.os, ['linux']);
-    assert.ok(fs.readFileSync(path.join(directory, 'README.md'), 'utf8').startsWith(`# @sugatoray-ai/${name}\n`));
-    assert.ok(fs.readFileSync(path.join(directory, '.gitignore'), 'utf8').endsWith('/*\n!/.gitignore\n!/package.json\n!/README.md\n'));
+    assert.ok(fs.readFileSync(path.join(directory, 'README.md'), 'utf8').replace(/\r\n/g, '\n').startsWith(`# @sugatoray-ai/${name}\n`));
+    assert.ok(fs.readFileSync(path.join(directory, '.gitignore'), 'utf8').replace(/\r\n/g, '\n').endsWith('/*\n!/.gitignore\n!/package.json\n!/README.md\n'));
   }
   const main = JSON.parse(fs.readFileSync(path.join(platformPackages, 'bocker-buildkit', 'package.json'), 'utf8'));
   assert.deepEqual(main.files, ['README.md', 'THIRD_PARTY.md']);

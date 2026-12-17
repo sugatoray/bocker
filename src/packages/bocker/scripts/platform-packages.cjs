@@ -25,7 +25,7 @@ const SYNC = 'Run node scripts/sync-platform-packages.cjs.';
 
 function readPins(file) {
   const pins = {};
-  for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+  for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
     const match = /^([a-z0-9_]+)=(\S+)$/.exec(line);
     if (match) pins[match[1]] = match[2];
   }
