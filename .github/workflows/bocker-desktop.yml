@@ -151,6 +151,8 @@ jobs:
           node-version: 22
       - name: Unit tests
         run: cargo test --locked --bin bocker
+      - name: npm package tests
+        run: node --test ../../../tests/packages/bocker/platform_packages.cjs
       - uses: actions/download-artifact@v4
         with:
           name: bocker-win32-x64

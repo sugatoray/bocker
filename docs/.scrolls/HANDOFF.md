@@ -2,7 +2,7 @@
 
 ## Current state
 
-This repository imports the Bocker directory from [devx PR #110](https://github.com/sugatoray/devx/pull/110) at `7a498046`, including the work from #109. Earlier commit references below belong to devx. Both Bocker workflows now run from this repository.
+This repository imports the Bocker directory from [devx PR #110](https://github.com/sugatoray/devx/pull/110) at `7a498046`, including the work from #109. Earlier commit references below belong to devx. Both Bocker workflows now run from this repository. The Windows job runs the npm platform suite under Node 22. Native Windows testing went from six failures to 27 passes and eight platform skips.
 
 **Runtime validation.** Ubuntu 22.04 passed 471 Rust tests and all 16 shell workflows with stock Alpine 3.22, Python 3.12 and a delegated cgroup leaf. Both shared namespace probes started. The holder now disables inherited IPv4 forwarding, implicit root uses `0:0`, and the Compose check follows the project volume into `_data`. The x64 guest required BusyBox r23. The arm64 mirror still supplied r21.
 

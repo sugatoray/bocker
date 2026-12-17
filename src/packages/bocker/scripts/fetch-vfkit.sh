@@ -35,10 +35,11 @@ get() {
 
 # check FILE DIGEST LABEL (macOS has shasum; Linux has sha256sum)
 check() {
+    # Hash stdin so backslashes in Windows paths don't escape the digest.
     if command -v sha256sum >/dev/null; then
-        actual=$(sha256sum "$1" | cut -d ' ' -f 1)
+        actual=$(sha256sum < "$1" | cut -d ' ' -f 1)
     else
-        actual=$(shasum -a 256 "$1" | cut -d ' ' -f 1)
+        actual=$(shasum -a 256 < "$1" | cut -d ' ' -f 1)
     fi
     if [ "$actual" != "$2" ]; then
         echo "$3 does not match its pinned SHA-256 $2 (got $actual): $1" >&2

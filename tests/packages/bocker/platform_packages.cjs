@@ -7,7 +7,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const { execFileSync, spawnSync } = require('node:child_process');
 
 const pkg = path.resolve(__dirname, '../../../src/packages/bocker');
 const manifest = JSON.parse(fs.readFileSync(path.join(pkg, 'package.json'), 'utf8'));
@@ -206,6 +206,15 @@ function nativeTree(root, key, version = manifest.version) {
   fs.cpSync(path.join(pkg, 'licenses'), path.join(root, 'licenses'), { recursive: true });
 }
 
+function assertStagedBinary(root, key, file) {
+  const source = path.join(root, 'native', key, file);
+  const staged = path.join(root, 'npm', key, file);
+  assert.deepEqual(fs.readFileSync(staged), fs.readFileSync(source), file);
+  if (process.platform !== 'win32') {
+    assert.equal(fs.statSync(staged).mode & 0o111, 0o111, `${file} is executable`);
+  }
+}
+
 test('staging writes a platform package that npm can pack', (t) => {
   const root = scratch(t);
   nativeTree(root, 'linux-arm64');
@@ -220,14 +229,11 @@ test('staging writes a platform package that npm can pack', (t) => {
   assert.equal(staged.license, manifest.license);
   assert.equal(staged.bin, undefined, 'only the main package installs the command');
   for (const file of ['bocker', 'youki']) {
-    assert.equal(fs.statSync(path.join(out, file)).mode & 0o111, 0o111, `${file} is executable`);
+    assertStagedBinary(root, 'linux-arm64', file);
   }
   assert.ok(fs.existsSync(path.join(out, 'youki-LICENSE')));
   assert.ok(fs.existsSync(path.join(out, 'README.md')));
-  const pack = spawnSync('npm', ['pack', '--dry-run', '--json'], { cwd: out, encoding: 'utf8' });
-  assert.equal(pack.status, 0, pack.stderr);
-  const files = JSON.parse(pack.stdout)[0].files.map(entry => entry.path).sort();
-  const notices = fs.readdirSync(path.join(pkg, 'licenses')).map(name => `licenses/${name}`);
+  const [files, notices] = packed(out);
   assert.deepEqual(files, ['README.md', 'THIRD_PARTY.md', 'bocker', ...notices, 'package.json', 'youki', 'youki-LICENSE'].sort());
   const third = fs.readFileSync(path.join(out, 'THIRD_PARTY.md'), 'utf8');
   assert.ok(!third.includes('](scripts/'), 'the patch is not in the platform package');
@@ -262,7 +268,13 @@ test('staging refuses platforms without a package', (t) => {
 function desktopTree(root, key) {
   const native = path.join(root, 'native', key);
   fs.mkdirSync(native, { recursive: true });
-  if (key.startsWith('win32-')) {
+  if (key === host && process.platform === 'win32') {
+    // Staging runs the host binary with --version. Windows needs a real executable.
+    execFileSync('rustc', ['-', '-o', 'bocker.exe'], {
+      cwd: native,
+      input: `fn main() { println!("bocker ${manifest.version}"); }`,
+    });
+  } else if (key.startsWith('win32-')) {
     fs.writeFileSync(path.join(native, 'bocker.exe'), 'MZ');
   } else {
     fakeBinary(native, `echo "bocker ${manifest.version}"`);
@@ -275,7 +287,11 @@ function desktopTree(root, key) {
 }
 
 function packed(out) {
-  const pack = spawnSync('npm', ['pack', '--dry-run', '--json'], { cwd: out, encoding: 'utf8' });
+  const options = { cwd: out, encoding: 'utf8' };
+  const pack = process.platform === 'win32'
+    ? spawnSync('cmd.exe', ['/d', '/s', '/c', 'npm.cmd pack --dry-run --json'], options)
+    : spawnSync('npm', ['pack', '--dry-run', '--json'], options);
+  assert.ifError(pack.error);
   assert.equal(pack.status, 0, pack.stderr);
   const notices = fs.readdirSync(path.join(pkg, 'licenses')).map(name => `licenses/${name}`);
   return [JSON.parse(pack.stdout)[0].files.map(entry => entry.path).sort(), notices];
@@ -293,7 +309,7 @@ for (const key of ['darwin-arm64', 'darwin-x64']) {
     assert.deepEqual(staged.os, ['darwin']);
     assert.deepEqual(staged.cpu, [key.split('-')[1]]);
     for (const file of ['bocker', 'vfkit']) {
-      assert.equal(fs.statSync(path.join(out, file)).mode & 0o111, 0o111, `${file} is executable`);
+      assertStagedBinary(root, key, file);
     }
     const [files, notices] = packed(out);
     assert.deepEqual(files, ['README.md', 'THIRD_PARTY.md', 'bocker', ...notices, 'package.json', 'vfkit', 'vfkit-LICENSE'].sort());
@@ -311,6 +327,7 @@ for (const key of ['win32-x64', 'win32-arm64']) {
     const staged = JSON.parse(fs.readFileSync(path.join(out, 'package.json'), 'utf8'));
     assert.deepEqual(staged.os, ['win32']);
     assert.deepEqual(staged.cpu, [key.split('-')[1]]);
+    assertStagedBinary(root, key, 'bocker.exe');
     const [files, notices] = packed(out);
     assert.deepEqual(files, ['README.md', 'THIRD_PARTY.md', 'bocker.exe', ...notices, 'package.json'].sort());
   });
@@ -375,8 +392,11 @@ test('fetching vfkit checks it and puts it beside bocker', (t) => {
   assert.equal(result.status, 0, result.stderr);
   const native = path.join(root, 'native', 'darwin-x64');
   assert.equal(fs.readFileSync(path.join(native, 'vfkit'), 'utf8'), 'a universal vfkit');
-  assert.equal(fs.statSync(path.join(native, 'vfkit')).mode & 0o777, 0o755);
-  assert.equal(fs.statSync(path.join(native, 'vfkit-LICENSE')).mode & 0o777, 0o644);
+  assert.equal(fs.readFileSync(path.join(native, 'vfkit-LICENSE'), 'utf8'), 'Apache License 2.0');
+  if (process.platform !== 'win32') {
+    assert.equal(fs.statSync(path.join(native, 'vfkit')).mode & 0o777, 0o755);
+    assert.equal(fs.statSync(path.join(native, 'vfkit-LICENSE')).mode & 0o777, 0o644);
+  }
 });
 
 test('fetching vfkit refuses a download that does not match its pin', (t) => {
