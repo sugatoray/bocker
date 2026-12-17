@@ -61,7 +61,7 @@ enum Action {
     /// Push a tagged local image to an OCI registry
     Push(registry::Push),
     /// Search Docker Hub or a registry for repositories
-    Search(registry_search::Search),
+    Search(registry::search::Search),
     /// Log in to an OCI registry
     Login(registry::Login),
     /// Create, annotate and push multi-platform manifest lists
@@ -647,7 +647,7 @@ fn run(action: Action) -> Result<i32> {
             let body = serde_json::from_str(&body).context("invalid request JSON")?;
             println!("{}", networks::holder::request(&store.root, &body)?);
         }
-        Action::Search(options) => registry_search::search(&store, options)?,
+        Action::Search(options) => registry::search::search(&store, options)?,
         Action::Manifest { command } => image::manifest_list::run(&store, command)?,
         Action::Pull {
             insecure_registry,

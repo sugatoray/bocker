@@ -13,8 +13,8 @@ use serde_json::{Value, json};
 
 use super::read::store;
 use super::{ApiError, Outcome, Query, http::Request};
+use crate::registry::auth::Credentials;
 use crate::registry::{PullEvent, Pulled, pull_image_with};
-use crate::registry_auth::Credentials;
 
 /// Routes pulls, or None for other requests.
 pub(super) fn route(

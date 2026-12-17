@@ -16,7 +16,7 @@ use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 
-use crate::registry_auth::Credentials;
+use crate::registry::auth::Credentials;
 
 /// The Docker Hub key used by `docker login` and credential helpers.
 const DOCKER_HUB: &str = "https://index.docker.io/v1/";

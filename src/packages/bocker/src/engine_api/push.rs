@@ -13,8 +13,8 @@ use super::pull::{bar, client_credentials, loopback, short};
 use super::read::store;
 use super::write::{bad, parse_body};
 use super::{ApiError, Outcome, Query, Reply, percent_decode};
+use crate::registry::auth::Credentials;
 use crate::registry::{LoginRefused, PushEvent, push_image_with, try_login};
-use crate::registry_auth::Credentials;
 
 /// Routes `/auth` and pushes, or None for other paths.
 pub(super) fn route(

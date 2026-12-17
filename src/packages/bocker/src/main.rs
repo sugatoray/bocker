@@ -20,8 +20,6 @@ mod containers;
 #[cfg(not(engine))]
 mod desktop;
 #[cfg(engine)]
-mod docker_config;
-#[cfg(engine)]
 mod engine_api;
 #[cfg(engine)]
 mod events;
@@ -38,10 +36,6 @@ mod networks;
 mod ports;
 #[cfg(engine)]
 mod registry;
-#[cfg(engine)]
-mod registry_auth;
-#[cfg(engine)]
-mod registry_search;
 #[cfg(engine)]
 mod service_units;
 #[cfg(engine)]

@@ -21,9 +21,13 @@ use crate::{
     image::load::{self, Blob},
     image::platform::ImagePlatform,
     image::reference::{Reference, is_explicit_id, parse_tag, registry_url, validate_digest},
-    registry_auth::{self, Credentials, authorization_header},
+    registry::auth::{Credentials, authorization_header},
     store::{Store, digest},
 };
+
+pub(crate) mod auth;
+pub(crate) mod docker_config;
+pub(crate) mod search;
 
 const ACCEPT: &str = "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json";
 const METADATA_LIMIT: u64 = 16 * 1024 * 1024;
@@ -209,7 +213,7 @@ impl Registry {
             reference.repository.clone()
         };
         let scope = format!("repository:{repository}:{actions}");
-        let credentials = registry_auth::get(store, &base.origin().ascii_serialization())?;
+        let credentials = auth::get(store, &base.origin().ascii_serialization())?;
         let mut registry = Self::connect(base);
         registry.repository = repository;
         registry.scope = Some(scope);
@@ -259,7 +263,7 @@ impl Registry {
         if let Some(found) = self.docker_credentials.get() {
             return Ok(found.as_ref());
         }
-        let found = crate::docker_config::credentials(authority)?;
+        let found = docker_config::credentials(authority)?;
         Ok(self.docker_credentials.get_or_init(|| found).as_ref())
     }
 
@@ -527,7 +531,7 @@ pub fn search(
         Some(host) => endpoint(host, insecure)?,
         None => Url::parse(DOCKER_HUB_INDEX)?,
     };
-    let credentials = registry_auth::get(store, &base.origin().ascii_serialization())?;
+    let credentials = auth::get(store, &base.origin().ascii_serialization())?;
     let mut registry = Registry::connect(base.clone());
     registry.docker_lookup = credentials.is_none().then(|| authority(&base).to_owned());
     registry.credentials = credentials;
@@ -639,7 +643,7 @@ pub fn login(store: &Store, options: Login) -> Result<String> {
     };
     drop(base);
     let (origin, name) = try_login(&options.registry, options.insecure_registry, &credentials)?;
-    registry_auth::set(store, origin, credentials)?;
+    auth::set(store, origin, credentials)?;
     Ok(name)
 }
 
@@ -697,7 +701,7 @@ pub fn logout(store: &Store, registry: &str) -> Result<String> {
     if is_loopback(&base) {
         origins.push(endpoint(registry, true)?.origin().ascii_serialization());
     }
-    registry_auth::remove(store, &origins)?;
+    auth::remove(store, &origins)?;
     Ok(authority(&base).to_owned())
 }
 
