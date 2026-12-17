@@ -1,0 +1,24 @@
+{
+  "name": "@sugatoray-ai/bocker-buildkit-linux-arm64",
+  "version": "0.3.0",
+  "description": "The linux-arm64 BuildKit binaries for @sugatoray-ai/bocker-buildkit. Install @sugatoray-ai/bocker-buildkit instead.",
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "arm64"
+  ],
+  "files": [
+    "README.md",
+    "THIRD_PARTY.md",
+    "buildkitd",
+    "rootlesskit",
+    "buildkit-LICENSE",
+    "rootlesskit-LICENSE"
+  ],
+  "bocker": {
+    "buildkit": "v0.35.2",
+    "rootlesskit": "v2.3.6"
+  },
+  "license": "Apache-2.0"
+}

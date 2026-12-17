@@ -1,14 +1,17 @@
 'use strict';
 
-// Write npm/<platform>/ from native/<platform>/ so it can be packed and
-// published as @sugatoray-ai/bocker-<platform>. Usage:
+// Copy native/<platform>/ into the checked-in package folder
+// src/platform-packages/bocker-<platform>/ so it can be packed and published
+// as @sugatoray-ai/bocker-<platform>. The folder's package.json and README.md
+// are written by hand and left as they are. Usage:
 //   node scripts/stage-platform-package.cjs linux-x64|linux-arm64|darwin-arm64|darwin-x64|win32-x64|win32-arm64
 // BOCKER_PACKAGE_ROOT overrides the package directory (used by tests).
 
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { PACKAGES, executable, packageName } = require('../bin/platform.cjs');
+const { PACKAGES, executable } = require('../bin/platform.cjs');
+const { COMPANIONS, clean, verify } = require('./platform-packages.cjs');
 
 function fail(message) {
   console.error(message);
@@ -25,10 +28,11 @@ const root = process.env.BOCKER_PACKAGE_ROOT || path.resolve(__dirname, '..');
 const main = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 const native = path.join(root, 'native', key);
 
-// Linux packages carry the youki runtime; macOS packages carry vfkit, which
-// runs the Bocker VM; the Windows package reaches the VM through WSL2.
+const { error, out } = verify(root, `bocker-${key}`, main);
+if (error) fail(error);
+
 const bocker = executable(key);
-const companions = { linux: ['youki', 'youki-LICENSE'], darwin: ['vfkit', 'vfkit-LICENSE'], win32: [] }[os];
+const companions = COMPANIONS[os];
 const files = [bocker, ...companions];
 const build = os === 'linux' ? `scripts/build-linux.sh ${cpu}` : `scripts/build-desktop.sh ${key}`;
 for (const file of files) {
@@ -47,9 +51,7 @@ if (key === `${process.platform}-${process.arch}`) {
   console.error(`Not running native/${key}/${bocker} on this ${process.platform}-${process.arch} host; check its version on ${key}.`);
 }
 
-const out = path.join(root, 'npm', key);
-fs.rmSync(out, { recursive: true, force: true });
-fs.mkdirSync(out, { recursive: true });
+clean(out);
 for (const file of files) {
   fs.copyFileSync(path.join(native, file), path.join(out, file));
   fs.chmodSync(path.join(out, file), file.endsWith('-LICENSE') ? 0o644 : 0o755);
@@ -61,20 +63,4 @@ const source = 'https://github.com/sugatoray/bocker/blob/feat/add_bocker/src/pac
 fs.writeFileSync(path.join(out, 'THIRD_PARTY.md'),
   fs.readFileSync(path.join(root, 'THIRD_PARTY.md'), 'utf8').replaceAll('](scripts/', `](${source}scripts/`).replaceAll('](guest/', `](${source}guest/`));
 fs.cpSync(path.join(root, 'licenses'), path.join(out, 'licenses'), { recursive: true });
-files.push('THIRD_PARTY.md', 'licenses');
-
-fs.writeFileSync(path.join(out, 'package.json'), `${JSON.stringify({
-  name: packageName(key),
-  version: main.version,
-  description: `The ${key} binaries for ${main.name}. Install ${main.name} instead.`,
-  os: [os],
-  cpu: [cpu],
-  files,
-  license: main.license,
-}, null, 2)}\n`);
-const binaries = [bocker, ...companions.filter(file => !file.endsWith('-LICENSE'))].map(file => `\`${file}\``).join(' and ');
-fs.writeFileSync(path.join(out, 'README.md'), `# ${packageName(key)}
-
-The native ${binaries} ${companions.length ? 'binaries' : 'binary'} for ${key}. Install [\`${main.name}\`](https://www.npmjs.com/package/${main.name}) instead: npm adds this package to it automatically on ${key}.
-`);
 console.log(out);

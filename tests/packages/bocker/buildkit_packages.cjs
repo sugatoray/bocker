@@ -14,6 +14,7 @@ const { spawnSync } = require('node:child_process');
 const pkg = path.resolve(__dirname, '../../../src/packages/bocker');
 const manifest = JSON.parse(fs.readFileSync(path.join(pkg, 'package.json'), 'utf8'));
 const pinsFile = path.join(pkg, 'scripts', 'buildkit.pins');
+const platformPackages = path.resolve(pkg, '../../platform-packages');
 
 function readPins(file) {
   const pins = {};
@@ -98,6 +99,23 @@ function packageRoot(root) {
   fs.copyFileSync(pinsFile, path.join(root, 'scripts', 'buildkit.pins'));
 }
 
+// A copy of src/packages/bocker's place in the repository, with the
+// checked-in src/platform-packages beside it.
+function packageTree(t) {
+  const top = scratch(t);
+  const root = path.join(top, 'src', 'packages', 'bocker');
+  fs.mkdirSync(root, { recursive: true });
+  packageRoot(root);
+  const packages = path.join(top, 'src', 'platform-packages');
+  fs.cpSync(platformPackages, packages, { recursive: true });
+  return { root, packages };
+}
+
+function editTemplate(packages, name, edit) {
+  const file = path.join(packages, name, 'package.json');
+  fs.writeFileSync(file, `${JSON.stringify(edit(JSON.parse(fs.readFileSync(file, 'utf8'))), null, 2)}\n`);
+}
+
 function packed(directory) {
   const pack = spawnSync('npm', ['pack', '--dry-run', '--json'], { cwd: directory, encoding: 'utf8' });
   assert.equal(pack.status, 0, pack.stderr);
@@ -162,13 +180,12 @@ test('the fetch script accepts only x64 and arm64', () => {
 });
 
 test('staging writes a BuildKit platform package without buildctl', (t) => {
-  const root = scratch(t);
-  packageRoot(root);
+  const { root, packages } = packageTree(t);
   const files = upstream(root);
   assert.equal(fetch(root, 'arm64', files).status, 0);
   const result = stage(root, 'linux-arm64');
   assert.equal(result.status, 0, result.stderr);
-  const out = path.join(root, 'npm', 'buildkit-linux-arm64');
+  const out = path.join(packages, 'bocker-buildkit-linux-arm64');
   const staged = JSON.parse(fs.readFileSync(path.join(out, 'package.json'), 'utf8'));
   const pins = readPins(pinsFile);
   assert.equal(staged.name, '@sugatoray-ai/bocker-buildkit-linux-arm64');
@@ -191,11 +208,10 @@ test('staging writes a BuildKit platform package without buildctl', (t) => {
 });
 
 test('staging writes the BuildKit package that pins both platform packages', (t) => {
-  const root = scratch(t);
-  packageRoot(root);
+  const { root, packages } = packageTree(t);
   const result = stage(root, 'main');
   assert.equal(result.status, 0, result.stderr);
-  const out = path.join(root, 'npm', 'buildkit');
+  const out = path.join(packages, 'bocker-buildkit');
   const staged = JSON.parse(fs.readFileSync(path.join(out, 'package.json'), 'utf8'));
   assert.equal(staged.name, '@sugatoray-ai/bocker-buildkit');
   assert.equal(staged.version, manifest.version);
@@ -210,14 +226,75 @@ test('staging writes the BuildKit package that pins both platform packages', (t)
 });
 
 test('staging refuses a missing binary', (t) => {
-  const root = scratch(t);
-  packageRoot(root);
+  const { root, packages } = packageTree(t);
   const files = upstream(root);
   assert.equal(fetch(root, 'x64', files).status, 0);
   fs.rmSync(path.join(root, 'native', 'buildkit-linux-x64', 'rootlesskit'));
   const result = stage(root, 'linux-x64');
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /Missing native\/buildkit-linux-x64\/rootlesskit\. Run scripts\/fetch-buildkit\.sh x64 first/);
+});
+
+test('the BuildKit packages are maintained in src/platform-packages', () => {
+  const pins = readPins(pinsFile);
+  const names = fs.readdirSync(platformPackages).filter(name => name.startsWith('bocker-buildkit')).sort();
+  assert.deepEqual(names, ['bocker-buildkit', 'bocker-buildkit-linux-arm64', 'bocker-buildkit-linux-x64']);
+  for (const name of names) {
+    const directory = path.join(platformPackages, name);
+    const template = JSON.parse(fs.readFileSync(path.join(directory, 'package.json'), 'utf8'));
+    assert.equal(template.name, `@sugatoray-ai/${name}`);
+    assert.equal(template.version, manifest.version);
+    assert.equal(template.license, 'Apache-2.0');
+    assert.deepEqual(template.os, ['linux']);
+    assert.ok(fs.readFileSync(path.join(directory, 'README.md'), 'utf8').startsWith(`# @sugatoray-ai/${name}\n`));
+    assert.ok(fs.readFileSync(path.join(directory, '.gitignore'), 'utf8').endsWith('/*\n!/.gitignore\n!/package.json\n!/README.md\n'));
+  }
+  const main = JSON.parse(fs.readFileSync(path.join(platformPackages, 'bocker-buildkit', 'package.json'), 'utf8'));
+  assert.deepEqual(main.files, ['README.md', 'THIRD_PARTY.md']);
+  assert.deepEqual(main.optionalDependencies, {
+    '@sugatoray-ai/bocker-buildkit-linux-x64': manifest.version,
+    '@sugatoray-ai/bocker-buildkit-linux-arm64': manifest.version,
+  });
+  for (const arch of ['x64', 'arm64']) {
+    const template = JSON.parse(fs.readFileSync(path.join(platformPackages, `bocker-buildkit-linux-${arch}`, 'package.json'), 'utf8'));
+    assert.deepEqual(template.cpu, [arch]);
+    assert.deepEqual(template.bocker, { buildkit: pins.buildkit_version, rootlesskit: pins.rootlesskit_version });
+    assert.deepEqual([...template.files].sort(),
+      ['README.md', 'THIRD_PARTY.md', 'buildkit-LICENSE', 'buildkitd', 'rootlesskit', 'rootlesskit-LICENSE']);
+  }
+});
+
+test('staging refuses BuildKit pins that the sync script has not copied', (t) => {
+  const { root, packages } = packageTree(t);
+  const files = upstream(root);
+  assert.equal(fetch(root, 'x64', files).status, 0);
+  editTemplate(packages, 'bocker-buildkit-linux-x64', m => ({ ...m, bocker: { buildkit: 'v0.1.0', rootlesskit: 'v0.1.0' } }));
+  const result = stage(root, 'linux-x64');
+  assert.notEqual(result.status, 0);
+  assert.ok(result.stderr.includes('src/platform-packages/bocker-buildkit-linux-x64/package.json: "bocker" must be {"buildkit":'), result.stderr);
+  assert.ok(result.stderr.includes('Run node scripts/sync-platform-packages.cjs.'), result.stderr);
+});
+
+test('syncing updates the BuildKit versions and keeps their licence', (t) => {
+  const { root, packages } = packageTree(t);
+  const pins = fs.readFileSync(path.join(root, 'scripts', 'buildkit.pins'), 'utf8').replace(/^buildkit_version=.*$/m, 'buildkit_version=v0.99.0');
+  fs.writeFileSync(path.join(root, 'scripts', 'buildkit.pins'), pins);
+  const main = { ...manifest, version: '9.9.9' };
+  fs.writeFileSync(path.join(root, 'package.json'), `${JSON.stringify(main, null, 2)}\n`);
+  const result = spawnSync(process.execPath, [path.join(pkg, 'scripts', 'sync-platform-packages.cjs')], {
+    encoding: 'utf8', env: { ...process.env, BOCKER_PACKAGE_ROOT: root },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const read = name => JSON.parse(fs.readFileSync(path.join(packages, name, 'package.json'), 'utf8'));
+  assert.deepEqual(read('bocker-buildkit').optionalDependencies, {
+    '@sugatoray-ai/bocker-buildkit-linux-x64': '9.9.9',
+    '@sugatoray-ai/bocker-buildkit-linux-arm64': '9.9.9',
+  });
+  for (const name of ['bocker-buildkit', 'bocker-buildkit-linux-x64', 'bocker-buildkit-linux-arm64']) {
+    assert.equal(read(name).version, '9.9.9');
+    assert.equal(read(name).license, 'Apache-2.0');
+  }
+  assert.equal(read('bocker-buildkit-linux-arm64').bocker.buildkit, 'v0.99.0');
 });
 
 test('staging refuses an unknown target', (t) => {

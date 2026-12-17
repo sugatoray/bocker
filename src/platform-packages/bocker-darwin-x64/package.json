@@ -1,0 +1,19 @@
+{
+  "name": "@sugatoray-ai/bocker-darwin-x64",
+  "version": "0.3.0",
+  "description": "The darwin-x64 binaries for @sugatoray-ai/bocker. Install @sugatoray-ai/bocker instead.",
+  "os": [
+    "darwin"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "files": [
+    "bocker",
+    "vfkit",
+    "vfkit-LICENSE",
+    "THIRD_PARTY.md",
+    "licenses"
+  ],
+  "license": "UNLICENSED"
+}

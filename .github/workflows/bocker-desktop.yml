@@ -10,6 +10,7 @@ on:
     paths:
       - .github/workflows/bocker-desktop.yml
       - src/packages/bocker/**
+      - src/platform-packages/**
       - tests/packages/bocker/**
   workflow_dispatch:
 
@@ -58,7 +59,7 @@ jobs:
           node scripts/stage-platform-package.cjs win32-x64
           mkdir -p dist
           npm pack --pack-destination dist
-          (cd npm/win32-x64 && npm pack --pack-destination ../../dist)
+          npm pack ../../platform-packages/bocker-win32-x64 --pack-destination dist
           ls -l dist
       - uses: actions/upload-artifact@v4
         with:
@@ -75,7 +76,7 @@ jobs:
           grep -q 'PE32+ executable (console) Aarch64' kind.txt
           node scripts/stage-platform-package.cjs win32-arm64
           mkdir -p dist-arm64
-          (cd npm/win32-arm64 && npm pack --pack-destination ../../dist-arm64)
+          npm pack ../../platform-packages/bocker-win32-arm64 --pack-destination dist-arm64
           ls -l dist-arm64
       - uses: actions/upload-artifact@v4
         with:
@@ -112,15 +113,15 @@ jobs:
         run: |
           sh scripts/build-desktop.sh ${{ matrix.key }}
           node scripts/stage-platform-package.cjs ${{ matrix.key }}
-          codesign --verify --verbose npm/${{ matrix.key }}/vfkit
-          npm/${{ matrix.key }}/vfkit --version
+          codesign --verify --verbose ../../platform-packages/bocker-${{ matrix.key }}/vfkit
+          ../../platform-packages/bocker-${{ matrix.key }}/vfkit --version
       - name: npm package tests
         run: node --test ../../../tests/packages/bocker/platform_packages.cjs
       - name: Install from the tarballs and run
         run: |
           mkdir -p dist
           npm pack --pack-destination dist
-          (cd npm/${{ matrix.key }} && npm pack --pack-destination ../../dist)
+          npm pack ../../platform-packages/bocker-${{ matrix.key }} --pack-destination dist
           npm install --global --omit=optional ./dist/*.tgz
           bocker --version > version.txt
           grep -qx "bocker $(node -p 'require("./package.json").version')" version.txt

@@ -201,6 +201,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The nine packages published beside `@sugatoray-ai/bocker` (six platform packages and three BuildKit packages) are now checked in under `src/platform-packages/<package>/`, each with a hand-written `package.json` and `README.md`, instead of being generated into the ignored `npm/` directory. Staging copies only binaries, licences and `THIRD_PARTY.md` into them and refuses a manifest with the wrong name, platform, files or shared fields. `scripts/sync-platform-packages.cjs` copies the version, author, licence and links from the main package, the BuildKit versions from `scripts/buildkit.pins`, and the version into `optionalDependencies`; `--check` reports drift.
 - The release build script is now `scripts/build-linux.sh x64|arm64` (it was `scripts/build-linux-x64.sh`). It cross-builds arm64 with `cargo-zigbuild` when no musl cross compiler is installed, and takes a local youki archive through `BOCKER_YOUKI_ARCHIVE`. `scripts/stage-platform-package.cjs` writes each platform package, with the binaries' licence notices. The main package no longer contains native binaries.
 
 - `inspect` always prints a JSON array, as Docker does, so read `.[0].container` where scripts read `.container`. `ps` prints Docker's columns and status text (`Up 5 minutes`, `Exited (0) 2 minutes ago`, `Created`, `(Paused)`), and lists published ports the way Docker groups them.

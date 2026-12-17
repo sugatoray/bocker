@@ -1,0 +1,19 @@
+{
+  "name": "@sugatoray-ai/bocker-linux-x64",
+  "version": "0.3.0",
+  "description": "The linux-x64 binaries for @sugatoray-ai/bocker. Install @sugatoray-ai/bocker instead.",
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "files": [
+    "bocker",
+    "youki",
+    "youki-LICENSE",
+    "THIRD_PARTY.md",
+    "licenses"
+  ],
+  "license": "UNLICENSED"
+}

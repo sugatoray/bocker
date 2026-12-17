@@ -1,0 +1,6 @@
+# Staging copies the binaries, licences and notices into this folder.
+# Only the hand-written files below are tracked.
+/*
+!/.gitignore
+!/package.json
+!/README.md

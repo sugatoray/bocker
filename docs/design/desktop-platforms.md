@@ -50,7 +50,7 @@ Native Windows containers are a separate item in PLAN.
 ## Phase 1 details
 
 - The main package drops its `os` and `cpu` restrictions and no longer ships `native/`. Its `optionalDependencies` list `@sugatoray-ai/bocker-linux-x64` and `@sugatoray-ai/bocker-linux-arm64`, and, since slice 6 of phases 4 and 5, `-darwin-arm64`, `-darwin-x64`, `-win32-x64` and (later) `-win32-arm64`.
-- `scripts/stage-platform-package.cjs <platform>` writes `npm/<platform>/` from `native/<platform>/`: the package manifest, the binaries and the youki licence. It refuses to stage when a binary is missing or reports a different version.
+- `scripts/stage-platform-package.cjs <platform>` copies the binaries and the youki licence from `native/<platform>/` into the checked-in package folder `src/platform-packages/bocker-<platform>/`, whose `package.json` and `README.md` are written by hand (`scripts/sync-platform-packages.cjs` copies the version and other shared fields from the main package). It refuses to stage when a binary is missing or reports a different version, or when the folder's manifest names the wrong package, platform or files.
 - The launcher's messages:
   - **macOS or Windows:** says that Bocker runs Linux containers in a managed Linux VM, that this VM support is still being built, and that a Linux VM (Lima, UTM, WSL2) works until then. Exit status 125.
   - **A supported Linux platform without its package:** names the missing package and tells the user to reinstall without `--omit=optional` (or `--no-optional`).

@@ -18,6 +18,7 @@
     "bin",
     "scripts/build-linux.sh",
     "scripts/stage-platform-package.cjs",
+    "scripts/platform-packages.cjs",
     "scripts/build-desktop.sh",
     "scripts/fetch-vfkit.sh",
     "scripts/vfkit.pins",

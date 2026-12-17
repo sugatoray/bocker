@@ -433,25 +433,25 @@ sh ../../../tests/packages/bocker/runtime.sh "$PWD/native/linux-x64/bocker" /pat
 sh ../../../tests/packages/bocker/workflows.sh "$PWD/native/linux-x64/bocker" /path/to/alpine-save.tar
 node scripts/stage-platform-package.cjs linux-x64
 node scripts/stage-platform-package.cjs linux-arm64
-(cd npm/linux-x64 && npm pack)
-(cd npm/linux-arm64 && npm pack)
+npm pack ../../platform-packages/bocker-linux-x64
+npm pack ../../platform-packages/bocker-linux-arm64
 scripts/build-desktop.sh win32-x64      # or win32-arm64
 node scripts/stage-platform-package.cjs win32-x64
-(cd npm/win32-x64 && npm pack)
+npm pack ../../platform-packages/bocker-win32-x64
 npm pack
 node scripts/stage-buildkit-package.cjs main
 node scripts/stage-buildkit-package.cjs linux-x64
 node scripts/stage-buildkit-package.cjs linux-arm64
-(cd npm/buildkit && npm pack)
-(cd npm/buildkit-linux-x64 && npm pack)
-(cd npm/buildkit-linux-arm64 && npm pack)
+npm pack ../../platform-packages/bocker-buildkit
+npm pack ../../platform-packages/bocker-buildkit-linux-x64
+npm pack ../../platform-packages/bocker-buildkit-linux-arm64
 ```
 
-`stage-platform-package.cjs` writes `npm/<platform>/` from `native/<platform>/`, with the binaries and their licence notices. It checks the binary's version when the platform matches the host. Run the runtime and workflow tests with the arm64 binaries on an arm64 host.
+The platform packages live in [`src/platform-packages/`](../../platform-packages/), one folder each with a hand-written `package.json` and `README.md`. `stage-platform-package.cjs` copies the binaries and their licence notices from `native/<platform>/` into `src/platform-packages/bocker-<platform>/` and leaves the manifest alone. After changing the version or another shared field in this package's `package.json`, run `node scripts/sync-platform-packages.cjs` to copy it into every platform package and into `optionalDependencies`. It checks the binary's version when the platform matches the host. Run the runtime and workflow tests with the arm64 binaries on an arm64 host.
 
 On a Mac, build the macOS packages the same way: `scripts/build-desktop.sh darwin-arm64` (or `darwin-x64`), then stage and pack them. `build-desktop.sh` builds the client, which leaves out the Linux engine, into `native/<platform>/`. macOS binaries link against the macOS SDK, so they build only on a Mac; the Windows binary cross-builds anywhere with cargo-zigbuild and Zig. For the macOS packages it also runs `fetch-vfkit.sh`, which downloads the vfkit release pinned in `scripts/vfkit.pins` and checks its digest. Set `BOCKER_GUEST_SHA256_X64` and `BOCKER_GUEST_SHA256_ARM64` to the guest images' `manifest.json` digests when building release binaries, so `bocker machine fetch` trusts those images. On Linux, `cargo test --locked --no-default-features --bin bocker` tests the client build, and `.github/workflows/bocker-desktop.yml` (at the repository root) runs the macOS and Windows builds and tests.
 
-`fetch-buildkit.sh` downloads the BuildKit and RootlessKit releases pinned in `scripts/buildkit.pins`, checks their digests, and writes `native/buildkit-linux-<arch>/`. `stage-buildkit-package.cjs` packs `buildkitd` and `rootlesskit` from there into `@sugatoray-ai/bocker-buildkit-linux-<arch>`, and writes `@sugatoray-ai/bocker-buildkit`, which pins both. Bocker doesn't use these packages yet; starting `buildkitd` and registering it as Docker's builder come next.
+`fetch-buildkit.sh` downloads the BuildKit and RootlessKit releases pinned in `scripts/buildkit.pins`, checks their digests, and writes `native/buildkit-linux-<arch>/`. `stage-buildkit-package.cjs` copies `buildkitd` and `rootlesskit` from there into `src/platform-packages/bocker-buildkit-linux-<arch>/`, and adds the notice to `src/platform-packages/bocker-buildkit/`, which pins both. Bocker doesn't use these packages yet; starting `buildkitd` and registering it as Docker's builder come next.
 
 `build-guest.sh` writes the guest image for macOS and Windows VMs to `dist/guest/linux-<arch>/` from Alpine packages pinned in `guest/alpine-<arch>.lock`, `native/linux-<arch>/` and `native/buildkit-linux-<arch>/`, and needs `dl-cdn.alpinelinux.org`. `scripts/boot-guest-qemu.sh x64 dist/guest/linux-x64 data.img bocker.selftest=1` boots it under QEMU with an empty raw disk file and runs its self-test.
 

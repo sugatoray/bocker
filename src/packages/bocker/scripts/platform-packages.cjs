@@ -1,0 +1,135 @@
+'use strict';
+
+// The npm packages kept in src/platform-packages/: the six
+// @sugatoray-ai/bocker-<platform> packages and the three BuildKit packages.
+// Each folder's package.json and README.md are written by hand. Staging adds
+// the binaries and notices, which git ignores, and
+// scripts/sync-platform-packages.cjs keeps the fields shared with the main
+// package in step.
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { LINUX, PACKAGES, SCOPE, executable } = require('../bin/platform.cjs');
+
+// Copied from the main package; a field the main package lacks is removed.
+const SHARED = ['version', 'author', 'contributors', 'license', 'homepage', 'repository', 'bugs', 'funding'];
+const BUILDKIT = `${SCOPE}/bocker-buildkit`;
+const BUILDKIT_LICENSE = 'Apache-2.0';
+// Linux packages carry the youki runtime; macOS packages carry vfkit, which
+// runs the Bocker VM; the Windows package reaches the VM through WSL2.
+const COMPANIONS = { linux: ['youki', 'youki-LICENSE'], darwin: ['vfkit', 'vfkit-LICENSE'], win32: [] };
+const BUILDKIT_FILES = ['buildkitd', 'rootlesskit', 'buildkit-LICENSE', 'rootlesskit-LICENSE'];
+// Everything else in a package folder comes from staging.
+const KEEP = ['.gitignore', 'package.json', 'README.md'];
+const SYNC = 'Run node scripts/sync-platform-packages.cjs.';
+
+function readPins(file) {
+  const pins = {};
+  for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+    const match = /^([a-z0-9_]+)=(\S+)$/.exec(line);
+    if (match) pins[match[1]] = match[2];
+  }
+  return pins;
+}
+
+// src/platform-packages, beside src/packages/bocker.
+function directory(root) {
+  return path.resolve(root, '..', '..', 'platform-packages');
+}
+
+// A path as it appears in the repository, for messages.
+function shown(root, file) {
+  return path.relative(path.resolve(root, '..', '..', '..'), file).split(path.sep).join('/');
+}
+
+function folders() {
+  return [...Object.keys(PACKAGES).map(key => `bocker-${key}`),
+    'bocker-buildkit', ...Object.keys(LINUX).map(key => `bocker-buildkit-${key}`)];
+}
+
+// What a folder's manifest must say: "synced" fields come from the main
+// package and the BuildKit pins, "fixed" ones from the folder's platform.
+function expected(folder, main, pins) {
+  const synced = {};
+  for (const field of SHARED) synced[field] = main[field];
+  if (folder === 'bocker-buildkit') {
+    const optionalDependencies = {};
+    for (const key of Object.keys(LINUX)) optionalDependencies[`${BUILDKIT}-${key}`] = main.version;
+    return {
+      synced: { ...synced, license: BUILDKIT_LICENSE, optionalDependencies },
+      fixed: { name: BUILDKIT, os: ['linux'], files: ['README.md', 'THIRD_PARTY.md'] },
+    };
+  }
+  if (folder.startsWith('bocker-buildkit-')) {
+    const key = folder.slice('bocker-buildkit-'.length);
+    const { os, cpu } = LINUX[key];
+    return {
+      synced: { ...synced, license: BUILDKIT_LICENSE, bocker: { buildkit: pins.buildkit_version, rootlesskit: pins.rootlesskit_version } },
+      fixed: { name: `${BUILDKIT}-${key}`, os: [os], cpu: [cpu], files: ['README.md', 'THIRD_PARTY.md', ...BUILDKIT_FILES] },
+    };
+  }
+  const key = folder.slice('bocker-'.length);
+  const { os, cpu } = PACKAGES[key];
+  return {
+    synced,
+    fixed: { name: `${SCOPE}/bocker-${key}`, os: [os], cpu: [cpu], files: [executable(key), ...COMPANIONS[os], 'THIRD_PARTY.md', 'licenses'] },
+  };
+}
+
+function same(a, b) {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+// The manifest with the synced fields set, keeping every other field and the
+// order of the existing ones.
+function apply(manifest, synced) {
+  const result = { ...manifest };
+  for (const [field, value] of Object.entries(synced)) {
+    if (value === undefined) delete result[field];
+    else result[field] = value;
+  }
+  return result;
+}
+
+function json(value) {
+  return `${JSON.stringify(value, null, 2)}\n`;
+}
+
+function list(items) {
+  return items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : items.join('');
+}
+
+// The checked-in manifest for a folder, or the reason it can't be published.
+function verify(root, folder, main, pins) {
+  const file = path.join(directory(root), folder, 'package.json');
+  if (!fs.existsSync(file)) return { error: `Missing ${shown(root, file)}.` };
+  const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const { synced, fixed } = expected(folder, main, pins);
+  const problem = message => ({ error: `${shown(root, file)}: ${message}` });
+  for (const field of ['name', 'os', 'cpu']) {
+    if (field in fixed && !same(manifest[field], fixed[field])) {
+      return problem(`"${field}" must be ${JSON.stringify(fixed[field])}.`);
+    }
+  }
+  if (!Array.isArray(manifest.files) || !same([...manifest.files].sort(), [...fixed.files].sort())) {
+    return problem(`"files" must list ${list(fixed.files)}.`);
+  }
+  if (manifest.bin !== undefined) return problem('"bin" belongs only in the main package.');
+  for (const [field, value] of Object.entries(synced)) {
+    if (!same(manifest[field], value)) {
+      return problem(value === undefined
+        ? `"${field}" must not be set, as the main package has none. ${SYNC}`
+        : `"${field}" must be ${JSON.stringify(value)}. ${SYNC}`);
+    }
+  }
+  return { manifest, out: path.dirname(file) };
+}
+
+// Empty a package folder of earlier staging output.
+function clean(out) {
+  for (const entry of fs.readdirSync(out)) {
+    if (!KEEP.includes(entry)) fs.rmSync(path.join(out, entry), { recursive: true, force: true });
+  }
+}
+
+module.exports = { BUILDKIT, BUILDKIT_FILES, COMPANIONS, apply, clean, directory, expected, folders, json, readPins, same, shown, verify };

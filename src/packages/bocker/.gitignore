@@ -2,6 +2,5 @@
 /native/
 /node_modules/
 /sugatoray-ai-bocker-*.tgz
-/npm/
 /dist/
 /dist-arm64/

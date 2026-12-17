@@ -13,6 +13,7 @@ const pkg = path.resolve(__dirname, '../../../src/packages/bocker');
 const manifest = JSON.parse(fs.readFileSync(path.join(pkg, 'package.json'), 'utf8'));
 const linux = ['linux-x64', 'linux-arm64'];
 const desktop = ['darwin-arm64', 'darwin-x64', 'win32-x64', 'win32-arm64'];
+const platformPackages = path.resolve(pkg, '../../platform-packages');
 
 function scratch(t) {
   const root = fs.mkdtempSync(path.join(__dirname, 'bocker-platform-'));
@@ -67,6 +68,7 @@ test('the main package installs everywhere and pins each platform package', () =
   assert.ok(manifest.files.includes('bin'));
   assert.ok(manifest.files.includes('scripts/build-linux.sh'));
   assert.ok(manifest.files.includes('scripts/stage-platform-package.cjs'));
+  assert.ok(manifest.files.includes('scripts/platform-packages.cjs'));
   // The source in the tarball builds as it does here: build.rs sets cfg(engine).
   for (const file of ['Cargo.toml', 'Cargo.lock', 'build.rs', 'src', 'scripts/build-desktop.sh', 'scripts/fetch-vfkit.sh', 'scripts/vfkit.pins']) {
     assert.ok(manifest.files.includes(file), file);
@@ -196,6 +198,22 @@ function stage(root, key) {
   });
 }
 
+// A copy of src/packages/bocker's place in the repository, with the
+// checked-in src/platform-packages beside it.
+function packageTree(t) {
+  const top = scratch(t);
+  const root = path.join(top, 'src', 'packages', 'bocker');
+  fs.mkdirSync(root, { recursive: true });
+  const packages = path.join(top, 'src', 'platform-packages');
+  fs.cpSync(platformPackages, packages, { recursive: true });
+  return { root, packages };
+}
+
+function editTemplate(packages, name, edit) {
+  const file = path.join(packages, name, 'package.json');
+  fs.writeFileSync(file, `${JSON.stringify(edit(JSON.parse(fs.readFileSync(file, 'utf8'))), null, 2)}\n`);
+}
+
 function nativeTree(root, key, version = manifest.version) {
   const native = path.join(root, 'native', key);
   fakeBinary(native, `echo "bocker ${version}"`);
@@ -206,9 +224,9 @@ function nativeTree(root, key, version = manifest.version) {
   fs.cpSync(path.join(pkg, 'licenses'), path.join(root, 'licenses'), { recursive: true });
 }
 
-function assertStagedBinary(root, key, file) {
+function assertStagedBinary(root, out, key, file) {
   const source = path.join(root, 'native', key, file);
-  const staged = path.join(root, 'npm', key, file);
+  const staged = path.join(out, file);
   assert.deepEqual(fs.readFileSync(staged), fs.readFileSync(source), file);
   if (process.platform !== 'win32') {
     assert.equal(fs.statSync(staged).mode & 0o111, 0o111, `${file} is executable`);
@@ -216,20 +234,29 @@ function assertStagedBinary(root, key, file) {
 }
 
 test('staging writes a platform package that npm can pack', (t) => {
-  const root = scratch(t);
+  const { root, packages } = packageTree(t);
   nativeTree(root, 'linux-arm64');
+  const out = path.join(packages, 'bocker-linux-arm64');
+  editTemplate(packages, 'bocker-linux-arm64', m => ({ ...m, description: 'Edited by hand', keywords: ['docker'] }));
+  const written = fs.readFileSync(path.join(out, 'package.json'), 'utf8');
+  const readme = fs.readFileSync(path.join(out, 'README.md'), 'utf8');
+  fs.writeFileSync(path.join(out, 'stale-binary'), 'old');
   const result = stage(root, 'linux-arm64');
   assert.equal(result.status, 0, result.stderr);
-  const out = path.join(root, 'npm', 'linux-arm64');
+  assert.equal(fs.readFileSync(path.join(out, 'package.json'), 'utf8'), written, 'staging keeps the checked-in manifest');
+  assert.equal(fs.readFileSync(path.join(out, 'README.md'), 'utf8'), readme, 'staging keeps the checked-in README');
+  assert.ok(!fs.existsSync(path.join(out, 'stale-binary')), 'staging clears earlier output');
+  assert.ok(fs.existsSync(path.join(out, '.gitignore')));
   const staged = JSON.parse(fs.readFileSync(path.join(out, 'package.json'), 'utf8'));
   assert.equal(staged.name, '@sugatoray-ai/bocker-linux-arm64');
   assert.equal(staged.version, manifest.version);
   assert.deepEqual(staged.os, ['linux']);
   assert.deepEqual(staged.cpu, ['arm64']);
   assert.equal(staged.license, manifest.license);
+  assert.equal(staged.description, 'Edited by hand');
   assert.equal(staged.bin, undefined, 'only the main package installs the command');
   for (const file of ['bocker', 'youki']) {
-    assertStagedBinary(root, 'linux-arm64', file);
+    assertStagedBinary(root, out, 'linux-arm64', file);
   }
   assert.ok(fs.existsSync(path.join(out, 'youki-LICENSE')));
   assert.ok(fs.existsSync(path.join(out, 'README.md')));
@@ -243,7 +270,7 @@ test('staging writes a platform package that npm can pack', (t) => {
 });
 
 test('staging refuses a missing runtime', (t) => {
-  const root = scratch(t);
+  const { root, packages } = packageTree(t);
   nativeTree(root, 'linux-x64');
   fs.rmSync(path.join(root, 'native', 'linux-x64', 'youki'));
   const result = stage(root, 'linux-x64');
@@ -252,7 +279,7 @@ test('staging refuses a missing runtime', (t) => {
 });
 
 test('staging refuses a binary built for another version', { skip: host !== 'linux-x64' }, (t) => {
-  const root = scratch(t);
+  const { root, packages } = packageTree(t);
   nativeTree(root, 'linux-x64', '0.0.0');
   const result = stage(root, 'linux-x64');
   assert.notEqual(result.status, 0);
@@ -299,17 +326,17 @@ function packed(out) {
 
 for (const key of ['darwin-arm64', 'darwin-x64']) {
   test(`staging ${key} bundles vfkit beside bocker`, (t) => {
-    const root = scratch(t);
+    const { root, packages } = packageTree(t);
     desktopTree(root, key);
     const result = stage(root, key);
     assert.equal(result.status, 0, result.stderr);
-    const out = path.join(root, 'npm', key);
+    const out = path.join(packages, `bocker-${key}`);
     const staged = JSON.parse(fs.readFileSync(path.join(out, 'package.json'), 'utf8'));
     assert.equal(staged.name, `@sugatoray-ai/bocker-${key}`);
     assert.deepEqual(staged.os, ['darwin']);
     assert.deepEqual(staged.cpu, [key.split('-')[1]]);
     for (const file of ['bocker', 'vfkit']) {
-      assertStagedBinary(root, key, file);
+      assertStagedBinary(root, out, key, file);
     }
     const [files, notices] = packed(out);
     assert.deepEqual(files, ['README.md', 'THIRD_PARTY.md', 'bocker', ...notices, 'package.json', 'vfkit', 'vfkit-LICENSE'].sort());
@@ -319,27 +346,132 @@ for (const key of ['darwin-arm64', 'darwin-x64']) {
 
 for (const key of ['win32-x64', 'win32-arm64']) {
   test(`staging ${key} packs bocker.exe`, (t) => {
-    const root = scratch(t);
+    const { root, packages } = packageTree(t);
     desktopTree(root, key);
     const result = stage(root, key);
     assert.equal(result.status, 0, result.stderr);
-    const out = path.join(root, 'npm', key);
+    const out = path.join(packages, `bocker-${key}`);
     const staged = JSON.parse(fs.readFileSync(path.join(out, 'package.json'), 'utf8'));
     assert.deepEqual(staged.os, ['win32']);
     assert.deepEqual(staged.cpu, [key.split('-')[1]]);
-    assertStagedBinary(root, key, 'bocker.exe');
+    assertStagedBinary(root, out, key, 'bocker.exe');
     const [files, notices] = packed(out);
     assert.deepEqual(files, ['README.md', 'THIRD_PARTY.md', 'bocker.exe', ...notices, 'package.json'].sort());
   });
 }
 
 test('staging a desktop package refuses a missing vfkit', (t) => {
-  const root = scratch(t);
+  const { root, packages } = packageTree(t);
   desktopTree(root, 'darwin-arm64');
   fs.rmSync(path.join(root, 'native', 'darwin-arm64', 'vfkit'));
   const result = stage(root, 'darwin-arm64');
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /Missing native\/darwin-arm64\/vfkit\. Run scripts\/build-desktop\.sh darwin-arm64 first/);
+});
+
+const keep = '/*\n!/.gitignore\n!/package.json\n!/README.md\n';
+
+test('each platform package is maintained in src/platform-packages', () => {
+  const names = fs.readdirSync(platformPackages).filter(name => !name.startsWith('bocker-buildkit')).sort();
+  assert.deepEqual(names, [...linux, ...desktop].map(key => `bocker-${key}`).sort());
+  for (const key of [...linux, ...desktop]) {
+    const directory = path.join(platformPackages, `bocker-${key}`);
+    const template = JSON.parse(fs.readFileSync(path.join(directory, 'package.json'), 'utf8'));
+    const [os, cpu] = key.split('-');
+    assert.equal(template.name, `@sugatoray-ai/bocker-${key}`);
+    assert.equal(template.version, manifest.version);
+    assert.equal(template.license, manifest.license);
+    assert.deepEqual(template.os, [os]);
+    assert.deepEqual(template.cpu, [cpu]);
+    assert.equal(template.bin, undefined, 'only the main package installs the command');
+    const companions = { linux: ['youki', 'youki-LICENSE'], darwin: ['vfkit', 'vfkit-LICENSE'], win32: [] }[os];
+    const binary = os === 'win32' ? 'bocker.exe' : 'bocker';
+    assert.deepEqual([...template.files].sort(), [binary, ...companions, 'THIRD_PARTY.md', 'licenses'].sort());
+    assert.ok(fs.readFileSync(path.join(directory, 'README.md'), 'utf8').startsWith(`# @sugatoray-ai/bocker-${key}\n`));
+    assert.ok(fs.readFileSync(path.join(directory, '.gitignore'), 'utf8').endsWith(keep), 'only the hand-written files are tracked');
+  }
+});
+
+test('staging refuses a platform package that is not checked in', (t) => {
+  const { root, packages } = packageTree(t);
+  nativeTree(root, 'linux-x64');
+  fs.rmSync(path.join(packages, 'bocker-linux-x64'), { recursive: true });
+  const result = stage(root, 'linux-x64');
+  assert.notEqual(result.status, 0);
+  assert.ok(result.stderr.includes('Missing src/platform-packages/bocker-linux-x64/package.json.'), result.stderr);
+});
+
+test('staging refuses a manifest that the sync script has not updated', (t) => {
+  const { root, packages } = packageTree(t);
+  nativeTree(root, 'linux-x64');
+  editTemplate(packages, 'bocker-linux-x64', m => ({ ...m, version: '0.0.1' }));
+  const result = stage(root, 'linux-x64');
+  assert.notEqual(result.status, 0);
+  assert.ok(result.stderr.includes(`src/platform-packages/bocker-linux-x64/package.json: "version" must be ${JSON.stringify(manifest.version)}. Run node scripts/sync-platform-packages.cjs.`), result.stderr);
+});
+
+test('staging refuses a manifest for another platform', (t) => {
+  const { root, packages } = packageTree(t);
+  nativeTree(root, 'linux-arm64');
+  editTemplate(packages, 'bocker-linux-arm64', m => ({ ...m, cpu: ['x64'] }));
+  const result = stage(root, 'linux-arm64');
+  assert.notEqual(result.status, 0);
+  assert.ok(result.stderr.includes('src/platform-packages/bocker-linux-arm64/package.json: "cpu" must be ["arm64"].'), result.stderr);
+});
+
+test('staging refuses a manifest that leaves out a binary', (t) => {
+  const { root, packages } = packageTree(t);
+  nativeTree(root, 'linux-arm64');
+  editTemplate(packages, 'bocker-linux-arm64', m => ({ ...m, files: m.files.filter(file => file !== 'youki') }));
+  const result = stage(root, 'linux-arm64');
+  assert.notEqual(result.status, 0);
+  assert.ok(result.stderr.includes('src/platform-packages/bocker-linux-arm64/package.json: "files" must list bocker, youki, youki-LICENSE, THIRD_PARTY.md and licenses.'), result.stderr);
+});
+
+function sync(root, ...args) {
+  return spawnSync(process.execPath, [path.join(pkg, 'scripts', 'sync-platform-packages.cjs'), ...args], {
+    encoding: 'utf8', env: { ...process.env, ...(root ? { BOCKER_PACKAGE_ROOT: root } : {}) },
+  });
+}
+
+test('the checked-in platform packages match the main package', () => {
+  const result = sync(undefined, '--check');
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('syncing copies the shared fields and keeps the hand-written ones', (t) => {
+  const { root, packages } = packageTree(t);
+  fs.mkdirSync(path.join(root, 'scripts'));
+  fs.copyFileSync(path.join(pkg, 'scripts', 'buildkit.pins'), path.join(root, 'scripts', 'buildkit.pins'));
+  const main = structuredClone(manifest);
+  main.version = '9.9.9';
+  main.author = 'Jane Doe <jane@example.com>';
+  main.repository = { type: 'git', url: 'git+https://github.com/sugatoray/bocker.git' };
+  fs.writeFileSync(path.join(root, 'package.json'), `${JSON.stringify(main, null, 2)}\n`);
+  editTemplate(packages, 'bocker-darwin-arm64', m => ({ ...m, description: 'Written by hand', homepage: 'https://example.com/stale' }));
+
+  const check = sync(root, '--check');
+  assert.equal(check.status, 1);
+  assert.ok(check.stderr.includes('src/platform-packages/bocker-darwin-arm64/package.json is out of date.'), check.stderr);
+  assert.ok(check.stderr.includes('src/packages/bocker/package.json is out of date.'), check.stderr);
+  const result = sync(root);
+  assert.equal(result.status, 0, result.stderr);
+
+  const synced = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  for (const key of [...linux, ...desktop]) {
+    assert.equal(synced.optionalDependencies[`@sugatoray-ai/bocker-${key}`], '9.9.9');
+    const template = JSON.parse(fs.readFileSync(path.join(packages, `bocker-${key}`, 'package.json'), 'utf8'));
+    assert.equal(Object.keys(template)[0], 'name');
+    assert.equal(template.version, '9.9.9');
+    assert.equal(template.author, main.author);
+    assert.deepEqual(template.repository, main.repository);
+    assert.equal(template.license, main.license);
+    assert.equal(template.homepage, undefined, 'a shared field the main package lacks is removed');
+  }
+  const edited = JSON.parse(fs.readFileSync(path.join(packages, 'bocker-darwin-arm64', 'package.json'), 'utf8'));
+  assert.equal(edited.description, 'Written by hand');
+  const again = sync(root, '--check');
+  assert.equal(again.status, 0, again.stderr);
 });
 
 test('the desktop build script accepts only the desktop packages', () => {
