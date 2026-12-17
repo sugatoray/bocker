@@ -29,13 +29,9 @@ mod networks;
 #[cfg(engine)]
 mod registry;
 #[cfg(engine)]
-mod service_units;
-#[cfg(engine)]
 mod store;
 #[cfg(engine)]
 mod volumes;
-#[cfg(engine)]
-mod wsl_relay;
 
 #[cfg(engine)]
 use cli::status_code;

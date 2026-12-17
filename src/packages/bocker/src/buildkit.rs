@@ -372,9 +372,9 @@ fn start() -> Result<()> {
     }
     // With bocker-buildkit.socket installed, systemd listens here and starts
     // serve on the first connection, so don't connect just to look.
-    let unit = crate::service_units::BUILDKIT_SOCKET;
+    let unit = crate::engine_api::service_units::BUILDKIT_SOCKET;
     if place.socket.exists()
-        && crate::service_units::unit_dir().is_ok_and(|dir| dir.join(unit).exists())
+        && crate::engine_api::service_units::unit_dir().is_ok_and(|dir| dir.join(unit).exists())
     {
         println!(
             "BuildKit starts on demand at unix://{} ({unit})",

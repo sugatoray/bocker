@@ -16,6 +16,9 @@ use serde_json::{Value, json};
 
 use crate::store::Store;
 
+pub(crate) mod service_units;
+pub(crate) mod wsl_relay;
+
 mod events;
 pub(crate) use events::parse_timestamp;
 mod exec;

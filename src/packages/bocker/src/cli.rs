@@ -130,7 +130,9 @@ enum Action {
     /// Carries one connection to a guest service on standard input and
     /// output, starting the service first (WSL)
     #[command(hide = true)]
-    InternalRelay { service: crate::wsl_relay::Service },
+    InternalRelay {
+        service: crate::engine_api::wsl_relay::Service,
+    },
     #[command(hide = true)]
     InternalMonitor { name: String, execution: String },
     #[command(hide = true)]
@@ -608,15 +610,18 @@ fn run(action: Action) -> Result<i32> {
                 },
         } => {
             return if *install {
-                service_units::install(host.first().map(String::as_str), idle_timeout.as_deref())
+                engine_api::service_units::install(
+                    host.first().map(String::as_str),
+                    idle_timeout.as_deref(),
+                )
             } else if *uninstall {
-                service_units::uninstall()
+                engine_api::service_units::uninstall()
             } else {
                 engine_api::serve(host, idle_timeout.as_deref(), forward.as_deref())
             };
         }
         Action::InternalLoopback => return containers::ports::loopback_up().map(|()| 0),
-        Action::InternalRelay { service } => return crate::wsl_relay::run(*service),
+        Action::InternalRelay { service } => return crate::engine_api::wsl_relay::run(*service),
         Action::InternalPortProxy { bundle } => {
             return containers::ports::proxy(bundle).map(|()| 0);
         }
