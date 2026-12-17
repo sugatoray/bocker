@@ -8,7 +8,7 @@ use std::{
 
 use anyhow::Result;
 
-use crate::ports::Binding;
+use crate::containers::ports::Binding;
 
 /// Formats the time from `since` to `now` the way Docker's
 /// `units.HumanDuration` does.
@@ -173,7 +173,7 @@ mod tests {
         let binding = |address: &str, target| Binding {
             address: address.parse().unwrap(),
             target,
-            protocol: crate::ports::Protocol::Tcp,
+            protocol: crate::containers::ports::Protocol::Tcp,
         };
         let text = ports(&[
             binding("127.0.0.1:8001", 8001),

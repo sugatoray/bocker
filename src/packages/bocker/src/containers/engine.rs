@@ -8,8 +8,8 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use serde_json::{Map, Value, json};
 
 use super::{Container, Store, execution, listing, read_json, supervision};
+use crate::containers::ports;
 use crate::engine_api::ApiError;
-use crate::ports;
 use crate::store::Index;
 
 /// Docker list filters: each key's values are alternatives, and every key
@@ -502,7 +502,7 @@ impl Store {
                     size = size.saturating_add(crate::image::layer_size(&self.layer(layer))?);
                 }
                 Ok((
-                    crate::container_files::writable_size(self, &container, image)?,
+                    crate::containers::files::writable_size(self, &container, image)?,
                     Some(size),
                 ))
             }

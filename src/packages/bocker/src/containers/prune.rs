@@ -70,7 +70,7 @@ impl Store {
             let size = index
                 .images
                 .get(&record.image_id)
-                .map(|image| crate::container_files::writable_size(self, &record, image))
+                .map(|image| crate::containers::files::writable_size(self, &record, image))
                 .transpose()?;
             self.remove_locked(name, false)?;
             reclaimed = reclaimed

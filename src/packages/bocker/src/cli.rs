@@ -190,7 +190,7 @@ enum Action {
     /// Change container resource limits and restart policies
     Update(containers::Update),
     /// Copy files between a container and the local filesystem
-    Cp(container_files::Copy),
+    Cp(containers::files::Copy),
     /// List a container's processes
     Top(containers::Top),
     /// Display container resource usage
@@ -210,11 +210,11 @@ enum Action {
         names: Vec<String>,
     },
     /// Create an image from a container's changes
-    Commit(container_files::Commit),
+    Commit(containers::files::Commit),
     /// Inspect changes to a container's filesystem
     Diff { container: String },
     /// Export a container's filesystem as a tar archive
-    Export(container_files::Export),
+    Export(containers::files::Export),
     /// Manage containers
     Container {
         #[command(subcommand)]
@@ -375,7 +375,7 @@ enum ContainerAction {
     /// Remove stopped containers
     Prune(containers::Prune),
     /// Copy files between a container and the local filesystem
-    Cp(container_files::Copy),
+    Cp(containers::files::Copy),
     /// List a container's processes
     Top(containers::Top),
     /// Display container resource usage
@@ -395,11 +395,11 @@ enum ContainerAction {
         names: Vec<String>,
     },
     /// Create an image from a container's changes
-    Commit(container_files::Commit),
+    Commit(containers::files::Commit),
     /// Inspect changes to a container's filesystem
     Diff { container: String },
     /// Export a container's filesystem as a tar archive
-    Export(container_files::Export),
+    Export(containers::files::Export),
 }
 
 #[derive(clap::Args)]
@@ -615,9 +615,11 @@ fn run(action: Action) -> Result<i32> {
                 engine_api::serve(host, idle_timeout.as_deref(), forward.as_deref())
             };
         }
-        Action::InternalLoopback => return ports::loopback_up().map(|()| 0),
+        Action::InternalLoopback => return containers::ports::loopback_up().map(|()| 0),
         Action::InternalRelay { service } => return crate::wsl_relay::run(*service),
-        Action::InternalPortProxy { bundle } => return ports::proxy(bundle).map(|()| 0),
+        Action::InternalPortProxy { bundle } => {
+            return containers::ports::proxy(bundle).map(|()| 0);
+        }
         #[cfg(unix)]
         Action::InternalPortForwarder { directory } => {
             return machine::ports::run(directory.clone());
@@ -704,7 +706,7 @@ fn run(action: Action) -> Result<i32> {
         Action::Port { name, port } => {
             let bindings = store.published_ports(&name)?;
             if let Some(port) = port {
-                let (target, protocol) = ports::port_and_protocol(&port)?;
+                let (target, protocol) = containers::ports::port_and_protocol(&port)?;
                 let target: u16 = target.parse().context("invalid container port")?;
                 let matching: Vec<_> = bindings
                     .into_iter()
@@ -780,7 +782,7 @@ fn run(action: Action) -> Result<i32> {
         Action::Cp(options)
         | Action::Container {
             command: ContainerAction::Cp(options),
-        } => container_files::copy(&store, options)?,
+        } => containers::files::copy(&store, options)?,
         Action::Attach(options)
         | Action::Container {
             command: ContainerAction::Attach(options),
@@ -820,15 +822,15 @@ fn run(action: Action) -> Result<i32> {
         Action::Commit(options)
         | Action::Container {
             command: ContainerAction::Commit(options),
-        } => println!("{}", container_files::commit(&store, options)?),
+        } => println!("{}", containers::files::commit(&store, options)?),
         Action::Diff { container }
         | Action::Container {
             command: ContainerAction::Diff { container },
-        } => container_files::diff(&store, &container)?,
+        } => containers::files::diff(&store, &container)?,
         Action::Export(options)
         | Action::Container {
             command: ContainerAction::Export(options),
-        } => container_files::export(&store, options)?,
+        } => containers::files::export(&store, options)?,
         Action::Run {
             rm,
             detach,

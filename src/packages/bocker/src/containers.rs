@@ -16,10 +16,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::{
+    containers::ports::PortSpec,
     image::layers,
-    ports::{self, PortSpec},
     store::{Store, read_json},
 };
+
+pub(crate) mod files;
+pub(crate) mod ports;
 
 pub(crate) mod engine;
 mod execution;

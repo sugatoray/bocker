@@ -10,8 +10,6 @@ mod cli;
 #[cfg(engine)]
 mod compose;
 #[cfg(engine)]
-mod container_files;
-#[cfg(engine)]
 mod containers;
 #[cfg(not(engine))]
 mod desktop;
@@ -28,8 +26,6 @@ mod local_registry;
 mod machine;
 #[cfg(engine)]
 mod networks;
-#[cfg(engine)]
-mod ports;
 #[cfg(engine)]
 mod registry;
 #[cfg(engine)]

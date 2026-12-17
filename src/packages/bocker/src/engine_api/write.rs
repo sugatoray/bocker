@@ -96,7 +96,7 @@ struct CreateArgs {
 #[command(no_binary_name = true)]
 struct CommitArgs {
     #[command(flatten)]
-    commit: crate::container_files::Commit,
+    commit: crate::containers::files::Commit,
 }
 
 /// `POST /commit`
@@ -125,7 +125,7 @@ pub(super) fn commit(root: &Path, query: &Query) -> Result<Reply> {
         });
     }
     let parsed = CommitArgs::try_parse_from(&args).map_err(|e| bad(e.to_string()))?;
-    let id = crate::container_files::commit(&store, parsed.commit).map_err(as_bad)?;
+    let id = crate::containers::files::commit(&store, parsed.commit).map_err(as_bad)?;
     Ok(Reply::json(201, json!({ "Id": id })))
 }
 
