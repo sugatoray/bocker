@@ -1697,6 +1697,48 @@ fn user_names_resolve_ids_supplementary_groups_home_and_subordinate_mappings() {
 }
 
 #[test]
+fn default_root_skips_image_memberships_but_honors_explicit_groups() {
+    let users = Users::new();
+    let context = users.root.path().join("users-context");
+    // Alpine lists root as a member of several groups even without a USER.
+    fs::write(
+        context.join("group"),
+        "root:x:0:root\nwheel:x:10:root\nvideo:x:44:\n",
+    )
+    .unwrap();
+    fs::write(
+        context.join("Dockerfile"),
+        "FROM users\nCOPY group /etc/group\n",
+    )
+    .unwrap();
+    output(users.run(&["build", "-t", "alpine-like", context.to_str().unwrap()]));
+
+    output(users.run(&["create", "--name", "default", "alpine-like"]));
+    let spec = users.spec("default");
+    assert_eq!(spec["process"]["user"], json!({"uid": 0, "gid": 0}));
+    assert_eq!(spec["linux"]["gidMappings"].as_array().unwrap().len(), 1);
+    assert_eq!(env_value(&spec, "HOME").as_deref(), Some("/root"));
+
+    output(users.run(&[
+        "create",
+        "--name",
+        "extra",
+        "--group-add",
+        "video",
+        "alpine-like",
+    ]));
+    assert_eq!(
+        users.spec("extra")["process"]["user"],
+        json!({"uid": 0, "gid": 0, "additionalGids": [44]})
+    );
+    output(users.run(&["create", "--name", "named", "--user", "root", "alpine-like"]));
+    assert_eq!(
+        users.spec("named")["process"]["user"],
+        json!({"uid": 0, "gid": 0, "additionalGids": [10]})
+    );
+}
+
+#[test]
 fn image_users_apply_and_explicit_users_override_them() {
     let users = Users::new();
     output(users.run(&["create", "--name", "image-user", "as-app"]));

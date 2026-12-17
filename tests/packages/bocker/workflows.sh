@@ -73,7 +73,8 @@ address=$(run port workflow-web-1 8080)
 project logs web | grep -F web
 project down
 [ "$(project ps | wc -l)" -eq 1 ]
-[ "$(cat "$BOCKER_HOME/volumes/workflow/work/message")" = 'persistent' ]
+volume="$BOCKER_HOME/volumes/workflow_work"
+[ "$(cat "$volume/_data/message")" = 'persistent' ]
 project down --volumes
-[ ! -e "$BOCKER_HOME/volumes/workflow" ]
+[ ! -e "$volume" ]
 echo 'Bocker build, publish, and Compose workflows passed'

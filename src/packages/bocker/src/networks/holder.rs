@@ -806,6 +806,12 @@ pub fn serve(root: &Path, join: Option<PathBuf>) -> Result<()> {
         unsafe { libc::unshare(libc::CLONE_NEWNET) },
         "create the holder's network namespace",
     )?;
+    // New namespaces can inherit IPv4 forwarding. Only the outbound relays
+    // should move traffic off a bridge, never the kernel's IP router.
+    let forwarding = "/proc/sys/net/ipv4/ip_forward";
+    if fs::read_to_string(forwarding)?.trim() != "0" {
+        fs::write(forwarding, "0\n").context("disable forwarding in the network holder")?;
+    }
     let socket_path = directory.join("holder.sock");
     let _ = fs::remove_file(&socket_path);
     let address = SocketPath::new(&directory)?;

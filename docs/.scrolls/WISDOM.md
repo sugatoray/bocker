@@ -13,6 +13,9 @@ Things you must respect or conform to (external requirements, API contracts, pla
 
 ## Traps
 
+- A fresh network namespace can start with IPv4 forwarding enabled. The holder must disable it after entering its own namespace and before creating bridges, even if the optional outbound relay is unavailable.
+- Alpine lists root in supplementary groups. Default to `0:0` when the image and caller omit the user so rootless youki needs only the caller's IDs. Keep explicit user and group requests distinct from this default.
+
 - Alpine's GitLab answers scripted requests for `/-/archive/...` and `/-/raw/...` with HTTP 418 (bot protection), while the REST API serves the same content: `api/v4/projects/alpine%2Faports/repository/archive.tar.gz?sha=COMMIT&path=main/ORIGIN` returns one aports directory (404 when the origin lives in `community`). The archive's top folder name and timestamps vary, so repack its files rather than keeping the archive.
 
 - An APKBUILD's `source` can depend on `$CARCH` and on variables the script computes, so it can't be read reliably without running it, which means running code downloaded from aports. Keep anything that does so out of automatic triggers (the guest release workflow runs by hand only), and expect a sandboxed session to refuse it.

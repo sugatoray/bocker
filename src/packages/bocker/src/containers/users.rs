@@ -99,7 +99,9 @@ fn group_id(groups: &Option<String>, name: &str) -> Result<u32> {
 /// Resolves `USER[:GROUP]` and `--group-add` values against the image's
 /// passwd and group files, following Docker's rules.
 pub fn resolve(root: &Path, spec: &str, group_add: &[String]) -> Result<User> {
-    let spec = if spec.is_empty() { "0" } else { spec };
+    // Implicit root needs only the caller's UID and GID. Resolving "0"
+    // alone would also request root's image groups on Alpine.
+    let spec = if spec.is_empty() { "0:0" } else { spec };
     let (name, group) = split(spec)?;
     let passwd = read_image_file(root, "etc/passwd")?;
     let groups = read_image_file(root, "etc/group")?;
