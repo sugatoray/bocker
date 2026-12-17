@@ -626,6 +626,12 @@ footer a{color:var(--blue)}
       "detail": "Add Linux architecture builds, managed Linux guests on macOS and Windows, and platform-specific release verification, so one `npm install` works on Linux, macOS and Windows as Docker Desktop does. Design: [`docs/design/desktop-platforms.md`](../design/desktop-platforms.md), in five phases. Phases 1–3 are done: per-platform npm packages (`@sugatoray-ai/bocker-linux-x64`, `-linux-arm64`) with the launcher's lookup and macOS/Windows message, and `scripts/build-linux.sh x64|arm64` and staging (phase 1); the reproducible guest image from `scripts/build-guest.sh x64|arm64`, booted and self-tested under QEMU on both architectures (phase 2); and the command bridge, `bocker guest-agent` with the `BOCKER_HOST` client and `BOCKER_SHARES` path rewriting (phase 3). The guest image release is automated (`bocker-guest-release.yml` by hand: build, boot, a source bundle from `scripts/guest-release.py`, a draft release); running it and publishing wait on the user's go-ahead; phases 4 (macOS, through vfkit, the user's choice) and 5 (Windows, through WSL2), in six slices listed in the design note: the guest image download (done: `bocker machine fetch`), the vfkit driver (done: `machine start`/`stop`/`status`/`rm`; needs a Mac to check), the WSL driver (done: `machine start`/`stop`/`status`/`rm` through wsl.exe, `wsl://bocker` with `guest-agent --stdio`; needs Windows to check), client mode by default (done: commands start the machine and run in it, `system service` and `buildkit serve` forward to vfkit's sockets, and under WSL to the guest through named pipes and a `wsl.exe` relay), ports on macOS (done: the guest's loopback and wildcard TCP listeners are forwarded to the Mac by a forwarder beside vfkit, and UDP listeners followed, one flow per client), and the macOS/Windows builds, packages and CI (done: the client build without the `engine` feature, `src/cli.json` for path rewriting, the Windows console, `@sugatoray-ai/bocker-darwin-arm64`/`-darwin-x64` with pinned vfkit v0.6.4 and `-win32-x64`, `scripts/build-desktop.sh`, and `.github/workflows/bocker-desktop.yml` on Linux, macOS arm64 and Intel, and Windows). A Windows on Arm package followed (`-win32-arm64`, `aarch64-pc-windows-gnullvm` through cargo-zigbuild; CI builds and packs it). End-to-end checks need the user's Mac and a Windows machine with WSL2. Track native Windows container support separately."
     },
     {
+      "area": "Engine and platform compatibility",
+      "title": "Ship the Linux guest image in npm packages that the macOS and Windows packages depend on, and use the installed files before downloading, so the VM starts where GitHub is blocked (ask the user first; check package size).",
+      "done": false,
+      "detail": "Ship the Linux guest image in npm packages that the macOS and Windows packages depend on, and use the installed files before downloading, so the VM starts where GitHub is blocked (ask the user first; check package size)."
+    },
+    {
       "area": "Engine & platforms",
       "title": "Swarm orchestration and secrets",
       "done": false,
@@ -754,7 +760,8 @@ footer a{color:var(--blue)}
     "Outbound access from user-defined networks covers TCP and UDP and needs `nft` with `tproxy` on the host; no ICMP (`ping`), and no UDP broadcast or multicast. Only the `bridge` driver exists, without `-o` options or IPv6. The embedded resolver ignores IPv6 `--dns` servers.",
     "Shared networking has not run on the bundled youki; it rests on youki joining namespaces by path (user to-do in PLAN.md).",
     "`ps` and `inspect` have no `--format` or filters, and `inspect` covers containers only, in Bocker's own layout. `ps` shows a container waiting to restart as `Exited` and lists only published ports.",
-    "Port publishing forwards TCP and UDP. SCTP is rejected."
+    "Port publishing forwards TCP and UDP. SCTP is rejected.",
+    "macOS and Windows download the guest image from GitHub Releases on first VM start (only `BOCKER_GUEST_URL` redirects it), so the VM won't start where GitHub is blocked. Linux needs nothing beyond npm."
   ]
 }
 </script>

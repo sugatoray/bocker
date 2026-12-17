@@ -1,6 +1,6 @@
 # SPEC.md — Feature Spec
 
-What expt_create_bocker does, feature by feature. Add a section per feature when it ships — describe *what* it does and *why* it matters to a user, not the implementation detail (that belongs in code comments or `WISDOM.md`).
+What Bocker does, feature by feature. Add a section per feature when it ships — describe *what* it does and *why* it matters to a user, not the implementation detail (that belongs in code comments or `WISDOM.md`).
 
 ## Changelog convention
 

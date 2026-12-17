@@ -25,5 +25,6 @@ Concrete list of what is NOT implemented yet, or is a known partial/simplified i
 - Shared networking has not run on the bundled youki; it rests on youki joining namespaces by path (user to-do in PLAN.md).
 - `ps` and `inspect` have no `--format` or filters, and `inspect` covers containers only, in Bocker's own layout. `ps` shows a container waiting to restart as `Exited` and lists only published ports.
 - Port publishing forwards TCP and UDP. SCTP is rejected.
+- macOS and Windows download the guest image from GitHub Releases on first VM start (only `BOCKER_GUEST_URL` redirects it), so the VM won't start where GitHub is blocked. Linux needs nothing beyond npm.
 
 See `GAP_CONTEXT.md` for the reasoning behind each entry.
