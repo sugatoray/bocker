@@ -822,7 +822,9 @@ test('fetching vfkit checks it and puts it beside bocker', (t) => {
   const result = fetchVfkit(root, 'darwin-x64', { BOCKER_VFKIT_PINS: pins, BOCKER_VFKIT_BINARY: binary, BOCKER_VFKIT_LICENSE: license, BOCKER_LICENSES_PY: stub });
   assert.equal(result.status, 0, result.stderr);
   const native = path.join(root, 'native', 'darwin-x64');
-  assert.equal(fs.readFileSync(log, 'utf8'), `go ${native}/vfkit ${native}/licenses/vfkit --source https://github.com/crc-org/vfkit/tree/v0.6.4\n`);
+  // The script joins paths with "/" and Python on Windows writes CRLF.
+  const out = `${root}/native/darwin-x64`;
+  assert.equal(fs.readFileSync(log, 'utf8').replace(/\r\n/g, '\n'), `go ${out}/vfkit ${out}/licenses/vfkit --source https://github.com/crc-org/vfkit/tree/v0.6.4\n`);
   assert.ok(fs.existsSync(path.join(native, 'licenses', 'vfkit', 'README.md')));
   assert.equal(fs.readFileSync(path.join(native, 'vfkit'), 'utf8'), 'a universal vfkit');
   assert.equal(fs.readFileSync(path.join(native, 'vfkit-LICENSE'), 'utf8'), 'Apache License 2.0');

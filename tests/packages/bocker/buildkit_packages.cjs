@@ -173,11 +173,13 @@ test('fetching checks the archives and keeps the binaries and licences', (t) => 
   assert.deepEqual(fs.readdirSync(path.join(out, 'licenses')).sort(), ['buildctl', 'buildkitd', 'rootlesskit']);
   // BuildKit builds from vendored modules and records no sums, so their licences come from its source archive.
   const tree = `https://github.com/moby/buildkit/tree/${readPins(pinsFile).buildkit_version}`;
-  const cache = fs.readFileSync(path.join(root, 'licenses.log'), 'utf8').split('\n').filter(Boolean);
+  // The script joins paths with "/" and Python on Windows writes CRLF.
+  const dir = `${root}/native/buildkit-linux-arm64`;
+  const cache = fs.readFileSync(path.join(root, 'licenses.log'), 'utf8').split(/\r?\n/).filter(Boolean);
   assert.deepEqual(cache, [
-    `go ${out}/buildkitd ${out}/licenses/buildkitd --vendor ${files.source} --source ${tree}`,
-    `go ${out}/buildctl ${out}/licenses/buildctl --vendor ${files.source} --source ${tree}`,
-    `go ${out}/rootlesskit ${out}/licenses/rootlesskit --source https://github.com/rootless-containers/rootlesskit/tree/${readPins(pinsFile).rootlesskit_version}`,
+    `go ${dir}/buildkitd ${dir}/licenses/buildkitd --vendor ${files.source} --source ${tree}`,
+    `go ${dir}/buildctl ${dir}/licenses/buildctl --vendor ${files.source} --source ${tree}`,
+    `go ${dir}/rootlesskit ${dir}/licenses/rootlesskit --source https://github.com/rootless-containers/rootlesskit/tree/${readPins(pinsFile).rootlesskit_version}`,
   ]);
   for (const name of ['buildkitd', 'buildctl', 'rootlesskit']) {
     assert.equal(fs.statSync(path.join(out, name)).mode & 0o111, 0o111, `${name} is executable`);
