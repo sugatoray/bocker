@@ -12,7 +12,8 @@
     "manifest.json",
     "Image",
     "initramfs.gz",
-    "THIRD_PARTY.md"
+    "THIRD_PARTY.md",
+    "licenses"
   ],
   "license": "SEE LICENSE IN THIRD_PARTY.md",
   "publishConfig": {

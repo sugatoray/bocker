@@ -92,3 +92,13 @@ mkdir -p "$destination"
 install -m 755 "$project/target/$target/release/bocker" "$destination/bocker"
 install -m 755 "$staging/target/$target/release/youki" "$destination/youki"
 install -m 644 "$staging/source/LICENSE" "$destination/youki-LICENSE"
+
+# The licence texts of everything in the two binaries, from each component's
+# source. youki links libseccomp too. BOCKER_LICENSES_PY is for tests.
+licenses=${BOCKER_LICENSES_PY:-$project/scripts/licenses.py}
+rustc=$(rustup which --toolchain stable rustc 2>/dev/null || command -v rustc)
+rm -rf "$destination/licenses"
+RUSTC=$rustc python3 -I "$licenses" rust "$project/Cargo.toml" "$target" "$destination/licenses/bocker"
+RUSTC=$rustc python3 -I "$licenses" rust "$staging/source/Cargo.toml" "$target" "$destination/licenses/youki" --package youki --features v2,seccomp \
+    --source https://github.com/youki-dev/youki/tree/v0.8.0 \
+    --extra libseccomp 2.6.2 LGPL-2.1-only https://raw.githubusercontent.com/seccomp/libseccomp/v2.6.2/LICENSE 102900208eef27b766380135906d431dba87edaa7ec6aa72e6ebd3dd67f3a97b

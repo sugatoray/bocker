@@ -11,7 +11,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { PACKAGES, executable } = require('../bin/platform.cjs');
-const { COMPANIONS, clean, verify } = require('./platform-packages.cjs');
+const { COMPANIONS, checkSize, clean, verify } = require('./platform-packages.cjs');
 
 function fail(message) {
   console.error(message);
@@ -40,6 +40,8 @@ for (const file of files) {
     fail(`Missing native/${key}/${file}. Run ${build} first.`);
   }
 }
+// The build writes the licence texts of everything in the binaries here.
+if (!fs.existsSync(path.join(native, 'licenses'))) fail(`Missing native/${key}/licenses. Run ${build} first.`);
 
 // A binary for this machine can report its version; a cross build can't run here.
 if (key === `${process.platform}-${process.arch}`) {
@@ -57,10 +59,12 @@ for (const file of files) {
   fs.chmodSync(path.join(out, file), file.endsWith('-LICENSE') ? 0o644 : 0o755);
 }
 // The binaries statically include the libraries THIRD_PARTY.md describes, so
-// their notices travel with them. Links to files only in the main package
-// become absolute.
+// their notices and licence texts travel with them. Links to files only in
+// the main package become absolute.
 const source = 'https://github.com/sugatoray/bocker/blob/feat/add_bocker/src/packages/bocker/';
 fs.writeFileSync(path.join(out, 'THIRD_PARTY.md'),
   fs.readFileSync(path.join(root, 'THIRD_PARTY.md'), 'utf8').replaceAll('](scripts/', `](${source}scripts/`).replaceAll('](guest/', `](${source}guest/`));
-fs.cpSync(path.join(root, 'licenses'), path.join(out, 'licenses'), { recursive: true });
+fs.cpSync(path.join(native, 'licenses'), path.join(out, 'licenses'), { recursive: true });
+const tooBig = checkSize(root, out);
+if (tooBig) fail(tooBig);
 console.log(out);

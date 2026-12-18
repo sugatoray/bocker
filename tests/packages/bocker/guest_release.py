@@ -385,6 +385,15 @@ class AssembleTest(unittest.TestCase):
 
 
 class WorkflowTest(unittest.TestCase):
+    def test_packs_the_alpine_licences_into_the_guest_packages(self):
+        text = WORKFLOW.read_text()
+        for arch in ['x64', 'arm64']:
+            command = (f'python3 -I scripts/licenses.py alpine dist/bocker-guest-sources.tar '
+                       f'dist/guest/linux-{arch}/licenses/alpine --arch {arch}')
+            self.assertIn(command, text)
+            self.assertLess(text.index(command), text.index('node scripts/stage-guest-package.cjs'))
+        self.assertGreater(text.index('scripts/licenses.py alpine'), text.index('guest-release.py fetch'))
+
     def test_publishes_only_a_draft_and_only_when_asked(self):
         text = WORKFLOW.read_text()
         self.assertIn('  PACKAGE: src/packages/bocker', text.splitlines())

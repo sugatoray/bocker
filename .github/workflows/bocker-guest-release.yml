@@ -72,6 +72,11 @@ jobs:
         run: |
           python3 -I scripts/guest-release.py list dist/sources.json dist/guest/linux-x64/rootfs.tar.gz dist/guest/linux-arm64/rootfs.tar.gz
           python3 -I scripts/guest-release.py fetch dist/sources.json dist/bocker-guest-sources.tar
+      - name: Collect the licence texts of the Alpine packages in each image
+        run: |
+          release=https://github.com/sugatoray/bocker/releases/download/bocker-v$(node -p "require('./package.json').version")/bocker-guest-sources.tar
+          python3 -I scripts/licenses.py alpine dist/bocker-guest-sources.tar dist/guest/linux-x64/licenses/alpine --arch x64 --source "$release"
+          python3 -I scripts/licenses.py alpine dist/bocker-guest-sources.tar dist/guest/linux-arm64/licenses/alpine --arch arm64 --source "$release"
       - name: Assemble the release assets
         id: assemble
         run: |

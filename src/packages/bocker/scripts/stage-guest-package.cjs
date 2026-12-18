@@ -4,7 +4,9 @@
 // scripts/build-guest.sh's output: the guest image's manifest.json and the
 // files the platform's driver boots from (the kernel and initramfs.gz for
 // vfkit on macOS, rootfs.tar.gz for WSL2 on Windows), with the image's
-// licence notes. Usage:
+// licence notes and licence texts: licenses/ holds those build-guest.sh
+// collected for the binaries it adds and licenses/alpine/, which
+// `scripts/licenses.py alpine` writes from the source bundle. Usage:
 //   node scripts/stage-guest-package.cjs darwin-arm64|darwin-x64|win32-x64|win32-arm64
 // BOCKER_GUEST_OUT names build-guest.sh's output directory (default dist/guest).
 // BOCKER_GUEST_SHA256_X64 or _ARM64, when set, must be the manifest's SHA-256,
@@ -15,7 +17,9 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { DESKTOP } = require('../bin/platform.cjs');
-const { clean, guestPayload, verify } = require('./platform-packages.cjs');
+const { checkSize, clean, guestPayload, verify } = require('./platform-packages.cjs');
+// licenses/<binary>/ from build-guest.sh, for the binaries it adds to Alpine.
+const LICENSES = ['bocker', 'youki', 'buildkitd', 'buildctl', 'rootlesskit'];
 
 function fail(message) {
   console.error(message);
@@ -65,11 +69,19 @@ for (const file of payload) {
   }
 }
 
+for (const name of LICENSES) {
+  if (!fs.existsSync(path.join(guest, 'licenses', name))) fail(`Missing ${shown(`licenses/${name}`)}. ${build}`);
+}
+if (!fs.existsSync(path.join(guest, 'licenses', 'alpine'))) {
+  fail(`Missing ${shown('licenses/alpine')}. Run scripts/licenses.py alpine bocker-guest-sources.tar ${shown('licenses/alpine')} --arch ${cpu} once scripts/guest-release.py has bundled the sources.`);
+}
+
 clean(out);
 for (const file of ['manifest.json', ...payload]) {
   fs.copyFileSync(path.join(guest, file), path.join(out, file));
   fs.chmodSync(path.join(out, file), 0o644);
 }
+fs.cpSync(path.join(guest, 'licenses'), path.join(out, 'licenses'), { recursive: true });
 
 // The guest image section of THIRD_PARTY.md, with links to files only in the
 // main package made absolute, and where this image's sources are.
@@ -84,6 +96,10 @@ fs.writeFileSync(path.join(out, 'THIRD_PARTY.md'), `# Bocker guest image notices
 
 ${section.replaceAll('](guest/', `](${source}guest/`)}
 
-The corresponding sources of the image in this package are in [bocker-guest-sources.tar](${release}bocker-guest-sources.tar), listed with their licences in [bocker-guest-sources.json](${release}bocker-guest-sources.json).
+## Sources
+
+The corresponding sources of the image in this package are in [bocker-guest-sources.tar](${release}bocker-guest-sources.tar), listed with their licences in [bocker-guest-sources.json](${release}bocker-guest-sources.json). If you can't download them from there, anyone may ask for the same sources for at least three years after this package's release, on a physical medium or by another download, for no more than the cost of providing them, by opening an issue at https://github.com/sugatoray/bocker/issues.
 `);
+const tooBig = checkSize(root, out);
+if (tooBig) fail(tooBig);
 console.log(out);

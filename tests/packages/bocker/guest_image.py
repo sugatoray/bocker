@@ -99,7 +99,8 @@ class GuestFilesTest(unittest.TestCase):
         script = BUILD.read_text()
         self.assertIn('native/buildkit-linux-$arch', script)
         for needed in ['buildkitd', 'buildctl', 'rootlesskit', 'usr/share/licenses/buildkit',
-                       'usr/share/licenses/rootlesskit', 'fetch-buildkit.sh']:
+                       'usr/share/licenses/rootlesskit', 'fetch-buildkit.sh', 'usr/share/licenses/bocker-guest',
+                       '"$native/licenses/."', '"$buildkit/licenses/."', '"$out/licenses"']:
             self.assertIn(needed, script)
         self.assertNotIn('github.com/moby/buildkit', script, 'the pins and downloads live in fetch-buildkit.sh')
         selftest = (GUEST / 'selftest').read_text()
@@ -309,7 +310,8 @@ class BuiltImageTest(unittest.TestCase):
                      'etc/inittab', 'etc/ssl/certs/ca-certificates.crt', 'usr/local/lib/bocker-guest/selftest',
                      'usr/local/lib/bocker-guest/agent', 'usr/local/lib/bocker-guest/engine', 'usr/local/lib/bocker-guest/buildkit', 'home/bocker', 'usr/local/bin/buildkitd',
                      'usr/local/bin/buildctl', 'usr/local/bin/rootlesskit', 'usr/share/licenses/youki/LICENSE',
-                     'usr/share/licenses/buildkit/LICENSE', 'usr/share/licenses/rootlesskit/LICENSE']:
+                     'usr/share/licenses/buildkit/LICENSE', 'usr/share/licenses/rootlesskit/LICENSE',
+                     'usr/share/licenses/bocker-guest/bocker/README.md', 'usr/share/licenses/bocker-guest/buildctl/README.md']:
             self.assertIn(path, names)
         self.assertTrue(any(n.endswith('/virtio_net.ko.gz') for n in names))
         if arch == 'arm64':

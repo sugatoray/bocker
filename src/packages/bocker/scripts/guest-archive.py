@@ -115,7 +115,7 @@ def manifest(directory, arch, version, kernel_release, alpine):
     platform = {'x64': 'linux/amd64', 'arm64': 'linux/arm64'}[arch]
     files = {}
     for name in sorted(os.listdir(directory)):
-        if name in ('manifest.json', 'SHA256SUMS'):
+        if name in ('manifest.json', 'SHA256SUMS') or not (directory / name).is_file():
             continue
         body = (directory / name).read_bytes()
         files[name] = {'sha256': hashlib.sha256(body).hexdigest(), 'size': len(body)}

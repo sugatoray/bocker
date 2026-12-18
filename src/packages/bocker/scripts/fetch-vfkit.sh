@@ -3,7 +3,7 @@
 # Bocker looks for it. Each download is checked against scripts/vfkit.pins.
 #
 # Local copies instead of downloads: BOCKER_VFKIT_BINARY, BOCKER_VFKIT_LICENSE.
-# BOCKER_VFKIT_PINS and BOCKER_PACKAGE_ROOT are for tests.
+# BOCKER_VFKIT_PINS, BOCKER_LICENSES_PY and BOCKER_PACKAGE_ROOT are for tests.
 set -eu
 
 case "${1:-}" in
@@ -56,4 +56,6 @@ out=$root/native/$key
 mkdir -p "$out"
 install -m 755 "$binary" "$out/vfkit"
 install -m 644 "$license" "$out/vfkit-LICENSE"
+# The licences of the Go modules in vfkit, from the Go module proxy.
+python3 -I "${BOCKER_LICENSES_PY:-$here/licenses.py}" go "$out/vfkit" "$out/licenses/vfkit" --source "https://github.com/crc-org/vfkit/tree/$vfkit_version"
 echo "Fetched vfkit $vfkit_version into $out"

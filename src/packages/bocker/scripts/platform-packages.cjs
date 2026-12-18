@@ -24,6 +24,10 @@ const COMPANIONS = { linux: ['youki', 'youki-LICENSE'], darwin: ['vfkit', 'vfkit
 const BUILDKIT_FILES = ['buildkitd', 'rootlesskit', 'buildkit-LICENSE', 'rootlesskit-LICENSE'];
 // Everything else in a package folder comes from staging.
 const KEEP = ['.gitignore', 'package.json', 'README.md'];
+// The npm registry documents no size limit, but uploads of 200 to 256 MB fail
+// with HTTP 413 and npm's maintainers advise staying well under that
+// (npm/npm#12750). The largest package, a guest image, is about 120 MB.
+const MAX_PACKAGE_BYTES = 150_000_000;
 const SYNC = 'Run node scripts/sync-platform-packages.cjs.';
 
 function readPins(file) {
@@ -78,7 +82,7 @@ function expected(folder, main, pins) {
     const { os, cpu } = LINUX[key];
     return {
       synced: { ...synced, license: BUILDKIT_LICENSE, bocker: { buildkit: pins.buildkit_version, rootlesskit: pins.rootlesskit_version } },
-      fixed: { name: `${BUILDKIT}-${key}`, os: [os], cpu: [cpu], files: ['README.md', 'THIRD_PARTY.md', ...BUILDKIT_FILES] },
+      fixed: { name: `${BUILDKIT}-${key}`, os: [os], cpu: [cpu], files: ['README.md', 'THIRD_PARTY.md', ...BUILDKIT_FILES, 'licenses'] },
     };
   }
   if (folder.startsWith('bocker-guest-')) {
@@ -86,7 +90,7 @@ function expected(folder, main, pins) {
     const { os, cpu } = DESKTOP[key];
     return {
       synced: { ...synced, license: GUEST_LICENSE },
-      fixed: { name: `${SCOPE}/guest-${key}`, os: [os], cpu: [cpu], files: ['manifest.json', ...guestPayload(key), 'THIRD_PARTY.md'] },
+      fixed: { name: `${SCOPE}/guest-${key}`, os: [os], cpu: [cpu], files: ['manifest.json', ...guestPayload(key), 'THIRD_PARTY.md', 'licenses'] },
     };
   }
   const key = folder.slice('bocker-'.length);
@@ -153,4 +157,15 @@ function clean(out) {
   }
 }
 
-module.exports = { BUILDKIT, BUILDKIT_FILES, COMPANIONS, GUEST_LICENSE, apply, clean, directory, expected, folders, guestPayload, json, readPins, same, shown, verify };
+// Why a staged package folder is too big to publish, or null.
+function checkSize(root, out) {
+  const limit = Number(process.env.BOCKER_PACKAGE_SIZE_LIMIT) || MAX_PACKAGE_BYTES;
+  let total = 0;
+  for (const name of fs.readdirSync(out, { recursive: true })) {
+    const stat = fs.statSync(path.join(out, name));
+    if (stat.isFile()) total += stat.size;
+  }
+  return total > limit ? `${shown(root, out)} holds ${total} bytes, over the ${limit}-byte limit for an npm package.` : null;
+}
+
+module.exports = { BUILDKIT, BUILDKIT_FILES, COMPANIONS, GUEST_LICENSE, MAX_PACKAGE_BYTES, apply, checkSize, clean, directory, expected, folders, guestPayload, json, readPins, same, shown, verify };

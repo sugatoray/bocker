@@ -46,6 +46,18 @@ for file in buildkitd buildctl rootlesskit buildkit-LICENSE rootlesskit-LICENSE;
         exit 1
     fi
 done
+for dir in bocker youki; do
+    if [ ! -d "$native/licenses/$dir" ]; then
+        echo "native/linux-$arch/licenses/$dir is missing. Run scripts/build-linux.sh $arch first." >&2
+        exit 1
+    fi
+done
+for dir in buildkitd buildctl rootlesskit; do
+    if [ ! -d "$buildkit/licenses/$dir" ]; then
+        echo "native/buildkit-linux-$arch/licenses/$dir is missing. Run scripts/fetch-buildkit.sh $arch first." >&2
+        exit 1
+    fi
+done
 version=$(node -p "require('$project/package.json').version")
 out=${BOCKER_GUEST_OUT:-$project/dist/guest}/linux-$arch
 lock=$guest/alpine-$alpine_arch.lock
@@ -118,6 +130,9 @@ install -d "$root/usr/share/licenses/youki" "$root/usr/share/licenses/buildkit" 
 install -m 644 "$native/youki-LICENSE" "$root/usr/share/licenses/youki/LICENSE"
 install -m 644 "$buildkit/buildkit-LICENSE" "$root/usr/share/licenses/buildkit/LICENSE"
 install -m 644 "$buildkit/rootlesskit-LICENSE" "$root/usr/share/licenses/rootlesskit/LICENSE"
+# The licence texts of everything compiled into those binaries.
+install -d "$root/usr/share/licenses/bocker-guest"
+cp -R "$native/licenses/." "$buildkit/licenses/." "$root/usr/share/licenses/bocker-guest/"
 echo "$version" > "$root/etc/bocker-guest/version"
 echo bocker > "$root/etc/hostname"
 echo 'bocker:x:1000:1000:Bocker:/home/bocker:/bin/sh' >> "$root/etc/passwd"
@@ -132,4 +147,7 @@ export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct 2>/dev/
 python3 -I "$scripts/guest-archive.py" kernel "$root/boot/vmlinuz-virt" "$out/$kernel_name"
 python3 -I "$scripts/guest-archive.py" rootfs "$root" "$out"
 python3 -I "$scripts/guest-archive.py" manifest "$out" "$arch" "$version" "$kernel_release" "$alpine"
+# For the guest image packages, beside the image rather than in its manifest.
+mkdir "$out/licenses"
+cp -R "$native/licenses/." "$buildkit/licenses/." "$out/licenses"
 echo "Built the linux-$arch guest image in $out"

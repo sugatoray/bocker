@@ -2,42 +2,56 @@
 
 The per-platform packages carry the native binaries and these notices. The Linux packages (`@bocker/linux-x64` and `@bocker/linux-arm64`) also carry Youki; the macOS and Windows packages are described [below](#macos-and-windows-packages). The release includes Youki 0.8.0, a Rust implementation of the OCI runtime specification, under Apache-2.0. Its license is packaged with the binary. Bocker's patch lets Youki honor the selected cgroup manager when it configures a user namespace, so rootless execution can use its existing cgroup v2 permission fallback when no limits are requested. It also joins the user namespace before entering the other namespaces for `exec` and carries over the container seccomp configuration. The build script checks the upstream archive digest and applies the packaged patch.
 
-- [Youki 0.8.0 source](https://github.com/youki-dev/youki/tree/v0.8.0)
+- [Youki 0.8.0 source](https://github.com/youki-dev/youki/tree/v0.8.0) and [its licence](https://github.com/youki-dev/youki/blob/v0.8.0/LICENSE), packaged as `youki-LICENSE`
 - [Youki patch](scripts/youki-rootless.patch)
+
+Each platform package's `licenses/` folder holds the licence texts of everything compiled into its binaries. [`scripts/licenses.py`](scripts/licenses.py) downloads them from each component's source when the package is built. Each folder's `README.md` lists every component with its licence, a link to its source and links to its packaged licence files:
+
+- [`licenses/bocker/README.md`](licenses/bocker/README.md): the Rust crates in `bocker`, from each crate's published source on [crates.io](https://crates.io), and Rust's standard library, from [rust-lang/rust](https://github.com/rust-lang/rust) at the compiler's commit
+- [`licenses/youki/README.md`](licenses/youki/README.md) (Linux): Youki's crates, Rust's standard library and libseccomp
+- [`licenses/vfkit/README.md`](licenses/vfkit/README.md) (macOS): the Go modules in vfkit, from the Go module proxy, and Go's standard library, from [golang/go](https://github.com/golang/go)
+- [`licenses/zig/README.md`](licenses/zig/README.md) (Windows): the mingw-w64 runtime, LLVM's libunwind (Windows on Arm) and compiler-rt, which zig links in, from zig's own copy of each source
 
 Youki is statically linked with Alpine's libseccomp 2.6.2-r0 build (LGPL-2.1). To rebuild with a modified library, put its musl archive for the target architecture in `usr/lib/libseccomp.a` and its pkg-config metadata in `usr/lib/pkgconfig/libseccomp.pc` under a sysroot, then set `BOCKER_LIBSECCOMP_SYSROOT` to that absolute path before running the release build script (`scripts/build-linux.sh x64` or `arm64`).
 
-- [libseccomp 2.6.2 source and license](https://github.com/seccomp/libseccomp/tree/v2.6.2)
+- [libseccomp 2.6.2 source](https://github.com/seccomp/libseccomp/tree/v2.6.2) and [its licence](https://github.com/seccomp/libseccomp/blob/v2.6.2/LICENSE), packaged as [`licenses/youki/libseccomp-2.6.2/LICENSE`](licenses/youki/libseccomp-2.6.2/LICENSE)
 - [Alpine libseccomp source packaging](https://gitlab.alpinelinux.org/alpine/aports/-/tree/3.22-stable/main/libseccomp)
 
 ## macOS and Windows packages
 
-`@bocker/darwin-arm64`, `-darwin-x64`, `-win32-x64` and `-win32-arm64` carry the Bocker client, which leaves out the Linux engine (and with it Youki, the history templates and the registry below) and runs containers in the Bocker VM. The Windows packages hold only `bocker.exe`. The Windows on Arm build (target `aarch64-pc-windows-gnullvm`) statically links LLVM's libunwind and compiler-rt, under the Apache License 2.0 with LLVM Exceptions, which needs no notice for binaries. The macOS packages also carry an unmodified vfkit release under the Apache License 2.0, with its `LICENSE` as `vfkit-LICENSE`: one universal binary for arm64 and x86-64, signed by the vfkit project, at the version in [`scripts/vfkit.pins`](scripts/vfkit.pins). `scripts/fetch-vfkit.sh` checks the binary and licence against the pinned digests. vfkit is a Go program that includes Go's standard library (BSD-3-Clause) and the modules its `go.mod` names at the same tag, each under its own licence.
+`@bocker/darwin-arm64`, `-darwin-x64`, `-win32-x64` and `-win32-arm64` carry the Bocker client, which leaves out the Linux engine (and with it Youki, the history templates and the registry below) and runs containers in the Bocker VM. The Windows packages hold only `bocker.exe`. The Windows on Arm build (target `aarch64-pc-windows-gnullvm`) statically links LLVM's libunwind and compiler-rt, under the Apache License 2.0 with LLVM Exceptions, and both Windows builds include mingw-w64's runtime startup code. Their licence texts are in [`licenses/zig/`](licenses/zig/README.md). The macOS packages also carry an unmodified vfkit release under the Apache License 2.0, with [its `LICENSE`](https://github.com/crc-org/vfkit/blob/v0.6.4/LICENSE) as `vfkit-LICENSE`: one universal binary for arm64 and x86-64, signed by the vfkit project, at the version in [`scripts/vfkit.pins`](scripts/vfkit.pins). `scripts/fetch-vfkit.sh` checks the binary and licence against the pinned digests. vfkit is a Go program that includes Go's standard library (BSD-3-Clause) and the modules its `go.mod` names at the same tag, each under its own licence; their licence texts are in [`licenses/vfkit/`](licenses/vfkit/README.md).
 
 - [vfkit 0.6.4 source](https://github.com/crc-org/vfkit/tree/v0.6.4)
 
 ## Image history templates
 
-Bocker uses the Rust crates `gtmpl` and `gtmpl_value` to render Go templates. Both are distributed under the MIT license. [Packaged license](licenses/gtmpl-MIT)
+Bocker uses the Rust crates [`gtmpl`](https://crates.io/crates/gtmpl) and [`gtmpl_value`](https://crates.io/crates/gtmpl_value) to render Go templates. Both are distributed under the MIT license; their licence texts are with the other crates' in [`licenses/bocker/`](licenses/bocker/README.md).
 
 ## Local registry
 
-The registry uses `tiny_http_dh`, a maintained fork of `tiny_http`, for HTTP and HTTPS, Rustls for TLS, and `argon2` for password hashing. The packaged notices are available in the included [tiny-http license](licenses/tiny-http-MIT) and [Argon2 license](licenses/argon2-MIT).
+The registry uses `tiny_http_dh`, a maintained fork of `tiny_http`, for HTTP and HTTPS, Rustls for TLS, and `argon2` for password hashing. Their sources are [`tiny_http_dh`](https://crates.io/crates/tiny_http_dh), [`rustls`](https://crates.io/crates/rustls) and [`argon2`](https://crates.io/crates/argon2), and their licence texts are in [`licenses/bocker/`](licenses/bocker/README.md).
 
 ## Guest image
 
 The guest image from `scripts/build-guest.sh` ships as GitHub release assets and in the `@bocker/guest-<platform>` packages, which people install on request; each of those carries this section as its `THIRD_PARTY.md`. It contains Alpine Linux 3.22 packages under their own licences, including the Linux kernel and BusyBox (GPL-2.0), musl (MIT), e2fsprogs (GPL-2.0 and LGPL), nftables (GPL-2.0) and shadow (BSD-3-Clause). [`guest/alpine-x86_64.lock`](guest/alpine-x86_64.lock) and [`guest/alpine-aarch64.lock`](guest/alpine-aarch64.lock) name every package and version, and the image keeps Alpine's package database in `/lib/apk/db/installed`, which records each package's licence. Their sources are Alpine's packaging at those versions:
 
-The image also carries Youki and the same BuildKit and RootlessKit binaries as the BuildKit packages, plus `buildctl` from the BuildKit release. Their licences are in `/usr/share/licenses/youki/LICENSE`, `/usr/share/licenses/buildkit/LICENSE` and `/usr/share/licenses/rootlesskit/LICENSE`.
-
 - [Alpine aports 3.22](https://gitlab.alpinelinux.org/alpine/aports/-/tree/3.22-stable)
 - [Alpine source archives](https://dl-cdn.alpinelinux.org/alpine/v3.22/)
+
+The image also carries `bocker`, Youki and the same BuildKit and RootlessKit binaries as the BuildKit packages, plus `buildctl` from the BuildKit release. Their licences are in `/usr/share/licenses/youki/LICENSE` ([source](https://github.com/youki-dev/youki/blob/v0.8.0/LICENSE)), `/usr/share/licenses/buildkit/LICENSE` ([source](https://github.com/moby/buildkit/blob/v0.35.2/LICENSE)) and `/usr/share/licenses/rootlesskit/LICENSE` ([source](https://github.com/rootless-containers/rootlesskit/blob/v2.3.6/LICENSE)). The licence texts of everything compiled into them are in `/usr/share/licenses/bocker-guest/`.
+
+Each guest image package carries the licence texts in its `licenses/` folder, which [`scripts/licenses.py`](scripts/licenses.py) collects from each component's source. Each folder's `README.md` lists every component with its licence, a link to its source and links to its packaged licence files:
+
+- [`licenses/alpine/README.md`](licenses/alpine/README.md): every Alpine package in the image, with licence files from the upstream source archives and aports folders in `bocker-guest-sources.tar`
+- [`licenses/bocker/README.md`](licenses/bocker/README.md): the Rust crates in `bocker`
+- [`licenses/youki/README.md`](licenses/youki/README.md): Youki's crates and libseccomp
+- [`licenses/buildkitd/README.md`](licenses/buildkitd/README.md), [`licenses/buildctl/README.md`](licenses/buildctl/README.md) and [`licenses/rootlesskit/README.md`](licenses/rootlesskit/README.md): the Go modules in each binary
 
 Each guest image release carries `bocker-guest-sources.tar`, the corresponding sources of every package in the image (Alpine's packaging at the commit that built it and the source archives it names) and of libseccomp, from `scripts/guest-release.py`; `bocker-guest-sources.json` lists them with their licences. [`guest/sources.extra`](guest/sources.extra) adds libseccomp, which the image's package database doesn't list because youki links it.
 
 ## BuildKit packages
 
-`@bocker/buildkit-linux-x64` and `-linux-arm64`, which people install on request, carry unmodified release binaries under the Apache License 2.0: `buildkitd` from BuildKit and `rootlesskit` from RootlessKit, at the versions in [`scripts/buildkit.pins`](scripts/buildkit.pins), with each project's `LICENSE`. `scripts/fetch-buildkit.sh` checks every archive and licence against the pinned digests. Both are statically linked Go programs that include Go's standard library (BSD-3-Clause) and the modules each project vendors, whose licences are in its `vendor/` directory at the same tag. Each package's own `THIRD_PARTY.md` links the exact source.
+`@bocker/buildkit-linux-x64` and `-linux-arm64`, which people install on request, carry unmodified release binaries under the Apache License 2.0: `buildkitd` from BuildKit and `rootlesskit` from RootlessKit, at the versions in [`scripts/buildkit.pins`](scripts/buildkit.pins), with each project's `LICENSE` ([BuildKit](https://github.com/moby/buildkit/blob/v0.35.2/LICENSE), [RootlessKit](https://github.com/rootless-containers/rootlesskit/blob/v2.3.6/LICENSE)). `scripts/fetch-buildkit.sh` checks every archive and licence against the pinned digests. Both are statically linked Go programs that include Go's standard library (BSD-3-Clause) and the modules each project vendors, whose licences are in its `vendor/` directory at the same tag. Each package's `licenses/` folder holds those licence texts, which `scripts/licenses.py` collects from BuildKit's source archive and the Go module proxy, and its own `THIRD_PARTY.md` links them and their sources.
 
 - [BuildKit 0.35.2 source](https://github.com/moby/buildkit/tree/v0.35.2)
 - [RootlessKit 2.3.6 source](https://github.com/rootless-containers/rootlesskit/tree/v2.3.6)

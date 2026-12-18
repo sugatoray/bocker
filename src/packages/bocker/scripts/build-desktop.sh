@@ -43,6 +43,14 @@ esac
 destination="$root/native/$key"
 mkdir -p "$destination"
 install -m 755 "$project/target/$target/release/$executable" "$destination/$executable"
+# The licence texts of everything in the binary, from each component's source.
+# BOCKER_LICENSES_PY is for tests.
+licenses=${BOCKER_LICENSES_PY:-$here/licenses.py}
+rm -rf "$destination/licenses"
+python3 -I "$licenses" rust "$project/Cargo.toml" "$target" "$destination/licenses/bocker"
+case "$key" in
+win32-*) python3 -I "$licenses" zig "$destination/licenses/zig" --target "$target" ;;
+esac
 case "$key" in
 darwin-*) sh "$here/fetch-vfkit.sh" "$key" ;;
 esac

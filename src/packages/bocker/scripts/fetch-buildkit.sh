@@ -53,12 +53,14 @@ rootlesskit_name=rootlesskit-$rootlesskit_arch.tar.gz
 buildkit=$(get BOCKER_BUILDKIT_ARCHIVE "https://github.com/moby/buildkit/releases/download/$buildkit_version/$buildkit_name" "$buildkit_name")
 buildkit_license_file=$(get BOCKER_BUILDKIT_LICENSE "https://raw.githubusercontent.com/moby/buildkit/$buildkit_version/LICENSE" "buildkit-$buildkit_version.LICENSE")
 rootlesskit=$(get BOCKER_ROOTLESSKIT_ARCHIVE "https://github.com/rootless-containers/rootlesskit/releases/download/$rootlesskit_version/$rootlesskit_name" "rootlesskit-$rootlesskit_version-$rootlesskit_name")
+buildkit_source_file=$(get BOCKER_BUILDKIT_SOURCE "https://codeload.github.com/moby/buildkit/tar.gz/refs/tags/$buildkit_version" "buildkit-$buildkit_version-source.tar.gz")
 rootlesskit_license_file=$(get BOCKER_ROOTLESSKIT_LICENSE "https://raw.githubusercontent.com/rootless-containers/rootlesskit/$rootlesskit_version/LICENSE" "rootlesskit-$rootlesskit_version.LICENSE")
 
 check "$buildkit" "$buildkit_sum" "$buildkit_name"
 check "$buildkit_license_file" "$buildkit_license" "BuildKit LICENSE"
 check "$rootlesskit" "$rootlesskit_sum" "$rootlesskit_name"
 check "$rootlesskit_license_file" "$rootlesskit_license" "RootlessKit LICENSE"
+check "$buildkit_source_file" "$buildkit_source" "BuildKit source"
 
 out=$root/native/buildkit-linux-$arch
 work=$(mktemp -d)
@@ -70,4 +72,12 @@ mkdir -p "$out"
 install -m 755 "$work/bin/buildkitd" "$work/bin/buildctl" "$work/rootlesskit" "$out/"
 install -m 644 "$buildkit_license_file" "$out/buildkit-LICENSE"
 install -m 644 "$rootlesskit_license_file" "$out/rootlesskit-LICENSE"
+# The licences of the Go modules in each binary. BuildKit builds from vendored
+# modules, so its binaries record no module sums; their licences come from
+# vendor/ in its source archive. RootlessKit's come from the Go module proxy.
+licenses=${BOCKER_LICENSES_PY:-$here/licenses.py}
+for binary in buildkitd buildctl; do
+    python3 -I "$licenses" go "$out/$binary" "$out/licenses/$binary" --vendor "$buildkit_source_file" --source "https://github.com/moby/buildkit/tree/$buildkit_version"
+done
+python3 -I "$licenses" go "$out/rootlesskit" "$out/licenses/rootlesskit" --source "https://github.com/rootless-containers/rootlesskit/tree/$rootlesskit_version"
 echo "Fetched BuildKit $buildkit_version and RootlessKit $rootlesskit_version into $out"

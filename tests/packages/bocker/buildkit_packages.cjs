@@ -51,7 +51,11 @@ function upstream(root) {
     rootlesskit: path.join(work, 'rootlesskit.tar.gz'),
     buildkitLicense: path.join(work, 'buildkit-LICENSE'),
     rootlesskitLicense: path.join(work, 'rootlesskit-LICENSE'),
+    source: path.join(work, 'buildkit-source.tar.gz'),
   };
+  fs.mkdirSync(path.join(work, 'src', 'buildkit', 'vendor'), { recursive: true });
+  fs.writeFileSync(path.join(work, 'src', 'buildkit', 'vendor', 'modules.txt'), '# example.com/m v1.0.0\n');
+  assert.equal(spawnSync('tar', ['-czf', files.source, '-C', path.join(work, 'src'), 'buildkit']).status, 0);
   assert.equal(spawnSync('tar', ['-czf', files.buildkit, '-C', path.join(work, 'bk'), 'bin']).status, 0);
   assert.equal(spawnSync('tar', ['-czf', files.rootlesskit, '-C', path.join(work, 'rk'), 'rootlesskit', 'rootlessctl']).status, 0);
   fs.writeFileSync(files.buildkitLicense, 'BuildKit Apache-2.0\n');
@@ -63,6 +67,7 @@ function upstream(root) {
     `buildkit_amd64=${sha256(files.buildkit)}`,
     `buildkit_arm64=${sha256(files.buildkit)}`,
     `buildkit_license=${sha256(files.buildkitLicense)}`,
+    `buildkit_source=${sha256(files.source)}`,
     `rootlesskit_version=${real.rootlesskit_version}`,
     `rootlesskit_x86_64=${sha256(files.rootlesskit)}`,
     `rootlesskit_aarch64=${sha256(files.rootlesskit)}`,
@@ -71,11 +76,28 @@ function upstream(root) {
   return files;
 }
 
+// Stands in for scripts/licenses.py: logs its arguments and writes the README.md index.
+function licensesStub(root) {
+  const log = path.join(root, 'licenses.log');
+  const stub = path.join(root, 'licenses-stub.py');
+  fs.writeFileSync(stub, [
+    'import pathlib, sys',
+    'args = sys.argv[1:]',
+    `with open(${JSON.stringify(log)}, 'a') as log: log.write(' '.join(args) + '\\n')`,
+    'out = pathlib.Path(args[2])',
+    'out.mkdir(parents=True, exist_ok=True)',
+    "(out / 'README.md').write_text('# ' + out.name + '\\n')",
+  ].join('\n') + '\n');
+  return { stub, log };
+}
+
 function fetch(root, arch, files, extra = {}) {
   return spawnSync('sh', [path.join(pkg, 'scripts', 'fetch-buildkit.sh'), arch], {
     encoding: 'utf8',
     env: {
       ...process.env,
+      BOCKER_LICENSES_PY: licensesStub(root).stub,
+      BOCKER_BUILDKIT_SOURCE: files.source,
       BOCKER_PACKAGE_ROOT: root,
       BOCKER_BUILDKIT_PINS: files.pins,
       BOCKER_BUILDKIT_ARCHIVE: files.buildkit,
@@ -126,7 +148,7 @@ test('the pins name BuildKit and RootlessKit releases with a digest for each dow
   const pins = readPins(pinsFile);
   assert.match(pins.buildkit_version, /^v0\.\d+\.\d+$/);
   assert.match(pins.rootlesskit_version, /^v\d+\.\d+\.\d+$/);
-  for (const key of ['buildkit_amd64', 'buildkit_arm64', 'buildkit_license',
+  for (const key of ['buildkit_amd64', 'buildkit_arm64', 'buildkit_license', 'buildkit_source',
     'rootlesskit_x86_64', 'rootlesskit_aarch64', 'rootlesskit_license']) {
     assert.match(pins[key] || '', /^[0-9a-f]{64}$/, key);
   }
@@ -147,7 +169,16 @@ test('fetching checks the archives and keeps the binaries and licences', (t) => 
   assert.equal(result.status, 0, result.stderr);
   const out = path.join(root, 'native', 'buildkit-linux-arm64');
   assert.deepEqual(fs.readdirSync(out).sort(),
-    ['buildctl', 'buildkit-LICENSE', 'buildkitd', 'rootlesskit', 'rootlesskit-LICENSE']);
+    ['buildctl', 'buildkit-LICENSE', 'buildkitd', 'licenses', 'rootlesskit', 'rootlesskit-LICENSE']);
+  assert.deepEqual(fs.readdirSync(path.join(out, 'licenses')).sort(), ['buildctl', 'buildkitd', 'rootlesskit']);
+  // BuildKit builds from vendored modules and records no sums, so their licences come from its source archive.
+  const tree = `https://github.com/moby/buildkit/tree/${readPins(pinsFile).buildkit_version}`;
+  const cache = fs.readFileSync(path.join(root, 'licenses.log'), 'utf8').split('\n').filter(Boolean);
+  assert.deepEqual(cache, [
+    `go ${out}/buildkitd ${out}/licenses/buildkitd --vendor ${files.source} --source ${tree}`,
+    `go ${out}/buildctl ${out}/licenses/buildctl --vendor ${files.source} --source ${tree}`,
+    `go ${out}/rootlesskit ${out}/licenses/rootlesskit --source https://github.com/rootless-containers/rootlesskit/tree/${readPins(pinsFile).rootlesskit_version}`,
+  ]);
   for (const name of ['buildkitd', 'buildctl', 'rootlesskit']) {
     assert.equal(fs.statSync(path.join(out, name)).mode & 0o111, 0o111, `${name} is executable`);
   }
@@ -173,6 +204,15 @@ test('fetching refuses a licence that does not match its pin', (t) => {
   assert.match(result.stderr, /BuildKit LICENSE does not match its pinned SHA-256/);
 });
 
+test('fetching refuses a BuildKit source archive that does not match its pin', (t) => {
+  const root = scratch(t);
+  const files = upstream(root);
+  fs.appendFileSync(files.source, 'changed');
+  const result = fetch(root, 'x64', files);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /BuildKit source does not match its pinned SHA-256/);
+});
+
 test('the fetch script accepts only x64 and arm64', () => {
   const result = spawnSync('sh', [path.join(pkg, 'scripts', 'fetch-buildkit.sh'), 'riscv64'], { encoding: 'utf8' });
   assert.equal(result.status, 2);
@@ -196,7 +236,7 @@ test('staging writes a BuildKit platform package without buildctl', (t) => {
   assert.equal(staged.bin, undefined);
   assert.deepEqual(staged.bocker, { buildkit: pins.buildkit_version, rootlesskit: pins.rootlesskit_version });
   assert.deepEqual(packed(out), ['README.md', 'THIRD_PARTY.md', 'buildkit-LICENSE', 'buildkitd',
-    'package.json', 'rootlesskit', 'rootlesskit-LICENSE']);
+    'licenses/buildkitd/README.md', 'licenses/rootlesskit/README.md', 'package.json', 'rootlesskit', 'rootlesskit-LICENSE']);
   for (const name of ['buildkitd', 'rootlesskit']) {
     assert.equal(fs.statSync(path.join(out, name)).mode & 0o111, 0o111, `${name} is executable`);
   }
@@ -204,7 +244,20 @@ test('staging writes a BuildKit platform package without buildctl', (t) => {
   assert.ok(third.includes(`https://github.com/moby/buildkit/tree/${pins.buildkit_version}`));
   assert.ok(third.includes(`https://github.com/rootless-containers/rootlesskit/tree/${pins.rootlesskit_version}`));
   assert.match(third, /unmodified/);
+  assert.ok(third.includes('](licenses/buildkitd/README.md)'), 'THIRD_PARTY.md links the packaged licences');
+  assert.ok(third.includes('](licenses/rootlesskit/README.md)'));
+  assert.ok(third.includes(`](https://github.com/moby/buildkit/blob/${pins.buildkit_version}/LICENSE)`), 'and where they come from');
   assert.match(fs.readFileSync(path.join(out, 'README.md'), 'utf8'), /npm install --global @bocker\/buildkit/);
+});
+
+test('staging refuses a BuildKit package without licence texts', (t) => {
+  const { root } = packageTree(t);
+  const files = upstream(root);
+  assert.equal(fetch(root, 'x64', files).status, 0);
+  fs.rmSync(path.join(root, 'native', 'buildkit-linux-x64', 'licenses', 'rootlesskit'), { recursive: true });
+  const result = stage(root, 'linux-x64');
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Missing native\/buildkit-linux-x64\/licenses\/rootlesskit\. Run scripts\/fetch-buildkit\.sh x64 first/);
 });
 
 test('staging writes the BuildKit package that pins both platform packages', (t) => {
@@ -261,7 +314,7 @@ test('the BuildKit packages are maintained in src/platform-packages', () => {
     assert.deepEqual(template.cpu, [arch]);
     assert.deepEqual(template.bocker, { buildkit: pins.buildkit_version, rootlesskit: pins.rootlesskit_version });
     assert.deepEqual([...template.files].sort(),
-      ['README.md', 'THIRD_PARTY.md', 'buildkit-LICENSE', 'buildkitd', 'rootlesskit', 'rootlesskit-LICENSE']);
+      ['README.md', 'THIRD_PARTY.md', 'buildkit-LICENSE', 'buildkitd', 'licenses', 'rootlesskit', 'rootlesskit-LICENSE']);
   }
 });
 
