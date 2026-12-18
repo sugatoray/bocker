@@ -6,12 +6,12 @@ Bocker pulls, builds, and runs Linux container images without a Docker or Podman
 
 Use Node.js 22 or newer on a Linux host, x86-64 or arm64, where regular users can create user namespaces and mount the filesystems needed for rootless containers. The host needs cgroup v2. Run Bocker from a normal user account.
 
-The npm package name is `@sugatoray-ai/bocker`, and the installed command is `bocker`. It installs on any system and adds the native package for the machine it runs on: `@sugatoray-ai/bocker-linux-x64` or `@sugatoray-ai/bocker-linux-arm64`, or on macOS and Windows `@sugatoray-ai/bocker-darwin-arm64`, `-darwin-x64`, `-win32-x64` or `-win32-arm64` (see below). Don't install with `--omit=optional`, which skips that package.
+The npm package name is `@sugatoray-ai/bocker`, and the installed command is `bocker`. It installs on any system and adds the native package for the machine it runs on: `@bocker/linux-x64` or `@bocker/linux-arm64`, or on macOS and Windows `@bocker/darwin-arm64`, `-darwin-x64`, `-win32-x64` or `-win32-arm64` (see below). Don't install with `--omit=optional`, which skips that package.
 
 Until the packages are on the npm registry, install the release tarballs for your architecture together, in one command:
 
 ```sh
-npm install --global ./sugatoray-ai-bocker-linux-x64-0.3.0.tgz ./sugatoray-ai-bocker-0.3.0.tgz
+npm install --global ./bocker-linux-x64-0.3.0.tgz ./sugatoray-ai-bocker-0.3.0.tgz
 bocker load -i image.tar
 bocker images
 bocker run --rm my-image:tag
@@ -26,7 +26,7 @@ Containers need the Linux kernel. Docker Desktop runs them in a hidden Linux vir
 On macOS (Apple silicon or Intel) and on Windows (x64 or Arm), npm adds a package with the Bocker client, which runs every container command in the VM. The macOS packages also carry [vfkit](https://github.com/crc-org/vfkit), which runs the VM with Apple's Virtualization framework; Windows runs it as a WSL2 distribution named `bocker`, so turn on WSL first (`wsl --install`, as an administrator). Install the platform tarball with the main one, as on Linux:
 
 ```sh
-npm install --global ./sugatoray-ai-bocker-darwin-arm64-0.3.0.tgz ./sugatoray-ai-bocker-0.3.0.tgz
+npm install --global ./bocker-darwin-arm64-0.3.0.tgz ./sugatoray-ai-bocker-0.3.0.tgz
 bocker run --rm alpine echo hello
 ```
 
@@ -39,10 +39,10 @@ bocker run --rm alpine echo hello
 `BOCKER_GUEST_IMAGE_SOURCE_TYPE` chooses where the VM's guest image comes from:
 
 - Unset, `default` or `download`: Bocker downloads it from this version's GitHub release the first time the VM starts. `BOCKER_GUEST_IMAGE_URL` names another base URL holding the same release files, such as an internal mirror.
-- `npm`: Bocker copies it from the guest image package for your platform, `@sugatoray-ai/bocker-guest-darwin-arm64`, `-darwin-x64`, `-win32-x64` or `-win32-arm64` (96 to 119 MB), and contacts nothing. Install it beside Bocker, at the same version, where `github.com` is blocked but your npm registry or its mirror is reachable. Without it, Bocker stops and names the package to install; it doesn't fall back to downloading.
+- `npm`: Bocker copies it from the guest image package for your platform, `@bocker/guest-darwin-arm64`, `-darwin-x64`, `-win32-x64` or `-win32-arm64` (96 to 119 MB), and contacts nothing. Install it beside Bocker, at the same version, where `github.com` is blocked but your npm registry or its mirror is reachable. Without it, Bocker stops and names the package to install; it doesn't fall back to downloading.
 
 ```sh
-npm install --global @sugatoray-ai/bocker @sugatoray-ai/bocker-guest-darwin-arm64
+npm install --global @sugatoray-ai/bocker @bocker/guest-darwin-arm64
 export BOCKER_GUEST_IMAGE_SOURCE_TYPE=npm    # PowerShell: $env:BOCKER_GUEST_IMAGE_SOURCE_TYPE = "npm"
 bocker machine start
 ```
@@ -406,7 +406,7 @@ docker rm -f web
 ### Rootless BuildKit for docker build
 
 ```sh
-npm install --global @sugatoray-ai/bocker-buildkit
+npm install --global @bocker/buildkit
 bocker system service &     # also creates the Docker context bocker
 bocker buildkit start
 docker context use bocker    # once; or pass --builder bocker each time

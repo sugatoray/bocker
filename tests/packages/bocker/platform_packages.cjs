@@ -40,10 +40,10 @@ function fakeBinary(directory, script) {
 }
 
 function installPlatform(parent, key, script) {
-  const directory = path.join(parent, 'node_modules', '@sugatoray-ai', `bocker-${key}`);
+  const directory = path.join(parent, 'node_modules', '@bocker', key);
   fakeBinary(directory, script);
   fs.writeFileSync(path.join(directory, 'package.json'),
-    JSON.stringify({ name: `@sugatoray-ai/bocker-${key}`, version: manifest.version }));
+    JSON.stringify({ name: `@bocker/${key}`, version: manifest.version }));
   return directory;
 }
 
@@ -62,7 +62,7 @@ test('the main package installs everywhere and pins each platform package', () =
   assert.equal(manifest.os, undefined);
   assert.equal(manifest.cpu, undefined);
   for (const key of [...linux, ...desktop]) {
-    assert.equal(manifest.optionalDependencies[`@sugatoray-ai/bocker-${key}`], manifest.version);
+    assert.equal(manifest.optionalDependencies[`@bocker/${key}`], manifest.version);
   }
   assert.ok(!manifest.files.some(file => file.startsWith('native')), 'native binaries ship in platform packages');
   // The guest image packages are installed on request, so a plain install doesn't download them.
@@ -82,7 +82,7 @@ test('the main package installs everywhere and pins each platform package', () =
 
 test('the platform table names every package and planned platform', () => {
   const platform = require(path.join(pkg, 'bin', 'platform.cjs'));
-  assert.equal(platform.packageName('linux-arm64'), '@sugatoray-ai/bocker-linux-arm64');
+  assert.equal(platform.packageName('linux-arm64'), '@bocker/linux-arm64');
   assert.deepEqual(Object.keys(platform.LINUX), linux);
   assert.deepEqual(platform.LINUX['linux-arm64'], { os: 'linux', cpu: 'arm64', target: 'aarch64-unknown-linux-musl' });
   assert.deepEqual(Object.keys(platform.DESKTOP), desktop);
@@ -111,7 +111,7 @@ test('the launcher finds a platform package installed globally beside the main p
   const root = scratch(t);
   const main = installMain(root);
   installPlatform(root, host, 'echo sibling');
-  assert.ok(fs.existsSync(path.join(root, 'node_modules', '@sugatoray-ai', `bocker-${host}`)));
+  assert.ok(fs.existsSync(path.join(root, 'node_modules', '@bocker', host)));
   assert.equal(launch(main, []).stdout, 'sibling\n');
 });
 
@@ -124,17 +124,17 @@ test('a developer checkout prefers native/ inside the main package', { skip: !li
 });
 
 function installBuildkit(parent, key) {
-  const directory = path.join(parent, 'node_modules', '@sugatoray-ai', `bocker-buildkit-${key}`);
+  const directory = path.join(parent, 'node_modules', '@bocker', `buildkit-${key}`);
   fs.mkdirSync(directory, { recursive: true });
   fs.writeFileSync(path.join(directory, 'package.json'),
-    JSON.stringify({ name: `@sugatoray-ai/bocker-buildkit-${key}`, version: manifest.version }));
+    JSON.stringify({ name: `@bocker/buildkit-${key}`, version: manifest.version }));
   return directory;
 }
 
 const withoutBuildkit = Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== 'BOCKER_BUILDKIT_PACKAGE'));
 
 test('the launcher tells Bocker where the BuildKit package is', { skip: !linux.includes(host) }, (t) => {
-  // npm install -g @sugatoray-ai/bocker-buildkit puts it beside the main package.
+  // npm install -g @bocker/buildkit puts it beside the main package.
   const root = scratch(t);
   const main = installMain(root);
   installPlatform(root, host, 'echo "buildkit:$BOCKER_BUILDKIT_PACKAGE"');
@@ -162,10 +162,10 @@ test('a Linux platform without its package says how to reinstall', (t) => {
   const main = installMain(scratch(t));
   const result = launch(main, ['ps'], 'linux', 'arm64');
   assert.equal(result.status, 125);
-  assert.match(result.stderr, /@sugatoray-ai\/bocker-linux-arm64 is not installed/);
+  assert.match(result.stderr, /@bocker\/linux-arm64 is not installed/);
   assert.match(result.stderr, /--omit=optional/);
   assert.match(result.stderr, /or when it can't download it/);
-  assert.match(result.stderr, /install sugatoray-ai-bocker-linux-arm64-[\d.]+\.tgz in the same npm install command/);
+  assert.match(result.stderr, /install bocker-linux-arm64-[\d.]+\.tgz in the same npm install command/);
 });
 
 for (const key of desktop) {
@@ -175,7 +175,7 @@ for (const key of desktop) {
     const result = launch(main, ['run', 'alpine'], platform, arch);
     assert.equal(result.status, 125);
     assert.equal(result.stdout, '');
-    assert.ok(result.stderr.includes(`@sugatoray-ai/bocker-${key} is not installed`), result.stderr);
+    assert.ok(result.stderr.includes(`@bocker/${key} is not installed`), result.stderr);
     assert.match(result.stderr, /--omit=optional/);
   });
 }
@@ -191,17 +191,17 @@ test('the launcher runs a macOS package as it does a Linux one', { skip: process
 });
 
 function installGuest(parent, key) {
-  const directory = path.join(parent, 'node_modules', '@sugatoray-ai', `bocker-guest-${key}`);
+  const directory = path.join(parent, 'node_modules', '@bocker', `guest-${key}`);
   fs.mkdirSync(directory, { recursive: true });
   fs.writeFileSync(path.join(directory, 'package.json'),
-    JSON.stringify({ name: `@sugatoray-ai/bocker-guest-${key}`, version: manifest.version }));
+    JSON.stringify({ name: `@bocker/guest-${key}`, version: manifest.version }));
   return directory;
 }
 
 const withoutGuest = Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== 'BOCKER_GUEST_PACKAGE'));
 
 test('the launcher tells Bocker where the guest image package is', { skip: process.platform === 'win32' }, (t) => {
-  // npm install -g @sugatoray-ai/bocker-guest-darwin-arm64 puts it beside the main package.
+  // npm install -g @bocker/guest-darwin-arm64 puts it beside the main package.
   const root = scratch(t);
   const main = installMain(root);
   installPlatform(root, 'darwin-arm64', 'echo "guest:$BOCKER_GUEST_PACKAGE"');
@@ -293,7 +293,7 @@ test('staging writes a platform package that npm can pack', (t) => {
   assert.ok(!fs.existsSync(path.join(out, 'stale-binary')), 'staging clears earlier output');
   assert.ok(fs.existsSync(path.join(out, '.gitignore')));
   const staged = JSON.parse(fs.readFileSync(path.join(out, 'package.json'), 'utf8'));
-  assert.equal(staged.name, '@sugatoray-ai/bocker-linux-arm64');
+  assert.equal(staged.name, '@bocker/linux-arm64');
   assert.equal(staged.version, manifest.version);
   assert.deepEqual(staged.os, ['linux']);
   assert.deepEqual(staged.cpu, ['arm64']);
@@ -377,7 +377,7 @@ for (const key of ['darwin-arm64', 'darwin-x64']) {
     assert.equal(result.status, 0, result.stderr);
     const out = path.join(packages, `bocker-${key}`);
     const staged = JSON.parse(fs.readFileSync(path.join(out, 'package.json'), 'utf8'));
-    assert.equal(staged.name, `@sugatoray-ai/bocker-${key}`);
+    assert.equal(staged.name, `@bocker/${key}`);
     assert.deepEqual(staged.os, ['darwin']);
     assert.deepEqual(staged.cpu, [key.split('-')[1]]);
     for (const file of ['bocker', 'vfkit']) {
@@ -423,16 +423,17 @@ test('each platform package is maintained in src/platform-packages', () => {
     const directory = path.join(platformPackages, `bocker-${key}`);
     const template = JSON.parse(fs.readFileSync(path.join(directory, 'package.json'), 'utf8'));
     const [os, cpu] = key.split('-');
-    assert.equal(template.name, `@sugatoray-ai/bocker-${key}`);
+    assert.equal(template.name, `@bocker/${key}`);
     assert.equal(template.version, manifest.version);
     assert.equal(template.license, manifest.license);
     assert.deepEqual(template.os, [os]);
     assert.deepEqual(template.cpu, [cpu]);
     assert.equal(template.bin, undefined, 'only the main package installs the command');
+    assert.deepEqual(template.publishConfig, { access: 'public' });
     const companions = { linux: ['youki', 'youki-LICENSE'], darwin: ['vfkit', 'vfkit-LICENSE'], win32: [] }[os];
     const binary = os === 'win32' ? 'bocker.exe' : 'bocker';
     assert.deepEqual([...template.files].sort(), [binary, ...companions, 'THIRD_PARTY.md', 'licenses'].sort());
-    assert.ok(fs.readFileSync(path.join(directory, 'README.md'), 'utf8').replace(/\r\n/g, '\n').startsWith(`# @sugatoray-ai/bocker-${key}\n`));
+    assert.ok(fs.readFileSync(path.join(directory, 'README.md'), 'utf8').replace(/\r\n/g, '\n').startsWith(`# @bocker/${key}\n`));
     assert.ok(fs.readFileSync(path.join(directory, '.gitignore'), 'utf8').replace(/\r\n/g, '\n').endsWith(keep), 'only the hand-written files are tracked');
   }
 });
@@ -450,15 +451,16 @@ test('each guest image package is maintained in src/platform-packages', () => {
     const directory = path.join(platformPackages, `bocker-guest-${key}`);
     const template = JSON.parse(fs.readFileSync(path.join(directory, 'package.json'), 'utf8'));
     const [os, cpu] = key.split('-');
-    assert.equal(template.name, `@sugatoray-ai/bocker-guest-${key}`);
+    assert.equal(template.name, `@bocker/guest-${key}`);
     assert.equal(template.version, manifest.version);
     assert.equal(template.license, 'SEE LICENSE IN THIRD_PARTY.md');
     assert.deepEqual(template.os, [os]);
     assert.deepEqual(template.cpu, [cpu]);
     assert.equal(template.bin, undefined);
+    assert.deepEqual(template.publishConfig, { access: 'public' });
     assert.deepEqual([...template.files].sort(), ['manifest.json', ...guestPayload(key), 'THIRD_PARTY.md'].sort());
     const readme = fs.readFileSync(path.join(directory, 'README.md'), 'utf8').replace(/\r\n/g, '\n');
-    assert.ok(readme.startsWith(`# @sugatoray-ai/bocker-guest-${key}\n`));
+    assert.ok(readme.startsWith(`# @bocker/guest-${key}\n`));
     assert.ok(readme.includes('BOCKER_GUEST_IMAGE_SOURCE_TYPE=npm'), 'the README says how to use it');
     assert.ok(fs.readFileSync(path.join(directory, '.gitignore'), 'utf8').replace(/\r\n/g, '\n').endsWith(keep), 'only the hand-written files are tracked');
   }
@@ -645,7 +647,7 @@ test('syncing copies the shared fields and keeps the hand-written ones', (t) => 
 
   const synced = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   for (const key of [...linux, ...desktop]) {
-    assert.equal(synced.optionalDependencies[`@sugatoray-ai/bocker-${key}`], '9.9.9');
+    assert.equal(synced.optionalDependencies[`@bocker/${key}`], '9.9.9');
     const template = JSON.parse(fs.readFileSync(path.join(packages, `bocker-${key}`, 'package.json'), 'utf8'));
     assert.equal(Object.keys(template)[0], 'name');
     assert.equal(template.version, '9.9.9');
@@ -659,7 +661,7 @@ test('syncing copies the shared fields and keeps the hand-written ones', (t) => 
     assert.equal(template.version, '9.9.9');
     assert.equal(template.author, main.author);
     assert.equal(template.license, 'SEE LICENSE IN THIRD_PARTY.md', 'the guest image keeps its own licences');
-    assert.equal(synced.optionalDependencies[`@sugatoray-ai/bocker-guest-${key}`], undefined);
+    assert.equal(synced.optionalDependencies[`@bocker/guest-${key}`], undefined);
   }
   const edited = JSON.parse(fs.readFileSync(path.join(packages, 'bocker-darwin-arm64', 'package.json'), 'utf8'));
   assert.equal(edited.description, 'Written by hand');
@@ -770,26 +772,26 @@ test('the prepack check accepts the main package without native binaries', (t) =
 
 test('the prepack check refuses a platform package pinned to another version', (t) => {
   const root = scratch(t);
-  mainTree(root, m => { m.optionalDependencies['@sugatoray-ai/bocker-linux-arm64'] = '0.0.1'; return m; });
+  mainTree(root, m => { m.optionalDependencies['@bocker/linux-arm64'] = '0.0.1'; return m; });
   const result = checkPackage(root);
   assert.notEqual(result.status, 0);
-  assert.ok(result.stderr.includes(`optionalDependencies must pin @sugatoray-ai/bocker-linux-arm64 to ${manifest.version}`), result.stderr);
+  assert.ok(result.stderr.includes(`optionalDependencies must pin @bocker/linux-arm64 to ${manifest.version}`), result.stderr);
 });
 
 test('the prepack check refuses a manifest without a desktop package', (t) => {
   const root = scratch(t);
-  mainTree(root, m => { delete m.optionalDependencies['@sugatoray-ai/bocker-win32-x64']; return m; });
+  mainTree(root, m => { delete m.optionalDependencies['@bocker/win32-x64']; return m; });
   const result = checkPackage(root);
   assert.notEqual(result.status, 0);
-  assert.ok(result.stderr.includes(`optionalDependencies must pin @sugatoray-ai/bocker-win32-x64 to ${manifest.version}`), result.stderr);
+  assert.ok(result.stderr.includes(`optionalDependencies must pin @bocker/win32-x64 to ${manifest.version}`), result.stderr);
 });
 
 test('the prepack check refuses a guest image package as a dependency', (t) => {
   const root = scratch(t);
-  mainTree(root, m => { m.optionalDependencies['@sugatoray-ai/bocker-guest-darwin-arm64'] = m.version; return m; });
+  mainTree(root, m => { m.optionalDependencies['@bocker/guest-darwin-arm64'] = m.version; return m; });
   const result = checkPackage(root);
   assert.notEqual(result.status, 0);
-  assert.ok(result.stderr.includes('@sugatoray-ai/bocker-guest-darwin-arm64 must not be a dependency: users install the guest image package on request.'), result.stderr);
+  assert.ok(result.stderr.includes('@bocker/guest-darwin-arm64 must not be a dependency: users install the guest image package on request.'), result.stderr);
 });
 
 test('the prepack check refuses a manifest that restricts os or cpu', (t) => {

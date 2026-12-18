@@ -1,7 +1,7 @@
 {
-  "name": "@sugatoray-ai/bocker-buildkit-linux-x64",
+  "name": "@bocker/buildkit-linux-x64",
   "version": "0.3.0",
-  "description": "The linux-x64 BuildKit binaries for @sugatoray-ai/bocker-buildkit. Install @sugatoray-ai/bocker-buildkit instead.",
+  "description": "The linux-x64 BuildKit binaries for @bocker/buildkit. Install @bocker/buildkit instead.",
   "os": [
     "linux"
   ],
@@ -20,5 +20,8 @@
     "buildkit": "v0.35.2",
     "rootlesskit": "v2.3.6"
   },
-  "license": "Apache-2.0"
+  "license": "Apache-2.0",
+  "publishConfig": {
+    "access": "public"
+  }
 }

@@ -6,12 +6,12 @@
     "bocker": "bin/bocker.cjs"
   },
   "optionalDependencies": {
-    "@sugatoray-ai/bocker-linux-x64": "0.3.0",
-    "@sugatoray-ai/bocker-linux-arm64": "0.3.0",
-    "@sugatoray-ai/bocker-darwin-arm64": "0.3.0",
-    "@sugatoray-ai/bocker-darwin-x64": "0.3.0",
-    "@sugatoray-ai/bocker-win32-x64": "0.3.0",
-    "@sugatoray-ai/bocker-win32-arm64": "0.3.0"
+    "@bocker/linux-x64": "0.3.0",
+    "@bocker/linux-arm64": "0.3.0",
+    "@bocker/darwin-arm64": "0.3.0",
+    "@bocker/darwin-x64": "0.3.0",
+    "@bocker/win32-x64": "0.3.0",
+    "@bocker/win32-arm64": "0.3.0"
   },
   "files": [
     "CHANGELOG.md",

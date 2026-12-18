@@ -541,7 +541,7 @@ fn install_without_buildkit_says_how_to_add_it() {
     let stdout = text(&output.stdout);
     assert!(output.status.success(), "{}", text(&output.stderr));
     assert!(
-        stdout.contains("BuildKit isn't installed, so docker build doesn't start it on demand. After npm install --global @sugatoray-ai/bocker-buildkit, run bocker system service --install again."),
+        stdout.contains("BuildKit isn't installed, so docker build doesn't start it on demand. After npm install --global @bocker/buildkit, run bocker system service --install again."),
         "{stdout}"
     );
     for unit in BUILDKIT_UNITS {

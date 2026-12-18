@@ -1,7 +1,7 @@
 'use strict';
 
 // Fill the checked-in BuildKit package folders, which people install on
-// request with `npm install --global @sugatoray-ai/bocker-buildkit`:
+// request with `npm install --global @bocker/buildkit`:
 //   node scripts/stage-buildkit-package.cjs main         -> src/platform-packages/bocker-buildkit/
 //   node scripts/stage-buildkit-package.cjs linux-x64    -> src/platform-packages/bocker-buildkit-linux-x64/
 //   node scripts/stage-buildkit-package.cjs linux-arm64  -> src/platform-packages/bocker-buildkit-linux-arm64/

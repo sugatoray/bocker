@@ -1,5 +1,5 @@
 {
-  "name": "@sugatoray-ai/bocker-buildkit",
+  "name": "@bocker/buildkit",
   "version": "0.3.0",
   "description": "Rootless BuildKit for @sugatoray-ai/bocker, so docker build works without DOCKER_BUILDKIT=0.",
   "os": [
@@ -10,8 +10,11 @@
     "THIRD_PARTY.md"
   ],
   "optionalDependencies": {
-    "@sugatoray-ai/bocker-buildkit-linux-x64": "0.3.0",
-    "@sugatoray-ai/bocker-buildkit-linux-arm64": "0.3.0"
+    "@bocker/buildkit-linux-x64": "0.3.0",
+    "@bocker/buildkit-linux-arm64": "0.3.0"
   },
-  "license": "Apache-2.0"
+  "license": "Apache-2.0",
+  "publishConfig": {
+    "access": "public"
+  }
 }

@@ -268,10 +268,10 @@ fn fetch_for_wsl_downloads_the_root_filesystem() {
     assert!(!directory.join("initramfs.gz").exists());
 }
 
-/// An installed @sugatoray-ai/bocker-guest-<platform> package holding the
+/// An installed @bocker/guest-<platform> package holding the
 /// guest's manifest and the files a driver boots from.
 fn guest_package(parent: &Path, guest: &Guest, files: &[&str]) -> PathBuf {
-    let package = parent.join("node_modules/@sugatoray-ai/bocker-guest");
+    let package = parent.join("node_modules/@bocker/guest");
     fs::create_dir_all(&package).unwrap();
     fs::write(package.join("manifest.json"), &guest.manifest).unwrap();
     for file in files {
@@ -339,7 +339,7 @@ fn fetch_from_npm_without_the_guest_package_names_the_one_to_install() {
         fails_with(
             &output,
             &format!(
-                "BOCKER_GUEST_IMAGE_SOURCE_TYPE is npm, but @sugatoray-ai/bocker-guest-{platform}-{arch} isn't installed. Install it beside Bocker: npm install --global @sugatoray-ai/bocker-guest-{platform}-{arch}@{VERSION}",
+                "BOCKER_GUEST_IMAGE_SOURCE_TYPE is npm, but @bocker/guest-{platform}-{arch} isn't installed. Install it beside Bocker: npm install --global @bocker/guest-{platform}-{arch}@{VERSION}",
                 arch = ARCH.0
             ),
         );
@@ -351,10 +351,7 @@ fn fetch_from_npm_without_the_guest_package_names_the_one_to_install() {
         let output = command.arg("fetch").output().unwrap();
         fails_with(
             &output,
-            &format!(
-                "@sugatoray-ai/bocker-guest-{platform}-{} isn't installed",
-                ARCH.0
-            ),
+            &format!("@bocker/guest-{platform}-{} isn't installed", ARCH.0),
         );
     }
     assert!(release.requests().is_empty(), "{:?}", release.requests());

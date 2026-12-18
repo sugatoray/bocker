@@ -6,7 +6,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const SCOPE = '@sugatoray-ai';
+// The scope of the platform packages; the main package is @sugatoray-ai/bocker.
+const SCOPE = '@bocker';
 
 // Platforms with a published native package, keyed by `${process.platform}-${process.arch}`.
 const LINUX = {
@@ -29,7 +30,7 @@ const PACKAGES = { ...LINUX, ...DESKTOP };
 const VM_PLANNED = [];
 
 function packageName(key) {
-  return `${SCOPE}/bocker-${key}`;
+  return `${SCOPE}/${key}`;
 }
 
 function executable(key) {
@@ -53,22 +54,22 @@ function locate(key, root) {
 }
 
 // The directory of the optional BuildKit package for this platform
-// (npm install --global @sugatoray-ai/bocker-buildkit), if it is installed.
+// (npm install --global @bocker/buildkit), if it is installed.
 // Bocker checks its version and binaries itself.
 function locateBuildkit(key, root) {
   try {
-    return path.dirname(require.resolve(`${SCOPE}/bocker-buildkit-${key}/package.json`, { paths: [root] }));
+    return path.dirname(require.resolve(`${SCOPE}/buildkit-${key}/package.json`, { paths: [root] }));
   } catch {
     return undefined;
   }
 }
 
 function guestPackageName(key) {
-  return `${SCOPE}/bocker-guest-${key}`;
+  return `${SCOPE}/guest-${key}`;
 }
 
 // The directory of the guest image package for this platform
-// (npm install --global @sugatoray-ai/bocker-guest-<platform>), if it is
+// (npm install --global @bocker/guest-<platform>), if it is
 // installed. Bocker reads it with BOCKER_GUEST_IMAGE_SOURCE_TYPE=npm and
 // checks every file itself.
 function locateGuest(key, root) {

@@ -1,9 +1,9 @@
-# @sugatoray-ai/bocker-guest-win32-arm64
+# @bocker/guest-win32-arm64
 
 The guest image of the Bocker VM for [`@sugatoray-ai/bocker`](https://www.npmjs.com/package/@sugatoray-ai/bocker) on win32-arm64: `rootfs.tar.gz`, which WSL2 imports, and the image's `manifest.json`. Without it, Bocker downloads these files from GitHub Releases the first time the VM starts. Install it where `github.com` is blocked, so the whole install comes from your npm registry or its mirror:
 
 ```powershell
-npm install --global @sugatoray-ai/bocker @sugatoray-ai/bocker-guest-win32-arm64
+npm install --global @sugatoray-ai/bocker @bocker/guest-win32-arm64
 $env:BOCKER_GUEST_IMAGE_SOURCE_TYPE = "npm"
 bocker machine start
 ```

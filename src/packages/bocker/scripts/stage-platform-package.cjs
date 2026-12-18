@@ -2,7 +2,7 @@
 
 // Copy native/<platform>/ into the checked-in package folder
 // src/platform-packages/bocker-<platform>/ so it can be packed and published
-// as @sugatoray-ai/bocker-<platform>. The folder's package.json and README.md
+// as @bocker/<platform>. The folder's package.json and README.md
 // are written by hand and left as they are. Usage:
 //   node scripts/stage-platform-package.cjs linux-x64|linux-arm64|darwin-arm64|darwin-x64|win32-x64|win32-arm64
 // BOCKER_PACKAGE_ROOT overrides the package directory (used by tests).

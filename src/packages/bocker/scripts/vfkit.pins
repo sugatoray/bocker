@@ -1,4 +1,4 @@
-# The vfkit release bundled in the macOS packages (@sugatoray-ai/bocker-darwin-*).
+# The vfkit release bundled in the macOS packages (@bocker/darwin-*).
 # It is one universal binary for arm64 and x86-64, signed by its project with
 # the virtualization entitlement. scripts/fetch-vfkit.sh checks both downloads
 # against these SHA-256 digests. To update, change all three lines together.

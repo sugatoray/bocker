@@ -1,5 +1,5 @@
 {
-  "name": "@sugatoray-ai/bocker-win32-x64",
+  "name": "@bocker/win32-x64",
   "version": "0.3.0",
   "description": "The win32-x64 binaries for @sugatoray-ai/bocker. Install @sugatoray-ai/bocker instead.",
   "os": [
@@ -13,5 +13,8 @@
     "THIRD_PARTY.md",
     "licenses"
   ],
-  "license": "UNLICENSED"
+  "license": "UNLICENSED",
+  "publishConfig": {
+    "access": "public"
+  }
 }

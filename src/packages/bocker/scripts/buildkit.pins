@@ -1,4 +1,4 @@
-# Upstream releases in @sugatoray-ai/bocker-buildkit and the guest image.
+# Upstream releases in @bocker/buildkit and the guest image.
 # scripts/fetch-buildkit.sh checks every download against these SHA-256
 # digests. To update, change a version and all of its digests together.
 buildkit_version=v0.35.2

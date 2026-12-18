@@ -77,11 +77,11 @@ impl Scene {
 
     // A platform package laid out as npm installs it.
     fn package(&self, name: &str, version: &str) -> PathBuf {
-        let dir = self.path("node_modules/@sugatoray-ai").join(name);
+        let dir = self.path("node_modules/@bocker").join(name);
         fs::create_dir_all(&dir).unwrap();
         fs::write(
             dir.join("package.json"),
-            format!(r#"{{"name": "@sugatoray-ai/{name}", "version": "{version}"}}"#),
+            format!(r#"{{"name": "@bocker/{name}", "version": "{version}"}}"#),
         )
         .unwrap();
         dir
@@ -117,7 +117,7 @@ fn info_explains_how_to_install_buildkit() {
         "{stderr}"
     );
     assert!(
-        stderr.contains("npm install --global @sugatoray-ai/bocker-buildkit"),
+        stderr.contains("npm install --global @bocker/buildkit"),
         "{stderr}"
     );
     assert!(
@@ -130,7 +130,7 @@ fn info_explains_how_to_install_buildkit() {
 fn info_uses_the_npm_package_the_launcher_found() {
     let scene = Scene::new();
     let (buildkit, rootlesskit) = pins();
-    let name = format!("bocker-buildkit-{}", platform());
+    let name = format!("buildkit-{}", platform());
     let package = scene.package(&name, VERSION);
     fake_buildkitd(&package.join("buildkitd"), &buildkit);
     fake_rootlesskit(&package.join("rootlesskit"), &rootlesskit);
@@ -141,7 +141,7 @@ fn info_uses_the_npm_package_the_launcher_found() {
     let output = scene.info(&[("BOCKER_BUILDKIT_PACKAGE", &package)]);
     let stdout = text(&output.stdout);
     assert!(output.status.success(), "{}{stdout}", text(&output.stderr));
-    let source = format!("@sugatoray-ai/{name} {VERSION}");
+    let source = format!("@bocker/{name} {VERSION}");
     assert!(
         stdout.contains(&format!(
             "buildkitd: {} ({buildkit}, from {source})",
@@ -164,7 +164,7 @@ fn info_uses_the_npm_package_the_launcher_found() {
 fn info_refuses_a_package_for_another_bocker_version() {
     let scene = Scene::new();
     let (buildkit, rootlesskit) = pins();
-    let name = format!("bocker-buildkit-{}", platform());
+    let name = format!("buildkit-{}", platform());
     let package = scene.package(&name, "0.0.1");
     fake_buildkitd(&package.join("buildkitd"), &buildkit);
     fake_rootlesskit(&package.join("rootlesskit"), &rootlesskit);
@@ -174,14 +174,12 @@ fn info_refuses_a_package_for_another_bocker_version() {
     let stderr = text(&output.stderr);
     assert!(
         stderr.contains(&format!(
-            "@sugatoray-ai/{name} is version 0.0.1, but Bocker is {VERSION}"
+            "@bocker/{name} is version 0.0.1, but Bocker is {VERSION}"
         )),
         "{stderr}"
     );
     assert!(
-        stderr.contains(&format!(
-            "npm install --global @sugatoray-ai/bocker-buildkit@{VERSION}"
-        )),
+        stderr.contains(&format!("npm install --global @bocker/buildkit@{VERSION}")),
         "{stderr}"
     );
 }
@@ -190,7 +188,7 @@ fn info_refuses_a_package_for_another_bocker_version() {
 fn info_refuses_a_package_missing_a_binary() {
     let scene = Scene::new();
     let (buildkit, rootlesskit) = pins();
-    let name = format!("bocker-buildkit-{}", platform());
+    let name = format!("buildkit-{}", platform());
     let package = scene.package(&name, VERSION);
     fake_buildkitd(&package.join("buildkitd"), &buildkit);
     fake_rootlesskit(&scene.path("bin/rootlesskit"), &rootlesskit);
@@ -199,11 +197,11 @@ fn info_refuses_a_package_missing_a_binary() {
     assert_eq!(output.status.code(), Some(125));
     let stderr = text(&output.stderr);
     assert!(
-        stderr.contains(&format!("@sugatoray-ai/{name} has no rootlesskit")),
+        stderr.contains(&format!("@bocker/{name} has no rootlesskit")),
         "{stderr}"
     );
     assert!(
-        stderr.contains("npm install --global @sugatoray-ai/bocker-buildkit"),
+        stderr.contains("npm install --global @bocker/buildkit"),
         "{stderr}"
     );
 }

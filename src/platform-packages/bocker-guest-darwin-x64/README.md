@@ -1,9 +1,9 @@
-# @sugatoray-ai/bocker-guest-darwin-x64
+# @bocker/guest-darwin-x64
 
 The guest image of the Bocker VM for [`@sugatoray-ai/bocker`](https://www.npmjs.com/package/@sugatoray-ai/bocker) on darwin-x64: `vmlinuz` and `initramfs.gz`, which vfkit boots, and the image's `manifest.json`. Without it, Bocker downloads these files from GitHub Releases the first time the VM starts. Install it where `github.com` is blocked, so the whole install comes from your npm registry or its mirror:
 
 ```sh
-npm install --global @sugatoray-ai/bocker @sugatoray-ai/bocker-guest-darwin-x64
+npm install --global @sugatoray-ai/bocker @bocker/guest-darwin-x64
 export BOCKER_GUEST_IMAGE_SOURCE_TYPE=npm
 bocker machine start
 ```

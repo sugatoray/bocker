@@ -1,8 +1,8 @@
 'use strict';
 
 // The npm packages kept in src/platform-packages/: the six
-// @sugatoray-ai/bocker-<platform> packages, the three BuildKit packages and
-// the four @sugatoray-ai/bocker-guest-<platform> guest image packages.
+// @bocker/<platform> packages, the three BuildKit packages and
+// the four @bocker/guest-<platform> guest image packages.
 // Each folder's package.json and README.md are written by hand. Staging adds
 // the binaries and notices, which git ignores, and
 // scripts/sync-platform-packages.cjs keeps the fields shared with the main
@@ -14,7 +14,7 @@ const { DESKTOP, LINUX, PACKAGES, SCOPE, executable } = require('../bin/platform
 
 // Copied from the main package; a field the main package lacks is removed.
 const SHARED = ['version', 'author', 'contributors', 'license', 'homepage', 'repository', 'bugs', 'funding'];
-const BUILDKIT = `${SCOPE}/bocker-buildkit`;
+const BUILDKIT = `${SCOPE}/buildkit`;
 const BUILDKIT_LICENSE = 'Apache-2.0';
 // The guest image holds Alpine packages under the GPL and other licences.
 const GUEST_LICENSE = 'SEE LICENSE IN THIRD_PARTY.md';
@@ -63,6 +63,8 @@ function guestPayload(key) {
 function expected(folder, main, pins) {
   const synced = {};
   for (const field of SHARED) synced[field] = main[field];
+  // npm publishes scoped packages as private unless told otherwise.
+  synced.publishConfig = { access: 'public' };
   if (folder === 'bocker-buildkit') {
     const optionalDependencies = {};
     for (const key of Object.keys(LINUX)) optionalDependencies[`${BUILDKIT}-${key}`] = main.version;
@@ -84,14 +86,14 @@ function expected(folder, main, pins) {
     const { os, cpu } = DESKTOP[key];
     return {
       synced: { ...synced, license: GUEST_LICENSE },
-      fixed: { name: `${SCOPE}/bocker-guest-${key}`, os: [os], cpu: [cpu], files: ['manifest.json', ...guestPayload(key), 'THIRD_PARTY.md'] },
+      fixed: { name: `${SCOPE}/guest-${key}`, os: [os], cpu: [cpu], files: ['manifest.json', ...guestPayload(key), 'THIRD_PARTY.md'] },
     };
   }
   const key = folder.slice('bocker-'.length);
   const { os, cpu } = PACKAGES[key];
   return {
     synced,
-    fixed: { name: `${SCOPE}/bocker-${key}`, os: [os], cpu: [cpu], files: [executable(key), ...COMPANIONS[os], 'THIRD_PARTY.md', 'licenses'] },
+    fixed: { name: `${SCOPE}/${key}`, os: [os], cpu: [cpu], files: [executable(key), ...COMPANIONS[os], 'THIRD_PARTY.md', 'licenses'] },
   };
 }
 

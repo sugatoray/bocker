@@ -46,7 +46,7 @@ pub(crate) mod serve;
 /// The versions Bocker is tested with, from the same file that pins the
 /// npm packages and the guest image.
 const PINS: &str = include_str!("../scripts/buildkit.pins");
-const INSTALL: &str = "npm install --global @sugatoray-ai/bocker-buildkit";
+const INSTALL: &str = "npm install --global @bocker/buildkit";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Subcommand)]
@@ -123,7 +123,7 @@ fn package() -> Result<Option<Package>> {
         serde_json::from_str(&text).with_context(|| format!("parse {}", manifest.display()))?;
     let name = json["name"].as_str().unwrap_or_default();
     let version = json["version"].as_str().unwrap_or_default();
-    let expected = format!("@sugatoray-ai/bocker-buildkit-{}", platform());
+    let expected = format!("@bocker/buildkit-{}", platform());
     ensure!(
         name == expected,
         "{} names {name:?}, not {expected} for this machine.\nReinstall it: {INSTALL}",

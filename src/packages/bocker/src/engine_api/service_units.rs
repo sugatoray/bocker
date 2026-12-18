@@ -150,7 +150,7 @@ pub fn install(host: Option<&str>, idle: Option<&str>) -> Result<i32> {
         }
     } else {
         println!(
-            "BuildKit isn't installed, so docker build doesn't start it on demand. After npm install --global @sugatoray-ai/bocker-buildkit, run bocker system service --install again."
+            "BuildKit isn't installed, so docker build doesn't start it on demand. After npm install --global @bocker/buildkit, run bocker system service --install again."
         );
     }
     Ok(0)

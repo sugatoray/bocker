@@ -134,7 +134,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: bocker-${{ matrix.key }}
-          path: ${{ env.PACKAGE }}/dist/sugatoray-ai-bocker-${{ matrix.key }}-*.tgz
+          path: ${{ env.PACKAGE }}/dist/bocker-${{ matrix.key }}-*.tgz
           if-no-files-found: error
 
   windows:

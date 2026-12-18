@@ -1,6 +1,6 @@
 'use strict';
 
-// Stage @sugatoray-ai/bocker-guest-<platform> in src/platform-packages/ from
+// Stage @bocker/guest-<platform> in src/platform-packages/ from
 // scripts/build-guest.sh's output: the guest image's manifest.json and the
 // files the platform's driver boots from (the kernel and initramfs.gz for
 // vfkit on macOS, rootfs.tar.gz for WSL2 on Windows), with the image's

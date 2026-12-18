@@ -101,7 +101,7 @@ impl Guest {
             Driver::Vfkit => "darwin",
             Driver::Wsl => "win32",
         };
-        format!("@sugatoray-ai/bocker-guest-{os}-{}", self.arch)
+        format!("@bocker/guest-{os}-{}", self.arch)
     }
 }
 
