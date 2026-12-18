@@ -170,8 +170,10 @@ fn bocker(home: &Path, driver: Option<&str>, release: &Release, pin: Option<&str
         .env_remove("BOCKER_SHARES")
         .env_remove("BOCKER_GUEST_SHA256")
         .env_remove("BOCKER_MACHINE_DRIVER")
+        .env_remove("BOCKER_GUEST_IMAGE_SOURCE_TYPE")
+        .env_remove("BOCKER_GUEST_PACKAGE")
         .env("BOCKER_HOME", home)
-        .env("BOCKER_GUEST_URL", &release.url)
+        .env("BOCKER_GUEST_IMAGE_URL", &release.url)
         .env("NO_PROXY", "127.0.0.1")
         .env("no_proxy", "127.0.0.1");
     if let Some(driver) = driver {
@@ -264,6 +266,170 @@ fn fetch_for_wsl_downloads_the_root_filesystem() {
     );
     assert!(!directory.join(ARCH.2).exists());
     assert!(!directory.join("initramfs.gz").exists());
+}
+
+/// An installed @sugatoray-ai/bocker-guest-<platform> package holding the
+/// guest's manifest and the files a driver boots from.
+fn guest_package(parent: &Path, guest: &Guest, files: &[&str]) -> PathBuf {
+    let package = parent.join("node_modules/@sugatoray-ai/bocker-guest");
+    fs::create_dir_all(&package).unwrap();
+    fs::write(package.join("manifest.json"), &guest.manifest).unwrap();
+    for file in files {
+        fs::write(package.join(file), &guest.files[file]).unwrap();
+    }
+    package
+}
+
+fn from_npm(command: &mut Command, package: Option<&Path>) {
+    command.env("BOCKER_GUEST_IMAGE_SOURCE_TYPE", "npm");
+    if let Some(package) = package {
+        command.env("BOCKER_GUEST_PACKAGE", package);
+    }
+}
+
+#[test]
+fn fetch_from_npm_copies_the_installed_guest_package_without_downloading() {
+    let temp = tempfile::tempdir().unwrap();
+    let guest = Guest::current();
+    let release = Release::serve(guest.assets());
+    let package = guest_package(temp.path(), &guest, &[ARCH.2, "initramfs.gz"]);
+    let home = temp.path().join("bocker");
+    let mut command = machine(&home, Some("vfkit"), &release, Some(&guest.pin()));
+    from_npm(&mut command, Some(&package));
+    let output = command.arg("fetch").output().unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let directory = cache(&home);
+    assert_eq!(fs::read(directory.join(ARCH.2)).unwrap(), b"kernel bytes");
+    assert_eq!(
+        fs::read(directory.join("initramfs.gz")).unwrap(),
+        b"initramfs bytes"
+    );
+    assert_eq!(
+        fs::read(directory.join("manifest.json")).unwrap(),
+        guest.manifest
+    );
+    assert!(release.requests().is_empty(), "{:?}", release.requests());
+
+    // WSL takes the root filesystem from its own package.
+    let wsl_package = temp.path().join("wsl");
+    fs::create_dir(&wsl_package).unwrap();
+    let wsl_package = guest_package(&wsl_package, &guest, &["rootfs.tar.gz"]);
+    let wsl_home = temp.path().join("wsl-bocker");
+    let mut command = machine(&wsl_home, Some("wsl"), &release, Some(&guest.pin()));
+    from_npm(&mut command, Some(&wsl_package));
+    let output = command.arg("fetch").output().unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert_eq!(
+        fs::read(cache(&wsl_home).join("rootfs.tar.gz")).unwrap(),
+        b"rootfs bytes"
+    );
+    assert!(!cache(&wsl_home).join("initramfs.gz").exists());
+    assert!(release.requests().is_empty(), "{:?}", release.requests());
+}
+
+#[test]
+fn fetch_from_npm_without_the_guest_package_names_the_one_to_install() {
+    let temp = tempfile::tempdir().unwrap();
+    let guest = Guest::current();
+    let release = Release::serve(guest.assets());
+    for (driver, platform) in [("vfkit", "darwin"), ("wsl", "win32")] {
+        let mut command = machine(temp.path(), Some(driver), &release, Some(&guest.pin()));
+        from_npm(&mut command, None);
+        let output = command.arg("fetch").output().unwrap();
+        fails_with(
+            &output,
+            &format!(
+                "BOCKER_GUEST_IMAGE_SOURCE_TYPE is npm, but @sugatoray-ai/bocker-guest-{platform}-{arch} isn't installed. Install it beside Bocker: npm install --global @sugatoray-ai/bocker-guest-{platform}-{arch}@{VERSION}",
+                arch = ARCH.0
+            ),
+        );
+        // An empty package folder is no package either.
+        let empty = temp.path().join("empty");
+        fs::create_dir_all(&empty).unwrap();
+        let mut command = machine(temp.path(), Some(driver), &release, Some(&guest.pin()));
+        from_npm(&mut command, Some(&empty));
+        let output = command.arg("fetch").output().unwrap();
+        fails_with(
+            &output,
+            &format!(
+                "@sugatoray-ai/bocker-guest-{platform}-{} isn't installed",
+                ARCH.0
+            ),
+        );
+    }
+    assert!(release.requests().is_empty(), "{:?}", release.requests());
+}
+
+#[test]
+fn fetch_from_npm_checks_the_package_against_the_pin_and_manifest() {
+    let temp = tempfile::tempdir().unwrap();
+    let guest = Guest::current();
+    let release = Release::serve(guest.assets());
+    let package = guest_package(temp.path(), &guest, &[ARCH.2, "initramfs.gz"]);
+    let home = temp.path().join("bocker");
+
+    let wrong = sha256(b"another manifest");
+    let mut command = machine(&home, Some("vfkit"), &release, Some(&wrong));
+    from_npm(&mut command, Some(&package));
+    let output = command.arg("fetch").output().unwrap();
+    fails_with(
+        &output,
+        &format!(
+            "the guest image manifest has SHA-256 {}, but this Bocker expects {wrong}",
+            guest.pin()
+        ),
+    );
+
+    fs::write(package.join("initramfs.gz"), b"tampered bytes!").unwrap();
+    let mut command = machine(&home, Some("vfkit"), &release, Some(&guest.pin()));
+    from_npm(&mut command, Some(&package));
+    let output = command.arg("fetch").output().unwrap();
+    fails_with(&output, "initramfs.gz has SHA-256 ");
+    fails_with(&output, " as the guest image manifest says");
+    assert!(!cache(&home).join("initramfs.gz").exists());
+    assert!(release.requests().is_empty(), "{:?}", release.requests());
+}
+
+#[test]
+fn fetch_downloads_for_the_default_and_download_source_types() {
+    let guest = Guest::current();
+    let release = Release::serve(guest.assets());
+    for source in ["default", "download"] {
+        let temp = tempfile::tempdir().unwrap();
+        let output = machine(temp.path(), Some("wsl"), &release, Some(&guest.pin()))
+            .env("BOCKER_GUEST_IMAGE_SOURCE_TYPE", source)
+            .env("BOCKER_GUEST_PACKAGE", temp.path())
+            .arg("fetch")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{source}: {}",
+            text(&output.stderr)
+        );
+        assert_eq!(
+            fs::read(cache(temp.path()).join("rootfs.tar.gz")).unwrap(),
+            b"rootfs bytes"
+        );
+    }
+    assert_eq!(release.requests().len(), 4);
+}
+
+#[test]
+fn fetch_refuses_an_unknown_source_type() {
+    let temp = tempfile::tempdir().unwrap();
+    let guest = Guest::current();
+    let release = Release::serve(guest.assets());
+    let output = machine(temp.path(), Some("vfkit"), &release, Some(&guest.pin()))
+        .env("BOCKER_GUEST_IMAGE_SOURCE_TYPE", "github")
+        .arg("fetch")
+        .output()
+        .unwrap();
+    fails_with(
+        &output,
+        "unknown BOCKER_GUEST_IMAGE_SOURCE_TYPE \"github\": use default, download or npm",
+    );
+    assert!(release.requests().is_empty());
 }
 
 #[test]

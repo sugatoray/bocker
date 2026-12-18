@@ -9,7 +9,7 @@ const path = require('node:path');
 
 const root = process.env.BOCKER_PACKAGE_ROOT || path.resolve(__dirname, '..');
 const manifest = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
-const { PACKAGES, packageName } = require(path.join(root, 'bin', 'platform.cjs'));
+const { PACKAGES, SCOPE, packageName } = require(path.join(root, 'bin', 'platform.cjs'));
 
 const problems = [];
 for (const field of ['os', 'cpu']) {
@@ -19,6 +19,14 @@ const optional = manifest.optionalDependencies || {};
 for (const key of Object.keys(PACKAGES)) {
   if (optional[packageName(key)] !== manifest.version) {
     problems.push(`optionalDependencies must pin ${packageName(key)} to ${manifest.version}.`);
+  }
+}
+// The guest image packages are about 100 MB each, so a plain install leaves them out.
+for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
+  for (const name of Object.keys(manifest[field] || {})) {
+    if (name.startsWith(`${SCOPE}/bocker-guest-`)) {
+      problems.push(`${name} must not be a dependency: users install the guest image package on request.`);
+    }
   }
 }
 for (const file of ['bin/bocker.cjs', 'bin/platform.cjs']) {

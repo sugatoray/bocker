@@ -108,6 +108,7 @@ Specific bugs that have bitten this project before — avoid repeating them.
 - **Don't name a module `core` (or `std`, `alloc`, `test`).** A local `mod core;` shadows Rust's built-in `core` library inside the crate: `use core::cell::Cell` then fails with `unresolved import core::cell`, and only `::core::…` reaches the library (checked with a scratch crate).
 - **`#[path]` can't move a parent module away from its folder.** For `#[path = "core/containers.rs"] mod containers;`, Rust looks for the children in `core/`, not `core/containers/` (E0583). A parent file and its folder move together.
 - **`npx skills remove` left the skill in `skills-lock.json`.** Removing `newsletter-ai` deleted its folder and symlink but kept its lock entry. Delete the entry by hand and check with `grep`.
+- **npm can't make a dependency opt-in by environment.** `optionalDependencies` install at `npm install`, before Bocker could read a variable, so an opt-in package (the ~100 MB guest image packages) must be installed by name and found by the launcher, and `check-package.cjs` keeps it out of the main package's dependencies.
 
 ## Ditches — bad patterns or decisions to avoid
 Bad patterns or decisions to never take, and why they were rejected.

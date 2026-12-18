@@ -98,7 +98,7 @@ Each entry gives Docker's behavior, Bocker's behavior, the reason, and a way to 
 
 ## Bocker-only additions
 
-These have no Docker counterpart, so they cannot conflict, but scripts written for Docker will not use them: `workspace`, `machine` (with `BOCKER_MACHINE_DRIVER`, `BOCKER_GUEST_URL`, `BOCKER_GUEST_SHA256`, `BOCKER_VFKIT`, `BOCKER_WSL`, `BOCKER_MACHINE_START_TIMEOUT` and `BOCKER_MACHINE_STOP_TIMEOUT`; Docker Desktop manages its VM from its app), `registry serve`/`registry gc` with the dashboard, `BOCKER_HOME`, `BOCKER_PUBLISH_ADDRESS`, `BOCKER_REGISTRY_PORT`, and `BOCKER_SUBUID_FILE`/`BOCKER_SUBGID_FILE`.
+These have no Docker counterpart, so they cannot conflict, but scripts written for Docker will not use them: `workspace`, `machine` (with `BOCKER_MACHINE_DRIVER`, `BOCKER_GUEST_IMAGE_SOURCE_TYPE`, `BOCKER_GUEST_IMAGE_URL`, `BOCKER_GUEST_SHA256`, `BOCKER_VFKIT`, `BOCKER_WSL`, `BOCKER_MACHINE_START_TIMEOUT` and `BOCKER_MACHINE_STOP_TIMEOUT`; Docker Desktop manages its VM from its app), `registry serve`/`registry gc` with the dashboard, `BOCKER_HOME`, `BOCKER_PUBLISH_ADDRESS`, `BOCKER_REGISTRY_PORT`, and `BOCKER_SUBUID_FILE`/`BOCKER_SUBGID_FILE`.
 
 ## Keeping this file current
 

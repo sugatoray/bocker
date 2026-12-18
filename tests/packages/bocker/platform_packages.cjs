@@ -65,6 +65,11 @@ test('the main package installs everywhere and pins each platform package', () =
     assert.equal(manifest.optionalDependencies[`@sugatoray-ai/bocker-${key}`], manifest.version);
   }
   assert.ok(!manifest.files.some(file => file.startsWith('native')), 'native binaries ship in platform packages');
+  // The guest image packages are installed on request, so a plain install doesn't download them.
+  for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
+    assert.ok(!Object.keys(manifest[field] || {}).some(name => name.includes('bocker-guest')), field);
+  }
+  assert.ok(manifest.files.includes('scripts/stage-guest-package.cjs'));
   assert.ok(manifest.files.includes('bin'));
   assert.ok(manifest.files.includes('scripts/build-linux.sh'));
   assert.ok(manifest.files.includes('scripts/stage-platform-package.cjs'));
@@ -183,6 +188,46 @@ test('the launcher runs a macOS package as it does a Linux one', { skip: process
   const result = launch(main, ['ps'], 'darwin', 'arm64');
   assert.equal(result.stdout, 'mac:ps\n');
   assert.equal(result.status, 3);
+});
+
+function installGuest(parent, key) {
+  const directory = path.join(parent, 'node_modules', '@sugatoray-ai', `bocker-guest-${key}`);
+  fs.mkdirSync(directory, { recursive: true });
+  fs.writeFileSync(path.join(directory, 'package.json'),
+    JSON.stringify({ name: `@sugatoray-ai/bocker-guest-${key}`, version: manifest.version }));
+  return directory;
+}
+
+const withoutGuest = Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== 'BOCKER_GUEST_PACKAGE'));
+
+test('the launcher tells Bocker where the guest image package is', { skip: process.platform === 'win32' }, (t) => {
+  // npm install -g @sugatoray-ai/bocker-guest-darwin-arm64 puts it beside the main package.
+  const root = scratch(t);
+  const main = installMain(root);
+  installPlatform(root, 'darwin-arm64', 'echo "guest:$BOCKER_GUEST_PACKAGE"');
+  const guest = installGuest(root, 'darwin-arm64');
+  assert.equal(launch(main, [], 'darwin', 'arm64', withoutGuest).stdout, `guest:${fs.realpathSync(guest)}\n`);
+  // A guest package for another platform is not this one.
+  fs.rmSync(guest, { recursive: true });
+  installGuest(root, 'win32-arm64');
+  assert.equal(launch(main, [], 'darwin', 'arm64', withoutGuest).stdout, 'guest:\n');
+});
+
+test('the launcher keeps a guest image package the user named', { skip: process.platform === 'win32' }, (t) => {
+  const root = scratch(t);
+  const main = installMain(root);
+  installPlatform(root, 'darwin-x64', 'echo "guest:$BOCKER_GUEST_PACKAGE"');
+  installGuest(root, 'darwin-x64');
+  const result = launch(main, [], 'darwin', 'x64', { ...withoutGuest, BOCKER_GUEST_PACKAGE: '/opt/bocker-guest' });
+  assert.equal(result.stdout, 'guest:/opt/bocker-guest\n');
+});
+
+test('the launcher looks for no guest image package on Linux', { skip: !linux.includes(host) }, (t) => {
+  const root = scratch(t);
+  const main = installMain(root);
+  installPlatform(root, host, 'echo "guest:$BOCKER_GUEST_PACKAGE"');
+  installGuest(root, host);
+  assert.equal(launch(main, [], undefined, undefined, withoutGuest).stdout, 'guest:\n');
 });
 
 test('an unknown platform lists the supported ones', (t) => {
@@ -372,7 +417,7 @@ test('staging a desktop package refuses a missing vfkit', (t) => {
 const keep = '/*\n!/.gitignore\n!/package.json\n!/README.md\n';
 
 test('each platform package is maintained in src/platform-packages', () => {
-  const names = fs.readdirSync(platformPackages).filter(name => !name.startsWith('bocker-buildkit')).sort();
+  const names = fs.readdirSync(platformPackages).filter(name => !name.startsWith('bocker-buildkit') && !name.startsWith('bocker-guest')).sort();
   assert.deepEqual(names, [...linux, ...desktop].map(key => `bocker-${key}`).sort());
   for (const key of [...linux, ...desktop]) {
     const directory = path.join(platformPackages, `bocker-${key}`);
@@ -390,6 +435,140 @@ test('each platform package is maintained in src/platform-packages', () => {
     assert.ok(fs.readFileSync(path.join(directory, 'README.md'), 'utf8').replace(/\r\n/g, '\n').startsWith(`# @sugatoray-ai/bocker-${key}\n`));
     assert.ok(fs.readFileSync(path.join(directory, '.gitignore'), 'utf8').replace(/\r\n/g, '\n').endsWith(keep), 'only the hand-written files are tracked');
   }
+});
+
+// The guest image files each host's driver boots from: vfkit on macOS, WSL2 on Windows.
+function guestPayload(key) {
+  const [os, cpu] = key.split('-');
+  return os === 'darwin' ? [cpu === 'x64' ? 'vmlinuz' : 'Image', 'initramfs.gz'] : ['rootfs.tar.gz'];
+}
+
+test('each guest image package is maintained in src/platform-packages', () => {
+  const names = fs.readdirSync(platformPackages).filter(name => name.startsWith('bocker-guest')).sort();
+  assert.deepEqual(names, desktop.map(key => `bocker-guest-${key}`).sort());
+  for (const key of desktop) {
+    const directory = path.join(platformPackages, `bocker-guest-${key}`);
+    const template = JSON.parse(fs.readFileSync(path.join(directory, 'package.json'), 'utf8'));
+    const [os, cpu] = key.split('-');
+    assert.equal(template.name, `@sugatoray-ai/bocker-guest-${key}`);
+    assert.equal(template.version, manifest.version);
+    assert.equal(template.license, 'SEE LICENSE IN THIRD_PARTY.md');
+    assert.deepEqual(template.os, [os]);
+    assert.deepEqual(template.cpu, [cpu]);
+    assert.equal(template.bin, undefined);
+    assert.deepEqual([...template.files].sort(), ['manifest.json', ...guestPayload(key), 'THIRD_PARTY.md'].sort());
+    const readme = fs.readFileSync(path.join(directory, 'README.md'), 'utf8').replace(/\r\n/g, '\n');
+    assert.ok(readme.startsWith(`# @sugatoray-ai/bocker-guest-${key}\n`));
+    assert.ok(readme.includes('BOCKER_GUEST_IMAGE_SOURCE_TYPE=npm'), 'the README says how to use it');
+    assert.ok(fs.readFileSync(path.join(directory, '.gitignore'), 'utf8').replace(/\r\n/g, '\n').endsWith(keep), 'only the hand-written files are tracked');
+  }
+});
+
+function digest(body) {
+  return require('node:crypto').createHash('sha256').update(body).digest('hex');
+}
+
+// dist/guest/linux-<arch>/ as scripts/build-guest.sh writes it.
+function guestTree(root, arch, { version = manifest.version, platform } = {}) {
+  const out = path.join(root, 'dist', 'guest', `linux-${arch}`);
+  fs.mkdirSync(out, { recursive: true });
+  const files = { [arch === 'x64' ? 'vmlinuz' : 'Image']: 'kernel', 'initramfs.gz': 'initramfs', 'rootfs.tar.gz': 'rootfs' };
+  const listed = {};
+  for (const [name, body] of Object.entries(files)) {
+    fs.writeFileSync(path.join(out, name), body);
+    listed[name] = { sha256: digest(body), size: body.length };
+  }
+  const guestManifest = JSON.stringify({ bocker: version, platform: platform || (arch === 'x64' ? 'linux/amd64' : 'linux/arm64'), files: listed }, null, 2);
+  fs.writeFileSync(path.join(out, 'manifest.json'), guestManifest);
+  fs.copyFileSync(path.join(pkg, 'package.json'), path.join(root, 'package.json'));
+  fs.copyFileSync(path.join(pkg, 'THIRD_PARTY.md'), path.join(root, 'THIRD_PARTY.md'));
+  return { out, pin: digest(guestManifest) };
+}
+
+function stageGuest(root, key, env = {}) {
+  const inherited = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('BOCKER_GUEST')));
+  return spawnSync(process.execPath, [path.join(pkg, 'scripts', 'stage-guest-package.cjs'), key], {
+    encoding: 'utf8', env: { ...inherited, BOCKER_PACKAGE_ROOT: root, ...env },
+  });
+}
+
+for (const key of desktop) {
+  test(`staging the ${key} guest image package copies only the files its driver boots from`, (t) => {
+    const { root, packages } = packageTree(t);
+    const arch = key.split('-')[1];
+    const { out: guest, pin } = guestTree(root, arch);
+    const out = path.join(packages, `bocker-guest-${key}`);
+    const written = fs.readFileSync(path.join(out, 'package.json'), 'utf8');
+    fs.writeFileSync(path.join(out, 'stale-file'), 'old');
+    const result = stageGuest(root, key, { [`BOCKER_GUEST_SHA256_${arch.toUpperCase()}`]: pin });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(fs.readFileSync(path.join(out, 'package.json'), 'utf8'), written, 'staging keeps the checked-in manifest');
+    assert.ok(!fs.existsSync(path.join(out, 'stale-file')), 'staging clears earlier output');
+    for (const file of ['manifest.json', ...guestPayload(key)]) {
+      assert.deepEqual(fs.readFileSync(path.join(out, file)), fs.readFileSync(path.join(guest, file)), file);
+    }
+    const notice = fs.readFileSync(path.join(out, 'THIRD_PARTY.md'), 'utf8');
+    assert.match(notice, /GPL-2\.0/);
+    assert.ok(notice.includes(`https://github.com/sugatoray/bocker/releases/download/bocker-v${manifest.version}/bocker-guest-sources.tar`), notice);
+    assert.ok(!notice.includes('](guest/'), 'links to files in the main package are absolute');
+    const [files] = packed(out);
+    assert.deepEqual(files, ['README.md', 'THIRD_PARTY.md', 'manifest.json', 'package.json', ...guestPayload(key)].sort());
+  });
+}
+
+test('staging a guest image package refuses a platform without a VM', (t) => {
+  const { root } = packageTree(t);
+  guestTree(root, 'x64');
+  const result = stageGuest(root, 'linux-x64');
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Unknown platform linux-x64\. Choose darwin-arm64, darwin-x64, win32-x64 or win32-arm64\./);
+});
+
+test('staging a guest image package refuses a missing guest build', (t) => {
+  const { root } = packageTree(t);
+  guestTree(root, 'x64');
+  const result = stageGuest(root, 'darwin-arm64');
+  assert.notEqual(result.status, 0);
+  assert.ok(result.stderr.includes('Missing dist/guest/linux-arm64/manifest.json. Run scripts/build-guest.sh arm64 first.'), result.stderr);
+});
+
+test('staging a guest image package refuses files that differ from the manifest', (t) => {
+  const { root } = packageTree(t);
+  const { out } = guestTree(root, 'x64');
+  fs.writeFileSync(path.join(out, 'rootfs.tar.gz'), 'rootfz');
+  const result = stageGuest(root, 'win32-x64');
+  assert.notEqual(result.status, 0);
+  assert.ok(result.stderr.includes('dist/guest/linux-x64/rootfs.tar.gz does not match its manifest.json.'), result.stderr);
+});
+
+test('staging a guest image package refuses a guest for another version or platform', (t) => {
+  const { root } = packageTree(t);
+  guestTree(root, 'x64', { version: '0.0.1' });
+  let result = stageGuest(root, 'win32-x64');
+  assert.notEqual(result.status, 0);
+  assert.ok(result.stderr.includes(`dist/guest/linux-x64/manifest.json is for Bocker 0.0.1, not ${manifest.version}.`), result.stderr);
+  guestTree(root, 'x64', { platform: 'linux/arm64' });
+  result = stageGuest(root, 'win32-x64');
+  assert.notEqual(result.status, 0);
+  assert.ok(result.stderr.includes('dist/guest/linux-x64/manifest.json is for linux/arm64, not linux/amd64.'), result.stderr);
+});
+
+test('staging a guest image package refuses a guest other than the pinned one', (t) => {
+  const { root } = packageTree(t);
+  const { pin } = guestTree(root, 'arm64');
+  const wrong = '0'.repeat(64);
+  const result = stageGuest(root, 'darwin-arm64', { BOCKER_GUEST_SHA256_ARM64: wrong });
+  assert.notEqual(result.status, 0);
+  assert.ok(result.stderr.includes(`dist/guest/linux-arm64/manifest.json has SHA-256 ${pin}, but BOCKER_GUEST_SHA256_ARM64 is ${wrong}.`), result.stderr);
+});
+
+test('staging a guest image package refuses a manifest for another platform', (t) => {
+  const { root, packages } = packageTree(t);
+  guestTree(root, 'x64');
+  editTemplate(packages, 'bocker-guest-darwin-x64', m => ({ ...m, os: ['win32'] }));
+  const result = stageGuest(root, 'darwin-x64');
+  assert.notEqual(result.status, 0);
+  assert.ok(result.stderr.includes('src/platform-packages/bocker-guest-darwin-x64/package.json: "os" must be ["darwin"].'), result.stderr);
 });
 
 test('the BuildKit pins are read from a checkout with CRLF line endings', (t) => {
@@ -474,6 +653,13 @@ test('syncing copies the shared fields and keeps the hand-written ones', (t) => 
     assert.deepEqual(template.repository, main.repository);
     assert.equal(template.license, main.license);
     assert.equal(template.homepage, undefined, 'a shared field the main package lacks is removed');
+  }
+  for (const key of desktop) {
+    const template = JSON.parse(fs.readFileSync(path.join(packages, `bocker-guest-${key}`, 'package.json'), 'utf8'));
+    assert.equal(template.version, '9.9.9');
+    assert.equal(template.author, main.author);
+    assert.equal(template.license, 'SEE LICENSE IN THIRD_PARTY.md', 'the guest image keeps its own licences');
+    assert.equal(synced.optionalDependencies[`@sugatoray-ai/bocker-guest-${key}`], undefined);
   }
   const edited = JSON.parse(fs.readFileSync(path.join(packages, 'bocker-darwin-arm64', 'package.json'), 'utf8'));
   assert.equal(edited.description, 'Written by hand');
@@ -596,6 +782,14 @@ test('the prepack check refuses a manifest without a desktop package', (t) => {
   const result = checkPackage(root);
   assert.notEqual(result.status, 0);
   assert.ok(result.stderr.includes(`optionalDependencies must pin @sugatoray-ai/bocker-win32-x64 to ${manifest.version}`), result.stderr);
+});
+
+test('the prepack check refuses a guest image package as a dependency', (t) => {
+  const root = scratch(t);
+  mainTree(root, m => { m.optionalDependencies['@sugatoray-ai/bocker-guest-darwin-arm64'] = m.version; return m; });
+  const result = checkPackage(root);
+  assert.notEqual(result.status, 0);
+  assert.ok(result.stderr.includes('@sugatoray-ai/bocker-guest-darwin-arm64 must not be a dependency: users install the guest image package on request.'), result.stderr);
 });
 
 test('the prepack check refuses a manifest that restricts os or cpu', (t) => {

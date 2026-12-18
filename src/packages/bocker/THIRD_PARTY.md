@@ -26,9 +26,9 @@ The registry uses `tiny_http_dh`, a maintained fork of `tiny_http`, for HTTP and
 
 ## Guest image
 
-The guest image from `scripts/build-guest.sh` isn't part of the npm packages. It contains Alpine Linux 3.22 packages under their own licences, including the Linux kernel and BusyBox (GPL-2.0), musl (MIT), e2fsprogs (GPL-2.0 and LGPL), nftables (GPL-2.0) and shadow (BSD-3-Clause). [`guest/alpine-x86_64.lock`](guest/alpine-x86_64.lock) and [`guest/alpine-aarch64.lock`](guest/alpine-aarch64.lock) name every package and version, and the image keeps Alpine's package database in `/lib/apk/db/installed`, which records each package's licence. Their sources are Alpine's packaging at those versions:
+The guest image from `scripts/build-guest.sh` ships as GitHub release assets and in the `@sugatoray-ai/bocker-guest-<platform>` packages, which people install on request; each of those carries this section as its `THIRD_PARTY.md`. It contains Alpine Linux 3.22 packages under their own licences, including the Linux kernel and BusyBox (GPL-2.0), musl (MIT), e2fsprogs (GPL-2.0 and LGPL), nftables (GPL-2.0) and shadow (BSD-3-Clause). [`guest/alpine-x86_64.lock`](guest/alpine-x86_64.lock) and [`guest/alpine-aarch64.lock`](guest/alpine-aarch64.lock) name every package and version, and the image keeps Alpine's package database in `/lib/apk/db/installed`, which records each package's licence. Their sources are Alpine's packaging at those versions:
 
-The image also carries Youki (above) and the same BuildKit and RootlessKit binaries as the BuildKit packages (below), plus `buildctl` from the BuildKit release. Their licences are in `/usr/share/licenses/youki/LICENSE`, `/usr/share/licenses/buildkit/LICENSE` and `/usr/share/licenses/rootlesskit/LICENSE`.
+The image also carries Youki and the same BuildKit and RootlessKit binaries as the BuildKit packages, plus `buildctl` from the BuildKit release. Their licences are in `/usr/share/licenses/youki/LICENSE`, `/usr/share/licenses/buildkit/LICENSE` and `/usr/share/licenses/rootlesskit/LICENSE`.
 
 - [Alpine aports 3.22](https://gitlab.alpinelinux.org/alpine/aports/-/tree/3.22-stable)
 - [Alpine source archives](https://dl-cdn.alpinelinux.org/alpine/v3.22/)

@@ -63,6 +63,23 @@ function locateBuildkit(key, root) {
   }
 }
 
+function guestPackageName(key) {
+  return `${SCOPE}/bocker-guest-${key}`;
+}
+
+// The directory of the guest image package for this platform
+// (npm install --global @sugatoray-ai/bocker-guest-<platform>), if it is
+// installed. Bocker reads it with BOCKER_GUEST_IMAGE_SOURCE_TYPE=npm and
+// checks every file itself.
+function locateGuest(key, root) {
+  if (!(key in DESKTOP)) return undefined;
+  try {
+    return path.dirname(require.resolve(`${guestPackageName(key)}/package.json`, { paths: [root] }));
+  } catch {
+    return undefined;
+  }
+}
+
 function explain(key) {
   const keys = Object.keys(PACKAGES);
   const supported = `${keys.slice(0, -1).join(', ')} and ${keys.at(-1)}`;
@@ -80,4 +97,4 @@ function explain(key) {
   return `No Bocker build for ${key}. Bocker runs on ${supported}.`;
 }
 
-module.exports = { SCOPE, LINUX, DESKTOP, PACKAGES, VM_PLANNED, packageName, executable, locate, locateBuildkit, explain };
+module.exports = { SCOPE, LINUX, DESKTOP, PACKAGES, VM_PLANNED, packageName, guestPackageName, executable, locate, locateBuildkit, locateGuest, explain };

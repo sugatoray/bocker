@@ -95,6 +95,21 @@ jobs:
           path: ${{ env.PACKAGE }}/dist/release/
           if-no-files-found: error
           retention-days: 14
+      - name: Stage and pack the guest image npm packages
+        run: |
+          export $(grep '^BOCKER_GUEST_SHA256_' dist/pins.env)
+          mkdir -p dist/npm
+          for platform in darwin-arm64 darwin-x64 win32-x64 win32-arm64; do
+            node scripts/stage-guest-package.cjs "$platform"
+            npm pack "../../platform-packages/bocker-guest-$platform" --pack-destination dist/npm
+          done
+          ls -l dist/npm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bocker-guest-npm
+          path: ${{ env.PACKAGE }}/dist/npm/
+          if-no-files-found: error
+          retention-days: 14
 
   publish:
     name: Create a draft release

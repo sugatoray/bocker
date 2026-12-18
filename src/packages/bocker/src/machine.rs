@@ -1,9 +1,10 @@
 //! `bocker machine`: the managed Linux VM that Bocker on macOS and Windows
 //! runs containers in (`docs/design/desktop-platforms.md`, phases 4 and 5).
 //!
-//! The guest image comes from the release that matches this Bocker. This
-//! build pins the SHA-256 of the image's `manifest.json`, and the manifest
-//! gives the size and SHA-256 of every other file, so each download is
+//! The guest image comes from the release that matches this Bocker, or with
+//! `BOCKER_GUEST_IMAGE_SOURCE_TYPE=npm` from the installed guest image package.
+//! This build pins the SHA-256 of the image's `manifest.json`, and the
+//! manifest gives the size and SHA-256 of every other file, so each file is
 //! checked before it is kept.
 
 use std::fs;
@@ -93,6 +94,80 @@ impl Guest {
     fn asset(&self, file: &str) -> String {
         format!("bocker-guest-linux-{}-{file}", self.arch)
     }
+
+    /// The npm package with this guest's files for `driver`'s host.
+    fn package(&self, driver: Driver) -> String {
+        let os = match driver {
+            Driver::Vfkit => "darwin",
+            Driver::Wsl => "win32",
+        };
+        format!("@sugatoray-ai/bocker-guest-{os}-{}", self.arch)
+    }
+}
+
+/// Where the guest image comes from: `BOCKER_GUEST_IMAGE_SOURCE_TYPE`.
+enum Source {
+    /// `default` or `download`: this base URL.
+    Download(String),
+    /// `npm`: the installed guest image package, which the launcher
+    /// names in `BOCKER_GUEST_PACKAGE`.
+    Npm(PathBuf),
+}
+
+/// A guest image file being read: its name for messages, what failed reading
+/// it, and its bytes.
+struct Opened {
+    name: String,
+    action: String,
+    body: Box<dyn Read>,
+}
+
+impl Source {
+    fn current(driver: Driver, guest: &Guest) -> Result<Self> {
+        match std::env::var("BOCKER_GUEST_IMAGE_SOURCE_TYPE").as_deref() {
+            Err(_) | Ok("" | "default" | "download") => Ok(Source::Download(base_url())),
+            Ok("npm") => {
+                let package = guest.package(driver);
+                std::env::var_os("BOCKER_GUEST_PACKAGE")
+                    .map(PathBuf::from)
+                    .filter(|directory| directory.join("manifest.json").is_file())
+                    .map(Source::Npm)
+                    .with_context(|| {
+                        format!(
+                            "BOCKER_GUEST_IMAGE_SOURCE_TYPE is npm, but {package} isn't installed. Install it beside Bocker: npm install --global {package}@{VERSION}"
+                        )
+                    })
+            }
+            Ok(other) => {
+                bail!(
+                    "unknown BOCKER_GUEST_IMAGE_SOURCE_TYPE {other:?}: use default, download or npm"
+                )
+            }
+        }
+    }
+
+    fn open(&self, guest: &Guest, file: &str) -> Result<Opened> {
+        match self {
+            Source::Download(base) => {
+                let url = format!("{base}{}", guest.asset(file));
+                Ok(Opened {
+                    name: guest.asset(file),
+                    body: Box::new(get(&url)?),
+                    action: format!("download {url}"),
+                })
+            }
+            Source::Npm(directory) => {
+                let path = directory.join(file);
+                let body =
+                    fs::File::open(&path).with_context(|| format!("read {}", path.display()))?;
+                Ok(Opened {
+                    name: path.display().to_string(),
+                    action: format!("read {}", path.display()),
+                    body: Box::new(body),
+                })
+            }
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -127,7 +202,7 @@ pub fn home() -> Result<PathBuf> {
 }
 
 fn base_url() -> String {
-    match std::env::var("BOCKER_GUEST_URL") {
+    match std::env::var("BOCKER_GUEST_IMAGE_URL") {
         Ok(url) if url.ends_with('/') => url,
         Ok(url) => format!("{url}/"),
         Err(_) => {
@@ -156,7 +231,7 @@ fn agent(url: &str) -> Agent {
     config.build().into()
 }
 
-fn get(url: &str) -> Result<impl Read> {
+fn get(url: &str) -> Result<impl Read + 'static> {
     let response = agent(url)
         .get(url)
         .call()
@@ -173,28 +248,29 @@ fn sha256_file(path: &Path) -> Result<(String, u64)> {
     Ok((format!("{:x}", hasher.finalize()), size))
 }
 
-/// Downloads and checks the guest image files `driver` needs, keeping them in
-/// `machine/guest/VERSION-linux-ARCH`. Files already there are checked and
-/// kept. Returns that directory.
+/// Downloads (or copies from the guest image package) and checks the guest
+/// image files `driver` needs, keeping them in `machine/guest/VERSION-linux-ARCH`.
+/// Files already there are checked and kept. Returns that directory.
 pub fn fetch(driver: Driver) -> Result<PathBuf> {
     let guest = Guest::current()?;
     let pin = guest.pin()?;
+    let source = Source::current(driver, &guest)?;
     let directory = home()?
         .join("guest")
         .join(format!("{VERSION}-linux-{}", guest.arch));
     create_private(&directory).with_context(|| format!("create {}", directory.display()))?;
-    let base = base_url();
 
     let cached = directory.join("manifest.json");
     let manifest = match fs::read(&cached) {
         Ok(bytes) if format!("{:x}", Sha256::digest(&bytes)) == pin => bytes,
         _ => {
-            let url = format!("{base}{}", guest.asset("manifest.json"));
+            let opened = source.open(&guest, "manifest.json")?;
             let mut bytes = Vec::new();
-            get(&url)?
+            opened
+                .body
                 .take(1 << 20)
                 .read_to_end(&mut bytes)
-                .with_context(|| format!("download {url}"))?;
+                .with_context(|| opened.action.clone())?;
             let digest = format!("{:x}", Sha256::digest(&bytes));
             ensure!(
                 digest == pin,
@@ -227,19 +303,20 @@ pub fn fetch(driver: Driver) -> Result<PathBuf> {
         if path.is_file() && sha256_file(&path)? == (entry.sha256.clone(), entry.size) {
             continue;
         }
-        let asset = guest.asset(file);
-        let url = format!("{base}{asset}");
+        let Opened {
+            name: asset,
+            action,
+            body,
+        } = source.open(&guest, file)?;
         let mut temporary = tempfile::Builder::new()
             .prefix(&format!(".{file}."))
             .tempfile_in(&directory)?;
         let mut hasher = Sha256::new();
-        let mut body = get(&url)?.take(entry.size + 1);
+        let mut body = body.take(entry.size + 1);
         let mut buffer = vec![0; 1 << 16];
         let mut size = 0u64;
         loop {
-            let read = body
-                .read(&mut buffer)
-                .with_context(|| format!("download {url}"))?;
+            let read = body.read(&mut buffer).with_context(|| action.clone())?;
             if read == 0 {
                 break;
             }
@@ -295,7 +372,7 @@ pub struct Target {
 /// `bocker machine`: the Bocker VM on macOS and Windows.
 #[derive(clap::Subcommand)]
 pub enum Action {
-    /// Download and check the guest image for this Bocker
+    /// Download (or copy from the npm guest image package) and check the guest image for this Bocker
     Fetch,
     /// Start the Bocker VM, creating it on first use
     Start {

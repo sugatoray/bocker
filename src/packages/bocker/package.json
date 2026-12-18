@@ -24,6 +24,7 @@
     "scripts/vfkit.pins",
     "scripts/fetch-buildkit.sh",
     "scripts/stage-buildkit-package.cjs",
+    "scripts/stage-guest-package.cjs",
     "scripts/buildkit.pins",
     "scripts/youki-rootless.patch",
     "THIRD_PARTY.md",

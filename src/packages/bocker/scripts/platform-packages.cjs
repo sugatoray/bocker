@@ -1,7 +1,8 @@
 'use strict';
 
 // The npm packages kept in src/platform-packages/: the six
-// @sugatoray-ai/bocker-<platform> packages and the three BuildKit packages.
+// @sugatoray-ai/bocker-<platform> packages, the three BuildKit packages and
+// the four @sugatoray-ai/bocker-guest-<platform> guest image packages.
 // Each folder's package.json and README.md are written by hand. Staging adds
 // the binaries and notices, which git ignores, and
 // scripts/sync-platform-packages.cjs keeps the fields shared with the main
@@ -9,12 +10,14 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { LINUX, PACKAGES, SCOPE, executable } = require('../bin/platform.cjs');
+const { DESKTOP, LINUX, PACKAGES, SCOPE, executable } = require('../bin/platform.cjs');
 
 // Copied from the main package; a field the main package lacks is removed.
 const SHARED = ['version', 'author', 'contributors', 'license', 'homepage', 'repository', 'bugs', 'funding'];
 const BUILDKIT = `${SCOPE}/bocker-buildkit`;
 const BUILDKIT_LICENSE = 'Apache-2.0';
+// The guest image holds Alpine packages under the GPL and other licences.
+const GUEST_LICENSE = 'SEE LICENSE IN THIRD_PARTY.md';
 // Linux packages carry the youki runtime; macOS packages carry vfkit, which
 // runs the Bocker VM; the Windows package reaches the VM through WSL2.
 const COMPANIONS = { linux: ['youki', 'youki-LICENSE'], darwin: ['vfkit', 'vfkit-LICENSE'], win32: [] };
@@ -44,7 +47,15 @@ function shown(root, file) {
 
 function folders() {
   return [...Object.keys(PACKAGES).map(key => `bocker-${key}`),
-    'bocker-buildkit', ...Object.keys(LINUX).map(key => `bocker-buildkit-${key}`)];
+    'bocker-buildkit', ...Object.keys(LINUX).map(key => `bocker-buildkit-${key}`),
+    ...Object.keys(DESKTOP).map(key => `bocker-guest-${key}`)];
+}
+
+// The guest image files a desktop platform's driver boots from: the kernel
+// and initramfs for vfkit on macOS, the root filesystem for WSL2 on Windows.
+function guestPayload(key) {
+  const { os, cpu } = DESKTOP[key];
+  return os === 'darwin' ? [cpu === 'x64' ? 'vmlinuz' : 'Image', 'initramfs.gz'] : ['rootfs.tar.gz'];
 }
 
 // What a folder's manifest must say: "synced" fields come from the main
@@ -66,6 +77,14 @@ function expected(folder, main, pins) {
     return {
       synced: { ...synced, license: BUILDKIT_LICENSE, bocker: { buildkit: pins.buildkit_version, rootlesskit: pins.rootlesskit_version } },
       fixed: { name: `${BUILDKIT}-${key}`, os: [os], cpu: [cpu], files: ['README.md', 'THIRD_PARTY.md', ...BUILDKIT_FILES] },
+    };
+  }
+  if (folder.startsWith('bocker-guest-')) {
+    const key = folder.slice('bocker-guest-'.length);
+    const { os, cpu } = DESKTOP[key];
+    return {
+      synced: { ...synced, license: GUEST_LICENSE },
+      fixed: { name: `${SCOPE}/bocker-guest-${key}`, os: [os], cpu: [cpu], files: ['manifest.json', ...guestPayload(key), 'THIRD_PARTY.md'] },
     };
   }
   const key = folder.slice('bocker-'.length);
@@ -132,4 +151,4 @@ function clean(out) {
   }
 }
 
-module.exports = { BUILDKIT, BUILDKIT_FILES, COMPANIONS, apply, clean, directory, expected, folders, json, readPins, same, shown, verify };
+module.exports = { BUILDKIT, BUILDKIT_FILES, COMPANIONS, GUEST_LICENSE, apply, clean, directory, expected, folders, guestPayload, json, readPins, same, shown, verify };
