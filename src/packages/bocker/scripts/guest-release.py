@@ -382,7 +382,7 @@ def assemble(dist, bundle, out):
     (out / 'SHA256SUMS').write_text(''.join(f'{sha256(out / name)}  {name}\n' for name in names))
     print(f'BOCKER_RELEASE_TAG=bocker-v{version}')
     for arch, pin in pins.items():
-        print(f'BOCKER_GUEST_SHA256_{arch.upper()}={pin}')
+        print(f'BOCKER_GUEST_IMAGE_SHA256_{arch.upper()}={pin}')
 
 
 def main(args):

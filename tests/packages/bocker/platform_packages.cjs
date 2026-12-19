@@ -198,13 +198,13 @@ function installGuest(parent, key) {
   return directory;
 }
 
-const withoutGuest = Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== 'BOCKER_GUEST_PACKAGE_PATH'));
+const withoutGuest = Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== 'BOCKER_GUEST_IMAGE_PACKAGE_PATH'));
 
 test('the launcher tells Bocker where the guest image package is', { skip: process.platform === 'win32' }, (t) => {
   // npm install -g @bocker/guest-darwin-arm64 puts it beside the main package.
   const root = scratch(t);
   const main = installMain(root);
-  installPlatform(root, 'darwin-arm64', 'echo "guest:$BOCKER_GUEST_PACKAGE_PATH"');
+  installPlatform(root, 'darwin-arm64', 'echo "guest:$BOCKER_GUEST_IMAGE_PACKAGE_PATH"');
   const guest = installGuest(root, 'darwin-arm64');
   assert.equal(launch(main, [], 'darwin', 'arm64', withoutGuest).stdout, `guest:${fs.realpathSync(guest)}\n`);
   // A guest package for another platform is not this one.
@@ -216,16 +216,16 @@ test('the launcher tells Bocker where the guest image package is', { skip: proce
 test('the launcher keeps a guest image package the user named', { skip: process.platform === 'win32' }, (t) => {
   const root = scratch(t);
   const main = installMain(root);
-  installPlatform(root, 'darwin-x64', 'echo "guest:$BOCKER_GUEST_PACKAGE_PATH"');
+  installPlatform(root, 'darwin-x64', 'echo "guest:$BOCKER_GUEST_IMAGE_PACKAGE_PATH"');
   installGuest(root, 'darwin-x64');
-  const result = launch(main, [], 'darwin', 'x64', { ...withoutGuest, BOCKER_GUEST_PACKAGE_PATH: '/opt/bocker-guest' });
+  const result = launch(main, [], 'darwin', 'x64', { ...withoutGuest, BOCKER_GUEST_IMAGE_PACKAGE_PATH: '/opt/bocker-guest' });
   assert.equal(result.stdout, 'guest:/opt/bocker-guest\n');
 });
 
 test('the launcher looks for no guest image package on Linux', { skip: !linux.includes(host) }, (t) => {
   const root = scratch(t);
   const main = installMain(root);
-  installPlatform(root, host, 'echo "guest:$BOCKER_GUEST_PACKAGE_PATH"');
+  installPlatform(root, host, 'echo "guest:$BOCKER_GUEST_IMAGE_PACKAGE_PATH"');
   installGuest(root, host);
   assert.equal(launch(main, [], undefined, undefined, withoutGuest).stdout, 'guest:\n');
 });
@@ -551,7 +551,7 @@ for (const key of desktop) {
     const out = path.join(packages, `bocker-guest-${key}`);
     const written = fs.readFileSync(path.join(out, 'package.json'), 'utf8');
     fs.writeFileSync(path.join(out, 'stale-file'), 'old');
-    const result = stageGuest(root, key, { [`BOCKER_GUEST_SHA256_${arch.toUpperCase()}`]: pin });
+    const result = stageGuest(root, key, { [`BOCKER_GUEST_IMAGE_SHA256_${arch.toUpperCase()}`]: pin });
     assert.equal(result.status, 0, result.stderr);
     assert.equal(fs.readFileSync(path.join(out, 'package.json'), 'utf8'), written, 'staging keeps the checked-in manifest');
     assert.ok(!fs.existsSync(path.join(out, 'stale-file')), 'staging clears earlier output');
@@ -577,11 +577,11 @@ test('staging a guest image package refuses a guest build without licence texts'
   const { root } = packageTree(t);
   const { out: guest, pin } = guestTree(root, 'x64');
   fs.rmSync(path.join(guest, 'licenses', 'alpine'), { recursive: true });
-  let result = stageGuest(root, 'win32-x64', { BOCKER_GUEST_SHA256_X64: pin });
+  let result = stageGuest(root, 'win32-x64', { BOCKER_GUEST_IMAGE_SHA256_X64: pin });
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /Missing dist\/guest\/linux-x64\/licenses\/alpine\. Run scripts\/licenses\.py alpine/);
   fs.rmSync(path.join(guest, 'licenses'), { recursive: true });
-  result = stageGuest(root, 'win32-x64', { BOCKER_GUEST_SHA256_X64: pin });
+  result = stageGuest(root, 'win32-x64', { BOCKER_GUEST_IMAGE_SHA256_X64: pin });
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /Missing dist\/guest\/linux-x64\/licenses\/bocker\. Run scripts\/build-guest\.sh x64 first/);
 });
@@ -589,7 +589,7 @@ test('staging a guest image package refuses a guest build without licence texts'
 test('staging a guest image package refuses one over the size limit', (t) => {
   const { root } = packageTree(t);
   const { pin } = guestTree(root, 'arm64');
-  const result = stageGuest(root, 'darwin-arm64', { BOCKER_GUEST_SHA256_ARM64: pin, BOCKER_PACKAGE_SIZE_LIMIT: '50' });
+  const result = stageGuest(root, 'darwin-arm64', { BOCKER_GUEST_IMAGE_SHA256_ARM64: pin, BOCKER_PACKAGE_SIZE_LIMIT: '50' });
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /bocker-guest-darwin-arm64 holds \d+ bytes, over the 50-byte limit/);
 });
@@ -635,9 +635,9 @@ test('staging a guest image package refuses a guest other than the pinned one', 
   const { root } = packageTree(t);
   const { pin } = guestTree(root, 'arm64');
   const wrong = '0'.repeat(64);
-  const result = stageGuest(root, 'darwin-arm64', { BOCKER_GUEST_SHA256_ARM64: wrong });
+  const result = stageGuest(root, 'darwin-arm64', { BOCKER_GUEST_IMAGE_SHA256_ARM64: wrong });
   assert.notEqual(result.status, 0);
-  assert.ok(result.stderr.includes(`dist/guest/linux-arm64/manifest.json has SHA-256 ${pin}, but BOCKER_GUEST_SHA256_ARM64 is ${wrong}.`), result.stderr);
+  assert.ok(result.stderr.includes(`dist/guest/linux-arm64/manifest.json has SHA-256 ${pin}, but BOCKER_GUEST_IMAGE_SHA256_ARM64 is ${wrong}.`), result.stderr);
 });
 
 test('staging a guest image package refuses a manifest for another platform', (t) => {

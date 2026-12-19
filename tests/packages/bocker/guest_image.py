@@ -1,10 +1,10 @@
 """Check the Bocker guest image: the Linux system that macOS and Windows run in a VM.
 
-The fast tests need no network. Set BOCKER_GUEST_BUILD=x64 (or arm64, or
+The fast tests need no network. Set BOCKER_GUEST_IMAGE_BUILD=x64 (or arm64, or
 "x64 arm64") to also build the image from the pinned Alpine packages and boot
 it under QEMU. That needs native/linux-<arch>/ from scripts/build-linux.sh,
 network access to dl-cdn.alpinelinux.org, and qemu-system-x86_64 or
-qemu-system-aarch64. BOCKER_GUEST_OUT_PATH reuses an earlier build's output
+qemu-system-aarch64. BOCKER_GUEST_IMAGE_OUT_PATH reuses an earlier build's output
 directory instead of building again.
 """
 import gzip
@@ -28,7 +28,7 @@ ARCHIVE = PACKAGE / 'scripts/guest-archive.py'
 BOOT = PACKAGE / 'scripts/boot-guest-qemu.sh'
 GUEST = PACKAGE / 'guest'
 VERSION = json.loads((PACKAGE / 'package.json').read_text())['version']
-REQUESTED = os.environ.get('BOCKER_GUEST_BUILD', '').split()
+REQUESTED = os.environ.get('BOCKER_GUEST_IMAGE_BUILD', '').split()
 
 
 def run(*args, **kwargs):
@@ -276,20 +276,20 @@ class ArchiveTest(unittest.TestCase):
 
 
 class BuiltImageTest(unittest.TestCase):
-    """Build the image for real and boot it. Opt in with BOCKER_GUEST_BUILD."""
+    """Build the image for real and boot it. Opt in with BOCKER_GUEST_IMAGE_BUILD."""
     outputs = {}
 
     @classmethod
     def output(cls, arch):
         if arch not in REQUESTED:
-            raise unittest.SkipTest(f'set BOCKER_GUEST_BUILD={arch} to build and boot the {arch} guest')
+            raise unittest.SkipTest(f'set BOCKER_GUEST_IMAGE_BUILD={arch} to build and boot the {arch} guest')
         if arch not in cls.outputs:
-            reuse = os.environ.get('BOCKER_GUEST_OUT_PATH')
+            reuse = os.environ.get('BOCKER_GUEST_IMAGE_OUT_PATH')
             if reuse:
                 cls.outputs[arch] = Path(reuse) / f'linux-{arch}'
             else:
                 out = Path(tempfile.mkdtemp(prefix='bocker-guest-'))
-                result = run('sh', BUILD, arch, env={**os.environ, 'BOCKER_GUEST_OUT_PATH': str(out)})
+                result = run('sh', BUILD, arch, env={**os.environ, 'BOCKER_GUEST_IMAGE_OUT_PATH': str(out)})
                 if result.returncode:
                     raise AssertionError(result.stdout[-2000:] + result.stderr[-4000:])
                 cls.outputs[arch] = out / f'linux-{arch}'

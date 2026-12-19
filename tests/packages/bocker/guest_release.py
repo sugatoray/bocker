@@ -356,8 +356,8 @@ class AssembleTest(unittest.TestCase):
         self.assertEqual(sorted(sums), sorted(name for name in names if name != 'SHA256SUMS'))
         for name, digest in sums.items():
             self.assertEqual(sha256((out / name).read_bytes()), digest)
-        self.assertIn(f'BOCKER_GUEST_SHA256_X64={sha256(self.manifests["x64"])}', result.stdout.splitlines())
-        self.assertIn(f'BOCKER_GUEST_SHA256_ARM64={sha256(self.manifests["arm64"])}', result.stdout.splitlines())
+        self.assertIn(f'BOCKER_GUEST_IMAGE_SHA256_X64={sha256(self.manifests["x64"])}', result.stdout.splitlines())
+        self.assertIn(f'BOCKER_GUEST_IMAGE_SHA256_ARM64={sha256(self.manifests["arm64"])}', result.stdout.splitlines())
         self.assertIn(f'BOCKER_RELEASE_TAG=bocker-v{VERSION}', result.stdout.splitlines())
 
     def test_refuses_a_file_that_doesnt_match_its_manifest(self):
@@ -410,7 +410,7 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn('contents: write', publish)
         self.assertIn('--draft', publish)
         # The build boots both images before anything is assembled.
-        self.assertIn('BOCKER_GUEST_BUILD: x64 arm64', top)
+        self.assertIn('BOCKER_GUEST_IMAGE_BUILD: x64 arm64', top)
         for step in ['build-linux.sh x64', 'build-linux.sh arm64', 'fetch-buildkit.sh x64', 'fetch-buildkit.sh arm64',
                      'build-guest.sh x64', 'build-guest.sh arm64', 'guest-release.py list', 'guest-release.py fetch',
                      'guest-release.py assemble']:

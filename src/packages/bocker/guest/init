@@ -7,13 +7,13 @@ export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 
 # The kernel won't pivot_root away from the initramfs, and container runtimes
 # need pivot_root, so copy the system into a tmpfs and switch to it first.
-if [ -z "${BOCKER_GUEST_ROOT:-}" ]; then
+if [ -z "${BOCKER_VM_ROOT:-}" ]; then
     mount -t tmpfs -o mode=755 root /mnt
     for entry in /* /.[!.]*; do
         [ -e "$entry" ] && [ "$entry" != /mnt ] && cp -a "$entry" /mnt/
     done
     mkdir -p /mnt/mnt
-    export BOCKER_GUEST_ROOT=tmpfs
+    export BOCKER_VM_ROOT=tmpfs
     exec switch_root /mnt /init
 fi
 

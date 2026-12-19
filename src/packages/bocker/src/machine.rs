@@ -69,13 +69,13 @@ impl Guest {
                 arch: "x64",
                 platform: "linux/amd64",
                 kernel: "vmlinuz",
-                pin: option_env!("BOCKER_GUEST_SHA256_X64"),
+                pin: option_env!("BOCKER_GUEST_IMAGE_SHA256_X64"),
             }),
             "aarch64" => Ok(Guest {
                 arch: "arm64",
                 platform: "linux/arm64",
                 kernel: "Image",
-                pin: option_env!("BOCKER_GUEST_SHA256_ARM64"),
+                pin: option_env!("BOCKER_GUEST_IMAGE_SHA256_ARM64"),
             }),
             other => bail!("the Bocker VM needs an x86-64 or arm64 machine, not {other}"),
         }
@@ -83,10 +83,10 @@ impl Guest {
 
     /// The SHA-256 of the guest's `manifest.json` this Bocker accepts.
     fn pin(&self) -> Result<String> {
-        match std::env::var("BOCKER_GUEST_SHA256") {
+        match std::env::var("BOCKER_GUEST_IMAGE_SHA256") {
             Ok(pin) => Ok(pin.to_ascii_lowercase()),
             Err(_) => self.pin.map(str::to_owned).context(
-                "this Bocker build has no pinned guest image; set BOCKER_GUEST_SHA256 to the SHA-256 of its manifest.json",
+                "this Bocker build has no pinned guest image; set BOCKER_GUEST_IMAGE_SHA256 to the SHA-256 of its manifest.json",
             ),
         }
     }
@@ -110,7 +110,7 @@ enum Source {
     /// `default` or `download`: this base URL.
     Download(String),
     /// `npm`: the installed guest image package, which the launcher
-    /// names in `BOCKER_GUEST_PACKAGE_PATH`.
+    /// names in `BOCKER_GUEST_IMAGE_PACKAGE_PATH`.
     Npm(PathBuf),
 }
 
@@ -128,7 +128,7 @@ impl Source {
             Err(_) | Ok("" | "default" | "download") => Ok(Source::Download(base_url())),
             Ok("npm") => {
                 let package = guest.package(driver);
-                std::env::var_os("BOCKER_GUEST_PACKAGE_PATH")
+                std::env::var_os("BOCKER_GUEST_IMAGE_PACKAGE_PATH")
                     .map(PathBuf::from)
                     .filter(|directory| directory.join("manifest.json").is_file())
                     .map(Source::Npm)

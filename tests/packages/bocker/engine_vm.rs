@@ -606,7 +606,7 @@ impl Scene {
     fn socket_forwarder(&mut self, guest: &Path, env: &[(&str, &str)]) -> PathBuf {
         let target = guest.display().to_string();
         let mut env: Vec<(&str, &str)> = env.to_vec();
-        env.push(("BOCKER_GUEST_DOCKER_SOCKET", &target));
+        env.push(("BOCKER_VM_DOCKER_SOCKET", &target));
         self.forwarder(guest, &env)
     }
 }

@@ -12,9 +12,9 @@ if (found.binary && !process.env.BOCKER_BUILDKIT_PACKAGE_PATH) {
   const buildkit = locateBuildkit(key, path.join(__dirname, '..'));
   if (buildkit) process.env.BOCKER_BUILDKIT_PACKAGE_PATH = buildkit;
 }
-if (found.binary && !process.env.BOCKER_GUEST_PACKAGE_PATH) {
+if (found.binary && !process.env.BOCKER_GUEST_IMAGE_PACKAGE_PATH) {
   const guest = locateGuest(key, path.join(__dirname, '..'));
-  if (guest) process.env.BOCKER_GUEST_PACKAGE_PATH = guest;
+  if (guest) process.env.BOCKER_GUEST_IMAGE_PACKAGE_PATH = guest;
 }
 const native = found.binary;
 const args = process.argv.slice(2);

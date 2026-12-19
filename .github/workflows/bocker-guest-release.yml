@@ -65,8 +65,8 @@ jobs:
           sh scripts/build-guest.sh arm64
       - name: Boot both images and run their self-tests
         env:
-          BOCKER_GUEST_BUILD: x64 arm64
-          BOCKER_GUEST_OUT_PATH: ${{ github.workspace }}/${{ env.PACKAGE }}/dist/guest
+          BOCKER_GUEST_IMAGE_BUILD: x64 arm64
+          BOCKER_GUEST_IMAGE_OUT_PATH: ${{ github.workspace }}/${{ env.PACKAGE }}/dist/guest
         run: python3 ../../../tests/packages/bocker/guest_image.py
       - name: Bundle the sources of every package in the images
         run: |
@@ -90,7 +90,7 @@ jobs:
             echo "Build the macOS and Windows clients with:"
             echo
             echo '```'
-            grep '^BOCKER_GUEST_SHA256_' dist/pins.env
+            grep '^BOCKER_GUEST_IMAGE_SHA256_' dist/pins.env
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           ls -l dist/release
@@ -102,7 +102,7 @@ jobs:
           retention-days: 14
       - name: Stage and pack the guest image npm packages
         run: |
-          export $(grep '^BOCKER_GUEST_SHA256_' dist/pins.env)
+          export $(grep '^BOCKER_GUEST_IMAGE_SHA256_' dist/pins.env)
           mkdir -p dist/npm
           for platform in darwin-arm64 darwin-x64 win32-x64 win32-arm64; do
             node scripts/stage-guest-package.cjs "$platform"
@@ -144,7 +144,7 @@ jobs:
             echo "bocker-guest-sources.tar holds the corresponding sources for every Alpine package in the images, and libseccomp, which youki in them links; bocker-guest-sources.json lists them with their licences."
             echo
             echo '```'
-            grep '^BOCKER_GUEST_SHA256_' pins.env
+            grep '^BOCKER_GUEST_IMAGE_SHA256_' pins.env
             echo '```'
           } > ../notes.md
           rm pins.env

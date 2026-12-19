@@ -45,8 +45,8 @@ impl Service {
 
     fn socket(self) -> PathBuf {
         let (variable, default) = match self {
-            Service::Engine => ("BOCKER_GUEST_DOCKER_SOCKET", forward::GUEST_DOCKER_SOCKET),
-            Service::Buildkit => ("BOCKER_GUEST_BUILDKIT_SOCKET", GUEST_BUILDKIT_SOCKET),
+            Service::Engine => ("BOCKER_VM_DOCKER_SOCKET", forward::GUEST_DOCKER_SOCKET),
+            Service::Buildkit => ("BOCKER_VM_BUILDKIT_SOCKET", GUEST_BUILDKIT_SOCKET),
         };
         std::env::var_os(variable)
             .filter(|path| !path.is_empty())

@@ -168,10 +168,10 @@ fn bocker(home: &Path, driver: Option<&str>, release: &Release, pin: Option<&str
     command
         .env_remove("BOCKER_HOST")
         .env_remove("BOCKER_SHARES")
-        .env_remove("BOCKER_GUEST_SHA256")
+        .env_remove("BOCKER_GUEST_IMAGE_SHA256")
         .env_remove("BOCKER_MACHINE_DRIVER")
         .env_remove("BOCKER_GUEST_IMAGE_SOURCE_TYPE")
-        .env_remove("BOCKER_GUEST_PACKAGE_PATH")
+        .env_remove("BOCKER_GUEST_IMAGE_PACKAGE_PATH")
         .env("BOCKER_HOME", home)
         .env("BOCKER_GUEST_IMAGE_URL", &release.url)
         .env("NO_PROXY", "127.0.0.1")
@@ -180,7 +180,7 @@ fn bocker(home: &Path, driver: Option<&str>, release: &Release, pin: Option<&str
         command.env("BOCKER_MACHINE_DRIVER", driver);
     }
     if let Some(pin) = pin {
-        command.env("BOCKER_GUEST_SHA256", pin);
+        command.env("BOCKER_GUEST_IMAGE_SHA256", pin);
     }
     command
 }
@@ -283,7 +283,7 @@ fn guest_package(parent: &Path, guest: &Guest, files: &[&str]) -> PathBuf {
 fn from_npm(command: &mut Command, package: Option<&Path>) {
     command.env("BOCKER_GUEST_IMAGE_SOURCE_TYPE", "npm");
     if let Some(package) = package {
-        command.env("BOCKER_GUEST_PACKAGE_PATH", package);
+        command.env("BOCKER_GUEST_IMAGE_PACKAGE_PATH", package);
     }
 }
 
@@ -395,7 +395,7 @@ fn fetch_downloads_for_the_default_and_download_source_types() {
         let temp = tempfile::tempdir().unwrap();
         let output = machine(temp.path(), Some("wsl"), &release, Some(&guest.pin()))
             .env("BOCKER_GUEST_IMAGE_SOURCE_TYPE", source)
-            .env("BOCKER_GUEST_PACKAGE_PATH", temp.path())
+            .env("BOCKER_GUEST_IMAGE_PACKAGE_PATH", temp.path())
             .arg("fetch")
             .output()
             .unwrap();
@@ -521,7 +521,7 @@ fn fetch_without_a_pin_says_how_to_give_one() {
         .unwrap();
     fails_with(
         &output,
-        "this Bocker build has no pinned guest image; set BOCKER_GUEST_SHA256 to the SHA-256 of its manifest.json",
+        "this Bocker build has no pinned guest image; set BOCKER_GUEST_IMAGE_SHA256 to the SHA-256 of its manifest.json",
     );
     assert!(release.requests().is_empty());
 }
@@ -1101,8 +1101,8 @@ if args[:1] == ['-d']:
         env = {k: v for k, v in os.environ.items() if not k.startswith('BOCKER_')}
         env['BOCKER_HOME'] = os.environ['STANDIN_GUEST_HOME']
         env['BOCKER_SHARES'] = command[2]
-        env['BOCKER_GUEST_DOCKER_SOCKET'] = os.path.join(run, 'docker.sock')
-        env['BOCKER_GUEST_BUILDKIT_SOCKET'] = os.path.join(run, 'buildkit.sock')
+        env['BOCKER_VM_DOCKER_SOCKET'] = os.path.join(run, 'docker.sock')
+        env['BOCKER_VM_BUILDKIT_SOCKET'] = os.path.join(run, 'buildkit.sock')
         env['XDG_RUNTIME_DIR'] = run
         os.execvpe(os.environ['STANDIN_BOCKER'], [os.environ['STANDIN_BOCKER'], 'internal-relay', service], env)
 sys.stderr.write('stand-in wsl: unexpected arguments\n')

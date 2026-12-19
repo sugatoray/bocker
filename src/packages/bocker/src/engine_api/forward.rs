@@ -37,7 +37,7 @@ use crate::bridge::paths::{Shares, rewrite_volume};
 /// Turns a request body into the one the guest gets, or a refusal.
 type Rewrite = fn(&[u8], &Target) -> Result<Vec<u8>, String>;
 
-/// The guest's Engine API socket when `BOCKER_GUEST_DOCKER_SOCKET` doesn't
+/// The guest's Engine API socket when `BOCKER_VM_DOCKER_SOCKET` doesn't
 /// name another: where the Bocker VM serves it.
 pub(crate) const GUEST_DOCKER_SOCKET: &str = "/run/bocker/docker.sock";
 
@@ -58,7 +58,7 @@ pub(crate) fn docker_sockets(served: &[PathBuf]) -> Vec<String> {
 }
 
 pub(crate) fn guest_socket() -> String {
-    std::env::var("BOCKER_GUEST_DOCKER_SOCKET")
+    std::env::var("BOCKER_VM_DOCKER_SOCKET")
         .ok()
         .filter(|path| !path.is_empty())
         .unwrap_or_else(|| GUEST_DOCKER_SOCKET.to_string())

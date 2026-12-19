@@ -4,7 +4,7 @@
 # packages, pinned in guest/alpine-<arch>.lock, plus native/linux-<arch>/
 # from scripts/build-linux.sh and native/buildkit-linux-<arch>/ (rootless
 # BuildKit, with youki as its worker) from scripts/fetch-buildkit.sh. Writes dist/guest/linux-<arch>/ (or
-# $BOCKER_GUEST_OUT_PATH/linux-<arch>/): the kernel, initramfs.gz, rootfs.tar.gz,
+# $BOCKER_GUEST_IMAGE_OUT_PATH/linux-<arch>/): the kernel, initramfs.gz, rootfs.tar.gz,
 # manifest.json and SHA256SUMS. --update-lock resolves guest/packages afresh
 # and rewrites the lock file instead of installing the pinned versions.
 set -eu
@@ -59,7 +59,7 @@ for dir in buildkitd buildctl rootlesskit; do
     fi
 done
 version=$(node -p "require('$project/package.json').version")
-out=${BOCKER_GUEST_OUT_PATH:-$project/dist/guest}/linux-$arch
+out=${BOCKER_GUEST_IMAGE_OUT_PATH:-$project/dist/guest}/linux-$arch
 lock=$guest/alpine-$alpine_arch.lock
 
 # apk.static runs on the build machine and installs packages for the target
@@ -94,7 +94,7 @@ fetch alpine-keys-2.5-r0.apk "$apk_keys"
 
 root=$work/root
 mkdir -p "$root"
-cache=${BOCKER_GUEST_CACHE_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/bocker-guest}/$alpine_arch
+cache=${BOCKER_GUEST_IMAGE_CACHE_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/bocker-guest}/$alpine_arch
 mkdir -p "$cache"
 apk() {
     "$work/tools/sbin/apk.static" --root "$root" --arch "$alpine_arch" \

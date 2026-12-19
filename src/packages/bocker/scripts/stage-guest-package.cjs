@@ -8,8 +8,8 @@
 // collected for the binaries it adds and licenses/alpine/, which
 // `scripts/licenses.py alpine` writes from the source bundle. Usage:
 //   node scripts/stage-guest-package.cjs darwin-arm64|darwin-x64|win32-x64|win32-arm64
-// BOCKER_GUEST_OUT_PATH names build-guest.sh's output directory (default dist/guest).
-// BOCKER_GUEST_SHA256_X64 or _ARM64, when set, must be the manifest's SHA-256,
+// BOCKER_GUEST_IMAGE_OUT_PATH names build-guest.sh's output directory (default dist/guest).
+// BOCKER_GUEST_IMAGE_SHA256_X64 or _ARM64, when set, must be the manifest's SHA-256,
 // so the package holds the image the macOS and Windows clients pin.
 // BOCKER_PACKAGE_ROOT_PATH overrides the package directory (used by tests).
 
@@ -41,7 +41,7 @@ const { error, out } = verify(root, `bocker-guest-${key}`, main);
 if (error) fail(error);
 
 const { cpu } = DESKTOP[key];
-const dist = process.env.BOCKER_GUEST_OUT_PATH ? path.resolve(process.env.BOCKER_GUEST_OUT_PATH) : path.join(root, 'dist', 'guest');
+const dist = process.env.BOCKER_GUEST_IMAGE_OUT_PATH ? path.resolve(process.env.BOCKER_GUEST_IMAGE_OUT_PATH) : path.join(root, 'dist', 'guest');
 const guest = path.join(dist, `linux-${cpu}`);
 const shown = file => path.relative(root, path.join(guest, file)).split(path.sep).join('/');
 const build = `Run scripts/build-guest.sh ${cpu} first.`;
@@ -49,7 +49,7 @@ const build = `Run scripts/build-guest.sh ${cpu} first.`;
 if (!fs.existsSync(path.join(guest, 'manifest.json'))) fail(`Missing ${shown('manifest.json')}. ${build}`);
 const bytes = fs.readFileSync(path.join(guest, 'manifest.json'));
 const digest = sha256(bytes);
-const pinName = `BOCKER_GUEST_SHA256_${cpu.toUpperCase()}`;
+const pinName = `BOCKER_GUEST_IMAGE_SHA256_${cpu.toUpperCase()}`;
 const pin = process.env[pinName];
 if (pin && pin.toLowerCase() !== digest) {
   fail(`${shown('manifest.json')} has SHA-256 ${digest}, but ${pinName} is ${pin}.`);
