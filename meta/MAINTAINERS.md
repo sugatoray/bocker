@@ -114,6 +114,10 @@ See the [native build and license notes](../src/packages/bocker/THIRD_PARTY.md).
 
 The build scripts write each binary's licence texts with `scripts/licenses.py` (`rust`, `go`, `zig` and `alpine` commands) into `native/<platform>/licenses/<binary>/`, and staging refuses a package without them. It downloads crate sources, Go modules, SPDX texts and upstream licence files, caching them in `~/.cache/bocker-licenses` (`BOCKER_LICENSES_CACHE_PATH`); `BOCKER_SPDX_URL`, `BOCKER_GOPROXY`, `BOCKER_GO_SOURCE_URL` and `BOCKER_RUST_SOURCE_URL` point it at mirrors. It fails on a crate or module with no licence file and no SPDX licence it can download: fix that upstream or name the licence file it should use before releasing. Staging also refuses a package over 150 MB.
 
+## Cloud environment
+
+Claude Code cloud sessions on this repository use the personal **bocker** environment: limited network access with 76 allowed hosts, and a setup script that updates Rust. [`notes/envs/cloud-environment.md`](notes/envs/cloud-environment.md) explains what it allows and why, and [`notes/envs/bocker-cloud-env.yml`](notes/envs/bocker-cloud-env.yml) records every host by group, with a description and a justification, for scripts to check or rebuild the list. When a host is added to or removed from the environment, change the YAML file in the same piece of work.
+
 ## Environment variables
 
 Every `BOCKER_*` variable the code reads, by who reads it. Add a row when you add a variable and remove it when you remove one; `git grep -ohE '\bBOCKER_[A-Z0-9_]+' | sort -u` lists the names in the tree to compare against. A variable that names a file or directory ends in `_PATH`: a trailing `_FILE` becomes `_PATH`, and a noun that says what the path holds stays before it (`BOCKER_VFKIT_BINARY_PATH`, `BOCKER_BUILDKIT_CACHE_PATH`). `BOCKER_HOME`, the guest socket variables (paths inside the VM) and the test-only variables keep their names.

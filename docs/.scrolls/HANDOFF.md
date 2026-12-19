@@ -2,6 +2,8 @@
 
 ## Current state
 
+**Cloud environment (latest session).** Sessions now run in the personal `bocker` environment (76 allowed hosts, a `rustup update stable` setup script), documented in `meta/notes/envs/cloud-environment.md` with every host recorded in `meta/notes/envs/bocker-cloud-env.yml`. Keep the YAML in step with the environment.
+
 **Path variables end in `_PATH` (latest session, branch `claude/pensive-newton-kq3ehs`).** Every `BOCKER_*` variable that names a file or directory was renamed with no fallback (the user chose a clean break): `BOCKER_VFKIT_PATH`, `BOCKER_SUBUID_PATH`, `BOCKER_PACKAGE_ROOT_PATH` and so on. `BOCKER_HOME`, the guest socket variables and the test-only variables kept their names. `meta/MAINTAINERS.md` (Environment variables) lists them all. The suites need a non-root user: as root, `bocker` refuses to run, so most integration tests fail in a root container.
 
 This repository imports the Bocker directory from [devx PR #110](https://github.com/sugatoray/devx/pull/110) at `7a498046`, including the work from #109. Earlier commit references below belong to devx. Both Bocker workflows now run from this repository. The Windows job runs the npm platform suite under Node 22. Native Windows testing went from six failures to 27 passes and eight platform skips.
