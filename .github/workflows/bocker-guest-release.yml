@@ -66,7 +66,7 @@ jobs:
       - name: Boot both images and run their self-tests
         env:
           BOCKER_GUEST_BUILD: x64 arm64
-          BOCKER_GUEST_OUT: ${{ github.workspace }}/${{ env.PACKAGE }}/dist/guest
+          BOCKER_GUEST_OUT_PATH: ${{ github.workspace }}/${{ env.PACKAGE }}/dist/guest
         run: python3 ../../../tests/packages/bocker/guest_image.py
       - name: Bundle the sources of every package in the images
         run: |

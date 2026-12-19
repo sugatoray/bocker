@@ -100,7 +100,7 @@ class Alpine:
         return {
             'BOCKER_APORTS_URL': f'{self.url}/api/archive.tar.gz',
             'BOCKER_DISTFILES_URL': f'{self.url}/distfiles/',
-            'BOCKER_SOURCES_CACHE': tempfile.mkdtemp(prefix='bocker-sources-cache-'),
+            'BOCKER_SOURCES_CACHE_PATH': tempfile.mkdtemp(prefix='bocker-sources-cache-'),
         }
 
     def answer(self, path):

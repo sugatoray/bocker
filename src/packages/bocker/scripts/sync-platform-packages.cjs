@@ -7,7 +7,7 @@
 // description, keywords, os, cpu and files stay as they are. Usage:
 //   node scripts/sync-platform-packages.cjs [--check]
 // --check writes nothing and fails if a file is out of date.
-// BOCKER_PACKAGE_ROOT overrides the package directory (used by tests).
+// BOCKER_PACKAGE_ROOT_PATH overrides the package directory (used by tests).
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -20,7 +20,7 @@ if (args.some(arg => arg !== '--check')) {
   process.exit(2);
 }
 const check = args.includes('--check');
-const root = process.env.BOCKER_PACKAGE_ROOT || path.resolve(__dirname, '..');
+const root = process.env.BOCKER_PACKAGE_ROOT_PATH || path.resolve(__dirname, '..');
 const mainFile = path.join(root, 'package.json');
 const main = JSON.parse(fs.readFileSync(mainFile, 'utf8'));
 const pins = readPins(path.join(root, 'scripts', 'buildkit.pins'));

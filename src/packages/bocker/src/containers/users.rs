@@ -241,14 +241,14 @@ pub fn mappings(user: &User) -> Result<(Value, Value)> {
         host_uid,
         user.uid,
         "UID",
-        "BOCKER_SUBUID_FILE",
+        "BOCKER_SUBUID_PATH",
         "/etc/subuid",
     )?;
     let gids = mapping(
         host_gid,
         highest_gid,
         "GID",
-        "BOCKER_SUBGID_FILE",
+        "BOCKER_SUBGID_PATH",
         "/etc/subgid",
     )?;
     if user.uid != 0 || highest_gid != 0 {
@@ -281,8 +281,8 @@ pub fn holder_mappings() -> (Vec<[u64; 3]>, Vec<[u64; 3]>, bool) {
     if on_path("newuidmap")
         && on_path("newgidmap")
         && let (Ok(uids), Ok(gids)) = (
-            mapping(uid, 1, "UID", "BOCKER_SUBUID_FILE", "/etc/subuid"),
-            mapping(gid, 1, "GID", "BOCKER_SUBGID_FILE", "/etc/subgid"),
+            mapping(uid, 1, "UID", "BOCKER_SUBUID_PATH", "/etc/subuid"),
+            mapping(gid, 1, "GID", "BOCKER_SUBGID_PATH", "/etc/subgid"),
         )
     {
         return (ranges(uids), ranges(gids), true);

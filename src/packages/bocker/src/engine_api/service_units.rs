@@ -22,9 +22,9 @@ const DEFAULT_IDLE: &str = "10m";
 /// Settings the service needs from the installing shell, if set there.
 const CARRIED: [&str; 4] = [
     "BOCKER_HOME",
-    "BOCKER_BUILDKIT_PACKAGE",
-    "BOCKER_BUILDKITD",
-    "BOCKER_ROOTLESSKIT",
+    "BOCKER_BUILDKIT_PACKAGE_PATH",
+    "BOCKER_BUILDKITD_PATH",
+    "BOCKER_ROOTLESSKIT_PATH",
 ];
 
 pub(crate) fn unit_dir() -> Result<PathBuf> {

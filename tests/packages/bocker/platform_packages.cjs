@@ -131,13 +131,13 @@ function installBuildkit(parent, key) {
   return directory;
 }
 
-const withoutBuildkit = Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== 'BOCKER_BUILDKIT_PACKAGE'));
+const withoutBuildkit = Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== 'BOCKER_BUILDKIT_PACKAGE_PATH'));
 
 test('the launcher tells Bocker where the BuildKit package is', { skip: !linux.includes(host) }, (t) => {
   // npm install -g @bocker/buildkit puts it beside the main package.
   const root = scratch(t);
   const main = installMain(root);
-  installPlatform(root, host, 'echo "buildkit:$BOCKER_BUILDKIT_PACKAGE"');
+  installPlatform(root, host, 'echo "buildkit:$BOCKER_BUILDKIT_PACKAGE_PATH"');
   const buildkit = installBuildkit(root, host);
   assert.equal(launch(main, [], undefined, undefined, withoutBuildkit).stdout, `buildkit:${fs.realpathSync(buildkit)}\n`);
 });
@@ -145,16 +145,16 @@ test('the launcher tells Bocker where the BuildKit package is', { skip: !linux.i
 test('without the BuildKit package the launcher names none', { skip: !linux.includes(host) }, (t) => {
   const root = scratch(t);
   const main = installMain(root);
-  installPlatform(root, host, 'echo "buildkit:${BOCKER_BUILDKIT_PACKAGE-unset}"');
+  installPlatform(root, host, 'echo "buildkit:${BOCKER_BUILDKIT_PACKAGE_PATH-unset}"');
   assert.equal(launch(main, [], undefined, undefined, withoutBuildkit).stdout, 'buildkit:unset\n');
 });
 
 test('the launcher keeps a BuildKit package the user named', { skip: !linux.includes(host) }, (t) => {
   const root = scratch(t);
   const main = installMain(root);
-  installPlatform(root, host, 'echo "buildkit:$BOCKER_BUILDKIT_PACKAGE"');
+  installPlatform(root, host, 'echo "buildkit:$BOCKER_BUILDKIT_PACKAGE_PATH"');
   installBuildkit(root, host);
-  const env = { ...withoutBuildkit, BOCKER_BUILDKIT_PACKAGE: '/opt/my-buildkit' };
+  const env = { ...withoutBuildkit, BOCKER_BUILDKIT_PACKAGE_PATH: '/opt/my-buildkit' };
   assert.equal(launch(main, [], undefined, undefined, env).stdout, 'buildkit:/opt/my-buildkit\n');
 });
 
@@ -198,13 +198,13 @@ function installGuest(parent, key) {
   return directory;
 }
 
-const withoutGuest = Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== 'BOCKER_GUEST_PACKAGE'));
+const withoutGuest = Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== 'BOCKER_GUEST_PACKAGE_PATH'));
 
 test('the launcher tells Bocker where the guest image package is', { skip: process.platform === 'win32' }, (t) => {
   // npm install -g @bocker/guest-darwin-arm64 puts it beside the main package.
   const root = scratch(t);
   const main = installMain(root);
-  installPlatform(root, 'darwin-arm64', 'echo "guest:$BOCKER_GUEST_PACKAGE"');
+  installPlatform(root, 'darwin-arm64', 'echo "guest:$BOCKER_GUEST_PACKAGE_PATH"');
   const guest = installGuest(root, 'darwin-arm64');
   assert.equal(launch(main, [], 'darwin', 'arm64', withoutGuest).stdout, `guest:${fs.realpathSync(guest)}\n`);
   // A guest package for another platform is not this one.
@@ -216,16 +216,16 @@ test('the launcher tells Bocker where the guest image package is', { skip: proce
 test('the launcher keeps a guest image package the user named', { skip: process.platform === 'win32' }, (t) => {
   const root = scratch(t);
   const main = installMain(root);
-  installPlatform(root, 'darwin-x64', 'echo "guest:$BOCKER_GUEST_PACKAGE"');
+  installPlatform(root, 'darwin-x64', 'echo "guest:$BOCKER_GUEST_PACKAGE_PATH"');
   installGuest(root, 'darwin-x64');
-  const result = launch(main, [], 'darwin', 'x64', { ...withoutGuest, BOCKER_GUEST_PACKAGE: '/opt/bocker-guest' });
+  const result = launch(main, [], 'darwin', 'x64', { ...withoutGuest, BOCKER_GUEST_PACKAGE_PATH: '/opt/bocker-guest' });
   assert.equal(result.stdout, 'guest:/opt/bocker-guest\n');
 });
 
 test('the launcher looks for no guest image package on Linux', { skip: !linux.includes(host) }, (t) => {
   const root = scratch(t);
   const main = installMain(root);
-  installPlatform(root, host, 'echo "guest:$BOCKER_GUEST_PACKAGE"');
+  installPlatform(root, host, 'echo "guest:$BOCKER_GUEST_PACKAGE_PATH"');
   installGuest(root, host);
   assert.equal(launch(main, [], undefined, undefined, withoutGuest).stdout, 'guest:\n');
 });
@@ -239,7 +239,7 @@ test('an unknown platform lists the supported ones', (t) => {
 
 function stage(root, key, env = {}) {
   return spawnSync(process.execPath, [path.join(pkg, 'scripts', 'stage-platform-package.cjs'), key], {
-    encoding: 'utf8', env: { ...process.env, BOCKER_PACKAGE_ROOT: root, ...env },
+    encoding: 'utf8', env: { ...process.env, BOCKER_PACKAGE_ROOT_PATH: root, ...env },
   });
 }
 
@@ -539,7 +539,7 @@ function guestTree(root, arch, { version = manifest.version, platform } = {}) {
 function stageGuest(root, key, env = {}) {
   const inherited = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('BOCKER_GUEST')));
   return spawnSync(process.execPath, [path.join(pkg, 'scripts', 'stage-guest-package.cjs'), key], {
-    encoding: 'utf8', env: { ...inherited, BOCKER_PACKAGE_ROOT: root, ...env },
+    encoding: 'utf8', env: { ...inherited, BOCKER_PACKAGE_ROOT_PATH: root, ...env },
   });
 }
 
@@ -694,7 +694,7 @@ test('staging refuses a manifest that leaves out a binary', (t) => {
 
 function sync(root, ...args) {
   return spawnSync(process.execPath, [path.join(pkg, 'scripts', 'sync-platform-packages.cjs'), ...args], {
-    encoding: 'utf8', env: { ...process.env, ...(root ? { BOCKER_PACKAGE_ROOT: root } : {}) },
+    encoding: 'utf8', env: { ...process.env, ...(root ? { BOCKER_PACKAGE_ROOT_PATH: root } : {}) },
   });
 }
 
@@ -754,7 +754,7 @@ test('the desktop build script accepts only the desktop packages', () => {
 test('the desktop build script builds macOS binaries only on a Mac', { skip: process.platform === 'darwin' }, (t) => {
   const root = scratch(t);
   const result = spawnSync('sh', [path.join(pkg, 'scripts', 'build-desktop.sh'), 'darwin-arm64'], {
-    encoding: 'utf8', env: { ...process.env, BOCKER_PACKAGE_ROOT: root },
+    encoding: 'utf8', env: { ...process.env, BOCKER_PACKAGE_ROOT_PATH: root },
   });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /macOS binaries link against the macOS SDK; build darwin-arm64 on a Mac/);
@@ -802,7 +802,7 @@ function vfkitCopies(root) {
 
 function fetchVfkit(root, key, env) {
   return spawnSync('sh', [path.join(pkg, 'scripts', 'fetch-vfkit.sh'), key], {
-    encoding: 'utf8', env: { ...process.env, BOCKER_PACKAGE_ROOT: root, ...env },
+    encoding: 'utf8', env: { ...process.env, BOCKER_PACKAGE_ROOT_PATH: root, ...env },
   });
 }
 
@@ -819,7 +819,7 @@ test('fetching vfkit checks it and puts it beside bocker', (t) => {
   const pins = path.join(root, 'vfkit.pins');
   fs.writeFileSync(pins, `vfkit_version=v0.6.4\nvfkit=${sha256(binary)}\nvfkit_license=${sha256(license)}\n`);
   const { stub, log } = licensesStub(root);
-  const result = fetchVfkit(root, 'darwin-x64', { BOCKER_VFKIT_PINS: pins, BOCKER_VFKIT_BINARY: binary, BOCKER_VFKIT_LICENSE: license, BOCKER_LICENSES_PY: stub });
+  const result = fetchVfkit(root, 'darwin-x64', { BOCKER_VFKIT_PINS_PATH: pins, BOCKER_VFKIT_BINARY_PATH: binary, BOCKER_VFKIT_LICENSE_PATH: license, BOCKER_LICENSES_PY_PATH: stub });
   assert.equal(result.status, 0, result.stderr);
   const native = path.join(root, 'native', 'darwin-x64');
   // The script joins paths with "/" and Python on Windows writes CRLF.
@@ -839,7 +839,7 @@ test('fetching vfkit refuses a download that does not match its pin', (t) => {
   const { binary, license } = vfkitCopies(root);
   const pins = path.join(root, 'vfkit.pins');
   fs.writeFileSync(pins, `vfkit_version=v0.6.4\nvfkit=${'0'.repeat(64)}\nvfkit_license=${sha256(license)}\n`);
-  const result = fetchVfkit(root, 'darwin-arm64', { BOCKER_VFKIT_PINS: pins, BOCKER_VFKIT_BINARY: binary, BOCKER_VFKIT_LICENSE: license });
+  const result = fetchVfkit(root, 'darwin-arm64', { BOCKER_VFKIT_PINS_PATH: pins, BOCKER_VFKIT_BINARY_PATH: binary, BOCKER_VFKIT_LICENSE_PATH: license });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /vfkit v0\.6\.4 does not match its pinned SHA-256/);
   assert.ok(!fs.existsSync(path.join(root, 'native', 'darwin-arm64', 'vfkit')));
@@ -859,7 +859,7 @@ test('the build script accepts only x64 and arm64', () => {
 
 function checkPackage(root) {
   return spawnSync(process.execPath, [path.join(pkg, 'scripts', 'check-package.cjs')], {
-    encoding: 'utf8', env: { ...process.env, BOCKER_PACKAGE_ROOT: root },
+    encoding: 'utf8', env: { ...process.env, BOCKER_PACKAGE_ROOT_PATH: root },
   });
 }
 

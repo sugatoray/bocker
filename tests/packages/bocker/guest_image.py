@@ -4,7 +4,7 @@ The fast tests need no network. Set BOCKER_GUEST_BUILD=x64 (or arm64, or
 "x64 arm64") to also build the image from the pinned Alpine packages and boot
 it under QEMU. That needs native/linux-<arch>/ from scripts/build-linux.sh,
 network access to dl-cdn.alpinelinux.org, and qemu-system-x86_64 or
-qemu-system-aarch64. BOCKER_GUEST_OUT reuses an earlier build's output
+qemu-system-aarch64. BOCKER_GUEST_OUT_PATH reuses an earlier build's output
 directory instead of building again.
 """
 import gzip
@@ -78,7 +78,7 @@ class ScriptArgumentsTest(unittest.TestCase):
 
     def test_build_needs_the_native_binaries(self):
         with tempfile.TemporaryDirectory() as empty:
-            result = run('sh', BUILD, 'arm64', env={**os.environ, 'BOCKER_PACKAGE_ROOT': empty})
+            result = run('sh', BUILD, 'arm64', env={**os.environ, 'BOCKER_PACKAGE_ROOT_PATH': empty})
         self.assertEqual(result.returncode, 1)
         self.assertIn('native/linux-arm64/bocker is missing. Run scripts/build-linux.sh arm64 first.', result.stderr)
 
@@ -284,12 +284,12 @@ class BuiltImageTest(unittest.TestCase):
         if arch not in REQUESTED:
             raise unittest.SkipTest(f'set BOCKER_GUEST_BUILD={arch} to build and boot the {arch} guest')
         if arch not in cls.outputs:
-            reuse = os.environ.get('BOCKER_GUEST_OUT')
+            reuse = os.environ.get('BOCKER_GUEST_OUT_PATH')
             if reuse:
                 cls.outputs[arch] = Path(reuse) / f'linux-{arch}'
             else:
                 out = Path(tempfile.mkdtemp(prefix='bocker-guest-'))
-                result = run('sh', BUILD, arch, env={**os.environ, 'BOCKER_GUEST_OUT': str(out)})
+                result = run('sh', BUILD, arch, env={**os.environ, 'BOCKER_GUEST_OUT_PATH': str(out)})
                 if result.returncode:
                     raise AssertionError(result.stdout[-2000:] + result.stderr[-4000:])
                 cls.outputs[arch] = out / f'linux-{arch}'

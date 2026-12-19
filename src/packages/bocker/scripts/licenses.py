@@ -40,7 +40,7 @@ zig: the runtime code zig links into a Windows build, with licence files from
 the zig toolchain's own copy of its sources: the mingw-w64 runtime, LLVM's
 libunwind (for *-gnullvm targets) and zig's compiler-rt.
 
-Downloads are cached in BOCKER_LICENSES_CACHE (default
+Downloads are cached in BOCKER_LICENSES_CACHE_PATH (default
 ~/.cache/bocker-licenses). BOCKER_SPDX_URL, BOCKER_GOPROXY,
 BOCKER_GO_SOURCE_URL, BOCKER_RUST_SOURCE_URL, CARGO, RUSTC and ZIG override where
 texts and tools come from (used by tests).
@@ -66,7 +66,7 @@ SPDX = os.environ.get('BOCKER_SPDX_URL', 'https://raw.githubusercontent.com/spdx
 GOPROXY = os.environ.get('BOCKER_GOPROXY', 'https://proxy.golang.org').rstrip('/')
 GO_SOURCE = os.environ.get('BOCKER_GO_SOURCE_URL', 'https://raw.githubusercontent.com/golang/go/')
 RUST_SOURCE = os.environ.get('BOCKER_RUST_SOURCE_URL', 'https://raw.githubusercontent.com/rust-lang/rust/')
-CACHE = Path(os.environ.get('BOCKER_LICENSES_CACHE') or Path.home() / '.cache' / 'bocker-licenses')
+CACHE = Path(os.environ.get('BOCKER_LICENSES_CACHE_PATH') or Path.home() / '.cache' / 'bocker-licenses')
 RUST_FILES = ['LICENSE-MIT', 'LICENSE-APACHE', 'COPYRIGHT']
 ARCHES = {'x64': 'x86_64', 'arm64': 'aarch64'}
 

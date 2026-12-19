@@ -31,10 +31,10 @@ fn seconds(name: &str, default: u64) -> Duration {
     )
 }
 
-/// `BOCKER_VFKIT`, else `vfkit` beside this executable (as the macOS npm
+/// `BOCKER_VFKIT_PATH`, else `vfkit` beside this executable (as the macOS npm
 /// packages install it), else on `PATH`.
 fn vfkit() -> Result<PathBuf> {
-    if let Some(path) = std::env::var_os("BOCKER_VFKIT") {
+    if let Some(path) = std::env::var_os("BOCKER_VFKIT_PATH") {
         return Ok(PathBuf::from(path));
     }
     let beside = std::env::current_exe()
@@ -49,7 +49,7 @@ fn vfkit() -> Result<PathBuf> {
         .chain(on_path)
         .find(|path| path.is_file())
         .context(
-            "vfkit not found beside bocker or on PATH; reinstall @sugatoray-ai/bocker without --omit=optional, or set BOCKER_VFKIT",
+            "vfkit not found beside bocker or on PATH; reinstall @sugatoray-ai/bocker without --omit=optional, or set BOCKER_VFKIT_PATH",
         )
 }
 

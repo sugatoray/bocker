@@ -77,7 +77,7 @@ class Case(unittest.TestCase):
                'BOCKER_RUST_SOURCE_URL': f'{self.server.url}/rust/',
                'BOCKER_GO_SOURCE_URL': f'{self.server.url}/go/',
                'BOCKER_GOPROXY': f'{self.server.url}/proxy',
-               'BOCKER_LICENSES_CACHE': str(self.tmp / 'cache'),
+               'BOCKER_LICENSES_CACHE_PATH': str(self.tmp / 'cache'),
                **getattr(self, 'env', {})}
         return subprocess.run([sys.executable, '-I', str(SCRIPT), *map(str, args)],
                               capture_output=True, text=True, env=env)

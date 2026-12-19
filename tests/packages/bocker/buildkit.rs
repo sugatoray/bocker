@@ -1,6 +1,6 @@
 // How Bocker finds rootless BuildKit: `bocker buildkit info`.
-// Order: BOCKER_BUILDKITD and BOCKER_ROOTLESSKIT, the npm package the
-// launcher found (BOCKER_BUILDKIT_PACKAGE), a checkout's
+// Order: BOCKER_BUILDKITD_PATH and BOCKER_ROOTLESSKIT_PATH, the npm package the
+// launcher found (BOCKER_BUILDKIT_PACKAGE_PATH), a checkout's
 // native/buildkit-linux-<arch>/, then PATH.
 
 use std::fs;
@@ -121,7 +121,7 @@ fn info_explains_how_to_install_buildkit() {
         "{stderr}"
     );
     assert!(
-        stderr.contains("BOCKER_BUILDKITD and BOCKER_ROOTLESSKIT"),
+        stderr.contains("BOCKER_BUILDKITD_PATH and BOCKER_ROOTLESSKIT_PATH"),
         "{stderr}"
     );
 }
@@ -138,7 +138,7 @@ fn info_uses_the_npm_package_the_launcher_found() {
     fake_buildkitd(&scene.path("bin/buildkitd"), "v0.1.0");
     fake_rootlesskit(&scene.path("bin/rootlesskit"), "v0.1.0");
 
-    let output = scene.info(&[("BOCKER_BUILDKIT_PACKAGE", &package)]);
+    let output = scene.info(&[("BOCKER_BUILDKIT_PACKAGE_PATH", &package)]);
     let stdout = text(&output.stdout);
     assert!(output.status.success(), "{}{stdout}", text(&output.stderr));
     let source = format!("@bocker/{name} {VERSION}");
@@ -169,7 +169,7 @@ fn info_refuses_a_package_for_another_bocker_version() {
     fake_buildkitd(&package.join("buildkitd"), &buildkit);
     fake_rootlesskit(&package.join("rootlesskit"), &rootlesskit);
 
-    let output = scene.info(&[("BOCKER_BUILDKIT_PACKAGE", &package)]);
+    let output = scene.info(&[("BOCKER_BUILDKIT_PACKAGE_PATH", &package)]);
     assert_eq!(output.status.code(), Some(125));
     let stderr = text(&output.stderr);
     assert!(
@@ -193,7 +193,7 @@ fn info_refuses_a_package_missing_a_binary() {
     fake_buildkitd(&package.join("buildkitd"), &buildkit);
     fake_rootlesskit(&scene.path("bin/rootlesskit"), &rootlesskit);
 
-    let output = scene.info(&[("BOCKER_BUILDKIT_PACKAGE", &package)]);
+    let output = scene.info(&[("BOCKER_BUILDKIT_PACKAGE_PATH", &package)]);
     assert_eq!(output.status.code(), Some(125));
     let stderr = text(&output.stderr);
     assert!(
@@ -214,12 +214,12 @@ fn overrides_and_path_are_used_and_untested_versions_noted() {
     fake_buildkitd(&own, "v0.30.0");
     fake_rootlesskit(&scene.path("bin/rootlesskit"), &rootlesskit);
 
-    let output = scene.info(&[("BOCKER_BUILDKITD", &own)]);
+    let output = scene.info(&[("BOCKER_BUILDKITD_PATH", &own)]);
     let stdout = text(&output.stdout);
     assert!(output.status.success(), "{}{stdout}", text(&output.stderr));
     assert!(
         stdout.contains(&format!(
-            "buildkitd: {} (v0.30.0, from BOCKER_BUILDKITD)",
+            "buildkitd: {} (v0.30.0, from BOCKER_BUILDKITD_PATH)",
             own.display()
         )),
         "{stdout}"
@@ -246,12 +246,12 @@ fn info_refuses_an_override_that_is_not_executable() {
     let scene = Scene::new();
     let file = scene.path("plain");
     fs::write(&file, "not a program").unwrap();
-    let output = scene.info(&[("BOCKER_ROOTLESSKIT", &file)]);
+    let output = scene.info(&[("BOCKER_ROOTLESSKIT_PATH", &file)]);
     assert_eq!(output.status.code(), Some(125));
     let stderr = text(&output.stderr);
     assert!(
         stderr.contains(&format!(
-            "BOCKER_ROOTLESSKIT names {}, which is not an executable file",
+            "BOCKER_ROOTLESSKIT_PATH names {}, which is not an executable file",
             file.display()
         )),
         "{stderr}"
@@ -910,8 +910,8 @@ impl RealStack {
             .env("BOCKER_HOME", self.path("store"))
             .env("XDG_RUNTIME_DIR", self.path("run"))
             .env("DOCKER_CONFIG", self.path("docker"))
-            .env("BOCKER_BUILDKITD", fetched.join("buildkitd"))
-            .env("BOCKER_ROOTLESSKIT", fetched.join("rootlesskit"))
+            .env("BOCKER_BUILDKITD_PATH", fetched.join("buildkitd"))
+            .env("BOCKER_ROOTLESSKIT_PATH", fetched.join("rootlesskit"))
             .env_remove("DOCKER_HOST")
             .env_remove("DOCKER_CONTEXT")
             .env_remove("BUILDX_BUILDER")

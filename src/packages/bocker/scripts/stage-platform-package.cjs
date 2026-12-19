@@ -5,7 +5,7 @@
 // as @bocker/<platform>. The folder's package.json and README.md
 // are written by hand and left as they are. Usage:
 //   node scripts/stage-platform-package.cjs linux-x64|linux-arm64|darwin-arm64|darwin-x64|win32-x64|win32-arm64
-// BOCKER_PACKAGE_ROOT overrides the package directory (used by tests).
+// BOCKER_PACKAGE_ROOT_PATH overrides the package directory (used by tests).
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -24,7 +24,7 @@ if (!(key in PACKAGES)) {
   fail(`Unknown platform ${key}. Choose ${keys.slice(0, -1).join(', ')} or ${keys.at(-1)}.`);
 }
 const { os, cpu } = PACKAGES[key];
-const root = process.env.BOCKER_PACKAGE_ROOT || path.resolve(__dirname, '..');
+const root = process.env.BOCKER_PACKAGE_ROOT_PATH || path.resolve(__dirname, '..');
 const main = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 const native = path.join(root, 'native', key);
 

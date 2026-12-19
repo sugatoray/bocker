@@ -23,7 +23,7 @@ sha512sums. The bundle is a reproducible tar: one ORIGIN-VERSION/ folder
 per entry, which abuild can build from, plus sources.json and a README.
 APKBUILDs are shell scripts, so this runs them with bash (without the
 environment) to read `source` for each architecture. Downloads are cached
-in $BOCKER_SOURCES_CACHE (default ~/.cache/bocker-guest/sources).
+in $BOCKER_SOURCES_CACHE_PATH (default ~/.cache/bocker-guest/sources).
 $BOCKER_APORTS_URL and $BOCKER_DISTFILES_URL name other servers, for tests.
 
 `assemble` checks dist/guest/linux-x64/ and linux-arm64/ against their
@@ -143,7 +143,7 @@ def list_sources(out, rootfs_paths):
 # --- fetch ------------------------------------------------------------------
 
 def cache_dir():
-    configured = os.environ.get('BOCKER_SOURCES_CACHE')
+    configured = os.environ.get('BOCKER_SOURCES_CACHE_PATH')
     if configured:
         return Path(configured)
     base = os.environ.get('XDG_CACHE_HOME') or os.path.join(os.path.expanduser('~'), '.cache')

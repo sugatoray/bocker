@@ -1631,8 +1631,8 @@ impl Users {
     fn run(&self, args: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_bocker"))
             .env("BOCKER_HOME", &self.home)
-            .env("BOCKER_SUBUID_FILE", self.ids.join("subuid"))
-            .env("BOCKER_SUBGID_FILE", self.ids.join("subgid"))
+            .env("BOCKER_SUBUID_PATH", self.ids.join("subuid"))
+            .env("BOCKER_SUBGID_PATH", self.ids.join("subgid"))
             .env("PATH", self.ids.join("bin"))
             .args(args)
             .output()

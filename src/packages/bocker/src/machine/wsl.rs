@@ -21,9 +21,9 @@ pub const SETUP: &str = "/usr/local/lib/bocker-guest/wsl-setup";
 /// Relays one connection to a guest service (`wsl-relay PORT SHARES`).
 pub const RELAY: &str = "/usr/local/lib/bocker-guest/wsl-relay";
 
-/// `BOCKER_WSL`, else `wsl.exe` on `PATH` or in System32.
+/// `BOCKER_WSL_PATH`, else `wsl.exe` on `PATH` or in System32.
 pub fn program() -> Result<PathBuf> {
-    if let Some(path) = std::env::var_os("BOCKER_WSL") {
+    if let Some(path) = std::env::var_os("BOCKER_WSL_PATH") {
         return Ok(PathBuf::from(path));
     }
     let on_path = std::env::var_os("PATH")
@@ -33,7 +33,7 @@ pub fn program() -> Result<PathBuf> {
     let system = std::env::var_os("SystemRoot")
         .map(|root| PathBuf::from(root).join("System32").join("wsl.exe"));
     on_path.chain(system).find(|path| path.is_file()).context(
-        "wsl.exe not found; turn on WSL (wsl --install, as an administrator) and try again, or set BOCKER_WSL",
+        "wsl.exe not found; turn on WSL (wsl --install, as an administrator) and try again, or set BOCKER_WSL_PATH",
     )
 }
 

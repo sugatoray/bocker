@@ -59,18 +59,18 @@ download() {
     printf '%s  %s\n' "$2" "$3" | sha256sum -c
 }
 
-# BOCKER_YOUKI_ARCHIVE may name a local copy of the archive, for hosts that
+# BOCKER_YOUKI_ARCHIVE_PATH may name a local copy of the archive, for hosts that
 # can't reach codeload.github.com. `git archive` of the v0.8.0 tag through
 # `gzip -cn` reproduces it byte for byte.
 download https://codeload.github.com/youki-dev/youki/tar.gz/refs/tags/v0.8.0 \
     4ee4affa6518c87ca657b30b3f71162886c3ea1729e052a5d0887b3920268080 "$staging/source.tgz" \
-    "${BOCKER_YOUKI_ARCHIVE:-}"
+    "${BOCKER_YOUKI_ARCHIVE_PATH:-}"
 mkdir "$staging/source" "$staging/sysroot"
 tar -xzf "$staging/source.tgz" -C "$staging/source" --strip-components=1
 patch -d "$staging/source" -p1 < scripts/youki-rootless.patch
 
-if [ -n "${BOCKER_LIBSECCOMP_SYSROOT:-}" ]; then
-    sysroot=$BOCKER_LIBSECCOMP_SYSROOT
+if [ -n "${BOCKER_LIBSECCOMP_SYSROOT_PATH:-}" ]; then
+    sysroot=$BOCKER_LIBSECCOMP_SYSROOT_PATH
 else
     sysroot="$staging/sysroot"
     alpine=https://dl-cdn.alpinelinux.org/alpine/v3.22/main/$alpine_arch
@@ -94,8 +94,8 @@ install -m 755 "$staging/target/$target/release/youki" "$destination/youki"
 install -m 644 "$staging/source/LICENSE" "$destination/youki-LICENSE"
 
 # The licence texts of everything in the two binaries, from each component's
-# source. youki links libseccomp too. BOCKER_LICENSES_PY is for tests.
-licenses=${BOCKER_LICENSES_PY:-$project/scripts/licenses.py}
+# source. youki links libseccomp too. BOCKER_LICENSES_PY_PATH is for tests.
+licenses=${BOCKER_LICENSES_PY_PATH:-$project/scripts/licenses.py}
 rustc=$(rustup which --toolchain stable rustc 2>/dev/null || command -v rustc)
 rm -rf "$destination/licenses"
 RUSTC=$rustc python3 -I "$licenses" rust "$project/Cargo.toml" "$target" "$destination/licenses/bocker"

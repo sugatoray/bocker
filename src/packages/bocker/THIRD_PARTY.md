@@ -12,7 +12,7 @@ Each platform package's `licenses/` folder holds the licence texts of everything
 - [`licenses/vfkit/README.md`](licenses/vfkit/README.md) (macOS): the Go modules in vfkit, from the Go module proxy, and Go's standard library, from [golang/go](https://github.com/golang/go)
 - [`licenses/zig/README.md`](licenses/zig/README.md) (Windows): the mingw-w64 runtime, LLVM's libunwind (Windows on Arm) and compiler-rt, which zig links in, from zig's own copy of each source
 
-Youki is statically linked with Alpine's libseccomp 2.6.2-r0 build (LGPL-2.1). To rebuild with a modified library, put its musl archive for the target architecture in `usr/lib/libseccomp.a` and its pkg-config metadata in `usr/lib/pkgconfig/libseccomp.pc` under a sysroot, then set `BOCKER_LIBSECCOMP_SYSROOT` to that absolute path before running the release build script (`scripts/build-linux.sh x64` or `arm64`).
+Youki is statically linked with Alpine's libseccomp 2.6.2-r0 build (LGPL-2.1). To rebuild with a modified library, put its musl archive for the target architecture in `usr/lib/libseccomp.a` and its pkg-config metadata in `usr/lib/pkgconfig/libseccomp.pc` under a sysroot, then set `BOCKER_LIBSECCOMP_SYSROOT_PATH` to that absolute path before running the release build script (`scripts/build-linux.sh x64` or `arm64`).
 
 - [libseccomp 2.6.2 source](https://github.com/seccomp/libseccomp/tree/v2.6.2) and [its licence](https://github.com/seccomp/libseccomp/blob/v2.6.2/LICENSE), packaged as [`licenses/youki/libseccomp-2.6.2/LICENSE`](licenses/youki/libseccomp-2.6.2/LICENSE)
 - [Alpine libseccomp source packaging](https://gitlab.alpinelinux.org/alpine/aports/-/tree/3.22-stable/main/libseccomp)

@@ -2,8 +2,8 @@
 # Fetch the pinned vfkit release into native/<platform>/, beside bocker, where
 # Bocker looks for it. Each download is checked against scripts/vfkit.pins.
 #
-# Local copies instead of downloads: BOCKER_VFKIT_BINARY, BOCKER_VFKIT_LICENSE.
-# BOCKER_VFKIT_PINS, BOCKER_LICENSES_PY and BOCKER_PACKAGE_ROOT are for tests.
+# Local copies instead of downloads: BOCKER_VFKIT_BINARY_PATH, BOCKER_VFKIT_LICENSE_PATH.
+# BOCKER_VFKIT_PINS_PATH, BOCKER_LICENSES_PY_PATH and BOCKER_PACKAGE_ROOT_PATH are for tests.
 set -eu
 
 case "${1:-}" in
@@ -13,10 +13,10 @@ esac
 key=$1
 
 here=$(cd "$(dirname "$0")" && pwd)
-root=${BOCKER_PACKAGE_ROOT:-$(dirname "$here")}
-pins=${BOCKER_VFKIT_PINS:-$here/vfkit.pins}
+root=${BOCKER_PACKAGE_ROOT_PATH:-$(dirname "$here")}
+pins=${BOCKER_VFKIT_PINS_PATH:-$here/vfkit.pins}
 . "$pins"
-cache=${BOCKER_VFKIT_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/bocker-vfkit}
+cache=${BOCKER_VFKIT_CACHE_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/bocker-vfkit}
 
 # get VARIABLE URL NAME: the local copy VARIABLE names, or a cached download.
 get() {
@@ -47,8 +47,8 @@ check() {
     fi
 }
 
-binary=$(get BOCKER_VFKIT_BINARY "https://github.com/crc-org/vfkit/releases/download/$vfkit_version/vfkit" "vfkit-$vfkit_version")
-license=$(get BOCKER_VFKIT_LICENSE "https://raw.githubusercontent.com/crc-org/vfkit/$vfkit_version/LICENSE" "vfkit-$vfkit_version.LICENSE")
+binary=$(get BOCKER_VFKIT_BINARY_PATH "https://github.com/crc-org/vfkit/releases/download/$vfkit_version/vfkit" "vfkit-$vfkit_version")
+license=$(get BOCKER_VFKIT_LICENSE_PATH "https://raw.githubusercontent.com/crc-org/vfkit/$vfkit_version/LICENSE" "vfkit-$vfkit_version.LICENSE")
 check "$binary" "$vfkit" "vfkit $vfkit_version"
 check "$license" "$vfkit_license" "vfkit LICENSE"
 
@@ -57,5 +57,5 @@ mkdir -p "$out"
 install -m 755 "$binary" "$out/vfkit"
 install -m 644 "$license" "$out/vfkit-LICENSE"
 # The licences of the Go modules in vfkit, from the Go module proxy.
-python3 -I "${BOCKER_LICENSES_PY:-$here/licenses.py}" go "$out/vfkit" "$out/licenses/vfkit" --source "https://github.com/crc-org/vfkit/tree/$vfkit_version"
+python3 -I "${BOCKER_LICENSES_PY_PATH:-$here/licenses.py}" go "$out/vfkit" "$out/licenses/vfkit" --source "https://github.com/crc-org/vfkit/tree/$vfkit_version"
 echo "Fetched vfkit $vfkit_version into $out"

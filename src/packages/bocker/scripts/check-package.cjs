@@ -2,12 +2,12 @@
 
 // npm prepack check for the main @sugatoray-ai/bocker package. The native
 // binaries ship in per-platform packages (scripts/stage-platform-package.cjs).
-// BOCKER_PACKAGE_ROOT overrides the package directory (used by tests).
+// BOCKER_PACKAGE_ROOT_PATH overrides the package directory (used by tests).
 
 const { existsSync, readFileSync } = require('node:fs');
 const path = require('node:path');
 
-const root = process.env.BOCKER_PACKAGE_ROOT || path.resolve(__dirname, '..');
+const root = process.env.BOCKER_PACKAGE_ROOT_PATH || path.resolve(__dirname, '..');
 const manifest = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
 const { PACKAGES, SCOPE, packageName } = require(path.join(root, 'bin', 'platform.cjs'));
 

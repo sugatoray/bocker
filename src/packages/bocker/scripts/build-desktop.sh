@@ -18,7 +18,7 @@ key=$1
 
 here=$(cd "$(dirname "$0")" && pwd)
 project=$(dirname "$here")
-root=${BOCKER_PACKAGE_ROOT:-$project}
+root=${BOCKER_PACKAGE_ROOT_PATH:-$project}
 
 case "$key" in
 darwin-*)
@@ -44,8 +44,8 @@ destination="$root/native/$key"
 mkdir -p "$destination"
 install -m 755 "$project/target/$target/release/$executable" "$destination/$executable"
 # The licence texts of everything in the binary, from each component's source.
-# BOCKER_LICENSES_PY is for tests.
-licenses=${BOCKER_LICENSES_PY:-$here/licenses.py}
+# BOCKER_LICENSES_PY_PATH is for tests.
+licenses=${BOCKER_LICENSES_PY_PATH:-$here/licenses.py}
 rm -rf "$destination/licenses"
 python3 -I "$licenses" rust "$project/Cargo.toml" "$target" "$destination/licenses/bocker"
 case "$key" in

@@ -10,7 +10,7 @@
 // rootlesskit binaries from native/buildkit-linux-<arch>/ (written by
 // scripts/fetch-buildkit.sh), their licences and the licence texts of the Go
 // modules in them. buildctl stays out: Docker's
-// buildx talks to buildkitd itself. BOCKER_PACKAGE_ROOT overrides the package
+// buildx talks to buildkitd itself. BOCKER_PACKAGE_ROOT_PATH overrides the package
 // directory (used by tests).
 
 const fs = require('node:fs');
@@ -29,7 +29,7 @@ const key = process.argv[2];
 if (key !== 'main' && !(key in LINUX)) {
   fail(`Unknown target ${key}. Choose main, ${Object.keys(LINUX).join(' or ')}.`);
 }
-const root = process.env.BOCKER_PACKAGE_ROOT || path.resolve(__dirname, '..');
+const root = process.env.BOCKER_PACKAGE_ROOT_PATH || path.resolve(__dirname, '..');
 const main = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 const pins = readPins(path.join(root, 'scripts', 'buildkit.pins'));
 const buildkit = `https://github.com/moby/buildkit/tree/${pins.buildkit_version}`;

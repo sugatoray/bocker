@@ -8,13 +8,13 @@ const { locate, locateBuildkit, locateGuest } = require('./platform.cjs');
 
 const key = `${process.platform}-${process.arch}`;
 const found = locate(key, path.join(__dirname, '..'));
-if (found.binary && !process.env.BOCKER_BUILDKIT_PACKAGE) {
+if (found.binary && !process.env.BOCKER_BUILDKIT_PACKAGE_PATH) {
   const buildkit = locateBuildkit(key, path.join(__dirname, '..'));
-  if (buildkit) process.env.BOCKER_BUILDKIT_PACKAGE = buildkit;
+  if (buildkit) process.env.BOCKER_BUILDKIT_PACKAGE_PATH = buildkit;
 }
-if (found.binary && !process.env.BOCKER_GUEST_PACKAGE) {
+if (found.binary && !process.env.BOCKER_GUEST_PACKAGE_PATH) {
   const guest = locateGuest(key, path.join(__dirname, '..'));
-  if (guest) process.env.BOCKER_GUEST_PACKAGE = guest;
+  if (guest) process.env.BOCKER_GUEST_PACKAGE_PATH = guest;
 }
 const native = found.binary;
 const args = process.argv.slice(2);

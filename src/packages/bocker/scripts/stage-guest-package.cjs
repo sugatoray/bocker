@@ -8,10 +8,10 @@
 // collected for the binaries it adds and licenses/alpine/, which
 // `scripts/licenses.py alpine` writes from the source bundle. Usage:
 //   node scripts/stage-guest-package.cjs darwin-arm64|darwin-x64|win32-x64|win32-arm64
-// BOCKER_GUEST_OUT names build-guest.sh's output directory (default dist/guest).
+// BOCKER_GUEST_OUT_PATH names build-guest.sh's output directory (default dist/guest).
 // BOCKER_GUEST_SHA256_X64 or _ARM64, when set, must be the manifest's SHA-256,
 // so the package holds the image the macOS and Windows clients pin.
-// BOCKER_PACKAGE_ROOT overrides the package directory (used by tests).
+// BOCKER_PACKAGE_ROOT_PATH overrides the package directory (used by tests).
 
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -35,13 +35,13 @@ if (!(key in DESKTOP)) {
   const keys = Object.keys(DESKTOP);
   fail(`Unknown platform ${key}. Choose ${keys.slice(0, -1).join(', ')} or ${keys.at(-1)}.`);
 }
-const root = process.env.BOCKER_PACKAGE_ROOT || path.resolve(__dirname, '..');
+const root = process.env.BOCKER_PACKAGE_ROOT_PATH || path.resolve(__dirname, '..');
 const main = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 const { error, out } = verify(root, `bocker-guest-${key}`, main);
 if (error) fail(error);
 
 const { cpu } = DESKTOP[key];
-const dist = process.env.BOCKER_GUEST_OUT ? path.resolve(process.env.BOCKER_GUEST_OUT) : path.join(root, 'dist', 'guest');
+const dist = process.env.BOCKER_GUEST_OUT_PATH ? path.resolve(process.env.BOCKER_GUEST_OUT_PATH) : path.join(root, 'dist', 'guest');
 const guest = path.join(dist, `linux-${cpu}`);
 const shown = file => path.relative(root, path.join(guest, file)).split(path.sep).join('/');
 const build = `Run scripts/build-guest.sh ${cpu} first.`;

@@ -110,7 +110,7 @@ enum Source {
     /// `default` or `download`: this base URL.
     Download(String),
     /// `npm`: the installed guest image package, which the launcher
-    /// names in `BOCKER_GUEST_PACKAGE`.
+    /// names in `BOCKER_GUEST_PACKAGE_PATH`.
     Npm(PathBuf),
 }
 
@@ -128,7 +128,7 @@ impl Source {
             Err(_) | Ok("" | "default" | "download") => Ok(Source::Download(base_url())),
             Ok("npm") => {
                 let package = guest.package(driver);
-                std::env::var_os("BOCKER_GUEST_PACKAGE")
+                std::env::var_os("BOCKER_GUEST_PACKAGE_PATH")
                     .map(PathBuf::from)
                     .filter(|directory| directory.join("manifest.json").is_file())
                     .map(Source::Npm)

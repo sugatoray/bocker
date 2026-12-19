@@ -96,14 +96,14 @@ function fetch(root, arch, files, extra = {}) {
     encoding: 'utf8',
     env: {
       ...process.env,
-      BOCKER_LICENSES_PY: licensesStub(root).stub,
-      BOCKER_BUILDKIT_SOURCE: files.source,
-      BOCKER_PACKAGE_ROOT: root,
-      BOCKER_BUILDKIT_PINS: files.pins,
-      BOCKER_BUILDKIT_ARCHIVE: files.buildkit,
-      BOCKER_BUILDKIT_LICENSE: files.buildkitLicense,
-      BOCKER_ROOTLESSKIT_ARCHIVE: files.rootlesskit,
-      BOCKER_ROOTLESSKIT_LICENSE: files.rootlesskitLicense,
+      BOCKER_LICENSES_PY_PATH: licensesStub(root).stub,
+      BOCKER_BUILDKIT_SOURCE_PATH: files.source,
+      BOCKER_PACKAGE_ROOT_PATH: root,
+      BOCKER_BUILDKIT_PINS_PATH: files.pins,
+      BOCKER_BUILDKIT_ARCHIVE_PATH: files.buildkit,
+      BOCKER_BUILDKIT_LICENSE_PATH: files.buildkitLicense,
+      BOCKER_ROOTLESSKIT_ARCHIVE_PATH: files.rootlesskit,
+      BOCKER_ROOTLESSKIT_LICENSE_PATH: files.rootlesskitLicense,
       ...extra,
     },
   });
@@ -111,7 +111,7 @@ function fetch(root, arch, files, extra = {}) {
 
 function stage(root, key) {
   return spawnSync(process.execPath, [path.join(pkg, 'scripts', 'stage-buildkit-package.cjs'), key], {
-    encoding: 'utf8', env: { ...process.env, BOCKER_PACKAGE_ROOT: root },
+    encoding: 'utf8', env: { ...process.env, BOCKER_PACKAGE_ROOT_PATH: root },
   });
 }
 
@@ -338,7 +338,7 @@ test('syncing updates the BuildKit versions and keeps their licence', (t) => {
   const main = { ...manifest, version: '9.9.9' };
   fs.writeFileSync(path.join(root, 'package.json'), `${JSON.stringify(main, null, 2)}\n`);
   const result = spawnSync(process.execPath, [path.join(pkg, 'scripts', 'sync-platform-packages.cjs')], {
-    encoding: 'utf8', env: { ...process.env, BOCKER_PACKAGE_ROOT: root },
+    encoding: 'utf8', env: { ...process.env, BOCKER_PACKAGE_ROOT_PATH: root },
   });
   assert.equal(result.status, 0, result.stderr);
   const read = name => JSON.parse(fs.readFileSync(path.join(packages, name, 'package.json'), 'utf8'));

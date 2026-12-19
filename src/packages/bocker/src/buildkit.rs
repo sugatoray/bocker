@@ -2,9 +2,9 @@
 //! `rootlesskit`, shown by `bocker buildkit info`. Design:
 //! docs/design/buildkit.md in the Bocker experiment.
 //!
-//! Each binary comes from the first of: its override (`BOCKER_BUILDKITD`,
-//! `BOCKER_ROOTLESSKIT`); the optional npm package the launcher found
-//! (`BOCKER_BUILDKIT_PACKAGE`, which must match Bocker's version); a
+//! Each binary comes from the first of: its override (`BOCKER_BUILDKITD_PATH`,
+//! `BOCKER_ROOTLESSKIT_PATH`); the optional npm package the launcher found
+//! (`BOCKER_BUILDKIT_PACKAGE_PATH`, which must match Bocker's version); a
 //! checkout's `native/buildkit-linux-<arch>/` beside `native/linux-<arch>/`;
 //! then `PATH`, as in the guest image.
 //!
@@ -112,13 +112,17 @@ fn pin(key: &str) -> &'static str {
 
 /// The package the launcher named, checked against this Bocker.
 fn package() -> Result<Option<Package>> {
-    let Some(dir) = std::env::var_os("BOCKER_BUILDKIT_PACKAGE") else {
+    let Some(dir) = std::env::var_os("BOCKER_BUILDKIT_PACKAGE_PATH") else {
         return Ok(None);
     };
     let dir = PathBuf::from(dir);
     let manifest = dir.join("package.json");
-    let text = fs::read_to_string(&manifest)
-        .with_context(|| format!("read {} (from BOCKER_BUILDKIT_PACKAGE)", manifest.display()))?;
+    let text = fs::read_to_string(&manifest).with_context(|| {
+        format!(
+            "read {} (from BOCKER_BUILDKIT_PACKAGE_PATH)",
+            manifest.display()
+        )
+    })?;
     let json: serde_json::Value =
         serde_json::from_str(&text).with_context(|| format!("parse {}", manifest.display()))?;
     let name = json["name"].as_str().unwrap_or_default();
@@ -205,8 +209,13 @@ fn find(
 pub fn locate() -> Result<Binaries> {
     let package = package()?;
     let checkout = checkout();
-    let buildkitd = find("buildkitd", "BOCKER_BUILDKITD", &package, &checkout)?;
-    let rootlesskit = find("rootlesskit", "BOCKER_ROOTLESSKIT", &package, &checkout)?;
+    let buildkitd = find("buildkitd", "BOCKER_BUILDKITD_PATH", &package, &checkout)?;
+    let rootlesskit = find(
+        "rootlesskit",
+        "BOCKER_ROOTLESSKIT_PATH",
+        &package,
+        &checkout,
+    )?;
     match (buildkitd, rootlesskit) {
         (Some(buildkitd), Some(rootlesskit)) => Ok(Binaries {
             buildkitd,
@@ -220,7 +229,7 @@ pub fn locate() -> Result<Binaries> {
             };
             bail!(
                 "BuildKit is not installed: no {missing} found.\nInstall it with: {INSTALL}\n\
-                 or set BOCKER_BUILDKITD and BOCKER_ROOTLESSKIT to the binaries."
+                 or set BOCKER_BUILDKITD_PATH and BOCKER_ROOTLESSKIT_PATH to the binaries."
             )
         }
     }

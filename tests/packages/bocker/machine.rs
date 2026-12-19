@@ -171,7 +171,7 @@ fn bocker(home: &Path, driver: Option<&str>, release: &Release, pin: Option<&str
         .env_remove("BOCKER_GUEST_SHA256")
         .env_remove("BOCKER_MACHINE_DRIVER")
         .env_remove("BOCKER_GUEST_IMAGE_SOURCE_TYPE")
-        .env_remove("BOCKER_GUEST_PACKAGE")
+        .env_remove("BOCKER_GUEST_PACKAGE_PATH")
         .env("BOCKER_HOME", home)
         .env("BOCKER_GUEST_IMAGE_URL", &release.url)
         .env("NO_PROXY", "127.0.0.1")
@@ -283,7 +283,7 @@ fn guest_package(parent: &Path, guest: &Guest, files: &[&str]) -> PathBuf {
 fn from_npm(command: &mut Command, package: Option<&Path>) {
     command.env("BOCKER_GUEST_IMAGE_SOURCE_TYPE", "npm");
     if let Some(package) = package {
-        command.env("BOCKER_GUEST_PACKAGE", package);
+        command.env("BOCKER_GUEST_PACKAGE_PATH", package);
     }
 }
 
@@ -395,7 +395,7 @@ fn fetch_downloads_for_the_default_and_download_source_types() {
         let temp = tempfile::tempdir().unwrap();
         let output = machine(temp.path(), Some("wsl"), &release, Some(&guest.pin()))
             .env("BOCKER_GUEST_IMAGE_SOURCE_TYPE", source)
-            .env("BOCKER_GUEST_PACKAGE", temp.path())
+            .env("BOCKER_GUEST_PACKAGE_PATH", temp.path())
             .arg("fetch")
             .output()
             .unwrap();
@@ -701,7 +701,7 @@ impl Vfkit {
         command
             .args(args)
             .env("HOME", self.user_home())
-            .env("BOCKER_VFKIT", self.temp.path().join("vfkit"))
+            .env("BOCKER_VFKIT_PATH", self.temp.path().join("vfkit"))
             .env("BOCKER_MACHINE_START_TIMEOUT", "20")
             .env("STANDIN_LOG", self.temp.path().join("vfkit.log"))
             .env("STANDIN_BOCKER", BOCKER)
@@ -727,7 +727,7 @@ impl Vfkit {
             .args(args)
             .current_dir(self.user_home())
             .env("HOME", self.user_home())
-            .env("BOCKER_VFKIT", self.temp.path().join("vfkit"))
+            .env("BOCKER_VFKIT_PATH", self.temp.path().join("vfkit"))
             .env("BOCKER_MACHINE_START_TIMEOUT", "20")
             .env("STANDIN_LOG", self.temp.path().join("vfkit.log"))
             .env("STANDIN_BOCKER", BOCKER)
@@ -1004,13 +1004,13 @@ fn vfkit_start_needs_vfkit() {
     let vm = Vfkit::new();
     let output = vm
         .command(&["start"])
-        .env_remove("BOCKER_VFKIT")
+        .env_remove("BOCKER_VFKIT_PATH")
         .env("PATH", vm.temp.path().join("empty"))
         .output()
         .unwrap();
     fails_with(
         &output,
-        "vfkit not found beside bocker or on PATH; reinstall @sugatoray-ai/bocker without --omit=optional, or set BOCKER_VFKIT",
+        "vfkit not found beside bocker or on PATH; reinstall @sugatoray-ai/bocker without --omit=optional, or set BOCKER_VFKIT_PATH",
     );
 }
 
@@ -1138,7 +1138,7 @@ impl Wsl {
 
     fn env(&self, command: &mut Command) {
         command
-            .env("BOCKER_WSL", self.temp.path().join("wsl"))
+            .env("BOCKER_WSL_PATH", self.temp.path().join("wsl"))
             .env("STANDIN_WSL_STATE", self.temp.path().join("state"))
             .env("STANDIN_LOG", self.temp.path().join("wsl.log"))
             .env("STANDIN_BOCKER", BOCKER)
@@ -1365,13 +1365,13 @@ fn wsl_start_needs_wsl() {
     let vm = Wsl::new();
     let output = vm
         .command(&["start"])
-        .env_remove("BOCKER_WSL")
+        .env_remove("BOCKER_WSL_PATH")
         .env("PATH", vm.temp.path().join("empty"))
         .output()
         .unwrap();
     fails_with(
         &output,
-        "wsl.exe not found; turn on WSL (wsl --install, as an administrator) and try again, or set BOCKER_WSL",
+        "wsl.exe not found; turn on WSL (wsl --install, as an administrator) and try again, or set BOCKER_WSL_PATH",
     );
 }
 
