@@ -113,3 +113,78 @@ From the package directory:
 See the [native build and license notes](../src/packages/bocker/THIRD_PARTY.md).
 
 The build scripts write each binary's licence texts with `scripts/licenses.py` (`rust`, `go`, `zig` and `alpine` commands) into `native/<platform>/licenses/<binary>/`, and staging refuses a package without them. It downloads crate sources, Go modules, SPDX texts and upstream licence files, caching them in `~/.cache/bocker-licenses` (`BOCKER_LICENSES_CACHE`); `BOCKER_SPDX_URL`, `BOCKER_GOPROXY`, `BOCKER_GO_SOURCE_URL` and `BOCKER_RUST_SOURCE_URL` point it at mirrors. It fails on a crate or module with no licence file and no SPDX licence it can download: fix that upstream or name the licence file it should use before releasing. Staging also refuses a package over 150 MB.
+
+## Environment variables
+
+Every `BOCKER_*` variable the code reads, by who reads it. Add a row when you add a variable and remove it when you remove one; `git grep -ohE '\bBOCKER_[A-Z0-9_]+' | sort -u` lists the names in the tree to compare against.
+
+### Runtime: the `bocker` binary and its npm launcher
+
+| Variable | Purpose |
+|---|---|
+| `BOCKER_HOME` | Bocker's data and store directory |
+| `BOCKER_HOST` | Run commands on a remote Bocker over the command bridge (`unix:///PATH` or `vsock://CID:PORT`) instead of locally |
+| `BOCKER_MACHINE_DRIVER` | The VM driver (vfkit or WSL); also turns on VM mode on Linux, which the machine tests use |
+| `BOCKER_MACHINE_START_TIMEOUT` | Seconds `machine start` waits (vfkit, default 120) |
+| `BOCKER_MACHINE_STOP_TIMEOUT` | Seconds `machine stop` waits (vfkit, default 30) |
+| `BOCKER_VFKIT` | Path to `vfkit` (default: beside the executable, then `PATH`) |
+| `BOCKER_WSL` | Path to `wsl.exe` (default: `PATH`, then `%SystemRoot%\System32`) |
+| `BOCKER_GUEST_IMAGE_SOURCE_TYPE` | Where the guest image comes from, such as `npm` for the installed `@bocker/guest-*` package |
+| `BOCKER_GUEST_IMAGE_URL` | Where to download the guest image |
+| `BOCKER_GUEST_SHA256` | Run-time pin of the guest image's `manifest.json`, for builds made without a compiled-in pin |
+| `BOCKER_GUEST_PACKAGE` | Path to the guest image package; `bin/bocker.cjs` sets it |
+| `BOCKER_BUILDKIT_PACKAGE` | Path to the `@bocker/buildkit` platform package; `bin/bocker.cjs` sets it |
+| `BOCKER_BUILDKITD`, `BOCKER_ROOTLESSKIT` | Paths to `buildkitd` and `rootlesskit` |
+| `BOCKER_SHARES` | Host and VM folder share mappings, for rewriting bind-mount paths in the forwarder and WSL relay |
+| `BOCKER_GUEST_DOCKER_SOCKET`, `BOCKER_GUEST_BUILDKIT_SOCKET` | The guest's Engine API and BuildKit sockets, for the forwarder and WSL relay |
+| `BOCKER_PUBLISH_ADDRESS` | Default listen address for `-p` without an IP, `-P` and Compose `ports` (default loopback) |
+| `BOCKER_REGISTRY_PORT` | Port for `registry serve`; `--port` takes precedence |
+| `BOCKER_HOST_GATEWAY_IP` | The address `host-gateway` stands for |
+| `BOCKER_DNS_UPSTREAM` | Upstream DNS resolvers, `IP:PORT`, comma-separated |
+| `BOCKER_NETWORK_HOLDER_IDLE_MS` | Idle timeout of the network holder process |
+| `BOCKER_UDP_FLOW_IDLE_MS` | Idle timeout of UDP flows |
+| `BOCKER_SUBUID_FILE`, `BOCKER_SUBGID_FILE` | Replace `/etc/subuid` and `/etc/subgid` |
+| `BOCKER_STDIN_KEEPER` | Internal: marks the stdin keeper helper process (`src/containers/execution.rs`) |
+| `BOCKER_GUEST_ROOT` | Read by `guest/init` only: how the guest mounts its root, such as `tmpfs` |
+
+### Build time: compiled into the binary
+
+| Variable | Purpose |
+|---|---|
+| `BOCKER_GUEST_SHA256_X64`, `BOCKER_GUEST_SHA256_ARM64` | Guest image pins compiled into the macOS and Windows clients (`option_env!` in `src/machine.rs`); `stage-guest-package.cjs` checks them too |
+
+### Build and packaging scripts
+
+| Variable | Read by | Purpose |
+|---|---|---|
+| `BOCKER_PACKAGE_ROOT` | build, fetch and stage scripts | Replaces the package directory (mostly for tests) |
+| `BOCKER_PACKAGE_SIZE_LIMIT` | `platform-packages.cjs` | Replaces the 150 MB package size limit |
+| `BOCKER_YOUKI_ARCHIVE` | `build-linux.sh` | A local copy of the youki source archive |
+| `BOCKER_LIBSECCOMP_SYSROOT` | `build-linux.sh` | A local libseccomp sysroot instead of Alpine's packages |
+| `BOCKER_VFKIT_BINARY`, `BOCKER_VFKIT_LICENSE` | `fetch-vfkit.sh` | Local copies instead of downloads |
+| `BOCKER_VFKIT_CACHE` | `fetch-vfkit.sh` | Download cache (default `~/.cache/bocker-vfkit`) |
+| `BOCKER_VFKIT_PINS` | `fetch-vfkit.sh` | Another pins file (tests) |
+| `BOCKER_BUILDKIT_ARCHIVE`, `BOCKER_BUILDKIT_LICENSE`, `BOCKER_BUILDKIT_SOURCE` | `fetch-buildkit.sh` | Local copies instead of downloads |
+| `BOCKER_ROOTLESSKIT_ARCHIVE`, `BOCKER_ROOTLESSKIT_LICENSE` | `fetch-buildkit.sh` | Local copies instead of downloads |
+| `BOCKER_BUILDKIT_CACHE` | `fetch-buildkit.sh` | Download cache (default `~/.cache/bocker-buildkit`) |
+| `BOCKER_BUILDKIT_PINS` | `fetch-buildkit.sh` | Another pins file (tests) |
+| `BOCKER_GUEST_CACHE` | `build-guest.sh` | Alpine package cache (default `~/.cache/bocker-guest`) |
+| `BOCKER_GUEST_OUT` | `build-guest.sh`, `stage-guest-package.cjs`, `guest_image.py` | Guest image output directory (default `dist/guest`) |
+| `BOCKER_LICENSES_PY` | build and fetch scripts | Another `licenses.py` (tests) |
+| `BOCKER_LICENSES_CACHE` | `licenses.py` | Download cache (default `~/.cache/bocker-licenses`) |
+| `BOCKER_SPDX_URL`, `BOCKER_GOPROXY`, `BOCKER_GO_SOURCE_URL`, `BOCKER_RUST_SOURCE_URL` | `licenses.py` | Other servers for licence texts |
+| `BOCKER_SOURCES_CACHE` | `guest-release.py` | Source bundle cache (default `~/.cache/bocker-guest/sources`) |
+| `BOCKER_APORTS_URL`, `BOCKER_DISTFILES_URL` | `guest-release.py` | Other servers in place of Alpine's (tests) |
+
+### Tests
+
+| Variable | Purpose |
+|---|---|
+| `BOCKER_CLIENT_BINARY` | Run the machine suite with a client-only binary on the host side |
+| `BOCKER_GUEST_BUILD` | `guest_image.py`: build and boot real images (`"x64 arm64"`) |
+| `BOCKER_WRITE_CLI_SCHEMA` | Rewrite the committed `src/cli.json` |
+| `BOCKER_TEST_DOCKER` | The `docker` CLI the Engine API tests use |
+| `BOCKER_TEST_FREEZER` | `snapshot.sh`: also run the cgroup freezer checks |
+| `BOCKER_TEST_PTS` | Pass a pseudo-terminal path to a lifecycle test's workload |
+
+The search also finds names that are not variables: `BOCKER_GUEST` and `BOCKER_GUEST_SHA256_` are prefixes in filters, `BOCKER_VERSION` is an argument name in `guest-archive.py`'s usage, and `BOCKER_RELEASE_TAG` is a line `guest-release.py assemble` prints into `pins.env`.
