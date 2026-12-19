@@ -116,7 +116,7 @@ The build scripts write each binary's licence texts with `scripts/licenses.py` (
 
 ## Cloud environment
 
-Claude Code cloud sessions on this repository use the personal **bocker** environment: limited network access with 76 allowed hosts, and a setup script that updates Rust. [`notes/envs/cloud-environment.md`](notes/envs/cloud-environment.md) explains what it allows and why, and [`notes/envs/bocker-cloud-env.yml`](notes/envs/bocker-cloud-env.yml) records every host by group, with a description and a justification, for scripts to check or rebuild the list. When a host is added to or removed from the environment, change the YAML file in the same piece of work.
+Claude Code cloud sessions on this repository use the personal **bocker** environment: limited network access with 76 allowed hosts, and a setup script that updates Rust. [`notes/envs/cloud-environment.md`](notes/envs/cloud-environment.md) explains what it allows and why, and [`notes/envs/bocker-cloud-env.yml`](notes/envs/bocker-cloud-env.yml) records every host by group, with a description and a justification, for scripts to check or rebuild the list. When a host is added to or removed from the environment, change the YAML file in the same piece of work. `python3 scripts/check_cloud_env.py [HOSTS]` checks the file and compares it with the environment's hosts (a plain list or the environment's JSON); `--list` prints them. `python3 tests/cloud_env.py` tests it.
 
 ## Environment variables
 

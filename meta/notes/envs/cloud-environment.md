@@ -41,13 +41,27 @@ A registry seldom serves image layers itself: it answers the manifest and redire
 
 The YAML file doesn't change the environment: the environment is edited in its settings, or by a session with Claude Code's environment tools, and each change is approved there. Whenever a host is added or removed, make the same change in `bocker-cloud-env.yml` in the same piece of work, with its description and justification.
 
-List the hosts the file records:
+[`scripts/check_cloud_env.py`](../../../scripts/check_cloud_env.py) checks the file and compares it with the environment. It needs PyYAML (`pip install pyyaml`). Run it from the repository root:
 
 ```bash
-python3 -c "import yaml; print('\n'.join(h['host'] for g in yaml.safe_load(open('meta/notes/envs/bocker-cloud-env.yml'))['groups'] for h in g['hosts']))"
+python3 scripts/check_cloud_env.py
 ```
 
-Compare that list with the environment's allowed hosts (in its settings, or as a session's environment tools report them) to find drift. A later pipeline can read the same file to check the list, or to produce it for a new environment.
+With no argument, it checks the file on its own: exact lowercase host names (no wildcards, schemes or ports), no host listed twice, a description and a justification for every host, and no host both allowed and excluded.
+
+```bash
+python3 scripts/check_cloud_env.py hosts.txt
+```
+
+This also compares the file with the environment's hosts. `hosts.txt` lists them one per line (blank lines and `#` comments are ignored), or holds the environment's JSON as Claude Code's environment tools report it (`{"network": {"allowed_hosts": [...], "allow_package_managers": ...}}`), in which case the network settings are compared too. Give `-` to read from standard input. The script reports each host recorded but not allowed, each host allowed but not recorded (or recorded as excluded), and each network setting that differs.
+
+```bash
+python3 scripts/check_cloud_env.py --list
+```
+
+This prints the recorded hosts one per line (`--json` for a JSON array), to build the list for a new environment.
+
+The exit status is 0 when everything matches, 1 when something differs or the file is inconsistent, and 2 when an input can't be read. `python3 tests/cloud_env.py` tests the script.
 
 ## File format
 
