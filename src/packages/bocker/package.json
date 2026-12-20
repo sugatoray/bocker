@@ -39,6 +39,9 @@
     "test": "cargo test --locked",
     "prepack": "node scripts/check-package.cjs"
   },
+  "publishConfig": {
+    "access": "public"
+  },
   "engines": {
     "node": ">=22"
   },

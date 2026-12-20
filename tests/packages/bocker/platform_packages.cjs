@@ -61,6 +61,8 @@ const host = `${process.platform}-${process.arch}`;
 test('the main package installs everywhere and pins each platform package', () => {
   assert.equal(manifest.os, undefined);
   assert.equal(manifest.cpu, undefined);
+  // npm publishes a scoped package as private unless told otherwise.
+  assert.deepEqual(manifest.publishConfig, { access: 'public' });
   for (const key of [...linux, ...desktop]) {
     assert.equal(manifest.optionalDependencies[`@bocker/${key}`], manifest.version);
   }
@@ -900,6 +902,16 @@ test('the prepack check refuses a guest image package as a dependency', (t) => {
   const result = checkPackage(root);
   assert.notEqual(result.status, 0);
   assert.ok(result.stderr.includes('@bocker/guest-darwin-arm64 must not be a dependency: users install the guest image package on request.'), result.stderr);
+});
+
+test('the prepack check refuses a main package that is not published as public', (t) => {
+  for (const edit of [m => { delete m.publishConfig; return m; }, m => ({ ...m, publishConfig: { access: 'restricted' } })]) {
+    const root = scratch(t);
+    mainTree(root, edit);
+    const result = checkPackage(root);
+    assert.notEqual(result.status, 0);
+    assert.ok(result.stderr.includes('The main package must be public: set "publishConfig": { "access": "public" }.'), result.stderr);
+  }
 });
 
 test('the prepack check refuses a manifest that restricts os or cpu', (t) => {

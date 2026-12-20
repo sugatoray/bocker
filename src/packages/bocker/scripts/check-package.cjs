@@ -15,6 +15,10 @@ const problems = [];
 for (const field of ['os', 'cpu']) {
   if (field in manifest) problems.push(`The main package must install on every platform: remove "${field}".`);
 }
+// npm publishes a scoped package as private unless told otherwise.
+if (manifest.publishConfig?.access !== 'public') {
+  problems.push('The main package must be public: set "publishConfig": { "access": "public" }.');
+}
 const optional = manifest.optionalDependencies || {};
 for (const key of Object.keys(PACKAGES)) {
   if (optional[packageName(key)] !== manifest.version) {

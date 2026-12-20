@@ -10,7 +10,7 @@ There is no publish workflow yet. The `bocker-desktop` and `Bocker guest release
 2. **Own both scopes.** On npmjs.com, use **Add Organization**:
    - `@sugatoray-ai`: create an organization with that name, unless it is already your npm username.
    - `@bocker`: create an organization named `bocker`. If someone else owns it, `@bocker/*` cannot be published at all. The scope would then have to be renamed in `scripts/platform-packages.cjs`, the platform manifests and the launcher's `optionalDependencies`. Check this first.
-3. **Make the launcher public.** The 13 `@bocker/*` manifests already have `publishConfig.access: public` (written by `scripts/platform-packages.cjs`). `@sugatoray-ai/bocker` does not, so its first publish needs `--access public`. Without it, npm publishes a scoped package as private.
+3. **Public access is already set.** Every manifest, `@sugatoray-ai/bocker` included, has `publishConfig.access: public`. Without it, npm publishes a scoped package as private. The prepack check (`scripts/check-package.cjs`) refuses a launcher without it, and `scripts/platform-packages.cjs` writes it into the `@bocker/*` manifests.
 
 ## 2. Build and pack
 
@@ -66,7 +66,7 @@ npm publish --dry-run ./bocker-linux-x64-<version>.tgz
 3. The launcher, last:
 
    ```bash
-   npm publish ./sugatoray-ai-bocker-<version>.tgz --access public --otp=<code>
+   npm publish ./sugatoray-ai-bocker-<version>.tgz --otp=<code>
    ```
 
 Notes:
