@@ -3,7 +3,8 @@
 // Copy the fields shared with the main package (version, author, licence and
 // links) into every package in src/platform-packages/, the BuildKit versions
 // from scripts/buildkit.pins into the BuildKit packages, and the version into
-// the main package's optionalDependencies. Hand-written fields such as name,
+// the main package's optionalDependencies, and the repository's LICENSE into
+// the main package and every package folder. Hand-written fields such as name,
 // description, keywords, os, cpu and files stay as they are. Usage:
 //   node scripts/sync-platform-packages.cjs [--check]
 // --check writes nothing and fails if a file is out of date.
@@ -42,7 +43,29 @@ for (const folder of folders()) {
   updates.push([file, manifest, apply(manifest, expected(folder, main, pins).synced)]);
 }
 
+// npm packs a LICENSE file in the package folder whatever "files" says.
+const licenseFile = path.resolve(root, '..', '..', '..', 'LICENSE');
+if (!fs.existsSync(licenseFile)) {
+  console.error(`Missing ${shown(root, licenseFile)}.`);
+  process.exit(1);
+}
+const license = fs.readFileSync(licenseFile);
+const licenseCopies = [path.join(root, 'LICENSE')];
+for (const folder of folders()) {
+  if (fs.existsSync(path.join(directory(root), folder))) licenseCopies.push(path.join(directory(root), folder, 'LICENSE'));
+}
+
 let stale = false;
+for (const file of licenseCopies) {
+  if (fs.existsSync(file) && fs.readFileSync(file).equals(license)) continue;
+  if (check) {
+    console.error(`${shown(root, file)} is out of date.`);
+    stale = true;
+  } else {
+    fs.writeFileSync(file, license);
+    console.log(`Updated ${shown(root, file)}`);
+  }
+}
 for (const [file, before, after] of updates) {
   if (same(before, after)) continue;
   if (check) {

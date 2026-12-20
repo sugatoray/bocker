@@ -33,7 +33,7 @@ for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies']
     }
   }
 }
-for (const file of ['bin/bocker.cjs', 'bin/platform.cjs']) {
+for (const file of ['LICENSE', 'bin/bocker.cjs', 'bin/platform.cjs']) {
   if (!existsSync(path.join(root, file))) problems.push(`Missing ${file}.`);
 }
 if (problems.length) {

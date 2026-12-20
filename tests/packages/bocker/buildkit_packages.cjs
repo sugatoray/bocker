@@ -130,6 +130,7 @@ function packageTree(t) {
   packageRoot(root);
   const packages = path.join(top, 'src', 'platform-packages');
   fs.cpSync(platformPackages, packages, { recursive: true });
+  fs.copyFileSync(path.resolve(platformPackages, '../../LICENSE'), path.join(top, 'LICENSE'));
   return { root, packages };
 }
 
@@ -237,7 +238,7 @@ test('staging writes a BuildKit platform package without buildctl', (t) => {
   assert.equal(staged.license, 'Apache-2.0');
   assert.equal(staged.bin, undefined);
   assert.deepEqual(staged.bocker, { buildkit: pins.buildkit_version, rootlesskit: pins.rootlesskit_version });
-  assert.deepEqual(packed(out), ['README.md', 'THIRD_PARTY.md', 'buildkit-LICENSE', 'buildkitd',
+  assert.deepEqual(packed(out), ['LICENSE', 'README.md', 'THIRD_PARTY.md', 'buildkit-LICENSE', 'buildkitd',
     'licenses/buildkitd/README.md', 'licenses/rootlesskit/README.md', 'package.json', 'rootlesskit', 'rootlesskit-LICENSE']);
   for (const name of ['buildkitd', 'rootlesskit']) {
     assert.equal(fs.statSync(path.join(out, name)).mode & 0o111, 0o111, `${name} is executable`);
@@ -277,7 +278,7 @@ test('staging writes the BuildKit package that pins both platform packages', (t)
     '@bocker/buildkit-linux-x64': manifest.version,
     '@bocker/buildkit-linux-arm64': manifest.version,
   });
-  assert.deepEqual(packed(out), ['README.md', 'THIRD_PARTY.md', 'package.json']);
+  assert.deepEqual(packed(out), ['LICENSE', 'README.md', 'THIRD_PARTY.md', 'package.json']);
 });
 
 test('staging refuses a missing binary', (t) => {
@@ -303,7 +304,7 @@ test('the BuildKit packages are maintained in src/platform-packages', () => {
     assert.deepEqual(template.publishConfig, { access: 'public' });
     assert.deepEqual(template.os, ['linux']);
     assert.ok(fs.readFileSync(path.join(directory, 'README.md'), 'utf8').replace(/\r\n/g, '\n').startsWith(`# @bocker/${name.replace(/^bocker-/, '')}\n`));
-    assert.ok(fs.readFileSync(path.join(directory, '.gitignore'), 'utf8').replace(/\r\n/g, '\n').endsWith('/*\n!/.gitignore\n!/package.json\n!/README.md\n'));
+    assert.ok(fs.readFileSync(path.join(directory, '.gitignore'), 'utf8').replace(/\r\n/g, '\n').endsWith('/*\n!/.gitignore\n!/package.json\n!/README.md\n!/LICENSE\n'));
   }
   const main = JSON.parse(fs.readFileSync(path.join(platformPackages, 'bocker-buildkit', 'package.json'), 'utf8'));
   assert.deepEqual(main.files, ['README.md', 'THIRD_PARTY.md']);

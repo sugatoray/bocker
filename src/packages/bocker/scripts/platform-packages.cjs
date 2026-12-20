@@ -22,8 +22,9 @@ const GUEST_LICENSE = 'SEE LICENSE IN THIRD_PARTY.md';
 // runs the Bocker VM; the Windows package reaches the VM through WSL2.
 const COMPANIONS = { linux: ['youki', 'youki-LICENSE'], darwin: ['vfkit', 'vfkit-LICENSE'], win32: [] };
 const BUILDKIT_FILES = ['buildkitd', 'rootlesskit', 'buildkit-LICENSE', 'rootlesskit-LICENSE'];
-// Everything else in a package folder comes from staging.
-const KEEP = ['.gitignore', 'package.json', 'README.md'];
+// Everything else in a package folder comes from staging. LICENSE is a copy of
+// the repository's, which scripts/sync-platform-packages.cjs keeps in step.
+const KEEP = ['.gitignore', 'package.json', 'README.md', 'LICENSE'];
 // The npm registry documents no size limit, but uploads of 200 to 256 MB fail
 // with HTTP 413 and npm's maintainers advise staying well under that
 // (npm/npm#12750). The largest package, a guest image, is about 120 MB.

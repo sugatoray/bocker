@@ -14,6 +14,7 @@ const manifest = JSON.parse(fs.readFileSync(path.join(pkg, 'package.json'), 'utf
 const linux = ['linux-x64', 'linux-arm64'];
 const desktop = ['darwin-arm64', 'darwin-x64', 'win32-x64', 'win32-arm64'];
 const platformPackages = path.resolve(pkg, '../../platform-packages');
+const licenseFile = path.resolve(pkg, '../../../LICENSE');
 
 function scratch(t) {
   const root = fs.mkdtempSync(path.join(__dirname, 'bocker-platform-'));
@@ -79,6 +80,22 @@ test('the main package installs everywhere and pins each platform package', () =
   // The source in the tarball builds as it does here: build.rs sets cfg(engine).
   for (const file of ['Cargo.toml', 'Cargo.lock', 'build.rs', 'src', 'scripts/build-desktop.sh', 'scripts/fetch-vfkit.sh', 'scripts/vfkit.pins']) {
     assert.ok(manifest.files.includes(file), file);
+  }
+});
+
+test('every package is Apache-2.0 and carries the repository LICENSE', () => {
+  const license = fs.readFileSync(licenseFile);
+  assert.match(license.toString(), /Apache License\s+Version 2\.0/);
+  assert.equal(manifest.license, 'Apache-2.0');
+  assert.deepEqual(fs.readFileSync(path.join(pkg, 'LICENSE')), license, 'src/packages/bocker/LICENSE');
+  for (const folder of fs.readdirSync(platformPackages)) {
+    const directory = path.join(platformPackages, folder);
+    assert.deepEqual(fs.readFileSync(path.join(directory, 'LICENSE')), license, `${folder}/LICENSE`);
+    const template = JSON.parse(fs.readFileSync(path.join(directory, 'package.json'), 'utf8'));
+    // The guest images hold GPL and other licences, listed in THIRD_PARTY.md.
+    const expected = folder.startsWith('bocker-guest-') ? 'SEE LICENSE IN THIRD_PARTY.md' : 'Apache-2.0';
+    assert.equal(template.license, expected, folder);
+    assert.ok(fs.readFileSync(path.join(directory, '.gitignore'), 'utf8').includes('!/LICENSE'), `${folder} tracks LICENSE`);
   }
 });
 
@@ -253,6 +270,7 @@ function packageTree(t) {
   fs.mkdirSync(root, { recursive: true });
   const packages = path.join(top, 'src', 'platform-packages');
   fs.cpSync(platformPackages, packages, { recursive: true });
+  fs.copyFileSync(licenseFile, path.join(top, 'LICENSE'));
   return { root, packages };
 }
 
@@ -311,6 +329,7 @@ test('staging writes a platform package that npm can pack', (t) => {
   assert.equal(fs.readFileSync(path.join(out, 'README.md'), 'utf8'), readme, 'staging keeps the checked-in README');
   assert.ok(!fs.existsSync(path.join(out, 'stale-binary')), 'staging clears earlier output');
   assert.ok(fs.existsSync(path.join(out, '.gitignore')));
+  assert.ok(fs.existsSync(path.join(out, 'LICENSE')), 'staging keeps the checked-in LICENSE');
   const staged = JSON.parse(fs.readFileSync(path.join(out, 'package.json'), 'utf8'));
   assert.equal(staged.name, '@bocker/linux-arm64');
   assert.equal(staged.version, manifest.version);
@@ -326,7 +345,7 @@ test('staging writes a platform package that npm can pack', (t) => {
   assert.ok(fs.existsSync(path.join(out, 'README.md')));
   const [files, notices] = packed(out, path.join(root, 'native', 'linux-arm64'));
   assert.ok(notices.includes('licenses/youki/README.md'), 'the licence texts are packed');
-  assert.deepEqual(files, ['README.md', 'THIRD_PARTY.md', 'bocker', ...notices, 'package.json', 'youki', 'youki-LICENSE'].sort());
+  assert.deepEqual(files, ['LICENSE', 'README.md', 'THIRD_PARTY.md', 'bocker', ...notices, 'package.json', 'youki', 'youki-LICENSE'].sort());
   const third = fs.readFileSync(path.join(out, 'THIRD_PARTY.md'), 'utf8');
   assert.ok(!third.includes('](scripts/'), 'the patch is not in the platform package');
   assert.ok(!third.includes('](guest/'), 'the guest package locks are not in the platform package');
@@ -429,7 +448,7 @@ for (const key of ['darwin-arm64', 'darwin-x64']) {
     }
     const [files, notices] = packed(out, path.join(root, 'native', key));
     assert.ok(notices.includes('licenses/vfkit/README.md'));
-    assert.deepEqual(files, ['README.md', 'THIRD_PARTY.md', 'bocker', ...notices, 'package.json', 'vfkit', 'vfkit-LICENSE'].sort());
+    assert.deepEqual(files, ['LICENSE', 'README.md', 'THIRD_PARTY.md', 'bocker', ...notices, 'package.json', 'vfkit', 'vfkit-LICENSE'].sort());
     assert.match(fs.readFileSync(path.join(out, 'README.md'), 'utf8'), /`bocker` and `vfkit` binaries for darwin/);
   });
 }
@@ -447,7 +466,7 @@ for (const key of ['win32-x64', 'win32-arm64']) {
     assertStagedBinary(root, out, key, 'bocker.exe');
     const [files, notices] = packed(out, path.join(root, 'native', key));
     assert.ok(notices.includes('licenses/zig/README.md'));
-    assert.deepEqual(files, ['README.md', 'THIRD_PARTY.md', 'bocker.exe', ...notices, 'package.json'].sort());
+    assert.deepEqual(files, ['LICENSE', 'README.md', 'THIRD_PARTY.md', 'bocker.exe', ...notices, 'package.json'].sort());
   });
 }
 
@@ -460,7 +479,7 @@ test('staging a desktop package refuses a missing vfkit', (t) => {
   assert.match(result.stderr, /Missing native\/darwin-arm64\/vfkit\. Run scripts\/build-desktop\.sh darwin-arm64 first/);
 });
 
-const keep = '/*\n!/.gitignore\n!/package.json\n!/README.md\n';
+const keep = '/*\n!/.gitignore\n!/package.json\n!/README.md\n!/LICENSE\n';
 
 test('each platform package is maintained in src/platform-packages', () => {
   const names = fs.readdirSync(platformPackages).filter(name => !name.startsWith('bocker-buildkit') && !name.startsWith('bocker-guest')).sort();
@@ -571,7 +590,7 @@ for (const key of desktop) {
     assert.match(notice, /three years/, 'with a written offer of the sources');
     const notices = listed(path.join(guest, 'licenses')).map(name => `licenses/${name}`);
     const [files] = packed(out);
-    assert.deepEqual(files, ['README.md', 'THIRD_PARTY.md', 'manifest.json', 'package.json', ...notices, ...guestPayload(key)].sort());
+    assert.deepEqual(files, ['LICENSE', 'README.md', 'THIRD_PARTY.md', 'manifest.json', 'package.json', ...notices, ...guestPayload(key)].sort());
   });
 }
 
@@ -715,11 +734,17 @@ test('syncing copies the shared fields and keeps the hand-written ones', (t) => 
   main.repository = { type: 'git', url: 'git+https://github.com/sugatoray/bocker.git' };
   fs.writeFileSync(path.join(root, 'package.json'), `${JSON.stringify(main, null, 2)}\n`);
   editTemplate(packages, 'bocker-darwin-arm64', m => ({ ...m, description: 'Written by hand', homepage: 'https://example.com/stale' }));
+  fs.rmSync(path.join(packages, 'bocker-win32-x64', 'LICENSE'));
+  fs.writeFileSync(path.join(packages, 'bocker-guest-win32-x64', 'LICENSE'), 'stale\n');
 
   const check = sync(root, '--check');
   assert.equal(check.status, 1);
   assert.ok(check.stderr.includes('src/platform-packages/bocker-darwin-arm64/package.json is out of date.'), check.stderr);
   assert.ok(check.stderr.includes('src/packages/bocker/package.json is out of date.'), check.stderr);
+  for (const file of ['src/packages/bocker/LICENSE', 'src/platform-packages/bocker-win32-x64/LICENSE', 'src/platform-packages/bocker-guest-win32-x64/LICENSE']) {
+    assert.ok(check.stderr.includes(`${file} is out of date.`), check.stderr);
+  }
+  assert.ok(!fs.existsSync(path.join(packages, 'bocker-win32-x64', 'LICENSE')), '--check writes nothing');
   const result = sync(root);
   assert.equal(result.status, 0, result.stderr);
 
@@ -740,6 +765,11 @@ test('syncing copies the shared fields and keeps the hand-written ones', (t) => 
     assert.equal(template.author, main.author);
     assert.equal(template.license, 'SEE LICENSE IN THIRD_PARTY.md', 'the guest image keeps its own licences');
     assert.equal(synced.optionalDependencies[`@bocker/guest-${key}`], undefined);
+  }
+  const license = fs.readFileSync(licenseFile);
+  assert.deepEqual(fs.readFileSync(path.join(root, 'LICENSE')), license);
+  for (const folder of fs.readdirSync(packages)) {
+    assert.deepEqual(fs.readFileSync(path.join(packages, folder, 'LICENSE')), license, folder);
   }
   const edited = JSON.parse(fs.readFileSync(path.join(packages, 'bocker-darwin-arm64', 'package.json'), 'utf8'));
   assert.equal(edited.description, 'Written by hand');
@@ -871,6 +901,7 @@ function mainTree(root, edit = m => m) {
     fs.copyFileSync(path.join(pkg, 'bin', file), path.join(root, 'bin', file));
   }
   fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify(edit(structuredClone(manifest))));
+  fs.copyFileSync(licenseFile, path.join(root, 'LICENSE'));
 }
 
 test('the prepack check accepts the main package without native binaries', (t) => {
@@ -912,6 +943,15 @@ test('the prepack check refuses a main package that is not published as public',
     assert.notEqual(result.status, 0);
     assert.ok(result.stderr.includes('The main package must be public: set "publishConfig": { "access": "public" }.'), result.stderr);
   }
+});
+
+test('the prepack check refuses a main package without its LICENSE', (t) => {
+  const root = scratch(t);
+  mainTree(root);
+  fs.rmSync(path.join(root, 'LICENSE'));
+  const result = checkPackage(root);
+  assert.notEqual(result.status, 0);
+  assert.ok(result.stderr.includes('Missing LICENSE.'), result.stderr);
 });
 
 test('the prepack check refuses a manifest that restricts os or cpu', (t) => {
