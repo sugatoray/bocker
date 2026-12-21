@@ -2,7 +2,7 @@
 
 // Publishing the npm packages: scripts/publish-npm.cjs and the workflow that
 // runs it with trusted publishing.
-// Run with: node --test tests/packages/bocker/npm_publish.cjs
+// Run with: node --test tests/packages/bocker/publish_npm.cjs
 
 const test = require('node:test');
 const assert = require('node:assert/strict');

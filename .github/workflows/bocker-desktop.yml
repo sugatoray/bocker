@@ -53,7 +53,7 @@ jobs:
           cargo build --locked --no-default-features --target-dir target/client
           BOCKER_CLIENT_BINARY=$PWD/target/client/debug/bocker cargo test --locked --test machine
       - name: npm package tests
-        run: node --test ../../../tests/packages/bocker/platform_packages.cjs ../../../tests/packages/bocker/npm_publish.cjs
+        run: node --test ../../../tests/packages/bocker/platform_packages.cjs ../../../tests/packages/bocker/publish_npm.cjs
       - name: Build and pack the Windows package
         run: |
           sh scripts/build-desktop.sh win32-x64

@@ -61,7 +61,7 @@ python3 scripts/check_cloud_env.py --list
 
 This prints the recorded hosts one per line (`--json` for a JSON array), to build the list for a new environment.
 
-The exit status is 0 when everything matches, 1 when something differs or the file is inconsistent, and 2 when an input can't be read. `python3 tests/cloud_env.py` tests the script.
+The exit status is 0 when everything matches, 1 when something differs or the file is inconsistent, and 2 when an input can't be read. `python3 tests/scripts/check_cloud_env.py` tests the script.
 
 ## File format
 

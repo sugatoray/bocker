@@ -9,7 +9,7 @@ import tempfile
 import textwrap
 import unittest
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / 'scripts/check_cloud_env.py'
 RECORD = ROOT / 'meta/notes/envs/bocker-cloud-env.yml'
 
