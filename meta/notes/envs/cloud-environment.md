@@ -5,7 +5,7 @@ Claude Code cloud sessions on this repository run in a personal cloud environmen
 ## What the environment holds
 
 - **Network access:** limited. Only the listed hosts are reachable, plus the common public package registries (npm, PyPI, crates.io, the Go module proxy, apt mirrors) and MCP servers, which the environment allows without listing.
-- **Allowed hosts:** 76, grouped below. The environment stores bare host names only: no comments, no groups and no wildcards. Their grouping and reasons live in the YAML file.
+- **Allowed hosts:** 77, grouped below. The environment stores bare host names only: no comments, no groups and no wildcards. Their grouping and reasons live in the YAML file.
 - **Setup script:** `rustup update stable --no-self-update`, because `Cargo.toml` requires a newer Rust than the base image ships. It runs when a fresh container starts on the environment.
 - **Variables and secrets:** none.
 
@@ -14,7 +14,7 @@ Claude Code cloud sessions on this repository run in a personal cloud environmen
 | Group | Hosts | What for |
 |---|---|---|
 | `build-downloads` | 9 | Alpine packages and sources, GitHub source archives, release assets and raw files that the build scripts and `licenses.py` download |
-| `npm-js-cdn` | 8 | The npm registry and site, jsDelivr, unpkg and cdnjs |
+| `npm-js-cdn` | 9 | The npm registry, site and docs, jsDelivr, unpkg and cdnjs |
 | `nvidia` | 8 | CUDA downloads and repositories, documentation, the NGC catalogue and `nvcr.io` |
 | `huggingface` | 7 | The Hub (`huggingface.co`, `hf.co`) and its large-file and Xet download hosts |
 | `github` | 9 | `ghcr.io` and its CDN, the GitHub Packages registries, release uploads, gists and web assets |
