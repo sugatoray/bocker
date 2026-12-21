@@ -4,11 +4,14 @@
 # are built into the macOS and Windows clients. The Linux job builds the Linux,
 # BuildKit and Windows packages and the launcher; the macOS jobs build the two
 # macOS packages; the publish job checks all 14 tarballs and publishes them in
-# dependency order with scripts/publish-npm.cjs (launcher last). Without
-# "publish" it is a dry run.
+# dependency order with scripts/publish-npm.cjs (launcher last). The mode is
+# a dry run unless "publish" (npm publish) or "stage" (npm stage publish: a
+# maintainer approves each version with 2FA, the launcher last) is chosen.
 #
 # Each package's trusted publisher on npmjs.com must name this repository,
-# this file (bocker-npm-publish.yml) and the environment "npm". npm offers that
+# this file (bocker-npm-publish.yml) and the environment "npm", and allow
+# the action the run uses ("npm publish" must be ticked for the publish mode;
+# npm stage publish is always allowed). npm offers that
 # setting only for a package that exists, so the very first publish is done by
 # hand (meta/PUBLISH.md). The repository is private, so npm attaches no
 # provenance.
@@ -21,10 +24,14 @@ on:
         description: ID of a successful "Bocker guest release" run for this version (the number in its URL)
         type: string
         required: true
-      publish:
-        description: Publish to npm (otherwise a dry run)
-        type: boolean
-        default: false
+      mode:
+        description: "dry-run checks everything; publish makes each version live at once (npm publish); stage leaves them for a maintainer to approve on npmjs.com (npm stage publish)"
+        type: choice
+        options:
+          - dry-run
+          - publish
+          - stage
+        default: dry-run
       tag:
         description: npm dist-tag
         type: string
@@ -200,9 +207,9 @@ jobs:
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
-      - name: npm with trusted publishing
+      - name: npm with trusted and staged publishing
         run: |
-          npm install --global npm@^11.5.1
+          npm install --global npm@^11.15.0
           npm --version
       - uses: actions/download-artifact@v4
         with:
@@ -215,10 +222,16 @@ jobs:
           path: ${{ env.PACKAGE }}/dist/npm
           run-id: ${{ inputs.guest_run_id }}
           github-token: ${{ github.token }}
-      - name: Publish in dependency order
+      - name: Publish or stage in dependency order
         env:
           DIST_TAG: ${{ inputs.tag }}
-          PUBLISH: ${{ inputs.publish && '--publish' || '' }}
+          MODE: ${{ inputs.mode }}
         run: |
+          case "$MODE" in
+            dry-run) flag= ;;
+            publish) flag=--publish ;;
+            stage) flag=--stage ;;
+            *) echo "Unknown mode $MODE" >&2; exit 2 ;;
+          esac
           ls -l dist/npm
-          node scripts/publish-npm.cjs dist/npm --tag "$DIST_TAG" $PUBLISH
+          node scripts/publish-npm.cjs dist/npm --tag "$DIST_TAG" $flag

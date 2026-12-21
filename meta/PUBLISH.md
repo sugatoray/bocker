@@ -57,6 +57,20 @@ node scripts/publish-npm.cjs dist/npm --publish --tag latest
 
 Before publishing anything, it refuses a missing tarball, one for another version, and one that isn't one of the 14 packages. It skips any package version already on the registry, so a run that stopped half way can simply be run again. It stops at the first failed publish, so the launcher never goes up before the packages it names.
 
+### Staged publishing (`--stage`)
+
+`npm publish` stays the default. With `--stage` instead of `--publish`, the script runs `npm stage publish` (npm 11.15.0 or later): each version goes to npm's staging area, and nothing is live until a maintainer approves it with 2FA, on npmjs.com (**Staged Packages**, where up to 100 versions can be approved as one batch) or with `npm stage approve <stage-id>`.
+
+```bash
+node scripts/publish-npm.cjs dist/npm --stage --tag latest
+```
+
+- **Approve in two rounds.** npm approves each staged version on its own, with no ordering, and a batch is not rolled back if one version fails. So approve the 13 other packages first, check they are all live, and approve `@sugatoray-ai/bocker` last. The script prints this list at the end.
+- **The launcher waits for the others.** Since nothing staged is live, the script stages every package even after a failure, but it stages the launcher only if all the others were staged or are already published.
+- **Reruns.** Published versions are skipped, but the script can't see staged ones: npm's trusted-publishing tokens can't run `npm stage list`. A version that is already staged fails to stage again; approve or reject it on npmjs.com, then rerun.
+- **New packages.** Staging a package that doesn't exist yet publishes a public placeholder version, `0.0.0-stage`, until the real version is approved.
+- **Tags are fixed.** The dist-tag is part of the staged version. To change it, reject the staged version and stage it again.
+
 Notes:
 
 - **One-time codes.** npm asks for a code when a publish needs one, and a code lasts about 30 seconds. If a publish fails on an expired code, run the script again: what already went up is skipped. A granular access token with "bypass 2FA" avoids the prompts for the session.
@@ -76,6 +90,7 @@ Notes:
    - Repository: `bocker`
    - Workflow filename: `bocker-npm-publish.yml` (the file name only, exact and case-sensitive)
    - Environment name: `npm`
+   - Allowed actions: tick `npm publish` for the workflow's `publish` mode. `npm stage publish` is always allowed. Trusted publishers created after 3 September 2026 allow only staging unless `npm publish` is ticked. For the strictest setup, leave `npm publish` unticked and release with the `stage` mode only.
 
    npm doesn't check these when you save them, so a typo shows up only as an `ENEEDAUTH` error at publish time. A new trusted publisher must complete a successful publish within 2 days, or it expires and has to be deleted and created again.
 3. **Optional, once the workflow has published successfully:** in each package's settings, choose "Require two-factor authentication and disallow tokens". Trusted publishing keeps working, and stolen tokens can no longer publish.
@@ -85,18 +100,18 @@ Notes:
 1. Run **Bocker guest release** for the version (see MAINTAINERS.md step 9) and note its run ID, the number at the end of the run's URL. Its artifacts are kept 14 days.
 2. Run **Bocker npm publish** (Actions, Run workflow; it must be on the default branch to be offered) with:
    - `guest_run_id`: that run ID;
-   - `publish`: off for a dry run, on to publish;
+   - `mode`: `dry-run` (the default) checks everything and publishes nothing; `publish` runs `npm publish`; `stage` runs `npm stage publish` and leaves each version for a maintainer to approve (see "Staged publishing" above);
    - `tag`: the npm dist-tag, `latest` by default.
 
 What it does:
 
 - **Linux job:** checks the guest run is for this version (`BOCKER_RELEASE_TAG` in its `pins.env`), runs the manifest checks, builds and packs the two Linux packages, the three BuildKit packages, the two Windows packages (pinned to the guest images) and the launcher, and runs the installed launcher.
 - **macOS jobs:** build, sign-check and pack the two macOS packages with the same pins, and run the installed launcher.
-- **Publish job** (environment `npm`, the only job with `id-token: write`): takes those 10 tarballs plus the four guest packages from the guest run, upgrades npm to 11.5.1 or later on Node 24 (trusted publishing needs npm 11.5.1 and Node 22.14 or later), and runs `scripts/publish-npm.cjs`.
+- **Publish job** (environment `npm`, the only job with `id-token: write`): takes those 10 tarballs plus the four guest packages from the guest run, upgrades npm to 11.15.0 or later on Node 24 (trusted publishing needs npm 11.5.1 and staged publishing 11.15.0, both with Node 22.14 or later), and runs `scripts/publish-npm.cjs` in the chosen mode.
 
 Notes:
 
 - **No provenance yet.** npm attaches provenance automatically with trusted publishing, but only from a public repository; `sugatoray/bocker` is private, so packages go up without it. Nothing needs changing if the repository becomes public.
 - **Keep the file name.** Renaming the workflow file breaks every trusted publisher until they are updated on npmjs.com. The publish must also run in this file itself: npm checks the workflow that started the run, so calling it from another workflow fails.
-- **Reruns are safe.** If the publish job fails part way, rerun it: published versions are skipped.
+- **Reruns are safe.** If the publish job fails part way, rerun it: published versions are skipped. In `stage` mode, approve or reject what was already staged first.
 - **GitHub-hosted runners only.** npm doesn't accept trusted publishing from self-hosted runners.

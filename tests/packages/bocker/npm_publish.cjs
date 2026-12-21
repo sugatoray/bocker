@@ -75,8 +75,8 @@ if (args[0] === 'view') {
   console.error('npm error 404 No match found for version');
   process.exit(1);
 }
-if (args[0] === 'publish') {
-  const file = path.basename(args[1]);
+if (args[0] === 'publish' || (args[0] === 'stage' && args[1] === 'publish')) {
+  const file = path.basename(args[0] === 'stage' ? args[2] : args[1]);
   if (process.env.STANDIN_FAIL && file.startsWith(process.env.STANDIN_FAIL)) { console.error('npm error code E403'); process.exit(1); }
   process.exit(0);
 }
@@ -91,7 +91,11 @@ function publish(t, root, args, env = {}) {
     encoding: 'utf8', env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, ...env },
   });
   const calls = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse) : [];
-  return { ...result, calls, published: calls.filter(call => call[0] === 'publish') };
+  return {
+    ...result, calls,
+    published: calls.filter(call => call[0] === 'publish'),
+    staged: calls.filter(call => call[0] === 'stage').map(call => call.slice(1)),
+  };
 }
 
 function publishedNames(published) {
@@ -111,7 +115,7 @@ test('a dry run checks every tarball in publish order and publishes nothing for 
     assert.ok(call.includes('--dry-run'), JSON.stringify(call));
     assert.deepEqual(call.slice(call.indexOf('--tag'), call.indexOf('--tag') + 2), ['--tag', 'latest']);
   }
-  assert.match(result.stdout, /Dry run: nothing was published\. Pass --publish to publish\./);
+  assert.match(result.stdout, /Dry run: nothing was published\. Pass --publish to publish, or --stage to stage\./);
 });
 
 test('--publish publishes each package with the dist-tag given', (t) => {
@@ -187,10 +191,53 @@ test('a failed publish stops it before the launcher', (t) => {
   assert.ok(!order.includes('@sugatoray-ai/bocker'));
 });
 
+test('--stage stages every package, launcher last, and says what to approve in which order', (t) => {
+  const { root, dist } = release(t);
+  const result = publish(t, root, [dist, '--stage', '--tag', 'next']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.published, [], 'nothing goes live');
+  assert.deepEqual(publishedNames(result.staged), names);
+  for (const call of result.staged) {
+    assert.equal(call[0], 'publish');
+    assert.ok(path.isAbsolute(call[1]));
+    assert.ok(!call.includes('--dry-run'), JSON.stringify(call));
+    assert.deepEqual(call.slice(call.indexOf('--tag'), call.indexOf('--tag') + 2), ['--tag', 'next']);
+  }
+  const approve = result.stdout.slice(result.stdout.indexOf('Staged'));
+  assert.match(approve, /approve these 13 first/i);
+  assert.match(approve, /then approve @sugatoray-ai\/bocker@\S+ last/i);
+  for (const name of names.slice(0, -1)) assert.ok(approve.includes(`  ${name}@${version}\n`), name);
+});
+
+test('--stage skips packages already on the registry', (t) => {
+  const { root, dist } = release(t);
+  const result = publish(t, root, [dist, '--stage'], { STANDIN_PUBLISHED: `@bocker/darwin-x64@${version}` });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(publishedNames(result.staged), names.filter(name => name !== '@bocker/darwin-x64'));
+});
+
+test('--stage stages the rest after a failure, but not the launcher', (t) => {
+  const { root, dist } = release(t);
+  const result = publish(t, root, [dist, '--stage'], { STANDIN_FAIL: 'bocker-guest-win32-x64' });
+  assert.equal(result.status, 1);
+  const order = publishedNames(result.staged);
+  assert.deepEqual(order, names.slice(0, -1), 'the others are still staged; the launcher is held back');
+  assert.ok(result.stderr.includes('npm stage publish failed for @bocker/guest-win32-x64.'), result.stderr);
+  assert.ok(result.stderr.includes('@sugatoray-ai/bocker was not staged'), result.stderr);
+});
+
+test('--stage and --publish together are refused', (t) => {
+  const { root, dist } = release(t);
+  const result = publish(t, root, [dist, '--stage', '--publish']);
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /usage: node scripts\/publish-npm\.cjs DIR \[--publish \| --stage\] \[--tag TAG\]/);
+  assert.deepEqual(result.calls, []);
+});
+
 test('it refuses unknown arguments', () => {
   const result = spawnSync(process.execPath, [script, 'dist', '--force'], { encoding: 'utf8' });
   assert.equal(result.status, 2);
-  assert.match(result.stderr, /usage: node scripts\/publish-npm\.cjs DIR \[--publish\] \[--tag TAG\]/);
+  assert.match(result.stderr, /usage: node scripts\/publish-npm\.cjs DIR \[--publish \| --stage\] \[--tag TAG\]/);
 });
 
 // The workflow, read as text like the guest release workflow's tests do.
@@ -206,7 +253,11 @@ function job(name) {
 test('the publish workflow runs only by hand, as a dry run unless asked', () => {
   assert.ok(workflow, '.github/workflows/bocker-npm-publish.yml');
   assert.equal(workflow.split('\non:\n')[1].split('\n')[0], '  workflow_dispatch:');
-  for (const input of ['guest_run_id:', 'publish:', 'tag:']) assert.ok(workflow.includes(`      ${input}`), input);
+  for (const input of ['guest_run_id:', 'mode:', 'tag:']) assert.ok(workflow.includes(`      ${input}`), input);
+  // A dry run unless asked; npm publish is the default way to go live.
+  assert.match(workflow, /      mode:\n(?:        .*\n)*?        type: choice\n/);
+  assert.match(workflow, /        options:\n          - dry-run\n          - publish\n          - stage\n/);
+  assert.match(workflow, /      mode:\n(?:        .*\n)*?        default: dry-run\n/);
   assert.match(workflow, /\npermissions:\n  contents: read\n/);
 });
 
@@ -216,11 +267,13 @@ test('only the publish job can mint an npm identity token', () => {
   assert.ok(publishJob.includes('id-token: write'));
   assert.ok(publishJob.includes('environment: npm'));
   assert.ok(publishJob.includes('needs: [linux, macos]'));
-  // Trusted publishing needs npm 11.5.1 and Node 22.14 or later.
+  // Trusted publishing needs Node 22.14 or later.
   assert.match(publishJob, /node-version: 24/);
-  assert.ok(publishJob.includes('npm install --global npm@^11.5.1'));
+  // Staged publishing needs npm 11.15.0, which also covers trusted publishing.
+  assert.ok(publishJob.includes('npm install --global npm@^11.15.0'));
   assert.ok(publishJob.includes('node scripts/publish-npm.cjs'));
-  assert.ok(publishJob.includes('--publish'));
+  assert.ok(publishJob.includes('publish) flag=--publish'));
+  assert.ok(publishJob.includes('stage) flag=--stage'));
   assert.ok(!/NPM_TOKEN|NODE_AUTH_TOKEN/.test(workflow), 'no stored token');
 });
 
