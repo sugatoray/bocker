@@ -2,7 +2,7 @@
 
 How to publish `@sugatoray-ai/bocker` and the `@bocker/*` packages to npmjs.com. Building and checking the packages is covered in [MAINTAINERS.md](MAINTAINERS.md#npm-packaging) ("npm packaging"). The step numbers below refer to that list.
 
-There is no publish workflow yet. The `bocker-desktop` and `Bocker guest release` workflows only build artifacts, so publishing is done by hand. As of December 2026, nothing has been published (the registry returns 404 for every package name).
+Releases are published by the **Bocker npm publish** workflow (`.github/workflows/bocker-npm-publish.yml`) with npm trusted publishing, described in the last section. npm only lets you set up trusted publishing for a package that already exists, so the **first** publish of each package is done by hand with the steps below. As of December 2026, nothing has been published (the registry returns 404 for every package name).
 
 ## 1. One-time npm setup
 
@@ -45,37 +45,58 @@ Before publishing, install the tarballs into a temporary prefix and check `bocke
 
 The launcher names the platform packages as exact-version `optionalDependencies`, so those must be on the registry before the launcher, or a fresh install fails to find them (step 7). Likewise `@bocker/buildkit` depends on its two Linux packages. The guest packages are never dependencies, so `check-package.cjs` refuses a launcher that lists them, but they are published with the platform packages.
 
-To preview a tarball first (optional):
+Put all 14 tarballs in one folder (say `dist/npm`), then let `scripts/publish-npm.cjs` check and publish them in that order. Without `--publish` it is a dry run (`npm publish --dry-run` for each):
 
 ```bash
-npm publish --dry-run ./bocker-linux-x64-<version>.tgz
+node scripts/publish-npm.cjs dist/npm
 ```
 
-1. Platform, guest and BuildKit platform packages:
+```bash
+node scripts/publish-npm.cjs dist/npm --publish --tag latest
+```
 
-   ```bash
-   for t in bocker-linux-*.tgz bocker-darwin-*.tgz bocker-win32-*.tgz bocker-guest-*.tgz bocker-buildkit-linux-*.tgz; do npm publish "./$t" --otp=<code>; done
-   ```
-
-2. The BuildKit package:
-
-   ```bash
-   npm publish ./bocker-buildkit-<version>.tgz --otp=<code>
-   ```
-
-3. The launcher, last:
-
-   ```bash
-   npm publish ./sugatoray-ai-bocker-<version>.tgz --otp=<code>
-   ```
+Before publishing anything, it refuses a missing tarball, one for another version, and one that isn't one of the 14 packages. It skips any package version already on the registry, so a run that stopped half way can simply be run again. It stops at the first failed publish, so the launcher never goes up before the packages it names.
 
 Notes:
 
-- **One-time codes.** A code lasts about 30 seconds, so a loop over 13 tarballs can outlive it. Rerun the loop for the tarballs that did not go up, or use a granular access token with "bypass 2FA" for the session.
+- **One-time codes.** npm asks for a code when a publish needs one, and a code lasts about 30 seconds. If a publish fails on an expired code, run the script again: what already went up is skipped. A granular access token with "bypass 2FA" avoids the prompts for the session.
 - **Tarball paths.** Keep the `./` (or an absolute path) in front of each tarball. npm reads `dist/x.tgz` as a GitHub repository.
 - **Versions cannot be reused.** A published version stays taken even after `npm unpublish`. If any tarball is wrong, bump the version and publish all 14 again.
 - **Check the result.** Afterwards, `npm view @sugatoray-ai/bocker optionalDependencies` should list every platform package at the new version. A fresh `npm install --global @sugatoray-ai/bocker` should then run `bocker --version`.
 
-## Later: a publish workflow
+## The publish workflow (trusted publishing)
 
-A GitHub Actions workflow could do all of this using npm **trusted publishing**: GitHub OIDC with `npm publish --provenance`, and no stored token. It would build the Linux and Windows packages on Linux runners and the darwin packages on a macOS runner, take the guest packages from the guest release, and publish in the order above. Until that exists, follow this file.
+`.github/workflows/bocker-npm-publish.yml` publishes a release without a stored npm token: npm trusts this repository's workflow through GitHub's OIDC identity token.
+
+### One-time setup, after the first manual publish
+
+1. **GitHub environment.** In the repository's Settings, Environments, create `npm`. The publish job runs in it, so you can add required reviewers there to approve each publish (protection rules on a private repository need a paid GitHub plan; without them the environment still works).
+2. **Trusted publisher on each package.** On npmjs.com, for each of the 14 packages: Packages, the package, Settings, Trusted publishing, GitHub Actions. Enter:
+   - Organization or user: `sugatoray`
+   - Repository: `bocker`
+   - Workflow filename: `bocker-npm-publish.yml` (the file name only, exact and case-sensitive)
+   - Environment name: `npm`
+
+   npm doesn't check these when you save them, so a typo shows up only as an `ENEEDAUTH` error at publish time. A new trusted publisher must complete a successful publish within 2 days, or it expires and has to be deleted and created again.
+3. **Optional, once the workflow has published successfully:** in each package's settings, choose "Require two-factor authentication and disallow tokens". Trusted publishing keeps working, and stolen tokens can no longer publish.
+
+### Running it
+
+1. Run **Bocker guest release** for the version (see MAINTAINERS.md step 9) and note its run ID, the number at the end of the run's URL. Its artifacts are kept 14 days.
+2. Run **Bocker npm publish** (Actions, Run workflow; it must be on the default branch to be offered) with:
+   - `guest_run_id`: that run ID;
+   - `publish`: off for a dry run, on to publish;
+   - `tag`: the npm dist-tag, `latest` by default.
+
+What it does:
+
+- **Linux job:** checks the guest run is for this version (`BOCKER_RELEASE_TAG` in its `pins.env`), runs the manifest checks, builds and packs the two Linux packages, the three BuildKit packages, the two Windows packages (pinned to the guest images) and the launcher, and runs the installed launcher.
+- **macOS jobs:** build, sign-check and pack the two macOS packages with the same pins, and run the installed launcher.
+- **Publish job** (environment `npm`, the only job with `id-token: write`): takes those 10 tarballs plus the four guest packages from the guest run, upgrades npm to 11.5.1 or later on Node 24 (trusted publishing needs npm 11.5.1 and Node 22.14 or later), and runs `scripts/publish-npm.cjs`.
+
+Notes:
+
+- **No provenance yet.** npm attaches provenance automatically with trusted publishing, but only from a public repository; `sugatoray/bocker` is private, so packages go up without it. Nothing needs changing if the repository becomes public.
+- **Keep the file name.** Renaming the workflow file breaks every trusted publisher until they are updated on npmjs.com. The publish must also run in this file itself: npm checks the workflow that started the run, so calling it from another workflow fails.
+- **Reruns are safe.** If the publish job fails part way, rerun it: published versions are skipped.
+- **GitHub-hosted runners only.** npm doesn't accept trusted publishing from self-hosted runners.

@@ -1,0 +1,224 @@
+# Publish the npm packages with npm trusted publishing (OIDC): no stored
+# token. It runs only by hand, after a "Bocker guest release" run for the same
+# version: its guest image packages are published as they are, and its pins
+# are built into the macOS and Windows clients. The Linux job builds the Linux,
+# BuildKit and Windows packages and the launcher; the macOS jobs build the two
+# macOS packages; the publish job checks all 14 tarballs and publishes them in
+# dependency order with scripts/publish-npm.cjs (launcher last). Without
+# "publish" it is a dry run.
+#
+# Each package's trusted publisher on npmjs.com must name this repository,
+# this file (bocker-npm-publish.yml) and the environment "npm". npm offers that
+# setting only for a package that exists, so the very first publish is done by
+# hand (meta/PUBLISH.md). The repository is private, so npm attaches no
+# provenance.
+name: Bocker npm publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      guest_run_id:
+        description: ID of a successful "Bocker guest release" run for this version (the number in its URL)
+        type: string
+        required: true
+      publish:
+        description: Publish to npm (otherwise a dry run)
+        type: boolean
+        default: false
+      tag:
+        description: npm dist-tag
+        type: string
+        default: latest
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bocker-npm-publish
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  PACKAGE: src/packages/bocker
+
+jobs:
+  linux:
+    name: Linux, BuildKit and Windows packages, and the launcher
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
+    defaults:
+      run:
+        working-directory: ${{ env.PACKAGE }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: bocker-guest-release
+          path: ${{ env.PACKAGE }}/dist/guest-release
+          run-id: ${{ inputs.guest_run_id }}
+          github-token: ${{ github.token }}
+      - name: Guest image pins for this version
+        run: |
+          version=$(node -p "require('./package.json').version")
+          tag=$(sed -n 's/^BOCKER_RELEASE_TAG=//p' dist/guest-release/pins.env)
+          if [ "$tag" != "bocker-v$version" ]; then
+            echo "The guest release run is for $tag, not bocker-v$version." >&2
+            exit 1
+          fi
+          grep '^BOCKER_GUEST_IMAGE_SHA256_' dist/guest-release/pins.env >> "$GITHUB_ENV"
+      - name: Rust toolchain, zig and cargo-zigbuild
+        run: |
+          rustup toolchain install stable --profile minimal --target x86_64-unknown-linux-musl,aarch64-unknown-linux-musl,x86_64-pc-windows-gnu,aarch64-pc-windows-gnullvm
+          rustup default stable
+          pip install ziglang
+          cargo install --locked cargo-zigbuild
+      - name: Check the manifests
+        run: |
+          node scripts/sync-platform-packages.cjs --check
+          node scripts/check-package.cjs
+      - name: Linux packages
+        run: |
+          mkdir -p dist/npm
+          sh scripts/build-linux.sh x64
+          sh scripts/build-linux.sh arm64
+          for key in linux-x64 linux-arm64; do
+            node scripts/stage-platform-package.cjs "$key"
+            npm pack "../../platform-packages/bocker-$key" --pack-destination dist/npm
+          done
+      - name: BuildKit packages
+        run: |
+          sh scripts/fetch-buildkit.sh x64
+          sh scripts/fetch-buildkit.sh arm64
+          node scripts/stage-buildkit-package.cjs main
+          node scripts/stage-buildkit-package.cjs linux-x64
+          node scripts/stage-buildkit-package.cjs linux-arm64
+          for folder in bocker-buildkit bocker-buildkit-linux-x64 bocker-buildkit-linux-arm64; do
+            npm pack "../../platform-packages/$folder" --pack-destination dist/npm
+          done
+      - name: Windows packages, pinned to the guest images
+        run: |
+          sh scripts/build-desktop.sh win32-x64
+          sh scripts/build-desktop.sh win32-arm64
+          for key in win32-x64 win32-arm64; do
+            node scripts/stage-platform-package.cjs "$key"
+            npm pack "../../platform-packages/bocker-$key" --pack-destination dist/npm
+          done
+      - name: The launcher
+        run: npm pack --pack-destination dist/npm
+      - name: Install the launcher with the Linux package and run it
+        run: |
+          prefix=$RUNNER_TEMP/npm-prefix
+          npm install --global --prefix "$prefix" --omit=optional ./dist/npm/sugatoray-ai-bocker-*.tgz ./dist/npm/bocker-linux-x64-*.tgz
+          "$prefix/bin/bocker" --version > version.txt
+          grep -qx "bocker $(node -p 'require("./package.json").version')" version.txt
+          ls -l dist/npm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm-linux
+          path: ${{ env.PACKAGE }}/dist/npm/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  macos:
+    name: macOS package (${{ matrix.key }})
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - key: darwin-arm64
+            runner: macos-15
+          - key: darwin-x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    defaults:
+      run:
+        working-directory: ${{ env.PACKAGE }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: bocker-guest-release
+          path: ${{ env.PACKAGE }}/dist/guest-release
+          run-id: ${{ inputs.guest_run_id }}
+          github-token: ${{ github.token }}
+      - name: Guest image pins
+        run: grep '^BOCKER_GUEST_IMAGE_SHA256_' dist/guest-release/pins.env >> "$GITHUB_ENV"
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Build, stage and pack the package with vfkit
+        run: |
+          sh scripts/build-desktop.sh ${{ matrix.key }}
+          node scripts/stage-platform-package.cjs ${{ matrix.key }}
+          codesign --verify --verbose ../../platform-packages/bocker-${{ matrix.key }}/vfkit
+          mkdir -p dist/npm
+          npm pack ../../platform-packages/bocker-${{ matrix.key }} --pack-destination dist/npm
+          npm pack --pack-destination dist/launcher
+      - name: Install it with the launcher and run it
+        run: |
+          prefix=$RUNNER_TEMP/npm-prefix
+          npm install --global --prefix "$prefix" --omit=optional ./dist/launcher/*.tgz ./dist/npm/*.tgz
+          "$prefix/bin/bocker" --version > version.txt
+          grep -qx "bocker $(node -p 'require("./package.json").version')" version.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm-${{ matrix.key }}
+          path: ${{ env.PACKAGE }}/dist/npm/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish to npm
+    needs: [linux, macos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: npm
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: ${{ env.PACKAGE }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: npm with trusted publishing
+        run: |
+          npm install --global npm@^11.5.1
+          npm --version
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: npm-*
+          path: ${{ env.PACKAGE }}/dist/npm
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: bocker-guest-npm
+          path: ${{ env.PACKAGE }}/dist/npm
+          run-id: ${{ inputs.guest_run_id }}
+          github-token: ${{ github.token }}
+      - name: Publish in dependency order
+        env:
+          DIST_TAG: ${{ inputs.tag }}
+          PUBLISH: ${{ inputs.publish && '--publish' || '' }}
+        run: |
+          ls -l dist/npm
+          node scripts/publish-npm.cjs dist/npm --tag "$DIST_TAG" $PUBLISH
