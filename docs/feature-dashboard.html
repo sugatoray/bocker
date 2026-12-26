@@ -150,22 +150,22 @@ footer a{color:var(--blue)}
 </section>
 <aside>
 <section class="panel box next" id="next"><div class="kicker">Up next</div>
-<h3>Bocker on macOS and Windows</h3><p>The guest image and the command bridge into it are built and tested under QEMU on x86-64 and arm64. Next, starting that VM by itself: Virtualization.framework on macOS, checked on a real Mac, then WSL2 on Windows. Networking is built through outbound TCP and UDP, pending a check on a Linux machine.</p>
+<h3>Bocker on macOS and Windows</h3><p>The Bocker VM runs through vfkit on macOS and WSL2 on Windows, with commands, Docker tools and published ports forwarded from the host. CI builds and tests the macOS and Windows packages. Next: checks on a real Mac and on Windows with WSL2, then the <code>bocker-v0.30.0</code> guest image release and the first npm publish.</p>
 <button class="link" id="see">View platform work →</button></section>
 <section class="panel box"><div class="row"><h3 id="areaHeading">Checklist by area</h3><button class="link" id="allAreas">All areas</button></div><div id="areas"></div></section>
-<section class="panel box"><h3>Runtime support</h3><p class="muted" style="margin:8px 0">Linux x86-64 and arm64 · Node.js 22+<br>macOS and Windows: guest image and bridge built, VM next<br>Rootless OCI runtime included</p><code>@sugatoray-ai/bocker</code></section>
+<section class="panel box"><h3>Runtime support</h3><p class="muted" style="margin:8px 0">Linux x86-64 and arm64 · Node.js 22+<br>macOS and Windows: through the Bocker VM, awaiting hardware checks<br>Rootless OCI runtime included</p><code>@sugatoray-ai/bocker</code></section>
 </aside>
 </div>
 <section class="panel" style="margin-top:20px"><details><summary style="display:flex;justify-content:space-between"><strong>Known limitations</strong><span class="muted">View details ⌄</span></summary><div class="inventory" id="limits"></div></details></section>
-<footer class="row"><span>Offline snapshot · Checklist items vary in scope. The percentage measures completed tasks only.</span><a href="https://github.com/sugatoray/bocker/blob/feat/add_bocker/docs/docker-cli-parity.md">Docker CLI comparison ↗</a></footer>
+<footer class="row"><span>Offline snapshot · Checklist items vary in scope. The percentage measures completed tasks only.</span><a href="https://github.com/sugatoray/bocker/blob/master/docs/docker-cli-parity.md">Docker CLI comparison ↗</a></footer>
 </main>
 <script type="application/json" id="snapshot">
 {
-  "date": "2026-12-18",
+  "date": "2026-12-26",
   "items": [
     {
-      "area": "User to-do",
-      "title": "**(User, when a Linux machine is available)** Run sh tests/packages/bocker/shared_namespace.sh /abs/path/to/bocker alpine.tar on a Linux machine with the bundled youki, and paste its output into a session. It checks whether youki joins the network holder's user and network namespaces by path, with and without setgroups denied. Networked containers were built on the assumption that both cases start; if only the newuidmap case starts, networked containers must require uidmap (a new deviation); if neither starts, switch to the re-exec alternative in docs/design/networks-b2.md. Then walk through that note's \"Verification only a Linux guest can do\" list.",
+      "area": "Networking & storage",
+      "title": "Check shared namespaces on Linux",
       "done": false,
       "detail": "**(User, when a Linux machine is available)** Run `sh tests/packages/bocker/shared_namespace.sh /abs/path/to/bocker alpine.tar` on a Linux machine with the bundled youki, and paste its output into a session. It checks whether youki joins the network holder's user and network namespaces by path, with and without `setgroups` denied. Networked containers were built on the assumption that both cases start; if only the `newuidmap` case starts, networked containers must require `uidmap` (a new deviation); if neither starts, switch to the re-exec alternative in `docs/design/networks-b2.md`. Then walk through that note's \"Verification only a Linux guest can do\" list."
     },
@@ -482,14 +482,14 @@ footer a{color:var(--blue)}
       "detail": "Add UDP publishing, port ranges, publish-all and `--expose`."
     },
     {
-      "area": "Project workflows",
-      "title": "Add rootless named networks, service discovery, connect/disconnect and network inspection. B1 (network commands, stored config, IPAM, aliases, --ip, Compose project networks) is done; B2 (shared namespaces and a resolver) follows the accepted design note [docs/design/networks-b2.md](../design/networks-b2.md) in slices B2a to B2d: B2a (the network holder, started as an orphan) is done. B2b is partly done: the privileged refusal, generated resolv.conf and hosts, the holder's started/pidfd detach and in-place connect/disconnect, and CLI hot-plug for attached containers. B2b, B2c and B2d are done on the planned approach (youki joins the holder's namespaces by path), without the Linux check, which the user can't run yet; see the user to-do above. B3 (outbound TCP through a userspace proxy in the holder, --internal with no route and no forwarded names; design [docs/design/networks-b3.md](../design/networks-b3.md)) is done. --dns, --dns-search, --dns-option and --add-host (Compose too) are done. Outbound UDP (TPROXY relay, design [docs/design/networks-b3-udp.md](../design/networks-b3-udp.md)) is done; ICMP (ping) is deferred by decision: it needs the host's ping_group_range and a raw-socket responder, for mostly diagnostic value. Next: evaluate SCTP and additional drivers against Docker.",
+      "area": "Networking & storage",
+      "title": "Named networks, service discovery and DNS",
       "done": false,
       "detail": "Add rootless named networks, service discovery, connect/disconnect and network inspection. B1 (network commands, stored config, IPAM, aliases, `--ip`, Compose project networks) is done; B2 (shared namespaces and a resolver) follows the accepted design note [`docs/design/networks-b2.md`](../design/networks-b2.md) in slices B2a to B2d: B2a (the network holder, started as an orphan) is done. B2b is partly done: the privileged refusal, generated `resolv.conf` and `hosts`, the holder's `started`/pidfd detach and in-place `connect`/`disconnect`, and CLI hot-plug for attached containers. B2b, B2c and B2d are done on the planned approach (youki joins the holder's namespaces by path), without the Linux check, which the user can't run yet; see the user to-do above. B3 (outbound TCP through a userspace proxy in the holder, `--internal` with no route and no forwarded names; design [`docs/design/networks-b3.md`](../design/networks-b3.md)) is done. `--dns`, `--dns-search`, `--dns-option` and `--add-host` (Compose too) are done. Outbound UDP (TPROXY relay, design [`docs/design/networks-b3-udp.md`](../design/networks-b3-udp.md)) is done; ICMP (`ping`) is deferred by decision: it needs the host's `ping_group_range` and a raw-socket responder, for mostly diagnostic value. Next: evaluate SCTP and additional drivers against Docker."
     },
     {
-      "area": "Project workflows",
-      "title": "Close cheap deviations listed in meta/DOCKER_DEVIATION.md: create missing -v host directories, recursive bind mounts, multi-name inspect returning an array, and Docker's ps columns and status text.",
+      "area": "Containers",
+      "title": "Close cheap Docker deviations",
       "done": true,
       "detail": "Close cheap deviations listed in `meta/DOCKER_DEVIATION.md`: create missing `-v` host directories, recursive bind mounts, multi-name `inspect` returning an array, and Docker's `ps` columns and status text."
     },
@@ -572,38 +572,38 @@ footer a{color:var(--blue)}
       "detail": "Ship BuildKit as a remote builder (option C in `docs/design/buildkit.md`): youki proved as BuildKit's worker on cgroup v2 (guest self-test, both architectures); optional `@bocker/buildkit` npm packages; `bocker buildkit info`, `start` and `stop`; `start` registers the buildx remote builder `bocker` and makes it the `bocker` Docker context's builder, checked with the real `docker buildx inspect bocker` and a real `docker build` into Bocker."
     },
     {
-      "area": "Engine and platform compatibility",
-      "title": "E6, local part: bocker system service creates the Docker context bocker without switching to it (the user chose no switch); after docker context use bocker, plain docker build uses Bocker's BuildKit (real-stack test).",
+      "area": "Engine & platforms",
+      "title": "Docker context for the Engine API",
       "done": true,
       "detail": "E6, local part: `bocker system service` creates the Docker context `bocker` without switching to it (the user chose no switch); after `docker context use bocker`, plain `docker build` uses Bocker's BuildKit (real-stack test)."
     },
     {
-      "area": "Engine and platform compatibility",
-      "title": "On-demand start (E6; the user approved, Red/Green). The service takes a socket from systemd socket activation and exits after --idle-timeout; bocker system service --install/--uninstall writes and enables systemd user units; bocker buildkit serve starts BuildKit on the first connection behind its socket, and --install adds units for it. Left for the user: enabling the units on a host with a user systemd instance.",
+      "area": "Engine & platforms",
+      "title": "On-demand start through systemd",
       "done": true,
       "detail": "On-demand start (E6; the user approved, Red/Green). The service takes a socket from systemd socket activation and exits after `--idle-timeout`; `bocker system service --install`/`--uninstall` writes and enables systemd user units; `bocker buildkit serve` starts BuildKit on the first connection behind its socket, and `--install` adds units for it. Left for the user: enabling the units on a host with a user systemd instance."
     },
     {
-      "area": "Engine and platform compatibility",
-      "title": "Rest of E6. The VM socket (the user approved, Red/Green): done, the guest serves the API on vsock port 2375, system service --forward relays the host socket to it, with BOCKER_SHARES it rewrites bind-mount paths in create requests and refuses unshared ones, Docker socket mounts reach the guest's own socket (-H repeats), buildkit serve --forward relays BuildKit to the guest's port 2376, container documents show host paths, and host-folder volumes work (also from --mount volume-opt=, Compose driver_opts and through the VM). The macOS client forwards to the VM by default (desktop slice 4); under WSL Docker tools go through a relay in the distribution per connection (named pipes on Windows). Ask first: TLS on TCP.",
+      "area": "Engine & platforms",
+      "title": "Engine API through the Bocker VM",
       "done": false,
       "detail": "Rest of E6. The VM socket (the user approved, Red/Green): done, the guest serves the API on vsock port 2375, `system service --forward` relays the host socket to it, with `BOCKER_SHARES` it rewrites bind-mount paths in create requests and refuses unshared ones, Docker socket mounts reach the guest's own socket (`-H` repeats), `buildkit serve --forward` relays BuildKit to the guest's port 2376, container documents show host paths, and host-folder volumes work (also from `--mount volume-opt=`, Compose `driver_opts` and through the VM). The macOS client forwards to the VM by default (desktop slice 4); under WSL Docker tools go through a relay in the distribution per connection (named pipes on Windows). Ask first: TLS on TCP."
     },
     {
-      "area": "Engine and platform compatibility",
-      "title": "Decide whether bocker build uses BuildKit too (layer cache, one layer per step), asking the user first. Large images are copied into Bocker as an archive on each build; sharing BuildKit's content store could avoid it later.",
+      "area": "Builds & Compose",
+      "title": "Decide whether bocker build uses BuildKit",
       "done": false,
       "detail": "Decide whether `bocker build` uses BuildKit too (layer cache, one layer per step), asking the user first. Large images are copied into Bocker as an archive on each build; sharing BuildKit's content store could avoid it later."
     },
     {
-      "area": "Engine and platform compatibility",
-      "title": "Detect cgroup v1 hosts and say plainly that containers and BuildKit builds need cgroup v2. If cgroup v1 support matters later, extend scripts/youki-rootless.patch so rootless youki skips cgroups it can't create (as runc does), rather than shipping runc.",
+      "area": "Engine & platforms",
+      "title": "Detect cgroup v1 hosts",
       "done": false,
       "detail": "Detect cgroup v1 hosts and say plainly that containers and BuildKit builds need cgroup v2. If cgroup v1 support matters later, extend `scripts/youki-rootless.patch` so rootless youki skips cgroups it can't create (as runc does), rather than shipping runc."
     },
     {
-      "area": "Engine and platform compatibility",
-      "title": "Fix the lifecycle tests that leave bocker internal-monitor attached processes running after their temporary store is removed.",
+      "area": "Engine & platforms",
+      "title": "Stop leftover lifecycle test monitors",
       "done": false,
       "detail": "Fix the lifecycle tests that leave `bocker internal-monitor attached` processes running after their temporary store is removed."
     },
@@ -620,14 +620,14 @@ footer a{color:var(--blue)}
       "detail": "Add Docker contexts and plugin management."
     },
     {
-      "area": "Engine and platform compatibility",
-      "title": "Add Linux architecture builds, managed Linux guests on macOS and Windows, and platform-specific release verification, so one npm install works on Linux, macOS and Windows as Docker Desktop does. Design: [docs/design/desktop-platforms.md](../design/desktop-platforms.md), in five phases. Phases 1–3 are done: per-platform npm packages (@bocker/linux-x64, -linux-arm64) with the launcher's lookup and macOS/Windows message, and scripts/build-linux.sh x64|arm64 and staging (phase 1); the reproducible guest image from scripts/build-guest.sh x64|arm64, booted and self-tested under QEMU on both architectures (phase 2); and the command bridge, bocker guest-agent with the BOCKER_HOST client and BOCKER_SHARES path rewriting (phase 3). The guest image release is automated (bocker-guest-release.yml by hand: build, boot, a source bundle from scripts/guest-release.py, a draft release); running it and publishing wait on the user's go-ahead; phases 4 (macOS, through vfkit, the user's choice) and 5 (Windows, through WSL2), in six slices listed in the design note: the guest image download (done: bocker machine fetch), the vfkit driver (done: machine start/stop/status/rm; needs a Mac to check), the WSL driver (done: machine start/stop/status/rm through wsl.exe, wsl://bocker with guest-agent --stdio; needs Windows to check), client mode by default (done: commands start the machine and run in it, system service and buildkit serve forward to vfkit's sockets, and under WSL to the guest through named pipes and a wsl.exe relay), ports on macOS (done: the guest's loopback and wildcard TCP listeners are forwarded to the Mac by a forwarder beside vfkit, and UDP listeners followed, one flow per client), and the macOS/Windows builds, packages and CI (done: the client build without the engine feature, src/cli.json for path rewriting, the Windows console, @bocker/darwin-arm64/-darwin-x64 with pinned vfkit v0.6.4 and -win32-x64, scripts/build-desktop.sh, and .github/workflows/bocker-desktop.yml on Linux, macOS arm64 and Intel, and Windows). A Windows on Arm package followed (-win32-arm64, aarch64-pc-windows-gnullvm through cargo-zigbuild; CI builds and packs it). End-to-end checks need the user's Mac and a Windows machine with WSL2. Track native Windows container support separately.",
+      "area": "Engine & platforms",
+      "title": "Bocker on macOS and Windows",
       "done": false,
       "detail": "Add Linux architecture builds, managed Linux guests on macOS and Windows, and platform-specific release verification, so one `npm install` works on Linux, macOS and Windows as Docker Desktop does. Design: [`docs/design/desktop-platforms.md`](../design/desktop-platforms.md), in five phases. Phases 1–3 are done: per-platform npm packages (`@bocker/linux-x64`, `-linux-arm64`) with the launcher's lookup and macOS/Windows message, and `scripts/build-linux.sh x64|arm64` and staging (phase 1); the reproducible guest image from `scripts/build-guest.sh x64|arm64`, booted and self-tested under QEMU on both architectures (phase 2); and the command bridge, `bocker guest-agent` with the `BOCKER_HOST` client and `BOCKER_SHARES` path rewriting (phase 3). The guest image release is automated (`bocker-guest-release.yml` by hand: build, boot, a source bundle from `scripts/guest-release.py`, a draft release); running it and publishing wait on the user's go-ahead; phases 4 (macOS, through vfkit, the user's choice) and 5 (Windows, through WSL2), in six slices listed in the design note: the guest image download (done: `bocker machine fetch`), the vfkit driver (done: `machine start`/`stop`/`status`/`rm`; needs a Mac to check), the WSL driver (done: `machine start`/`stop`/`status`/`rm` through wsl.exe, `wsl://bocker` with `guest-agent --stdio`; needs Windows to check), client mode by default (done: commands start the machine and run in it, `system service` and `buildkit serve` forward to vfkit's sockets, and under WSL to the guest through named pipes and a `wsl.exe` relay), ports on macOS (done: the guest's loopback and wildcard TCP listeners are forwarded to the Mac by a forwarder beside vfkit, and UDP listeners followed, one flow per client), and the macOS/Windows builds, packages and CI (done: the client build without the `engine` feature, `src/cli.json` for path rewriting, the Windows console, `@bocker/darwin-arm64`/`-darwin-x64` with pinned vfkit v0.6.4 and `-win32-x64`, `scripts/build-desktop.sh`, and `.github/workflows/bocker-desktop.yml` on Linux, macOS arm64 and Intel, and Windows). A Windows on Arm package followed (`-win32-arm64`, `aarch64-pc-windows-gnullvm` through cargo-zigbuild; CI builds and packs it). End-to-end checks need the user's Mac and a Windows machine with WSL2. Track native Windows container support separately."
     },
     {
-      "area": "Engine and platform compatibility",
-      "title": "Ship the guest image in opt-in npm packages (@bocker/guest-\u003cplatform>) that Bocker reads with BOCKER_GUEST_IMAGE_SOURCE_TYPE=npm, so the VM starts where GitHub is blocked; downloading stays the default.",
+      "area": "Engine & platforms",
+      "title": "Guest image from npm",
       "done": true,
       "detail": "Ship the guest image in opt-in npm packages (`@bocker/guest-\u003cplatform>`) that Bocker reads with `BOCKER_GUEST_IMAGE_SOURCE_TYPE=npm`, so the VM starts where GitHub is blocked; downloading stays the default."
     },
@@ -641,12 +641,14 @@ footer a{color:var(--blue)}
   "features": {
     "Runtime and distribution": [
       "Rootless Linux container execution through the bundled Rust OCI runtime, on Linux x86-64 and arm64. `@sugatoray-ai/bocker` requires Node.js 22 or newer, installs on any system and provides the `bocker` command. npm adds the native binaries for the machine from `@bocker/linux-x64` or `@bocker/linux-arm64`, or the client for macOS (`-darwin-arm64`, `-darwin-x64`, with vfkit) or Windows (`-win32-x64`, `-win32-arm64`). Installation needs no separate engine, daemon, compiler, or runtime download.",
+      "Every npm package is licensed under Apache-2.0 and carries a copy of the repository's `LICENSE`, except the guest image packages, which say `SEE LICENSE IN THIRD_PARTY.md`. Packages with binaries carry the licence texts of everything compiled into them in `licenses/`, and `THIRD_PARTY.md` links those files and their sources. Each package names Sugato Ray as its author and links the GitHub repository (with the package's own folder), its README and its issue tracker.",
       "On macOS and Windows, `bocker` is a client build without the Linux engine: `machine`, `system service`, `buildkit serve`, help and `--version` run on the host, and every other command runs in the Bocker VM. It rewrites host paths with the full CLI's grammar (`src/cli.json`) and passes the Windows console's terminal, Ctrl+C and resizes. The macOS packages bundle vfkit v0.6.4 (pinned by SHA-256). `system service` and `buildkit serve` forward Docker tools to the VM (Unix sockets on macOS; named pipes `bocker_engine` and `bocker_buildkit` on Windows, each connection relayed through `wsl.exe` to the guest, which maps Windows paths). Built and unit-tested on macOS and Windows in CI; not yet run end to end on a Mac or under WSL2. The Windows on Arm package is cross-built and packed in CI but has run on no Arm Windows machine yet (GitHub's Arm Windows runners aren't free for private repositories). A missing platform package (for example after `--omit=optional`) gets a message naming it. The design is in `docs/design/desktop-platforms.md`.",
       "`BOCKER_HOST=unix:///PATH` or `vsock://CID:PORT` makes `bocker` a client of `bocker guest-agent`, which runs each command line in a Linux guest with the client's input, output, terminal, resizes, signals (HUP, INT, QUIT, TERM) and exit status. `BOCKER_SHARES=HOST=GUEST;...` maps shared folders: the working directory and absolute host paths in bind mounts, file options, build contexts, import archives and `cp` are rewritten, and unshared paths are refused. The client's environment is forwarded except variables that describe the client machine. This is the bridge the macOS and Windows clients use.",
       "`scripts/build-guest.sh x64|arm64` builds the reproducible guest image those clients will boot: Alpine's kernel and pinned packages with Bocker, youki, `nft`, `uidmap`, and rootless BuildKit (`buildkitd`, `buildctl` and RootlessKit from the pinned upstream releases, with youki as BuildKit's worker), as a kernel, an initramfs and a WSL root filesystem, with `manifest.json` and `SHA256SUMS`. The guest keeps its data on a virtio disk, mounts virtiofs shares, delegates cgroups so limits work, and serves the bridge on vsock port 1024.",
       "`scripts/fetch-buildkit.sh x64|arm64` and `scripts/stage-buildkit-package.cjs` build the optional `@bocker/buildkit` npm packages: the pinned, digest-checked `buildkitd` and `rootlesskit` releases for linux-x64 and linux-arm64, installed on request with `npm install --global @bocker/buildkit`, so BuildKit comes from npm rather than GitHub. Bocker doesn't start it yet.",
       "`events` (also `system events`) shows the store's events, as `docker events` does: container create, start, die, kill, stop, restart, pause, unpause, rename, update and destroy, and image tag, untag, delete, import, load and pull. Every CLI command, the Engine API service and container monitors append to one log in the store (`events.jsonl`, rotated at 1 MiB), so `--since` replays history (a Unix timestamp, an RFC 3339 time or a duration such as `10m`) and nothing is missed. Without `--until` it follows new events. `--filter` takes Docker's keys (`type`, `event`, `container`, `image`, `label`), and `--format` takes `json` or a Go template with Docker's field names. The default line is Docker's: time, type, action, ID and the sorted attributes.",
       "`machine fetch` downloads and checks the guest image for the Bocker VM on macOS (vfkit) and Windows (WSL2): pinned `manifest.json` SHA-256, then each file's size and SHA-256 from the manifest; cached files are reused.",
+      "`BOCKER_GUEST_IMAGE_SOURCE_TYPE=npm` takes the guest image from the opt-in package for the platform, `@bocker/guest-darwin-arm64`, `-darwin-x64`, `-win32-x64` or `-win32-arm64` (96 to 119 MB), installed beside Bocker at the same version, so the VM starts where `github.com` is blocked. `machine fetch` and the first VM start copy the files from it, check them against the same pins and contact nothing; a missing package is an error that names it. Unset, `default` and `download` keep downloading from `BOCKER_GUEST_IMAGE_URL` or GitHub Releases. The packages are built and tested but not yet published.",
       "`machine start [--cpus N] [--memory MiB] [--disk-size GiB]`, `stop`, `status` and `rm [--force]` manage the Bocker VM on macOS through vfkit: sparse data disk, home folder over virtiofs, agent/Engine API/BuildKit vsock ports as Unix sockets, a start that waits for the agent to answer, and a graceful then forced stop.",
       "The same `machine` commands manage the Bocker VM on Windows through WSL2: a `bocker` distribution imported once, cgroup v2 set up for rootless containers, and commands through `BOCKER_HOST=wsl://bocker` (the bridge protocol over `wsl.exe` and `bocker guest-agent --stdio`). Resources come from `.wslconfig`.",
       "On macOS and Windows, ordinary `bocker` commands run in the Bocker VM by themselves, starting it when needed (one start for concurrent commands, progress on standard error), with the home folder (vfkit) or each drive (WSL) shared. `system service` and `buildkit serve` forward to the vfkit VM's Engine API and BuildKit sockets by default.",
