@@ -9,6 +9,7 @@ Run with: python3 -I tests/packages/bocker/licenses.py
 import base64
 import hashlib
 import http.server
+import importlib.util
 import io
 import json
 import os
@@ -252,10 +253,18 @@ class Rust(Case):
         self.graph()
         path = f'/rust/{RUST_COMMIT}/LICENSE-APACHE'
         self.server.failures[path] = 99
+        self.env = {**getattr(self, 'env', {}), 'BOCKER_LICENSES_RETRY_DELAYS': '0 0 0 0 0 0'}
         result = self.run_script('rust', self.tmp / 'workspace/Cargo.toml', 'x86_64-unknown-linux-musl', self.tmp / 'out')
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(f'{path} failed: HTTP 503', result.stderr)
-        self.assertEqual(self.server.requests.count(path), 4)
+        self.assertEqual(self.server.requests.count(path), 7)
+
+    def test_retries_for_about_a_minute_by_default(self):
+        # raw.githubusercontent.com has answered 503 for longer than 7 seconds in CI.
+        spec = importlib.util.spec_from_file_location('licenses', SCRIPT)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.assertGreaterEqual(sum(module.RETRY_DELAYS), 60)
 
     def test_does_not_retry_a_missing_file(self):
         self.graph()
