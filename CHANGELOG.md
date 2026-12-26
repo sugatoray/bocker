@@ -203,6 +203,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Bocker is now version 0.30.0 (it was 0.3.0), for the size of the move to the standalone repository. `node scripts/bump-version.cjs NEW_VERSION` in `src/packages/bocker/` now changes the version everywhere it is written.
 - The nine packages published beside `@sugatoray-ai/bocker` (six platform packages and three BuildKit packages) are now checked in under `src/platform-packages/<package>/`, each with a hand-written `package.json` and `README.md`, instead of being generated into the ignored `npm/` directory. Staging copies only binaries, licences and `THIRD_PARTY.md` into them and refuses a manifest with the wrong name, platform, files or shared fields. `scripts/sync-platform-packages.cjs` copies the version, author, licence and links from the main package, the BuildKit versions from `scripts/buildkit.pins`, and the version into `optionalDependencies`; `--check` reports drift.
 - The release build script is now `scripts/build-linux.sh x64|arm64` (it was `scripts/build-linux-x64.sh`). It cross-builds arm64 with `cargo-zigbuild` when no musl cross compiler is installed, and takes a local youki archive through `BOCKER_YOUKI_ARCHIVE_PATH`. `scripts/stage-platform-package.cjs` writes each platform package, with the binaries' licence notices. The main package no longer contains native binaries.
 

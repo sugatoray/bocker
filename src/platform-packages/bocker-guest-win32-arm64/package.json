@@ -1,6 +1,6 @@
 {
   "name": "@bocker/guest-win32-arm64",
-  "version": "0.3.0",
+  "version": "0.30.0",
   "description": "The Bocker VM's guest image for @sugatoray-ai/bocker on win32-arm64: the Linux root filesystem WSL2 imports. Install it beside Bocker and set BOCKER_GUEST_IMAGE_SOURCE_TYPE=npm to start the VM without downloading from GitHub.",
   "os": [
     "win32"

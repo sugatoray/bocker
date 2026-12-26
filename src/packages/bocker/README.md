@@ -11,7 +11,7 @@ The npm package name is `@sugatoray-ai/bocker`, and the installed command is `bo
 Until the packages are on the npm registry, install the release tarballs for your architecture together, in one command:
 
 ```sh
-npm install --global ./bocker-linux-x64-0.3.0.tgz ./sugatoray-ai-bocker-0.3.0.tgz
+npm install --global ./bocker-linux-x64-0.30.0.tgz ./sugatoray-ai-bocker-0.30.0.tgz
 bocker load -i image.tar
 bocker images
 bocker run --rm my-image:tag
@@ -26,7 +26,7 @@ Containers need the Linux kernel. Docker Desktop runs them in a hidden Linux vir
 On macOS (Apple silicon or Intel) and on Windows (x64 or Arm), npm adds a package with the Bocker client, which runs every container command in the VM. The macOS packages also carry [vfkit](https://github.com/crc-org/vfkit), which runs the VM with Apple's Virtualization framework; Windows runs it as a WSL2 distribution named `bocker`, so turn on WSL first (`wsl --install`, as an administrator). Install the platform tarball with the main one, as on Linux:
 
 ```sh
-npm install --global ./bocker-darwin-arm64-0.3.0.tgz ./sugatoray-ai-bocker-0.3.0.tgz
+npm install --global ./bocker-darwin-arm64-0.30.0.tgz ./sugatoray-ai-bocker-0.30.0.tgz
 bocker run --rm alpine echo hello
 ```
 

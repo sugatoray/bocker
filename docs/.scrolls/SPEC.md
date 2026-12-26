@@ -6,7 +6,7 @@ What Bocker does, feature by feature. Add a section per feature when it ships â€
 
 `CHANGELOG.md` tracks notable changes to this experiment, in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format with [Semantic Versioning](https://semver.org/) version numbers. It starts with an `[Unreleased]` section; add a dated, versioned section (`## [x.y.z] - YYYY-MM-DD`) once the experiment cuts an actual release/milestone worth naming.
 
-## Bocker 0.3.0
+## Bocker 0.30.0
 
 The [feature dashboard](../feature-dashboard.html) works offline and provides a searchable checklist, area filters, feature inventory, known limitations and CSV export. Checklist completion counts each task equally.
 
