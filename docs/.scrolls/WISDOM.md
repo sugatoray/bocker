@@ -23,6 +23,7 @@ Things you must respect or conform to (external requirements, API contracts, pla
 
 ## Traps
 
+- `scripts/refresh_dashboard.py` keeps a checklist item's area and title only while its `detail` text is unchanged. A new or reworded PLAN item arrives with its PLAN section as area and the whole text as title, and the script never touches the hand-written "Up next" and "Runtime support" panels; after each refresh, check the inline JSON for areas outside the dashboard's eight and for long titles, and reread both panels.
 - `cargo clippy --all-targets` on macOS compiles the Linux-only integration suites (`bridge.rs`, `lifecycle.rs`: `openpty`, `TIOCSCTTY`, `SIGPWR`), which don't build there. Off Linux, `make clippy` checks only `--bin bocker` and its unit tests.
 - GitHub reads `issue_comment` workflows from the default branch, so a `/run-ci` comment does nothing until the workflow is on `master`, and comment-started runs don't show as PR checks. The label works from the PR branch.
 - Changing a commit's author, committer or message drops its signature, and `git rebase`/`commit --amend` also reset the committer date. Rewrite with `git commit-tree` and the old raw dates (as `/update-commit-authors` does) and expect the rewritten commits to be unsigned unless the user re-signs them.
