@@ -74,6 +74,10 @@ function guestPayload(key) {
 function expected(folder, main, pins) {
   const synced = {};
   for (const field of SHARED) synced[field] = main[field];
+  // npm links each package to its own folder in the repository.
+  if (main.repository && typeof main.repository === 'object') {
+    synced.repository = { ...main.repository, directory: `src/platform-packages/${folder}` };
+  }
   // npm publishes scoped packages as private unless told otherwise.
   synced.publishConfig = { access: 'public' };
   if (folder === 'bocker-buildkit') {
