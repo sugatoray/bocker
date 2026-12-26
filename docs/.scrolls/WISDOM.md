@@ -8,6 +8,7 @@ Things you must respect or conform to (external requirements, API contracts, pla
 - Commit authorship (the user asked for this): Sugato Ray `<sugatoray@users.noreply.github.com>` is author and committer, and the message ends with `Co-authored-by:` Sugato Ray, then the agent (Claude `<noreply@anthropic.com>`, Codex `<noreply@openai.com>` or Devin AI). No `Claude-Session` lines. Apply it to imported agent commits with `/update-commit-authors` (`skills/maint/update-commit-authors/`), and keep their original timestamps.
 - Commit subjects are Conventional Commits (the user asked for this): `type(scope): description`; see the commit messages section in `meta/MAINTAINERS.md`. When rewriting pushed subjects, keep trees and both timestamps and update every reference to the old hashes.
 - CI runs only when asked (the user asked for this, following `sugatoray/newsletters`): the `run-ci` label, a `/run-ci` comment or Run workflow. Pushing does not start it; ask before adding the label.
+- Formatters and linters run through root `Makefile` targets, and CI calls the same targets (the user asked for this, so they can be run locally): add a new check as a target first, then call it from `bocker-lint.yml`.
 - Change the version only with `node scripts/bump-version.cjs NEW_VERSION` (in `src/packages/bocker/`), then add the changelog entries by hand. A place it doesn't know about must be added to the script and `bump_version.cjs`.
 - Keep the Bocker package in `src/packages/bocker/` and the mirrored test tree in `tests/packages/bocker/`. Cargo's explicit `[[test]]` paths connect the two.
 - `tests/` mirrors what it tests (the user asked for this): `tests/packages/bocker/` for `src/packages/bocker/` (its `scripts/` included), `tests/scripts/<script name>` for the top-level `scripts/<script name>`, and nothing loose at the top of `tests/`. A test file takes the name of the script it tests (`publish_npm.cjs` for `publish-npm.cjs`, underscores for hyphens).
@@ -21,6 +22,8 @@ Things you must respect or conform to (external requirements, API contracts, pla
 
 ## Traps
 
+- `cargo clippy --all-targets` on macOS compiles the Linux-only integration suites (`bridge.rs`, `lifecycle.rs`: `openpty`, `TIOCSCTTY`, `SIGPWR`), which don't build there. Off Linux, `make clippy` checks only `--bin bocker` and its unit tests.
+- GitHub reads `issue_comment` workflows from the default branch, so a `/run-ci` comment does nothing until the workflow is on `master`, and comment-started runs don't show as PR checks. The label works from the PR branch.
 - Changing a commit's author, committer or message drops its signature, and `git rebase`/`commit --amend` also reset the committer date. Rewrite with `git commit-tree` and the old raw dates (as `/update-commit-authors` does) and expect the rewritten commits to be unsigned unless the user re-signs them.
 - A fresh network namespace can start with IPv4 forwarding enabled. The holder must disable it after entering its own namespace and before creating bridges, even if the optional outbound relay is unavailable.
 - Alpine lists root in supplementary groups. Default to `0:0` when the image and caller omit the user so rootless youki needs only the caller's IDs. Keep explicit user and group requests distinct from this default.
