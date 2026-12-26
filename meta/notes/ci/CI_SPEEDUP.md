@@ -36,7 +36,7 @@ The savings are estimates from the step times above, not measurements. "Wall" me
 | 5 | Remove the duplicated work between the workflows | 1–2 min of runner time | Medium | Low |
 | 6 | Smaller tweaks: no debug info in test builds, pinned toolchain, skip unaffected jobs | Seconds to a minute each | Small | Low |
 
-**Status (2026-12-26):** Sugato approved recommendations 1 and 2, but asked to hold off on building them. Nothing is implemented yet; 3–6 are still undecided.
+**Status (2026-12-26):** Sugato approved recommendations 1 and 2, but asked to hold off on building them. Recommendation 4 is next if one confirmation run passes: it comes after 1 and 2. Recommendation 3 starts with manual cache-warming runs, to measure the cost before choosing an automatic trigger. Nothing is implemented yet; 5 and 6 are still undecided.
 
 With 1 and 2 alone, the label's result should take about 7 minutes instead of 11, limited by the Intel Mac. Adding 4 would bring it to about 6 minutes, and 3 should cut most of what's left on runs after the first.
 
@@ -79,6 +79,12 @@ Without step 2, #B compiles everything again. Three ways to provide step 2:
 
 To keep the 10 GB limit for the base-branch caches, pull-request runs can be set to only restore, with `save-if: ${{ github.event_name != 'pull_request' }}`; the cost is that re-running CI on the same pull request no longer hits a cache of its own. The run on the base branch can be just the compile steps instead of the whole test matrix, as long as it saves under the same `shared-key` as the pull-request jobs that should find it.
 
+**Plan: warm the cache by hand first, then pick an automatic trigger.** Decided on 2026-12-26, to avoid spending Actions minutes on cache runs that don't pay off:
+
+1. Start with **Run workflow** on the base branch whenever a batch of pull requests is coming. Use `master` once `feat/add_bocker` has merged, since every branch can read `master`'s caches.
+2. For a few weeks, note for each manual warm-up run: its runner minutes, and the minutes saved by the pull-request runs that used the cache (cold baseline above minus the warm run). The run's job durations are on its Actions page or from the `gh api` command under "Measuring a change"; multiply by the per-minute rates in [runner pricing](https://docs.github.com/en/billing/reference/actions-runner-pricing), or read the totals under **Settings → Billing → Usage**. The older `actions/runs/<id>/timing` endpoint returned 0 billable minutes for the 2026-12-26 runs, so don't rely on it.
+3. Compare with what the other triggers would cost: a `push` trigger costs one warm-up per merge, and a weekly `schedule` costs about four a month. Pick the cheapest one that keeps caches younger than 7 days in the weeks you work on Bocker, or stay manual.
+
 The repository's default cache limit is 10 GB, and caches unused for 7 days are evicted ([GitHub docs](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#usage-limits-and-eviction-policy)). With about six jobs, each holding debug, client and release targets, the limit can fill up, so measure the sizes after the first warm run and drop the release targets from the cache if needed. [sccache](https://github.com/mozilla/sccache) with its GitHub Actions backend is an alternative that caches per compilation unit, with more setup.
 
 ### 4. Build darwin-x64 on Apple Silicon
@@ -92,13 +98,17 @@ Both macOS packages are built today, each on its own kind of Mac:
 
 The proposal is to build `darwin-x64` on the fast Apple Silicon runner too, and stop using the Intel runner. Rust compiles for Intel Macs on an Apple Silicon Mac with `rustup target add x86_64-apple-darwin` and `cargo build --target x86_64-apple-darwin`, using the same SDK. The job would build both packages, or the matrix would keep two entries that both use `macos-15`.
 
-**What to check first.** The job doesn't only build: it runs the unit tests, installs the packed tarballs and runs `bocker`, and it checks vfkit's signature with `codesign --verify`. On an Apple Silicon runner, an Intel binary runs only through Rosetta 2, Apple's Intel emulator. Not yet confirmed:
+**Feasibility (researched 2026-12-26): feasible, pending one confirmation run.** Priority: implement it right after recommendations 1 and 2.
 
-- **Rosetta:** whether GitHub's `macos-15` image has it installed, or a step can install it (`softwareupdate --install-rosetta --agree-to-license`).
-- **Tests:** whether the Intel unit tests and `bocker` run correctly under it.
-- **vfkit:** whether the Intel vfkit download passes `codesign --verify` there.
+| Concern | Finding |
+|---|---|
+| Compiling for Intel on Apple Silicon | `scripts/build-desktop.sh darwin-x64` already passes `--target x86_64-apple-darwin`, so only `rustup target add x86_64-apple-darwin` is new. `build.rs` only reads the target OS. The C code in dependencies (`ring`, `aws-lc-sys`, through the `cc` crate) is compiled by Apple's clang, which builds for both architectures with the same SDK. Not yet run here. |
+| vfkit | Resolved. Both packages bundle the same universal vfkit binary (see `scripts/vfkit.pins`), so `codesign --verify` and `vfkit --version` behave the same on either runner. |
+| Rosetta on the runner | Installed: [runner-images#15575](https://github.com/actions/runner-images/issues/15575) runs x86_64 binaries under Rosetta on `macos-15` and `macos-26`. The same issue reports a floating-point comparison that gives wrong results under Rosetta on hosted runners, though not on a physical M1. |
+| Intel unit tests | Don't run them under Rosetta, because of that issue. The darwin-arm64 job runs the same unit tests natively; `cargo test --no-run --target x86_64-apple-darwin` still checks that they compile for Intel. |
+| Install test | npm refuses to install `@bocker/darwin-x64` (`"cpu": ["x64"]`) with an arm64 Node, and `bin/bocker.cjs` picks its package from `process.arch`. Use an Intel Node under Rosetta: `actions/setup-node` with `architecture: x64`. Then `bocker --version`, `--help` and `machine status` run as they do on the Intel runner. |
 
-If Rosetta isn't available, the Intel runner can stay for the install test only, while the build moves to Apple Silicon; with the cache from recommendation 3 its unit tests would also be faster. GitHub has been retiring its Intel macOS images, so the Intel job will need a new home eventually anyway ([runner images](https://github.com/actions/runner-images)).
+**Confirmation run.** One labelled run on a branch with the change, about 2–3 minutes of macOS runner time, checks the compile and the install test. If either fails, keep the Intel runner for the install test only and build on Apple Silicon. GitHub has been retiring its Intel macOS images, so the Intel job will need a new home eventually anyway ([runner images](https://github.com/actions/runner-images)).
 
 ### 5. Stop doing the same work twice
 
