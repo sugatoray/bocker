@@ -94,6 +94,25 @@ test('the main package installs everywhere and pins each platform package', () =
   }
 });
 
+test('every package names its author, repository, homepage and issue tracker', () => {
+  assert.equal(manifest.author, 'Sugato Ray (https://github.com/sugatoray)');
+  assert.equal(manifest.homepage, 'https://github.com/sugatoray/bocker#readme');
+  assert.deepEqual(manifest.bugs, { url: 'https://github.com/sugatoray/bocker/issues' });
+  assert.deepEqual(manifest.repository, {
+    type: 'git',
+    url: 'git+https://github.com/sugatoray/bocker.git',
+    directory: 'src/packages/bocker',
+  });
+  for (const folder of fs.readdirSync(platformPackages)) {
+    const template = JSON.parse(fs.readFileSync(path.join(platformPackages, folder, 'package.json'), 'utf8'));
+    assert.equal(template.author, manifest.author, folder);
+    assert.equal(template.homepage, manifest.homepage, folder);
+    assert.deepEqual(template.bugs, manifest.bugs, folder);
+    const directory = 'src/platform-packages/' + folder;
+    assert.deepEqual(template.repository, { ...manifest.repository, directory }, folder);
+  }
+});
+
 test('every package is Apache-2.0 and carries the repository LICENSE', () => {
   const license = fs.readFileSync(licenseFile);
   assert.match(license.toString(), /Apache License\s+Version 2\.0/);
@@ -894,6 +913,7 @@ test('syncing copies the shared fields and keeps the hand-written ones', (t) => 
   main.version = '9.9.9';
   main.author = 'Jane Doe <jane@example.com>';
   main.repository = { type: 'git', url: 'git+https://github.com/sugatoray/bocker.git' };
+  delete main.homepage;
   fs.writeFileSync(path.join(root, 'package.json'), `${JSON.stringify(main, null, 2)}\n`);
   editTemplate(packages, 'bocker-darwin-arm64', (m) => ({
     ...m,
@@ -928,7 +948,7 @@ test('syncing copies the shared fields and keeps the hand-written ones', (t) => 
     assert.equal(Object.keys(template)[0], 'name');
     assert.equal(template.version, '9.9.9');
     assert.equal(template.author, main.author);
-    assert.deepEqual(template.repository, main.repository);
+    assert.deepEqual(template.repository, { ...main.repository, directory: 'src/platform-packages/bocker-' + key });
     assert.equal(template.license, main.license);
     assert.equal(template.homepage, undefined, 'a shared field the main package lacks is removed');
   }

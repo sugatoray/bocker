@@ -2,6 +2,17 @@
   "name": "@bocker/guest-win32-x64",
   "version": "0.30.0",
   "description": "The Bocker VM's guest image for @sugatoray-ai/bocker on win32-x64: the Linux root filesystem WSL2 imports. Install it beside Bocker and set BOCKER_GUEST_IMAGE_SOURCE_TYPE=npm to start the VM without downloading from GitHub.",
+  "homepage": "https://github.com/sugatoray/bocker#readme",
+  "bugs": {
+    "url": "https://github.com/sugatoray/bocker/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sugatoray/bocker.git",
+    "directory": "src/platform-packages/bocker-guest-win32-x64"
+  },
+  "license": "SEE LICENSE IN THIRD_PARTY.md",
+  "author": "Sugato Ray (https://github.com/sugatoray)",
   "os": [
     "win32"
   ],
@@ -14,7 +25,6 @@
     "THIRD_PARTY.md",
     "licenses"
   ],
-  "license": "SEE LICENSE IN THIRD_PARTY.md",
   "publishConfig": {
     "access": "public"
   }
