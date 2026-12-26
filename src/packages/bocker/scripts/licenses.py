@@ -57,6 +57,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -84,6 +85,30 @@ def licence_file(name):
     return bool(LICENSE_NAME.match(name)) and not name.lower().endswith(NOT_LICENSE)
 
 
+# Seconds to wait before each retry of a download that failed for a reason
+# that may pass (a 5xx or 429 answer, a dropped connection).
+RETRY_DELAYS = (1, 2, 4)
+RETRY_CODES = {429, 500, 502, 503, 504}
+
+
+def fetch(url):
+    """The body at url, retrying temporary failures; raises the last error."""
+    for delay in (*RETRY_DELAYS, None):
+        try:
+            with urllib.request.urlopen(url, timeout=120) as response:
+                return response.read()
+        except urllib.error.HTTPError as error:
+            if error.code not in RETRY_CODES or delay is None:
+                raise
+            reason = f'HTTP {error.code}'
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
+            if delay is None:
+                raise
+            reason = getattr(error, 'reason', error)
+        print(f'Downloading {url} failed ({reason}); retrying in {delay}s', file=sys.stderr)
+        time.sleep(delay)
+
+
 def download(url, missing_ok=False):
     """The body at url, from the cache when fetched before; None for a 404 if missing_ok."""
     key = hashlib.sha256(url.encode()).hexdigest()
@@ -91,14 +116,13 @@ def download(url, missing_ok=False):
     if cached.is_file():
         return cached.read_bytes()
     try:
-        with urllib.request.urlopen(url, timeout=120) as response:
-            data = response.read()
+        data = fetch(url)
     except urllib.error.HTTPError as error:
         if missing_ok and error.code == 404:
             return None
         raise Failure(f'Downloading {url} failed: HTTP {error.code}') from None
-    except urllib.error.URLError as error:
-        raise Failure(f'Downloading {url} failed: {error.reason}') from None
+    except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
+        raise Failure(f'Downloading {url} failed: {getattr(error, "reason", error)}') from None
     CACHE.mkdir(parents=True, exist_ok=True)
     partial = cached.with_name(key + '.part')
     partial.write_bytes(data)

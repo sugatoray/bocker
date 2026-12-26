@@ -27,16 +27,23 @@ RUST_COMMIT = 'c' * 40
 
 
 class Server:
-    """Serves {path: bytes} and records the paths asked for."""
+    """Serves {path: bytes} and records the paths asked for. failures[path] = n
+    answers the first n requests for path with 503."""
 
     def __init__(self, files):
         self.files = files
         self.requests = []
+        self.failures = {}
         owner = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
                 owner.requests.append(self.path)
+                if owner.failures.get(self.path, 0) > 0:
+                    owner.failures[self.path] -= 1
+                    self.send_response(503)
+                    self.end_headers()
+                    return
                 body = owner.files.get(self.path)
                 self.send_response(200 if body is not None else 404)
                 self.end_headers()
@@ -228,6 +235,34 @@ class Rust(Case):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('libthing', result.stderr)
         self.assertIn('SHA-256', result.stderr)
+
+    def test_retries_a_download_the_server_fails_for_now(self):
+        self.graph()
+        path = f'/rust/{RUST_COMMIT}/LICENSE-APACHE'
+        self.server.failures[path] = 2
+        out = self.tmp / 'out'
+        result = self.run_script('rust', self.tmp / 'workspace/Cargo.toml', 'x86_64-unknown-linux-musl', out)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((out / 'rust-std-1.99.0/LICENSE-APACHE').read_text(), 'rust Apache\n')
+        self.assertEqual(self.server.requests.count(path), 3)
+        self.assertIn('HTTP 503', result.stderr)
+        self.assertIn('retrying', result.stderr)
+
+    def test_gives_up_after_repeated_server_errors(self):
+        self.graph()
+        path = f'/rust/{RUST_COMMIT}/LICENSE-APACHE'
+        self.server.failures[path] = 99
+        result = self.run_script('rust', self.tmp / 'workspace/Cargo.toml', 'x86_64-unknown-linux-musl', self.tmp / 'out')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f'{path} failed: HTTP 503', result.stderr)
+        self.assertEqual(self.server.requests.count(path), 4)
+
+    def test_does_not_retry_a_missing_file(self):
+        self.graph()
+        del self.server.files['/spdx/MIT.txt']
+        result = self.run_script('rust', self.tmp / 'workspace/Cargo.toml', 'x86_64-unknown-linux-musl', self.tmp / 'out')
+        self.assertEqual(self.server.requests.count('/spdx/MIT.txt'), 1, result.stderr)
+        self.assertNotIn('retrying', result.stderr)
 
     def test_downloads_are_cached(self):
         self.graph()

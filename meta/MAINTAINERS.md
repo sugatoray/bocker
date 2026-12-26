@@ -113,7 +113,7 @@ From the package directory:
 
 See the [native build and license notes](../src/packages/bocker/THIRD_PARTY.md).
 
-The build scripts write each binary's licence texts with `scripts/licenses.py` (`rust`, `go`, `zig` and `alpine` commands) into `native/<platform>/licenses/<binary>/`, and staging refuses a package without them. It downloads crate sources, Go modules, SPDX texts and upstream licence files, caching them in `~/.cache/bocker-licenses` (`BOCKER_LICENSES_CACHE_PATH`); `BOCKER_SPDX_URL`, `BOCKER_GOPROXY`, `BOCKER_GO_SOURCE_URL` and `BOCKER_RUST_SOURCE_URL` point it at mirrors. It fails on a crate or module with no licence file and no SPDX licence it can download: fix that upstream or name the licence file it should use before releasing. Staging also refuses a package over 150 MB.
+The build scripts write each binary's licence texts with `scripts/licenses.py` (`rust`, `go`, `zig` and `alpine` commands) into `native/<platform>/licenses/<binary>/`, and staging refuses a package without them. It downloads crate sources, Go modules, SPDX texts and upstream licence files, caching them in `~/.cache/bocker-licenses` (`BOCKER_LICENSES_CACHE_PATH`) and retrying a 429 or 5xx answer or a dropped connection three times (after 1, 2 and 4 seconds); `BOCKER_SPDX_URL`, `BOCKER_GOPROXY`, `BOCKER_GO_SOURCE_URL` and `BOCKER_RUST_SOURCE_URL` point it at mirrors. It fails on a crate or module with no licence file and no SPDX licence it can download: fix that upstream or name the licence file it should use before releasing. Staging also refuses a package over 150 MB.
 
 ## Cloud environment
 
