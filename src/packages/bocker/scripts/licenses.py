@@ -43,7 +43,9 @@ libunwind (for *-gnullvm targets) and zig's compiler-rt.
 Downloads are cached in BOCKER_LICENSES_CACHE_PATH (default
 ~/.cache/bocker-licenses). BOCKER_SPDX_URL, BOCKER_GOPROXY,
 BOCKER_GO_SOURCE_URL, BOCKER_RUST_SOURCE_URL, CARGO, RUSTC and ZIG override where
-texts and tools come from (used by tests).
+texts and tools come from (used by tests). A download that fails with a 429 or
+5xx answer, or a dropped connection, is retried after 1, 2, 4, 8, 16 and 32
+seconds; BOCKER_LICENSES_RETRY_DELAYS (seconds, space-separated) overrides them.
 """
 import argparse
 import base64
@@ -86,8 +88,9 @@ def licence_file(name):
 
 
 # Seconds to wait before each retry of a download that failed for a reason
-# that may pass (a 5xx or 429 answer, a dropped connection).
-RETRY_DELAYS = (1, 2, 4)
+# that may pass (a 5xx or 429 answer, a dropped connection), about a minute in
+# all: raw.githubusercontent.com has answered 503 for longer than 7 seconds.
+RETRY_DELAYS = tuple(float(s) for s in os.environ.get('BOCKER_LICENSES_RETRY_DELAYS', '1 2 4 8 16 32').split())
 RETRY_CODES = {429, 500, 502, 503, 504}
 
 

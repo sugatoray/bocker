@@ -196,7 +196,7 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
-- `scripts/licenses.py` retries a download that fails with a 429 or 5xx answer or a dropped connection (three retries, after 1, 2 and 4 seconds), so a brief outage of `raw.githubusercontent.com` no longer fails the build. A 404 is not retried.
+- `scripts/licenses.py` retries a download that fails with a 429 or 5xx answer or a dropped connection (six retries, after 1, 2, 4, 8, 16 and 32 seconds, about a minute in all; `BOCKER_LICENSES_RETRY_DELAYS` overrides them), so an outage of `raw.githubusercontent.com` no longer fails the build. Three retries over 7 seconds were not enough: the Linux CI job of #24 failed on 503 answers for Rust's `LICENSE-MIT`. A 404 is not retried.
 - A short-lived detached workload could report a startup failure when it finished during the first status check. The client now recognizes a completed launch and `wait` reports the workload exit code.
 
 ### Changed
