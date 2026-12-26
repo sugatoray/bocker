@@ -1,0 +1,92 @@
+# Bocker's formatters and linters: the Makefile targets that `make lint` runs
+# locally, apart from the build matrix in bocker-desktop.yml so a change to
+# lint configuration alone doesn't rebuild every package.
+#
+# CI runs only when asked: add the `run-ci` label to the pull request (the
+# Bocker desktop run removes it when it ends, so adding it again re-runs CI),
+# comment `/run-ci` on it (once this file is on the default branch), or use
+# Run workflow in the Actions tab. Pushes alone don't start it.
+name: Bocker lint
+
+on:
+  pull_request:
+    types: [labeled]
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Only a trigger shares the PR's group, so an unrelated label or comment
+# doesn't cancel a run in progress.
+concurrency:
+  group: bocker-lint-${{ github.event.pull_request.number || github.event.issue.number || github.ref }}-${{ (github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-ci' || startsWith(github.event.comment.body, '/run-ci')) && 'run' || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  gate:
+    name: CI requested
+    # A comment-triggered run uses this file from the default branch.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && github.event.label.name == 'run-ci') ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+       startsWith(github.event.comment.body, '/run-ci') &&
+       contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
+    runs-on: ubuntu-24.04
+    outputs:
+      ref: ${{ steps.ref.outputs.ref }}
+    steps:
+      - id: ref
+        name: Commit to test
+        env:
+          PR: ${{ github.event.issue.number }}
+        run: |
+          # A label or Run workflow tests the event's own commit (for a PR, its
+          # merge with the base); a /run-ci comment tests the PR's merge ref.
+          if [ "$GITHUB_EVENT_NAME" = issue_comment ]; then
+            echo "ref=refs/pull/$PR/merge" >> "$GITHUB_OUTPUT"
+          fi
+
+  linux:
+    needs: gate
+    name: Lint (formatting, clippy, cargo-deny, Biome)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.gate.outputs.ref }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Rust toolchain, zig and cargo-zigbuild
+        run: |
+          rustup toolchain install stable --profile minimal --target x86_64-pc-windows-gnu,aarch64-pc-windows-gnullvm
+          rustup default stable
+          pip install ziglang
+          cargo install --locked cargo-zigbuild
+      - name: Lint tools
+        run: make tools
+      - name: Formatting, clippy, cargo-deny and Biome
+        run: make lint
+      - name: Clippy on the Windows code and unit tests
+        run: make clippy-cross
+
+  macos:
+    name: Clippy (macOS)
+    needs: gate
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.gate.outputs.ref }}
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+      - name: Clippy
+        run: make clippy

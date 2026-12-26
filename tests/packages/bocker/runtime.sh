@@ -1,0 +1,73 @@
+#!/bin/sh
+# Use an exported Alpine image and an absolute path to the Bocker binary.
+set -eu
+bocker=${1:?Bocker binary path required}
+archive=${2:?Docker archive path required}
+temporary=$(mktemp -d)
+export BOCKER_HOME="$temporary/store"
+# Prove the bundled runtime can start even if neither Docker nor Podman is on PATH.
+run() { PATH=/no-external-engine "$bocker" "$@"; }
+cleanup() {
+    run stop --time 1 smoke >/dev/null 2>&1 || true
+    run rm smoke >/dev/null 2>&1 || true
+    run stop --time 1 stream >/dev/null 2>&1 || true
+    run rm stream >/dev/null 2>&1 || true
+    run rm exits >/dev/null 2>&1 || true
+    rm -rf "$temporary"
+}
+trap cleanup EXIT
+run load -i "$archive"
+run images | grep -F alpine:3.22
+run create --pull=never --name import-source docker.io/library/alpine:3.22
+tar -cf "$temporary/rootfs.tar" -C "$BOCKER_HOME/containers/import-source/rootfs" .
+run rm import-source
+image_id=$(run import -m 'runtime snapshot' -c 'ENV IMPORTED="running from imported rootfs"' \
+    -c 'WORKDIR /from-import/nested' \
+    -c 'CMD ["/bin/sh","-c","test \"$PWD\" = /from-import/nested && printf %s \"$IMPORTED\""]' \
+    "$temporary/rootfs.tar" smoke/imported)
+short_id=$(printf '%.12s' "${image_id#sha256:}")
+test "$(run run --pull=always --rm "$short_id")" = 'running from imported rootfs'
+run image history --format json smoke/imported | grep -F '"Comment":"runtime snapshot"'
+run rmi smoke/imported
+test "$(run run --rm alpine:3.22 sh -c 'test "$$" -eq 1 && printf "container PID is 1"')" = 'container PID is 1'
+set +e
+run run --pull=never --rm alpine:3.22 sh -c 'exit 37'
+status=$?
+set -e
+test "$status" -eq 37
+if [ -t 0 ] && [ -t 1 ]; then
+    run run --rm -it alpine:3.22 sh -c 'test -t 0 && test -t 1'
+fi
+mkdir "$temporary/project"
+(
+    cd "$temporary/project"
+    printf 'written from Linux\n' | run workspace -- alpine:3.22 sh -c 'cat > output.txt'
+    test "$(cat output.txt)" = 'written from Linux'
+    run workspace --read-only -- alpine:3.22 sh -c 'if touch blocked 2>/dev/null; then exit 50; fi'
+)
+run run -d --name smoke -e SMOKE=yes alpine:3.22 sh -c 'echo ready; exec sleep 300'
+run ps | grep -F smoke
+test "$(run exec smoke sh -c 'printf "%s" "$SMOKE"')" = 'yes'
+run logs smoke | grep -Fx ready
+run stop --time 1 smoke
+run ps -a | grep -F Exited
+run image prune --all --force | grep -Fx 'Total reclaimed space: 0B'
+run image inspect alpine:3.22 >/dev/null
+run restart --time 1 smoke | grep -Fx smoke
+run ps | grep -F smoke
+run restart --time 1 --signal KILL smoke | grep -Fx smoke
+run ps | grep -F smoke
+run kill smoke | grep -Fx smoke
+test "$(run wait smoke)" = 137
+run rm smoke
+run run -d --name stream alpine:3.22 sh -c 'echo first; sleep 3; echo second'
+timeout 20 env PATH=/no-external-engine "$bocker" logs --follow stream > "$temporary/stream.log"
+printf 'first\nsecond\n' > "$temporary/expected.log"
+cmp "$temporary/expected.log" "$temporary/stream.log"
+test "$(run wait stream)" = 0
+run rm stream
+run run -d --name exits alpine:3.22 sh -c 'exit 37'
+test "$(run wait exits)" = 37
+run rm exits
+run image rm alpine:3.22
+test "$(run images | wc -l)" -eq 1

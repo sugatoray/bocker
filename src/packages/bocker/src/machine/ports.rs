@@ -1,0 +1,299 @@
+//! macOS: the guest's listening TCP and UDP ports, on the Mac. Docker
+//! Desktop makes a published port reachable on the Mac's own address; the
+//! Bocker VM publishes it in the guest (Bocker's port relay), so a forwarder
+//! beside vfkit asks the guest agent which loopback and wildcard ports listen
+//! there, listens on the same address and port on the Mac, and relays each
+//! TCP connection through the agent socket (`Dial`). For UDP, each client
+//! address on the Mac gets its own agent connection (`DialUdp`), carrying
+//! datagrams as frames both ways, closed after `UDP_IDLE` without a datagram
+//! from the client, as Docker's own UDP proxy does. WSL forwards `localhost`
+//! itself, so it needs none.
+//!
+//! The forwarder runs detached (`bocker internal-port-forwarder DIR`), with
+//! its PID in `ports.pid`, what it forwards in `ports.json` and its messages
+//! in `ports.log`. It exits once vfkit is gone.
+
+use std::collections::hash_map::Entry;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fs;
+use std::net::{SocketAddr, TcpListener, UdpSocket};
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result, bail};
+
+use crate::bridge::client::Address;
+use crate::bridge::protocol::Frame;
+
+/// How often the forwarder asks the guest what listens.
+const POLL: Duration = Duration::from_millis(500);
+const COMMAND: &str = "internal-port-forwarder";
+/// How long a UDP flow lasts without a datagram from its client.
+const UDP_IDLE: Duration = Duration::from_secs(90);
+
+/// A guest port to forward: its address, and whether it is UDP.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Port {
+    address: SocketAddr,
+    udp: bool,
+}
+
+impl std::fmt::Display for Port {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.udp {
+            write!(f, "{}/udp", self.address)
+        } else {
+            write!(f, "{}", self.address)
+        }
+    }
+}
+
+/// The forwarder's PID, while it runs.
+fn running(directory: &Path) -> Option<i32> {
+    let pid: i32 = fs::read_to_string(directory.join("ports.pid"))
+        .ok()?
+        .trim()
+        .parse()
+        .ok()?;
+    let ours = fs::read(format!("/proc/{pid}/cmdline"))
+        .map(|line| line.split(|b| *b == 0).any(|arg| arg == COMMAND.as_bytes()))
+        .unwrap_or(false);
+    (super::vfkit::alive(pid) && ours).then_some(pid)
+}
+
+/// Starts the forwarder for the VM in `directory`, unless it runs already.
+pub fn ensure(directory: &Path) -> Result<()> {
+    if running(directory).is_some() {
+        return Ok(());
+    }
+    let log = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(directory.join("ports.log"))?;
+    let child = Command::new(std::env::current_exe().context("find the bocker executable")?)
+        .arg(COMMAND)
+        .arg(directory)
+        .stdin(Stdio::null())
+        .stdout(log.try_clone()?)
+        .stderr(log)
+        .process_group(0)
+        .spawn()
+        .context("start the port forwarder")?;
+    super::write_atomically(directory, "ports.pid", child.id().to_string().as_bytes())?;
+    Ok(())
+}
+
+/// Stops the forwarder and forgets what it forwarded.
+pub fn stop(directory: &Path) {
+    if let Some(pid) = running(directory) {
+        unsafe { libc::kill(pid, libc::SIGTERM) };
+    }
+    let _ = fs::remove_file(directory.join("ports.pid"));
+    let _ = fs::remove_file(directory.join("ports.json"));
+}
+
+/// The host addresses being forwarded (`ADDRESS` or `ADDRESS/udp`), for
+/// `machine status`.
+pub fn forwarded(directory: &Path) -> Vec<String> {
+    if running(directory).is_none() {
+        return Vec::new();
+    }
+    fs::read(directory.join("ports.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+/// Asks the agent which guest TCP and UDP ports to forward.
+fn listening(agent: &Address) -> Result<Vec<Port>> {
+    let mut ports = Vec::new();
+    for (request, udp) in [(Frame::Ports, false), (Frame::UdpPorts, true)] {
+        let mut stream = agent.connect().context("reach the guest agent")?;
+        stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+        request.write_to(&mut stream)?;
+        match Frame::read_from(&mut stream)? {
+            Some(Frame::Listening(addresses)) => {
+                ports.extend(addresses.into_iter().map(|address| Port { address, udp }))
+            }
+            Some(Frame::Error(message)) => bail!("{message}"),
+            _ => bail!("the guest agent didn't list its ports"),
+        }
+    }
+    Ok(ports)
+}
+
+/// Opens a UDP flow to `address` in the guest and sends its replies to
+/// `peer` from `socket`, until the agent connection closes.
+fn udp_flow(
+    agent: &Address,
+    address: SocketAddr,
+    socket: &UdpSocket,
+    peer: SocketAddr,
+) -> Result<std::os::unix::net::UnixStream> {
+    let mut unix = agent.connect().context("reach the guest agent")?;
+    Frame::DialUdp(address).write_to(&mut unix)?;
+    match Frame::read_from(&mut unix)? {
+        Some(Frame::Connected) => {}
+        Some(Frame::Error(message)) => bail!("{message}"),
+        _ => bail!("the guest agent didn't open the UDP flow"),
+    }
+    let mut replies = unix.try_clone()?;
+    let socket = socket.try_clone()?;
+    thread::spawn(move || {
+        while let Ok(Some(Frame::Datagram(data))) = Frame::read_from(&mut replies) {
+            let _ = socket.send_to(&data, peer);
+        }
+    });
+    Ok(unix)
+}
+
+/// Relays datagrams arriving on `socket` until `closed` is set: each client
+/// address gets its own flow, closed after `UDP_IDLE` without a datagram.
+fn serve_udp(agent: Address, address: SocketAddr, socket: UdpSocket, closed: Arc<AtomicBool>) {
+    let _ = socket.set_read_timeout(Some(Duration::from_millis(200)));
+    let mut flows: HashMap<SocketAddr, (std::os::unix::net::UnixStream, Instant)> = HashMap::new();
+    let mut buffer = vec![0u8; 65536];
+    while !closed.load(Ordering::SeqCst) {
+        if let Ok((read, peer)) = socket.recv_from(&mut buffer) {
+            if let Entry::Vacant(slot) = flows.entry(peer) {
+                match udp_flow(&agent, address, &socket, peer) {
+                    Ok(flow) => {
+                        slot.insert((flow, Instant::now()));
+                    }
+                    Err(error) => {
+                        eprintln!("bocker: can't relay UDP from {peer} to {address}: {error:#}");
+                        continue;
+                    }
+                }
+            }
+            if let Some((flow, last)) = flows.get_mut(&peer) {
+                *last = Instant::now();
+                if Frame::Datagram(buffer[..read].to_vec())
+                    .write_to(&*flow)
+                    .is_err()
+                {
+                    flows.remove(&peer);
+                }
+            }
+        }
+        flows.retain(|_, (flow, last)| {
+            let keep = last.elapsed() < UDP_IDLE;
+            if !keep {
+                let _ = flow.shutdown(std::net::Shutdown::Both);
+            }
+            keep
+        });
+    }
+    for (flow, _) in flows.values() {
+        let _ = flow.shutdown(std::net::Shutdown::Both);
+    }
+}
+
+/// Relays one connection to `address` in the guest.
+fn relay(agent: &Address, address: SocketAddr, tcp: std::net::TcpStream) -> Result<()> {
+    let mut unix = agent.connect().context("reach the guest agent")?;
+    Frame::Dial(address).write_to(&mut unix)?;
+    match Frame::read_from(&mut unix)? {
+        Some(Frame::Connected) => {}
+        Some(Frame::Error(message)) => bail!("{message}"),
+        _ => bail!("the guest agent didn't connect"),
+    }
+    crate::bridge::splice::splice(unix.try_clone()?, unix, tcp);
+    Ok(())
+}
+
+/// Accepts connections on `listener` until `closed` is set.
+fn accept(agent: Address, address: SocketAddr, listener: TcpListener, closed: Arc<AtomicBool>) {
+    let _ = listener.set_nonblocking(true);
+    while !closed.load(Ordering::SeqCst) {
+        match listener.accept() {
+            Ok((tcp, _)) => {
+                let _ = tcp.set_nonblocking(false);
+                let agent = agent.clone();
+                thread::spawn(move || {
+                    if let Err(error) = relay(&agent, address, tcp) {
+                        eprintln!("bocker: can't relay a connection to {address}: {error:#}");
+                    }
+                });
+            }
+            Err(_) => thread::sleep(Duration::from_millis(50)),
+        }
+    }
+}
+
+/// `bocker internal-port-forwarder DIR`: forwards until vfkit is gone.
+pub fn run(directory: PathBuf) -> Result<i32> {
+    let agent = super::vfkit::agent(&directory);
+    let mut open: BTreeMap<Port, Arc<AtomicBool>> = BTreeMap::new();
+    let mut refused = BTreeSet::new();
+    let mut last_error = None;
+    let mut shown: Option<Vec<String>> = None;
+    while super::vfkit::running_pid(&directory).is_some() {
+        match listening(&agent) {
+            Ok(wanted) => {
+                last_error = None;
+                open.retain(|port, closed| {
+                    let keep = wanted.contains(port);
+                    if !keep {
+                        closed.store(true, Ordering::SeqCst);
+                        eprintln!("bocker: stopped forwarding {port}");
+                    }
+                    keep
+                });
+                refused.retain(|port| wanted.contains(port));
+                for port in wanted {
+                    if open.contains_key(&port) {
+                        continue;
+                    }
+                    let closed = Arc::new(AtomicBool::new(false));
+                    let agent = agent.clone();
+                    let started = if port.udp {
+                        UdpSocket::bind(port.address).map(|socket| {
+                            let closed = closed.clone();
+                            thread::spawn(move || serve_udp(agent, port.address, socket, closed));
+                        })
+                    } else {
+                        TcpListener::bind(port.address).map(|listener| {
+                            let closed = closed.clone();
+                            thread::spawn(move || accept(agent, port.address, listener, closed));
+                        })
+                    };
+                    match started {
+                        Ok(()) => {
+                            refused.remove(&port);
+                            eprintln!("bocker: forwarding {port} to the Bocker VM");
+                            open.insert(port, closed);
+                        }
+                        Err(error) => {
+                            if refused.insert(port) {
+                                eprintln!(
+                                    "bocker: can't forward {port} from this computer: {error}"
+                                );
+                            }
+                        }
+                    }
+                }
+                let now: Vec<String> = open.keys().map(ToString::to_string).collect();
+                if shown.as_ref() != Some(&now) {
+                    super::write_atomically(&directory, "ports.json", &serde_json::to_vec(&now)?)?;
+                    shown = Some(now);
+                }
+            }
+            Err(error) => {
+                let message = format!("{error:#}");
+                if last_error.as_ref() != Some(&message) {
+                    eprintln!("bocker: can't list the Bocker VM's ports: {message}");
+                    last_error = Some(message);
+                }
+            }
+        }
+        thread::sleep(POLL);
+    }
+    let _ = fs::remove_file(directory.join("ports.json"));
+    Ok(0)
+}

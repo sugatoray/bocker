@@ -1,0 +1,365 @@
+# The "bocker" cloud environment: the network allowlist of the Claude Code
+# cloud sessions that work on this repository, grouped by what each host is
+# for. This file is the record of what the environment allows and why; the
+# environment itself stores only bare host names. Keep the two in step: add an
+# entry here whenever a host is added in the environment's settings, and
+# remove it when the host is removed. See cloud-environment.md beside this
+# file for how to read and check it.
+#
+# Each host has a description (what it serves) and a justification (why the
+# environment needs it). Groups are in the order they were added.
+
+version: 1
+
+environment:
+  name: bocker
+  scope: personal
+  based_on: devx
+  repositories:
+    - sugatoray/bocker
+  network:
+    access: limited
+    # The common public package registries (npm, PyPI, crates.io, the Go module
+    # proxy, apt mirrors, ...) are reachable without listing them.
+    allow_package_managers: true
+    allow_mcp_servers: true
+  setup_script: |
+    #!/bin/bash
+    # Cargo.toml needs a newer Rust than the base image ships.
+    rustup update stable --no-self-update
+
+groups:
+  - id: build-downloads
+    title: Bocker build scripts (copied from devx)
+    description: >-
+      The hosts the release build scripts in src/packages/bocker/scripts/
+      download from: Alpine packages, upstream sources and release binaries,
+      and licence texts.
+    hosts:
+      - host: dl-cdn.alpinelinux.org
+        description: Alpine Linux package mirror.
+        justification: build-linux.sh fetches libseccomp from it and build-guest.sh installs the guest image's packages from it.
+      - host: gitlab.alpinelinux.org
+        description: Alpine's GitLab, home of the aports tree.
+        justification: guest-release.py reads each package's APKBUILD from it to bundle the guest image's sources.
+      - host: distfiles.alpinelinux.org
+        description: Alpine's mirror of upstream source archives.
+        justification: guest-release.py fetches the guest image's package sources from it before trying upstream.
+      - host: codeload.github.com
+        description: GitHub source archives (tarballs of tags and branches).
+        justification: build-linux.sh downloads the youki source archive, and fetch-buildkit.sh the BuildKit source.
+      - host: github.com
+        description: GitHub site, git over HTTPS and release download links.
+        justification: Cloning and fetching, and the release URLs of vfkit, BuildKit and RootlessKit, which redirect to the asset hosts.
+      - host: api.github.com
+        description: GitHub REST API.
+        justification: The gh CLI and release workflows read and create releases through it.
+      - host: objects.githubusercontent.com
+        description: GitHub release asset storage.
+        justification: Release downloads from github.com redirect here.
+      - host: release-assets.githubusercontent.com
+        description: GitHub release asset storage (newer host).
+        justification: Release downloads from github.com redirect here.
+      - host: raw.githubusercontent.com
+        description: Raw files from GitHub repositories.
+        justification: The fetch scripts and licenses.py download licence texts and SPDX texts from it. Not in devx; added for this repository.
+
+  - id: npm-js-cdn
+    title: npm and JavaScript CDNs
+    description: The npm registry and the CDNs that serve npm and front-end files.
+    hosts:
+      - host: registry.npmjs.org
+        description: npm package registry.
+        justification: Installing and packing the npm packages; also covered by allow_package_managers, listed so it never depends on that setting.
+      - host: api.npmjs.org
+        description: npm download statistics API.
+        justification: Checking how the published packages are used.
+      - host: www.npmjs.com
+        description: npm package pages.
+        justification: Reading package pages and checking published versions.
+      - host: docs.npmjs.com
+        description: npm documentation.
+        justification: Reading npm's own docs (trusted publishing, provenance, CLI options) while working on the publish workflow; the user asked for it.
+      - host: cdn.jsdelivr.net
+        description: jsDelivr CDN for npm and GitHub files.
+        justification: Loading front-end libraries and checking published package files.
+      - host: data.jsdelivr.com
+        description: jsDelivr metadata API.
+        justification: Listing the versions and files jsDelivr serves for a package.
+      - host: unpkg.com
+        description: unpkg CDN for npm package files.
+        justification: Reading files from published npm packages.
+      - host: cdnjs.cloudflare.com
+        description: cdnjs CDN.
+        justification: Loading front-end libraries.
+      - host: cdnjs.com
+        description: cdnjs site and API.
+        justification: Looking up cdnjs libraries.
+
+  - id: nvidia
+    title: NVIDIA
+    description: >-
+      NVIDIA's developer downloads, documentation and container registry. The
+      Default environment allows *.nvidia.com, but wildcards aren't accepted,
+      so each host is listed.
+    hosts:
+      - host: www.nvidia.com
+        description: NVIDIA's main site.
+        justification: Product and driver information.
+      - host: developer.nvidia.com
+        description: NVIDIA developer portal.
+        justification: CUDA and SDK information.
+      - host: developer.download.nvidia.com
+        description: NVIDIA downloads and package repositories.
+        justification: CUDA, cuDNN and driver downloads, and NVIDIA's apt and yum repositories.
+      - host: docs.nvidia.com
+        description: NVIDIA documentation.
+        justification: Reading CUDA and container toolkit documentation.
+      - host: ngc.nvidia.com
+        description: NGC catalogue site.
+        justification: Browsing NGC containers and models.
+      - host: catalog.ngc.nvidia.com
+        description: NGC catalogue.
+        justification: Browsing NGC containers and models.
+      - host: api.ngc.nvidia.com
+        description: NGC API.
+        justification: NGC CLI and API access.
+      - host: nvcr.io
+        description: NGC container registry.
+        justification: Pulling NVIDIA's container images.
+
+  - id: huggingface
+    title: Hugging Face
+    description: The Hugging Face Hub and the hosts its large files download from.
+    hosts:
+      - host: huggingface.co
+        description: Hugging Face Hub site and API.
+        justification: Browsing and downloading models and datasets.
+      - host: hf.co
+        description: Short domain of the Hugging Face Hub.
+        justification: Links and tools that use the short domain.
+      - host: cdn-lfs.huggingface.co
+        description: Hugging Face large-file CDN.
+        justification: Model weights and dataset files download from it.
+      - host: cdn-lfs.hf.co
+        description: Hugging Face large-file CDN (short domain).
+        justification: Model weights and dataset files download from it.
+      - host: cdn-lfs-us-1.hf.co
+        description: Hugging Face large-file CDN, US region.
+        justification: Model weights and dataset files download from it.
+      - host: cas-bridge.xethub.hf.co
+        description: Xet storage bridge behind the Hub.
+        justification: Downloads of files kept in the Hub's newer Xet storage.
+      - host: cas-server.xethub.hf.co
+        description: Xet storage server behind the Hub.
+        justification: Downloads of files kept in the Hub's newer Xet storage.
+
+  - id: github
+    title: GitHub registries, uploads and CDNs
+    description: >-
+      GitHub's container registry, the GitHub Packages registries, release
+      uploads and GitHub's CDNs, beyond the download hosts in build-downloads.
+    hosts:
+      - host: ghcr.io
+        description: GitHub Container Registry.
+        justification: Pulling and pushing images, and its pull tokens.
+      - host: pkg-containers.githubusercontent.com
+        description: CDN behind ghcr.io.
+        justification: ghcr.io serves image layers from it.
+      - host: npm.pkg.github.com
+        description: GitHub Packages npm registry.
+        justification: npm packages published to GitHub Packages.
+      - host: maven.pkg.github.com
+        description: GitHub Packages Maven registry.
+        justification: Maven packages published to GitHub Packages.
+      - host: nuget.pkg.github.com
+        description: GitHub Packages NuGet registry.
+        justification: NuGet packages published to GitHub Packages.
+      - host: rubygems.pkg.github.com
+        description: GitHub Packages RubyGems registry.
+        justification: Gems published to GitHub Packages.
+      - host: uploads.github.com
+        description: GitHub release asset uploads.
+        justification: gh release create and gh release upload send assets to it.
+      - host: gist.githubusercontent.com
+        description: Raw gist files.
+        justification: Reading gists.
+      - host: github.githubassets.com
+        description: GitHub's static web asset CDN.
+        justification: Pages and tools that load GitHub's web assets.
+
+  - id: gitlab
+    title: GitLab.com
+    description: GitLab.com, its container registry and GitLab's package repository.
+    hosts:
+      - host: gitlab.com
+        description: GitLab.com site, git, REST API, raw files and archives.
+        justification: Cloning and reading projects, and the package registries under /api/v4.
+      - host: registry.gitlab.com
+        description: GitLab container registry.
+        justification: Pulling and pushing images hosted on GitLab.com.
+      - host: cdn.registry.gitlab-static.net
+        description: CDN behind registry.gitlab.com.
+        justification: The GitLab registry serves image layers from it.
+      - host: packages.gitlab.com
+        description: GitLab's own package repository.
+        justification: Installing gitlab-runner and GitLab's other packages.
+
+  - id: pypi
+    title: PyPI
+    description: The Python Package Index and its file host.
+    hosts:
+      - host: pypi.org
+        description: Python Package Index and its JSON API.
+        justification: Installing Python packages; also covered by allow_package_managers, listed so it never depends on that setting.
+      - host: files.pythonhosted.org
+        description: PyPI's package file host.
+        justification: Package files download from it.
+      - host: test.pypi.org
+        description: TestPyPI.
+        justification: Trying an upload before a real release.
+
+  - id: docker-hub
+    title: Docker Hub
+    description: >-
+      Docker Hub's registry, sign-in, site and the CDNs its image layers
+      download from, and Docker's package downloads.
+    hosts:
+      - host: registry-1.docker.io
+        description: Docker Hub registry.
+        justification: Pulling and pushing Docker Hub images.
+      - host: auth.docker.io
+        description: Docker Hub token service.
+        justification: Pull and push tokens for registry-1.docker.io.
+      - host: index.docker.io
+        description: Older name of the Docker Hub registry.
+        justification: Tools and configurations that still use it.
+      - host: docker.io
+        description: Docker Hub's image name prefix and web redirects.
+        justification: Tools that contact docker.io itself; image pulls go to registry-1.docker.io.
+      - host: hub.docker.com
+        description: Docker Hub site and API.
+        justification: Searching images and reading tags through the Hub API.
+      - host: production.cloudflare.docker.com
+        description: Docker Hub layer CDN (Cloudflare).
+        justification: Docker Hub serves image layers from it.
+      - host: production.cloudfront.docker.com
+        description: Docker Hub layer CDN (CloudFront).
+        justification: A test pull of alpine downloaded its layer from it; listed so pulls never depend on allow_package_managers.
+      - host: docker-images-prod.6aa30f8b08e16409b46e0173d6de2f56.r2.cloudflarestorage.com
+        description: Docker Hub's newer layer storage (Cloudflare R2).
+        justification: Docker Hub serves image layers from it.
+      - host: download.docker.com
+        description: Docker Engine and CLI packages and static binaries.
+        justification: Installing Docker tools to compare Bocker with Docker.
+
+  - id: quay
+    title: Quay
+    description: Quay's registry and its layer CDNs, which Red Hat's registry also uses.
+    hosts:
+      - host: quay.io
+        description: Quay container registry, sign-in and site.
+        justification: Pulling and pushing Quay images.
+      - host: cdn.quay.io
+        description: Quay layer CDN.
+        justification: Quay serves image layers from it.
+      - host: cdn01.quay.io
+        description: Quay layer CDN.
+        justification: Test pulls from quay.io and registry.access.redhat.com downloaded their layers from it.
+      - host: cdn02.quay.io
+        description: Quay layer CDN.
+        justification: Quay serves image layers from it.
+      - host: cdn03.quay.io
+        description: Quay layer CDN.
+        justification: Quay serves image layers from it.
+
+  - id: google
+    title: Google Container Registry and Artifact Registry
+    description: gcr.io, its regional registries and Artifact Registry's US multi-region.
+    hosts:
+      - host: gcr.io
+        description: Google Container Registry.
+        justification: Pulling images such as distroless; a test pull downloaded its layer from it.
+      - host: us.gcr.io
+        description: Google Container Registry, US.
+        justification: Images published to the US registry.
+      - host: eu.gcr.io
+        description: Google Container Registry, EU.
+        justification: Images published to the EU registry.
+      - host: asia.gcr.io
+        description: Google Container Registry, Asia.
+        justification: Images published to the Asia registry.
+      - host: us-docker.pkg.dev
+        description: Artifact Registry, US multi-region.
+        justification: Images published there, and gcr.io projects moved to Artifact Registry.
+
+  - id: kubernetes
+    title: Kubernetes image registry
+    description: registry.k8s.io and the hosts it redirects pulls to.
+    hosts:
+      - host: registry.k8s.io
+        description: Kubernetes image registry.
+        justification: Pulling Kubernetes images such as pause; it redirects to the hosts below.
+      - host: us-central1-docker.pkg.dev
+        description: Artifact Registry, us-central1.
+        justification: registry.k8s.io sent a test pull's manifest requests here. The region depends on where the request comes from.
+      - host: cdn.registry.k8s.io
+        description: Kubernetes project layer CDN.
+        justification: registry.k8s.io served a test pull's layer from it.
+
+  - id: microsoft
+    title: Microsoft Container Registry
+    description: mcr.microsoft.com and its regional data host.
+    hosts:
+      - host: mcr.microsoft.com
+        description: Microsoft Container Registry.
+        justification: Pulling Microsoft images such as azurelinux.
+      - host: centralus.data.mcr.microsoft.com
+        description: MCR data host, Central US.
+        justification: A test pull downloaded its layer from it. The region depends on where the request comes from.
+
+  - id: aws
+    title: Amazon ECR Public
+    description: Amazon's public container registry.
+    hosts:
+      - host: public.ecr.aws
+        description: Amazon ECR Public registry.
+        justification: Pulling public images hosted on ECR. Its layer CDN is not listed yet; test pulls were rate-limited (429) before reaching it.
+
+  - id: redhat
+    title: Red Hat
+    description: Red Hat's public registry; its layers come from the Quay CDNs.
+    hosts:
+      - host: registry.access.redhat.com
+        description: Red Hat's public container registry.
+        justification: Pulling UBI images; a test pull of ubi9/ubi-micro downloaded its layer from cdn01.quay.io.
+
+  - id: fedora
+    title: Fedora
+    description: The Fedora project's container registry and its layer CDN.
+    hosts:
+      - host: registry.fedoraproject.org
+        description: Fedora container registry.
+        justification: Pulling Fedora images such as fedora-minimal.
+      - host: cdn.registry.fedoraproject.org
+        description: Fedora registry layer CDN.
+        justification: A test pull was refused at this host until it was listed; it serves the registry's layers.
+
+# Hosts considered and left out, so they aren't proposed again without a new reason.
+excluded:
+  - host: registry.hub.docker.com
+    reason: Declined on its approval card. Today's Docker clients use registry-1.docker.io instead.
+  - host: assets.gitlab-static.net
+    reason: Removed; the name no longer resolves, and GitLab serves those assets from gitlab.com.
+  - host: storage.googleapis.com
+    reason: Some GitLab.com and gcr.io downloads redirect there, but allowing it opens every public Google Cloud Storage bucket. Add only when a download needs it.
+  - host: docker.pkg.github.com
+    reason: GitHub's old Docker registry, replaced by ghcr.io.
+  - host: huggingface.com
+    reason: Not Hugging Face's domain; the Hub is huggingface.co.
+  - host: jsdeliver.com
+    reason: A misspelling in the Default environment; jsDelivr is served from cdn.jsdelivr.net.
+  - host: "*.nvidia.com"
+    reason: Wildcards aren't accepted; the NVIDIA group lists exact hosts.
+  - host: "*.gitlab.io"
+    reason: Wildcards aren't accepted; add a project's exact GitLab Pages host when one is needed.

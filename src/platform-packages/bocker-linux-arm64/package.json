@@ -1,0 +1,22 @@
+{
+  "name": "@bocker/linux-arm64",
+  "version": "0.30.0",
+  "description": "The linux-arm64 binaries for @sugatoray-ai/bocker. Install @sugatoray-ai/bocker instead.",
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "arm64"
+  ],
+  "files": [
+    "bocker",
+    "youki",
+    "youki-LICENSE",
+    "THIRD_PARTY.md",
+    "licenses"
+  ],
+  "license": "Apache-2.0",
+  "publishConfig": {
+    "access": "public"
+  }
+}

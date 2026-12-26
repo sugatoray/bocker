@@ -1,0 +1,7 @@
+# The vfkit release bundled in the macOS packages (@bocker/darwin-*).
+# It is one universal binary for arm64 and x86-64, signed by its project with
+# the virtualization entitlement. scripts/fetch-vfkit.sh checks both downloads
+# against these SHA-256 digests. To update, change all three lines together.
+vfkit_version=v0.6.4
+vfkit=0ed83fc8ca7aa708598835480dba1362406aa7cd1dab3b27464eb76327d9652d
+vfkit_license=5f5e4630cc08816eca34d970ec6d3420f752f399bbcc4badab5b3435c1807e6b

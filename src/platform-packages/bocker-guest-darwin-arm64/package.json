@@ -1,0 +1,22 @@
+{
+  "name": "@bocker/guest-darwin-arm64",
+  "version": "0.30.0",
+  "description": "The Bocker VM's guest image for @sugatoray-ai/bocker on darwin-arm64: the Linux kernel and initramfs vfkit boots. Install it beside Bocker and set BOCKER_GUEST_IMAGE_SOURCE_TYPE=npm to start the VM without downloading from GitHub.",
+  "os": [
+    "darwin"
+  ],
+  "cpu": [
+    "arm64"
+  ],
+  "files": [
+    "manifest.json",
+    "Image",
+    "initramfs.gz",
+    "THIRD_PARTY.md",
+    "licenses"
+  ],
+  "license": "SEE LICENSE IN THIRD_PARTY.md",
+  "publishConfig": {
+    "access": "public"
+  }
+}

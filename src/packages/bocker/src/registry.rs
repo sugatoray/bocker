@@ -1,0 +1,1121 @@
+use std::{
+    collections::BTreeMap,
+    fs::{self, File},
+    io::{self, Read, Seek, SeekFrom},
+    time::Duration,
+};
+
+use anyhow::{Context, Result, bail, ensure};
+use clap::Args;
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use ureq::{
+    Agent, AsSendBody, Body, ResponseExt,
+    config::RedirectAuthHeaders,
+    http::{HeaderValue, Method, Request, Response, StatusCode, header},
+    tls::{RootCerts, TlsConfig},
+};
+use url::{Host, Position, Url};
+
+use crate::{
+    image::load::{self, Blob},
+    image::platform::ImagePlatform,
+    image::reference::{Reference, is_explicit_id, parse_tag, registry_url, validate_digest},
+    registry::auth::{Credentials, authorization_header},
+    store::{Store, digest},
+};
+
+pub(crate) mod auth;
+pub(crate) mod docker_config;
+pub(crate) mod search;
+
+const ACCEPT: &str = "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json";
+const METADATA_LIMIT: u64 = 16 * 1024 * 1024;
+
+#[derive(Args)]
+pub struct Login {
+    #[arg(short, long)]
+    username: String,
+    #[arg(long)]
+    password_stdin: bool,
+    #[arg(long)]
+    insecure_registry: bool,
+    #[arg(default_value = "docker.io")]
+    registry: String,
+}
+
+#[derive(Args)]
+pub struct Push {
+    #[arg(long)]
+    insecure_registry: bool,
+    image: String,
+}
+
+#[derive(Clone, Copy, Default, clap::ValueEnum)]
+pub enum PullPolicy {
+    Always,
+    #[default]
+    Missing,
+    Never,
+}
+
+/// Makes `image` available locally according to `policy`. With `platform`
+/// (`OS/ARCH[/VARIANT]`), a local image for another platform counts as
+/// missing, so the requested platform is pulled in its place.
+pub fn ensure_image(
+    store: &Store,
+    image: &str,
+    policy: PullPolicy,
+    insecure: bool,
+    platform: Option<&str>,
+) -> Result<()> {
+    let requested = platform.map(ImagePlatform::parse).transpose()?;
+    let index = store.index()?;
+    let mismatch = |local: &crate::store::ResolvedImage| -> Result<Option<String>> {
+        let Some(requested) = &requested else {
+            return Ok(None);
+        };
+        let actual = ImagePlatform::from_config(&local.image.config)?;
+        Ok((!actual.matches(requested)).then(|| {
+            format!(
+                "image with reference {image} was found but does not match the specified platform: wanted {requested}, actual: {actual}"
+            )
+        }))
+    };
+    if matches!(policy, PullPolicy::Never) {
+        let local = index.resolve_reference(image)?;
+        return match mismatch(&local)? {
+            Some(message) => bail!(message),
+            None => Ok(()),
+        };
+    }
+    if let Some(local) = index.lookup(image)? {
+        let mismatch = mismatch(&local)?;
+        if local.reference.is_none() {
+            // An ID that resolves locally has no remote name to pull from.
+            return match mismatch {
+                Some(message) => bail!(message),
+                None => Ok(()),
+            };
+        }
+        if mismatch.is_none() && matches!(policy, PullPolicy::Missing) {
+            return Ok(());
+        }
+    } else {
+        ensure!(!is_explicit_id(image), "image {image} is not loaded");
+    }
+    let name = pull(store, image, insecure, platform)?;
+    eprintln!("Pulled {name}");
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct Descriptor {
+    digest: String,
+    size: u64,
+    platform: Option<Platform>,
+}
+
+#[derive(Deserialize)]
+struct Platform {
+    os: String,
+    architecture: String,
+    variant: Option<String>,
+}
+
+impl Platform {
+    fn image_platform(&self) -> ImagePlatform<'_> {
+        ImagePlatform::normalized(&self.os, &self.architecture, self.variant.as_deref())
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Manifest {
+    schema_version: u32,
+    manifests: Option<Vec<Descriptor>>,
+    config: Option<Descriptor>,
+    layers: Option<Vec<Descriptor>>,
+}
+
+#[derive(Deserialize)]
+struct Token {
+    token: Option<String>,
+    access_token: Option<String>,
+}
+
+struct Registry {
+    agent: Agent,
+    base: Url,
+    repository: String,
+    scope: Option<String>,
+    credentials: Option<Credentials>,
+    /// The registry authority to look up in the Docker client configuration
+    /// when Bocker has no saved login. Read only when a registry challenges.
+    docker_lookup: Option<String>,
+    docker_credentials: std::cell::OnceCell<Option<Credentials>>,
+    authorization: Option<HeaderValue>,
+}
+
+enum Payload<'a> {
+    Empty,
+    Bytes(&'a [u8], &'static str),
+    File(&'a mut File),
+}
+
+pub fn is_loopback(url: &Url) -> bool {
+    match url.host() {
+        Some(Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(Host::Ipv6(ip)) => ip.is_loopback(),
+        Some(Host::Domain(host)) => host == "localhost",
+        None => false,
+    }
+}
+
+fn endpoint(host: &str, insecure: bool) -> Result<Url> {
+    let registry = match host {
+        "docker.io" | "index.docker.io" => "registry-1.docker.io",
+        registry => registry,
+    };
+    let base = registry_url(registry, insecure)?;
+    ensure!(
+        !insecure || is_loopback(&base),
+        "plain HTTP is supported only for loopback registries"
+    );
+    Ok(base)
+}
+
+fn authority(base: &Url) -> &str {
+    &base[Position::BeforeHost..Position::AfterPort]
+}
+
+fn send(agent: &Agent, request: Request<impl AsSendBody>) -> Result<Response<Body>> {
+    let request = if request.method() == Method::GET || request.method() == Method::HEAD {
+        request
+    } else {
+        agent
+            .configure_request(request)
+            .max_redirects(0)
+            .max_redirects_will_error(false)
+            .build()
+    };
+    agent.run(request).context("registry request failed")
+}
+
+impl Registry {
+    fn new(store: &Store, reference: &Reference, insecure: bool, actions: &str) -> Result<Self> {
+        let base = endpoint(&reference.registry, insecure)?;
+        let repository = if base.host_str() == Some("registry-1.docker.io")
+            && !reference.repository.contains('/')
+        {
+            format!("library/{}", reference.repository)
+        } else {
+            reference.repository.clone()
+        };
+        let scope = format!("repository:{repository}:{actions}");
+        let credentials = auth::get(store, &base.origin().ascii_serialization())?;
+        let mut registry = Self::connect(base);
+        registry.repository = repository;
+        registry.scope = Some(scope);
+        registry.docker_lookup = credentials
+            .is_none()
+            .then(|| authority(&registry.base).to_owned());
+        registry.credentials = credentials;
+        Ok(registry)
+    }
+
+    fn connect(base: Url) -> Self {
+        let mut builder = Agent::config_builder()
+            .http_status_as_error(false)
+            .https_only(base.scheme() == "https")
+            .redirect_auth_headers(RedirectAuthHeaders::Never)
+            .timeout_connect(Some(Duration::from_secs(20)))
+            .timeout_recv_body(Some(Duration::from_secs(900)))
+            .tls_config(
+                TlsConfig::builder()
+                    .root_certs(RootCerts::PlatformVerifier)
+                    .build(),
+            );
+        if is_loopback(&base) {
+            builder = builder.proxy(None);
+        }
+        Self {
+            agent: builder.build().into(),
+            base,
+            repository: String::new(),
+            scope: None,
+            credentials: None,
+            docker_lookup: None,
+            docker_credentials: std::cell::OnceCell::new(),
+            authorization: None,
+        }
+    }
+
+    /// Bocker's saved login, or else credentials from the Docker client
+    /// configuration.
+    fn credentials(&self) -> Result<Option<&Credentials>> {
+        if self.credentials.is_some() {
+            return Ok(self.credentials.as_ref());
+        }
+        let Some(authority) = &self.docker_lookup else {
+            return Ok(None);
+        };
+        if let Some(found) = self.docker_credentials.get() {
+            return Ok(found.as_ref());
+        }
+        let found = docker_config::credentials(authority)?;
+        Ok(self.docker_credentials.get_or_init(|| found).as_ref())
+    }
+
+    fn url(&self, path: &str) -> Result<Url> {
+        Ok(self.base.join(&format!("v2/{}/{path}", self.repository))?)
+    }
+
+    fn request(
+        &mut self,
+        method: Method,
+        url: &Url,
+        accept: Option<&str>,
+        mut payload: Payload<'_>,
+    ) -> Result<Response<Body>> {
+        let attempt = |payload: &mut Payload<'_>, authorization: Option<&HeaderValue>| {
+            let mut builder = Request::builder().method(method.clone()).uri(url.as_str());
+            if let Some(accept) = accept {
+                builder = builder.header(header::ACCEPT, accept);
+            }
+            if let Some(authorization) = authorization {
+                builder = builder.header(header::AUTHORIZATION, authorization.clone());
+            }
+            match payload {
+                Payload::Empty => {
+                    if method == Method::POST {
+                        builder = builder.header(header::CONTENT_LENGTH, "0");
+                    }
+                    send(&self.agent, builder.body(())?)
+                }
+                Payload::Bytes(bytes, media_type) => send(
+                    &self.agent,
+                    builder
+                        .header(header::CONTENT_TYPE, *media_type)
+                        .body(*bytes)?,
+                ),
+                Payload::File(file) => {
+                    // Replay a streamed blob from the start after a challenge.
+                    file.seek(SeekFrom::Start(0))?;
+                    send(
+                        &self.agent,
+                        builder
+                            .header(header::CONTENT_TYPE, "application/octet-stream")
+                            .body(&**file)?,
+                    )
+                }
+            }
+        };
+        let response = attempt(&mut payload, self.authorization.as_ref())?;
+        if response.status() != StatusCode::UNAUTHORIZED {
+            return Ok(response);
+        }
+        // Redirected blob requests may land at storage backends. Only the
+        // configured registry can challenge us for its saved credentials.
+        let actual = Url::parse(&response.get_uri().to_string())?;
+        ensure!(
+            actual.origin() == self.base.origin(),
+            "authentication challenge came from a different registry origin"
+        );
+        let authorization = self.authenticate(&response)?;
+        drop(response);
+        let response = attempt(&mut payload, Some(&authorization))?;
+        self.authorization = Some(authorization);
+        Ok(response)
+    }
+
+    fn get(&mut self, kind: &str, selector: &str) -> Result<Response<Body>> {
+        let url = self.url(&format!("{kind}/{selector}"))?;
+        let accept = (kind == "manifests").then_some(ACCEPT);
+        let response = self.request(Method::GET, &url, accept, Payload::Empty)?;
+        ensure!(
+            response.status().is_success(),
+            "registry returned HTTP {} for {kind}/{selector}",
+            response.status()
+        );
+        Ok(response)
+    }
+
+    fn authenticate(&self, response: &Response<Body>) -> Result<HeaderValue> {
+        let challenges: Vec<_> = response
+            .headers()
+            .get_all(header::WWW_AUTHENTICATE)
+            .iter()
+            .filter_map(|header| header.to_str().ok())
+            .filter_map(|value| value.split_once(' '))
+            .collect();
+        if let Some((_, fields)) = challenges
+            .iter()
+            .find(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
+        {
+            return self.bearer_token(fields);
+        }
+        if challenges
+            .iter()
+            .any(|(scheme, _)| scheme.eq_ignore_ascii_case("basic"))
+        {
+            return self
+                .credentials()?
+                .context("registry requires credentials; run bocker login")?
+                .basic_header();
+        }
+        bail!("registry requires an unsupported or missing authentication challenge")
+    }
+
+    fn bearer_token(&self, fields: &str) -> Result<HeaderValue> {
+        let mut quoted = fields.split('"');
+        let mut realm = None;
+        let mut service = None;
+        let mut scope = None;
+        while let (Some(key), Some(value)) = (quoted.next(), quoted.next()) {
+            match key.trim_matches([',', ' ', '=']) {
+                "realm" => realm = Some(value),
+                "service" => service = Some(value),
+                "scope" => scope = Some(value),
+                _ => {}
+            }
+        }
+        let mut url = Url::parse(realm.context("registry token challenge is missing its realm")?)?;
+        ensure!(
+            url.scheme() == "https" || (self.base.scheme() == "http" && is_loopback(&url)),
+            "registry token endpoint must use HTTPS"
+        );
+        ensure!(
+            url.username().is_empty() && url.password().is_none(),
+            "invalid token endpoint"
+        );
+        if let Some(service) = service {
+            url.query_pairs_mut().append_pair("service", service);
+        }
+        if let Some(scope) = scope.or(self.scope.as_deref()) {
+            url.query_pairs_mut().append_pair("scope", scope);
+        }
+        let mut request = self
+            .agent
+            .get(url.as_str())
+            .config()
+            .max_redirects(0)
+            .max_redirects_will_error(false)
+            .build();
+        if let Some(credentials) = self.credentials()? {
+            request = request.header(header::AUTHORIZATION, credentials.basic_header()?);
+        }
+        let response = request.call().context("registry token request failed")?;
+        ensure!(
+            response.status().is_success(),
+            "registry token endpoint returned HTTP {}",
+            response.status()
+        );
+        let token: Token = serde_json::from_slice(&metadata(response)?)?;
+        let token = token
+            .token
+            .or(token.access_token)
+            .context("registry token response has no token")?;
+        authorization_header("Bearer", &token)
+    }
+
+    /// Uploads a blob unless the registry has it; returns whether it did.
+    /// `uploading` gets the size before the upload starts.
+    fn upload(
+        &mut self,
+        digest: &str,
+        mut blob: Blob,
+        uploading: &mut dyn FnMut(u64),
+    ) -> Result<bool> {
+        let url = self.url(&format!("blobs/{digest}"))?;
+        let response = self.request(Method::HEAD, &url, None, Payload::Empty)?;
+        match response.status() {
+            StatusCode::OK => return verify_response_digest(&response, digest).map(|()| false),
+            StatusCode::NOT_FOUND => {}
+            status => bail!("registry blob lookup returned HTTP {status} for {digest}"),
+        }
+        drop(response);
+
+        let url = self.url("blobs/uploads/")?;
+        let response = self.request(Method::POST, &url, None, Payload::Empty)?;
+        ensure!(
+            response.status() == StatusCode::ACCEPTED,
+            "registry upload setup returned HTTP {} for {digest}",
+            response.status()
+        );
+        let location = response
+            .headers()
+            .get(header::LOCATION)
+            .context("registry upload response is missing Location")?
+            .to_str()?;
+        let mut upload = url
+            .join(location)
+            .context("invalid registry upload location")?;
+        ensure!(
+            upload.origin() == self.base.origin()
+                && upload.username().is_empty()
+                && upload.password().is_none()
+                && upload.fragment().is_none(),
+            "registry upload location must use the same origin"
+        );
+        drop(response);
+        upload.query_pairs_mut().append_pair("digest", digest);
+        uploading(match &blob {
+            Blob::Bytes(bytes) => bytes.len() as u64,
+            Blob::File { file, .. } => file.metadata().map(|m| m.len()).unwrap_or(0),
+        });
+        let payload = match &mut blob {
+            Blob::Bytes(bytes) => Payload::Bytes(bytes, "application/octet-stream"),
+            Blob::File { file, .. } => Payload::File(file),
+        };
+        let response = self.request(Method::PUT, &upload, None, payload)?;
+        ensure!(
+            response.status() == StatusCode::CREATED,
+            "registry blob upload returned HTTP {} for {digest}",
+            response.status()
+        );
+        verify_response_digest(&response, digest).map(|()| true)
+    }
+}
+
+fn verify_response_digest(response: &Response<Body>, expected: &str) -> Result<()> {
+    if let Some(header) = response.headers().get("docker-content-digest") {
+        ensure!(
+            header.to_str()? == expected,
+            "registry response digest does not match {expected}"
+        );
+    }
+    Ok(())
+}
+
+/// One repository found by `search`.
+#[derive(Deserialize)]
+pub struct Found {
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub star_count: u64,
+    #[serde(default)]
+    pub is_official: bool,
+    #[serde(default)]
+    pub is_automated: bool,
+}
+
+#[derive(Deserialize)]
+struct SearchResponse {
+    results: Vec<Found>,
+}
+
+#[derive(Deserialize)]
+struct Catalog {
+    #[serde(default)]
+    repositories: Vec<String>,
+}
+
+const DOCKER_HUB_INDEX: &str = "https://index.docker.io/";
+const CATALOG_PAGE: usize = 100;
+const CATALOG_PAGES: usize = 100;
+
+/// Searches a registry's v1 search API, or Docker Hub when `host` is `None`.
+/// Registries without that API are searched through their repository
+/// catalog, matching names that contain `query`.
+pub fn search(
+    store: &Store,
+    host: Option<&str>,
+    insecure: bool,
+    query: &str,
+    limit: u32,
+) -> Result<Vec<Found>> {
+    let base = match host {
+        Some(host) => endpoint(host, insecure)?,
+        None => Url::parse(DOCKER_HUB_INDEX)?,
+    };
+    let credentials = auth::get(store, &base.origin().ascii_serialization())?;
+    let mut registry = Registry::connect(base.clone());
+    registry.docker_lookup = credentials.is_none().then(|| authority(&base).to_owned());
+    registry.credentials = credentials;
+    let mut url = base.join("v1/search")?;
+    url.query_pairs_mut()
+        .append_pair("q", query)
+        .append_pair("n", &limit.to_string());
+    let response = registry.request(Method::GET, &url, Some("application/json"), Payload::Empty)?;
+    if response.status() == StatusCode::NOT_FOUND && host.is_some() {
+        drop(response);
+        return search_catalog(&mut registry, query, limit as usize);
+    }
+    ensure!(
+        response.status().is_success(),
+        "registry search returned HTTP {}",
+        response.status()
+    );
+    let found: SearchResponse =
+        serde_json::from_slice(&metadata(response)?).context("read registry search results")?;
+    Ok(found.results)
+}
+
+fn search_catalog(registry: &mut Registry, query: &str, limit: usize) -> Result<Vec<Found>> {
+    registry.scope = Some("registry:catalog:*".to_owned());
+    let prefix = authority(&registry.base).to_owned();
+    let needle = query.to_ascii_lowercase();
+    let mut url = registry
+        .base
+        .join(&format!("v2/_catalog?n={CATALOG_PAGE}"))?;
+    let mut found = Vec::new();
+    for _ in 0..CATALOG_PAGES {
+        let response =
+            registry.request(Method::GET, &url, Some("application/json"), Payload::Empty)?;
+        ensure!(
+            response.status().is_success(),
+            "registry catalog returned HTTP {}",
+            response.status()
+        );
+        let next = next_link(&response);
+        let catalog: Catalog =
+            serde_json::from_slice(&metadata(response)?).context("read registry catalog")?;
+        found.extend(
+            catalog
+                .repositories
+                .into_iter()
+                .filter(|name| name.to_ascii_lowercase().contains(&needle))
+                .map(|name| Found {
+                    name: format!("{prefix}/{name}"),
+                    description: String::new(),
+                    star_count: 0,
+                    is_official: false,
+                    is_automated: false,
+                }),
+        );
+        let Some(next) = next.filter(|_| found.len() < limit) else {
+            break;
+        };
+        let target = registry.base.join(&next)?;
+        ensure!(
+            target.origin() == registry.base.origin(),
+            "registry catalog link points to a different origin"
+        );
+        url = target;
+    }
+    found.truncate(limit);
+    Ok(found)
+}
+
+/// Reads the target of a `Link: <...>; rel="next"` pagination header.
+fn next_link(response: &Response<Body>) -> Option<String> {
+    response
+        .headers()
+        .get_all(header::LINK)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .find(|link| link.contains("rel=\"next\""))
+        .and_then(|link| {
+            let start = link.find('<')? + 1;
+            let end = link.find('>')?;
+            Some(link[start..end].to_owned())
+        })
+}
+
+pub fn login(store: &Store, options: Login) -> Result<String> {
+    let base = endpoint(&options.registry, options.insecure_registry)?;
+    ensure!(
+        options.password_stdin,
+        "supply the password with --password-stdin"
+    );
+    ensure!(
+        !options.username.trim().is_empty()
+            && !options.username.contains(':')
+            && !options.username.contains(['\r', '\n']),
+        "invalid registry username"
+    );
+    let mut password = String::new();
+    io::stdin().read_to_string(&mut password)?;
+    if password.ends_with('\n') {
+        password.pop();
+        if password.ends_with('\r') {
+            password.pop();
+        }
+    }
+    ensure!(!password.is_empty(), "registry password is empty");
+    let credentials = Credentials {
+        username: options.username,
+        password,
+    };
+    drop(base);
+    let (origin, name) = try_login(&options.registry, options.insecure_registry, &credentials)?;
+    auth::set(store, origin, credentials)?;
+    Ok(name)
+}
+
+/// A registry refused a login.
+#[derive(Debug)]
+pub struct LoginRefused {
+    pub status: u16,
+    pub url: String,
+}
+
+impl std::fmt::Display for LoginRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let reason = StatusCode::from_u16(self.status)
+            .ok()
+            .and_then(|status| status.canonical_reason())
+            .unwrap_or("");
+        write!(
+            f,
+            "login attempt to {} failed with status: {} {reason}",
+            self.url, self.status
+        )
+    }
+}
+
+impl std::error::Error for LoginRefused {}
+
+/// Checks a login against a registry's `/v2/` without saving it. Returns
+/// the registry's origin (where `bocker login` saves logins) and its name.
+/// A refusal is a [`LoginRefused`] error.
+pub fn try_login(
+    registry: &str,
+    insecure: bool,
+    credentials: &Credentials,
+) -> Result<(String, String)> {
+    let base = endpoint(registry, insecure)?;
+    let name = authority(&base).to_owned();
+    let origin = base.origin().ascii_serialization();
+    let ping = base.join("v2/")?;
+    let mut client = Registry::connect(base);
+    client.credentials = Some(credentials.clone());
+    let response = client.request(Method::GET, &ping, None, Payload::Empty)?;
+    if !response.status().is_success() {
+        return Err(LoginRefused {
+            status: response.status().as_u16(),
+            url: ping.to_string(),
+        }
+        .into());
+    }
+    Ok((origin, name))
+}
+
+pub fn logout(store: &Store, registry: &str) -> Result<String> {
+    let base = endpoint(registry, false)?;
+    let mut origins = vec![base.origin().ascii_serialization()];
+    if is_loopback(&base) {
+        origins.push(endpoint(registry, true)?.origin().ascii_serialization());
+    }
+    auth::remove(store, &origins)?;
+    Ok(authority(&base).to_owned())
+}
+
+pub fn push(store: &Store, options: Push) -> Result<(String, String)> {
+    let pushed = push_image_with(
+        store,
+        &options.image,
+        options.insecure_registry,
+        None,
+        &mut |_| {},
+    )?;
+    Ok((pushed.name, pushed.digest))
+}
+
+/// Progress of a push, for callers that show it.
+pub enum PushEvent<'a> {
+    /// The image's layers, in order.
+    Layers(&'a [String]),
+    /// The registry already has this layer.
+    Exists(&'a str),
+    /// A layer is being uploaded: its size.
+    Uploading(&'a str, u64),
+    /// A layer finished uploading.
+    Pushed(&'a str),
+}
+
+/// What a push published.
+pub struct Pushed {
+    pub name: String,
+    pub digest: String,
+    /// The manifest's size in bytes.
+    pub size: u64,
+}
+
+/// Pushes a tagged local image. `credentials`, when given, replace saved
+/// logins (as a Docker client's own login does).
+pub fn push_image_with(
+    store: &Store,
+    image: &str,
+    insecure: bool,
+    credentials: Option<Credentials>,
+    progress: &mut dyn FnMut(PushEvent<'_>),
+) -> Result<Pushed> {
+    let target = parse_tag(image)?;
+    let reference = Reference::parse(&target)?;
+    let mut registry = Registry::new(store, &reference, insecure, "pull,push")?;
+    if let Some(credentials) = credentials {
+        registry.credentials = Some(credentials);
+        registry.docker_lookup = None;
+    }
+    let mut blobs = BTreeMap::new();
+    let (manifest, id) = {
+        let _lock = store.lock()?;
+        let index = store.index()?;
+        let resolved = index.resolve_reference(&target)?;
+        ensure!(
+            resolved.reference.is_some(),
+            "push requires a tagged local image"
+        );
+        let (manifest, _) = load::prepare_manifest(store, resolved.image, &mut blobs)?;
+        (manifest, resolved.image.id.clone())
+    };
+
+    // The open layer files keep the local image snapshot readable after releasing
+    // the store lock, even if another process removes the tag during the push.
+    let parsed: serde_json::Value = serde_json::from_slice(&manifest)?;
+    let layers: Vec<String> = parsed["layers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|layer| layer["digest"].as_str().map(str::to_owned))
+        .collect();
+    progress(PushEvent::Layers(&layers));
+    let mut blobs = blobs;
+    // The config first, then the layers in order, as Docker reports them.
+    let rest: Vec<String> = blobs
+        .keys()
+        .filter(|digest| !layers.contains(digest))
+        .cloned()
+        .collect();
+    for digest in rest {
+        let blob = blobs.remove(&digest).context("missing blob")?;
+        registry.upload(&digest, blob, &mut |_| {})?;
+    }
+    for digest in &layers {
+        let Some(blob) = blobs.remove(digest) else {
+            continue;
+        };
+        let uploaded = registry.upload(digest, blob, &mut |size| {
+            progress(PushEvent::Uploading(digest, size))
+        })?;
+        progress(if uploaded {
+            PushEvent::Pushed(digest)
+        } else {
+            PushEvent::Exists(digest)
+        });
+    }
+    let digest = format!("sha256:{:x}", Sha256::digest(&manifest));
+    let url = registry.url(&format!("manifests/{}", reference.selector))?;
+    let response = registry.request(
+        Method::PUT,
+        &url,
+        None,
+        Payload::Bytes(&manifest, load::MANIFEST),
+    )?;
+    ensure!(
+        response.status() == StatusCode::CREATED,
+        "registry manifest publication returned HTTP {} for {target}",
+        response.status()
+    );
+    verify_response_digest(&response, &digest)?;
+    store.add_digest(&id, reference.repository_name(), &digest)?;
+    Ok(Pushed {
+        name: target,
+        digest,
+        size: manifest.len() as u64,
+    })
+}
+
+fn metadata(response: Response<Body>) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    response
+        .into_body()
+        .into_reader()
+        .take(METADATA_LIMIT + 1)
+        .read_to_end(&mut bytes)?;
+    ensure!(
+        bytes.len() as u64 <= METADATA_LIMIT,
+        "registry metadata exceeds size limit"
+    );
+    Ok(bytes)
+}
+
+fn verify_bytes(data: &[u8], expected: &str) -> Result<()> {
+    validate_digest(expected)?;
+    ensure!(
+        format!("sha256:{:x}", Sha256::digest(data)) == expected,
+        "registry digest mismatch for {expected}"
+    );
+    Ok(())
+}
+
+/// Pulls an image, selecting `platform` (`OS/ARCH[/VARIANT]`) from an image
+/// index, or the host platform when none is given.
+/// What a pull installed.
+pub struct Pulled {
+    /// The reference as Docker names it, e.g. `alpine:latest`.
+    pub name: String,
+    /// The digest of what the reference named: a manifest or a list.
+    pub digest: String,
+    /// The image's ID.
+    pub id: String,
+}
+
+pub fn pull(store: &Store, input: &str, insecure: bool, platform: Option<&str>) -> Result<String> {
+    Ok(pull_image(store, input, insecure, platform)?.name)
+}
+
+/// Progress of a pull, for clients that show it.
+pub enum PullEvent<'a> {
+    /// The manifest is resolved; these layers follow, by digest.
+    Layers(&'a [String]),
+    /// Bytes of a layer received so far, of its size.
+    Downloading {
+        layer: &'a str,
+        current: u64,
+        total: u64,
+    },
+    /// A layer arrived and matched its digest.
+    Downloaded(&'a str),
+}
+
+/// How the bytes of a layer are counted between progress reports.
+const PROGRESS_STEP: u64 = 512 * 1024;
+
+pub fn pull_image(
+    store: &Store,
+    input: &str,
+    insecure: bool,
+    platform: Option<&str>,
+) -> Result<Pulled> {
+    pull_image_with(store, input, insecure, platform, None, &mut |_| {})
+}
+
+/// Pulls with the given credentials in place of saved logins, reporting
+/// progress as it goes.
+pub fn pull_image_with(
+    store: &Store,
+    input: &str,
+    insecure: bool,
+    platform: Option<&str>,
+    credentials: Option<Credentials>,
+    progress: &mut dyn FnMut(PullEvent<'_>),
+) -> Result<Pulled> {
+    let requested = platform
+        .map(ImagePlatform::parse)
+        .transpose()?
+        .unwrap_or_else(ImagePlatform::host);
+    let reference = Reference::parse(input)?;
+    let mut registry = Registry::new(store, &reference, insecure, "pull")?;
+    if let Some(credentials) = credentials {
+        registry.credentials = Some(credentials);
+        registry.docker_lookup = None;
+    }
+    let bytes = metadata(registry.get("manifests", &reference.selector)?)?;
+    if reference.selector.starts_with("sha256:") {
+        verify_bytes(&bytes, &reference.selector)?;
+    }
+    // What the reference named: an image manifest or a platform list.
+    let named_digest = format!("sha256:{:x}", Sha256::digest(&bytes));
+    let mut manifest: Manifest = serde_json::from_slice(&bytes)?;
+    ensure!(
+        manifest.schema_version == 2,
+        "unsupported registry manifest schema"
+    );
+    if let Some(entries) = &manifest.manifests {
+        let selected = entries
+            .iter()
+            .find(|entry| {
+                entry
+                    .platform
+                    .as_ref()
+                    .is_some_and(|p| p.image_platform().matches(&requested))
+            })
+            .with_context(|| format!("image has no {requested} manifest"))?;
+        validate_digest(&selected.digest)?;
+        let bytes = metadata(registry.get("manifests", &selected.digest)?)?;
+        ensure!(
+            bytes.len() as u64 == selected.size,
+            "registry manifest size mismatch"
+        );
+        verify_bytes(&bytes, &selected.digest)?;
+        manifest = serde_json::from_slice(&bytes)?;
+    }
+    ensure!(
+        manifest.schema_version == 2,
+        "unsupported registry manifest schema"
+    );
+
+    let descriptor = manifest
+        .config
+        .context("registry manifest has no image config")?;
+    validate_digest(&descriptor.digest)?;
+    let config = metadata(registry.get("blobs", &descriptor.digest)?)?;
+    ensure!(
+        config.len() as u64 == descriptor.size,
+        "registry config size mismatch"
+    );
+    verify_bytes(&config, &descriptor.digest)?;
+    let parsed: serde_json::Value = serde_json::from_slice(&config)?;
+    ensure!(
+        ImagePlatform::from_config(&parsed)?.matches(&requested),
+        "image is not {requested}"
+    );
+
+    let temp = tempfile::tempdir_in(&store.root)?;
+    let mut paths = Vec::new();
+    let layers = manifest.layers.context("registry manifest has no layers")?;
+    let digests: Vec<String> = layers.iter().map(|layer| layer.digest.clone()).collect();
+    progress(PullEvent::Layers(&digests));
+    for (position, layer) in layers.iter().enumerate() {
+        validate_digest(&layer.digest)?;
+        let path = temp.path().join(position.to_string());
+        let mut file = fs::OpenOptions::new()
+            .create_new(true)
+            .read(true)
+            .write(true)
+            .open(&path)?;
+        let response = registry.get("blobs", &layer.digest)?;
+        let mut reader = response
+            .into_body()
+            .into_reader()
+            .take(layer.size.saturating_add(1));
+        let mut written = 0;
+        let mut reported = 0;
+        let mut buffer = vec![0; 64 * 1024];
+        loop {
+            let count = reader.read(&mut buffer)?;
+            if count == 0 {
+                break;
+            }
+            io::Write::write_all(&mut file, &buffer[..count])?;
+            written += count as u64;
+            if written - reported >= PROGRESS_STEP || written >= layer.size {
+                reported = written;
+                progress(PullEvent::Downloading {
+                    layer: &layer.digest,
+                    current: written,
+                    total: layer.size,
+                });
+            }
+        }
+        ensure!(
+            written == layer.size,
+            "registry layer size mismatch for {}",
+            layer.digest
+        );
+        file.seek(SeekFrom::Start(0))?;
+        ensure!(
+            format!("sha256:{}", digest(file)?) == layer.digest,
+            "registry layer digest mismatch for {}",
+            layer.digest
+        );
+        progress(PullEvent::Downloaded(&layer.digest));
+        paths.push(path);
+    }
+    let id = store.install_image(Some(&reference.name), &config, &paths)?;
+    store.add_digest(&id, reference.repository_name(), &named_digest)?;
+    store.image_added("pull", &id, &reference.name);
+    Ok(Pulled {
+        name: reference.name,
+        digest: named_digest,
+        id,
+    })
+}
+
+/// A manifest as a registry serves it.
+pub struct RemoteManifest {
+    pub bytes: Vec<u8>,
+    pub media_type: String,
+    pub digest: String,
+    /// The platform recorded in an image manifest's config, in the shape of
+    /// an image index descriptor's `platform`. None for an image index.
+    pub platform: Option<serde_json::Value>,
+}
+
+/// Fetches the manifest `input` names. With `with_platform`, also reads the
+/// image config to report the manifest's platform.
+pub fn fetch_manifest(
+    store: &Store,
+    input: &str,
+    insecure: bool,
+    with_platform: bool,
+) -> Result<RemoteManifest> {
+    let reference = Reference::parse(input)?;
+    let mut registry = Registry::new(store, &reference, insecure, "pull")?;
+    let response = registry.get("manifests", &reference.selector)?;
+    let served = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .map(|value| value.split(';').next().unwrap_or(value).trim().to_owned());
+    let bytes = metadata(response)?;
+    if reference.selector.starts_with("sha256:") {
+        verify_bytes(&bytes, &reference.selector)?;
+    }
+    let parsed: serde_json::Value = serde_json::from_slice(&bytes)?;
+    let manifest: Manifest = serde_json::from_value(parsed.clone())?;
+    ensure!(
+        manifest.schema_version == 2,
+        "unsupported registry manifest schema"
+    );
+    let media_type = parsed["mediaType"]
+        .as_str()
+        .map(str::to_owned)
+        .or(served.filter(|value| value != "application/json"))
+        .unwrap_or_else(|| {
+            if manifest.manifests.is_some() {
+                load::INDEX.to_owned()
+            } else {
+                load::MANIFEST.to_owned()
+            }
+        });
+    let mut platform = None;
+    if with_platform && manifest.manifests.is_none() {
+        let descriptor = manifest
+            .config
+            .context("registry manifest has no image config")?;
+        validate_digest(&descriptor.digest)?;
+        let config = metadata(registry.get("blobs", &descriptor.digest)?)?;
+        ensure!(
+            config.len() as u64 == descriptor.size,
+            "registry config size mismatch"
+        );
+        verify_bytes(&config, &descriptor.digest)?;
+        let config: serde_json::Value = serde_json::from_slice(&config)?;
+        let found = ImagePlatform::from_config(&config)?;
+        let mut value = serde_json::json!({"architecture": found.architecture, "os": found.os});
+        if let Some(variant) = found.variant {
+            value["variant"] = variant.into();
+        }
+        if let Some(version) = config["os.version"].as_str().filter(|v| !v.is_empty()) {
+            value["os.version"] = version.into();
+        }
+        platform = Some(value);
+    }
+    let digest = format!("sha256:{:x}", Sha256::digest(&bytes));
+    Ok(RemoteManifest {
+        bytes,
+        media_type,
+        digest,
+        platform,
+    })
+}
+
+/// Publishes an image index or manifest list under the tag `target` names and
+/// returns its digest.
+pub fn publish_manifest(
+    store: &Store,
+    target: &str,
+    bytes: &[u8],
+    media_type: &'static str,
+    insecure: bool,
+) -> Result<String> {
+    let reference = Reference::parse(target)?;
+    let mut registry = Registry::new(store, &reference, insecure, "pull,push")?;
+    let digest = format!("sha256:{:x}", Sha256::digest(bytes));
+    let url = registry.url(&format!("manifests/{}", reference.selector))?;
+    let response = registry.request(Method::PUT, &url, None, Payload::Bytes(bytes, media_type))?;
+    ensure!(
+        response.status() == StatusCode::CREATED,
+        "registry manifest publication returned HTTP {} for {target}",
+        response.status()
+    );
+    verify_response_digest(&response, &digest)?;
+    Ok(digest)
+}

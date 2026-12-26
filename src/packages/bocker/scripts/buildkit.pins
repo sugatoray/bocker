@@ -1,0 +1,14 @@
+# Upstream releases in @bocker/buildkit and the guest image.
+# scripts/fetch-buildkit.sh checks every download against these SHA-256
+# digests. To update, change a version and all of its digests together.
+buildkit_version=v0.35.2
+buildkit_amd64=4c4f173e211d644cc02b04f6af5701d570888edcc28509e2b2835fa1cff49b67
+buildkit_arm64=57def7822b3159b49843bcce41adde80f5622d0f28352acd5779a082b6ab9eb1
+buildkit_license=c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4
+# BuildKit's source archive at the tag: its vendor/ folder holds the licences
+# of the Go modules compiled into buildkitd and buildctl.
+buildkit_source=7912de3a25c79658ce09e48fdc54da27b46d4c118b7d1290b90c0b2e6b932c45
+rootlesskit_version=v2.3.6
+rootlesskit_x86_64=afc52e9fa2f7a2d4bb692f675cf3d2f70f3a184f02593e8b18cfbbbc34cbfd41
+rootlesskit_aarch64=3edc52986c442576da856a66b59a61d16cf765359712c5ecf2d147c69f0df6e9
+rootlesskit_license=cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30

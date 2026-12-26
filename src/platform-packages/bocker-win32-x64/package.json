@@ -1,0 +1,20 @@
+{
+  "name": "@bocker/win32-x64",
+  "version": "0.30.0",
+  "description": "The win32-x64 binaries for @sugatoray-ai/bocker. Install @sugatoray-ai/bocker instead.",
+  "os": [
+    "win32"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "files": [
+    "bocker.exe",
+    "THIRD_PARTY.md",
+    "licenses"
+  ],
+  "license": "Apache-2.0",
+  "publishConfig": {
+    "access": "public"
+  }
+}
