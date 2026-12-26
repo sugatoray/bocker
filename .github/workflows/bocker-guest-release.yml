@@ -37,8 +37,8 @@ jobs:
       run:
         working-directory: ${{ env.PACKAGE }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
       - name: Rust toolchain, zig, cargo-zigbuild and QEMU
@@ -94,7 +94,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           ls -l dist/release
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: bocker-guest-release
           path: ${{ env.PACKAGE }}/dist/release/
@@ -109,7 +109,7 @@ jobs:
             npm pack "../../platform-packages/bocker-guest-$platform" --pack-destination dist/npm
           done
           ls -l dist/npm
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: bocker-guest-npm
           path: ${{ env.PACKAGE }}/dist/npm/
@@ -124,7 +124,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: bocker-guest-release
           path: release

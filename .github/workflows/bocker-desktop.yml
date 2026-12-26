@@ -34,8 +34,8 @@ jobs:
       run:
         working-directory: ${{ env.PACKAGE }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
       - name: Rust toolchain, zig and cargo-zigbuild
@@ -62,7 +62,7 @@ jobs:
           npm pack --pack-destination dist
           npm pack ../../platform-packages/bocker-win32-x64 --pack-destination dist
           ls -l dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: bocker-win32-x64
           path: ${{ env.PACKAGE }}/dist/*.tgz
@@ -79,7 +79,7 @@ jobs:
           mkdir -p dist-arm64
           npm pack ../../platform-packages/bocker-win32-arm64 --pack-destination dist-arm64
           ls -l dist-arm64
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: bocker-win32-arm64
           path: ${{ env.PACKAGE }}/dist-arm64/*.tgz
@@ -100,8 +100,8 @@ jobs:
       run:
         working-directory: ${{ env.PACKAGE }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
       - name: Rust toolchain
@@ -132,7 +132,7 @@ jobs:
           grep -qx 'State: not created' status.txt
           grep -qx 'Driver: vfkit' status.txt
           cat version.txt status.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: bocker-${{ matrix.key }}
           path: ${{ env.PACKAGE }}/dist/bocker-${{ matrix.key }}-*.tgz
@@ -147,15 +147,15 @@ jobs:
         working-directory: ${{ env.PACKAGE }}
         shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
       - name: Unit tests
         run: cargo test --locked --bin bocker
       - name: npm package tests
         run: node --test ../../../tests/packages/bocker/platform_packages.cjs
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: bocker-win32-x64
           path: ${{ env.PACKAGE }}/dist

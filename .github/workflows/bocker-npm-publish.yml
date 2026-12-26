@@ -60,11 +60,11 @@ jobs:
       run:
         working-directory: ${{ env.PACKAGE }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: bocker-guest-release
           path: ${{ env.PACKAGE }}/dist/guest-release
@@ -125,7 +125,7 @@ jobs:
           "$prefix/bin/bocker" --version > version.txt
           grep -qx "bocker $(node -p 'require("./package.json").version')" version.txt
           ls -l dist/npm
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: npm-linux
           path: ${{ env.PACKAGE }}/dist/npm/*.tgz
@@ -151,11 +151,11 @@ jobs:
       run:
         working-directory: ${{ env.PACKAGE }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: bocker-guest-release
           path: ${{ env.PACKAGE }}/dist/guest-release
@@ -181,7 +181,7 @@ jobs:
           npm install --global --prefix "$prefix" --omit=optional ./dist/launcher/*.tgz ./dist/npm/*.tgz
           "$prefix/bin/bocker" --version > version.txt
           grep -qx "bocker $(node -p 'require("./package.json").version')" version.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: npm-${{ matrix.key }}
           path: ${{ env.PACKAGE }}/dist/npm/*.tgz
@@ -202,8 +202,8 @@ jobs:
       run:
         working-directory: ${{ env.PACKAGE }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
@@ -211,12 +211,12 @@ jobs:
         run: |
           npm install --global npm@^11.15.0
           npm --version
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           pattern: npm-*
           path: ${{ env.PACKAGE }}/dist/npm
           merge-multiple: true
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: bocker-guest-npm
           path: ${{ env.PACKAGE }}/dist/npm
