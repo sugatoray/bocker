@@ -146,12 +146,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Both run on Apple Silicon: the Intel binary is cross-compiled there and
+        # its installed package run under Rosetta.
         include:
           - key: darwin-arm64
-            runner: macos-15
+            target: aarch64-apple-darwin
+            node-arch: arm64
+            kind: Mach-O 64-bit executable arm64
           - key: darwin-x64
-            runner: macos-15-intel
-    runs-on: ${{ matrix.runner }}
+            target: x86_64-apple-darwin
+            node-arch: x64
+            kind: Mach-O 64-bit executable x86_64
+    runs-on: macos-15
     defaults:
       run:
         working-directory: ${{ env.PACKAGE }}
@@ -159,18 +165,36 @@ jobs:
       - uses: actions/checkout@v6
         with:
           ref: ${{ needs.gate.outputs.ref }}
+      - name: Rosetta
+        if: matrix.node-arch == 'x64'
+        run: arch -x86_64 /usr/bin/true 2>/dev/null || sudo softwareupdate --install-rosetta --agree-to-license
+      # An Intel Node for darwin-x64, so npm installs @bocker/darwin-x64 and
+      # the launcher picks it.
       - uses: actions/setup-node@v6
         with:
           node-version: 22
+          architecture: ${{ matrix.node-arch }}
       - name: Rust toolchain
         run: |
-          rustup toolchain install stable --profile minimal
+          rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
           rustup default stable
-      - name: Unit tests
-        run: cargo test --locked --bin bocker
+      - name: Unit tests (only compiled for darwin-x64)
+        run: |
+          if [ "${{ matrix.key }}" = darwin-x64 ]; then
+            # Not run under Rosetta: hosted runners can get float comparisons
+            # wrong there (actions/runner-images#15575). darwin-arm64 runs them.
+            cargo test --locked --bin bocker --target ${{ matrix.target }} --no-run
+          else
+            cargo test --locked --bin bocker
+          fi
       - name: Build the package with vfkit
+        env:
+          KIND: ${{ matrix.kind }}
         run: |
           sh scripts/build-desktop.sh ${{ matrix.key }}
+          file native/${{ matrix.key }}/bocker > kind.txt
+          cat kind.txt
+          grep -qF "$KIND" kind.txt
           node scripts/stage-platform-package.cjs ${{ matrix.key }}
           codesign --verify --verbose ../../platform-packages/bocker-${{ matrix.key }}/vfkit
           ../../platform-packages/bocker-${{ matrix.key }}/vfkit --version
