@@ -20,7 +20,7 @@ The numbers come from the two runs that the `run-ci` label started on [PR #32](h
 1. **The critical path is Linux, then Windows: 10 min 44 s.** The Windows job waits for the whole Linux job, but it only needs the `bocker-win32-x64` tarball, which is ready after 6 min 18 s. The Windows on Arm build (2:05) and the upload after it sit on the path for nothing.
 2. **The lint workflow mostly compiles tools, not Bocker.** `make tools` compiles cargo-deny 0.18.9 from source (4:24), and both workflows compile cargo-zigbuild with `cargo install` (about 1 minute each). That is 6.5 minutes per label, and none of it checks Bocker's code.
 3. **Nothing is cached.** Every job compiles Bocker's 200 locked crates from scratch, in up to four configurations (debug, test, client, release) and four targets. The Intel Mac is the slowest machine, at 2:05 for unit tests against 0:22 on Apple Silicon.
-4. **Caches couldn't help with the current triggers anyway.** A run can restore caches from its own branch, the default branch and, for a pull request, the base branch ([GitHub docs](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache)). CI only runs on labelled pull requests, never on `master` or `feat/add_bocker`, so no base-branch cache ever exists. Each new pull request would start cold, and only re-runs on the same pull request would hit.
+4. **With the current triggers, a cache wouldn't carry over to the next pull request.** GitHub ties each cache to the branch whose run saved it. A pull request run can read its own caches, plus those saved on its base branch and on the default branch ([GitHub docs](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache)). CI only runs on labelled pull requests, never on `master` or `feat/add_bocker`, so every cache would belong to one pull request: re-running CI on it would hit, but the next pull request couldn't see it and would start cold.
 5. **The two workflows repeat work.** Both install the toolchain, zig and cargo-zigbuild. `make clippy-cross` in lint compiles the Windows targets that the desktop Linux job then compiles again in release.
 
 ## Recommendations
@@ -31,8 +31,8 @@ The savings are estimates from the step times above, not measurements. "Wall" me
 |---|---|---|---|---|
 | 1 | Install prebuilt cargo-deny and cargo-zigbuild | Lint about 5 min; desktop about 1 min | Small | Low |
 | 2 | Split the Windows cross builds into their own jobs | Desktop wall about 4 min | Small | Low |
-| 3 | Cache Cargo with `Swatinem/rust-cache`, warmed from the base branch | Most dependency compiling on warm runs (unmeasured) | Medium | Medium: cache size, a new trigger |
-| 4 | Build darwin-x64 on the Apple Silicon runner | macOS x64 from 7.5 min to about 2 min | Medium | Medium: needs a check that the x64 binary runs there |
+| 3 | Cache Cargo with `Swatinem/rust-cache`, warmed by runs on the base branch | Most dependency compiling on warm runs (unmeasured) | Medium | Medium: cache size, and a base-branch run that may break the label-only rule |
+| 4 | Build the Intel Mac package (darwin-x64) on the Apple Silicon runner | macOS x64 from 7.5 min to about 2 min | Medium | Medium: needs a check that the Intel binary runs there under Rosetta |
 | 5 | Remove the duplicated work between the workflows | 1–2 min of runner time | Medium | Low |
 | 6 | Smaller tweaks: no debug info in test builds, pinned toolchain, skip unaffected jobs | Seconds to a minute each | Small | Low |
 
@@ -61,16 +61,42 @@ gate ─┬─ linux-tests      (unit tests, machine suite, npm tests)
 
 [`Swatinem/rust-cache`](https://github.com/Swatinem/rust-cache) caches `~/.cargo` and `target/`, keyed on `Cargo.lock`, the toolchain and the job. It removes the workspace's own crates before saving, so warm runs recompile only Bocker. It also empties `~/.cargo/bin` before saving, so it doesn't replace recommendation 1. Set `workspaces: src/packages/bocker -> target`. The client build (`target/client`) also needs caching, so either list it as well or give `cache-directories` its path.
 
-Caches need a base-branch run to share across pull requests (finding 4). Two options that keep the label gate for pull requests:
+**Sharing the cache between pull requests.** A pull request can only reuse a cache that a run on its base branch (`feat/add_bocker` today, later `master`) or on `master` saved (finding 4). So for a new pull request to start warm, CI has to run on that branch from time to time. For example:
 
-- **A `push` trigger on `master` (and `feat/add_bocker` while it lives):** a merge would run the jobs once and save the caches, with `save-if: ${{ github.event_name == 'push' }}` so pull-request runs only restore. This changes the rule that only a label starts CI, so it's your call.
-- **A weekly `schedule` or a manual Run workflow on `master`:** fewer runs, but caches expire after 7 days unused.
+1. Pull request #A gets `run-ci`. Its jobs compile everything and save caches, but those belong to #A.
+2. #A merges. If CI also runs on the merge, those jobs save caches on the base branch.
+3. Pull request #B gets `run-ci`. It finds the base-branch caches and recompiles only what #B changed.
+
+Without step 2, #B compiles everything again. Three ways to provide step 2:
+
+| Option | When the cache is refreshed | Effect on the label-only rule |
+|---|---|---|
+| `push` trigger on the base branch | After every merge | Breaks it: merges start CI on their own |
+| Weekly `schedule` on the base branch | Once a week | Breaks it, but only once a week |
+| **Run workflow** on the base branch by hand | When you start it | Keeps it, but GitHub deletes a cache after 7 days without use, so a quiet week starts cold |
+
+To keep the 10 GB limit for the base-branch caches, pull-request runs can be set to only restore, with `save-if: ${{ github.event_name != 'pull_request' }}`; the cost is that re-running CI on the same pull request no longer hits a cache of its own. The run on the base branch can be just the compile steps instead of the whole test matrix, as long as it saves under the same `shared-key` as the pull-request jobs that should find it.
 
 The repository's default cache limit is 10 GB, and caches unused for 7 days are evicted ([GitHub docs](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#usage-limits-and-eviction-policy)). With about six jobs, each holding debug, client and release targets, the limit can fill up, so measure the sizes after the first warm run and drop the release targets from the cache if needed. [sccache](https://github.com/mozilla/sccache) with its GitHub Actions backend is an alternative that caches per compilation unit, with more setup.
 
 ### 4. Build darwin-x64 on Apple Silicon
 
-`macos-15-intel` takes 7.5 minutes against 1.5 on `macos-15`. `x86_64-apple-darwin` is a normal `rustup target add` on an Apple Silicon Mac with the same SDK, so the arm64 runner can build both packages. Before switching, check two things: whether the x64 `bocker` binary runs there under Rosetta for the install test, and whether the downloaded x64 vfkit passes `codesign --verify`. If it doesn't run, keep the Intel runner only for the install test and build there with the cache from recommendation 3. GitHub has been retiring its Intel macOS images, so this job will need a new home eventually anyway ([runner images](https://github.com/actions/runner-images)).
+Both macOS packages are built today, each on its own kind of Mac:
+
+| Package | For | Runner | Time |
+|---|---|---|---|
+| `darwin-arm64` | Apple Silicon Macs | `macos-15` (Apple Silicon) | 1 min 39 s |
+| `darwin-x64` | Intel Macs | `macos-15-intel` (Intel) | 7 min 27 s |
+
+The proposal is to build `darwin-x64` on the fast Apple Silicon runner too, and stop using the Intel runner. Rust compiles for Intel Macs on an Apple Silicon Mac with `rustup target add x86_64-apple-darwin` and `cargo build --target x86_64-apple-darwin`, using the same SDK. The job would build both packages, or the matrix would keep two entries that both use `macos-15`.
+
+**What to check first.** The job doesn't only build: it runs the unit tests, installs the packed tarballs and runs `bocker`, and it checks vfkit's signature with `codesign --verify`. On an Apple Silicon runner, an Intel binary runs only through Rosetta 2, Apple's Intel emulator. Not yet confirmed:
+
+- **Rosetta:** whether GitHub's `macos-15` image has it installed, or a step can install it (`softwareupdate --install-rosetta --agree-to-license`).
+- **Tests:** whether the Intel unit tests and `bocker` run correctly under it.
+- **vfkit:** whether the Intel vfkit download passes `codesign --verify` there.
+
+If Rosetta isn't available, the Intel runner can stay for the install test only, while the build moves to Apple Silicon; with the cache from recommendation 3 its unit tests would also be faster. GitHub has been retiring its Intel macOS images, so the Intel job will need a new home eventually anyway ([runner images](https://github.com/actions/runner-images)).
 
 ### 5. Stop doing the same work twice
 
