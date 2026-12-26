@@ -10,6 +10,16 @@
 - [`tests/`](../tests/) mirrors what it tests: [`tests/packages/bocker/`](../tests/packages/bocker/) holds the tests for `src/packages/bocker/` (its `scripts/` included), and [`tests/scripts/`](../tests/scripts/) the tests for the repository's top-level [`scripts/`](../scripts/), one file per script with the script's name (`tests/scripts/check_cloud_env.py` tests `scripts/check_cloud_env.py`). Put nothing else at the top of `tests/`. Cargo discovers the Rust integration tests through explicit targets in the package manifest. The Linux runtime checks are shell scripts in the same directory.
 - [Experiment Scrolls](../docs/.scrolls/STARTER.md) explain how to update the handoff, gap notes, and backlog. Record user-facing changes in the [experiment changelog](../CHANGELOG.md).
 
+## Commit messages
+
+Write every commit subject as a [Conventional Commit](https://www.conventionalcommits.org/en/v1.0.0/): `type(scope): description`, with the description in the imperative and lower case, for example `feat(engine-api): serve image pulls through images/create`.
+
+- **Types:** `feat` (a new feature), `fix` (a bug fix), `docs` (documentation, changelogs and scrolls), `test`, `refactor` (no behaviour change), `build` (packaging, npm, the Makefile, versions, licences), `ci` (workflows) and `chore` (repository upkeep, skills, the cloud environment record).
+- **Scopes** are optional and name the area: `image`, `registry`, `containers`, `volumes`, `network`, `compose`, `cli`, `engine-api`, `events`, `builder`, `buildkit`, `machine`, `guest`, `bridge`, `desktop`, `npm`, `licences`, `skills`, `scrolls`, `changelog`, `maintainers`, `env` and `dashboard`.
+- Mark a breaking change with `!` after the type or scope and a `BREAKING CHANGE:` footer.
+- Keep the authorship convention: Sugato Ray as author and committer, with the `Co-authored-by` trailers that [`/update-commit-authors`](../skills/maint/update-commit-authors/SKILL.md) writes. That skill keeps subjects as they are.
+- Rewrite a subject only on unpushed commits, or with the user's permission to force-push. Keep the trees and both timestamps, and update every place that names the old hashes (the scrolls, changelogs, skill examples and the PR description).
+
 ## Docker compatibility and tests
 
 [Feature dashboard](../docs/feature-dashboard.html) is a standalone snapshot. Run `python scripts/refresh_dashboard.py` from the experiment after editing the checklist, feature inventory or gap analysis. Review the “Up next” copy and the area and title of new checklist items in the inline JSON. Run `python tests/scripts/refresh_dashboard.py` and commit the refreshed HTML. The percentage counts checked tasks equally. The inventory includes features outside the checklist.

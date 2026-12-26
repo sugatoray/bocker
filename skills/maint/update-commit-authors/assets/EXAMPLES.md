@@ -8,13 +8,14 @@
 
 ### Premise
 
-- The PR branch `devin/1797473877-import-bocker` was at `7af7855`.
+- The PR branch `devin/1797473877-import-bocker` was at `3ffb3bc`.
 - You fast-forwarded it to `claude/pensive-newton-kq3ehs`. It now has 16 new commits by `Claude <noreply@anthropic.com>`.
+- The hashes and subjects below are from after the branch moved to Conventional Commits.
 
 ### Usage
 
 ```
-/update-commit-authors 7af7855
+/update-commit-authors 3ffb3bc
 ```
 
 ### Caveats
@@ -27,7 +28,7 @@
 
 ```
 would rewrite 16 of 16 commits on devin/1797473877-import-bocker:
-  29ea4d8 List every BOCKER_* environment variable in the maintainer guide
+  29ea4d8 docs(maintainers): list every BOCKER_* environment variable in the maintainer guide
   ...
 run again with --apply to rewrite them
 ```
@@ -35,8 +36,8 @@ run again with --apply to rewrite them
 With `--apply`:
 
 ```
-rewrote 16 of 16 commits on devin/1797473877-import-bocker: 211af02 -> c647f46
-  29ea4d8 -> 842e2b6 List every BOCKER_* environment variable in the maintainer guide
+rewrote 16 of 16 commits on devin/1797473877-import-bocker: 211af02 -> 787156f
+  29ea4d8 -> e17c415 docs(maintainers): list every BOCKER_* environment variable in the maintainer guide
   ...
 backup: refs/update-commit-authors/backup/devin/1797473877-import-bocker
 undo: git update-ref refs/heads/devin/1797473877-import-bocker 211af02...
