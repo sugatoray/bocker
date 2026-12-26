@@ -1,0 +1,58 @@
+# Bocker's formatters and linters: the Makefile targets that `make lint` runs
+# locally, apart from the build matrix in bocker-desktop.yml so a change to
+# lint configuration alone doesn't rebuild every package.
+name: Bocker lint
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/bocker-lint.yml
+      - Makefile
+      - biome.json
+      - src/packages/bocker/**
+      - tests/packages/bocker/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bocker-lint-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    name: Lint (formatting, clippy, cargo-deny, Biome)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Rust toolchain, zig and cargo-zigbuild
+        run: |
+          rustup toolchain install stable --profile minimal --target x86_64-pc-windows-gnu,aarch64-pc-windows-gnullvm
+          rustup default stable
+          pip install ziglang
+          cargo install --locked cargo-zigbuild
+      - name: Lint tools
+        run: make tools
+      - name: Formatting, clippy, cargo-deny and Biome
+        run: make lint
+      - name: Clippy on the Windows code and unit tests
+        run: make clippy-cross
+
+  macos:
+    name: Clippy (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+      - name: Clippy
+        run: make clippy

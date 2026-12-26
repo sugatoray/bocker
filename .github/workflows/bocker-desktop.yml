@@ -13,6 +13,8 @@ on:
       - src/packages/bocker/**
       - src/platform-packages/**
       - tests/packages/bocker/**
+      # Lint configuration only; bocker-lint.yml checks it.
+      - '!src/packages/bocker/deny.toml'
   workflow_dispatch:
 
 permissions:
@@ -44,12 +46,6 @@ jobs:
           rustup default stable
           pip install ziglang
           cargo install --locked cargo-zigbuild
-      - name: Lint tools
-        working-directory: .
-        run: make tools
-      - name: Formatting, clippy, cargo-deny and Biome
-        working-directory: .
-        run: make lint
       - name: Unit tests of the client build
         run: cargo test --locked --no-default-features --bin bocker
       - name: Machine suite against the client build
@@ -73,9 +69,6 @@ jobs:
           name: bocker-win32-x64
           path: ${{ env.PACKAGE }}/dist/*.tgz
           if-no-files-found: error
-      - name: Clippy on the Windows code and unit tests
-        working-directory: .
-        run: make clippy-cross
       - name: Build and pack the Windows on Arm package
         run: |
           sh scripts/build-desktop.sh win32-arm64
@@ -113,11 +106,8 @@ jobs:
           node-version: 22
       - name: Rust toolchain
         run: |
-          rustup toolchain install stable --profile minimal --component clippy
+          rustup toolchain install stable --profile minimal
           rustup default stable
-      - name: Clippy
-        working-directory: .
-        run: make clippy
       - name: Unit tests
         run: cargo test --locked --bin bocker
       - name: Build the package with vfkit
