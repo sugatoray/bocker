@@ -31,7 +31,7 @@ darwin-*)
     ;;
 win32-*)
     if ! command -v cargo-zigbuild >/dev/null; then
-        echo "Building $key needs cargo-zigbuild and zig: cargo install --locked cargo-zigbuild" >&2
+        echo "Building $key needs cargo-zigbuild and zig: pip install cargo-zigbuild" >&2
         exit 1
     fi
     build="cargo zigbuild"

@@ -83,8 +83,9 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal --target x86_64-unknown-linux-musl,aarch64-unknown-linux-musl,x86_64-pc-windows-gnu,aarch64-pc-windows-gnullvm
           rustup default stable
-          pip install ziglang
-          cargo install --locked cargo-zigbuild
+          # The cargo-zigbuild wheel also installs Zig (the ziglang package).
+          pip install cargo-zigbuild
+          echo "$(python3 -m site --user-base)/bin" >> "$GITHUB_PATH"
       - name: Check the manifests
         run: |
           node scripts/sync-platform-packages.cjs --check

@@ -34,7 +34,7 @@ Keep [`DOCKER_DEVIATION.md`](DOCKER_DEVIATION.md) current. It lists every place 
 From the repository root, run:
 
 ```sh
-make tools   # once: rustfmt, clippy and the pinned cargo-deny
+make tools   # once: rustfmt, clippy and the pinned cargo-deny (a checked release download)
 make lint    # rustfmt and Biome formatting, clippy, cargo-deny and the Biome linter
 cargo test --locked --manifest-path src/packages/bocker/Cargo.toml
 ```
@@ -119,7 +119,7 @@ A release is nine npm packages at one version:
 
 From the package directory:
 
-1. Run `scripts/build-linux.sh x64` and `scripts/build-linux.sh arm64`. On an x86-64 host, arm64 builds through `cargo-zigbuild`; install it with `cargo install --locked cargo-zigbuild` and Zig with `pip install ziglang`. Set `BOCKER_YOUKI_ARCHIVE_PATH` when `codeload.github.com` is unreachable (see the package README).
+1. Run `scripts/build-linux.sh x64` and `scripts/build-linux.sh arm64`. On an x86-64 host, arm64 builds through `cargo-zigbuild`; install both it and Zig with `pip install cargo-zigbuild`. Set `BOCKER_YOUKI_ARCHIVE_PATH` when `codeload.github.com` is unreachable (see the package README).
 2. Run `node scripts/stage-platform-package.cjs linux-x64` and `linux-arm64`, then `npm pack ../../platform-packages/bocker-<platform>` for each. Bump the version in `package.json` and run `node scripts/sync-platform-packages.cjs` first. It also copies the repository's `LICENSE` into the main package and every package folder; edit only the root `LICENSE`. Every package is Apache-2.0 except the guest image packages, which say `SEE LICENSE IN THIRD_PARTY.md` because the images hold GPL and other licences. [`notes/LICENSES.md`](notes/LICENSES.md) explains how npm declares licences and why the packages are labelled this way; read it before changing a `license` field.
 3. Build the desktop packages: `scripts/build-desktop.sh win32-x64` and `win32-arm64` anywhere with cargo-zigbuild, and `scripts/build-desktop.sh darwin-arm64` and `darwin-x64` on a Mac (or take them from the `bocker-desktop` workflow's artifacts), with the guest pins of step 9 set. Stage each with `node scripts/stage-platform-package.cjs <platform>` and `npm pack` it. To update vfkit, change all three lines of `scripts/vfkit.pins` together, check the new release's flags against `src/machine/vfkit.rs`, and update `THIRD_PARTY.md`.
 4. Run `npm pack` in the package directory. The prepack check refuses an `os` or `cpu` field, and refuses platform pins that differ from the version. Pass tarball paths to `npm install` with a `./` or `/` in front: npm reads `dist/x.tgz` as a GitHub repository.

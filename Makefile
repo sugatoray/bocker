@@ -5,9 +5,23 @@
 PACKAGE := src/packages/bocker
 MANIFEST := --manifest-path $(PACKAGE)/Cargo.toml
 CARGO_DENY_VERSION := 0.18.9
+# SHA-256 of cargo-deny's release archives, from
+# https://github.com/EmbarkStudios/cargo-deny/releases/tag/$(CARGO_DENY_VERSION).
+# Change them with CARGO_DENY_VERSION.
+CARGO_DENY_SHA256_x86_64-unknown-linux-musl := 491d04e4c05d7c92582e3d40ec94126c52472a546326a6d29473a5a4e73babd2
+CARGO_DENY_SHA256_aarch64-unknown-linux-musl := 8bc65cc9f5573e1538f914a227e87f70586a50922b73d0def28ffd6f74514a53
+CARGO_DENY_SHA256_x86_64-apple-darwin := 4d49f9e0764b018fbffe90e6159aed29eef828ea17042f9c08049ca96c1fe9ca
+CARGO_DENY_SHA256_aarch64-apple-darwin := a06e6cbab3d51f51997c5bb986580e4127b65ac323d2f354535bcca0a5d9b67f
 BIOME_VERSION := 2.6.12
 BIOME := npx --yes @biomejs/biome@$(BIOME_VERSION)
 HOST_OS := $(shell uname -s)
+HOST_ARCH := $(subst arm64,aarch64,$(shell uname -m))
+DENY_TRIPLE := $(HOST_ARCH)-$(if $(filter Darwin,$(HOST_OS)),apple-darwin,unknown-linux-musl)
+DENY_SHA256 := $(CARGO_DENY_SHA256_$(DENY_TRIPLE))
+DENY_ARCHIVE := cargo-deny-$(CARGO_DENY_VERSION)-$(DENY_TRIPLE).tar.gz
+DENY_URL := https://github.com/EmbarkStudios/cargo-deny/releases/download/$(CARGO_DENY_VERSION)/$(DENY_ARCHIVE)
+SHA256SUM := $(if $(filter Darwin,$(HOST_OS)),shasum -a 256,sha256sum)
+CARGO_BIN := $(or $(CARGO_HOME),$(HOME)/.cargo)/bin
 # Windows targets type-checked from Linux with cargo-zigbuild.
 CROSS_TARGETS := x86_64-pc-windows-gnu aarch64-pc-windows-gnullvm
 
@@ -17,9 +31,23 @@ CROSS_TARGETS := x86_64-pc-windows-gnu aarch64-pc-windows-gnullvm
 help: ## List the targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  %-13s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
+# cargo-deny comes from its release archive for this host, checked against the
+# SHA-256 above. Where there is none (another host, no download, a mismatch),
+# it is compiled from crates.io instead, which takes a few minutes.
 tools: ## Install rustfmt, clippy and the pinned cargo-deny (Biome runs through npx)
 	rustup component add rustfmt clippy
-	cargo deny --version 2>/dev/null | grep -qx 'cargo-deny $(CARGO_DENY_VERSION)' || cargo install --locked cargo-deny@$(CARGO_DENY_VERSION)
+	@if cargo deny --version 2>/dev/null | grep -qx 'cargo-deny $(CARGO_DENY_VERSION)'; then \
+	  echo 'cargo-deny $(CARGO_DENY_VERSION) is installed'; \
+	elif [ -n '$(DENY_SHA256)' ] && tmp=$$(mktemp -d) && \
+	  echo 'Downloading $(DENY_URL)' && curl -fsSL '$(DENY_URL)' -o "$$tmp/$(DENY_ARCHIVE)" && \
+	  (cd "$$tmp" && echo '$(DENY_SHA256)  $(DENY_ARCHIVE)' | $(SHA256SUM) -c -) && \
+	  tar -xzf "$$tmp/$(DENY_ARCHIVE)" -C "$$tmp" --strip-components 1 && \
+	  mkdir -p '$(CARGO_BIN)' && install -m 755 "$$tmp/cargo-deny" '$(CARGO_BIN)/cargo-deny'; then \
+	  rm -rf "$$tmp"; \
+	else \
+	  echo 'No checked cargo-deny $(CARGO_DENY_VERSION) archive for $(DENY_TRIPLE); compiling it'; \
+	  cargo install --locked cargo-deny@$(CARGO_DENY_VERSION); \
+	fi
 
 lint: fmt-check clippy deny biome ## Run every check: formatting, clippy, cargo-deny and Biome
 
