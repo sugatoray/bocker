@@ -2,7 +2,12 @@
 
 ## Current state
 
-**Latest session (branch `claude/pensive-newton-kq3ehs`, started from PR #1's `devin/1797473877-import-bocker`; no PR opened for it yet).**
+**Latest session (Devin, on [PR #1](https://github.com/sugatoray/bocker/pull/1)'s branch `devin/1797473877-import-bocker`, pushed as `b80c829`).**
+- **Claude's branch is on PR #1:** `claude/pensive-newton-kq3ehs` fast-forwarded from `7af7855` (16 commits). Their authorship was rewritten to the convention (WISDOM Constraints) with trees, subjects and both timestamps unchanged; the rewrite dropped their SSH signatures, as the earlier imports did (only GitHub's initial commit is signed).
+- **`/update-commit-authors` skill** in `skills/maint/update-commit-authors/` (linked from `.agents/skills/` and `.claude/skills/`; the user asked for `skills/maint/`): `scripts/update_commit_authors.py BASE [--agent claude|codex|devin] [--apply]` does that rewrite with `git commit-tree`, keeps the original author and committer timestamps and timezones, leaves commits that are already right alone, keeps a backup ref and refuses commits on the upstream without `--allow-pushed`. 14 tests; on a scratch clone it reproduced the manual rewrite's head exactly.
+- **Version 0.30.0** (was 0.3.0; the user chose it for the size of PR #1). `node scripts/bump-version.cjs NEW_VERSION` in `src/packages/bocker/` changes every place the version is written and runs `sync-platform-packages.cjs`; `tests/packages/bocker/bump_version.cjs` (4 tests, in the desktop workflow). History that names 0.3.0 (changelog import entry, FEATURES intro, an old CI result here) stays.
+
+**Previous session (Claude, branch `claude/pensive-newton-kq3ehs`, now on PR #1).**
 - **Environment variables renamed, no fallbacks (the user chose a clean break):**
   - every `BOCKER_*` variable naming a file or directory ends in `_PATH` (`BOCKER_VFKIT_PATH`, `BOCKER_SUBUID_PATH`, `BOCKER_PACKAGE_ROOT_PATH`, …);
   - every guest-image variable starts with `BOCKER_GUEST_IMAGE_` (`_SHA256`, `_SHA256_X64`/`_ARM64`, so `pins.env` lines too, `_PACKAGE_PATH`, `_CACHE_PATH`, `_OUT_PATH`, `_BUILD`);
@@ -63,6 +68,7 @@ Deviations: new row "BuildKit daemon" (Bocker-only `bocker buildkit start`/`stop
 
 ## Verification (latest)
 
+- **This session, after the 0.30.0 bump (`465109d`)**: Node 103 (`bump_version.cjs` 4, `platform_packages.cjs`, `publish_npm.cjs`, `buildkit_packages.cjs`), `sync-platform-packages.cjs --check`, `guest_release.py`, `bocker --version` prints `bocker 0.30.0`, machine 33 and standalone 31; the skill's 14 tests. CI on `b80c829`: see `gh run list`.
 - **This session, after the licence change (`7c5513f`)**: Node `platform_packages.cjs` 67, `buildkit_packages.cjs` 15, `attach_launcher.cjs` 6; `sync-platform-packages.cjs --check` and the prepack check pass; `npm pack --dry-run` of the launcher includes `LICENSE`. No Rust changed after `7712d6b`.
 - **This session, after the guest rename (`7712d6b`)**, Rust 1.100.1 (the image's 1.97 is below `rust-version`), tests run as user `tester` with `target/` chowned to it: unit tests 84; machine 33, engine_vm 26, buildkit 46, features 46, bridge 7, container_files 10, container_networks 15, engine_api 51, lifecycle 75, build_mounts 3, network_holder 9, oci_archive 3, registry_push 10, service_activation 16 (the last eight after the `_PATH` rename); standalone 30 of 31 and local_registry 11 of 12 fail only on this host (`cargo` unreachable for `tester`; the proxy's TLS trust). Node 85, guest_release 17, guest_image 18 (4 skipped), licenses 22, cloud_env 19, feature_dashboard 1. `cargo fmt --check` clean; clippy's six warnings are new lints in untouched files.
 - **Standalone repo, after the source regrouping (`849088c`)**: all four `bocker-desktop` jobs passed (Linux client and Windows cross builds, Windows unit tests and installed package, both macOS). Locally: unit tests 84 (engine) and 20 (client), machine 28, the layout test, clippy and the Windows Arm cross-clippy. The full `cargo test --no-fail-fast` gave 434 passed and 38 failed: buildkit 22 (`/usr/bin/env: 'bash': No such file or directory` under the tests' scratch `PATH`), container_networks 15 and engine_api 1 (containers don't start on this VM). The same suites fail the same way on the commit before the regrouping. Node: 62. The older entries below are from devx.
@@ -76,6 +82,7 @@ Deviations: new row "BuildKit daemon" (Bocker-only `bocker buildkit start`/`stop
 
 ## Open work
 
+- **Releasing 0.30.0:** download mode fetches the guest image from the GitHub release `bocker-v0.30.0`, so that guest release has to exist before the npm packages are published (ask first, as below).
 - **npm publishing:** `bocker-npm-publish.yml` (trusted publishing, by hand: `guest_run_id`, `mode` dry-run/publish/stage, `tag`) and `scripts/publish-npm.cjs` (14 tarballs, dependency order, skips published versions, dry run unless `--publish`; `--stage` runs `npm stage publish`, the launcher only once the rest are staged, and prints the approval order; tests `publish_npm.cjs`, 17). Neither has run for real: the first publish of each package is manual (npm offers trusted publishing only for existing packages), then the user sets a trusted publisher per package (`sugatoray`/`bocker`/`bocker-npm-publish.yml`/environment `npm`, with `npm publish` ticked under Allowed actions unless only staging is wanted) and creates the GitHub environment `npm`. Before the first publish, confirm on npmjs.com that the user's account holds both the `@sugatoray-ai` and `@bocker` scopes. The repository is private, so no provenance.
 
 - **Ask first:** running the `Bocker guest release` workflow (it needs to be on the default branch to dispatch; a run without `publish` is a dry run, and its source fetch runs Alpine's APKBUILDs with bash), then publishing the draft release and building the macOS and Windows clients with the printed pins. Both guest architectures booted and ran a container under QEMU.

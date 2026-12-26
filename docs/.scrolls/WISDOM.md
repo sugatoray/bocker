@@ -5,6 +5,8 @@ Hard-won lessons for this project. Read this LAST, right before editing code, so
 ## Constraints — respect and conform to them
 Things you must respect or conform to (external requirements, API contracts, platform limits).
 
+- Commit authorship (the user asked for this): Sugato Ray `<sugatoray@users.noreply.github.com>` is author and committer, and the message ends with `Co-authored-by:` Sugato Ray, then the agent (Claude `<noreply@anthropic.com>`, Codex `<noreply@openai.com>` or Devin AI). No `Claude-Session` lines. Apply it to imported agent commits with `/update-commit-authors` (`skills/maint/update-commit-authors/`), and keep their original timestamps.
+- Change the version only with `node scripts/bump-version.cjs NEW_VERSION` (in `src/packages/bocker/`), then add the changelog entries by hand. A place it doesn't know about must be added to the script and `bump_version.cjs`.
 - Keep the Bocker package in `src/packages/bocker/` and the mirrored test tree in `tests/packages/bocker/`. Cargo's explicit `[[test]]` paths connect the two.
 - `tests/` mirrors what it tests (the user asked for this): `tests/packages/bocker/` for `src/packages/bocker/` (its `scripts/` included), `tests/scripts/<script name>` for the top-level `scripts/<script name>`, and nothing loose at the top of `tests/`. A test file takes the name of the script it tests (`publish_npm.cjs` for `publish-npm.cjs`, underscores for hyphens).
 - In `src/packages/bocker/src/`, a top-level `.rs` file is an entry point (`main`, `cli`, `desktop`), one of `store`, `compose`, `volumes`, or the parent of a folder with the same name; a helper goes in its parent's folder. `top_level_modules_keep_their_helpers_in_folders` in `main.rs` lists the allowed names, so update it in the same change that adds a top-level module.
@@ -17,6 +19,7 @@ Things you must respect or conform to (external requirements, API contracts, pla
 
 ## Traps
 
+- Changing a commit's author, committer or message drops its signature, and `git rebase`/`commit --amend` also reset the committer date. Rewrite with `git commit-tree` and the old raw dates (as `/update-commit-authors` does) and expect the rewritten commits to be unsigned unless the user re-signs them.
 - A fresh network namespace can start with IPv4 forwarding enabled. The holder must disable it after entering its own namespace and before creating bridges, even if the optional outbound relay is unavailable.
 - Alpine lists root in supplementary groups. Default to `0:0` when the image and caller omit the user so rootless youki needs only the caller's IDs. Keep explicit user and group requests distinct from this default.
 
