@@ -155,10 +155,10 @@ pub fn apply(layer: &Path, root: &Path) -> Result<()> {
                 "invalid hardlink source"
             );
         }
-        if let Some(existing) = metadata(&target)? {
-            if !(existing.is_dir() && kind.is_dir()) {
-                remove(&target)?;
-            }
+        if let Some(existing) = metadata(&target)?
+            && !(existing.is_dir() && kind.is_dir())
+        {
+            remove(&target)?;
         }
         ensure!(
             entry.unpack_in(root)?,

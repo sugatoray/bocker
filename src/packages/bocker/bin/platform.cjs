@@ -86,11 +86,13 @@ function explain(key) {
   const supported = `${keys.slice(0, -1).join(', ')} and ${keys.at(-1)}`;
   if (key in PACKAGES) {
     const version = require('../package.json').version;
-    return `${packageName(key)} is not installed, so there is no Bocker binary for ${key}.\n`
-      + "npm skips that optional package with --omit=optional (or --no-optional), or when it can't download it.\n"
-      + 'Reinstall without that flag: npm install --global @sugatoray-ai/bocker\n'
-      + `From release tarballs, install ${packageName(key).slice(1).replace('/', '-')}-${version}.tgz`
-      + ' in the same npm install command as the main tarball.';
+    return (
+      `${packageName(key)} is not installed, so there is no Bocker binary for ${key}.\n` +
+      "npm skips that optional package with --omit=optional (or --no-optional), or when it can't download it.\n" +
+      'Reinstall without that flag: npm install --global @sugatoray-ai/bocker\n' +
+      `From release tarballs, install ${packageName(key).slice(1).replace('/', '-')}-${version}.tgz` +
+      ' in the same npm install command as the main tarball.'
+    );
   }
   if (VM_PLANNED.includes(key)) {
     return `No Bocker package for ${key} yet. Bocker runs on ${supported}.`;
@@ -98,4 +100,17 @@ function explain(key) {
   return `No Bocker build for ${key}. Bocker runs on ${supported}.`;
 }
 
-module.exports = { SCOPE, LINUX, DESKTOP, PACKAGES, VM_PLANNED, packageName, guestPackageName, executable, locate, locateBuildkit, locateGuest, explain };
+module.exports = {
+  SCOPE,
+  LINUX,
+  DESKTOP,
+  PACKAGES,
+  VM_PLANNED,
+  packageName,
+  guestPackageName,
+  executable,
+  locate,
+  locateBuildkit,
+  locateGuest,
+  explain,
+};

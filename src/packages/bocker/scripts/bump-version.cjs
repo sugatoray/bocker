@@ -21,30 +21,34 @@ if (args.length !== 1) {
 }
 const next = args[0];
 if (!/^\d+\.\d+\.\d+$/.test(next)) {
-  console.error(next + ' is not a version: use MAJOR.MINOR.PATCH, such as 0.30.0');
+  console.error(`${next} is not a version: use MAJOR.MINOR.PATCH, such as 0.30.0`);
   process.exit(2);
 }
 
 const root = process.env.BOCKER_PACKAGE_ROOT_PATH || path.resolve(__dirname, '..');
 const repo = path.resolve(root, '..', '..', '..');
-const shown = file => path.relative(repo, file).split(path.sep).join('/');
-const read = file => fs.readFileSync(file, 'utf8');
+const shown = (file) => path.relative(repo, file).split(path.sep).join('/');
+const read = (file) => fs.readFileSync(file, 'utf8');
 const mainFile = path.join(root, 'package.json');
 const current = JSON.parse(read(mainFile)).version;
 if (current === next) {
-  console.error('Bocker is already ' + current + '.');
+  console.error(`Bocker is already ${current}.`);
   process.exit(1);
 }
 const old = current.replace(/\./g, '\\.');
 
 // [file, pattern, replacement]; every pattern must match at least once.
 const edits = [
-  [mainFile, new RegExp('^(  "version": ")' + old + '(")', 'm'), '$1' + next + '$2'],
-  [path.join(root, 'Cargo.toml'), new RegExp('^(\\[package\\]\\n(?:(?!\\[)[^\\n]*\\n)*?version = ")' + old + '(")', 'm'), '$1' + next + '$2'],
-  [path.join(root, 'Cargo.lock'), new RegExp('^(name = "bocker"\\nversion = ")' + old + '(")', 'm'), '$1' + next + '$2'],
-  [path.join(root, 'README.md'), new RegExp('-' + old + '\\.tgz\\b', 'g'), '-' + next + '.tgz'],
-  [path.join(repo, 'docs', '.scrolls', 'SPEC.md'), new RegExp('^## Bocker ' + old + '$', 'm'), '## Bocker ' + next],
-  [path.join(repo, 'docs', 'docker-cli-parity.md'), new RegExp('\\bBocker ' + old + '(?![.\\d])', 'g'), 'Bocker ' + next],
+  [mainFile, new RegExp(`^(  "version": ")${old}(")`, 'm'), `$1${next}$2`],
+  [
+    path.join(root, 'Cargo.toml'),
+    new RegExp(`^(\\[package\\]\\n(?:(?!\\[)[^\\n]*\\n)*?version = ")${old}(")`, 'm'),
+    `$1${next}$2`,
+  ],
+  [path.join(root, 'Cargo.lock'), new RegExp(`^(name = "bocker"\\nversion = ")${old}(")`, 'm'), `$1${next}$2`],
+  [path.join(root, 'README.md'), new RegExp(`-${old}\\.tgz\\b`, 'g'), `-${next}.tgz`],
+  [path.join(repo, 'docs', '.scrolls', 'SPEC.md'), new RegExp(`^## Bocker ${old}$`, 'm'), `## Bocker ${next}`],
+  [path.join(repo, 'docs', 'docker-cli-parity.md'), new RegExp(`\\bBocker ${old}(?![.\\d])`, 'g'), `Bocker ${next}`],
 ];
 
 const writes = [];
@@ -59,12 +63,12 @@ for (const [file, pattern, replacement] of edits) {
   writes.push([file, text.replace(pattern, replacement)]);
 }
 if (missing.length) {
-  console.error('Did not find version ' + current + ' where expected in: ' + missing.join(', ') + '. Nothing was changed.');
+  console.error(`Did not find version ${current} where expected in: ${missing.join(', ')}. Nothing was changed.`);
   process.exit(1);
 }
 const reported = new Set();
-const report = file => {
-  if (!reported.has(file)) console.log('Updated ' + file);
+const report = (file) => {
+  if (!reported.has(file)) console.log(`Updated ${file}`);
   reported.add(file);
 };
 for (const [file, text] of writes) {
@@ -85,4 +89,4 @@ for (const extra of [[], ['--check']]) {
     process.exit(1);
   }
 }
-console.log('Bocker ' + current + ' -> ' + next + '. Add a changelog entry, then run the tests.');
+console.log(`Bocker ${current} -> ${next}. Add a changelog entry, then run the tests.`);

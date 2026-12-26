@@ -41,9 +41,11 @@ const { error, out } = verify(root, `bocker-guest-${key}`, main);
 if (error) fail(error);
 
 const { cpu } = DESKTOP[key];
-const dist = process.env.BOCKER_GUEST_IMAGE_OUT_PATH ? path.resolve(process.env.BOCKER_GUEST_IMAGE_OUT_PATH) : path.join(root, 'dist', 'guest');
+const dist = process.env.BOCKER_GUEST_IMAGE_OUT_PATH
+  ? path.resolve(process.env.BOCKER_GUEST_IMAGE_OUT_PATH)
+  : path.join(root, 'dist', 'guest');
 const guest = path.join(dist, `linux-${cpu}`);
-const shown = file => path.relative(root, path.join(guest, file)).split(path.sep).join('/');
+const shown = (file) => path.relative(root, path.join(guest, file)).split(path.sep).join('/');
 const build = `Run scripts/build-guest.sh ${cpu} first.`;
 
 if (!fs.existsSync(path.join(guest, 'manifest.json'))) fail(`Missing ${shown('manifest.json')}. ${build}`);
@@ -56,14 +58,15 @@ if (pin && pin.toLowerCase() !== digest) {
 }
 const manifest = JSON.parse(bytes);
 const platform = cpu === 'x64' ? 'linux/amd64' : 'linux/arm64';
-if (manifest.bocker !== main.version) fail(`${shown('manifest.json')} is for Bocker ${manifest.bocker}, not ${main.version}.`);
+if (manifest.bocker !== main.version)
+  fail(`${shown('manifest.json')} is for Bocker ${manifest.bocker}, not ${main.version}.`);
 if (manifest.platform !== platform) fail(`${shown('manifest.json')} is for ${manifest.platform}, not ${platform}.`);
 
 const payload = guestPayload(key);
 for (const file of payload) {
   const source = path.join(guest, file);
   if (!fs.existsSync(source)) fail(`Missing ${shown(file)}. ${build}`);
-  const entry = (manifest.files || {})[file];
+  const entry = manifest.files?.[file];
   if (!entry || fs.statSync(source).size !== entry.size || sha256(fs.readFileSync(source)) !== entry.sha256) {
     fail(`${shown(file)} does not match its manifest.json.`);
   }
@@ -73,7 +76,9 @@ for (const name of LICENSES) {
   if (!fs.existsSync(path.join(guest, 'licenses', name))) fail(`Missing ${shown(`licenses/${name}`)}. ${build}`);
 }
 if (!fs.existsSync(path.join(guest, 'licenses', 'alpine'))) {
-  fail(`Missing ${shown('licenses/alpine')}. Run scripts/licenses.py alpine bocker-guest-sources.tar ${shown('licenses/alpine')} --arch ${cpu} once scripts/guest-release.py has bundled the sources.`);
+  fail(
+    `Missing ${shown('licenses/alpine')}. Run scripts/licenses.py alpine bocker-guest-sources.tar ${shown('licenses/alpine')} --arch ${cpu} once scripts/guest-release.py has bundled the sources.`,
+  );
 }
 
 clean(out);
@@ -92,14 +97,17 @@ const end = notes.indexOf('\n## ', start + 1);
 const section = notes.slice(start + '## Guest image\n'.length, end < 0 ? undefined : end).trim();
 const source = 'https://github.com/sugatoray/bocker/blob/feat/add_bocker/src/packages/bocker/';
 const release = `https://github.com/sugatoray/bocker/releases/download/bocker-v${main.version}/`;
-fs.writeFileSync(path.join(out, 'THIRD_PARTY.md'), `# Bocker guest image notices
+fs.writeFileSync(
+  path.join(out, 'THIRD_PARTY.md'),
+  `# Bocker guest image notices
 
 ${section.replaceAll('](guest/', `](${source}guest/`)}
 
 ## Sources
 
 The corresponding sources of the image in this package are in [bocker-guest-sources.tar](${release}bocker-guest-sources.tar), listed with their licences in [bocker-guest-sources.json](${release}bocker-guest-sources.json). If you can't download them from there, anyone may ask for the same sources for at least three years after this package's release, on a physical medium or by another download, for no more than the cost of providing them, by opening an issue at https://github.com/sugatoray/bocker/issues.
-`);
+`,
+);
 const tooBig = checkSize(root, out);
 if (tooBig) fail(tooBig);
 console.log(out);

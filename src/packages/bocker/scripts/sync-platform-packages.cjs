@@ -16,7 +16,7 @@ const { PACKAGES, packageName } = require('../bin/platform.cjs');
 const { apply, directory, expected, folders, json, readPins, same, shown } = require('./platform-packages.cjs');
 
 const args = process.argv.slice(2);
-if (args.some(arg => arg !== '--check')) {
+if (args.some((arg) => arg !== '--check')) {
   console.error('usage: node scripts/sync-platform-packages.cjs [--check]');
   process.exit(2);
 }
@@ -52,7 +52,8 @@ if (!fs.existsSync(licenseFile)) {
 const license = fs.readFileSync(licenseFile);
 const licenseCopies = [path.join(root, 'LICENSE')];
 for (const folder of folders()) {
-  if (fs.existsSync(path.join(directory(root), folder))) licenseCopies.push(path.join(directory(root), folder, 'LICENSE'));
+  if (fs.existsSync(path.join(directory(root), folder)))
+    licenseCopies.push(path.join(directory(root), folder, 'LICENSE'));
 }
 
 let stale = false;

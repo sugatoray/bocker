@@ -50,7 +50,9 @@ if (key === `${process.platform}-${process.arch}`) {
     fail(`native/${key}/${bocker} reports "${reported}", but the package version is ${main.version}.`);
   }
 } else {
-  console.error(`Not running native/${key}/${bocker} on this ${process.platform}-${process.arch} host; check its version on ${key}.`);
+  console.error(
+    `Not running native/${key}/${bocker} on this ${process.platform}-${process.arch} host; check its version on ${key}.`,
+  );
 }
 
 clean(out);
@@ -62,8 +64,13 @@ for (const file of files) {
 // their notices and licence texts travel with them. Links to files only in
 // the main package become absolute.
 const source = 'https://github.com/sugatoray/bocker/blob/feat/add_bocker/src/packages/bocker/';
-fs.writeFileSync(path.join(out, 'THIRD_PARTY.md'),
-  fs.readFileSync(path.join(root, 'THIRD_PARTY.md'), 'utf8').replaceAll('](scripts/', `](${source}scripts/`).replaceAll('](guest/', `](${source}guest/`));
+fs.writeFileSync(
+  path.join(out, 'THIRD_PARTY.md'),
+  fs
+    .readFileSync(path.join(root, 'THIRD_PARTY.md'), 'utf8')
+    .replaceAll('](scripts/', `](${source}scripts/`)
+    .replaceAll('](guest/', `](${source}guest/`),
+);
 fs.cpSync(path.join(native, 'licenses'), path.join(out, 'licenses'), { recursive: true });
 const tooBig = checkSize(root, out);
 if (tooBig) fail(tooBig);

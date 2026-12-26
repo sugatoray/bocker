@@ -47,13 +47,19 @@ function directory(root) {
 
 // A path as it appears in the repository, for messages.
 function shown(root, file) {
-  return path.relative(path.resolve(root, '..', '..', '..'), file).split(path.sep).join('/');
+  return path
+    .relative(path.resolve(root, '..', '..', '..'), file)
+    .split(path.sep)
+    .join('/');
 }
 
 function folders() {
-  return [...Object.keys(PACKAGES).map(key => `bocker-${key}`),
-    'bocker-buildkit', ...Object.keys(LINUX).map(key => `bocker-buildkit-${key}`),
-    ...Object.keys(DESKTOP).map(key => `bocker-guest-${key}`)];
+  return [
+    ...Object.keys(PACKAGES).map((key) => `bocker-${key}`),
+    'bocker-buildkit',
+    ...Object.keys(LINUX).map((key) => `bocker-buildkit-${key}`),
+    ...Object.keys(DESKTOP).map((key) => `bocker-guest-${key}`),
+  ];
 }
 
 // The guest image files a desktop platform's driver boots from: the kernel
@@ -82,8 +88,17 @@ function expected(folder, main, pins) {
     const key = folder.slice('bocker-buildkit-'.length);
     const { os, cpu } = LINUX[key];
     return {
-      synced: { ...synced, license: BUILDKIT_LICENSE, bocker: { buildkit: pins.buildkit_version, rootlesskit: pins.rootlesskit_version } },
-      fixed: { name: `${BUILDKIT}-${key}`, os: [os], cpu: [cpu], files: ['README.md', 'THIRD_PARTY.md', ...BUILDKIT_FILES, 'licenses'] },
+      synced: {
+        ...synced,
+        license: BUILDKIT_LICENSE,
+        bocker: { buildkit: pins.buildkit_version, rootlesskit: pins.rootlesskit_version },
+      },
+      fixed: {
+        name: `${BUILDKIT}-${key}`,
+        os: [os],
+        cpu: [cpu],
+        files: ['README.md', 'THIRD_PARTY.md', ...BUILDKIT_FILES, 'licenses'],
+      },
     };
   }
   if (folder.startsWith('bocker-guest-')) {
@@ -91,14 +106,24 @@ function expected(folder, main, pins) {
     const { os, cpu } = DESKTOP[key];
     return {
       synced: { ...synced, license: GUEST_LICENSE },
-      fixed: { name: `${SCOPE}/guest-${key}`, os: [os], cpu: [cpu], files: ['manifest.json', ...guestPayload(key), 'THIRD_PARTY.md', 'licenses'] },
+      fixed: {
+        name: `${SCOPE}/guest-${key}`,
+        os: [os],
+        cpu: [cpu],
+        files: ['manifest.json', ...guestPayload(key), 'THIRD_PARTY.md', 'licenses'],
+      },
     };
   }
   const key = folder.slice('bocker-'.length);
   const { os, cpu } = PACKAGES[key];
   return {
     synced,
-    fixed: { name: `${SCOPE}/${key}`, os: [os], cpu: [cpu], files: [executable(key), ...COMPANIONS[os], 'THIRD_PARTY.md', 'licenses'] },
+    fixed: {
+      name: `${SCOPE}/${key}`,
+      os: [os],
+      cpu: [cpu],
+      files: [executable(key), ...COMPANIONS[os], 'THIRD_PARTY.md', 'licenses'],
+    },
   };
 }
 
@@ -131,7 +156,7 @@ function verify(root, folder, main, pins) {
   if (!fs.existsSync(file)) return { error: `Missing ${shown(root, file)}.` };
   const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
   const { synced, fixed } = expected(folder, main, pins);
-  const problem = message => ({ error: `${shown(root, file)}: ${message}` });
+  const problem = (message) => ({ error: `${shown(root, file)}: ${message}` });
   for (const field of ['name', 'os', 'cpu']) {
     if (field in fixed && !same(manifest[field], fixed[field])) {
       return problem(`"${field}" must be ${JSON.stringify(fixed[field])}.`);
@@ -143,9 +168,11 @@ function verify(root, folder, main, pins) {
   if (manifest.bin !== undefined) return problem('"bin" belongs only in the main package.');
   for (const [field, value] of Object.entries(synced)) {
     if (!same(manifest[field], value)) {
-      return problem(value === undefined
-        ? `"${field}" must not be set, as the main package has none. ${SYNC}`
-        : `"${field}" must be ${JSON.stringify(value)}. ${SYNC}`);
+      return problem(
+        value === undefined
+          ? `"${field}" must not be set, as the main package has none. ${SYNC}`
+          : `"${field}" must be ${JSON.stringify(value)}. ${SYNC}`,
+      );
     }
   }
   return { manifest, out: path.dirname(file) };
@@ -166,7 +193,27 @@ function checkSize(root, out) {
     const stat = fs.statSync(path.join(out, name));
     if (stat.isFile()) total += stat.size;
   }
-  return total > limit ? `${shown(root, out)} holds ${total} bytes, over the ${limit}-byte limit for an npm package.` : null;
+  return total > limit
+    ? `${shown(root, out)} holds ${total} bytes, over the ${limit}-byte limit for an npm package.`
+    : null;
 }
 
-module.exports = { BUILDKIT, BUILDKIT_FILES, COMPANIONS, GUEST_LICENSE, MAX_PACKAGE_BYTES, apply, checkSize, clean, directory, expected, folders, guestPayload, json, readPins, same, shown, verify };
+module.exports = {
+  BUILDKIT,
+  BUILDKIT_FILES,
+  COMPANIONS,
+  GUEST_LICENSE,
+  MAX_PACKAGE_BYTES,
+  apply,
+  checkSize,
+  clean,
+  directory,
+  expected,
+  folders,
+  guestPayload,
+  json,
+  readPins,
+  same,
+  shown,
+  verify,
+};

@@ -19,10 +19,19 @@ const NEW = '9.8.7';
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bocker-bump-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const copy = relative => fs.cpSync(path.join(repo, relative), path.join(root, relative), { recursive: true });
-  for (const file of ['LICENSE', 'docs/.scrolls/SPEC.md', 'docs/docker-cli-parity.md', 'src/packages/bocker/bin',
-    'src/packages/bocker/scripts', 'src/packages/bocker/package.json', 'src/packages/bocker/Cargo.toml',
-    'src/packages/bocker/Cargo.lock', 'src/packages/bocker/README.md']) copy(file);
+  const copy = (relative) => fs.cpSync(path.join(repo, relative), path.join(root, relative), { recursive: true });
+  for (const file of [
+    'LICENSE',
+    'docs/.scrolls/SPEC.md',
+    'docs/docker-cli-parity.md',
+    'src/packages/bocker/bin',
+    'src/packages/bocker/scripts',
+    'src/packages/bocker/package.json',
+    'src/packages/bocker/Cargo.toml',
+    'src/packages/bocker/Cargo.lock',
+    'src/packages/bocker/README.md',
+  ])
+    copy(file);
   for (const folder of fs.readdirSync(path.join(repo, 'src/platform-packages'))) {
     for (const file of ['package.json', 'README.md', '.gitignore']) {
       const relative = path.join('src/platform-packages', folder, file);
@@ -30,18 +39,23 @@ function fixture(t) {
     }
   }
   // A checkout already has the LICENSE copies that sync-platform-packages.cjs writes.
-  const sync = spawnSync(process.execPath, [path.join(root, 'src/packages/bocker/scripts/sync-platform-packages.cjs')], { encoding: 'utf8' });
+  const sync = spawnSync(
+    process.execPath,
+    [path.join(root, 'src/packages/bocker/scripts/sync-platform-packages.cjs')],
+    { encoding: 'utf8' },
+  );
   assert.equal(sync.status, 0, sync.stderr);
   return root;
 }
 
 function snapshot(root) {
   const files = {};
-  const walk = dir => {
+  const walk = (dir) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) walk(full);
-      else if (entry.name !== 'LICENSE') files[path.relative(root, full).split(path.sep).join('/')] = fs.readFileSync(full, 'utf8');
+      else if (entry.name !== 'LICENSE')
+        files[path.relative(root, full).split(path.sep).join('/')] = fs.readFileSync(full, 'utf8');
     }
   };
   walk(root);
@@ -49,48 +63,70 @@ function snapshot(root) {
 }
 
 function bump(root, ...args) {
-  return spawnSync(process.execPath, [path.join(root, 'src/packages/bocker/scripts/bump-version.cjs'), ...args],
-    { encoding: 'utf8', env: { ...process.env, BOCKER_PACKAGE_ROOT_PATH: '' } });
+  return spawnSync(process.execPath, [path.join(root, 'src/packages/bocker/scripts/bump-version.cjs'), ...args], {
+    encoding: 'utf8',
+    env: { ...process.env, BOCKER_PACKAGE_ROOT_PATH: '' },
+  });
 }
 
 function changed(before, after) {
-  return Object.keys(after).filter(file => before[file] !== after[file]).sort();
+  return Object.keys(after)
+    .filter((file) => before[file] !== after[file])
+    .sort();
 }
 
-test('bumps every place the version is written, and nothing else', t => {
+test('bumps every place the version is written, and nothing else', (t) => {
   const root = fixture(t);
   const before = snapshot(root);
   const result = bump(root, NEW);
   assert.equal(result.status, 0, result.stderr);
   const after = snapshot(root);
   const files = changed(before, after);
-  const platform = fs.readdirSync(path.join(root, 'src/platform-packages')).map(f => 'src/platform-packages/' + f + '/package.json');
-  assert.deepEqual(files, [
-    'docs/.scrolls/SPEC.md', 'docs/docker-cli-parity.md', 'src/packages/bocker/Cargo.lock', 'src/packages/bocker/Cargo.toml',
-    'src/packages/bocker/README.md', 'src/packages/bocker/package.json', ...platform].sort());
+  const platform = fs
+    .readdirSync(path.join(root, 'src/platform-packages'))
+    .map((f) => `src/platform-packages/${f}/package.json`);
+  assert.deepEqual(
+    files,
+    [
+      'docs/.scrolls/SPEC.md',
+      'docs/docker-cli-parity.md',
+      'src/packages/bocker/Cargo.lock',
+      'src/packages/bocker/Cargo.toml',
+      'src/packages/bocker/README.md',
+      'src/packages/bocker/package.json',
+      ...platform,
+    ].sort(),
+  );
   for (const file of files) {
     const old = before[file].split('\n');
     const now = after[file].split('\n');
     assert.equal(now.length, old.length, file);
     old.forEach((line, i) => {
-      if (line !== now[i]) assert.equal(now[i], line.split(current).join(NEW), file + ':' + (i + 1));
+      if (line !== now[i]) assert.equal(now[i], line.split(current).join(NEW), `${file}:${i + 1}`);
     });
   }
   const main = JSON.parse(after['src/packages/bocker/package.json']);
   assert.equal(main.version, NEW);
-  assert.ok(Object.values(main.optionalDependencies).every(v => v === NEW));
+  assert.ok(Object.values(main.optionalDependencies).every((v) => v === NEW));
   for (const file of platform) assert.equal(JSON.parse(after[file]).version, NEW, file);
-  assert.match(after['src/packages/bocker/Cargo.toml'], new RegExp('^version = "' + NEW.replace(/\./g, '\\.') + '"$', 'm'));
-  assert.ok(after['src/packages/bocker/Cargo.lock'].includes('name = "bocker"\nversion = "' + NEW + '"'));
-  assert.ok(!after['src/packages/bocker/README.md'].includes('-' + current + '.tgz'));
-  const check = spawnSync(process.execPath, [path.join(root, 'src/packages/bocker/scripts/sync-platform-packages.cjs'), '--check'], { encoding: 'utf8' });
+  assert.match(after['src/packages/bocker/Cargo.toml'], new RegExp(`^version = "${NEW.replace(/\./g, '\\.')}"$`, 'm'));
+  assert.ok(after['src/packages/bocker/Cargo.lock'].includes(`name = "bocker"\nversion = "${NEW}"`));
+  assert.ok(!after['src/packages/bocker/README.md'].includes(`-${current}.tgz`));
+  const check = spawnSync(
+    process.execPath,
+    [path.join(root, 'src/packages/bocker/scripts/sync-platform-packages.cjs'), '--check'],
+    { encoding: 'utf8' },
+  );
   assert.equal(check.status, 0, check.stderr);
-  const reported = result.stdout.split('\n').filter(line => line.startsWith('Updated ')).map(line => line.slice(8));
+  const reported = result.stdout
+    .split('\n')
+    .filter((line) => line.startsWith('Updated '))
+    .map((line) => line.slice(8));
   assert.deepEqual(reported, [...new Set(reported)], 'reports each file once');
   assert.deepEqual([...reported].sort(), files, 'reports the changed files, relative to the repository');
 });
 
-test('rejects a version that is not x.y.z', t => {
+test('rejects a version that is not x.y.z', (t) => {
   const root = fixture(t);
   const before = snapshot(root);
   for (const bad of ['0.30', 'v0.30.0', '0.30.0.1', '']) {
@@ -102,17 +138,17 @@ test('rejects a version that is not x.y.z', t => {
   assert.deepEqual(changed(before, snapshot(root)), []);
 });
 
-test('refuses the version it already has', t => {
+test('refuses the version it already has', (t) => {
   const root = fixture(t);
   const result = bump(root, current);
   assert.equal(result.status, 1);
-  assert.match(result.stderr, new RegExp('already ' + current.replace(/\./g, '\\.')));
+  assert.match(result.stderr, new RegExp(`already ${current.replace(/\./g, '\\.')}`));
 });
 
-test('writes nothing when a place it expects is missing', t => {
+test('writes nothing when a place it expects is missing', (t) => {
   const root = fixture(t);
   const spec = path.join(root, 'docs/.scrolls/SPEC.md');
-  fs.writeFileSync(spec, fs.readFileSync(spec, 'utf8').split('## Bocker ' + current).join('## Bocker'));
+  fs.writeFileSync(spec, fs.readFileSync(spec, 'utf8').split(`## Bocker ${current}`).join('## Bocker'));
   const before = snapshot(root);
   const result = bump(root, NEW);
   assert.equal(result.status, 1);

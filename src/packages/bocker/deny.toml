@@ -1,0 +1,43 @@
+# cargo-deny configuration: run `make deny` from the repository root.
+# https://embarkstudios.github.io/cargo-deny/checks/cfg.html
+
+[graph]
+all-features = true
+
+[advisories]
+# Unmaintained crates with no maintained replacement in place yet. Each needs
+# a replacement before it can come off this list.
+ignore = [
+  { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained; no safe upgrade exists yet" },
+  { id = "RUSTSEC-2025-0134", reason = "rustls-pemfile (through tiny_http_dh) is archived; no safe upgrade exists yet" },
+  { id = "RUSTSEC-2024-0449", reason = "unsafe-libyaml (through serde_yaml_ng) is archived; no safe upgrade exists yet" },
+]
+
+[licenses]
+# Licences that every dependency's licence expression must be satisfiable
+# with. Adding one needs the THIRD_PARTY.md and licence collection to cover it.
+allow = [
+  "0BSD",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-3-Clause",
+  "BSL-1.0",
+  "CC0-1.0",
+  "CDLA-Permissive-2.0",
+  "ISC",
+  "MIT",
+  "MIT-0",
+  "Unicode-3.0",
+  "Unlicense",
+  "Zlib",
+]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

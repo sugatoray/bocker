@@ -549,7 +549,7 @@ fn lists_and_inspects_images() {
             &service.get(&format!("/images/json?filters={sample}")),
             "Id"
         ),
-        [id.clone()]
+        std::slice::from_ref(&id)
     );
     let dangling = query(r#"{"dangling":["true"]}"#);
     assert_eq!(
@@ -625,7 +625,7 @@ fn lists_and_inspects_containers() {
         "/containers/json?all=1&filters={}",
         query(&format!(r#"{{"id":["{prefix}"]}}"#))
     ));
-    assert_eq!(names(&by_id, "Id"), [id.clone()]);
+    assert_eq!(names(&by_id, "Id"), std::slice::from_ref(&id));
     let bad = service.request(
         "GET",
         &format!("/containers/json?filters={}", query(r#"{"bogus":["x"]}"#)),
@@ -1072,7 +1072,7 @@ fn image_and_network_lists_take_dockers_filters() {
     };
     assert_eq!(
         images(r#"{"until":["2999-01-01T00:00:00Z"]}"#),
-        [image.clone()]
+        std::slice::from_ref(&image)
     );
     assert!(images(r#"{"until":["1970-01-02"]}"#).is_empty());
     assert!(images(r#"{"until":["10m"]}"#).is_empty());

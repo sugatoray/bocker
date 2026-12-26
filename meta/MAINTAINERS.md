@@ -20,12 +20,15 @@ Keep [`FEATURES.md`](FEATURES.md) current. Update the inventory when a feature i
 
 Keep [`DOCKER_DEVIATION.md`](DOCKER_DEVIATION.md) current. It lists every place where a supported feature behaves differently from Docker, with the reason and any way to get Docker's behavior. Update it in the same change that adds, alters or removes a deviation, and call the deviation out in the pull request. Missing features belong in the parity table and gap analysis instead.
 
-From the experiment directory, run:
+From the repository root, run:
 
 ```sh
-cargo fmt --all --manifest-path src/packages/bocker/Cargo.toml --check
+make tools   # once: rustfmt, clippy and the pinned cargo-deny
+make lint    # rustfmt and Biome formatting, clippy, cargo-deny and the Biome linter
 cargo test --locked --manifest-path src/packages/bocker/Cargo.toml
 ```
+
+The [`Makefile`](../Makefile) holds the formatters and linters, and CI runs the same targets; `make help` lists them. `make fmt` formats Rust and JavaScript in place. `make clippy` checks the full and the client builds on this machine, and `make clippy-cross` the Windows code from Linux with cargo-zigbuild. `make deny` checks dependency licences, advisories, bans and sources against [`src/packages/bocker/deny.toml`](../src/packages/bocker/deny.toml): a crate under a licence it doesn't allow fails, and so does a new advisory. Each ignored advisory there has a reason. `make biome` lints the JavaScript under [`biome.json`](../biome.json), failing on warnings; Biome runs through `npx` at a pinned version, so it needs no `npm install`.
 
 Test the client build too: `cargo test --locked --no-default-features --bin bocker` runs its unit tests, and `cargo build --locked --no-default-features --target-dir target/client` followed by `BOCKER_CLIENT_BINARY=$PWD/target/client/debug/bocker cargo test --locked --test machine` (from the package directory) runs the machine suite with that binary on the host side, as on macOS and Windows; the stand-in guests still run the full build. `cargo clippy` both ways. `cargo zigbuild` cross-builds `x86_64-pc-windows-gnu` on Linux, and `cargo-zigbuild clippy --bin bocker --profile test --target aarch64-apple-darwin` (or the Windows target) type-checks the other systems' code and unit tests; macOS binaries link only on a Mac, against its SDK. `.github/workflows/bocker-desktop.yml` at the repository root runs on pull requests that touch Bocker: the client build and machine suite on Linux, unit tests and packed-tarball installs on macOS (arm64 and Intel) and Windows. All four runners also run the platform package tests under Node.js 22. On Windows, run them from Git Bash with `rustc` on PATH. The native staging test compiles a version-reporting executable. Read its results with `gh api repos/sugatoray/bocker/actions/runs?branch=BRANCH`. The machine suite needs unprivileged user namespaces (the stand-in vfkit runs its guest in one), which Ubuntu 24.04 restricts through AppArmor unless `kernel.apparmor_restrict_unprivileged_userns=0`.
 

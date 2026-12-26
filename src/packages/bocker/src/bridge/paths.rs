@@ -384,12 +384,12 @@ pub fn rewrite(command: &Command, args: &[String], shares: &Shares) -> Result<Ve
             continue;
         }
         // A positional: a subcommand, or an argument of the current command.
-        if positional == 0 {
-            if let Some(sub) = current.find_subcommand(arg) {
-                current = sub;
-                out.push(arg.clone());
-                continue;
-            }
+        if positional == 0
+            && let Some(sub) = current.find_subcommand(arg)
+        {
+            current = sub;
+            out.push(arg.clone());
+            continue;
         }
         let positionals: Vec<_> = current.get_positionals().collect();
         let id = positionals

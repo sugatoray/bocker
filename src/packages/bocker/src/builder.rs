@@ -371,10 +371,10 @@ fn container_path(cwd: &str, path: &str) -> Result<PathBuf> {
 fn context_filter(context: &Path) -> Result<Gitignore> {
     let mut filters = GitignoreBuilder::new(context);
     let ignore = context.join(".dockerignore");
-    if ignore.is_file() {
-        if let Some(error) = filters.add(ignore) {
-            return Err(error.into());
-        }
+    if ignore.is_file()
+        && let Some(error) = filters.add(ignore)
+    {
+        return Err(error.into());
     }
     Ok(filters.build()?)
 }

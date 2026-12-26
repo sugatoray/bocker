@@ -54,8 +54,8 @@ const version = main.version;
 // Dependencies first, the launcher last.
 const order = [
   ...Object.keys(PACKAGES).map(packageName),
-  ...Object.keys(DESKTOP).map(key => `${SCOPE}/guest-${key}`),
-  ...Object.keys(LINUX).map(key => `${SCOPE}/buildkit-${key}`),
+  ...Object.keys(DESKTOP).map((key) => `${SCOPE}/guest-${key}`),
+  ...Object.keys(LINUX).map((key) => `${SCOPE}/buildkit-${key}`),
   `${SCOPE}/buildkit`,
   main.name,
 ];
@@ -81,7 +81,10 @@ const dir = path.resolve(options.dir);
 if (!fs.existsSync(dir)) fail(`Missing ${options.dir}.`);
 const found = new Map();
 const problems = [];
-for (const file of fs.readdirSync(dir).filter(entry => entry.endsWith('.tgz')).sort()) {
+for (const file of fs
+  .readdirSync(dir)
+  .filter((entry) => entry.endsWith('.tgz'))
+  .sort()) {
   const { name, version: packedVersion } = packed(path.join(dir, file));
   if (!order.includes(name)) problems.push(`${file} is not one of the packages to publish.`);
   else if (packedVersion !== version) problems.push(`${file} holds ${name} ${packedVersion}, not ${version}.`);
@@ -89,7 +92,7 @@ for (const file of fs.readdirSync(dir).filter(entry => entry.endsWith('.tgz')).s
   else found.set(name, path.join(dir, file));
 }
 for (const name of order) {
-  if (!found.has(name) && !problems.some(problem => problem.startsWith(`${tarballName(name)} `))) {
+  if (!found.has(name) && !problems.some((problem) => problem.startsWith(`${tarballName(name)} `))) {
     problems.push(`Missing ${tarballName(name)} (${name}).`);
   }
 }
@@ -122,7 +125,9 @@ for (const name of order) {
     const result = spawnSync('npm', ['stage', 'publish', file, '--tag', options.tag], { stdio: 'inherit' });
     if (result.status !== 0) {
       // Nothing staged is live, so stage the rest and report this at the end.
-      console.error(`npm stage publish failed for ${name}. If that version is already staged, approve or reject it instead.`);
+      console.error(
+        `npm stage publish failed for ${name}. If that version is already staged, approve or reject it instead.`,
+      );
       failed.push(name);
     }
     continue;
@@ -131,18 +136,25 @@ for (const name of order) {
   if (!options.publish) args.push('--dry-run');
   console.log(`${options.publish ? 'Publishing' : 'Checking'} ${name}@${version} (${path.basename(file)})`);
   const result = spawnSync('npm', args, { stdio: 'inherit' });
-  if (result.status !== 0) fail(`npm publish failed for ${name}. Fix it and run this again: published packages are skipped.`);
+  if (result.status !== 0)
+    fail(`npm publish failed for ${name}. Fix it and run this again: published packages are skipped.`);
 }
 if (options.stage) {
   if (failed.length) process.exit(1);
-  const dependencies = order.filter(name => name !== launcher);
-  console.log([
-    `Staged ${launcher}@${version} and its packages. Nothing is live until a maintainer approves them with 2FA,`,
-    'on npmjs.com (Staged Packages, in batches) or with `npm stage approve <stage-id>`.',
-    `Approve these ${dependencies.length} first (versions already published were skipped above):`,
-    ...dependencies.map(name => `  ${name}@${version}`),
-    `Then approve ${launcher}@${version} last, once all of them are live, so installs always find what it names.`,
-  ].join('\n'));
+  const dependencies = order.filter((name) => name !== launcher);
+  console.log(
+    [
+      `Staged ${launcher}@${version} and its packages. Nothing is live until a maintainer approves them with 2FA,`,
+      'on npmjs.com (Staged Packages, in batches) or with `npm stage approve <stage-id>`.',
+      `Approve these ${dependencies.length} first (versions already published were skipped above):`,
+      ...dependencies.map((name) => `  ${name}@${version}`),
+      `Then approve ${launcher}@${version} last, once all of them are live, so installs always find what it names.`,
+    ].join('\n'),
+  );
 } else {
-  console.log(options.publish ? `Published ${launcher}@${version} and its packages.` : 'Dry run: nothing was published. Pass --publish to publish, or --stage to stage.');
+  console.log(
+    options.publish
+      ? `Published ${launcher}@${version} and its packages.`
+      : 'Dry run: nothing was published. Pass --publish to publish, or --stage to stage.',
+  );
 }

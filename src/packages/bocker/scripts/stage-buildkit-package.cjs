@@ -58,7 +58,7 @@ if (key === 'main') {
   clean(out);
 } else {
   const native = path.join(root, 'native', `buildkit-${key}`);
-  for (const file of [...BUILDKIT_FILES, ...LICENSES.map(name => `licenses/${name}`)]) {
+  for (const file of [...BUILDKIT_FILES, ...LICENSES.map((name) => `licenses/${name}`)]) {
     if (!fs.existsSync(path.join(native, file))) {
       fail(`Missing native/buildkit-${key}/${file}. Run scripts/fetch-buildkit.sh ${LINUX[key].cpu} first.`);
     }

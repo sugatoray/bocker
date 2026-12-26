@@ -22,9 +22,10 @@ const guests = ['darwin-arm64', 'darwin-x64', 'win32-x64', 'win32-arm64'];
 // The publish order: every package the others depend on, then @bocker/buildkit,
 // then the launcher.
 const first = [
-  ...platforms.map(key => `@bocker/${key}`),
-  ...guests.map(key => `@bocker/guest-${key}`),
-  '@bocker/buildkit-linux-x64', '@bocker/buildkit-linux-arm64',
+  ...platforms.map((key) => `@bocker/${key}`),
+  ...guests.map((key) => `@bocker/guest-${key}`),
+  '@bocker/buildkit-linux-x64',
+  '@bocker/buildkit-linux-arm64',
 ];
 const names = [...first, '@bocker/buildkit', '@sugatoray-ai/bocker'];
 
@@ -62,7 +63,9 @@ function standinNpm(root) {
   const bin = path.join(root, 'bin');
   fs.mkdirSync(bin);
   const log = path.join(root, 'npm.log');
-  fs.writeFileSync(path.join(bin, 'npm'), `#!/usr/bin/env node
+  fs.writeFileSync(
+    path.join(bin, 'npm'),
+    `#!/usr/bin/env node
 const fs = require('node:fs');
 const path = require('node:path');
 const args = process.argv.slice(2);
@@ -81,27 +84,33 @@ if (args[0] === 'publish' || (args[0] === 'stage' && args[1] === 'publish')) {
   process.exit(0);
 }
 process.exit(3);
-`, { mode: 0o755 });
+`,
+    { mode: 0o755 },
+  );
   return { bin, log };
 }
 
-function publish(t, root, args, env = {}) {
+function publish(_t, root, args, env = {}) {
   const { bin, log } = standinNpm(root);
   const result = spawnSync(process.execPath, [script, ...args], {
-    encoding: 'utf8', env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, ...env },
+    encoding: 'utf8',
+    env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, ...env },
   });
-  const calls = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse) : [];
+  const calls = fs.existsSync(log)
+    ? fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse)
+    : [];
   return {
-    ...result, calls,
-    published: calls.filter(call => call[0] === 'publish'),
-    staged: calls.filter(call => call[0] === 'stage').map(call => call.slice(1)),
+    ...result,
+    calls,
+    published: calls.filter((call) => call[0] === 'publish'),
+    staged: calls.filter((call) => call[0] === 'stage').map((call) => call.slice(1)),
   };
 }
 
 function publishedNames(published) {
-  return published.map(call => {
+  return published.map((call) => {
     const file = path.basename(call[1]);
-    return names.find(name => file === tarballName(name));
+    return names.find((name) => file === tarballName(name));
   });
 }
 
@@ -142,7 +151,10 @@ test('a missing tarball stops it before anything is published', (t) => {
   const { root, dist } = release(t, ['@bocker/win32-arm64']);
   const result = publish(t, root, [dist, '--publish']);
   assert.equal(result.status, 1);
-  assert.ok(result.stderr.includes(`Missing ${tarballName('@bocker/win32-arm64')} (@bocker/win32-arm64).`), result.stderr);
+  assert.ok(
+    result.stderr.includes(`Missing ${tarballName('@bocker/win32-arm64')} (@bocker/win32-arm64).`),
+    result.stderr,
+  );
   assert.deepEqual(result.published, []);
 });
 
@@ -151,7 +163,10 @@ test('a tarball for another version stops it before anything is published', (t) 
   tarball(dist, '@bocker/linux-x64', '0.0.1', tarballName('@bocker/linux-x64'));
   const result = publish(t, root, [dist, '--publish']);
   assert.equal(result.status, 1);
-  assert.ok(result.stderr.includes(`${tarballName('@bocker/linux-x64')} holds @bocker/linux-x64 0.0.1, not ${version}.`), result.stderr);
+  assert.ok(
+    result.stderr.includes(`${tarballName('@bocker/linux-x64')} holds @bocker/linux-x64 0.0.1, not ${version}.`),
+    result.stderr,
+  );
   assert.deepEqual(result.published, []);
 });
 
@@ -160,16 +175,24 @@ test('a tarball that is not one of the packages stops it', (t) => {
   tarball(dist, '@bocker/extra');
   const result = publish(t, root, [dist, '--publish']);
   assert.equal(result.status, 1);
-  assert.ok(result.stderr.includes(`${tarballName('@bocker/extra')} is not one of the packages to publish.`), result.stderr);
+  assert.ok(
+    result.stderr.includes(`${tarballName('@bocker/extra')} is not one of the packages to publish.`),
+    result.stderr,
+  );
   assert.deepEqual(result.published, []);
 });
 
 test('packages already on the registry are skipped, so a failed run can be rerun', (t) => {
   const { root, dist } = release(t);
   const done = ['@bocker/linux-x64', '@bocker/guest-darwin-arm64'];
-  const result = publish(t, root, [dist, '--publish'], { STANDIN_PUBLISHED: done.map(name => `${name}@${version}`).join(' ') });
+  const result = publish(t, root, [dist, '--publish'], {
+    STANDIN_PUBLISHED: done.map((name) => `${name}@${version}`).join(' '),
+  });
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(publishedNames(result.published), names.filter(name => !done.includes(name)));
+  assert.deepEqual(
+    publishedNames(result.published),
+    names.filter((name) => !done.includes(name)),
+  );
   assert.ok(result.stdout.includes(`@bocker/linux-x64@${version} is already published; skipping.`), result.stdout);
 });
 
@@ -213,7 +236,10 @@ test('--stage skips packages already on the registry', (t) => {
   const { root, dist } = release(t);
   const result = publish(t, root, [dist, '--stage'], { STANDIN_PUBLISHED: `@bocker/darwin-x64@${version}` });
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(publishedNames(result.staged), names.filter(name => name !== '@bocker/darwin-x64'));
+  assert.deepEqual(
+    publishedNames(result.staged),
+    names.filter((name) => name !== '@bocker/darwin-x64'),
+  );
 });
 
 test('--stage stages the rest after a failure, but not the launcher', (t) => {
@@ -246,7 +272,7 @@ function job(name) {
   const start = workflow.indexOf(`\n  ${name}:\n`);
   assert.ok(start >= 0, `job ${name}`);
   const rest = workflow.slice(start + 1);
-  const next = rest.slice(1).search(/\n  [a-z][a-z0-9-]*:\n/);
+  const next = rest.slice(1).search(/\n {2}[a-z][a-z0-9-]*:\n/);
   return next < 0 ? rest : rest.slice(0, next + 1);
 }
 
@@ -255,10 +281,10 @@ test('the publish workflow runs only by hand, as a dry run unless asked', () => 
   assert.equal(workflow.split('\non:\n')[1].split('\n')[0], '  workflow_dispatch:');
   for (const input of ['guest_run_id:', 'mode:', 'tag:']) assert.ok(workflow.includes(`      ${input}`), input);
   // A dry run unless asked; npm publish is the default way to go live.
-  assert.match(workflow, /      mode:\n(?:        .*\n)*?        type: choice\n/);
-  assert.match(workflow, /        options:\n          - dry-run\n          - publish\n          - stage\n/);
-  assert.match(workflow, /      mode:\n(?:        .*\n)*?        default: dry-run\n/);
-  assert.match(workflow, /\npermissions:\n  contents: read\n/);
+  assert.match(workflow, / {6}mode:\n(?: {8}.*\n)*? {8}type: choice\n/);
+  assert.match(workflow, / {8}options:\n {10}- dry-run\n {10}- publish\n {10}- stage\n/);
+  assert.match(workflow, / {6}mode:\n(?: {8}.*\n)*? {8}default: dry-run\n/);
+  assert.match(workflow, /\npermissions:\n {2}contents: read\n/);
 });
 
 test('only the publish job can mint an npm identity token', () => {
@@ -279,8 +305,15 @@ test('only the publish job can mint an npm identity token', () => {
 
 test('the workflow builds every package and takes the guest packages and pins from a guest release run', () => {
   const linuxJob = job('linux');
-  for (const step of ['build-linux.sh x64', 'build-linux.sh arm64', 'fetch-buildkit.sh x64', 'fetch-buildkit.sh arm64',
-    'build-desktop.sh win32-x64', 'build-desktop.sh win32-arm64', 'stage-buildkit-package.cjs main']) {
+  for (const step of [
+    'build-linux.sh x64',
+    'build-linux.sh arm64',
+    'fetch-buildkit.sh x64',
+    'fetch-buildkit.sh arm64',
+    'build-desktop.sh win32-x64',
+    'build-desktop.sh win32-arm64',
+    'stage-buildkit-package.cjs main',
+  ]) {
     assert.ok(linuxJob.includes(step), step);
   }
   assert.ok(job('macos').includes('build-desktop.sh ${{ matrix.key }}'));
