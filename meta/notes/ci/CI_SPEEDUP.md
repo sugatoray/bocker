@@ -36,6 +36,8 @@ The savings are estimates from the step times above, not measurements. "Wall" me
 | 5 | Remove the duplicated work between the workflows | 1–2 min of runner time | Medium | Low |
 | 6 | Smaller tweaks: no debug info in test builds, pinned toolchain, skip unaffected jobs | Seconds to a minute each | Small | Low |
 
+**Status (2026-12-26):** Sugato approved recommendations 1 and 2, but asked to hold off on building them. Nothing is implemented yet; 3–6 are still undecided.
+
 With 1 and 2 alone, the label's result should take about 7 minutes instead of 11, limited by the Intel Mac. Adding 4 would bring it to about 6 minutes, and 3 should cut most of what's left on runs after the first.
 
 ### 1. Install prebuilt tools instead of compiling them
