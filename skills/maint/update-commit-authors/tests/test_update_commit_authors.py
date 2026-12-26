@@ -92,6 +92,18 @@ class UpdateCommitAuthors(unittest.TestCase):
         self.apply()
         self.assertEqual(self.repo.log('%T %ad %cd %s', rng), before)
 
+    def test_keeps_exact_timestamps_and_timezones(self):
+        self.repo.commit(CLAUDE_MESSAGE, when='1766000123 +0530')
+        stamp = '1766999999 -0800'
+        git(self.repo.root, 'commit', '-q', '--amend', '--no-edit',
+            env={'GIT_COMMITTER_DATE': stamp, 'GIT_COMMITTER_NAME': 'Claude', 'GIT_COMMITTER_EMAIL': 'noreply@anthropic.com'})
+        fmt = '%ad|%cd'
+        before = self.repo.log(fmt, '--date=raw', '-1', 'main')
+        self.assertEqual(before, ['1766000123 +0530|1766999999 -0800'])
+        self.apply()
+        self.assertEqual(self.repo.log(fmt, '--date=raw', '-1', 'main'), before)
+        self.assertEqual(self.repo.log('%an', '-1', 'main'), ['Sugato Ray'])
+
     def test_dry_run_changes_nothing(self):
         head = self.repo.commit(CLAUDE_MESSAGE)
         result = self.repo.run(self.base)

@@ -59,7 +59,7 @@ Running it again is safe: commits that are already right keep their hash, and th
 ## Caveats
 
 - Rewritten commits get new hashes, and their signatures are dropped (git cannot keep a signature on a changed commit). Commits that need no change keep theirs. When `commit.gpgSign` is set, git signs the new commits with the user's own key.
-- Author and committer dates stay as they were.
+- Every commit keeps its original author and committer timestamps, timezones included: the script passes them to `git commit-tree` unchanged, and the committer date is not reset to the time of the run.
 - Only the trailers listed above are removed; `Signed-off-by` and other trailers stay, and the co-authors join their block.
 
 See [assets/EXAMPLES.md](assets/EXAMPLES.md) for worked examples.
