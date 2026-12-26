@@ -1,8 +1,9 @@
 # Bocker on macOS and Windows: build the client-only binaries, run their unit
 # tests on each system, and install the npm packages the way users will.
-# The Linux job cross-builds the Windows packages; macOS binaries need the
-# macOS SDK, so the macOS job builds its own. Windows on Arm runners aren't
-# free for private repositories, so its package is built and checked here only.
+# Linux jobs cross-build the Windows packages, one job each, beside the Linux
+# tests; macOS binaries need the macOS SDK, so the macOS job builds its own.
+# Windows on Arm runners aren't free for private repositories, so its package
+# is built and checked here only.
 #
 # CI runs only when asked: add the `run-ci` label to the pull request (the
 # Bocker desktop run removes it when it ends, so adding it again re-runs CI),
@@ -57,7 +58,48 @@ jobs:
 
   linux:
     needs: gate
-    name: Linux (client build, Windows cross builds)
+    name: Linux (client build)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: ${{ env.PACKAGE }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.gate.outputs.ref }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Unit tests of the client build
+        run: cargo test --locked --no-default-features --bin bocker
+      - name: Machine suite against the client build
+        run: |
+          # The vfkit stand-in runs its guest in an unprivileged user namespace.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          cargo build --locked --no-default-features --target-dir target/client
+          BOCKER_CLIENT_BINARY=$PWD/target/client/debug/bocker cargo test --locked --test machine
+      - name: npm package tests
+        run: node --test ../../../tests/packages/bocker/platform_packages.cjs ../../../tests/packages/bocker/publish_npm.cjs ../../../tests/packages/bocker/bump_version.cjs
+
+  # One job per Windows package, beside the Linux tests, so the Windows job
+  # can start as soon as the packages are built.
+  windows-build:
+    needs: gate
+    name: Windows package (${{ matrix.key }}, cross-built on Linux)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - key: win32-x64
+            target: x86_64-pc-windows-gnu
+            kind: PE32+ executable (console) x86-64
+          - key: win32-arm64
+            target: aarch64-pc-windows-gnullvm
+            kind: PE32+ executable (console) Aarch64
     runs-on: ubuntu-24.04
     defaults:
       run:
@@ -71,48 +113,31 @@ jobs:
           node-version: 22
       - name: Rust toolchain, zig and cargo-zigbuild
         run: |
-          rustup toolchain install stable --profile minimal --target x86_64-pc-windows-gnu,aarch64-pc-windows-gnullvm
+          rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
           rustup default stable
           # The cargo-zigbuild wheel also installs Zig (the ziglang package).
           pip install cargo-zigbuild
           echo "$(python3 -m site --user-base)/bin" >> "$GITHUB_PATH"
-      - name: Unit tests of the client build
-        run: cargo test --locked --no-default-features --bin bocker
-      - name: Machine suite against the client build
+      - name: Build and pack the package
+        env:
+          KIND: ${{ matrix.kind }}
         run: |
-          # The vfkit stand-in runs its guest in an unprivileged user namespace.
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          cargo build --locked --no-default-features --target-dir target/client
-          BOCKER_CLIENT_BINARY=$PWD/target/client/debug/bocker cargo test --locked --test machine
-      - name: npm package tests
-        run: node --test ../../../tests/packages/bocker/platform_packages.cjs ../../../tests/packages/bocker/publish_npm.cjs ../../../tests/packages/bocker/bump_version.cjs
-      - name: Build and pack the Windows package
-        run: |
-          sh scripts/build-desktop.sh win32-x64
-          node scripts/stage-platform-package.cjs win32-x64
-          mkdir -p dist
-          npm pack --pack-destination dist
-          npm pack ../../platform-packages/bocker-win32-x64 --pack-destination dist
-          ls -l dist
-      - uses: actions/upload-artifact@v6
-        with:
-          name: bocker-win32-x64
-          path: ${{ env.PACKAGE }}/dist/*.tgz
-          if-no-files-found: error
-      - name: Build and pack the Windows on Arm package
-        run: |
-          sh scripts/build-desktop.sh win32-arm64
-          file native/win32-arm64/bocker.exe > kind.txt
+          sh scripts/build-desktop.sh ${{ matrix.key }}
+          file native/${{ matrix.key }}/bocker.exe > kind.txt
           cat kind.txt
-          grep -q 'PE32+ executable (console) Aarch64' kind.txt
-          node scripts/stage-platform-package.cjs win32-arm64
-          mkdir -p dist-arm64
-          npm pack ../../platform-packages/bocker-win32-arm64 --pack-destination dist-arm64
-          ls -l dist-arm64
+          grep -qF "$KIND" kind.txt
+          node scripts/stage-platform-package.cjs ${{ matrix.key }}
+          mkdir -p dist
+          npm pack ../../platform-packages/bocker-${{ matrix.key }} --pack-destination dist
+      - name: Pack the main package
+        # The Windows job installs it with the win32-x64 package.
+        if: matrix.key == 'win32-x64'
+        run: npm pack --pack-destination dist
+      - run: ls -l dist
       - uses: actions/upload-artifact@v6
         with:
-          name: bocker-win32-arm64
-          path: ${{ env.PACKAGE }}/dist-arm64/*.tgz
+          name: bocker-${{ matrix.key }}
+          path: ${{ env.PACKAGE }}/dist/*.tgz
           if-no-files-found: error
 
   macos:
@@ -173,7 +198,7 @@ jobs:
 
   windows:
     name: Windows (unit tests, installed package)
-    needs: [gate, linux]
+    needs: [gate, windows-build]
     runs-on: windows-latest
     defaults:
       run:
@@ -204,7 +229,7 @@ jobs:
 
   remove-label:
     name: Remove the run-ci label
-    needs: [gate, linux, macos, windows]
+    needs: [gate, linux, windows-build, macos, windows]
     if: always() && github.event_name == 'pull_request' && needs.gate.result == 'success'
     runs-on: ubuntu-24.04
     permissions:

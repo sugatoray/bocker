@@ -36,7 +36,7 @@ The savings are estimates from the step times above, not measurements. "Wall" me
 | 5 | Remove the duplicated work between the workflows | 1–2 min of runner time | Medium | Low |
 | 6 | Smaller tweaks: no debug info in test builds, pinned toolchain, skip unaffected jobs | Seconds to a minute each | Small | Low |
 
-**Status (2026-12-26):** Sugato approved recommendations 1 and 2. Recommendation 1 is implemented: `make tools` downloads cargo-deny's release archive and checks its SHA-256, and the workflows run `pip install cargo-zigbuild`. Recommendation 4 is next if one confirmation run passes: it comes after 1 and 2. Recommendation 3 starts with manual cache-warming runs, to measure the cost before choosing an automatic trigger. Nothing is implemented yet; 5 and 6 are still undecided.
+**Status (2026-12-26):** Sugato approved recommendations 1 and 2. Recommendation 1 is implemented: `make tools` downloads cargo-deny's release archive and checks its SHA-256, and the workflows run `pip install cargo-zigbuild`. Recommendation 2 is implemented as a `windows-build` matrix job; the Windows job waits for both of its entries, which run in parallel, so the Arm build (the shorter one) adds no wait. Recommendation 4 is next if one confirmation run passes: it comes after 1 and 2. Recommendation 3 starts with manual cache-warming runs, to measure the cost before choosing an automatic trigger. Nothing is implemented yet; 5 and 6 are still undecided.
 
 With 1 and 2 alone, the label's result should take about 7 minutes instead of 11, limited by the Intel Mac. Adding 4 would bring it to about 6 minutes, and 3 should cut most of what's left on runs after the first.
 
