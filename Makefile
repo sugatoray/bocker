@@ -7,6 +7,7 @@ MANIFEST := --manifest-path $(PACKAGE)/Cargo.toml
 CARGO_DENY_VERSION := 0.18.9
 BIOME_VERSION := 2.6.12
 BIOME := npx --yes @biomejs/biome@$(BIOME_VERSION)
+HOST_OS := $(shell uname -s)
 # Windows targets type-checked from Linux with cargo-zigbuild.
 CROSS_TARGETS := x86_64-pc-windows-gnu aarch64-pc-windows-gnullvm
 
@@ -30,9 +31,16 @@ fmt-check: ## Check the Rust and JavaScript formatting
 	cargo fmt --all $(MANIFEST) --check
 	$(BIOME) format
 
-clippy: ## Clippy on this machine's code, for the full and the client (--no-default-features) builds
+# The integration tests in tests/packages/bocker/ are Linux-only, so on macOS
+# clippy checks the binary and its unit tests, as the macOS CI jobs build them.
+clippy: ## Clippy on this machine's code: on Linux all targets of the full and client builds
+ifeq ($(HOST_OS),Linux)
 	cargo clippy --locked $(MANIFEST) --all-targets -- -D warnings
 	cargo clippy --locked $(MANIFEST) --all-targets --no-default-features --target-dir $(PACKAGE)/target/client -- -D warnings
+else
+	cargo clippy --locked $(MANIFEST) --bin bocker -- -D warnings
+	cargo clippy --locked $(MANIFEST) --bin bocker --profile test -- -D warnings
+endif
 
 clippy-cross: ## Clippy on the Windows code and unit tests, from Linux (needs cargo-zigbuild and zig)
 	for target in $(CROSS_TARGETS); do \
