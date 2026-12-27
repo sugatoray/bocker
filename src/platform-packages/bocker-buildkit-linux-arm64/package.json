@@ -1,7 +1,20 @@
 {
   "name": "@bocker/buildkit-linux-arm64",
-  "version": "0.30.0",
+  "version": "0.31.0",
   "description": "The linux-arm64 BuildKit binaries for @bocker/buildkit. Install @bocker/buildkit instead.",
+  "keywords": [
+    "bocker",
+    "docker",
+    "containers",
+    "oci",
+    "buildkit",
+    "buildkitd",
+    "rootlesskit",
+    "rootless",
+    "linux",
+    "arm64",
+    "aarch64"
+  ],
   "homepage": "https://github.com/sugatoray/bocker#readme",
   "bugs": {
     "url": "https://github.com/sugatoray/bocker/issues"

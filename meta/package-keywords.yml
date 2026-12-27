@@ -1,0 +1,25 @@
+# Shared terms come first in every published package.
+shared: [bocker, docker, containers, oci]
+
+# Add terms under the exact npm name, then run npm run keywords:sync at the repo root.
+packages:
+  "@sugatoray-ai/bocker": [rust, cli, container-runtime, rootless, linux, macos, windows]
+
+  # Native packages include host and architecture search terms.
+  "@bocker/linux-x64": [rust, cli, container-runtime, rootless, linux, x64, amd64]
+  "@bocker/linux-arm64": [rust, cli, container-runtime, rootless, linux, arm64, aarch64]
+  "@bocker/darwin-x64": [rust, cli, macos, darwin, x64, intel, vfkit]
+  "@bocker/darwin-arm64": [rust, cli, macos, darwin, arm64, apple-silicon, vfkit]
+  "@bocker/win32-x64": [rust, cli, windows, win32, x64, amd64, wsl2]
+  "@bocker/win32-arm64": [rust, cli, windows, win32, arm64, wsl2]
+
+  # Optional images support offline VM startup.
+  "@bocker/vm-darwin-x64": [vm-image, alpine-linux, macos, x64, intel, vfkit, offline]
+  "@bocker/vm-darwin-arm64": [vm-image, alpine-linux, macos, arm64, apple-silicon, vfkit, offline]
+  "@bocker/vm-win32-x64": [vm-image, alpine-linux, windows, x64, wsl2, rootfs, offline]
+  "@bocker/vm-win32-arm64": [vm-image, alpine-linux, windows, arm64, wsl2, rootfs, offline]
+
+  # BuildKit wrapper and Linux binaries.
+  "@bocker/buildkit": [buildkit, buildx, dockerfile, image-builder, rootless, linux]
+  "@bocker/buildkit-linux-x64": [buildkit, buildkitd, rootlesskit, rootless, linux, x64, amd64]
+  "@bocker/buildkit-linux-arm64": [buildkit, buildkitd, rootlesskit, rootless, linux, arm64, aarch64]

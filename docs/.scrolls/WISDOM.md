@@ -23,6 +23,10 @@ Things you must respect or conform to (external requirements, API contracts, pla
 
 ## Traps
 
+- The repository root is a private maintenance package. Run metadata commands there and release only the 14 tarballs collected under `src/packages/bocker/dist/npm`. The [first publication guide](../../meta/PUBLISH.md#first-time-publishing) explains where to get the four VM tarballs missing from the npm workflow artifacts.
+- A trusted publisher with `npm stage publish` and `npm dist-tag` permissions supports the workflow's `stage` mode. Direct publication requires `npm publish` permission. Check the validation deadline on each package.
+- A version bump can coincide with a third-party version. Bocker and Buildx both used 0.31.0 in the CLI comparison. Match the product name when checking version substitutions.
+
 - `apk add --simulate` checks dependency resolution only. The [first VM release run](https://github.com/sugatoray/bocker/actions/runs/52046223691/job/160926367106#step:7:12) failed on filesystem metadata after both simulations passed. Even `--no-chown` reproduced the errors. Use `make vm-images` for real installs. It reads the source timestamp as the checkout owner, runs assembly with sudo and hands the output back to that user for QEMU and packaging.
 - Pair the VM image release assets and npm tarballs from one workflow run. Two runs for the same version can have different manifest digests. The npm workflow checks the release tag and embeds the selected run's pins, so use the run that created the GitHub release.
 
@@ -71,7 +75,7 @@ Specific bugs that have bitten this project before — avoid repeating them.
 
 - `setns` changes only the calling thread, and threads it spawns afterwards inherit the namespace. The port relay joins the container on its main thread, so UDP upstream sockets are created there (in `UdpRelay::receive`), never on a reply thread spawned earlier.
 
-- The package README ships in the npm tarball, so links from it to experiment files outside `src/packages/bocker/` must be absolute GitHub URLs; relative links break on npm.
+- The package README ships in the npm tarball, so links from it to repository files outside `src/packages/bocker/` must be absolute GitHub URLs; relative links break on npm.
 - Plain `nsenter --user=...` fails with "setgroups failed: Operation not permitted" in a namespace mapped without `newgidmap`. Use `nsenter --preserve-credentials`. Whether youki makes the same call is what `tests/packages/bocker/shared_namespace.sh` checks on a Linux machine.
 - A helper process spawned by a long-lived Bocker process, such as the monitor, stays a zombie after it exits, because nothing reaps it. `networks::holder::spawn_detached` double-forks inside `pre_exec`: the middle process calls `_exit(0)` and init adopts the grandchild. `Command::spawn` still reports a failed exec, because its error pipe stays open until the grandchild execs.
 - An integration test that starts a background helper must stop it even when an assertion fails. The `network_holder` suite uses a `Cleanup` guard that implements `Drop`. Check for leftovers with `pgrep -fa internal-network-holder`.

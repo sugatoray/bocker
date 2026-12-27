@@ -1,11 +1,17 @@
 # Changelog
 
-All notable changes to this experiment are documented in this file. See the [Bocker package changelog](src/packages/bocker/CHANGELOG.md) for CLI and npm distribution changes.
+All notable changes to Bocker are documented in this file. See the [Bocker package changelog](src/packages/bocker/CHANGELOG.md) for CLI and npm distribution changes.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+### Changed
+
+- Bumped the Rust CLI, npm launcher and 13 companion packages to 0.31.0. Updated the npm READMEs with host requirements and setup examples for native clients, VM images and BuildKit.
+
+## [0.30.0] - 2026-12-27
 
 ### Added
 
@@ -174,7 +180,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added batch `pause` and `unpause`, their `container` aliases, and paused status in `ps`.
 - Added `commit` and `container commit` to create a local image with a new OCI layer, effective container settings, and optional Dockerfile changes.
 - Added `diff` and `container diff` to report added, changed, and deleted paths relative to the original image.
-- Created the Bocker experiment from `expt_template`.
+- Created Bocker from `expt_template`.
 - Imported the Bocker 0.3.0 package under `src/packages/bocker/` with tests under `tests/packages/bocker/`.
 - Added Docker-compatible pull policies for run and create, local image tagging, and the `image pull` and `rmi` aliases.
 - Added Docker archive export through `save` and `image save`.

@@ -29,6 +29,11 @@ const first = [
 ];
 const names = [...first, '@bocker/buildkit', '@sugatoray-ai/bocker'];
 
+test('the root maintenance package must stay private to prevent accidental npm publication', () => {
+  const rootManifest = JSON.parse(fs.readFileSync(path.join(repo, 'package.json'), 'utf8'));
+  assert.equal(rootManifest.private, true, 'Keep "private": true in the root package.json');
+});
+
 function scratch(t) {
   const root = fs.mkdtempSync(path.join(__dirname, 'bocker-publish-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));

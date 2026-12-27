@@ -1,4 +1,4 @@
-"""Check that the offline dashboard reflects the experiment documents."""
+"""Check that the offline dashboard reflects the Bocker documentation."""
 import json
 from pathlib import Path
 import re

@@ -1,7 +1,7 @@
 'use strict';
 
 // Which native package serves this machine, and what to say when none does.
-// Design: docs/design/desktop-platforms.md in the Bocker experiment.
+// Design: docs/design/desktop-platforms.md in the Bocker repository.
 
 const fs = require('node:fs');
 const path = require('node:path');

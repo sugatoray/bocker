@@ -1,4 +1,4 @@
-# Bocker experiment maintainer guide
+# Bocker maintainer guide
 
 ## Layout
 
@@ -7,9 +7,9 @@
 - [`.agents/skills/`](../.agents/skills/) holds agent skills from `sugatoray/aiskills` for Codex, with `.claude/skills/` symlinks for Claude Code and sources and hashes in `skills-lock.json`. Update them with `npx skills update -p`. `stata-recipes` and `newsletter-ai` are left out on purpose.
 - [`skills/maint/`](../skills/maint/) holds this repository's own maintenance skills, modelled on those in `.agents/skills/`, each with a symlink in `.agents/skills/` and `.claude/skills/`. [`update-commit-authors`](../skills/maint/update-commit-authors/SKILL.md) rewrites local commits to Sugato Ray as author and committer with `Co-authored-by` trailers for Sugato Ray and the agent; run its tests with `python3 skills/maint/update-commit-authors/tests/test_update_commit_authors.py`.
 - [`src/packages/bocker/package.json`](../src/packages/bocker/package.json) names the author, homepage, issue tracker and repository the way [`@sugatoray-ai/aiskills`](https://github.com/sugatoray/aiskills/blob/master/src/packages/aiskills/package.json) does: `"author": "Sugato Ray (https://github.com/sugatoray)"`, `homepage` and `bugs` on this repository, and `repository` as a git URL with the package's `directory`. Keep them after `description` and `keywords`.
-- [`src/platform-packages/`](../src/platform-packages/) holds thirteen companion packages. Six `bocker-<platform>` folders contain native packages, four `bocker-vm-<platform>` folders contain VM image packages, and three folders contain `bocker-buildkit` and its Linux binaries. Each folder's `package.json` and `README.md` are written by hand; edit them freely. Its `.gitignore` keeps out everything else, which staging copies in (binaries, licences, `THIRD_PARTY.md`). Fields shared with the main package (`version`, `author`, `contributors`, `license`, `homepage`, `repository`, `bugs`, `funding`; `repository.directory` becomes the package's own folder), the BuildKit versions in the `bocker` field and the main package's `optionalDependencies` come from `src/packages/bocker/package.json` and `scripts/buildkit.pins`: after changing those, run `node scripts/sync-platform-packages.cjs` from the package directory and commit the result. The BuildKit packages keep their `Apache-2.0` licence. Staging refuses a folder whose `name`, `os`, `cpu`, `files` or shared fields are wrong, and `platform_packages.cjs` runs `sync-platform-packages.cjs --check` against the repository. To release a new version, run `node scripts/bump-version.cjs NEW_VERSION` from the package directory: it changes `package.json`, `Cargo.toml`, `Cargo.lock`, the README's install commands and the version named in `docs/.scrolls/SPEC.md` and `docs/docker-cli-parity.md`, then runs `sync-platform-packages.cjs` for the platform packages. It changes nothing if a place it expects is missing. Add the changelog entries by hand. `tests/packages/bocker/bump_version.cjs` tests it.
+- [`src/platform-packages/`](../src/platform-packages/) holds thirteen companion packages. Six `bocker-<platform>` folders contain native packages, four `bocker-vm-<platform>` folders contain VM image packages, and three folders contain `bocker-buildkit` and its Linux binaries. Edit descriptions and READMEs by hand. Manage [npm keywords](#npm-keywords) centrally. Its `.gitignore` keeps out everything else, which staging copies in (binaries, licences, `THIRD_PARTY.md`). Fields shared with the main package (`version`, `author`, `contributors`, `license`, `homepage`, `repository`, `bugs`, `funding`; `repository.directory` becomes the package's own folder), the BuildKit versions in the `bocker` field and the main package's `optionalDependencies` come from `src/packages/bocker/package.json` and `scripts/buildkit.pins`: after changing those, run `node scripts/sync-platform-packages.cjs` from the package directory and commit the result. The BuildKit packages keep their `Apache-2.0` licence. Staging refuses a folder whose `name`, `os`, `cpu`, `files` or shared fields are wrong, and `platform_packages.cjs` runs `sync-platform-packages.cjs --check` against the repository. To release a new version, run `node scripts/bump-version.cjs NEW_VERSION` from the package directory: it changes `package.json`, `Cargo.toml`, `Cargo.lock`, the README's install commands and the version named in `docs/.scrolls/SPEC.md` and `docs/docker-cli-parity.md`, then runs `sync-platform-packages.cjs` for the platform packages. It changes nothing if a place it expects is missing. Add the changelog entries by hand. `tests/packages/bocker/bump_version.cjs` tests it.
 - [`tests/`](../tests/) mirrors what it tests: [`tests/packages/bocker/`](../tests/packages/bocker/) holds the tests for `src/packages/bocker/` (its `scripts/` included), and [`tests/scripts/`](../tests/scripts/) the tests for the repository's top-level [`scripts/`](../scripts/), one file per script with the script's name (`tests/scripts/check_cloud_env.py` tests `scripts/check_cloud_env.py`). Put nothing else at the top of `tests/`. Cargo discovers the Rust integration tests through explicit targets in the package manifest. The Linux runtime checks are shell scripts in the same directory.
-- [Experiment Scrolls](../docs/.scrolls/STARTER.md) explain how to update the handoff, gap notes, and backlog. Record user-facing changes in the [experiment changelog](../CHANGELOG.md).
+- [Bocker Scrolls](../docs/.scrolls/STARTER.md) explain how to update the handoff, gap notes, and backlog. Record user-facing changes in the [Bocker changelog](../CHANGELOG.md).
 
 ## Commit messages
 
@@ -23,7 +23,7 @@ Write every commit subject as a [Conventional Commit](https://www.conventionalco
 
 ## Docker compatibility and tests
 
-[Feature dashboard](../docs/feature-dashboard.html) is a standalone snapshot. Run `python scripts/refresh_dashboard.py` from the experiment after editing the checklist, feature inventory or gap analysis. Review the “Up next” copy and the area and title of new checklist items in the inline JSON. Run `python tests/scripts/refresh_dashboard.py` and commit the refreshed HTML. The percentage counts checked tasks equally. The inventory includes features outside the checklist.
+[Feature dashboard](../docs/feature-dashboard.html) is a standalone snapshot. Run `python scripts/refresh_dashboard.py` from the repository root after editing the checklist, feature inventory or gap analysis. Review the “Up next” copy and the area and title of new checklist items in the inline JSON. Run `python tests/scripts/refresh_dashboard.py` and commit the refreshed HTML. The percentage counts checked tasks equally. The inventory includes features outside the checklist.
 
 Use the [Docker CLI comparison](../docs/docker-cli-parity.md) to identify behavior to match and the [prioritized checklist](../docs/.scrolls/PLAN.md) to track implementation. For each change, add a failing regression test, implement the behavior, and verify the full suite. When matching a Docker command, check its arguments, stdout and stderr, and exit status.
 
@@ -108,6 +108,22 @@ For OCI changes, run the archive regression suite and check interoperability wit
 Registry tests cover Basic and Bearer authentication, reuse of existing blobs, and publish ordering. They set `DOCKER_CONFIG` to a per-test directory and put fixture `docker-credential-*` scripts first on `PATH` to cover credential helpers and plaintext Docker config entries. Manifest list tests in `local_registry.rs` run against a real `bocker registry serve`: they import one image per platform from a generated tar, push them, publish a list and pull a platform back through it in a fresh store. For a registry interoperability check, use a disposable authenticated OCI Distribution registry and verify the pushed image with Skopeo and a fresh Bocker store.
 
 The local registry tests cover uploads, persistence across restarts, dashboard data, tag deletion, and garbage collection with shared blobs, OCI indexes, interrupted uploads, and corrupt manifests. They also generate disposable certificates with the OpenSSL CLI to test HTTPS and verify that the OCI API and dashboard respect repository grants. Run `tests/packages/bocker/registry_dashboard.py` with Python Playwright and Chromium to verify the browser workflow, including read-only access and tag deletion. See the [package test commands](../src/packages/bocker/README.md#build-and-test).
+
+## npm keywords
+
+Edit only [`package-keywords.yml`](package-keywords.yml) to change npm keywords. The `shared` list comes first in all 14 manifests. Each entry under `packages` adds terms for one exact npm package name. Keep terms unique across both lists for each package.
+
+Run `npm ci` at the repository root after cloning or when the lockfile changes. The [private root package](../package.json) provides these maintenance commands.
+
+| Command | Purpose |
+| --- | --- |
+| `npm run keywords:sync` | Update the keyword arrays in the launcher and companion manifests. |
+| `npm run keywords:check` | Report stale keywords without writing files. |
+| `npm run packages:sync` | Sync platform metadata, licences and keywords together. |
+| `npm run packages:check` | Check platform metadata, licences and keywords. |
+| `npm test` | Run keyword, platform, BuildKit, publishing and version tests. |
+
+After editing the YAML, run `npm run keywords:sync` and `npm run keywords:check`. Commit the YAML and updated manifests together.
 
 ## npm packaging
 

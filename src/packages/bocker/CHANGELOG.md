@@ -7,6 +7,12 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Changed
+
+- Updated the installation examples for all 14 npm packages. The launcher now explains platform selection, VM image verification and installing from local tarballs.
+
+## [0.30.0] - 2026-12-27
+
 ### Added
 
 - Every package names its author, homepage, issue tracker and repository, laid out as in `@sugatoray-ai/aiskills`: `author` is `Sugato Ray (https://github.com/sugatoray)`, `homepage` and `bugs` point at [sugatoray/bocker](https://github.com/sugatoray/bocker), and `repository` gives each package's own folder as its `directory`, so npm links to it. `scripts/sync-platform-packages.cjs` copies them into the `@bocker/*` packages.

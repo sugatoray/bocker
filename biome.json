@@ -7,6 +7,7 @@
   },
   "files": {
     "includes": [
+      "scripts/sync-package-keywords.cjs",
       "src/packages/bocker/**/*.{js,cjs,mjs}",
       "tests/packages/bocker/**/*.{js,cjs,mjs}",
       "!**/target",

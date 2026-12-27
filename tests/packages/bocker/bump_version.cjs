@@ -102,7 +102,13 @@ test('bumps every place the version is written, and nothing else', (t) => {
     const now = after[file].split('\n');
     assert.equal(now.length, old.length, file);
     old.forEach((line, i) => {
-      if (line !== now[i]) assert.equal(now[i], line.split(current).join(NEW), `${file}:${i + 1}`);
+      if (line === now[i]) return;
+      // The comparison can name a Buildx release with the same version as Bocker.
+      const expected =
+        file === 'docs/docker-cli-parity.md'
+          ? line.replaceAll(`Bocker ${current}`, `Bocker ${NEW}`)
+          : line.replaceAll(current, NEW);
+      assert.equal(now[i], expected, `${file}:${i + 1}`);
     });
   }
   const main = JSON.parse(after['src/packages/bocker/package.json']);

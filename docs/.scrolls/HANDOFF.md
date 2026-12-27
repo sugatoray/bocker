@@ -2,21 +2,21 @@
 
 ## Current state
 
-[PR #24](https://github.com/sugatoray/bocker/pull/24) merged Bocker 0.30.0 into `master` at [4be14ac](https://github.com/sugatoray/bocker/commit/4be14ac), including [CI improvements](https://github.com/sugatoray/bocker/pull/34) and [refreshed Alpine pins](https://github.com/sugatoray/bocker/pull/35). The repository is public. The npm packages await first publication.
+Bocker 0.30.0 shipped on [npm](https://www.npmjs.com/package/@sugatoray-ai/bocker) with 13 companion packages. The [VM build](https://github.com/sugatoray/bocker/actions/runs/52065073514) passed both QEMU boots and produced the [release assets](https://github.com/sugatoray/bocker/releases/tag/bocker-v0.30.0). The [npm dry run](https://github.com/sugatoray/bocker/actions/runs/52078475152) passed after [#43](https://github.com/sugatoray/bocker/pull/43) fixed the missing macOS launcher directory.
 
-[PR #36](https://github.com/sugatoray/bocker/pull/36) is open against `master` from `devin/1798340080-guest-permissions`. It fixes VM assembly, renames the four optional packages to `@bocker/vm-<platform>` and updates both changelogs and the release guides. Use `BOCKER_VM_IMAGE_SOURCE_TYPE=npm` to load the installed image locally. The default remains GitHub Releases. The [package README](../../src/packages/bocker/README.md#behind-a-firewall) maps each desktop client to its VM package.
+[PR #44](https://github.com/sugatoray/bocker/pull/44) prepares 0.31.0. [Parent #45](https://github.com/sugatoray/bocker/issues/45) tracks seven sub-issues covering the version bump, READMEs, publishing guide, keyword tooling, root package privacy and documentation cleanup.
 
-## Verification (latest)
+## Verification
 
-- The [first master run](https://github.com/sugatoray/bocker/actions/runs/52046223691/job/160926367106#step:7:12) built Bocker, youki, BuildKit and RootlessKit for both architectures. Step 7 failed during x64 Alpine installation with two extended attribute failures and 342 directory permission errors. The youki compiler warnings were nonfatal. The job stopped before QEMU, source bundling and artifact uploads.
-- Reproduced the errors locally. With elevated assembly permissions, real Alpine installs for x64 and ARM64 passed, all eight checksums verified and source inventory generation succeeded. Native binaries were stand-ins. Earlier QEMU results predate these Alpine pins.
-- The VM rename passed 100 Node package tests, 53 Rust client and machine tests and 56 Python image, release and licence tests, with five skips. The documentation follow-up passed 89 overlapping Node tests, including version bumps. Package metadata checks, formatting and workflow lint passed with the existing Intel runner label exception.
+- All 14 locally packed manifests matched the expected keywords, versions and optional dependency pins. Each README matched its source. Release binaries and VM images still require hosted builds for 0.31.0.
+- All 109 package tests passed before the root privacy regression test was added. The publishing suite then passed all 18 tests. The dashboard snapshot and formatting checks passed.
+- For keyword changes, run `npm ci` at the root, edit [package-keywords.yml](../../meta/package-keywords.yml), run `npm run keywords:sync` and verify with `npm run packages:check` and `npm test`.
 
 ## Next release steps
 
-1. Once [PR #36](https://github.com/sugatoray/bocker/pull/36) reaches `master`, run **Bocker VM image release** with draft creation unchecked. Verify both QEMU self-tests, corresponding sources, licences and both artifact uploads. The renamed workflow needs to be on the default branch for manual dispatch.
-2. For release, create and review the draft from the same revision. The `bocker-vm-release` artifact contains `pins.env`. The `bocker-vm-npm` artifact contains four VM tarballs. Use the draft-producing run's ID as `vm_run_id` in **Bocker npm publish** with `mode=dry-run` so client pins match the released images.
-3. Follow the [publishing guide](../../meta/PUBLISH.md#running-it). Publish the GitHub release before distributing clients that download images. The first npm publication is manual, with the launcher last among 14 packages. Configure trusted publishing per package afterward. Get explicit authorization before dispatching workflows, merging or publishing.
+1. Follow the [publishing guide](../../meta/PUBLISH.md#running-it) after merge. Build fresh 0.31.0 VM assets and use that run's ID for the npm dry run on the same master revision.
+2. Check each package's trusted publisher permissions and validation deadline. Use `stage` for staging-only access. Approve the 13 companions before the launcher. Get explicit authorization before dispatching workflows, merging or publishing.
+3. Check the rendered README tabs on npmjs.com after publication. See [the open gap](GAP_CONTEXT.md#npm-readme-rendering).
 
 ## CI and other open work
 

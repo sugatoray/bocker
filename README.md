@@ -1,14 +1,84 @@
 # Bocker
 
-Bocker is a rootless Linux container manager. On macOS and Windows, containers run in a managed Linux VM called the Bocker VM. The Rust CLI and the npm package `@sugatoray-ai/bocker` live in [`src/packages/bocker/`](src/packages/bocker/README.md). The mirrored [test directory](tests/packages/bocker/) contains the Rust integration tests and shell runtime checks.
+**Run Linux containers without installing Docker or Podman.** Bocker is a Rust CLI distributed through [npm](https://www.npmjs.com/package/@sugatoray-ai/bocker). It runs rootless on Linux and manages a Linux VM on macOS and Windows.
 
-## Bocker VM on macOS and Windows
+Use familiar commands like `bocker run`, `bocker build` and `bocker ps` to run images from a registry, build from a Dockerfile and see which containers are running.
 
-By default, Bocker downloads the VM image from GitHub Releases on first use. Where GitHub is blocked, install the matching `@bocker/vm-<platform>` package alongside the launcher and set `BOCKER_VM_IMAGE_SOURCE_TYPE=npm`. [Choose a VM image and configure startup](src/packages/bocker/README.md#behind-a-firewall)
+## Install
+
+Use **Node.js 22 or newer** with npm. Install the launcher once and keep optional dependencies enabled so npm selects the native binary for your system.
+
+```sh
+npm install --global @sugatoray-ai/bocker
+bocker --version
+```
+
+| System | What you need |
+| --- | --- |
+| Linux (x64 or ARM64) | A regular user account, cgroup v2, unprivileged user namespaces and permission to mount rootless filesystems. |
+| macOS (Apple silicon or Intel) | Hardware virtualization support. Bocker includes vfkit. |
+| Windows (x64 or ARM64) | WSL2. Run `wsl --install` as administrator if needed, then restart Windows. |
+
+On macOS and Windows, the first container command downloads the VM image from GitHub Releases and starts the VM. **If GitHub is blocked**, [install the matching VM image through npm](src/packages/bocker/README.md#behind-a-firewall) before running your first container.
+
+## Run your first container
+
+```sh
+bocker run --rm alpine:3.22 echo hello
+```
+
+Bocker pulls Alpine if needed, prints `hello` and removes the container when it exits. The image stays available locally.
+
+```sh
+bocker images
+bocker ps -a
+```
+
+The first command lists local images. The second lists running and stopped containers. The container you just ran is gone because you used `--rm`.
+
+## Build a local image
+
+Save this as `Dockerfile` in an empty directory.
+
+```dockerfile
+FROM alpine:3.22
+CMD ["echo", "Hello from Bocker"]
+```
+
+From that directory, build the image and run it to print `Hello from Bocker`.
+
+```sh
+bocker build -t hello:local .
+bocker run --rm hello:local
+```
+
+## Package guides
+
+Start with the launcher guide for CLI examples, configuration and troubleshooting. Each link below opens the corresponding package README.
+
+| Package | When to use it |
+| --- | --- |
+| [`@sugatoray-ai/bocker`](src/packages/bocker/README.md) | Install this on every supported platform. |
+| [`@bocker/buildkit`](src/platform-packages/bocker-buildkit/README.md) | Install on Linux to use rootless BuildKit with `docker build` or `docker compose build`. |
+
+The launcher installs the matching native package. On Linux, the optional BuildKit package selects its own binaries. On macOS and Windows, you can install a VM image separately to avoid downloading it from GitHub.
+
+| Platform | Native package | BuildKit binaries or optional VM image |
+| --- | --- | --- |
+| Linux x64 | [`@bocker/linux-x64`](src/platform-packages/bocker-linux-x64/README.md) | [`@bocker/buildkit-linux-x64`](src/platform-packages/bocker-buildkit-linux-x64/README.md) |
+| Linux ARM64 | [`@bocker/linux-arm64`](src/platform-packages/bocker-linux-arm64/README.md) | [`@bocker/buildkit-linux-arm64`](src/platform-packages/bocker-buildkit-linux-arm64/README.md) |
+| macOS Apple silicon | [`@bocker/darwin-arm64`](src/platform-packages/bocker-darwin-arm64/README.md) | [`@bocker/vm-darwin-arm64`](src/platform-packages/bocker-vm-darwin-arm64/README.md) |
+| macOS Intel | [`@bocker/darwin-x64`](src/platform-packages/bocker-darwin-x64/README.md) | [`@bocker/vm-darwin-x64`](src/platform-packages/bocker-vm-darwin-x64/README.md) |
+| Windows x64 | [`@bocker/win32-x64`](src/platform-packages/bocker-win32-x64/README.md) | [`@bocker/vm-win32-x64`](src/platform-packages/bocker-vm-win32-x64/README.md) |
+| Windows ARM64 | [`@bocker/win32-arm64`](src/platform-packages/bocker-win32-arm64/README.md) | [`@bocker/vm-win32-arm64`](src/platform-packages/bocker-vm-win32-arm64/README.md) |
+
+## Documentation
+
+The [documentation index](docs/README.md) links to the feature dashboard, Docker CLI comparison and VM setup guides. More documentation is in progress.
 
 ## Testing
 
-Run the automated tests from the repository root on Linux.
+Run the [automated tests](tests/packages/bocker/) from the repository root on Linux.
 
 ```sh
 cargo test --locked --manifest-path src/packages/bocker/Cargo.toml
@@ -16,7 +86,6 @@ cargo test --locked --manifest-path src/packages/bocker/Cargo.toml
 
 The runtime checks use a Docker archive of `alpine:3.22` as a fixture and a Linux host that supports rootless containers. See the [package README](src/packages/bocker/README.md#build-and-test) for the native build, runtime checks, and npm packaging commands.
 
-- [Documentation](docs/README.md)
 - [VM image releases and npm publishing](meta/PUBLISH.md)
 - [Repository changelog](CHANGELOG.md) · [Package changelog](src/packages/bocker/CHANGELOG.md)
 - [Scrolls orientation](docs/.scrolls/STARTER.md)
