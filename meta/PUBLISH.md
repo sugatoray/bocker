@@ -166,6 +166,10 @@ Notes:
    npm doesn't check these when you save them, so a typo shows up only as an `ENEEDAUTH` error at publish time. A new trusted publisher must complete a successful publish within 2 days, or it expires and has to be deleted and created again.
 3. **Optional, once the workflow has published successfully:** in each package's settings, choose "Require two-factor authentication and disallow tokens". Trusted publishing keeps working, and stolen tokens can no longer publish.
 
+This example shows **Pending validation** with permissions for `npm stage publish` and `npm dist-tag`. Choose `stage` in the workflow for this configuration. Check your package's own validation deadline on npmjs.com.
+
+![npm Trusted Publisher settings for sugatoray/bocker showing bocker-npm-publish.yml, the npm environment and pending validation](resources/images/npm-trusted-publisher.png)
+
 ### Running it
 
 Use the same `master` commit for both workflows.
