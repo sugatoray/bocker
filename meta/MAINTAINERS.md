@@ -120,6 +120,7 @@ The script changes nothing if a place that it expects is missing. `tests/package
 **Skills from `sugatoray/aiskills`** are in [`.agents/skills/`](../.agents/skills/) for Codex. `.claude/skills/` has symlinks to them for Claude Code.
 
 - `skills-lock.json` records their sources and hashes.
+- To add one, run `npx skills add sugatoray/aiskills -s SKILL -a codex -a claude-code -p`.
 - To update them, run `npx skills update -p`.
 - `stata-recipes` and `newsletter-ai` are left out on purpose.
 

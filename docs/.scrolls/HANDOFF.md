@@ -6,11 +6,12 @@ Bocker 0.30.0 shipped on [npm](https://www.npmjs.com/package/@sugatoray-ai/bocke
 
 [PR #44](https://github.com/sugatoray/bocker/pull/44) prepares 0.31.0. [Parent #45](https://github.com/sugatoray/bocker/issues/45) tracks seven sub-issues covering the version bump, READMEs, publishing guide, keyword tooling, root package privacy and documentation cleanup.
 
-[PR #53](https://github.com/sugatoray/bocker/pull/53) is stacked on #44 (base `devin/1798369524-bocker-031`). Both are open. Merge #44 first, make sure that #53 then targets `master`, and merge both before 0.31.0 is published. #53 contains:
+[PR #53](https://github.com/sugatoray/bocker/pull/53) is stacked on #44 (base `devin/1798369524-bocker-031`). Both are open. Merge #44 first, make sure that #53 then targets `master`, and merge both before 0.31.0 is published. [Parent #54](https://github.com/sugatoray/bocker/issues/54) tracks #53 with eight sub-issues (#55 to #62). GitHub closes them automatically only when #53 merges into `master`. #53 contains:
 
 - **README banners** for all 14 packages, in `src/packages/bocker/docs/banner/`. The package READMEs load the images from `master`, so they show there only after the merge.
 - **Two maintenance skills** in `skills/maint/`: `/update-banners` changes and rebuilds the banners, and `/simple-docs` rewrites guides in simple language. Neither has been tried through a real slash-command run yet.
 - **Rewritten guides:** `MAINTAINERS.md`, `PUBLISH.md`, `DOCKER_DEVIATION.md`, `FEATURES.md` and the four notes in `meta/`. The feature dashboard now shows one entry for each `###` heading of `FEATURES.md`, with its lists and tables.
+- **The `create-issues-update-pr` skill** from `sugatoray/aiskills`, installed for Codex and Claude Code. It has no sub-issue and is not in the pull request description.
 
 ## Verification
 
