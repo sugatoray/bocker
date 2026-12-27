@@ -73,6 +73,9 @@ Use the [Docker CLI comparison](../docker-cli-parity.md) as the compatibility ba
 - [ ] Expand Dockerfile parsing and run semantics, then add layer caching, remote contexts, build mounts, outputs, multi-platform builds, and Buildx/Bake workflows.
 - [ ] Add Compose interpolation, profiles, health-based dependencies, attached up, one-off execution, scaling, events, and watch.
 
+- [ ] Run the keyword, BuildKit package and banner suites (part of `npm test` at the root) in CI, so that a stale banner or keyword list fails there. Ask the user first.
+- [ ] Check the remaining entries of `meta/DOCKER_DEVIATION.md` against the code. A partial check in December 2026 found four stale ones.
+
 ## Engine and platform compatibility
 
 - [ ] Match Docker output formats, aliases, exit codes, global flags, client configuration, system maintenance, and diagnostics across implemented commands.

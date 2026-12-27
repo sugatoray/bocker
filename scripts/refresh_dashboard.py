@@ -18,6 +18,28 @@ def bullets(path, pattern):
             yield section, match.groups()
 
 
+def inventory(text):
+    """Return {area: [{title, detail}]} from `## area` and `### feature` headings."""
+    areas, area, feature = {}, None, None
+    for number, line in enumerate(text.splitlines(), 1):
+        if line.startswith("## "):
+            area, feature = areas.setdefault(line[3:], []), None
+        elif area is None:
+            continue  # the introduction
+        elif line.startswith("### "):
+            feature = dict(title=line[4:], detail=[])
+            area.append(feature)
+        elif feature:
+            feature["detail"].append(line)
+        elif line.strip():
+            raise ValueError(f"FEATURES.md line {number} is not below a ### heading: {line}")
+    for feature in sum(areas.values(), []):
+        feature["detail"] = "\n".join(feature["detail"]).strip()
+        if not feature["detail"]:
+            raise ValueError(f"FEATURES.md has no text for {feature['title']}")
+    return areas
+
+
 def refresh():
     head, rest = PAGE.read_text().split(START)
     previous, tail = rest.split("</script>", 1)
@@ -27,9 +49,7 @@ def refresh():
     for group, (mark, detail) in bullets("docs/.scrolls/PLAN.md", r"- \[([x ])\] (.+)"):
         area, title = labels.get(detail, (group, detail.replace(chr(96), "")))
         items.append(dict(area=area, title=title, done=mark == "x", detail=detail))
-    features = {}
-    for group, (text,) in bullets("meta/FEATURES.md", r"- (.+)"):
-        features.setdefault(group, []).append(text)
+    features = inventory((ROOT / "meta/FEATURES.md").read_text())
     limits = [line for _, (line,) in bullets("docs/.scrolls/GAP_ANALYSIS.md", r"- (.+)")]
     data = dict(date=date.today().isoformat(), items=items, features=features, limits=limits)
     snapshot = json.dumps(data, ensure_ascii=False, indent=2).replace("<", r"\u003c")

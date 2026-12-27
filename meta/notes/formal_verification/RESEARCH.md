@@ -17,7 +17,7 @@ Can Bocker be formally verified with Rattle, or with Lean through the Charon →
 
 The repository is [`anthropics/rattle`](https://github.com/anthropics/rattle) (`github.com/anthropic/rattle` is a 404). It is not a Rust verifier:
 
-- It is its own "Rust-like, dependently-typed language", with its own compiler and proof assistant (AnTT). Lean appears only in its x86 machine model. Using it would mean rewriting Bocker in Rattle.
+- It is its own "Rust-like, dependently-typed language", with its own compiler and proof assistant (AnTT). Lean appears only in its x86 machine model. To use it, we must rewrite Bocker in Rattle.
 - Its README says "Research preview. Not maintained and not accepting contributions" and "not security audited".
 - It supports only x86-64 Linux without glibc. Bocker also runs on macOS and Windows hosts.
 
@@ -51,13 +51,18 @@ These are pure functions, mostly security-relevant:
 
 ### What it would take
 
-- Move these functions into a pure `bocker-core` crate: no `anyhow` (plain error enums), no I/O, and byte slices or `Vec<u8>` where possible. Bocker then calls that crate.
+- Move these functions into a pure `bocker-core` crate, which Bocker then calls. The crate has:
+  - No `anyhow`, only plain error enums.
+  - No I/O.
+  - Byte slices or `Vec<u8>` where possible.
 - Run Charon and Aeneas in CI. Both are pinned through Nix and run on Linux.
 - Write the proofs in Lean. This is the expensive part: days to weeks per property, given some Lean experience.
 
 ## Recommended order, if this is ever picked up
 
-1. **[Kani](https://github.com/model-checking/kani)**, a bounded model checker that runs on real Rust, `unsafe` included, with no refactor. Its harnesses read much like tests, which fits the project's Red/Green TDD habit. On candidates 1, 3, 4 and 5 it can show the code cannot panic, overflow or index out of bounds, and that ID ranges do not overlap.
+1. **[Kani](https://github.com/model-checking/kani)**: a bounded model checker that runs on real Rust, `unsafe` included, with no refactor.
+   - Its harnesses are similar to tests, which fits the Red/Green TDD habit of this project.
+   - On candidates 1, 3, 4 and 5, it can show that the code cannot panic, overflow or index out of bounds. It can also show that ID ranges do not overlap.
 2. **Aeneas + Lean** only for the one or two properties worth a full proof, most likely ID mapping (1) and root confinement (2).
 
 Other Rust verifiers to compare at that point: Verus, Creusot, Prusti.

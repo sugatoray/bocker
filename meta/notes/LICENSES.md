@@ -1,6 +1,6 @@
 # Licensing of the npm packages
 
-How the npm packages declare their licences, and why the VM image packages differ from the rest.
+This note explains how the npm packages declare their licences, and why the VM image packages are different.
 
 ## Declaring licences in `package.json`
 
@@ -14,11 +14,15 @@ npm has no equivalent of conda-forge's list of licence files. `package.json` has
 
 The old `"licenses": [{ "type": ..., "url": ... }]` array is deprecated, and npm warns about it.
 
-**Licence files.** `package.json` cannot point to licence files. npm always packs a top-level `LICENSE` or `LICENCE` file, whatever `"files"` says. Any other licence text, such as a `licenses/` folder or a notice file, must be listed in `"files"`. People are pointed to it from the README, a notice file, or a `SEE LICENSE IN` value.
+**Licence files.** `package.json` cannot point to licence files.
+
+- npm always packs a top-level `LICENSE` or `LICENCE` file, whatever `"files"` says.
+- You must list any other licence text in `"files"`, such as a `licenses/` folder or a notice file.
+- The README, a notice file or a `SEE LICENSE IN` value tells people where the text is.
 
 **Tools read only the field.** npmjs.com, `license-checker`, Snyk and company allow-lists read the `license` field, not the files. Whatever the field says is what a scanner treats as the licence of everything in the package.
 
-**SBOMs.** For a machine-readable list of everything inside, ship an SBOM file (SPDX or CycloneDX JSON) in the package. `npm sbom` covers only npm dependencies, not bundled binaries, so Bocker's build would have to generate it. Bocker does not ship one yet.
+**SBOMs.** An SBOM file (SPDX or CycloneDX JSON) in the package gives a machine-readable list of everything inside. Bocker does not ship one yet. `npm sbom` covers only npm dependencies, not bundled binaries, so the build of Bocker must generate it.
 
 ## Bocker's packages
 
@@ -33,13 +37,20 @@ The rule for every package is the same: the field must describe the whole packag
 
 Where the pieces come from:
 
-- **`LICENSE`:** every package folder has a copy of the repository's `LICENSE` (Apache-2.0). `scripts/sync-platform-packages.cjs` writes the copies, and `--check` reports a stale one. Staging keeps the copy, and the prepack check refuses the main package without it. Edit only the root `LICENSE`.
+- **`LICENSE`:** every package folder has a copy of the `LICENSE` of the repository (Apache-2.0). Edit only the root `LICENSE`.
+  - `scripts/sync-platform-packages.cjs` writes the copies, and `--check` reports a stale one.
+  - Staging keeps the copy. The prepack check refuses the main package without it.
 - **`license` fields:** the main package's `license` field is copied into the six platform packages by the same script. `scripts/platform-packages.cjs` fixes the BuildKit (`Apache-2.0`) and guest (`SEE LICENSE IN THIRD_PARTY.md`) values.
 - **`licenses/` and `THIRD_PARTY.md`:** `scripts/licenses.py` writes the bundled licence texts into `licenses/` during the build. `THIRD_PARTY.md` lists and links them.
 
 ### Why the platform packages say Apache-2.0
 
-The usual npm practice is to put the package's own licence in the field and keep the licences of bundled code in notice files. That assumes a package that is mainly the publisher's own code with some dependencies bundled in, and it fits these packages:
+The usual npm practice has two parts:
+
+- Put the licence of the package itself in the field.
+- Keep the licences of bundled code in notice files.
+
+This assumes that the package is mainly the publisher's own code, with some dependencies bundled in. It fits these packages:
 
 - They hold the `bocker` binary (Apache-2.0) and youki or vfkit (also Apache-2.0).
 - The binary statically links crates under MIT, BSD and other permissive licences. Their texts are in `licenses/` and `THIRD_PARTY.md`.

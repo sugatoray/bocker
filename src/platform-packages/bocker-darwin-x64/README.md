@@ -1,3 +1,5 @@
+![@bocker/darwin-x64](https://raw.githubusercontent.com/sugatoray/bocker/master/src/packages/bocker/docs/banner/platform-packages/bocker-darwin-x64_2x.png)
+
 # @bocker/darwin-x64
 
 Intel Mac users get this package automatically when they install [`@sugatoray-ai/bocker`](https://www.npmjs.com/package/@sugatoray-ai/bocker). It contains the native `bocker` and `vfkit` binaries for darwin-x64.

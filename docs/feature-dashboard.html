@@ -93,6 +93,13 @@ aside{display:grid;gap:18px}
 .inventory ul{padding-left:18px;margin-bottom:0}
 .inventory li{margin-top:12px;overflow-wrap:anywhere;color:#43556c}
 .inventory li::marker{color:#0b996f}
+.feature summary{grid-template-columns:minmax(0,1fr) 14px}
+.feature .detail{font-size:13px}
+.feature .detail>*{margin:0 0 10px}
+.feature .detail ul,.feature .detail ol{padding-left:20px}
+.feature .detail li{margin-top:4px}
+.feature table{display:block;overflow:auto;border-collapse:collapse}
+.feature th,.feature td{text-align:left;vertical-align:top;border:1px solid var(--line);padding:6px 9px;min-width:90px}
 footer{padding:24px 0 36px;font-size:12px;flex-wrap:wrap}
 footer a{color:var(--blue)}
 @media(max-width:1050px){.art{right:-90px;opacity:.65}.layout{grid-template-columns:minmax(0,1fr) 245px;gap:16px}.head,summary{grid-template-columns:minmax(0,1fr) 20% 115px 14px;gap:8px;padding-inline:16px}.numbers{gap:20px}}
@@ -524,6 +531,18 @@ footer a{color:var(--blue)}
       "detail": "Add Compose interpolation, profiles, health-based dependencies, attached up, one-off execution, scaling, events, and watch."
     },
     {
+      "area": "Project workflows",
+      "title": "Run all npm package tests in CI",
+      "done": false,
+      "detail": "Run the keyword, BuildKit package and banner suites (part of `npm test` at the root) in CI, so that a stale banner or keyword list fails there. Ask the user first."
+    },
+    {
+      "area": "Project workflows",
+      "title": "Check the remaining Docker deviations against the code",
+      "done": false,
+      "detail": "Check the remaining entries of `meta/DOCKER_DEVIATION.md` against the code. A partial check in December 2026 found four stale ones."
+    },
+    {
       "area": "Engine & platforms",
       "title": "CLI output, flags and diagnostics",
       "done": false,
@@ -658,103 +677,402 @@ footer a{color:var(--blue)}
   ],
   "features": {
     "Runtime and distribution": [
-      "Rootless Linux container execution through the bundled Rust OCI runtime, on Linux x86-64 and arm64. `@sugatoray-ai/bocker` requires Node.js 22 or newer, installs on any system and provides the `bocker` command. npm adds the native binaries for the machine from `@bocker/linux-x64` or `@bocker/linux-arm64`, or the client for macOS (`-darwin-arm64`, `-darwin-x64`, with vfkit) or Windows (`-win32-x64`, `-win32-arm64`). Installation needs no separate engine, daemon, compiler, or runtime download.",
-      "Every npm package is licensed under Apache-2.0 and carries a copy of the repository's `LICENSE`, except the VM image packages, which say `SEE LICENSE IN THIRD_PARTY.md`. Packages with binaries carry the licence texts of everything compiled into them in `licenses/`, and `THIRD_PARTY.md` links those files and their sources. Each package names Sugato Ray as its author and links the GitHub repository (with the package's own folder), its README and its issue tracker.",
-      "On macOS and Windows, `bocker` is a client build without the Linux engine: `machine`, `system service`, `buildkit serve`, help and `--version` run on the host, and every other command runs in the Bocker VM. It rewrites host paths with the full CLI's grammar (`src/cli.json`) and passes the Windows console's terminal, Ctrl+C and resizes. The macOS packages bundle vfkit v0.6.4 (pinned by SHA-256). `system service` and `buildkit serve` forward Docker tools to the VM (Unix sockets on macOS; named pipes `bocker_engine` and `bocker_buildkit` on Windows, each connection relayed through `wsl.exe` to the guest, which maps Windows paths). Built and unit-tested on macOS and Windows in CI; not yet run end to end on a Mac or under WSL2. The Windows on Arm package is cross-built and packed in CI but has run on no Arm Windows machine yet (GitHub's Arm Windows runners aren't free for private repositories). A missing platform package (for example after `--omit=optional`) gets a message naming it. The design is in `docs/design/desktop-platforms.md`.",
-      "`BOCKER_HOST=unix:///PATH` or `vsock://CID:PORT` makes `bocker` a client of `bocker guest-agent`, which runs each command line in a Linux guest with the client's input, output, terminal, resizes, signals (HUP, INT, QUIT, TERM) and exit status. `BOCKER_SHARES=HOST=GUEST;...` maps shared folders: the working directory and absolute host paths in bind mounts, file options, build contexts, import archives and `cp` are rewritten, and unshared paths are refused. The client's environment is forwarded except variables that describe the client machine. This is the bridge the macOS and Windows clients use.",
-      "`scripts/build-guest.sh x64|arm64` builds the reproducible VM image those clients will boot: Alpine's kernel and pinned packages with Bocker, youki, `nft`, `uidmap`, and rootless BuildKit (`buildkitd`, `buildctl` and RootlessKit from the pinned upstream releases, with youki as BuildKit's worker), as a kernel, an initramfs and a WSL root filesystem, with `manifest.json` and `SHA256SUMS`. The guest keeps its data on a virtio disk, mounts virtiofs shares, delegates cgroups so limits work, and serves the bridge on vsock port 1024.",
-      "`scripts/fetch-buildkit.sh x64|arm64` and `scripts/stage-buildkit-package.cjs` build the optional `@bocker/buildkit` npm packages: the pinned, digest-checked `buildkitd` and `rootlesskit` releases for linux-x64 and linux-arm64, installed on request with `npm install --global @bocker/buildkit`, so BuildKit comes from npm rather than GitHub. Bocker doesn't start it yet.",
-      "`events` (also `system events`) shows the store's events, as `docker events` does: container create, start, die, kill, stop, restart, pause, unpause, rename, update and destroy, and image tag, untag, delete, import, load and pull. Every CLI command, the Engine API service and container monitors append to one log in the store (`events.jsonl`, rotated at 1 MiB), so `--since` replays history (a Unix timestamp, an RFC 3339 time or a duration such as `10m`) and nothing is missed. Without `--until` it follows new events. `--filter` takes Docker's keys (`type`, `event`, `container`, `image`, `label`), and `--format` takes `json` or a Go template with Docker's field names. The default line is Docker's: time, type, action, ID and the sorted attributes.",
-      "`machine fetch` downloads and checks the VM image for the Bocker VM on macOS (vfkit) and Windows (WSL2): pinned `manifest.json` SHA-256, then each file's size and SHA-256 from the manifest; cached files are reused.",
-      "`BOCKER_VM_IMAGE_SOURCE_TYPE=npm` takes the VM image from the opt-in package for the platform, `@bocker/vm-darwin-arm64`, `-darwin-x64`, `-win32-x64` or `-win32-arm64` (96 to 119 MB), installed beside Bocker at the same version, so the VM starts where `github.com` is blocked. `machine fetch` and the first VM start copy the files from it, check them against the same pins and contact nothing; a missing package is an error that names it. Unset, `default` and `download` keep downloading from `BOCKER_VM_IMAGE_URL` or GitHub Releases. All four VM packages are available on npm as of 0.30.0.",
-      "`machine start [--cpus N] [--memory MiB] [--disk-size GiB]`, `stop`, `status` and `rm [--force]` manage the Bocker VM on macOS through vfkit: sparse data disk, home folder over virtiofs, agent/Engine API/BuildKit vsock ports as Unix sockets, a start that waits for the agent to answer, and a graceful then forced stop.",
-      "The same `machine` commands manage the Bocker VM on Windows through WSL2: a `bocker` distribution imported once, cgroup v2 set up for rootless containers, and commands through `BOCKER_HOST=wsl://bocker` (the bridge protocol over `wsl.exe` and `bocker guest-agent --stdio`). Resources come from `.wslconfig`.",
-      "On macOS and Windows, ordinary `bocker` commands run in the Bocker VM by themselves, starting it when needed (one start for concurrent commands, progress on standard error), with the home folder (vfkit) or each drive (WSL) shared. `system service` and `buildkit serve` forward to the vfkit VM's Engine API and BuildKit sockets by default.",
-      "On macOS, published TCP and UDP ports (anything the VM listens on at loopback or every address) open on the Mac at the same address and port, and close when the VM stops listening; `machine status` lists them.",
-      "`system service [-H unix:///PATH]...` serves the Docker Engine API on a private Unix socket (default `$XDG_RUNTIME_DIR/bocker/docker.sock`). It answers `/_ping`, `/version` and `/info` with API version 1.47, accepts version-prefixed paths from 1.24, and gives Docker's errors for other versions and unknown paths, so `docker version` and `docker info` work with `DOCKER_HOST`. It also serves the store read-only: `/images/json`, `/images/{name}/json` and `/history`, `/containers/json` (with `all` and the `id`, `name`, `label` and `status` filters), `/containers/{id}/json`, `/networks` and `/networks/{id}`, `/volumes` and `/volumes/{name}`, and `/system/df`, with Docker's 404 messages, so `docker images`, `ps`, `inspect`, `history`, `network ls`/`inspect`, `volume ls`/`inspect` and `system df` work. `/system/df` lists cache mounts as `BuildCache` and `POST /build/prune` removes them, so `docker system df` and `docker system prune` cover the build cache (`docker builder prune` needs `DOCKER_BUILDKIT=0`). Lists take Docker's filters, with `name` as a regular expression for containers, and `until` for images (also in `bocker images`) and `dangling` for networks. Container documents split `Config.Entrypoint` from `Config.Cmd` and show `Config.ExposedPorts`; `/system/df` counts only a container's own changes as `SizeRw`; `RepoDigests` lists the digests a registry gave at `pull` or `push`, and images can be inspected by them. It also changes the store as the CLI would: container create, start, stop, restart, kill, pause, unpause, wait, rename, update, delete and prune; image tag, delete and prune; network create, connect, disconnect, delete and prune; volume create, delete and prune, with Docker's 304, 403, 404 and 409 answers, so `docker run -d`, `create`, `start`, `stop`, `rm`, `rename`, `update`, `wait`, `tag`, `rmi`, the prunes and the network and volume commands work. It streams too: container logs (`follow`, `tail`), attach (before or after start, with input and `StdinOnce`), `wait` with `next-exit` and `removed`, `AutoRemove`, terminal resize, exec (pipes or a terminal, `Env`, `WorkingDir`, detached), pulls through `images/create` with Docker's per-layer progress and the client's login, imports through `images/create?fromSrc`, and `/events` for containers and images, with history from the store's event log (`since` and `until` replay it, as in Docker), so `docker run` in the foreground, `run -i --rm`, `start -a`, `logs -f`, `exec`, `pull`, `import` and `events` work. Detach keys work on any attached input. It moves images by archive and registry: `images/get` (`docker save`), `images/load` (`docker load`), `/auth` (`docker login`, checked against the registry and not saved, as in Docker), `images/{name}/push` with Docker's per-layer progress (and `--all-tags`), the classic `/build` (`DOCKER_BUILDKIT=0 docker build`, with `Step N/M` lines, `--build-arg`, `--label`, `--target`, `-q` and untagged builds) and `/commit`. Large request bodies stream; others are capped at 16 MiB (413). Docker Compose v2 runs `up -d`, `ps`, `logs` and `down` through it. The macOS and Windows VM, `docker context` setup and TLS follow in slice E6 of `docs/design/engine-api.md`. On the default socket it also creates the Docker context `bocker` (`docker context create bocker --description Bocker --docker host=unix://SOCKET`, or `context update` when it points elsewhere) on a background thread, prints `select it with: docker context use bocker`, and says when the BuildKit builder `bocker` serves `docker build` there. It never switches the current context; a missing or failing `docker` only prints a note; with `-H` it touches no context. When systemd socket-activates it (`LISTEN_PID` is its own PID and `LISTEN_FDS` at least 1), it serves on descriptor 3 instead of binding, clears those variables and marks the descriptor close-on-exec so children don't inherit it, says `(socket activation)`, and leaves the socket in place when it exits. `--idle-timeout DURATION` (Docker duration syntax, more than zero) exits with status 0 once no connection has been open for that long, printing `no connections for 10m, exiting` and removing a socket it bound itself; open connections, streams included, keep it running. `system service -H vsock://:PORT` serves the Engine API on vsock (Linux, as in the Bocker VM; `bocker: serving the Docker Engine API on vsock port N`), and the guest's init runs it on port 2375 (`guest/engine`, in its own cgroup leaf). `system service --forward ADDRESS` (`unix:///PATH` or `vsock://CID:PORT`; other values exit 125) serves its usual socket (or `-H`, or a socket-activated one) and relays each connection byte for byte to that Engine API. Before listening it sends `GET /version` there and prints `forwarded to ADDRESS (Bocker V, API A)`, or exits 125 with `the Engine API at ADDRESS doesn't answer: …`. With `BOCKER_HOST` set, `system service` isn't sent through the command bridge: `BOCKER_HOST=vsock://CID:PORT` makes it forward to `vsock://CID:2375`, and a Unix-socket `BOCKER_HOST` needs `--forward`. `--forward` can't go with `--install`/`--uninstall`. With `BOCKER_SHARES` (`HOST=GUEST;...`, parsed as the command bridge parses it; a malformed entry exits 125 before the guest is asked), the forwarder parses each request: `POST /containers/create` (any version prefix, Content-Length or chunked) has the absolute sources in `HostConfig.Binds` and the `Source` of `HostConfig.Mounts` entries of type `bind` rewritten through the shares, longest share first, Windows drive paths included, and is sent on with a new `Content-Length`; named volumes stay as they are. A path outside every share is answered with 400 `Mounts denied: PATH is not in a folder shared with the Bocker VM (SHARES)` and nothing is sent to the guest. On the way back, a `200` JSON reply to `GET /containers/{id}/json` or `GET /containers/json` (any version prefix) has the bind sources in `Mounts` (and in `HostConfig.Binds`/`HostConfig.Mounts` where present) mapped back from guest to host paths through the shares, longest guest prefix first (`/mnt/c/Users/me/src` becomes `C:\\Users\\me\\src` with Windows shares), and is sent with a new `Content-Length`; sources outside every share (the guest's Docker socket, guest-only folders), volumes and error replies pass unchanged. Other requests pass unchanged, and without `BOCKER_SHARES` other paths pass unchanged. Before the shares, a bind whose source is `/var/run/docker.sock` or a socket the forwarder serves on (in `Binds` or bind `Mounts`) is pointed at the guest's Engine API socket, `/run/bocker/docker.sock` (`BOCKER_VM_DOCKER_SOCKET` names another), so containers that drive Docker reach the guest's engine, as with Docker Desktop. `-H` repeats: `system service -H vsock://:2375 -H unix:///run/bocker/docker.sock` serves both and prints one `serving the Docker Engine API on …` line each, and the guest's init runs it that way (`/run/bocker` is the `bocker` user's, mode 0700); with any `-H` it creates no Docker context. `system service --install [--idle-timeout DURATION]` writes `bocker.socket` (`ListenStream=%t/bocker/docker.sock`, `SocketMode=0600`, `DirectoryMode=0700`, wanted by `sockets.target`) and `bocker.service` (`ExecStart=\u003cthis bocker> system service --idle-timeout 10m`, with `Environment=` lines for `BOCKER_HOME`, `BOCKER_BUILDKIT_PACKAGE_PATH`, `BOCKER_BUILDKITD_PATH` and `BOCKER_ROOTLESSKIT_PATH` when set) into `$XDG_CONFIG_HOME/systemd/user` (else `~/.config/systemd/user`), then runs `systemctl --user daemon-reload` and `systemctl --user enable --now bocker.socket`. It refuses `-H`. When `systemctl --user` fails it exits 125, keeps the units and prints the commands to run once systemd runs for the user. When BuildKit is found (as `buildkit info` finds it), it also writes `bocker-buildkit.socket` (`ListenStream=%t/bocker/buildkitd.sock`) and `bocker-buildkit.service` (`ExecStart=\u003cthis bocker> buildkit serve --idle-timeout 10m`, same `Environment=` lines), enables both sockets in one `systemctl --user enable --now`, prints `Enabled bocker-buildkit.socket: docker build starts BuildKit on demand at unix://…`, and registers the buildx builder `bocker` at that socket; without BuildKit it prints how to install it and run `--install` again. `--uninstall` runs `systemctl --user disable --now` on the units that exist, removes them and reloads; with nothing installed it says so.",
-      "An on-disk image and container store. Set `BOCKER_HOME` to use another directory. Bocker also recognizes the earlier `CRATEPORT_HOME` setting and can reuse the previous default store."
+      {
+        "title": "Rootless containers from one npm package",
+        "detail": "Bocker runs rootless Linux containers through the bundled Rust OCI runtime, on Linux x86-64 and arm64.\n\n- `@sugatoray-ai/bocker` installs on any system, and supplies the `bocker` command. It requires Node.js 22 or newer.\n- On Linux, npm adds the native binaries for the machine, from `@bocker/linux-x64` or `@bocker/linux-arm64`.\n- On other systems, npm adds the client for macOS (`-darwin-arm64`, `-darwin-x64`, with vfkit) or Windows (`-win32-x64`, `-win32-arm64`).\n- Installation needs no separate engine, daemon, compiler, or runtime download. On macOS and Windows, the first container command gets the VM image.\n- If a platform package is missing (for example after `--omit=optional`), a message names it."
+      },
+      {
+        "title": "Package licences and metadata",
+        "detail": "- Every npm package has the Apache-2.0 licence and a copy of the repository's `LICENSE`. The VM image packages are the exception. They say `SEE LICENSE IN THIRD_PARTY.md`.\n- Packages with binaries have the licence texts of everything compiled into them, in `licenses/`. `THIRD_PARTY.md` links those files and their sources.\n- Each package names Sugato Ray as its author. It links the GitHub repository (with the folder of the package), its README and its issue tracker."
+      },
+      {
+        "title": "Client for macOS and Windows",
+        "detail": "On macOS and Windows, `bocker` is a client build without the Linux engine. `docs/design/desktop-platforms.md` has the design.\n\n- These run on the host: `machine`, `system service`, `buildkit serve`, help and `--version`. Every other command runs in the Bocker VM.\n- The client rewrites host paths with the grammar of the full CLI (`src/cli.json`).\n- It passes the terminal, Ctrl+C and resizes of the Windows console.\n- The macOS packages bundle vfkit v0.6.4 (pinned by SHA-256).\n- `system service` and `buildkit serve` forward Docker tools to the VM:\n  - On macOS, through Unix sockets.\n  - On Windows, through the named pipes `bocker_engine` and `bocker_buildkit`. `wsl.exe` relays each connection to the guest, which maps Windows paths.\n\nWhat was tested:\n\n| Package | Status |\n| --- | --- |\n| macOS | Built in CI. The unit tests run on Apple Silicon, and are only compiled for Intel. Not yet run end to end on a Mac. |\n| Windows x64 | Built and unit-tested in CI. Windows Server 2022 imported the WSL2 distribution and ran containers. Interactive console checks remain open. |\n| Windows on Arm | Cross-built and packed in CI. It has run on no Arm Windows machine yet. |"
+      },
+      {
+        "title": "Automatic use of the Bocker VM",
+        "detail": "On macOS and Windows, ordinary `bocker` commands run in the Bocker VM without setup.\n\n- They start the VM when necessary. Concurrent commands share one start. Progress goes to standard error.\n- The VM shares the home folder (vfkit) or each drive (WSL).\n- On macOS, `system service` and `buildkit serve` forward to the Engine API and BuildKit sockets of the vfkit VM by default."
+      },
+      {
+        "title": "Published ports on macOS",
+        "detail": "- On macOS, published TCP and UDP ports open on the Mac at the same address and port. This includes everything that the VM listens on, at loopback or every address.\n- The ports close when the VM stops listening.\n- `machine status` lists them."
+      },
+      {
+        "title": "Command bridge to a Linux guest",
+        "detail": "`BOCKER_HOST=unix:///PATH` or `vsock://CID:PORT` makes `bocker` a client of `bocker guest-agent`. The macOS and Windows clients use this bridge.\n\n- The agent runs each command line in a Linux guest. It uses the input, output, terminal, resizes, signals (HUP, INT, QUIT, TERM) and exit status of the client.\n- `BOCKER_SHARES=HOST=GUEST;...` maps shared folders. The bridge refuses paths that are not shared. It rewrites:\n  - The working directory.\n  - Absolute host paths in bind mounts, file options, build contexts, import archives and `cp`.\n- The bridge forwards the environment of the client, except variables that describe the client machine."
+      },
+      {
+        "title": "VM management on macOS",
+        "detail": "These commands manage the Bocker VM through vfkit:\n\n- `machine start [--cpus N] [--memory MiB] [--disk-size GiB]`. The start waits until the agent answers.\n- `stop`: a graceful stop, and then a forced stop.\n- `status`.\n- `rm [--force]`.\n\nThe VM has a sparse data disk, and the home folder over virtiofs. The vsock ports of the agent, Engine API and BuildKit are Unix sockets on the host."
+      },
+      {
+        "title": "VM management on Windows",
+        "detail": "The same `machine` commands manage the Bocker VM through WSL2.\n\n- A `bocker` distribution is imported once, with cgroup v2 set up for rootless containers.\n- Commands go through `BOCKER_HOST=wsl://bocker`. This is the bridge protocol over `wsl.exe` and `bocker guest-agent --stdio`.\n- Resources come from `.wslconfig`."
+      },
+      {
+        "title": "VM image download",
+        "detail": "`machine fetch` downloads and checks the VM image, for macOS (vfkit) and Windows (WSL2).\n\n- It checks the pinned SHA-256 of `manifest.json`. Then it checks the size and SHA-256 of each file against the manifest.\n- It uses cached files again."
+      },
+      {
+        "title": "VM image from npm",
+        "detail": "`BOCKER_VM_IMAGE_SOURCE_TYPE=npm` takes the VM image from an opt-in npm package. Thus the VM starts where `github.com` is blocked.\n\n- The packages are `@bocker/vm-darwin-arm64`, `-darwin-x64`, `-win32-x64` and `-win32-arm64` (96 to 119 MB). All four are available on npm as of 0.30.0.\n- Install the package for your platform beside Bocker, at the same version. If it is missing, the error names it.\n- `machine fetch` and the first VM start copy the files from it, and check them against the same pins. They contact nothing.\n- When the variable is not set, or is `default` or `download`, Bocker downloads from `BOCKER_VM_IMAGE_URL` or GitHub Releases."
+      },
+      {
+        "title": "VM image build",
+        "detail": "`scripts/build-guest.sh x64|arm64` builds the reproducible VM image that the clients boot.\n\n- **Contents:** Alpine's kernel and pinned packages, with Bocker, youki, `nft`, `uidmap` and rootless BuildKit. BuildKit is `buildkitd`, `buildctl` and RootlessKit from the pinned upstream releases, with youki as its worker.\n- **Output:** a kernel, an initramfs and a WSL root filesystem, with `manifest.json` and `SHA256SUMS`.\n- **In the guest:**\n  - Data is on a virtio disk, and shares use virtiofs.\n  - Cgroups are delegated, so limits work.\n  - The bridge is on vsock port 1024."
+      },
+      {
+        "title": "Optional BuildKit packages",
+        "detail": "`npm install --global @bocker/buildkit` installs BuildKit from npm, not from GitHub. `buildkit start` and `buildkit serve` run it.\n\n- The packages have the pinned, digest-checked `buildkitd` and `rootlesskit` releases for linux-x64 and linux-arm64.\n- `scripts/fetch-buildkit.sh x64|arm64` and `scripts/stage-buildkit-package.cjs` build them."
+      },
+      {
+        "title": "Events",
+        "detail": "`events` (also `system events`) shows the events of the store, as `docker events` does.\n\n| Object | Events |\n| --- | --- |\n| Container | create, start, die, kill, stop, restart, pause, unpause, rename, update and destroy |\n| Image | tag, untag, delete, import, load and pull |\n\n- Every CLI command, the Engine API service and the container monitors append to one log in the store. The file is `events.jsonl`, which is rotated at 1 MiB. Thus no event is missed.\n- `--since` shows old events again. It takes a Unix timestamp, an RFC 3339 time or a duration such as `10m`.\n- Without `--until`, the command follows new events.\n- `--filter` takes the keys of Docker: `type`, `event`, `container`, `image` and `label`.\n- `--format` takes `json`, or a Go template with the field names of Docker.\n- The default line is the same as Docker's: time, type, action, ID and the sorted attributes."
+      },
+      {
+        "title": "Image and container store",
+        "detail": "Images and containers are in a store on disk.\n\n- Set `BOCKER_HOME` to use another directory.\n- Bocker also recognizes the earlier `CRATEPORT_HOME` setting, and can use the previous default store again."
+      }
+    ],
+    "Engine API service": [
+      {
+        "title": "Server and versions",
+        "detail": "`system service [-H unix:///PATH]...` serves the Docker Engine API on a private Unix socket. The default is `$XDG_RUNTIME_DIR/bocker/docker.sock`.\n\n- It answers `/_ping`, `/version` and `/info` with API version 1.47. Thus `docker version` and `docker info` work with `DOCKER_HOST`.\n- It accepts paths with a version prefix from 1.24. For other versions and unknown paths, it gives the errors of Docker.\n- Large request bodies stream. Others have a limit of 16 MiB (413).\n- Docker Compose v2 runs `up -d`, `ps`, `logs` and `down` through it.\n- TLS on TCP is not available yet. It is the open part of slice E6 in `docs/design/engine-api.md`."
+      },
+      {
+        "title": "Read the store",
+        "detail": "These endpoints read the store, with the 404 messages of Docker:\n\n| Endpoints | Docker commands that work |\n| --- | --- |\n| `/images/json`, `/images/{name}/json` and `/history` | `docker images`, `inspect` and `history` |\n| `/containers/json` (with `all` and the `id`, `name`, `label` and `status` filters), `/containers/{id}/json` | `ps` and `inspect` |\n| `/networks` and `/networks/{id}` | `network ls`/`inspect` |\n| `/volumes` and `/volumes/{name}` | `volume ls`/`inspect` |\n| `/system/df` | `system df` |\n\n- **Filters:** lists take the filters of Docker.\n  - `name` is a regular expression for containers.\n  - `until` works for images (also in `bocker images`).\n  - `dangling` works for networks.\n- **Container documents** show `Config.Entrypoint` separately from `Config.Cmd`, and show `Config.ExposedPorts`.\n- **`SizeRw`** in `/system/df` counts only the changes of the container itself.\n- **`RepoDigests`** lists the digests that a registry gave at `pull` or `push`. You can inspect an image by its digest.\n- **Build cache:** `/system/df` lists cache mounts as `BuildCache`, and `POST /build/prune` removes them. Thus `docker system df` and `docker system prune` include the build cache. `docker builder prune` needs `DOCKER_BUILDKIT=0`."
+      },
+      {
+        "title": "Change the store",
+        "detail": "The service changes the store as the CLI does, with the 304, 403, 404 and 409 answers of Docker.\n\n| Object | Actions |\n| --- | --- |\n| Container | create, start, stop, restart, kill, pause, unpause, wait, rename, update, delete and prune |\n| Image | tag, delete and prune |\n| Network | create, connect, disconnect, delete and prune |\n| Volume | create, delete and prune |\n\nThus `docker run -d`, `create`, `start`, `stop`, `rm`, `rename`, `update`, `wait`, `tag`, `rmi`, the prune commands, and the network and volume commands work."
+      },
+      {
+        "title": "Streams",
+        "detail": "These endpoints stream. Thus `docker run` in the foreground, `run -i --rm`, `start -a`, `logs -f`, `exec`, `pull`, `import` and `events` work.\n\n- **Logs:** with `follow` and `tail`.\n- **Attach:** before or after start, with input and `StdinOnce`. Detach keys work on any attached input.\n- **Wait:** `wait` with `next-exit` and `removed`, and `AutoRemove`.\n- **Terminal resize.**\n- **Exec:** through pipes or a terminal, with `Env` and `WorkingDir`, and detached.\n- **Pulls:** through `images/create`, with Docker's progress for each layer and the login of the client.\n- **Imports:** through `images/create?fromSrc`.\n- **Events:** `/events` for containers and images. `since` and `until` show the history from the event log of the store, as in Docker."
+      },
+      {
+        "title": "Move and build images",
+        "detail": "| Endpoint | Docker command | Notes |\n| --- | --- | --- |\n| `images/get` | `docker save` | |\n| `images/load` | `docker load` | |\n| `/auth` | `docker login` | Checked against the registry and not saved, as in Docker |\n| `images/{name}/push` | `docker push` | With Docker's progress for each layer, and `--all-tags` |\n| `/build` | `DOCKER_BUILDKIT=0 docker build` | The classic builder, with `Step N/M` lines, `--build-arg`, `--label`, `--target`, `-q` and untagged builds |\n| `/commit` | `docker commit` | |"
+      },
+      {
+        "title": "Docker context",
+        "detail": "On the default socket, the service creates the Docker context `bocker` on a background thread.\n\n- It runs `docker context create bocker --description Bocker --docker host=unix://SOCKET`. If the context points to another address, it runs `context update`.\n- It prints `select it with: docker context use bocker`. It also tells you when the BuildKit builder `bocker` serves `docker build` there.\n- It never switches the current context.\n- If `docker` is missing or fails, it only prints a note.\n- With `-H`, it does not change any context."
+      },
+      {
+        "title": "Socket activation and idle exit",
+        "detail": "- **Socket activation:** systemd can give the service its socket. This applies when `LISTEN_PID` is its own PID and `LISTEN_FDS` is at least 1. The service then:\n  - Serves on descriptor 3, and does not bind a socket.\n  - Clears those variables, and marks the descriptor close-on-exec, so that children do not inherit it.\n  - Says `(socket activation)`.\n  - Leaves the socket in place when it exits.\n- **Idle exit:** `--idle-timeout DURATION` takes the duration syntax of Docker, and must be more than zero.\n  - When no connection was open for that time, the service exits with status 0 and prints `no connections for 10m, exiting`.\n  - It removes a socket that it bound itself.\n  - Open connections, streams included, keep it running."
+      },
+      {
+        "title": "Start on demand with systemd",
+        "detail": "`system service --install [--idle-timeout DURATION]` writes systemd user units and enables them. It refuses `-H`.\n\n1. It writes the units into `$XDG_CONFIG_HOME/systemd/user` (else `~/.config/systemd/user`).\n2. It runs `systemctl --user daemon-reload`.\n3. It runs `systemctl --user enable --now bocker.socket`.\n\n| Unit | Contents |\n| --- | --- |\n| `bocker.socket` | `ListenStream=%t/bocker/docker.sock`, `SocketMode=0600`, `DirectoryMode=0700`, wanted by `sockets.target` |\n| `bocker.service` | `ExecStart=\u003cthis bocker> system service --idle-timeout 10m` |\n| `bocker-buildkit.socket` | `ListenStream=%t/bocker/buildkitd.sock` |\n| `bocker-buildkit.service` | `ExecStart=\u003cthis bocker> buildkit serve --idle-timeout 10m` |\n\n- **Environment:** the services have `Environment=` lines for `BOCKER_HOME`, `BOCKER_BUILDKIT_PACKAGE_PATH`, `BOCKER_BUILDKITD_PATH` and `BOCKER_ROOTLESSKIT_PATH`, when these are set.\n- **BuildKit units:** `--install` writes these only when it finds BuildKit, in the same way as `buildkit info`.\n  - It enables both sockets in one `systemctl --user enable --now`.\n  - It prints `Enabled bocker-buildkit.socket: docker build starts BuildKit on demand at unix://…`.\n  - It registers the buildx builder `bocker` at that socket.\n  - Without BuildKit, it prints how to install it and run `--install` again.\n- **Failure:** if `systemctl --user` fails, the command exits 125 and keeps the units. It prints the commands to run when systemd runs for the user.\n- **`--uninstall`** runs `systemctl --user disable --now` on the units that exist, removes them and reloads. If nothing is installed, it says so."
+      },
+      {
+        "title": "Several sockets and vsock",
+        "detail": "- `system service -H vsock://:PORT` serves the Engine API on vsock. This works on Linux, as in the Bocker VM. It prints `bocker: serving the Docker Engine API on vsock port N`.\n- You can repeat `-H`. For example, `system service -H vsock://:2375 -H unix:///run/bocker/docker.sock` serves both. It prints one `serving the Docker Engine API on …` line for each.\n- With any `-H`, the service creates no Docker context.\n- The init of the guest runs the service in this way, on port 2375 (`guest/engine`, in its own cgroup leaf). The `bocker` user owns `/run/bocker`, with mode 0700."
+      },
+      {
+        "title": "Forward to another Engine API",
+        "detail": "`system service --forward ADDRESS` relays each connection, byte for byte, to another Engine API. Docker tools on the host thus use the engine in the VM.\n\n- `ADDRESS` is `unix:///PATH` or `vsock://CID:PORT`. Other values exit 125.\n- The service listens on its usual socket, on `-H`, or on a socket from systemd.\n- Before it listens, it sends `GET /version` to the address.\n  - If there is an answer, it prints `forwarded to ADDRESS (Bocker V, API A)`.\n  - If not, it exits 125 with `the Engine API at ADDRESS doesn't answer: …`.\n- With `BOCKER_HOST` set, `system service` does not go through the command bridge.\n  - `BOCKER_HOST=vsock://CID:PORT` makes it forward to `vsock://CID:2375`.\n  - A Unix-socket `BOCKER_HOST` needs `--forward`.\n- You cannot use `--forward` with `--install`/`--uninstall`."
+      },
+      {
+        "title": "Path mapping when forwarding",
+        "detail": "With `BOCKER_SHARES` (`HOST=GUEST;...`), the forwarder maps paths between the host and the guest. It reads the variable as the command bridge does. A malformed entry exits 125 before the guest gets a request.\n\n**Requests:** the forwarder changes `POST /containers/create`, with any version prefix, and with a Content-Length or chunked body.\n\n- It rewrites these through the shares, with the longest share first. Windows drive paths are included.\n  - The absolute sources in `HostConfig.Binds`.\n  - The `Source` of `HostConfig.Mounts` entries of type `bind`.\n- It sends the request with a new `Content-Length`. Named volumes do not change.\n- For a path outside every share, it answers 400 with `Mounts denied: PATH is not in a folder shared with the Bocker VM (SHARES)`. The guest gets nothing.\n\n**Replies:** the forwarder changes a `200` JSON reply to `GET /containers/{id}/json` or `GET /containers/json`, with any version prefix.\n\n- It maps the bind sources in `Mounts` back to host paths, with the longest guest prefix first. It does the same in `HostConfig.Binds`/`HostConfig.Mounts`, where present.\n- For example, `/mnt/c/Users/me/src` becomes `C:\\Users\\me\\src` with Windows shares.\n- It sends the reply with a new `Content-Length`.\n- These do not change: volumes, error replies, and sources outside every share (the Docker socket of the guest, and folders that only the guest has).\n\n**Docker socket mounts:** the forwarder handles these before the shares. A bind in `Binds` or bind `Mounts` points to the Engine API socket of the guest, `/run/bocker/docker.sock`, if its source is one of these:\n\n- `/var/run/docker.sock`.\n- A socket that the forwarder serves on.\n\nThus containers that control Docker reach the engine of the guest, as with Docker Desktop. `BOCKER_VM_DOCKER_SOCKET` names another socket.\n\nOther requests do not change. Without `BOCKER_SHARES`, other paths do not change."
+      }
     ],
     "Images and registries": [
-      "`pull` and `image pull` retrieve public and private Docker Registry V2 and OCI images, select the host Linux platform from a manifest list or the one named by `--platform OS/ARCH[/VARIANT]`, and verify SHA-256 digests. `create` and `run --platform` pull the requested platform when the local image is for another one.",
-      "`search` finds repositories through Docker Hub or a registry's v1 search API, with `--limit`, `--filter stars=N` and `--filter is-official=BOOL`, `--no-trunc` and Go-template `--format`. For registries without v1 search, including Bocker Registry, it lists matching names from the repository catalog.",
-      "`login --password-stdin` and `logout` manage credentials in Bocker's private store. Without a saved login, authentication challenges use Docker's `credHelpers`, `credsStore` or plaintext `auths` from `$DOCKER_CONFIG` or `~/.docker`. Identity tokens are unsupported. Push and pull support Basic and Bearer challenges, with HTTPS by default and optional plain HTTP for loopback registries.",
-      "`manifest create`, `annotate`, `inspect`, `push` and `rm` assemble multi-platform manifest lists from images already in a registry, adjust entry platforms, and publish them as an OCI index or Docker manifest list.",
-      "`push` and `image push` publish a tagged, single-platform OCI image with its existing image ID. They reuse blobs present in the target repository and publish the manifest after the blobs are available.",
-      "`registry user add --password-stdin` creates a local registry account with an Argon2id password hash. `registry serve` starts a persistent loopback registry and bundled browser dashboard. The port defaults to `5000` and can be set with `BOCKER_REGISTRY_PORT` or `--port`.",
-      "The registry dashboard supports authenticated repository search, tag selection and deletion, platform and image metadata, and copying pull commands. OCI clients can delete a tag through the Distribution API.",
-      "`registry serve --listen --tls-cert --tls-key` serves the registry and dashboard over HTTPS. Non-loopback listeners require TLS.",
-      "`registry user grant` and `registry user revoke` set per-repository `read`, `write`, and `admin` access for the dashboard and OCI Distribution API. HTTPS requires explicit grants.",
-      "`registry gc --dry-run` reports reclaimable files and bytes. `registry gc` removes unreferenced content while preserving dependencies of remaining tags and unfinished uploads. Both require a stopped registry.",
-      "`load` reads Docker and OCI image-layout archives from a file or stdin. It can select a platform from an OCI index and verifies blob sizes, digests, and uncompressed layer digests before updating image tags. Image layers support plain tar, gzip, and Zstandard, including layer whiteouts.",
-      "`save` and `image save` export one or more local image references to a Docker archive on stdout or through `-o`. Images with preserved configuration bytes retain their image ID on export and reimport. Older stores may produce a different ID when the configuration is serialized again.",
-      "`save --format oci` exports a native OCI image layout and preserves the image ID. It uses the original config bytes, stored layer blobs, and any explicitly selected tags.",
-      "`import` and `image import` turn a root filesystem tar, gzip archive, or Zstandard archive into a single-layer Linux image. They accept files, stdin, and HTTP(S) URLs, with an optional tag, platform, history message, and repeated Dockerfile config changes. Invalid downloads, archives, or config changes leave existing tags intact.",
-      "`history` and `image history` display OCI history newest first. They support platform selection, table and newline-delimited JSON output, Go templates with Docker formatting helpers, quiet IDs, full IDs and commands, and raw dates and sizes. Missing metadata is left blank.",
-      "`images` and `image ls` list local image IDs and tags. `image inspect` displays stored image metadata as JSON. `tag` and `image tag` add a reference. `rmi` and `image rm` remove one or more references and reclaim unused image data while keeping layers shared with remaining images.",
-      "`images` and `image ls` accept a repository and optional tag, plus reference, label, dangling, before, and since filters. They support explicit table, newline-delimited JSON, and Go templates, with quiet IDs, full IDs, and a digest column.",
-      "`image prune` removes dangling images or, with `--all`, all unused images. It supports age and label filters, asks for confirmation unless `--force` is given, and preserves images referenced by containers and layers used by remaining images.",
-      "Image commands resolve Docker Hub aliases, omitted `:latest` tags, full image IDs, and unique short IDs. Existing tags remain addressable. An ambiguous prefix returns an error.",
-      "`run` and `create` support `--pull=missing|always|never`. Missing named images are pulled by default. Full image IDs, explicit `sha256:` prefixes, and prefixes that resolve to local IDs use the local store."
+      {
+        "title": "Pull",
+        "detail": "`pull` and `image pull` get public and private images from Docker Registry V2 and OCI registries.\n\n- They select the Linux platform of the host from a manifest list, or the platform that `--platform OS/ARCH[/VARIANT]` names.\n- They verify SHA-256 digests.\n- `create` and `run --platform` pull the requested platform when the local image is for another one."
+      },
+      {
+        "title": "Pull policy",
+        "detail": "`run` and `create` support `--pull=missing|always|never`.\n\n- By default, Bocker pulls named images that are missing.\n- These use the local store: full image IDs, explicit `sha256:` prefixes, and prefixes that resolve to local IDs."
+      },
+      {
+        "title": "Search",
+        "detail": "`search` finds repositories through Docker Hub, or through the v1 search API of a registry.\n\n- Options: `--limit`, `--filter stars=N`, `--filter is-official=BOOL`, `--no-trunc` and `--format` with a Go template.\n- Some registries have no v1 search, Bocker Registry included. For these, it lists matching names from the repository catalog."
+      },
+      {
+        "title": "Login",
+        "detail": "`login --password-stdin` and `logout` manage credentials in the private store of Bocker.\n\n- Without a saved login, authentication challenges use the `credHelpers`, `credsStore` or plaintext `auths` of Docker. These come from `$DOCKER_CONFIG` or `~/.docker`.\n- Identity tokens are not supported.\n- Push and pull support Basic and Bearer challenges. HTTPS is the default. Plain HTTP is optional for loopback registries."
+      },
+      {
+        "title": "Push",
+        "detail": "`push` and `image push` publish a tagged, single-platform OCI image with its existing image ID. They use blobs that are already in the target repository. They publish the manifest after the blobs are available."
+      },
+      {
+        "title": "Multi-platform manifest lists",
+        "detail": "`manifest create`, `annotate`, `inspect`, `push` and `rm` make manifest lists from images that are already in a registry. They can change the platform of an entry. They publish the list as an OCI index or a Docker manifest list."
+      },
+      {
+        "title": "Load",
+        "detail": "`load` reads Docker and OCI image-layout archives from a file or stdin.\n\n- It can select a platform from an OCI index.\n- Before it updates image tags, it verifies blob sizes, digests, and uncompressed layer digests.\n- Layers can be plain tar, gzip or Zstandard, with layer whiteouts."
+      },
+      {
+        "title": "Save",
+        "detail": "`save` and `image save` export one or more local image references to a Docker archive, on stdout or through `-o`.\n\n- Images with preserved configuration bytes keep their image ID when you export and import them again. Older stores can give a different ID, because the configuration is serialized again.\n- `save --format oci` exports a native OCI image layout, and preserves the image ID. It uses the original config bytes, the stored layer blobs, and the tags that you select."
+      },
+      {
+        "title": "Import",
+        "detail": "`import` and `image import` make a single-layer Linux image from a root filesystem.\n\n- The source is a tar, gzip or Zstandard archive, from a file, stdin, or an HTTP(S) URL.\n- You can give a tag, a platform, a history message, and repeated Dockerfile config changes.\n- An invalid download, archive or config change does not change existing tags."
+      },
+      {
+        "title": "Image history",
+        "detail": "`history` and `image history` show the OCI history, newest first.\n\n- They can select a platform.\n- Output: a table, newline-delimited JSON, or Go templates with the formatting helpers of Docker.\n- They can show quiet IDs, full IDs and commands, and raw dates and sizes.\n- Missing metadata is blank."
+      },
+      {
+        "title": "List, tag and remove images",
+        "detail": "- `images` and `image ls` list local image IDs and tags.\n  - They accept a repository and optional tag, and the reference, label, dangling, before, and since filters.\n  - Output: a table, newline-delimited JSON or Go templates, with quiet IDs, full IDs, and a digest column.\n- `image inspect` shows the stored image metadata as JSON.\n- `tag` and `image tag` add a reference.\n- `rmi` and `image rm` remove one or more references. They delete image data that is not used, and keep layers that other images share."
+      },
+      {
+        "title": "Prune images",
+        "detail": "`image prune` removes dangling images. With `--all`, it removes all unused images.\n\n- It supports age and label filters.\n- It asks for confirmation unless you give `--force`.\n- It keeps images that containers use, and layers that other images use."
+      },
+      {
+        "title": "Image names",
+        "detail": "Image commands accept Docker Hub aliases, names without `:latest`, full image IDs, and unique short IDs. You can still use existing tags. An ambiguous prefix gives an error."
+      },
+      {
+        "title": "Local registry",
+        "detail": "`registry serve` starts a persistent loopback registry with a browser dashboard.\n\n- `registry user add --password-stdin` creates a local registry account, with an Argon2id password hash.\n- The default port is `5000`. Change it with `BOCKER_REGISTRY_PORT` or `--port`.\n- `registry serve --listen --tls-cert --tls-key` serves the registry and dashboard over HTTPS. Listeners outside loopback require TLS."
+      },
+      {
+        "title": "Registry dashboard",
+        "detail": "- Signed-in users can search repositories, select and delete tags, see platform and image metadata, and copy pull commands.\n- OCI clients can delete a tag through the Distribution API."
+      },
+      {
+        "title": "Registry access",
+        "detail": "`registry user grant` and `registry user revoke` set `read`, `write`, and `admin` access for each repository. The access applies to the dashboard and the OCI Distribution API. HTTPS requires explicit grants."
+      },
+      {
+        "title": "Registry garbage collection",
+        "detail": "- `registry gc --dry-run` reports the files and bytes that it can reclaim.\n- `registry gc` removes content without references. It keeps the dependencies of remaining tags and unfinished uploads.\n- Stop the registry before you run either command."
+      }
     ],
     "Containers and workspaces": [
-      "Container commands accept names, full 64-character IDs and unique prefixes. `inspect` returns the full ID in `container.id` of each array entry. `ps` shows its first 12 characters. Ambiguous prefixes are rejected.",
-      "`rename` and `container rename` change a container name without restarting it. Its ID, files, logs and runtime state persist. The old name is available immediately.",
-      "`top` and `container top` show host process IDs and command lines for running or paused containers. They support `-eo pid,ppid,comm` and selected `ps` columns.",
-      "`start`, `stop` and `rm` accept multiple names or IDs and support the `container` aliases. Successful references print in input order. Failed targets produce a nonzero result after the remaining targets run. Attached start requires a single target. Stop accepts `--signal` and `--timeout`. Use `rm --force` to kill workloads before removing them.",
-      "`create` prepares a container for later startup. `run` starts a new container in the foreground or detached. Foreground runs support stdin, TTY allocation, exit-code propagation, and automatic cleanup with `--rm`.",
-      "`create` and `run` apply `--env-file` files in order, then apply explicit `-e` overrides. Bare keys read the host environment. When the host key is absent, a bare key in a file is skipped and `-e NAME` removes that variable.",
-      "`create` and `run` merge image labels with repeated `--label-file` settings and explicit `-l` or `--label` values, in that order. Inspect and commit retain the result.",
-      "`start` starts existing containers, with optional foreground attachment. `stop` allows a configurable grace period before sending SIGKILL. `rm` removes stopped or never-started containers.",
-      "`restart` starts or restarts existing containers in place. It accepts multiple names, a configurable stop signal, and a timeout with `-1` for an indefinite wait.",
-      "`create` and `run` accept `--restart no|on-failure[:MAX]|always|unless-stopped`. The detached monitor restarts the workload after it exits, waiting 100 ms and doubling the delay after each quick exit up to one minute. `on-failure` restarts only after a nonzero exit, up to `MAX` times when given. A `stop`, `kill` with SIGKILL or the stop signal, or `rm -f` leaves the container stopped, and a manual `start` or `restart` resets the count. `inspect` reports `restart_count`. `run --rm` cannot be combined with a restart policy.",
-      "`create` and `run` accept `--health-cmd`, `--health-interval`, `--health-timeout`, `--health-retries`, `--health-start-period` and `--no-healthcheck`, overriding the image `HEALTHCHECK` one setting at a time. The detached monitor runs each check inside the container. `ps` appends `(health: starting)`, `(healthy)` or `(unhealthy)` to the status, and `inspect` reports the status, failing streak and the last five results with up to 4 KiB of output each. Failures during the start period do not count, and a check that outlives its timeout records exit code -1.",
-      "`create` and `run` accept resource limits: `-m`/`--memory`, `--memory-reservation`, `--memory-swap` (`-1` for unlimited swap), `--cpus`, `-c`/`--cpu-shares`, `--cpu-period`, `--cpu-quota`, `--cpuset-cpus`, `--cpuset-mems`, `--pids-limit`, repeated `--ulimit TYPE=SOFT[:HARD]` and `--shm-size`. Sizes use Docker's binary units (`64m`, `1g`), and Docker's checks apply, such as the 6 MB memory minimum. A rootless user needs delegated cgroup v2 controllers for the runtime to apply cgroup limits. `update` and `container update` change the limits and `--restart` policy of existing containers, applying limits to running containers through the runtime.",
-      "`create` and `run` accept `--read-only`, `--cap-add` and `--cap-drop` (with or without `CAP_`, or `ALL`), `--privileged`, and `--security-opt no-new-privileges[=true|false]` or `seccomp=unconfined`. Bocker starts from no capabilities and no-new-privileges, which is stricter than Docker's defaults. `--privileged` grants every capability and lifts the seccomp filter and path masks, all within the rootless user namespace.",
-      "`create`, `run` and `exec` accept `-u`/`--user USER[:GROUP]` by name or numeric ID, and `create` and `run` accept repeated `--group-add`. Names resolve through the image's `/etc/passwd` and `/etc/group`, which Bocker reads without following symbolic links. A user named without a group gets its supplementary groups, and `HOME` follows the passwd entry unless set explicitly. The image `USER` applies when `--user` is absent. Non-root IDs map through the invoking user's ranges in `/etc/subuid` and `/etc/subgid` and need `newuidmap` and `newgidmap`. `exec --user` must fit the container's existing mapping.",
-      "`volume create`, `volume ls`, `volume inspect`, `volume rm` and `volume prune` manage local volumes under the store's `volumes/\u003cname>/_data`. `create` takes a name or generates one, accepts `--label` and only the `local` driver, and returns an existing volume of the same name unchanged. `-o`/`--opt KEY=VALUE` (also `DriverOpts` in `POST /volumes/create`) takes the local driver's keys `type`, `o` and `device` (other keys: `invalid option key: \"KEY\"`; no `=`: `invalid option \"X\": use KEY=VALUE`); only `type=none` with `o=bind` (or `rbind`) and an absolute `device` is accepted (`only host-folder volumes are supported: --opt type=none --opt o=bind --opt device=/PATH`; a relative device: `volume device must be an absolute path, not \"X\"`). Such a host-folder volume keeps its options in `volume.json` (shown by `volume inspect` and `/volumes`), and a container mounting it binds the device instead of `_data` (the spec source and the container's mount `Source` are the device; `Mountpoint` stays `_data`); the device must exist when a container is created (`mount volume NAME: device PATH: No such file or directory …`), an empty device is filled from the image path it covers unless `nocopy`, and removing the volume removes only its record. `--mount type=volume` also takes `volume-driver=local` (other drivers: `unsupported volume driver`) and repeated `volume-opt=KEY=VALUE`, checked the same way and applied when the mount creates the volume (named or anonymous; an existing volume keeps its options, as in Docker); on bind and tmpfs mounts they are `unexpected key 'volume-opt' for mount type …`. `POST /containers/create` turns `HostConfig.Mounts[].VolumeOptions` (`NoCopy`, `DriverConfig.Name`, `DriverConfig.Options`) into those fields, refusing an option value with a comma (400). `ls` accepts `-q`, `--filter dangling=|name=|label=|driver=` and `--format table|json|TEMPLATE`. `rm` refuses volumes used by a container and accepts `-f` for missing ones. `prune` removes unused anonymous volumes, or every unused volume with `-a`, after a confirmation that `-f` skips, and accepts `label=` and `label!=` filters.",
-      "`create` and `run` take `-v [SOURCE:]TARGET[:ro|rw|nocopy|z|Z]`. A source that starts with `.` or contains `/` is a file or directory bind, and a missing source directory is created, as in Docker; any other source is a named volume, created on first use; a lone target is an anonymous volume. `--mount` takes `type=bind|volume|tmpfs` with `source`/`src`, `target`/`destination`/`dst`, `readonly`, `volume-nocopy`, `bind-recursive=enabled|disabled`, `tmpfs-size` and `tmpfs-mode`, and `--tmpfs PATH[:OPTIONS]` mounts a `noexec,nosuid,nodev` tmpfs. An empty volume receives a copy of the image content at its mount point unless `nocopy` is set. Image `VOLUME` paths without an explicit mount get anonymous volumes. Binds and volumes are mounted recursively (`rbind`), so mounts under a bind source stay visible, unless `bind-recursive=disabled` is given; `--mount` never creates a missing bind source. Mounts under `/proc`, `/dev` and `/sys` and duplicate mount points are rejected. `inspect` lists the mounts, `rm -v` removes a container's unshared anonymous volumes, and `run --rm` always does.",
-      "`create` and `run` inherit the image stop signal. `--stop-signal` and `--stop-timeout` set per-container defaults. `stop` and `restart` accept one-time overrides. Commit preserves the effective signal.",
-      "`stats` and `container stats` stream CPU, memory, network, block I/O and thread counts. Use `--no-stream` for one sample, `-a` to include inactive containers, `--no-trunc` for full IDs and `--format` for JSON or templates.",
-      "`attach` and `container attach` follow new output from a detached execution, writing the workload's stdout and stderr to the client's matching streams. TTY workloads use one stream, as in Docker. On a TTY, the workload terminal takes the client window size on connect and after each resize. `run -di` keeps stdin open between clients. Use `--no-stdin` for output only. The client forwards the signals it receives to the workload, except CHLD, PIPE, URG, WINCH and fault signals; use `--sig-proxy=false` to disable forwarding.",
-      "Use `bocker run -dit --name shell alpine sh` or `bocker create -it --name shell alpine sh` followed by `bocker start shell`. Connect with `bocker attach shell`. Each detached start or restart recreates interactive input when the container was created with `-i`.",
-      "On an interactive TTY, press Ctrl+P then Ctrl+Q to leave the container running. This works in `attach`, `run -it` and `start -ai`. Use `--detach-keys ctrl-a,ctrl-b` on any of them for a different sequence. `attach` prints `read escape sequence` and exits with status 1 on detach; `run` and `start` exit with status 0. After `run --rm -it` detaches, the container is removed when its workload exits. Use `wait` to read the workload exit status. Non-TTY input passes through unchanged.",
-      "The npm launcher preserves attachment signals, including on Node releases without execve, where it relays the same signal set to the native client. `run` also accepts `--sig-proxy`.",
-      "`container ls` (also `container list` and `container ps`), `container kill` and `container wait` share their top-level implementations. Batch wait prints exit codes in argument order, skips failed references and returns a failure status if any failed.",
-      "`kill` sends SIGKILL or a custom signal to one or more running containers. It reports errors for unavailable targets and continues with the remaining targets.",
-      "`pause` and `unpause` freeze and resume processes in one or more containers with the runtime cgroup freezer. Paused containers remain visible in `ps` and resume before stopping.",
-      "`container prune` removes stopped and never-started containers, preserves running and paused workloads, and reports full container IDs and writable file bytes. Added or changed regular files count once per inode. Missing base images make the total unknown. It accepts `--force` and repeated `--filter` arguments for `until`, `label` and `label!=`. Age filters skip older records without creation timestamps.",
-      "Detached startup recognizes workloads that finish during the first status check. `wait` prints one saved exit code per named container, for attached and detached starts. It reports unavailable exit codes for stopped runs made before exit status was recorded.",
-      "`cp` and `container cp` copy files and directories between the host and a container's stored root filesystem. They support stdin and stdout tar streams, symlinks, hard links, and ownership preservation within the rootless mapping.",
-      "`export` and `container export` archive the stored root filesystem to stdout or atomically through `--output`. The archive includes writable changes and excludes external mounts.",
-      "`diff` and `container diff` compare the stored root filesystem against the original local image ID. They print `A`, `C`, and `D` for additions, changes, and deletions. Live mounts and directory timestamp-only changes are excluded.",
-      "`commit` and `container commit` append an OCI layer to the original local image, including deletion markers. They retain the effective environment, working directory and command, exclude live mounts, and print the new image ID. A tag, `--author`, `--message`, and repeated `--change` options are optional. By default, running containers require runtime pause support. Use `--pause=false` to allow concurrent writes.",
-      "`ps` and `container ls` list running and paused containers in Docker's columns (CONTAINER ID, IMAGE, COMMAND, CREATED, STATUS, PORTS, NAMES), with status text such as `Up 5 minutes (healthy)`, `Up 2 hours (Paused)`, `Exited (0) 3 minutes ago` or `Created`. `-a` includes other states, `-q` prints IDs only, and `--no-trunc` shows full IDs and commands. Each start records its start time, and the exit code's recording time is the exit time. `inspect` and `container inspect` take one or more containers and print a JSON array of their configuration and state; a missing name is reported as `No such object` with exit status 1 after the others are printed. `exec` runs a command inside a running container, with optional stdin and TTY. `logs` displays output captured from detached containers on the matching stdout or stderr stream. Output from older releases is replayed as stdout. Use `--follow` to stream new output until the container exits.",
-      "Each container has its own writable root filesystem. Container options include a name, environment overrides, an entrypoint override, a working directory, and read-only or read-write directory binds. The caller's host UID and GID map to container root, and other container users map through subordinate ID ranges.",
-      "`workspace` mounts the current host directory at `/workspace` by default. It supports a custom mount path, read-only access, TTY control, and retaining the container after exit."
+      {
+        "title": "Container names and IDs",
+        "detail": "- Container commands accept names, full 64-character IDs and unique prefixes. They reject ambiguous prefixes.\n- `inspect` returns the full ID in `container.id` of each array entry. `ps` shows its first 12 characters.\n- `rename` and `container rename` change a name without a restart.\n  - The ID, files, logs and runtime state stay the same.\n  - The old name is available immediately."
+      },
+      {
+        "title": "Create and run",
+        "detail": "- `create` prepares a container that you start later. `run` starts a new container in the foreground or detached.\n- Foreground runs support stdin, a TTY, exit codes, and automatic cleanup with `--rm`.\n- Each container has its own writable root filesystem.\n- Options include a name, environment overrides, an entrypoint override, a working directory, and read-only or read-write directory binds.\n- The host UID and GID of the caller map to container root. Other container users map through subordinate ID ranges."
+      },
+      {
+        "title": "Start, stop and remove",
+        "detail": "- `start`, `stop` and `rm` accept multiple names or IDs, and the `container` aliases.\n  - They print successful references in input order.\n  - If a target fails, the others still run, and the result is nonzero.\n- `start` starts existing containers, and can attach in the foreground. An attached start requires a single target.\n- `stop` waits for a grace period that you can set, and then sends SIGKILL. It accepts `--signal` and `--timeout`.\n- `rm` removes stopped containers, and containers that never started. Use `rm --force` to kill workloads before it removes them."
+      },
+      {
+        "title": "Restart",
+        "detail": "`restart` starts or restarts existing containers in place. It accepts multiple names, a stop signal, and a timeout. `-1` waits without a limit."
+      },
+      {
+        "title": "Restart policies",
+        "detail": "`create` and `run` accept `--restart no|on-failure[:MAX]|always|unless-stopped`.\n\n- The detached monitor restarts the workload after it exits. It waits 100 ms, and doubles the delay after each quick exit, up to one minute.\n- `on-failure` restarts only after a nonzero exit, up to `MAX` times when given.\n- These leave the container stopped: `stop`, `rm -f`, and `kill` with SIGKILL or the stop signal.\n- A manual `start` or `restart` resets the count. `inspect` reports `restart_count`.\n- You cannot use `run --rm` with a restart policy."
+      },
+      {
+        "title": "Health checks",
+        "detail": "`create` and `run` accept `--health-cmd`, `--health-interval`, `--health-timeout`, `--health-retries`, `--health-start-period` and `--no-healthcheck`.\n\n- Each option overrides one setting of the image `HEALTHCHECK`.\n- The detached monitor runs each check inside the container.\n- `ps` adds `(health: starting)`, `(healthy)` or `(unhealthy)` to the status.\n- `inspect` reports the status, the failing streak and the last five results, with up to 4 KiB of output each.\n- Failures during the start period do not count. A check that is longer than its timeout records exit code -1."
+      },
+      {
+        "title": "Resource limits",
+        "detail": "`create` and `run` accept these limits:\n\n| Resource | Options |\n| --- | --- |\n| Memory | `-m`/`--memory`, `--memory-reservation`, `--memory-swap` (`-1` for unlimited swap) and `--shm-size` |\n| CPU | `--cpus`, `-c`/`--cpu-shares`, `--cpu-period`, `--cpu-quota`, `--cpuset-cpus` and `--cpuset-mems` |\n| Processes | `--pids-limit`, and repeated `--ulimit TYPE=SOFT[:HARD]` |\n\n- Sizes use the binary units of Docker (`64m`, `1g`). The checks of Docker apply, such as the 6 MB memory minimum.\n- A rootless user needs delegated cgroup v2 controllers, so that the runtime can apply cgroup limits.\n- `update` and `container update` change the limits and `--restart` policy of existing containers. The runtime applies the limits to running containers."
+      },
+      {
+        "title": "Security options",
+        "detail": "`create` and `run` accept:\n\n- `--read-only`.\n- `--cap-add` and `--cap-drop`, with or without `CAP_`, or `ALL`.\n- `--privileged`. It grants every capability, and removes the seccomp filter and path masks. All of this stays in the rootless user namespace.\n- `--security-opt no-new-privileges[=true|false]` or `seccomp=unconfined`.\n\nBy default, containers have no capabilities, and use no-new-privileges. This is stricter than Docker."
+      },
+      {
+        "title": "Container users and groups",
+        "detail": "- `create`, `run` and `exec` accept `-u`/`--user USER[:GROUP]`, by name or numeric ID. `create` and `run` accept repeated `--group-add`.\n- Names resolve through the `/etc/passwd` and `/etc/group` of the image. Bocker reads these without following symbolic links.\n- A user without a group gets its supplementary groups. `HOME` follows the passwd entry unless you set it.\n- Without `--user`, the image `USER` applies.\n- Non-root IDs map through the ranges of the calling user in `/etc/subuid` and `/etc/subgid`. They need `newuidmap` and `newgidmap`.\n- `exec --user` must fit the existing mapping of the container."
+      },
+      {
+        "title": "Environment files",
+        "detail": "`create` and `run` apply `--env-file` files in order, and then explicit `-e` overrides. A key without a value reads the host environment. If the host does not have the key:\n\n- A key in a file is skipped.\n- `-e NAME` removes that variable."
+      },
+      {
+        "title": "Labels",
+        "detail": "`create` and `run` merge image labels, then repeated `--label-file` settings, and then explicit `-l` or `--label` values. Inspect and commit keep the result."
+      },
+      {
+        "title": "Stop signal and timeout",
+        "detail": "- `create` and `run` use the stop signal of the image.\n- `--stop-signal` and `--stop-timeout` set defaults for the container.\n- `stop` and `restart` accept overrides for one use.\n- Commit keeps the signal that applies."
+      },
+      {
+        "title": "Volumes",
+        "detail": "`volume create`, `volume ls`, `volume inspect`, `volume rm` and `volume prune` manage local volumes. The data is in `volumes/\u003cname>/_data` in the store.\n\n- **`create`** takes a name or generates one.\n  - It accepts `--label`, and only the `local` driver.\n  - If a volume with the same name exists, it returns that volume and does not change it.\n- **`ls`** accepts `-q`, `--filter dangling=|name=|label=|driver=` and `--format table|json|TEMPLATE`.\n- **`rm`** refuses volumes that a container uses. `-f` accepts missing ones.\n- **`prune`** removes unused anonymous volumes, or every unused volume with `-a`.\n  - It asks for confirmation. `-f` skips this.\n  - It accepts `label=` and `label!=` filters."
+      },
+      {
+        "title": "Host-folder volumes",
+        "detail": "A volume can keep its data in a host folder: `volume create --opt type=none --opt o=bind --opt device=/PATH`.\n\n**Options:** `-o`/`--opt KEY=VALUE` takes the keys `type`, `o` and `device` of the local driver. `DriverOpts` in `POST /volumes/create` takes the same keys. Bocker accepts only `type=none` with `o=bind` (or `rbind`), and an absolute `device`.\n\n| Mistake | Error |\n| --- | --- |\n| Another key | `invalid option key: \"KEY\"` |\n| No `=` | `invalid option \"X\": use KEY=VALUE` |\n| Another type | `only host-folder volumes are supported: --opt type=none --opt o=bind --opt device=/PATH` |\n| A relative device | `volume device must be an absolute path, not \"X\"` |\n| A device that does not exist when you create a container | `mount volume NAME: device PATH: No such file or directory …` |\n\n**Behavior:**\n\n- `volume.json` keeps the options. `volume inspect` and `/volumes` show them.\n- A container that mounts the volume binds the device, not `_data`. The spec source and the mount `Source` of the container are the device. `Mountpoint` stays `_data`.\n- An empty device gets the files from the image path that it covers, unless you use `nocopy`.\n- When you remove the volume, Bocker removes only its record.\n\n**From a container:** `--mount type=volume` takes `volume-driver=local` and repeated `volume-opt=KEY=VALUE`.\n\n- The same checks apply. Another driver gives `unsupported volume driver`.\n- The options apply when the mount creates the volume, named or anonymous. An existing volume keeps its options, as in Docker.\n- On bind and tmpfs mounts, they give `unexpected key 'volume-opt' for mount type …`.\n- `POST /containers/create` reads the same settings from `HostConfig.Mounts[].VolumeOptions` (`NoCopy`, `DriverConfig.Name`, `DriverConfig.Options`). It refuses an option value with a comma (400)."
+      },
+      {
+        "title": "Mounts",
+        "detail": "**`-v`:** `create` and `run` take `-v [SOURCE:]TARGET[:ro|rw|nocopy|z|Z]`.\n\n| Source | Result |\n| --- | --- |\n| Starts with `.` or contains `/` | A file or directory bind. Bocker creates a missing source directory, as Docker does. |\n| Any other source | A named volume, created on first use |\n| No source, only a target | An anonymous volume |\n\n**`--mount`** takes `type=bind|volume|tmpfs` with these keys. It never creates a missing bind source.\n\n- `source`/`src`, `target`/`destination`/`dst` and `readonly`.\n- `volume-nocopy`.\n- `bind-recursive=enabled|disabled`.\n- `tmpfs-size` and `tmpfs-mode`.\n\n**`--tmpfs PATH[:OPTIONS]`** mounts a `noexec,nosuid,nodev` tmpfs.\n\n**Behavior:**\n\n- An empty volume gets a copy of the image content at its mount point, unless you use `nocopy`.\n- Image `VOLUME` paths without an explicit mount get anonymous volumes.\n- Binds and volumes are recursive (`rbind`), so mounts below a bind source stay visible. `bind-recursive=disabled` turns this off.\n- Bocker rejects mounts under `/proc`, `/dev` and `/sys`, and duplicate mount points.\n- `inspect` lists the mounts.\n- `rm -v` removes the anonymous volumes of a container that no other container shares. `run --rm` always does this."
+      },
+      {
+        "title": "List containers",
+        "detail": "`ps` and `container ls` list running and paused containers. `container list` and `container ps` do the same.\n\n- The columns are the same as Docker's: CONTAINER ID, IMAGE, COMMAND, CREATED, STATUS, PORTS, NAMES.\n- The status is text such as `Up 5 minutes (healthy)`, `Up 2 hours (Paused)`, `Exited (0) 3 minutes ago` or `Created`.\n- `-a` includes other states, `-q` prints only IDs, and `--no-trunc` shows full IDs and commands.\n- Each start records its start time. The exit time is the time when the exit code was recorded."
+      },
+      {
+        "title": "Inspect containers",
+        "detail": "`inspect` and `container inspect` take one or more containers. They print a JSON array of the configuration and state. For a missing name, they print the others first, and then report `No such object` with exit status 1."
+      },
+      {
+        "title": "Exec",
+        "detail": "`exec` runs a command inside a running container, with optional stdin and TTY."
+      },
+      {
+        "title": "Logs",
+        "detail": "`logs` shows the output of detached containers, on the matching stdout or stderr stream.\n\n- Use `--follow` to stream new output until the container exits.\n- Output from older releases goes to stdout."
+      },
+      {
+        "title": "Processes",
+        "detail": "`top` and `container top` show the host process IDs and command lines of running or paused containers. They support `-eo pid,ppid,comm`, and selected `ps` columns."
+      },
+      {
+        "title": "Resource usage",
+        "detail": "`stats` and `container stats` stream CPU, memory, network, block I/O and thread counts.\n\n- `--no-stream` gives one sample.\n- `-a` includes inactive containers.\n- `--no-trunc` shows full IDs.\n- `--format` gives JSON or templates."
+      },
+      {
+        "title": "Attach",
+        "detail": "`attach` and `container attach` follow the new output of a detached execution.\n\n- Stdout and stderr of the workload go to the matching streams of the client. TTY workloads use one stream, as in Docker.\n- On a TTY, the workload terminal gets the window size of the client, on connect and after each resize.\n- `run -di` keeps stdin open between clients. Use `--no-stdin` for output only.\n- The client forwards the signals that it receives, except CHLD, PIPE, URG, WINCH and fault signals. `--sig-proxy=false` turns this off. `run` also accepts `--sig-proxy`.\n- The npm launcher keeps these signals. On Node releases without execve, it relays the same set of signals to the native client."
+      },
+      {
+        "title": "Interactive shells",
+        "detail": "To start a shell in the background and connect to it:\n\n1. Run `bocker run -dit --name shell alpine sh`. Alternatively, run `bocker create -it --name shell alpine sh`, and then `bocker start shell`.\n2. Run `bocker attach shell`.\n\nIf you created the container with `-i`, each detached start or restart makes interactive input again."
+      },
+      {
+        "title": "Detach from a terminal",
+        "detail": "On an interactive TTY, press Ctrl+P and then Ctrl+Q. The container continues to run. This works in `attach`, `run -it` and `start -ai`.\n\n- Use `--detach-keys ctrl-a,ctrl-b` on any of them for a different sequence.\n- On detach, `attach` prints `read escape sequence` and exits with status 1. `run` and `start` exit with status 0.\n- After `run --rm -it` detaches, Bocker removes the container when its workload exits.\n- Use `wait` to read the exit status of the workload.\n- Input without a TTY does not change."
+      },
+      {
+        "title": "Kill",
+        "detail": "`kill` and `container kill` send SIGKILL or another signal to one or more running containers. They report an error for a target that is not available, and continue with the others."
+      },
+      {
+        "title": "Wait",
+        "detail": "`wait` and `container wait` print one saved exit code for each named container, for attached and detached starts.\n\n- They print the codes in argument order, and skip references that fail. If one failed, the status is a failure.\n- They also work for a workload that finishes during the first status check of a detached start.\n- Stopped runs from before Bocker recorded the exit status have no exit code. `wait` reports this."
+      },
+      {
+        "title": "Pause",
+        "detail": "`pause` and `unpause` freeze and resume the processes of one or more containers, with the cgroup freezer of the runtime. Paused containers stay in `ps`. They resume before they stop."
+      },
+      {
+        "title": "Prune containers",
+        "detail": "`container prune` removes stopped containers, and containers that never started. It keeps running and paused workloads.\n\n- It reports full container IDs and the bytes of writable files.\n  - Added or changed regular files count once for each inode.\n  - If a base image is missing, the total is unknown.\n- It accepts `--force`, and repeated `--filter` arguments for `until`, `label` and `label!=`.\n- Age filters skip older records without a creation timestamp."
+      },
+      {
+        "title": "Copy files",
+        "detail": "`cp` and `container cp` copy files and directories between the host and the stored root filesystem of a container. They support tar streams on stdin and stdout, symlinks and hard links. They keep ownership within the rootless mapping."
+      },
+      {
+        "title": "Export",
+        "detail": "`export` and `container export` archive the stored root filesystem to stdout, or atomically through `--output`. The archive includes writable changes, and does not include external mounts."
+      },
+      {
+        "title": "Diff",
+        "detail": "`diff` and `container diff` compare the stored root filesystem with the original local image ID. They print `A`, `C`, and `D` for additions, changes, and deletions. They do not show live mounts, or directories where only the timestamp changed."
+      },
+      {
+        "title": "Commit",
+        "detail": "`commit` and `container commit` add an OCI layer to the original local image, with deletion markers. They print the new image ID.\n\n- They keep the environment, working directory and command that apply. They do not include live mounts.\n- A tag, `--author`, `--message`, and repeated `--change` options are optional.\n- By default, running containers require pause support in the runtime. Use `--pause=false` to permit writes at the same time."
+      },
+      {
+        "title": "Workspaces",
+        "detail": "`workspace` mounts the current host directory at `/workspace` by default. You can set the mount path, use read-only access, control the TTY, and keep the container after it exits."
+      }
     ],
     "Networking": [
-      "Containers use an isolated network namespace by default. `--network host` selects the host network instead.",
-      "`network create`, `ls`, `inspect`, `rm`, `prune`, `connect` and `disconnect` manage user-defined bridge networks stored under `networks/`. New networks take the next free subnet from 172.18.0.0/16 through 172.31.0.0/16, then 192.168.0.0/20 blocks, or a `--subnet` and `--gateway` you give. `ls` supports `-q`, `--no-trunc`, `--format` and the `name`, `id`, `label`, `driver`, `type` and `dangling` filters. `host` and `none` are predefined. `rm` and `prune` refuse networks with members.",
-      "`create` and `run` accept `--network NAME` (alias `--net`), `--network-alias` and `--ip`. Each member gets the next free address, or the `--ip` address on a network with a configured subnet. `network connect` adds more networks with `--alias` and `--ip`; disconnecting the primary network leaves the container on `none`. Members of a network reach each other, and members of different networks don't. A per-store network holder, started on demand and stopped 60 seconds after the last networked container, owns a shared user namespace, a bridge per network and each container's network namespace; containers on user-defined networks run in it. The embedded resolver at `127.0.0.11` answers container names, network aliases and short IDs from the container's networks (A, empty AAAA, PTR) and forwards other names to the host's resolvers. `network connect` and `disconnect` change a running container's networks in place, and a start after the holder died reconnects running members. At each start, a networked container gets a generated read-only `/etc/resolv.conf` and an `/etc/hosts` with its hostname on each address, unless a mount covers that path. `--privileged` and `--cap-add SYS_ADMIN`, `NET_ADMIN` or `ALL` are refused on user-defined networks. Members of a network that is not `--internal` exchange TCP and UDP with hosts outside Bocker's networks, relayed by the holder from the host (needs `nft`); UDP replies come from the address the container sent to, and idle UDP flows close after 30 s (120 s once answered). ICMP (`ping`) doesn't leave. An internal network gives no default route, and a container with only internal networks gets SERVFAIL for names outside them.",
-      "`create`, `run` and Compose (`dns`, `dns_search`, `dns_opt`, `extra_hosts`) accept `--dns`, `--dns-search` (`.` for none), `--dns-option` (alias `--dns-opt`) and `--add-host HOST:IP` or `HOST=IP`, where IP may be `host-gateway`. On a user-defined network `resolv.conf` keeps `127.0.0.11` with the search domains and options (plus `ndots:0` unless set), and the holder forwards that container's outside names to its IPv4 `--dns` servers. On `none` or `host` the servers are written into a generated `resolv.conf`. `--add-host` entries end `/etc/hosts`; `host-gateway` is the host's default-route address or `BOCKER_HOST_GATEWAY_IP`. `inspect` shows `dns`, `dns_search`, `dns_options` and `extra_hosts`.",
-      "TCP and UDP port publishing (`-p [IP:][HOST[-END]:]CONTAINER[-END][/tcp|udp]`) supports an explicit host IP and port, an automatically assigned host port, matching host and container ranges, and a host range from which the first free port is taken. Bocker binds to host loopback by default; `BOCKER_PUBLISH_ADDRESS` sets another default address for `-p` without an IP, `-P` and Compose `ports`, read when the container is created. UDP clients each get their own flow, closed after 90 idle seconds. `-P`/`--publish-all` publishes the image's `EXPOSE` ports and any `--expose` ports on free loopback ports; it is ignored with `--network host`. `port` displays the active mappings with their protocol, and `port NAME PORT[/PROTO]` filters them. The relay closes when the container exits. SCTP is rejected."
+      {
+        "title": "Default network",
+        "detail": "Containers use an isolated network namespace by default. `--network host` selects the host network."
+      },
+      {
+        "title": "Manage networks",
+        "detail": "`network create`, `ls`, `inspect`, `rm`, `prune`, `connect` and `disconnect` manage user-defined bridge networks. The records are in `networks/`.\n\n- A new network takes the next free subnet from 172.18.0.0/16 through 172.31.0.0/16, and then 192.168.0.0/20 blocks. You can also give a `--subnet` and `--gateway`.\n- `ls` supports `-q`, `--no-trunc`, `--format` and the `name`, `id`, `label`, `driver`, `type` and `dangling` filters.\n- `host` and `none` are predefined.\n- `rm` and `prune` refuse networks with members."
+      },
+      {
+        "title": "Connect containers",
+        "detail": "`create` and `run` accept `--network NAME` (alias `--net`), `--network-alias` and `--ip`.\n\n- Each member gets the next free address, or the `--ip` address on a network with a configured subnet.\n- `network connect` adds more networks, with `--alias` and `--ip`.\n- `network connect` and `disconnect` change the networks of a running container in place.\n- If you disconnect the primary network, the container is on `none`.\n- Members of a network reach each other. Members of different networks do not.\n- `--privileged` and `--cap-add SYS_ADMIN`, `NET_ADMIN` or `ALL` are refused on user-defined networks."
+      },
+      {
+        "title": "Network holder",
+        "detail": "Each store has one network holder. It starts on demand, and stops 60 seconds after the last networked container.\n\n- It owns a shared user namespace, a bridge for each network, and the network namespace of each container. Containers on user-defined networks run in this user namespace.\n- If the holder stops unexpectedly, the next start connects running members again."
+      },
+      {
+        "title": "Name resolution",
+        "detail": "The embedded resolver at `127.0.0.11` answers for the networks of the container.\n\n- It answers container names, network aliases and short IDs (A, empty AAAA, PTR). It forwards other names to the resolvers of the host.\n- At each start, a networked container gets a generated read-only `/etc/resolv.conf`. It also gets an `/etc/hosts` with its hostname on each address. A mount that covers one of these paths replaces it."
+      },
+      {
+        "title": "Outbound access",
+        "detail": "Members of a network that is not `--internal` exchange TCP and UDP with hosts outside the networks of Bocker. The holder relays this traffic from the host, and needs `nft`.\n\n- UDP replies come from the address that the container sent to. Idle UDP flows close after 30 s, or after 120 s when they had an answer.\n- ICMP (`ping`) does not leave.\n- An internal network gives no default route. A container with only internal networks gets SERVFAIL for names outside them."
+      },
+      {
+        "title": "DNS options and extra hosts",
+        "detail": "`create` and `run` accept these options. Compose has the keys `dns`, `dns_search`, `dns_opt` and `extra_hosts`.\n\n- `--dns`.\n- `--dns-search` (`.` for none).\n- `--dns-option` (alias `--dns-opt`).\n- `--add-host HOST:IP` or `HOST=IP`. The IP can be `host-gateway`: the default-route address of the host, or `BOCKER_HOST_GATEWAY_IP`.\n\nWhere the settings go:\n\n- **On a user-defined network:** `resolv.conf` keeps `127.0.0.11`, with the search domains and options. It adds `ndots:0` unless you set that option. The holder forwards outside names to the IPv4 `--dns` servers of the container.\n- **On `none` or `host`:** the servers go into a generated `resolv.conf`.\n- **Extra hosts:** `--add-host` entries are at the end of `/etc/hosts`.\n- `inspect` shows `dns`, `dns_search`, `dns_options` and `extra_hosts`."
+      },
+      {
+        "title": "Publish ports",
+        "detail": "`-p [IP:][HOST[-END]:]CONTAINER[-END][/tcp|udp]` publishes TCP and UDP ports. SCTP is rejected. It supports:\n\n- An explicit host IP and port, or a host port that Bocker assigns.\n- Matching ranges of host and container ports.\n- A host range for one container port. Bocker takes the first free port.\n\n**Address:** Bocker binds to host loopback by default. `BOCKER_PUBLISH_ADDRESS` sets another default for `-p` without an IP, `-P` and Compose `ports`. Bocker reads it when you create the container.\n\n**`-P`/`--publish-all`** publishes the `EXPOSE` ports of the image and any `--expose` ports, on free loopback ports. It is ignored with `--network host`.\n\n**Behavior:**\n\n- Each UDP client gets its own flow, which closes after 90 idle seconds.\n- `port` shows the active mappings with their protocol. `port NAME PORT[/PROTO]` filters them.\n- The relay closes when the container exits."
+      }
     ],
     "Builds": [
-      "`build` builds an image from a local Dockerfile and build context, tagged with each `-t` (or untagged, printing its ID). Bocker pulls missing base images and supports named stages, `--target`, `COPY --from`, `ADD` (local tar archives unpacked, URLs downloaded), `COPY`/`ADD` `--chown`, `--chmod` and `--link`, `ONBUILD`, `RUN --mount` (bind, cache, tmpfs, secret with `--secret`, ssh with `--ssh`) and `RUN --network`, `ARG` with `--build-arg`, Docker's variable substitution (including `#`, `%` and `/`), `--label`, basic `.dockerignore` patterns, and shell and JSON forms where applicable.",
-      "`builder prune` removes unused cache-mount caches (`-a`, `-f`, `--filter until=`/`id=`), with Docker's prompt and output.",
-      "`buildkit info` shows which `buildkitd` and `rootlesskit` Bocker would use and their versions, noting versions other than the tested pins. Each comes from `BOCKER_BUILDKITD_PATH`/`BOCKER_ROOTLESSKIT_PATH`, the `@bocker/buildkit` package the npm launcher finds (passed as `BOCKER_BUILDKIT_PACKAGE_PATH`; it must match Bocker's version), a checkout's `native/buildkit-linux-\u003carch>/`, or `PATH`; otherwise the error gives the install command. It also says whether `buildkitd` is running, with its PID and socket.",
-      "`buildkit start` runs `buildkitd --rootless` under `rootlesskit --net=host --copy-up=/etc --disable-host-loopback`, detached in its own session, with `--oci-worker=true`, Bocker's youki as `--oci-worker-binary`, host networking and no containerd worker. One per store: the socket is `$XDG_RUNTIME_DIR/bocker/buildkitd.sock` (else `buildkit/buildkitd.sock` in the store), and the store's `buildkit/` holds `root/`, `buildkitd.log` and `buildkitd.json` (PID, socket, RootlessKit path; a PID only counts while that process still runs RootlessKit). It waits up to a minute for the socket, reports the log's end if `buildkitd` exits, is a no-op when already running, clears a dead one's record and socket, and refuses a socket another process serves. `buildkit stop` sends SIGTERM (SIGKILL after 15 seconds) and removes the record and socket.",
-      "`buildkit start` (also when already running) registers the socket with `docker buildx` as the remote builder `bocker` (`docker buildx create --name bocker --driver remote --driver-opt default-load=true unix://SOCKET`, without `--use`). A `bocker` builder with the same driver and endpoint is kept; one with another endpoint is removed and created again. When the Docker context `bocker` exists and the builder doesn't, it runs `docker context rm -f bocker`, creates the builder, recreates the context with the same host and description `Bocker`, and runs `docker context use bocker` if that was the current context: `docker build` in a context uses the builder of the same name, and buildx refuses to create one while the context exists. It then prints `In the Docker context bocker, docker build uses it.` It prints `Build with: docker build --builder bocker ... (or set BUILDX_BUILDER=bocker)`. Without `docker buildx` it prints the `create` command; a failed `create` is an error (status 125) that says BuildKit is running.",
-      "`buildkit serve [--idle-timeout DURATION] [-H unix:///PATH|vsock://:PORT] [--forward ADDRESS]` starts BuildKit on demand. It listens on BuildKit's socket (the one `start` uses; bound privately, mode 0600) or takes a socket from systemd socket activation (`LISTEN_FDS`/`LISTEN_PID`, leaving it to systemd), records itself in the store's `buildkit/serve.json`, prints `bocker: BuildKit starts on demand at unix://SOCKET`, and registers the buildx builder as `start` does (not under socket activation, where `system service --install` registered it). The first connection starts `buildkitd` as `start` would, but on `buildkit/daemon.sock` in the store (`bocker: started buildkitd (PID N) at unix://…`); each connection is relayed byte for byte, so BuildKit's gRPC passes through. Only a connection that sends something starts `buildkitd`; probes that connect and leave (`start`, `info`) start nothing. A failed start is logged (`could not start buildkitd:` with the log's end), that client is hung up on, and the next connection tries again. `--idle-timeout` (Docker duration syntax, more than zero) stops `buildkitd` and exits with status 0 once no connection has been open that long (`no BuildKit connections for 10m; stopped buildkitd and exiting`); SIGTERM or SIGINT stop `buildkitd` and exit too. It refuses to start while another `serve` or a `start`ed `buildkitd` holds the socket. `buildkit start` while `serve` listens prints `BuildKit starts on demand at unix://SOCKET (bocker buildkit serve, PID N)` and only registers the builder. With `bocker-buildkit.socket` in the systemd user directory and its socket present, `start` doesn't connect (which would make systemd start `serve`), prints `BuildKit starts on demand at unix://SOCKET (bocker-buildkit.socket)` and registers the builder. When something unrecorded answers on the socket, it waits up to 3 seconds for a `serve` that systemd may just have started to record itself before refusing the socket; `buildkit info` prints the same line; `buildkit stop` stops the `buildkitd` behind it, which the next connection starts again. `-H unix:///PATH` or `-H vsock://:PORT` (Linux, as in the Bocker VM) serves there instead (`bocker: BuildKit starts on demand on vsock port N`), registers no builder and writes no `serve.json`; other values exit 125 with `--host must be unix:///PATH or vsock://:PORT, not …`. The guest's init runs `buildkit serve -H vsock://:2376` (`guest/buildkit`, in its own cgroup leaf, `XDG_RUNTIME_DIR=/run/bocker`). `--forward ADDRESS` (`unix:///PATH` or `vsock://CID:PORT`, else exit 125) relays each connection that sends something to the BuildKit there instead of starting `buildkitd`; before listening it connects once (sending nothing, so the guest starts nothing) and exits 125 with `BuildKit at ADDRESS doesn't answer: …` if it can't; it prints `…, forwarded to ADDRESS`, registers the builder on BuildKit's usual socket, and idles out with `no BuildKit connections for 10m; exiting`. With `BOCKER_HOST=vsock://CID:PORT` the default is `vsock://CID:2376`, a Unix-socket `BOCKER_HOST` needs `--forward`, and `buildkit serve` isn't sent through the command bridge. With `system service --forward` beside it, `docker build` on the host builds in the guest and the image loads into the guest's store.",
-      "Supported instructions are `FROM`, `RUN`, `COPY`, `WORKDIR`, `ENV`, `CMD`, `ENTRYPOINT`, `SHELL`, `USER`, `EXPOSE`, `STOPSIGNAL`, `HEALTHCHECK`, `VOLUME`, and `LABEL`. `EXPOSE` ranges are expanded to one port each. Build steps use isolated networking by default and can explicitly use the host network.",
-      "Build output records Dockerfile steps in OCI history and associates the filesystem size with the single stored snapshot."
+      {
+        "title": "Build images",
+        "detail": "`build` builds an image from a local Dockerfile and build context. It tags the image with each `-t`. Without `-t`, it prints the image ID. Bocker pulls missing base images.\n\nSupported instructions: `FROM`, `RUN`, `COPY`, `ADD`, `WORKDIR`, `ENV`, `ARG`, `CMD`, `ENTRYPOINT`, `SHELL`, `USER`, `EXPOSE`, `STOPSIGNAL`, `HEALTHCHECK`, `VOLUME`, `LABEL` and `ONBUILD`.\n\n- **Stages:** named stages, `--target` and `COPY --from`.\n- **`ADD`** unpacks local tar archives and downloads URLs.\n- **`COPY`/`ADD`** take `--chown`, `--chmod` and `--link`.\n- **`RUN --mount`** takes bind, cache, tmpfs, secret (with `--secret`) and ssh (with `--ssh`).\n- **`RUN --network`** is supported. Build steps use isolated networking by default, and can use the host network explicitly.\n- **`ARG`** works with `--build-arg`.\n- **Variables:** the substitution of Docker, including `#`, `%` and `/`.\n- **`EXPOSE`** ranges become one port each.\n- **Other:** `--label`, basic `.dockerignore` patterns, and shell and JSON forms where applicable."
+      },
+      {
+        "title": "Build history",
+        "detail": "The OCI history records the Dockerfile steps. It gives the filesystem size to the single stored snapshot."
+      },
+      {
+        "title": "Prune the build cache",
+        "detail": "`builder prune` removes the caches of cache mounts that are not used. It accepts `-a`, `-f` and `--filter until=`/`id=`. The prompt and output are the same as Docker's."
+      },
+      {
+        "title": "BuildKit: find it",
+        "detail": "`buildkit info` shows which `buildkitd` and `rootlesskit` Bocker uses, and their versions. It adds a note for a version that is not the tested pin. It also shows if `buildkitd` is running, with its PID and socket.\n\nBocker looks in these places:\n\n1. `BOCKER_BUILDKITD_PATH`/`BOCKER_ROOTLESSKIT_PATH`.\n2. The `@bocker/buildkit` package that the npm launcher finds, passed as `BOCKER_BUILDKIT_PACKAGE_PATH`. It must match the version of Bocker.\n3. `native/buildkit-linux-\u003carch>/` of a checkout.\n4. `PATH`.\n\nIf it finds none, the error gives the install command."
+      },
+      {
+        "title": "BuildKit: start and stop",
+        "detail": "`buildkit start` runs `buildkitd` in the background, one for each store.\n\n- **Command:** `buildkitd --rootless` under `rootlesskit --net=host --copy-up=/etc --disable-host-loopback`, detached in its own session.\n- **Worker:** `--oci-worker=true`, with the youki of Bocker as `--oci-worker-binary`. It uses host networking and no containerd worker.\n- **Socket:** `$XDG_RUNTIME_DIR/bocker/buildkitd.sock` (else `buildkit/buildkitd.sock` in the store).\n- **Files:** `buildkit/` in the store holds:\n  - `root/` and `buildkitd.log`.\n  - `buildkitd.json`: PID, socket and RootlessKit path. A PID counts only while that process still runs RootlessKit.\n\nWhat `start` does in each case:\n\n- It waits up to a minute for the socket. If `buildkitd` exits, it shows the end of the log.\n- If BuildKit is already running, it does not start another.\n- If the last `buildkitd` is dead, it clears its record and socket.\n- If another process serves the socket, it refuses.\n\n`buildkit stop` sends SIGTERM, and SIGKILL after 15 seconds. Then it removes the record and socket."
+      },
+      {
+        "title": "BuildKit: buildx builder",
+        "detail": "`buildkit start` registers the socket with `docker buildx` as the remote builder `bocker`. It does this also when BuildKit is already running.\n\n- It runs `docker buildx create --name bocker --driver remote --driver-opt default-load=true unix://SOCKET`, without `--use`.\n- It keeps a `bocker` builder with the same driver and endpoint. It removes one with another endpoint, and creates it again.\n- It prints `Build with: docker build --builder bocker ... (or set BUILDX_BUILDER=bocker)`.\n- Without `docker buildx`, it prints the `create` command.\n- A failed `create` is an error (status 125), which says that BuildKit is running.\n\n**With the Docker context `bocker`:** `docker build` in a context uses the builder of the same name. buildx refuses to create a builder while a context has that name. Thus, when the context exists and the builder does not, `start` does this:\n\n1. It runs `docker context rm -f bocker`.\n2. It creates the builder.\n3. It creates the context again, with the same host and the description `Bocker`.\n4. It runs `docker context use bocker`, if that was the current context.\n5. It prints `In the Docker context bocker, docker build uses it.`"
+      },
+      {
+        "title": "BuildKit: start on demand",
+        "detail": "`buildkit serve [--idle-timeout DURATION] [-H unix:///PATH|vsock://:PORT] [--forward ADDRESS]` starts BuildKit at the first build.\n\n**Start:**\n\n1. It listens on the BuildKit socket that `start` uses (bound privately, mode 0600). Alternatively, it takes a socket from systemd (`LISTEN_FDS`/`LISTEN_PID`), and leaves it to systemd.\n2. It records itself in `buildkit/serve.json` in the store.\n3. It prints `bocker: BuildKit starts on demand at unix://SOCKET`.\n4. It registers the buildx builder as `start` does. With a socket from systemd it does not, because `system service --install` registered it.\n\n**Connections:**\n\n- The first connection starts `buildkitd` as `start` does, but on `buildkit/daemon.sock` in the store. It prints `bocker: started buildkitd (PID N) at unix://…`.\n- Each connection is relayed byte for byte, so the gRPC of BuildKit passes through.\n- Only a connection that sends something starts `buildkitd`. Probes that connect and leave (`start`, `info`) start nothing.\n- If a start fails, the log gets `could not start buildkitd:` with the end of the BuildKit log. That client is disconnected, and the next connection tries again.\n\n**Stop:**\n\n- `--idle-timeout` takes the duration syntax of Docker, and must be more than zero. When no connection was open for that time, it stops `buildkitd` and exits with status 0. It prints `no BuildKit connections for 10m; stopped buildkitd and exiting`.\n- SIGTERM or SIGINT stop `buildkitd` and exit also.\n\n**Conflicts:** it refuses to start while another `serve`, or a `buildkitd` from `start`, has the socket."
+      },
+      {
+        "title": "BuildKit: `start`, `info` and `stop` with `serve`",
+        "detail": "- **While `serve` listens,** `buildkit start` prints `BuildKit starts on demand at unix://SOCKET (bocker buildkit serve, PID N)`, and only registers the builder.\n- **With `bocker-buildkit.socket`** in the systemd user directory, and its socket present, `start` does not connect, because that makes systemd start `serve`. It prints `BuildKit starts on demand at unix://SOCKET (bocker-buildkit.socket)`, and registers the builder.\n- **When something without a record answers on the socket,** `start` waits up to 3 seconds before it refuses the socket. systemd can have just started a `serve`, which then records itself.\n- `buildkit info` prints the same line.\n- `buildkit stop` stops the `buildkitd` behind `serve`. The next connection starts it again."
+      },
+      {
+        "title": "BuildKit: in the VM and forwarded",
+        "detail": "**On another address:** `-H unix:///PATH` or `-H vsock://:PORT` serves there. Vsock works on Linux, as in the Bocker VM.\n\n- It prints `bocker: BuildKit starts on demand on vsock port N`.\n- It registers no builder, and writes no `serve.json`.\n- Other values exit 125 with `--host must be unix:///PATH or vsock://:PORT, not …`.\n- The init of the guest runs `buildkit serve -H vsock://:2376` (`guest/buildkit`, in its own cgroup leaf, `XDG_RUNTIME_DIR=/run/bocker`).\n\n**Forwarded:** `--forward ADDRESS` relays each connection that sends something to the BuildKit at that address. It does not start `buildkitd`.\n\n- `ADDRESS` is `unix:///PATH` or `vsock://CID:PORT`. Other values exit 125.\n- Before it listens, it connects once, and sends nothing, so the guest starts nothing. If it cannot connect, it exits 125 with `BuildKit at ADDRESS doesn't answer: …`.\n- It prints `…, forwarded to ADDRESS`, and registers the builder on the usual BuildKit socket.\n- When idle, it exits with `no BuildKit connections for 10m; exiting`.\n- With `BOCKER_HOST=vsock://CID:PORT`, the default is `vsock://CID:2376`. A Unix-socket `BOCKER_HOST` needs `--forward`.\n- `buildkit serve` does not go through the command bridge.\n\nWith `system service --forward` beside it, `docker build` on the host builds in the guest. The image loads into the store of the guest."
+      }
     ],
     "Compose": [
-      "`compose config`, `build`, `pull`, `up -d`, `ps`, `logs`, and `down` manage projects within the supported Compose subset. Choose a Compose file with `-f` and a project name with `-p`.",
-      "Services support images or local builds, commands, entrypoints, working directories, environment, startup dependencies, directory binds, local named volumes, TCP and UDP ports and ranges, `restart` policies, `healthcheck` settings, and the `mem_limit`, `cpus`, `pids_limit`, `read_only`, `cap_add`, `cap_drop`, `privileged`, `security_opt`, `user` and `group_add` keys. Detached startup can select services, build images, or recreate containers.",
-      "Compose named volumes are store volumes named `\u003cproject>_\u003cvolume>` with `com.docker.compose.project` and `com.docker.compose.volume` labels, so `volume ls` shows them. Data from the earlier `volumes/\u003cproject>/\u003cvolume>` layout moves into the volume on the next `compose up`. A volume's `driver_opts` (`type: none`, `o: bind`, `device: /PATH`, with `driver: local` or none) makes it a host folder; other drivers and options are refused at load, and `up` refuses a project volume that exists with other options.",
-      "Services join a `\u003cproject>_default` network unless they set `networks` or `network_mode`. Declared networks become `\u003cproject>_\u003cnetwork>` with `com.docker.compose.project` and `com.docker.compose.network` labels and accept `driver: bridge`, `internal`, `attachable` and `labels`. Services list networks or map them to `aliases` and `ipv4_address`; the service name is always an alias. `compose down` removes the project's networks.",
-      "`compose down` preserves named volume data by default. `compose down --volumes` removes the project's unused volumes."
+      {
+        "title": "Compose commands",
+        "detail": "`compose config`, `build`, `pull`, `up -d`, `ps`, `logs`, and `down` manage projects within the supported Compose subset.\n\n- Choose a Compose file with `-f`, and a project name with `-p`.\n- Detached startup can select services, build images, or create containers again."
+      },
+      {
+        "title": "Service settings",
+        "detail": "| Subject | What services support |\n| --- | --- |\n| Image | Images or local builds, commands, entrypoints and working directories |\n| Environment and order | Environment variables and startup dependencies |\n| Storage | Directory binds and local named volumes |\n| Ports | TCP and UDP ports and ranges |\n| Supervision | `restart` policies and `healthcheck` settings |\n| Limits | `mem_limit`, `cpus` and `pids_limit` |\n| Security | `read_only`, `cap_add`, `cap_drop`, `privileged` and `security_opt` |\n| Users | `user` and `group_add` |"
+      },
+      {
+        "title": "Compose volumes",
+        "detail": "Named volumes are store volumes with the name `\u003cproject>_\u003cvolume>`. Thus `volume ls` shows them.\n\n- They have the labels `com.docker.compose.project` and `com.docker.compose.volume`.\n- Data from the earlier `volumes/\u003cproject>/\u003cvolume>` layout moves into the volume at the next `compose up`.\n- **Host folders:** the `driver_opts` `type: none`, `o: bind` and `device: /PATH` make a volume a host folder, with `driver: local` or no driver.\n  - Other drivers and options are refused at load.\n  - `up` refuses a project volume that exists with other options.\n- `compose down` keeps the data of named volumes by default. `compose down --volumes` removes the volumes of the project that are not used."
+      },
+      {
+        "title": "Compose networks",
+        "detail": "Services join a `\u003cproject>_default` network, unless they set `networks` or `network_mode`.\n\n- Declared networks become `\u003cproject>_\u003cnetwork>`, with the labels `com.docker.compose.project` and `com.docker.compose.network`.\n- They accept `driver: bridge`, `internal`, `attachable` and `labels`.\n- Services list networks, or map them to `aliases` and `ipv4_address`. The service name is always an alias.\n- `compose down` removes the networks of the project."
+      }
     ]
   },
   "limits": [
@@ -796,8 +1114,40 @@ $('done').textContent=complete;
 $('left').textContent=total-complete;
 $('scope').textContent=complete+' of '+total+' roadmap items completed';
 $('date').textContent=new Date(date+'T12:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
+// Markdown start
 const esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
-const rich=s=>esc(s).replace(/`([^`]+)`/g,'<code>$1</code>');
+const rich=s=>s.split(/`([^`]+)`/).map((part,i)=>i%2?'<code>'+esc(part)+'</code>':esc(part)).join('')
+  .replace(/\[([^\]]*)\]\([^)]*\)/g,(link,text,at,all)=>inCode(all,at)?link:text)
+  .replace(/\*\*(.+?)\*\*/g,(bold,text,at,all)=>inCode(all,at)?bold:'<strong>'+text+'</strong>');
+const inCode=(html,at)=>html.lastIndexOf('<code>',at)>html.lastIndexOf('</code>',at);
+// Renders what FEATURES.md uses: paragraphs, nested lists and tables.
+function markdown(text){
+  const open=[];let html='',table=false;
+  const close=indent=>{while(open.length&&open.at(-1).indent>indent)html+='</li></'+open.pop().tag+'>'};
+  for(const line of text.split('\n')){
+    const row=line.startsWith('|');
+    if(table&&!row){html+='</table>';table=false}
+    const [,space,mark,rest]=line.match(/^( *)(-|\d+\.) (.*)/)||[];
+    if(!line.trim())continue;
+    if(mark){
+      const indent=space.length,tag=mark==='-'?'ul':'ol';
+      close(indent);
+      if(open.length&&open.at(-1).indent===indent&&open.at(-1).tag!==tag)close(indent-1);
+      if(open.length&&open.at(-1).indent===indent)html+='</li>';
+      else{html+='<'+tag+'>';open.push({indent,tag})}
+      html+='<li>'+rich(rest);
+    }else if(row){
+      close(-1);
+      const cells=line.slice(1,-1).split(/(?<!\\)\|/).map(x=>x.trim().replaceAll('\\|','|'));
+      if(cells.every(x=>/^:?-+:?$/.test(x)))continue;
+      const cell=table?'td':'th';
+      html+=(table?'':'<table>')+'<tr>'+cells.map(x=>'<'+cell+'>'+rich(x)+'</'+cell+'>').join('')+'</tr>';table=true;
+    }else{close(-1);html+='<p>'+rich(line)+'</p>'}
+  }
+  close(-1);
+  return html+(table?'</table>':'');
+}
+// Markdown end
 $('limits').innerHTML='<ul>'+limits.map(x=>'<li>'+rich(x)+'</li>').join('')+'</ul>';
 const icon=path=>'<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">'+path+'</svg>';
 const tick=icon('<circle cx="8" cy="8" r="6.5"/><path d="m5 8 2 2 4-4"/>');
@@ -805,7 +1155,7 @@ const wait=icon('<circle cx="8" cy="8" r="6.5"/><path d="M8 4v4l3 1.5"/>');
 const arrow=icon('<path d="m4 6 4 4 4-4"/>');
 let inventory=false,area='',status='All',visible=[];
 const groups=[...new Set(items.map(x=>x.area))];
-const supported=Object.entries(features).flatMap(([area,entries])=>entries.map(detail=>({area,detail,title:'',done:true})));
+const supported=Object.entries(features).flatMap(([area,entries])=>entries.map(({title,detail})=>({area,detail,title:title.replaceAll('`',''),done:true})));
 const state=x=>x.done?'Implemented':'Remaining';
 function reset(){area='';status='All';$('query').value='';render()}
 function render(){
@@ -830,7 +1180,7 @@ function render(){
   [...$('areas').children].forEach((el,i)=>el.onclick=()=>{area=area===areas[i]?'':areas[i];render();$('areas').children[i].focus({preventScroll:true})});
   $('results').innerHTML=inventory?areas.map(a=>{
     const entries=visible.filter(x=>x.area===a);
-    return entries.length?'<section class="inventory"><h3>'+esc(a)+'</h3><ul>'+entries.map(x=>'<li>'+rich(x.detail)+'</li>').join('')+'</ul></section>':'';
+    return entries.length?'<section class="inventory"><h3>'+esc(a)+'</h3></section>'+entries.map(x=>'<details class="feature"'+(terms.length?' open':'')+'><summary><strong>'+esc(x.title)+'</strong>'+arrow+'</summary><div class="detail">'+markdown(x.detail)+'</div></details>').join(''):'';
   }).join(''):visible.map(x=>'<details><summary><strong>'+esc(x.title)+'</strong><span class="muted">'+esc(x.area)+'</span><span class="status '+(x.done?'':'pending')+'">'+(x.done?tick:wait)+state(x)+'</span>'+arrow+'</summary><p class="detail">'+rich(x.detail)+'</p></details>').join('');
   if(!visible.length){
     $('results').innerHTML='<div class="empty">No matching features.<button class="link">Clear filters</button></div>';
