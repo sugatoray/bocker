@@ -1,0 +1,212 @@
+[
+  {
+    "id": "lightsout",
+    "name": "Lights Out",
+    "blurb": "Pure black, zinc greys and one blue.",
+    "swatch": [
+      "#1d9bf0",
+      "#e7e9ea",
+      "#000000"
+    ],
+    "banner": {
+      "bg": "#000000",
+      "a": "#1d9bf0",
+      "b": "#e7e9ea",
+      "term": "#0a0a0b",
+      "line": "#2f3336",
+      "glowA": "29,155,240",
+      "glowB": "120,86,255",
+      "darkInkA": "#0f6cbd",
+      "darkInkB": "#a626a4"
+    }
+  },
+  {
+    "id": "paper",
+    "name": "Ink & Paper",
+    "blurb": "Warm, editorial: cream paper, ink text, rust accent.",
+    "swatch": [
+      "#a8401b",
+      "#e8c27a",
+      "#17130f"
+    ],
+    "banner": {
+      "bg": "#17120e",
+      "a": "#f0915f",
+      "b": "#e8c27a",
+      "term": "#100c09",
+      "line": "#342a20",
+      "glowA": "240,145,95",
+      "glowB": "232,194,122",
+      "darkInkA": "#a8401b",
+      "darkInkB": "#8a3a6b"
+    }
+  },
+  {
+    "id": "phosphor",
+    "name": "Phosphor",
+    "blurb": "A terminal at night: green phosphor on near-black, mono headings.",
+    "swatch": [
+      "#1a6f2e",
+      "#6be38a",
+      "#0a0f0b"
+    ],
+    "banner": {
+      "bg": "#070b08",
+      "a": "#6be38a",
+      "b": "#62d6c8",
+      "term": "#050806",
+      "line": "#1c2b20",
+      "glowA": "107,227,138",
+      "glowB": "98,214,200",
+      "darkInkA": "#1a6f2e",
+      "darkInkB": "#7a3fa8"
+    }
+  },
+  {
+    "id": "grimoire",
+    "name": "Grimoire",
+    "blurb": "Deep indigo, violet and rose.",
+    "swatch": [
+      "#5b2bc4",
+      "#ff8fcf",
+      "#110e1c"
+    ],
+    "banner": {
+      "bg": "#100c1b",
+      "a": "#b9a0ff",
+      "b": "#ff8fcf",
+      "term": "#0b0815",
+      "line": "#2a2342",
+      "glowA": "185,160,255",
+      "glowB": "255,143,207",
+      "darkInkA": "#5b2bc4",
+      "darkInkB": "#b0287a"
+    }
+  },
+  {
+    "id": "signal",
+    "name": "Signal",
+    "blurb": "Swiss and high-contrast: white and black, one signal red.",
+    "swatch": [
+      "#c8261b",
+      "#0b0b0b",
+      "#ffffff"
+    ],
+    "banner": {
+      "bg": "#0b0b0b",
+      "a": "#ff6a5c",
+      "b": "#ffb199",
+      "term": "#060606",
+      "line": "#262626",
+      "glowA": "255,106,92",
+      "glowB": "255,177,153",
+      "darkInkA": "#c8261b",
+      "darkInkB": "#c8261b"
+    }
+  },
+  {
+    "id": "frost",
+    "name": "Frost",
+    "blurb": "Cool and calm: arctic blue-grey with ice blue and heather.",
+    "swatch": [
+      "#2f5f9e",
+      "#88c0d0",
+      "#1d2230"
+    ],
+    "banner": {
+      "bg": "#1a1f2b",
+      "a": "#88c0d0",
+      "b": "#b48ead",
+      "term": "#10131b",
+      "line": "#2e3546",
+      "glowA": "136,192,208",
+      "glowB": "180,142,173",
+      "darkInkA": "#2f5f9e",
+      "darkInkB": "#8a4f9e"
+    }
+  },
+  {
+    "id": "dusk",
+    "name": "Dusk",
+    "blurb": "Warm evening light: coral and rose on blush or plum.",
+    "swatch": [
+      "#b3204f",
+      "#ff8a7a",
+      "#1a1015"
+    ],
+    "banner": {
+      "bg": "#1a0f15",
+      "a": "#ff8a7a",
+      "b": "#ff9ec0",
+      "term": "#12090e",
+      "line": "#3a2430",
+      "glowA": "255,138,122",
+      "glowB": "255,158,192",
+      "darkInkA": "#b3204f",
+      "darkInkB": "#7a35a8"
+    }
+  },
+  {
+    "id": "blueprint",
+    "name": "Blueprint",
+    "blurb": "An engineering drawing: blueprint blue and cyan, condensed headings.",
+    "swatch": [
+      "#1f4fc4",
+      "#6ee7f0",
+      "#0b1430"
+    ],
+    "banner": {
+      "bg": "#0a1230",
+      "a": "#7aa2ff",
+      "b": "#6ee7f0",
+      "term": "#070d24",
+      "line": "#1f2d58",
+      "glowA": "122,162,255",
+      "glowB": "110,231,240",
+      "darkInkA": "#1f4fc4",
+      "darkInkB": "#8a3ab9"
+    }
+  },
+  {
+    "id": "matcha",
+    "name": "Matcha",
+    "blurb": "Soft and unhurried: sage green and warm cream.",
+    "swatch": [
+      "#3f6a2e",
+      "#e8d48a",
+      "#141913"
+    ],
+    "banner": {
+      "bg": "#121811",
+      "a": "#a8d08d",
+      "b": "#e8d48a",
+      "term": "#0c110b",
+      "line": "#2a3527",
+      "glowA": "168,208,141",
+      "glowB": "232,212,138",
+      "darkInkA": "#3f6a2e",
+      "darkInkB": "#7a4a8a"
+    }
+  },
+  {
+    "id": "rose",
+    "name": "Rosé",
+    "blurb": "Muted pastels: rose, iris and gold on aubergine, or on parchment by day.",
+    "swatch": [
+      "#934460",
+      "#c4a7e7",
+      "#191724"
+    ],
+    "banner": {
+      "bg": "#17151f",
+      "a": "#ebbcba",
+      "b": "#c4a7e7",
+      "term": "#110f18",
+      "line": "#2c2840",
+      "glowA": "235,188,186",
+      "glowB": "196,167,231",
+      "darkInkA": "#934460",
+      "darkInkB": "#7a4a9e"
+    }
+  }
+]

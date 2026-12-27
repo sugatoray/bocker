@@ -1,3 +1,5 @@
+![Bocker: run Linux containers without installing Docker or Podman](src/packages/bocker/docs/banner/banner_2x.png)
+
 # Bocker
 
 **Run Linux containers without installing Docker or Podman.** Bocker is a Rust CLI distributed through [npm](https://www.npmjs.com/package/@sugatoray-ai/bocker). It runs rootless on Linux and manages a Linux VM on macOS and Windows.

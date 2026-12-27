@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A banner for the READMEs in [`src/packages/bocker/docs/banner/`](src/packages/bocker/docs/banner/README.md), modelled on the one in `sugatoray/aiskills`: a page you can edit in the browser and export as PNG, built from `config.yaml` with `npm run banner:png`.
+
 ### Changed
 
 - Bumped the Rust CLI, npm launcher and 13 companion packages to 0.31.0. Updated the npm READMEs with host requirements and setup examples for native clients, VM images and BuildKit.

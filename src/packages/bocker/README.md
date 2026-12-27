@@ -1,3 +1,5 @@
+![Bocker: run Linux containers without installing Docker or Podman](https://raw.githubusercontent.com/sugatoray/bocker/master/src/packages/bocker/docs/banner/banner_2x.png)
+
 # Bocker
 
 Run Linux containers without installing Docker or Podman. Bocker runs rootless on Linux and manages a Linux VM on macOS and Windows. You can pull images from a registry, build them locally or load them from an archive.

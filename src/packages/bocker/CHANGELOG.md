@@ -7,6 +7,10 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Added
+
+- The README opens with a banner showing the version, install command and a short CLI demo.
+
 ### Changed
 
 - Updated the installation examples for all 14 npm packages. The launcher now explains platform selection, VM image verification and installing from local tarballs.

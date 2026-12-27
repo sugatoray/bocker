@@ -89,4 +89,6 @@ for (const extra of [[], ['--check']]) {
     process.exit(1);
   }
 }
-console.log(`Bocker ${current} -> ${next}. Add a changelog entry, then run the tests.`);
+console.log(
+  `Bocker ${current} -> ${next}. Add a changelog entry, run npm run banner:png at the repository root, then run the tests.`,
+);

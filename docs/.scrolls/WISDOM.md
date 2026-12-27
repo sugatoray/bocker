@@ -23,6 +23,7 @@ Things you must respect or conform to (external requirements, API contracts, pla
 
 ## Traps
 
+- The banner shows the version, so a bump makes `banner_2x.png` stale. Run `npm run banner:png` after `bump-version.cjs`; the PNG records the hash of the page it came from, and `npm test` compares them.
 - The repository root is a private maintenance package. Run metadata commands there and release only the 14 tarballs collected under `src/packages/bocker/dist/npm`. The [first publication guide](../../meta/PUBLISH.md#first-time-publishing) explains where to get the four VM tarballs missing from the npm workflow artifacts.
 - A trusted publisher with `npm stage publish` and `npm dist-tag` permissions supports the workflow's `stage` mode. Direct publication requires `npm publish` permission. Check the validation deadline on each package.
 - A version bump can coincide with a third-party version. Bocker and Buildx both used 0.31.0 in the CLI comparison. Match the product name when checking version substitutions.

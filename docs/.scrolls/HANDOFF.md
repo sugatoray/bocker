@@ -6,6 +6,8 @@ Bocker 0.30.0 shipped on [npm](https://www.npmjs.com/package/@sugatoray-ai/bocke
 
 [PR #44](https://github.com/sugatoray/bocker/pull/44) prepares 0.31.0. [Parent #45](https://github.com/sugatoray/bocker/issues/45) tracks seven sub-issues covering the version bump, READMEs, publishing guide, keyword tooling, root package privacy and documentation cleanup.
 
+The README banner (`src/packages/bocker/docs/banner/`) is on `claude/confident-volta-93acas`, stacked on #44. Merge #44 first. The package README loads the image from `master`, so it shows there only after the merge.
+
 ## Verification
 
 - All 14 locally packed manifests matched the expected keywords, versions and optional dependency pins. Each README matched its source. Release binaries and VM images still require hosted builds for 0.31.0.

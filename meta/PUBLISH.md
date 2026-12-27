@@ -85,7 +85,7 @@ Check that the launcher, its dependency pins and the installed CLI report the re
 
 ## 2. Build and pack
 
-A release is 14 tarballs, all at the same version. Work in `src/packages/bocker`. For a new version, run `node scripts/bump-version.cjs NEW_VERSION` and update both changelogs. Check package metadata before building.
+A release is 14 tarballs, all at the same version. Work in `src/packages/bocker`. For a new version, run `node scripts/bump-version.cjs NEW_VERSION`, run `npm run banner:png` at the repository root (the banner shows the version) and update both changelogs. Check package metadata before building.
 
 ```bash
 node scripts/sync-platform-packages.cjs --check

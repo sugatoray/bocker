@@ -121,9 +121,13 @@ Run `npm ci` at the repository root after cloning or when the lockfile changes. 
 | `npm run keywords:check` | Report stale keywords without writing files. |
 | `npm run packages:sync` | Sync platform metadata, licences and keywords together. |
 | `npm run packages:check` | Check platform metadata, licences and keywords. |
-| `npm test` | Run keyword, platform, BuildKit, publishing and version tests. |
+| `npm test` | Run keyword, platform, BuildKit, publishing, version and banner tests. |
 
 After editing the YAML, run `npm run keywords:sync` and `npm run keywords:check`. Commit the YAML and updated manifests together.
+
+## Banner
+
+The READMEs open with [`banner_2x.png`](../src/packages/bocker/docs/banner/banner_2x.png). Its text is in [`config.yaml`](../src/packages/bocker/docs/banner/config.yaml), and the version, licence and package name come from `package.json`. After changing any of them, run `npm ci` once and then `npm run banner:png` at the repository root (it needs Playwright, Chromium and Google Fonts). `npm run banner:check` and `npm test` fail while the page or the PNG is out of date. See the [banner guide](../src/packages/bocker/docs/banner/README.md).
 
 ## npm packaging
 

@@ -1,0 +1,59 @@
+# Text for the Bocker banner. After a change, run `npm run banner:png` at the repository root.
+# Values can use {package_name}, {package_version}, {node_requires}, {license} and {repo_url},
+# which come from src/packages/bocker/package.json.
+
+page_title: Bocker banner
+# An id from themes.json. The editor's Theme menu previews the others.
+theme: lightsout
+
+# Badges
+version_label: "v{package_version}"
+node_label: "Node {node_requires}"
+license_label: "{license}"
+platforms_label: "Linux · macOS · Windows"
+
+# Wordmark and copy
+mark_glyph: "[_]"
+wordmark_accent: bo
+wordmark_plain: cker
+tagline: Run Linux containers without installing Docker or Podman.
+subtitle: A Rust CLI that runs rootless on Linux and manages a Linux VM on macOS and Windows.
+
+# Shown with a `$` prompt; a trailing "# comment" is dimmed.
+# install_style: box (one box, up to 3 commands) or chips (one chip per command, up to 2).
+install_style: box
+install_commands:
+  - "npm install -g {package_name}"
+  - "bocker --version   # bocker {package_version}"
+
+# Terminal demo: lines starting with "$ " are commands, the rest is their output.
+# Copy output from the real CLI. A line has room for about 50 characters.
+terminal_title: "~/hello — zsh"
+terminal_lines:
+  - "$ bocker run --rm alpine:3.22 echo hello"
+  - "Pulled alpine:3.22"
+  - "hello"
+  - ""
+  - "$ bocker build -t hello:local ."
+  - "Built hello:local"
+  - ""
+  - "$ bocker run --rm hello:local"
+  - "Hello from Bocker"
+  - ""
+  - "$ bocker compose up -d   # Compose projects too"
+  - "Network hello_default Created"
+  - "hello-web-1"
+
+features_label: features
+features:
+  - Dockerfile
+  - Compose
+  - networks
+  - volumes
+  - registry
+  - port publishing
+  - health checks
+  - BuildKit
+  - Docker API
+
+repo_label: "{repo_url}"
