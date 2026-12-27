@@ -14,17 +14,17 @@ Releases are published by the **Bocker npm publish** workflow (`.github/workflow
 
 ## 2. Build and pack
 
-A release is 14 tarballs, all at the same version. Work in `src/packages/bocker`. After bumping `version` in `package.json`:
+A release is 14 tarballs, all at the same version. Work in `src/packages/bocker`. For a new version, run `node scripts/bump-version.cjs NEW_VERSION` and update both changelogs. Check package metadata before building.
 
 ```bash
-node scripts/sync-platform-packages.cjs
+node scripts/sync-platform-packages.cjs --check
 ```
 
 | Package | Where it is built |
 |---|---|
 | `@bocker/linux-x64`, `@bocker/linux-arm64` | Linux only: `scripts/build-linux.sh <arch>` (step 1), then `node scripts/stage-platform-package.cjs linux-<arch>` (step 2) |
 | `@bocker/buildkit`, `@bocker/buildkit-linux-x64`, `@bocker/buildkit-linux-arm64` | Any machine: `scripts/fetch-buildkit.sh <arch>` and `node scripts/stage-buildkit-package.cjs` (step 8) |
-| `@bocker/vm-darwin-arm64`, `-darwin-x64`, `-win32-x64`, `-win32-arm64` | The `Bocker VM image release` workflow's `bocker-vm-npm` artifact; keep its `pins.env` too (step 9) |
+| `@bocker/vm-darwin-arm64`, `-darwin-x64`, `-win32-x64`, `-win32-arm64` | The **Bocker VM image release** workflow uploads the tarballs in `bocker-vm-npm` and `pins.env` in `bocker-vm-release` (step 9) |
 | `@bocker/darwin-arm64`, `@bocker/darwin-x64` | A Mac: `scripts/build-desktop.sh <platform>`, with the VM image pins set (step 3) |
 | `@bocker/win32-x64`, `@bocker/win32-arm64` | Any machine with cargo-zigbuild: `scripts/build-desktop.sh <platform>`, with the VM image pins set (step 3) |
 | `@sugatoray-ai/bocker` | `npm pack` in the package directory (step 4) |
@@ -97,11 +97,13 @@ Notes:
 
 ### Running it
 
-1. Run **Bocker VM image release** for the version (see MAINTAINERS.md step 9) and note its run ID, the number at the end of the run's URL. Its artifacts are kept 14 days.
-2. Run **Bocker npm publish** (Actions, Run workflow; it must be on the default branch to be offered) with:
-   - `vm_run_id`: that run ID;
-   - `mode`: `dry-run` (the default) checks everything and publishes nothing; `publish` runs `npm publish`; `stage` runs `npm stage publish` and leaves each version for a maintainer to approve (see "Staged publishing" above);
-   - `tag`: the npm dist-tag, `latest` by default.
+Use the same `master` commit for both workflows.
+
+1. Run **Bocker VM image release**. Leave **Create a draft GitHub release with the assets** unchecked for a rehearsal. For release, check it and review the resulting draft. Publish the GitHub release before distributing clients that download images by default.
+2. Copy the numeric run ID from the URL of the run that produced the images you intend to distribute. The desktop clients embed the manifest checksums from that run. Both VM artifacts expire after 14 days.
+3. Run **Bocker npm publish** with `vm_run_id` set to that ID, `mode` set to `dry-run` and `tag` set to `latest`.
+4. For first publication, extract the four tarballs from `bocker-vm-npm` in the VM run and the ten from `npm-linux`, `npm-darwin-arm64` and `npm-darwin-x64` in the npm run into one `dist/npm` directory. The npm run keeps these artifacts for seven days. Follow [Publish in dependency order](#3-publish-in-dependency-order) to publish manually.
+5. For subsequent releases with trusted publishing configured, repeat **Bocker npm publish** with the same `vm_run_id` and tag. Choose `stage` for maintainer approval or `publish` for immediate publication.
 
 What it does:
 
@@ -111,7 +113,7 @@ What it does:
 
 Notes:
 
-- **No provenance yet.** npm attaches provenance automatically with trusted publishing, but only from a public repository; `sugatoray/bocker` is private, so packages go up without it. Nothing needs changing if the repository becomes public.
+- **Provenance.** This repository and the packages are public. When GitHub Actions publishes through a trusted publisher, npm automatically generates provenance attestations. [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/)
 - **Keep the file name.** Renaming the workflow file breaks every trusted publisher until they are updated on npmjs.com. The publish must also run in this file itself: npm checks the workflow that started the run, so calling it from another workflow fails.
 - **Reruns are safe.** If the publish job fails part way, rerun it: published versions are skipped. In `stage` mode, approve or reject what was already staged first.
 - **GitHub-hosted runners only.** npm doesn't accept trusted publishing from self-hosted runners.

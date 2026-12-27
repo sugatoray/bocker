@@ -1,10 +1,11 @@
 # @bocker/vm-darwin-arm64
 
-The Bocker VM image for [`@sugatoray-ai/bocker`](https://www.npmjs.com/package/@sugatoray-ai/bocker) on darwin-arm64: `Image` and `initramfs.gz`, which vfkit boots, and the image's `manifest.json`. Without it, Bocker downloads these files from GitHub Releases the first time the VM starts. Install it where `github.com` is blocked, so the whole install comes from your npm registry or its mirror:
+The Bocker VM image for [`@sugatoray-ai/bocker`](https://www.npmjs.com/package/@sugatoray-ai/bocker) on darwin-arm64: `Image` and `initramfs.gz`, which vfkit boots, and the image's `manifest.json`. It pairs with the `@bocker/darwin-arm64` client. Bocker downloads the image from GitHub Releases by default. To use your npm registry or mirror on macOS on Apple silicon, install both packages and select npm mode in your shell.
 
 ```sh
 npm install --global @sugatoray-ai/bocker @bocker/vm-darwin-arm64
 export BOCKER_VM_IMAGE_SOURCE_TYPE=npm
+bocker machine fetch
 bocker machine start
 ```
 

@@ -13,8 +13,7 @@
 # the action the run uses ("npm publish" must be ticked for the publish mode;
 # npm stage publish is always allowed). npm offers that
 # setting only for a package that exists, so the very first publish is done by
-# hand (meta/PUBLISH.md). The repository is private, so npm attaches no
-# provenance.
+# hand (meta/PUBLISH.md).
 name: Bocker npm publish
 
 on:
