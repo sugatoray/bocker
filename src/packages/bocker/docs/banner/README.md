@@ -14,6 +14,8 @@ The images at the top of the Bocker READMEs, one for the launcher and one for ea
 
 ## Rebuild it
 
+An agent can do this for you with [`/update-banners`](../../../../../skills/maint/update-banners/SKILL.md).
+
 Run these at the repository root, after `npm ci`.
 
 | Command | What it does |

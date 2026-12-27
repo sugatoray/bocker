@@ -1,0 +1,5 @@
+interface:
+  display_name: "Update-Banners"
+  short_description: "Changes the README banners of Bocker's npm packages and rebuilds the images."
+policy:
+  allow_implicit_invocation: false
