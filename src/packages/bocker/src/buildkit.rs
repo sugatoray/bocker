@@ -6,7 +6,7 @@
 //! `BOCKER_ROOTLESSKIT_PATH`); the optional npm package the launcher found
 //! (`BOCKER_BUILDKIT_PACKAGE_PATH`, which must match Bocker's version); a
 //! checkout's `native/buildkit-linux-<arch>/` beside `native/linux-<arch>/`;
-//! then `PATH`, as in the guest image.
+//! then `PATH`, as in the VM image.
 //!
 //! `bocker buildkit start` runs `buildkitd --rootless` under RootlessKit,
 //! detached, one per store, with Bocker's youki as its OCI worker. Its
@@ -44,7 +44,7 @@ use std::time::{Duration, Instant};
 pub(crate) mod serve;
 
 /// The versions Bocker is tested with, from the same file that pins the
-/// npm packages and the guest image.
+/// npm packages and the VM image.
 const PINS: &str = include_str!("../scripts/buildkit.pins");
 const INSTALL: &str = "npm install --global @bocker/buildkit";
 const VERSION: &str = env!("CARGO_PKG_VERSION");

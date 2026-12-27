@@ -1,4 +1,4 @@
-"""Pack the Bocker guest image reproducibly.
+"""Pack the Bocker VM image reproducibly.
 
     guest-archive.py rootfs TREE OUT      write OUT/rootfs.tar.gz and OUT/initramfs.gz
     guest-archive.py kernel SOURCE DEST   copy a kernel, unwrapping an arm64 EFI zboot image

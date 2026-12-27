@@ -31,23 +31,23 @@ Bocker uses the Rust crates [`gtmpl`](https://crates.io/crates/gtmpl) and [`gtmp
 
 The registry uses `tiny_http_dh`, a maintained fork of `tiny_http`, for HTTP and HTTPS, Rustls for TLS, and `argon2` for password hashing. Their sources are [`tiny_http_dh`](https://crates.io/crates/tiny_http_dh), [`rustls`](https://crates.io/crates/rustls) and [`argon2`](https://crates.io/crates/argon2), and their licence texts are in [`licenses/bocker/`](licenses/bocker/README.md).
 
-## Guest image
+## VM image
 
-The guest image from `scripts/build-guest.sh` ships as GitHub release assets and in the `@bocker/guest-<platform>` packages, which people install on request; each of those carries this section as its `THIRD_PARTY.md`. It contains Alpine Linux 3.22 packages under their own licences, including the Linux kernel and BusyBox (GPL-2.0), musl (MIT), e2fsprogs (GPL-2.0 and LGPL), nftables (GPL-2.0) and shadow (BSD-3-Clause). [`guest/alpine-x86_64.lock`](guest/alpine-x86_64.lock) and [`guest/alpine-aarch64.lock`](guest/alpine-aarch64.lock) name every package and version, and the image keeps Alpine's package database in `/lib/apk/db/installed`, which records each package's licence. Their sources are Alpine's packaging at those versions:
+The VM image from `scripts/build-guest.sh` ships as GitHub release assets and in the `@bocker/vm-<platform>` packages, which people install on request; each of those carries this section as its `THIRD_PARTY.md`. It contains Alpine Linux 3.22 packages under their own licences, including the Linux kernel and BusyBox (GPL-2.0), musl (MIT), e2fsprogs (GPL-2.0 and LGPL), nftables (GPL-2.0) and shadow (BSD-3-Clause). [`guest/alpine-x86_64.lock`](guest/alpine-x86_64.lock) and [`guest/alpine-aarch64.lock`](guest/alpine-aarch64.lock) name every package and version, and the image keeps Alpine's package database in `/lib/apk/db/installed`, which records each package's licence. Their sources are Alpine's packaging at those versions:
 
 - [Alpine aports 3.22](https://gitlab.alpinelinux.org/alpine/aports/-/tree/3.22-stable)
 - [Alpine source archives](https://dl-cdn.alpinelinux.org/alpine/v3.22/)
 
 The image also carries `bocker`, Youki and the same BuildKit and RootlessKit binaries as the BuildKit packages, plus `buildctl` from the BuildKit release. Their licences are in `/usr/share/licenses/youki/LICENSE` ([source](https://github.com/youki-dev/youki/blob/v0.8.0/LICENSE)), `/usr/share/licenses/buildkit/LICENSE` ([source](https://github.com/moby/buildkit/blob/v0.35.2/LICENSE)) and `/usr/share/licenses/rootlesskit/LICENSE` ([source](https://github.com/rootless-containers/rootlesskit/blob/v2.3.6/LICENSE)). The licence texts of everything compiled into them are in `/usr/share/licenses/bocker-guest/`.
 
-Each guest image package carries the licence texts in its `licenses/` folder, which [`scripts/licenses.py`](scripts/licenses.py) collects from each component's source. Each folder's `README.md` lists every component with its licence, a link to its source and links to its packaged licence files:
+Each VM image package carries the licence texts in its `licenses/` folder, which [`scripts/licenses.py`](scripts/licenses.py) collects from each component's source. Each folder's `README.md` lists every component with its licence, a link to its source and links to its packaged licence files:
 
-- [`licenses/alpine/README.md`](licenses/alpine/README.md): every Alpine package in the image, with licence files from the upstream source archives and aports folders in `bocker-guest-sources.tar`
+- [`licenses/alpine/README.md`](licenses/alpine/README.md): every Alpine package in the image, with licence files from the upstream source archives and aports folders in `bocker-vm-sources.tar`
 - [`licenses/bocker/README.md`](licenses/bocker/README.md): the Rust crates in `bocker`
 - [`licenses/youki/README.md`](licenses/youki/README.md): Youki's crates and libseccomp
 - [`licenses/buildkitd/README.md`](licenses/buildkitd/README.md), [`licenses/buildctl/README.md`](licenses/buildctl/README.md) and [`licenses/rootlesskit/README.md`](licenses/rootlesskit/README.md): the Go modules in each binary
 
-Each guest image release carries `bocker-guest-sources.tar`, the corresponding sources of every package in the image (Alpine's packaging at the commit that built it and the source archives it names) and of libseccomp, from `scripts/guest-release.py`; `bocker-guest-sources.json` lists them with their licences. [`guest/sources.extra`](guest/sources.extra) adds libseccomp, which the image's package database doesn't list because youki links it.
+Each VM image release carries `bocker-vm-sources.tar`, the corresponding sources of every package in the image (Alpine's packaging at the commit that built it and the source archives it names) and of libseccomp, from `scripts/guest-release.py`; `bocker-vm-sources.json` lists them with their licences. [`guest/sources.extra`](guest/sources.extra) adds libseccomp, which the image's package database doesn't list because youki links it.
 
 ## BuildKit packages
 

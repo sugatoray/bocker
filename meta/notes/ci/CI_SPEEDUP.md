@@ -57,7 +57,7 @@ The savings are estimates from the step times above, not measurements. "Wall" me
 
 - **cargo-deny:** [`taiki-e/install-action`](https://github.com/taiki-e/install-action) installs cargo-deny from its GitHub release binaries, with checksums, in seconds: `uses: taiki-e/install-action@v2` with `tool: cargo-deny@0.18.9`. To keep `make tools` the one way to install the tools locally and in CI, the Makefile can instead download the release tarball for `CARGO_DENY_VERSION` and check its SHA-256 (cargo-deny publishes `x86_64-unknown-linux-musl` and macOS archives on [its releases](https://github.com/EmbarkStudios/cargo-deny/releases)). This also removes the yanked-crate warning about `pin-project-lite 0.2.16`, which comes from compiling cargo-deny with its own `Cargo.lock`.
 - **cargo-zigbuild:** `pip install cargo-zigbuild` installs a prebuilt wheel (0.25.1 on [PyPI](https://pypi.org/project/cargo-zigbuild/) for Linux x86-64 and arm64 and for macOS) and pulls in `ziglang` as a dependency, replacing both `pip install ziglang` and `cargo install --locked cargo-zigbuild` ([cargo-zigbuild README](https://github.com/rust-cross/cargo-zigbuild#installation)). `taiki-e/install-action` supports it too.
-- **Where:** `bocker-desktop.yml`, `bocker-lint.yml`, and the same install step in `bocker-guest-release.yml` and `bocker-npm-publish.yml`.
+- **Where:** `bocker-desktop.yml`, `bocker-lint.yml`, and the same install step in `bocker-vm-release.yml` and `bocker-npm-publish.yml`.
 
 ### 2. Take the Windows builds off the critical path
 

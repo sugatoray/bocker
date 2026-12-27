@@ -1,6 +1,6 @@
 # Licensing of the npm packages
 
-How the npm packages declare their licences, and why the guest image packages differ from the rest.
+How the npm packages declare their licences, and why the VM image packages differ from the rest.
 
 ## Declaring licences in `package.json`
 
@@ -29,7 +29,7 @@ The rule for every package is the same: the field must describe the whole packag
 | `@sugatoray-ai/bocker` | `Apache-2.0` | `LICENSE` |
 | `@bocker/<platform>` (6) | `Apache-2.0` | `LICENSE`, `licenses/`, `THIRD_PARTY.md` |
 | `@bocker/buildkit` and `@bocker/buildkit-linux-<arch>` (3) | `Apache-2.0` | `LICENSE`, `THIRD_PARTY.md`; the Linux packages add `buildkit-LICENSE`, `rootlesskit-LICENSE` and `licenses/` |
-| `@bocker/guest-<platform>` (4) | `SEE LICENSE IN THIRD_PARTY.md` | `LICENSE`, `licenses/`, `THIRD_PARTY.md` |
+| `@bocker/vm-<platform>` (4) | `SEE LICENSE IN THIRD_PARTY.md` | `LICENSE`, `licenses/`, `THIRD_PARTY.md` |
 
 Where the pieces come from:
 
@@ -46,9 +46,9 @@ The usual npm practice is to put the package's own licence in the field and keep
 
 A strict alternative would be an expression such as `(Apache-2.0 AND MIT AND BSD-3-Clause)`, but common practice does not require it.
 
-### Why the guest image packages say `SEE LICENSE IN THIRD_PARTY.md`
+### Why the VM image packages say `SEE LICENSE IN THIRD_PARTY.md`
 
-A guest image package is a small Linux distribution, mostly other people's code and much of it GPL. `scripts/build-guest.sh` builds it from:
+A VM image package is a small Linux distribution, mostly other people's code and much of it GPL. `scripts/build-guest.sh` builds it from:
 
 - **Alpine's kernel**, under `GPL-2.0-only`. This is the largest file.
 - **Alpine's userland:** BusyBox (GPL-2.0), musl (MIT), OpenSSL and other packages under a mix of licences.
@@ -57,10 +57,10 @@ A guest image package is a small Linux distribution, mostly other people's code 
 Bocker's own code is a small part of what is inside, so "the package's own licence" would not describe the package. Labelling it `Apache-2.0` would also mislead the tools that read only the field:
 
 - **Scanners would approve it.** A policy that allows only permissive licences would accept a package that ships a GPL kernel.
-- **The GPL terms still apply,** including making the source available. The guest packages meet them with the source bundle (`bocker-guest-sources.tar` on the GitHub release) and the written offer in `THIRD_PARTY.md`. The `SEE LICENSE IN` value sends people there.
+- **The GPL terms still apply,** including making the source available. The VM packages meet them with the source bundle (`bocker-vm-sources.tar` on the GitHub release) and the written offer in `THIRD_PARTY.md`. The `SEE LICENSE IN` value sends people there.
 
 **Precedent.** npm packages that mainly ship someone else's binary usually label the binary's licence, not the wrapper's. For example, `ffmpeg-static` says `GPL-3.0-or-later`, not MIT.
 
-**Why not an SPDX expression.** An exact expression such as `(Apache-2.0 AND GPL-2.0-only AND MIT AND ...)` would have to list every Alpine package's licence. It would be wrong as soon as the image changed, and an incomplete expression is worse than a pointer to the full list. The guest packages' `LICENSE` file covers Bocker's own packaging only.
+**Why not an SPDX expression.** An exact expression such as `(Apache-2.0 AND GPL-2.0-only AND MIT AND ...)` would have to list every Alpine package's licence. It would be wrong as soon as the image changed, and an incomplete expression is worse than a pointer to the full list. The VM packages' `LICENSE` file covers Bocker's own packaging only.
 
-**Decision (December 2026):** the guest image packages keep `SEE LICENSE IN THIRD_PARTY.md`. The test "every package is Apache-2.0 and carries the repository LICENSE" in `tests/packages/bocker/platform_packages.cjs` enforces both values.
+**Decision (December 2026):** the VM image packages keep `SEE LICENSE IN THIRD_PARTY.md`. The test "every package is Apache-2.0 and carries the repository LICENSE" in `tests/packages/bocker/platform_packages.cjs` enforces both values.

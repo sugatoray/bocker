@@ -64,18 +64,18 @@ function locateBuildkit(key, root) {
   }
 }
 
-function guestPackageName(key) {
-  return `${SCOPE}/guest-${key}`;
+function vmPackageName(key) {
+  return `${SCOPE}/vm-${key}`;
 }
 
-// The directory of the guest image package for this platform
-// (npm install --global @bocker/guest-<platform>), if it is
-// installed. Bocker reads it with BOCKER_GUEST_IMAGE_SOURCE_TYPE=npm and
+// The directory of the VM image package for this platform
+// (npm install --global @bocker/vm-<platform>), if it is
+// installed. Bocker reads it with BOCKER_VM_IMAGE_SOURCE_TYPE=npm and
 // checks every file itself.
-function locateGuest(key, root) {
+function locateVm(key, root) {
   if (!(key in DESKTOP)) return undefined;
   try {
-    return path.dirname(require.resolve(`${guestPackageName(key)}/package.json`, { paths: [root] }));
+    return path.dirname(require.resolve(`${vmPackageName(key)}/package.json`, { paths: [root] }));
   } catch {
     return undefined;
   }
@@ -107,10 +107,10 @@ module.exports = {
   PACKAGES,
   VM_PLANNED,
   packageName,
-  guestPackageName,
+  vmPackageName,
   executable,
   locate,
   locateBuildkit,
-  locateGuest,
+  locateVm,
   explain,
 };

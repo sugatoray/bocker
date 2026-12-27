@@ -1,5 +1,5 @@
 #!/bin/sh
-# Boot a guest image from scripts/build-guest.sh under QEMU, with the serial
+# Boot a VM image from scripts/build-guest.sh under QEMU, with the serial
 # console on stdout. For checking the image on Linux: Bocker itself uses
 # Virtualization.framework on macOS and WSL2 on Windows. Uses KVM when
 # /dev/kvm is usable and emulation otherwise. Extra arguments go on the

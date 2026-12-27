@@ -33,8 +33,8 @@ help: ## List the targets
 
 # apk needs root to set file capabilities and directory ownership. Resolve
 # the commit time before sudo, since the checkout belongs to the caller.
-.PHONY: guest-images
-guest-images: ## Assemble both Linux guest images from native builds (requires sudo)
+.PHONY: vm-images
+vm-images: ## Assemble both Linux VM images from native builds (requires sudo)
 	@set -eu; \
 	epoch=$${SOURCE_DATE_EPOCH:-$$(git log -1 --format=%ct)}; \
 	node_dir=$$(dirname "$$(command -v node)"); \

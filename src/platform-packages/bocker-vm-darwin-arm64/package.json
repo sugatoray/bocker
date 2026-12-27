@@ -1,7 +1,7 @@
 {
-  "name": "@bocker/guest-darwin-x64",
+  "name": "@bocker/vm-darwin-arm64",
   "version": "0.30.0",
-  "description": "The Bocker VM's guest image for @sugatoray-ai/bocker on darwin-x64: the Linux kernel and initramfs vfkit boots. Install it beside Bocker and set BOCKER_GUEST_IMAGE_SOURCE_TYPE=npm to start the VM without downloading from GitHub.",
+  "description": "The Bocker VM image for @sugatoray-ai/bocker on darwin-arm64: the Linux kernel and initramfs vfkit boots. Install it beside Bocker and set BOCKER_VM_IMAGE_SOURCE_TYPE=npm to start the VM without downloading from GitHub.",
   "homepage": "https://github.com/sugatoray/bocker#readme",
   "bugs": {
     "url": "https://github.com/sugatoray/bocker/issues"
@@ -9,7 +9,7 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/sugatoray/bocker.git",
-    "directory": "src/platform-packages/bocker-guest-darwin-x64"
+    "directory": "src/platform-packages/bocker-vm-darwin-arm64"
   },
   "license": "SEE LICENSE IN THIRD_PARTY.md",
   "author": "Sugato Ray (https://github.com/sugatoray)",
@@ -17,11 +17,11 @@
     "darwin"
   ],
   "cpu": [
-    "x64"
+    "arm64"
   ],
   "files": [
     "manifest.json",
-    "vmlinuz",
+    "Image",
     "initramfs.gz",
     "THIRD_PARTY.md",
     "licenses"

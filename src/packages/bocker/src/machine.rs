@@ -1,8 +1,8 @@
 //! `bocker machine`: the managed Linux VM that Bocker on macOS and Windows
 //! runs containers in (`docs/design/desktop-platforms.md`, phases 4 and 5).
 //!
-//! The guest image comes from the release that matches this Bocker, or with
-//! `BOCKER_GUEST_IMAGE_SOURCE_TYPE=npm` from the installed guest image package.
+//! The VM image comes from the release that matches this Bocker, or with
+//! `BOCKER_VM_IMAGE_SOURCE_TYPE=npm` from the installed VM image package.
 //! This build pins the SHA-256 of the image's `manifest.json`, and the
 //! manifest gives the size and SHA-256 of every other file, so each file is
 //! checked before it is kept.
@@ -45,7 +45,7 @@ impl Driver {
         }
     }
 
-    /// The guest image files this driver boots from.
+    /// The VM image files this driver boots from.
     fn files(self, guest: &Guest) -> Vec<&'static str> {
         match self {
             Driver::Vfkit => vec![guest.kernel, "initramfs.gz"],
@@ -54,7 +54,7 @@ impl Driver {
     }
 }
 
-/// The guest image for this machine's architecture.
+/// The VM image for this machine's architecture.
 pub struct Guest {
     pub arch: &'static str,
     pub platform: &'static str,
@@ -69,13 +69,13 @@ impl Guest {
                 arch: "x64",
                 platform: "linux/amd64",
                 kernel: "vmlinuz",
-                pin: option_env!("BOCKER_GUEST_IMAGE_SHA256_X64"),
+                pin: option_env!("BOCKER_VM_IMAGE_SHA256_X64"),
             }),
             "aarch64" => Ok(Guest {
                 arch: "arm64",
                 platform: "linux/arm64",
                 kernel: "Image",
-                pin: option_env!("BOCKER_GUEST_IMAGE_SHA256_ARM64"),
+                pin: option_env!("BOCKER_VM_IMAGE_SHA256_ARM64"),
             }),
             other => bail!("the Bocker VM needs an x86-64 or arm64 machine, not {other}"),
         }
@@ -83,16 +83,16 @@ impl Guest {
 
     /// The SHA-256 of the guest's `manifest.json` this Bocker accepts.
     fn pin(&self) -> Result<String> {
-        match std::env::var("BOCKER_GUEST_IMAGE_SHA256") {
+        match std::env::var("BOCKER_VM_IMAGE_SHA256") {
             Ok(pin) => Ok(pin.to_ascii_lowercase()),
             Err(_) => self.pin.map(str::to_owned).context(
-                "this Bocker build has no pinned guest image; set BOCKER_GUEST_IMAGE_SHA256 to the SHA-256 of its manifest.json",
+                "this Bocker build has no pinned VM image; set BOCKER_VM_IMAGE_SHA256 to the SHA-256 of its manifest.json",
             ),
         }
     }
 
     fn asset(&self, file: &str) -> String {
-        format!("bocker-guest-linux-{}-{file}", self.arch)
+        format!("bocker-vm-linux-{}-{file}", self.arch)
     }
 
     /// The npm package with this guest's files for `driver`'s host.
@@ -101,20 +101,20 @@ impl Guest {
             Driver::Vfkit => "darwin",
             Driver::Wsl => "win32",
         };
-        format!("@bocker/guest-{os}-{}", self.arch)
+        format!("@bocker/vm-{os}-{}", self.arch)
     }
 }
 
-/// Where the guest image comes from: `BOCKER_GUEST_IMAGE_SOURCE_TYPE`.
+/// Where the VM image comes from: `BOCKER_VM_IMAGE_SOURCE_TYPE`.
 enum Source {
     /// `default` or `download`: this base URL.
     Download(String),
-    /// `npm`: the installed guest image package, which the launcher
-    /// names in `BOCKER_GUEST_IMAGE_PACKAGE_PATH`.
+    /// `npm`: the installed VM image package, which the launcher
+    /// names in `BOCKER_VM_IMAGE_PACKAGE_PATH`.
     Npm(PathBuf),
 }
 
-/// A guest image file being read: its name for messages, what failed reading
+/// A VM image file being read: its name for messages, what failed reading
 /// it, and its bytes.
 struct Opened {
     name: String,
@@ -124,24 +124,22 @@ struct Opened {
 
 impl Source {
     fn current(driver: Driver, guest: &Guest) -> Result<Self> {
-        match std::env::var("BOCKER_GUEST_IMAGE_SOURCE_TYPE").as_deref() {
+        match std::env::var("BOCKER_VM_IMAGE_SOURCE_TYPE").as_deref() {
             Err(_) | Ok("" | "default" | "download") => Ok(Source::Download(base_url())),
             Ok("npm") => {
                 let package = guest.package(driver);
-                std::env::var_os("BOCKER_GUEST_IMAGE_PACKAGE_PATH")
+                std::env::var_os("BOCKER_VM_IMAGE_PACKAGE_PATH")
                     .map(PathBuf::from)
                     .filter(|directory| directory.join("manifest.json").is_file())
                     .map(Source::Npm)
                     .with_context(|| {
                         format!(
-                            "BOCKER_GUEST_IMAGE_SOURCE_TYPE is npm, but {package} isn't installed. Install it beside Bocker: npm install --global {package}@{VERSION}"
+                            "BOCKER_VM_IMAGE_SOURCE_TYPE is npm, but {package} isn't installed. Install it beside Bocker: npm install --global {package}@{VERSION}"
                         )
                     })
             }
             Ok(other) => {
-                bail!(
-                    "unknown BOCKER_GUEST_IMAGE_SOURCE_TYPE {other:?}: use default, download or npm"
-                )
+                bail!("unknown BOCKER_VM_IMAGE_SOURCE_TYPE {other:?}: use default, download or npm")
             }
         }
     }
@@ -202,7 +200,7 @@ pub fn home() -> Result<PathBuf> {
 }
 
 fn base_url() -> String {
-    match std::env::var("BOCKER_GUEST_IMAGE_URL") {
+    match std::env::var("BOCKER_VM_IMAGE_URL") {
         Ok(url) if url.ends_with('/') => url,
         Ok(url) => format!("{url}/"),
         Err(_) => {
@@ -248,7 +246,7 @@ fn sha256_file(path: &Path) -> Result<(String, u64)> {
     Ok((format!("{:x}", hasher.finalize()), size))
 }
 
-/// Downloads (or copies from the guest image package) and checks the guest
+/// Downloads (or copies from the VM image package) and checks the VM
 /// image files `driver` needs, keeping them in `machine/guest/VERSION-linux-ARCH`.
 /// Files already there are checked and kept. Returns that directory.
 pub fn fetch(driver: Driver) -> Result<PathBuf> {
@@ -274,21 +272,21 @@ pub fn fetch(driver: Driver) -> Result<PathBuf> {
             let digest = format!("{:x}", Sha256::digest(&bytes));
             ensure!(
                 digest == pin,
-                "the guest image manifest has SHA-256 {digest}, but this Bocker expects {pin}"
+                "the VM image manifest has SHA-256 {digest}, but this Bocker expects {pin}"
             );
             bytes
         }
     };
     let parsed: Manifest =
-        serde_json::from_slice(&manifest).context("read the guest image manifest")?;
+        serde_json::from_slice(&manifest).context("read the VM image manifest")?;
     ensure!(
         parsed.bocker == VERSION,
-        "the guest image is for Bocker {}, not {VERSION}",
+        "the VM image is for Bocker {}, not {VERSION}",
         parsed.bocker
     );
     ensure!(
         parsed.platform == guest.platform,
-        "the guest image is for {}, not {}",
+        "the VM image is for {}, not {}",
         parsed.platform,
         guest.platform
     );
@@ -298,7 +296,7 @@ pub fn fetch(driver: Driver) -> Result<PathBuf> {
         let entry = parsed
             .files
             .get(file)
-            .with_context(|| format!("the guest image manifest doesn't list {file}"))?;
+            .with_context(|| format!("the VM image manifest doesn't list {file}"))?;
         let path = directory.join(file);
         if path.is_file() && sha256_file(&path)? == (entry.sha256.clone(), entry.size) {
             continue;
@@ -323,7 +321,7 @@ pub fn fetch(driver: Driver) -> Result<PathBuf> {
             size += read as u64;
             ensure!(
                 size <= entry.size,
-                "{asset} is larger than the {} bytes the guest image manifest says",
+                "{asset} is larger than the {} bytes the VM image manifest says",
                 entry.size
             );
             hasher.update(&buffer[..read]);
@@ -331,13 +329,13 @@ pub fn fetch(driver: Driver) -> Result<PathBuf> {
         }
         ensure!(
             size == entry.size,
-            "{asset} has {size} bytes, not {} as the guest image manifest says",
+            "{asset} has {size} bytes, not {} as the VM image manifest says",
             entry.size
         );
         let digest = format!("{:x}", hasher.finalize());
         ensure!(
             digest == entry.sha256,
-            "{asset} has SHA-256 {digest}, not {} as the guest image manifest says",
+            "{asset} has SHA-256 {digest}, not {} as the VM image manifest says",
             entry.sha256
         );
         temporary.as_file().sync_all()?;
@@ -372,7 +370,7 @@ pub struct Target {
 /// `bocker machine`: the Bocker VM on macOS and Windows.
 #[derive(clap::Subcommand)]
 pub enum Action {
-    /// Download (or copy from the npm guest image package) and check the guest image for this Bocker
+    /// Download (or copy from the npm VM image package) and check the VM image for this Bocker
     Fetch,
     /// Start the Bocker VM, creating it on first use
     Start {
@@ -405,7 +403,7 @@ pub fn run(command: &Action) -> Result<i32> {
         Action::Fetch => {
             let directory = fetch(driver)?;
             println!(
-                "Guest image for Bocker {VERSION} is ready in {}",
+                "VM image for Bocker {VERSION} is ready in {}",
                 directory.display()
             );
         }

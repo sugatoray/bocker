@@ -24,12 +24,12 @@ node scripts/sync-platform-packages.cjs
 |---|---|
 | `@bocker/linux-x64`, `@bocker/linux-arm64` | Linux only: `scripts/build-linux.sh <arch>` (step 1), then `node scripts/stage-platform-package.cjs linux-<arch>` (step 2) |
 | `@bocker/buildkit`, `@bocker/buildkit-linux-x64`, `@bocker/buildkit-linux-arm64` | Any machine: `scripts/fetch-buildkit.sh <arch>` and `node scripts/stage-buildkit-package.cjs` (step 8) |
-| `@bocker/guest-darwin-arm64`, `-darwin-x64`, `-win32-x64`, `-win32-arm64` | The `Bocker guest release` workflow's `bocker-guest-npm` artifact; keep its `pins.env` too (step 9) |
-| `@bocker/darwin-arm64`, `@bocker/darwin-x64` | A Mac: `scripts/build-desktop.sh <platform>`, with the guest pins set (step 3) |
-| `@bocker/win32-x64`, `@bocker/win32-arm64` | Any machine with cargo-zigbuild: `scripts/build-desktop.sh <platform>`, with the guest pins set (step 3) |
+| `@bocker/vm-darwin-arm64`, `-darwin-x64`, `-win32-x64`, `-win32-arm64` | The `Bocker VM image release` workflow's `bocker-vm-npm` artifact; keep its `pins.env` too (step 9) |
+| `@bocker/darwin-arm64`, `@bocker/darwin-x64` | A Mac: `scripts/build-desktop.sh <platform>`, with the VM image pins set (step 3) |
+| `@bocker/win32-x64`, `@bocker/win32-arm64` | Any machine with cargo-zigbuild: `scripts/build-desktop.sh <platform>`, with the VM image pins set (step 3) |
 | `@sugatoray-ai/bocker` | `npm pack` in the package directory (step 4) |
 
-The guest release must come before the macOS and Windows clients. Export `BOCKER_GUEST_IMAGE_SHA256_X64` and `BOCKER_GUEST_IMAGE_SHA256_ARM64` from `pins.env` before running `build-desktop.sh`, so the clients pin those images.
+The VM image release must come before the macOS and Windows clients. Export `BOCKER_VM_IMAGE_SHA256_X64` and `BOCKER_VM_IMAGE_SHA256_ARM64` from `pins.env` before running `build-desktop.sh`, so the clients pin those images.
 
 Pack each staged platform package:
 
@@ -43,7 +43,7 @@ Before publishing, install the tarballs into a temporary prefix and check `bocke
 
 ## 3. Publish in dependency order
 
-The launcher names the platform packages as exact-version `optionalDependencies`, so those must be on the registry before the launcher, or a fresh install fails to find them (step 7). Likewise `@bocker/buildkit` depends on its two Linux packages. The guest packages are never dependencies, so `check-package.cjs` refuses a launcher that lists them, but they are published with the platform packages.
+The launcher names the platform packages as exact-version `optionalDependencies`, so those must be on the registry before the launcher, or a fresh install fails to find them (step 7). Likewise `@bocker/buildkit` depends on its two Linux packages. The VM packages are never dependencies, so `check-package.cjs` refuses a launcher that lists them, but they are published with the platform packages.
 
 Put all 14 tarballs in one folder (say `dist/npm`), then let `scripts/publish-npm.cjs` check and publish them in that order. Without `--publish` it is a dry run (`npm publish --dry-run` for each):
 
@@ -97,17 +97,17 @@ Notes:
 
 ### Running it
 
-1. Run **Bocker guest release** for the version (see MAINTAINERS.md step 9) and note its run ID, the number at the end of the run's URL. Its artifacts are kept 14 days.
+1. Run **Bocker VM image release** for the version (see MAINTAINERS.md step 9) and note its run ID, the number at the end of the run's URL. Its artifacts are kept 14 days.
 2. Run **Bocker npm publish** (Actions, Run workflow; it must be on the default branch to be offered) with:
-   - `guest_run_id`: that run ID;
+   - `vm_run_id`: that run ID;
    - `mode`: `dry-run` (the default) checks everything and publishes nothing; `publish` runs `npm publish`; `stage` runs `npm stage publish` and leaves each version for a maintainer to approve (see "Staged publishing" above);
    - `tag`: the npm dist-tag, `latest` by default.
 
 What it does:
 
-- **Linux job:** checks the guest run is for this version (`BOCKER_RELEASE_TAG` in its `pins.env`), runs the manifest checks, builds and packs the two Linux packages, the three BuildKit packages, the two Windows packages (pinned to the guest images) and the launcher, and runs the installed launcher.
+- **Linux job:** checks the VM image run is for this version (`BOCKER_RELEASE_TAG` in its `pins.env`), runs the manifest checks, builds and packs the two Linux packages, the three BuildKit packages, the two Windows packages (pinned to the VM images) and the launcher, and runs the installed launcher.
 - **macOS jobs:** build, sign-check and pack the two macOS packages with the same pins, and run the installed launcher.
-- **Publish job** (environment `npm`, the only job with `id-token: write`): takes those 10 tarballs plus the four guest packages from the guest run, upgrades npm to 11.15.0 or later on Node 24 (trusted publishing needs npm 11.5.1 and staged publishing 11.15.0, both with Node 22.14 or later), and runs `scripts/publish-npm.cjs` in the chosen mode.
+- **Publish job** (environment `npm`, the only job with `id-token: write`): takes those 10 tarballs plus the four VM packages from the VM image run, upgrades npm to 11.15.0 or later on Node 24 (trusted publishing needs npm 11.5.1 and staged publishing 11.15.0, both with Node 22.14 or later), and runs `scripts/publish-npm.cjs` in the chosen mode.
 
 Notes:
 

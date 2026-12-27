@@ -369,7 +369,7 @@ pub fn remove(force: bool) -> Result<()> {
     }
     clean_up(&directory);
     println!(
-        "Bocker VM removed; the downloaded guest image stays in {}",
+        "Bocker VM removed; the downloaded VM image stays in {}",
         directory.join("guest").display()
     );
     Ok(())
