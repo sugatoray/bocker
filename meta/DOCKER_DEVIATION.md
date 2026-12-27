@@ -1,105 +1,547 @@
 # Docker deviations
 
-This file lists where Bocker deliberately or knowingly behaves differently from Docker for something it supports. Features Bocker lacks entirely are tracked in the [Docker CLI parity table](../docs/docker-cli-parity.md) and `docs/.scrolls/GAP_ANALYSIS.md`, not here.
+This file lists each supported feature that behaves differently from Docker, whether by decision or as a known difference. It does not list features that Bocker does not have. For those, see the [Docker CLI parity table](../docs/docker-cli-parity.md) and `docs/.scrolls/GAP_ANALYSIS.md`.
 
-The baseline is the one used by the parity table: Docker CLI 29.9.2 and Compose 2.40.3.
+The baseline is the same as in the parity table: Docker CLI 29.9.2 and Compose 2.40.3.
 
-Each entry gives Docker's behavior, Bocker's behavior, the reason, and a way to get Docker's behavior where one exists.
+Each entry has these parts:
+
+- **Docker:** what Docker does.
+- **Bocker:** what Bocker does.
+- **Why:** the reason for the difference.
+- **To get Docker's behavior:** what to do, if there is a way.
+
+| Section | Subject |
+| --- | --- |
+| [Architecture](#architecture) | The engine, installation, remote use, the Engine API and BuildKit |
+| [Users and file ownership](#users-and-file-ownership) | Container users and the owners of files |
+| [Security defaults](#security-defaults) | Capabilities, privileges and seccomp |
+| [Networking and ports](#networking-and-ports) | Networks, DNS and published ports |
+| [Volumes and mounts](#volumes-and-mounts) | Volumes, `--mount` and Compose volumes |
+| [Container lifecycle and output](#container-lifecycle-and-output) | Restarts, `inspect`, `ps` and `compose up` |
+| [Images, builds and registries](#images-builds-and-registries) | The builder, caches, login and manifests |
+| [Bocker-only additions](#bocker-only-additions) | Commands and variables that Docker does not have |
 
 ## Architecture
 
-| Feature | Docker | Bocker | Why | To get Docker's behavior |
-| --- | --- | --- | --- | --- |
-| Engine | A daemon (`dockerd`) runs containers and owns their state. | No daemon. Each command runs the bundled OCI runtime, and a per-container monitor supervises detached runs. State lives in `BOCKER_HOME`. | One standalone rootless binary is the project's goal. | None. |
-| Running as root | Allowed, and the usual setup. | Refused: "run Bocker as a regular, non-root user". | Rootless operation is the security model. | None. |
-| Installation and host systems | Docker Engine packages on Linux; Docker Desktop, a desktop app with a hidden Linux VM, on macOS and Windows. | One npm install everywhere: `@sugatoray-ai/bocker` adds a native package for Linux x86-64 or arm64. On macOS and Windows the command explains that its managed Linux VM is not available yet and exits with status 125. | npm is the single distribution channel; the managed VM is being built (`docs/design/desktop-platforms.md`). | Until the VM lands, install Bocker inside a Linux VM or a WSL2 distribution. |
-| Remote client | `DOCKER_HOST` and `docker context` point the CLI at an Engine API socket; the client resolves `-e NAME` and Compose variables itself and sends API calls. | `BOCKER_HOST` points `bocker` at a `bocker guest-agent`, which runs the whole command line in the guest. On macOS and Windows, `bocker` does this by default with the Bocker VM, starting it when needed and sharing the home folder (vfkit) or each drive (WSL). The client forwards its environment (except machine-specific variables such as `PATH`, `HOME`, `TMPDIR`, `LD_*`, `XDG_*` and `BOCKER_*`). Absolute host paths outside `BOCKER_SHARES` are refused with status 125, as Docker Desktop refuses unshared mounts. | Bocker has no daemon or Engine API, so the bridge passes command lines; forwarding the environment keeps `-e NAME`, `--env-file` and Compose interpolation working. | For Docker tools, `bocker system service --forward vsock://CID:2375` (the default with `BOCKER_HOST=vsock://CID:PORT`) serves a host socket for the guest's Engine API; with `BOCKER_SHARES` set it rewrites bind-mount paths in create requests to the guest's and refuses unshared ones, as the bridge does. Docker socket mounts point at the guest's own socket, `/run/bocker/docker.sock`, as Docker Desktop points them at its VM's. Container inspect and lists map bind sources back to host paths; a socket mount shows the guest's socket path. On macOS the service forwards to the vfkit VM by default. On Windows it serves `npipe:////./pipe/bocker_engine` (Docker Desktop: `docker_engine`, with the `desktop-linux` context) and no Docker context is created, so set `DOCKER_HOST`; each connection starts a relay through `wsl.exe`, and WSL may stop an idle distribution, so exec IDs and event streams don't outlive it. |
-| Engine API server | `dockerd` is a system daemon that reports its Docker version and the newest API version it supports. | `bocker system service` is a per-user process on a private Unix socket. It reports Bocker's version and API version 1.47, the storage driver `bocker`, the runtime `youki`, and empty Swarm, plugin and build details. Containers keep running when it stops. On its default socket it creates the Docker context `bocker` but doesn't switch to it, where Docker Desktop creates `desktop-linux` and makes it current. `bocker system service --install` adds systemd *user* units (`bocker.socket`, `bocker.service`) on request, where Docker's packages install system units; the service exits after 10 minutes with no open connection, where `dockerd` keeps running. | Bocker is daemonless and rootless; 1.47 is the schema its handlers follow. Not switching keeps a real Docker installation on the same machine in charge until the user chooses. | Clients negotiate down to 1.47 by themselves. Run `bocker system service --install` once to start it on demand. Run `docker context use bocker` once, or set `DOCKER_HOST=unix://$XDG_RUNTIME_DIR/bocker/docker.sock`. |
-| Engine API changes | `POST /containers/create` takes every container setting; `update` changes every resource limit. | Create maps the fields that have a `bocker create` flag and ignores the rest (for example `Hostname`, `Domainname`, `MacAddress`, `Devices` and `LogConfig`). An `Entrypoint` of several words keeps the first as the entrypoint and puts the others before `Cmd`. `NetworkMode` `default` means `none`. `update` changes memory, CPU and PIDs limits and the restart policy. | Bocker's container settings are its CLI flags. | Set other settings with `bocker create` flags where they exist. |
-| Engine API streams | `dockerd` reports events for every object type, keeps exec instances with the container, and accepts identity tokens in `X-Registry-Auth`. It keeps its last 1000 events in memory. `docker events` prints times in local time. | Events come from the store's event log, so history and `since` work for the events Bocker records: container create, start, die, kill, stop, restart, pause, unpause, rename, update and destroy, and image tag, untag, delete, import, load and pull. There are no network, volume or exec events yet, nor container `commit`, `exec_*` or `health_status`; a build or commit shows only as a `tag`. The log keeps about 2 MiB (two files) and survives restarts, which Docker's does not. `bocker events` prints times in UTC. Exec instances live in the service's memory, and `ExecIDs` stays null. `X-Registry-Auth` is used for a username and password; an identity token is ignored, and saved logins apply. | Network, volume and exec events, and saved exec sessions, are slices 2 and 3 of `docs/design/engine-api-events.md`. Bocker doesn't support identity tokens yet. | Watch containers and images; log in with a password, or with `bocker login`. |
-| Engine API builds | `docker build` uses BuildKit (`/session`, `/grpc`) through the buildx plugin whenever it is installed; the server can't turn that off. | The service serves no BuildKit endpoint: BuildKit builds go to the `buildkitd` that `bocker buildkit start` runs and registers as the buildx builder `bocker` (see BuildKit daemon). `POST /build` is the classic builder endpoint only, run by Bocker's builder, which takes `t` (any number, or none), `target`, `labels`, `buildargs`, `dockerfile`, `networkmode` and `q`. There is no BuildKit endpoint. The build cache API is `/build/prune` and the `BuildCache` list in `/system/df`, which `docker system prune` and `system df` use; `docker builder prune` goes through buildx, so it needs `DOCKER_BUILDKIT=0` as `docker build` does. `RUN --mount=type=secret` and `type=ssh` get nothing through it: secrets and SSH agents travel in BuildKit's session, which the classic endpoint lacks, so a `required` one fails the build and others are skipped. | BuildKit is a gRPC protocol with its own solver; Bocker runs real BuildKit beside the service rather than behind `/grpc` (see `docs/design/buildkit.md`). | Run `bocker buildkit start` and build with `--builder bocker` or in the `bocker` Docker context. Without it, run `DOCKER_BUILDKIT=0 docker build ...` (and `docker builder prune`). |
-| BuildKit daemon | `dockerd` runs BuildKit inside itself, so builds need no separate daemon or command. | Bocker has no daemon, so `bocker buildkit start` runs a rootless `buildkitd` (from the optional `@bocker/buildkit` package) in the background, `bocker buildkit stop` stops it, and `bocker buildkit info` reports it. These commands are Bocker's own; Docker has no equivalent. `start` registers it as the buildx remote builder `bocker`, which `docker build` uses in the Docker context `bocker` (created by `bocker system service`) or with `--builder bocker` / `BUILDX_BUILDER=bocker`; Docker's built-in builder needs none of that. `bocker buildkit serve` (also Bocker's own) starts `buildkitd` at the first build and stops it when idle, and `bocker system service --install` sets that up with systemd user units. Through the Bocker VM, `bocker buildkit serve --forward` relays BuildKit's socket on the host to the BuildKit the guest serves on vsock port 2376; Docker Desktop builds inside its engine instead. Each build sends the whole image to Bocker as an archive (`/images/load`). | Daemonless and rootless: BuildKit is a long-running gRPC server, so it runs as its own per-user process. | Run `bocker system service --install` once (or `bocker buildkit start` once per login session), then `docker context use bocker` once (or `--builder bocker`). |
-| Engine API objects | `dockerd` lists the `bridge` network, finds an image's descendants through the local parent chain, and keeps the registry digests of every image it pulled. | `/networks` has no `bridge`, and predefined networks report `Created` as Docker's zero time. `HostConfig.NetworkMode` defaults to `none`. The `ancestor` filter counts an image as built on another when its layers extend the other's. `RepoDigests` lists the digests a registry gave at `pull` or `push` (a list's digest when the tag named a list); images pulled by earlier Bocker releases have none until pulled again. `isolation=default` and `is-task=false` match every container. | Rootless Bocker has no bridge, and its store keeps no parent chain. | Use `--network host` or a user-defined network; pull an image again to record its digest. |
-| Platforms | Runs foreign architectures through emulation such as QEMU and binfmt. | Refuses to create a container for a platform the host cannot run. | No emulation is bundled. | None. Pull other platforms only to save or push them. |
+### Engine
+
+- **Docker:** a daemon (`dockerd`) runs containers and owns their state.
+- **Bocker:** there is no daemon.
+  - Each command runs the bundled OCI runtime.
+  - A monitor for each container supervises detached runs.
+  - State is in `BOCKER_HOME`.
+- **Why:** the goal of the project is one standalone rootless binary.
+- **To get Docker's behavior:** none.
+
+### Running as root
+
+- **Docker:** allowed, and the usual setup.
+- **Bocker:** refused, with "run Bocker as a regular, non-root user".
+- **Why:** rootless operation is the security model.
+- **To get Docker's behavior:** none.
+
+### Installation and host systems
+
+- **Docker:** Docker Engine packages on Linux. On macOS and Windows, Docker Desktop: a desktop app with a hidden Linux VM.
+- **Bocker:** one npm install everywhere, `@sugatoray-ai/bocker`.
+  - On Linux x86-64 or arm64, it adds a native package.
+  - On macOS and Windows, it adds a client. The first container command downloads and starts the managed Linux VM.
+- **Why:** npm is the single distribution channel. [`docs/design/desktop-platforms.md`](../docs/design/desktop-platforms.md) has the design of the VM.
+- **To get Docker's behavior:** none.
+
+### Remote client
+
+- **Docker:** `DOCKER_HOST` and `docker context` point the CLI at an Engine API socket. The client resolves `-e NAME` and Compose variables itself, and sends API calls.
+- **Bocker:** `BOCKER_HOST` points `bocker` at a `bocker guest-agent`, which runs the whole command line in the guest.
+  - On macOS and Windows, `bocker` does this by default with the Bocker VM. It starts the VM when necessary. It shares the home folder (vfkit) or each drive (WSL).
+  - The client forwards its environment, except variables that are specific to the machine, such as `PATH`, `HOME`, `TMPDIR`, `LD_*`, `XDG_*` and `BOCKER_*`.
+  - Absolute host paths outside `BOCKER_SHARES` are refused with status 125. Docker Desktop also refuses mounts that are not shared.
+- **Why:** Bocker has no daemon, so the bridge passes command lines. The forwarded environment lets `-e NAME`, `--env-file` and Compose interpolation work.
+- **To get Docker's behavior:** for Docker tools, run `bocker system service --forward vsock://CID:2375`. This is the default with `BOCKER_HOST=vsock://CID:PORT`. It serves a host socket for the Engine API of the guest.
+
+How the forwarded socket behaves:
+
+- **Bind-mount paths:** with `BOCKER_SHARES` set, the service changes the paths in create requests to those of the guest. It refuses paths that are not shared, as the bridge does.
+- **Docker socket mounts:** these point at the socket of the guest, `/run/bocker/docker.sock`. Docker Desktop also points them at the socket of its VM.
+- **Container inspect and lists:** these show bind sources as host paths. A socket mount shows the socket path of the guest.
+- **On macOS:** the service forwards to the vfkit VM by default.
+- **On Windows:**
+  - The service uses `npipe:////./pipe/bocker_engine`. Docker Desktop uses `docker_engine`, with the `desktop-linux` context.
+  - It creates no Docker context, so set `DOCKER_HOST`.
+  - Each connection starts a relay through `wsl.exe`. WSL can stop an idle distribution, so exec IDs and event streams do not outlive it.
+
+### Engine API server
+
+- **Docker:** `dockerd` is a system daemon. It reports its Docker version, and the newest API version that it supports.
+- **Bocker:** `bocker system service` is a process for each user, on a private Unix socket.
+  - It reports the version of Bocker, API version 1.47, the storage driver `bocker` and the runtime `youki`. Swarm, plugin and build details are empty.
+  - Containers continue to run when it stops.
+  - On its default socket, it creates the Docker context `bocker`, but does not switch to it. Docker Desktop creates `desktop-linux` and makes it current.
+  - `bocker system service --install` adds systemd *user* units (`bocker.socket`, `bocker.service`) on request. The packages of Docker install system units.
+  - The installed service exits after 10 minutes with no open connection. `dockerd` continues to run.
+- **Why:**
+  - Bocker is daemonless and rootless.
+  - The handlers follow the 1.47 schema.
+  - Because Bocker does not switch the context, a real Docker installation on the same machine stays in charge until the user chooses.
+- **To get Docker's behavior:**
+  - Clients negotiate down to 1.47 without help.
+  - To start the service on demand, run `bocker system service --install` once.
+  - Run `docker context use bocker` once, or set `DOCKER_HOST=unix://$XDG_RUNTIME_DIR/bocker/docker.sock`.
+
+### Engine API changes
+
+- **Docker:** `POST /containers/create` takes every container setting. `update` changes every resource limit.
+- **Bocker:**
+  - Create uses the fields that have a `bocker create` flag, and ignores the others. Examples of ignored fields are `Hostname`, `Domainname`, `MacAddress`, `Devices` and `LogConfig`.
+  - If `Entrypoint` has several words, the first stays the entrypoint. The others go before `Cmd`.
+  - `NetworkMode` `default` means `none`.
+  - `update` changes memory, CPU and PIDs limits, and the restart policy.
+- **Why:** the container settings of Bocker are its CLI flags.
+- **To get Docker's behavior:** set other settings with `bocker create` flags, where they exist.
+
+### Engine API streams
+
+- **Docker:**
+  - `dockerd` reports events for every object type. It keeps its last 1000 events in memory.
+  - It keeps exec instances with the container.
+  - It accepts identity tokens in `X-Registry-Auth`.
+  - `docker events` prints times in local time.
+- **Bocker:**
+  - Events come from the event log of the store, so history and `since` work for the events that Bocker records.
+  - The log keeps about 2 MiB (two files). It survives restarts, but the log of Docker does not.
+  - `bocker events` prints times in UTC.
+  - Exec instances are in the memory of the service, and `ExecIDs` stays null.
+  - `X-Registry-Auth` works for a username and password. An identity token is ignored, and saved logins apply.
+- **Why:** network, volume and exec events, and saved exec sessions, are slices 2 and 3 of [`docs/design/engine-api-events.md`](../docs/design/engine-api-events.md). Bocker does not support identity tokens yet.
+- **To get Docker's behavior:** watch containers and images. Log in with a password, or with `bocker login`.
+
+| Object | Events that Bocker records | Not recorded yet |
+| --- | --- | --- |
+| Container | create, start, die, kill, stop, restart, pause, unpause, rename, update and destroy | `commit`, `exec_*` and `health_status` |
+| Image | tag, untag, delete, import, load and pull | A build or commit shows only as a `tag` |
+| Network, volume and exec | None | All |
+
+### Engine API builds
+
+- **Docker:** `docker build` uses BuildKit (`/session`, `/grpc`) through the buildx plugin when it is installed. The server cannot turn that off.
+- **Bocker:** the service has no BuildKit endpoint. BuildKit builds go to the `buildkitd` that `bocker buildkit start` runs and registers as the buildx builder `bocker`. See [BuildKit daemon](#buildkit-daemon).
+- **Why:** BuildKit is a gRPC protocol with its own solver. Bocker runs the real BuildKit beside the service, not behind `/grpc`. See [`docs/design/buildkit.md`](../docs/design/buildkit.md).
+- **To get Docker's behavior:** run `bocker buildkit start`. Then build with `--builder bocker`, or in the `bocker` Docker context. Without BuildKit, run `DOCKER_BUILDKIT=0 docker build ...` (and `docker builder prune`).
+
+What the classic endpoints do:
+
+- **`POST /build`** is the classic builder endpoint only. The builder of Bocker runs it. It takes `t` (any number, or none), `target`, `labels`, `buildargs`, `dockerfile`, `networkmode` and `q`.
+- **The build cache API** is `/build/prune`, and the `BuildCache` list in `/system/df`.
+  - `docker system prune` and `system df` use it.
+  - `docker builder prune` goes through buildx. It needs `DOCKER_BUILDKIT=0`, as `docker build` does.
+- **`RUN --mount=type=secret` and `type=ssh`** get nothing through `/build`. Secrets and SSH agents use the session of BuildKit, which the classic endpoint does not have. A `required` one fails the build, and others are skipped.
+
+### BuildKit daemon
+
+- **Docker:** `dockerd` runs BuildKit inside itself. Builds need no separate daemon or command.
+- **Bocker:** BuildKit is a separate rootless `buildkitd`, from the optional `@bocker/buildkit` package. The commands below control it. Docker has no equivalent.
+- **Why:** Bocker is daemonless and rootless. BuildKit is a gRPC server that runs for a long time, so it runs as its own process for each user.
+- **To get Docker's behavior:**
+  1. Run `bocker system service --install` once. Alternatively, run `bocker buildkit start` once for each login session.
+  2. Run `docker context use bocker` once, or use `--builder bocker`.
+
+| Command | What it does |
+| --- | --- |
+| `bocker buildkit start` | Runs `buildkitd` in the background, and registers it as the buildx remote builder `bocker` |
+| `bocker buildkit stop` | Stops it |
+| `bocker buildkit info` | Reports it |
+| `bocker buildkit serve` | Starts `buildkitd` at the first build, and stops it when idle. `bocker system service --install` sets this up with systemd user units. |
+| `bocker buildkit serve --forward` | Through the Bocker VM: relays the BuildKit socket on the host to the BuildKit that the guest serves on vsock port 2376. Docker Desktop builds inside its engine. |
+
+- `docker build` uses the builder `bocker` in the Docker context `bocker`, which `bocker system service` creates. It also uses it with `--builder bocker` or `BUILDX_BUILDER=bocker`. The built-in builder of Docker needs none of this.
+- Each build sends the whole image to Bocker as an archive (`/images/load`).
+
+### Engine API objects
+
+- **Docker:** `dockerd` does these things:
+  - It lists the `bridge` network.
+  - It finds the descendants of an image through the local parent chain.
+  - It keeps the registry digests of every image that it pulled.
+- **Bocker:**
+  - **Networks:** `/networks` has no `bridge`. Predefined networks report `Created` as the zero time of Docker. `HostConfig.NetworkMode` defaults to `none`.
+  - **`ancestor` filter:** an image counts as built on another when its layers extend the layers of the other.
+  - **`RepoDigests`:** lists the digests that a registry gave at `pull` or `push`. If the tag named a list, this is the digest of the list. Images that earlier Bocker releases pulled have none until you pull them again.
+  - **`isolation=default` and `is-task=false`** match every container.
+- **Why:** rootless Bocker has no bridge, and its store keeps no parent chain.
+- **To get Docker's behavior:** use `--network host` or a user-defined network. To record the digest of an image, pull it again.
+
+### Platforms
+
+- **Docker:** runs foreign architectures through emulation, such as QEMU and binfmt.
+- **Bocker:** refuses to create a container for a platform that the host cannot run.
+- **Why:** no emulation is bundled.
+- **To get Docker's behavior:** none. Pull other platforms only to save or push them.
 
 ## Users and file ownership
 
-| Feature | Docker | Bocker | Why | To get Docker's behavior |
-| --- | --- | --- | --- | --- |
-| Container root | Host root, unless user namespaces are configured. | Always the invoking user. | Rootless user namespace. | None. |
-| Non-root container users | Use the image's IDs directly. | Map through the invoking user's `/etc/subuid` and `/etc/subgid` ranges, and need `newuidmap` and `newgidmap`. | Rootless user namespace. | Add a subordinate range (see the package README). |
-| Image file ownership | Kept as stored in the layers. | Every image file is owned by the invoking user, so other container users see root-owned files. | Layers are unpacked outside the user namespace. | None yet; tracked in PLAN. |
-| Volume copy-up | Copies files with their owners. | Copies permissions but not owners. | Same as above. | None. |
+### Container root
+
+- **Docker:** host root, unless user namespaces are configured.
+- **Bocker:** always the user that runs Bocker.
+- **Why:** rootless user namespace.
+- **To get Docker's behavior:** none.
+
+### Non-root container users
+
+- **Docker:** uses the IDs of the image directly.
+- **Bocker:** maps the IDs through the `/etc/subuid` and `/etc/subgid` ranges of the user that runs Bocker. This needs `newuidmap` and `newgidmap`.
+- **Why:** rootless user namespace.
+- **To get Docker's behavior:** add a subordinate range (see the package README).
+
+### Image file ownership
+
+- **Docker:** keeps the owners that the layers store.
+- **Bocker:** the user that runs Bocker owns every image file. Thus other container users see files that root owns.
+- **Why:** layers are unpacked outside the user namespace.
+- **To get Docker's behavior:** none yet. PLAN tracks it.
+
+### Volume copy-up
+
+- **Docker:** copies files with their owners.
+- **Bocker:** copies permissions, but not owners.
+- **Why:** the same as for [image file ownership](#image-file-ownership).
+- **To get Docker's behavior:** none.
 
 ## Security defaults
 
 | Feature | Docker | Bocker | Why | To get Docker's behavior |
 | --- | --- | --- | --- | --- |
-| Capabilities | Starts with Docker's default set of 14 capabilities. | Starts with none. | Least privilege. | `--cap-add` for each capability needed, or `--privileged`. |
-| `no-new-privileges` | Off by default. | On by default. | Least privilege. | `--security-opt no-new-privileges=false`. |
-| Seccomp | Docker's default allowlist profile. | A blocklist filter that denies mount, namespace, keyring, BPF, `ptrace`, `perf_event_open`, `userfaultfd`, `open_by_handle_at` and io_uring calls and allows the rest. Profile files are not accepted. | No profile loader yet. | `--security-opt seccomp=unconfined` removes the filter. |
+| Capabilities | Starts with a default set of 14 | Starts with none | Least privilege | `--cap-add` for each capability that you need, or `--privileged` |
+| `no-new-privileges` | Off by default | On by default | Least privilege | `--security-opt no-new-privileges=false` |
+
+### Seccomp
+
+- **Docker:** a default profile that is an allowlist.
+- **Bocker:** a filter that is a blocklist. It does not accept profile files. It allows all calls except these:
+  - Mount, namespace, keyring, BPF and io_uring calls.
+  - `ptrace`, `perf_event_open`, `userfaultfd` and `open_by_handle_at`.
+- **Why:** there is no profile loader yet.
+- **To get Docker's behavior:** `--security-opt seccomp=unconfined` removes the filter.
 
 ## Networking and ports
 
-| Feature | Docker | Bocker | Why | To get Docker's behavior |
-| --- | --- | --- | --- | --- |
-| Default network | The `bridge` network, with outbound access. | An isolated namespace with loopback only and no outbound access (`none`). There is no `bridge` network. | Rootless containers cannot create a host bridge. | `--network host` for outbound access. |
-| User-defined networks: outbound access | Members reach the internet through NAT on the bridge, for every protocol. A refused connection fails at connect time. | TCP and UDP leave through userspace relays in the network holder, and DNS through `127.0.0.11`. ICMP doesn't, so `ping` fails. A refused or unreachable TCP destination resets a connection the container already saw as open. UDP replies are accepted only from the address the container sent to. There is no broadcast or multicast. A closed UDP port shows as a timeout, not `ECONNREFUSED`. Idle UDP flows close after 30 s, or 120 s once answered, and at most 4096 are open. Needs `nft` with `tproxy` on the host; without it the holder logs "no outbound access" and members stay local. Each relayed TCP connection uses two holder threads, with no limit. | Rootless: Bocker can't route or masquerade on the host. The holder intercepts traffic with nftables in its own namespace and opens the connections from the host's (see `docs/design/networks-b3.md` and `networks-b3-udp.md`). Relaying `ping` would need the host to allow unprivileged ping sockets (`net.ipv4.ping_group_range`), which many hosts don't. It was deferred, as mostly diagnostic. | `--network host` for ICMP or hosts without `nft`. |
-| `--internal` networks | No default route through the network, and the embedded DNS doesn't forward outside names for containers with only internal networks (Docker 26 and later). | The same. The SERVFAIL answer for outside names is assumed to match Docker's. | — | — |
-| User-defined networks: shared user namespace | Each container has its own user namespace only with userns-remap, and none by default. | Every container on a user-defined network runs in one user namespace per store, owned by a helper process (the network holder). The holder's ID mapping is fixed when it starts: a change to `/etc/subuid` or `/etc/subgid` applies after it stops, 60 seconds after the last networked container. Without `newuidmap` and `newgidmap`, only container root is mapped, so a networked container with another user is refused at start. | A rootless process can join a network namespace only with the user namespace that owns it. | Install the `uidmap` package for non-root container users. |
-| User-defined networks: addresses | A new address at each start, unless `--ip` is given. | The address assigned when the container joins the network, kept across restarts. | Simpler, and nothing relies on Docker's reallocation. | `network disconnect` and `connect` to get a new address. |
-| `--add-host NAME:host-gateway` | The default bridge's gateway, or the daemon's `host-gateway-ip`. | The host's address on its default route, or `BOCKER_HOST_GATEWAY_IP`, worked out at each start. From a user-defined network it is reached through outbound TCP. | There is no `docker0` bridge on the host. | `BOCKER_HOST_GATEWAY_IP=IP`. |
-| `--dns`, `--dns-search`, `--dns-option` without a user-defined network | A generated `resolv.conf` for every container. | An isolated or host-network container gets a generated `resolv.conf` only when one of these is given; the host's nameservers, search domains and options fill whatever isn't. Otherwise an isolated container keeps the image's file and a host-network one gets the host's. `--add-host` alone gives an isolated container a localhost `hosts` file with its entries, and a host-network one the host's `/etc/hosts` with its entries. | Bocker's isolated containers have no network to resolve through, so a resolver file only matters when asked for. | — |
-| Embedded resolver | Answers names on the container's networks at `127.0.0.11` and forwards the rest through the daemon. | The same, from the network holder: names, aliases and short IDs, A, AAAA (empty) and PTR, forwarded to the container's `--dns` servers, or else to the host's IPv4 resolvers as read when the holder starts. IPv6 `--dns` servers are written nowhere on a user-defined network and never forwarded to; with only IPv6 servers, outside names get SERVFAIL. | Implemented from Docker's documented behavior; the holder reads `/etc/resolv.conf` once. | Restart the networked containers after changing the host's resolvers. |
-| Privileged containers on user-defined networks | Allowed. | `create`, `run`, `network connect` and Compose refuse a container with `--privileged`, `--cap-add SYS_ADMIN`, `--cap-add NET_ADMIN` or `--cap-add ALL` on a user-defined network. Compose services join `<project>_default` unless they set `network_mode`, so a `privileged` service needs `network_mode: none` or `host`. | Members of a user-defined network share one user namespace, and those capabilities would give a container power over the bridges and the other members' endpoints. | Use `--network none` or `--network host` for such a container. |
-| `/etc/hosts` on user-defined networks | Lists the container's hostname on its primary address. | Lists the hostname on each of its addresses, primary first. | Harmless and simpler. | None needed. |
-| Network drivers and options | `bridge`, `overlay`, `macvlan`, `ipvlan` and plugins, with `-o` driver options and IPv6. | Only `bridge`. `-o`, other drivers and IPv6 subnets are rejected. | Rootless networking cannot provide them. | None. |
-| Connecting `none` containers | Docker refuses to connect a container on `none` to another network. | Allowed; the container keeps `none` as its mode and joins the network at its next start. | Kept from the first networks slice. | Recreate the container with `--network`. |
-| Compose default network | `<project>_default` with outbound access. | `<project>_default` with outbound TCP only, like any user-defined network. | Same as above. | `network_mode: host` on a service. |
-| `-p` without an IP | Listens on all interfaces, both `0.0.0.0` and `[::]`. | Listens on `127.0.0.1`. | Keeps services off the network unless asked. | Set `BOCKER_PUBLISH_ADDRESS=0.0.0.0` (or `::`), or write the IP in the `-p` value. |
-| `-P` / `--publish-all` | Listens on all interfaces. | Listens on `127.0.0.1`, or on `BOCKER_PUBLISH_ADDRESS`. | Images often expose services that were never meant to face a network. | `BOCKER_PUBLISH_ADDRESS=0.0.0.0`. |
-| Compose `ports` without an IP | All interfaces. | `127.0.0.1`, or `BOCKER_PUBLISH_ADDRESS`. | Same as `-p`. | Same as `-p`. |
-| Published address timing | Daemon setting, applied at container start. | `BOCKER_PUBLISH_ADDRESS` is read when the container is created and stored with it. | Rules are saved in the container record. | Recreate the container after changing it. |
-| Port forwarding | iptables rules, which bypass host firewalls such as ufw. | A userland relay process listens on the host port, so host firewall rules still apply. | Rootless containers cannot change iptables. | None. |
-| SCTP | Supported for `-p` and `-P`. | Rejected by `-p`; skipped by `-P`. | Not implemented in the relay. | None. |
-| Published ports on macOS | Docker Desktop opens each published port on the Mac when the container starts, from the published-port rules its engine knows. | A forwarder beside the vfkit VM asks the guest every half second which TCP and UDP ports listen on loopback or every address, and listens on the same address and port on the Mac. Anything listening there is forwarded, not only container ports, and a port appears up to half a second after the container starts. Each UDP client address gets its own flow to the guest, which closes after 90 idle seconds, as in Docker's userland proxy. Under WSL, WSL's own `localhost` forwarding applies. | The guest's listening sockets are a list the agent can read without the engine, and they include the Engine API's containers too. | None. |
-| Relay limits | No fixed per-port limit. | At most 128 concurrent TCP connections and 128 UDP flows per published port. UDP flows close after 90 idle seconds, as in Docker's userland proxy. | Bounds the relay's threads. | None. |
+### Default network
+
+- **Docker:** the `bridge` network, with outbound access.
+- **Bocker:** an isolated namespace with loopback only, and no outbound access (`none`). There is no `bridge` network.
+- **Why:** rootless containers cannot create a host bridge.
+- **To get Docker's behavior:** `--network host` for outbound access.
+
+### User-defined networks: outbound access
+
+- **Docker:** members reach the internet through NAT on the bridge, for every protocol. A refused connection fails at connect time.
+- **Bocker:** TCP and UDP leave through userspace relays in the network holder. DNS leaves through `127.0.0.11`.
+  - **ICMP** does not leave, so `ping` fails.
+  - **TCP:** if the destination refuses or cannot be reached, the connection resets. The container already saw it as open. Each relayed connection uses two holder threads, with no limit.
+  - **UDP replies** are accepted only from the address that the container sent to. There is no broadcast or multicast.
+  - **A closed UDP port** shows as a timeout, not `ECONNREFUSED`.
+  - **Idle UDP flows** close after 30 s, or after 120 s when they had an answer. At most 4096 flows are open.
+  - **`nft` with `tproxy`** is necessary on the host. Without it, the holder logs "no outbound access", and members stay local.
+- **Why:** Bocker is rootless, so it cannot route or masquerade on the host.
+  - The holder intercepts traffic with nftables in its own namespace, and opens the connections from the namespace of the host. See [`docs/design/networks-b3.md`](../docs/design/networks-b3.md) and [`networks-b3-udp.md`](../docs/design/networks-b3-udp.md).
+  - A relay for `ping` needs a host that allows unprivileged ping sockets (`net.ipv4.ping_group_range`), and many hosts do not. It was deferred, because `ping` is mostly for diagnosis.
+- **To get Docker's behavior:** `--network host`, for ICMP or for hosts without `nft`.
+
+### `--internal` networks
+
+- **Docker:** there is no default route through the network. For containers with only internal networks, the embedded DNS does not forward outside names (Docker 26 and later).
+- **Bocker:** the same. We assume, but did not confirm, that the SERVFAIL answer for outside names matches that of Docker.
+
+### User-defined networks: shared user namespace
+
+- **Docker:** each container has its own user namespace only with userns-remap, and none by default.
+- **Bocker:** every container on a user-defined network runs in one user namespace for each store. A helper process, the network holder, owns it.
+  - The ID mapping of the holder is fixed when it starts. The holder stops 60 seconds after the last networked container. Only then does a change to `/etc/subuid` or `/etc/subgid` apply.
+  - Without `newuidmap` and `newgidmap`, only container root is mapped. A networked container with another user is refused at start.
+- **Why:** a rootless process can join a network namespace only with the user namespace that owns it.
+- **To get Docker's behavior:** install the `uidmap` package for non-root container users.
+
+### User-defined networks: addresses
+
+- **Docker:** a new address at each start, unless you give `--ip`.
+- **Bocker:** the address that the container gets when it joins the network. It keeps this address across restarts.
+- **Why:** this is simpler, and nothing relies on Docker's reallocation.
+- **To get Docker's behavior:** use `network disconnect` and `connect` to get a new address.
+
+### `--add-host NAME:host-gateway`
+
+- **Docker:** the gateway of the default bridge, or the `host-gateway-ip` of the daemon.
+- **Bocker:** the address of the host on its default route, or `BOCKER_HOST_GATEWAY_IP`. Bocker finds it at each start. From a user-defined network, containers reach it through the outbound relays.
+- **Why:** there is no `docker0` bridge on the host.
+- **To get Docker's behavior:** `BOCKER_HOST_GATEWAY_IP=IP`.
+
+### DNS options without a user-defined network
+
+This entry is about `--dns`, `--dns-search` and `--dns-option`.
+
+- **Docker:** a generated `resolv.conf` for every container.
+- **Bocker:** an isolated or host-network container gets a generated `resolv.conf` only when you give one of these options. The nameservers, search domains and options of the host fill in what you do not give.
+- **Why:** the isolated containers of Bocker have no network to resolve through. A resolver file matters only when you ask for it.
+
+What the container gets in the other cases:
+
+| Container | `resolv.conf` with none of the options | `hosts` with `--add-host` alone |
+| --- | --- | --- |
+| Isolated | The file of the image | A localhost file with its entries |
+| Host network | The file of the host | The `/etc/hosts` of the host with its entries |
+
+### Embedded resolver
+
+- **Docker:** answers names on the networks of the container at `127.0.0.11`, and forwards the others through the daemon.
+- **Bocker:** the same, but from the network holder.
+  - It answers names, aliases and short IDs, with A, AAAA (empty) and PTR.
+  - It forwards other names to the `--dns` servers of the container. If there are none, it uses the IPv4 resolvers of the host, as read when the holder starts.
+  - On a user-defined network, IPv6 `--dns` servers are written nowhere, and get no queries. With only IPv6 servers, outside names get SERVFAIL.
+- **Why:** Bocker follows the documented behavior of Docker. The holder reads `/etc/resolv.conf` once.
+- **To get Docker's behavior:** after you change the resolvers of the host, restart the networked containers.
+
+### Privileged containers on user-defined networks
+
+- **Docker:** allowed.
+- **Bocker:** `create`, `run`, `network connect` and Compose refuse a container on a user-defined network if it has one of these options:
+  - `--privileged`.
+  - `--cap-add SYS_ADMIN`, `--cap-add NET_ADMIN` or `--cap-add ALL`.
+- **Why:** members of a user-defined network share one user namespace. Those capabilities give a container power over the bridges, and over the endpoints of the other members.
+- **To get Docker's behavior:** use `--network none` or `--network host` for such a container. In Compose, services join `<project>_default` unless they set `network_mode`. Thus a `privileged` service needs `network_mode: none` or `host`.
+
+### `/etc/hosts` on user-defined networks
+
+- **Docker:** lists the hostname of the container on its primary address.
+- **Bocker:** lists the hostname on each of its addresses, primary first.
+- **Why:** harmless and simpler.
+- **To get Docker's behavior:** not necessary.
+
+### Network drivers and options
+
+- **Docker:** `bridge`, `overlay`, `macvlan`, `ipvlan` and plugins, with `-o` driver options and IPv6.
+- **Bocker:** only `bridge`. It rejects `-o`, other drivers and IPv6 subnets.
+- **Why:** rootless networking cannot supply them.
+- **To get Docker's behavior:** none.
+
+### Connecting `none` containers
+
+- **Docker:** refuses to connect a container on `none` to another network.
+- **Bocker:** allowed. The container keeps `none` as its mode, and joins the network at its next start.
+- **Why:** kept from the first networks slice.
+- **To get Docker's behavior:** create the container again with `--network`.
+
+### Compose default network
+
+- **Docker:** `<project>_default`, with outbound access.
+- **Bocker:** `<project>_default`, with outbound TCP and UDP only, as for any user-defined network.
+- **Why:** the same as for [outbound access](#user-defined-networks-outbound-access).
+- **To get Docker's behavior:** `network_mode: host` on a service.
+
+### Listen address of published ports
+
+Docker listens on all interfaces, but Bocker listens on loopback by default.
+
+| Option | Docker | Bocker |
+| --- | --- | --- |
+| `-p` without an IP | All interfaces, `0.0.0.0` and `[::]` | `127.0.0.1`, or `BOCKER_PUBLISH_ADDRESS` |
+| `-P` / `--publish-all` | All interfaces | `127.0.0.1`, or `BOCKER_PUBLISH_ADDRESS` |
+| Compose `ports` without an IP | All interfaces | `127.0.0.1`, or `BOCKER_PUBLISH_ADDRESS` |
+
+- **Why:** this keeps services off the network unless you ask. Images often expose services that were never meant to face a network.
+- **To get Docker's behavior:** set `BOCKER_PUBLISH_ADDRESS=0.0.0.0` (or `::`). For `-p` and Compose `ports`, you can also write the IP in the value.
+
+### Published address timing
+
+- **Docker:** a daemon setting, which applies when the container starts.
+- **Bocker:** reads `BOCKER_PUBLISH_ADDRESS` when you create the container, and stores it with the container.
+- **Why:** the rules are saved in the container record.
+- **To get Docker's behavior:** after you change the variable, create the container again.
+
+### Port forwarding
+
+- **Docker:** iptables rules, which bypass host firewalls such as ufw.
+- **Bocker:** a userland relay process listens on the host port. Thus the rules of the host firewall still apply.
+- **Why:** rootless containers cannot change iptables.
+- **To get Docker's behavior:** none.
+
+### SCTP
+
+- **Docker:** supported for `-p` and `-P`.
+- **Bocker:** `-p` rejects it, and `-P` skips it.
+- **Why:** the relay does not implement it.
+- **To get Docker's behavior:** none.
+
+### Published ports on macOS
+
+- **Docker:** Docker Desktop opens each published port on the Mac when the container starts. It uses the published-port rules that its engine knows.
+- **Bocker:** a forwarder runs beside the vfkit VM.
+  - Every half second, it asks the guest which TCP and UDP ports listen on loopback or on every address. It listens on the same address and port on the Mac.
+  - It forwards everything that listens there, not only container ports.
+  - A port appears up to half a second after the container starts.
+  - Each UDP client address gets its own flow to the guest. The flow closes after 90 idle seconds, as in the userland proxy of Docker.
+  - Under WSL, the `localhost` forwarding of WSL itself applies.
+- **Why:** the agent can read the list of listening sockets in the guest without the engine. The list also includes the containers of the Engine API.
+- **To get Docker's behavior:** none.
+
+### Relay limits
+
+- **Docker:** no fixed limit for each port.
+- **Bocker:** at most 128 concurrent TCP connections and 128 UDP flows for each published port. UDP flows close after 90 idle seconds, as in the userland proxy of Docker.
+- **Why:** this limits the threads of the relay.
+- **To get Docker's behavior:** none.
 
 ## Volumes and mounts
 
-| Feature | Docker | Bocker | Why | To get Docker's behavior |
-| --- | --- | --- | --- | --- |
-| `z` and `Z` options | Relabel for SELinux. | Accepted and ignored. | Relabeling has no effect in a rootless user namespace. | None. |
-| Volume drivers | Plugins and `local` driver options such as NFS or tmpfs through `-o`. | Only `local`, and of its options only host folders (`type=none`, `o=bind`, absolute `device`); other types, keys and drivers are rejected. A container's mount `Source` for a host-folder volume is the folder, where Docker shows the volume's `_data` (onto which it bind-mounts the folder). | A rootless runtime cannot mount those sources, and with no daemon nothing mounts the folder onto `_data`, so containers bind the folder directly. | Use `--tmpfs` or `--mount type=tmpfs` for memory-backed storage. |
-| `--mount` keys | Also `bind-propagation`, `bind-recursive=writable` and `readonly`, `volume-driver`, `volume-opt`, `volume-subpath` and others. | These fail with "unexpected key". | Not implemented. | None. |
-| Compose volume with changed `driver_opts` | `compose up` asks whether to recreate the volume (data is lost); `-y` accepts. | `compose up` refuses: "volume NAME exists with other driver options; remove it (bocker compose down --volumes, or bocker volume rm NAME) to create it from the Compose file". | Recreating a volume loses its data, and Bocker's Compose has no prompt or `-y`. | Run `bocker compose down --volumes` (or `bocker volume rm NAME`), then `up`. |
-| `compose down --volumes` | Removes the project's volumes. | Removes the project's volumes that no remaining container uses. | Refuses to pull a volume from under another container. | Remove the other container first. |
+### `z` and `Z` options
+
+- **Docker:** relabel for SELinux.
+- **Bocker:** accepted and ignored.
+- **Why:** relabeling has no effect in a rootless user namespace.
+- **To get Docker's behavior:** none.
+
+### Volume drivers
+
+- **Docker:** plugins, and `local` driver options such as NFS or tmpfs through `-o`.
+- **Bocker:** only `local`, and only its options for host folders: `type=none`, `o=bind` and an absolute `device`. Other types, keys and drivers are rejected.
+  - For a host-folder volume, the mount `Source` of a container is the folder.
+  - Docker shows the `_data` of the volume, and bind-mounts the folder onto it.
+- **Why:** a rootless runtime cannot mount the other sources. With no daemon, nothing mounts the folder onto `_data`, so containers bind the folder directly.
+- **To get Docker's behavior:** for storage in memory, use `--tmpfs` or `--mount type=tmpfs`.
+
+### `--mount` keys
+
+- **Docker:** also has `bind-propagation`, `bind-recursive=writable` and `readonly`, `volume-driver`, `volume-opt`, `volume-subpath` and others.
+- **Bocker:**
+  - `volume-driver` takes only `local`, and `volume-opt` takes only the options for host folders. See [Volume drivers](#volume-drivers).
+  - `bind-recursive` takes only `enabled` and `disabled`.
+  - `bind-propagation`, `volume-subpath` and other keys fail with "unexpected key".
+- **Why:** not implemented.
+- **To get Docker's behavior:** none.
+
+### Compose volume with changed `driver_opts`
+
+- **Docker:** `compose up` asks whether to create the volume again, which loses the data. `-y` accepts.
+- **Bocker:** `compose up` refuses, with "volume NAME exists with other driver options; remove it (bocker compose down --volumes, or bocker volume rm NAME) to create it from the Compose file".
+- **Why:** a new volume loses the data, and the Compose of Bocker has no prompt or `-y`.
+- **To get Docker's behavior:** run `bocker compose down --volumes` (or `bocker volume rm NAME`), then `up`. This deletes the data.
+
+### `compose down --volumes`
+
+- **Docker:** removes the volumes of the project.
+- **Bocker:** removes the volumes of the project that no remaining container uses.
+- **Why:** Bocker does not remove a volume that another container uses.
+- **To get Docker's behavior:** remove the other container first.
 
 ## Container lifecycle and output
 
-| Feature | Docker | Bocker | Why | To get Docker's behavior |
-| --- | --- | --- | --- | --- |
-| Restart after reboot | The daemon restarts `always` and `unless-stopped` containers. | Nothing restarts containers after a reboot. `unless-stopped` behaves like `always`. | No daemon. | Start containers from a user service manager. |
-| Supervision scope | Every container. | Restart policies and health checks run only for detached and TTY runs, under the monitor. | Foreground non-TTY runs have no monitor. | Run with `-d`. |
-| `inspect` layout | Prints a JSON array of Docker's object layout, for containers, images, networks and volumes. | Prints a JSON array of Bocker's own container layout (`container`, `state`, `config`, `ports`, `restart_count`, `health`), and inspects containers only; use `image`, `network` or `volume inspect` for the others. `--format` is not supported. | The record format grew independently. | None. |
-| `ps` | Columns CONTAINER ID, IMAGE, COMMAND, CREATED, STATUS, PORTS and NAMES; `--format`, `--filter`, `-n`, `-l` and `-s`; STATUS shows `Restarting` during a restart backoff, and PORTS also lists exposed ports that are not published. | Same columns and status wording, with `-a`, `-q` and `--no-trunc`. Other flags are missing. A container waiting to restart shows `Exited`, and PORTS lists only published ports. | Exposed ports are not kept with the container, and restart backoff lives in the monitor. | None. |
-| `compose up` | Runs attached by default. | Requires `-d`. | Attached Compose output is not implemented. | Use `compose up -d` and `compose logs`. |
+### Restart after reboot
+
+- **Docker:** the daemon restarts `always` and `unless-stopped` containers.
+- **Bocker:** nothing restarts containers after a reboot. `unless-stopped` behaves like `always`.
+- **Why:** there is no daemon.
+- **To get Docker's behavior:** start containers from a user service manager.
+
+### Supervision scope
+
+- **Docker:** every container.
+- **Bocker:** restart policies and health checks run only for detached and TTY runs, under the monitor.
+- **Why:** foreground runs without a TTY have no monitor.
+- **To get Docker's behavior:** run with `-d`.
+
+### `inspect` layout
+
+- **Docker:** prints a JSON array in the object layout of Docker, for containers, images, networks and volumes.
+- **Bocker:** prints a JSON array in its own container layout: `container`, `state`, `config`, `ports`, `restart_count` and `health`.
+  - It inspects containers only. Use `image`, `network` or `volume inspect` for the others.
+  - It does not support `--format`.
+- **Why:** the record format grew independently.
+- **To get Docker's behavior:** none.
+
+### `ps`
+
+| | Docker | Bocker |
+| --- | --- | --- |
+| Columns | CONTAINER ID, IMAGE, COMMAND, CREATED, STATUS, PORTS and NAMES | The same, with the same status wording |
+| Options | `-a`, `-q`, `--no-trunc`, `--format`, `--filter`, `-n`, `-l` and `-s` | `-a`, `-q` and `--no-trunc` only |
+| A container that waits to restart | `Restarting` | `Exited` |
+| PORTS | Also lists exposed ports that are not published | Only published ports |
+
+- **Why:** exposed ports are not kept with the container. The restart backoff is in the monitor.
+- **To get Docker's behavior:** none.
+
+### `compose up`
+
+- **Docker:** runs attached by default.
+- **Bocker:** requires `-d`.
+- **Why:** attached Compose output is not implemented.
+- **To get Docker's behavior:** use `compose up -d` and `compose logs`.
 
 ## Images, builds and registries
 
-| Feature | Docker | Bocker | Why | To get Docker's behavior |
-| --- | --- | --- | --- | --- |
-| Build layers | One layer per filesystem-changing instruction, with BuildKit caching. | One flattened layer; history records each step with zero bytes. `COPY --link` is accepted and makes no difference. | Simple builder without a cache. | None. |
-| `RUN --mount` in the classic builder | `DOCKER_BUILDKIT=0` builds refuse `RUN --mount` and `--network`; BuildKit builds take them. | Every build takes them, including `bocker build --secret` and `--ssh`. | One builder serves both. | None needed. |
-| Cache mounts | `RUN --mount=type=cache,uid=U,gid=G` creates the cache owned by U:G. `builder prune` without `--all` keeps some cache records. | `uid` and `gid` are checked and ignored: the cache belongs to the user running the build, which is root inside the step. `mode` applies. Caches live under `BOCKER_HOME/build-cache`; `builder prune` removes every unused one, with or without `--all`, since there is no other kind of build cache; its filters are `until` (last use) and `id`, and `/build/prune` refuses space limits. | A rootless build can't give files to other IDs on the host without subordinate ID mapping; Bocker has no layer cache to keep. | `chown` inside the step if the owner matters. |
-| `login` and `logout` | Write to Docker's config or credential helper. | Write only to Bocker's store. Docker's helpers and plaintext entries are read, not written. | Avoids changing another tool's credentials. | Log in with `docker login` to share credentials with both. |
-| `search` | Uses the registry's v1 search API. | Falls back to the registry's repository catalog when v1 search is missing; those results have no description or stars. | Lets search work against Bocker Registry and other registries. | None needed. |
-| `manifest push` | Copies entries from other repositories by mounting their blobs. | Refuses lists with entries from other repositories. | Cross-repository mounts are not implemented. | Push all entries to the list's repository first. |
+### Build layers
+
+- **Docker:** one layer for each instruction that changes the filesystem, with BuildKit caching.
+- **Bocker:** one flattened layer. History records each step with zero bytes. `COPY --link` is accepted, and makes no difference.
+- **Why:** a simple builder without a cache.
+- **To get Docker's behavior:** none.
+
+### `RUN --mount` in the classic builder
+
+- **Docker:** `DOCKER_BUILDKIT=0` builds refuse `RUN --mount` and `--network`. BuildKit builds take them.
+- **Bocker:** every build takes them, including `bocker build --secret` and `--ssh`.
+- **Why:** one builder serves both.
+- **To get Docker's behavior:** not necessary.
+
+### Cache mounts
+
+- **Docker:** `RUN --mount=type=cache,uid=U,gid=G` creates the cache with owner U:G. `builder prune` without `--all` keeps some cache records.
+- **Bocker:**
+  - `uid` and `gid` are checked and ignored. The cache belongs to the user that runs the build, which is root inside the step. `mode` applies.
+  - Caches are in `BOCKER_HOME/build-cache`.
+  - `builder prune` removes every unused cache, with or without `--all`, because there is no other kind of build cache. Its filters are `until` (last use) and `id`.
+  - `/build/prune` refuses space limits.
+- **Why:** a rootless build cannot give files to other IDs on the host without subordinate ID mapping. Bocker has no layer cache to keep.
+- **To get Docker's behavior:** if the owner matters, use `chown` inside the step.
+
+### `login` and `logout`
+
+- **Docker:** write to the config or credential helper of Docker.
+- **Bocker:** write only to the store of Bocker. The helpers and plaintext entries of Docker are read, but not written.
+- **Why:** this avoids a change to the credentials of another tool.
+- **To get Docker's behavior:** log in with `docker login`, to share credentials with both.
+
+### `search`
+
+- **Docker:** uses the v1 search API of the registry.
+- **Bocker:** when v1 search is missing, uses the repository catalog of the registry. Those results have no description or stars.
+- **Why:** search then works against Bocker Registry and other registries.
+- **To get Docker's behavior:** not necessary.
+
+### `manifest push`
+
+- **Docker:** copies entries from other repositories. It mounts their blobs.
+- **Bocker:** refuses lists with entries from other repositories.
+- **Why:** cross-repository mounts are not implemented.
+- **To get Docker's behavior:** first push all entries to the repository of the list.
 
 ## Bocker-only additions
 
-These have no Docker counterpart, so they cannot conflict, but scripts written for Docker will not use them: `workspace`, `machine` (with `BOCKER_MACHINE_DRIVER`, `BOCKER_VM_IMAGE_SOURCE_TYPE`, `BOCKER_VM_IMAGE_URL`, `BOCKER_VM_IMAGE_SHA256`, `BOCKER_VFKIT_PATH`, `BOCKER_WSL_PATH`, `BOCKER_MACHINE_START_TIMEOUT` and `BOCKER_MACHINE_STOP_TIMEOUT`; Docker Desktop manages its VM from its app), `registry serve`/`registry gc` with the dashboard, `BOCKER_HOME`, `BOCKER_PUBLISH_ADDRESS`, `BOCKER_REGISTRY_PORT`, and `BOCKER_SUBUID_PATH`/`BOCKER_SUBGID_PATH`.
+Docker does not have these, so they cannot conflict. Scripts written for Docker do not use them.
+
+- **`workspace`.**
+- **`machine`.** Docker Desktop manages its VM from its app. These variables apply:
+  - `BOCKER_MACHINE_DRIVER`, `BOCKER_MACHINE_START_TIMEOUT` and `BOCKER_MACHINE_STOP_TIMEOUT`.
+  - `BOCKER_VM_IMAGE_SOURCE_TYPE`, `BOCKER_VM_IMAGE_URL` and `BOCKER_VM_IMAGE_SHA256`.
+  - `BOCKER_VFKIT_PATH` and `BOCKER_WSL_PATH`.
+- **`registry serve` and `registry gc`,** with the dashboard.
+- **Other variables:** `BOCKER_HOME`, `BOCKER_PUBLISH_ADDRESS`, `BOCKER_REGISTRY_PORT`, `BOCKER_SUBUID_PATH` and `BOCKER_SUBGID_PATH`.
 
 ## Keeping this file current
 
-Add, change or remove an entry in the same change that introduces, alters or removes a deviation. Note it in the PR as a decision for review. If a deviation becomes a missing feature, or the reverse, move it between this file and the parity table.
+1. Add, change or remove an entry in the same change that introduces, alters or removes a deviation.
+2. Check the entry against the code.
+3. Write it with the four parts at the top of this file. If each part is only a few words, use a table row.
+4. Note it in the PR as a decision for review.
+
+If a deviation becomes a missing feature, or the reverse, move it between this file and the parity table.
