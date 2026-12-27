@@ -1,8 +1,9 @@
 # Bocker on macOS and Windows: build the client-only binaries, run their unit
 # tests on each system, and install the npm packages the way users will.
-# The Linux job cross-builds the Windows packages; macOS binaries need the
-# macOS SDK, so the macOS job builds its own. Windows on Arm runners aren't
-# free for private repositories, so its package is built and checked here only.
+# Linux jobs cross-build the Windows packages, one job each, beside the Linux
+# tests; macOS binaries need the macOS SDK, so the macOS job builds its own.
+# Windows on Arm runners aren't free for private repositories, so its package
+# is built and checked here only.
 #
 # CI runs only when asked: add the `run-ci` label to the pull request (the
 # Bocker desktop run removes it when it ends, so adding it again re-runs CI),
@@ -28,6 +29,12 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # Comment runs use the default branch ref even when testing PR code.
+  SAVE_CARGO_CACHE: >-
+    ${{ (github.event_name == 'pull_request' && github.event.label.name == 'run-ci') ||
+        (github.event_name == 'workflow_dispatch' &&
+         (github.ref == 'refs/heads/feat/add_bocker' ||
+          github.ref == format('refs/heads/{0}', github.event.repository.default_branch))) }}
   PACKAGE: src/packages/bocker
 
 jobs:
@@ -57,75 +64,8 @@ jobs:
 
   linux:
     needs: gate
-    name: Linux (client build, Windows cross builds)
+    name: Linux (client build)
     runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: ${{ env.PACKAGE }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ needs.gate.outputs.ref }}
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 22
-      - name: Rust toolchain, zig and cargo-zigbuild
-        run: |
-          rustup toolchain install stable --profile minimal --target x86_64-pc-windows-gnu,aarch64-pc-windows-gnullvm
-          rustup default stable
-          pip install ziglang
-          cargo install --locked cargo-zigbuild
-      - name: Unit tests of the client build
-        run: cargo test --locked --no-default-features --bin bocker
-      - name: Machine suite against the client build
-        run: |
-          # The vfkit stand-in runs its guest in an unprivileged user namespace.
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          cargo build --locked --no-default-features --target-dir target/client
-          BOCKER_CLIENT_BINARY=$PWD/target/client/debug/bocker cargo test --locked --test machine
-      - name: npm package tests
-        run: node --test ../../../tests/packages/bocker/platform_packages.cjs ../../../tests/packages/bocker/publish_npm.cjs ../../../tests/packages/bocker/bump_version.cjs
-      - name: Build and pack the Windows package
-        run: |
-          sh scripts/build-desktop.sh win32-x64
-          node scripts/stage-platform-package.cjs win32-x64
-          mkdir -p dist
-          npm pack --pack-destination dist
-          npm pack ../../platform-packages/bocker-win32-x64 --pack-destination dist
-          ls -l dist
-      - uses: actions/upload-artifact@v6
-        with:
-          name: bocker-win32-x64
-          path: ${{ env.PACKAGE }}/dist/*.tgz
-          if-no-files-found: error
-      - name: Build and pack the Windows on Arm package
-        run: |
-          sh scripts/build-desktop.sh win32-arm64
-          file native/win32-arm64/bocker.exe > kind.txt
-          cat kind.txt
-          grep -q 'PE32+ executable (console) Aarch64' kind.txt
-          node scripts/stage-platform-package.cjs win32-arm64
-          mkdir -p dist-arm64
-          npm pack ../../platform-packages/bocker-win32-arm64 --pack-destination dist-arm64
-          ls -l dist-arm64
-      - uses: actions/upload-artifact@v6
-        with:
-          name: bocker-win32-arm64
-          path: ${{ env.PACKAGE }}/dist-arm64/*.tgz
-          if-no-files-found: error
-
-  macos:
-    name: macOS (${{ matrix.key }})
-    needs: gate
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - key: darwin-arm64
-            runner: macos-15
-          - key: darwin-x64
-            runner: macos-15-intel
-    runs-on: ${{ matrix.runner }}
     defaults:
       run:
         working-directory: ${{ env.PACKAGE }}
@@ -140,11 +80,148 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
-      - name: Unit tests
-        run: cargo test --locked --bin bocker
-      - name: Build the package with vfkit
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src/packages/bocker -> target
+          cache-bin: false
+          shared-key: desktop-linux
+          save-if: ${{ env.SAVE_CARGO_CACHE }}
+      - name: Unit tests of the client build
+        run: cargo test --locked --no-default-features --bin bocker
+      - name: Machine suite against the client build
+        run: |
+          # The vfkit stand-in runs its guest in an unprivileged user namespace.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          cargo build --locked --no-default-features --target-dir target/client
+          BOCKER_CLIENT_BINARY=$PWD/target/client/debug/bocker cargo test --locked --test machine
+      - name: npm package tests
+        run: node --test ../../../tests/packages/bocker/platform_packages.cjs ../../../tests/packages/bocker/publish_npm.cjs ../../../tests/packages/bocker/bump_version.cjs
+
+  # One job per Windows package, beside the Linux tests, so the Windows job
+  # can start as soon as the packages are built.
+  windows-build:
+    needs: gate
+    name: Windows package (${{ matrix.key }}, cross-built on Linux)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - key: win32-x64
+            target: x86_64-pc-windows-gnu
+            kind: PE32+ executable (console) x86-64
+          - key: win32-arm64
+            target: aarch64-pc-windows-gnullvm
+            kind: PE32+ executable (console) Aarch64
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: ${{ env.PACKAGE }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.gate.outputs.ref }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Rust toolchain, zig and cargo-zigbuild
+        run: |
+          rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
+          rustup default stable
+          # The cargo-zigbuild wheel also installs Zig (the ziglang package).
+          pip install cargo-zigbuild
+          echo "$(python3 -m site --user-base)/bin" >> "$GITHUB_PATH"
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src/packages/bocker -> target
+          cache-bin: false
+          shared-key: desktop-windows-build-${{ matrix.key }}
+          save-if: ${{ env.SAVE_CARGO_CACHE }}
+      - name: Build and pack the package
+        env:
+          KIND: ${{ matrix.kind }}
         run: |
           sh scripts/build-desktop.sh ${{ matrix.key }}
+          file native/${{ matrix.key }}/bocker.exe > kind.txt
+          cat kind.txt
+          grep -qF "$KIND" kind.txt
+          node scripts/stage-platform-package.cjs ${{ matrix.key }}
+          mkdir -p dist
+          npm pack ../../platform-packages/bocker-${{ matrix.key }} --pack-destination dist
+      - name: Pack the main package
+        # The Windows job installs it with the win32-x64 package.
+        if: matrix.key == 'win32-x64'
+        run: npm pack --pack-destination dist
+      - run: ls -l dist
+      - uses: actions/upload-artifact@v6
+        with:
+          name: bocker-${{ matrix.key }}
+          path: ${{ env.PACKAGE }}/dist/*.tgz
+          if-no-files-found: error
+
+  macos:
+    name: macOS (${{ matrix.key }})
+    needs: gate
+    strategy:
+      fail-fast: false
+      matrix:
+        # Both run on Apple Silicon: the Intel binary is cross-compiled there and
+        # its installed package run under Rosetta.
+        include:
+          - key: darwin-arm64
+            target: aarch64-apple-darwin
+            node-arch: arm64
+            kind: Mach-O 64-bit executable arm64
+          - key: darwin-x64
+            target: x86_64-apple-darwin
+            node-arch: x64
+            kind: Mach-O 64-bit executable x86_64
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: ${{ env.PACKAGE }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.gate.outputs.ref }}
+      - name: Rosetta
+        if: matrix.node-arch == 'x64'
+        run: arch -x86_64 /usr/bin/true 2>/dev/null || sudo softwareupdate --install-rosetta --agree-to-license
+      # An Intel Node for darwin-x64, so npm installs @bocker/darwin-x64 and
+      # the launcher picks it.
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          architecture: ${{ matrix.node-arch }}
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
+          rustup default stable
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src/packages/bocker -> target
+          cache-bin: false
+          shared-key: desktop-macos-${{ matrix.key }}
+          save-if: ${{ env.SAVE_CARGO_CACHE }}
+      - name: Unit tests (only compiled for darwin-x64)
+        run: |
+          if [ "${{ matrix.key }}" = darwin-x64 ]; then
+            # Not run under Rosetta: hosted runners can get float comparisons
+            # wrong there (actions/runner-images#15575). darwin-arm64 runs them.
+            cargo test --locked --bin bocker --target ${{ matrix.target }} --no-run
+          else
+            cargo test --locked --bin bocker
+          fi
+      - name: Build the package with vfkit
+        env:
+          KIND: ${{ matrix.kind }}
+        run: |
+          sh scripts/build-desktop.sh ${{ matrix.key }}
+          file native/${{ matrix.key }}/bocker > kind.txt
+          cat kind.txt
+          grep -qF "$KIND" kind.txt
           node scripts/stage-platform-package.cjs ${{ matrix.key }}
           codesign --verify --verbose ../../platform-packages/bocker-${{ matrix.key }}/vfkit
           ../../platform-packages/bocker-${{ matrix.key }}/vfkit --version
@@ -172,7 +249,7 @@ jobs:
 
   windows:
     name: Windows (unit tests, installed package)
-    needs: [gate, linux]
+    needs: [gate, windows-build]
     runs-on: windows-latest
     defaults:
       run:
@@ -185,6 +262,13 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src/packages/bocker -> target
+          cache-bin: false
+          shared-key: desktop-windows
+          save-if: ${{ env.SAVE_CARGO_CACHE }}
       - name: Unit tests
         run: cargo test --locked --bin bocker
       - name: npm package tests
@@ -203,7 +287,7 @@ jobs:
 
   remove-label:
     name: Remove the run-ci label
-    needs: [gate, linux, macos, windows]
+    needs: [gate, linux, windows-build, macos, windows]
     if: always() && github.event_name == 'pull_request' && needs.gate.result == 'success'
     runs-on: ubuntu-24.04
     permissions:
