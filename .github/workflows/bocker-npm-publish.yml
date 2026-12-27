@@ -172,7 +172,7 @@ jobs:
           sh scripts/build-desktop.sh ${{ matrix.key }}
           node scripts/stage-platform-package.cjs ${{ matrix.key }}
           codesign --verify --verbose ../../platform-packages/bocker-${{ matrix.key }}/vfkit
-          mkdir -p dist/npm
+          mkdir -p dist/npm dist/launcher
           npm pack ../../platform-packages/bocker-${{ matrix.key }} --pack-destination dist/npm
           npm pack --pack-destination dist/launcher
       - name: Install it with the launcher and run it
