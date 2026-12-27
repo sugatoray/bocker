@@ -412,7 +412,7 @@ class WorkflowTest(unittest.TestCase):
         # The build boots both images before anything is assembled.
         self.assertIn('BOCKER_GUEST_IMAGE_BUILD: x64 arm64', top)
         for step in ['build-linux.sh x64', 'build-linux.sh arm64', 'fetch-buildkit.sh x64', 'fetch-buildkit.sh arm64',
-                     'build-guest.sh x64', 'build-guest.sh arm64', 'guest-release.py list', 'guest-release.py fetch',
+                     'make guest-images', 'guest-release.py list', 'guest-release.py fetch',
                      'guest-release.py assemble']:
             self.assertIn(step, top)
 

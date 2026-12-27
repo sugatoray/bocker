@@ -202,6 +202,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The guest release now uses `make guest-images` to install Alpine packages with the permissions needed to set file capabilities and directory ownership on Linux runners.
+
 - Refresh Alpine 3.22 guest pins on Linux x64 and arm64 (BusyBox, apk-tools/libapk2, linux-virt and mdev-conf) and the checksummed apk bootstrap to restore clean package resolution after mirror rollover. Both 45-package locksets resolve against signed indexes; guest assembly and boot still need verification.
 - A short-lived detached workload could report a startup failure when it finished during the first status check. The client now recognizes a completed launch and `wait` reports the workload exit code.
 

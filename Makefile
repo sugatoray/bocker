@@ -31,6 +31,20 @@ CROSS_TARGETS := x86_64-pc-windows-gnu aarch64-pc-windows-gnullvm
 help: ## List the targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  %-13s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
+# apk needs root to set file capabilities and directory ownership. Resolve
+# the commit time before sudo, since the checkout belongs to the caller.
+.PHONY: guest-images
+guest-images: ## Assemble both Linux guest images from native builds (requires sudo)
+	@set -eu; \
+	epoch=$${SOURCE_DATE_EPOCH:-$$(git log -1 --format=%ct)}; \
+	node_dir=$$(dirname "$$(command -v node)"); \
+	mkdir -p $(PACKAGE)/dist/guest; \
+	for arch in x64 arm64; do \
+	  sudo env PATH="$$node_dir:/usr/bin:/bin" SOURCE_DATE_EPOCH="$$epoch" \
+	    sh $(PACKAGE)/scripts/build-guest.sh "$$arch"; \
+	  sudo chown -R "$$(id -u):$$(id -g)" "$(PACKAGE)/dist/guest/linux-$$arch"; \
+	done
+
 # cargo-deny comes from its release archive for this host, checked against the
 # SHA-256 above. Where there is none (another host, no download, a mismatch),
 # it is compiled from crates.io instead, which takes a few minutes.

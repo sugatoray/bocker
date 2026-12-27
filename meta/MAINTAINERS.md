@@ -111,6 +111,8 @@ The local registry tests cover uploads, persistence across restarts, dashboard d
 
 ## npm packaging
 
+For the guest release, run `make guest-images` from the repository root on Linux after building Bocker, youki and BuildKit for both architectures. This uses sudo for image assembly because Alpine sets file capabilities and directory ownership. The target returns the output to your user. To boot these images as your regular user, run `BOCKER_GUEST_IMAGE_BUILD="x64 arm64" BOCKER_GUEST_IMAGE_OUT_PATH="$PWD/src/packages/bocker/dist/guest" python3 tests/packages/bocker/guest_image.py`.
+
 A release is nine npm packages at one version:
 
 - `@sugatoray-ai/bocker`, the launcher, which installs everywhere;

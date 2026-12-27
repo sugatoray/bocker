@@ -61,9 +61,8 @@ jobs:
           sh scripts/fetch-buildkit.sh x64
           sh scripts/fetch-buildkit.sh arm64
       - name: Build the guest images
-        run: |
-          sh scripts/build-guest.sh x64
-          sh scripts/build-guest.sh arm64
+        working-directory: .
+        run: make guest-images
       - name: Boot both images and run their self-tests
         env:
           BOCKER_GUEST_IMAGE_BUILD: x64 arm64
