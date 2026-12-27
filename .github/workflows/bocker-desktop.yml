@@ -1,0 +1,300 @@
+# Bocker on macOS and Windows: build the client-only binaries, run their unit
+# tests on each system, and install the npm packages the way users will.
+# Linux jobs cross-build the Windows packages, one job each, beside the Linux
+# tests; macOS binaries need the macOS SDK, so the macOS job builds its own.
+# Windows on Arm runners aren't free for private repositories, so its package
+# is built and checked here only.
+#
+# CI runs only when asked: add the `run-ci` label to the pull request (the
+# Bocker desktop run removes it when it ends, so adding it again re-runs CI),
+# comment `/run-ci` on it (once this file is on the default branch), or use
+# Run workflow in the Actions tab. Pushes alone don't start it.
+name: Bocker desktop
+
+on:
+  pull_request:
+    types: [labeled]
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Only a trigger shares the PR's group, so an unrelated label or comment
+# doesn't cancel a run in progress.
+concurrency:
+  group: bocker-desktop-${{ github.event.pull_request.number || github.event.issue.number || github.ref }}-${{ (github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-ci' || startsWith(github.event.comment.body, '/run-ci')) && 'run' || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # Comment runs use the default branch ref even when testing PR code.
+  SAVE_CARGO_CACHE: >-
+    ${{ (github.event_name == 'pull_request' && github.event.label.name == 'run-ci') ||
+        (github.event_name == 'workflow_dispatch' &&
+         (github.ref == 'refs/heads/feat/add_bocker' ||
+          github.ref == format('refs/heads/{0}', github.event.repository.default_branch))) }}
+  PACKAGE: src/packages/bocker
+
+jobs:
+  gate:
+    name: CI requested
+    # A comment-triggered run uses this file from the default branch.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && github.event.label.name == 'run-ci') ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+       startsWith(github.event.comment.body, '/run-ci') &&
+       contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
+    runs-on: ubuntu-24.04
+    outputs:
+      ref: ${{ steps.ref.outputs.ref }}
+    steps:
+      - id: ref
+        name: Commit to test
+        env:
+          PR: ${{ github.event.issue.number }}
+        run: |
+          # A label or Run workflow tests the event's own commit (for a PR, its
+          # merge with the base); a /run-ci comment tests the PR's merge ref.
+          if [ "$GITHUB_EVENT_NAME" = issue_comment ]; then
+            echo "ref=refs/pull/$PR/merge" >> "$GITHUB_OUTPUT"
+          fi
+
+  linux:
+    needs: gate
+    name: Linux (client build)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: ${{ env.PACKAGE }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.gate.outputs.ref }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src/packages/bocker -> target
+          cache-bin: false
+          shared-key: desktop-linux
+          save-if: ${{ env.SAVE_CARGO_CACHE }}
+      - name: Unit tests of the client build
+        run: cargo test --locked --no-default-features --bin bocker
+      - name: Machine suite against the client build
+        run: |
+          # The vfkit stand-in runs its guest in an unprivileged user namespace.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          cargo build --locked --no-default-features --target-dir target/client
+          BOCKER_CLIENT_BINARY=$PWD/target/client/debug/bocker cargo test --locked --test machine
+      - name: npm package tests
+        run: node --test ../../../tests/packages/bocker/platform_packages.cjs ../../../tests/packages/bocker/publish_npm.cjs ../../../tests/packages/bocker/bump_version.cjs
+
+  # One job per Windows package, beside the Linux tests, so the Windows job
+  # can start as soon as the packages are built.
+  windows-build:
+    needs: gate
+    name: Windows package (${{ matrix.key }}, cross-built on Linux)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - key: win32-x64
+            target: x86_64-pc-windows-gnu
+            kind: PE32+ executable (console) x86-64
+          - key: win32-arm64
+            target: aarch64-pc-windows-gnullvm
+            kind: PE32+ executable (console) Aarch64
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: ${{ env.PACKAGE }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.gate.outputs.ref }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Rust toolchain, zig and cargo-zigbuild
+        run: |
+          rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
+          rustup default stable
+          # The cargo-zigbuild wheel also installs Zig (the ziglang package).
+          pip install cargo-zigbuild
+          echo "$(python3 -m site --user-base)/bin" >> "$GITHUB_PATH"
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src/packages/bocker -> target
+          cache-bin: false
+          shared-key: desktop-windows-build-${{ matrix.key }}
+          save-if: ${{ env.SAVE_CARGO_CACHE }}
+      - name: Build and pack the package
+        env:
+          KIND: ${{ matrix.kind }}
+        run: |
+          sh scripts/build-desktop.sh ${{ matrix.key }}
+          file native/${{ matrix.key }}/bocker.exe > kind.txt
+          cat kind.txt
+          grep -qF "$KIND" kind.txt
+          node scripts/stage-platform-package.cjs ${{ matrix.key }}
+          mkdir -p dist
+          npm pack ../../platform-packages/bocker-${{ matrix.key }} --pack-destination dist
+      - name: Pack the main package
+        # The Windows job installs it with the win32-x64 package.
+        if: matrix.key == 'win32-x64'
+        run: npm pack --pack-destination dist
+      - run: ls -l dist
+      - uses: actions/upload-artifact@v6
+        with:
+          name: bocker-${{ matrix.key }}
+          path: ${{ env.PACKAGE }}/dist/*.tgz
+          if-no-files-found: error
+
+  macos:
+    name: macOS (${{ matrix.key }})
+    needs: gate
+    strategy:
+      fail-fast: false
+      matrix:
+        # Both run on Apple Silicon: the Intel binary is cross-compiled there and
+        # its installed package run under Rosetta.
+        include:
+          - key: darwin-arm64
+            target: aarch64-apple-darwin
+            node-arch: arm64
+            kind: Mach-O 64-bit executable arm64
+          - key: darwin-x64
+            target: x86_64-apple-darwin
+            node-arch: x64
+            kind: Mach-O 64-bit executable x86_64
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: ${{ env.PACKAGE }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.gate.outputs.ref }}
+      - name: Rosetta
+        if: matrix.node-arch == 'x64'
+        run: arch -x86_64 /usr/bin/true 2>/dev/null || sudo softwareupdate --install-rosetta --agree-to-license
+      # An Intel Node for darwin-x64, so npm installs @bocker/darwin-x64 and
+      # the launcher picks it.
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          architecture: ${{ matrix.node-arch }}
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
+          rustup default stable
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src/packages/bocker -> target
+          cache-bin: false
+          shared-key: desktop-macos-${{ matrix.key }}
+          save-if: ${{ env.SAVE_CARGO_CACHE }}
+      - name: Unit tests (only compiled for darwin-x64)
+        run: |
+          if [ "${{ matrix.key }}" = darwin-x64 ]; then
+            # Not run under Rosetta: hosted runners can get float comparisons
+            # wrong there (actions/runner-images#15575). darwin-arm64 runs them.
+            cargo test --locked --bin bocker --target ${{ matrix.target }} --no-run
+          else
+            cargo test --locked --bin bocker
+          fi
+      - name: Build the package with vfkit
+        env:
+          KIND: ${{ matrix.kind }}
+        run: |
+          sh scripts/build-desktop.sh ${{ matrix.key }}
+          file native/${{ matrix.key }}/bocker > kind.txt
+          cat kind.txt
+          grep -qF "$KIND" kind.txt
+          node scripts/stage-platform-package.cjs ${{ matrix.key }}
+          codesign --verify --verbose ../../platform-packages/bocker-${{ matrix.key }}/vfkit
+          ../../platform-packages/bocker-${{ matrix.key }}/vfkit --version
+      - name: npm package tests
+        run: node --test ../../../tests/packages/bocker/platform_packages.cjs
+      - name: Install from the tarballs and run
+        run: |
+          mkdir -p dist
+          npm pack --pack-destination dist
+          npm pack ../../platform-packages/bocker-${{ matrix.key }} --pack-destination dist
+          npm install --global --omit=optional ./dist/*.tgz
+          bocker --version > version.txt
+          grep -qx "bocker $(node -p 'require("./package.json").version')" version.txt
+          bocker --help > help.txt
+          grep -q 'run in the Bocker VM' help.txt
+          BOCKER_HOME=$RUNNER_TEMP/bocker bocker machine status > status.txt
+          grep -qx 'State: not created' status.txt
+          grep -qx 'Driver: vfkit' status.txt
+          cat version.txt status.txt
+      - uses: actions/upload-artifact@v6
+        with:
+          name: bocker-${{ matrix.key }}
+          path: ${{ env.PACKAGE }}/dist/bocker-${{ matrix.key }}-*.tgz
+          if-no-files-found: error
+
+  windows:
+    name: Windows (unit tests, installed package)
+    needs: [gate, windows-build]
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: ${{ env.PACKAGE }}
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.gate.outputs.ref }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src/packages/bocker -> target
+          cache-bin: false
+          shared-key: desktop-windows
+          save-if: ${{ env.SAVE_CARGO_CACHE }}
+      - name: Unit tests
+        run: cargo test --locked --bin bocker
+      - name: npm package tests
+        run: node --test ../../../tests/packages/bocker/platform_packages.cjs
+      - uses: actions/download-artifact@v7
+        with:
+          name: bocker-win32-x64
+          path: ${{ env.PACKAGE }}/dist
+      - name: Install the cross-built package and run it
+        run: |
+          npm install --global --omit=optional ./dist/*.tgz
+          bocker --version > version.txt
+          grep -qx "bocker $(node -p 'require("./package.json").version')" version.txt
+          bocker --help > help.txt
+          grep -q 'run in the Bocker VM' help.txt
+
+  remove-label:
+    name: Remove the run-ci label
+    needs: [gate, linux, windows-build, macos, windows]
+    if: always() && github.event_name == 'pull_request' && needs.gate.result == 'success'
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --remove-label run-ci

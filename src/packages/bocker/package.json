@@ -1,0 +1,65 @@
+{
+  "name": "@sugatoray-ai/bocker",
+  "version": "0.30.0",
+  "description": "Standalone Rust container manager with OCI registry, Dockerfile, and Compose support",
+  "keywords": [
+    "docker",
+    "containers",
+    "oci",
+    "rust"
+  ],
+  "homepage": "https://github.com/sugatoray/bocker#readme",
+  "bugs": {
+    "url": "https://github.com/sugatoray/bocker/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sugatoray/bocker.git",
+    "directory": "src/packages/bocker"
+  },
+  "license": "Apache-2.0",
+  "author": "Sugato Ray (https://github.com/sugatoray)",
+  "bin": {
+    "bocker": "bin/bocker.cjs"
+  },
+  "optionalDependencies": {
+    "@bocker/linux-x64": "0.30.0",
+    "@bocker/linux-arm64": "0.30.0",
+    "@bocker/darwin-arm64": "0.30.0",
+    "@bocker/darwin-x64": "0.30.0",
+    "@bocker/win32-x64": "0.30.0",
+    "@bocker/win32-arm64": "0.30.0"
+  },
+  "files": [
+    "CHANGELOG.md",
+    "bin",
+    "scripts/build-linux.sh",
+    "scripts/stage-platform-package.cjs",
+    "scripts/platform-packages.cjs",
+    "scripts/build-desktop.sh",
+    "scripts/fetch-vfkit.sh",
+    "scripts/vfkit.pins",
+    "scripts/licenses.py",
+    "scripts/fetch-buildkit.sh",
+    "scripts/stage-buildkit-package.cjs",
+    "scripts/stage-guest-package.cjs",
+    "scripts/buildkit.pins",
+    "scripts/youki-rootless.patch",
+    "THIRD_PARTY.md",
+    "Cargo.toml",
+    "Cargo.lock",
+    "build.rs",
+    "src",
+    "scripts/check-package.cjs"
+  ],
+  "scripts": {
+    "test": "cargo test --locked",
+    "prepack": "node scripts/check-package.cjs"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

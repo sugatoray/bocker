@@ -1,0 +1,4670 @@
+{
+  "name": "bocker",
+  "options": [
+    {
+      "id": "help",
+      "long": "help",
+      "short": "h"
+    },
+    {
+      "id": "version",
+      "long": "version",
+      "short": "V"
+    }
+  ],
+  "subcommands": [
+    {
+      "name": "pull",
+      "options": [
+        {
+          "id": "insecure_registry",
+          "long": "insecure-registry"
+        },
+        {
+          "id": "platform",
+          "long": "platform",
+          "value": true
+        },
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "image"
+        }
+      ]
+    },
+    {
+      "name": "push",
+      "options": [
+        {
+          "id": "insecure_registry",
+          "long": "insecure-registry"
+        },
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "image"
+        }
+      ]
+    },
+    {
+      "name": "search",
+      "options": [
+        {
+          "id": "limit",
+          "long": "limit",
+          "value": true
+        },
+        {
+          "id": "filter",
+          "long": "filter",
+          "short": "f",
+          "value": true
+        },
+        {
+          "id": "format",
+          "long": "format",
+          "value": true
+        },
+        {
+          "id": "no_trunc",
+          "long": "no-trunc"
+        },
+        {
+          "id": "insecure_registry",
+          "long": "insecure-registry"
+        },
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "term"
+        }
+      ]
+    },
+    {
+      "name": "login",
+      "options": [
+        {
+          "id": "username",
+          "long": "username",
+          "short": "u",
+          "value": true
+        },
+        {
+          "id": "password_stdin",
+          "long": "password-stdin"
+        },
+        {
+          "id": "insecure_registry",
+          "long": "insecure-registry"
+        },
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "registry"
+        }
+      ]
+    },
+    {
+      "name": "manifest",
+      "options": [
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "subcommands": [
+        {
+          "name": "create",
+          "options": [
+            {
+              "id": "amend",
+              "long": "amend",
+              "short": "a"
+            },
+            {
+              "id": "insecure",
+              "long": "insecure"
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "list"
+            },
+            {
+              "id": "manifests"
+            }
+          ]
+        },
+        {
+          "name": "inspect",
+          "options": [
+            {
+              "id": "insecure",
+              "long": "insecure"
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "names"
+            }
+          ]
+        },
+        {
+          "name": "annotate",
+          "options": [
+            {
+              "id": "os",
+              "long": "os",
+              "value": true
+            },
+            {
+              "id": "arch",
+              "long": "arch",
+              "value": true
+            },
+            {
+              "id": "variant",
+              "long": "variant",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "list"
+            },
+            {
+              "id": "manifest"
+            }
+          ]
+        },
+        {
+          "name": "push",
+          "options": [
+            {
+              "id": "purge",
+              "long": "purge",
+              "short": "p"
+            },
+            {
+              "id": "insecure",
+              "long": "insecure"
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "list"
+            }
+          ]
+        },
+        {
+          "name": "rm",
+          "options": [
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "lists"
+            }
+          ]
+        },
+        {
+          "name": "help",
+          "subcommands": [
+            {
+              "name": "create"
+            },
+            {
+              "name": "inspect"
+            },
+            {
+              "name": "annotate"
+            },
+            {
+              "name": "push"
+            },
+            {
+              "name": "rm"
+            },
+            {
+              "name": "help"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "registry",
+      "options": [
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "subcommands": [
+        {
+          "name": "serve",
+          "options": [
+            {
+              "id": "port",
+              "long": "port",
+              "value": true
+            },
+            {
+              "id": "listen",
+              "long": "listen",
+              "value": true
+            },
+            {
+              "id": "tls_cert",
+              "long": "tls-cert",
+              "value": true
+            },
+            {
+              "id": "tls_key",
+              "long": "tls-key",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ]
+        },
+        {
+          "name": "gc",
+          "options": [
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ]
+        },
+        {
+          "name": "user",
+          "options": [
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "subcommands": [
+            {
+              "name": "add",
+              "options": [
+                {
+                  "id": "password_stdin",
+                  "long": "password-stdin"
+                },
+                {
+                  "id": "help",
+                  "long": "help",
+                  "short": "h"
+                }
+              ],
+              "positionals": [
+                {
+                  "id": "username"
+                }
+              ]
+            },
+            {
+              "name": "grant",
+              "options": [
+                {
+                  "id": "role",
+                  "long": "role",
+                  "value": true
+                },
+                {
+                  "id": "help",
+                  "long": "help",
+                  "short": "h"
+                }
+              ],
+              "positionals": [
+                {
+                  "id": "username"
+                },
+                {
+                  "id": "repository"
+                }
+              ]
+            },
+            {
+              "name": "revoke",
+              "options": [
+                {
+                  "id": "help",
+                  "long": "help",
+                  "short": "h"
+                }
+              ],
+              "positionals": [
+                {
+                  "id": "username"
+                },
+                {
+                  "id": "repository"
+                }
+              ]
+            },
+            {
+              "name": "help",
+              "subcommands": [
+                {
+                  "name": "add"
+                },
+                {
+                  "name": "grant"
+                },
+                {
+                  "name": "revoke"
+                },
+                {
+                  "name": "help"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "help",
+          "subcommands": [
+            {
+              "name": "serve"
+            },
+            {
+              "name": "gc"
+            },
+            {
+              "name": "user",
+              "subcommands": [
+                {
+                  "name": "add"
+                },
+                {
+                  "name": "grant"
+                },
+                {
+                  "name": "revoke"
+                }
+              ]
+            },
+            {
+              "name": "help"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "logout",
+      "options": [
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "registry"
+        }
+      ]
+    },
+    {
+      "name": "build",
+      "options": [
+        {
+          "id": "tag",
+          "long": "tag",
+          "short": "t",
+          "value": true
+        },
+        {
+          "id": "target",
+          "long": "target",
+          "value": true
+        },
+        {
+          "id": "labels",
+          "long": "label",
+          "value": true
+        },
+        {
+          "id": "file",
+          "long": "file",
+          "short": "f",
+          "value": true
+        },
+        {
+          "id": "build_args",
+          "long": "build-arg",
+          "value": true
+        },
+        {
+          "id": "network",
+          "long": "network",
+          "value": true
+        },
+        {
+          "id": "secrets",
+          "long": "secret",
+          "value": true
+        },
+        {
+          "id": "ssh",
+          "long": "ssh",
+          "value": true
+        },
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "context"
+        }
+      ]
+    },
+    {
+      "name": "compose",
+      "options": [
+        {
+          "id": "file",
+          "long": "file",
+          "short": "f",
+          "value": true
+        },
+        {
+          "id": "project_name",
+          "long": "project-name",
+          "short": "p",
+          "value": true
+        },
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "subcommands": [
+        {
+          "name": "config",
+          "options": [
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ]
+        },
+        {
+          "name": "build",
+          "options": [
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ]
+        },
+        {
+          "name": "pull",
+          "options": [
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ]
+        },
+        {
+          "name": "up",
+          "options": [
+            {
+              "id": "detach",
+              "long": "detach",
+              "short": "d"
+            },
+            {
+              "id": "build",
+              "long": "build"
+            },
+            {
+              "id": "force_recreate",
+              "long": "force-recreate"
+            },
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "services"
+            }
+          ]
+        },
+        {
+          "name": "down",
+          "options": [
+            {
+              "id": "volumes",
+              "long": "volumes",
+              "short": "v"
+            },
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ]
+        },
+        {
+          "name": "ps",
+          "options": [
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ]
+        },
+        {
+          "name": "logs",
+          "options": [
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "services"
+            }
+          ]
+        },
+        {
+          "name": "help",
+          "subcommands": [
+            {
+              "name": "config"
+            },
+            {
+              "name": "build"
+            },
+            {
+              "name": "pull"
+            },
+            {
+              "name": "up"
+            },
+            {
+              "name": "down"
+            },
+            {
+              "name": "ps"
+            },
+            {
+              "name": "logs"
+            },
+            {
+              "name": "help"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "builder",
+      "options": [
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "subcommands": [
+        {
+          "name": "prune",
+          "options": [
+            {
+              "id": "all",
+              "long": "all",
+              "short": "a"
+            },
+            {
+              "id": "force",
+              "long": "force",
+              "short": "f"
+            },
+            {
+              "id": "filter",
+              "long": "filter",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ]
+        },
+        {
+          "name": "help",
+          "subcommands": [
+            {
+              "name": "prune"
+            },
+            {
+              "name": "help"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "buildkit",
+      "options": [
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "subcommands": [
+        {
+          "name": "info",
+          "options": [
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ]
+        },
+        {
+          "name": "start",
+          "options": [
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ]
+        },
+        {
+          "name": "stop",
+          "options": [
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ]
+        },
+        {
+          "name": "serve",
+          "options": [
+            {
+              "id": "idle_timeout",
+              "long": "idle-timeout",
+              "value": true
+            },
+            {
+              "id": "host",
+              "long": "host",
+              "short": "H",
+              "value": true
+            },
+            {
+              "id": "forward",
+              "long": "forward",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ]
+        },
+        {
+          "name": "help",
+          "subcommands": [
+            {
+              "name": "info"
+            },
+            {
+              "name": "start"
+            },
+            {
+              "name": "stop"
+            },
+            {
+              "name": "serve"
+            },
+            {
+              "name": "help"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "port",
+      "options": [
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "name"
+        },
+        {
+          "id": "port"
+        }
+      ]
+    },
+    {
+      "name": "events",
+      "options": [
+        {
+          "id": "since",
+          "long": "since",
+          "value": true
+        },
+        {
+          "id": "until",
+          "long": "until",
+          "value": true
+        },
+        {
+          "id": "filter",
+          "long": "filter",
+          "short": "f",
+          "value": true
+        },
+        {
+          "id": "format",
+          "long": "format",
+          "value": true
+        },
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ]
+    },
+    {
+      "name": "system",
+      "options": [
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "subcommands": [
+        {
+          "name": "service",
+          "options": [
+            {
+              "id": "host",
+              "long": "host",
+              "short": "H",
+              "value": true
+            },
+            {
+              "id": "forward",
+              "long": "forward",
+              "value": true
+            },
+            {
+              "id": "idle_timeout",
+              "long": "idle-timeout",
+              "value": true
+            },
+            {
+              "id": "install",
+              "long": "install"
+            },
+            {
+              "id": "uninstall",
+              "long": "uninstall"
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ]
+        },
+        {
+          "name": "events",
+          "options": [
+            {
+              "id": "since",
+              "long": "since",
+              "value": true
+            },
+            {
+              "id": "until",
+              "long": "until",
+              "value": true
+            },
+            {
+              "id": "filter",
+              "long": "filter",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "format",
+              "long": "format",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ]
+        },
+        {
+          "name": "help",
+          "subcommands": [
+            {
+              "name": "service"
+            },
+            {
+              "name": "events"
+            },
+            {
+              "name": "help"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "machine",
+      "options": [
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "subcommands": [
+        {
+          "name": "fetch",
+          "options": [
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ]
+        },
+        {
+          "name": "start",
+          "options": [
+            {
+              "id": "cpus",
+              "long": "cpus",
+              "value": true
+            },
+            {
+              "id": "memory",
+              "long": "memory",
+              "value": true
+            },
+            {
+              "id": "disk_size",
+              "long": "disk-size",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ]
+        },
+        {
+          "name": "stop",
+          "options": [
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ]
+        },
+        {
+          "name": "status",
+          "options": [
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ]
+        },
+        {
+          "name": "rm",
+          "options": [
+            {
+              "id": "force",
+              "long": "force",
+              "short": "f"
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ]
+        },
+        {
+          "name": "help",
+          "subcommands": [
+            {
+              "name": "fetch"
+            },
+            {
+              "name": "start"
+            },
+            {
+              "name": "stop"
+            },
+            {
+              "name": "status"
+            },
+            {
+              "name": "rm"
+            },
+            {
+              "name": "help"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "guest-agent",
+      "options": [
+        {
+          "id": "listen",
+          "long": "listen",
+          "value": true
+        },
+        {
+          "id": "stdio",
+          "long": "stdio"
+        },
+        {
+          "id": "exec",
+          "long": "exec",
+          "value": true
+        },
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ]
+    },
+    {
+      "name": "internal-loopback",
+      "options": [
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ]
+    },
+    {
+      "name": "internal-port-proxy",
+      "options": [
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "bundle"
+        }
+      ]
+    },
+    {
+      "name": "internal-port-forwarder",
+      "options": [
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "directory"
+        }
+      ]
+    },
+    {
+      "name": "internal-relay",
+      "options": [
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "service"
+        }
+      ]
+    },
+    {
+      "name": "internal-monitor",
+      "options": [
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "name"
+        },
+        {
+          "id": "execution"
+        }
+      ]
+    },
+    {
+      "name": "internal-network-holder",
+      "options": [
+        {
+          "id": "join_userns",
+          "long": "join-userns",
+          "value": true
+        },
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ]
+    },
+    {
+      "name": "internal-network-request",
+      "options": [
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "body"
+        }
+      ]
+    },
+    {
+      "name": "load",
+      "options": [
+        {
+          "id": "input",
+          "long": "input",
+          "short": "i",
+          "value": true
+        },
+        {
+          "id": "platform",
+          "long": "platform",
+          "value": true
+        },
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ]
+    },
+    {
+      "name": "save",
+      "options": [
+        {
+          "id": "output",
+          "long": "output",
+          "short": "o",
+          "value": true
+        },
+        {
+          "id": "format",
+          "long": "format",
+          "value": true
+        },
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "images"
+        }
+      ]
+    },
+    {
+      "name": "import",
+      "options": [
+        {
+          "id": "message",
+          "long": "message",
+          "short": "m",
+          "value": true
+        },
+        {
+          "id": "changes",
+          "long": "change",
+          "short": "c",
+          "value": true
+        },
+        {
+          "id": "platform",
+          "long": "platform",
+          "value": true
+        },
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "archive"
+        },
+        {
+          "id": "reference"
+        }
+      ]
+    },
+    {
+      "name": "history",
+      "options": [
+        {
+          "id": "quiet",
+          "long": "quiet",
+          "short": "q"
+        },
+        {
+          "id": "no_trunc",
+          "long": "no-trunc"
+        },
+        {
+          "id": "human",
+          "long": "human",
+          "short": "H",
+          "value": true
+        },
+        {
+          "id": "format",
+          "long": "format",
+          "value": true
+        },
+        {
+          "id": "platform",
+          "long": "platform",
+          "value": true
+        },
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "image"
+        }
+      ]
+    },
+    {
+      "name": "images",
+      "options": [
+        {
+          "id": "filter",
+          "long": "filter",
+          "short": "f",
+          "value": true
+        },
+        {
+          "id": "format",
+          "long": "format",
+          "value": true
+        },
+        {
+          "id": "quiet",
+          "long": "quiet",
+          "short": "q"
+        },
+        {
+          "id": "no_trunc",
+          "long": "no-trunc"
+        },
+        {
+          "id": "digests",
+          "long": "digests"
+        },
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "repository"
+        }
+      ]
+    },
+    {
+      "name": "network",
+      "options": [
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "subcommands": [
+        {
+          "name": "create",
+          "options": [
+            {
+              "id": "driver",
+              "long": "driver",
+              "short": "d",
+              "value": true
+            },
+            {
+              "id": "options",
+              "long": "opt",
+              "short": "o",
+              "value": true
+            },
+            {
+              "id": "labels",
+              "long": "label",
+              "value": true
+            },
+            {
+              "id": "subnet",
+              "long": "subnet",
+              "value": true
+            },
+            {
+              "id": "gateway",
+              "long": "gateway",
+              "value": true
+            },
+            {
+              "id": "internal",
+              "long": "internal"
+            },
+            {
+              "id": "attachable",
+              "long": "attachable"
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "name"
+            }
+          ]
+        },
+        {
+          "name": "ls",
+          "aliases": [
+            "list"
+          ],
+          "options": [
+            {
+              "id": "quiet",
+              "long": "quiet",
+              "short": "q"
+            },
+            {
+              "id": "filter",
+              "long": "filter",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "format",
+              "long": "format",
+              "value": true
+            },
+            {
+              "id": "no_trunc",
+              "long": "no-trunc"
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ]
+        },
+        {
+          "name": "inspect",
+          "options": [
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "names"
+            }
+          ]
+        },
+        {
+          "name": "rm",
+          "aliases": [
+            "remove"
+          ],
+          "options": [
+            {
+              "id": "force",
+              "long": "force",
+              "short": "f"
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "names"
+            }
+          ]
+        },
+        {
+          "name": "prune",
+          "options": [
+            {
+              "id": "force",
+              "long": "force",
+              "short": "f"
+            },
+            {
+              "id": "filter",
+              "long": "filter",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ]
+        },
+        {
+          "name": "connect",
+          "options": [
+            {
+              "id": "aliases",
+              "long": "alias",
+              "value": true
+            },
+            {
+              "id": "ip",
+              "long": "ip",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "network"
+            },
+            {
+              "id": "container"
+            }
+          ]
+        },
+        {
+          "name": "disconnect",
+          "options": [
+            {
+              "id": "force",
+              "long": "force",
+              "short": "f"
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "network"
+            },
+            {
+              "id": "container"
+            }
+          ]
+        },
+        {
+          "name": "help",
+          "subcommands": [
+            {
+              "name": "create"
+            },
+            {
+              "name": "ls"
+            },
+            {
+              "name": "inspect"
+            },
+            {
+              "name": "rm"
+            },
+            {
+              "name": "prune"
+            },
+            {
+              "name": "connect"
+            },
+            {
+              "name": "disconnect"
+            },
+            {
+              "name": "help"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "volume",
+      "options": [
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "subcommands": [
+        {
+          "name": "create",
+          "options": [
+            {
+              "id": "driver",
+              "long": "driver",
+              "short": "d",
+              "value": true
+            },
+            {
+              "id": "options",
+              "long": "opt",
+              "short": "o",
+              "value": true
+            },
+            {
+              "id": "labels",
+              "long": "label",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "name"
+            }
+          ]
+        },
+        {
+          "name": "ls",
+          "aliases": [
+            "list"
+          ],
+          "options": [
+            {
+              "id": "quiet",
+              "long": "quiet",
+              "short": "q"
+            },
+            {
+              "id": "filter",
+              "long": "filter",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "format",
+              "long": "format",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ]
+        },
+        {
+          "name": "inspect",
+          "options": [
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "names"
+            }
+          ]
+        },
+        {
+          "name": "rm",
+          "aliases": [
+            "remove"
+          ],
+          "options": [
+            {
+              "id": "force",
+              "long": "force",
+              "short": "f"
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "names"
+            }
+          ]
+        },
+        {
+          "name": "prune",
+          "options": [
+            {
+              "id": "all",
+              "long": "all",
+              "short": "a"
+            },
+            {
+              "id": "force",
+              "long": "force",
+              "short": "f"
+            },
+            {
+              "id": "filter",
+              "long": "filter",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ]
+        },
+        {
+          "name": "help",
+          "subcommands": [
+            {
+              "name": "create"
+            },
+            {
+              "name": "ls"
+            },
+            {
+              "name": "inspect"
+            },
+            {
+              "name": "rm"
+            },
+            {
+              "name": "prune"
+            },
+            {
+              "name": "help"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "image",
+      "options": [
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "subcommands": [
+        {
+          "name": "ls",
+          "aliases": [
+            "list"
+          ],
+          "options": [
+            {
+              "id": "filter",
+              "long": "filter",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "format",
+              "long": "format",
+              "value": true
+            },
+            {
+              "id": "quiet",
+              "long": "quiet",
+              "short": "q"
+            },
+            {
+              "id": "no_trunc",
+              "long": "no-trunc"
+            },
+            {
+              "id": "digests",
+              "long": "digests"
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "repository"
+            }
+          ]
+        },
+        {
+          "name": "pull",
+          "options": [
+            {
+              "id": "insecure_registry",
+              "long": "insecure-registry"
+            },
+            {
+              "id": "platform",
+              "long": "platform",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "image"
+            }
+          ]
+        },
+        {
+          "name": "push",
+          "options": [
+            {
+              "id": "insecure_registry",
+              "long": "insecure-registry"
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "image"
+            }
+          ]
+        },
+        {
+          "name": "save",
+          "options": [
+            {
+              "id": "output",
+              "long": "output",
+              "short": "o",
+              "value": true
+            },
+            {
+              "id": "format",
+              "long": "format",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "images"
+            }
+          ]
+        },
+        {
+          "name": "import",
+          "options": [
+            {
+              "id": "message",
+              "long": "message",
+              "short": "m",
+              "value": true
+            },
+            {
+              "id": "changes",
+              "long": "change",
+              "short": "c",
+              "value": true
+            },
+            {
+              "id": "platform",
+              "long": "platform",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "archive"
+            },
+            {
+              "id": "reference"
+            }
+          ]
+        },
+        {
+          "name": "history",
+          "options": [
+            {
+              "id": "quiet",
+              "long": "quiet",
+              "short": "q"
+            },
+            {
+              "id": "no_trunc",
+              "long": "no-trunc"
+            },
+            {
+              "id": "human",
+              "long": "human",
+              "short": "H",
+              "value": true
+            },
+            {
+              "id": "format",
+              "long": "format",
+              "value": true
+            },
+            {
+              "id": "platform",
+              "long": "platform",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "image"
+            }
+          ]
+        },
+        {
+          "name": "tag",
+          "options": [
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "source"
+            },
+            {
+              "id": "target"
+            }
+          ]
+        },
+        {
+          "name": "inspect",
+          "options": [
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "image"
+            }
+          ]
+        },
+        {
+          "name": "rm",
+          "aliases": [
+            "remove"
+          ],
+          "options": [
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "images"
+            }
+          ]
+        },
+        {
+          "name": "prune",
+          "options": [
+            {
+              "id": "all",
+              "long": "all",
+              "short": "a"
+            },
+            {
+              "id": "force",
+              "long": "force",
+              "short": "f"
+            },
+            {
+              "id": "filter",
+              "long": "filter",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ]
+        },
+        {
+          "name": "help",
+          "subcommands": [
+            {
+              "name": "ls"
+            },
+            {
+              "name": "pull"
+            },
+            {
+              "name": "push"
+            },
+            {
+              "name": "save"
+            },
+            {
+              "name": "import"
+            },
+            {
+              "name": "history"
+            },
+            {
+              "name": "tag"
+            },
+            {
+              "name": "inspect"
+            },
+            {
+              "name": "rm"
+            },
+            {
+              "name": "prune"
+            },
+            {
+              "name": "help"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "tag",
+      "options": [
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "source"
+        },
+        {
+          "id": "target"
+        }
+      ]
+    },
+    {
+      "name": "rmi",
+      "options": [
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "images"
+        }
+      ]
+    },
+    {
+      "name": "create",
+      "options": [
+        {
+          "id": "read_only",
+          "long": "read-only"
+        },
+        {
+          "id": "name",
+          "long": "name",
+          "value": true
+        },
+        {
+          "id": "tty",
+          "long": "tty",
+          "short": "t"
+        },
+        {
+          "id": "interactive",
+          "long": "interactive",
+          "short": "i"
+        },
+        {
+          "id": "env",
+          "long": "env",
+          "short": "e",
+          "value": true
+        },
+        {
+          "id": "env_files",
+          "long": "env-file",
+          "value": true
+        },
+        {
+          "id": "stop_signal",
+          "long": "stop-signal",
+          "value": true
+        },
+        {
+          "id": "stop_timeout",
+          "long": "stop-timeout",
+          "value": true
+        },
+        {
+          "id": "labels",
+          "long": "label",
+          "short": "l",
+          "value": true
+        },
+        {
+          "id": "label_files",
+          "long": "label-file",
+          "value": true
+        },
+        {
+          "id": "workdir",
+          "long": "workdir",
+          "short": "w",
+          "value": true
+        },
+        {
+          "id": "entrypoint",
+          "long": "entrypoint",
+          "value": true
+        },
+        {
+          "id": "network",
+          "long": "network",
+          "aliases": [
+            "net"
+          ],
+          "value": true
+        },
+        {
+          "id": "network_aliases",
+          "long": "network-alias",
+          "aliases": [
+            "net-alias"
+          ],
+          "value": true
+        },
+        {
+          "id": "ip",
+          "long": "ip",
+          "value": true
+        },
+        {
+          "id": "dns",
+          "long": "dns",
+          "value": true
+        },
+        {
+          "id": "dns_search",
+          "long": "dns-search",
+          "value": true
+        },
+        {
+          "id": "dns_options",
+          "long": "dns-option",
+          "aliases": [
+            "dns-opt"
+          ],
+          "value": true
+        },
+        {
+          "id": "add_hosts",
+          "long": "add-host",
+          "value": true
+        },
+        {
+          "id": "publish",
+          "long": "publish",
+          "short": "p",
+          "value": true
+        },
+        {
+          "id": "publish_all",
+          "long": "publish-all",
+          "short": "P"
+        },
+        {
+          "id": "expose",
+          "long": "expose",
+          "value": true
+        },
+        {
+          "id": "mounts",
+          "long": "volume",
+          "short": "v",
+          "value": true
+        },
+        {
+          "id": "mount_specs",
+          "long": "mount",
+          "value": true
+        },
+        {
+          "id": "tmpfs",
+          "long": "tmpfs",
+          "value": true
+        },
+        {
+          "id": "pull",
+          "long": "pull",
+          "value": true
+        },
+        {
+          "id": "insecure_registry",
+          "long": "insecure-registry"
+        },
+        {
+          "id": "platform",
+          "long": "platform",
+          "value": true
+        },
+        {
+          "id": "restart",
+          "long": "restart",
+          "value": true
+        },
+        {
+          "id": "health_cmd",
+          "long": "health-cmd",
+          "value": true
+        },
+        {
+          "id": "health_interval",
+          "long": "health-interval",
+          "value": true
+        },
+        {
+          "id": "health_timeout",
+          "long": "health-timeout",
+          "value": true
+        },
+        {
+          "id": "health_retries",
+          "long": "health-retries",
+          "value": true
+        },
+        {
+          "id": "health_start_period",
+          "long": "health-start-period",
+          "value": true
+        },
+        {
+          "id": "no_healthcheck",
+          "long": "no-healthcheck"
+        },
+        {
+          "id": "memory",
+          "long": "memory",
+          "short": "m",
+          "value": true
+        },
+        {
+          "id": "memory_reservation",
+          "long": "memory-reservation",
+          "value": true
+        },
+        {
+          "id": "memory_swap",
+          "long": "memory-swap",
+          "value": true
+        },
+        {
+          "id": "cpus",
+          "long": "cpus",
+          "value": true
+        },
+        {
+          "id": "cpu_shares",
+          "long": "cpu-shares",
+          "short": "c",
+          "value": true
+        },
+        {
+          "id": "cpu_period",
+          "long": "cpu-period",
+          "value": true
+        },
+        {
+          "id": "cpu_quota",
+          "long": "cpu-quota",
+          "value": true
+        },
+        {
+          "id": "cpuset_cpus",
+          "long": "cpuset-cpus",
+          "value": true
+        },
+        {
+          "id": "cpuset_mems",
+          "long": "cpuset-mems",
+          "value": true
+        },
+        {
+          "id": "pids_limit",
+          "long": "pids-limit",
+          "value": true
+        },
+        {
+          "id": "ulimits",
+          "long": "ulimit",
+          "value": true
+        },
+        {
+          "id": "shm_size",
+          "long": "shm-size",
+          "value": true
+        },
+        {
+          "id": "cap_add",
+          "long": "cap-add",
+          "value": true
+        },
+        {
+          "id": "cap_drop",
+          "long": "cap-drop",
+          "value": true
+        },
+        {
+          "id": "privileged",
+          "long": "privileged"
+        },
+        {
+          "id": "security_opt",
+          "long": "security-opt",
+          "value": true
+        },
+        {
+          "id": "user",
+          "long": "user",
+          "short": "u",
+          "value": true
+        },
+        {
+          "id": "group_add",
+          "long": "group-add",
+          "value": true
+        },
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "image"
+        },
+        {
+          "id": "command",
+          "trailing": true
+        }
+      ]
+    },
+    {
+      "name": "update",
+      "options": [
+        {
+          "id": "memory",
+          "long": "memory",
+          "short": "m",
+          "value": true
+        },
+        {
+          "id": "memory_reservation",
+          "long": "memory-reservation",
+          "value": true
+        },
+        {
+          "id": "memory_swap",
+          "long": "memory-swap",
+          "value": true
+        },
+        {
+          "id": "cpus",
+          "long": "cpus",
+          "value": true
+        },
+        {
+          "id": "cpu_shares",
+          "long": "cpu-shares",
+          "short": "c",
+          "value": true
+        },
+        {
+          "id": "cpu_period",
+          "long": "cpu-period",
+          "value": true
+        },
+        {
+          "id": "cpu_quota",
+          "long": "cpu-quota",
+          "value": true
+        },
+        {
+          "id": "cpuset_cpus",
+          "long": "cpuset-cpus",
+          "value": true
+        },
+        {
+          "id": "cpuset_mems",
+          "long": "cpuset-mems",
+          "value": true
+        },
+        {
+          "id": "pids_limit",
+          "long": "pids-limit",
+          "value": true
+        },
+        {
+          "id": "restart",
+          "long": "restart",
+          "value": true
+        },
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "containers"
+        }
+      ]
+    },
+    {
+      "name": "cp",
+      "options": [
+        {
+          "id": "archive",
+          "long": "archive",
+          "short": "a"
+        },
+        {
+          "id": "follow_link",
+          "long": "follow-link",
+          "short": "L"
+        },
+        {
+          "id": "_quiet",
+          "long": "quiet",
+          "short": "q"
+        },
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "source"
+        },
+        {
+          "id": "destination"
+        }
+      ]
+    },
+    {
+      "name": "top",
+      "options": [
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "container"
+        },
+        {
+          "id": "options",
+          "trailing": true
+        }
+      ]
+    },
+    {
+      "name": "stats",
+      "options": [
+        {
+          "id": "all",
+          "long": "all",
+          "short": "a"
+        },
+        {
+          "id": "no_stream",
+          "long": "no-stream"
+        },
+        {
+          "id": "no_trunc",
+          "long": "no-trunc"
+        },
+        {
+          "id": "format",
+          "long": "format",
+          "value": true
+        },
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "containers"
+        }
+      ]
+    },
+    {
+      "name": "attach",
+      "options": [
+        {
+          "id": "detach_keys",
+          "long": "detach-keys",
+          "value": true
+        },
+        {
+          "id": "no_stdin",
+          "long": "no-stdin"
+        },
+        {
+          "id": "sig_proxy",
+          "long": "sig-proxy",
+          "value": true
+        },
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "container"
+        }
+      ]
+    },
+    {
+      "name": "rename",
+      "options": [
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "container"
+        },
+        {
+          "id": "new_name"
+        }
+      ]
+    },
+    {
+      "name": "pause",
+      "options": [
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "names"
+        }
+      ]
+    },
+    {
+      "name": "unpause",
+      "options": [
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "names"
+        }
+      ]
+    },
+    {
+      "name": "commit",
+      "options": [
+        {
+          "id": "author",
+          "long": "author",
+          "short": "a",
+          "value": true
+        },
+        {
+          "id": "message",
+          "long": "message",
+          "short": "m",
+          "value": true
+        },
+        {
+          "id": "changes",
+          "long": "change",
+          "short": "c",
+          "value": true
+        },
+        {
+          "id": "pause",
+          "long": "pause",
+          "short": "p",
+          "value": true
+        },
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "container"
+        },
+        {
+          "id": "repository"
+        }
+      ]
+    },
+    {
+      "name": "diff",
+      "options": [
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "container"
+        }
+      ]
+    },
+    {
+      "name": "export",
+      "options": [
+        {
+          "id": "output",
+          "long": "output",
+          "short": "o",
+          "value": true
+        },
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "container"
+        }
+      ]
+    },
+    {
+      "name": "container",
+      "options": [
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "subcommands": [
+        {
+          "name": "update",
+          "options": [
+            {
+              "id": "memory",
+              "long": "memory",
+              "short": "m",
+              "value": true
+            },
+            {
+              "id": "memory_reservation",
+              "long": "memory-reservation",
+              "value": true
+            },
+            {
+              "id": "memory_swap",
+              "long": "memory-swap",
+              "value": true
+            },
+            {
+              "id": "cpus",
+              "long": "cpus",
+              "value": true
+            },
+            {
+              "id": "cpu_shares",
+              "long": "cpu-shares",
+              "short": "c",
+              "value": true
+            },
+            {
+              "id": "cpu_period",
+              "long": "cpu-period",
+              "value": true
+            },
+            {
+              "id": "cpu_quota",
+              "long": "cpu-quota",
+              "value": true
+            },
+            {
+              "id": "cpuset_cpus",
+              "long": "cpuset-cpus",
+              "value": true
+            },
+            {
+              "id": "cpuset_mems",
+              "long": "cpuset-mems",
+              "value": true
+            },
+            {
+              "id": "pids_limit",
+              "long": "pids-limit",
+              "value": true
+            },
+            {
+              "id": "restart",
+              "long": "restart",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "containers"
+            }
+          ]
+        },
+        {
+          "name": "kill",
+          "options": [
+            {
+              "id": "signal",
+              "long": "signal",
+              "short": "s",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "names"
+            }
+          ]
+        },
+        {
+          "name": "wait",
+          "options": [
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "names"
+            }
+          ]
+        },
+        {
+          "name": "ls",
+          "aliases": [
+            "list",
+            "ps"
+          ],
+          "options": [
+            {
+              "id": "all",
+              "long": "all",
+              "short": "a"
+            },
+            {
+              "id": "quiet",
+              "long": "quiet",
+              "short": "q"
+            },
+            {
+              "id": "no_trunc",
+              "long": "no-trunc"
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ]
+        },
+        {
+          "name": "inspect",
+          "options": [
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "names"
+            }
+          ]
+        },
+        {
+          "name": "start",
+          "options": [
+            {
+              "id": "attach",
+              "long": "attach",
+              "short": "a"
+            },
+            {
+              "id": "interactive",
+              "long": "interactive",
+              "short": "i"
+            },
+            {
+              "id": "detach_keys",
+              "long": "detach-keys",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "names"
+            }
+          ]
+        },
+        {
+          "name": "stop",
+          "options": [
+            {
+              "id": "timeout",
+              "long": "timeout",
+              "short": "t",
+              "aliases": [
+                "time"
+              ],
+              "value": true
+            },
+            {
+              "id": "signal",
+              "long": "signal",
+              "short": "s",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "names"
+            }
+          ]
+        },
+        {
+          "name": "restart",
+          "options": [
+            {
+              "id": "timeout",
+              "long": "timeout",
+              "short": "t",
+              "aliases": [
+                "time"
+              ],
+              "value": true
+            },
+            {
+              "id": "signal",
+              "long": "signal",
+              "short": "s",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "names"
+            }
+          ]
+        },
+        {
+          "name": "rm",
+          "options": [
+            {
+              "id": "force",
+              "long": "force",
+              "short": "f"
+            },
+            {
+              "id": "volumes",
+              "long": "volumes",
+              "short": "v"
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "names"
+            }
+          ]
+        },
+        {
+          "name": "prune",
+          "options": [
+            {
+              "id": "force",
+              "long": "force",
+              "short": "f"
+            },
+            {
+              "id": "filter",
+              "long": "filter",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ]
+        },
+        {
+          "name": "cp",
+          "options": [
+            {
+              "id": "archive",
+              "long": "archive",
+              "short": "a"
+            },
+            {
+              "id": "follow_link",
+              "long": "follow-link",
+              "short": "L"
+            },
+            {
+              "id": "_quiet",
+              "long": "quiet",
+              "short": "q"
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "source"
+            },
+            {
+              "id": "destination"
+            }
+          ]
+        },
+        {
+          "name": "top",
+          "options": [
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "container"
+            },
+            {
+              "id": "options",
+              "trailing": true
+            }
+          ]
+        },
+        {
+          "name": "stats",
+          "options": [
+            {
+              "id": "all",
+              "long": "all",
+              "short": "a"
+            },
+            {
+              "id": "no_stream",
+              "long": "no-stream"
+            },
+            {
+              "id": "no_trunc",
+              "long": "no-trunc"
+            },
+            {
+              "id": "format",
+              "long": "format",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "containers"
+            }
+          ]
+        },
+        {
+          "name": "attach",
+          "options": [
+            {
+              "id": "detach_keys",
+              "long": "detach-keys",
+              "value": true
+            },
+            {
+              "id": "no_stdin",
+              "long": "no-stdin"
+            },
+            {
+              "id": "sig_proxy",
+              "long": "sig-proxy",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "container"
+            }
+          ]
+        },
+        {
+          "name": "rename",
+          "options": [
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "container"
+            },
+            {
+              "id": "new_name"
+            }
+          ]
+        },
+        {
+          "name": "pause",
+          "options": [
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "names"
+            }
+          ]
+        },
+        {
+          "name": "unpause",
+          "options": [
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "names"
+            }
+          ]
+        },
+        {
+          "name": "commit",
+          "options": [
+            {
+              "id": "author",
+              "long": "author",
+              "short": "a",
+              "value": true
+            },
+            {
+              "id": "message",
+              "long": "message",
+              "short": "m",
+              "value": true
+            },
+            {
+              "id": "changes",
+              "long": "change",
+              "short": "c",
+              "value": true
+            },
+            {
+              "id": "pause",
+              "long": "pause",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "container"
+            },
+            {
+              "id": "repository"
+            }
+          ]
+        },
+        {
+          "name": "diff",
+          "options": [
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "container"
+            }
+          ]
+        },
+        {
+          "name": "export",
+          "options": [
+            {
+              "id": "output",
+              "long": "output",
+              "short": "o",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "container"
+            }
+          ]
+        },
+        {
+          "name": "help",
+          "subcommands": [
+            {
+              "name": "update"
+            },
+            {
+              "name": "kill"
+            },
+            {
+              "name": "wait"
+            },
+            {
+              "name": "ls"
+            },
+            {
+              "name": "inspect"
+            },
+            {
+              "name": "start"
+            },
+            {
+              "name": "stop"
+            },
+            {
+              "name": "restart"
+            },
+            {
+              "name": "rm"
+            },
+            {
+              "name": "prune"
+            },
+            {
+              "name": "cp"
+            },
+            {
+              "name": "top"
+            },
+            {
+              "name": "stats"
+            },
+            {
+              "name": "attach"
+            },
+            {
+              "name": "rename"
+            },
+            {
+              "name": "pause"
+            },
+            {
+              "name": "unpause"
+            },
+            {
+              "name": "commit"
+            },
+            {
+              "name": "diff"
+            },
+            {
+              "name": "export"
+            },
+            {
+              "name": "help"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "run",
+      "options": [
+        {
+          "id": "rm",
+          "long": "rm"
+        },
+        {
+          "id": "detach",
+          "long": "detach",
+          "short": "d"
+        },
+        {
+          "id": "read_only",
+          "long": "read-only"
+        },
+        {
+          "id": "detach_keys",
+          "long": "detach-keys",
+          "value": true
+        },
+        {
+          "id": "sig_proxy",
+          "long": "sig-proxy",
+          "value": true
+        },
+        {
+          "id": "name",
+          "long": "name",
+          "value": true
+        },
+        {
+          "id": "tty",
+          "long": "tty",
+          "short": "t"
+        },
+        {
+          "id": "interactive",
+          "long": "interactive",
+          "short": "i"
+        },
+        {
+          "id": "env",
+          "long": "env",
+          "short": "e",
+          "value": true
+        },
+        {
+          "id": "env_files",
+          "long": "env-file",
+          "value": true
+        },
+        {
+          "id": "stop_signal",
+          "long": "stop-signal",
+          "value": true
+        },
+        {
+          "id": "stop_timeout",
+          "long": "stop-timeout",
+          "value": true
+        },
+        {
+          "id": "labels",
+          "long": "label",
+          "short": "l",
+          "value": true
+        },
+        {
+          "id": "label_files",
+          "long": "label-file",
+          "value": true
+        },
+        {
+          "id": "workdir",
+          "long": "workdir",
+          "short": "w",
+          "value": true
+        },
+        {
+          "id": "entrypoint",
+          "long": "entrypoint",
+          "value": true
+        },
+        {
+          "id": "network",
+          "long": "network",
+          "aliases": [
+            "net"
+          ],
+          "value": true
+        },
+        {
+          "id": "network_aliases",
+          "long": "network-alias",
+          "aliases": [
+            "net-alias"
+          ],
+          "value": true
+        },
+        {
+          "id": "ip",
+          "long": "ip",
+          "value": true
+        },
+        {
+          "id": "dns",
+          "long": "dns",
+          "value": true
+        },
+        {
+          "id": "dns_search",
+          "long": "dns-search",
+          "value": true
+        },
+        {
+          "id": "dns_options",
+          "long": "dns-option",
+          "aliases": [
+            "dns-opt"
+          ],
+          "value": true
+        },
+        {
+          "id": "add_hosts",
+          "long": "add-host",
+          "value": true
+        },
+        {
+          "id": "publish",
+          "long": "publish",
+          "short": "p",
+          "value": true
+        },
+        {
+          "id": "publish_all",
+          "long": "publish-all",
+          "short": "P"
+        },
+        {
+          "id": "expose",
+          "long": "expose",
+          "value": true
+        },
+        {
+          "id": "mounts",
+          "long": "volume",
+          "short": "v",
+          "value": true
+        },
+        {
+          "id": "mount_specs",
+          "long": "mount",
+          "value": true
+        },
+        {
+          "id": "tmpfs",
+          "long": "tmpfs",
+          "value": true
+        },
+        {
+          "id": "pull",
+          "long": "pull",
+          "value": true
+        },
+        {
+          "id": "insecure_registry",
+          "long": "insecure-registry"
+        },
+        {
+          "id": "platform",
+          "long": "platform",
+          "value": true
+        },
+        {
+          "id": "restart",
+          "long": "restart",
+          "value": true
+        },
+        {
+          "id": "health_cmd",
+          "long": "health-cmd",
+          "value": true
+        },
+        {
+          "id": "health_interval",
+          "long": "health-interval",
+          "value": true
+        },
+        {
+          "id": "health_timeout",
+          "long": "health-timeout",
+          "value": true
+        },
+        {
+          "id": "health_retries",
+          "long": "health-retries",
+          "value": true
+        },
+        {
+          "id": "health_start_period",
+          "long": "health-start-period",
+          "value": true
+        },
+        {
+          "id": "no_healthcheck",
+          "long": "no-healthcheck"
+        },
+        {
+          "id": "memory",
+          "long": "memory",
+          "short": "m",
+          "value": true
+        },
+        {
+          "id": "memory_reservation",
+          "long": "memory-reservation",
+          "value": true
+        },
+        {
+          "id": "memory_swap",
+          "long": "memory-swap",
+          "value": true
+        },
+        {
+          "id": "cpus",
+          "long": "cpus",
+          "value": true
+        },
+        {
+          "id": "cpu_shares",
+          "long": "cpu-shares",
+          "short": "c",
+          "value": true
+        },
+        {
+          "id": "cpu_period",
+          "long": "cpu-period",
+          "value": true
+        },
+        {
+          "id": "cpu_quota",
+          "long": "cpu-quota",
+          "value": true
+        },
+        {
+          "id": "cpuset_cpus",
+          "long": "cpuset-cpus",
+          "value": true
+        },
+        {
+          "id": "cpuset_mems",
+          "long": "cpuset-mems",
+          "value": true
+        },
+        {
+          "id": "pids_limit",
+          "long": "pids-limit",
+          "value": true
+        },
+        {
+          "id": "ulimits",
+          "long": "ulimit",
+          "value": true
+        },
+        {
+          "id": "shm_size",
+          "long": "shm-size",
+          "value": true
+        },
+        {
+          "id": "cap_add",
+          "long": "cap-add",
+          "value": true
+        },
+        {
+          "id": "cap_drop",
+          "long": "cap-drop",
+          "value": true
+        },
+        {
+          "id": "privileged",
+          "long": "privileged"
+        },
+        {
+          "id": "security_opt",
+          "long": "security-opt",
+          "value": true
+        },
+        {
+          "id": "user",
+          "long": "user",
+          "short": "u",
+          "value": true
+        },
+        {
+          "id": "group_add",
+          "long": "group-add",
+          "value": true
+        },
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "image"
+        },
+        {
+          "id": "command",
+          "trailing": true
+        }
+      ]
+    },
+    {
+      "name": "workspace",
+      "options": [
+        {
+          "id": "read_only",
+          "long": "read-only"
+        },
+        {
+          "id": "keep",
+          "long": "keep"
+        },
+        {
+          "id": "no_tty",
+          "long": "no-tty"
+        },
+        {
+          "id": "name",
+          "long": "name",
+          "value": true
+        },
+        {
+          "id": "tty",
+          "long": "tty",
+          "short": "t"
+        },
+        {
+          "id": "interactive",
+          "long": "interactive",
+          "short": "i"
+        },
+        {
+          "id": "env",
+          "long": "env",
+          "short": "e",
+          "value": true
+        },
+        {
+          "id": "env_files",
+          "long": "env-file",
+          "value": true
+        },
+        {
+          "id": "stop_signal",
+          "long": "stop-signal",
+          "value": true
+        },
+        {
+          "id": "stop_timeout",
+          "long": "stop-timeout",
+          "value": true
+        },
+        {
+          "id": "labels",
+          "long": "label",
+          "short": "l",
+          "value": true
+        },
+        {
+          "id": "label_files",
+          "long": "label-file",
+          "value": true
+        },
+        {
+          "id": "workdir",
+          "long": "workdir",
+          "short": "w",
+          "value": true
+        },
+        {
+          "id": "entrypoint",
+          "long": "entrypoint",
+          "value": true
+        },
+        {
+          "id": "network",
+          "long": "network",
+          "aliases": [
+            "net"
+          ],
+          "value": true
+        },
+        {
+          "id": "network_aliases",
+          "long": "network-alias",
+          "aliases": [
+            "net-alias"
+          ],
+          "value": true
+        },
+        {
+          "id": "ip",
+          "long": "ip",
+          "value": true
+        },
+        {
+          "id": "dns",
+          "long": "dns",
+          "value": true
+        },
+        {
+          "id": "dns_search",
+          "long": "dns-search",
+          "value": true
+        },
+        {
+          "id": "dns_options",
+          "long": "dns-option",
+          "aliases": [
+            "dns-opt"
+          ],
+          "value": true
+        },
+        {
+          "id": "add_hosts",
+          "long": "add-host",
+          "value": true
+        },
+        {
+          "id": "publish",
+          "long": "publish",
+          "short": "p",
+          "value": true
+        },
+        {
+          "id": "publish_all",
+          "long": "publish-all",
+          "short": "P"
+        },
+        {
+          "id": "expose",
+          "long": "expose",
+          "value": true
+        },
+        {
+          "id": "mounts",
+          "long": "volume",
+          "short": "v",
+          "value": true
+        },
+        {
+          "id": "mount_specs",
+          "long": "mount",
+          "value": true
+        },
+        {
+          "id": "tmpfs",
+          "long": "tmpfs",
+          "value": true
+        },
+        {
+          "id": "pull",
+          "long": "pull",
+          "value": true
+        },
+        {
+          "id": "insecure_registry",
+          "long": "insecure-registry"
+        },
+        {
+          "id": "platform",
+          "long": "platform",
+          "value": true
+        },
+        {
+          "id": "restart",
+          "long": "restart",
+          "value": true
+        },
+        {
+          "id": "health_cmd",
+          "long": "health-cmd",
+          "value": true
+        },
+        {
+          "id": "health_interval",
+          "long": "health-interval",
+          "value": true
+        },
+        {
+          "id": "health_timeout",
+          "long": "health-timeout",
+          "value": true
+        },
+        {
+          "id": "health_retries",
+          "long": "health-retries",
+          "value": true
+        },
+        {
+          "id": "health_start_period",
+          "long": "health-start-period",
+          "value": true
+        },
+        {
+          "id": "no_healthcheck",
+          "long": "no-healthcheck"
+        },
+        {
+          "id": "memory",
+          "long": "memory",
+          "short": "m",
+          "value": true
+        },
+        {
+          "id": "memory_reservation",
+          "long": "memory-reservation",
+          "value": true
+        },
+        {
+          "id": "memory_swap",
+          "long": "memory-swap",
+          "value": true
+        },
+        {
+          "id": "cpus",
+          "long": "cpus",
+          "value": true
+        },
+        {
+          "id": "cpu_shares",
+          "long": "cpu-shares",
+          "short": "c",
+          "value": true
+        },
+        {
+          "id": "cpu_period",
+          "long": "cpu-period",
+          "value": true
+        },
+        {
+          "id": "cpu_quota",
+          "long": "cpu-quota",
+          "value": true
+        },
+        {
+          "id": "cpuset_cpus",
+          "long": "cpuset-cpus",
+          "value": true
+        },
+        {
+          "id": "cpuset_mems",
+          "long": "cpuset-mems",
+          "value": true
+        },
+        {
+          "id": "pids_limit",
+          "long": "pids-limit",
+          "value": true
+        },
+        {
+          "id": "ulimits",
+          "long": "ulimit",
+          "value": true
+        },
+        {
+          "id": "shm_size",
+          "long": "shm-size",
+          "value": true
+        },
+        {
+          "id": "cap_add",
+          "long": "cap-add",
+          "value": true
+        },
+        {
+          "id": "cap_drop",
+          "long": "cap-drop",
+          "value": true
+        },
+        {
+          "id": "privileged",
+          "long": "privileged"
+        },
+        {
+          "id": "security_opt",
+          "long": "security-opt",
+          "value": true
+        },
+        {
+          "id": "user",
+          "long": "user",
+          "short": "u",
+          "value": true
+        },
+        {
+          "id": "group_add",
+          "long": "group-add",
+          "value": true
+        },
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "image"
+        },
+        {
+          "id": "command",
+          "trailing": true
+        }
+      ]
+    },
+    {
+      "name": "start",
+      "options": [
+        {
+          "id": "attach",
+          "long": "attach",
+          "short": "a"
+        },
+        {
+          "id": "interactive",
+          "long": "interactive",
+          "short": "i"
+        },
+        {
+          "id": "detach_keys",
+          "long": "detach-keys",
+          "value": true
+        },
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "names"
+        }
+      ]
+    },
+    {
+      "name": "stop",
+      "options": [
+        {
+          "id": "timeout",
+          "long": "timeout",
+          "short": "t",
+          "aliases": [
+            "time"
+          ],
+          "value": true
+        },
+        {
+          "id": "signal",
+          "long": "signal",
+          "short": "s",
+          "value": true
+        },
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "names"
+        }
+      ]
+    },
+    {
+      "name": "restart",
+      "options": [
+        {
+          "id": "timeout",
+          "long": "timeout",
+          "short": "t",
+          "aliases": [
+            "time"
+          ],
+          "value": true
+        },
+        {
+          "id": "signal",
+          "long": "signal",
+          "short": "s",
+          "value": true
+        },
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "names"
+        }
+      ]
+    },
+    {
+      "name": "rm",
+      "options": [
+        {
+          "id": "force",
+          "long": "force",
+          "short": "f"
+        },
+        {
+          "id": "volumes",
+          "long": "volumes",
+          "short": "v"
+        },
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "names"
+        }
+      ]
+    },
+    {
+      "name": "kill",
+      "options": [
+        {
+          "id": "signal",
+          "long": "signal",
+          "short": "s",
+          "value": true
+        },
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "names"
+        }
+      ]
+    },
+    {
+      "name": "wait",
+      "options": [
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "names"
+        }
+      ]
+    },
+    {
+      "name": "ps",
+      "options": [
+        {
+          "id": "all",
+          "long": "all",
+          "short": "a"
+        },
+        {
+          "id": "quiet",
+          "long": "quiet",
+          "short": "q"
+        },
+        {
+          "id": "no_trunc",
+          "long": "no-trunc"
+        },
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ]
+    },
+    {
+      "name": "inspect",
+      "options": [
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "names"
+        }
+      ]
+    },
+    {
+      "name": "exec",
+      "options": [
+        {
+          "id": "interactive",
+          "long": "interactive",
+          "short": "i"
+        },
+        {
+          "id": "tty",
+          "long": "tty",
+          "short": "t"
+        },
+        {
+          "id": "user",
+          "long": "user",
+          "short": "u",
+          "value": true
+        },
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "name"
+        },
+        {
+          "id": "command",
+          "trailing": true
+        }
+      ]
+    },
+    {
+      "name": "logs",
+      "options": [
+        {
+          "id": "follow",
+          "long": "follow",
+          "short": "f"
+        },
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "name"
+        }
+      ]
+    },
+    {
+      "name": "help",
+      "subcommands": [
+        {
+          "name": "pull"
+        },
+        {
+          "name": "push"
+        },
+        {
+          "name": "search"
+        },
+        {
+          "name": "login"
+        },
+        {
+          "name": "manifest",
+          "subcommands": [
+            {
+              "name": "create"
+            },
+            {
+              "name": "inspect"
+            },
+            {
+              "name": "annotate"
+            },
+            {
+              "name": "push"
+            },
+            {
+              "name": "rm"
+            }
+          ]
+        },
+        {
+          "name": "registry",
+          "subcommands": [
+            {
+              "name": "serve"
+            },
+            {
+              "name": "gc"
+            },
+            {
+              "name": "user",
+              "subcommands": [
+                {
+                  "name": "add"
+                },
+                {
+                  "name": "grant"
+                },
+                {
+                  "name": "revoke"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "logout"
+        },
+        {
+          "name": "build"
+        },
+        {
+          "name": "compose",
+          "subcommands": [
+            {
+              "name": "config"
+            },
+            {
+              "name": "build"
+            },
+            {
+              "name": "pull"
+            },
+            {
+              "name": "up"
+            },
+            {
+              "name": "down"
+            },
+            {
+              "name": "ps"
+            },
+            {
+              "name": "logs"
+            }
+          ]
+        },
+        {
+          "name": "builder",
+          "subcommands": [
+            {
+              "name": "prune"
+            }
+          ]
+        },
+        {
+          "name": "buildkit",
+          "subcommands": [
+            {
+              "name": "info"
+            },
+            {
+              "name": "start"
+            },
+            {
+              "name": "stop"
+            },
+            {
+              "name": "serve"
+            }
+          ]
+        },
+        {
+          "name": "port"
+        },
+        {
+          "name": "events"
+        },
+        {
+          "name": "system",
+          "subcommands": [
+            {
+              "name": "service"
+            },
+            {
+              "name": "events"
+            }
+          ]
+        },
+        {
+          "name": "machine",
+          "subcommands": [
+            {
+              "name": "fetch"
+            },
+            {
+              "name": "start"
+            },
+            {
+              "name": "stop"
+            },
+            {
+              "name": "status"
+            },
+            {
+              "name": "rm"
+            }
+          ]
+        },
+        {
+          "name": "guest-agent"
+        },
+        {
+          "name": "internal-loopback"
+        },
+        {
+          "name": "internal-port-proxy"
+        },
+        {
+          "name": "internal-port-forwarder"
+        },
+        {
+          "name": "internal-relay"
+        },
+        {
+          "name": "internal-monitor"
+        },
+        {
+          "name": "internal-network-holder"
+        },
+        {
+          "name": "internal-network-request"
+        },
+        {
+          "name": "load"
+        },
+        {
+          "name": "save"
+        },
+        {
+          "name": "import"
+        },
+        {
+          "name": "history"
+        },
+        {
+          "name": "images"
+        },
+        {
+          "name": "network",
+          "subcommands": [
+            {
+              "name": "create"
+            },
+            {
+              "name": "ls"
+            },
+            {
+              "name": "inspect"
+            },
+            {
+              "name": "rm"
+            },
+            {
+              "name": "prune"
+            },
+            {
+              "name": "connect"
+            },
+            {
+              "name": "disconnect"
+            }
+          ]
+        },
+        {
+          "name": "volume",
+          "subcommands": [
+            {
+              "name": "create"
+            },
+            {
+              "name": "ls"
+            },
+            {
+              "name": "inspect"
+            },
+            {
+              "name": "rm"
+            },
+            {
+              "name": "prune"
+            }
+          ]
+        },
+        {
+          "name": "image",
+          "subcommands": [
+            {
+              "name": "ls"
+            },
+            {
+              "name": "pull"
+            },
+            {
+              "name": "push"
+            },
+            {
+              "name": "save"
+            },
+            {
+              "name": "import"
+            },
+            {
+              "name": "history"
+            },
+            {
+              "name": "tag"
+            },
+            {
+              "name": "inspect"
+            },
+            {
+              "name": "rm"
+            },
+            {
+              "name": "prune"
+            }
+          ]
+        },
+        {
+          "name": "tag"
+        },
+        {
+          "name": "rmi"
+        },
+        {
+          "name": "create"
+        },
+        {
+          "name": "update"
+        },
+        {
+          "name": "cp"
+        },
+        {
+          "name": "top"
+        },
+        {
+          "name": "stats"
+        },
+        {
+          "name": "attach"
+        },
+        {
+          "name": "rename"
+        },
+        {
+          "name": "pause"
+        },
+        {
+          "name": "unpause"
+        },
+        {
+          "name": "commit"
+        },
+        {
+          "name": "diff"
+        },
+        {
+          "name": "export"
+        },
+        {
+          "name": "container",
+          "subcommands": [
+            {
+              "name": "update"
+            },
+            {
+              "name": "kill"
+            },
+            {
+              "name": "wait"
+            },
+            {
+              "name": "ls"
+            },
+            {
+              "name": "inspect"
+            },
+            {
+              "name": "start"
+            },
+            {
+              "name": "stop"
+            },
+            {
+              "name": "restart"
+            },
+            {
+              "name": "rm"
+            },
+            {
+              "name": "prune"
+            },
+            {
+              "name": "cp"
+            },
+            {
+              "name": "top"
+            },
+            {
+              "name": "stats"
+            },
+            {
+              "name": "attach"
+            },
+            {
+              "name": "rename"
+            },
+            {
+              "name": "pause"
+            },
+            {
+              "name": "unpause"
+            },
+            {
+              "name": "commit"
+            },
+            {
+              "name": "diff"
+            },
+            {
+              "name": "export"
+            }
+          ]
+        },
+        {
+          "name": "run"
+        },
+        {
+          "name": "workspace"
+        },
+        {
+          "name": "start"
+        },
+        {
+          "name": "stop"
+        },
+        {
+          "name": "restart"
+        },
+        {
+          "name": "rm"
+        },
+        {
+          "name": "kill"
+        },
+        {
+          "name": "wait"
+        },
+        {
+          "name": "ps"
+        },
+        {
+          "name": "inspect"
+        },
+        {
+          "name": "exec"
+        },
+        {
+          "name": "logs"
+        },
+        {
+          "name": "help"
+        }
+      ]
+    }
+  ]
+}

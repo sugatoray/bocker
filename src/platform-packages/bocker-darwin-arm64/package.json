@@ -1,0 +1,32 @@
+{
+  "name": "@bocker/darwin-arm64",
+  "version": "0.30.0",
+  "description": "The darwin-arm64 binaries for @sugatoray-ai/bocker. Install @sugatoray-ai/bocker instead.",
+  "homepage": "https://github.com/sugatoray/bocker#readme",
+  "bugs": {
+    "url": "https://github.com/sugatoray/bocker/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sugatoray/bocker.git",
+    "directory": "src/platform-packages/bocker-darwin-arm64"
+  },
+  "license": "Apache-2.0",
+  "author": "Sugato Ray (https://github.com/sugatoray)",
+  "os": [
+    "darwin"
+  ],
+  "cpu": [
+    "arm64"
+  ],
+  "files": [
+    "bocker",
+    "vfkit",
+    "vfkit-LICENSE",
+    "THIRD_PARTY.md",
+    "licenses"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
+}

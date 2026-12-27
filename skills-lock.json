@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "skills": {
+    "agent-sessions-insight": {
+      "source": "sugatoray/aiskills",
+      "sourceType": "github",
+      "skillPath": "skills/productivity/agent-sessions-insight/SKILL.md",
+      "computedHash": "84c3a6ac673a890622b3343fd0e35b6b004ba039545b9b617c778b9338ba4b3a"
+    },
+    "artwallbg": {
+      "source": "sugatoray/aiskills",
+      "sourceType": "github",
+      "skillPath": "skills/image-styles/artwallbg/SKILL.md",
+      "computedHash": "9a49116f6e1f9a4dc7cc05544bd875e81448df7449c9843f9dc018f962937807"
+    },
+    "commentdrop": {
+      "source": "sugatoray/aiskills",
+      "sourceType": "github",
+      "skillPath": "skills/image-styles/commentdrop/SKILL.md",
+      "computedHash": "36114aa3251c86bb2288d4fe48e8bbb84f8a1e2852facd849d8f1c901c7745fc"
+    },
+    "create-lib-docs": {
+      "source": "sugatoray/aiskills",
+      "sourceType": "github",
+      "skillPath": "skills/docs/create-lib-docs/SKILL.md",
+      "computedHash": "9466fb8a773b260ab352a529a8c9e5bf61678818660a66259817a407d9671fe9"
+    },
+    "dynamic-promo-video": {
+      "source": "sugatoray/aiskills",
+      "sourceType": "github",
+      "skillPath": "skills/video-related/dynamic-promo-video/SKILL.md",
+      "computedHash": "ba78bc98f5c802e1b2c873ae53245bfbf7f12a03dc36e27ccc34e3f4436bddda"
+    },
+    "meeting-agenda": {
+      "source": "sugatoray/aiskills",
+      "sourceType": "github",
+      "skillPath": "skills/productivity/meeting-agenda/SKILL.md",
+      "computedHash": "1c8325d06c0c7ae43950843b1f6f92df24d17066717a2b274037586d293122b8"
+    },
+    "network-flow": {
+      "source": "sugatoray/aiskills",
+      "sourceType": "github",
+      "skillPath": "skills/diagrams/network-flow/SKILL.md",
+      "computedHash": "38950051b40dafd1dfe5ea25fe8c73c0f3c6b9b5479e61ae99fb38758f07f337"
+    },
+    "prodigy": {
+      "source": "sugatoray/aiskills",
+      "sourceType": "github",
+      "skillPath": "skills/personas/prodigy/SKILL.md",
+      "computedHash": "2d13394081310e58a1f664908d7b54fa634e4e3034f627b6449048e2228d1bac"
+    },
+    "scrolls-compact": {
+      "source": "sugatoray/aiskills",
+      "sourceType": "github",
+      "skillPath": "skills/scrolls/scrolls-compact/SKILL.md",
+      "computedHash": "2e57a21e764d0f3918cdc2d959d762891d6fbcc1a942f806cf1051ee7ec128d1"
+    },
+    "scrolls-explainer": {
+      "source": "sugatoray/aiskills",
+      "sourceType": "github",
+      "skillPath": "skills/scrolls/scrolls-explainer/SKILL.md",
+      "computedHash": "f21c5adbc5d5f1784cd19fbf8bc47de1506189b758f4af2dea88a6bd638b458e"
+    },
+    "scrolls-help": {
+      "source": "sugatoray/aiskills",
+      "sourceType": "github",
+      "skillPath": "skills/scrolls/scrolls-help/SKILL.md",
+      "computedHash": "3f18bcfcdd528ce87a2a2f245262cc5d58e502d8374a3746175f2a7acfdee5e5"
+    },
+    "scrolls-hide": {
+      "source": "sugatoray/aiskills",
+      "sourceType": "github",
+      "skillPath": "skills/scrolls/scrolls-hide/SKILL.md",
+      "computedHash": "4462d7ab1fa8716962cd50508070a30cceadebf6981e0cac77e54803900df89e"
+    },
+    "scrolls-remove": {
+      "source": "sugatoray/aiskills",
+      "sourceType": "github",
+      "skillPath": "skills/scrolls/scrolls-remove/SKILL.md",
+      "computedHash": "18c390d6a2a6089445d4a49eda1853e914473db53f0248ee089a4cf28d0db72f"
+    },
+    "scrolls-restore": {
+      "source": "sugatoray/aiskills",
+      "sourceType": "github",
+      "skillPath": "skills/scrolls/scrolls-restore/SKILL.md",
+      "computedHash": "bddc3ecf2afc7370f561fba98ad827cda2385986ccb3e7a4f6dadd3437c42cdf"
+    },
+    "scrolls-setup": {
+      "source": "sugatoray/aiskills",
+      "sourceType": "github",
+      "skillPath": "skills/scrolls/scrolls-setup/SKILL.md",
+      "computedHash": "f1ea40edd0442cac7c574fd909c5b9fdf1c3ee4364b8d2bd8b078bf40a489f2e"
+    },
+    "scrolls-unhide": {
+      "source": "sugatoray/aiskills",
+      "sourceType": "github",
+      "skillPath": "skills/scrolls/scrolls-unhide/SKILL.md",
+      "computedHash": "eddf0e9c5494f5d519e3016fd42febfa9caf9028a6373bb97140eb7de1fdde49"
+    },
+    "scrolls-update": {
+      "source": "sugatoray/aiskills",
+      "sourceType": "github",
+      "skillPath": "skills/scrolls/scrolls-update/SKILL.md",
+      "computedHash": "4c038cca032dcc58c9fe4e77af7bad8e8604533db397186c468effba15dc0ab1"
+    }
+  }
+}

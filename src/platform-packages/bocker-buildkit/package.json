@@ -1,0 +1,30 @@
+{
+  "name": "@bocker/buildkit",
+  "version": "0.30.0",
+  "description": "Rootless BuildKit for @sugatoray-ai/bocker, so docker build works without DOCKER_BUILDKIT=0.",
+  "homepage": "https://github.com/sugatoray/bocker#readme",
+  "bugs": {
+    "url": "https://github.com/sugatoray/bocker/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sugatoray/bocker.git",
+    "directory": "src/platform-packages/bocker-buildkit"
+  },
+  "license": "Apache-2.0",
+  "author": "Sugato Ray (https://github.com/sugatoray)",
+  "os": [
+    "linux"
+  ],
+  "files": [
+    "README.md",
+    "THIRD_PARTY.md"
+  ],
+  "optionalDependencies": {
+    "@bocker/buildkit-linux-x64": "0.30.0",
+    "@bocker/buildkit-linux-arm64": "0.30.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

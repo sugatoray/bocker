@@ -1,0 +1,30 @@
+{
+  "name": "@bocker/win32-arm64",
+  "version": "0.30.0",
+  "description": "The win32-arm64 binaries for @sugatoray-ai/bocker. Install @sugatoray-ai/bocker instead.",
+  "homepage": "https://github.com/sugatoray/bocker#readme",
+  "bugs": {
+    "url": "https://github.com/sugatoray/bocker/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sugatoray/bocker.git",
+    "directory": "src/platform-packages/bocker-win32-arm64"
+  },
+  "license": "Apache-2.0",
+  "author": "Sugato Ray (https://github.com/sugatoray)",
+  "os": [
+    "win32"
+  ],
+  "cpu": [
+    "arm64"
+  ],
+  "files": [
+    "bocker.exe",
+    "THIRD_PARTY.md",
+    "licenses"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
+}

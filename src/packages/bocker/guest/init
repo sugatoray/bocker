@@ -1,0 +1,93 @@
+#!/bin/sh
+# PID 1 of the Bocker guest. The whole root filesystem comes from the initramfs and is held
+# in memory. This script mounts the kernel filesystems, loads drivers, keeps
+# Bocker's data on the first virtio disk, delegates a cgroup to the bocker
+# user, mounts folders shared by the host, and hands over to busybox init.
+export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+
+# The kernel won't pivot_root away from the initramfs, and container runtimes
+# need pivot_root, so copy the system into a tmpfs and switch to it first.
+if [ -z "${BOCKER_VM_ROOT:-}" ]; then
+    mount -t tmpfs -o mode=755 root /mnt
+    for entry in /* /.[!.]*; do
+        [ -e "$entry" ] && [ "$entry" != /mnt ] && cp -a "$entry" /mnt/
+    done
+    mkdir -p /mnt/mnt
+    export BOCKER_VM_ROOT=tmpfs
+    exec switch_root /mnt /init
+fi
+
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+mkdir -p /dev/pts /dev/shm /run/bocker-guest
+mount -t devpts -o gid=5,mode=620,ptmxmode=666 devpts /dev/pts
+mount -t tmpfs -o mode=1777,nosuid,nodev shm /dev/shm
+mount -t tmpfs -o mode=755,nosuid,nodev run /run
+mkdir -p /run/bocker-guest
+mount -t tmpfs -o mode=1777,nosuid,nodev tmp /tmp
+mount -t cgroup2 -o nsdelegate cgroup2 /sys/fs/cgroup
+echo /sbin/modprobe > /proc/sys/kernel/modprobe
+
+while read -r module; do
+    modprobe -q "$module" 2>/dev/null
+done < /etc/bocker-guest/modules
+
+hostname -F /etc/hostname
+ip link set lo up
+for interface in /sys/class/net/eth*; do
+    [ -e "$interface" ] || continue
+    name=${interface##*/}
+    ip link set "$name" up
+    udhcpc -i "$name" -q -f -n -t 10 -T 1 -s /usr/share/udhcpc/default.script >/dev/null 2>&1 &
+done
+echo 0 2147483647 > /proc/sys/net/ipv4/ping_group_range
+
+# Kernel arguments: bocker.data=DEVICE picks the data disk (default
+# /dev/vda), bocker.share=TAG:PATH mounts a virtiofs share at PATH, and
+# bocker.selftest=1 runs the self-test and powers off.
+data=/dev/vda
+: > /run/bocker-guest/shares
+for argument in $(cat /proc/cmdline); do
+    case "$argument" in
+    bocker.data=*) data=${argument#bocker.data=} ;;
+    bocker.share=*) echo "${argument#bocker.share=}" >> /run/bocker-guest/shares ;;
+    bocker.selftest=1) touch /run/bocker-guest/selftest ;;
+    esac
+done
+
+if [ -b "$data" ]; then
+    if [ -z "$(blkid "$data")" ]; then
+        mkfs.ext4 -q -F -L bocker-data "$data" && echo formatted > /run/bocker-guest/data
+    else
+        echo reused > /run/bocker-guest/data
+    fi
+    mount -t ext4 "$data" /var/lib/bocker || echo failed > /run/bocker-guest/data
+else
+    echo "bocker-guest: no data disk at $data; images and containers are lost at shutdown" > /dev/console
+    echo memory > /run/bocker-guest/data
+fi
+mkdir -p /var/lib/bocker/home
+# The Engine API socket that Docker socket mounts reach (see engine).
+install -d -o bocker -g bocker -m 0700 /run/bocker
+chown bocker:bocker /var/lib/bocker/home
+mount --bind /var/lib/bocker/home /home/bocker
+
+while IFS=: read -r tag path; do
+    [ -n "$tag" ] && [ -n "$path" ] || continue
+    mkdir -p "$path"
+    mount -t virtiofs "$tag" "$path" || echo "bocker-guest: could not mount share $tag at $path" > /dev/console
+done < /run/bocker-guest/shares
+
+# Rootless youki puts each container in a sibling of the caller's cgroup, so
+# the bocker user owns /sys/fs/cgroup/bocker and Bocker runs in a leaf below.
+echo "+cpu +cpuset +io +memory +pids" > /sys/fs/cgroup/cgroup.subtree_control
+mkdir -p /sys/fs/cgroup/bocker
+echo "+cpu +cpuset +io +memory +pids" > /sys/fs/cgroup/bocker/cgroup.subtree_control
+for leaf in agent engine buildkit selftest; do
+    mkdir -p /sys/fs/cgroup/bocker/$leaf
+done
+chown -R bocker:bocker /sys/fs/cgroup/bocker
+
+echo "bocker-guest: ready" > /dev/console
+exec /sbin/init

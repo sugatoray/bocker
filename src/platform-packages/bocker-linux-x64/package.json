@@ -1,0 +1,32 @@
+{
+  "name": "@bocker/linux-x64",
+  "version": "0.30.0",
+  "description": "The linux-x64 binaries for @sugatoray-ai/bocker. Install @sugatoray-ai/bocker instead.",
+  "homepage": "https://github.com/sugatoray/bocker#readme",
+  "bugs": {
+    "url": "https://github.com/sugatoray/bocker/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sugatoray/bocker.git",
+    "directory": "src/platform-packages/bocker-linux-x64"
+  },
+  "license": "Apache-2.0",
+  "author": "Sugato Ray (https://github.com/sugatoray)",
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "files": [
+    "bocker",
+    "youki",
+    "youki-LICENSE",
+    "THIRD_PARTY.md",
+    "licenses"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
+}

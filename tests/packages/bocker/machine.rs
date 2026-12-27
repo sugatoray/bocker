@@ -1,0 +1,1878 @@
+//! `bocker machine`: the managed Linux VM that Bocker on macOS (vfkit) and
+//! Windows (WSL2) runs containers in. These tests run the Linux build with
+//! `BOCKER_MACHINE_DRIVER` naming a driver, and serve the guest image from a
+//! loopback HTTP server.
+
+use std::{
+    collections::BTreeMap,
+    fs,
+    io::{BufRead, BufReader, Write},
+    net::TcpListener,
+    path::{Path, PathBuf},
+    process::{Command, Output},
+    sync::{Arc, Mutex},
+    thread,
+};
+
+use sha2::{Digest, Sha256};
+
+const BOCKER: &str = env!("CARGO_BIN_EXE_bocker");
+
+/// The `bocker` that runs on the user's computer: the client-only build
+/// (as on macOS and Windows) when `BOCKER_CLIENT_BINARY` names one, else this
+/// one. The stand-in guests always run this full build.
+fn client_bocker() -> String {
+    std::env::var("BOCKER_CLIENT_BINARY").unwrap_or_else(|_| BOCKER.to_owned())
+}
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+#[cfg(target_arch = "x86_64")]
+const ARCH: (&str, &str, &str) = ("x64", "linux/amd64", "vmlinuz");
+#[cfg(target_arch = "aarch64")]
+const ARCH: (&str, &str, &str) = ("arm64", "linux/arm64", "Image");
+
+fn sha256(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+/// Release assets by name, served over loopback HTTP; records each request.
+struct Release {
+    url: String,
+    requests: Arc<Mutex<Vec<String>>>,
+}
+
+impl Release {
+    fn serve(assets: BTreeMap<String, Vec<u8>>) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/releases/", listener.local_addr().unwrap());
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let log = requests.clone();
+        thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                if reader.read_line(&mut line).is_err() {
+                    continue;
+                }
+                loop {
+                    let mut header = String::new();
+                    if reader.read_line(&mut header).unwrap_or(0) == 0 || header == "\r\n" {
+                        break;
+                    }
+                }
+                let target = line.split(' ').nth(1).unwrap_or("").to_owned();
+                let name = target.strip_prefix("/releases/").unwrap_or("").to_owned();
+                log.lock().unwrap().push(name.clone());
+                match assets.get(&name) {
+                    Some(body) => {
+                        let _ = write!(
+                            stream,
+                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            body.len()
+                        );
+                        let _ = stream.write_all(body);
+                    }
+                    None => {
+                        let _ = stream.write_all(
+                            b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                        );
+                    }
+                }
+            }
+        });
+        Self { url, requests }
+    }
+
+    fn requests(&self) -> Vec<String> {
+        self.requests.lock().unwrap().clone()
+    }
+}
+
+/// A small stand-in guest image for this machine's architecture.
+struct Guest {
+    files: BTreeMap<&'static str, Vec<u8>>,
+    manifest: Vec<u8>,
+}
+
+impl Guest {
+    fn new(version: &str, platform: &str) -> Self {
+        let files: BTreeMap<&'static str, Vec<u8>> = [
+            (ARCH.2, b"kernel bytes".to_vec()),
+            ("initramfs.gz", b"initramfs bytes".to_vec()),
+            ("rootfs.tar.gz", b"rootfs bytes".to_vec()),
+        ]
+        .into_iter()
+        .collect();
+        let listed: serde_json::Map<String, serde_json::Value> = files
+            .iter()
+            .map(|(name, body)| {
+                (
+                    name.to_string(),
+                    serde_json::json!({"sha256": sha256(body), "size": body.len()}),
+                )
+            })
+            .collect();
+        let manifest = serde_json::to_vec_pretty(&serde_json::json!({
+            "bocker": version,
+            "platform": platform,
+            "kernel": "6.12.121-0-virt",
+            "alpine": "3.22",
+            "files": listed,
+        }))
+        .unwrap();
+        Self { files, manifest }
+    }
+
+    fn current() -> Self {
+        Self::new(VERSION, ARCH.1)
+    }
+
+    fn pin(&self) -> String {
+        sha256(&self.manifest)
+    }
+
+    fn assets(&self) -> BTreeMap<String, Vec<u8>> {
+        let mut assets: BTreeMap<String, Vec<u8>> = self
+            .files
+            .iter()
+            .map(|(name, body)| (asset(name), body.clone()))
+            .collect();
+        assets.insert(asset("manifest.json"), self.manifest.clone());
+        assets
+    }
+}
+
+fn asset(name: &str) -> String {
+    format!("bocker-guest-linux-{}-{name}", ARCH.0)
+}
+
+fn cache(home: &Path) -> PathBuf {
+    home.join("machine/guest")
+        .join(format!("{VERSION}-linux-{}", ARCH.0))
+}
+
+fn machine(home: &Path, driver: Option<&str>, release: &Release, pin: Option<&str>) -> Command {
+    let mut command = bocker(home, driver, release, pin);
+    command.arg("machine");
+    command
+}
+
+/// `bocker` with no arguments yet, set up for the machine at `home`.
+fn bocker(home: &Path, driver: Option<&str>, release: &Release, pin: Option<&str>) -> Command {
+    let mut command = Command::new(client_bocker());
+    command
+        .env_remove("BOCKER_HOST")
+        .env_remove("BOCKER_SHARES")
+        .env_remove("BOCKER_GUEST_IMAGE_SHA256")
+        .env_remove("BOCKER_MACHINE_DRIVER")
+        .env_remove("BOCKER_GUEST_IMAGE_SOURCE_TYPE")
+        .env_remove("BOCKER_GUEST_IMAGE_PACKAGE_PATH")
+        .env("BOCKER_HOME", home)
+        .env("BOCKER_GUEST_IMAGE_URL", &release.url)
+        .env("NO_PROXY", "127.0.0.1")
+        .env("no_proxy", "127.0.0.1");
+    if let Some(driver) = driver {
+        command.env("BOCKER_MACHINE_DRIVER", driver);
+    }
+    if let Some(pin) = pin {
+        command.env("BOCKER_GUEST_IMAGE_SHA256", pin);
+    }
+    command
+}
+
+fn fails_with(output: &Output, message: &str) {
+    assert_eq!(output.status.code(), Some(125), "{}", text(&output.stderr));
+    assert!(
+        text(&output.stderr).contains(message),
+        "expected {message:?} in {}",
+        text(&output.stderr)
+    );
+}
+
+#[test]
+fn fetch_downloads_and_checks_the_vfkit_files() {
+    let temp = tempfile::tempdir().unwrap();
+    let guest = Guest::current();
+    let release = Release::serve(guest.assets());
+    let output = machine(temp.path(), Some("vfkit"), &release, Some(&guest.pin()))
+        .arg("fetch")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let directory = cache(temp.path());
+    assert!(
+        text(&output.stdout).contains(&format!("{}", directory.display())),
+        "{}",
+        text(&output.stdout)
+    );
+    assert_eq!(fs::read(directory.join(ARCH.2)).unwrap(), b"kernel bytes");
+    assert_eq!(
+        fs::read(directory.join("initramfs.gz")).unwrap(),
+        b"initramfs bytes"
+    );
+    assert_eq!(
+        fs::read(directory.join("manifest.json")).unwrap(),
+        guest.manifest
+    );
+    // vfkit boots the kernel and initramfs; the WSL root filesystem isn't needed.
+    assert!(!directory.join("rootfs.tar.gz").exists());
+    let mut requests = release.requests();
+    requests.sort();
+    let mut expected = vec![asset("initramfs.gz"), asset("manifest.json"), asset(ARCH.2)];
+    expected.sort();
+    assert_eq!(requests, expected);
+
+    // A second fetch checks the cached files and downloads nothing.
+    let again = machine(temp.path(), Some("vfkit"), &release, Some(&guest.pin()))
+        .arg("fetch")
+        .output()
+        .unwrap();
+    assert!(again.status.success(), "{}", text(&again.stderr));
+    assert_eq!(release.requests().len(), 3);
+
+    // A damaged cached file is downloaded again.
+    fs::write(directory.join("initramfs.gz"), b"damaged").unwrap();
+    let repaired = machine(temp.path(), Some("vfkit"), &release, Some(&guest.pin()))
+        .arg("fetch")
+        .output()
+        .unwrap();
+    assert!(repaired.status.success(), "{}", text(&repaired.stderr));
+    assert_eq!(
+        fs::read(directory.join("initramfs.gz")).unwrap(),
+        b"initramfs bytes"
+    );
+    assert_eq!(release.requests().last().unwrap(), &asset("initramfs.gz"));
+}
+
+#[test]
+fn fetch_for_wsl_downloads_the_root_filesystem() {
+    let temp = tempfile::tempdir().unwrap();
+    let guest = Guest::current();
+    let release = Release::serve(guest.assets());
+    let output = machine(temp.path(), Some("wsl"), &release, Some(&guest.pin()))
+        .arg("fetch")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let directory = cache(temp.path());
+    assert_eq!(
+        fs::read(directory.join("rootfs.tar.gz")).unwrap(),
+        b"rootfs bytes"
+    );
+    assert!(!directory.join(ARCH.2).exists());
+    assert!(!directory.join("initramfs.gz").exists());
+}
+
+/// An installed @bocker/guest-<platform> package holding the
+/// guest's manifest and the files a driver boots from.
+fn guest_package(parent: &Path, guest: &Guest, files: &[&str]) -> PathBuf {
+    let package = parent.join("node_modules/@bocker/guest");
+    fs::create_dir_all(&package).unwrap();
+    fs::write(package.join("manifest.json"), &guest.manifest).unwrap();
+    for file in files {
+        fs::write(package.join(file), &guest.files[file]).unwrap();
+    }
+    package
+}
+
+fn from_npm(command: &mut Command, package: Option<&Path>) {
+    command.env("BOCKER_GUEST_IMAGE_SOURCE_TYPE", "npm");
+    if let Some(package) = package {
+        command.env("BOCKER_GUEST_IMAGE_PACKAGE_PATH", package);
+    }
+}
+
+#[test]
+fn fetch_from_npm_copies_the_installed_guest_package_without_downloading() {
+    let temp = tempfile::tempdir().unwrap();
+    let guest = Guest::current();
+    let release = Release::serve(guest.assets());
+    let package = guest_package(temp.path(), &guest, &[ARCH.2, "initramfs.gz"]);
+    let home = temp.path().join("bocker");
+    let mut command = machine(&home, Some("vfkit"), &release, Some(&guest.pin()));
+    from_npm(&mut command, Some(&package));
+    let output = command.arg("fetch").output().unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let directory = cache(&home);
+    assert_eq!(fs::read(directory.join(ARCH.2)).unwrap(), b"kernel bytes");
+    assert_eq!(
+        fs::read(directory.join("initramfs.gz")).unwrap(),
+        b"initramfs bytes"
+    );
+    assert_eq!(
+        fs::read(directory.join("manifest.json")).unwrap(),
+        guest.manifest
+    );
+    assert!(release.requests().is_empty(), "{:?}", release.requests());
+
+    // WSL takes the root filesystem from its own package.
+    let wsl_package = temp.path().join("wsl");
+    fs::create_dir(&wsl_package).unwrap();
+    let wsl_package = guest_package(&wsl_package, &guest, &["rootfs.tar.gz"]);
+    let wsl_home = temp.path().join("wsl-bocker");
+    let mut command = machine(&wsl_home, Some("wsl"), &release, Some(&guest.pin()));
+    from_npm(&mut command, Some(&wsl_package));
+    let output = command.arg("fetch").output().unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert_eq!(
+        fs::read(cache(&wsl_home).join("rootfs.tar.gz")).unwrap(),
+        b"rootfs bytes"
+    );
+    assert!(!cache(&wsl_home).join("initramfs.gz").exists());
+    assert!(release.requests().is_empty(), "{:?}", release.requests());
+}
+
+#[test]
+fn fetch_from_npm_without_the_guest_package_names_the_one_to_install() {
+    let temp = tempfile::tempdir().unwrap();
+    let guest = Guest::current();
+    let release = Release::serve(guest.assets());
+    for (driver, platform) in [("vfkit", "darwin"), ("wsl", "win32")] {
+        let mut command = machine(temp.path(), Some(driver), &release, Some(&guest.pin()));
+        from_npm(&mut command, None);
+        let output = command.arg("fetch").output().unwrap();
+        fails_with(
+            &output,
+            &format!(
+                "BOCKER_GUEST_IMAGE_SOURCE_TYPE is npm, but @bocker/guest-{platform}-{arch} isn't installed. Install it beside Bocker: npm install --global @bocker/guest-{platform}-{arch}@{VERSION}",
+                arch = ARCH.0
+            ),
+        );
+        // An empty package folder is no package either.
+        let empty = temp.path().join("empty");
+        fs::create_dir_all(&empty).unwrap();
+        let mut command = machine(temp.path(), Some(driver), &release, Some(&guest.pin()));
+        from_npm(&mut command, Some(&empty));
+        let output = command.arg("fetch").output().unwrap();
+        fails_with(
+            &output,
+            &format!("@bocker/guest-{platform}-{} isn't installed", ARCH.0),
+        );
+    }
+    assert!(release.requests().is_empty(), "{:?}", release.requests());
+}
+
+#[test]
+fn fetch_from_npm_checks_the_package_against_the_pin_and_manifest() {
+    let temp = tempfile::tempdir().unwrap();
+    let guest = Guest::current();
+    let release = Release::serve(guest.assets());
+    let package = guest_package(temp.path(), &guest, &[ARCH.2, "initramfs.gz"]);
+    let home = temp.path().join("bocker");
+
+    let wrong = sha256(b"another manifest");
+    let mut command = machine(&home, Some("vfkit"), &release, Some(&wrong));
+    from_npm(&mut command, Some(&package));
+    let output = command.arg("fetch").output().unwrap();
+    fails_with(
+        &output,
+        &format!(
+            "the guest image manifest has SHA-256 {}, but this Bocker expects {wrong}",
+            guest.pin()
+        ),
+    );
+
+    fs::write(package.join("initramfs.gz"), b"tampered bytes!").unwrap();
+    let mut command = machine(&home, Some("vfkit"), &release, Some(&guest.pin()));
+    from_npm(&mut command, Some(&package));
+    let output = command.arg("fetch").output().unwrap();
+    fails_with(&output, "initramfs.gz has SHA-256 ");
+    fails_with(&output, " as the guest image manifest says");
+    assert!(!cache(&home).join("initramfs.gz").exists());
+    assert!(release.requests().is_empty(), "{:?}", release.requests());
+}
+
+#[test]
+fn fetch_downloads_for_the_default_and_download_source_types() {
+    let guest = Guest::current();
+    let release = Release::serve(guest.assets());
+    for source in ["default", "download"] {
+        let temp = tempfile::tempdir().unwrap();
+        let output = machine(temp.path(), Some("wsl"), &release, Some(&guest.pin()))
+            .env("BOCKER_GUEST_IMAGE_SOURCE_TYPE", source)
+            .env("BOCKER_GUEST_IMAGE_PACKAGE_PATH", temp.path())
+            .arg("fetch")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{source}: {}",
+            text(&output.stderr)
+        );
+        assert_eq!(
+            fs::read(cache(temp.path()).join("rootfs.tar.gz")).unwrap(),
+            b"rootfs bytes"
+        );
+    }
+    assert_eq!(release.requests().len(), 4);
+}
+
+#[test]
+fn fetch_refuses_an_unknown_source_type() {
+    let temp = tempfile::tempdir().unwrap();
+    let guest = Guest::current();
+    let release = Release::serve(guest.assets());
+    let output = machine(temp.path(), Some("vfkit"), &release, Some(&guest.pin()))
+        .env("BOCKER_GUEST_IMAGE_SOURCE_TYPE", "github")
+        .arg("fetch")
+        .output()
+        .unwrap();
+    fails_with(
+        &output,
+        "unknown BOCKER_GUEST_IMAGE_SOURCE_TYPE \"github\": use default, download or npm",
+    );
+    assert!(release.requests().is_empty());
+}
+
+#[test]
+fn fetch_refuses_a_manifest_other_than_the_pinned_one() {
+    let temp = tempfile::tempdir().unwrap();
+    let guest = Guest::current();
+    let release = Release::serve(guest.assets());
+    let wrong = sha256(b"another manifest");
+    let output = machine(temp.path(), Some("vfkit"), &release, Some(&wrong))
+        .arg("fetch")
+        .output()
+        .unwrap();
+    fails_with(
+        &output,
+        &format!(
+            "the guest image manifest has SHA-256 {}, but this Bocker expects {wrong}",
+            guest.pin()
+        ),
+    );
+    assert!(!cache(temp.path()).join("manifest.json").exists());
+    assert_eq!(release.requests(), vec![asset("manifest.json")]);
+}
+
+#[test]
+fn fetch_refuses_a_file_that_does_not_match_the_manifest() {
+    let temp = tempfile::tempdir().unwrap();
+    let guest = Guest::current();
+    let mut assets = guest.assets();
+    assets.insert(asset("initramfs.gz"), b"initramfs BYTES".to_vec());
+    let release = Release::serve(assets);
+    let output = machine(temp.path(), Some("vfkit"), &release, Some(&guest.pin()))
+        .arg("fetch")
+        .output()
+        .unwrap();
+    fails_with(
+        &output,
+        &format!(
+            "{} has SHA-256 {}, not {} as the guest image manifest says",
+            asset("initramfs.gz"),
+            sha256(b"initramfs BYTES"),
+            sha256(b"initramfs bytes")
+        ),
+    );
+    // Nothing unchecked is left in the cache.
+    let directory = cache(temp.path());
+    assert!(!directory.join("initramfs.gz").exists());
+    let leftovers: Vec<_> = fs::read_dir(&directory)
+        .map(|entries| {
+            entries
+                .map(|e| e.unwrap().file_name().into_string().unwrap())
+                .filter(|name| name != ARCH.2 && name != "manifest.json")
+                .collect()
+        })
+        .unwrap_or_default();
+    assert!(leftovers.is_empty(), "{leftovers:?}");
+}
+
+#[test]
+fn fetch_refuses_a_manifest_for_another_version_or_platform() {
+    let temp = tempfile::tempdir().unwrap();
+    let other = Guest::new("0.0.1", ARCH.1);
+    let release = Release::serve(other.assets());
+    let output = machine(temp.path(), Some("vfkit"), &release, Some(&other.pin()))
+        .arg("fetch")
+        .output()
+        .unwrap();
+    fails_with(
+        &output,
+        &format!("the guest image is for Bocker 0.0.1, not {VERSION}"),
+    );
+
+    let foreign = Guest::new(VERSION, "linux/riscv64");
+    let release = Release::serve(foreign.assets());
+    let output = machine(temp.path(), Some("vfkit"), &release, Some(&foreign.pin()))
+        .arg("fetch")
+        .output()
+        .unwrap();
+    fails_with(
+        &output,
+        &format!("the guest image is for linux/riscv64, not {}", ARCH.1),
+    );
+}
+
+#[test]
+fn fetch_without_a_pin_says_how_to_give_one() {
+    let temp = tempfile::tempdir().unwrap();
+    let guest = Guest::current();
+    let release = Release::serve(guest.assets());
+    let output = machine(temp.path(), Some("vfkit"), &release, None)
+        .arg("fetch")
+        .output()
+        .unwrap();
+    fails_with(
+        &output,
+        "this Bocker build has no pinned guest image; set BOCKER_GUEST_IMAGE_SHA256 to the SHA-256 of its manifest.json",
+    );
+    assert!(release.requests().is_empty());
+}
+
+#[test]
+fn fetch_reports_a_missing_asset() {
+    let temp = tempfile::tempdir().unwrap();
+    let guest = Guest::current();
+    let release = Release::serve(BTreeMap::new());
+    let output = machine(temp.path(), Some("vfkit"), &release, Some(&guest.pin()))
+        .arg("fetch")
+        .output()
+        .unwrap();
+    fails_with(
+        &output,
+        &format!(
+            "download {}{}: HTTP 404",
+            release.url,
+            asset("manifest.json")
+        ),
+    );
+}
+
+#[test]
+fn machine_on_linux_needs_no_driver() {
+    let temp = tempfile::tempdir().unwrap();
+    let release = Release::serve(BTreeMap::new());
+    let output = machine(temp.path(), None, &release, None)
+        .arg("fetch")
+        .output()
+        .unwrap();
+    fails_with(
+        &output,
+        "Bocker runs containers directly on Linux, so it has no machine to manage",
+    );
+    let unknown = machine(temp.path(), Some("hyperkit"), &release, None)
+        .arg("fetch")
+        .output()
+        .unwrap();
+    fails_with(
+        &unknown,
+        "unknown BOCKER_MACHINE_DRIVER \"hyperkit\": use vfkit or wsl",
+    );
+}
+
+/// A stand-in for vfkit: records its arguments, serves the agent socket from
+/// its `virtio-vsock,port=1024` device with a real `bocker guest-agent`, and
+/// answers `POST /vm/state` on its `--restful-uri` socket.
+const STAND_IN_VFKIT: &str = r#"#!/usr/bin/env python3
+import json, os, signal, socket, subprocess, sys
+args = sys.argv[1:]
+with open(os.environ['STANDIN_LOG'], 'a') as log:
+    log.write(json.dumps(args) + '\n')
+if os.environ.get('STANDIN_FAIL'):
+    sys.stderr.write(os.environ['STANDIN_FAIL'] + '\n')
+    sys.exit(3)
+agent_socket = engine_socket = rest = None
+for i, arg in enumerate(args):
+    if arg == '--device' and args[i + 1].startswith('virtio-vsock,'):
+        fields = dict(f.split('=', 1) if '=' in f else (f, '') for f in args[i + 1].split(',')[1:])
+        if fields.get('port') == '1024':
+            agent_socket = fields['socketURL']
+        if fields.get('port') == '2375':
+            engine_socket = fields['socketURL']
+    if arg == '--restful-uri':
+        rest = args[i + 1][len('unix://'):]
+def guest_network():
+    # Like a VM, the guest has its own network: its own loopback, so a port
+    # it listens on is not the host's.
+    import fcntl, struct
+    uid, gid = os.getuid(), os.getgid()
+    os.unshare(os.CLONE_NEWUSER | os.CLONE_NEWNET)
+    open('/proc/self/uid_map', 'w').write(f'{uid} {uid} 1')
+    open('/proc/self/setgroups', 'w').write('deny')
+    open('/proc/self/gid_map', 'w').write(f'{gid} {gid} 1')
+    with socket.socket() as s:
+        flags = struct.unpack('16sh', fcntl.ioctl(s, 0x8913, struct.pack('16sh', b'lo', 0))[:18])[1]
+        fcntl.ioctl(s, 0x8914, struct.pack('16sh', b'lo', flags | 1))
+def agent_guest():
+    guest_network()
+    # STANDIN_UDP_ECHO=PORT: a UDP echo server on the guest's loopback, in
+    # the agent's network, with its PID in STANDIN_UDP_PID.
+    port = os.environ.get('STANDIN_UDP_ECHO')
+    if port and os.fork() == 0:
+        try:
+            os.closerange(3, 65536)
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.bind(('127.0.0.1', int(port)))
+            open(os.environ['STANDIN_UDP_PID'], 'w').write(str(os.getpid()))
+            while True:
+                data, peer = s.recvfrom(65536)
+                s.sendto(b'echo:' + data, peer)
+        finally:
+            os._exit(0)
+agent = engine = None
+if not os.environ.get('STANDIN_NO_AGENT'):
+    # The guest is its own system: none of the host's Bocker settings.
+    env = {k: v for k, v in os.environ.items() if not k.startswith('BOCKER_')}
+    env['BOCKER_HOME'] = os.environ['STANDIN_GUEST_HOME']
+    agent = subprocess.Popen([os.environ['STANDIN_BOCKER'], 'guest-agent', '--listen', 'unix:' + agent_socket], env=env, stdin=subprocess.DEVNULL, preexec_fn=agent_guest)
+    engine = subprocess.Popen([os.environ['STANDIN_BOCKER'], 'system', 'service', '--host', 'unix://' + engine_socket], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, preexec_fn=guest_network)
+def finish(*_):
+    for child in (agent, engine):
+        if child:
+            child.kill()
+    sys.exit(0)
+signal.signal(signal.SIGTERM, finish)
+server = socket.socket(socket.AF_UNIX)
+server.bind(rest)
+server.listen(4)
+while True:
+    connection, _ = server.accept()
+    request = b''
+    while b'\r\n\r\n' not in request:
+        chunk = connection.recv(65536)
+        if not chunk:
+            break
+        request += chunk
+    head, _, body = request.decode().partition('\r\n\r\n')
+    length = int(([l.split(':', 1)[1] for l in head.split('\r\n') if l.lower().startswith('content-length:')] or ['0'])[0])
+    while len(body.encode()) < length:
+        body += connection.recv(65536).decode()
+    line = head.split('\r\n')[0]
+    if line.startswith('POST /vm/state'):
+        state = json.loads(body)['state']
+        with open(os.environ['STANDIN_LOG'], 'a') as log:
+            log.write(json.dumps(['state', state]) + '\n')
+        connection.sendall(b'HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
+        connection.close()
+        finish()
+    reply = json.dumps({'state': 'VirtualMachineStateRunning'}).encode()
+    connection.sendall(b'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n' % len(reply) + reply)
+    connection.close()
+"#;
+
+struct Vfkit {
+    temp: tempfile::TempDir,
+    guest: Guest,
+    release: Release,
+}
+
+impl Vfkit {
+    fn new() -> Self {
+        let temp = tempfile::tempdir().unwrap();
+        let script = temp.path().join("vfkit");
+        fs::write(&script, STAND_IN_VFKIT).unwrap();
+        fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        fs::create_dir(temp.path().join("user-home")).unwrap();
+        let guest = Guest::current();
+        let release = Release::serve(guest.assets());
+        Self {
+            temp,
+            guest,
+            release,
+        }
+    }
+
+    fn home(&self) -> PathBuf {
+        self.temp.path().join("bocker")
+    }
+
+    fn machine_dir(&self) -> PathBuf {
+        self.home().join("machine")
+    }
+
+    fn user_home(&self) -> PathBuf {
+        self.temp.path().join("user-home")
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = machine(
+            &self.home(),
+            Some("vfkit"),
+            &self.release,
+            Some(&self.guest.pin()),
+        );
+        command
+            .args(args)
+            .env("HOME", self.user_home())
+            .env("BOCKER_VFKIT_PATH", self.temp.path().join("vfkit"))
+            .env("BOCKER_MACHINE_START_TIMEOUT", "20")
+            .env("STANDIN_LOG", self.temp.path().join("vfkit.log"))
+            .env("STANDIN_BOCKER", BOCKER)
+            .env("STANDIN_GUEST_HOME", self.temp.path().join("guest"))
+            .env_remove("STANDIN_FAIL")
+            .env_remove("STANDIN_NO_AGENT");
+        command
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        self.command(args).output().unwrap()
+    }
+
+    /// An ordinary `bocker` command, as a user on macOS would type it.
+    fn bare(&self, args: &[&str]) -> Command {
+        let mut command = bocker(
+            &self.home(),
+            Some("vfkit"),
+            &self.release,
+            Some(&self.guest.pin()),
+        );
+        command
+            .args(args)
+            .current_dir(self.user_home())
+            .env("HOME", self.user_home())
+            .env("BOCKER_VFKIT_PATH", self.temp.path().join("vfkit"))
+            .env("BOCKER_MACHINE_START_TIMEOUT", "20")
+            .env("STANDIN_LOG", self.temp.path().join("vfkit.log"))
+            .env("STANDIN_BOCKER", BOCKER)
+            .env("STANDIN_GUEST_HOME", self.temp.path().join("guest"))
+            .env_remove("STANDIN_FAIL")
+            .env_remove("STANDIN_NO_AGENT");
+        command
+    }
+
+    /// Each line the stand-in logged: its arguments, then state requests.
+    fn log(&self) -> Vec<Vec<String>> {
+        fs::read_to_string(self.temp.path().join("vfkit.log"))
+            .unwrap_or_default()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    fn launches(&self) -> Vec<Vec<String>> {
+        self.log()
+            .into_iter()
+            .filter(|line| line.first().map(String::as_str) != Some("state"))
+            .collect()
+    }
+
+    /// The port forwarder's PID, from `ports.pid`.
+    fn forwarder(&self) -> Option<i32> {
+        fs::read_to_string(self.machine_dir().join("ports.pid"))
+            .ok()
+            .and_then(|pid| pid.trim().parse().ok())
+    }
+
+    fn pid(&self) -> Option<i32> {
+        fs::read_to_string(self.machine_dir().join("vfkit.pid"))
+            .ok()
+            .and_then(|pid| pid.trim().parse().ok())
+    }
+}
+
+impl Drop for Vfkit {
+    fn drop(&mut self) {
+        let _ = Command::new(client_bocker())
+            .args(["machine", "stop"])
+            .env("BOCKER_HOME", self.home())
+            .env("BOCKER_MACHINE_DRIVER", "vfkit")
+            .output();
+        for pid in [self.pid(), self.forwarder()].into_iter().flatten() {
+            let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
+        }
+        // A guest UDP server a test started (STANDIN_UDP_ECHO).
+        if let Ok(pid) = fs::read_to_string(self.temp.path().join("udp.pid")) {
+            let _ = Command::new("kill").args(["-9", pid.trim()]).status();
+        }
+    }
+}
+
+fn alive(pid: i32) -> bool {
+    Path::new(&format!("/proc/{pid}")).exists()
+        && !fs::read_to_string(format!("/proc/{pid}/stat"))
+            .unwrap_or_default()
+            .contains(") Z ")
+}
+
+fn wait_gone(pid: i32) {
+    for _ in 0..200 {
+        if !alive(pid) {
+            return;
+        }
+        thread::sleep(std::time::Duration::from_millis(50));
+    }
+    panic!("process {pid} is still running");
+}
+
+fn flag<'a>(args: &'a [String], name: &str) -> Vec<&'a str> {
+    args.windows(2)
+        .filter(|pair| pair[0] == name)
+        .map(|pair| pair[1].as_str())
+        .collect()
+}
+
+#[test]
+fn vfkit_start_boots_the_guest_and_the_agent_answers() {
+    let vm = Vfkit::new();
+    let output = vm.run(&[
+        "start",
+        "--cpus",
+        "2",
+        "--memory",
+        "2048",
+        "--disk-size",
+        "8",
+    ]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert!(
+        text(&output.stdout).contains("Bocker VM is running"),
+        "{}",
+        text(&output.stdout)
+    );
+
+    let launches = vm.launches();
+    assert_eq!(launches.len(), 1);
+    let args = &launches[0];
+    let images = cache(&vm.home());
+    let dir = vm.machine_dir();
+    let home = vm.user_home();
+    assert_eq!(flag(args, "--cpus"), ["2"]);
+    assert_eq!(flag(args, "--memory"), ["2048"]);
+    let bootloader = flag(args, "--bootloader");
+    assert_eq!(bootloader.len(), 1);
+    assert!(
+        bootloader[0].starts_with(&format!(
+            "linux,kernel={},initrd={},cmdline=",
+            images.join(ARCH.2).display(),
+            images.join("initramfs.gz").display()
+        )),
+        "{bootloader:?}"
+    );
+    assert!(bootloader[0].contains("console=hvc0"), "{bootloader:?}");
+    assert!(
+        bootloader[0].contains(&format!("bocker.share=home:{}", home.display())),
+        "{bootloader:?}"
+    );
+    let devices = flag(args, "--device");
+    for expected in [
+        format!("virtio-blk,path={}", dir.join("data.img").display()),
+        format!("virtio-fs,sharedDir={},mountTag=home", home.display()),
+        "virtio-net,nat".to_string(),
+        "virtio-rng".to_string(),
+        format!(
+            "virtio-serial,logFilePath={}",
+            dir.join("console.log").display()
+        ),
+        format!(
+            "virtio-vsock,port=1024,socketURL={},listen",
+            dir.join("agent.sock").display()
+        ),
+        format!(
+            "virtio-vsock,port=2375,socketURL={},listen",
+            dir.join("docker.sock").display()
+        ),
+        format!(
+            "virtio-vsock,port=2376,socketURL={},listen",
+            dir.join("buildkit.sock").display()
+        ),
+    ] {
+        assert!(
+            devices.contains(&expected.as_str()),
+            "{expected} not in {devices:?}"
+        );
+    }
+    assert_eq!(
+        flag(args, "--restful-uri"),
+        [format!("unix://{}", dir.join("vfkit.sock").display())]
+    );
+    // The data disk is sparse, at the size asked for.
+    assert_eq!(fs::metadata(dir.join("data.img")).unwrap().len(), 8 << 30);
+
+    // The agent answers through the socket vfkit exposes.
+    let client = Command::new(client_bocker())
+        .args(["images", "-q"])
+        .env(
+            "BOCKER_HOST",
+            format!("unix://{}", dir.join("agent.sock").display()),
+        )
+        .env_remove("BOCKER_SHARES")
+        .output()
+        .unwrap();
+    assert!(client.status.success(), "{}", text(&client.stderr));
+
+    let status = vm.run(&["status"]);
+    assert!(status.status.success(), "{}", text(&status.stderr));
+    let shown = text(&status.stdout);
+    for line in [
+        "State: running",
+        "Driver: vfkit",
+        "CPUs: 2",
+        "Memory: 2048 MiB",
+        "Disk: 8 GiB",
+    ] {
+        assert!(shown.contains(line), "{line:?} not in {shown}");
+    }
+
+    // Starting again leaves the running VM alone.
+    let again = vm.run(&["start"]);
+    assert!(again.status.success(), "{}", text(&again.stderr));
+    assert!(text(&again.stdout).contains("Bocker VM is already running"));
+    assert_eq!(vm.launches().len(), 1);
+
+    let pid = vm.pid().expect("vfkit.pid");
+    let stop = vm.run(&["stop"]);
+    assert!(stop.status.success(), "{}", text(&stop.stderr));
+    assert!(text(&stop.stdout).contains("Bocker VM stopped"));
+    assert!(
+        vm.log()
+            .contains(&vec!["state".to_string(), "Stop".to_string()])
+    );
+    wait_gone(pid);
+    assert!(text(&vm.run(&["status"]).stdout).contains("State: stopped"));
+    let stopped_again = vm.run(&["stop"]);
+    assert!(stopped_again.status.success());
+    assert!(text(&stopped_again.stdout).contains("Bocker VM is not running"));
+
+    // The next start keeps the recorded settings.
+    let restart = vm.run(&["start"]);
+    assert!(restart.status.success(), "{}", text(&restart.stderr));
+    let launches = vm.launches();
+    assert_eq!(launches.len(), 2);
+    assert_eq!(flag(&launches[1], "--cpus"), ["2"]);
+    assert_eq!(flag(&launches[1], "--memory"), ["2048"]);
+
+    // A different disk size can't apply to the existing disk.
+    fails_with(
+        &vm.run(&["start", "--disk-size", "16"]),
+        "the Bocker VM's disk has 8 GiB; remove the machine (bocker machine rm) to create it with 16 GiB",
+    );
+
+    fails_with(
+        &vm.run(&["rm"]),
+        "the Bocker VM is running; stop it first (bocker machine stop) or use --force",
+    );
+    let removed = vm.run(&["rm", "--force"]);
+    assert!(removed.status.success(), "{}", text(&removed.stderr));
+    assert!(!dir.join("data.img").exists());
+    assert!(!dir.join("machine.json").exists());
+    // The downloaded guest image stays for the next machine.
+    assert!(images.join("initramfs.gz").exists());
+    assert!(text(&vm.run(&["status"]).stdout).contains("State: not created"));
+}
+
+#[test]
+fn vfkit_start_stops_a_guest_that_never_answers() {
+    let vm = Vfkit::new();
+    let output = vm
+        .command(&["start"])
+        .env("STANDIN_NO_AGENT", "1")
+        .env("BOCKER_MACHINE_START_TIMEOUT", "2")
+        .output()
+        .unwrap();
+    fails_with(
+        &output,
+        &format!(
+            "the Bocker VM didn't answer within 2s; its console log is {}",
+            vm.machine_dir().join("console.log").display()
+        ),
+    );
+    assert!(
+        vm.log()
+            .contains(&vec!["state".to_string(), "HardStop".to_string()]),
+        "{:?}",
+        vm.log()
+    );
+    assert!(text(&vm.run(&["status"]).stdout).contains("State: stopped"));
+}
+
+#[test]
+fn vfkit_start_reports_vfkit_failing() {
+    let vm = Vfkit::new();
+    let output = vm
+        .command(&["start"])
+        .env(
+            "STANDIN_FAIL",
+            "vfkit: the virtualization entitlement is missing",
+        )
+        .output()
+        .unwrap();
+    fails_with(
+        &output,
+        "vfkit exited with status 3: vfkit: the virtualization entitlement is missing",
+    );
+}
+
+#[test]
+fn vfkit_start_needs_vfkit() {
+    let vm = Vfkit::new();
+    let output = vm
+        .command(&["start"])
+        .env_remove("BOCKER_VFKIT_PATH")
+        .env("PATH", vm.temp.path().join("empty"))
+        .output()
+        .unwrap();
+    fails_with(
+        &output,
+        "vfkit not found beside bocker or on PATH; reinstall @sugatoray-ai/bocker without --omit=optional, or set BOCKER_VFKIT_PATH",
+    );
+}
+
+#[test]
+fn vfkit_start_refuses_a_home_folder_the_kernel_command_line_cannot_carry() {
+    let vm = Vfkit::new();
+    let spaced = vm.temp.path().join("Jane Doe");
+    fs::create_dir(&spaced).unwrap();
+    let output = vm
+        .command(&["start"])
+        .env("HOME", &spaced)
+        .output()
+        .unwrap();
+    fails_with(
+        &output,
+        &format!(
+            "the Bocker VM can't share {} yet: its path has a space or comma",
+            spaced.display()
+        ),
+    );
+    assert!(vm.launches().is_empty());
+}
+
+/// A stand-in for wsl.exe: keeps its distributions in a state file, prints
+/// lists in UTF-16LE with CRLF as wsl.exe does, checks imports, and runs
+/// the guest's `wsl-agent` as a real `bocker guest-agent --stdio`.
+const STAND_IN_WSL: &str = r#"#!/usr/bin/env python3
+import json, os, shutil, sys
+state_path = os.path.join(os.environ['STANDIN_WSL_STATE'], 'state.json')
+try:
+    state = json.load(open(state_path))
+except FileNotFoundError:
+    state = {'distros': {}, 'running': []}
+def save():
+    json.dump(state, open(state_path, 'w'))
+args = sys.argv[1:]
+with open(os.environ['STANDIN_LOG'], 'a') as log:
+    log.write(json.dumps(args) + '\n')
+def names(items):
+    sys.stdout.buffer.write(''.join(n + '\r\n' for n in items).encode('utf-16-le'))
+    sys.exit(0)
+if args == ['--list', '--quiet']:
+    names(state['distros'])
+if args == ['--list', '--running', '--quiet']:
+    names(state['running'])
+if args[:1] == ['--import']:
+    name, directory, archive, *rest = args[1:]
+    assert rest == ['--version', '2'], rest
+    if open(archive, 'rb').read() != b'rootfs bytes':
+        sys.stderr.write('not the root filesystem\n')
+        sys.exit(1)
+    os.makedirs(directory, exist_ok=True)
+    open(os.path.join(directory, 'ext4.vhdx'), 'w').write('disk')
+    state['distros'][name] = directory
+    save()
+    sys.exit(0)
+if args[:1] in (['--terminate'], ['--unregister']):
+    name = args[1]
+    if name in state['running']:
+        state['running'].remove(name)
+    if args[0] == '--unregister':
+        shutil.rmtree(state['distros'].pop(name))
+    save()
+    sys.exit(0)
+if args[:1] == ['-d']:
+    name = args[1]
+    if name not in state['distros']:
+        sys.stderr.buffer.write('There is no distribution with the supplied name.\r\n'.encode('utf-16-le'))
+        sys.exit(1)
+    command = args[args.index('--exec') + 1:] if '--exec' in args else args[args.index('--') + 1:]
+    if name not in state['running']:
+        state['running'].append(name)
+        save()
+    if command == ['/usr/local/lib/bocker-guest/wsl-setup']:
+        if os.environ.get('STANDIN_SETUP_FAIL'):
+            sys.stderr.write(os.environ['STANDIN_SETUP_FAIL'] + '\n')
+            sys.exit(1)
+        sys.exit(0)
+    if command == ['/usr/local/lib/bocker-guest/wsl-agent']:
+        env = {k: v for k, v in os.environ.items() if not k.startswith('BOCKER_')}
+        env['BOCKER_HOME'] = os.environ['STANDIN_GUEST_HOME']
+        os.execvpe(os.environ['STANDIN_BOCKER'], [os.environ['STANDIN_BOCKER'], 'guest-agent', '--stdio'], env)
+    # wsl-relay PORT SHARES: what the guest script does after its set-up,
+    # with the guest's /run/bocker in the test's folder.
+    if command[:1] == ['/usr/local/lib/bocker-guest/wsl-relay'] and len(command) == 3:
+        service = {'2375': 'engine', '2376': 'buildkit'}[command[1]]
+        run = os.environ['STANDIN_GUEST_RUN']
+        env = {k: v for k, v in os.environ.items() if not k.startswith('BOCKER_')}
+        env['BOCKER_HOME'] = os.environ['STANDIN_GUEST_HOME']
+        env['BOCKER_SHARES'] = command[2]
+        env['BOCKER_VM_DOCKER_SOCKET'] = os.path.join(run, 'docker.sock')
+        env['BOCKER_VM_BUILDKIT_SOCKET'] = os.path.join(run, 'buildkit.sock')
+        env['XDG_RUNTIME_DIR'] = run
+        os.execvpe(os.environ['STANDIN_BOCKER'], [os.environ['STANDIN_BOCKER'], 'internal-relay', service], env)
+sys.stderr.write('stand-in wsl: unexpected arguments\n')
+sys.exit(2)
+"#;
+
+struct Wsl {
+    temp: tempfile::TempDir,
+    guest: Guest,
+    release: Release,
+}
+
+impl Wsl {
+    fn new() -> Self {
+        let temp = tempfile::tempdir().unwrap();
+        let script = temp.path().join("wsl");
+        fs::write(&script, STAND_IN_WSL).unwrap();
+        fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        fs::create_dir(temp.path().join("state")).unwrap();
+        fs::create_dir(temp.path().join("run")).unwrap();
+        let guest = Guest::current();
+        let release = Release::serve(guest.assets());
+        Self {
+            temp,
+            guest,
+            release,
+        }
+    }
+
+    fn home(&self) -> PathBuf {
+        self.temp.path().join("bocker")
+    }
+
+    fn env(&self, command: &mut Command) {
+        command
+            .env("BOCKER_WSL_PATH", self.temp.path().join("wsl"))
+            .env("STANDIN_WSL_STATE", self.temp.path().join("state"))
+            .env("STANDIN_LOG", self.temp.path().join("wsl.log"))
+            .env("STANDIN_BOCKER", BOCKER)
+            .env("STANDIN_GUEST_HOME", self.temp.path().join("guest"))
+            .env("STANDIN_GUEST_RUN", self.temp.path().join("run"))
+            .env_remove("STANDIN_SETUP_FAIL");
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = machine(
+            &self.home(),
+            Some("wsl"),
+            &self.release,
+            Some(&self.guest.pin()),
+        );
+        command.args(args);
+        self.env(&mut command);
+        command
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        self.command(args).output().unwrap()
+    }
+
+    /// An ordinary `bocker` command, as a user on Windows would type it.
+    fn bare(&self, args: &[&str]) -> Command {
+        let mut command = bocker(
+            &self.home(),
+            Some("wsl"),
+            &self.release,
+            Some(&self.guest.pin()),
+        );
+        command.args(args);
+        self.env(&mut command);
+        command
+    }
+
+    /// A client of the distribution, as Bocker on Windows will be.
+    fn client(&self, args: &[&str]) -> Output {
+        let mut command = Command::new(client_bocker());
+        command
+            .args(args)
+            .env("BOCKER_HOST", "wsl://bocker")
+            .env_remove("BOCKER_SHARES");
+        self.env(&mut command);
+        command.output().unwrap()
+    }
+
+    fn log(&self) -> Vec<Vec<String>> {
+        fs::read_to_string(self.temp.path().join("wsl.log"))
+            .unwrap_or_default()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    fn count(&self, first: &str) -> usize {
+        self.log()
+            .iter()
+            .filter(|line| line.first().map(String::as_str) == Some(first))
+            .count()
+    }
+}
+
+/// The guest services the relay started stop with the test.
+impl Drop for Wsl {
+    fn drop(&mut self) {
+        for name in ["engine.pid", "buildkit.pid"] {
+            if let Ok(pid) = fs::read_to_string(self.temp.path().join("run").join(name)) {
+                let _ = Command::new("kill").arg(pid.trim()).status();
+            }
+        }
+    }
+}
+
+fn strings(items: &[&str]) -> Vec<String> {
+    items.iter().map(|item| item.to_string()).collect()
+}
+
+#[test]
+fn wsl_start_imports_once_and_the_agent_answers() {
+    let vm = Wsl::new();
+    let output = vm.run(&["start"]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert!(
+        text(&output.stdout).contains("Bocker VM is running"),
+        "{}",
+        text(&output.stdout)
+    );
+    let log = vm.log();
+    let distro = vm.home().join("machine/wsl");
+    let rootfs = cache(&vm.home()).join("rootfs.tar.gz");
+    assert!(
+        log.contains(&strings(&[
+            "--import",
+            "bocker",
+            &distro.to_string_lossy(),
+            &rootfs.to_string_lossy(),
+            "--version",
+            "2"
+        ])),
+        "{log:?}"
+    );
+    assert!(
+        log.contains(&strings(&[
+            "-d",
+            "bocker",
+            "-u",
+            "root",
+            "--",
+            "/usr/local/lib/bocker-guest/wsl-setup"
+        ])),
+        "{log:?}"
+    );
+    assert!(
+        log.contains(&strings(&[
+            "-d",
+            "bocker",
+            "-u",
+            "root",
+            "--",
+            "/usr/local/lib/bocker-guest/wsl-agent"
+        ])),
+        "{log:?}"
+    );
+
+    // Commands reach the distribution's agent over wsl.exe's standard input
+    // and output, with their output and exit status.
+    let images = vm.client(&["images", "-q"]);
+    assert!(images.status.success(), "{}", text(&images.stderr));
+    let missing = vm.client(&["inspect", "no-such-thing"]);
+    // `inspect` exits 1 for a missing object, as in Docker; the status comes back.
+    assert_eq!(missing.status.code(), Some(1), "{}", text(&missing.stderr));
+    assert!(
+        text(&missing.stderr).contains("no-such-thing"),
+        "{}",
+        text(&missing.stderr)
+    );
+    let input = {
+        let mut child = Command::new(client_bocker());
+        child
+            .arg("load")
+            .env("BOCKER_HOST", "wsl://bocker")
+            .env_remove("BOCKER_SHARES")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped());
+        vm.env(&mut child);
+        let mut child = child.spawn().unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(b"not an archive")
+            .unwrap();
+        child.wait_with_output().unwrap()
+    };
+    // The bytes reached the guest: `load` read them and refused them.
+    assert_eq!(input.status.code(), Some(125), "{}", text(&input.stderr));
+
+    let status = vm.run(&["status"]);
+    assert!(status.status.success(), "{}", text(&status.stderr));
+    for line in ["State: running", "Driver: wsl", "Distribution: bocker"] {
+        assert!(
+            text(&status.stdout).contains(line),
+            "{line:?} in {}",
+            text(&status.stdout)
+        );
+    }
+
+    // Starting again sets up again (WSL may have restarted) but imports once.
+    let again = vm.run(&["start"]);
+    assert!(again.status.success(), "{}", text(&again.stderr));
+    assert_eq!(vm.count("--import"), 1);
+
+    let stop = vm.run(&["stop"]);
+    assert!(stop.status.success(), "{}", text(&stop.stderr));
+    assert!(text(&stop.stdout).contains("Bocker VM stopped"));
+    assert!(vm.log().contains(&strings(&["--terminate", "bocker"])));
+    assert!(text(&vm.run(&["status"]).stdout).contains("State: stopped"));
+    assert!(text(&vm.run(&["stop"]).stdout).contains("Bocker VM is not running"));
+
+    vm.run(&["start"]);
+    fails_with(
+        &vm.run(&["rm"]),
+        "the Bocker VM is running; stop it first (bocker machine stop) or use --force",
+    );
+    let removed = vm.run(&["rm", "--force"]);
+    assert!(removed.status.success(), "{}", text(&removed.stderr));
+    assert!(vm.log().contains(&strings(&["--unregister", "bocker"])));
+    assert!(text(&vm.run(&["status"]).stdout).contains("State: not created"));
+    assert!(rootfs.exists(), "the downloaded image stays");
+}
+
+#[test]
+fn wsl_start_refuses_resources_wsl_sets_for_every_distribution() {
+    let vm = Wsl::new();
+    fails_with(
+        &vm.run(&["start", "--cpus", "2"]),
+        "WSL sets CPUs, memory and disk size for all its distributions in %UserProfile%\\.wslconfig; leave out --cpus, --memory and --disk-size",
+    );
+    assert!(vm.log().is_empty());
+}
+
+#[test]
+fn wsl_start_reports_set_up_failing() {
+    let vm = Wsl::new();
+    let output = vm
+        .command(&["start"])
+        .env(
+            "STANDIN_SETUP_FAIL",
+            "bocker-guest: cgroup v2 isn't mounted",
+        )
+        .output()
+        .unwrap();
+    fails_with(
+        &output,
+        "setting up the bocker WSL distribution failed: bocker-guest: cgroup v2 isn't mounted",
+    );
+}
+
+#[test]
+fn wsl_start_needs_wsl() {
+    let vm = Wsl::new();
+    let output = vm
+        .command(&["start"])
+        .env_remove("BOCKER_WSL_PATH")
+        .env("PATH", vm.temp.path().join("empty"))
+        .output()
+        .unwrap();
+    fails_with(
+        &output,
+        "wsl.exe not found; turn on WSL (wsl --install, as an administrator) and try again, or set BOCKER_WSL_PATH",
+    );
+}
+
+#[test]
+fn vfkit_commands_start_the_vm_and_run_in_it() {
+    let vm = Vfkit::new();
+    // Help and the version need no VM.
+    for args in [&["--version"][..], &["--help"][..]] {
+        let output = vm.bare(args).output().unwrap();
+        assert!(output.status.success(), "{}", text(&output.stderr));
+    }
+    assert!(vm.launches().is_empty());
+
+    // The first command starts the VM, saying so on standard error only.
+    let created = vm.bare(&["volume", "create", "demo"]).output().unwrap();
+    assert!(created.status.success(), "{}", text(&created.stderr));
+    assert_eq!(text(&created.stdout), "demo\n");
+    assert!(
+        text(&created.stderr).contains("Starting the Bocker VM"),
+        "{}",
+        text(&created.stderr)
+    );
+    assert_eq!(vm.launches().len(), 1);
+
+    // Later commands use the running VM, and the volume is there.
+    let listed = vm.bare(&["volume", "ls", "-q"]).output().unwrap();
+    assert!(listed.status.success(), "{}", text(&listed.stderr));
+    assert_eq!(text(&listed.stdout), "demo\n");
+    assert!(text(&listed.stderr).is_empty(), "{}", text(&listed.stderr));
+    assert_eq!(vm.launches().len(), 1);
+    assert!(
+        vm.temp.path().join("guest/volumes").exists(),
+        "the command ran in the stand-in guest's store"
+    );
+    assert!(
+        !vm.home().join("volumes").exists(),
+        "not in the host's store"
+    );
+
+    // The home folder is shared, and nothing else is.
+    let outside = vm.temp.path().join("outside.tar");
+    fs::write(&outside, b"not an archive").unwrap();
+    let refused = vm
+        .bare(&["load", "-i", &outside.to_string_lossy()])
+        .output()
+        .unwrap();
+    fails_with(
+        &refused,
+        &format!(
+            "{} is not in a folder shared with the Bocker VM ({})",
+            outside.display(),
+            vm.user_home().display()
+        ),
+    );
+    // BOCKER_SHARES still says otherwise when set.
+    let shared = vm
+        .bare(&["load", "-i", &outside.to_string_lossy()])
+        .env(
+            "BOCKER_SHARES",
+            format!("{0}={0}", vm.temp.path().display()),
+        )
+        .output()
+        .unwrap();
+    assert_eq!(shared.status.code(), Some(125));
+    assert!(
+        !text(&shared.stderr).contains("not in a folder shared"),
+        "{}",
+        text(&shared.stderr)
+    );
+}
+
+#[test]
+fn concurrent_commands_start_one_vm() {
+    let vm = Vfkit::new();
+    let children: Vec<_> = (0..4)
+        .map(|_| {
+            vm.bare(&["volume", "ls", "-q"])
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    for child in children {
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success(), "{}", text(&output.stderr));
+    }
+    assert_eq!(vm.launches().len(), 1, "{:?}", vm.launches());
+}
+
+#[test]
+fn vfkit_command_reports_a_vm_that_cannot_start() {
+    let vm = Vfkit::new();
+    let output = vm
+        .bare(&["ps"])
+        .env("STANDIN_FAIL", "vfkit: boom")
+        .output()
+        .unwrap();
+    fails_with(
+        &output,
+        "bocker: can't start the Bocker VM: vfkit exited with status 3: vfkit: boom",
+    );
+}
+
+#[test]
+fn system_service_forwards_to_the_vfkit_vm_by_default() {
+    let vm = Vfkit::new();
+    let socket = vm.temp.path().join("docker.sock");
+    let mut service = vm
+        .bare(&[
+            "system",
+            "service",
+            "--host",
+            &format!("unix://{}", socket.display()),
+        ])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut reply = String::new();
+    for _ in 0..400 {
+        if let Ok(mut stream) = std::os::unix::net::UnixStream::connect(&socket) {
+            stream
+                .write_all(b"GET /version HTTP/1.1\r\nHost: docker\r\nConnection: close\r\n\r\n")
+                .unwrap();
+            std::io::Read::read_to_string(&mut stream, &mut reply).unwrap();
+            break;
+        }
+        if let Ok(Some(status)) = service.try_wait() {
+            let mut stderr = String::new();
+            std::io::Read::read_to_string(&mut service.stderr.take().unwrap(), &mut stderr)
+                .unwrap();
+            panic!("system service exited with {status}: {stderr}");
+        }
+        thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let _ = service.kill();
+    let _ = service.wait();
+    assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
+    assert!(reply.contains("Bocker"), "{reply}");
+    // The VM started for it.
+    assert_eq!(vm.launches().len(), 1);
+}
+
+#[test]
+fn wsl_commands_import_the_distribution_and_run_in_it() {
+    let vm = Wsl::new();
+    let created = vm.bare(&["volume", "create", "demo"]).output().unwrap();
+    assert!(created.status.success(), "{}", text(&created.stderr));
+    assert_eq!(text(&created.stdout), "demo\n");
+    assert!(
+        text(&created.stderr).contains("Starting the Bocker VM"),
+        "{}",
+        text(&created.stderr)
+    );
+    let listed = vm.bare(&["volume", "ls", "-q"]).output().unwrap();
+    assert!(listed.status.success(), "{}", text(&listed.stderr));
+    assert_eq!(text(&listed.stdout), "demo\n");
+    assert!(text(&listed.stderr).is_empty(), "{}", text(&listed.stderr));
+    assert_eq!(vm.count("--import"), 1);
+}
+
+/// Starts `command` (a service on `socket`), sends each request on its own
+/// connection once the socket answers, and stops the service.
+fn ask_service(mut command: Command, socket: &Path, requests: &[&[u8]]) -> Vec<String> {
+    let mut service = command
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    for _ in 0..600 {
+        if std::os::unix::net::UnixStream::connect(socket).is_ok() {
+            break;
+        }
+        if let Ok(Some(status)) = service.try_wait() {
+            let mut stderr = String::new();
+            std::io::Read::read_to_string(&mut service.stderr.take().unwrap(), &mut stderr)
+                .unwrap();
+            panic!("the service exited with {status}: {stderr}");
+        }
+        thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let mut replies = Vec::new();
+    for request in requests {
+        let mut stream = std::os::unix::net::UnixStream::connect(socket).unwrap();
+        stream
+            .set_read_timeout(Some(std::time::Duration::from_secs(60)))
+            .unwrap();
+        stream.write_all(request).unwrap();
+        let mut reply = String::new();
+        let _ = std::io::Read::read_to_string(&mut stream, &mut reply);
+        replies.push(reply);
+    }
+    let _ = service.kill();
+    let _ = service.wait();
+    replies
+}
+
+/// The wsl.exe calls that ran the guest's relay.
+fn relays(vm: &Wsl) -> Vec<Vec<String>> {
+    vm.log()
+        .into_iter()
+        .filter(|line| {
+            line.iter()
+                .any(|arg| arg == "/usr/local/lib/bocker-guest/wsl-relay")
+        })
+        .collect()
+}
+
+#[test]
+fn system_service_forwards_to_the_wsl_distribution_by_default() {
+    let vm = Wsl::new();
+    let socket = vm.temp.path().join("docker.sock");
+    let shares = format!("{}=/mnt/c", vm.temp.path().join("shared").display());
+    let mut command = vm.bare(&[
+        "system",
+        "service",
+        "--host",
+        &format!("unix://{}", socket.display()),
+    ]);
+    command.env("BOCKER_SHARES", &shares);
+    let body = format!(
+        "{{\"Image\":\"alpine\",\"HostConfig\":{{\"Binds\":[\"{}:/data\"]}}}}",
+        vm.temp.path().join("elsewhere").display()
+    );
+    let create = format!(
+        "POST /containers/create HTTP/1.1\r\nHost: docker\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let version: &[u8] = b"GET /version HTTP/1.1\r\nHost: docker\r\nConnection: close\r\n\r\n";
+    let replies = ask_service(command, &socket, &[version, create.as_bytes(), version]);
+    assert!(replies[0].starts_with("HTTP/1.1 200"), "{}", replies[0]);
+    assert!(replies[0].contains("Bocker"), "{}", replies[0]);
+    // The guest applies the shares: a folder outside them is refused there.
+    assert!(replies[1].starts_with("HTTP/1.1 400"), "{}", replies[1]);
+    assert!(replies[1].contains("Mounts denied"), "{}", replies[1]);
+    assert!(replies[2].starts_with("HTTP/1.1 200"), "{}", replies[2]);
+    // Each connection is one wsl.exe running the guest's relay for port
+    // 2375 with the shares, and the guest's Engine API started once.
+    let relays = relays(&vm);
+    assert!(relays.len() >= 3, "{relays:?}");
+    assert_eq!(
+        relays[0],
+        strings(&[
+            "-d",
+            "bocker",
+            "-u",
+            "root",
+            "--exec",
+            "/usr/local/lib/bocker-guest/wsl-relay",
+            "2375",
+            &shares,
+        ])
+    );
+    let log = fs::read_to_string(vm.temp.path().join("run/engine.log")).unwrap();
+    assert_eq!(
+        log.matches("serving the Docker Engine API").count(),
+        1,
+        "{log}"
+    );
+    assert_eq!(vm.count("--import"), 1);
+}
+
+#[test]
+fn buildkit_serve_forwards_to_the_wsl_distribution_by_default() {
+    let vm = Wsl::new();
+    let socket = vm.temp.path().join("buildkit.sock");
+    let command = vm.bare(&[
+        "buildkit",
+        "serve",
+        "--host",
+        &format!("unix://{}", socket.display()),
+    ]);
+    ask_service(command, &socket, &[]);
+    let relays = relays(&vm);
+    assert!(!relays.is_empty(), "{:?}", vm.log());
+    assert_eq!(relays[0][6], "2376", "{relays:?}");
+    // The guest's BuildKit service listens, ready to start buildkitd for a
+    // client that sends something.
+    assert!(
+        vm.temp.path().join("run/buildkit.sock").exists(),
+        "{}",
+        fs::read_to_string(vm.temp.path().join("run/buildkit.log")).unwrap_or_default()
+    );
+}
+
+/// A port no one on the host listens on now.
+fn free_port() -> u16 {
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
+/// The reply to `GET /v2/` at 127.0.0.1:PORT on the host, if anything answers.
+fn registry_reply(port: u16) -> Option<String> {
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).ok()?;
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_secs(10)))
+        .unwrap();
+    stream
+        .write_all(b"GET /v2/ HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .ok()?;
+    let mut reply = String::new();
+    std::io::Read::read_to_string(&mut stream, &mut reply).ok()?;
+    (!reply.is_empty()).then_some(reply)
+}
+
+#[test]
+fn vfkit_forwards_ports_the_guest_listens_on_to_the_host() {
+    let vm = Vfkit::new();
+    let port = free_port();
+    // A real server in the guest: the local registry, on the guest's own
+    // loopback, which the host can't reach by itself.
+    let mut registry = vm
+        .bare(&["registry", "serve", "--port", &port.to_string()])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    std::io::BufRead::read_line(
+        &mut std::io::BufReader::new(registry.stdout.take().unwrap()),
+        &mut line,
+    )
+    .unwrap();
+    assert!(line.contains("Bocker Registry listening"), "{line:?}");
+    let mut reply = None;
+    for _ in 0..100 {
+        reply = registry_reply(port);
+        if reply.is_some() {
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let reply = reply.unwrap_or_else(|| {
+        panic!(
+            "nothing answers on host port {port}; forwarder log: {}",
+            fs::read_to_string(vm.machine_dir().join("ports.log")).unwrap_or_default()
+        )
+    });
+    assert!(
+        reply
+            .to_ascii_lowercase()
+            .contains("docker-distribution-api-version"),
+        "{reply}"
+    );
+    let status = vm.run(&["status"]);
+    assert!(
+        text(&status.stdout).contains(&format!("127.0.0.1:{port}")),
+        "{}",
+        text(&status.stdout)
+    );
+
+    // When the guest stops listening, so does the host.
+    let _ = Command::new("kill")
+        .args(["-TERM", &registry.id().to_string()])
+        .status();
+    let _ = registry.wait();
+    let mut closed = false;
+    for _ in 0..100 {
+        if std::net::TcpStream::connect(("127.0.0.1", port)).is_err() {
+            closed = true;
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert!(closed, "host port {port} is still open");
+
+    // The forwarder goes with the VM.
+    let forwarder = vm.forwarder().expect("ports.pid");
+    assert!(alive(forwarder));
+    let stop = vm.run(&["stop"]);
+    assert!(stop.status.success(), "{}", text(&stop.stderr));
+    wait_gone(forwarder);
+}
+
+/// A UDP port no one on the host uses now.
+fn free_udp_port() -> u16 {
+    std::net::UdpSocket::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
+/// Sends `message` to host port `port` from `socket` until a reply comes.
+fn udp_ask(socket: &std::net::UdpSocket, port: u16, message: &[u8]) -> Option<Vec<u8>> {
+    socket
+        .set_read_timeout(Some(std::time::Duration::from_millis(200)))
+        .unwrap();
+    for _ in 0..100 {
+        let _ = socket.send_to(message, ("127.0.0.1", port));
+        let mut buffer = [0u8; 2048];
+        if let Ok((read, _)) = socket.recv_from(&mut buffer) {
+            return Some(buffer[..read].to_vec());
+        }
+    }
+    None
+}
+
+#[test]
+fn vfkit_forwards_udp_ports_the_guest_listens_on_to_the_host() {
+    let vm = Vfkit::new();
+    let port = free_udp_port();
+    let pid_file = vm.temp.path().join("udp.pid");
+    // The command that boots the VM starts a UDP echo server in the guest.
+    let booted = vm
+        .bare(&["volume", "ls"])
+        .env("STANDIN_UDP_ECHO", port.to_string())
+        .env("STANDIN_UDP_PID", &pid_file)
+        .output()
+        .unwrap();
+    assert!(booted.status.success(), "{}", text(&booted.stderr));
+    let log = || fs::read_to_string(vm.machine_dir().join("ports.log")).unwrap_or_default();
+    // Each client is its own flow: replies go back to the one that asked.
+    let first = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let second = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    assert_eq!(
+        udp_ask(&first, port, b"one").unwrap_or_else(|| panic!("no UDP reply; log: {}", log())),
+        b"echo:one"
+    );
+    assert_eq!(udp_ask(&second, port, b"two").unwrap(), b"echo:two");
+    assert_eq!(udp_ask(&first, port, b"three").unwrap(), b"echo:three");
+    let status = vm.run(&["status"]);
+    assert!(
+        text(&status.stdout).contains(&format!("127.0.0.1:{port}/udp")),
+        "{}",
+        text(&status.stdout)
+    );
+
+    // When the guest stops listening, the host lets the port go.
+    let echo = fs::read_to_string(&pid_file).unwrap();
+    let _ = Command::new("kill").arg(echo.trim()).status();
+    let mut freed = false;
+    for _ in 0..100 {
+        if std::net::UdpSocket::bind(("127.0.0.1", port)).is_ok() {
+            freed = true;
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert!(freed, "host UDP port {port} is still taken; log: {}", log());
+    let stop = vm.run(&["stop"]);
+    assert!(stop.status.success(), "{}", text(&stop.stderr));
+}
+
+#[test]
+fn machine_start_forwards_ports_too() {
+    let vm = Vfkit::new();
+    let output = vm.run(&["start"]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let forwarder = vm.forwarder().expect("ports.pid after start");
+    assert!(alive(forwarder));
+    // A forwarder that died is started again by the next command.
+    let _ = Command::new("kill")
+        .args(["-9", &forwarder.to_string()])
+        .status();
+    wait_gone(forwarder);
+    let output = vm.bare(&["volume", "ls", "-q"]).output().unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let again = vm.forwarder().expect("ports.pid");
+    assert_ne!(again, forwarder);
+    assert!(alive(again));
+}
+
+#[test]
+fn the_client_build_runs_containers_only_in_the_vm() {
+    // Only for the client-only build (cargo build --no-default-features).
+    if std::env::var_os("BOCKER_CLIENT_BINARY").is_none() {
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let release = Release::serve(Guest::current().assets());
+    let output = bocker(&temp.path().join("bocker"), None, &release, None)
+        .args(["ps"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(125));
+    assert_eq!(
+        text(&output.stderr),
+        "bocker: this Bocker runs containers in the Bocker VM, which runs only on macOS and Windows; set BOCKER_MACHINE_DRIVER to use one here\n"
+    );
+    let help = bocker(&temp.path().join("bocker"), None, &release, None)
+        .args(["--help"])
+        .output()
+        .unwrap();
+    assert!(help.status.success());
+    let help = text(&help.stdout);
+    assert!(help.contains("machine"), "{help}");
+    assert!(
+        help.contains("Other commands (run, ps, build, compose and the rest) run in the Bocker VM"),
+        "{help}"
+    );
+    let version = bocker(&temp.path().join("bocker"), None, &release, None)
+        .args(["--version"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        text(&version.stdout),
+        format!("bocker {}\n", env!("CARGO_PKG_VERSION"))
+    );
+}

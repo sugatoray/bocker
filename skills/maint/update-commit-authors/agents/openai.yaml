@@ -1,0 +1,5 @@
+interface:
+  display_name: "Update-Commit-Authors"
+  short_description: "Rewrites local commits to Sugato Ray as author with Co-authored-by trailers."
+policy:
+  allow_implicit_invocation: false

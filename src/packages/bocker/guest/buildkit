@@ -1,0 +1,7 @@
+#!/bin/sh
+# Serve BuildKit to the host over vsock port 2376, starting rootless
+# buildkitd on the first build; on the host, bocker buildkit serve --forward
+# relays BuildKit's socket (the buildx builder bocker) here. busybox init
+# restarts this when it exits.
+echo $$ > /sys/fs/cgroup/bocker/buildkit/cgroup.procs
+exec su -s /bin/sh bocker -c 'PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin; XDG_RUNTIME_DIR=/run/bocker; export PATH XDG_RUNTIME_DIR; cd; exec bocker buildkit serve -H vsock://:2376'
