@@ -38,13 +38,13 @@ groups:
     hosts:
       - host: dl-cdn.alpinelinux.org
         description: Alpine Linux package mirror.
-        justification: build-linux.sh fetches libseccomp from it and build-guest.sh installs the guest image's packages from it.
+        justification: build-linux.sh fetches libseccomp from it and build-guest.sh installs the VM image's packages from it.
       - host: gitlab.alpinelinux.org
         description: Alpine's GitLab, home of the aports tree.
-        justification: guest-release.py reads each package's APKBUILD from it to bundle the guest image's sources.
+        justification: guest-release.py reads each package's APKBUILD from it to bundle the VM image's sources.
       - host: distfiles.alpinelinux.org
         description: Alpine's mirror of upstream source archives.
-        justification: guest-release.py fetches the guest image's package sources from it before trying upstream.
+        justification: guest-release.py fetches the VM image's package sources from it before trying upstream.
       - host: codeload.github.com
         description: GitHub source archives (tarballs of tags and branches).
         justification: build-linux.sh downloads the youki source archive, and fetch-buildkit.sh the BuildKit source.

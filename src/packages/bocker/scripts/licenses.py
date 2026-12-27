@@ -1,5 +1,5 @@
 """Collect the licence texts of everything compiled into a Bocker binary or
-installed in its guest image, downloading each from where it is published.
+installed in its VM image, downloading each from where it is published.
 
     licenses.py rust MANIFEST TARGET OUT [--package NAME] [--features LIST]
                 [--no-default-features] [--source URL]
@@ -32,7 +32,7 @@ caller checks), after vendor/modules.txt confirms each one. The main module is
 left out: its own licence ships beside the binary. --source links the archive.
 
 alpine: the licence files in each upstream source archive (top level and
-LICENSES/) and aports folder in bocker-guest-sources.tar, for the packages
+LICENSES/) and aports folder in bocker-vm-sources.tar, for the packages
 installed on --arch; a package with none gets the SPDX texts its licences
 name. --source links the bundle.
 
@@ -461,8 +461,8 @@ def alpine(args):
             if member.isfile() and '/' in member.name:
                 folder, name = member.name.split('/', 1)
                 members.setdefault(folder, []).append((name, member))
-        index = Index(args.out, 'Licences of the Alpine packages in this guest image',
-                      f'The Alpine Linux {listed.get("alpine", "")} packages installed in the guest image, with '
+        index = Index(args.out, 'Licences of the Alpine packages in this VM image',
+                      f'The Alpine Linux {listed.get("alpine", "")} packages installed in the VM image, with '
                       'the licence files of each package\'s upstream source archives and aports folder from the '
                       'source bundle. Where a package has none, the texts its licences name come from the SPDX '
                       'licence list.')

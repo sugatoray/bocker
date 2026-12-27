@@ -71,11 +71,11 @@ test('the main package installs everywhere and pins each platform package', () =
     assert.equal(manifest.optionalDependencies[`@bocker/${key}`], manifest.version);
   }
   assert.ok(!manifest.files.some((file) => file.startsWith('native')), 'native binaries ship in platform packages');
-  // The guest image packages are installed on request, so a plain install doesn't download them.
+  // The VM image packages are installed on request, so a plain install doesn't download them.
   for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
-    assert.ok(!Object.keys(manifest[field] || {}).some((name) => name.includes('bocker-guest')), field);
+    assert.ok(!Object.keys(manifest[field] || {}).some((name) => name.startsWith('@bocker/vm-')), field);
   }
-  assert.ok(manifest.files.includes('scripts/stage-guest-package.cjs'));
+  assert.ok(manifest.files.includes('scripts/stage-vm-package.cjs'));
   assert.ok(manifest.files.includes('bin'));
   assert.ok(manifest.files.includes('scripts/build-linux.sh'));
   assert.ok(manifest.files.includes('scripts/stage-platform-package.cjs'));
@@ -122,8 +122,8 @@ test('every package is Apache-2.0 and carries the repository LICENSE', () => {
     const directory = path.join(platformPackages, folder);
     assert.deepEqual(fs.readFileSync(path.join(directory, 'LICENSE')), license, `${folder}/LICENSE`);
     const template = JSON.parse(fs.readFileSync(path.join(directory, 'package.json'), 'utf8'));
-    // The guest images hold GPL and other licences, listed in THIRD_PARTY.md.
-    const expected = folder.startsWith('bocker-guest-') ? 'SEE LICENSE IN THIRD_PARTY.md' : 'Apache-2.0';
+    // The VM images hold GPL and other licences, listed in THIRD_PARTY.md.
+    const expected = folder.startsWith('bocker-vm-') ? 'SEE LICENSE IN THIRD_PARTY.md' : 'Apache-2.0';
     assert.equal(template.license, expected, folder);
     assert.ok(
       fs.readFileSync(path.join(directory, '.gitignore'), 'utf8').includes('!/LICENSE'),
@@ -256,48 +256,48 @@ test('the launcher runs a macOS package as it does a Linux one', { skip: process
 });
 
 function installGuest(parent, key) {
-  const directory = path.join(parent, 'node_modules', '@bocker', `guest-${key}`);
+  const directory = path.join(parent, 'node_modules', '@bocker', `vm-${key}`);
   fs.mkdirSync(directory, { recursive: true });
   fs.writeFileSync(
     path.join(directory, 'package.json'),
-    JSON.stringify({ name: `@bocker/guest-${key}`, version: manifest.version }),
+    JSON.stringify({ name: `@bocker/vm-${key}`, version: manifest.version }),
   );
   return directory;
 }
 
 const withoutGuest = Object.fromEntries(
-  Object.entries(process.env).filter(([key]) => key !== 'BOCKER_GUEST_IMAGE_PACKAGE_PATH'),
+  Object.entries(process.env).filter(([key]) => key !== 'BOCKER_VM_IMAGE_PACKAGE_PATH'),
 );
 
-test('the launcher tells Bocker where the guest image package is', { skip: process.platform === 'win32' }, (t) => {
-  // npm install -g @bocker/guest-darwin-arm64 puts it beside the main package.
+test('the launcher tells Bocker where the VM image package is', { skip: process.platform === 'win32' }, (t) => {
+  // npm install -g @bocker/vm-darwin-arm64 puts it beside the main package.
   const root = scratch(t);
   const main = installMain(root);
-  installPlatform(root, 'darwin-arm64', 'echo "guest:$BOCKER_GUEST_IMAGE_PACKAGE_PATH"');
+  installPlatform(root, 'darwin-arm64', 'echo "guest:$BOCKER_VM_IMAGE_PACKAGE_PATH"');
   const guest = installGuest(root, 'darwin-arm64');
   assert.equal(launch(main, [], 'darwin', 'arm64', withoutGuest).stdout, `guest:${fs.realpathSync(guest)}\n`);
-  // A guest package for another platform is not this one.
+  // A VM package for another platform is not this one.
   fs.rmSync(guest, { recursive: true });
   installGuest(root, 'win32-arm64');
   assert.equal(launch(main, [], 'darwin', 'arm64', withoutGuest).stdout, 'guest:\n');
 });
 
-test('the launcher keeps a guest image package the user named', { skip: process.platform === 'win32' }, (t) => {
+test('the launcher keeps a VM image package the user named', { skip: process.platform === 'win32' }, (t) => {
   const root = scratch(t);
   const main = installMain(root);
-  installPlatform(root, 'darwin-x64', 'echo "guest:$BOCKER_GUEST_IMAGE_PACKAGE_PATH"');
+  installPlatform(root, 'darwin-x64', 'echo "guest:$BOCKER_VM_IMAGE_PACKAGE_PATH"');
   installGuest(root, 'darwin-x64');
   const result = launch(main, [], 'darwin', 'x64', {
     ...withoutGuest,
-    BOCKER_GUEST_IMAGE_PACKAGE_PATH: '/opt/bocker-guest',
+    BOCKER_VM_IMAGE_PACKAGE_PATH: '/opt/bocker-vm',
   });
-  assert.equal(result.stdout, 'guest:/opt/bocker-guest\n');
+  assert.equal(result.stdout, 'guest:/opt/bocker-vm\n');
 });
 
-test('the launcher looks for no guest image package on Linux', { skip: !linux.includes(host) }, (t) => {
+test('the launcher looks for no VM image package on Linux', { skip: !linux.includes(host) }, (t) => {
   const root = scratch(t);
   const main = installMain(root);
-  installPlatform(root, host, 'echo "guest:$BOCKER_GUEST_IMAGE_PACKAGE_PATH"');
+  installPlatform(root, host, 'echo "guest:$BOCKER_VM_IMAGE_PACKAGE_PATH"');
   installGuest(root, host);
   assert.equal(launch(main, [], undefined, undefined, withoutGuest).stdout, 'guest:\n');
 });
@@ -413,7 +413,7 @@ test('staging writes a platform package that npm can pack', (t) => {
   );
   const third = fs.readFileSync(path.join(out, 'THIRD_PARTY.md'), 'utf8');
   assert.ok(!third.includes('](scripts/'), 'the patch is not in the platform package');
-  assert.ok(!third.includes('](guest/'), 'the guest package locks are not in the platform package');
+  assert.ok(!third.includes('](guest/'), 'the VM package locks are not in the platform package');
   assert.ok(
     third.includes(
       '](https://github.com/sugatoray/bocker/blob/feat/add_bocker/src/packages/bocker/scripts/youki-rootless.patch)',
@@ -571,7 +571,7 @@ const keep = '/*\n!/.gitignore\n!/package.json\n!/README.md\n!/LICENSE\n';
 test('each platform package is maintained in src/platform-packages', () => {
   const names = fs
     .readdirSync(platformPackages)
-    .filter((name) => !name.startsWith('bocker-buildkit') && !name.startsWith('bocker-guest'))
+    .filter((name) => !name.startsWith('bocker-buildkit') && !name.startsWith('bocker-vm'))
     .sort();
   assert.deepEqual(names, [...linux, ...desktop].map((key) => `bocker-${key}`).sort());
   for (const key of [...linux, ...desktop]) {
@@ -601,23 +601,23 @@ test('each platform package is maintained in src/platform-packages', () => {
   }
 });
 
-// The guest image files each host's driver boots from: vfkit on macOS, WSL2 on Windows.
-function guestPayload(key) {
+// The VM image files each host's driver boots from: vfkit on macOS, WSL2 on Windows.
+function vmPayload(key) {
   const [os, cpu] = key.split('-');
   return os === 'darwin' ? [cpu === 'x64' ? 'vmlinuz' : 'Image', 'initramfs.gz'] : ['rootfs.tar.gz'];
 }
 
-test('each guest image package is maintained in src/platform-packages', () => {
+test('each VM image package is maintained in src/platform-packages', () => {
   const names = fs
     .readdirSync(platformPackages)
-    .filter((name) => name.startsWith('bocker-guest'))
+    .filter((name) => name.startsWith('bocker-vm'))
     .sort();
-  assert.deepEqual(names, desktop.map((key) => `bocker-guest-${key}`).sort());
+  assert.deepEqual(names, desktop.map((key) => `bocker-vm-${key}`).sort());
   for (const key of desktop) {
-    const directory = path.join(platformPackages, `bocker-guest-${key}`);
+    const directory = path.join(platformPackages, `bocker-vm-${key}`);
     const template = JSON.parse(fs.readFileSync(path.join(directory, 'package.json'), 'utf8'));
     const [os, cpu] = key.split('-');
-    assert.equal(template.name, `@bocker/guest-${key}`);
+    assert.equal(template.name, `@bocker/vm-${key}`);
     assert.equal(template.version, manifest.version);
     assert.equal(template.license, 'SEE LICENSE IN THIRD_PARTY.md');
     assert.deepEqual(template.os, [os]);
@@ -626,11 +626,11 @@ test('each guest image package is maintained in src/platform-packages', () => {
     assert.deepEqual(template.publishConfig, { access: 'public' });
     assert.deepEqual(
       [...template.files].sort(),
-      ['manifest.json', ...guestPayload(key), 'THIRD_PARTY.md', 'licenses'].sort(),
+      ['manifest.json', ...vmPayload(key), 'THIRD_PARTY.md', 'licenses'].sort(),
     );
     const readme = fs.readFileSync(path.join(directory, 'README.md'), 'utf8').replace(/\r\n/g, '\n');
-    assert.ok(readme.startsWith(`# @bocker/guest-${key}\n`));
-    assert.ok(readme.includes('BOCKER_GUEST_IMAGE_SOURCE_TYPE=npm'), 'the README says how to use it');
+    assert.ok(readme.startsWith(`# @bocker/vm-${key}\n`));
+    assert.ok(readme.includes('BOCKER_VM_IMAGE_SOURCE_TYPE=npm'), 'the README says how to use it');
     assert.ok(
       fs.readFileSync(path.join(directory, '.gitignore'), 'utf8').replace(/\r\n/g, '\n').endsWith(keep),
       'only the hand-written files are tracked',
@@ -674,23 +674,23 @@ function guestTree(root, arch, { version = manifest.version, platform } = {}) {
 
 function stageGuest(root, key, env = {}) {
   const inherited = Object.fromEntries(
-    Object.entries(process.env).filter(([name]) => !name.startsWith('BOCKER_GUEST')),
+    Object.entries(process.env).filter(([name]) => !name.startsWith('BOCKER_VM_IMAGE_')),
   );
-  return spawnSync(process.execPath, [path.join(pkg, 'scripts', 'stage-guest-package.cjs'), key], {
+  return spawnSync(process.execPath, [path.join(pkg, 'scripts', 'stage-vm-package.cjs'), key], {
     encoding: 'utf8',
     env: { ...inherited, BOCKER_PACKAGE_ROOT_PATH: root, ...env },
   });
 }
 
 for (const key of desktop) {
-  test(`staging the ${key} guest image package copies only the files its driver boots from`, (t) => {
+  test(`staging the ${key} VM image package copies only the files its driver boots from`, (t) => {
     const { root, packages } = packageTree(t);
     const arch = key.split('-')[1];
     const { out: guest, pin } = guestTree(root, arch);
-    const out = path.join(packages, `bocker-guest-${key}`);
+    const out = path.join(packages, `bocker-vm-${key}`);
     const written = fs.readFileSync(path.join(out, 'package.json'), 'utf8');
     fs.writeFileSync(path.join(out, 'stale-file'), 'old');
-    const result = stageGuest(root, key, { [`BOCKER_GUEST_IMAGE_SHA256_${arch.toUpperCase()}`]: pin });
+    const result = stageGuest(root, key, { [`BOCKER_VM_IMAGE_SHA256_${arch.toUpperCase()}`]: pin });
     assert.equal(result.status, 0, result.stderr);
     assert.equal(
       fs.readFileSync(path.join(out, 'package.json'), 'utf8'),
@@ -698,14 +698,14 @@ for (const key of desktop) {
       'staging keeps the checked-in manifest',
     );
     assert.ok(!fs.existsSync(path.join(out, 'stale-file')), 'staging clears earlier output');
-    for (const file of ['manifest.json', ...guestPayload(key)]) {
+    for (const file of ['manifest.json', ...vmPayload(key)]) {
       assert.deepEqual(fs.readFileSync(path.join(out, file)), fs.readFileSync(path.join(guest, file)), file);
     }
     const notice = fs.readFileSync(path.join(out, 'THIRD_PARTY.md'), 'utf8');
     assert.match(notice, /GPL-2\.0/);
     assert.ok(
       notice.includes(
-        `https://github.com/sugatoray/bocker/releases/download/bocker-v${manifest.version}/bocker-guest-sources.tar`,
+        `https://github.com/sugatoray/bocker/releases/download/bocker-v${manifest.version}/bocker-vm-sources.tar`,
       ),
       notice,
     );
@@ -719,28 +719,20 @@ for (const key of desktop) {
     const [files] = packed(out);
     assert.deepEqual(
       files,
-      [
-        'LICENSE',
-        'README.md',
-        'THIRD_PARTY.md',
-        'manifest.json',
-        'package.json',
-        ...notices,
-        ...guestPayload(key),
-      ].sort(),
+      ['LICENSE', 'README.md', 'THIRD_PARTY.md', 'manifest.json', 'package.json', ...notices, ...vmPayload(key)].sort(),
     );
   });
 }
 
-test('staging a guest image package refuses a guest build without licence texts', (t) => {
+test('staging a VM image package refuses a guest build without licence texts', (t) => {
   const { root } = packageTree(t);
   const { out: guest, pin } = guestTree(root, 'x64');
   fs.rmSync(path.join(guest, 'licenses', 'alpine'), { recursive: true });
-  let result = stageGuest(root, 'win32-x64', { BOCKER_GUEST_IMAGE_SHA256_X64: pin });
+  let result = stageGuest(root, 'win32-x64', { BOCKER_VM_IMAGE_SHA256_X64: pin });
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /Missing dist\/guest\/linux-x64\/licenses\/alpine\. Run scripts\/licenses\.py alpine/);
   fs.rmSync(path.join(guest, 'licenses'), { recursive: true });
-  result = stageGuest(root, 'win32-x64', { BOCKER_GUEST_IMAGE_SHA256_X64: pin });
+  result = stageGuest(root, 'win32-x64', { BOCKER_VM_IMAGE_SHA256_X64: pin });
   assert.notEqual(result.status, 0);
   assert.match(
     result.stderr,
@@ -748,18 +740,18 @@ test('staging a guest image package refuses a guest build without licence texts'
   );
 });
 
-test('staging a guest image package refuses one over the size limit', (t) => {
+test('staging a VM image package refuses one over the size limit', (t) => {
   const { root } = packageTree(t);
   const { pin } = guestTree(root, 'arm64');
   const result = stageGuest(root, 'darwin-arm64', {
-    BOCKER_GUEST_IMAGE_SHA256_ARM64: pin,
+    BOCKER_VM_IMAGE_SHA256_ARM64: pin,
     BOCKER_PACKAGE_SIZE_LIMIT: '50',
   });
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /bocker-guest-darwin-arm64 holds \d+ bytes, over the 50-byte limit/);
+  assert.match(result.stderr, /bocker-vm-darwin-arm64 holds \d+ bytes, over the 50-byte limit/);
 });
 
-test('staging a guest image package refuses a platform without a VM', (t) => {
+test('staging a VM image package refuses a platform without a VM', (t) => {
   const { root } = packageTree(t);
   guestTree(root, 'x64');
   const result = stageGuest(root, 'linux-x64');
@@ -770,7 +762,7 @@ test('staging a guest image package refuses a platform without a VM', (t) => {
   );
 });
 
-test('staging a guest image package refuses a missing guest build', (t) => {
+test('staging a VM image package refuses a missing guest build', (t) => {
   const { root } = packageTree(t);
   guestTree(root, 'x64');
   const result = stageGuest(root, 'darwin-arm64');
@@ -781,7 +773,7 @@ test('staging a guest image package refuses a missing guest build', (t) => {
   );
 });
 
-test('staging a guest image package refuses files that differ from the manifest', (t) => {
+test('staging a VM image package refuses files that differ from the manifest', (t) => {
   const { root } = packageTree(t);
   const { out } = guestTree(root, 'x64');
   fs.writeFileSync(path.join(out, 'rootfs.tar.gz'), 'rootfz');
@@ -793,7 +785,7 @@ test('staging a guest image package refuses files that differ from the manifest'
   );
 });
 
-test('staging a guest image package refuses a guest for another version or platform', (t) => {
+test('staging a VM image package refuses a guest for another version or platform', (t) => {
   const { root } = packageTree(t);
   guestTree(root, 'x64', { version: '0.0.1' });
   let result = stageGuest(root, 'win32-x64');
@@ -811,28 +803,28 @@ test('staging a guest image package refuses a guest for another version or platf
   );
 });
 
-test('staging a guest image package refuses a guest other than the pinned one', (t) => {
+test('staging a VM image package refuses a guest other than the pinned one', (t) => {
   const { root } = packageTree(t);
   const { pin } = guestTree(root, 'arm64');
   const wrong = '0'.repeat(64);
-  const result = stageGuest(root, 'darwin-arm64', { BOCKER_GUEST_IMAGE_SHA256_ARM64: wrong });
+  const result = stageGuest(root, 'darwin-arm64', { BOCKER_VM_IMAGE_SHA256_ARM64: wrong });
   assert.notEqual(result.status, 0);
   assert.ok(
     result.stderr.includes(
-      `dist/guest/linux-arm64/manifest.json has SHA-256 ${pin}, but BOCKER_GUEST_IMAGE_SHA256_ARM64 is ${wrong}.`,
+      `dist/guest/linux-arm64/manifest.json has SHA-256 ${pin}, but BOCKER_VM_IMAGE_SHA256_ARM64 is ${wrong}.`,
     ),
     result.stderr,
   );
 });
 
-test('staging a guest image package refuses a manifest for another platform', (t) => {
+test('staging a VM image package refuses a manifest for another platform', (t) => {
   const { root, packages } = packageTree(t);
   guestTree(root, 'x64');
-  editTemplate(packages, 'bocker-guest-darwin-x64', (m) => ({ ...m, os: ['win32'] }));
+  editTemplate(packages, 'bocker-vm-darwin-x64', (m) => ({ ...m, os: ['win32'] }));
   const result = stageGuest(root, 'darwin-x64');
   assert.notEqual(result.status, 0);
   assert.ok(
-    result.stderr.includes('src/platform-packages/bocker-guest-darwin-x64/package.json: "os" must be ["darwin"].'),
+    result.stderr.includes('src/platform-packages/bocker-vm-darwin-x64/package.json: "os" must be ["darwin"].'),
     result.stderr,
   );
 });
@@ -921,7 +913,7 @@ test('syncing copies the shared fields and keeps the hand-written ones', (t) => 
     homepage: 'https://example.com/stale',
   }));
   fs.rmSync(path.join(packages, 'bocker-win32-x64', 'LICENSE'));
-  fs.writeFileSync(path.join(packages, 'bocker-guest-win32-x64', 'LICENSE'), 'stale\n');
+  fs.writeFileSync(path.join(packages, 'bocker-vm-win32-x64', 'LICENSE'), 'stale\n');
 
   const check = sync(root, '--check');
   assert.equal(check.status, 1);
@@ -933,7 +925,7 @@ test('syncing copies the shared fields and keeps the hand-written ones', (t) => 
   for (const file of [
     'src/packages/bocker/LICENSE',
     'src/platform-packages/bocker-win32-x64/LICENSE',
-    'src/platform-packages/bocker-guest-win32-x64/LICENSE',
+    'src/platform-packages/bocker-vm-win32-x64/LICENSE',
   ]) {
     assert.ok(check.stderr.includes(`${file} is out of date.`), check.stderr);
   }
@@ -953,11 +945,11 @@ test('syncing copies the shared fields and keeps the hand-written ones', (t) => 
     assert.equal(template.homepage, undefined, 'a shared field the main package lacks is removed');
   }
   for (const key of desktop) {
-    const template = JSON.parse(fs.readFileSync(path.join(packages, `bocker-guest-${key}`, 'package.json'), 'utf8'));
+    const template = JSON.parse(fs.readFileSync(path.join(packages, `bocker-vm-${key}`, 'package.json'), 'utf8'));
     assert.equal(template.version, '9.9.9');
     assert.equal(template.author, main.author);
-    assert.equal(template.license, 'SEE LICENSE IN THIRD_PARTY.md', 'the guest image keeps its own licences');
-    assert.equal(synced.optionalDependencies[`@bocker/guest-${key}`], undefined);
+    assert.equal(template.license, 'SEE LICENSE IN THIRD_PARTY.md', 'the VM image keeps its own licences');
+    assert.equal(synced.optionalDependencies[`@bocker/vm-${key}`], undefined);
   }
   const license = fs.readFileSync(licenseFile);
   assert.deepEqual(fs.readFileSync(path.join(root, 'LICENSE')), license);
@@ -1156,17 +1148,17 @@ test('the prepack check refuses a manifest without a desktop package', (t) => {
   );
 });
 
-test('the prepack check refuses a guest image package as a dependency', (t) => {
+test('the prepack check refuses a VM image package as a dependency', (t) => {
   const root = scratch(t);
   mainTree(root, (m) => {
-    m.optionalDependencies['@bocker/guest-darwin-arm64'] = m.version;
+    m.optionalDependencies['@bocker/vm-darwin-arm64'] = m.version;
     return m;
   });
   const result = checkPackage(root);
   assert.notEqual(result.status, 0);
   assert.ok(
     result.stderr.includes(
-      '@bocker/guest-darwin-arm64 must not be a dependency: users install the guest image package on request.',
+      '@bocker/vm-darwin-arm64 must not be a dependency: users install the VM image package on request.',
     ),
     result.stderr,
   );

@@ -2,7 +2,7 @@
 
 // The npm packages kept in src/platform-packages/: the six
 // @bocker/<platform> packages, the three BuildKit packages and
-// the four @bocker/guest-<platform> guest image packages.
+// the four @bocker/vm-<platform> VM image packages.
 // Each folder's package.json and README.md are written by hand. Staging adds
 // the binaries and notices, which git ignores, and
 // scripts/sync-platform-packages.cjs keeps the fields shared with the main
@@ -16,8 +16,8 @@ const { DESKTOP, LINUX, PACKAGES, SCOPE, executable } = require('../bin/platform
 const SHARED = ['version', 'author', 'contributors', 'license', 'homepage', 'repository', 'bugs', 'funding'];
 const BUILDKIT = `${SCOPE}/buildkit`;
 const BUILDKIT_LICENSE = 'Apache-2.0';
-// The guest image holds Alpine packages under the GPL and other licences.
-const GUEST_LICENSE = 'SEE LICENSE IN THIRD_PARTY.md';
+// The VM image holds Alpine packages under the GPL and other licences.
+const VM_LICENSE = 'SEE LICENSE IN THIRD_PARTY.md';
 // Linux packages carry the youki runtime; macOS packages carry vfkit, which
 // runs the Bocker VM; the Windows package reaches the VM through WSL2.
 const COMPANIONS = { linux: ['youki', 'youki-LICENSE'], darwin: ['vfkit', 'vfkit-LICENSE'], win32: [] };
@@ -27,7 +27,7 @@ const BUILDKIT_FILES = ['buildkitd', 'rootlesskit', 'buildkit-LICENSE', 'rootles
 const KEEP = ['.gitignore', 'package.json', 'README.md', 'LICENSE'];
 // The npm registry documents no size limit, but uploads of 200 to 256 MB fail
 // with HTTP 413 and npm's maintainers advise staying well under that
-// (npm/npm#12750). The largest package, a guest image, is about 120 MB.
+// (npm/npm#12750). The largest package, a VM image, is about 120 MB.
 const MAX_PACKAGE_BYTES = 150_000_000;
 const SYNC = 'Run node scripts/sync-platform-packages.cjs.';
 
@@ -58,13 +58,13 @@ function folders() {
     ...Object.keys(PACKAGES).map((key) => `bocker-${key}`),
     'bocker-buildkit',
     ...Object.keys(LINUX).map((key) => `bocker-buildkit-${key}`),
-    ...Object.keys(DESKTOP).map((key) => `bocker-guest-${key}`),
+    ...Object.keys(DESKTOP).map((key) => `bocker-vm-${key}`),
   ];
 }
 
-// The guest image files a desktop platform's driver boots from: the kernel
+// The VM image files a desktop platform's driver boots from: the kernel
 // and initramfs for vfkit on macOS, the root filesystem for WSL2 on Windows.
-function guestPayload(key) {
+function vmPayload(key) {
   const { os, cpu } = DESKTOP[key];
   return os === 'darwin' ? [cpu === 'x64' ? 'vmlinuz' : 'Image', 'initramfs.gz'] : ['rootfs.tar.gz'];
 }
@@ -105,16 +105,16 @@ function expected(folder, main, pins) {
       },
     };
   }
-  if (folder.startsWith('bocker-guest-')) {
-    const key = folder.slice('bocker-guest-'.length);
+  if (folder.startsWith('bocker-vm-')) {
+    const key = folder.slice('bocker-vm-'.length);
     const { os, cpu } = DESKTOP[key];
     return {
-      synced: { ...synced, license: GUEST_LICENSE },
+      synced: { ...synced, license: VM_LICENSE },
       fixed: {
-        name: `${SCOPE}/guest-${key}`,
+        name: `${SCOPE}/vm-${key}`,
         os: [os],
         cpu: [cpu],
-        files: ['manifest.json', ...guestPayload(key), 'THIRD_PARTY.md', 'licenses'],
+        files: ['manifest.json', ...vmPayload(key), 'THIRD_PARTY.md', 'licenses'],
       },
     };
   }
@@ -206,7 +206,7 @@ module.exports = {
   BUILDKIT,
   BUILDKIT_FILES,
   COMPANIONS,
-  GUEST_LICENSE,
+  VM_LICENSE,
   MAX_PACKAGE_BYTES,
   apply,
   checkSize,
@@ -214,7 +214,7 @@ module.exports = {
   directory,
   expected,
   folders,
-  guestPayload,
+  vmPayload,
   json,
   readPins,
   same,

@@ -1,5 +1,5 @@
 """Check scripts/licenses.py, which downloads the licence texts of everything
-compiled into a Bocker binary or installed in its guest image.
+compiled into a Bocker binary or installed in its VM image.
 
 These tests need no network: a local HTTP server stands in for the SPDX
 licence list, the Go module proxy and the Go and Rust source repositories,
@@ -480,7 +480,7 @@ def tar_bytes(members, mode='w:gz'):
 
 
 class Alpine(Case):
-    """Licence files of the Alpine packages in the guest image, from the source bundle."""
+    """Licence files of the Alpine packages in the VM image, from the source bundle."""
 
     def bundle(self):
         upstream = tar_bytes({'tool-1.0/COPYING': b'tool GPL\n', 'tool-1.0/LICENSES/exceptions/Linux-syscall-note': b'note\n',
@@ -524,11 +524,11 @@ class Alpine(Case):
     def test_the_index_links_each_package_source_and_its_packaged_licences(self):
         out = self.tmp / 'out'
         result = self.run_script('alpine', self.bundle(), out, '--arch', 'x64',
-                                 '--source', 'https://example.com/bocker-guest-sources.tar')
+                                 '--source', 'https://example.com/bocker-vm-sources.tar')
         self.assertEqual(result.returncode, 0, result.stderr)
         index = self.index(out)
         self.assertIn(f'https://gitlab.alpinelinux.org/alpine/aports/-/commit/{"a" * 40}', index)
-        self.assertIn('https://example.com/bocker-guest-sources.tar', index)
+        self.assertIn('https://example.com/bocker-vm-sources.tar', index)
         self.assertIn('[COPYING](tool-1.0-r0/tool-1.0.tar.gz/tool-1.0/COPYING)', index)
         self.assertIn('GPL-2.0-or-later WITH Classpath-exception-2.0', index)
 

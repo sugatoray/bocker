@@ -1,6 +1,6 @@
 # Publish the npm packages with npm trusted publishing (OIDC): no stored
-# token. It runs only by hand, after a "Bocker guest release" run for the same
-# version: its guest image packages are published as they are, and its pins
+# token. It runs only by hand, after a "Bocker VM image release" run for the same
+# version: its VM image packages are published as they are, and its pins
 # are built into the macOS and Windows clients. The Linux job builds the Linux,
 # BuildKit and Windows packages and the launcher; the macOS jobs build the two
 # macOS packages; the publish job checks all 14 tarballs and publishes them in
@@ -13,15 +13,14 @@
 # the action the run uses ("npm publish" must be ticked for the publish mode;
 # npm stage publish is always allowed). npm offers that
 # setting only for a package that exists, so the very first publish is done by
-# hand (meta/PUBLISH.md). The repository is private, so npm attaches no
-# provenance.
+# hand (meta/PUBLISH.md).
 name: Bocker npm publish
 
 on:
   workflow_dispatch:
     inputs:
-      guest_run_id:
-        description: ID of a successful "Bocker guest release" run for this version (the number in its URL)
+      vm_run_id:
+        description: ID of a successful "Bocker VM image release" run for this version (the number in its URL)
         type: string
         required: true
       mode:
@@ -66,19 +65,19 @@ jobs:
           node-version: 22
       - uses: actions/download-artifact@v7
         with:
-          name: bocker-guest-release
-          path: ${{ env.PACKAGE }}/dist/guest-release
-          run-id: ${{ inputs.guest_run_id }}
+          name: bocker-vm-release
+          path: ${{ env.PACKAGE }}/dist/vm-release
+          run-id: ${{ inputs.vm_run_id }}
           github-token: ${{ github.token }}
-      - name: Guest image pins for this version
+      - name: VM image pins for this version
         run: |
           version=$(node -p "require('./package.json').version")
-          tag=$(sed -n 's/^BOCKER_RELEASE_TAG=//p' dist/guest-release/pins.env)
+          tag=$(sed -n 's/^BOCKER_RELEASE_TAG=//p' dist/vm-release/pins.env)
           if [ "$tag" != "bocker-v$version" ]; then
-            echo "The guest release run is for $tag, not bocker-v$version." >&2
+            echo "The VM image release run is for $tag, not bocker-v$version." >&2
             exit 1
           fi
-          grep '^BOCKER_GUEST_IMAGE_SHA256_' dist/guest-release/pins.env >> "$GITHUB_ENV"
+          grep '^BOCKER_VM_IMAGE_SHA256_' dist/vm-release/pins.env >> "$GITHUB_ENV"
       - name: Rust toolchain, zig and cargo-zigbuild
         run: |
           rustup toolchain install stable --profile minimal --target x86_64-unknown-linux-musl,aarch64-unknown-linux-musl,x86_64-pc-windows-gnu,aarch64-pc-windows-gnullvm
@@ -109,7 +108,7 @@ jobs:
           for folder in bocker-buildkit bocker-buildkit-linux-x64 bocker-buildkit-linux-arm64; do
             npm pack "../../platform-packages/$folder" --pack-destination dist/npm
           done
-      - name: Windows packages, pinned to the guest images
+      - name: Windows packages, pinned to the VM images
         run: |
           sh scripts/build-desktop.sh win32-x64
           sh scripts/build-desktop.sh win32-arm64
@@ -158,12 +157,12 @@ jobs:
           node-version: 22
       - uses: actions/download-artifact@v7
         with:
-          name: bocker-guest-release
-          path: ${{ env.PACKAGE }}/dist/guest-release
-          run-id: ${{ inputs.guest_run_id }}
+          name: bocker-vm-release
+          path: ${{ env.PACKAGE }}/dist/vm-release
+          run-id: ${{ inputs.vm_run_id }}
           github-token: ${{ github.token }}
-      - name: Guest image pins
-        run: grep '^BOCKER_GUEST_IMAGE_SHA256_' dist/guest-release/pins.env >> "$GITHUB_ENV"
+      - name: VM image pins
+        run: grep '^BOCKER_VM_IMAGE_SHA256_' dist/vm-release/pins.env >> "$GITHUB_ENV"
       - name: Rust toolchain
         run: |
           rustup toolchain install stable --profile minimal
@@ -219,9 +218,9 @@ jobs:
           merge-multiple: true
       - uses: actions/download-artifact@v7
         with:
-          name: bocker-guest-npm
+          name: bocker-vm-npm
           path: ${{ env.PACKAGE }}/dist/npm
-          run-id: ${{ inputs.guest_run_id }}
+          run-id: ${{ inputs.vm_run_id }}
           github-token: ${{ github.token }}
       - name: Publish or stage in dependency order
         env:

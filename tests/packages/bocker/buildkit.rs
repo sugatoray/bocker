@@ -306,7 +306,7 @@ fn info_replaces_status() {
 // `bocker buildkit start` and `stop` with stand-ins: a rootlesskit that
 // records its arguments and runs the rest of its command line as a child,
 // forwarding SIGTERM, and a buildkitd that serves its --addr socket until
-// SIGTERM. The real binaries run in the guest image's self-test.
+// SIGTERM. The real binaries run in the VM image's self-test.
 
 fn python() -> String {
     let output = Command::new("sh")

@@ -1,6 +1,6 @@
 # Bocker on Linux, macOS and Windows from one npm install
 
-Status: accepted. Phases 1–3 are built. Phases 4 (macOS) and 5 (Windows) are in progress: the guest image download, the vfkit driver and the WSL driver are built.
+Status: accepted. Phases 1–3 are built. Phases 4 (macOS) and 5 (Windows) are in progress: the VM image download, the vfkit driver and the WSL driver are built.
 
 ## Goal
 
@@ -28,11 +28,11 @@ Native Windows containers are a separate item in PLAN.
      1. `native/<platform>-<arch>/` inside the main package, for a developer checkout;
      2. the platform package, found with Node's module resolution, which also finds a platform package installed globally next to the main package.
 2. **Linux arm64.** Apple Silicon VMs and arm64 Linux hosts need `aarch64-unknown-linux-musl` builds of Bocker and youki. `scripts/build-linux.sh <x64|arm64>` builds either, with pinned Alpine libseccomp packages for each architecture.
-3. **The guest image.** This is a small Linux kernel and root filesystem containing Bocker, youki, `nft` and `uidmap`, set up with cgroup v2 and with unprivileged user namespaces allowed. It is published per architecture as a release asset with a SHA-256 checksum, and downloaded and verified on first use. It is too large for the npm tarball.
-4. **The command bridge.** Bocker has no daemon, so the client sends each command line into the guest rather than calling an engine API. An agent in the guest runs the Linux `bocker` with those arguments. Input, output, the terminal (TTY with resize), signals and the exit code pass both ways. The client rewrites host paths in bind mounts, `--env-file`, build contexts and `-f` files to the paths where the guest sees them.
+3. **The VM image.** This is a small Linux kernel and root filesystem containing Bocker, youki, `nft` and `uidmap`, set up with cgroup v2 and with unprivileged user namespaces allowed. It is published per architecture as a release asset with a SHA-256 checksum, and downloaded and verified on first use. It is too large for the npm tarball.
+4. **The command bridge.** Bocker has no daemon, so the client sends each command line into the guest rather than calling an engine API. An agent in the VM runs the Linux `bocker` with those arguments. Input, output, the terminal (TTY with resize), signals and the exit code pass both ways. The client rewrites host paths in bind mounts, `--env-file`, build contexts and `-f` files to the paths where the guest sees them.
 5. **VM management (`bocker machine`).** The first command that needs the VM starts it. Users only need `bocker machine` for `status`, `stop`, `rm` and resource settings.
    - **macOS:** Apple's Virtualization.framework, which is built into macOS 13 and later, through [vfkit](https://github.com/crc-org/vfkit) (Apache-2.0), the launcher Podman and CRC use. The user chose vfkit over calling the framework from Rust: vfkit's release binary is already signed with the `com.apple.security.virtualization` entitlement, so Bocker itself needs no Apple signing, and Bocker drives it with command-line flags, so the whole flow can be tested on Linux with a stand-in. The macOS packages carry vfkit beside `bocker`, as the Linux ones carry youki.
-   - **Windows:** WSL2. The guest image is imported as a WSL distribution named `bocker` (`wsl --import`). Turning on WSL is a one-time step that needs admin rights. It is the only setup Bocker can't do for the user.
+   - **Windows:** WSL2. The VM image is imported as a WSL distribution named `bocker` (`wsl --import`). Turning on WSL is a one-time step that needs admin rights. It is the only setup Bocker can't do for the user.
 6. **File sharing.** macOS shares the user's home directory into the guest with virtiofs, at the same path. WSL2 already shows Windows drives under `/mnt/<drive>`.
 7. **Port publishing.** On macOS the client listens on each published host port and forwards connections into the guest over vsock. WSL2 forwards `localhost` by itself.
 8. **Foreign architectures.** On Apple Silicon, `--platform linux/amd64` images will run through Rosetta inside the guest, a Virtualization.framework feature. This is the last part.
@@ -42,7 +42,7 @@ Native Windows containers are a separate item in PLAN.
 | Phase | Work | Verification |
 |---|---|---|
 | 1 | Per-platform packages, the launcher, Linux arm64 build support, and a clear message on macOS and Windows until the VM exists. | Here: launcher and packaging tests, `npm pack` of every package, and an arm64 build. |
-| 2 | Build and publish the guest image with checksums. | Here: build it and boot it with QEMU where possible. |
+| 2 | Build and publish the VM image with checksums. | Here: build it and boot it with QEMU where possible. |
 | 3 | The command bridge and path rewriting, with the guest agent. | Here: client and agent over a Unix socket in place of vsock. |
 | 4 | macOS VM management, virtiofs, the port forwarder and signing. | macOS CI builds it. End-to-end checks need a real Mac, because GitHub's macOS runners can't nest virtualization. |
 | 5 | Windows through WSL2. | Windows CI builds it. End-to-end checks need a Windows machine with WSL2. |
@@ -57,7 +57,7 @@ Native Windows containers are a separate item in PLAN.
   - **Any other platform:** names the platform and lists the supported ones.
 - **Tarball installs** before the packages are on the registry: install the platform tarball and the main tarball in one command. npm skips the optional dependency it can't fetch, and the launcher then finds the platform package next to the main package.
 
-## Phase 2 details: the guest image
+## Phase 2 details: the VM image
 
 - `scripts/build-guest.sh x64|arm64` builds the image from Alpine 3.22 and `native/linux-<arch>/`. The packages come from `dl-cdn.alpinelinux.org` through a pinned `apk.static`. Every installed package is pinned in `guest/alpine-<arch>.lock` and checked against Alpine's signing keys. `--update-lock` resolves `guest/packages` again and rewrites the lock.
 - The output in `dist/guest/linux-<arch>/`:
@@ -73,13 +73,13 @@ Native Windows containers are a separate item in PLAN.
   4. Mounts each `bocker.share=TAG:PATH` virtiofs share at `PATH`.
   5. Hands over to busybox init, which keeps `bocker guest-agent --listen vsock:1024` running as the `bocker` user.
 - **Cgroups:** rootless youki puts each container in a sibling of its caller's cgroup. So `/sys/fs/cgroup/bocker` belongs to the `bocker` user, with the cpu, cpuset, io, memory and pids controllers enabled, and Bocker runs in a leaf below it. Memory and CPU limits work in the guest.
-- `scripts/boot-guest-qemu.sh` boots an image under QEMU, using KVM when it can. With `bocker.selftest=1` the guest runs a self-test and powers off:
+- `scripts/boot-guest-qemu.sh` boots an image under QEMU, using KVM when it can. With `bocker.selftest=1` the VM runs a self-test and powers off:
   - it imports an image and runs a rootless container;
   - it checks a memory limit;
   - it runs a command through the bridge over vsock loopback.
 - `tests/packages/bocker/guest_image.py` boots both architectures twice with the same data disk, to check that data persists.
 - **Not yet done:**
-  - Publishing: `.github/workflows/bocker-guest-release.yml`, run by hand, builds both images, boots them, bundles the sources of every package in them (`scripts/guest-release.py list` and `fetch`, into `bocker-guest-sources.tar`) and assembles the assets (`assemble`), printing the manifest pins; with `publish` it also creates a draft release. It hasn't run yet.
+  - Publishing: `.github/workflows/bocker-vm-release.yml`, run by hand, builds both images, boots them, bundles the sources of every package in them (`scripts/guest-release.py list` and `fetch`, into `bocker-vm-sources.tar`) and assembles the assets (`assemble`), printing the manifest pins; with `publish` it also creates a draft release. It hasn't run yet.
   - The client downloads them with `bocker machine fetch` (phase 4).
 
 ## Phase 3 details: the command bridge
@@ -107,12 +107,12 @@ Native Windows containers are a separate item in PLAN.
 
 ## Phases 4 and 5 details
 
-Both phases share the guest image download and `bocker machine`. The slices, in order:
+Both phases share the VM image download and `bocker machine`. The slices, in order:
 
-1. **The guest image download (built).** `bocker machine fetch` downloads the files its driver boots from: the kernel and `initramfs.gz` for vfkit, `rootfs.tar.gz` for WSL.
-   - Release assets are named `bocker-guest-linux-<arch>-<file>` (flat, as GitHub releases are), under the tag `bocker-v<version>`. `BOCKER_GUEST_IMAGE_URL` names another base URL, for mirrors and tests.
-   - `BOCKER_GUEST_IMAGE_SOURCE_TYPE` picks the source: unset, `default` or `download` downloads as above; `npm` reads the files from `@bocker/guest-<platform>`, whose directory the launcher passes as `BOCKER_GUEST_IMAGE_PACKAGE_PATH`, makes no network request, and names the package to install when it is missing. Any other value is refused. The guest image packages (96 to 119 MB each) are installed on request and are never dependencies of the main package, since npm installs dependencies before Bocker could read the setting. Both sources go through the same checks.
-   - The build pins the SHA-256 of `manifest.json` per architecture (`BOCKER_GUEST_IMAGE_SHA256_X64` and `_ARM64` at compile time, so the macOS and Windows clients are built after the guest images). `BOCKER_GUEST_IMAGE_SHA256` overrides it at run time; a build without a pin refuses and says so.
+1. **The VM image download (built).** `bocker machine fetch` downloads the files its driver boots from: the kernel and `initramfs.gz` for vfkit, `rootfs.tar.gz` for WSL.
+   - Release assets are named `bocker-vm-linux-<arch>-<file>` (flat, as GitHub releases are), under the tag `bocker-v<version>`. `BOCKER_VM_IMAGE_URL` names another base URL, for mirrors and tests.
+   - `BOCKER_VM_IMAGE_SOURCE_TYPE` picks the source: unset, `default` or `download` downloads as above; `npm` reads the files from `@bocker/vm-<platform>`, whose directory the launcher passes as `BOCKER_VM_IMAGE_PACKAGE_PATH`, makes no network request, and names the package to install when it is missing. Any other value is refused. The VM image packages (96 to 119 MB each) are installed on request and are never dependencies of the main package, since npm installs dependencies before Bocker could read the setting. Both sources go through the same checks.
+   - The build pins the SHA-256 of `manifest.json` per architecture (`BOCKER_VM_IMAGE_SHA256_X64` and `_ARM64` at compile time, so the macOS and Windows clients are built after the VM images). `BOCKER_VM_IMAGE_SHA256` overrides it at run time; a build without a pin refuses and says so.
    - The manifest must match the pin, this Bocker's version and the machine's platform. Every file must match the manifest's size and SHA-256 while it downloads, into a temporary file that is kept only when it matches. Cached files are checked again and kept, so a second fetch downloads nothing and a damaged file is downloaded again.
    - Files live in `machine/guest/<version>-linux-<arch>/` under `BOCKER_HOME`, else Bocker's data directory (`%LOCALAPPDATA%\bocker` on Windows).
    - `BOCKER_MACHINE_DRIVER=vfkit|wsl` picks the driver; macOS defaults to vfkit and Windows to WSL. On Linux there is no machine, and `bocker machine` says so.

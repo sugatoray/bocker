@@ -1,4 +1,4 @@
-"""Check the guest image release: its assets, and the source bundle for the
+"""Check the VM image release: its assets, and the source bundle for the
 Alpine packages in it, which the GPL and LGPL require alongside the binaries.
 
 These tests need no network: a local HTTP server stands in for Alpine's
@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[3]
 PACKAGE = ROOT / 'src/packages/bocker'
 SCRIPT = PACKAGE / 'scripts/guest-release.py'
 EXTRA = PACKAGE / 'guest/sources.extra'
-WORKFLOW = ROOT / '.github/workflows/bocker-guest-release.yml'
+WORKFLOW = ROOT / '.github/workflows/bocker-vm-release.yml'
 VERSION = json.loads((PACKAGE / 'package.json').read_text())['version']
 COMMIT_A = 'a' * 40
 COMMIT_B = 'b' * 40
@@ -231,7 +231,7 @@ class FetchTest(unittest.TestCase):
         return tarball
 
     def fetch(self, sources, out=None):
-        out = out or self.temp / 'bocker-guest-sources.tar'
+        out = out or self.temp / 'bocker-vm-sources.tar'
         return run('fetch', sources, out, env=self.alpine.env()), out
 
     def members(self, path):
@@ -329,7 +329,7 @@ class AssembleTest(unittest.TestCase):
             (out / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
             (out / 'SHA256SUMS').write_text(''.join(f'{sha256(d)}  {n}\n' for n, d in sorted(files.items())))
             self.manifests[arch] = (out / 'manifest.json').read_bytes()
-        self.bundle = self.temp / 'bocker-guest-sources.tar'
+        self.bundle = self.temp / 'bocker-vm-sources.tar'
         with tarfile.open(self.bundle, 'w') as tar:
             data = json.dumps({'alpine': '3.22', 'packages': []}).encode()
             info = tarfile.TarInfo('sources.json')
@@ -345,19 +345,19 @@ class AssembleTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         names = sorted(path.name for path in out.iterdir())
         self.assertEqual(names, sorted([
-            'SHA256SUMS', 'bocker-guest-sources.tar', 'bocker-guest-sources.json',
-            'bocker-guest-linux-x64-manifest.json', 'bocker-guest-linux-x64-SHA256SUMS',
-            'bocker-guest-linux-x64-vmlinuz', 'bocker-guest-linux-x64-initramfs.gz', 'bocker-guest-linux-x64-rootfs.tar.gz',
-            'bocker-guest-linux-arm64-manifest.json', 'bocker-guest-linux-arm64-SHA256SUMS',
-            'bocker-guest-linux-arm64-Image', 'bocker-guest-linux-arm64-initramfs.gz', 'bocker-guest-linux-arm64-rootfs.tar.gz',
+            'SHA256SUMS', 'bocker-vm-sources.tar', 'bocker-vm-sources.json',
+            'bocker-vm-linux-x64-manifest.json', 'bocker-vm-linux-x64-SHA256SUMS',
+            'bocker-vm-linux-x64-vmlinuz', 'bocker-vm-linux-x64-initramfs.gz', 'bocker-vm-linux-x64-rootfs.tar.gz',
+            'bocker-vm-linux-arm64-manifest.json', 'bocker-vm-linux-arm64-SHA256SUMS',
+            'bocker-vm-linux-arm64-Image', 'bocker-vm-linux-arm64-initramfs.gz', 'bocker-vm-linux-arm64-rootfs.tar.gz',
         ]))
-        self.assertEqual((out / 'bocker-guest-linux-arm64-manifest.json').read_bytes(), self.manifests['arm64'])
+        self.assertEqual((out / 'bocker-vm-linux-arm64-manifest.json').read_bytes(), self.manifests['arm64'])
         sums = dict(reversed(line.split('  ')) for line in (out / 'SHA256SUMS').read_text().splitlines())
         self.assertEqual(sorted(sums), sorted(name for name in names if name != 'SHA256SUMS'))
         for name, digest in sums.items():
             self.assertEqual(sha256((out / name).read_bytes()), digest)
-        self.assertIn(f'BOCKER_GUEST_IMAGE_SHA256_X64={sha256(self.manifests["x64"])}', result.stdout.splitlines())
-        self.assertIn(f'BOCKER_GUEST_IMAGE_SHA256_ARM64={sha256(self.manifests["arm64"])}', result.stdout.splitlines())
+        self.assertIn(f'BOCKER_VM_IMAGE_SHA256_X64={sha256(self.manifests["x64"])}', result.stdout.splitlines())
+        self.assertIn(f'BOCKER_VM_IMAGE_SHA256_ARM64={sha256(self.manifests["arm64"])}', result.stdout.splitlines())
         self.assertIn(f'BOCKER_RELEASE_TAG=bocker-v{VERSION}', result.stdout.splitlines())
 
     def test_refuses_a_file_that_doesnt_match_its_manifest(self):
@@ -388,10 +388,10 @@ class WorkflowTest(unittest.TestCase):
     def test_packs_the_alpine_licences_into_the_guest_packages(self):
         text = WORKFLOW.read_text()
         for arch in ['x64', 'arm64']:
-            command = (f'python3 -I scripts/licenses.py alpine dist/bocker-guest-sources.tar '
+            command = (f'python3 -I scripts/licenses.py alpine dist/bocker-vm-sources.tar '
                        f'dist/guest/linux-{arch}/licenses/alpine --arch {arch}')
             self.assertIn(command, text)
-            self.assertLess(text.index(command), text.index('node scripts/stage-guest-package.cjs'))
+            self.assertLess(text.index(command), text.index('node scripts/stage-vm-package.cjs'))
         self.assertGreater(text.index('scripts/licenses.py alpine'), text.index('guest-release.py fetch'))
 
     def test_publishes_only_a_draft_and_only_when_asked(self):
@@ -410,9 +410,9 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn('contents: write', publish)
         self.assertIn('--draft', publish)
         # The build boots both images before anything is assembled.
-        self.assertIn('BOCKER_GUEST_IMAGE_BUILD: x64 arm64', top)
+        self.assertIn('BOCKER_VM_IMAGE_BUILD: x64 arm64', top)
         for step in ['build-linux.sh x64', 'build-linux.sh arm64', 'fetch-buildkit.sh x64', 'fetch-buildkit.sh arm64',
-                     'build-guest.sh x64', 'build-guest.sh arm64', 'guest-release.py list', 'guest-release.py fetch',
+                     'make vm-images', 'guest-release.py list', 'guest-release.py fetch',
                      'guest-release.py assemble']:
             self.assertIn(step, top)
 

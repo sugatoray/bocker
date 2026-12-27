@@ -1,6 +1,6 @@
 //! `bocker machine`: the managed Linux VM that Bocker on macOS (vfkit) and
 //! Windows (WSL2) runs containers in. These tests run the Linux build with
-//! `BOCKER_MACHINE_DRIVER` naming a driver, and serve the guest image from a
+//! `BOCKER_MACHINE_DRIVER` naming a driver, and serve the VM image from a
 //! loopback HTTP server.
 
 use std::{
@@ -93,7 +93,7 @@ impl Release {
     }
 }
 
-/// A small stand-in guest image for this machine's architecture.
+/// A small stand-in VM image for this machine's architecture.
 struct Guest {
     files: BTreeMap<&'static str, Vec<u8>>,
     manifest: Vec<u8>,
@@ -148,7 +148,7 @@ impl Guest {
 }
 
 fn asset(name: &str) -> String {
-    format!("bocker-guest-linux-{}-{name}", ARCH.0)
+    format!("bocker-vm-linux-{}-{name}", ARCH.0)
 }
 
 fn cache(home: &Path) -> PathBuf {
@@ -168,19 +168,19 @@ fn bocker(home: &Path, driver: Option<&str>, release: &Release, pin: Option<&str
     command
         .env_remove("BOCKER_HOST")
         .env_remove("BOCKER_SHARES")
-        .env_remove("BOCKER_GUEST_IMAGE_SHA256")
+        .env_remove("BOCKER_VM_IMAGE_SHA256")
         .env_remove("BOCKER_MACHINE_DRIVER")
-        .env_remove("BOCKER_GUEST_IMAGE_SOURCE_TYPE")
-        .env_remove("BOCKER_GUEST_IMAGE_PACKAGE_PATH")
+        .env_remove("BOCKER_VM_IMAGE_SOURCE_TYPE")
+        .env_remove("BOCKER_VM_IMAGE_PACKAGE_PATH")
         .env("BOCKER_HOME", home)
-        .env("BOCKER_GUEST_IMAGE_URL", &release.url)
+        .env("BOCKER_VM_IMAGE_URL", &release.url)
         .env("NO_PROXY", "127.0.0.1")
         .env("no_proxy", "127.0.0.1");
     if let Some(driver) = driver {
         command.env("BOCKER_MACHINE_DRIVER", driver);
     }
     if let Some(pin) = pin {
-        command.env("BOCKER_GUEST_IMAGE_SHA256", pin);
+        command.env("BOCKER_VM_IMAGE_SHA256", pin);
     }
     command
 }
@@ -268,10 +268,15 @@ fn fetch_for_wsl_downloads_the_root_filesystem() {
     assert!(!directory.join("initramfs.gz").exists());
 }
 
-/// An installed @bocker/guest-<platform> package holding the
+/// An installed @bocker/vm-<platform> package holding the
 /// guest's manifest and the files a driver boots from.
-fn guest_package(parent: &Path, guest: &Guest, files: &[&str]) -> PathBuf {
-    let package = parent.join("node_modules/@bocker/guest");
+fn vm_package(parent: &Path, guest: &Guest, files: &[&str]) -> PathBuf {
+    let os = if files.contains(&"rootfs.tar.gz") {
+        "win32"
+    } else {
+        "darwin"
+    };
+    let package = parent.join(format!("node_modules/@bocker/vm-{os}-{}", ARCH.0));
     fs::create_dir_all(&package).unwrap();
     fs::write(package.join("manifest.json"), &guest.manifest).unwrap();
     for file in files {
@@ -281,18 +286,18 @@ fn guest_package(parent: &Path, guest: &Guest, files: &[&str]) -> PathBuf {
 }
 
 fn from_npm(command: &mut Command, package: Option<&Path>) {
-    command.env("BOCKER_GUEST_IMAGE_SOURCE_TYPE", "npm");
+    command.env("BOCKER_VM_IMAGE_SOURCE_TYPE", "npm");
     if let Some(package) = package {
-        command.env("BOCKER_GUEST_IMAGE_PACKAGE_PATH", package);
+        command.env("BOCKER_VM_IMAGE_PACKAGE_PATH", package);
     }
 }
 
 #[test]
-fn fetch_from_npm_copies_the_installed_guest_package_without_downloading() {
+fn fetch_from_npm_copies_the_installed_vm_package_without_downloading() {
     let temp = tempfile::tempdir().unwrap();
     let guest = Guest::current();
     let release = Release::serve(guest.assets());
-    let package = guest_package(temp.path(), &guest, &[ARCH.2, "initramfs.gz"]);
+    let package = vm_package(temp.path(), &guest, &[ARCH.2, "initramfs.gz"]);
     let home = temp.path().join("bocker");
     let mut command = machine(&home, Some("vfkit"), &release, Some(&guest.pin()));
     from_npm(&mut command, Some(&package));
@@ -313,7 +318,7 @@ fn fetch_from_npm_copies_the_installed_guest_package_without_downloading() {
     // WSL takes the root filesystem from its own package.
     let wsl_package = temp.path().join("wsl");
     fs::create_dir(&wsl_package).unwrap();
-    let wsl_package = guest_package(&wsl_package, &guest, &["rootfs.tar.gz"]);
+    let wsl_package = vm_package(&wsl_package, &guest, &["rootfs.tar.gz"]);
     let wsl_home = temp.path().join("wsl-bocker");
     let mut command = machine(&wsl_home, Some("wsl"), &release, Some(&guest.pin()));
     from_npm(&mut command, Some(&wsl_package));
@@ -328,7 +333,7 @@ fn fetch_from_npm_copies_the_installed_guest_package_without_downloading() {
 }
 
 #[test]
-fn fetch_from_npm_without_the_guest_package_names_the_one_to_install() {
+fn fetch_from_npm_without_the_vm_package_names_the_one_to_install() {
     let temp = tempfile::tempdir().unwrap();
     let guest = Guest::current();
     let release = Release::serve(guest.assets());
@@ -339,7 +344,7 @@ fn fetch_from_npm_without_the_guest_package_names_the_one_to_install() {
         fails_with(
             &output,
             &format!(
-                "BOCKER_GUEST_IMAGE_SOURCE_TYPE is npm, but @bocker/guest-{platform}-{arch} isn't installed. Install it beside Bocker: npm install --global @bocker/guest-{platform}-{arch}@{VERSION}",
+                "BOCKER_VM_IMAGE_SOURCE_TYPE is npm, but @bocker/vm-{platform}-{arch} isn't installed. Install it beside Bocker: npm install --global @bocker/vm-{platform}-{arch}@{VERSION}",
                 arch = ARCH.0
             ),
         );
@@ -351,7 +356,7 @@ fn fetch_from_npm_without_the_guest_package_names_the_one_to_install() {
         let output = command.arg("fetch").output().unwrap();
         fails_with(
             &output,
-            &format!("@bocker/guest-{platform}-{} isn't installed", ARCH.0),
+            &format!("@bocker/vm-{platform}-{} isn't installed", ARCH.0),
         );
     }
     assert!(release.requests().is_empty(), "{:?}", release.requests());
@@ -362,7 +367,7 @@ fn fetch_from_npm_checks_the_package_against_the_pin_and_manifest() {
     let temp = tempfile::tempdir().unwrap();
     let guest = Guest::current();
     let release = Release::serve(guest.assets());
-    let package = guest_package(temp.path(), &guest, &[ARCH.2, "initramfs.gz"]);
+    let package = vm_package(temp.path(), &guest, &[ARCH.2, "initramfs.gz"]);
     let home = temp.path().join("bocker");
 
     let wrong = sha256(b"another manifest");
@@ -372,7 +377,7 @@ fn fetch_from_npm_checks_the_package_against_the_pin_and_manifest() {
     fails_with(
         &output,
         &format!(
-            "the guest image manifest has SHA-256 {}, but this Bocker expects {wrong}",
+            "the VM image manifest has SHA-256 {}, but this Bocker expects {wrong}",
             guest.pin()
         ),
     );
@@ -382,7 +387,7 @@ fn fetch_from_npm_checks_the_package_against_the_pin_and_manifest() {
     from_npm(&mut command, Some(&package));
     let output = command.arg("fetch").output().unwrap();
     fails_with(&output, "initramfs.gz has SHA-256 ");
-    fails_with(&output, " as the guest image manifest says");
+    fails_with(&output, " as the VM image manifest says");
     assert!(!cache(&home).join("initramfs.gz").exists());
     assert!(release.requests().is_empty(), "{:?}", release.requests());
 }
@@ -394,8 +399,8 @@ fn fetch_downloads_for_the_default_and_download_source_types() {
     for source in ["default", "download"] {
         let temp = tempfile::tempdir().unwrap();
         let output = machine(temp.path(), Some("wsl"), &release, Some(&guest.pin()))
-            .env("BOCKER_GUEST_IMAGE_SOURCE_TYPE", source)
-            .env("BOCKER_GUEST_IMAGE_PACKAGE_PATH", temp.path())
+            .env("BOCKER_VM_IMAGE_SOURCE_TYPE", source)
+            .env("BOCKER_VM_IMAGE_PACKAGE_PATH", temp.path())
             .arg("fetch")
             .output()
             .unwrap();
@@ -418,13 +423,13 @@ fn fetch_refuses_an_unknown_source_type() {
     let guest = Guest::current();
     let release = Release::serve(guest.assets());
     let output = machine(temp.path(), Some("vfkit"), &release, Some(&guest.pin()))
-        .env("BOCKER_GUEST_IMAGE_SOURCE_TYPE", "github")
+        .env("BOCKER_VM_IMAGE_SOURCE_TYPE", "github")
         .arg("fetch")
         .output()
         .unwrap();
     fails_with(
         &output,
-        "unknown BOCKER_GUEST_IMAGE_SOURCE_TYPE \"github\": use default, download or npm",
+        "unknown BOCKER_VM_IMAGE_SOURCE_TYPE \"github\": use default, download or npm",
     );
     assert!(release.requests().is_empty());
 }
@@ -442,7 +447,7 @@ fn fetch_refuses_a_manifest_other_than_the_pinned_one() {
     fails_with(
         &output,
         &format!(
-            "the guest image manifest has SHA-256 {}, but this Bocker expects {wrong}",
+            "the VM image manifest has SHA-256 {}, but this Bocker expects {wrong}",
             guest.pin()
         ),
     );
@@ -464,7 +469,7 @@ fn fetch_refuses_a_file_that_does_not_match_the_manifest() {
     fails_with(
         &output,
         &format!(
-            "{} has SHA-256 {}, not {} as the guest image manifest says",
+            "{} has SHA-256 {}, not {} as the VM image manifest says",
             asset("initramfs.gz"),
             sha256(b"initramfs BYTES"),
             sha256(b"initramfs bytes")
@@ -495,7 +500,7 @@ fn fetch_refuses_a_manifest_for_another_version_or_platform() {
         .unwrap();
     fails_with(
         &output,
-        &format!("the guest image is for Bocker 0.0.1, not {VERSION}"),
+        &format!("the VM image is for Bocker 0.0.1, not {VERSION}"),
     );
 
     let foreign = Guest::new(VERSION, "linux/riscv64");
@@ -506,7 +511,7 @@ fn fetch_refuses_a_manifest_for_another_version_or_platform() {
         .unwrap();
     fails_with(
         &output,
-        &format!("the guest image is for linux/riscv64, not {}", ARCH.1),
+        &format!("the VM image is for linux/riscv64, not {}", ARCH.1),
     );
 }
 
@@ -521,7 +526,7 @@ fn fetch_without_a_pin_says_how_to_give_one() {
         .unwrap();
     fails_with(
         &output,
-        "this Bocker build has no pinned guest image; set BOCKER_GUEST_IMAGE_SHA256 to the SHA-256 of its manifest.json",
+        "this Bocker build has no pinned VM image; set BOCKER_VM_IMAGE_SHA256 to the SHA-256 of its manifest.json",
     );
     assert!(release.requests().is_empty());
 }
@@ -952,7 +957,7 @@ fn vfkit_start_boots_the_guest_and_the_agent_answers() {
     assert!(removed.status.success(), "{}", text(&removed.stderr));
     assert!(!dir.join("data.img").exists());
     assert!(!dir.join("machine.json").exists());
-    // The downloaded guest image stays for the next machine.
+    // The downloaded VM image stays for the next machine.
     assert!(images.join("initramfs.gz").exists());
     assert!(text(&vm.run(&["status"]).stdout).contains("State: not created"));
 }

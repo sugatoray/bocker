@@ -1,10 +1,10 @@
-"""Assemble a guest image release and the sources it must ship with.
+"""Assemble a VM image release and the sources it must ship with.
 
     guest-release.py list SOURCES.json ROOTFS.tar.gz...
     guest-release.py fetch SOURCES.json BUNDLE.tar
     guest-release.py assemble DIST BUNDLE.tar OUT
 
-The guest image holds Alpine packages under the GPL and LGPL (the kernel,
+The VM image holds Alpine packages under the GPL and LGPL (the kernel,
 BusyBox, e2fsprogs, nftables and others), and youki in it links Alpine's
 libseccomp statically. Distributing the image means offering their
 corresponding sources from the same place, so each release carries them.
@@ -28,7 +28,7 @@ $BOCKER_APORTS_URL and $BOCKER_DISTFILES_URL name other servers, for tests.
 
 `assemble` checks dist/guest/linux-x64/ and linux-arm64/ against their
 manifests and package.json's version, copies them into OUT with the names
-`bocker machine fetch` downloads (bocker-guest-linux-ARCH-FILE), adds the
+`bocker machine fetch` downloads (bocker-vm-linux-ARCH-FILE), adds the
 bundle and its sources.json, and writes SHA256SUMS. It prints the release
 tag and the manifest pins the macOS and Windows clients are built with.
 """
@@ -54,16 +54,16 @@ DISTFILES = f'https://distfiles.alpinelinux.org/distfiles/v{ALPINE}/'
 REPOSITORIES = ('main', 'community')
 ARCHES = {'x64': 'x86_64', 'arm64': 'aarch64'}
 
-README = """Sources for the Bocker guest image
+README = """Sources for the Bocker VM image
 
 Each ORIGIN-VERSION folder holds Alpine's packaging for one source package in
-the guest image (its APKBUILD, patches and config files, from aports at the
+the VM image (its APKBUILD, patches and config files, from aports at the
 commit that built the binary package) and the source archives the APKBUILD
 names, each checked against the APKBUILD's sha512sums. Build one with
 Alpine's abuild from inside its folder.
 
 sources.json lists every folder with the version, aports commit, licences,
-binary packages and architectures it covers. The guest image records the
+binary packages and architectures it covers. The VM image records the
 same commits and licences in /lib/apk/db/installed.
 
 libseccomp is linked into the image's youki binary; see THIRD_PARTY.md in the
@@ -366,9 +366,9 @@ def assemble(dist, bundle, out):
             path = folder / name
             if not path.exists() or path.stat().st_size != expected['size'] or sha256(path) != expected['sha256']:
                 raise Failure(f"linux-{arch}/{name} doesn't match its manifest")
-            copies[f'bocker-guest-linux-{arch}-{name}'] = path
+            copies[f'bocker-vm-linux-{arch}-{name}'] = path
         for name in ('manifest.json', 'SHA256SUMS'):
-            copies[f'bocker-guest-linux-{arch}-{name}'] = folder / name
+            copies[f'bocker-vm-linux-{arch}-{name}'] = folder / name
         pins[arch] = sha256(folder / 'manifest.json')
     with tarfile.open(bundle) as tar:
         member = tar.extractfile('sources.json')
@@ -376,13 +376,13 @@ def assemble(dist, bundle, out):
     out.mkdir(parents=True, exist_ok=True)
     for name, path in copies.items():
         shutil.copyfile(path, out / name)
-    shutil.copyfile(bundle, out / 'bocker-guest-sources.tar')
-    (out / 'bocker-guest-sources.json').write_bytes(sources)
+    shutil.copyfile(bundle, out / 'bocker-vm-sources.tar')
+    (out / 'bocker-vm-sources.json').write_bytes(sources)
     names = sorted(path.name for path in out.iterdir() if path.name != 'SHA256SUMS')
     (out / 'SHA256SUMS').write_text(''.join(f'{sha256(out / name)}  {name}\n' for name in names))
     print(f'BOCKER_RELEASE_TAG=bocker-v{version}')
     for arch, pin in pins.items():
-        print(f'BOCKER_GUEST_IMAGE_SHA256_{arch.upper()}={pin}')
+        print(f'BOCKER_VM_IMAGE_SHA256_{arch.upper()}={pin}')
 
 
 def main(args):

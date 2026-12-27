@@ -23,7 +23,7 @@ const guests = ['darwin-arm64', 'darwin-x64', 'win32-x64', 'win32-arm64'];
 // then the launcher.
 const first = [
   ...platforms.map((key) => `@bocker/${key}`),
-  ...guests.map((key) => `@bocker/guest-${key}`),
+  ...guests.map((key) => `@bocker/vm-${key}`),
   '@bocker/buildkit-linux-x64',
   '@bocker/buildkit-linux-arm64',
 ];
@@ -184,7 +184,7 @@ test('a tarball that is not one of the packages stops it', (t) => {
 
 test('packages already on the registry are skipped, so a failed run can be rerun', (t) => {
   const { root, dist } = release(t);
-  const done = ['@bocker/linux-x64', '@bocker/guest-darwin-arm64'];
+  const done = ['@bocker/linux-x64', '@bocker/vm-darwin-arm64'];
   const result = publish(t, root, [dist, '--publish'], {
     STANDIN_PUBLISHED: done.map((name) => `${name}@${version}`).join(' '),
   });
@@ -244,11 +244,11 @@ test('--stage skips packages already on the registry', (t) => {
 
 test('--stage stages the rest after a failure, but not the launcher', (t) => {
   const { root, dist } = release(t);
-  const result = publish(t, root, [dist, '--stage'], { STANDIN_FAIL: 'bocker-guest-win32-x64' });
+  const result = publish(t, root, [dist, '--stage'], { STANDIN_FAIL: 'bocker-vm-win32-x64' });
   assert.equal(result.status, 1);
   const order = publishedNames(result.staged);
   assert.deepEqual(order, names.slice(0, -1), 'the others are still staged; the launcher is held back');
-  assert.ok(result.stderr.includes('npm stage publish failed for @bocker/guest-win32-x64.'), result.stderr);
+  assert.ok(result.stderr.includes('npm stage publish failed for @bocker/vm-win32-x64.'), result.stderr);
   assert.ok(result.stderr.includes('@sugatoray-ai/bocker was not staged'), result.stderr);
 });
 
@@ -266,7 +266,7 @@ test('it refuses unknown arguments', () => {
   assert.match(result.stderr, /usage: node scripts\/publish-npm\.cjs DIR \[--publish \| --stage\] \[--tag TAG\]/);
 });
 
-// The workflow, read as text like the guest release workflow's tests do.
+// The workflow, read as text like the VM image release workflow's tests do.
 const workflow = fs.existsSync(workflowFile) ? fs.readFileSync(workflowFile, 'utf8') : '';
 function job(name) {
   const start = workflow.indexOf(`\n  ${name}:\n`);
@@ -279,7 +279,7 @@ function job(name) {
 test('the publish workflow runs only by hand, as a dry run unless asked', () => {
   assert.ok(workflow, '.github/workflows/bocker-npm-publish.yml');
   assert.equal(workflow.split('\non:\n')[1].split('\n')[0], '  workflow_dispatch:');
-  for (const input of ['guest_run_id:', 'mode:', 'tag:']) assert.ok(workflow.includes(`      ${input}`), input);
+  for (const input of ['vm_run_id:', 'mode:', 'tag:']) assert.ok(workflow.includes(`      ${input}`), input);
   // A dry run unless asked; npm publish is the default way to go live.
   assert.match(workflow, / {6}mode:\n(?: {8}.*\n)*? {8}type: choice\n/);
   assert.match(workflow, / {8}options:\n {10}- dry-run\n {10}- publish\n {10}- stage\n/);
@@ -303,7 +303,7 @@ test('only the publish job can mint an npm identity token', () => {
   assert.ok(!/NPM_TOKEN|NODE_AUTH_TOKEN/.test(workflow), 'no stored token');
 });
 
-test('the workflow builds every package and takes the guest packages and pins from a guest release run', () => {
+test('the workflow builds every package and takes the VM packages and pins from a VM image release run', () => {
   const linuxJob = job('linux');
   for (const step of [
     'build-linux.sh x64',
@@ -317,8 +317,8 @@ test('the workflow builds every package and takes the guest packages and pins fr
     assert.ok(linuxJob.includes(step), step);
   }
   assert.ok(job('macos').includes('build-desktop.sh ${{ matrix.key }}'));
-  assert.ok(workflow.includes('run-id: ${{ inputs.guest_run_id }}'));
-  assert.ok(workflow.includes('name: bocker-guest-npm'));
-  assert.ok(workflow.includes('name: bocker-guest-release'));
-  assert.ok(workflow.includes('BOCKER_GUEST_IMAGE_SHA256_'));
+  assert.ok(workflow.includes('run-id: ${{ inputs.vm_run_id }}'));
+  assert.ok(workflow.includes('name: bocker-vm-npm'));
+  assert.ok(workflow.includes('name: bocker-vm-release'));
+  assert.ok(workflow.includes('BOCKER_VM_IMAGE_SHA256_'));
 });

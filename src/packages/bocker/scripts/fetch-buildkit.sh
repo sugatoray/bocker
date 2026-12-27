@@ -2,7 +2,7 @@
 # Fetch the pinned BuildKit and RootlessKit releases for one architecture into
 # native/buildkit-linux-<arch>/, checking each download against
 # scripts/buildkit.pins. scripts/stage-buildkit-package.cjs packs them for npm,
-# and scripts/build-guest.sh puts them in the guest image.
+# and scripts/build-guest.sh puts them in the VM image.
 #
 # Local copies instead of downloads: BOCKER_BUILDKIT_ARCHIVE_PATH,
 # BOCKER_BUILDKIT_LICENSE_PATH, BOCKER_ROOTLESSKIT_ARCHIVE_PATH, BOCKER_ROOTLESSKIT_LICENSE_PATH.

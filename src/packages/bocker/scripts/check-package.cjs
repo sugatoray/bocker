@@ -25,11 +25,11 @@ for (const key of Object.keys(PACKAGES)) {
     problems.push(`optionalDependencies must pin ${packageName(key)} to ${manifest.version}.`);
   }
 }
-// The guest image packages are about 100 MB each, so a plain install leaves them out.
+// The VM image packages are about 100 MB each, so a plain install leaves them out.
 for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
   for (const name of Object.keys(manifest[field] || {})) {
-    if (name.startsWith(`${SCOPE}/guest-`)) {
-      problems.push(`${name} must not be a dependency: users install the guest image package on request.`);
+    if (name.startsWith(`${SCOPE}/vm-`)) {
+      problems.push(`${name} must not be a dependency: users install the VM image package on request.`);
     }
   }
 }

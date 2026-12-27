@@ -1,6 +1,6 @@
 'use strict';
 
-// Publish a release's npm tarballs in dependency order: the platform, guest
+// Publish a release's npm tarballs in dependency order: the platform, VM
 // image and BuildKit platform packages, then @bocker/buildkit, then the
 // launcher, so a fresh install always finds what the launcher names. DIR
 // holds the 14 tarballs `npm pack` wrote. Every tarball is checked first (no
@@ -54,7 +54,7 @@ const version = main.version;
 // Dependencies first, the launcher last.
 const order = [
   ...Object.keys(PACKAGES).map(packageName),
-  ...Object.keys(DESKTOP).map((key) => `${SCOPE}/guest-${key}`),
+  ...Object.keys(DESKTOP).map((key) => `${SCOPE}/vm-${key}`),
   ...Object.keys(LINUX).map((key) => `${SCOPE}/buildkit-${key}`),
   `${SCOPE}/buildkit`,
   main.name,

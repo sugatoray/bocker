@@ -1,10 +1,10 @@
 #!/bin/sh
-# Build the Bocker guest image for one architecture: the small Linux system
+# Build the Bocker VM image for one architecture: the small Linux system
 # that Bocker runs in a VM on macOS and Windows. It holds Alpine's kernel and
 # packages, pinned in guest/alpine-<arch>.lock, plus native/linux-<arch>/
 # from scripts/build-linux.sh and native/buildkit-linux-<arch>/ (rootless
 # BuildKit, with youki as its worker) from scripts/fetch-buildkit.sh. Writes dist/guest/linux-<arch>/ (or
-# $BOCKER_GUEST_IMAGE_OUT_PATH/linux-<arch>/): the kernel, initramfs.gz, rootfs.tar.gz,
+# $BOCKER_VM_IMAGE_OUT_PATH/linux-<arch>/): the kernel, initramfs.gz, rootfs.tar.gz,
 # manifest.json and SHA256SUMS. --update-lock resolves guest/packages afresh
 # and rewrites the lock file instead of installing the pinned versions.
 set -eu
@@ -59,7 +59,7 @@ for dir in buildkitd buildctl rootlesskit; do
     fi
 done
 version=$(node -p "require('$project/package.json').version")
-out=${BOCKER_GUEST_IMAGE_OUT_PATH:-$project/dist/guest}/linux-$arch
+out=${BOCKER_VM_IMAGE_OUT_PATH:-$project/dist/guest}/linux-$arch
 lock=$guest/alpine-$alpine_arch.lock
 
 # apk.static runs on the build machine and installs packages for the target
@@ -76,7 +76,7 @@ aarch64 | arm64)
     apk_keys=2e4c85ae16cabeb53b4145006f883bf8e57d454bd3faff14d35ec7d8a0d05b1a
     ;;
 *)
-    echo "Build the guest image on an x86-64 or arm64 Linux machine." >&2
+    echo "Build the VM image on an x86-64 or arm64 Linux machine." >&2
     exit 1
     ;;
 esac
@@ -94,7 +94,7 @@ fetch alpine-keys-2.5-r0.apk "$apk_keys"
 
 root=$work/root
 mkdir -p "$root"
-cache=${BOCKER_GUEST_IMAGE_CACHE_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/bocker-guest}/$alpine_arch
+cache=${BOCKER_VM_IMAGE_CACHE_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/bocker-guest}/$alpine_arch
 mkdir -p "$cache"
 apk() {
     "$work/tools/sbin/apk.static" --root "$root" --arch "$alpine_arch" \
@@ -147,7 +147,7 @@ export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct 2>/dev/
 python3 -I "$scripts/guest-archive.py" kernel "$root/boot/vmlinuz-virt" "$out/$kernel_name"
 python3 -I "$scripts/guest-archive.py" rootfs "$root" "$out"
 python3 -I "$scripts/guest-archive.py" manifest "$out" "$arch" "$version" "$kernel_release" "$alpine"
-# For the guest image packages, beside the image rather than in its manifest.
+# For the VM image packages, beside the image rather than in its manifest.
 mkdir "$out/licenses"
 cp -R "$native/licenses/." "$buildkit/licenses/." "$out/licenses"
-echo "Built the linux-$arch guest image in $out"
+echo "Built the linux-$arch VM image in $out"

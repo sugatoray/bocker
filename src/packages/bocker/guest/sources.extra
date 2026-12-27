@@ -1,4 +1,4 @@
-# Sources for code linked into the guest image's own binaries, which Alpine's
+# Sources for code linked into the VM image's own binaries, which Alpine's
 # package database in the image doesn't list. scripts/guest-release.py list
 # adds them. Keep in step with the pins in scripts/build-linux.sh.
 # origin version aports-commit licence binary-packages...
