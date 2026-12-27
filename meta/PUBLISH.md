@@ -1,31 +1,58 @@
 # Publishing to npm
 
-How to publish `@sugatoray-ai/bocker` and the `@bocker/*` packages to npmjs.com. Building and checking the packages is covered in [MAINTAINERS.md](MAINTAINERS.md#npm-packaging) ("npm packaging"). The step numbers below refer to that list.
+This guide tells you how to publish `@sugatoray-ai/bocker` and the `@bocker/*` packages to npmjs.com.
 
-For a new package, follow [First Time Publishing](#first-time-publishing). Once the packages exist on npm, configure [trusted publishing](#the-publish-workflow-trusted-publishing) for subsequent releases.
+| You want to | Read |
+| --- | --- |
+| Publish a package that is not on npm yet | [First Time Publishing](#first-time-publishing) |
+| Publish a new version of packages that are on npm | [Running it](#running-it), after you configure [trusted publishing](#the-publish-workflow-trusted-publishing) |
+| Build the packages on your own machines | [Build and pack](#2-build-and-pack), then [Publish in dependency order](#3-publish-in-dependency-order) |
+
+The step numbers below refer to the [build steps](MAINTAINERS.md#build-steps) in `MAINTAINERS.md`, under ["npm packaging"](MAINTAINERS.md#npm-packaging).
 
 ## 1. One-time npm setup
 
 1. **Log in.** Run `npm login` on an account with two-factor authentication turned on.
 2. **Own both scopes.** On npmjs.com, use **Add Organization**:
    - `@sugatoray-ai`: create an organization with that name, unless it is already your npm username.
-   - `@bocker`: create an organization named `bocker`. If someone else owns it, `@bocker/*` cannot be published at all. The scope would then have to be renamed in `scripts/platform-packages.cjs`, the platform manifests and the launcher's `optionalDependencies`. Check this first.
-3. **Public access is already set.** Every manifest, `@sugatoray-ai/bocker` included, has `publishConfig.access: public`. Without it, npm publishes a scoped package as private. The prepack check (`scripts/check-package.cjs`) refuses a launcher without it, and `scripts/platform-packages.cjs` writes it into the `@bocker/*` manifests.
+   - `@bocker`: create an organization named `bocker`. Check this first. If someone else owns it, you cannot publish `@bocker/*` at all. You must then rename the scope in:
+     - `scripts/platform-packages.cjs`.
+     - The platform manifests.
+     - The `optionalDependencies` of the launcher.
+3. **Do nothing for public access.** It is already set.
+   - Every manifest has `publishConfig.access: public`, `@sugatoray-ai/bocker` included. Without it, npm publishes a scoped package as private.
+   - The prepack check (`scripts/check-package.cjs`) refuses a launcher without it.
+   - `scripts/platform-packages.cjs` writes it into the `@bocker/*` manifests.
 
 ## First Time Publishing
 
-For Bocker **0.30.0**, GitHub Actions built and checked the packages. A maintainer then staged the tested tarballs from a local checkout for approval on npmjs.com. Complete [One-time npm setup](#1-one-time-npm-setup) for both scopes and use Node.js 24, npm 11.15.0 or newer and GitHub CLI.
+In this procedure, GitHub Actions builds and checks the packages. Then a maintainer stages the tested tarballs from a local checkout, and approves them on npmjs.com. Bocker **0.30.0** was published in this way.
+
+Before you start:
+
+- Complete the [One-time npm setup](#1-one-time-npm-setup) for both scopes.
+- Install Node.js 24, npm 11.15.0 or newer, and GitHub CLI.
 
 ### Build on GitHub
 
-1. Run [Bocker VM image release](https://github.com/sugatoray/bocker/actions/workflows/bocker-vm-release.yml) on `master` with **Create a draft GitHub release with the assets** checked. Review and publish the draft so default VM downloads work. Copy the numeric Actions run ID.
-2. Run [Bocker npm publish](https://github.com/sugatoray/bocker/actions/workflows/bocker-npm-publish.yml) on `master` with that ID as `vm_run_id`, `mode=dry-run` and `tag=latest`. Wait for all 14 packages to pass and copy the npm run ID.
+Use the same commit for both runs.
 
-Use the same commit for both runs. For 0.30.0, the [npm dry run](https://github.com/sugatoray/bocker/actions/runs/52078475152) could reuse [VM run 52065073514](https://github.com/sugatoray/bocker/actions/runs/52065073514) because the [only intervening change](https://github.com/sugatoray/bocker/pull/43) created a missing macOS output directory.
+1. Run [Bocker VM image release](https://github.com/sugatoray/bocker/actions/workflows/bocker-vm-release.yml) on `master`. Check **Create a draft GitHub release with the assets**.
+2. Review the draft, and publish it. The default VM downloads work only after this.
+3. Copy the numeric Actions run ID.
+4. Run [Bocker npm publish](https://github.com/sugatoray/bocker/actions/workflows/bocker-npm-publish.yml) on `master` with:
+   - `vm_run_id` set to that ID.
+   - `mode=dry-run`.
+   - `tag=latest`.
+5. Wait until all 14 packages pass. Then copy the npm run ID.
+
+0.30.0 was an exception to the rule about the same commit. Its [npm dry run](https://github.com/sugatoray/bocker/actions/runs/52078475152) used [VM run 52065073514](https://github.com/sugatoray/bocker/actions/runs/52065073514) from an earlier commit. This was safe because the [only change between them](https://github.com/sugatoray/bocker/pull/43) created a missing macOS output directory.
 
 ### Collect the 14 tarballs
 
-Replace the example IDs with your successful runs. Download within seven days of the npm run and 14 days of the VM run. Use a fresh checkout at the npm build commit.
+Download the artifacts in time: within seven days of the npm run, and 14 days of the VM run.
+
+Use a fresh checkout at the commit of the npm build. Replace the example IDs with those of your successful runs.
 
 ```bash
 gh auth status
@@ -42,9 +69,13 @@ gh run download "$NPM_RUN" -n npm-darwin-x64 -D dist/npm
 gh run download "$VM_RUN" -n bocker-vm-npm -D dist/npm
 ```
 
-The Linux job supplies eight tarballs, each Mac supplies one and the VM run supplies four. GitHub CLI extracts the ZIPs automatically. Keep the `.tgz` files intact.
+You now have 14 tarballs: eight from the Linux job, one from each Mac, and four from the VM run. GitHub CLI extracts the ZIPs automatically. Do not unpack the `.tgz` files.
 
-If the VM download stalls with only ten tarballs present, stop it with Ctrl+C. For the first release we downloaded the 429 MB VM ZIP with authenticated curl. Run this alternative from `src/packages/bocker` and rerun to resume an interrupted transfer.
+**If the VM download stalls** with only ten tarballs present:
+
+1. Stop it with Ctrl+C.
+2. From `src/packages/bocker`, run the commands below. They download the 429 MB VM ZIP with authenticated curl. We did this for the first release.
+3. If the transfer stops, run them again to continue it.
 
 ```bash
 artifact_id=$(gh api "repos/sugatoray/bocker/actions/runs/$VM_RUN/artifacts" \
@@ -56,9 +87,12 @@ gh api "repos/sugatoray/bocker/actions/artifacts/$artifact_id" --jq .digest
 shasum -a 256 bocker-vm-npm.zip
 ```
 
-Compare the SHA-256 values. Once they match, run `unzip -n bocker-vm-npm.zip -d dist/npm` to add the four VM packages.
+4. Compare the two SHA-256 values.
+5. If they match, run `unzip -n bocker-vm-npm.zip -d dist/npm`. This adds the four VM packages.
 
 ### Verify, stage and approve
+
+First, log in and do a dry run:
 
 ```bash
 npm login
@@ -67,13 +101,20 @@ ls -1 dist/npm/*.tgz | wc -l
 node scripts/publish-npm.cjs dist/npm
 ```
 
-Confirm the count is 14 and the dry run ends with `Dry run: nothing was published.` Stage those same tarballs.
+Make sure that the count is 14, and that the dry run ends with `Dry run: nothing was published.` Then stage the same tarballs:
 
 ```bash
 node scripts/publish-npm.cjs dist/npm --stage --tag latest
 ```
 
-On npmjs.com, open **Staged Packages** and approve the 13 `@bocker/*` packages with 2FA. Check that each has the release version on `latest` before approving `@sugatoray-ai/bocker`. New packages can show `0.0.0-stage` while approval is pending.
+Then approve them on npmjs.com:
+
+1. Open **Staged Packages**.
+2. Approve the 13 `@bocker/*` packages with 2FA. New packages can show `0.0.0-stage` while the approval is pending.
+3. Make sure that each one has the release version on `latest`.
+4. Approve `@sugatoray-ai/bocker`.
+
+Check the result:
 
 ```bash
 npm view @sugatoray-ai/bocker@latest version optionalDependencies
@@ -81,11 +122,21 @@ npm install --global @sugatoray-ai/bocker@latest
 bocker --version
 ```
 
-Check that the launcher, its dependency pins and the installed CLI report the release version. Then [configure trusted publishing](#one-time-setup-after-the-first-manual-publish) for future releases.
+The launcher, its dependency pins and the installed CLI must all show the release version.
+
+For future releases, [configure trusted publishing](#one-time-setup-after-the-first-manual-publish).
 
 ## 2. Build and pack
 
-A release is 14 tarballs, all at the same version. Work in `src/packages/bocker`. For a new version, run `node scripts/bump-version.cjs NEW_VERSION`, run `npm run banner:png` at the repository root (the banner shows the version) and update both changelogs. Check package metadata before building.
+A release is 14 tarballs, all at the same version. Work in `src/packages/bocker`.
+
+For a new version:
+
+1. Run `node scripts/bump-version.cjs NEW_VERSION`.
+2. Run `npm run banner:png` at the repository root, because the banner shows the version.
+3. Update both changelogs.
+
+Before you build, check the package metadata:
 
 ```bash
 node scripts/sync-platform-packages.cjs --check
@@ -100,7 +151,7 @@ node scripts/sync-platform-packages.cjs --check
 | `@bocker/win32-x64`, `@bocker/win32-arm64` | Any machine with cargo-zigbuild: `scripts/build-desktop.sh <platform>`, with the VM image pins set (step 3) |
 | `@sugatoray-ai/bocker` | `npm pack` in the package directory (step 4) |
 
-The VM image release must come before the macOS and Windows clients. Export `BOCKER_VM_IMAGE_SHA256_X64` and `BOCKER_VM_IMAGE_SHA256_ARM64` from `pins.env` before running `build-desktop.sh`, so the clients pin those images.
+**Build the VM images first.** The macOS and Windows clients pin them. Before you run `build-desktop.sh`, export `BOCKER_VM_IMAGE_SHA256_X64` and `BOCKER_VM_IMAGE_SHA256_ARM64` from `pins.env`.
 
 Pack each staged platform package:
 
@@ -108,65 +159,108 @@ Pack each staged platform package:
 npm pack ../../platform-packages/bocker-<platform>
 ```
 
-`npm pack` writes the tarball to the current directory. Scoped names lose their `@` and get a `-` in place of the `/`: `@bocker/linux-x64` becomes `bocker-linux-x64-<version>.tgz`, and `@sugatoray-ai/bocker` becomes `sugatoray-ai-bocker-<version>.tgz`.
+`npm pack` writes the tarball to the current directory. In the file name, a scoped name loses its `@`, and its `/` becomes a `-`:
 
-Before publishing, install the tarballs into a temporary prefix and check `bocker --version` and the changed commands (step 6). For BuildKit, check `buildkitd --version` and `rootlesskit --version` (step 8).
+- `@bocker/linux-x64` becomes `bocker-linux-x64-<version>.tgz`.
+- `@sugatoray-ai/bocker` becomes `sugatoray-ai-bocker-<version>.tgz`.
+
+Before you publish, test the packages:
+
+1. Install the tarballs into a temporary prefix.
+2. Check `bocker --version` and the changed commands (step 6).
+3. For BuildKit, check `buildkitd --version` and `rootlesskit --version` (step 8).
 
 ## 3. Publish in dependency order
 
-The launcher names the platform packages as exact-version `optionalDependencies`, so those must be on the registry before the launcher, or a fresh install fails to find them (step 7). Likewise `@bocker/buildkit` depends on its two Linux packages. The VM packages are never dependencies, so `check-package.cjs` refuses a launcher that lists them, but they are published with the platform packages.
+Publish the other 13 packages before the launcher (step 7):
 
-Put all 14 tarballs in one folder (say `dist/npm`), then let `scripts/publish-npm.cjs` check and publish them in that order. Without `--publish` it is a dry run (`npm publish --dry-run` for each):
+- The launcher names the platform packages as exact-version `optionalDependencies`. If they are not on the registry, a fresh install does not find them.
+- `@bocker/buildkit` depends on its two Linux packages in the same way.
+- The VM packages are never dependencies, and `check-package.cjs` refuses a launcher that lists them. Publish them with the platform packages.
+
+`scripts/publish-npm.cjs` checks the tarballs and publishes them in this order. Put all 14 tarballs in one folder (for example `dist/npm`).
+
+First, do a dry run. Without `--publish`, the script runs `npm publish --dry-run` for each package:
 
 ```bash
 node scripts/publish-npm.cjs dist/npm
 ```
 
+Then publish:
+
 ```bash
 node scripts/publish-npm.cjs dist/npm --publish --tag latest
 ```
 
-Before publishing anything, it refuses a missing tarball, one for another version, and one that isn't one of the 14 packages. It skips any package version already on the registry, so a run that stopped half way can simply be run again. It stops at the first failed publish, so the launcher never goes up before the packages it names.
+What the script does to keep a release safe:
+
+- Before it publishes, it refuses a missing tarball, a tarball for another version, and one that is not one of the 14 packages.
+- It skips each package version that is already on the registry. If a run stops half way, run it again.
+- It stops at the first publish that fails. Thus the launcher never goes up before the packages that it names.
 
 ### Staged publishing (`--stage`)
 
-`npm publish` stays the default. With `--stage` instead of `--publish`, the script runs `npm stage publish` (npm 11.15.0 or later): each version goes to npm's staging area, and nothing is live until a maintainer approves it with 2FA, on npmjs.com (**Staged Packages**, where up to 100 versions can be approved as one batch) or with `npm stage approve <stage-id>`.
+`npm publish` is the default. With `--stage` in place of `--publish`, the script runs `npm stage publish`, which needs npm 11.15.0 or later. Each version goes to the staging area of npm. Nothing is live until a maintainer approves it with 2FA, in one of these ways:
+
+- On npmjs.com, in **Staged Packages**. You can approve up to 100 versions as one batch.
+- With `npm stage approve <stage-id>`.
 
 ```bash
 node scripts/publish-npm.cjs dist/npm --stage --tag latest
 ```
 
-- **Approve in two rounds.** npm approves each staged version on its own, with no ordering, and a batch is not rolled back if one version fails. So approve the 13 other packages first, check they are all live, and approve `@sugatoray-ai/bocker` last. The script prints this list at the end.
-- **The launcher waits for the others.** Since nothing staged is live, the script stages every package even after a failure, but it stages the launcher only if all the others were staged or are already published.
-- **Reruns.** Published versions are skipped, but the script can't see staged ones: npm's trusted-publishing tokens can't run `npm stage list`. A version that is already staged fails to stage again; approve or reject it on npmjs.com, then rerun.
-- **New packages.** Staging a package that doesn't exist yet publishes a public placeholder version, `0.0.0-stage`, until the real version is approved.
+**Approve in two rounds.** npm approves each staged version separately and in no order. If one version fails, npm does not roll back the batch. The script prints this list at the end:
+
+1. Approve the 13 other packages.
+2. Make sure that they are all live.
+3. Approve `@sugatoray-ai/bocker` last.
+
+**Other facts about staging:**
+
+- **The launcher waits for the others.** Nothing staged is live, so the script stages every package, even after a failure. It stages the launcher only if all the others are staged or already published.
+- **Reruns.** The script skips published versions, but it cannot see staged ones. The trusted-publishing tokens of npm cannot run `npm stage list`.
+  - A version that is already staged fails to stage again.
+  - Approve or reject it on npmjs.com, then run the script again.
+- **New packages.** If you stage a package that does not exist yet, npm publishes a public placeholder version, `0.0.0-stage`. It stays until you approve the real version.
 - **Tags are fixed.** The dist-tag is part of the staged version. To change it, reject the staged version and stage it again.
 
-Notes:
+### Notes for all manual publishing
 
-- **One-time codes.** npm asks for a code when a publish needs one, and a code lasts about 30 seconds. If a publish fails on an expired code, run the script again: what already went up is skipped. A granular access token with "bypass 2FA" avoids the prompts for the session.
+- **One-time codes.** npm asks for a code when a publish needs one. A code lasts about 30 seconds.
+  - If a publish fails on an expired code, run the script again. It skips the packages that are already published.
+  - A granular access token with "bypass 2FA" prevents the prompts for the session.
 - **Tarball paths.** Keep the `./` (or an absolute path) in front of each tarball. npm reads `dist/x.tgz` as a GitHub repository.
-- **Versions cannot be reused.** A published version stays taken even after `npm unpublish`. If any tarball is wrong, bump the version and publish all 14 again.
-- **Check the result.** Afterwards, `npm view @sugatoray-ai/bocker optionalDependencies` should list every platform package at the new version. A fresh `npm install --global @sugatoray-ai/bocker` should then run `bocker --version`.
+- **You cannot use a version again.** A published version stays taken, even after `npm unpublish`. If a tarball is wrong, bump the version and publish all 14 again.
+- **Check the result.**
+  - `npm view @sugatoray-ai/bocker optionalDependencies` must list every platform package at the new version.
+  - After a fresh `npm install --global @sugatoray-ai/bocker`, `bocker --version` must run.
 
 ## The publish workflow (trusted publishing)
 
-`.github/workflows/bocker-npm-publish.yml` publishes a release without a stored npm token: npm trusts this repository's workflow through GitHub's OIDC identity token.
+`.github/workflows/bocker-npm-publish.yml` publishes a release without a stored npm token. npm trusts the workflow of this repository through the OIDC identity token of GitHub.
 
 ### One-time setup, after the first manual publish
 
-1. **GitHub environment.** In the repository's Settings, Environments, create `npm`. The publish job runs in it, so you can add required reviewers there to approve each publish (protection rules on a private repository need a paid GitHub plan; without them the environment still works).
-2. **Trusted publisher on each package.** On npmjs.com, for each of the 14 packages: Packages, the package, Settings, Trusted publishing, GitHub Actions. Enter:
-   - Organization or user: `sugatoray`
-   - Repository: `bocker`
-   - Workflow filename: `bocker-npm-publish.yml` (the file name only, exact and case-sensitive)
-   - Environment name: `npm`
-   - Allowed actions: tick `npm publish` for the workflow's `publish` mode. `npm stage publish` is always allowed. Trusted publishers created after 3 September 2026 allow only staging unless `npm publish` is ticked. For the strictest setup, leave `npm publish` unticked and release with the `stage` mode only.
+1. **Create the GitHub environment.** In the repository's Settings, Environments, create `npm`. The publish job runs in it.
+   - To approve each publish, add required reviewers there.
+   - Protection rules on a private repository need a paid GitHub plan. Without them, the environment still works.
+2. **Add a trusted publisher to each of the 14 packages.** On npmjs.com, go to Packages, the package, Settings, Trusted publishing, GitHub Actions. Enter:
 
-   npm doesn't check these when you save them, so a typo shows up only as an `ENEEDAUTH` error at publish time. A new trusted publisher must complete a successful publish within 2 days, or it expires and has to be deleted and created again.
-3. **Optional, once the workflow has published successfully:** in each package's settings, choose "Require two-factor authentication and disallow tokens". Trusted publishing keeps working, and stolen tokens can no longer publish.
+   | Field | Value |
+   | --- | --- |
+   | Organization or user | `sugatoray` |
+   | Repository | `bocker` |
+   | Workflow filename | `bocker-npm-publish.yml` (the file name only, exact and case-sensitive) |
+   | Environment name | `npm` |
+   | Allowed actions | Tick `npm publish` to use the `publish` mode of the workflow |
 
-This example shows **Pending validation** with permissions for `npm stage publish` and `npm dist-tag`. Choose `stage` in the workflow for this configuration. Check your package's own validation deadline on npmjs.com.
+   - `npm stage publish` is always allowed. Trusted publishers created after 3 September 2026 allow only staging, unless you tick `npm publish`.
+   - For the strictest setup, do not tick `npm publish`, and release with the `stage` mode only.
+   - npm does not check these values when you save them. A typing error shows only as an `ENEEDAUTH` error when you publish.
+   - A new trusted publisher must complete a successful publish within 2 days. If it does not, it expires, and you must delete it and create it again.
+3. **Block tokens (optional).** Do this after the workflow has published successfully. In the settings of each package, choose "Require two-factor authentication and disallow tokens". Trusted publishing continues to work, but stolen tokens can no longer publish.
+
+This example shows **Pending validation**, with permissions for `npm stage publish` and `npm dist-tag`. For this configuration, choose `stage` in the workflow. Check the validation deadline of your own package on npmjs.com.
 
 ![npm Trusted Publisher settings for sugatoray/bocker showing bocker-npm-publish.yml, the npm environment and pending validation](resources/images/npm-trusted-publisher.png)
 
@@ -174,21 +268,34 @@ This example shows **Pending validation** with permissions for `npm stage publis
 
 Use the same `master` commit for both workflows.
 
-1. Run **Bocker VM image release**. Leave **Create a draft GitHub release with the assets** unchecked for a rehearsal. For release, check it and review the resulting draft. Publish the GitHub release before distributing clients that download images by default.
-2. Copy the numeric run ID from the URL of the run that produced the images you intend to distribute. The desktop clients embed the manifest checksums from that run. Both VM artifacts expire after 14 days.
+1. Run **Bocker VM image release**, with **Create a draft GitHub release with the assets**:
+   - Unchecked, for a rehearsal.
+   - Checked, for a release. Review the draft that it makes. Publish the GitHub release before you distribute clients that download images by default.
+2. Copy the numeric run ID from the URL of the run that made the images that you will distribute.
+   - The desktop clients embed the manifest checksums from that run.
+   - Both VM artifacts expire after 14 days.
 3. Run **Bocker npm publish** with `vm_run_id` set to that ID, `mode` set to `dry-run` and `tag` set to `latest`.
-4. For the first publication, follow [First Time Publishing](#first-time-publishing) to collect and stage the tested tarballs.
-5. For subsequent releases with trusted publishing configured, repeat **Bocker npm publish** with the same `vm_run_id` and tag. Choose `stage` for maintainer approval or `publish` for immediate publication.
+4. Publish the packages:
+   - **For the first publication,** follow [First Time Publishing](#first-time-publishing) to collect and stage the tested tarballs.
+   - **For later releases,** when trusted publishing is configured, run **Bocker npm publish** again with the same `vm_run_id` and tag. Choose `stage` for approval by a maintainer, or `publish` to publish immediately.
 
-What it does:
+**What the workflow does:**
 
-- **Linux job:** checks the VM image run is for this version (`BOCKER_RELEASE_TAG` in its `pins.env`), runs the manifest checks, builds and packs the two Linux packages, the three BuildKit packages, the two Windows packages (pinned to the VM images) and the launcher, and runs the installed launcher.
-- **macOS jobs:** build, sign-check and pack the two macOS packages with the same pins, and run the installed launcher.
-- **Publish job** (environment `npm`, the only job with `id-token: write`): takes those 10 tarballs plus the four VM packages from the VM image run, upgrades npm to 11.15.0 or later on Node 24 (trusted publishing needs npm 11.5.1 and staged publishing 11.15.0, both with Node 22.14 or later), and runs `scripts/publish-npm.cjs` in the chosen mode.
+- **Linux job:**
+  1. It checks that the VM image run is for this version (`BOCKER_RELEASE_TAG` in its `pins.env`).
+  2. It runs the manifest checks.
+  3. It builds and packs eight packages: two Linux, three BuildKit, two Windows (pinned to the VM images) and the launcher.
+  4. It runs the installed launcher.
+- **macOS jobs:** they build, sign-check and pack the two macOS packages with the same pins. Then they run the installed launcher.
+- **Publish job:** it runs in the environment `npm`, and it is the only job with `id-token: write`.
+  1. It takes those 10 tarballs, and the four VM packages from the VM image run.
+  2. It upgrades npm to 11.15.0 or later, on Node 24. Trusted publishing needs npm 11.5.1, and staged publishing needs 11.15.0. Both need Node 22.14 or later.
+  3. It runs `scripts/publish-npm.cjs` in the mode that you chose.
 
-Notes:
+**Notes:**
 
-- **Provenance.** This repository and the packages are public. When GitHub Actions publishes through a trusted publisher, npm automatically generates provenance attestations. [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/)
-- **Keep the file name.** Renaming the workflow file breaks every trusted publisher until they are updated on npmjs.com. The publish must also run in this file itself: npm checks the workflow that started the run, so calling it from another workflow fails.
-- **Reruns are safe.** If the publish job fails part way, rerun it: published versions are skipped. In `stage` mode, approve or reject what was already staged first.
-- **GitHub-hosted runners only.** npm doesn't accept trusted publishing from self-hosted runners.
+- **Provenance.** This repository and the packages are public. Thus npm automatically makes provenance attestations when GitHub Actions publishes through a trusted publisher. See [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/).
+- **Keep the file name.** If you rename the workflow file, every trusted publisher stops working until you update it on npmjs.com.
+- **Publish from this file only.** npm checks the workflow that started the run, so a call from another workflow fails.
+- **Reruns are safe.** If the publish job fails part way, run it again. It skips published versions. In `stage` mode, first approve or reject the versions that are already staged.
+- **GitHub-hosted runners only.** npm does not accept trusted publishing from self-hosted runners.
