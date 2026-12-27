@@ -4,7 +4,7 @@ Use the [Docker CLI comparison](../docker-cli-parity.md) as the compatibility ba
 
 ## User to-do
 
-- [ ] Verify the 0.30.0 VM release on `master` after [PR #36](https://github.com/sugatoray/bocker/pull/36). Run a dry build through both QEMU boots, source and licence collection and artifact uploads. Then validate all 14 packages together with the [npm dry run](../../meta/PUBLISH.md#running-it) using the selected VM run ID.
+- [x] Verify the Bocker 0.30.0 VM release and all 14 npm packages.
 
 - [ ] **(User, when a Linux machine is available)** Run `sh tests/packages/bocker/shared_namespace.sh /abs/path/to/bocker alpine.tar` on a Linux machine with the bundled youki, and paste its output into a session. It checks whether youki joins the network holder's user and network namespaces by path, with and without `setgroups` denied. Networked containers were built on the assumption that both cases start; if only the `newuidmap` case starts, networked containers must require `uidmap` (a new deviation); if neither starts, switch to the re-exec alternative in `docs/design/networks-b2.md`. Then walk through that note's "Verification only a Linux guest can do" list.
 

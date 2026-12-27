@@ -2,9 +2,9 @@
 
 ## Current state
 
-[PR #24](https://github.com/sugatoray/bocker/pull/24) merged Bocker 0.30.0 into `master` at [4be14ac](https://github.com/sugatoray/bocker/commit/4be14ac), including [CI improvements](https://github.com/sugatoray/bocker/pull/34) and [refreshed Alpine pins](https://github.com/sugatoray/bocker/pull/35). The repository is public. The npm packages await first publication.
+Bocker 0.30.0 is available on [npm](https://www.npmjs.com/package/@sugatoray-ai/bocker) with all 13 companion packages. [PR #44](https://github.com/sugatoray/bocker/pull/44) prepares 0.31.0. Edit [package keywords](../../meta/package-keywords.yml) centrally and run `npm run keywords:sync` at the repository root.
 
-[PR #36](https://github.com/sugatoray/bocker/pull/36) is open against `master` from `devin/1798340080-guest-permissions`. It fixes VM assembly, renames the four optional packages to `@bocker/vm-<platform>` and updates both changelogs and the release guides. Use `BOCKER_VM_IMAGE_SOURCE_TYPE=npm` to load the installed image locally. The default remains GitHub Releases. The [package README](../../src/packages/bocker/README.md#behind-a-firewall) maps each desktop client to its VM package.
+Use `BOCKER_VM_IMAGE_SOURCE_TYPE=npm` to load the installed image locally. The default remains GitHub Releases. The [package README](../../src/packages/bocker/README.md#behind-a-firewall) maps each desktop client to its VM package.
 
 ## Verification (latest)
 
@@ -14,9 +14,9 @@
 
 ## Next release steps
 
-1. Once [PR #36](https://github.com/sugatoray/bocker/pull/36) reaches `master`, run **Bocker VM image release** with draft creation unchecked. Verify both QEMU self-tests, corresponding sources, licences and both artifact uploads. The renamed workflow needs to be on the default branch for manual dispatch.
+1. The [0.30.0 VM build](https://github.com/sugatoray/bocker/actions/runs/52065073514) and [npm dry run](https://github.com/sugatoray/bocker/actions/runs/52078475152) passed. For each new version, run both workflows from the same release commit.
 2. For release, create and review the draft from the same revision. The `bocker-vm-release` artifact contains `pins.env`. The `bocker-vm-npm` artifact contains four VM tarballs. Use the draft-producing run's ID as `vm_run_id` in **Bocker npm publish** with `mode=dry-run` so client pins match the released images.
-3. Follow the [publishing guide](../../meta/PUBLISH.md#running-it). Publish the GitHub release before distributing clients that download images. The first npm publication is manual, with the launcher last among 14 packages. Configure trusted publishing per package afterward. Get explicit authorization before dispatching workflows, merging or publishing.
+3. Follow the [publishing guide](../../meta/PUBLISH.md#running-it). Publish the GitHub release before distributing clients that download images. Check trusted publishing for each package before staging. Get explicit authorization before dispatching workflows, merging or publishing.
 
 ## CI and other open work
 

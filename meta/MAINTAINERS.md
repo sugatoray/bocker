@@ -1,4 +1,4 @@
-# Bocker experiment maintainer guide
+# Bocker maintainer guide
 
 ## Layout
 
@@ -9,7 +9,7 @@
 - [`src/packages/bocker/package.json`](../src/packages/bocker/package.json) names the author, homepage, issue tracker and repository the way [`@sugatoray-ai/aiskills`](https://github.com/sugatoray/aiskills/blob/master/src/packages/aiskills/package.json) does: `"author": "Sugato Ray (https://github.com/sugatoray)"`, `homepage` and `bugs` on this repository, and `repository` as a git URL with the package's `directory`. Keep them after `description` and `keywords`.
 - [`src/platform-packages/`](../src/platform-packages/) holds thirteen companion packages. Six `bocker-<platform>` folders contain native packages, four `bocker-vm-<platform>` folders contain VM image packages, and three folders contain `bocker-buildkit` and its Linux binaries. Edit descriptions and READMEs by hand. Manage [npm keywords](#npm-keywords) centrally. Its `.gitignore` keeps out everything else, which staging copies in (binaries, licences, `THIRD_PARTY.md`). Fields shared with the main package (`version`, `author`, `contributors`, `license`, `homepage`, `repository`, `bugs`, `funding`; `repository.directory` becomes the package's own folder), the BuildKit versions in the `bocker` field and the main package's `optionalDependencies` come from `src/packages/bocker/package.json` and `scripts/buildkit.pins`: after changing those, run `node scripts/sync-platform-packages.cjs` from the package directory and commit the result. The BuildKit packages keep their `Apache-2.0` licence. Staging refuses a folder whose `name`, `os`, `cpu`, `files` or shared fields are wrong, and `platform_packages.cjs` runs `sync-platform-packages.cjs --check` against the repository. To release a new version, run `node scripts/bump-version.cjs NEW_VERSION` from the package directory: it changes `package.json`, `Cargo.toml`, `Cargo.lock`, the README's install commands and the version named in `docs/.scrolls/SPEC.md` and `docs/docker-cli-parity.md`, then runs `sync-platform-packages.cjs` for the platform packages. It changes nothing if a place it expects is missing. Add the changelog entries by hand. `tests/packages/bocker/bump_version.cjs` tests it.
 - [`tests/`](../tests/) mirrors what it tests: [`tests/packages/bocker/`](../tests/packages/bocker/) holds the tests for `src/packages/bocker/` (its `scripts/` included), and [`tests/scripts/`](../tests/scripts/) the tests for the repository's top-level [`scripts/`](../scripts/), one file per script with the script's name (`tests/scripts/check_cloud_env.py` tests `scripts/check_cloud_env.py`). Put nothing else at the top of `tests/`. Cargo discovers the Rust integration tests through explicit targets in the package manifest. The Linux runtime checks are shell scripts in the same directory.
-- [Experiment Scrolls](../docs/.scrolls/STARTER.md) explain how to update the handoff, gap notes, and backlog. Record user-facing changes in the [experiment changelog](../CHANGELOG.md).
+- [Bocker Scrolls](../docs/.scrolls/STARTER.md) explain how to update the handoff, gap notes, and backlog. Record user-facing changes in the [Bocker changelog](../CHANGELOG.md).
 
 ## Commit messages
 
@@ -23,7 +23,7 @@ Write every commit subject as a [Conventional Commit](https://www.conventionalco
 
 ## Docker compatibility and tests
 
-[Feature dashboard](../docs/feature-dashboard.html) is a standalone snapshot. Run `python scripts/refresh_dashboard.py` from the experiment after editing the checklist, feature inventory or gap analysis. Review the “Up next” copy and the area and title of new checklist items in the inline JSON. Run `python tests/scripts/refresh_dashboard.py` and commit the refreshed HTML. The percentage counts checked tasks equally. The inventory includes features outside the checklist.
+[Feature dashboard](../docs/feature-dashboard.html) is a standalone snapshot. Run `python scripts/refresh_dashboard.py` from the repository root after editing the checklist, feature inventory or gap analysis. Review the “Up next” copy and the area and title of new checklist items in the inline JSON. Run `python tests/scripts/refresh_dashboard.py` and commit the refreshed HTML. The percentage counts checked tasks equally. The inventory includes features outside the checklist.
 
 Use the [Docker CLI comparison](../docs/docker-cli-parity.md) to identify behavior to match and the [prioritized checklist](../docs/.scrolls/PLAN.md) to track implementation. For each change, add a failing regression test, implement the behavior, and verify the full suite. When matching a Docker command, check its arguments, stdout and stderr, and exit status.
 

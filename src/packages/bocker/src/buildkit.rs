@@ -1,6 +1,6 @@
 //! Rootless BuildKit for `docker build`: finding `buildkitd` and
 //! `rootlesskit`, shown by `bocker buildkit info`. Design:
-//! docs/design/buildkit.md in the Bocker experiment.
+//! docs/design/buildkit.md in the Bocker repository.
 //!
 //! Each binary comes from the first of: its override (`BOCKER_BUILDKITD_PATH`,
 //! `BOCKER_ROOTLESSKIT_PATH`); the optional npm package the launcher found

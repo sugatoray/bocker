@@ -25,7 +25,5 @@ Concrete list of what is NOT implemented yet, or is a known partial/simplified i
 - Shared networking has not run on the bundled youki; it rests on youki joining namespaces by path (user to-do in PLAN.md).
 - `ps` and `inspect` have no `--format` or filters, and `inspect` covers containers only, in Bocker's own layout. `ps` shows a container waiting to restart as `Exited` and lists only published ports.
 - Port publishing forwards TCP and UDP. SCTP is rejected.
-- Hosted validation of both 0.30.0 VM images with the refreshed Alpine pins is pending through QEMU boot, source bundling and packaging.
-- The VM image packages for firewalled networks (`@bocker/vm-<platform>`, 96–119 MB packed, used with `BOCKER_VM_IMAGE_SOURCE_TYPE=npm`) are built and tested but unpublished, so their size against the npm registry is unproven. Downloading stays the default.
 
 See `GAP_CONTEXT.md` for the reasoning behind each entry.
