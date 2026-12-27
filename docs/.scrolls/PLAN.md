@@ -63,6 +63,9 @@ Use the [Docker CLI comparison](../docker-cli-parity.md) as the compatibility ba
 
 ## Project workflows
 
+- [x] Centralize npm keywords for all 14 packages and test that the root maintenance package stays private.
+- [ ] Verify the rendered README tab for every Bocker package on npmjs.com after the 0.31.0 release.
+
 - [x] Add a volume store and CLI management, file bind mounts, anonymous volumes, and configurable tmpfs mounts.
 - [x] Add UDP publishing, port ranges, publish-all and `--expose`.
 - [ ] Add rootless named networks, service discovery, connect/disconnect and network inspection. B1 (network commands, stored config, IPAM, aliases, `--ip`, Compose project networks) is done; B2 (shared namespaces and a resolver) follows the accepted design note [`docs/design/networks-b2.md`](../design/networks-b2.md) in slices B2a to B2d: B2a (the network holder, started as an orphan) is done. B2b is partly done: the privileged refusal, generated `resolv.conf` and `hosts`, the holder's `started`/pidfd detach and in-place `connect`/`disconnect`, and CLI hot-plug for attached containers. B2b, B2c and B2d are done on the planned approach (youki joins the holder's namespaces by path), without the Linux check, which the user can't run yet; see the user to-do above. B3 (outbound TCP through a userspace proxy in the holder, `--internal` with no route and no forwarded names; design [`docs/design/networks-b3.md`](../design/networks-b3.md)) is done. `--dns`, `--dns-search`, `--dns-option` and `--add-host` (Compose too) are done. Outbound UDP (TPROXY relay, design [`docs/design/networks-b3-udp.md`](../design/networks-b3-udp.md)) is done; ICMP (`ping`) is deferred by decision: it needs the host's `ping_group_range` and a raw-socket responder, for mostly diagnostic value. Next: evaluate SCTP and additional drivers against Docker.

@@ -26,4 +26,6 @@ Concrete list of what is NOT implemented yet, or is a known partial/simplified i
 - `ps` and `inspect` have no `--format` or filters, and `inspect` covers containers only, in Bocker's own layout. `ps` shows a container waiting to restart as `Exited` and lists only published ports.
 - Port publishing forwards TCP and UDP. SCTP is rejected.
 
+- npmjs.com showed empty README tabs for all 14 packages at 0.30.0 despite complete README content in the registry. Rendering needs verification after the next release.
+
 See `GAP_CONTEXT.md` for the reasoning behind each entry.

@@ -476,6 +476,18 @@ footer a{color:var(--blue)}
       "detail": "Give non-root container users ownership of their image files by remapping root filesystem ownership inside the user namespace."
     },
     {
+      "area": "Project workflows",
+      "title": "Centralize npm keywords for all 14 packages and test that the root maintenance package stays private.",
+      "done": true,
+      "detail": "Centralize npm keywords for all 14 packages and test that the root maintenance package stays private."
+    },
+    {
+      "area": "Project workflows",
+      "title": "Verify the rendered README tab for every Bocker package on npmjs.com after the 0.31.0 release.",
+      "done": false,
+      "detail": "Verify the rendered README tab for every Bocker package on npmjs.com after the 0.31.0 release."
+    },
+    {
       "area": "Networking & storage",
       "title": "Volume management and mount options",
       "done": true,
@@ -768,7 +780,8 @@ footer a{color:var(--blue)}
     "Outbound access from user-defined networks covers TCP and UDP and needs `nft` with `tproxy` on the host; no ICMP (`ping`), and no UDP broadcast or multicast. Only the `bridge` driver exists, without `-o` options or IPv6. The embedded resolver ignores IPv6 `--dns` servers.",
     "Shared networking has not run on the bundled youki; it rests on youki joining namespaces by path (user to-do in PLAN.md).",
     "`ps` and `inspect` have no `--format` or filters, and `inspect` covers containers only, in Bocker's own layout. `ps` shows a container waiting to restart as `Exited` and lists only published ports.",
-    "Port publishing forwards TCP and UDP. SCTP is rejected."
+    "Port publishing forwards TCP and UDP. SCTP is rejected.",
+    "npmjs.com showed empty README tabs for all 14 packages at 0.30.0 despite complete README content in the registry. Rendering needs verification after the next release."
   ]
 }
 </script>
