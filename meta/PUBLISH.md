@@ -2,7 +2,7 @@
 
 How to publish `@sugatoray-ai/bocker` and the `@bocker/*` packages to npmjs.com. Building and checking the packages is covered in [MAINTAINERS.md](MAINTAINERS.md#npm-packaging) ("npm packaging"). The step numbers below refer to that list.
 
-Releases are published by the **Bocker npm publish** workflow (`.github/workflows/bocker-npm-publish.yml`) with npm trusted publishing, described in the last section. npm only lets you set up trusted publishing for a package that already exists, so the **first** publish of each package is done by hand with the steps below. As of December 2026, nothing has been published (the registry returns 404 for every package name).
+For a new package, follow [First Time Publishing](#first-time-publishing). Once the packages exist on npm, configure [trusted publishing](#the-publish-workflow-trusted-publishing) for subsequent releases.
 
 ## 1. One-time npm setup
 
@@ -11,6 +11,77 @@ Releases are published by the **Bocker npm publish** workflow (`.github/workflow
    - `@sugatoray-ai`: create an organization with that name, unless it is already your npm username.
    - `@bocker`: create an organization named `bocker`. If someone else owns it, `@bocker/*` cannot be published at all. The scope would then have to be renamed in `scripts/platform-packages.cjs`, the platform manifests and the launcher's `optionalDependencies`. Check this first.
 3. **Public access is already set.** Every manifest, `@sugatoray-ai/bocker` included, has `publishConfig.access: public`. Without it, npm publishes a scoped package as private. The prepack check (`scripts/check-package.cjs`) refuses a launcher without it, and `scripts/platform-packages.cjs` writes it into the `@bocker/*` manifests.
+
+## First Time Publishing
+
+For Bocker **0.30.0**, GitHub Actions built and checked the packages. A maintainer then staged the tested tarballs from a local checkout for approval on npmjs.com. Complete [One-time npm setup](#1-one-time-npm-setup) for both scopes and use Node.js 24, npm 11.15.0 or newer and GitHub CLI.
+
+### Build on GitHub
+
+1. Run [Bocker VM image release](https://github.com/sugatoray/bocker/actions/workflows/bocker-vm-release.yml) on `master` with **Create a draft GitHub release with the assets** checked. Review and publish the draft so default VM downloads work. Copy the numeric Actions run ID.
+2. Run [Bocker npm publish](https://github.com/sugatoray/bocker/actions/workflows/bocker-npm-publish.yml) on `master` with that ID as `vm_run_id`, `mode=dry-run` and `tag=latest`. Wait for all 14 packages to pass and copy the npm run ID.
+
+Use the same commit for both runs. For 0.30.0, the [npm dry run](https://github.com/sugatoray/bocker/actions/runs/52078475152) could reuse [VM run 52065073514](https://github.com/sugatoray/bocker/actions/runs/52065073514) because the [only intervening change](https://github.com/sugatoray/bocker/pull/43) created a missing macOS output directory.
+
+### Collect the 14 tarballs
+
+Replace the example IDs with your successful runs. Download within seven days of the npm run and 14 days of the VM run. Use a fresh checkout at the npm build commit.
+
+```bash
+gh auth status
+VM_RUN=52065073514
+NPM_RUN=52078475152
+git clone https://github.com/sugatoray/bocker.git bocker-release
+cd bocker-release
+git switch --detach "$(gh run view "$NPM_RUN" --json headSha --jq .headSha)"
+cd src/packages/bocker
+mkdir -p dist/npm
+gh run download "$NPM_RUN" -n npm-linux -D dist/npm
+gh run download "$NPM_RUN" -n npm-darwin-arm64 -D dist/npm
+gh run download "$NPM_RUN" -n npm-darwin-x64 -D dist/npm
+gh run download "$VM_RUN" -n bocker-vm-npm -D dist/npm
+```
+
+The Linux job supplies eight tarballs, each Mac supplies one and the VM run supplies four. GitHub CLI extracts the ZIPs automatically. Keep the `.tgz` files intact.
+
+If the VM download stalls with only ten tarballs present, stop it with Ctrl+C. For the first release we downloaded the 429 MB VM ZIP with authenticated curl. Run this alternative from `src/packages/bocker` and rerun to resume an interrupted transfer.
+
+```bash
+artifact_id=$(gh api "repos/sugatoray/bocker/actions/runs/$VM_RUN/artifacts" \
+  --jq '.artifacts[] | select(.name == "bocker-vm-npm") | .id')
+gh auth token --hostname github.com | sed 's/^/Authorization: Bearer /' | \
+  curl -fL --progress-bar -C - -H @- -o bocker-vm-npm.zip \
+    "https://api.github.com/repos/sugatoray/bocker/actions/artifacts/$artifact_id/zip"
+gh api "repos/sugatoray/bocker/actions/artifacts/$artifact_id" --jq .digest
+shasum -a 256 bocker-vm-npm.zip
+```
+
+Compare the SHA-256 values. Once they match, run `unzip -n bocker-vm-npm.zip -d dist/npm` to add the four VM packages.
+
+### Verify, stage and approve
+
+```bash
+npm login
+npm whoami
+ls -1 dist/npm/*.tgz | wc -l
+node scripts/publish-npm.cjs dist/npm
+```
+
+Confirm the count is 14 and the dry run ends with `Dry run: nothing was published.` Stage those same tarballs.
+
+```bash
+node scripts/publish-npm.cjs dist/npm --stage --tag latest
+```
+
+On npmjs.com, open **Staged Packages** and approve the 13 `@bocker/*` packages with 2FA. Check that each has the release version on `latest` before approving `@sugatoray-ai/bocker`. New packages can show `0.0.0-stage` while approval is pending.
+
+```bash
+npm view @sugatoray-ai/bocker@latest version optionalDependencies
+npm install --global @sugatoray-ai/bocker@latest
+bocker --version
+```
+
+Check that the launcher, its dependency pins and the installed CLI report the release version. Then [configure trusted publishing](#one-time-setup-after-the-first-manual-publish) for future releases.
 
 ## 2. Build and pack
 
@@ -102,7 +173,7 @@ Use the same `master` commit for both workflows.
 1. Run **Bocker VM image release**. Leave **Create a draft GitHub release with the assets** unchecked for a rehearsal. For release, check it and review the resulting draft. Publish the GitHub release before distributing clients that download images by default.
 2. Copy the numeric run ID from the URL of the run that produced the images you intend to distribute. The desktop clients embed the manifest checksums from that run. Both VM artifacts expire after 14 days.
 3. Run **Bocker npm publish** with `vm_run_id` set to that ID, `mode` set to `dry-run` and `tag` set to `latest`.
-4. For first publication, extract the four tarballs from `bocker-vm-npm` in the VM run and the ten from `npm-linux`, `npm-darwin-arm64` and `npm-darwin-x64` in the npm run into one `dist/npm` directory. The npm run keeps these artifacts for seven days. Follow [Publish in dependency order](#3-publish-in-dependency-order) to publish manually.
+4. For the first publication, follow [First Time Publishing](#first-time-publishing) to collect and stage the tested tarballs.
 5. For subsequent releases with trusted publishing configured, repeat **Bocker npm publish** with the same `vm_run_id` and tag. Choose `stage` for maintainer approval or `publish` for immediate publication.
 
 What it does:
