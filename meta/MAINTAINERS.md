@@ -767,9 +767,10 @@ npx playwright install chromium
 
 - Names, licences, most file lists and the version of the launcher come from each `package.json`.
 - After a version bump, rebuild the banners. Only the banner of the launcher shows the version.
-- A new companion package needs two things:
+- A new companion package needs three things:
   - An entry in `platform-packages.yaml`.
   - The same image line at the start of its README as the others have.
+  - A link and an npm version badge in the “Package guides” tables of the root README.
 - `npm run banner:check` and `npm test` fail while a page or PNG is out of date, or a companion package has no banner. The CI workflows do not run these commands yet.
 - Do not edit the generated HTML pages by hand. Their in-browser editor is only for trying out words and exporting PNGs. See the [banner guide](../src/packages/bocker/docs/banner/README.md).
 

@@ -58,21 +58,21 @@ bocker run --rm hello:local
 
 Start with the launcher guide for CLI examples, configuration and troubleshooting. Each link below opens the corresponding package README.
 
-| Package | When to use it |
-| --- | --- |
-| [`@sugatoray-ai/bocker`](src/packages/bocker/README.md) | Install this on every supported platform. |
-| [`@bocker/buildkit`](src/platform-packages/bocker-buildkit/README.md) | Install on Linux to use rootless BuildKit with `docker build` or `docker compose build`. |
+| Package | npm | When to use it |
+| --- | --- | --- |
+| [`@sugatoray-ai/bocker`](src/packages/bocker/README.md) | [![NPM Version](https://img.shields.io/npm/v/@sugatoray-ai/bocker)][#npm-bocker] | Install this on every supported platform. |
+| [`@bocker/buildkit`](src/platform-packages/bocker-buildkit/README.md) | [![NPM Version](https://img.shields.io/npm/v/@bocker/buildkit)][#npm-buildkit] | Install on Linux to use rootless BuildKit with `docker build` or `docker compose build`. |
 
 The launcher installs the matching native package. On Linux, the optional BuildKit package selects its own binaries. On macOS and Windows, you can install a VM image separately to avoid downloading it from GitHub.
 
 | Platform | Native package | BuildKit binaries or optional VM image |
 | --- | --- | --- |
-| Linux x64 | [`@bocker/linux-x64`](src/platform-packages/bocker-linux-x64/README.md) | [`@bocker/buildkit-linux-x64`](src/platform-packages/bocker-buildkit-linux-x64/README.md) |
-| Linux ARM64 | [`@bocker/linux-arm64`](src/platform-packages/bocker-linux-arm64/README.md) | [`@bocker/buildkit-linux-arm64`](src/platform-packages/bocker-buildkit-linux-arm64/README.md) |
-| macOS Apple silicon | [`@bocker/darwin-arm64`](src/platform-packages/bocker-darwin-arm64/README.md) | [`@bocker/vm-darwin-arm64`](src/platform-packages/bocker-vm-darwin-arm64/README.md) |
-| macOS Intel | [`@bocker/darwin-x64`](src/platform-packages/bocker-darwin-x64/README.md) | [`@bocker/vm-darwin-x64`](src/platform-packages/bocker-vm-darwin-x64/README.md) |
-| Windows x64 | [`@bocker/win32-x64`](src/platform-packages/bocker-win32-x64/README.md) | [`@bocker/vm-win32-x64`](src/platform-packages/bocker-vm-win32-x64/README.md) |
-| Windows ARM64 | [`@bocker/win32-arm64`](src/platform-packages/bocker-win32-arm64/README.md) | [`@bocker/vm-win32-arm64`](src/platform-packages/bocker-vm-win32-arm64/README.md) |
+| Linux x64 | [`@bocker/linux-x64`](src/platform-packages/bocker-linux-x64/README.md)<br>[![NPM Version](https://img.shields.io/npm/v/@bocker/linux-x64)][#npm-linux-x64] | [`@bocker/buildkit-linux-x64`](src/platform-packages/bocker-buildkit-linux-x64/README.md)<br>[![NPM Version](https://img.shields.io/npm/v/@bocker/buildkit-linux-x64)][#npm-buildkit-linux-x64] |
+| Linux ARM64 | [`@bocker/linux-arm64`](src/platform-packages/bocker-linux-arm64/README.md)<br>[![NPM Version](https://img.shields.io/npm/v/@bocker/linux-arm64)][#npm-linux-arm64] | [`@bocker/buildkit-linux-arm64`](src/platform-packages/bocker-buildkit-linux-arm64/README.md)<br>[![NPM Version](https://img.shields.io/npm/v/@bocker/buildkit-linux-arm64)][#npm-buildkit-linux-arm64] |
+| macOS Apple silicon | [`@bocker/darwin-arm64`](src/platform-packages/bocker-darwin-arm64/README.md)<br>[![NPM Version](https://img.shields.io/npm/v/@bocker/darwin-arm64)][#npm-darwin-arm64] | [`@bocker/vm-darwin-arm64`](src/platform-packages/bocker-vm-darwin-arm64/README.md)<br>[![NPM Version](https://img.shields.io/npm/v/@bocker/vm-darwin-arm64)][#npm-vm-darwin-arm64] |
+| macOS Intel | [`@bocker/darwin-x64`](src/platform-packages/bocker-darwin-x64/README.md)<br>[![NPM Version](https://img.shields.io/npm/v/@bocker/darwin-x64)][#npm-darwin-x64] | [`@bocker/vm-darwin-x64`](src/platform-packages/bocker-vm-darwin-x64/README.md)<br>[![NPM Version](https://img.shields.io/npm/v/@bocker/vm-darwin-x64)][#npm-vm-darwin-x64] |
+| Windows x64 | [`@bocker/win32-x64`](src/platform-packages/bocker-win32-x64/README.md)<br>[![NPM Version](https://img.shields.io/npm/v/@bocker/win32-x64)][#npm-win32-x64] | [`@bocker/vm-win32-x64`](src/platform-packages/bocker-vm-win32-x64/README.md)<br>[![NPM Version](https://img.shields.io/npm/v/@bocker/vm-win32-x64)][#npm-vm-win32-x64] |
+| Windows ARM64 | [`@bocker/win32-arm64`](src/platform-packages/bocker-win32-arm64/README.md)<br>[![NPM Version](https://img.shields.io/npm/v/@bocker/win32-arm64)][#npm-win32-arm64] | [`@bocker/vm-win32-arm64`](src/platform-packages/bocker-vm-win32-arm64/README.md)<br>[![NPM Version](https://img.shields.io/npm/v/@bocker/vm-win32-arm64)][#npm-vm-win32-arm64] |
 
 ## Documentation
 
@@ -91,3 +91,18 @@ The runtime checks use a Docker archive of `alpine:3.22` as a fixture and a Linu
 - [VM image releases and npm publishing](meta/PUBLISH.md)
 - [Repository changelog](CHANGELOG.md) · [Package changelog](src/packages/bocker/CHANGELOG.md)
 - [Scrolls orientation](docs/.scrolls/STARTER.md)
+
+[#npm-bocker]: https://www.npmjs.com/package/@sugatoray-ai/bocker
+[#npm-buildkit]: https://www.npmjs.com/package/@bocker/buildkit
+[#npm-linux-x64]: https://www.npmjs.com/package/@bocker/linux-x64
+[#npm-buildkit-linux-x64]: https://www.npmjs.com/package/@bocker/buildkit-linux-x64
+[#npm-linux-arm64]: https://www.npmjs.com/package/@bocker/linux-arm64
+[#npm-buildkit-linux-arm64]: https://www.npmjs.com/package/@bocker/buildkit-linux-arm64
+[#npm-darwin-arm64]: https://www.npmjs.com/package/@bocker/darwin-arm64
+[#npm-vm-darwin-arm64]: https://www.npmjs.com/package/@bocker/vm-darwin-arm64
+[#npm-darwin-x64]: https://www.npmjs.com/package/@bocker/darwin-x64
+[#npm-vm-darwin-x64]: https://www.npmjs.com/package/@bocker/vm-darwin-x64
+[#npm-win32-x64]: https://www.npmjs.com/package/@bocker/win32-x64
+[#npm-vm-win32-x64]: https://www.npmjs.com/package/@bocker/vm-win32-x64
+[#npm-win32-arm64]: https://www.npmjs.com/package/@bocker/win32-arm64
+[#npm-vm-win32-arm64]: https://www.npmjs.com/package/@bocker/vm-win32-arm64
