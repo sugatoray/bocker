@@ -95,6 +95,9 @@ groups:
       - host: cdnjs.com
         description: cdnjs site and API.
         justification: Looking up cdnjs libraries.
+      - host: img.shields.io
+        description: shields.io badge images.
+        justification: Checking the npm version badges in the root README; the user asked for it.
 
   - id: nvidia
     title: NVIDIA

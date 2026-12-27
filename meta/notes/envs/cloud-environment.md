@@ -10,7 +10,7 @@ The environment started as a copy of `devx`, which has the hosts that the build 
   - The listed hosts.
   - The common public package registries: npm, PyPI, crates.io, the Go module proxy and apt mirrors. The environment allows these without a list.
   - MCP servers, also without a list.
-- **Allowed hosts:** 77, in the groups below. The environment stores only host names: no comments, no groups and no wildcards. The YAML file has their groups and reasons.
+- **Allowed hosts:** 78, in the groups below. The environment stores only host names: no comments, no groups and no wildcards. The YAML file has their groups and reasons.
 - **Setup script:** `rustup update stable --no-self-update`. `Cargo.toml` needs a newer Rust than the base image has. The script runs when a fresh container starts on the environment.
 - **Variables and secrets:** none.
 
@@ -19,7 +19,7 @@ The environment started as a copy of `devx`, which has the hosts that the build 
 | Group | Hosts | What for |
 |---|---|---|
 | `build-downloads` | 9 | Alpine packages and sources, GitHub source archives, release assets and raw files that the build scripts and `licenses.py` download |
-| `npm-js-cdn` | 9 | The npm registry, site and docs, jsDelivr, unpkg and cdnjs |
+| `npm-js-cdn` | 10 | The npm registry, site and docs, jsDelivr, unpkg, cdnjs and shields.io badges |
 | `nvidia` | 8 | CUDA downloads and repositories, documentation, the NGC catalogue and `nvcr.io` |
 | `huggingface` | 7 | The Hub (`huggingface.co`, `hf.co`) and its large-file and Xet download hosts |
 | `github` | 9 | `ghcr.io` and its CDN, the GitHub Packages registries, release uploads, gists and web assets |

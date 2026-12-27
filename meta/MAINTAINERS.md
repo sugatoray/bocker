@@ -924,7 +924,7 @@ The script fails on a crate or module that has no licence file, and no SPDX lice
 
 ## Cloud environment
 
-Claude Code cloud sessions on this repository use the personal **bocker** environment. It has limited network access with 77 allowed hosts, and a setup script that updates Rust.
+Claude Code cloud sessions on this repository use the personal **bocker** environment. It has limited network access with 78 allowed hosts, and a setup script that updates Rust.
 
 - [`notes/envs/cloud-environment.md`](notes/envs/cloud-environment.md) explains what it allows and why.
 - [`notes/envs/bocker-cloud-env.yml`](notes/envs/bocker-cloud-env.yml) records each host by group, with a description and a justification. Scripts use it to check or rebuild the list.
