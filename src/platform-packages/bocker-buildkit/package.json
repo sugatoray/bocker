@@ -2,6 +2,18 @@
   "name": "@bocker/buildkit",
   "version": "0.31.0",
   "description": "Rootless BuildKit for @sugatoray-ai/bocker, so docker build works without DOCKER_BUILDKIT=0.",
+  "keywords": [
+    "bocker",
+    "docker",
+    "containers",
+    "oci",
+    "buildkit",
+    "buildx",
+    "dockerfile",
+    "image-builder",
+    "rootless",
+    "linux"
+  ],
   "homepage": "https://github.com/sugatoray/bocker#readme",
   "bugs": {
     "url": "https://github.com/sugatoray/bocker/issues"

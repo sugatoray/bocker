@@ -2,6 +2,19 @@
   "name": "@bocker/linux-arm64",
   "version": "0.31.0",
   "description": "The linux-arm64 binaries for @sugatoray-ai/bocker. Install @sugatoray-ai/bocker instead.",
+  "keywords": [
+    "bocker",
+    "docker",
+    "containers",
+    "oci",
+    "rust",
+    "cli",
+    "container-runtime",
+    "rootless",
+    "linux",
+    "arm64",
+    "aarch64"
+  ],
   "homepage": "https://github.com/sugatoray/bocker#readme",
   "bugs": {
     "url": "https://github.com/sugatoray/bocker/issues"

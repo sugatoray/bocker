@@ -2,6 +2,19 @@
   "name": "@bocker/vm-win32-arm64",
   "version": "0.31.0",
   "description": "The Bocker VM image for @sugatoray-ai/bocker on win32-arm64: the Linux root filesystem WSL2 imports. Install it beside Bocker and set BOCKER_VM_IMAGE_SOURCE_TYPE=npm to start the VM without downloading from GitHub.",
+  "keywords": [
+    "bocker",
+    "docker",
+    "containers",
+    "oci",
+    "vm-image",
+    "alpine-linux",
+    "windows",
+    "arm64",
+    "wsl2",
+    "rootfs",
+    "offline"
+  ],
   "homepage": "https://github.com/sugatoray/bocker#readme",
   "bugs": {
     "url": "https://github.com/sugatoray/bocker/issues"

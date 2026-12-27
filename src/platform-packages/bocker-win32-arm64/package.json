@@ -2,6 +2,18 @@
   "name": "@bocker/win32-arm64",
   "version": "0.31.0",
   "description": "The win32-arm64 binaries for @sugatoray-ai/bocker. Install @sugatoray-ai/bocker instead.",
+  "keywords": [
+    "bocker",
+    "docker",
+    "containers",
+    "oci",
+    "rust",
+    "cli",
+    "windows",
+    "win32",
+    "arm64",
+    "wsl2"
+  ],
   "homepage": "https://github.com/sugatoray/bocker#readme",
   "bugs": {
     "url": "https://github.com/sugatoray/bocker/issues"

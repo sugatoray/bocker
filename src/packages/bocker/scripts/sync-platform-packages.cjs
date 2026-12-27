@@ -5,7 +5,8 @@
 // from scripts/buildkit.pins into the BuildKit packages, and the version into
 // the main package's optionalDependencies, and the repository's LICENSE into
 // the main package and every package folder. Hand-written fields such as name,
-// description, keywords, os, cpu and files stay as they are. Usage:
+// description, os, cpu and files stay as they are. Run npm run keywords:sync
+// at the repository root to sync keywords separately. Usage:
 //   node scripts/sync-platform-packages.cjs [--check]
 // --check writes nothing and fails if a file is out of date.
 // BOCKER_PACKAGE_ROOT_PATH overrides the package directory (used by tests).

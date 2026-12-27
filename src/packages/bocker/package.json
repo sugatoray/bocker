@@ -3,10 +3,17 @@
   "version": "0.31.0",
   "description": "Standalone Rust container manager with OCI registry, Dockerfile, and Compose support",
   "keywords": [
+    "bocker",
     "docker",
     "containers",
     "oci",
-    "rust"
+    "rust",
+    "cli",
+    "container-runtime",
+    "rootless",
+    "linux",
+    "macos",
+    "windows"
   ],
   "homepage": "https://github.com/sugatoray/bocker#readme",
   "bugs": {
