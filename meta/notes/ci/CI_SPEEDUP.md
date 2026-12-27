@@ -51,7 +51,7 @@ The savings are estimates from the step times above, not measurements. "Wall" me
 | 5 | Remove the duplicated work between the workflows | 1–2 min of runner time | Medium | Low |
 | 6 | Smaller tweaks: no debug info in test builds, pinned toolchain, skip unaffected jobs | Seconds to a minute each | Small | Low |
 
-**Status (2026-12-26)** — Recommendations 1, 2 and 4 passed CI on PR #34. Recommendation 3 uses manual cache warming. Savings still need measurement. Recommendations 5 and 6 remain undecided.
+**Status (2026-12-26)** — Recommendations 1, 2 and 4 passed CI on PR #34. Recommendation 3 supports same-PR reuse and manual base-branch warming. Savings still need measurement. Recommendations 5 and 6 remain undecided.
 
 ### 1. Install prebuilt tools instead of compiling them
 
@@ -74,7 +74,9 @@ gate ─┬─ linux-tests      (unit tests, machine suite, npm tests)
 
 ### 3. Cache Cargo, and give the cache a base branch
 
-**Warm the cache manually before a batch of PRs.** In **Actions**, select **Bocker desktop** or **Bocker lint**, choose **Run workflow**, and select the base branch. Use `master` for repository-wide reuse or `feat/add_bocker` for PRs targeting that branch. GitHub requires the workflow on the default branch before manual dispatch is available. The selected branch must also contain the caching steps. [Manual dispatch requirements](https://docs.github.com/en/actions/managing-workflow-runs-and-deployments/managing-workflow-runs/manually-running-a-workflow)
+**Reuse within one PR.** Add `run-ci` to run the checks. On a cache miss, each successful job saves dependencies under `refs/pull/<number>/merge`. After pushing another commit, add the label again. Compatible entries can be reused across commits on that PR without a separate warm-up. Other PRs cannot read these entries, which count toward the repository storage limit.
+
+**Optional warming across PRs.** In **Actions**, select **Bocker desktop** or **Bocker lint**, choose **Run workflow**, and select the base branch. Use `master` for repository-wide reuse or `feat/add_bocker` for PRs targeting that branch. GitHub requires the workflow on the default branch before manual dispatch is available. The selected branch must also contain the caching steps. [Manual dispatch requirements](https://docs.github.com/en/actions/managing-workflow-runs-and-deployments/managing-workflow-runs/manually-running-a-workflow)
 
 Each dispatch runs the selected workflow in full and warms only its own jobs. To warm both, dispatch each once. Skip a dedicated warm-up if the next few runs are unlikely to recover its cost. Pushes, merges and schedules trigger no maintenance runs.
 
@@ -82,9 +84,10 @@ Each dispatch runs the selected workflow in full and warms only its own jobs. To
 |---|---|---|
 | Manual dispatch on the default branch or `feat/add_bocker` | Yes | Yes, when the key needs updating |
 | Manual dispatch on another branch or tag | Yes | No |
-| PR label or authorized `/run-ci` comment | Yes | No |
+| `run-ci` label | Yes | Yes, within that PR when the key needs updating |
+| Authorized `/run-ci` comment | Yes | No |
 
-The event check matters because comment runs use the default branch ref while checking out PR code. A miss falls back to a normal build. Repeating the PR label alone cannot warm the cache.
+The event check matters because comment runs use the default branch ref while checking out PR code. A miss falls back to a normal build.
 
 [`Swatinem/rust-cache` v2.9.3](https://github.com/Swatinem/rust-cache/tree/v2.9.3) caches Cargo registry and Git dependencies plus dependency builds under `src/packages/bocker/target`, including the nested `target/client`. Cargo-installed tools are excluded. Six desktop and two lint entries have distinct keys, including the matrix platform where applicable. Both Mac targets run on the same host architecture, so the platform matters. The action also accounts for runner OS and architecture, Rust version, environment, manifests and lockfiles. A compatible partial hit can still require recompilation.
 
@@ -128,7 +131,7 @@ The desktop matrix now builds both packages in separate jobs on `macos-15`. The 
 
 ## Measuring a change
 
-1. Measure a cold PR run, warm the relevant workflow on its base branch, then repeat the label on the same revision. Confirm cache hits in the logs.
+1. For same-PR reuse, compare a cold label run with the next label run on that PR. For base-branch reuse, warm the base and check a fresh PR without its own cache. Confirm cache hits in the logs.
 2. Compare the step times with the table above. To list them for a run: `gh api repos/sugatoray/bocker/actions/runs/<run-id>/jobs -q '.jobs[] | .name, (.steps[] | "  \(.name): \(.started_at) -> \(.completed_at)")'`
 3. Check the cache size under **Actions → Caches** or with `gh api repos/sugatoray/bocker/actions/cache/usage`.
 4. Update the baseline table here once a change lands.

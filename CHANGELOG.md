@@ -206,7 +206,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Bocker desktop and lint reuse Cargo dependencies across PRs. Manual runs on the default branch or `feat/add_bocker` populate the caches.
+- Bocker desktop and lint reuse Cargo dependencies across PRs. Manual runs on the default branch or `feat/add_bocker` populate shared caches. Successful `run-ci` jobs can also save dependencies for later commits on the same PR.
 - CI installs its tools prebuilt instead of compiling them: `make tools` downloads the pinned cargo-deny release for the host and checks its SHA-256 (it compiles cargo-deny only where there is no archive or the download fails), and the workflows install cargo-zigbuild and Zig with `pip install cargo-zigbuild`. This also removes the warning about the yanked `pin-project-lite` that compiling cargo-deny printed.
 - `Bocker desktop` cross-builds each Windows package in its own job, beside the Linux tests, and the Windows job waits only for those builds instead of the whole Linux job.
 - `Bocker desktop` builds the Intel Mac package (`darwin-x64`) on the Apple Silicon `macos-15` runner instead of `macos-15-intel`: it cross-compiles the binary, compiles its unit tests without running them, and installs and runs the package under Rosetta with an Intel Node. The release workflow still builds it on `macos-15-intel`.
