@@ -10,7 +10,7 @@ Bocker 0.30.0 shipped on [npm](https://www.npmjs.com/package/@sugatoray-ai/bocke
 
 - **README banners** for all 14 packages, in `src/packages/bocker/docs/banner/`. The package READMEs load the images from `master`, so they show there only after the merge.
 - **Two maintenance skills** in `skills/maint/`: `/update-banners` changes and rebuilds the banners, and `/simple-docs` rewrites guides in simple language. Neither has been tried through a real slash-command run yet.
-- **Rewritten guides:** `MAINTAINERS.md`, `PUBLISH.md`, `DOCKER_DEVIATION.md` and the four notes in `meta/`. `FEATURES.md` stays as it was, by the user's choice.
+- **Rewritten guides:** `MAINTAINERS.md`, `PUBLISH.md`, `DOCKER_DEVIATION.md`, `FEATURES.md` and the four notes in `meta/`. The feature dashboard now shows one entry for each `###` heading of `FEATURES.md`, with its lists and tables.
 
 ## Verification
 
@@ -27,7 +27,7 @@ Bocker 0.30.0 shipped on [npm](https://www.npmjs.com/package/@sugatoray-ai/bocke
 ## CI and other open work
 
 - **CI does not run every package test.** The workflows skip the keyword, BuildKit package and banner suites, so a stale banner or keyword list fails only in a local `npm test`. PLAN has a ticket; the user has not decided.
-- **Deviation register:** only the entries that looked doubtful were checked against the code during the rewrite, and four were stale. The others were not checked again.
+- **Deviation register:** only the entries that looked doubtful were checked against the code during the rewrite, and four were stale. The others were not checked again. The same applies to `FEATURES.md`, where three were stale.
 - Desktop and lint are manually gated. Successful `run-ci` label runs can save caches for the same PR. Authorized `/run-ci` comments restore only. A manual run on `master` can seed caches for other PRs. Measure reuse before considering automatic warm-ups. [CI measurements](../../meta/notes/ci/CI_SPEEDUP.md)
 - The desktop workflow tests the Linux client and uploads macOS and Windows packages. The npm workflow builds both full Linux packages in `npm-linux`.
 - Earlier Ubuntu validation passed 471 Rust tests and 16 shell workflows. Windows Server 2022 x64 imported the WSL2 distribution and ran containers. Native Mac and interactive Windows checks remain open.

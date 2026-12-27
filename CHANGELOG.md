@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The [feature inventory](meta/FEATURES.md) has a heading for each feature, with short bullets and tables. The [feature dashboard](docs/feature-dashboard.html) shows each feature as an entry that opens, and search, the counts and the CSV export use those entries.
 - Bumped the Rust CLI, npm launcher and 13 companion packages to 0.31.0. Updated the npm READMEs with host requirements and setup examples for native clients, VM images and BuildKit.
 
 ## [0.30.0] - 2026-12-27

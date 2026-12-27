@@ -171,6 +171,8 @@ Write each commit subject as a [Conventional Commit](https://www.conventionalcom
 - **[`FEATURES.md`](FEATURES.md)** is the feature inventory.
   - Update it when you add, change or remove a feature.
   - Record the supported options and the limitations.
+  - Give each feature a `###` heading below its `##` area. The dashboard shows one inventory entry for each heading, with all of the text below it.
+  - Use only paragraphs, nested lists, tables, bold text, code spans and links. The dashboard cannot show other Markdown, such as code blocks.
   - Put planned work in the prioritized checklist, not here.
 - **[`DOCKER_DEVIATION.md`](DOCKER_DEVIATION.md)** lists each supported feature that behaves differently from Docker. It gives the reason and any way to get Docker's behavior.
   - Update it in the same change that adds, alters or removes a deviation.
