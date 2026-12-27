@@ -125,9 +125,29 @@ Run `npm ci` at the repository root after cloning or when the lockfile changes. 
 
 After editing the YAML, run `npm run keywords:sync` and `npm run keywords:check`. Commit the YAML and updated manifests together.
 
-## Banner
+## Banners
 
-The READMEs open with [`banner_2x.png`](../src/packages/bocker/docs/banner/banner_2x.png). Its text is in [`config.yaml`](../src/packages/bocker/docs/banner/config.yaml), and the version, licence and package name come from `package.json`. The 13 companion packages have their own banners, written in [`platform-packages.yaml`](../src/packages/bocker/docs/banner/platform-packages.yaml). After changing any of them, run `npm ci` once and then `npm run banner:png` at the repository root (it needs Playwright, Chromium and Google Fonts). `npm run banner:check` and `npm test` fail while a page or PNG is out of date, or a companion package has no banner. See the [banner guide](../src/packages/bocker/docs/banner/README.md).
+Each npm package's README opens with a banner, and the root README shows the launcher's. To update them, edit a source file in [`docs/banner/`](../src/packages/bocker/docs/banner/), run `npm run banner:png` at the repository root and commit the results. It redraws only the images that changed.
+
+| To change | Edit |
+| --- | --- |
+| The launcher's text | [`config.yaml`](../src/packages/bocker/docs/banner/config.yaml) |
+| The 13 companion packages' text | [`platform-packages.yaml`](../src/packages/bocker/docs/banner/platform-packages.yaml), where similar packages share a group |
+| The layout of every banner | [`banner-template.html`](../src/packages/bocker/docs/banner/banner-template.html) |
+| The colours of every banner | `theme` in `config.yaml`, an id from [`themes.json`](../src/packages/bocker/docs/banner/themes.json) |
+
+Rendering needs network access for Google Fonts, and this setup once per machine:
+
+```sh
+npm ci
+npm install -g playwright
+npx playwright install chromium
+```
+
+- Names, licences, most file lists and the launcher's version come from each `package.json`. Rebuild after a version bump; only the launcher's banner shows the version.
+- A new companion package needs an entry in `platform-packages.yaml`, and its README needs the image line the others start with.
+- `npm run banner:check` and `npm test` fail while a page or PNG is out of date, or a companion package has no banner. The CI workflows don't run either yet.
+- Don't edit the generated HTML pages by hand. Their in-browser editor is for trying out wording and exporting PNGs. See the [banner guide](../src/packages/bocker/docs/banner/README.md).
 
 ## npm packaging
 
