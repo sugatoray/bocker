@@ -34,8 +34,8 @@ The numbers come from the two runs that the `run-ci` label started on [PR #32](h
 
 1. **The critical path is Linux, then Windows: 10 min 44 s.** The Windows job waits for the whole Linux job, but it only needs the `bocker-win32-x64` tarball, which is ready after 6 min 18 s. The Windows on Arm build (2:05) and the upload after it sit on the path for nothing.
 2. **The lint workflow mostly compiles tools, not Bocker.** `make tools` compiles cargo-deny 0.18.9 from source (4:24), and both workflows compile cargo-zigbuild with `cargo install` (about 1 minute each). That is 6.5 minutes per label, and none of it checks Bocker's code.
-3. **Nothing is cached.** Every job compiles Bocker's 200 locked crates from scratch, in up to four configurations (debug, test, client, release) and four targets. The Intel Mac is the slowest machine, at 2:05 for unit tests against 0:22 on Apple Silicon.
-4. **With the current triggers, a cache wouldn't carry over to the next pull request.** GitHub ties each cache to the branch whose run saved it. A pull request run can read its own caches, plus those saved on its base branch and on the default branch ([GitHub docs](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache)). CI only runs on labelled pull requests, never on `master` or `feat/add_bocker`, so every cache would belong to one pull request: re-running CI on it would hit, but the next pull request couldn't see it and would start cold.
+3. **The baseline had no Actions cache.** Compiling dependencies repeatedly across jobs, profiles and targets made caching worth testing.
+4. **PR caches have limited scope.** A cache saved on a pull request's merge ref is private to that PR. A cache saved on its base branch or the default branch can serve multiple PRs. [GitHub cache scope](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache)
 5. **The two workflows repeat work.** Both install the toolchain, zig and cargo-zigbuild. `make clippy-cross` in lint compiles the Windows targets that the desktop Linux job then compiles again in release.
 
 ## Recommendations
@@ -46,12 +46,12 @@ The savings are estimates from the step times above, not measurements. "Wall" me
 |---|---|---|---|---|
 | 1 | Install prebuilt cargo-deny and cargo-zigbuild | Lint about 5 min; desktop about 1 min | Small | Low |
 | 2 | Split the Windows cross builds into their own jobs | Desktop wall about 4 min | Small | Low |
-| 3 | Cache Cargo with `Swatinem/rust-cache`, warmed by runs on the base branch | Most dependency compiling on warm runs (unmeasured) | Medium | Medium: cache size, and a base-branch run that may break the label-only rule |
+| 3 | Cache Cargo with `Swatinem/rust-cache`, warmed by runs on the base branch | Most dependency compiling on warm runs (unmeasured) | Medium | Medium: cache size, and the cost of manual runs |
 | 4 | Build the Intel Mac package (darwin-x64) on the Apple Silicon runner | macOS x64 from 7.5 min to about 2 min | Medium | Medium: needs a check that the Intel binary runs there under Rosetta |
 | 5 | Remove the duplicated work between the workflows | 1–2 min of runner time | Medium | Low |
 | 6 | Smaller tweaks: no debug info in test builds, pinned toolchain, skip unaffected jobs | Seconds to a minute each | Small | Low |
 
-**Status (2026-12-26)** — Recommendations 1, 2 and 4 passed CI on PR #34. Recommendation 3 is planned for manual cache warming first. Recommendations 5 and 6 remain undecided.
+**Status (2026-12-26)** — Recommendations 1, 2 and 4 passed CI on PR #34. Recommendation 3 uses manual cache warming. Savings still need measurement. Recommendations 5 and 6 remain undecided.
 
 ### 1. Install prebuilt tools instead of compiling them
 
@@ -74,31 +74,26 @@ gate ─┬─ linux-tests      (unit tests, machine suite, npm tests)
 
 ### 3. Cache Cargo, and give the cache a base branch
 
-[`Swatinem/rust-cache`](https://github.com/Swatinem/rust-cache) caches `~/.cargo` and `target/`, keyed on `Cargo.lock`, the toolchain and the job. It removes the workspace's own crates before saving, so warm runs recompile only Bocker. It also empties `~/.cargo/bin` before saving, so it doesn't replace recommendation 1. Set `workspaces: src/packages/bocker -> target`. The client build (`target/client`) also needs caching, so either list it as well or give `cache-directories` its path.
+**Warm the cache manually before a batch of PRs.** In **Actions**, select **Bocker desktop** or **Bocker lint**, choose **Run workflow**, and select the base branch. Use `master` for repository-wide reuse or `feat/add_bocker` for PRs targeting that branch. GitHub requires the workflow on the default branch before manual dispatch is available. The selected branch must also contain the caching steps. [Manual dispatch requirements](https://docs.github.com/en/actions/managing-workflow-runs-and-deployments/managing-workflow-runs/manually-running-a-workflow)
 
-**Sharing the cache between pull requests.** A pull request can only reuse a cache that a run on its base branch (`feat/add_bocker` today, later `master`) or on `master` saved (finding 4). So for a new pull request to start warm, CI has to run on that branch from time to time. For example:
+Each dispatch runs the selected workflow in full and warms only its own jobs. To warm both, dispatch each once. Skip a dedicated warm-up if the next few runs are unlikely to recover its cost. Pushes, merges and schedules trigger no maintenance runs.
 
-1. Pull request #A gets `run-ci`. Its jobs compile everything and save caches, but those belong to #A.
-2. #A merges. If CI also runs on the merge, those jobs save caches on the base branch.
-3. Pull request #B gets `run-ci`. It finds the base-branch caches and recompiles only what #B changed.
-
-Without step 2, #B compiles everything again. Three ways to provide step 2:
-
-| Option | When the cache is refreshed | Effect on the label-only rule |
+| Run | Restore matching caches | Save after a successful job |
 |---|---|---|
-| `push` trigger on the base branch | After every merge | Breaks it: merges start CI on their own |
-| Weekly `schedule` on the base branch | Once a week | Breaks it, but only once a week |
-| **Run workflow** on the base branch by hand | When you start it | Keeps it, but GitHub deletes a cache after 7 days without use, so a quiet week starts cold |
+| Manual dispatch on the default branch or `feat/add_bocker` | Yes | Yes, when the key needs updating |
+| Manual dispatch on another branch or tag | Yes | No |
+| PR label or authorized `/run-ci` comment | Yes | No |
 
-To keep the 10 GB limit for the base-branch caches, pull-request runs can be set to only restore, with `save-if: ${{ github.event_name != 'pull_request' }}`; the cost is that re-running CI on the same pull request no longer hits a cache of its own. The run on the base branch can be just the compile steps instead of the whole test matrix, as long as it saves under the same `shared-key` as the pull-request jobs that should find it.
+The event check matters because comment runs use the default branch ref while checking out PR code. A miss falls back to a normal build. Repeating the PR label alone cannot warm the cache.
 
-**Plan: warm the cache by hand first, then pick an automatic trigger.** Decided on 2026-12-26, to avoid spending Actions minutes on cache runs that don't pay off:
+[`Swatinem/rust-cache` v2.9.3](https://github.com/Swatinem/rust-cache/tree/v2.9.3) caches Cargo registry and Git dependencies plus dependency builds under `src/packages/bocker/target`, including the nested `target/client`. Cargo-installed tools are excluded. Six desktop and two lint entries have distinct keys, including the matrix platform where applicable. Both Mac targets run on the same host architecture, so the platform matters. The action also accounts for runner OS and architecture, Rust version, environment, manifests and lockfiles. A compatible partial hit can still require recompilation.
 
-1. Start with **Run workflow** on the base branch whenever a batch of pull requests is coming. Use `master` once `feat/add_bocker` has merged, since every branch can read `master`'s caches.
-2. For a few weeks, note for each manual warm-up run: its runner minutes, and the minutes saved by the pull-request runs that used the cache (PR #34 job times above minus comparable warm job times). The run's job durations are on its Actions page or from the `gh api` command under "Measuring a change"; multiply by the per-minute rates in [runner pricing](https://docs.github.com/en/billing/reference/actions-runner-pricing), or read the totals under **Settings → Billing → Usage**. The older `actions/runs/<id>/timing` endpoint returned 0 billable minutes for the 2026-12-26 runs, so don't rely on it.
-3. Compare with what the other triggers would cost: a `push` trigger costs one warm-up per merge, and a weekly `schedule` costs about four a month. Pick the cheapest one that keeps caches younger than 7 days in the weeks you work on Bocker, or stay manual.
+**Measure the cost before automating.** Check the cache step and post-job logs for restored and saved keys, then check **Actions → Caches** for branch, size and last access. Compare the following PR runs against similar cold jobs, including restore overhead.
 
-The repository's default cache limit is 10 GB, and caches unused for 7 days are evicted ([GitHub docs](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#usage-limits-and-eviction-policy)). With about six jobs, each holding debug, client and release targets, the limit can fill up, so measure the sizes after the first warm run and drop the release targets from the cache if needed. [sccache](https://github.com/mozilla/sccache) with its GitHub Actions backend is an alternative that caches per compilation unit, with more setup.
+1. For a few weeks, note for each manual warm-up run: its runner minutes, and the minutes saved by the pull-request runs that used the cache (PR #34 job times above minus comparable warm job times). The run's job durations are on its Actions page or from the `gh api` command under "Measuring a change"; multiply by the per-minute rates in [runner pricing](https://docs.github.com/en/billing/reference/actions-runner-pricing), or read the totals under **Settings → Billing → Usage**. The older `actions/runs/<id>/timing` endpoint returned 0 billable minutes for the 2026-12-26 runs, so don't rely on it.
+2. Compare with what the other triggers would cost: a `push` trigger costs one warm-up per merge, and a weekly `schedule` costs about four a month. Pick the cheapest one that keeps caches younger than 7 days in the weeks you work on Bocker, or stay manual.
+
+The repository's default cache limit is 10 GB, and caches unused for 7 days are evicted ([GitHub docs](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#usage-limits-and-eviction-policy)). With eight cache entries per full set, the limit can fill up, so measure the sizes after the first warm run and drop the release targets from the cache if needed. [sccache](https://github.com/mozilla/sccache) with its GitHub Actions backend is an alternative that caches per compilation unit, with more setup.
 
 ### 4. Build darwin-x64 on Apple Silicon
 
@@ -133,7 +128,7 @@ The desktop matrix now builds both packages in separate jobs on `macos-15`. The 
 
 ## Measuring a change
 
-1. Apply one recommendation on a branch, add the `run-ci` label, then add it again once the first run finishes, so you get a cold and a warm run.
+1. Measure a cold PR run, warm the relevant workflow on its base branch, then repeat the label on the same revision. Confirm cache hits in the logs.
 2. Compare the step times with the table above. To list them for a run: `gh api repos/sugatoray/bocker/actions/runs/<run-id>/jobs -q '.jobs[] | .name, (.steps[] | "  \(.name): \(.started_at) -> \(.completed_at)")'`
 3. Check the cache size under **Actions → Caches** or with `gh api repos/sugatoray/bocker/actions/cache/usage`.
 4. Update the baseline table here once a change lands.

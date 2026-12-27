@@ -29,6 +29,11 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # Comment runs use the default branch ref even when testing PR code.
+  SAVE_CARGO_CACHE: >-
+    ${{ github.event_name == 'workflow_dispatch' &&
+        (github.ref == 'refs/heads/feat/add_bocker' ||
+         github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) }}
   PACKAGE: src/packages/bocker
 
 jobs:
@@ -74,6 +79,13 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src/packages/bocker -> target
+          cache-bin: false
+          shared-key: desktop-linux
+          save-if: ${{ env.SAVE_CARGO_CACHE }}
       - name: Unit tests of the client build
         run: cargo test --locked --no-default-features --bin bocker
       - name: Machine suite against the client build
@@ -118,6 +130,13 @@ jobs:
           # The cargo-zigbuild wheel also installs Zig (the ziglang package).
           pip install cargo-zigbuild
           echo "$(python3 -m site --user-base)/bin" >> "$GITHUB_PATH"
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src/packages/bocker -> target
+          cache-bin: false
+          shared-key: desktop-windows-build-${{ matrix.key }}
+          save-if: ${{ env.SAVE_CARGO_CACHE }}
       - name: Build and pack the package
         env:
           KIND: ${{ matrix.kind }}
@@ -178,6 +197,13 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
           rustup default stable
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src/packages/bocker -> target
+          cache-bin: false
+          shared-key: desktop-macos-${{ matrix.key }}
+          save-if: ${{ env.SAVE_CARGO_CACHE }}
       - name: Unit tests (only compiled for darwin-x64)
         run: |
           if [ "${{ matrix.key }}" = darwin-x64 ]; then
@@ -235,6 +261,13 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src/packages/bocker -> target
+          cache-bin: false
+          shared-key: desktop-windows
+          save-if: ${{ env.SAVE_CARGO_CACHE }}
       - name: Unit tests
         run: cargo test --locked --bin bocker
       - name: npm package tests
