@@ -6,12 +6,16 @@ Bocker 0.30.0 shipped on [npm](https://www.npmjs.com/package/@sugatoray-ai/bocke
 
 [PR #44](https://github.com/sugatoray/bocker/pull/44) prepares 0.31.0. [Parent #45](https://github.com/sugatoray/bocker/issues/45) tracks seven sub-issues covering the version bump, READMEs, publishing guide, keyword tooling, root package privacy and documentation cleanup.
 
-The README banners for all 14 packages (`src/packages/bocker/docs/banner/`) are in [PR #53](https://github.com/sugatoray/bocker/pull/53), stacked on #44. Merge #44 first. The package READMEs load the images from `master`, so they show there only after the merge.
+[PR #53](https://github.com/sugatoray/bocker/pull/53) is stacked on #44 (base `devin/1798369524-bocker-031`). Both are open. Merge #44 first, make sure that #53 then targets `master`, and merge both before 0.31.0 is published. #53 contains:
+
+- **README banners** for all 14 packages, in `src/packages/bocker/docs/banner/`. The package READMEs load the images from `master`, so they show there only after the merge.
+- **Two maintenance skills** in `skills/maint/`: `/update-banners` changes and rebuilds the banners, and `/simple-docs` rewrites guides in simple language. Neither has been tried through a real slash-command run yet.
+- **Rewritten guides:** `MAINTAINERS.md`, `PUBLISH.md`, `DOCKER_DEVIATION.md` and the four notes in `meta/`. `FEATURES.md` stays as it was, by the user's choice.
 
 ## Verification
 
 - All 14 locally packed manifests matched the expected keywords, versions and optional dependency pins. Each README matched its source. Release binaries and VM images still require hosted builds for 0.31.0.
-- All 109 package tests passed before the root privacy regression test was added. The publishing suite then passed all 18 tests. The dashboard snapshot and formatting checks passed.
+- On #53, all 118 package tests (`npm test`), the three maintenance skill suites and both `tests/scripts/` suites passed locally. CI has not run on #53: it needs the `run-ci` label, and the user has not approved that yet.
 - For keyword changes, run `npm ci` at the root, edit [package-keywords.yml](../../meta/package-keywords.yml), run `npm run keywords:sync` and verify with `npm run packages:check` and `npm test`.
 
 ## Next release steps
@@ -22,6 +26,8 @@ The README banners for all 14 packages (`src/packages/bocker/docs/banner/`) are 
 
 ## CI and other open work
 
+- **CI does not run every package test.** The workflows skip the keyword, BuildKit package and banner suites, so a stale banner or keyword list fails only in a local `npm test`. PLAN has a ticket; the user has not decided.
+- **Deviation register:** only the entries that looked doubtful were checked against the code during the rewrite, and four were stale. The others were not checked again.
 - Desktop and lint are manually gated. Successful `run-ci` label runs can save caches for the same PR. Authorized `/run-ci` comments restore only. A manual run on `master` can seed caches for other PRs. Measure reuse before considering automatic warm-ups. [CI measurements](../../meta/notes/ci/CI_SPEEDUP.md)
 - The desktop workflow tests the Linux client and uploads macOS and Windows packages. The npm workflow builds both full Linux packages in `npm-linux`.
 - Earlier Ubuntu validation passed 471 Rust tests and 16 shell workflows. Windows Server 2022 x64 imported the WSL2 distribution and ran containers. Native Mac and interactive Windows checks remain open.
