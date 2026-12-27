@@ -23,6 +23,9 @@ Things you must respect or conform to (external requirements, API contracts, pla
 
 ## Traps
 
+- Cross-compiling the Intel Mac package on Apple Silicon also requires x64 Node under Rosetta for the install test. npm checks the package's `cpu` field and the launcher selects the package with `process.arch`. Keep the Mach-O architecture check. Hosted Rosetta has a [reported floating-point issue](https://github.com/actions/runner-images/issues/15575), so CI compiles the Intel unit tests and runs the suite on arm64.
+- Licence retry tests can set `BOCKER_LICENSES_RETRY_DELAYS` to six space-separated zeros to exercise all seven requests quickly. Merge the override into the fixture environment so the mock server and workspace paths survive.
+
 - `scripts/refresh_dashboard.py` keeps a checklist item's area and title only while its `detail` text is unchanged. A new or reworded PLAN item arrives with its PLAN section as area and the whole text as title, and the script never touches the hand-written "Up next" and "Runtime support" panels; after each refresh, check the inline JSON for areas outside the dashboard's eight and for long titles, and reread both panels.
 - `cargo clippy --all-targets` on macOS compiles the Linux-only integration suites (`bridge.rs`, `lifecycle.rs`: `openpty`, `TIOCSCTTY`, `SIGPWR`), which don't build there. Off Linux, `make clippy` checks only `--bin bocker` and its unit tests.
 - GitHub reads `issue_comment` workflows from the default branch, so a `/run-ci` comment does nothing until the workflow is on `master`, and comment-started runs don't show as PR checks. The label works from the PR branch.
