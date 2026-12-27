@@ -1,6 +1,6 @@
 {
   "name": "@bocker/vm-darwin-x64",
-  "version": "0.30.0",
+  "version": "0.31.0",
   "description": "The Bocker VM image for @sugatoray-ai/bocker on darwin-x64: the Linux kernel and initramfs vfkit boots. Install it beside Bocker and set BOCKER_VM_IMAGE_SOURCE_TYPE=npm to start the VM without downloading from GitHub.",
   "homepage": "https://github.com/sugatoray/bocker#readme",
   "bugs": {

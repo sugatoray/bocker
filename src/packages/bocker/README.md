@@ -1,17 +1,36 @@
 # Bocker
 
-Bocker pulls, builds, and runs Linux container images without a Docker or Podman installation. It also imports local Docker image archives. npm installs the Rust CLI and OCI runtime prebuilt for your machine. Installation needs no compiler, runtime download, or system service.
+Run Linux containers without installing Docker or Podman. Bocker runs rootless on Linux and manages a Linux VM on macOS and Windows. You can pull images from a registry, build them locally or load them from an archive.
 
 ## Install
 
-Use Node.js 22 or newer on a Linux host, x86-64 or arm64, where regular users can create user namespaces and mount the filesystems needed for rootless containers. The host needs cgroup v2. Run Bocker from a normal user account.
-
-The npm package name is `@sugatoray-ai/bocker`, and the installed command is `bocker`. It installs on any system and adds the native package for the machine it runs on: `@bocker/linux-x64` or `@bocker/linux-arm64`, or on macOS and Windows `@bocker/darwin-arm64`, `-darwin-x64`, `-win32-x64` or `-win32-arm64` (see below). Don't install with `--omit=optional`, which skips that package.
-
-Until the packages are on the npm registry, install the release tarballs for your architecture together, in one command:
+Use Node.js 22 or newer. npm selects a prebuilt package for your operating system and CPU. Keep optional dependencies enabled so npm installs the native binary.
 
 ```sh
-npm install --global ./bocker-linux-x64-0.30.0.tgz ./sugatoray-ai-bocker-0.30.0.tgz
+npm install --global @sugatoray-ai/bocker
+bocker --version
+```
+
+| Host | Requirements |
+|---|---|
+| Linux x64 or ARM64 | cgroup v2, unprivileged user namespaces and permission to mount rootless filesystems. Run as a regular user. |
+| macOS on Apple silicon or Intel | Hardware virtualization support. The client includes vfkit. |
+| Windows x64 or ARM64 | WSL2. If needed, run `wsl --install` as an administrator and restart Windows. |
+
+### Run your first container
+
+On macOS and Windows, the first container command downloads and starts the Bocker VM. If GitHub Releases is blocked, [install the VM image through npm](#behind-a-firewall) first.
+
+```sh
+bocker run --rm alpine echo hello
+```
+
+### Install from local archives
+
+For a local install, pass the launcher and matching native tarball together. This example uses Linux x64 and a Docker image archive.
+
+```sh
+npm install --global ./bocker-linux-x64-0.31.0.tgz ./sugatoray-ai-bocker-0.31.0.tgz
 bocker load -i image.tar
 bocker images
 bocker run --rm my-image:tag
@@ -22,13 +41,6 @@ bocker run --rm my-image:tag
 ### macOS and Windows
 
 Bocker starts a managed Linux VM when a command needs it. [How the Bocker VM works](https://github.com/sugatoray/bocker/blob/master/docs/design/desktop-platforms.md)
-
-On macOS (Apple silicon or Intel) and on Windows (x64 or Arm), npm adds a package with the Bocker client, which runs every container command in the VM. The macOS packages also carry [vfkit](https://github.com/crc-org/vfkit), which runs the VM with Apple's Virtualization framework; Windows runs it as a WSL2 distribution named `bocker`, so turn on WSL first (`wsl --install`, as an administrator). Install the platform tarball with the main one, as on Linux:
-
-```sh
-npm install --global ./bocker-darwin-arm64-0.30.0.tgz ./sugatoray-ai-bocker-0.30.0.tgz
-bocker run --rm alpine echo hello
-```
 
 - Ordinary commands start the VM first when needed ("Starting the Bocker VM..." on standard error), with your home folder (macOS) or your drives (Windows) shared at the same paths, so `-v`, `-f`, `--env-file` and build contexts in them work.
 - `bocker machine status`, `stop`, `rm` and `start` (with `--cpus`, `--memory` and `--disk-size` on macOS) manage the VM; `bocker machine fetch` fetches the VM image and checks every file against a SHA-256 the build pins.
@@ -45,16 +57,22 @@ Bocker fetches the VM image from GitHub Releases on first use by default. Set `B
 | Windows on Arm64 | `@bocker/win32-arm64` | `@bocker/vm-win32-arm64` |
 | Windows on x64 | `@bocker/win32-x64` | `@bocker/vm-win32-x64` |
 
-Before publication, install the three matching tarballs together. For example, on Apple silicon run the following from the directory containing the release tarballs.
+On Apple silicon, install the launcher and optional image together.
 
 ```sh
-npm install --global ./sugatoray-ai-bocker-0.30.0.tgz ./bocker-darwin-arm64-0.30.0.tgz ./bocker-vm-darwin-arm64-0.30.0.tgz
+npm install --global @sugatoray-ai/bocker @bocker/vm-darwin-arm64
 export BOCKER_VM_IMAGE_SOURCE_TYPE=npm
 bocker machine fetch
 bocker machine start
 ```
 
-Once the packages are on your registry, install them by name. For example, on Windows x64 use PowerShell.
+If you have local tarballs, replace the npm install command above with this one.
+
+```sh
+npm install --global ./sugatoray-ai-bocker-0.31.0.tgz ./bocker-darwin-arm64-0.31.0.tgz ./bocker-vm-darwin-arm64-0.31.0.tgz
+```
+
+On Windows x64, use PowerShell.
 
 ```powershell
 npm install --global @sugatoray-ai/bocker @bocker/vm-win32-x64
@@ -67,7 +85,7 @@ Set the variable in each new shell or save it in your shell profile. In npm mode
 
 Either way, Bocker verifies the manifest against the SHA-256 pinned in the client and checks each file against the manifest. npm never installs a VM image package by itself, so the default install stays small.
 
-CI builds and tests the macOS and Windows packages. They await publication. A Windows Server 2022 x64 host ran containers under WSL2 with a locally built guest. End-to-end vfkit testing still needs a Mac with virtualization support. The VM image isn't published yet either (its release workflow, which builds and boots it and bundles the sources of every package in it, is ready), so `bocker machine fetch` needs `BOCKER_VM_IMAGE_URL` and `BOCKER_VM_IMAGE_SHA256` naming one you built (see Build and test). Until then, a Linux VM (Lima, UTM or OrbStack on macOS) or a WSL2 distribution on Windows runs the Linux package.
+### How the client reaches Linux
 
 The VM image includes a bridge that runs commands inside Linux. `bocker guest-agent --listen unix:/path/agent.sock` (or `vsock:PORT`) serves commands, and `BOCKER_HOST=unix:///path/agent.sock bocker ps` sends one. The client passes its input, output, terminal, signals and exit status, and forwards its environment except machine-specific variables such as `PATH` and `HOME`. `BOCKER_SHARES="/Users/me=/Users/me"` lists the folders the guest can see (`HOST=GUEST`, separated by `;`). The client then translates its working directory and absolute paths in `-v`, `-f`, `--env-file`, `-o`, `-i`, build contexts and `cp`, and refuses a path outside every share. Docker tools reach the VM too: the guest serves the Engine API on vsock port 2375 (`bocker system service -H vsock://:2375`), and `bocker system service --forward vsock://CID:2375` on the host (the default when `BOCKER_HOST=vsock://CID:PORT` is set) serves the usual Docker socket and relays it there. With `BOCKER_SHARES` set, it rewrites `-v` and `--mount` paths in those requests to the guest's and refuses folders that aren't shared, as `bocker` itself does through the bridge; `docker inspect` and `docker ps` show your paths, not the guest's. A container that mounts the Docker socket (`-v /var/run/docker.sock:/var/run/docker.sock`, as Testcontainers and CI runners do) gets the guest's own Engine API socket, as with Docker Desktop.
 

@@ -1,12 +1,23 @@
 # @bocker/vm-win32-x64
 
-The Bocker VM image for [`@sugatoray-ai/bocker`](https://www.npmjs.com/package/@sugatoray-ai/bocker) on win32-x64: `rootfs.tar.gz`, which WSL2 imports, and the image's `manifest.json`. It pairs with the `@bocker/win32-x64` client. Bocker downloads the image from GitHub Releases by default. To use your npm registry or mirror on Windows on x64, install both packages and select npm mode in your shell.
+Use this Linux VM image on Windows x64 when GitHub Releases is blocked. [`@sugatoray-ai/bocker`](https://www.npmjs.com/package/@sugatoray-ai/bocker) installs the `@bocker/win32-x64` client automatically. Install the matching image separately and keep all three packages at the same version.
+
+## Start the VM from npm
+
+Enable WSL2 first. Run these commands in PowerShell.
 
 ```powershell
 npm install --global @sugatoray-ai/bocker @bocker/vm-win32-x64
 $env:BOCKER_VM_IMAGE_SOURCE_TYPE = "npm"
 bocker machine fetch
 bocker machine start
+bocker machine status
 ```
 
-Install the same version as `@sugatoray-ai/bocker`. With `BOCKER_VM_IMAGE_SOURCE_TYPE=npm`, Bocker copies the files from this package into its machine folder and checks each one against the SHA-256 its build pins, without contacting GitHub. The image holds Alpine Linux packages under the GPL and other licences: see [`THIRD_PARTY.md`](THIRD_PARTY.md).
+Set `BOCKER_VM_IMAGE_SOURCE_TYPE=npm` in each new shell or save it in your shell profile. Bocker checks the manifest against the SHA-256 pinned in the client and verifies each image file before use.
+
+## Image contents
+
+The package contains `rootfs.tar.gz`, which WSL2 imports, and the image's `manifest.json`. See `THIRD_PARTY.md` in the installed package for Alpine Linux components and their licences.
+
+[VM setup and troubleshooting](https://github.com/sugatoray/bocker/blob/master/src/packages/bocker/README.md#behind-a-firewall)

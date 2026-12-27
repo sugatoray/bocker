@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bumped the Rust CLI, npm launcher and 13 companion packages to 0.31.0. Updated the npm READMEs with host requirements and setup examples for native clients, VM images and BuildKit.
+
+## [0.30.0] - 2026-12-27
+
 ### Added
 
 - [`meta/notes/ci/CI_SPEEDUP.md`](meta/notes/ci/CI_SPEEDUP.md) measures where the time goes in `Bocker desktop` and `Bocker lint` and ranks the ways to speed them up; `meta/MAINTAINERS.md` points to it.

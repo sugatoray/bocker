@@ -1,3 +1,16 @@
 # @bocker/linux-arm64
 
-The native `bocker` and `youki` binaries for linux-arm64. Install [`@sugatoray-ai/bocker`](https://www.npmjs.com/package/@sugatoray-ai/bocker) instead: npm adds this package to it automatically on linux-arm64.
+Linux ARM64 users get this package automatically when they install [`@sugatoray-ai/bocker`](https://www.npmjs.com/package/@sugatoray-ai/bocker). It contains the native `bocker` and `youki` binaries for linux-arm64.
+
+## Install and verify
+
+Use a regular account on a cgroup v2 host with unprivileged user namespaces. Bocker runs containers directly on Linux.
+
+```sh
+npm install --global @sugatoray-ai/bocker
+bocker --version
+```
+
+Keep optional dependencies enabled so npm installs both binaries. For Docker builds, add [`@bocker/buildkit`](https://www.npmjs.com/package/@bocker/buildkit).
+
+[Run your first container](https://github.com/sugatoray/bocker/blob/master/src/packages/bocker/README.md#run-your-first-container)

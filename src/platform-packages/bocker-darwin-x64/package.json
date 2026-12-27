@@ -1,6 +1,6 @@
 {
   "name": "@bocker/darwin-x64",
-  "version": "0.30.0",
+  "version": "0.31.0",
   "description": "The darwin-x64 binaries for @sugatoray-ai/bocker. Install @sugatoray-ai/bocker instead.",
   "homepage": "https://github.com/sugatoray/bocker#readme",
   "bugs": {
