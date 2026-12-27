@@ -1,8 +1,23 @@
 # Speeding up Bocker's CI
 
-Where the time goes in the `Bocker desktop` and `Bocker lint` workflows, and what would cut it, ranked by payoff. Nothing here has been applied; each change is a proposal to try on its own branch and measure.
+## Measured results after recommendations 1, 2 and 4
 
-## Measured baseline
+Both workflows passed on [PR #34](https://github.com/sugatoray/bocker/pull/34) on 2026-12-26 (Eastern time). **Time to finish both checks fell by 4m 13s (38%)** with prebuilt tools, parallel Windows builds and both Mac packages built on Apple Silicon. This compares one successful run per revision. The workflows overlap, so the longer workflow determines elapsed time. [Desktop run](https://github.com/sugatoray/bocker/actions/runs/52027817811) · [Lint run](https://github.com/sugatoray/bocker/actions/runs/52027817853)
+
+| Metric | PR #32 | PR #34 |
+|---|---:|---:|
+| Elapsed time for both workflows | 11m 03s | 6m 50s |
+| Linux lint job | 9m 35s | 4m 16s |
+| ↳ `make tools` step | 4m 24s | 1s |
+| Intel Mac package | 7m 27s | 2m 19s |
+| Apple Silicon package | 1m 39s | 1m 39s |
+| Total macOS job time including Clippy | 9m 37s | 4m 28s |
+
+The macOS total sums job durations before billing adjustments. The Intel package installed and ran under Rosetta. CI compiled the Intel unit tests and ran the Apple Silicon tests natively.
+
+**Windows determined the finish time.** The x64 and Arm64 cross-builds ran in parallel for 2m 59s and 3m 05s respectively. Windows waited for both, then spent 3m 27s testing, including 2m 43s on unit tests. The Arm64 job finished six seconds after x64 even though the Windows install test uses only the x64 tarballs.
+
+## Original baseline on PR #32
 
 The numbers come from the two runs that the `run-ci` label started on [PR #32](https://github.com/sugatoray/bocker/pull/32) on 2026-12-26: `Bocker desktop` [run 52019594134](https://github.com/sugatoray/bocker/actions/runs/52019594134) and `Bocker lint` [run 52019594237](https://github.com/sugatoray/bocker/actions/runs/52019594237). Both ran at the same time, so the label's result took the longer of the two, **11 min 3 s**. The repository's Actions cache held 0 bytes, so every job started cold.
 
@@ -15,7 +30,7 @@ The numbers come from the two runs that the `run-ci` label started on [PR #32](h
 | Lint: Linux (`ubuntu-24.04`) | 9 min 35 s | `make tools` 4:24 (compiles cargo-deny), `make clippy-cross` 2:08, `make lint` 1:39, toolchain + zig + cargo-zigbuild 1:17 |
 | Lint: Clippy (`macos-latest`) | 31 s | clippy 0:20 |
 
-### What the numbers show
+### What the original numbers showed
 
 1. **The critical path is Linux, then Windows: 10 min 44 s.** The Windows job waits for the whole Linux job, but it only needs the `bocker-win32-x64` tarball, which is ready after 6 min 18 s. The Windows on Arm build (2:05) and the upload after it sit on the path for nothing.
 2. **The lint workflow mostly compiles tools, not Bocker.** `make tools` compiles cargo-deny 0.18.9 from source (4:24), and both workflows compile cargo-zigbuild with `cargo install` (about 1 minute each). That is 6.5 minutes per label, and none of it checks Bocker's code.
@@ -36,9 +51,7 @@ The savings are estimates from the step times above, not measurements. "Wall" me
 | 5 | Remove the duplicated work between the workflows | 1–2 min of runner time | Medium | Low |
 | 6 | Smaller tweaks: no debug info in test builds, pinned toolchain, skip unaffected jobs | Seconds to a minute each | Small | Low |
 
-**Status (2026-12-26):** Sugato approved recommendations 1 and 2. Recommendation 1 is implemented: `make tools` downloads cargo-deny's release archive and checks its SHA-256, and the workflows run `pip install cargo-zigbuild`. Recommendation 2 is implemented as a `windows-build` matrix job; the Windows job waits for both of its entries, which run in parallel, so the Arm build (the shorter one) adds no wait. Recommendation 4 is implemented in `Bocker desktop` and needs its confirmation run; `bocker-npm-publish.yml` still builds darwin-x64 on `macos-15-intel` until that run passes. Recommendation 3 starts with manual cache-warming runs, to measure the cost before choosing an automatic trigger. Nothing is implemented yet; 5 and 6 are still undecided.
-
-With 1 and 2 alone, the label's result should take about 7 minutes instead of 11, limited by the Intel Mac. Adding 4 would bring it to about 6 minutes, and 3 should cut most of what's left on runs after the first.
+**Status (2026-12-26)** — Recommendations 1, 2 and 4 passed CI on PR #34. Recommendation 3 is planned for manual cache warming first. Recommendations 5 and 6 remain undecided.
 
 ### 1. Install prebuilt tools instead of compiling them
 
@@ -82,33 +95,22 @@ To keep the 10 GB limit for the base-branch caches, pull-request runs can be set
 **Plan: warm the cache by hand first, then pick an automatic trigger.** Decided on 2026-12-26, to avoid spending Actions minutes on cache runs that don't pay off:
 
 1. Start with **Run workflow** on the base branch whenever a batch of pull requests is coming. Use `master` once `feat/add_bocker` has merged, since every branch can read `master`'s caches.
-2. For a few weeks, note for each manual warm-up run: its runner minutes, and the minutes saved by the pull-request runs that used the cache (cold baseline above minus the warm run). The run's job durations are on its Actions page or from the `gh api` command under "Measuring a change"; multiply by the per-minute rates in [runner pricing](https://docs.github.com/en/billing/reference/actions-runner-pricing), or read the totals under **Settings → Billing → Usage**. The older `actions/runs/<id>/timing` endpoint returned 0 billable minutes for the 2026-12-26 runs, so don't rely on it.
+2. For a few weeks, note for each manual warm-up run: its runner minutes, and the minutes saved by the pull-request runs that used the cache (PR #34 job times above minus comparable warm job times). The run's job durations are on its Actions page or from the `gh api` command under "Measuring a change"; multiply by the per-minute rates in [runner pricing](https://docs.github.com/en/billing/reference/actions-runner-pricing), or read the totals under **Settings → Billing → Usage**. The older `actions/runs/<id>/timing` endpoint returned 0 billable minutes for the 2026-12-26 runs, so don't rely on it.
 3. Compare with what the other triggers would cost: a `push` trigger costs one warm-up per merge, and a weekly `schedule` costs about four a month. Pick the cheapest one that keeps caches younger than 7 days in the weeks you work on Bocker, or stay manual.
 
 The repository's default cache limit is 10 GB, and caches unused for 7 days are evicted ([GitHub docs](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#usage-limits-and-eviction-policy)). With about six jobs, each holding debug, client and release targets, the limit can fill up, so measure the sizes after the first warm run and drop the release targets from the cache if needed. [sccache](https://github.com/mozilla/sccache) with its GitHub Actions backend is an alternative that caches per compilation unit, with more setup.
 
 ### 4. Build darwin-x64 on Apple Silicon
 
-Both macOS packages are built today, each on its own kind of Mac:
-
-| Package | For | Runner | Time |
-|---|---|---|---|
-| `darwin-arm64` | Apple Silicon Macs | `macos-15` (Apple Silicon) | 1 min 39 s |
-| `darwin-x64` | Intel Macs | `macos-15-intel` (Intel) | 7 min 27 s |
-
-The proposal is to build `darwin-x64` on the fast Apple Silicon runner too, and stop using the Intel runner. Rust compiles for Intel Macs on an Apple Silicon Mac with `rustup target add x86_64-apple-darwin` and `cargo build --target x86_64-apple-darwin`, using the same SDK. The job would build both packages, or the matrix would keep two entries that both use `macos-15`.
-
-**Feasibility (researched 2026-12-26): feasible, pending one confirmation run.** Priority: implement it right after recommendations 1 and 2.
+The desktop matrix now builds both packages in separate jobs on `macos-15`. The Intel job targets `x86_64-apple-darwin` with the macOS SDK. The npm publish workflow still uses `macos-15-intel` for the Intel package.
 
 | Concern | Finding |
 |---|---|
-| Compiling for Intel on Apple Silicon | `scripts/build-desktop.sh darwin-x64` already passes `--target x86_64-apple-darwin`, so only `rustup target add x86_64-apple-darwin` is new. `build.rs` only reads the target OS. The C code in dependencies (`ring`, `aws-lc-sys`, through the `cc` crate) is compiled by Apple's clang, which builds for both architectures with the same SDK. Not yet run here. |
+| Compiling for Intel on Apple Silicon | `scripts/build-desktop.sh darwin-x64` already passes `--target x86_64-apple-darwin`, so only `rustup target add x86_64-apple-darwin` is new. `build.rs` only reads the target OS. The C code in dependencies (`ring`, `aws-lc-sys`, through the `cc` crate) is compiled by Apple's clang, which builds for both architectures with the same SDK. |
 | vfkit | Resolved. Both packages bundle the same universal vfkit binary (see `scripts/vfkit.pins`), so `codesign --verify` and `vfkit --version` behave the same on either runner. |
 | Rosetta on the runner | Installed: [runner-images#15575](https://github.com/actions/runner-images/issues/15575) runs x86_64 binaries under Rosetta on `macos-15` and `macos-26`. The same issue reports a floating-point comparison that gives wrong results under Rosetta on hosted runners, though not on a physical M1. |
 | Intel unit tests | Don't run them under Rosetta, because of that issue. The darwin-arm64 job runs the same unit tests natively; `cargo test --no-run --target x86_64-apple-darwin` still checks that they compile for Intel. |
 | Install test | npm refuses to install `@bocker/darwin-x64` (`"cpu": ["x64"]`) with an arm64 Node, and `bin/bocker.cjs` picks its package from `process.arch`. Use an Intel Node under Rosetta: `actions/setup-node` with `architecture: x64`. Then `bocker --version`, `--help` and `machine status` run as they do on the Intel runner. |
-
-**Confirmation run.** One labelled run on a branch with the change, about 2–3 minutes of macOS runner time, checks the compile and the install test. If either fails, keep the Intel runner for the install test only and build on Apple Silicon. GitHub has been retiring its Intel macOS images, so the Intel job will need a new home eventually anyway ([runner images](https://github.com/actions/runner-images)).
 
 ### 5. Stop doing the same work twice
 
