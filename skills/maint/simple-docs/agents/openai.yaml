@@ -1,0 +1,5 @@
+interface:
+  display_name: "Simple-Docs"
+  short_description: "Rewrites guides in simple language with lists and tables, and keeps every fact."
+policy:
+  allow_implicit_invocation: false
