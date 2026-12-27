@@ -9,7 +9,7 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
-- The README opens with a banner showing the version, install command and a short CLI demo.
+- Each npm package's README opens with a banner showing what the package is for, how to install it and a short CLI demo.
 
 ### Changed
 

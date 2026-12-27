@@ -1,0 +1,141 @@
+# Text for the banners of the 13 companion packages in src/platform-packages/.
+# After a change, run `npm run banner:png` at the repository root.
+# The keys are the ones in config.yaml, which supplies any key left out here.
+# A group sets the text for its packages, and a package can override it.
+#
+# Besides config.yaml's references, values can use {folder}, {host}, {arch} and
+# {machine} (what `uname -m` prints in a container). In `features`, "{contents}"
+# lists the files in the package. These banners leave out the version, so a
+# version bump doesn't redraw them.
+
+hosts:
+  linux-x64: { host: Linux x64, arch: x64, machine: x86_64 }
+  linux-arm64: { host: Linux ARM64, arch: ARM64, machine: aarch64 }
+  darwin-x64: { host: Intel Macs, arch: Intel, machine: x86_64 }
+  darwin-arm64: { host: Apple silicon Macs, arch: Apple silicon, machine: aarch64 }
+  win32-x64: { host: Windows x64, arch: x64, machine: x86_64 }
+  win32-arm64: { host: Windows ARM64, arch: ARM64, machine: aarch64 }
+
+groups:
+  - packages:
+      bocker-linux-x64: linux-x64
+      bocker-linux-arm64: linux-arm64
+    badges: ["Linux · {arch}", "{license}", "installed for you"]
+    tagline: The native Bocker binaries for {host}.
+    subtitle: Bocker and the youki runtime, run by a regular user. npm adds this package when you install Bocker.
+    install_commands: ["npm install -g @sugatoray-ai/bocker"]
+    terminal_lines: &native
+      - "$ bocker run --rm alpine:3.22 uname -m"
+      - "Pulled alpine:3.22"
+      - "{machine}"
+      - ""
+      - "$ bocker build -t hello:local ."
+      - "Built hello:local"
+      - ""
+      - "$ bocker run --rm hello:local"
+      - "Hello from Bocker"
+
+  - packages:
+      bocker-darwin-arm64: darwin-arm64
+      bocker-darwin-x64: darwin-x64
+    badges: ["macOS · {arch}", "{license}", "installed for you"]
+    tagline: The native Bocker client for {host}.
+    subtitle: Runs Linux containers in a VM that Bocker manages with vfkit. npm adds this package when you install Bocker.
+    install_commands: ["npm install -g @sugatoray-ai/bocker"]
+    terminal_lines: &desktop
+      - "$ bocker run --rm alpine:3.22 uname -m"
+      - "Starting the Bocker VM..."
+      - "Pulled alpine:3.22"
+      - "{machine}"
+      - ""
+      - "$ bocker build -t hello:local ."
+      - "Built hello:local"
+      - ""
+      - "$ bocker run --rm hello:local"
+      - "Hello from Bocker"
+
+  - packages:
+      bocker-win32-x64: win32-x64
+      bocker-win32-arm64: win32-arm64
+    badges: ["Windows · {arch}", "{license}", "installed for you"]
+    tagline: The native Bocker client for {host}.
+    subtitle: Runs Linux containers in a WSL2 distribution that Bocker manages. npm adds this package when you install Bocker.
+    prompt: "PS>"
+    terminal_title: PowerShell
+    install_commands: ["npm install -g @sugatoray-ai/bocker"]
+    terminal_lines: *desktop
+
+  - packages:
+      bocker-vm-darwin-arm64: darwin-arm64
+      bocker-vm-darwin-x64: darwin-x64
+    mark_glyph: vm
+    badges: ["macOS · {arch}", "VM image", "optional"]
+    tagline: The Bocker VM image for {host}, from npm.
+    subtitle: Start the VM where GitHub is blocked. Keep it at the same version as Bocker, which checks every file.
+    install_commands: &vm_install
+      - "npm install -g @sugatoray-ai/bocker"
+      - "npm install -g {package_name}"
+    terminal_title: "~ — zsh"
+    terminal_lines:
+      - "$ export BOCKER_VM_IMAGE_SOURCE_TYPE=npm"
+      - ""
+      - "$ bocker machine start"
+      - "Bocker VM is running"
+      - ""
+      - "$ bocker run --rm alpine:3.22 uname -m"
+      - "Pulled alpine:3.22"
+      - "{machine}"
+
+  - packages:
+      bocker-vm-win32-x64: win32-x64
+      bocker-vm-win32-arm64: win32-arm64
+    mark_glyph: vm
+    badges: ["Windows · {arch}", "VM image", "optional"]
+    tagline: The Bocker VM image for {host}, from npm.
+    subtitle: Start the VM where GitHub is blocked. Keep it at the same version as Bocker, which checks every file.
+    prompt: "PS>"
+    install_commands: *vm_install
+    terminal_title: PowerShell
+    terminal_lines:
+      - "$ $env:BOCKER_VM_IMAGE_SOURCE_TYPE = \"npm\""
+      - ""
+      - "$ bocker machine start"
+      - "Bocker VM is running"
+      - ""
+      - "$ bocker machine status"
+      - "State: running"
+      - "Driver: wsl"
+      - "Distribution: bocker"
+      - "Agent: wsl://bocker"
+
+  - packages:
+      bocker-buildkit:
+        badges: ["Linux · x64 and ARM64", "{license}", "optional"]
+        tagline: Rootless BuildKit for docker build, with Bocker.
+        subtitle: Use docker build and docker compose build with Bocker. npm picks the binaries for your machine.
+        features_label: works with
+        features: [docker build, docker compose build, Buildx]
+      bocker-buildkit-linux-x64: linux-x64
+      bocker-buildkit-linux-arm64: linux-arm64
+    mark_glyph: "[+]"
+    badges: ["Linux · {arch}", "{license}", "installed for you"]
+    tagline: The BuildKit binaries for {host}.
+    subtitle: Unmodified buildkitd and rootlesskit. npm adds this package when you install @bocker/buildkit.
+    install_commands: ["npm install -g @bocker/buildkit"]
+    terminal_lines:
+      - "$ bocker system service &"
+      - "$ bocker buildkit start"
+      - "BuildKit is running (PID 4242) at unix://…"
+      - "Registered the docker buildx builder bocker at …"
+      - ""
+      - "$ docker build --builder bocker -t hello:local ."
+      - ""
+      - "$ bocker buildkit stop"
+      - "Stopped BuildKit (PID 4242)"
+
+# What every group shares.
+defaults:
+  page_title: "{package_name} banner"
+  package_label: "{package_name}"
+  features_label: contents
+  features: ["{contents}"]

@@ -354,6 +354,7 @@ test('the BuildKit packages are maintained in src/platform-packages', () => {
       fs
         .readFileSync(path.join(directory, 'README.md'), 'utf8')
         .replace(/\r\n/g, '\n')
+        .replace(/^!\[.*\]\(.*\)\n\n/, '') // the banner
         .startsWith(`# @bocker/${name.replace(/^bocker-/, '')}\n`),
     );
     assert.ok(

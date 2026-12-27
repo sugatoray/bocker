@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- Built by scripts/create-banner.cjs from docs/banner/banner-template.html (the design), config.yaml (the values) and themes.json (the colours). Change those, then run `npm run banner:png` at the repository root; don't edit docs/banner/bocker-banner.html by hand. -->
+<!-- Built by scripts/create-banner.cjs from docs/banner/banner-template.html (the design), config.yaml and platform-packages.yaml (the values) and themes.json (the colours). Change those, then run `npm run banner:png` at the repository root; don't edit docs/banner/a generated page by hand. -->
 <html lang="en" data-skin="{{ theme }}">
 <head>
 <meta charset="utf-8">
@@ -241,6 +241,9 @@
 
   #banner .term-body .o { color: #93a6a9; }
   #banner .name { letter-spacing: -6px; }
+  /* Companion packages: the npm name sits under a smaller wordmark. */
+  #banner .package { font: 500 28px/1 "JetBrains Mono", monospace; color: var(--muted); letter-spacing: -.5px; margin: 10px 0 0; white-space: nowrap; }
+  #banner .name:has(+ .package) { font-size: 84px; letter-spacing: -4.5px; }
   #banner .pills { gap: 8px; }
   #banner .pill { font-size: 15px; padding: 8px 13px 8px 11px; }
 
@@ -334,14 +337,14 @@
       <div class="content">
         <div class="left">
           <div class="badges">
-            <span class="badge" data-edit><b>{{ version_label }}</b> · {{ node_label }}</span>
-            <span class="badge" data-edit>{{ license_label }}</span>
-            <span class="badge" data-edit>{{ platforms_label }}</span>
+{{ badges_html }}
           </div>
 
           <div class="wordmark">
             <div class="mark"><span data-edit>{{ mark_glyph }}</span></div>
-            <h1 class="name" data-edit><span class="grad">{{ wordmark_accent }}</span>{{ wordmark_plain }}</h1>
+            <div>
+              <h1 class="name" data-edit><span class="grad">{{ wordmark_accent }}</span>{{ wordmark_plain }}</h1>{{ package_html }}
+            </div>
           </div>
 
           <p class="tagline" data-edit>{{ tagline }}</p>
@@ -464,7 +467,7 @@
     area.querySelectorAll('[data-edit]').forEach((cmd) => {
       const row = document.createElement('div');
       row.className = box ? 'line' : 'install';
-      row.innerHTML = '<span class="dollar">$</span>';
+      row.innerHTML = '<span class="dollar">{{ prompt }}</span>';
       row.append(cmd);
       wrap.append(row);
     });
@@ -570,10 +573,10 @@
     doc.querySelector('#editToggle').textContent = '✎ Edit';
     const html = '<!doctype html>\n' + doc.outerHTML;
     const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
-    download(url, 'bocker-banner.html');
+    download(url, '{{ file_name }}.html');
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     // The downloaded file has edits as its defaults, so local overrides aren't needed there.
-    toast('Downloaded bocker-banner.html');
+    toast('Downloaded {{ file_name }}.html');
   });
 
   /* ── PNG export ── */
@@ -598,7 +601,7 @@
   };
   // Transparent PNGs say which ink they carry: light ink is for dark pages, dark ink for light ones.
   const fileName = (bg, scale, ink = state.ink) =>
-    `bocker-banner-${bg}${bg === 'transparent' ? `-${inkFor(bg, ink)}-ink` : ''}@${scale}x.png`;
+    `{{ file_name }}-${bg}${bg === 'transparent' ? `-${inkFor(bg, ink)}-ink` : ''}@${scale}x.png`;
 
   const exportBtn = document.getElementById('exportBtn');
   const exportAllBtn = document.getElementById('exportAllBtn');

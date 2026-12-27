@@ -127,7 +127,7 @@ After editing the YAML, run `npm run keywords:sync` and `npm run keywords:check`
 
 ## Banner
 
-The READMEs open with [`banner_2x.png`](../src/packages/bocker/docs/banner/banner_2x.png). Its text is in [`config.yaml`](../src/packages/bocker/docs/banner/config.yaml), and the version, licence and package name come from `package.json`. After changing any of them, run `npm ci` once and then `npm run banner:png` at the repository root (it needs Playwright, Chromium and Google Fonts). `npm run banner:check` and `npm test` fail while the page or the PNG is out of date. See the [banner guide](../src/packages/bocker/docs/banner/README.md).
+The READMEs open with [`banner_2x.png`](../src/packages/bocker/docs/banner/banner_2x.png). Its text is in [`config.yaml`](../src/packages/bocker/docs/banner/config.yaml), and the version, licence and package name come from `package.json`. The 13 companion packages have their own banners, written in [`platform-packages.yaml`](../src/packages/bocker/docs/banner/platform-packages.yaml). After changing any of them, run `npm ci` once and then `npm run banner:png` at the repository root (it needs Playwright, Chromium and Google Fonts). `npm run banner:check` and `npm test` fail while a page or PNG is out of date, or a companion package has no banner. See the [banner guide](../src/packages/bocker/docs/banner/README.md).
 
 ## npm packaging
 

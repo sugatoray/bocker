@@ -1,6 +1,6 @@
 'use strict';
 
-// scripts/create-banner.cjs: the banner page and PNG in docs/banner/.
+// scripts/create-banner.cjs: the banner pages and PNGs in docs/banner/.
 // Run with: node --test tests/packages/bocker/create_banner.cjs
 
 const test = require('node:test');
@@ -10,14 +10,41 @@ const path = require('node:path');
 
 const pkgRoot = path.resolve(__dirname, '../../../src/packages/bocker');
 const pkg = JSON.parse(fs.readFileSync(path.join(pkgRoot, 'package.json'), 'utf8'));
-const { loadValues, render, stale } = require(path.join(pkgRoot, 'scripts/create-banner.cjs'));
+const { folders } = require(path.join(pkgRoot, 'scripts/platform-packages.cjs'));
+const { banners, loadValues, render, stale } = require(path.join(pkgRoot, 'scripts/create-banner.cjs'));
 
-test('the committed page and PNG match the config, the template and the package version', () => {
+test('the committed pages and PNGs match the config, the template and the package version', () => {
   assert.deepEqual(stale(), [], 'run npm run banner:png at the repository root');
 });
 
 test('a changed page makes both committed files stale', () => {
-  assert.equal(stale(render({ ...loadValues(), tagline: 'Changed' })).length, 2);
+  const [first, ...rest] = banners();
+  const changed = { ...first, values: { ...first.values, tagline: 'Changed' } };
+  assert.deepEqual(stale([changed, ...rest]), ['bocker-banner.html', 'banner_2x.png']);
+});
+
+test('every companion package has a banner naming it, its files and no version', () => {
+  const companions = banners().slice(1);
+  assert.deepEqual(companions.map(({ values }) => values.file_name).sort(), [...folders()].sort());
+  for (const { values, png } of companions) {
+    const folder = path.resolve(pkgRoot, '../../platform-packages', values.file_name);
+    const { name, files } = JSON.parse(fs.readFileSync(path.join(folder, 'package.json'), 'utf8'));
+    const html = render(values);
+    assert.ok(html.includes(`<p class="package" data-edit>${name}</p>`), name);
+    assert.ok(!html.includes(pkg.version), `${name}: a version would make the image stale on every bump`);
+    if (values.features_label === 'contents') {
+      assert.ok(values.features.length && values.features.every((file) => files.includes(file)), name);
+    }
+    const url = `https://raw.githubusercontent.com/sugatoray/bocker/master/src/packages/bocker/docs/banner/platform-packages/${path.basename(png)}`;
+    assert.equal(fs.readFileSync(path.join(folder, 'README.md'), 'utf8').split('\n')[0], `![${name}](${url})`);
+  }
+});
+
+test('a PowerShell prompt is escaped wherever it appears', () => {
+  const { values } = banners().find((banner) => banner.values.file_name === 'bocker-win32-x64');
+  const html = render(values);
+  assert.ok(html.includes('<span class="dollar">PS&gt;</span>'));
+  assert.ok(html.includes('<span class="p">PS&gt;</span> bocker run'));
 });
 
 test('the banner takes its version, licence and package name from package.json', () => {

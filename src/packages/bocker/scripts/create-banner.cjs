@@ -1,23 +1,25 @@
 'use strict';
 
-// Build the Bocker banner, an editable 1280x640 page, from docs/banner/:
-// config.yaml (text), themes.json (colours) and banner-template.html (design).
+// Build the README banners, editable 1280x640 pages, from docs/banner/:
+// config.yaml (the launcher's text), platform-packages.yaml (the companion
+// packages' text), themes.json (colours) and banner-template.html (design).
 // The design follows the banner of sugatoray/aiskills. It is a maintainer
-// tool: nothing here ships in the npm package. Run it from the repository root:
-//   npm run banner        write bocker-banner.html
-//   npm run banner:check  exit 1 if the page or the PNG is out of date
-//   npm run banner:png    also render banner_2x.png (needs Playwright)
+// tool: nothing here ships in the npm packages. Run it from the repository root:
+//   npm run banner        write the HTML pages
+//   npm run banner:check  exit 1 if a page or a PNG is out of date
+//   npm run banner:png    also render the PNGs that are out of date (needs Playwright)
 
 const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const zlib = require('node:zlib');
 const yaml = require('yaml');
+const { folders } = require('./platform-packages.cjs');
 
 const root = path.resolve(__dirname, '..');
 const dir = path.join(root, 'docs', 'banner');
-const PAGE = path.join(dir, 'bocker-banner.html');
-const PNG = path.join(dir, 'banner_2x.png');
+const companions = path.resolve(root, '..', '..', 'platform-packages');
 const INSTALL_LIMITS = { box: 3, chips: 2 };
 const SHA_KEY = 'bocker:page-sha256';
 
@@ -26,27 +28,63 @@ const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 const escapes = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
 const esc = (text) => String(text).replace(/[&<>"]/g, (c) => escapes[c]);
 
-/** The config with `{name}` references filled in from package.json. */
-function loadValues() {
-  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+/** The names of the packed files a package is for, without its notices. */
+const contents = (pkg) => pkg.files.filter((file) => !/^(licenses|README\.md|THIRD_PARTY\.md)$|-LICENSE$/.test(file));
+
+/** `config` with its `{name}` references filled in from a package.json and `extra`. */
+function expandValues(config, pkg, extra = {}) {
   const refs = {
     package_name: pkg.name,
     package_version: pkg.version,
-    node_requires: pkg.engines.node.replace(/^>=\s*/, '≥ '),
+    node_requires: pkg.engines?.node.replace(/^>=\s*/, '≥ '),
     license: pkg.license,
     repo_url: pkg.repository.url.replace(/^git\+https:\/\//, '').replace(/\.git$/, ''),
+    ...extra,
   };
   const expand = (text) =>
     String(text).replace(/\{(\w+)\}/g, (_, key) => {
-      if (!(key in refs)) throw new Error(`config.yaml: unknown reference {${key}}`);
+      if (refs[key] === undefined) throw new Error(`banner of ${pkg.name}: unknown reference {${key}}`);
       return refs[key];
     });
+  const list = (items) => items.flatMap((item) => (item === '{contents}' ? contents(pkg) : expand(item)));
   return Object.fromEntries(
-    Object.entries(yaml.parse(read('config.yaml'))).map(([key, value]) => [
-      key,
-      Array.isArray(value) ? value.map(expand) : expand(value),
-    ]),
+    Object.entries(config).map(([key, value]) => [key, Array.isArray(value) ? list(value) : expand(value)]),
   );
+}
+
+const manifest = (folder) => JSON.parse(fs.readFileSync(path.join(folder, 'package.json'), 'utf8'));
+
+/** The launcher's banner text. */
+const loadValues = () => ({
+  ...expandValues(yaml.parse(read('config.yaml')), manifest(root)),
+  file_name: 'bocker-banner',
+});
+
+/** Every banner: its text and the files it is written to. The launcher's comes first. */
+function banners() {
+  const base = yaml.parse(read('config.yaml'));
+  const { hosts, groups, defaults } = yaml.parse(read('platform-packages.yaml'));
+  const values = new Map();
+  for (const { packages, ...group } of groups) {
+    for (const [folder, entry] of Object.entries(packages)) {
+      const own = typeof entry === 'string' ? {} : entry;
+      if (typeof entry === 'string' && !hosts[entry]) throw new Error(`${folder}: unknown host ${entry}`);
+      if (values.has(folder)) throw new Error(`${folder} has two banners`);
+      const config = { ...base, ...defaults, ...group, ...own };
+      const pkg = manifest(path.join(companions, folder));
+      values.set(folder, { ...expandValues(config, pkg, { folder, ...hosts[entry] }), file_name: folder });
+    }
+  }
+  const missing = folders().filter((folder) => !values.has(folder));
+  if (missing.length) throw new Error(`platform-packages.yaml has no banner for: ${missing.join(', ')}`);
+  return [
+    { values: loadValues(), page: path.join(dir, 'bocker-banner.html'), png: path.join(dir, 'banner_2x.png') },
+    ...[...values].map(([folder, text]) => ({
+      values: text,
+      page: path.join(dir, 'platform-packages', `${folder}.html`),
+      png: path.join(dir, 'platform-packages', `${folder}_2x.png`),
+    })),
+  ];
 }
 
 /** Splits a trailing "# comment", with the spaces before it, from a command. */
@@ -55,7 +93,7 @@ function splitComment(command) {
   return match ? [match[1], match[2]] : [command, ''];
 }
 
-function installHtml({ install_style: style, install_commands: commands }) {
+function installHtml({ install_style: style, install_commands: commands, prompt }) {
   const limit = INSTALL_LIMITS[style];
   if (!limit) throw new Error(`install_style must be box or chips, not ${style}`);
   if (!commands.length || commands.length > limit) {
@@ -66,19 +104,28 @@ function installHtml({ install_style: style, install_commands: commands }) {
     const [command, comment] = splitComment(line);
     const dimmed = comment && `<span class="cmt">${esc(comment)}</span>`;
     const row = box ? 'line' : 'install';
-    return `            <div class="${row}"><span class="dollar">$</span><span data-edit>${esc(command)}${dimmed}</span></div>`;
+    return `            <div class="${row}"><span class="dollar">${esc(prompt)}</span><span data-edit>${esc(command)}${dimmed}</span></div>`;
   });
   return `          <div class="${box ? 'install install-box' : 'install-chips'}">\n${rows.join('\n')}\n          </div>`;
 }
 
-function terminalHtml(lines) {
+/** The badges; in the first one, the part before " · " is highlighted. */
+function badgesHtml(badges) {
+  return badges
+    .map((badge, index) => (index ? esc(badge) : esc(badge).replace(/^.*?(?= · |$)/, '<b>$&</b>')))
+    .map((html) => `            <span class="badge" data-edit>${html}</span>`)
+    .join('\n');
+}
+
+function terminalHtml({ terminal_lines: lines, prompt }) {
+  const start = `<span class="p">${esc(prompt)}</span> `;
   const html = lines.map((line) => {
     if (!line.startsWith('$ ')) return line && `<span class="o">${esc(line)}</span>`;
     const [command, comment] = splitComment(line.slice(2));
     const flags = esc(command).replace(/(?<= )--?[a-z][a-z-]*/g, '<span class="f">$&</span>');
-    return `<span class="p">$</span> ${flags}${comment && `<span class="c">${esc(comment)}</span>`}`;
+    return `${start}${flags}${comment && `<span class="c">${esc(comment)}</span>`}`;
   });
-  return [...html, '<span class="p">$</span> <span class="cursor"></span>'].join('\n');
+  return [...html, `${start}<span class="cursor"></span>`].join('\n');
 }
 
 /** Each theme's banner colours; dark ink is for white backgrounds. */
@@ -118,8 +165,11 @@ function render(values = loadValues()) {
   const text = Object.entries(values).filter(([, value]) => !Array.isArray(value));
   const fill = {
     ...Object.fromEntries(text.map(([key, value]) => [key, esc(value)])),
+    badges_html: badgesHtml(values.badges),
+    package_html:
+      values.package_label && `\n              <p class="package" data-edit>${esc(values.package_label)}</p>`,
     install_html: installHtml(values),
-    terminal_html: terminalHtml(values.terminal_lines),
+    terminal_html: terminalHtml(values),
     pills_html: values.features.map((name) => `            <span class="pill">${esc(name)}</span>`).join('\n'),
     skins_css: themesCss(themes),
     skin_menu_html: themeMenuHtml(themes, values.theme),
@@ -134,7 +184,7 @@ function render(values = loadValues()) {
       return fill[key];
     });
   // Browser edits are saved under the page's content, so a new design starts clean.
-  fill.store_key = `bocker-banner:${sha256(put()).slice(0, 12)}`;
+  fill.store_key = `${values.file_name}:${sha256(put()).slice(0, 12)}`;
   return put();
 }
 
@@ -147,18 +197,60 @@ function crc32(data) {
   return ~crc >>> 0;
 }
 
-/** Records the page's hash in a PNG text chunk after IHDR, so `--check` can spot a stale image. */
-function stampPng(png, sha) {
-  const body = Buffer.from(`tEXt${SHA_KEY}\0${sha}`, 'latin1');
+function pngChunk(type, data) {
+  const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
   const length = Buffer.alloc(4);
-  length.writeUInt32BE(body.length - 4);
+  length.writeUInt32BE(data.length);
   const crc = Buffer.alloc(4);
   crc.writeUInt32BE(crc32(body));
-  const headerEnd = 8 + 12 + png.readUInt32BE(8);
-  return Buffer.concat([png.subarray(0, headerEnd), length, body, crc, png.subarray(headerEnd)]);
+  return Buffer.concat([length, body, crc]);
 }
 
-async function renderPng(html) {
+/**
+ * Records the page's hash in a PNG text chunk, so `--check` can spot a stale
+ * image, and recompresses the pixels: Chromium favours speed, which makes the
+ * file about 40% larger.
+ */
+function finishPng(png, sha) {
+  const pixels = [];
+  for (let at = 8; at < png.length; at += 12 + png.readUInt32BE(at)) {
+    if (png.toString('latin1', at + 4, at + 8) === 'IDAT')
+      pixels.push(png.subarray(at + 8, at + 8 + png.readUInt32BE(at)));
+  }
+  const headerEnd = 8 + 12 + png.readUInt32BE(8);
+  return Buffer.concat([
+    png.subarray(0, headerEnd),
+    pngChunk('tEXt', Buffer.from(`${SHA_KEY}\0${sha}`, 'latin1')),
+    pngChunk('IDAT', zlib.deflateSync(zlib.inflateSync(Buffer.concat(pixels)), { level: 9 })),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+async function renderPng(browser, { page: file, png, html }) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 640 }, deviceScaleFactor: 2 });
+  await page.goto(`${pathToFileURL(file).href}?export`, { waitUntil: 'networkidle' });
+  const problems = await page.evaluate(async () => {
+    await document.fonts.ready;
+    const loaded = [...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family.replaceAll('"', ''));
+    // Offline, the page would silently fall back to other fonts.
+    const fonts = ['JetBrains Mono', 'Bricolage Grotesque', 'Public Sans'].filter((name) => !loaded.includes(name));
+    // Text wider than its box is cut off or runs under the terminal.
+    const wide = ['.left', '.term-body'].filter((selector) => {
+      const box = document.querySelector(`#banner ${selector}`);
+      const right = box.getBoundingClientRect().right;
+      return (
+        box.scrollWidth > box.clientWidth ||
+        [...box.querySelectorAll('*')].some((el) => el.getBoundingClientRect().right > right + 1)
+      );
+    });
+    return [...fonts.map((name) => `font ${name} did not load`), ...wide.map((name) => `text is too wide in ${name}`)];
+  });
+  if (problems.length) throw new Error(`${path.basename(file)}: ${problems.join(', ')}`);
+  fs.writeFileSync(png, finishPng(await page.locator('#banner').screenshot(), sha256(html)));
+  await page.close();
+}
+
+async function renderPngs(jobs) {
   let chromium;
   try {
     ({ chromium } = require('playwright'));
@@ -167,48 +259,46 @@ async function renderPng(html) {
   }
   const browser = await chromium.launch();
   try {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 640 }, deviceScaleFactor: 2 });
-    await page.goto(`${pathToFileURL(PAGE).href}?export`, { waitUntil: 'networkidle' });
-    // Offline, the page would silently fall back to other fonts.
-    const missing = await page.evaluate(async () => {
-      await document.fonts.ready;
-      const loaded = new Set([...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family));
-      const names = [...loaded].map((name) => name.replaceAll('"', ''));
-      return ['JetBrains Mono', 'Bricolage Grotesque', 'Public Sans'].filter((name) => !names.includes(name));
-    });
-    if (missing.length) throw new Error(`Fonts did not load from Google Fonts: ${missing.join(', ')}`);
-    fs.writeFileSync(PNG, stampPng(await page.locator('#banner').screenshot(), sha256(html)));
+    await Promise.all(jobs.map((job) => renderPng(browser, job)));
   } finally {
     await browser.close();
   }
 }
 
-/** What is out of date, as messages; empty when the page and the PNG are current. */
-function stale(html = render()) {
-  const problems = [];
-  if (!fs.existsSync(PAGE) || fs.readFileSync(PAGE, 'utf8') !== html)
-    problems.push('bocker-banner.html is out of date');
-  if (!fs.existsSync(PNG) || !fs.readFileSync(PNG).includes(`${SHA_KEY}\0${sha256(html)}`, 0, 'latin1')) {
-    problems.push('banner_2x.png is out of date');
-  }
-  return problems;
+const pageIsCurrent = ({ page, html }) => fs.existsSync(page) && fs.readFileSync(page, 'utf8') === html;
+const pngIsCurrent = ({ png, html }) =>
+  fs.existsSync(png) && fs.readFileSync(png).includes(`${SHA_KEY}\0${sha256(html)}`, 0, 'latin1');
+
+/** The files that are out of date; empty when every page and PNG is current. */
+function stale(all = banners()) {
+  return all
+    .map((banner) => ({ ...banner, html: render(banner.values) }))
+    .flatMap((job) => [...(pageIsCurrent(job) ? [] : [job.page]), ...(pngIsCurrent(job) ? [] : [job.png])])
+    .map((file) => path.basename(file));
 }
 
 async function main(args) {
   if (args.length > 1 || (args.length && !['--check', '--png'].includes(args[0]))) {
     throw new Error('Usage: node scripts/create-banner.cjs [--check | --png]');
   }
-  const html = render();
   if (args[0] === '--check') {
-    const problems = stale(html);
-    if (problems.length) throw new Error(`${problems.join('\n')}\nRun npm run banner:png at the repository root.`);
+    const files = stale();
+    if (files.length) {
+      throw new Error(`Out of date: ${files.join(', ')}\nRun npm run banner:png at the repository root.`);
+    }
     return;
   }
-  fs.writeFileSync(PAGE, html);
-  console.log(`Wrote ${path.relative(process.cwd(), PAGE)}`);
+  const report = (file) => console.log(`Wrote ${path.relative(process.cwd(), file)}`);
+  const jobs = banners().map((banner) => ({ ...banner, html: render(banner.values) }));
+  fs.mkdirSync(path.join(dir, 'platform-packages'), { recursive: true });
+  for (const job of jobs.filter((job) => !pageIsCurrent(job))) {
+    fs.writeFileSync(job.page, job.html);
+    report(job.page);
+  }
   if (args[0] === '--png') {
-    await renderPng(html);
-    console.log(`Wrote ${path.relative(process.cwd(), PNG)}`);
+    const pending = jobs.filter((job) => !pngIsCurrent(job));
+    if (pending.length) await renderPngs(pending);
+    for (const { png } of pending) report(png);
   }
 }
 
@@ -219,4 +309,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { loadValues, render, stale };
+module.exports = { banners, loadValues, render, stale };

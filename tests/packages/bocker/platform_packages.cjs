@@ -592,6 +592,7 @@ test('each platform package is maintained in src/platform-packages', () => {
       fs
         .readFileSync(path.join(directory, 'README.md'), 'utf8')
         .replace(/\r\n/g, '\n')
+        .replace(/^!\[.*\]\(.*\)\n\n/, '') // the banner
         .startsWith(`# @bocker/${key}\n`),
     );
     assert.ok(
@@ -629,7 +630,10 @@ test('each VM image package is maintained in src/platform-packages', () => {
       ['manifest.json', ...vmPayload(key), 'THIRD_PARTY.md', 'licenses'].sort(),
     );
     const readme = fs.readFileSync(path.join(directory, 'README.md'), 'utf8').replace(/\r\n/g, '\n');
-    assert.ok(readme.startsWith(`# @bocker/vm-${key}\n`));
+    assert.ok(
+      readme.replace(/^!\[.*\]\(.*\)\n\n/, '').startsWith(`# @bocker/vm-${key}\n`),
+      'the title follows the banner',
+    );
     assert.ok(readme.includes('BOCKER_VM_IMAGE_SOURCE_TYPE=npm'), 'the README says how to use it');
     assert.ok(
       fs.readFileSync(path.join(directory, '.gitignore'), 'utf8').replace(/\r\n/g, '\n').endsWith(keep),

@@ -1,3 +1,5 @@
+![@bocker/vm-darwin-arm64](https://raw.githubusercontent.com/sugatoray/bocker/master/src/packages/bocker/docs/banner/platform-packages/bocker-vm-darwin-arm64_2x.png)
+
 # @bocker/vm-darwin-arm64
 
 Use this Linux VM image on Apple silicon Macs when GitHub Releases is blocked. [`@sugatoray-ai/bocker`](https://www.npmjs.com/package/@sugatoray-ai/bocker) installs the `@bocker/darwin-arm64` client automatically. Install the matching image separately and keep all three packages at the same version.

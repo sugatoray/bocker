@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- A banner for the READMEs in [`src/packages/bocker/docs/banner/`](src/packages/bocker/docs/banner/README.md), modelled on the one in `sugatoray/aiskills`: a page you can edit in the browser and export as PNG, built from `config.yaml` with `npm run banner:png`.
+- Banners for the READMEs of all 14 npm packages in [`src/packages/bocker/docs/banner/`](src/packages/bocker/docs/banner/README.md), modelled on the one in `sugatoray/aiskills`: pages you can edit in the browser and export as PNG, built from YAML with `npm run banner:png`.
 
 ### Changed
 

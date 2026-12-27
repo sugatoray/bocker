@@ -1,3 +1,5 @@
+![@bocker/win32-x64](https://raw.githubusercontent.com/sugatoray/bocker/master/src/packages/bocker/docs/banner/platform-packages/bocker-win32-x64_2x.png)
+
 # @bocker/win32-x64
 
 Windows x64 users get this package automatically when they install [`@sugatoray-ai/bocker`](https://www.npmjs.com/package/@sugatoray-ai/bocker). It contains the native `bocker.exe` binary for win32-x64.

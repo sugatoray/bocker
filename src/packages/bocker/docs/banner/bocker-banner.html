@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- Built by scripts/create-banner.cjs from docs/banner/banner-template.html (the design), config.yaml (the values) and themes.json (the colours). Change those, then run `npm run banner:png` at the repository root; don't edit docs/banner/bocker-banner.html by hand. -->
+<!-- Built by scripts/create-banner.cjs from docs/banner/banner-template.html (the design), config.yaml and platform-packages.yaml (the values) and themes.json (the colours). Change those, then run `npm run banner:png` at the repository root; don't edit docs/banner/a generated page by hand. -->
 <html lang="en" data-skin="lightsout">
 <head>
 <meta charset="utf-8">
@@ -241,6 +241,9 @@
 
   #banner .term-body .o { color: #93a6a9; }
   #banner .name { letter-spacing: -6px; }
+  /* Companion packages: the npm name sits under a smaller wordmark. */
+  #banner .package { font: 500 28px/1 "JetBrains Mono", monospace; color: var(--muted); letter-spacing: -.5px; margin: 10px 0 0; white-space: nowrap; }
+  #banner .name:has(+ .package) { font-size: 84px; letter-spacing: -4.5px; }
   #banner .pills { gap: 8px; }
   #banner .pill { font-size: 15px; padding: 8px 13px 8px 11px; }
 
@@ -419,7 +422,9 @@
 
           <div class="wordmark">
             <div class="mark"><span data-edit>[_]</span></div>
-            <h1 class="name" data-edit><span class="grad">bo</span>cker</h1>
+            <div>
+              <h1 class="name" data-edit><span class="grad">bo</span>cker</h1>
+            </div>
           </div>
 
           <p class="tagline" data-edit>Run Linux containers without installing Docker or Podman.</p>
@@ -484,7 +489,7 @@
 
 <script>
 (() => {
-  const STORE_KEY = 'bocker-banner:71f4afbe646c';
+  const STORE_KEY = 'bocker-banner:3b727c7a280a';
   const banner = document.getElementById('banner');
   const scaler = document.getElementById('scaler');
   const stage = document.getElementById('stage');
