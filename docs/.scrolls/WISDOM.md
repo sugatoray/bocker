@@ -23,6 +23,8 @@ Things you must respect or conform to (external requirements, API contracts, pla
 
 ## Traps
 
+- Alpine's stable-branch package mirrors replace old revisions, and a warm guest cache can mask missing pins. Before a guest release, check the pinned `apk-tools-static` bootstrap as well as every exact package in both architecture locksets against signed indexes. Refresh only the stale pins and verified bootstrap SHA-256 digests, then simulate clean resolution before building/booting both guests. Do not infer guest rebuildability from desktop package CI.
+
 - Cross-compiling the Intel Mac package on Apple Silicon also requires x64 Node under Rosetta for the install test. npm checks the package's `cpu` field and the launcher selects the package with `process.arch`. Keep the Mach-O architecture check. Hosted Rosetta has a [reported floating-point issue](https://github.com/actions/runner-images/issues/15575), so CI compiles the Intel unit tests and runs the suite on arm64.
 - Licence retry tests can set `BOCKER_LICENSES_RETRY_DELAYS` to six space-separated zeros to exercise all seven requests quickly. Merge the override into the fixture environment so the mock server and workspace paths survive.
 

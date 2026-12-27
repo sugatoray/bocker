@@ -67,12 +67,12 @@ lock=$guest/alpine-$alpine_arch.lock
 case "$(uname -m)" in
 x86_64)
     host_arch=x86_64
-    apk_tools=f2d3e4815cb92e3be16e0fed045e183f02536eb3cfef0c54cab37b077117f559
+    apk_tools=1e3f3ef9b817b148990ebd266c3560b200741773b91cc6bfdb484bd929dce854
     apk_keys=1069fa68769607690e46b0d689f1ad9b5e346be2752ece313685b4f29ec70e25
     ;;
 aarch64 | arm64)
     host_arch=aarch64
-    apk_tools=651f2424b6f9cc57481780608936b2f91b1847ae41f4142ac5fd530c9eb4badf
+    apk_tools=6f3a5e41df67d94142c57cdad0fbe9077517a8992f3e5e23d55d5482cda63bc9
     apk_keys=2e4c85ae16cabeb53b4145006f883bf8e57d454bd3faff14d35ec7d8a0d05b1a
     ;;
 *)
@@ -89,7 +89,7 @@ fetch() {
     mkdir -p "$work/tools"
     tar -xzf "$work/$1" -C "$work/tools" 2>/dev/null
 }
-fetch apk-tools-static-2.14.14-r0.apk "$apk_tools"
+fetch apk-tools-static-2.14.15-r0.apk "$apk_tools"
 fetch alpine-keys-2.5-r0.apk "$apk_keys"
 
 root=$work/root
