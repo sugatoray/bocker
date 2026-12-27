@@ -196,6 +196,7 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- Refresh Alpine 3.22 guest pins on Linux x64 and arm64 (BusyBox, apk-tools/libapk2, linux-virt and mdev-conf) and the checksummed apk bootstrap to restore clean package resolution after mirror rollover. Both 45-package locksets resolve against signed indexes; guest assembly and boot still need verification.
 - `scripts/licenses.py` retries a download that fails with a 429 or 5xx answer or a dropped connection (six retries, after 1, 2, 4, 8, 16 and 32 seconds, about a minute in all; `BOCKER_LICENSES_RETRY_DELAYS` overrides them), so an outage of `raw.githubusercontent.com` no longer fails the build. Three retries over 7 seconds were not enough: the Linux CI job of #24 failed on 503 answers for Rust's `LICENSE-MIT`. A 404 is not retried.
 - A short-lived detached workload could report a startup failure when it finished during the first status check. The client now recognizes a completed launch and `wait` reports the workload exit code.
 

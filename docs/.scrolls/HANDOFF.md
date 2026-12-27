@@ -2,6 +2,8 @@
 
 ## Current state
 
+**Alpine pin refresh (stacked on PR #34, 2026-12-27).** The official Alpine v3.22 repositories removed the pinned apk-tools-static 2.14.14-r0 (HTTP 404). Seven exact pins on each guest architecture were also obsolete. Updated both locksets and the SHA-256-pinned apk bootstrap, preserving the existing package set. Verified the new bootstrap archives using the pinned Alpine keys and SHA-256 data hashes; all four signed repository indexes verified. Clean apk simulations failed on both original locksets (exit 11), and succeeded on both updated locksets (exit 0, 45 packages each). Full guest image build, source assembly, and QEMU boot are still outstanding; recheck the live indexes before that run.
+
 **Latest session (Devin, 2026-12-26).** [PR #34](https://github.com/sugatoray/bocker/pull/34) is open from `devin/1798326161-ci-speedup` into `feat/add_bocker`. [PR #24](https://github.com/sugatoray/bocker/pull/24) takes that branch to `master`.
 
 - Desktop and lint now save Cargo dependencies on successful `run-ci` jobs for reuse within the same PR. Manual dispatch on the default branch or `feat/add_bocker` warms shared caches for that workflow. Comment runs only restore. The user wants to measure savings before considering automated warming.
