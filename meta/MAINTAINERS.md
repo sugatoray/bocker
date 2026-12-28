@@ -671,9 +671,10 @@ To update vfkit, read [Update vfkit](#update-vfkit).
 
 **The VM image must match the commit of the npm publish:** the image contains Bocker itself. Thus a VM image run from before a change to Bocker's code has an older Bocker.
 
-- `scripts/check_vm_inputs.sh` (in the root folder) compares the commit of the VM image run with the commit of the npm publish. It stops the publish if a file that goes into the image is different.
+- `scripts/check_vm_inputs.sh` (in the root folder) compares the commit of the VM image run with the commit of the npm publish. It stops the publish if a file that goes into the image or its npm packages is different.
+- `THIRD_PARTY.md` is one of these files, because each VM package contains its section about the VM image.
 - `sh scripts/check_vm_inputs.sh --list` shows these files. Changes to READMEs, workflows and the other npm packages are allowed.
-- When you add a file to the package, a test tells you to put it in the list of the script, or in the list of the test.
+- When you add a file to the package, a test fails until the file is in a list. Use the list of the script, or the list of the test.
 - It does not see a newer Rust, Zig or cargo-zigbuild.
 - `uv run pytest tests/scripts/test_check_vm_inputs.py` tests the script and its step in the workflow.
 

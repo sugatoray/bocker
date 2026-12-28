@@ -4,6 +4,7 @@ whose VM image would be different, and accepts one whose image is the same.
 
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 
@@ -34,6 +35,10 @@ IN_THE_IMAGE = [
     f'{PACKAGE}/scripts/guest-archive.py',
     f'{PACKAGE}/scripts/guest-release.py',
     f'{PACKAGE}/scripts/stage-vm-package.cjs',
+    # Its VM image section goes into each VM package.
+    f'{PACKAGE}/THIRD_PARTY.md',
+    f'{PACKAGE}/scripts/platform-packages.cjs',
+    f'{PACKAGE}/bin/platform.cjs',
     'src/platform-packages/bocker-vm-win32-x64/package.json',
 ]
 NOT_IN_THE_IMAGE = [
@@ -56,9 +61,9 @@ NOT_IN_THE_IMAGE = [
 # The files of the package that never reach the VM image. A new file must be
 # added here, or to the list in the script.
 OUTSIDE = {
-    '.gitignore', 'CHANGELOG.md', 'LICENSE', 'README.md', 'THIRD_PARTY.md', 'deny.toml', 'package.json', 'bin', 'docs',
+    '.gitignore', 'CHANGELOG.md', 'LICENSE', 'README.md', 'bin/bocker.cjs', 'deny.toml', 'docs', 'package.json',
     'scripts/boot-guest-qemu.sh', 'scripts/build-desktop.sh', 'scripts/bump-version.cjs', 'scripts/check-package.cjs',
-    'scripts/create-banner.cjs', 'scripts/fetch-vfkit.sh', 'scripts/platform-packages.cjs', 'scripts/publish-npm.cjs',
+    'scripts/create-banner.cjs', 'scripts/fetch-vfkit.sh', 'scripts/publish-npm.cjs',
     'scripts/stage-buildkit-package.cjs', 'scripts/stage-platform-package.cjs', 'scripts/sync-platform-packages.cjs',
     'scripts/vfkit.pins',
 }  # fmt: skip
@@ -143,9 +148,33 @@ def test_fails_without_the_commit_of_the_run(origin, revision):
     assert result.stderr
 
 
-def test_every_file_of_the_package_is_in_one_of_the_lists():
+def files_in_the_image():
     listed = subprocess.run(['sh', str(SCRIPT), '--list'], cwd=ROOT, check=True, capture_output=True, text=True).stdout
-    inside = {name.removeprefix(f'{PACKAGE}/') for name in listed.split()}
+    return {name.removeprefix(f'{PACKAGE}/') for name in listed.split()}
+
+
+def test_everything_that_packs_the_vm_packages_is_in_the_list():
+    """Follow what stage-vm-package.cjs loads and reads, rather than a list."""
+    package = (ROOT / PACKAGE).resolve()
+    todo, used = [package / 'scripts/stage-vm-package.cjs'], set()
+    while todo:
+        file = todo.pop()
+        name = str(file.relative_to(package))
+        if name in used:
+            continue
+        used.add(name)
+        if file.suffix == '.cjs':
+            text = file.read_text()
+            todo += [(file.parent / module).resolve() for module in re.findall(r"require\('(\.[^']+)'\)", text)]
+            if name == 'scripts/stage-vm-package.cjs':
+                todo += [package / read for read in re.findall(r"readFileSync\(path\.join\(root, '([^']+)'\)", text)]
+    assert {'THIRD_PARTY.md', 'package.json', 'scripts/platform-packages.cjs', 'bin/platform.cjs'} <= used
+    # The version in package.json is checked against the run's pins.env.
+    assert used - files_in_the_image() == {'package.json'}
+
+
+def test_every_file_of_the_package_is_in_one_of_the_lists():
+    inside = files_in_the_image()
     files = subprocess.run(['git', 'ls-files', '.'], cwd=ROOT / PACKAGE, check=True, capture_output=True, text=True).stdout
     unknown = [f for f in files.split('\n') if f and f not in inside and f not in OUTSIDE and f.split('/')[0] not in OUTSIDE]
     assert unknown == []
