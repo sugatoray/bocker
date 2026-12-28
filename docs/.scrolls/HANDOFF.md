@@ -13,11 +13,17 @@ Branch `claude/gallant-euler-qfpi6h` holds the next work, on top of the 0.31.0 c
 5. **Compose profiles.** `x-` fields and YAML merge keys (`<<`) followed on the user's request.
 6. **Cgroup v1 hosts** get an explanation.
 
+Later in the session, also at the user's request:
+
+- **CI** runs all npm package tests (below).
+- **Feature dashboard:** four statuses, set by the marks in `PLAN.md`. "Bocker on macOS and Windows" is UAT pending. Four partly built tickets are WIP (named networks, the Engine API server, the Engine API through the VM, and the deviation check). The assistant chose those four; the user has not confirmed them.
+- **0.31.0 release:** the feature list, plan and limits now describe it.
+
 Three fixes came up on the way: an attached container could lose its result with "Broken pipe", `rm` could fail with "Directory not empty", and the lifecycle tests left processes running. `SCROLLS.md` now has a rule for the notes of parallel subagents, which the user asked for. Three subagents (images, containers, Compose) did much of this work. Their notes and reports are merged into these scrolls, so nothing in `.trash/` is needed.
 
 ## Verification
 
-- All 16 Rust suites pass on the merged code, run as a normal user. Clippy, with and without the engine, the client's unit tests, the 118 package tests and the skill and `tests/scripts/` suites pass too.
+- In the last full run, after the Compose merge-key change, 15 of 17 Rust suites passed as a normal user. The other two had one failure each, both explained below (`manifest_declares…` and `serve_forward…`). No Rust code changed after it. Clippy, with and without the engine, the client's unit tests, the 118 package tests and the skill and `tests/scripts/` suites pass too.
 - `manifest_declares_the_minimum_rust_version_of_locked_dependencies` needs `cargo` on the test user's `PATH`. It fails in the split run, and passes as root.
 - `events_record_container_controls` failed once in a full run (`stop` logged before `die`) and passed 60 of 60 repeats. The race is older than this work; PLAN has a ticket.
 - Several full runs at once (load above 30 on 4 cores) make timing tests fail. Run the suites alone before you trust a failure. These failed only under load, in this session or a subagent's: `health_checks_time_out_and_honor_the_start_period`, `health_checks_probe_the_workload_and_report_status`, `foreground_tty_run_rm_removes_the_container_after_a_detached_exit`, `idle_udp_flows_are_closed`, `compose_waits_through_automatic_restarts_of_a_dependency`, and HTTP timeouts in `local_registry`. Load is the likely cause, not a proven one.
@@ -28,7 +34,7 @@ Three fixes came up on the way: an attached container could lose its result with
 ## Next steps
 
 1. Get #65 reviewed and merged. CI runs only with the `run-ci` label, which needs the user's approval.
-2. Run the user acceptance test on a Mac and on Windows with WSL2 (the user). The user already test-ran Bocker and its platform packages on Devin cloud machines (macOS, Windows, Linux), and they ran fine. Then mark the PLAN ticket `[x]`.
+2. Run the user acceptance test on a Mac and on Windows with WSL2 (the user). The user already test-ran Bocker and its platform packages on Devin cloud machines (macOS, Windows, Linux), and they ran fine. Cover what no record shows as tested: Docker tools under WSL, the Windows console (`-it`, Ctrl+C, resizing), and Windows on Arm. When the user says that it passed, mark the PLAN ticket `[x]`.
 3. Call out the behaviour changes at release: `rmi` refusals and exit status 1, the order and exit status of `ps`, `$` in Compose files, and unset `environment` names. The package changelog lists them.
 4. Next gaps by value: attached `compose up`, `compose run` and `exec`; Docker's `inspect` layout; the event log slices 2 and 3; layer caching for `bocker build`.
 
@@ -40,5 +46,5 @@ Three fixes came up on the way: an attached container could lose its result with
 - The desktop workflow tests the Linux client and uploads macOS and Windows packages. The npm workflow builds both full Linux packages in `npm-linux`.
 - **cargo-deny ignores** in `deny.toml`: `chrono`, `rustls-pemfile` (via `tiny_http_dh`) and `unsafe-libyaml` (via `serde_yaml_ng`) are unmaintained with no upgrade; the user hasn't decided whether to replace them.
 - **Ask first:** Engine API E6 (TLS); event log slices 2 and 3; BuildKit for `bocker build`.
-- **User to-dos:** run the arm64 build on arm64 hardware; phase 4 checks on a Mac (install the darwin package with the main tarball; vfkit flags, virtiofs, graceful `machine stop`, `-p` ports reaching the Mac); phase 5 checks on Windows with WSL2 (the console: `-it` raw input, Ctrl+C, resizing); check rootless BuildKit with youki on a real cgroup v2 Linux host with `bocker buildkit start`; run `bocker system service --install` on a host with a user systemd instance and check that the first `docker version` starts Bocker and the first `docker build` starts BuildKit.
+- **User to-dos:** run the arm64 build on arm64 hardware; phase 4 checks on a Mac, as part of the UAT (install the darwin package with the main tarball; vfkit flags, virtiofs, graceful `machine stop`, `-p` ports reaching the Mac); phase 5 checks on Windows with WSL2, also part of the UAT (the console: `-it` raw input, Ctrl+C, resizing); check rootless BuildKit with youki on a real cgroup v2 Linux host with `bocker buildkit start`; run `bocker system service --install` on a host with a user systemd instance and check that the first `docker version` starts Bocker and the first `docker build` starts BuildKit.
 - **Cloud environment threads:** ECR Public rate-limited the test pulls, so its layer CDN host isn't allowed yet; `registry.k8s.io` and MCR pick regional hosts, so a session from another region may need one more host (add it to the environment and the YAML together).
