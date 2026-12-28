@@ -28,8 +28,9 @@ Three fixes came up on the way: an attached container could lose its result with
 ## Next steps
 
 1. Get #65 reviewed and merged. CI runs only with the `run-ci` label, which needs the user's approval.
-2. Call out the behaviour changes at release: `rmi` refusals and exit status 1, the order and exit status of `ps`, `$` in Compose files, and unset `environment` names. The package changelog lists them.
-3. Next gaps by value: attached `compose up`, `compose run` and `exec`; Docker's `inspect` layout; the event log slices 2 and 3; layer caching for `bocker build`.
+2. Run the user acceptance test on a Mac and on Windows with WSL2 (the user). The user already test-ran Bocker and its platform packages on Devin cloud machines (macOS, Windows, Linux), and they ran fine. Then mark the PLAN ticket `[x]`.
+3. Call out the behaviour changes at release: `rmi` refusals and exit status 1, the order and exit status of `ps`, `$` in Compose files, and unset `environment` names. The package changelog lists them.
+4. Next gaps by value: attached `compose up`, `compose run` and `exec`; Docker's `inspect` layout; the event log slices 2 and 3; layer caching for `bocker build`.
 
 ## CI and other open work
 
