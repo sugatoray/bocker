@@ -4,6 +4,10 @@ Use the [Docker CLI comparison](../docker-cli-parity.md) as the compatibility ba
 
 Marks: `[x]` is done, `[u]` is UAT pending (built, and waiting only for a user acceptance test), `[~]` is work in progress (WIP: started, with parts left to build), and `[ ]` is not started. The [feature dashboard](../feature-dashboard.html) shows them as Implemented, UAT pending, WIP and Remaining.
 
+## Desktop VM startup
+
+- [u] [Start without shell exports](../design/desktop-vm-startup.md), reuse the macOS forwarder, verify agent readiness and support automatic npm selection and forced image refresh on both desktop platforms.
+
 ## User to-do
 
 - [x] Verify the Bocker 0.30.0 VM release and all 14 npm packages.

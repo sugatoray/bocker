@@ -7,8 +7,13 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Added
+
+- Desktop clients automatically use an installed VM image package. Select `BOCKER_VM_IMAGE_SOURCE_TYPE=download` or `default` to use the release server. Use `bocker machine fetch --force` to refresh verified files from the selected source.
+
 ### Fixed
 
+- macOS reuses the VM's port forwarder and checks the guest agent before reporting successful startup.
 - On macOS, Bocker connects to the VM agent, Engine API and BuildKit through vfkit. Previously the VM booted but startup timed out after 120 seconds.
 - On macOS and Windows, `bocker --help` lists VM commands even when the VM is stopped.
 

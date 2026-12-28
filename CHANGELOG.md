@@ -9,12 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Desktop clients automatically use an installed VM image package. Select `BOCKER_VM_IMAGE_SOURCE_TYPE=download` or `default` to use the release server. Use `bocker machine fetch --force` to refresh verified files from the selected source.
 - The draft release that `Bocker VM image release` makes now lists the npm packages of its version, with links. [`release-notes.cjs`](src/packages/bocker/scripts/release-notes.cjs) writes the list. The run's summary links to the draft.
 - The summary of a `Bocker VM image release` run shows its run ID, ready to copy as the `vm_run_id` of `Bocker npm publish`, and all inputs.
 - The summary of a `Bocker npm publish` run shows the version, the VM image release run, the GitHub release and all inputs of the run. It says so if that release is not public yet.
 
 ### Fixed
 
+- macOS reuses the VM's port forwarder and checks the guest agent before reporting successful startup.
 - On macOS, Bocker connects to the VM agent, Engine API and BuildKit through vfkit. Previously the VM booted but startup timed out after 120 seconds.
 - On macOS and Windows, `bocker --help` lists VM commands even when the VM is stopped.
 

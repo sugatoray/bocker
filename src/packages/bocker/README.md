@@ -21,7 +21,7 @@ bocker --version
 
 ### Run your first container
 
-On macOS and Windows, the first container command downloads and starts the Bocker VM. If GitHub Releases is blocked, [install the VM image through npm](#behind-a-firewall) first.
+On macOS and Windows, the first container command starts the Bocker VM automatically. If GitHub Releases is blocked, [install the VM image through npm](#behind-a-firewall) first.
 
 ```sh
 bocker run --rm alpine echo hello
@@ -50,7 +50,7 @@ Bocker starts a managed Linux VM when a command needs it. [How the Bocker VM wor
 
 #### Behind a firewall
 
-Bocker fetches the VM image from GitHub Releases on first use by default. Set `BOCKER_VM_IMAGE_URL` to use an internal release mirror. To get the image entirely through npm, install the optional VM image matching your client and launcher version.
+Bocker prefers the installed VM image package. If absent, it downloads the image from GitHub Releases on first use. Set `BOCKER_VM_IMAGE_URL` to use an internal release mirror. To get the image entirely through npm, install the optional VM image matching your client and launcher version.
 
 | Host | Client installed by npm | Optional VM image |
 |---|---|---|
@@ -63,9 +63,7 @@ On Apple silicon, install the launcher and optional image together.
 
 ```sh
 npm install --global @sugatoray-ai/bocker @bocker/vm-darwin-arm64
-export BOCKER_VM_IMAGE_SOURCE_TYPE=npm
-bocker machine fetch
-bocker machine start
+bocker ps
 ```
 
 If you have local tarballs, replace the npm install command above with this one.
@@ -78,12 +76,14 @@ On Windows x64, use PowerShell.
 
 ```powershell
 npm install --global @sugatoray-ai/bocker @bocker/vm-win32-x64
-$env:BOCKER_VM_IMAGE_SOURCE_TYPE = "npm"
-bocker machine fetch
-bocker machine start
+bocker ps
 ```
 
-Set the variable in each new shell or save it in your shell profile. In npm mode Bocker reads the installed package locally. If it is missing, Bocker stops and names the required package. Unset the variable or set it to `default` or `download` to use the release server.
+With `BOCKER_VM_IMAGE_SOURCE_TYPE` unset, Bocker selects the installed package automatically. A version or platform mismatch produces a local error. Set `BOCKER_VM_IMAGE_SOURCE_TYPE=npm` to require the package even when absent. Bocker then shows the install command. Set the variable to `default` or `download` to select GitHub Releases or your configured mirror even with the package installed.
+
+Bocker reuses verified VM files across sources. Run `bocker machine fetch --force` to refresh all boot files from the selected source. The VM data disk is separate.
+
+On macOS, Bocker checks the guest agent and reuses a single port forwarder. If the agent stops responding, check for active workloads before running `bocker machine stop` followed by `bocker machine start`. Stopping the VM interrupts running containers.
 
 Either way, Bocker verifies the manifest against the SHA-256 pinned in the client and checks each file against the manifest. npm never installs a VM image package by itself, so the default install stays small.
 

@@ -13,6 +13,6 @@ npm install --global @sugatoray-ai/bocker
 bocker --version
 ```
 
-The first container command downloads the VM image from GitHub Releases. If GitHub is blocked, install [`@bocker/vm-win32-x64`](https://www.npmjs.com/package/@bocker/vm-win32-x64) at the same version and set `BOCKER_VM_IMAGE_SOURCE_TYPE=npm` before starting Bocker.
+The first container command starts the VM. To avoid downloading its image from GitHub Releases, install [`@bocker/vm-win32-x64`](https://www.npmjs.com/package/@bocker/vm-win32-x64) at the same version. Bocker selects it automatically.
 
 [Set up the VM behind a firewall](https://github.com/sugatoray/bocker/blob/master/src/packages/bocker/README.md#behind-a-firewall)

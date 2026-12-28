@@ -393,6 +393,58 @@ fn fetch_from_npm_checks_the_package_against_the_pin_and_manifest() {
 }
 
 #[test]
+fn desktop_auto_selects_installed_packages_and_rejects_incompatible_versions() {
+    let guest = Guest::current();
+    let release = Release::serve(guest.assets());
+    for (driver, files) in [
+        ("vfkit", &[ARCH.2, "initramfs.gz"][..]),
+        ("wsl", &["rootfs.tar.gz"][..]),
+    ] {
+        let temp = tempfile::tempdir().unwrap();
+        let package = vm_package(temp.path(), &guest, files);
+        let mut fetch = machine(temp.path(), Some(driver), &release, Some(&guest.pin()));
+        fetch
+            .env("BOCKER_VM_IMAGE_PACKAGE_PATH", &package)
+            .arg("fetch");
+        let output = fetch.output().unwrap();
+        assert!(output.status.success(), "{}", text(&output.stderr));
+        assert!(release.requests().is_empty());
+        let old = Guest::new("0.0.1", ARCH.1);
+        fs::write(package.join("manifest.json"), old.manifest).unwrap();
+        fails_with(&fetch.output().unwrap(), "0.0.1");
+        assert!(release.requests().is_empty());
+    }
+}
+
+#[test]
+fn desktop_force_refresh_rechecks_source_and_preserves_valid_cache_on_failure() {
+    let guest = Guest::current();
+    let release = Release::serve(guest.assets());
+    let temp = tempfile::tempdir().unwrap();
+    let package = vm_package(temp.path(), &guest, &["rootfs.tar.gz"]);
+    let mut fetch = machine(temp.path(), Some("wsl"), &release, Some(&guest.pin()));
+    from_npm(&mut fetch, Some(&package));
+    fetch.arg("fetch");
+    assert!(fetch.status().unwrap().success());
+    fs::write(package.join("rootfs.tar.gz"), b"broken").unwrap();
+    assert!(fetch.status().unwrap().success());
+    fails_with(&fetch.arg("--force").output().unwrap(), "rootfs.tar.gz");
+    assert_eq!(
+        fs::read(cache(temp.path()).join("rootfs.tar.gz")).unwrap(),
+        b"rootfs bytes"
+    );
+    assert!(release.requests().is_empty());
+    assert!(
+        fetch
+            .env("BOCKER_VM_IMAGE_SOURCE_TYPE", "default")
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert_eq!(release.requests().len(), 2);
+}
+
+#[test]
 fn fetch_downloads_for_the_default_and_download_source_types() {
     let guest = Guest::current();
     let release = Release::serve(guest.assets());
@@ -1452,6 +1504,38 @@ fn vfkit_commands_start_the_vm_and_run_in_it() {
 }
 
 #[test]
+fn desktop_existing_vm_needs_a_responsive_agent() {
+    let vm = Vfkit::new();
+    assert!(vm.run(&["start"]).status.success());
+    let pid = vm.pid();
+    fs::remove_file(vm.machine_dir().join("agent.sock")).unwrap();
+    fails_with(&vm.run(&["start"]), "bocker machine stop");
+    fails_with(
+        &vm.bare(&["images"]).output().unwrap(),
+        "bocker machine stop",
+    );
+    assert_eq!(vm.pid(), pid);
+    assert!(alive(pid.unwrap()));
+    assert_eq!(vm.launches().len(), 1);
+}
+
+#[test]
+fn desktop_forwarder_belongs_to_its_own_vm() {
+    let first = Vfkit::new();
+    let second = Vfkit::new();
+    assert!(first.run(&["start"]).status.success());
+    assert!(second.run(&["start"]).status.success());
+    let original = first.forwarder().unwrap();
+    let other = second.forwarder().unwrap();
+    fs::write(second.machine_dir().join("ports.pid"), original.to_string()).unwrap();
+    assert!(second.run(&["stop"]).status.success());
+    wait_gone(other);
+    assert!(alive(original));
+    assert!(first.run(&["start"]).status.success());
+    assert_eq!(first.forwarder(), Some(original));
+}
+
+#[test]
 fn concurrent_commands_start_one_vm() {
     let vm = Vfkit::new();
     let children: Vec<_> = (0..4)
@@ -1468,6 +1552,23 @@ fn concurrent_commands_start_one_vm() {
         assert!(output.status.success(), "{}", text(&output.stderr));
     }
     assert_eq!(vm.launches().len(), 1, "{:?}", vm.launches());
+    let forwarder = vm.forwarder().unwrap();
+    let processes = Command::new("ps")
+        .args(["-aww", "-x", "-o", "pid=,command="])
+        .output()
+        .unwrap();
+    assert!(processes.status.success());
+    let suffix = format!(" internal-port-forwarder {}", vm.machine_dir().display());
+    let pids: Vec<i32> = text(&processes.stdout)
+        .lines()
+        .filter(|line| line.ends_with(&suffix))
+        .map(|line| line.split_whitespace().next().unwrap().parse().unwrap())
+        .collect();
+    assert_eq!(pids, [forwarder]);
+    assert!(vm.run(&["stop"]).status.success());
+    wait_gone(forwarder);
+    assert!(vm.run(&["start"]).status.success());
+    assert_ne!(vm.forwarder().unwrap(), forwarder);
 }
 
 #[test]

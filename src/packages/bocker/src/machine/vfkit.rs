@@ -54,7 +54,7 @@ fn vfkit() -> Result<PathBuf> {
 }
 
 pub(super) fn alive(pid: i32) -> bool {
-    if unsafe { libc::kill(pid, 0) } != 0 {
+    if pid <= 1 || unsafe { libc::kill(pid, 0) } != 0 {
         return false;
     }
     // A zombie no one has reaped yet has stopped all the same.
@@ -161,8 +161,7 @@ pub fn ensure() -> Result<super::Target> {
         let settings = Settings::resolve(&directory, None, None, None)?;
         boot(&directory, &settings)?;
     } else {
-        // A forwarder that died, or a VM started without one, gets one now.
-        super::ports::ensure(&directory)?;
+        ensure_ready(&directory)?;
     }
     Ok(super::Target {
         host: agent(&directory).to_string(),
@@ -190,12 +189,30 @@ pub fn forward(port: u32) -> Result<Address> {
     ))
 }
 
+// A working Engine API may still be serving containers while the agent
+// is down. Leave recovery of an existing VM to the user.
+fn ensure_ready(directory: &Path) -> Result<()> {
+    let address = agent(directory);
+    for attempt in 0..3 {
+        if attempt > 0 {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        if client::answers(&address, Duration::from_secs(2)) {
+            return super::ports::ensure(directory);
+        }
+    }
+    bail!(
+        "vfkit is running but the guest agent at {address} did not respond. Containers may still be running. When ready, run `bocker machine stop` then `bocker machine start`"
+    )
+}
+
 pub fn start(cpus: Option<u32>, memory: Option<u64>, disk: Option<u64>) -> Result<()> {
     let directory = home()?;
     super::create_private(&directory)?;
     let _lock = super::start_lock(&directory)?;
     let settings = Settings::resolve(&directory, cpus, memory, disk)?;
     if running_pid(&directory).is_some() {
+        ensure_ready(&directory)?;
         let changed = Settings::load(&directory)?.is_some_and(|recorded| recorded != settings);
         settings.save(&directory)?;
         println!("Bocker VM is already running");
@@ -214,7 +231,7 @@ fn boot(directory: &Path, settings: &Settings) -> Result<()> {
     let directory = directory.to_path_buf();
     let shown = shared_home()?;
     let vfkit = vfkit()?;
-    let images = fetch(Driver::Vfkit)?;
+    let images = fetch(Driver::Vfkit, false)?;
     let kernel = images.join(super::Guest::current()?.kernel);
 
     let data = directory.join("data.img");
@@ -308,6 +325,7 @@ fn boot(directory: &Path, settings: &Settings) -> Result<()> {
 
 pub fn stop() -> Result<()> {
     let directory = home()?;
+    let _lock = super::start_lock(&directory)?;
     let Some(pid) = running_pid(&directory) else {
         clean_up(&directory);
         println!("Bocker VM is not running");

@@ -1,8 +1,8 @@
 //! `bocker machine`: the managed Linux VM that Bocker on macOS and Windows
 //! runs containers in (`docs/design/desktop-platforms.md`, phases 4 and 5).
 //!
-//! The VM image comes from the release that matches this Bocker, or with
-//! `BOCKER_VM_IMAGE_SOURCE_TYPE=npm` from the installed VM image package.
+//! Prefer the installed VM package, otherwise use the matching release.
+//! BOCKER_VM_IMAGE_SOURCE_TYPE can explicitly select either source.
 //! This build pins the SHA-256 of the image's `manifest.json`, and the
 //! manifest gives the size and SHA-256 of every other file, so each file is
 //! checked before it is kept.
@@ -124,19 +124,22 @@ struct Opened {
 
 impl Source {
     fn current(driver: Driver, guest: &Guest) -> Result<Self> {
+        let installed = std::env::var_os("BOCKER_VM_IMAGE_PACKAGE_PATH")
+            .filter(|path| !path.is_empty())
+            .map(PathBuf::from);
         match std::env::var("BOCKER_VM_IMAGE_SOURCE_TYPE").as_deref() {
-            Err(_) | Ok("" | "default" | "download") => Ok(Source::Download(base_url())),
+            Err(std::env::VarError::NotPresent) | Ok("") => Ok(installed
+                .map(Source::Npm)
+                .unwrap_or_else(|| Source::Download(base_url()))),
+            Err(error) => bail!("{error}"),
+            Ok("default" | "download") => Ok(Source::Download(base_url())),
             Ok("npm") => {
                 let package = guest.package(driver);
-                std::env::var_os("BOCKER_VM_IMAGE_PACKAGE_PATH")
-                    .map(PathBuf::from)
-                    .filter(|directory| directory.join("manifest.json").is_file())
+                installed.filter(|directory| directory.join("manifest.json").is_file())
                     .map(Source::Npm)
-                    .with_context(|| {
-                        format!(
-                            "BOCKER_VM_IMAGE_SOURCE_TYPE is npm, but {package} isn't installed. Install it beside Bocker: npm install --global {package}@{VERSION}"
-                        )
-                    })
+                    .with_context(|| format!(
+                        "BOCKER_VM_IMAGE_SOURCE_TYPE is npm, but {package} isn't installed. Install it beside Bocker: npm install --global {package}@{VERSION}"
+                    ))
             }
             Ok(other) => {
                 bail!("unknown BOCKER_VM_IMAGE_SOURCE_TYPE {other:?}: use default, download or npm")
@@ -248,8 +251,8 @@ fn sha256_file(path: &Path) -> Result<(String, u64)> {
 
 /// Downloads (or copies from the VM image package) and checks the VM
 /// image files `driver` needs, keeping them in `machine/guest/VERSION-linux-ARCH`.
-/// Files already there are checked and kept. Returns that directory.
-pub fn fetch(driver: Driver) -> Result<PathBuf> {
+/// Reuse verified files unless forced to refresh. Returns that directory.
+fn fetch(driver: Driver, force: bool) -> Result<PathBuf> {
     let guest = Guest::current()?;
     let pin = guest.pin()?;
     let source = Source::current(driver, &guest)?;
@@ -259,23 +262,24 @@ pub fn fetch(driver: Driver) -> Result<PathBuf> {
     create_private(&directory).with_context(|| format!("create {}", directory.display()))?;
 
     let cached = directory.join("manifest.json");
-    let manifest = match fs::read(&cached) {
-        Ok(bytes) if format!("{:x}", Sha256::digest(&bytes)) == pin => bytes,
-        _ => {
-            let opened = source.open(&guest, "manifest.json")?;
-            let mut bytes = Vec::new();
-            opened
-                .body
-                .take(1 << 20)
-                .read_to_end(&mut bytes)
-                .with_context(|| opened.action.clone())?;
-            let digest = format!("{:x}", Sha256::digest(&bytes));
-            ensure!(
-                digest == pin,
-                "the VM image manifest has SHA-256 {digest}, but this Bocker expects {pin}"
-            );
-            bytes
-        }
+    // Check the installed package even on a cache hit so an incompatible
+    // version fails locally before any files are replaced.
+    let reuse_manifest = !force && matches!(source, Source::Download(_));
+    let cached_manifest = reuse_manifest
+        .then(|| fs::read(&cached).ok())
+        .flatten()
+        .filter(|bytes| format!("{:x}", Sha256::digest(bytes)) == pin);
+    let manifest = if let Some(bytes) = cached_manifest {
+        bytes
+    } else {
+        let opened = source.open(&guest, "manifest.json")?;
+        let mut bytes = Vec::new();
+        opened
+            .body
+            .take(1 << 20)
+            .read_to_end(&mut bytes)
+            .with_context(|| opened.action.clone())?;
+        bytes
     };
     let parsed: Manifest =
         serde_json::from_slice(&manifest).context("read the VM image manifest")?;
@@ -290,7 +294,12 @@ pub fn fetch(driver: Driver) -> Result<PathBuf> {
         parsed.platform,
         guest.platform
     );
-    write_atomically(&directory, "manifest.json", &manifest)?;
+    let digest = format!("{:x}", Sha256::digest(&manifest));
+    ensure!(
+        digest == pin,
+        "the VM image manifest has SHA-256 {digest}, but this Bocker expects {pin}"
+    );
+    let mut replacements = Vec::new();
 
     for file in driver.files(&guest) {
         let entry = parsed
@@ -298,7 +307,7 @@ pub fn fetch(driver: Driver) -> Result<PathBuf> {
             .get(file)
             .with_context(|| format!("the VM image manifest doesn't list {file}"))?;
         let path = directory.join(file);
-        if path.is_file() && sha256_file(&path)? == (entry.sha256.clone(), entry.size) {
+        if !force && path.is_file() && sha256_file(&path)? == (entry.sha256.clone(), entry.size) {
             continue;
         }
         let Opened {
@@ -339,6 +348,12 @@ pub fn fetch(driver: Driver) -> Result<PathBuf> {
             entry.sha256
         );
         temporary.as_file().sync_all()?;
+        replacements.push((temporary, path));
+    }
+    // All replacement files have passed verification. A failed transfer
+    // leaves the previous boot files available.
+    write_atomically(&directory, "manifest.json", &manifest)?;
+    for (temporary, path) in replacements {
         temporary
             .persist(&path)
             .with_context(|| format!("keep {}", path.display()))?;
@@ -371,7 +386,11 @@ pub struct Target {
 #[derive(clap::Subcommand)]
 pub enum Action {
     /// Download (or copy from the npm VM image package) and check the VM image for this Bocker
-    Fetch,
+    Fetch {
+        /// Read every VM image file from the selected source again, bypassing the cache
+        #[arg(long)]
+        force: bool,
+    },
     /// Start the Bocker VM, creating it on first use
     Start {
         /// Virtual CPUs (default: half of this machine's)
@@ -400,8 +419,8 @@ pub enum Action {
 pub fn run(command: &Action) -> Result<i32> {
     let driver = Driver::current()?;
     match command {
-        Action::Fetch => {
-            let directory = fetch(driver)?;
+        Action::Fetch { force } => {
+            let directory = fetch(driver, *force)?;
             println!(
                 "VM image for Bocker {VERSION} is ready in {}",
                 directory.display()
