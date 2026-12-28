@@ -9,7 +9,7 @@ Marks: `[x]` is done, `[u]` is UAT pending (built, and waiting only for a user a
 - [x] Verify the Bocker 0.30.0 VM release and all 14 npm packages.
 - [x] Release Bocker 0.31.0: the VM images and all 14 npm packages, with provenance.
 - [x] Release Bocker 0.32.0: the VM images and all 14 npm packages, with provenance.
-- [~] List the npm packages in the notes of each draft release (#98, waiting for its merge).
+- [~] List the npm packages in the notes of each draft release, and show the run ID, the inputs and the release links in the summaries of both release workflows (#98, waiting for its merge).
 
 - [ ] **(User, when a Linux machine is available)** Run `sh tests/packages/bocker/shared_namespace.sh /abs/path/to/bocker alpine.tar` on a Linux machine with the bundled youki, and paste its output into a session. It checks whether youki joins the network holder's user and network namespaces by path, with and without `setgroups` denied. Networked containers were built on the assumption that both cases start; if only the `newuidmap` case starts, networked containers must require `uidmap` (a new deviation); if neither starts, switch to the re-exec alternative in `docs/design/networks-b2.md`. Then walk through that note's "Verification only a Linux guest can do" list. A session may be able to do this itself in the VM image under QEMU, which runs the real youki; not tried yet.
 
