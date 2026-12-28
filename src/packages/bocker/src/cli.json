@@ -2903,6 +2903,28 @@
               "short": "a"
             },
             {
+              "id": "filter",
+              "long": "filter",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "format",
+              "long": "format",
+              "value": true
+            },
+            {
+              "id": "last",
+              "long": "last",
+              "short": "n",
+              "value": true
+            },
+            {
+              "id": "latest",
+              "long": "latest",
+              "short": "l"
+            },
+            {
               "id": "quiet",
               "long": "quiet",
               "short": "q"
@@ -2910,6 +2932,11 @@
             {
               "id": "no_trunc",
               "long": "no-trunc"
+            },
+            {
+              "id": "size",
+              "long": "size",
+              "short": "s"
             },
             {
               "id": "help",
@@ -2921,6 +2948,12 @@
         {
           "name": "inspect",
           "options": [
+            {
+              "id": "format",
+              "long": "format",
+              "short": "f",
+              "value": true
+            },
             {
               "id": "help",
               "long": "help",
@@ -4159,6 +4192,28 @@
           "short": "a"
         },
         {
+          "id": "filter",
+          "long": "filter",
+          "short": "f",
+          "value": true
+        },
+        {
+          "id": "format",
+          "long": "format",
+          "value": true
+        },
+        {
+          "id": "last",
+          "long": "last",
+          "short": "n",
+          "value": true
+        },
+        {
+          "id": "latest",
+          "long": "latest",
+          "short": "l"
+        },
+        {
           "id": "quiet",
           "long": "quiet",
           "short": "q"
@@ -4166,6 +4221,11 @@
         {
           "id": "no_trunc",
           "long": "no-trunc"
+        },
+        {
+          "id": "size",
+          "long": "size",
+          "short": "s"
         },
         {
           "id": "help",
@@ -4177,6 +4237,12 @@
     {
       "name": "inspect",
       "options": [
+        {
+          "id": "format",
+          "long": "format",
+          "short": "f",
+          "value": true
+        },
         {
           "id": "help",
           "long": "help",

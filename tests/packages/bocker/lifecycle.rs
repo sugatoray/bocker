@@ -1185,7 +1185,12 @@ fn container_aliases_list_and_signal_multiple_workloads() {
         f.create(name, false);
     }
     f.ok(&["start", "first", "last"]);
-    assert_eq!(f.ok(&["container", "ls", "-a"]), f.ok(&["ps", "-a"]));
+    // Without the ages, which can change between the two calls.
+    let list = ["-a", "--format", "{{.ID}} {{.Names}} {{.State}}"];
+    assert_eq!(
+        f.ok(&[&["container", "ls"], &list[..]].concat()),
+        f.ok(&[&["ps"], &list[..]].concat())
+    );
     assert_eq!(
         f.ok(&["container", "kill", "-s", "SIGTERM", "first", "last"]),
         "first\nlast\n"
@@ -2605,6 +2610,60 @@ fn ps_prints_docker_columns_and_status_text() {
         "{row:?}"
     );
     assert_eq!(row["PORTS"], "");
+}
+
+#[test]
+fn ps_filters_and_formats_running_and_exited_containers() {
+    let f = Fixture::new();
+    f.create("attached", false);
+    f.create("paused", false);
+    f.ok(&["start", "attached", "paused"]);
+    f.ok(&["pause", "paused"]);
+    f.create("fresh", false);
+    let exited = f.run(&["run", "--name", "exits", "fixture"]);
+    assert_eq!(exited.status.code(), Some(37));
+    fs::write(
+        f.home().join("containers/attached/ports.json"),
+        r#"[{"address":"127.0.0.1:8080","target":80}]"#,
+    )
+    .unwrap();
+    fs::write(
+        f.home().join("containers/attached/rootfs/added"),
+        vec![b'x'; 1500],
+    )
+    .unwrap();
+
+    let names = |args: &[&str]| {
+        lines(&f.ok(&[&["ps", "--format", "{{.Names}} {{.State}}"], args].concat()))
+    };
+    assert_eq!(names(&[]), ["paused paused", "attached running"]);
+    assert_eq!(names(&["-f", "status=running"]), ["attached running"]);
+    assert_eq!(names(&["-f", "status=paused"]), ["paused paused"]);
+    assert_eq!(names(&["-f", "status=exited"]), ["exits exited"]);
+    assert_eq!(names(&["-a", "-f", "exited=37"]), ["exits exited"]);
+    assert!(names(&["-a", "-f", "exited=0"]).is_empty());
+    // As in the Engine API, only a status filter implies --all.
+    assert!(names(&["-f", "exited=37"]).is_empty());
+    assert_eq!(names(&["-f", "publish=80"]), ["attached running"]);
+    assert_eq!(names(&["-l"]), ["exits exited"]);
+    assert_eq!(names(&["-n", "2"]), ["exits exited", "fresh created"]);
+
+    let row = f.ok(&[
+        "ps",
+        "-f",
+        "name=attached",
+        "--format",
+        "{{.Ports}}|{{.Status}}|{{.Size}}",
+    ]);
+    let cells: Vec<_> = row.trim_end().split('|').collect();
+    assert_eq!(cells[0], "127.0.0.1:8080->80/tcp");
+    assert!(cells[1].starts_with("Up "), "{row}");
+    assert_eq!(cells[2], "1.5kB (virtual 1.51kB)");
+
+    assert_eq!(
+        f.ok(&["inspect", "-f", "{{.state.status}}", "attached", "exits"]),
+        "running\nstopped\n"
+    );
 }
 
 fn lines(text: &str) -> Vec<String> {

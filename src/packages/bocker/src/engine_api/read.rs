@@ -315,7 +315,7 @@ fn history(root: &Path, name: &str) -> Result<Value> {
 /// `GET /containers/json`
 pub(super) fn containers(root: &Path, query: &Query) -> Result<Value> {
     let filters = filters(query, &crate::containers::engine::FILTER_KEYS)?;
-    let all = truthy(query.get("all")) || filters.contains_key("status");
+    let all = truthy(query.get("all"));
     Ok(Value::Array(store(root).engine_containers(&filters, all)?))
 }
 

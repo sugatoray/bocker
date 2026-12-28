@@ -3,7 +3,7 @@
 
 use std::{path::Path, time::SystemTime};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde_json::{Map, Value, json};
 
@@ -46,6 +46,16 @@ struct Facts<'a> {
     layers: Option<&'a [String]>,
 }
 
+/// A container that passed the filters, with the state it was in.
+pub(super) struct Listed {
+    pub container: Container,
+    pub state: &'static str,
+    pub status: String,
+    pub command: String,
+    /// Published ports, while it runs.
+    pub bindings: Vec<ports::Binding>,
+}
+
 /// `80`, `80/udp` or `8000-8080/tcp`.
 struct PortRange {
     first: u16,
@@ -73,6 +83,27 @@ impl PortRange {
     fn contains(&self, port: u16, protocol: &str) -> bool {
         (self.first..=self.last).contains(&port) && self.protocol == protocol
     }
+}
+
+/// Filters from `KEY=VALUE` arguments. Docker trims both parts, ignores the
+/// key's case and skips empty arguments.
+pub(super) fn parse_filters(arguments: &[String]) -> Result<Filters> {
+    let mut filters = Filters::new();
+    for argument in arguments.iter().filter(|text| !text.is_empty()) {
+        let (key, value) = argument
+            .split_once('=')
+            .with_context(|| format!("invalid filter '{argument}': expected KEY=VALUE"))?;
+        let key = key.trim().to_lowercase();
+        ensure!(
+            FILTER_KEYS.contains(&key.as_str()),
+            "invalid filter '{key}'"
+        );
+        filters
+            .entry(key)
+            .or_default()
+            .push(value.trim().to_owned());
+    }
+    Ok(filters)
 }
 
 struct ContainerFilter<'a> {
@@ -308,7 +339,7 @@ fn unix_created(container: &Container) -> i64 {
         .map_or(0, |at| at.timestamp())
 }
 
-fn network_mode(container: &Container) -> String {
+pub(super) fn network_mode(container: &Container) -> String {
     container
         .network_mode
         .clone()
@@ -417,16 +448,26 @@ fn restart_policy(policy: Option<&str>) -> Value {
 }
 
 impl Store {
-    /// The `GET /containers/json` summaries, newest first: running and
-    /// paused containers, or all with `all`, that pass every filter.
-    pub(crate) fn engine_containers(&self, filters: &Filters, all: bool) -> Result<Vec<Value>> {
+    /// Containers that pass every filter, newest first and at most `limit`:
+    /// running and paused ones, or those in any state with `all`, a limit or
+    /// a status filter.
+    pub(super) fn select_containers(
+        &self,
+        filters: &Filters,
+        all: bool,
+        limit: Option<usize>,
+    ) -> Result<Vec<Listed>> {
         let now = SystemTime::now();
+        let all = all || limit.is_some() || filters.contains_key("status");
         let mut records = self.container_records()?;
-        records.sort_by_key(|record| std::cmp::Reverse(unix_created(record)));
+        records.sort_by_key(|record| std::cmp::Reverse(unix_created_nanos(record)));
         let filter = ContainerFilter::parse(self, filters, &records)?;
         let index = self.index()?;
-        let mut summaries = Vec::new();
-        for container in &records {
+        let mut selected = Vec::new();
+        for container in records {
+            if limit == Some(selected.len()) {
+                break;
+            }
             let bundle = self.bundle(&container.key)?;
             let state = self.state(&container.key)?;
             let status = state["status"].as_str().context("missing runtime status")?;
@@ -441,7 +482,7 @@ impl Store {
                 Vec::new()
             };
             let facts = Facts {
-                container,
+                container: &container,
                 state: docker_state(status),
                 exit_code: times.exited.map(|(code, _)| code),
                 health: supervision::health(&bundle)?["status"]
@@ -449,7 +490,7 @@ impl Store {
                     .unwrap_or("none")
                     .to_owned(),
                 bindings: &bindings,
-                exposed: exposed_ports(&index, container),
+                exposed: exposed_ports(&index, &container),
                 layers: index
                     .images
                     .get(&container.image_id)
@@ -459,7 +500,23 @@ impl Store {
                 continue;
             }
             let config: Value = read_json(&bundle.join("config.json"))?;
-            let ports: Vec<Value> = bindings
+            selected.push(Listed {
+                state: docker_state(status),
+                status: status_text,
+                command: process_args(&config).join(" "),
+                bindings,
+                container,
+            });
+        }
+        Ok(selected)
+    }
+
+    /// The `GET /containers/json` summaries of the selected containers.
+    pub(crate) fn engine_containers(&self, filters: &Filters, all: bool) -> Result<Vec<Value>> {
+        let summary = |listed: Listed| {
+            let container = &listed.container;
+            let ports: Vec<Value> = listed
+                .bindings
                 .iter()
                 .map(|binding| {
                     json!({
@@ -470,23 +527,24 @@ impl Store {
                     })
                 })
                 .collect();
-            summaries.push(json!({
+            json!({
                 "Id": container.id,
                 "Names": [format!("/{}", container.name)],
                 "Image": container.image,
                 "ImageID": container.image_id,
-                "Command": process_args(&config).join(" "),
+                "Command": listed.command,
                 "Created": unix_created(container),
                 "Ports": ports,
                 "Labels": container.labels,
-                "State": facts.state,
-                "Status": status_text,
+                "State": listed.state,
+                "Status": listed.status,
                 "HostConfig": { "NetworkMode": network_mode(container) },
                 "NetworkSettings": { "Networks": networks(container) },
                 "Mounts": container.mounts,
-            }));
-        }
-        Ok(summaries)
+            })
+        };
+        let selected = self.select_containers(filters, all, None)?;
+        Ok(selected.into_iter().map(summary).collect())
     }
 
     /// Bytes a container added or changed relative to its image, and the
