@@ -8,7 +8,7 @@
 - The [GitHub release](https://github.com/sugatoray/bocker/releases/tag/bocker-v0.32.0) is public. Its VM images come from [run 52266621585](https://github.com/sugatoray/bocker/actions/runs/52266621585) on `master`, which took 11 minutes with the draft release.
 - **npm still has 0.31.0.** The user publishes 0.32.0 next, with `vm_run_id` 52266621585. The artifacts of that run expire on 11 January 2027.
 
-Branch `claude/gallant-euler-qfpi6h` starts from `master` again. [#98](https://github.com/sugatoray/bocker/pull/98) is its open pull request: the draft release that `Bocker VM image release` makes lists the npm packages of its version (`scripts/release-notes.cjs`). The changed step first runs on GitHub at the next release. The user pasted the list into the 0.32.0 release by hand. #98 changes no file of the VM images, so the run above stays valid.
+Branch `claude/gallant-euler-qfpi6h` starts from `master` again. [#98](https://github.com/sugatoray/bocker/pull/98) is its open pull request, for issue #99: the draft release that `Bocker VM image release` makes lists the npm packages of its version (`scripts/release-notes.cjs`). The changed step first runs on GitHub at the next release. The user pasted the list into the 0.32.0 release by hand. #98 changes no file of the VM images, so the run above stays valid.
 
 **Decided by the user:** the npm packages are not attached to the GitHub releases, because the VM images would be stored twice.
 
