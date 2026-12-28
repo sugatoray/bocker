@@ -23,6 +23,7 @@ Concrete list of what is NOT implemented yet, or is a known partial/simplified i
 - Outbound access from user-defined networks covers TCP and UDP and needs `nft` with `tproxy` on the host; no ICMP (`ping`), and no UDP broadcast or multicast. Only the `bridge` driver exists, without `-o` options or IPv6. The embedded resolver ignores IPv6 `--dns` servers.
 - The bundled youki 0.8.0 contains four known flaws in its crates (`serde_json`, `rustix`). youki 0.9.0 fixes three. Whether youki can reach them was not checked.
 - The weekly upstream check doesn't cover the Go modules in BuildKit, RootlessKit and vfkit, or the VM image's Alpine packages and libseccomp.
+- An npm publish accepts a VM image run from before a change to a VM package's README, or from before a new Rust, Zig or cargo-zigbuild. npm then gets the older README, or VMs whose Bocker another compiler version built.
 - Shared networking has not run on the bundled youki; it rests on youki joining namespaces by path (user to-do in PLAN.md).
 - `rmi` prints no `Untagged:` or `Deleted:` lines and accepts `NAME@sha256:…` only for images pulled that way. Such a reference stays when the repository's tag is removed.
 - The Engine API ignores `size` in container lists, so `docker ps -s` shows no real sizes. `images` and `volume ls` print `\t` literally in a `--format` that isn't a table.
