@@ -3250,3 +3250,55 @@ fn compose_stops_waiting_when_the_dependency_disappears() {
     );
     assert_eq!(runs(&p.f, "web"), 0);
 }
+
+#[test]
+fn compose_up_starts_active_and_named_services_and_down_removes_them_all() {
+    let f = Fixture::new();
+    let file = f.root.path().join("compose.yaml");
+    let service = |name: &str, more: &str| {
+        format!(
+            "  {name}: {{ image: fixture, container_name: {name}, network_mode: none{more} }}\n"
+        )
+    };
+    fs::write(
+        &file,
+        format!(
+            "services:\n{}{}{}{}{}",
+            service("web", ", depends_on: { db: { required: false } }"),
+            service("db", ", profiles: [data]"),
+            // Its missing dependency matters only while its profile is on.
+            service("broken", ", profiles: [broken], depends_on: [missing]"),
+            // Naming a service turns on its profiles, so `admin` finds `db`.
+            service("admin", ", profiles: [data, tools], depends_on: [db]"),
+            service("other", ", profiles: [tools]"),
+        ),
+    )
+    .unwrap();
+    let compose = |args: &[&str]| {
+        let mut all = vec!["compose", "-p", "demo", "-f", file.to_str().unwrap()];
+        all.extend(args);
+        f.ok(&all)
+    };
+    assert_eq!(compose(&["up", "-d"]), "web\n");
+    assert_eq!(compose(&["up", "-d", "admin"]), "db\nadmin\n");
+    assert_eq!(compose(&["up", "-d", "other"]), "other\n");
+    let names = |text: &str| {
+        text.lines()
+            .skip(1)
+            .map(|line| line.split('\t').next().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(&compose(&["ps"])), ["admin", "db", "other", "web"]);
+    assert_eq!(compose(&["logs"]), "==> web <==\n");
+    assert_eq!(compose(&["logs", "db"]), "==> db <==\n");
+    compose(&["down"]);
+    assert_eq!(names(&compose(&["ps"])), Vec::<String>::new());
+    assert!(!f.home().join("containers/admin").exists());
+    // With its profile on, the optional dependency starts first.
+    assert_eq!(
+        compose(&["--profile", "data", "up", "-d", "web"]),
+        "db\nweb\n"
+    );
+    compose(&["down"]);
+    assert!(!f.home().join("containers/db").exists());
+}

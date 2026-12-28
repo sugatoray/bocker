@@ -543,6 +543,11 @@
           "value": true
         },
         {
+          "id": "profiles",
+          "long": "profile",
+          "value": true
+        },
+        {
           "id": "help",
           "long": "help",
           "short": "h"
@@ -567,6 +572,11 @@
             {
               "id": "env_files",
               "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
               "value": true
             },
             {
@@ -597,6 +607,11 @@
               "value": true
             },
             {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
@@ -621,6 +636,11 @@
             {
               "id": "env_files",
               "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
               "value": true
             },
             {
@@ -664,6 +684,11 @@
               "value": true
             },
             {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
@@ -701,6 +726,11 @@
               "value": true
             },
             {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
@@ -728,6 +758,11 @@
               "value": true
             },
             {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
@@ -752,6 +787,11 @@
             {
               "id": "env_files",
               "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
               "value": true
             },
             {

@@ -3771,3 +3771,76 @@ fn compose_checks_dependency_conditions() {
         assert!(stderr.contains(message), "{options}: {stderr}");
     }
 }
+
+#[test]
+fn compose_profiles_select_services() {
+    let project = ComposeProject::new(&[(
+        "compose.yaml",
+        "services:\n  web: { image: example }\n  db: { image: example, profiles: [data, \"${EXTRA:-all}\"] }\n  tool: { image: example, profiles: [tools] }\n",
+    )]);
+    let services = |args: &[&str], env: &[(&str, &str)]| {
+        let (config, _) = project.config(args, env);
+        let services = config["services"].as_object().unwrap();
+        services.keys().cloned().collect::<Vec<_>>().join(" ")
+    };
+    assert_eq!(services(&[], &[]), "web");
+    assert_eq!(services(&["--profile", "data"], &[]), "db web");
+    assert_eq!(
+        services(&["--profile", "data", "--profile", "tools"], &[]),
+        "db tool web"
+    );
+    assert_eq!(services(&["--profile", "*"], &[]), "db tool web");
+    assert_eq!(services(&["--profile", "unknown"], &[]), "web");
+    assert_eq!(
+        services(&["--profile", "mine"], &[("EXTRA", "mine")]),
+        "db web"
+    );
+    assert_eq!(
+        services(&[], &[("COMPOSE_PROFILES", "data, tools")]),
+        "db tool web"
+    );
+    assert_eq!(services(&[], &[("COMPOSE_PROFILES", "*")]), "db tool web");
+    // The option replaces the variable.
+    assert_eq!(
+        services(&["--profile", "tools"], &[("COMPOSE_PROFILES", "data")]),
+        "tool web"
+    );
+    project.write(".env", "COMPOSE_PROFILES=tools\n");
+    assert_eq!(services(&[], &[]), "tool web");
+    let (config, _) = project.config(&[], &[]);
+    assert_eq!(config["services"]["tool"]["profiles"], json!(["tools"]));
+    project.write(".env", "");
+
+    // An active service can't need an inactive one, unless it is optional.
+    let write = |options: &str| {
+        project.write(
+            "compose.yaml",
+            &format!("services:\n  web: {{ image: example, depends_on: {options} }}\n  db: {{ image: example, profiles: [data], env_file: gone.env }}\n"),
+        );
+    };
+    let undefined = "service \"web\" depends on undefined service \"db\": invalid compose project";
+    write("[db]");
+    for args in [&["config"][..], &["up", "-d", "web"], &["up", "-d", "db"]] {
+        let stderr = project.error(args, &[]);
+        assert!(stderr.contains(undefined), "{args:?}: {stderr}");
+    }
+    write("{ db: { condition: service_healthy, required: false } }");
+    assert_eq!(services(&[], &[]), "web");
+    // Optional or not, a dependency must exist somewhere in the file.
+    write("{ nope: { condition: service_started, required: false } }");
+    let stderr = project.error(&["config"], &[]);
+    assert!(
+        stderr.contains("service \"web\" depends on undefined service \"nope\""),
+        "{stderr}"
+    );
+    // Without an active service there is nothing to start.
+    project.write(
+        "compose.yaml",
+        "services: { db: { image: example, profiles: [data] } }\n",
+    );
+    assert_eq!(services(&[], &[]), "");
+    let stderr = project.error(&["up", "-d"], &[]);
+    assert!(stderr.contains("no service selected"), "{stderr}");
+    // Nothing is pulled either; `example` could not be.
+    assert_eq!(output(project.run(&["pull"], &[])), "");
+}

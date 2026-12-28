@@ -1,6 +1,7 @@
 mod dependencies;
 mod dotenv;
 mod interpolate;
+mod profiles;
 mod variables;
 
 use std::{
@@ -36,6 +37,9 @@ pub struct Compose {
     /// Read variables from FILE instead of the project's .env file
     #[arg(long = "env-file", value_name = "FILE", global = true)]
     env_files: Vec<PathBuf>,
+    /// Turn on the services of a profile, or of all of them with *
+    #[arg(long = "profile", value_name = "NAME", global = true)]
+    profiles: Vec<String>,
     #[command(subcommand)]
     command: Action,
 }
@@ -75,6 +79,9 @@ struct Project {
     name: Option<String>,
     version: Option<String>,
     services: BTreeMap<String, Service>,
+    /// Services whose profiles are off.
+    #[serde(skip)]
+    inactive: BTreeMap<String, Service>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     volumes: BTreeMap<String, Option<LocalVolume>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -155,6 +162,8 @@ struct Service {
     ports: Vec<Port>,
     volumes: Vec<String>,
     depends_on: Dependencies,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    profiles: Vec<String>,
     container_name: Option<String>,
     network_mode: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -430,7 +439,7 @@ impl Port {
 }
 
 fn visit<'a>(
-    services: &'a BTreeMap<String, Service>,
+    project: &'a Project,
     name: &'a str,
     visiting: &mut BTreeSet<&'a str>,
     visited: &mut BTreeSet<&'a str>,
@@ -440,11 +449,20 @@ fn visit<'a>(
         return Ok(());
     }
     ensure!(visiting.insert(name), "Compose dependency cycle at {name}");
-    let service = services
+    let service = project
+        .services
         .get(name)
         .with_context(|| format!("unknown service {name}"))?;
     for need in service.depends_on.needs() {
-        visit(services, need.service, visiting, visited, order)?;
+        if !project.services.contains_key(need.service) {
+            ensure!(
+                !need.required && project.inactive.contains_key(need.service),
+                "service {name:?} depends on undefined service {:?}: invalid compose project",
+                need.service
+            );
+            continue;
+        }
+        visit(project, need.service, visiting, visited, order)?;
     }
     visiting.remove(name);
     visited.insert(name);
@@ -462,13 +480,7 @@ fn order<'a>(project: &'a Project, selected: &'a [String]) -> Result<Vec<&'a str
         selected.iter().collect()
     };
     for name in roots {
-        visit(
-            &project.services,
-            name,
-            &mut visiting,
-            &mut visited,
-            &mut order,
-        )?;
+        visit(project, name, &mut visiting, &mut visited, &mut order)?;
     }
     Ok(order)
 }
@@ -1002,7 +1014,14 @@ fn load_project(options: &Compose) -> Result<Loaded> {
                 .with_context(|| format!("invalid port in service {name}"))?;
         }
     }
-    order(&project, &[])?;
+    // `down` and `ps` are about the containers there are, whatever profiles
+    // they were started with.
+    if matches!(options.command, Action::Down { .. } | Action::Ps) {
+        project.select(&[profiles::ALL.to_owned()]);
+    } else {
+        project.select(&profiles::requested(&options.profiles, &variables));
+        order(&project, &[])?;
+    }
     Ok(Loaded {
         directory,
         project,
@@ -1080,10 +1099,12 @@ fn execute(store: &Store, options: Compose) -> Result<()> {
                 detach,
                 "use compose up -d to start services in the background"
             );
+            project.activate(&services);
             let selected: Vec<String> = order(&project, &services)?
                 .into_iter()
                 .map(str::to_owned)
                 .collect();
+            ensure!(!selected.is_empty(), "no service selected");
             for service in &selected {
                 project
                     .services
@@ -1109,12 +1130,12 @@ fn execute(store: &Store, options: Compose) -> Result<()> {
                         .as_deref()
                         .expect("Compose sets a container name");
                     if existing.contains(container) {
-                        let details = store.inspect(container)?;
                         if force_recreate || build {
                             store.stop(container, Duration::from_secs(1))?;
                             store.remove(container)?;
                         } else {
                             await_dependencies(store, &project, &name, service)?;
+                            let details = store.inspect(container)?;
                             if details["state"]["status"] != "running" {
                                 ensure!(
                                     store.start(container, true, false)?.success(),
@@ -1169,7 +1190,10 @@ fn execute(store: &Store, options: Compose) -> Result<()> {
                 .into_iter()
                 .map(|c| c.name)
                 .collect();
-            let known = order(&project, &[])?
+            // A service that could never start must not keep the others up.
+            let services = order(&project, &[])
+                .unwrap_or_else(|_| project.services.keys().map(String::as_str).collect());
+            let known = services
                 .iter()
                 .rev()
                 .map(|service| project.services[*service].name(&name, service))
@@ -1225,6 +1249,7 @@ fn execute(store: &Store, options: Compose) -> Result<()> {
             }
         }
         Action::Logs { services } => {
+            project.activate(&services);
             let existing: BTreeSet<_> = store
                 .project_containers(&name)?
                 .into_iter()
