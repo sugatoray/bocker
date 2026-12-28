@@ -42,10 +42,13 @@ Three fixes came up on the way: an attached container could lose its result with
 
 ## Next steps
 
-1. Run CI on #65 before it is merged, then get it reviewed. CI runs only with the `run-ci` label. The user has said "Not now" each time, so wait until they ask for it. Issues #66 to #95 track all of its work up to `9d013be`.
+1. Run CI on #65 before it is merged, then get it reviewed. CI runs only with the `run-ci` label. The user has said "Not now" each time, so wait until they ask for it. Issues #66 to #95 track all of its work up to `9d013be`; the version bump (`2382ed6`) has no issue.
 2. If a release needs an update of Rust, `uv.lock` or a bundled program, make it before the VM image run, not between that run and the npm publish.
 3. Run the user acceptance test on a Mac and on Windows with WSL2 (the user). The user already test-ran Bocker and its platform packages on Devin cloud machines (macOS, Windows, Linux), and they ran fine. Cover what no record shows as tested: Docker tools under WSL, the Windows console (`-it`, Ctrl+C, resizing), and Windows on Arm. When the user says that it passed, mark the PLAN ticket `[x]`.
-4. Release soon after the merge: the published 0.31.0 still has the `/proc` problem. Do a rehearsal run of the VM image release first, and run the upstream check once by hand.
+4. Release 0.32.0 soon after the merge: the published 0.31.0 still has the `/proc` problem. The version, both changelogs and the banner are ready.
+   - Both changelog sections are dated 2026-12-28. Change the date if the release is on another day, and add later changes to these sections, not to Unreleased.
+   - Run the upstream check once by hand, then a rehearsal run of the VM image release (without `publish`), then the real one. The npm publish takes that run's ID.
+   - Afterwards, update what still names 0.31.0 as the published version: this file, `meta/FEATURES.md` and PLAN. Then refresh the dashboard.
 5. Call out the behaviour changes at release: `rmi` refusals and exit status 1, the order and exit status of `ps`, `$` in Compose files, and unset `environment` names. The package changelog lists them.
 6. Look at youki 0.9.0 around 21 January 2027, and at RootlessKit 3.x (PLAN has both).
 7. After the merge and a first run of the workflows, lock their actions with `gh actions-lock` (PLAN). The user runs the tool. GitHub shows "No lockfile was found" until then; that is only a suggestion.
