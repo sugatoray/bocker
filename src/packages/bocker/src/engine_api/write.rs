@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use super::read::{filters, image_not_found, store};
 use super::{ApiError, Query, Reply};
 use crate::containers::{Container, Create, Update};
+use crate::image::remove::{Refusal, short};
 use crate::store::Store;
 
 pub(super) fn bad(message: impl Into<String>) -> anyhow::Error {
@@ -676,67 +677,24 @@ pub(super) fn tag_image(root: &Path, name: &str, query: &Query) -> Result<Reply>
     })
 }
 
-fn short(id: &str) -> &str {
-    let hex = id.strip_prefix("sha256:").unwrap_or(id);
-    &hex[..hex.len().min(12)]
-}
-
-/// `DELETE /images/{name}`: Docker's checks, then the store's removal.
+/// `DELETE /images/{name}`
 pub(super) fn remove_image(root: &Path, name: &str, query: &Query) -> Result<Reply> {
     let force = truthy(query.get("force"));
-    let store = store(root);
-    let _lock = store.lock()?;
-    let index = store.index()?;
-    let (id, by_id) = match index.lookup(name) {
-        Ok(Some(resolved)) => (resolved.image.id.clone(), resolved.reference.is_none()),
-        Ok(None) => return Err(image_not_found(name)),
-        Err(error) => return Err(conflict(format!("{error:#}"))),
-    };
-    let tags = index.tags.values().filter(|v| **v == id).count();
-    if by_id && tags > 1 && !force {
-        return Err(conflict(format!(
-            "conflict: unable to delete {} (must be forced) - image is referenced in multiple repositories",
-            short(&id)
-        )));
+    let mut report = Vec::new();
+    for result in store(root).remove_images(&[name.to_owned()], force)? {
+        let removal = result.map_err(|error| match error.downcast_ref::<Refusal>() {
+            Some(Refusal::NotLoaded(_)) => image_not_found(name),
+            Some(Refusal::Conflict(message)) => conflict(message),
+            None => error,
+        })?;
+        report.extend(
+            removal
+                .untagged
+                .into_iter()
+                .map(|tag| json!({ "Untagged": tag })),
+        );
+        report.extend(removal.deleted.map(|id| json!({ "Deleted": id })));
     }
-    let mut after = store.index()?;
-    let (untagged, deleted) = after.remove_reference(name)?;
-    if deleted.is_some() {
-        for record in store.container_records()? {
-            if record.image_id != id {
-                continue;
-            }
-            if running(&status(&store, &record)?) {
-                return Err(conflict(format!(
-                    "conflict: unable to delete {} (cannot be forced) - image is being used by running container {}",
-                    short(&id),
-                    short(&record.id)
-                )));
-            }
-            if !force {
-                return Err(conflict(match untagged.first().filter(|_| !by_id) {
-                    Some(tag) => format!(
-                        "conflict: unable to remove repository reference \"{tag}\" (must force) - container {} is using its referenced image {}",
-                        short(&record.id),
-                        short(&id)
-                    ),
-                    None => format!(
-                        "conflict: unable to delete {} (must be forced) - image is being used by stopped container {}",
-                        short(&id),
-                        short(&record.id)
-                    ),
-                }));
-            }
-        }
-        store.save_after_image_removal(&after)?;
-    } else {
-        store.save_index(&after)?;
-    }
-    let mut report: Vec<Value> = untagged
-        .into_iter()
-        .map(|tag| json!({ "Untagged": tag }))
-        .collect();
-    report.extend(deleted.map(|id| json!({ "Deleted": id })));
     Ok(Reply::json(200, Value::Array(report)))
 }
 

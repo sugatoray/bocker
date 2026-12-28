@@ -746,7 +746,7 @@ fn short_and_bare_image_ids_work_across_local_commands() {
     ok(&home, &["tag", &other, short]);
     assert!(ok(&home, &["image", "inspect", short]).contains(&other));
     assert_eq!(ok(&home, &["image", "inspect", prefixed]), original);
-    ok(&home, &["rmi", prefixed]);
+    ok(&home, &["rmi", "-f", prefixed]);
     assert!(!cli(&home, &["image", "inspect", prefixed]).status.success());
     assert!(ok(&home, &["image", "inspect", short]).contains(&other));
 }

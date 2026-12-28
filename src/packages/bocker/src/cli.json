@@ -2054,6 +2054,11 @@
           ],
           "options": [
             {
+              "id": "force",
+              "long": "force",
+              "short": "f"
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
@@ -2151,6 +2156,11 @@
     {
       "name": "rmi",
       "options": [
+        {
+          "id": "force",
+          "long": "force",
+          "short": "f"
+        },
         {
           "id": "help",
           "long": "help",
