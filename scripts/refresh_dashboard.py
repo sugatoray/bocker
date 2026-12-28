@@ -7,7 +7,7 @@ from datetime import date
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = ROOT / "docs/feature-dashboard.html"
 # The mark of a PLAN.md ticket, and what the page calls it.
-STATUS = {"x": "Implemented", "~": "In progress", " ": "Remaining"}
+STATUS = {"x": "Implemented", "u": "UAT pending", "~": "WIP", " ": "Remaining"}
 START = '<script type="application/json" id="snapshot">'
 
 

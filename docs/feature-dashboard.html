@@ -40,12 +40,13 @@ h3{font-size:16px;letter-spacing:-.25px}
 .ring strong{display:block;letter-spacing:-1.8px;font-size:38px;line-height:1.14}
 .ring small{font-size:12px;color:#ccd8eb}
 .kicker{font-size:11px;font-weight:bold;text-transform:uppercase;letter-spacing:1.6px;color:#bccee6}
-.numbers{display:flex;margin:12px 0 14px;gap:34px}
+.numbers{display:flex;flex-wrap:wrap;margin:12px 0 14px;gap:0 26px}
 .num{display:flex;align-items:center;gap:10px;color:#d6e3f6;font-size:14px}
 .num b{color:white;font-size:32px;line-height:1.25;letter-spacing:-1px}
 .dot{width:9px;height:9px;display:inline-block;border-radius:50%;background:var(--mint)}
 .amber{background:#ffc66a}
 .sky{background:#7fb0ff}
+.violet{background:#c8adff}
 .hero p{font-size:13px;color:#c2d0e4}
 .layout{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:22px;align-items:start;margin-top:24px}
 .panel{background:white;border:1px solid var(--line);border-radius:14px;box-shadow:0 2px 4px #10223803;overflow:hidden}
@@ -70,6 +71,7 @@ details[open] summary>svg{transform:rotate(180deg)}
 .status{font-weight:600;border-radius:20px;gap:5px;width:max-content;font-size:11.5px;padding:4px 9px;background:#e1f8ef;color:#087552}
 .pending{background:#fff3da;color:#935704}
 .wip{background:#e6efff;color:#2049ad}
+.uat{background:#f1eaff;color:#5f35ab}
 .detail{padding:0 48px 18px 22px;color:#485a72;line-height:1.7;overflow-wrap:anywhere}
 code{background:#edf1f7;font: .94em monospace;border-radius:4px;padding:2px 4px;color:#2b4769}
 aside{display:grid;gap:18px}
@@ -82,6 +84,7 @@ aside{display:grid;gap:18px}
 .track{display:flex;height:5px;background:#eaf0f6;border-radius:8px;overflow:hidden}
 .bar{display:block;background:#3773ed;height:100%}
 .bar.part{background:#a9c6ff}
+.bar.test{background:#b79af0}
 .area small{font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted)}
 .next{background:#eef4ff;border-color:#d3e1ff;color:#193766}
 .next .kicker{color:#305fc8}
@@ -105,11 +108,12 @@ aside{display:grid;gap:18px}
 .feature th,.feature td{text-align:left;vertical-align:top;border:1px solid var(--line);padding:6px 9px;min-width:90px}
 footer{padding:24px 0 36px;font-size:12px;flex-wrap:wrap}
 footer a{color:var(--blue)}
-@media(max-width:1050px){.art{right:-90px;opacity:.65}.layout{grid-template-columns:minmax(0,1fr) 245px;gap:16px}.head,summary{grid-template-columns:minmax(0,1fr) 20% 115px 14px;gap:8px;padding-inline:16px}.numbers{gap:20px}}
-@media(max-width:880px){.layout{grid-template-columns:minmax(0,1fr)}.art{display:none}aside{grid-row:1;display:block;min-width:0}aside>.panel:last-child{display:none}.next{display:none}.box{padding:14px 18px}#areas{display:flex;gap:8px;overflow:auto;padding:3px}.area{flex:none;width:auto;border:1px solid var(--line);border-radius:20px;padding:5px 10px}.area .row{margin:0;gap:7px}.area[aria-pressed=true]{background:#eef4ff}.track{display:none}nav{gap:20px}}
-@media(max-width:640px){nav{height:auto;flex-wrap:wrap;gap:0 22px;padding-top:14px}nav a{order:1;font-size:12px}nav button{order:2;height:46px;font-size:13px}.brand{width:54%;font-size:21px}.intro{margin:22px 0 16px}h1{font-size:24px}.intro p{font-size:12px}.btn{padding:9px}.btn span{display:none}.hero{padding:21px 16px;gap:16px}.ring{width:105px}.ring strong{font-size:27px}.ring small{font-size:11px}.numbers{display:grid;gap:2px;margin:5px 0}.num{font-size:12px;gap:7px}.num b{font-size:22px}.hero p{font-size:11px}.kicker{font-size:10px;letter-spacing:1px}.layout{margin-top:14px}.tools{padding:15px 14px 0}.tools .row{display:grid;grid-template-columns:1fr}.search{width:100%}.tabs{gap:10px;margin-top:4px;overflow-x:auto}.tab{font-size:11.5px;gap:3px}.head{display:none}summary{grid-template-columns:1fr auto 12px;gap:3px 8px;padding:13px 14px}summary .muted{grid-column:1;grid-row:2;font-size:12px}.status,summary>svg{grid-row:1/3}.status{grid-column:2;padding:4px 7px;font-size:10px}summary>svg{grid-column:3}summary strong{font-size:13px}.detail{padding:0 14px 14px;font-size:13px}.count{padding:0 4px}}
+@media(max-width:1240px){.art{display:none}}
+@media(max-width:1050px){.layout{grid-template-columns:minmax(0,1fr) 245px;gap:16px}.head,summary{grid-template-columns:minmax(0,1fr) 20% 115px 14px;gap:8px;padding-inline:16px}.numbers{gap:20px}}
+@media(max-width:880px){.layout{grid-template-columns:minmax(0,1fr)}aside{grid-row:1;display:block;min-width:0}aside>.panel:last-child{display:none}.next{display:none}.box{padding:14px 18px}#areas{display:flex;gap:8px;overflow:auto;padding:3px}.area{flex:none;width:auto;border:1px solid var(--line);border-radius:20px;padding:5px 10px}.area .row{margin:0;gap:7px}.area[aria-pressed=true]{background:#eef4ff}.track{display:none}nav{gap:20px}}
+@media(max-width:640px){nav{height:auto;flex-wrap:wrap;gap:0 22px;padding-top:14px}nav a{order:1;font-size:12px}nav button{order:2;height:46px;font-size:13px}.brand{width:54%;font-size:21px}.intro{margin:22px 0 16px}h1{font-size:24px}.intro p{font-size:12px}.btn{padding:9px}.btn span{display:none}.hero{padding:21px 16px;gap:16px}.ring{width:105px}.ring strong{font-size:27px}.ring small{font-size:11px}.numbers{display:grid;gap:2px;margin:5px 0}.num{font-size:12px;gap:7px}.num b{font-size:22px}.hero p{font-size:11px}.kicker{font-size:10px;letter-spacing:1px}.layout{margin-top:14px}.tools{padding:15px 14px 0}.tools .row{display:grid;grid-template-columns:1fr}.search{width:100%}.tabs{gap:10px;margin-top:4px;flex-wrap:wrap;gap:0 14px}.tab{font-size:11.5px;gap:3px;padding:7px 0}.head{display:none}summary{grid-template-columns:1fr auto 12px;gap:3px 8px;padding:13px 14px}summary .muted{grid-column:1;grid-row:2;font-size:12px}.status,summary>svg{grid-row:1/3}.status{grid-column:2;padding:4px 7px;font-size:10px}summary>svg{grid-column:3}summary strong{font-size:13px}.detail{padding:0 14px 14px;font-size:13px}.count{padding:0 4px}}
 @media(max-width:380px){.tabs{gap:9px}.tab{font-size:11px}.hero{padding:16px 10px;gap:10px}.ring{width:88px}.ring strong{font-size:24px}.intro p{font-size:11px}}
-@media(min-width:881px) and (max-width:975px){.art{right:-145px;opacity:.52}.hero{gap:20px;padding-inline:24px}}
+@media(min-width:881px) and (max-width:975px){.hero{gap:20px;padding-inline:24px}}
 </style>
 </head>
 <body>
@@ -144,9 +148,9 @@ footer a{color:var(--blue)}
 <use href="#crate" x="64" y="32" style="color:#87baff;--front:#1d4baf;--side:#2b67de;--top:#5288f6"/>
 <use href="#crate" x="32" y="-44" style="color:#98f8e1;--front:#108882;--side:#159e95;--top:#47cfb0"/>
 </g></svg>
-<div class="ring"><svg viewBox="0 0 120 120" fill="none" stroke-width="9" aria-hidden="true"><circle cx="60" cy="60" r="53" stroke="#344866"/><circle id="wipArc" cx="60" cy="60" r="53" stroke="#7fb0ff" pathLength="100"/><circle id="arc" cx="60" cy="60" r="53" stroke="var(--mint)" pathLength="100" stroke-linecap="round"/></svg><div><strong id="percent"></strong><small>Complete</small></div></div>
+<div class="ring"><svg viewBox="0 0 120 120" fill="none" stroke-width="9" aria-hidden="true"><circle cx="60" cy="60" r="53" stroke="#344866"/><circle id="wipArc" cx="60" cy="60" r="53" stroke="#7fb0ff" pathLength="100"/><circle id="uatArc" cx="60" cy="60" r="53" stroke="#c8adff" pathLength="100"/><circle id="arc" cx="60" cy="60" r="53" stroke="var(--mint)" pathLength="100"/></svg><div><strong id="percent"></strong><small>Complete</small></div></div>
 <div><div class="kicker">Checklist progress</div>
-<div class="numbers"><div class="num"><i class="dot"></i><b id="done"></b>Implemented</div><div class="num"><i class="dot sky"></i><b id="wip"></b>In progress</div><div class="num"><i class="dot amber"></i><b id="left"></b>Remaining</div></div>
+<div class="numbers"><div class="num"><i class="dot"></i><b id="done"></b>Implemented</div><div class="num"><i class="dot violet"></i><b id="uat"></b>UAT pending</div><div class="num"><i class="dot sky"></i><b id="wip"></b>WIP</div><div class="num"><i class="dot amber"></i><b id="left"></b>Remaining</div></div>
 <p id="scope"></p></div>
 </section>
 <div class="layout">
@@ -159,15 +163,15 @@ footer a{color:var(--blue)}
 <div id="results"></div><div id="foot" class="foot"></div>
 </section>
 <aside>
-<section class="panel box next" id="next"><div class="kicker">In progress</div>
+<section class="panel box next" id="next"><div class="kicker">UAT pending</div>
 <h3>Bocker on macOS and Windows</h3><p>The Bocker VM runs through vfkit on macOS and WSL2 on Windows, with commands, Docker tools and published ports forwarded from the host. CI builds and tests the macOS and Windows packages. The VM images and all 14 npm packages are published, now at Bocker 0.31.0. The maintainer test-ran Bocker and its platform packages on macOS, Windows and Linux cloud machines. A final user acceptance test (UAT) remains.</p>
-<button class="link" id="see">View platform work in progress →</button></section>
+<button class="link" id="see">View what awaits a user test →</button></section>
 <section class="panel box"><div class="row"><h3 id="areaHeading">Checklist by area</h3><button class="link" id="allAreas">All areas</button></div><div id="areas"></div></section>
 <section class="panel box"><h3>Runtime support</h3><p class="muted" style="margin:8px 0">Linux x86-64 and arm64, with cgroup v2 · Node.js 22+<br>macOS and Windows: through the Bocker VM, awaiting a final user test<br>Rootless OCI runtime included</p><code>@sugatoray-ai/bocker</code></section>
 </aside>
 </div>
 <section class="panel" style="margin-top:20px"><details><summary style="display:flex;justify-content:space-between"><strong>Known limitations</strong><span class="muted">View details ⌄</span></summary><div class="inventory" id="limits"></div></details></section>
-<footer class="row"><span>Offline snapshot · Checklist items vary in scope. The percentage measures completed tasks only.</span><a href="https://github.com/sugatoray/bocker/blob/master/docs/docker-cli-parity.md">Docker CLI comparison ↗</a></footer>
+<footer class="row"><span>Offline snapshot · Checklist items vary in scope. UAT pending: built, and waiting for a user acceptance test. The percentage measures completed tasks only.</span><a href="https://github.com/sugatoray/bocker/blob/master/docs/docker-cli-parity.md">Docker CLI comparison ↗</a></footer>
 </main>
 <script type="application/json" id="snapshot">
 {
@@ -518,7 +522,7 @@ footer a{color:var(--blue)}
     {
       "area": "Networking & storage",
       "title": "Named networks, service discovery and DNS",
-      "status": "In progress",
+      "status": "WIP",
       "detail": "Add rootless named networks, service discovery, connect/disconnect and network inspection. B1 (network commands, stored config, IPAM, aliases, `--ip`, Compose project networks) is done; B2 (shared namespaces and a resolver) follows the accepted design note [`docs/design/networks-b2.md`](../design/networks-b2.md) in slices B2a to B2d: B2a (the network holder, started as an orphan) is done. B2b is partly done: the privileged refusal, generated `resolv.conf` and `hosts`, the holder's `started`/pidfd detach and in-place `connect`/`disconnect`, and CLI hot-plug for attached containers. B2b, B2c and B2d are done on the planned approach (youki joins the holder's namespaces by path), without the Linux check, which the user can't run yet; see the user to-do above. B3 (outbound TCP through a userspace proxy in the holder, `--internal` with no route and no forwarded names; design [`docs/design/networks-b3.md`](../design/networks-b3.md)) is done. `--dns`, `--dns-search`, `--dns-option` and `--add-host` (Compose too) are done. Outbound UDP (TPROXY relay, design [`docs/design/networks-b3-udp.md`](../design/networks-b3-udp.md)) is done; ICMP (`ping`) is deferred by decision: it needs the host's `ping_group_range` and a raw-socket responder, for mostly diagnostic value. Next: evaluate SCTP and additional drivers against Docker."
     },
     {
@@ -572,7 +576,7 @@ footer a{color:var(--blue)}
     {
       "area": "Project workflows",
       "title": "Check the remaining Docker deviations against the code",
-      "status": "In progress",
+      "status": "WIP",
       "detail": "Check the remaining entries of `meta/DOCKER_DEVIATION.md` against the code. A partial check in December 2026 found four stale ones."
     },
     {
@@ -584,7 +588,7 @@ footer a{color:var(--blue)}
     {
       "area": "Engine & platforms",
       "title": "Docker Engine API server",
-      "status": "In progress",
+      "status": "WIP",
       "detail": "Serve the Docker Engine API from `bocker system service` on a Unix socket, so the `docker` CLI, Compose v2, SDKs and Testcontainers work with Bocker. Design: [`docs/design/engine-api.md`](../design/engine-api.md), in slices E1 to E6, each starting with failing tests in `tests/packages/bocker/engine_api.rs` that use raw HTTP and the real `docker` CLI. E1 is done: the service, `/_ping`, `/version`, `/info`, version prefixes and errors. E2 is done: read-only images, containers, networks, volumes and `/system/df`. E3 is done: changes without streams (containers, image tag, delete and prune, networks and volumes). E4 is done: logs, attach, streamed `wait` conditions, `AutoRemove`, resize, exec, pull through `images/create` and events, on the service's own HTTP layer. E5 is done: streamed request bodies (16 MiB cap with 413 for the rest), `images/get` and `images/load`, `/auth`, push with Docker's progress, the classic `/build` (`DOCKER_BUILDKIT=0`), `commit`, and `docker compose up -d`, `ps`, `logs` and `down` on a two-service project. E6 so far: the `bocker` Docker context, on-demand start, and the VM socket's first slice (vsock in the guest, `--forward` on the host). Bind-mount paths are rewritten through the shares. Left: the macOS/Windows clients starting the forwarder (phase 4/5), TLS."
     },
     {
@@ -656,7 +660,7 @@ footer a{color:var(--blue)}
     {
       "area": "Engine & platforms",
       "title": "Engine API through the Bocker VM",
-      "status": "In progress",
+      "status": "WIP",
       "detail": "Rest of E6. The VM socket (the user approved, Red/Green): done, the guest serves the API on vsock port 2375, `system service --forward` relays the host socket to it, with `BOCKER_SHARES` it rewrites bind-mount paths in create requests and refuses unshared ones, Docker socket mounts reach the guest's own socket (`-H` repeats), `buildkit serve --forward` relays BuildKit to the guest's port 2376, container documents show host paths, and host-folder volumes work (also from `--mount volume-opt=`, Compose `driver_opts` and through the VM). The macOS client forwards to the VM by default (desktop slice 4); under WSL Docker tools go through a relay in the distribution per connection (named pipes on Windows). Ask first: TLS on TCP."
     },
     {
@@ -704,7 +708,7 @@ footer a{color:var(--blue)}
     {
       "area": "Engine & platforms",
       "title": "Bocker on macOS and Windows",
-      "status": "In progress",
+      "status": "UAT pending",
       "detail": "**Left: a user acceptance test (UAT)** on a Mac and on a Windows machine with WSL2. The maintainer test-ran Bocker and its platform packages on Devin cloud machines (macOS, Windows and Linux), and they ran fine. The ticket: add Linux architecture builds, managed Linux guests on macOS and Windows, and platform-specific release verification, so one `npm install` works on Linux, macOS and Windows as Docker Desktop does. Design: [`docs/design/desktop-platforms.md`](../design/desktop-platforms.md), in five phases. Phases 1–3 are done: per-platform npm packages (`@bocker/linux-x64`, `-linux-arm64`) with the launcher's lookup and macOS/Windows message, and `scripts/build-linux.sh x64|arm64` and staging (phase 1); the reproducible VM image from `scripts/build-guest.sh x64|arm64`, booted and self-tested under QEMU on both architectures (phase 2); and the command bridge, `bocker guest-agent` with the `BOCKER_HOST` client and `BOCKER_SHARES` path rewriting (phase 3). The VM image release is automated (`bocker-vm-release.yml` by hand: build, boot, a source bundle from `scripts/guest-release.py`, a draft release); the first hosted attempt failed at Alpine installation, and validation of the fix is tracked above; phases 4 (macOS, through vfkit, the user's choice) and 5 (Windows, through WSL2), in six slices listed in the design note: the VM image download (done: `bocker machine fetch`), the vfkit driver (done: `machine start`/`stop`/`status`/`rm`; needs a Mac to check), the WSL driver (done: `machine start`/`stop`/`status`/`rm` through wsl.exe, `wsl://bocker` with `guest-agent --stdio`; needs Windows to check), client mode by default (done: commands start the machine and run in it, `system service` and `buildkit serve` forward to vfkit's sockets, and under WSL to the guest through named pipes and a `wsl.exe` relay), ports on macOS (done: the guest's loopback and wildcard TCP listeners are forwarded to the Mac by a forwarder beside vfkit, and UDP listeners followed, one flow per client), and the macOS/Windows builds, packages and CI (done: the client build without the `engine` feature, `src/cli.json` for path rewriting, the Windows console, `@bocker/darwin-arm64`/`-darwin-x64` with pinned vfkit v0.6.4 and `-win32-x64`, `scripts/build-desktop.sh`, and `.github/workflows/bocker-desktop.yml` on Linux, macOS arm64 and Intel, and Windows). A Windows on Arm package followed (`-win32-arm64`, `aarch64-pc-windows-gnullvm` through cargo-zigbuild; CI builds and packs it). Track native Windows container support separately."
     },
     {
@@ -1173,15 +1177,17 @@ footer a{color:var(--blue)}
 const $=id=>document.getElementById(id);
 const {items,features,date,limits}=JSON.parse($('snapshot').textContent);
 const total=items.length,count=s=>items.filter(x=>x.status===s).length;
-const statuses=['Implemented','In progress','Remaining'];
-const [complete,wip,left]=statuses.map(count);
-$('wipArc').setAttribute('stroke-dasharray',(100*(complete+wip)/total)+' 100');
+const statuses=['Implemented','UAT pending','WIP','Remaining'];
+const [complete,uat,wip,left]=statuses.map(count);
+$('wipArc').setAttribute('stroke-dasharray',(100*(complete+uat+wip)/total)+' 100');
+$('uatArc').setAttribute('stroke-dasharray',(100*(complete+uat)/total)+' 100');
 $('arc').setAttribute('stroke-dasharray',(100*complete/total)+' 100');
 $('percent').textContent=Math.round(100*complete/total)+'%';
 $('done').textContent=complete;
+$('uat').textContent=uat;
 $('wip').textContent=wip;
 $('left').textContent=left;
-$('scope').textContent=complete+' of '+total+' roadmap items completed, '+wip+' in progress';
+$('scope').textContent=complete+' of '+total+' roadmap items completed';
 $('date').textContent=new Date(date+'T12:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
 // Markdown start
 const esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
@@ -1221,12 +1227,13 @@ $('limits').innerHTML='<ul>'+limits.map(x=>'<li>'+rich(x)+'</li>').join('')+'</u
 const icon=path=>'<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">'+path+'</svg>';
 const tick=icon('<circle cx="8" cy="8" r="6.5"/><path d="m5 8 2 2 4-4"/>');
 const wait=icon('<circle cx="8" cy="8" r="6.5"/><path d="M8 4v4l3 1.5"/>');
+const person=icon('<circle cx="8" cy="5" r="3"/><path d="M2.5 14.5c0-3.2 2.3-5 5.5-5s5.5 1.8 5.5 5"/>');
 const half=icon('<circle cx="8" cy="8" r="6.5"/><path d="M8 1.5a6.5 6.5 0 0 1 0 13Z" fill="currentColor" stroke="none"/>');
 const arrow=icon('<path d="m4 6 4 4 4-4"/>');
 let inventory=false,area='',status='All',visible=[];
 const groups=[...new Set(items.map(x=>x.area))];
 const supported=Object.entries(features).flatMap(([area,entries])=>entries.map(({title,detail})=>({area,detail,title:title.replaceAll('`',''),status:'Implemented'})));
-const badge={Implemented:['',tick],'In progress':['wip',half],Remaining:['pending',wait]};
+const badge={Implemented:['',tick],'UAT pending':['uat',person],WIP:['wip',half],Remaining:['pending',wait]};
 function reset(){area='';status='All';$('query').value='';render()}
 function render(){
   const list=inventory?supported:items;
@@ -1244,8 +1251,8 @@ function render(){
   $('match').textContent=(area?area+' · ':'')+visible.length+(visible.length===1?' result':' results');
   const areas=inventory?Object.keys(features):groups;
   $('areas').innerHTML=areas.map(a=>{
-    const sub=list.filter(x=>x.area===a),n=sub.filter(x=>x.status==='Implemented').length,part=sub.filter(x=>x.status==='In progress').length;
-    return '<button class="area" aria-pressed="'+(area===a)+'"><span class="row">'+esc(a)+'<small>'+(inventory?n:n+' / '+sub.length)+'</small></span>'+(inventory?'':'<span class="track"><span class="bar" style="width:'+100*n/sub.length+'%"></span><span class="bar part" style="width:'+100*part/sub.length+'%"></span></span>')+'</button>';
+    const sub=list.filter(x=>x.area===a),n=sub.filter(x=>x.status==='Implemented').length,test=sub.filter(x=>x.status==='UAT pending').length,part=sub.filter(x=>x.status==='WIP').length;
+    return '<button class="area" aria-pressed="'+(area===a)+'"><span class="row">'+esc(a)+'<small>'+(inventory?n:n+' / '+sub.length)+'</small></span>'+(inventory?'':'<span class="track"><span class="bar" style="width:'+100*n/sub.length+'%"></span><span class="bar test" style="width:'+100*test/sub.length+'%"></span><span class="bar part" style="width:'+100*part/sub.length+'%"></span></span>')+'</button>';
   }).join('');
   [...$('areas').children].forEach((el,i)=>el.onclick=()=>{area=area===areas[i]?'':areas[i];render();$('areas').children[i].focus({preventScroll:true})});
   $('results').innerHTML=inventory?areas.map(a=>{
@@ -1264,7 +1271,7 @@ $('inventory').onclick=()=>{inventory=true;reset()};
 $('query').oninput=render;
 $('clear').onclick=reset;
 $('allAreas').onclick=()=>{area='';render()};
-$('see').onclick=()=>{area='Engine & platforms';status='In progress';$('query').value='';render()};
+$('see').onclick=()=>{area='Engine & platforms';status='UAT pending';$('query').value='';render()};
 $('download').onclick=()=>{
   const rows=[['Area','Feature','Status','Details'],...visible.map(x=>[x.area,x.title,x.status,x.detail])];
   const csv=rows.map(row=>row.map(value=>'"'+value.replaceAll('"','""')+'"').join(',')).join('\r\n');

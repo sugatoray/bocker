@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - [`SCROLLS.md`](SCROLLS.md) says how subagents that work at the same time keep their own temporary notes, in `.trash/subagents/`.
-- The [feature dashboard](docs/feature-dashboard.html) shows work in progress as its own status, between Implemented and Remaining. Mark a ticket `[~]` in `docs/.scrolls/PLAN.md` for it.
+- The [feature dashboard](docs/feature-dashboard.html) has two new statuses between Implemented and Remaining: UAT pending (built, waiting for a user acceptance test) and WIP (work in progress). Mark a ticket `[u]` or `[~]` in `docs/.scrolls/PLAN.md` for them.
 
 ### Fixed
 

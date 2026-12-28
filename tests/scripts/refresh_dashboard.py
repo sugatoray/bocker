@@ -47,11 +47,12 @@ class DashboardTest(unittest.TestCase):
 
 
 class ChecklistTest(unittest.TestCase):
-    def test_marks_give_three_statuses(self):
-        text = '## Area\n\n- [x] Built.\n- [~] Needs a `last` check.\n- [ ] Later.\n'
+    def test_marks_give_four_statuses(self):
+        text = '## Area\n\n- [x] Built.\n- [u] Needs a `last` check.\n- [~] Half built.\n- [ ] Later.\n'
         self.assertEqual(dashboard.checklist(text, {'Later.': ('Other', 'Short')}), [
             {'area': 'Area', 'title': 'Built.', 'status': 'Implemented', 'detail': 'Built.'},
-            {'area': 'Area', 'title': 'Needs a last check.', 'status': 'In progress', 'detail': 'Needs a `last` check.'},
+            {'area': 'Area', 'title': 'Needs a last check.', 'status': 'UAT pending', 'detail': 'Needs a `last` check.'},
+            {'area': 'Area', 'title': 'Half built.', 'status': 'WIP', 'detail': 'Half built.'},
             {'area': 'Other', 'title': 'Short', 'status': 'Remaining', 'detail': 'Later.'}])
 
     def test_an_unknown_mark_is_an_error(self):

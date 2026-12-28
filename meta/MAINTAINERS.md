@@ -181,7 +181,7 @@ Write each commit subject as a [Conventional Commit](https://www.conventionalcom
   - Put missing features in the parity table and gap analysis, not here.
 - **[Feature dashboard](../docs/feature-dashboard.html)** is a standalone snapshot. After you edit the checklist, feature inventory or gap analysis:
   1. From the repository root, run `python scripts/refresh_dashboard.py`.
-  2. In the inline JSON, review the area and title of new checklist items. Also review the “In progress” and “Runtime support” panels.
+  2. In the inline JSON, review the area and title of new checklist items. Also review the “UAT pending” and “Runtime support” panels.
   3. Run `python tests/scripts/refresh_dashboard.py`.
   4. Commit the new HTML.
 
@@ -190,7 +190,8 @@ The mark of a ticket in `PLAN.md` sets its status on the dashboard:
 | Mark | Status |
 | --- | --- |
 | `[x]` | Implemented |
-| `[~]` | In progress: a part works, or only a last check remains |
+| `[u]` | UAT pending: built, and waiting only for a user acceptance test |
+| `[~]` | WIP: the work has started, and parts are left to build |
 | `[ ]` | Remaining |
 
 The refresh stops at any other mark. The dashboard percentage counts only the implemented tasks, and gives each the same weight. The inventory includes features that are not in the checklist.
