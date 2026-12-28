@@ -289,7 +289,7 @@ Use the same `master` commit for both workflows.
   1. It checks that the VM image run is for this version (`BOCKER_RELEASE_TAG` in its `pins.env`).
   2. It checks that nothing in the VM image has changed since that run. If something has, the job stops. Then run **Bocker VM image release** again.
   3. It takes youki from the VM image run. If youki's version, patches or build script have changed since that run, the job stops. Then run **Bocker VM image release** again.
-  4. It writes the summary of the run: the version, the mode, the VM image run and the GitHub release. The summary says so if that release is not public yet.
+  4. It writes the summary of the run: the version, the VM image run, the GitHub release and all inputs. The summary says so if that release is not public yet.
   5. It runs the manifest checks.
   6. It builds and packs eight packages: two Linux, three BuildKit, two Windows (pinned to the VM images) and the launcher.
   7. It runs the installed launcher.

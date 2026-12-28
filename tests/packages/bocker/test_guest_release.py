@@ -594,7 +594,7 @@ class TestWorkflow:
         # Only a run that passed the checks is shown as the source of the images.
         assert index > next(i for i, run in enumerate(runs) if 'BOCKER_RELEASE_TAG' in run)
         assert index < next(i for i, run in enumerate(runs) if 'build-linux.sh' in run), 'shown before the slow builds'
-        assert set(steps[index]['env']) == {'GH_TOKEN', 'VM_RUN_ID', 'MODE', 'DIST_TAG'}
+        assert steps[index]['env']['INPUTS'] == '${{ toJSON(inputs) }}', 'every input, also one added later'
 
         (tmp_path / 'package.json').write_text('{"version": "9.8.7"}')
         # Stands in for gh: GitHub answers 404 for a draft release.
@@ -604,8 +604,7 @@ class TestWorkflow:
         env = {
             'PATH': f'{tmp_path}:{os.environ["PATH"]}',
             'VM_RUN_ID': '7',
-            'MODE': 'stage',
-            'DIST_TAG': 'latest',
+            'INPUTS': json.dumps({'mode': 'stage', 'new': True, 'tag': 'latest', 'vm_run_id': '7'}, indent=2),
             'GITHUB_REPOSITORY': 'o/r',
             'GITHUB_SERVER_URL': 'https://github.com',
             'GITHUB_STEP_SUMMARY': str(tmp_path / 'summary'),
@@ -614,7 +613,8 @@ class TestWorkflow:
         assert result.returncode == 0, result.stderr
         summary = (tmp_path / 'summary').read_text()
         assert '| Version | 9.8.7 |' in summary
-        assert '| Mode | `stage`, npm tag `latest` |' in summary
+        rows = '| `mode` | `stage` |\n| `new` | `true` |\n| `tag` | `latest` |\n| `vm_run_id` | `7` |\n'
+        assert f'| Input | Value |\n| --- | --- |\n{rows}' in summary
         assert '| VM image release run | [7](https://github.com/o/r/actions/runs/7) |' in summary
         assert '| GitHub release | [bocker-v9.8.7](https://github.com/o/r/releases/tag/bocker-v9.8.7)' in summary
         assert ('not public yet' in summary) != public

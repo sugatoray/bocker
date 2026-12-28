@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - The draft release that `Bocker VM image release` makes now lists the npm packages of its version, with links. [`release-notes.cjs`](src/packages/bocker/scripts/release-notes.cjs) writes the list. The run's summary links to the draft.
-- The summary of a `Bocker npm publish` run shows the version, the mode, the VM image release run and the GitHub release. It says so if that release is not public yet.
+- The summary of a `Bocker npm publish` run shows the version, the VM image release run, the GitHub release and all inputs of the run. It says so if that release is not public yet.
 
 ## [0.32.0] - 2026-12-28
 
