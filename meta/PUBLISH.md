@@ -39,7 +39,7 @@ Use the same commit for both runs.
 
 1. Run [Bocker VM image release](https://github.com/sugatoray/bocker/actions/workflows/bocker-vm-release.yml) on `master`. Check **Create a draft GitHub release with the assets**.
 2. Review the draft, and publish it. The default VM downloads work only after this.
-3. Copy the numeric Actions run ID. The whole run must be successful, or **Bocker npm publish** refuses it.
+3. Copy the numeric Actions run ID from the summary of the run. The whole run must be successful, or **Bocker npm publish** refuses it.
 4. Run [Bocker npm publish](https://github.com/sugatoray/bocker/actions/workflows/bocker-npm-publish.yml) on `master` with:
    - `vm_run_id` set to that ID.
    - `mode=dry-run`.
@@ -273,8 +273,8 @@ Use the same `master` commit for both workflows.
 
 1. Run **Bocker VM image release**, with **Create a draft GitHub release with the assets**:
    - Unchecked, for a rehearsal.
-   - Checked, for a release. Review the draft that it makes. Publish the GitHub release before you distribute clients that download images by default.
-2. Copy the numeric run ID from the URL of the run that made the images that you will distribute.
+   - Checked, for a release. Review the draft that it makes. The summary of the run links to it. Its notes list the image checksums and link to the 14 npm packages. The links work after the packages are on npm. Publish the GitHub release before you distribute clients that download images by default.
+2. Copy the run ID from the summary of the run that made the images that you will distribute. It is also the number in the URL of the run.
    - The desktop clients embed the manifest checksums from that run.
    - The VM and youki artifacts expire after 14 days.
    - The run must be successful as a whole. It uploads the artifacts before its boot tests end.
@@ -289,9 +289,10 @@ Use the same `master` commit for both workflows.
   1. It checks that the VM image run is for this version (`BOCKER_RELEASE_TAG` in its `pins.env`).
   2. It checks that nothing in the VM image has changed since that run. If something has, the job stops. Then run **Bocker VM image release** again.
   3. It takes youki from the VM image run. If youki's version, patches or build script have changed since that run, the job stops. Then run **Bocker VM image release** again.
-  4. It runs the manifest checks.
-  5. It builds and packs eight packages: two Linux, three BuildKit, two Windows (pinned to the VM images) and the launcher.
-  6. It runs the installed launcher.
+  4. It writes the summary of the run: the version, the VM image run, the GitHub release and all inputs. The summary says so if that release is not public yet.
+  5. It runs the manifest checks.
+  6. It builds and packs eight packages: two Linux, three BuildKit, two Windows (pinned to the VM images) and the launcher.
+  7. It runs the installed launcher.
 - **macOS jobs:** they build, sign-check and pack the two macOS packages with the same pins. Then they run the installed launcher.
 - **Publish job:** it runs in the environment `npm`, and it is the only job with `id-token: write`.
   1. It takes those 10 tarballs, and the four VM packages from the VM image run.

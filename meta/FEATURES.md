@@ -22,7 +22,7 @@ Bocker runs rootless Linux containers through the bundled Rust OCI runtime, on L
 
 ### npm release
 
-Version 0.31.0 is on npm, for the main package and its 13 companion packages.
+Version 0.32.0 is on npm, for the main package and its 13 companion packages.
 
 | Packages | Names |
 | --- | --- |

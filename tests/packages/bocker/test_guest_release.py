@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -484,6 +485,59 @@ class TestWorkflow:
         ]:
             assert step in top
 
+    def test_the_draft_release_lists_the_pins_and_the_npm_packages(self, tmp_path):
+        steps = yaml.safe_load(WORKFLOW.read_text())['jobs']['publish']['steps']
+        checkout = next(step for step in steps if 'actions/checkout' in step.get('uses', ''))
+        # The job's token can write to the repository; git doesn't need it.
+        assert checkout['with']['persist-credentials'] is False
+        # A checkout after the download would delete the assets.
+        uses = [step.get('uses', '') for step in steps]
+        assert uses.index(checkout['uses']) < next(i for i, use in enumerate(uses) if 'download-artifact' in use)
+
+        version = json.loads((PACKAGE / 'package.json').read_text())['version']
+        repo = tmp_path / 'repo'
+        shutil.copytree(PACKAGE / 'scripts', repo / 'src/packages/bocker/scripts')
+        shutil.copytree(PACKAGE / 'bin', repo / 'src/packages/bocker/bin')
+        shutil.copy(PACKAGE / 'package.json', repo / 'src/packages/bocker')
+        (repo / 'release').mkdir()
+        (repo / 'release/asset').write_text('x')
+        (repo / 'release/pins.env').write_text(
+            f'BOCKER_RELEASE_TAG=bocker-v{version}\nBOCKER_VM_IMAGE_SHA256_X64=aa\nBOCKER_VM_IMAGE_SHA256_ARM64=bb\n'
+        )
+        # Stands in for gh: there is no release yet; keep what create gets.
+        gh = tmp_path / 'gh'
+        gh.write_text(
+            '#!/bin/bash\n[ "$2" = create ] || exit 1\nprintf "%s\\n" "$@" > "$OUT/args"\n'
+            'while [ $# -gt 0 ]; do [ "$1" = --notes-file ] && cp "$2" "$OUT/notes"; shift; done\n'
+            'echo https://github.com/o/r/releases/tag/untagged-1f\n'
+        )
+        gh.chmod(0o755)
+        env = {
+            'PATH': f'{tmp_path}:{os.environ["PATH"]}',
+            'OUT': str(tmp_path),
+            'TAG': f'bocker-v{version}',
+            'GITHUB_REPOSITORY': 'o/r',
+            'GITHUB_SHA': 'c0ffee',
+            'GITHUB_SERVER_URL': 'https://github.com',
+            'GITHUB_STEP_SUMMARY': str(tmp_path / 'summary'),
+            'PACKAGE': yaml.safe_load(WORKFLOW.read_text())['env']['PACKAGE'],
+        }
+        script = next(step['run'] for step in steps if 'gh release create' in step.get('run', ''))
+        result = subprocess.run(['bash', '-e', '-c', script], cwd=repo, env=env, capture_output=True, text=True)
+        assert result.returncode == 0, result.stderr
+        notes = (tmp_path / 'notes').read_text()
+        assert 'BOCKER_VM_IMAGE_SHA256_X64=aa\nBOCKER_VM_IMAGE_SHA256_ARM64=bb\n```\n\n## npm packages\n' in notes
+        assert f'(https://www.npmjs.com/package/@bocker/linux-x64/v/{version})' in notes
+        args = (tmp_path / 'args').read_text().splitlines()
+        assert '--draft' in args
+        assert args[-1] == './asset', 'only the assets are uploaded'
+        # The run's summary links to the draft, and to its address once published.
+        summary = (tmp_path / 'summary').read_text()
+        assert summary.startswith('### Draft release\n')
+        assert f'[Bocker VM images {version}](https://github.com/o/r/releases/tag/untagged-1f)' in summary
+        assert f'https://github.com/o/r/releases/tag/bocker-v{version}\n' in summary
+        assert 'untagged-1f' in result.stdout, 'the log still shows the address'
+
     def test_builds_and_boots_each_architecture_in_its_own_job(self):
         jobs = yaml.safe_load(WORKFLOW.read_text())['jobs']
         for name in ['build', 'boot']:
@@ -531,3 +585,58 @@ class TestWorkflow:
         assert (result.returncode == 0) == accepted, result.stderr
         if not accepted:
             assert 'successful' in result.stderr
+
+    @pytest.mark.parametrize('public', [True, False])
+    def test_the_npm_run_summary_names_the_vm_run_and_the_github_release(self, tmp_path, public):
+        steps = yaml.safe_load(NPM_WORKFLOW.read_text())['jobs']['linux']['steps']
+        runs = [step.get('run', '') for step in steps]
+        index = next(i for i, run in enumerate(runs) if 'GITHUB_STEP_SUMMARY' in run)
+        # Only a run that passed the checks is shown as the source of the images.
+        assert index > next(i for i, run in enumerate(runs) if 'BOCKER_RELEASE_TAG' in run)
+        assert index < next(i for i, run in enumerate(runs) if 'build-linux.sh' in run), 'shown before the slow builds'
+        assert steps[index]['env']['INPUTS'] == '${{ toJSON(inputs) }}', 'every input, also one added later'
+
+        (tmp_path / 'package.json').write_text('{"version": "9.8.7"}')
+        # Stands in for gh: GitHub answers 404 for a draft release.
+        gh = tmp_path / 'gh'
+        gh.write_text(f'#!/bin/sh\n[ "$2" = repos/o/r/releases/tags/bocker-v9.8.7 ] || exit 9\nexit {0 if public else 1}\n')
+        gh.chmod(0o755)
+        env = {
+            'PATH': f'{tmp_path}:{os.environ["PATH"]}',
+            'VM_RUN_ID': '7',
+            'INPUTS': json.dumps({'mode': 'stage', 'new': True, 'tag': 'latest', 'vm_run_id': '7'}, indent=2),
+            'GITHUB_REPOSITORY': 'o/r',
+            'GITHUB_SERVER_URL': 'https://github.com',
+            'GITHUB_STEP_SUMMARY': str(tmp_path / 'summary'),
+        }
+        result = subprocess.run(['bash', '-e', '-c', runs[index]], cwd=tmp_path, env=env, capture_output=True, text=True)
+        assert result.returncode == 0, result.stderr
+        summary = (tmp_path / 'summary').read_text()
+        assert '| Version | 9.8.7 |' in summary
+        rows = '| `mode` | `stage` |\n| `new` | `true` |\n| `tag` | `latest` |\n| `vm_run_id` | `7` |\n'
+        assert f'| Input | Value |\n| --- | --- |\n{rows}' in summary
+        assert '| VM image release run | [7](https://github.com/o/r/actions/runs/7) |' in summary
+        assert '| GitHub release | [bocker-v9.8.7](https://github.com/o/r/releases/tag/bocker-v9.8.7)' in summary
+        assert ('not public yet' in summary) != public
+
+    def test_the_vm_run_summary_shows_the_run_id_and_the_inputs(self, tmp_path):
+        jobs = yaml.safe_load(WORKFLOW.read_text())['jobs']
+        # This job runs with and without `publish`.
+        assert 'if' not in jobs['assemble']
+        step = next(step for step in jobs['assemble']['steps'] if 'vm_run_id' in step.get('run', ''))
+        assert step['env'] == {'INPUTS': '${{ toJSON(inputs) }}'}, 'every input, also one added later'
+        env = {
+            'PATH': os.environ['PATH'],
+            'INPUTS': json.dumps({'new': 'x', 'publish': True}, indent=2),
+            'GITHUB_RUN_ID': '52266621585',
+            'GITHUB_REPOSITORY': 'o/r',
+            'GITHUB_SERVER_URL': 'https://github.com',
+            'GITHUB_STEP_SUMMARY': str(tmp_path / 'summary'),
+        }
+        result = subprocess.run(['bash', '-e', '-c', step['run']], cwd=tmp_path, env=env, capture_output=True, text=True)
+        assert result.returncode == 0, result.stderr
+        summary = (tmp_path / 'summary').read_text()
+        # Alone in a code block, which GitHub shows with a copy button.
+        assert '\n```text\n52266621585\n```\n' in summary
+        assert '(https://github.com/o/r/actions/workflows/bocker-npm-publish.yml)' in summary
+        assert '| Input | Value |\n| --- | --- |\n| `new` | `x` |\n| `publish` | `true` |\n' in summary

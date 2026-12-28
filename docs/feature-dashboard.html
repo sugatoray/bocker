@@ -192,8 +192,14 @@ footer a{color:var(--blue)}
     {
       "area": "Engine & platforms",
       "title": "Bocker 0.32.0 VM and npm release",
-      "status": "Remaining",
-      "detail": "Release Bocker 0.32.0, after CI and the merge of #65: a new VM image release run first, then all 14 npm packages. The version and changelogs are ready."
+      "status": "Implemented",
+      "detail": "Release Bocker 0.32.0: the VM images and all 14 npm packages, with provenance."
+    },
+    {
+      "area": "Project workflows",
+      "title": "Release notes and run summaries",
+      "status": "WIP",
+      "detail": "List the npm packages in the notes of each draft release, and show the run ID, the inputs and the release links in the summaries of both release workflows (#98, waiting for its merge)."
     },
     {
       "area": "Networking & storage",
@@ -643,7 +649,7 @@ footer a{color:var(--blue)}
       "area": "Project workflows",
       "title": "Lock the GitHub Actions of the workflows",
       "status": "Remaining",
-      "detail": "Lock the GitHub Actions that the workflows use with `gh actions-lock` (`.github/workflows/actions.lock`), after #65 is merged and its workflows have run once. The maintainer runs the tool, because a Cloud session can't reach other projects' API. Then add a check for an outdated lockfile, and Dependabot for updates. `actions/*` still use movable tags such as `@v6`."
+      "detail": "Lock the GitHub Actions that the workflows use with `gh actions-lock` (`.github/workflows/actions.lock`), after the upstream check has run once. The maintainer runs the tool, because a Cloud session can't reach other projects' API. Then add a check for an outdated lockfile, and Dependabot for updates. `actions/*` still use movable tags such as `@v6`."
     },
     {
       "area": "Project workflows",
@@ -810,7 +816,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "npm release",
-        "detail": "Version 0.31.0 is on npm, for the main package and its 13 companion packages.\n\n| Packages | Names |\n| --- | --- |\n| Main | `@sugatoray-ai/bocker` |\n| Native binaries | `@bocker/linux-*`, `@bocker/darwin-*` and `@bocker/win32-*`, for x64 and arm64 |\n| VM images | `@bocker/vm-darwin-*` and `@bocker/vm-win32-*`, for x64 and arm64 |\n| BuildKit | `@bocker/buildkit`, `@bocker/buildkit-linux-x64` and `@bocker/buildkit-linux-arm64` |\n\n- Each package has a provenance attestation, which links it to the GitHub build.\n- A release has the same version for all 14 packages.\n- The GitHub release has the VM images, their checksums and their sources."
+        "detail": "Version 0.32.0 is on npm, for the main package and its 13 companion packages.\n\n| Packages | Names |\n| --- | --- |\n| Main | `@sugatoray-ai/bocker` |\n| Native binaries | `@bocker/linux-*`, `@bocker/darwin-*` and `@bocker/win32-*`, for x64 and arm64 |\n| VM images | `@bocker/vm-darwin-*` and `@bocker/vm-win32-*`, for x64 and arm64 |\n| BuildKit | `@bocker/buildkit`, `@bocker/buildkit-linux-x64` and `@bocker/buildkit-linux-arm64` |\n\n- Each package has a provenance attestation, which links it to the GitHub build.\n- A release has the same version for all 14 packages.\n- The GitHub release has the VM images, their checksums and their sources."
       },
       {
         "title": "Package licences and metadata",

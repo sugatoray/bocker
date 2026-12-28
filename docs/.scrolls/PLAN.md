@@ -8,7 +8,8 @@ Marks: `[x]` is done, `[u]` is UAT pending (built, and waiting only for a user a
 
 - [x] Verify the Bocker 0.30.0 VM release and all 14 npm packages.
 - [x] Release Bocker 0.31.0: the VM images and all 14 npm packages, with provenance.
-- [ ] Release Bocker 0.32.0, after CI and the merge of #65: a new VM image release run first, then all 14 npm packages. The version and changelogs are ready.
+- [x] Release Bocker 0.32.0: the VM images and all 14 npm packages, with provenance.
+- [~] List the npm packages in the notes of each draft release, and show the run ID, the inputs and the release links in the summaries of both release workflows (#98, waiting for its merge).
 
 - [ ] **(User, when a Linux machine is available)** Run `sh tests/packages/bocker/shared_namespace.sh /abs/path/to/bocker alpine.tar` on a Linux machine with the bundled youki, and paste its output into a session. It checks whether youki joins the network holder's user and network namespaces by path, with and without `setgroups` denied. Networked containers were built on the assumption that both cases start; if only the `newuidmap` case starts, networked containers must require `uidmap` (a new deviation); if neither starts, switch to the re-exec alternative in `docs/design/networks-b2.md`. Then walk through that note's "Verification only a Linux guest can do" list. A session may be able to do this itself in the VM image under QEMU, which runs the real youki; not tried yet.
 
@@ -92,7 +93,7 @@ Marks: `[x]` is done, `[u]` is UAT pending (built, and waiting only for a user a
 - [x] Compile youki once for each release: `Bocker VM image release` keeps its youki for 14 days, and `Bocker npm publish` packs it after a check that youki's version, patches and build script are the same. It saves about 4 minutes of an npm publish.
 - [x] Refuse an npm publish from a VM image release run if a file that goes into the VM image, such as Bocker's code, has changed since that run.
 - [x] Pin the Rust version in `rust-toolchain.toml` for every build and check, compare it and `uv.lock` in the VM image check, and report new Rust releases in the weekly check.
-- [ ] Lock the GitHub Actions that the workflows use with `gh actions-lock` (`.github/workflows/actions.lock`), after #65 is merged and its workflows have run once. The maintainer runs the tool, because a Cloud session can't reach other projects' API. Then add a check for an outdated lockfile, and Dependabot for updates. `actions/*` still use movable tags such as `@v6`.
+- [ ] Lock the GitHub Actions that the workflows use with `gh actions-lock` (`.github/workflows/actions.lock`), after the upstream check has run once. The maintainer runs the tool, because a Cloud session can't reach other projects' API. Then add a check for an outdated lockfile, and Dependabot for updates. `actions/*` still use movable tags such as `@v6`.
 - [~] Check the remaining entries of `meta/DOCKER_DEVIATION.md` against the code. A partial check in December 2026 found four stale ones.
 
 ## Engine and platform compatibility

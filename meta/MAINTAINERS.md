@@ -731,7 +731,7 @@ To update Rust, read [Rust version](#rust-version).
   - It looks in main, then in community.
   - It uses the mirror, then the upstream site.
 - **The asset names and pins.**
-- **The workflow:** it runs only by hand, and publishes only a draft, after both images boot. `Bocker npm publish` accepts only a VM image release run that succeeded.
+- **The workflow:** it runs only by hand, and publishes only a draft, after both images boot. The notes of the draft have the checksums and the npm packages. `Bocker npm publish` accepts only a VM image release run that succeeded.
 
 ### Networks
 
@@ -973,9 +973,10 @@ VM images are GitHub release assets under the tag `bocker-v<version>`. `bocker m
    - It boots both images with `test_guest_image.py`, also in one job each.
    - While the images boot, another job runs `scripts/guest-release.py list`, `fetch` and `assemble`.
    - It uploads the assets as an artifact.
+   - Its summary shows the run ID to copy for `Bocker npm publish`, the inputs of the run and the VM image pins.
    - It stages and packs the four VM image packages into the `bocker-vm-npm` artifact.
 2. Wait until the whole run succeeds, then check the assets. The run uploads them before its boot tests end, so do not use the assets of a failed run. `Bocker npm publish` refuses such a run.
-3. Run the workflow again with `publish`, to create a draft release.
+3. Run the workflow again with `publish`, to create a draft release. `scripts/release-notes.cjs` writes the list of npm packages in its notes. It takes the version from `package.json`. The summary of the run links to the draft.
 4. Publish the draft on GitHub.
 5. Get `BOCKER_VM_IMAGE_SHA256_X64` and `BOCKER_VM_IMAGE_SHA256_ARM64` from the summary of the run, or from `pins.env`.
 6. Build the macOS and Windows clients (step 3 above) with these two variables set. The clients then pin these images.
