@@ -973,6 +973,7 @@ VM images are GitHub release assets under the tag `bocker-v<version>`. `bocker m
    - It boots both images with `test_guest_image.py`, also in one job each.
    - While the images boot, another job runs `scripts/guest-release.py list`, `fetch` and `assemble`.
    - It uploads the assets as an artifact.
+   - Its summary shows the run ID to copy for `Bocker npm publish`, the inputs of the run and the VM image pins.
    - It stages and packs the four VM image packages into the `bocker-vm-npm` artifact.
 2. Wait until the whole run succeeds, then check the assets. The run uploads them before its boot tests end, so do not use the assets of a failed run. `Bocker npm publish` refuses such a run.
 3. Run the workflow again with `publish`, to create a draft release. `scripts/release-notes.cjs` writes the list of npm packages in its notes. It takes the version from `package.json`. The summary of the run links to the draft.

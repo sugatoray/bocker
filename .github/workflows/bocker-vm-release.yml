@@ -155,6 +155,26 @@ jobs:
           release=https://github.com/sugatoray/bocker/releases/download/bocker-v$(node -p "require('./package.json').version")/bocker-vm-sources.tar
           python3 -I scripts/licenses.py alpine dist/bocker-vm-sources.tar dist/guest/linux-x64/licenses/alpine --arch x64 --source "$release"
           python3 -I scripts/licenses.py alpine dist/bocker-vm-sources.tar dist/guest/linux-arm64/licenses/alpine --arch arm64 --source "$release"
+      - name: Show the run ID and the inputs in the summary
+        env:
+          INPUTS: ${{ toJSON(inputs) }}
+        run: |
+          {
+            echo "### Run ID for Bocker npm publish"
+            echo
+            echo "When this whole run has succeeded, pass this as \`vm_run_id\` to [Bocker npm publish]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/bocker-npm-publish.yml):"
+            echo
+            echo '```text'
+            echo "$GITHUB_RUN_ID"
+            echo '```'
+            echo
+            echo "### Inputs"
+            echo
+            echo "| Input | Value |"
+            echo "| --- | --- |"
+            jq -r 'to_entries[] | "| `\(.key)` | `\(.value)` |"' <<< "$INPUTS"
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Assemble the release assets
         id: assemble
         run: |

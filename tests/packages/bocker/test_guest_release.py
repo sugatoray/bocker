@@ -618,3 +618,25 @@ class TestWorkflow:
         assert '| VM image release run | [7](https://github.com/o/r/actions/runs/7) |' in summary
         assert '| GitHub release | [bocker-v9.8.7](https://github.com/o/r/releases/tag/bocker-v9.8.7)' in summary
         assert ('not public yet' in summary) != public
+
+    def test_the_vm_run_summary_shows_the_run_id_and_the_inputs(self, tmp_path):
+        jobs = yaml.safe_load(WORKFLOW.read_text())['jobs']
+        # This job runs with and without `publish`.
+        assert 'if' not in jobs['assemble']
+        step = next(step for step in jobs['assemble']['steps'] if 'vm_run_id' in step.get('run', ''))
+        assert step['env'] == {'INPUTS': '${{ toJSON(inputs) }}'}, 'every input, also one added later'
+        env = {
+            'PATH': os.environ['PATH'],
+            'INPUTS': json.dumps({'new': 'x', 'publish': True}, indent=2),
+            'GITHUB_RUN_ID': '52266621585',
+            'GITHUB_REPOSITORY': 'o/r',
+            'GITHUB_SERVER_URL': 'https://github.com',
+            'GITHUB_STEP_SUMMARY': str(tmp_path / 'summary'),
+        }
+        result = subprocess.run(['bash', '-e', '-c', step['run']], cwd=tmp_path, env=env, capture_output=True, text=True)
+        assert result.returncode == 0, result.stderr
+        summary = (tmp_path / 'summary').read_text()
+        # Alone in a code block, which GitHub shows with a copy button.
+        assert '\n```text\n52266621585\n```\n' in summary
+        assert '(https://github.com/o/r/actions/workflows/bocker-npm-publish.yml)' in summary
+        assert '| Input | Value |\n| --- | --- |\n| `new` | `x` |\n| `publish` | `true` |\n' in summary
