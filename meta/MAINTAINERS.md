@@ -987,6 +987,7 @@ These tables list each `BOCKER_*` variable that the code reads, by the part that
 | `BOCKER_NETWORK_HOLDER_IDLE_MS` | Idle timeout of the network holder process |
 | `BOCKER_UDP_FLOW_IDLE_MS` | Idle timeout of UDP flows |
 | `BOCKER_SUBUID_PATH`, `BOCKER_SUBGID_PATH` | Replace `/etc/subuid` and `/etc/subgid` |
+| `BOCKER_CGROUP_ROOT_PATH` | The mount that Bocker checks for cgroup v2 (default `/sys/fs/cgroup`). For tests |
 | `BOCKER_STDIN_KEEPER` | Internal: marks the stdin keeper helper process (`src/containers/execution.rs`) |
 | `BOCKER_VM_ROOT` | Read by `guest/init` only: how the guest mounts its root, such as `tmpfs` |
 

@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- [`SCROLLS.md`](SCROLLS.md) says how subagents that work at the same time keep their own temporary notes, in `.trash/subagents/`.
+
+### Fixed
+
+- The lifecycle tests no longer leave `bocker internal-monitor` processes and stand-in workloads running after their stores are removed.
+
+## [0.31.0] - 2026-12-28
+
+### Added
+
 - Banners for the READMEs of all 14 npm packages in [`src/packages/bocker/docs/banner/`](src/packages/bocker/docs/banner/README.md), modelled on the one in `sugatoray/aiskills`: pages you can edit in the browser and export as PNG, built from YAML with `npm run banner:png`.
 - `/update-banners` maintenance skill in [`skills/maint/update-banners/`](skills/maint/update-banners/SKILL.md), linked from `.agents/skills/` and `.claude/skills/`. It changes the README banners from a plain request, rebuilds them and checks the images; `--check` only reports what is out of date.
 - `/simple-docs` maintenance skill in [`skills/maint/simple-docs/`](skills/maint/simple-docs/SKILL.md), linked from `.agents/skills/` and `.claude/skills/`. It rewrites guides in simple language (ASD-STE100 at about 80%), and its script lists any command, link, number or heading that a rewrite lost.

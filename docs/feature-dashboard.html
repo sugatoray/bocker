@@ -160,7 +160,7 @@ footer a{color:var(--blue)}
 <h3>Bocker on macOS and Windows</h3><p>The Bocker VM runs through vfkit on macOS and WSL2 on Windows, with commands, Docker tools and published ports forwarded from the host. CI builds and tests the macOS and Windows packages. The VM images and npm packages shipped with Bocker 0.30.0. Native Mac and interactive Windows checks remain open.</p>
 <button class="link" id="see">View platform work →</button></section>
 <section class="panel box"><div class="row"><h3 id="areaHeading">Checklist by area</h3><button class="link" id="allAreas">All areas</button></div><div id="areas"></div></section>
-<section class="panel box"><h3>Runtime support</h3><p class="muted" style="margin:8px 0">Linux x86-64 and arm64 · Node.js 22+<br>macOS and Windows: through the Bocker VM, awaiting hardware checks<br>Rootless OCI runtime included</p><code>@sugatoray-ai/bocker</code></section>
+<section class="panel box"><h3>Runtime support</h3><p class="muted" style="margin:8px 0">Linux x86-64 and arm64, with cgroup v2 · Node.js 22+<br>macOS and Windows: through the Bocker VM, awaiting hardware checks<br>Rootless OCI runtime included</p><code>@sugatoray-ai/bocker</code></section>
 </aside>
 </div>
 <section class="panel" style="margin-top:20px"><details><summary style="display:flex;justify-content:space-between"><strong>Known limitations</strong><span class="muted">View details ⌄</span></summary><div class="inventory" id="limits"></div></details></section>
@@ -168,7 +168,7 @@ footer a{color:var(--blue)}
 </main>
 <script type="application/json" id="snapshot">
 {
-  "date": "2026-12-27",
+  "date": "2026-12-28",
   "items": [
     {
       "area": "Engine & platforms",
@@ -526,9 +526,27 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Builds & Compose",
-      "title": "Compose profiles, scaling and watch",
+      "title": "Compose variables and env files",
+      "done": true,
+      "detail": "Add Compose variables with `.env`, `--env-file` and `env_file`."
+    },
+    {
+      "area": "Builds & Compose",
+      "title": "Compose dependency conditions",
+      "done": true,
+      "detail": "Wait for Compose `depends_on` conditions (`service_healthy`, `service_completed_successfully`)."
+    },
+    {
+      "area": "Builds & Compose",
+      "title": "Compose profiles",
+      "done": true,
+      "detail": "Add Compose profiles."
+    },
+    {
+      "area": "Builds & Compose",
+      "title": "Attached Compose up, run, scaling and watch",
       "done": false,
-      "detail": "Add Compose interpolation, profiles, health-based dependencies, attached up, one-off execution, scaling, events, and watch."
+      "detail": "Add attached Compose `up`, one-off `run` and `exec`, several Compose files, scaling, events, and watch."
     },
     {
       "area": "Project workflows",
@@ -635,19 +653,25 @@ footer a{color:var(--blue)}
     {
       "area": "Engine & platforms",
       "title": "Detect cgroup v1 hosts",
-      "done": false,
+      "done": true,
       "detail": "Detect cgroup v1 hosts and say plainly that containers and BuildKit builds need cgroup v2. If cgroup v1 support matters later, extend `scripts/youki-rootless.patch` so rootless youki skips cgroups it can't create (as runc does), rather than shipping runc."
+    },
+    {
+      "area": "Engine and platform compatibility",
+      "title": "Order of stop and die events",
+      "done": false,
+      "detail": "Record a container's `die` event before its exit code, or make `stop` wait for the event. `stop` can log its event first, because it waits for the exit code only. Seen once in `events_record_container_controls` under load, never in 60 repeats."
     },
     {
       "area": "Engine & platforms",
       "title": "Stop leftover lifecycle test monitors",
-      "done": false,
+      "done": true,
       "detail": "Fix the lifecycle tests that leave `bocker internal-monitor attached` processes running after their temporary store is removed."
     },
     {
       "area": "Engine & platforms",
       "title": "CLI filters and digests",
-      "done": false,
+      "done": true,
       "detail": "Bring the CLI up to the Engine API: `bocker ps --filter` with the same keys as `/containers/json` (shared matching in `src/containers/engine.rs`), registry digests in `bocker images --digests` and `bocker image inspect`, and Docker's in-use check in `bocker rmi` (with `--force`), as `DELETE /images` has."
     },
     {
@@ -741,7 +765,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "Read the store",
-        "detail": "These endpoints read the store, with the 404 messages of Docker:\n\n| Endpoints | Docker commands that work |\n| --- | --- |\n| `/images/json`, `/images/{name}/json` and `/history` | `docker images`, `inspect` and `history` |\n| `/containers/json` (with `all` and the `id`, `name`, `label` and `status` filters), `/containers/{id}/json` | `ps` and `inspect` |\n| `/networks` and `/networks/{id}` | `network ls`/`inspect` |\n| `/volumes` and `/volumes/{name}` | `volume ls`/`inspect` |\n| `/system/df` | `system df` |\n\n- **Filters:** lists take the filters of Docker.\n  - `name` is a regular expression for containers.\n  - `until` works for images (also in `bocker images`).\n  - `dangling` works for networks.\n- **Container documents** show `Config.Entrypoint` separately from `Config.Cmd`, and show `Config.ExposedPorts`.\n- **`SizeRw`** in `/system/df` counts only the changes of the container itself.\n- **`RepoDigests`** lists the digests that a registry gave at `pull` or `push`. You can inspect an image by its digest.\n- **Build cache:** `/system/df` lists cache mounts as `BuildCache`, and `POST /build/prune` removes them. Thus `docker system df` and `docker system prune` include the build cache. `docker builder prune` needs `DOCKER_BUILDKIT=0`."
+        "detail": "These endpoints read the store, with the 404 messages of Docker:\n\n| Endpoints | Docker commands that work |\n| --- | --- |\n| `/images/json`, `/images/{name}/json` and `/history` | `docker images`, `inspect` and `history` |\n| `/containers/json` (with `all`, `limit` and the filters), `/containers/{id}/json` | `ps` and `inspect` |\n| `/networks` and `/networks/{id}` | `network ls`/`inspect` |\n| `/volumes` and `/volumes/{name}` | `volume ls`/`inspect` |\n| `/system/df` | `system df` |\n\n- **Filters:** lists take the filters of Docker.\n  - `name` is a regular expression for containers.\n  - `until` works for images (also in `bocker images`).\n  - `dangling` works for networks.\n- **Container documents** show `Config.Entrypoint` separately from `Config.Cmd`, and show `Config.ExposedPorts`.\n- **`SizeRw`** in `/system/df` counts only the changes of the container itself.\n- **`RepoDigests`** lists the digests that a registry gave at `pull` or `push`. You can inspect an image by its digest.\n- **Build cache:** `/system/df` lists cache mounts as `BuildCache`, and `POST /build/prune` removes them. Thus `docker system df` and `docker system prune` include the build cache. `docker builder prune` needs `DOCKER_BUILDKIT=0`."
       },
       {
         "title": "Change the store",
@@ -823,7 +847,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "List, tag and remove images",
-        "detail": "- `images` and `image ls` list local image IDs and tags.\n  - They accept a repository and optional tag, and the reference, label, dangling, before, and since filters.\n  - Output: a table, newline-delimited JSON or Go templates, with quiet IDs, full IDs, and a digest column.\n- `image inspect` shows the stored image metadata as JSON.\n- `tag` and `image tag` add a reference.\n- `rmi` and `image rm` remove one or more references. They delete image data that is not used, and keep layers that other images share."
+        "detail": "- `images` and `image ls` list local image IDs and tags.\n  - They accept a repository and optional tag, and the reference, label, dangling, before, and since filters.\n  - Output: a table, newline-delimited JSON or Go templates, with quiet IDs and full IDs.\n  - `--digests` shows the digest that a registry gave at `pull` or `push`.\n- `image inspect` shows the stored image metadata as JSON, with `repo_digests`.\n- `tag` and `image tag` add a reference.\n- `rmi` and `image rm` remove one or more references. They delete image data that is not used, and keep layers that other images share.\n  - They refuse an image that a container uses. `--force` removes it if the container is stopped, but never if it runs.\n  - If the image has another tag, they remove only the tag that you name.\n  - An image ID with more than one tag needs `--force`.\n  - If one removal fails, the others continue, and the exit status is 1."
       },
       {
         "title": "Prune images",
@@ -877,7 +901,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "Resource limits",
-        "detail": "`create` and `run` accept these limits:\n\n| Resource | Options |\n| --- | --- |\n| Memory | `-m`/`--memory`, `--memory-reservation`, `--memory-swap` (`-1` for unlimited swap) and `--shm-size` |\n| CPU | `--cpus`, `-c`/`--cpu-shares`, `--cpu-period`, `--cpu-quota`, `--cpuset-cpus` and `--cpuset-mems` |\n| Processes | `--pids-limit`, and repeated `--ulimit TYPE=SOFT[:HARD]` |\n\n- Sizes use the binary units of Docker (`64m`, `1g`). The checks of Docker apply, such as the 6 MB memory minimum.\n- A rootless user needs delegated cgroup v2 controllers, so that the runtime can apply cgroup limits.\n- `update` and `container update` change the limits and `--restart` policy of existing containers. The runtime applies the limits to running containers."
+        "detail": "`create` and `run` accept these limits:\n\n| Resource | Options |\n| --- | --- |\n| Memory | `-m`/`--memory`, `--memory-reservation`, `--memory-swap` (`-1` for unlimited swap) and `--shm-size` |\n| CPU | `--cpus`, `-c`/`--cpu-shares`, `--cpu-period`, `--cpu-quota`, `--cpuset-cpus` and `--cpuset-mems` |\n| Processes | `--pids-limit`, and repeated `--ulimit TYPE=SOFT[:HARD]` |\n\n- Sizes use the binary units of Docker (`64m`, `1g`). The checks of Docker apply, such as the 6 MB memory minimum.\n- A rootless user needs delegated cgroup v2 controllers, so that the runtime can apply cgroup limits.\n- Containers and BuildKit `RUN` steps need a cgroup v2 host. On other hosts, a failed start, `buildkit start` and `buildkit info` say so. The `/info` endpoint gives a warning.\n- `update` and `container update` change the limits and `--restart` policy of existing containers. The runtime applies the limits to running containers."
       },
       {
         "title": "Security options",
@@ -913,11 +937,11 @@ footer a{color:var(--blue)}
       },
       {
         "title": "List containers",
-        "detail": "`ps` and `container ls` list running and paused containers. `container list` and `container ps` do the same.\n\n- The columns are the same as Docker's: CONTAINER ID, IMAGE, COMMAND, CREATED, STATUS, PORTS, NAMES.\n- The status is text such as `Up 5 minutes (healthy)`, `Up 2 hours (Paused)`, `Exited (0) 3 minutes ago` or `Created`.\n- `-a` includes other states, `-q` prints only IDs, and `--no-trunc` shows full IDs and commands.\n- Each start records its start time. The exit time is the time when the exit code was recorded."
+        "detail": "`ps` and `container ls` list running and paused containers. `container list` and `container ps` do the same.\n\n- The columns are the same as Docker's: CONTAINER ID, IMAGE, COMMAND, CREATED, STATUS, PORTS, NAMES.\n- The status is text such as `Up 5 minutes (healthy)`, `Up 2 hours (Paused)`, `Exited (0) 3 minutes ago` or `Created`.\n- The newest container is first.\n- `-a` includes other states, `-q` prints only IDs, and `--no-trunc` shows full IDs and commands.\n- `-n`/`--last` and `-l`/`--latest` show the last created containers, in all states. `-s`/`--size` adds the size of the writable files.\n- `--filter KEY=VALUE` has the same keys as the Engine API, such as `name`, `label`, `status`, `ancestor`, `health`, `network` and `volume`. Values of one key are alternatives, and all keys must match.\n- `--format` takes `table`, `json`, a Go template or `table TEMPLATE`.\n- Each start records its start time. The exit time is the time when the exit code was recorded."
       },
       {
         "title": "Inspect containers",
-        "detail": "`inspect` and `container inspect` take one or more containers. They print a JSON array of the configuration and state. For a missing name, they print the others first, and then report `No such object` with exit status 1."
+        "detail": "`inspect` and `container inspect` take one or more containers. They print a JSON array of the configuration and state. For a missing name, they print the others first, and then report `No such object` with exit status 1.\n\n`--format` prints a Go template or compact JSON for each container. Templates use the layout of Bocker, for example `{{.container.name}} {{.state.status}}`."
       },
       {
         "title": "Exec",
@@ -1059,11 +1083,23 @@ footer a{color:var(--blue)}
     "Compose": [
       {
         "title": "Compose commands",
-        "detail": "`compose config`, `build`, `pull`, `up -d`, `ps`, `logs`, and `down` manage projects within the supported Compose subset.\n\n- Choose a Compose file with `-f`, and a project name with `-p`.\n- Detached startup can select services, build images, or create containers again."
+        "detail": "`compose config`, `build`, `pull`, `up -d`, `ps`, `logs`, and `down` manage projects within the supported Compose subset.\n\n- Choose a Compose file with `-f` or `COMPOSE_FILE`, and a project name with `-p` or `COMPOSE_PROJECT_NAME`.\n- Detached startup can select services, build images, or create containers again."
+      },
+      {
+        "title": "Compose variables",
+        "detail": "Values in a Compose file can use `$NAME` and `${NAME}`. Bocker replaces them before it reads the settings.\n\n| Form | Result |\n| --- | --- |\n| `${NAME:-default}`, `${NAME-default}` | The default, if the variable is empty or unset (`:-`), or unset (`-`) |\n| `${NAME:?message}`, `${NAME?message}` | An error with the message, for the same cases |\n| `${NAME:+other}`, `${NAME+other}` | The other value, if the variable has a value (`:+`), or is set (`+`) |\n| `$$` | A dollar sign |\n\n- Values come from the shell first, and then from `.env` in the project folder. `--env-file` replaces `.env`, and you can repeat it.\n- An unset variable becomes blank, with a warning.\n- `env_file` gives variables to the container of a service. `environment` replaces them.\n- `compose config` prints the project after the replacement."
+      },
+      {
+        "title": "Compose startup order",
+        "detail": "`depends_on` sets the startup order. `up` waits for these conditions:\n\n- `service_started` (the default).\n- `service_healthy`: the health check of the dependency passes. If it becomes unhealthy or stops, `up` fails.\n- `service_completed_successfully`: the dependency exits with status 0.\n\nWith `required: false`, a problem with the dependency does not stop the service."
+      },
+      {
+        "title": "Compose profiles",
+        "detail": "A service with `profiles` starts only when one of its profiles is on.\n\n- Set profiles with `--profile`, which you can repeat, or with `COMPOSE_PROFILES`. `*` sets all profiles.\n- `up NAME` starts the named service without its profile.\n- `down` and `ps` include the services of all profiles."
       },
       {
         "title": "Service settings",
-        "detail": "| Subject | What services support |\n| --- | --- |\n| Image | Images or local builds, commands, entrypoints and working directories |\n| Environment and order | Environment variables and startup dependencies |\n| Storage | Directory binds and local named volumes |\n| Ports | TCP and UDP ports and ranges |\n| Supervision | `restart` policies and `healthcheck` settings |\n| Limits | `mem_limit`, `cpus` and `pids_limit` |\n| Security | `read_only`, `cap_add`, `cap_drop`, `privileged` and `security_opt` |\n| Users | `user` and `group_add` |"
+        "detail": "| Subject | What services support |\n| --- | --- |\n| Image | Images or local builds, commands, entrypoints and working directories |\n| Environment and order | `environment`, `env_file`, `depends_on` and `profiles` |\n| Storage | Directory binds and local named volumes |\n| Ports | TCP and UDP ports and ranges |\n| Supervision | `restart` policies and `healthcheck` settings |\n| Limits | `mem_limit`, `cpus` and `pids_limit` |\n| Security | `read_only`, `cap_add`, `cap_drop`, `privileged` and `security_opt` |\n| Users | `user` and `group_add` |"
       },
       {
         "title": "Compose volumes",
@@ -1077,8 +1113,6 @@ footer a{color:var(--blue)}
   },
   "limits": [
     "The Engine API reaches the VM by `--forward` (bind mounts rewritten through `BOCKER_SHARES` and shown as host paths again, Docker socket mounts pointed at the guest's socket, BuildKit relayed by `buildkit serve --forward`), and on macOS and Windows it forwards to the Bocker VM by default (under WSL through a relay per connection, checked here with a stand-in wsl.exe and in the QEMU guest, not on Windows). BuildKit builds need `bocker buildkit start` and the `bocker` Docker context (`docker context use bocker`) or `--builder bocker`; without it, builds are classic (`DOCKER_BUILDKIT=0`). The service and BuildKit start on demand through systemd user units (`--install`), not yet checked on a host with a user systemd instance. Create ignores settings with no Bocker flag. Events cover only containers and images (no network, volume, exec, `commit` or `health_status` events); exec instances are lost when the service stops; identity tokens in `X-Registry-Auth` are ignored.",
-    "The lifecycle tests leave `bocker internal-monitor attached` processes running after their temporary stores are removed.",
-    "`bocker ps` has no `--filter`, `bocker images --digests` and `bocker image inspect` don't show registry digests, and `bocker rmi` removes images that containers use without asking for `--force`, although the Engine API does all three as Docker does.",
     "`bocker machine start` (vfkit) refuses a home folder whose path has a space or comma, and hasn't run on a Mac yet; Docker tools under WSL (named pipes, a `wsl.exe` relay per connection) haven't run with Docker on Windows, and WSL may stop an idle distribution, taking the guest service's in-memory state with it. On macOS, published ports appear on the Mac up to half a second after the guest listens.",
     "The macOS and Windows packages are built and unit-tested in CI but still need an end-to-end VM run on a Mac, and the Windows console code (raw input, Ctrl+C, resizing) hasn't been used interactively. The Windows on Arm package has run on no Arm Windows machine (CI only cross-builds and packs it). arm64 containers have run only in the emulated arm64 guest under QEMU, not on arm64 hardware. VM images aren't published (the release workflow is ready but hasn't run), so `machine fetch` needs `BOCKER_VM_IMAGE_URL` and `BOCKER_VM_IMAGE_SHA256` until they are.",
     "Non-root container users rely on subordinate ID ranges, `newuidmap` and `newgidmap`, which were not verified with the bundled runtime. Root filesystem files stay owned by the invoking user, so other container users see them as root-owned.",
@@ -1087,19 +1121,20 @@ footer a{color:var(--blue)}
     "`manifest push` publishes lists only when every entry is in the list's own repository, because Bocker does not mount blobs across repositories. `manifest inspect` has no `--verbose` output.",
     "OCI archive loading selects one platform. Keeping and re-exporting a whole multi-platform index under one reference remains open.",
     "Volumes use only the `local` driver, with only host-folder options (`type=none`, `o=bind`, `device`; no comma in a `--mount volume-opt` value), `volume update`, bind propagation, SELinux relabeling or `--volumes-from`.",
-    "Restart policies and health checks run in the detached monitor. Foreground runs without a TTY are neither restarted nor checked, nothing restarts containers after a reboot, `unless-stopped` behaves like `always`, and Compose `service_healthy` dependencies are unsupported.",
+    "Restart policies and health checks run in the detached monitor. Foreground runs without a TTY are neither restarted nor checked, nothing restarts containers after a reboot, and `unless-stopped` behaves like `always`.",
     "Signal forwarding covers the standard signals. Real-time signals are not forwarded, and the npm launcher's fallback for Node releases without execve forwards only TERM to `run` and `start`.",
     "Cgroup limits need delegated cgroup v2 controllers and were not verified with the bundled runtime. `--security-opt` accepts only `no-new-privileges` and `seccomp=unconfined`; seccomp profile files, AppArmor and SELinux labels, `--device`, `--sysctl`, `--oom-kill-disable`, block I/O weights and `--init` are unsupported. Containers start without Docker's default capabilities.",
-    "Cgroup v1 hosts aren't supported: rootless youki can't run containers there or serve as BuildKit's worker, and Bocker doesn't detect it and say so yet.",
+    "Cgroup v1 hosts aren't supported: rootless youki can't run containers there or serve as BuildKit's worker. Bocker only says so.",
     "Stats estimates usage without a dedicated cgroup and reports zero for shared or unreadable network namespaces.",
     "Container copy uses the stored root filesystem. Live mounts and extended archive metadata need additional support.",
     "Dockerfile builds have no BuildKit and no layer cache (one flattened layer); cache mounts ignore `uid`/`gid`.",
-    "Compose supports a subset of service configuration.",
+    "The event log can show a container's `stop` before its `die`, when both happen within a moment.",
+    "Compose supports a subset of service configuration. It has no attached `up`, `run`, `exec`, scaling, `events` or `watch`, reads one file only (no merging, `extends` or `include`), and refuses `depends_on` with `restart: true`. While `up` waits for a dependency, `down` on the same project waits too.",
     "Outbound access from user-defined networks covers TCP and UDP and needs `nft` with `tproxy` on the host; no ICMP (`ping`), and no UDP broadcast or multicast. Only the `bridge` driver exists, without `-o` options or IPv6. The embedded resolver ignores IPv6 `--dns` servers.",
     "Shared networking has not run on the bundled youki; it rests on youki joining namespaces by path (user to-do in PLAN.md).",
-    "`ps` and `inspect` have no `--format` or filters, and `inspect` covers containers only, in Bocker's own layout. `ps` shows a container waiting to restart as `Exited` and lists only published ports.",
+    "`inspect` covers containers only, in Bocker's own layout, with no `--type` or `--size`. Template `range` over a map has a random order, and `range … else` always runs the `else` part. `ps` shows a container waiting to restart as `Exited` and lists only published ports.",
     "Port publishing forwards TCP and UDP. SCTP is rejected.",
-    "npmjs.com showed empty README tabs for all 14 packages at 0.30.0 despite complete README content in the registry. Rendering needs verification after the next release."
+    "npmjs.com showed empty README tabs for all 14 packages at 0.30.0 despite complete README content in the registry. Rendering needs verification for 0.31.0."
   ]
 }
 </script>

@@ -165,7 +165,7 @@ These endpoints read the store, with the 404 messages of Docker:
 | Endpoints | Docker commands that work |
 | --- | --- |
 | `/images/json`, `/images/{name}/json` and `/history` | `docker images`, `inspect` and `history` |
-| `/containers/json` (with `all` and the `id`, `name`, `label` and `status` filters), `/containers/{id}/json` | `ps` and `inspect` |
+| `/containers/json` (with `all`, `limit` and the filters), `/containers/{id}/json` | `ps` and `inspect` |
 | `/networks` and `/networks/{id}` | `network ls`/`inspect` |
 | `/volumes` and `/volumes/{name}` | `volume ls`/`inspect` |
 | `/system/df` | `system df` |
@@ -387,10 +387,15 @@ Other requests do not change. Without `BOCKER_SHARES`, other paths do not change
 
 - `images` and `image ls` list local image IDs and tags.
   - They accept a repository and optional tag, and the reference, label, dangling, before, and since filters.
-  - Output: a table, newline-delimited JSON or Go templates, with quiet IDs, full IDs, and a digest column.
-- `image inspect` shows the stored image metadata as JSON.
+  - Output: a table, newline-delimited JSON or Go templates, with quiet IDs and full IDs.
+  - `--digests` shows the digest that a registry gave at `pull` or `push`.
+- `image inspect` shows the stored image metadata as JSON, with `repo_digests`.
 - `tag` and `image tag` add a reference.
 - `rmi` and `image rm` remove one or more references. They delete image data that is not used, and keep layers that other images share.
+  - They refuse an image that a container uses. `--force` removes it if the container is stopped, but never if it runs.
+  - If the image has another tag, they remove only the tag that you name.
+  - An image ID with more than one tag needs `--force`.
+  - If one removal fails, the others continue, and the exit status is 1.
 
 ### Prune images
 
@@ -490,6 +495,7 @@ Image commands accept Docker Hub aliases, names without `:latest`, full image ID
 
 - Sizes use the binary units of Docker (`64m`, `1g`). The checks of Docker apply, such as the 6 MB memory minimum.
 - A rootless user needs delegated cgroup v2 controllers, so that the runtime can apply cgroup limits.
+- Containers and BuildKit `RUN` steps need a cgroup v2 host. On other hosts, a failed start, `buildkit start` and `buildkit info` say so. The `/info` endpoint gives a warning.
 - `update` and `container update` change the limits and `--restart` policy of existing containers. The runtime applies the limits to running containers.
 
 ### Security options
@@ -605,12 +611,18 @@ A volume can keep its data in a host folder: `volume create --opt type=none --op
 
 - The columns are the same as Docker's: CONTAINER ID, IMAGE, COMMAND, CREATED, STATUS, PORTS, NAMES.
 - The status is text such as `Up 5 minutes (healthy)`, `Up 2 hours (Paused)`, `Exited (0) 3 minutes ago` or `Created`.
+- The newest container is first.
 - `-a` includes other states, `-q` prints only IDs, and `--no-trunc` shows full IDs and commands.
+- `-n`/`--last` and `-l`/`--latest` show the last created containers, in all states. `-s`/`--size` adds the size of the writable files.
+- `--filter KEY=VALUE` has the same keys as the Engine API, such as `name`, `label`, `status`, `ancestor`, `health`, `network` and `volume`. Values of one key are alternatives, and all keys must match.
+- `--format` takes `table`, `json`, a Go template or `table TEMPLATE`.
 - Each start records its start time. The exit time is the time when the exit code was recorded.
 
 ### Inspect containers
 
 `inspect` and `container inspect` take one or more containers. They print a JSON array of the configuration and state. For a missing name, they print the others first, and then report `No such object` with exit status 1.
+
+`--format` prints a Go template or compact JSON for each container. Templates use the layout of Bocker, for example `{{.container.name}} {{.state.status}}`.
 
 ### Exec
 
@@ -933,15 +945,49 @@ With `system service --forward` beside it, `docker build` on the host builds in 
 
 `compose config`, `build`, `pull`, `up -d`, `ps`, `logs`, and `down` manage projects within the supported Compose subset.
 
-- Choose a Compose file with `-f`, and a project name with `-p`.
+- Choose a Compose file with `-f` or `COMPOSE_FILE`, and a project name with `-p` or `COMPOSE_PROJECT_NAME`.
 - Detached startup can select services, build images, or create containers again.
+
+### Compose variables
+
+Values in a Compose file can use `$NAME` and `${NAME}`. Bocker replaces them before it reads the settings.
+
+| Form | Result |
+| --- | --- |
+| `${NAME:-default}`, `${NAME-default}` | The default, if the variable is empty or unset (`:-`), or unset (`-`) |
+| `${NAME:?message}`, `${NAME?message}` | An error with the message, for the same cases |
+| `${NAME:+other}`, `${NAME+other}` | The other value, if the variable has a value (`:+`), or is set (`+`) |
+| `$$` | A dollar sign |
+
+- Values come from the shell first, and then from `.env` in the project folder. `--env-file` replaces `.env`, and you can repeat it.
+- An unset variable becomes blank, with a warning.
+- `env_file` gives variables to the container of a service. `environment` replaces them.
+- `compose config` prints the project after the replacement.
+
+### Compose startup order
+
+`depends_on` sets the startup order. `up` waits for these conditions:
+
+- `service_started` (the default).
+- `service_healthy`: the health check of the dependency passes. If it becomes unhealthy or stops, `up` fails.
+- `service_completed_successfully`: the dependency exits with status 0.
+
+With `required: false`, a problem with the dependency does not stop the service.
+
+### Compose profiles
+
+A service with `profiles` starts only when one of its profiles is on.
+
+- Set profiles with `--profile`, which you can repeat, or with `COMPOSE_PROFILES`. `*` sets all profiles.
+- `up NAME` starts the named service without its profile.
+- `down` and `ps` include the services of all profiles.
 
 ### Service settings
 
 | Subject | What services support |
 | --- | --- |
 | Image | Images or local builds, commands, entrypoints and working directories |
-| Environment and order | Environment variables and startup dependencies |
+| Environment and order | `environment`, `env_file`, `depends_on` and `profiles` |
 | Storage | Directory binds and local named volumes |
 | Ports | TCP and UDP ports and ranges |
 | Supervision | `restart` policies and `healthcheck` settings |

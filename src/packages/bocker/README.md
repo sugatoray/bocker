@@ -114,7 +114,9 @@ bocker images --filter dangling=true --quiet --no-trunc
 
 Use `--filter` with `reference`, `label`, `dangling`, `before`, or `since`. `--format json` emits one JSON object per row. The plain listing keeps Bocker's reference-and-ID table. Use `--format table` for separate repository, tag, creation age, and size columns.
 
-Pass several tags or IDs to `bocker image rm` or `bocker rmi` to remove them in one call. If any reference fails, the command exits with an error and still applies valid removals. Remaining images retain any layers they share with the removed images.
+Pass several tags or IDs to `bocker image rm` or `bocker rmi` to remove them in one call. If any reference fails, the command exits with an error and still applies valid removals. Remaining images retain any layers they share with the removed images. An image that a container uses is kept: add `--force` to remove it when the container is stopped, or stop the container first when it is running. An image ID with several tags also needs `--force`.
+
+`bocker images --digests` shows the digests that registries gave your images at pull and push.
 
 `bocker image prune` removes unused untagged images. Add `--all` to include unused tagged images or `--force` to skip confirmation. Narrow the selection with `--filter until=168h`, `--filter 'label=team=backend'`, or `--filter 'label!=keep'`. The `until` filter also accepts Unix seconds and calendar timestamps. Dates without a timezone use UTC. Prune preserves images referenced by created, running, and stopped containers.
 
@@ -145,7 +147,16 @@ Bocker-built images record Dockerfile steps. The builder stores one flattened fi
 
 ## Work with containers
 
-Container commands accept names, full 64-character IDs and unique prefixes. `inspect` returns the full ID in `container.id` of each entry. `ps` shows its first 12 characters. Ambiguous prefixes are rejected. Use `bocker ps -a` to find stopped containers. `ps` prints Docker's columns, including the command, creation time, status such as `Up 5 minutes` or `Exited (0) 2 minutes ago`, and published ports; add `-q` for IDs only or `--no-trunc` for full IDs and commands. `bocker inspect web db` prints a JSON array with one entry per container, and fails with `No such object` for a name it cannot find. Old stores get reproducible IDs based on their original container records.
+Container commands accept names, full 64-character IDs and unique prefixes. `inspect` returns the full ID in `container.id` of each entry. `ps` shows its first 12 characters. Ambiguous prefixes are rejected. Use `bocker ps -a` to find stopped containers. `ps` prints Docker's columns, including the command, creation time, status such as `Up 5 minutes` or `Exited (0) 2 minutes ago`, and published ports; add `-q` for IDs only, `--no-trunc` for full IDs and commands, or `-s` for sizes. The newest container comes first, and `-n 3` or `-l` shows the last created ones. `bocker inspect web db` prints a JSON array with one entry per container, and fails with `No such object` for a name it cannot find. Add `--format '{{.container.name}} {{.state.status}}'` to print only what you need. Old stores get reproducible IDs based on their original container records.
+
+Narrow the list with `--filter`, and choose its columns with `--format`:
+
+```sh
+bocker ps -a --filter status=exited --filter label=tier=web
+bocker ps --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
+```
+
+Repeat a filter key to accept any of its values; different keys must all match. `--format json` prints one JSON object per container.
 
 Run `bocker rename app api` to change the name from `app` to `api`. The ID and existing hostname stay the same. A container started with `--rm` is cleaned up by ID even if its old name has been reused.
 
@@ -409,6 +420,35 @@ bocker compose down
 ```
 
 Use `-f` to select a Compose file and `-p` to select a project name. Bocker supports image and build services, container commands, environment variables, directory bind mounts, named volumes (stored as `<project>_<volume>` volumes, with older Compose volume data moved in on the next `up`; `driver_opts: {type: none, o: bind, device: /PATH}` makes one a host folder), startup dependencies, project networks (a `<project>_default` network plus declared `networks` with `aliases` and `ipv4_address`, removed by `down`), TCP and UDP ports, `restart` policies, `healthcheck` settings (`test`, `interval`, `timeout`, `retries`, `start_period` and `disable`), and the `mem_limit`, `cpus`, `pids_limit`, `read_only`, `cap_add`, `cap_drop`, `privileged`, `security_opt`, `user` and `group_add` keys. `compose up -d --force-recreate` applies edited service settings to existing containers. `compose down` keeps named volume data. Add `--volumes` to remove it. A `privileged` service, or one that adds `SYS_ADMIN` or `NET_ADMIN`, needs `network_mode: none` or `host`, because services otherwise join a project network.
+
+A Compose file can use variables, wait for its dependencies and keep optional services behind profiles:
+
+```yaml
+services:
+  web:
+    image: example/web:${TAG:-latest}
+    env_file: web.env
+    depends_on:
+      db: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+  db:
+    image: example/db
+    healthcheck: { test: [CMD, db-ready], interval: 2s }
+  migrate:
+    image: example/web:${TAG:-latest}
+    command: migrate
+  admin:
+    image: example/admin
+    profiles: [tools]
+```
+
+```sh
+TAG=1.4 bocker compose up -d
+bocker compose --env-file staging.env config
+bocker compose --profile tools up -d
+```
+
+Variables come from your shell, then from `.env` beside the Compose file, or from the files you pass with `--env-file`. `${NAME:?message}` stops with an error when the variable is missing. Write `$$` for a literal dollar sign. `COMPOSE_FILE`, `COMPOSE_PROJECT_NAME` and `COMPOSE_PROFILES` set the defaults for `-f`, `-p` and `--profile`. `up` fails when a dependency becomes unhealthy or exits with an error.
 
 ## Develop in a local project
 

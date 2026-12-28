@@ -454,7 +454,8 @@ Docker listens on all interfaces, but Bocker listens on loopback by default.
 - **Docker:** prints a JSON array in the object layout of Docker, for containers, images, networks and volumes.
 - **Bocker:** prints a JSON array in its own container layout: `container`, `state`, `config`, `ports`, `restart_count` and `health`.
   - It inspects containers only. Use `image`, `network` or `volume inspect` for the others.
-  - It does not support `--format`.
+  - `--format` templates use the names of this layout, for example `{{.container.name}}`. An unknown top-level name is an error.
+  - `--type` and `--size` are not available.
 - **Why:** the record format grew independently.
 - **To get Docker's behavior:** none.
 
@@ -463,12 +464,29 @@ Docker listens on all interfaces, but Bocker listens on loopback by default.
 | | Docker | Bocker |
 | --- | --- | --- |
 | Columns | CONTAINER ID, IMAGE, COMMAND, CREATED, STATUS, PORTS and NAMES | The same, with the same status wording |
-| Options | `-a`, `-q`, `--no-trunc`, `--format`, `--filter`, `-n`, `-l` and `-s` | `-a`, `-q` and `--no-trunc` only |
+| `--format` | Also `raw`, and `psFormat` in the Docker config | `table`, `json` and templates. `.Platform` and `.HealthStatus` are not available |
+| `.CreatedAt` | Local time | UTC |
+| `.Networks` without a user-defined network | `bridge` | `none` or `host` |
+| Bad `--filter` syntax | Exit status 125 | Exit status 1 |
 | A container that waits to restart | `Restarting` | `Exited` |
 | PORTS | Also lists exposed ports that are not published | Only published ports |
 
 - **Why:** exposed ports are not kept with the container. The restart backoff is in the monitor.
 - **To get Docker's behavior:** none.
+
+### `compose` variables and conditions
+
+- **Docker:**
+  - `COMPOSE_FILE` can name several files.
+  - `depends_on` accepts `restart: true`.
+  - An unquoted YAML number in `environment` is changed to decimal (`010` becomes `8`).
+- **Bocker:**
+  - `COMPOSE_FILE` names one file. Several files give an error.
+  - `restart: true` gives an error.
+  - An unquoted number keeps its text (`010`). `1e3` becomes `1000.0`.
+  - `up` stops with an error if a dependency restarts for 90 seconds and does not become ready.
+- **Why:** Bocker does not merge Compose files, and does not restart services together. The limit prevents an endless wait.
+- **To get Docker's behavior:** write one file, and put quotes around numbers.
 
 ### `compose up`
 
@@ -485,6 +503,13 @@ Docker listens on all interfaces, but Bocker listens on loopback by default.
 - **Bocker:** one flattened layer. History records each step with zero bytes. `COPY --link` is accepted, and makes no difference.
 - **Why:** a simple builder without a cache.
 - **To get Docker's behavior:** none.
+
+### `rmi`
+
+- **Docker:** prints `Untagged:` and `Deleted:` lines. `--no-prune` keeps untagged parents. `-f TAG` removes the last tag of an image that a running container uses, and keeps the image without a tag.
+- **Bocker:** prints nothing when it removes an image. `--no-prune` is not available. `-f TAG` refuses the last tag of an image that a running container uses.
+- **Why:** images have no parent images in the store. The container needs its image for `diff` and `commit`.
+- **To get Docker's behavior:** stop the container first.
 
 ### `RUN --mount` in the classic builder
 
