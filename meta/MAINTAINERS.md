@@ -669,6 +669,14 @@ To update vfkit, read [Update vfkit](#update-vfkit).
 - `scripts/youki-rootless.patch` is Bocker's own.
 - `scripts/youki-proc-mounts.patch` is a fix from youki 0.9.0. Delete it when you move to that version.
 
+**The VM image must match the commit of the npm publish:** the image contains Bocker itself. Thus a VM image run from before a change to Bocker's code has an older Bocker.
+
+- `scripts/check_vm_inputs.sh` (in the root folder) compares the commit of the VM image run with the commit of the npm publish. It stops the publish if a file that goes into the image is different.
+- `sh scripts/check_vm_inputs.sh --list` shows these files. Changes to READMEs, workflows and the other npm packages are allowed.
+- When you add a file to the package, a test tells you to put it in the list of the script, or in the list of the test.
+- It does not see a newer Rust, Zig or cargo-zigbuild.
+- `uv run pytest tests/scripts/test_check_vm_inputs.py` tests the script and its step in the workflow.
+
 **One youki for each release:** `Bocker VM image release` compiles youki. `Bocker npm publish` packs the same youki, and does not compile it.
 
 - `scripts/youki-build.sh pack` puts youki, its licences and a list of checksums into one file. The workflow keeps this file as the artifact `youki-<arch>` for 14 days, as long as the VM images.

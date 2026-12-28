@@ -46,6 +46,8 @@ Use the same commit for both runs.
    - `tag=latest`.
 5. Wait until all 14 packages pass. Then copy the npm run ID.
 
+If the commits are different, **Bocker npm publish** stops when a file that goes into the VM image has changed. Bocker's code is one of these files.
+
 0.30.0 was an exception to the rule about the same commit. Its [npm dry run](https://github.com/sugatoray/bocker/actions/runs/52078475152) used [VM run 52065073514](https://github.com/sugatoray/bocker/actions/runs/52065073514) from an earlier commit. This was safe because the [only change between them](https://github.com/sugatoray/bocker/pull/43) created a missing macOS output directory.
 
 ### Collect the 14 tarballs
@@ -285,10 +287,11 @@ Use the same `master` commit for both workflows.
 
 - **Linux job:**
   1. It checks that the VM image run is for this version (`BOCKER_RELEASE_TAG` in its `pins.env`).
-  2. It takes youki from the VM image run. If youki's version, patches or build script have changed since that run, the job stops. Then run **Bocker VM image release** again.
-  3. It runs the manifest checks.
-  4. It builds and packs eight packages: two Linux, three BuildKit, two Windows (pinned to the VM images) and the launcher.
-  5. It runs the installed launcher.
+  2. It checks that nothing in the VM image has changed since that run. If something has, the job stops. Then run **Bocker VM image release** again.
+  3. It takes youki from the VM image run. If youki's version, patches or build script have changed since that run, the job stops. Then run **Bocker VM image release** again.
+  4. It runs the manifest checks.
+  5. It builds and packs eight packages: two Linux, three BuildKit, two Windows (pinned to the VM images) and the launcher.
+  6. It runs the installed launcher.
 - **macOS jobs:** they build, sign-check and pack the two macOS packages with the same pins. Then they run the installed launcher.
 - **Publish job:** it runs in the environment `npm`, and it is the only job with `id-token: write`.
   1. It takes those 10 tarballs, and the four VM packages from the VM image run.

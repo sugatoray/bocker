@@ -74,6 +74,16 @@ jobs:
             echo "Run $VM_RUN_ID is not a successful Bocker VM image release run (got: $run)." >&2
             exit 1
           fi
+      # Bocker itself is in the VM image, so a run from before a change to its
+      # code would put an older Bocker in the VMs than in the Linux packages.
+      - name: Nothing in the VM image has changed since that run
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VM_RUN_ID: ${{ inputs.vm_run_id }}
+        run: |
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VM_RUN_ID" --jq .head_sha)
+          sh scripts/check_vm_inputs.sh "$commit"
       - uses: actions/download-artifact@v7
         with:
           name: bocker-vm-release
