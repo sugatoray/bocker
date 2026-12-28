@@ -37,7 +37,7 @@ pub use stats::Stats;
 mod prune;
 pub use prune::Prune;
 mod supervision;
-pub use supervision::{HealthOptions, RestartPolicy};
+pub use supervision::{HealthOptions, Progress, RestartPolicy};
 mod runtime_options;
 pub use runtime_options::{Resources, RuntimeOptions};
 mod mounts;

@@ -3721,3 +3721,53 @@ fn compose_service_env_files_fill_the_environment() {
     // Only commands that need the values read the files.
     output(project.run(&["ps"], &[]));
 }
+
+#[test]
+fn compose_checks_dependency_conditions() {
+    let project = ComposeProject::new(&[]);
+    let write = |options: &str| {
+        project.write(
+            "compose.yaml",
+            &format!("services:\n  web:\n    image: example\n    depends_on: {{ db: {options} }}\n  db: {{ image: example }}\n"),
+        );
+    };
+    for (options, expected) in [
+        (
+            "{ condition: service_healthy }",
+            json!({"condition": "service_healthy", "required": true}),
+        ),
+        (
+            "{ condition: service_completed_successfully, required: false, restart: false }",
+            json!({"condition": "service_completed_successfully", "required": false}),
+        ),
+        (
+            "{}",
+            json!({"condition": "service_started", "required": true}),
+        ),
+        (
+            "",
+            json!({"condition": "service_started", "required": true}),
+        ),
+    ] {
+        write(options);
+        let (config, _) = project.config(&[], &[]);
+        assert_eq!(
+            config["services"]["web"]["depends_on"]["db"], expected,
+            "{options}"
+        );
+    }
+    for (options, message) in [
+        (
+            "{ condition: healthy }",
+            "service web: unsupported dependency condition for db: healthy (use service_started, service_healthy or service_completed_successfully)",
+        ),
+        (
+            "{ condition: service_started, restart: true }",
+            "service web: depends_on db: restart: true is not supported",
+        ),
+    ] {
+        write(options);
+        let stderr = project.error(&["config"], &[]);
+        assert!(stderr.contains(message), "{options}: {stderr}");
+    }
+}

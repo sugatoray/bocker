@@ -108,7 +108,14 @@ print(paths.get("user") or "", paths.get("network") or "")' "$bundle/config.json
       printf '{"status":"stopped"}\n' > "$root/$name/state"
       exit 37
     fi
-    if [ "$name" = "attached" ] && [ "$detach" = false ]; then
+    # A test sets how a container behaves: NAME.run-exit ends it at once with
+    # that status, NAME.hold keeps it running until it is stopped.
+    if [ -f "$root/../$name.run-exit" ]; then
+      /bin/sleep 0.15
+      printf '{"status":"stopped"}\n' > "$root/$name/state"
+      exit "$(/bin/cat "$root/../$name.run-exit")"
+    fi
+    if { [ "$name" = "attached" ] || [ -f "$root/../$name.hold" ]; } && [ "$detach" = false ]; then
       while [ "$(/bin/cat "$root/$name/state")" != '{"status":"stopped"}' ]; do
         /bin/sleep 0.02
       done
@@ -2976,4 +2983,270 @@ fn compose_up_passes_interpolated_values_and_env_files_to_the_container() {
         assert!(env.contains(&expected), "{expected}: {env:?}");
     }
     assert!(!env.iter().any(|v| v.starts_with("CLEARED")), "{env:?}");
+}
+
+/// A project whose services run without a network, in containers named after
+/// the services, for the tests of dependency conditions.
+struct Dependent {
+    f: Fixture,
+    file: std::path::PathBuf,
+}
+
+/// A health check that runs often and gives up at the first failure.
+const CHECK: &str = "healthcheck: { test: probe, interval: 100ms, retries: 1 }";
+
+impl Dependent {
+    /// `web` depends on `dep` under `condition`; `dep` has `options` too.
+    fn new(condition: &str, options: &str) -> Self {
+        let f = Fixture::new();
+        let file = f.root.path().join("compose.yaml");
+        let project = Self { f, file };
+        project.write(condition, options);
+        project.set("web.hold", "");
+        project
+    }
+
+    fn write(&self, condition: &str, options: &str) {
+        let options = if options.is_empty() {
+            String::new()
+        } else {
+            format!("    {options}\n")
+        };
+        fs::write(
+            &self.file,
+            format!(
+                "services:\n  web:\n    image: fixture\n    container_name: web\n    network_mode: none\n    depends_on: {{ dep: {{ {condition} }} }}\n  dep:\n    image: fixture\n    container_name: dep\n    network_mode: none\n{options}"
+            ),
+        )
+        .unwrap();
+    }
+
+    /// Controls the stand-in runtime (`dep.hold`, `dep.probe-exit`).
+    fn set(&self, name: &str, value: &str) {
+        fs::write(self.f.home().join(name), value).unwrap();
+    }
+
+    fn spawn(&self) -> std::process::Child {
+        self.f
+            .command(&["compose", "-p", "demo", "-f", self.file.to_str().unwrap()])
+            .args(["up", "-d"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    }
+
+    /// Runs `up -d`, which must end by itself: exit status, stdout, stderr.
+    fn up(&self) -> (i32, String, String) {
+        finish(self.spawn())
+    }
+
+    fn exists(&self, container: &str) -> bool {
+        self.f.home().join("containers").join(container).exists()
+    }
+}
+
+fn finish(mut child: std::process::Child) -> (i32, String, String) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while child.try_wait().unwrap().is_none() {
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            let output = child.wait_with_output().unwrap();
+            panic!("up did not finish: {output:?}");
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    let output = child.wait_with_output().unwrap();
+    (
+        output.status.code().unwrap(),
+        String::from_utf8(output.stdout).unwrap(),
+        String::from_utf8(output.stderr).unwrap(),
+    )
+}
+
+#[test]
+fn compose_waits_until_a_dependency_is_healthy() {
+    let p = Dependent::new(
+        "condition: service_healthy",
+        "healthcheck: { test: probe, interval: 100ms, retries: 1000 }",
+    );
+    p.set("dep.hold", "");
+    p.set("dep.probe-exit", "1");
+    let mut up = p.spawn();
+    eventually("the dependency", || {
+        fs::read_to_string(p.f.home().join("trace")).is_ok_and(|t| t.contains("exec dep\n"))
+    });
+    thread::sleep(Duration::from_millis(500));
+    assert!(up.try_wait().unwrap().is_none(), "up did not wait");
+    assert_eq!(runs(&p.f, "web"), 0);
+    p.set("dep.probe-exit", "0");
+    let (code, stdout, stderr) = finish(up);
+    assert_eq!((code, stdout.as_str()), (0, "dep\nweb\n"), "{stderr}");
+    assert_eq!(stderr, "Container dep Waiting\nContainer dep Healthy\n");
+    assert_eq!(runs(&p.f, "web"), 1);
+
+    // A dependency that is healthy already holds nothing up.
+    let began = Instant::now();
+    let (code, _, stderr) = p.up();
+    assert_eq!(code, 0, "{stderr}");
+    assert!(began.elapsed() < Duration::from_secs(5));
+    assert_eq!((runs(&p.f, "dep"), runs(&p.f, "web")), (1, 1));
+    p.f.ok(&["stop", "dep", "web"]);
+}
+
+#[test]
+fn compose_fails_when_a_dependency_becomes_unhealthy_or_exits() {
+    let p = Dependent::new("condition: service_healthy", CHECK);
+    p.set("dep.hold", "");
+    p.set("dep.probe-exit", "1");
+    let (code, _, stderr) = p.up();
+    assert_eq!(code, 1, "{stderr}");
+    assert!(
+        stderr.contains("dependency failed to start: container dep is unhealthy"),
+        "{stderr}"
+    );
+    assert_eq!(runs(&p.f, "web"), 0);
+    assert!(!p.exists("dep"), "the new container was not rolled back");
+
+    // It exits before its first health check.
+    p.write(
+        "condition: service_healthy",
+        "healthcheck: { test: probe, interval: 1m }",
+    );
+    p.set("dep.run-exit", "3");
+    let (code, _, stderr) = p.up();
+    assert_eq!(code, 1, "{stderr}");
+    assert!(
+        stderr.contains("dependency failed to start: container dep exited (3)"),
+        "{stderr}"
+    );
+    assert_eq!(runs(&p.f, "web"), 0);
+}
+
+#[test]
+fn compose_judges_a_restarted_dependency_by_its_new_health() {
+    let p = Dependent::new("condition: service_healthy", CHECK);
+    p.set("dep.hold", "");
+    let (code, _, stderr) = p.up();
+    assert_eq!(code, 0, "{stderr}");
+    p.f.ok(&["stop", "dep", "web"]);
+    p.set("dep.probe-exit", "1");
+    let (code, _, stderr) = p.up();
+    assert_eq!(code, 1, "{stderr}");
+    assert!(stderr.contains("container dep is unhealthy"), "{stderr}");
+    assert_eq!(runs(&p.f, "web"), 1);
+    // Containers from an earlier up are not rolled back.
+    assert!(p.exists("dep") && p.exists("web"));
+    p.f.ok(&["stop", "dep"]);
+}
+
+#[test]
+fn compose_refuses_a_healthy_condition_without_a_health_check() {
+    let p = Dependent::new("condition: service_healthy", "");
+    p.set("dep.hold", "");
+    for options in ["", "healthcheck: { disable: true }"] {
+        p.write("condition: service_healthy", options);
+        let (code, _, stderr) = p.up();
+        assert_eq!(code, 1, "{stderr}");
+        assert!(
+            stderr.contains(
+                "dependency failed to start: container dep has no healthcheck configured"
+            ),
+            "{options}: {stderr}"
+        );
+        assert_eq!(runs(&p.f, "web"), 0);
+    }
+    // The image's own check counts.
+    let context = p.f.root.path().join("health");
+    fs::create_dir(&context).unwrap();
+    fs::write(
+        context.join("Dockerfile"),
+        "FROM fixture\nHEALTHCHECK --interval=100ms CMD [\"probe\"]\n",
+    )
+    .unwrap();
+    p.f.ok(&["build", "-t", "fixture", context.to_str().unwrap()]);
+    p.write("condition: service_healthy", "");
+    let (code, _, stderr) = p.up();
+    assert_eq!(code, 0, "{stderr}");
+    p.f.ok(&["stop", "dep", "web"]);
+}
+
+#[test]
+fn compose_waits_until_a_dependency_completes() {
+    let p = Dependent::new("condition: service_completed_successfully", "");
+    p.set("dep.run-exit", "0");
+    for expected in 1..=2 {
+        // A finished one-shot service runs again on every up, as in Docker.
+        let (code, stdout, stderr) = p.up();
+        assert_eq!((code, stdout.as_str()), (0, "dep\nweb\n"), "{stderr}");
+        assert_eq!(stderr, "Container dep Waiting\nContainer dep Exited\n");
+        assert_eq!((runs(&p.f, "dep"), runs(&p.f, "web")), (expected, 1));
+        let trace = p.f.trace();
+        assert!(trace.find("run dep").unwrap() < trace.find("run web").unwrap());
+    }
+    p.f.ok(&["stop", "web"]);
+    p.set("dep.run-exit", "3");
+    let (code, _, stderr) = p.up();
+    assert_eq!(code, 1, "{stderr}");
+    assert!(
+        stderr.contains("service \"dep\" didn't complete successfully: exit 3"),
+        "{stderr}"
+    );
+    assert_eq!(runs(&p.f, "web"), 1);
+}
+
+#[test]
+fn compose_waits_through_automatic_restarts_of_a_dependency() {
+    let p = Dependent::new(
+        "condition: service_completed_successfully",
+        "restart: on-failure",
+    );
+    p.set("dep.run-exit", "3");
+    let up = p.spawn();
+    eventually("a restart", || {
+        p.f.home().join("trace").exists() && runs(&p.f, "dep") >= 2
+    });
+    p.set("dep.run-exit", "0");
+    let (code, _, stderr) = finish(up);
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(runs(&p.f, "web"), 1);
+    p.f.ok(&["stop", "web"]);
+}
+
+#[test]
+fn compose_continues_without_an_optional_dependency() {
+    let p = Dependent::new("condition: service_healthy, required: false", CHECK);
+    p.set("dep.hold", "");
+    p.set("dep.probe-exit", "1");
+    let (code, stdout, stderr) = p.up();
+    assert_eq!((code, stdout.as_str()), (0, "dep\nweb\n"), "{stderr}");
+    assert!(
+        stderr.contains(
+            "bocker: warning: optional dependency \"dep\" failed to start: container dep is unhealthy"
+        ),
+        "{stderr}"
+    );
+    p.f.ok(&["stop", "dep", "web"]);
+}
+
+#[test]
+fn compose_stops_waiting_when_the_dependency_disappears() {
+    let p = Dependent::new(
+        "condition: service_healthy",
+        "healthcheck: { test: probe, interval: 100ms, retries: 1000 }",
+    );
+    p.set("dep.hold", "");
+    p.set("dep.probe-exit", "1");
+    let up = p.spawn();
+    eventually("the first probe", || {
+        fs::read_to_string(p.f.home().join("trace")).is_ok_and(|t| t.contains("exec dep\n"))
+    });
+    p.f.ok(&["rm", "--force", "dep"]);
+    let (code, _, stderr) = finish(up);
+    assert_eq!(code, 1, "{stderr}");
+    assert!(
+        stderr.contains("dependency failed to start: container dep "),
+        "{stderr}"
+    );
+    assert_eq!(runs(&p.f, "web"), 0);
 }

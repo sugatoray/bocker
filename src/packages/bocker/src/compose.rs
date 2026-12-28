@@ -1,3 +1,4 @@
+mod dependencies;
 mod dotenv;
 mod interpolate;
 mod variables;
@@ -15,6 +16,7 @@ use fs2::FileExt;
 use serde::{Deserialize, Serialize};
 use serde_yaml_ng::Value;
 
+use dependencies::{Awaited, Dependencies};
 use variables::Variables;
 
 use crate::{
@@ -427,43 +429,6 @@ impl Port {
     }
 }
 
-#[derive(Deserialize, Serialize)]
-#[serde(untagged)]
-enum Dependencies {
-    Names(Vec<String>),
-    Options(BTreeMap<String, Dependency>),
-}
-
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct Dependency {
-    condition: String,
-}
-
-impl Default for Dependencies {
-    fn default() -> Self {
-        Self::Names(Vec::new())
-    }
-}
-
-impl Dependencies {
-    fn names(&self) -> Result<Vec<&str>> {
-        match self {
-            Self::Names(names) => Ok(names.iter().map(String::as_str).collect()),
-            Self::Options(options) => {
-                for (name, options) in options {
-                    ensure!(
-                        options.condition == "service_started",
-                        "unsupported dependency condition for {name}: {}",
-                        options.condition
-                    );
-                }
-                Ok(options.keys().map(String::as_str).collect())
-            }
-        }
-    }
-}
-
 fn visit<'a>(
     services: &'a BTreeMap<String, Service>,
     name: &'a str,
@@ -478,8 +443,8 @@ fn visit<'a>(
     let service = services
         .get(name)
         .with_context(|| format!("unknown service {name}"))?;
-    for dependency in service.depends_on.names()? {
-        visit(services, dependency, visiting, visited, order)?;
+    for need in service.depends_on.needs() {
+        visit(services, need.service, visiting, visited, order)?;
     }
     visiting.remove(name);
     visited.insert(name);
@@ -774,6 +739,24 @@ fn project_volume(
     Ok(name)
 }
 
+/// Waits for the dependencies of `service` that have a condition.
+fn await_dependencies(store: &Store, project: &Project, name: &str, service: &str) -> Result<()> {
+    let awaited = project.services[service]
+        .depends_on
+        .needs()
+        .into_iter()
+        .filter_map(|need| {
+            Some(Awaited {
+                service: need.service.to_owned(),
+                container: project.services.get(need.service)?.name(name, need.service),
+                condition: need.condition?,
+                required: need.required,
+            })
+        })
+        .collect();
+    dependencies::wait(store, awaited)
+}
+
 /// Creates the project's networks that `services` use, keeping existing ones.
 fn ensure_networks(store: &Store, project: &Project, name: &str, services: &[&str]) -> Result<()> {
     let used: BTreeSet<&str> = services
@@ -970,6 +953,12 @@ fn load_project(options: &Compose) -> Result<Loaded> {
                 .with_context(|| format!("Compose network {network}"))?;
         }
     }
+    for (name, service) in &mut project.services {
+        service
+            .depends_on
+            .check()
+            .with_context(|| format!("service {name}"))?;
+    }
     for (name, service) in &project.services {
         ensure!(
             service.network_mode.is_none() || service.networks.is_none(),
@@ -1022,7 +1011,20 @@ fn load_project(options: &Compose) -> Result<Loaded> {
     })
 }
 
-pub fn run(store: &Store, options: Compose) -> Result<()> {
+/// Runs a Compose command and returns its exit status.
+pub fn run(store: &Store, options: Compose) -> Result<i32> {
+    match execute(store, options) {
+        Ok(()) => Ok(0),
+        // As in Docker, where 1 also says that the project itself failed.
+        Err(error) if error.is::<dependencies::Failed>() => {
+            eprintln!("bocker: {error:#}");
+            Ok(1)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn execute(store: &Store, options: Compose) -> Result<()> {
     let Loaded {
         directory,
         mut project,
@@ -1112,6 +1114,7 @@ pub fn run(store: &Store, options: Compose) -> Result<()> {
                             store.stop(container, Duration::from_secs(1))?;
                             store.remove(container)?;
                         } else {
+                            await_dependencies(store, &project, &name, service)?;
                             if details["state"]["status"] != "running" {
                                 ensure!(
                                     store.start(container, true, false)?.success(),
@@ -1138,6 +1141,7 @@ pub fn run(store: &Store, options: Compose) -> Result<()> {
                             extra.ip,
                         )?;
                     }
+                    await_dependencies(store, &project, &name, service)?;
                     ensure!(
                         store.start(&container, true, false)?.success(),
                         "could not start {container}; see compose logs"
@@ -1148,6 +1152,9 @@ pub fn run(store: &Store, options: Compose) -> Result<()> {
             })();
             if start.is_err() {
                 for container in created.iter().rev() {
+                    if store.resolve_container(container).is_err() {
+                        continue; // Someone else removed it.
+                    }
                     let _ = store.stop(container, Duration::from_secs(1));
                     if let Err(error) = store.remove(container) {
                         eprintln!("bocker: could not roll back {container}: {error:#}");
