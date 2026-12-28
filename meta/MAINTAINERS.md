@@ -111,7 +111,7 @@ The script changes nothing if a place that it expects is missing. `tests/package
 ### Test folders
 
 - [`tests/packages/bocker/`](../tests/packages/bocker/) holds the tests for `src/packages/bocker/`, its `scripts/` included. The Linux runtime checks are shell scripts in the same folder.
-- [`tests/scripts/`](../tests/scripts/) holds the tests for the top-level [`scripts/`](../scripts/). Each script has one test file with the same name. For example, `tests/scripts/check_cloud_env.py` tests `scripts/check_cloud_env.py`.
+- [`tests/scripts/`](../tests/scripts/) holds the tests for the top-level [`scripts/`](../scripts/). Each Python script has one test file with the same name and the prefix `test_`. For example, `tests/scripts/test_check_cloud_env.py` tests `scripts/check_cloud_env.py`. To run them all, use `python3 -m unittest discover -s tests/scripts`.
 - Put nothing else at the top of `tests/`.
 - Cargo finds the Rust integration tests through explicit targets in the package manifest.
 
@@ -182,7 +182,7 @@ Write each commit subject as a [Conventional Commit](https://www.conventionalcom
 - **[Feature dashboard](../docs/feature-dashboard.html)** is a standalone snapshot. After you edit the checklist, feature inventory or gap analysis:
   1. From the repository root, run `python scripts/refresh_dashboard.py`.
   2. In the inline JSON, review the area and title of new checklist items. Also review the “UAT pending” and “Runtime support” panels.
-  3. Run `python tests/scripts/refresh_dashboard.py`.
+  3. Run `python tests/scripts/test_refresh_dashboard.py`.
   4. Commit the new HTML.
 
 The mark of a ticket in `PLAN.md` sets its status on the dashboard:
@@ -944,7 +944,7 @@ When you add a host to the environment or remove one, change the YAML file in th
 | --- | --- |
 | `python3 scripts/check_cloud_env.py [HOSTS]` | Checks the file, and compares it with the hosts of the environment. `HOSTS` is a plain list or the JSON of the environment. |
 | `python3 scripts/check_cloud_env.py --list` | Prints the hosts |
-| `python3 tests/scripts/check_cloud_env.py` | Tests the script |
+| `python3 tests/scripts/test_check_cloud_env.py` | Tests the script |
 
 ## Formal verification (research only)
 

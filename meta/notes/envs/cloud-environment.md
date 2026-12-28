@@ -104,7 +104,7 @@ This prints the recorded hosts, one per line (`--json` for a JSON array). Use it
 | 1 | Something differs, or the file is inconsistent |
 | 2 | The script cannot read an input |
 
-`python3 tests/scripts/check_cloud_env.py` tests the script.
+`python3 tests/scripts/test_check_cloud_env.py` tests the script.
 
 ## File format
 
