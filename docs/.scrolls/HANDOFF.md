@@ -42,7 +42,7 @@ Three fixes came up on the way: an attached container could lose its result with
 
 ## Next steps
 
-1. Run CI on #65 before it is merged, then get it reviewed. CI runs only with the `run-ci` label. The user has said "Not now" each time, so wait until they ask for it. Issues #66 to #93 track its work up to `8834c0e`; the pinned Rust has no issue yet.
+1. Run CI on #65 before it is merged, then get it reviewed. CI runs only with the `run-ci` label. The user has said "Not now" each time, so wait until they ask for it. Issues #66 to #95 track all of its work up to `9d013be`.
 2. If a release needs an update of Rust, `uv.lock` or a bundled program, make it before the VM image run, not between that run and the npm publish.
 3. Run the user acceptance test on a Mac and on Windows with WSL2 (the user). The user already test-ran Bocker and its platform packages on Devin cloud machines (macOS, Windows, Linux), and they ran fine. Cover what no record shows as tested: Docker tools under WSL, the Windows console (`-it`, Ctrl+C, resizing), and Windows on Arm. When the user says that it passed, mark the PLAN ticket `[x]`.
 4. Release soon after the merge: the published 0.31.0 still has the `/proc` problem. Do a rehearsal run of the VM image release first, and run the upstream check once by hand.
