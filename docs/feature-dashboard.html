@@ -45,6 +45,7 @@ h3{font-size:16px;letter-spacing:-.25px}
 .num b{color:white;font-size:32px;line-height:1.25;letter-spacing:-1px}
 .dot{width:9px;height:9px;display:inline-block;border-radius:50%;background:var(--mint)}
 .amber{background:#ffc66a}
+.sky{background:#7fb0ff}
 .hero p{font-size:13px;color:#c2d0e4}
 .layout{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:22px;align-items:start;margin-top:24px}
 .panel{background:white;border:1px solid var(--line);border-radius:14px;box-shadow:0 2px 4px #10223803;overflow:hidden}
@@ -53,7 +54,7 @@ h3{font-size:16px;letter-spacing:-.25px}
 .search input{min-width:0;flex:1;outline:none;background:none;border:none;padding:0;color:var(--ink)}
 .search:focus-within{border-color:#4386f5;box-shadow:0 0 0 2px #cfe2ff}
 .tabs{display:flex;gap:24px;margin-top:12px}
-.tab{gap:7px;font-size:13px;font-weight:600;color:var(--muted);border-bottom:3px solid transparent;padding:12px 0}
+.tab{white-space:nowrap;gap:7px;font-size:13px;font-weight:600;color:var(--muted);border-bottom:3px solid transparent;padding:12px 0}
 .tab[aria-pressed=true]{border-color:var(--blue);color:var(--blue)}
 .count{font-size:11px;border-radius:6px;padding:1px 6px;background:#eff2f6}
 .tab[aria-pressed=true] .count{background:#e8efff}
@@ -68,6 +69,7 @@ summary>svg{color:#75859c}
 details[open] summary>svg{transform:rotate(180deg)}
 .status{font-weight:600;border-radius:20px;gap:5px;width:max-content;font-size:11.5px;padding:4px 9px;background:#e1f8ef;color:#087552}
 .pending{background:#fff3da;color:#935704}
+.wip{background:#e6efff;color:#2049ad}
 .detail{padding:0 48px 18px 22px;color:#485a72;line-height:1.7;overflow-wrap:anywhere}
 code{background:#edf1f7;font: .94em monospace;border-radius:4px;padding:2px 4px;color:#2b4769}
 aside{display:grid;gap:18px}
@@ -77,8 +79,9 @@ aside{display:grid;gap:18px}
 .area{display:block;width:100%;padding:10px 0;text-align:left;font-size:13px}
 .area .row{margin:0 0 7px}
 .area[aria-pressed=true]{color:var(--blue);font-weight:bold}
-.track{display:block;height:5px;background:#eaf0f6;border-radius:8px;overflow:hidden}
-.bar{display:block;background:#3773ed;height:100%;border-radius:8px}
+.track{display:flex;height:5px;background:#eaf0f6;border-radius:8px;overflow:hidden}
+.bar{display:block;background:#3773ed;height:100%}
+.bar.part{background:#a9c6ff}
 .area small{font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted)}
 .next{background:#eef4ff;border-color:#d3e1ff;color:#193766}
 .next .kicker{color:#305fc8}
@@ -104,7 +107,7 @@ footer{padding:24px 0 36px;font-size:12px;flex-wrap:wrap}
 footer a{color:var(--blue)}
 @media(max-width:1050px){.art{right:-90px;opacity:.65}.layout{grid-template-columns:minmax(0,1fr) 245px;gap:16px}.head,summary{grid-template-columns:minmax(0,1fr) 20% 115px 14px;gap:8px;padding-inline:16px}.numbers{gap:20px}}
 @media(max-width:880px){.layout{grid-template-columns:minmax(0,1fr)}.art{display:none}aside{grid-row:1;display:block;min-width:0}aside>.panel:last-child{display:none}.next{display:none}.box{padding:14px 18px}#areas{display:flex;gap:8px;overflow:auto;padding:3px}.area{flex:none;width:auto;border:1px solid var(--line);border-radius:20px;padding:5px 10px}.area .row{margin:0;gap:7px}.area[aria-pressed=true]{background:#eef4ff}.track{display:none}nav{gap:20px}}
-@media(max-width:640px){nav{height:auto;flex-wrap:wrap;gap:0 22px;padding-top:14px}nav a{order:1;font-size:12px}nav button{order:2;height:46px;font-size:13px}.brand{width:54%;font-size:21px}.intro{margin:22px 0 16px}h1{font-size:24px}.intro p{font-size:12px}.btn{padding:9px}.btn span{display:none}.hero{padding:21px 16px;gap:16px}.ring{width:105px}.ring strong{font-size:27px}.ring small{font-size:11px}.numbers{display:grid;gap:2px;margin:5px 0}.num{font-size:12px;gap:7px}.num b{font-size:22px}.hero p{font-size:11px}.kicker{font-size:10px;letter-spacing:1px}.layout{margin-top:14px}.tools{padding:15px 14px 0}.tools .row{display:grid;grid-template-columns:1fr}.search{width:100%}.tabs{gap:14px;margin-top:4px}.tab{font-size:12px;gap:4px}.head{display:none}summary{grid-template-columns:1fr auto 12px;gap:3px 8px;padding:13px 14px}summary .muted{grid-column:1;grid-row:2;font-size:12px}.status,summary>svg{grid-row:1/3}.status{grid-column:2;padding:4px 7px;font-size:10px}summary>svg{grid-column:3}summary strong{font-size:13px}.detail{padding:0 14px 14px;font-size:13px}.count{padding:0 4px}}
+@media(max-width:640px){nav{height:auto;flex-wrap:wrap;gap:0 22px;padding-top:14px}nav a{order:1;font-size:12px}nav button{order:2;height:46px;font-size:13px}.brand{width:54%;font-size:21px}.intro{margin:22px 0 16px}h1{font-size:24px}.intro p{font-size:12px}.btn{padding:9px}.btn span{display:none}.hero{padding:21px 16px;gap:16px}.ring{width:105px}.ring strong{font-size:27px}.ring small{font-size:11px}.numbers{display:grid;gap:2px;margin:5px 0}.num{font-size:12px;gap:7px}.num b{font-size:22px}.hero p{font-size:11px}.kicker{font-size:10px;letter-spacing:1px}.layout{margin-top:14px}.tools{padding:15px 14px 0}.tools .row{display:grid;grid-template-columns:1fr}.search{width:100%}.tabs{gap:10px;margin-top:4px;overflow-x:auto}.tab{font-size:11.5px;gap:3px}.head{display:none}summary{grid-template-columns:1fr auto 12px;gap:3px 8px;padding:13px 14px}summary .muted{grid-column:1;grid-row:2;font-size:12px}.status,summary>svg{grid-row:1/3}.status{grid-column:2;padding:4px 7px;font-size:10px}summary>svg{grid-column:3}summary strong{font-size:13px}.detail{padding:0 14px 14px;font-size:13px}.count{padding:0 4px}}
 @media(max-width:380px){.tabs{gap:9px}.tab{font-size:11px}.hero{padding:16px 10px;gap:10px}.ring{width:88px}.ring strong{font-size:24px}.intro p{font-size:11px}}
 @media(min-width:881px) and (max-width:975px){.art{right:-145px;opacity:.52}.hero{gap:20px;padding-inline:24px}}
 </style>
@@ -141,9 +144,9 @@ footer a{color:var(--blue)}
 <use href="#crate" x="64" y="32" style="color:#87baff;--front:#1d4baf;--side:#2b67de;--top:#5288f6"/>
 <use href="#crate" x="32" y="-44" style="color:#98f8e1;--front:#108882;--side:#159e95;--top:#47cfb0"/>
 </g></svg>
-<div class="ring"><svg viewBox="0 0 120 120" fill="none" stroke-width="9" aria-hidden="true"><circle cx="60" cy="60" r="53" stroke="#344866"/><circle id="arc" cx="60" cy="60" r="53" stroke="var(--mint)" pathLength="100" stroke-linecap="round"/></svg><div><strong id="percent"></strong><small>Complete</small></div></div>
+<div class="ring"><svg viewBox="0 0 120 120" fill="none" stroke-width="9" aria-hidden="true"><circle cx="60" cy="60" r="53" stroke="#344866"/><circle id="wipArc" cx="60" cy="60" r="53" stroke="#7fb0ff" pathLength="100"/><circle id="arc" cx="60" cy="60" r="53" stroke="var(--mint)" pathLength="100" stroke-linecap="round"/></svg><div><strong id="percent"></strong><small>Complete</small></div></div>
 <div><div class="kicker">Checklist progress</div>
-<div class="numbers"><div class="num"><i class="dot"></i><b id="done"></b>Implemented</div><div class="num"><i class="dot amber"></i><b id="left"></b>Remaining</div></div>
+<div class="numbers"><div class="num"><i class="dot"></i><b id="done"></b>Implemented</div><div class="num"><i class="dot sky"></i><b id="wip"></b>In progress</div><div class="num"><i class="dot amber"></i><b id="left"></b>Remaining</div></div>
 <p id="scope"></p></div>
 </section>
 <div class="layout">
@@ -156,11 +159,11 @@ footer a{color:var(--blue)}
 <div id="results"></div><div id="foot" class="foot"></div>
 </section>
 <aside>
-<section class="panel box next" id="next"><div class="kicker">Up next</div>
-<h3>Bocker on macOS and Windows</h3><p>The Bocker VM runs through vfkit on macOS and WSL2 on Windows, with commands, Docker tools and published ports forwarded from the host. CI builds and tests the macOS and Windows packages. The VM images and all 14 npm packages are published, now at Bocker 0.31.0. Native Mac and interactive Windows checks remain open.</p>
-<button class="link" id="see">View platform work →</button></section>
+<section class="panel box next" id="next"><div class="kicker">In progress</div>
+<h3>Bocker on macOS and Windows</h3><p>The Bocker VM runs through vfkit on macOS and WSL2 on Windows, with commands, Docker tools and published ports forwarded from the host. CI builds and tests the macOS and Windows packages. The VM images and all 14 npm packages are published, now at Bocker 0.31.0. The maintainer test-ran Bocker and its platform packages on macOS, Windows and Linux cloud machines. A final user acceptance test (UAT) remains.</p>
+<button class="link" id="see">View platform work in progress →</button></section>
 <section class="panel box"><div class="row"><h3 id="areaHeading">Checklist by area</h3><button class="link" id="allAreas">All areas</button></div><div id="areas"></div></section>
-<section class="panel box"><h3>Runtime support</h3><p class="muted" style="margin:8px 0">Linux x86-64 and arm64, with cgroup v2 · Node.js 22+<br>macOS and Windows: through the Bocker VM, awaiting hardware checks<br>Rootless OCI runtime included</p><code>@sugatoray-ai/bocker</code></section>
+<section class="panel box"><h3>Runtime support</h3><p class="muted" style="margin:8px 0">Linux x86-64 and arm64, with cgroup v2 · Node.js 22+<br>macOS and Windows: through the Bocker VM, awaiting a final user test<br>Rootless OCI runtime included</p><code>@sugatoray-ai/bocker</code></section>
 </aside>
 </div>
 <section class="panel" style="margin-top:20px"><details><summary style="display:flex;justify-content:space-between"><strong>Known limitations</strong><span class="muted">View details ⌄</span></summary><div class="inventory" id="limits"></div></details></section>
@@ -173,547 +176,547 @@ footer a{color:var(--blue)}
     {
       "area": "Engine & platforms",
       "title": "Bocker 0.30.0 VM and npm release",
-      "done": true,
+      "status": "Implemented",
       "detail": "Verify the Bocker 0.30.0 VM release and all 14 npm packages."
     },
     {
       "area": "Engine & platforms",
       "title": "Bocker 0.31.0 VM and npm release",
-      "done": true,
+      "status": "Implemented",
       "detail": "Release Bocker 0.31.0: the VM images and all 14 npm packages, with provenance."
     },
     {
       "area": "Networking & storage",
       "title": "Check shared namespaces on Linux",
-      "done": false,
+      "status": "Remaining",
       "detail": "**(User, when a Linux machine is available)** Run `sh tests/packages/bocker/shared_namespace.sh /abs/path/to/bocker alpine.tar` on a Linux machine with the bundled youki, and paste its output into a session. It checks whether youki joins the network holder's user and network namespaces by path, with and without `setgroups` denied. Networked containers were built on the assumption that both cases start; if only the `newuidmap` case starts, networked containers must require `uidmap` (a new deviation); if neither starts, switch to the re-exec alternative in `docs/design/networks-b2.md`. Then walk through that note's \"Verification only a Linux guest can do\" list."
     },
     {
       "area": "Images",
       "title": "Pull policies for run and create",
-      "done": true,
+      "status": "Implemented",
       "detail": "Add `--pull=missing|always|never` to container run and create."
     },
     {
       "area": "Images",
       "title": "Image tagging, pulling and removal",
-      "done": true,
+      "status": "Implemented",
       "detail": "Add `tag`, `image tag`, `image pull`, and `rmi`."
     },
     {
       "area": "Images",
       "title": "Save Docker archives to a file or stdout",
-      "done": true,
+      "status": "Implemented",
       "detail": "Add `save` and `image save` with stdout and file output."
     },
     {
       "area": "Images",
       "title": "Filesystem import and image history",
-      "done": true,
+      "status": "Implemented",
       "detail": "Add filesystem image import from files and stdin, and image history with table and JSON output."
     },
     {
       "area": "Images",
       "title": "Docker references and short image IDs",
-      "done": true,
+      "status": "Implemented",
       "detail": "Normalize Docker image references and support short image IDs."
     },
     {
       "area": "Images",
       "title": "Remote imports and formatted history",
-      "done": true,
+      "status": "Implemented",
       "detail": "Expand import with remote URLs, `--change`, and `--platform`. Expand history with Go templates, platform selection, and recorded Dockerfile steps."
     },
     {
       "area": "Images",
       "title": "OCI archive import and export",
-      "done": true,
+      "status": "Implemented",
       "detail": "Load and export native OCI image-layout archives with platform selection and digest verification."
     },
     {
       "area": "Images",
       "title": "Image filters and custom output",
-      "done": true,
+      "status": "Implemented",
       "detail": "Add local image listing filters and formatting."
     },
     {
       "area": "Images",
       "title": "Batch image removal",
-      "done": true,
+      "status": "Implemented",
       "detail": "Add batch image removal."
     },
     {
       "area": "Images",
       "title": "Local image pruning",
-      "done": true,
+      "status": "Implemented",
       "detail": "Add local image pruning."
     },
     {
       "area": "Registry",
       "title": "Private registry login, pull and push",
-      "done": true,
+      "status": "Implemented",
       "detail": "Add private registry login/logout, authenticated pulls, and single-platform push."
     },
     {
       "area": "Registry",
       "title": "Local registry and web dashboard",
-      "done": true,
+      "status": "Implemented",
       "detail": "Bundle a persistent local registry and authenticated web dashboard with a shell-configurable port."
     },
     {
       "area": "Registry",
       "title": "Tag deletion and garbage collection",
-      "done": true,
+      "status": "Implemented",
       "detail": "Add registry tag deletion and offline garbage collection with a dry run."
     },
     {
       "area": "Registry",
       "title": "HTTPS and repository permissions",
-      "done": true,
+      "status": "Implemented",
       "detail": "Add TLS and repository-scoped authorization for sharing Bocker Registry."
     },
     {
       "area": "Registry",
       "title": "Docker credentials and config import",
-      "done": true,
+      "status": "Implemented",
       "detail": "Add Docker credential helpers and Docker config import."
     },
     {
       "area": "Registry",
       "title": "Registry search and pull platforms",
-      "done": true,
+      "status": "Implemented",
       "detail": "Add registry search and explicit registry pull platform selection."
     },
     {
       "area": "Registry",
       "title": "Multi-platform images",
-      "done": true,
+      "status": "Implemented",
       "detail": "Add multi-platform index management and publishing, and `--platform` for create and run."
     },
     {
       "area": "Registry",
       "title": "Cross-repository lists and local indexes",
-      "done": false,
+      "status": "Remaining",
       "detail": "Push manifest lists that reference other repositories, and keep whole multi-platform indexes under one local reference."
     },
     {
       "area": "Containers",
       "title": "Restart non-TTY containers",
-      "done": true,
+      "status": "Implemented",
       "detail": "Add container restart for non-TTY containers."
     },
     {
       "area": "Containers",
       "title": "Detached TTY start and restart",
-      "done": true,
+      "status": "Implemented",
       "detail": "Extend detached start and restart to TTY containers."
     },
     {
       "area": "Containers",
       "title": "Follow container logs",
-      "done": true,
+      "status": "Implemented",
       "detail": "Add follow mode for detached container logs."
     },
     {
       "area": "Containers",
       "title": "Custom signals and batch kill",
-      "done": true,
+      "status": "Implemented",
       "detail": "Add container kill with custom signals and batch names."
     },
     {
       "area": "Containers",
       "title": "Wait for exit codes",
-      "done": true,
+      "status": "Implemented",
       "detail": "Add container wait with saved exit codes."
     },
     {
       "area": "Containers",
       "title": "Pause and resume workloads",
-      "done": true,
+      "status": "Implemented",
       "detail": "Pause and unpause containers using the cgroup freezer."
     },
     {
       "area": "Containers",
       "title": "Prune containers by age and label",
-      "done": true,
+      "status": "Implemented",
       "detail": "Prune stopped and never-started containers with age and label filters."
     },
     {
       "area": "Containers",
       "title": "Stable container IDs and prefix lookup",
-      "done": true,
+      "status": "Implemented",
       "detail": "Resolve stable container IDs and unique prefixes."
     },
     {
       "area": "Containers",
       "title": "Container IDs and prune size reporting",
-      "done": true,
+      "status": "Implemented",
       "detail": "Report container IDs and writable-layer space in prune output."
     },
     {
       "area": "Containers",
       "title": "Rename running and stopped containers",
-      "done": true,
+      "status": "Implemented",
       "detail": "Rename running and stopped containers."
     },
     {
       "area": "Containers",
       "title": "Container process listing",
-      "done": true,
+      "status": "Implemented",
       "detail": "List container processes with top and selected columns."
     },
     {
       "area": "Containers",
       "title": "Full top option compatibility",
-      "done": false,
+      "status": "Remaining",
       "detail": "Verify top against Docker on a host with working runtime cgroups and extend ps option compatibility."
     },
     {
       "area": "Containers",
       "title": "Batch start, stop and removal",
-      "done": true,
+      "status": "Implemented",
       "detail": "Start, stop and remove multiple containers with per-target results."
     },
     {
       "area": "Containers",
       "title": "Resource statistics",
-      "done": true,
+      "status": "Implemented",
       "detail": "Report live and one-shot container statistics."
     },
     {
       "area": "Containers",
       "title": "List, kill and wait aliases",
-      "done": true,
+      "status": "Implemented",
       "detail": "Add container list, kill and wait aliases and continue batch wait after errors."
     },
     {
       "area": "Containers",
       "title": "Attach to detached workloads",
-      "done": true,
+      "status": "Implemented",
       "detail": "Attach to detached non-TTY executions with input and common signal forwarding."
     },
     {
       "area": "Containers",
       "title": "TTY attach and detach keys",
-      "done": true,
+      "status": "Implemented",
       "detail": "Support raw terminal input and default or custom detach keys for attach."
     },
     {
       "area": "Containers",
       "title": "Separate streams and terminal resizing",
-      "done": true,
+      "status": "Implemented",
       "detail": "Support separate output streams and terminal resizing."
     },
     {
       "area": "Containers",
       "title": "Foreground detach and signals",
-      "done": true,
+      "status": "Implemented",
       "detail": "Support foreground detach keys and additional signal forwarding."
     },
     {
       "area": "Files & snapshots",
       "title": "Copy files and stream tar archives",
-      "done": true,
+      "status": "Implemented",
       "detail": "Add container file copy and tar streams for the stored root filesystem."
     },
     {
       "area": "Files & snapshots",
       "title": "Live mount copying and extended metadata",
-      "done": false,
+      "status": "Remaining",
       "detail": "Extend container copy to supported live mounts and remaining archive metadata."
     },
     {
       "area": "Files & snapshots",
       "title": "Export container filesystems",
-      "done": true,
+      "status": "Implemented",
       "detail": "Export a container's stored filesystem to a tar archive."
     },
     {
       "area": "Files & snapshots",
       "title": "Filesystem changes with diff",
-      "done": true,
+      "status": "Implemented",
       "detail": "Report filesystem changes with diff."
     },
     {
       "area": "Files & snapshots",
       "title": "Commit changes as an OCI layer",
-      "done": true,
+      "status": "Implemented",
       "detail": "Commit a container to a new local image."
     },
     {
       "area": "Files & snapshots",
       "title": "Checkpoint and restore",
-      "done": false,
+      "status": "Remaining",
       "detail": "Add checkpoint and restore workflows."
     },
     {
       "area": "Configuration",
       "title": "Environment files and host overrides",
-      "done": true,
+      "status": "Implemented",
       "detail": "Read environment files and host environment overrides."
     },
     {
       "area": "Configuration",
       "title": "Labels and label files",
-      "done": true,
+      "status": "Implemented",
       "detail": "Support container labels and label files."
     },
     {
       "area": "Configuration",
       "title": "Stop signals and timeouts",
-      "done": true,
+      "status": "Implemented",
       "detail": "Apply image and container stop signals and timeouts."
     },
     {
       "area": "Configuration",
       "title": "Health checks and restart policies",
-      "done": true,
+      "status": "Implemented",
       "detail": "Add health checks and restart policies to containers, Dockerfile builds and Compose services."
     },
     {
       "area": "Configuration",
       "title": "Resource limits and security flags",
-      "done": true,
+      "status": "Implemented",
       "detail": "Add resource limits, `update`, and compatible runtime and security flags."
     },
     {
       "area": "Configuration",
       "title": "Users and groups",
-      "done": true,
+      "status": "Implemented",
       "detail": "Add container users and supplementary groups beyond the single-user mapping."
     },
     {
       "area": "Configuration",
       "title": "Image file ownership for container users",
-      "done": false,
+      "status": "Remaining",
       "detail": "Give non-root container users ownership of their image files by remapping root filesystem ownership inside the user namespace."
     },
     {
       "area": "Project workflows",
       "title": "Centralize npm keywords for all 14 packages and test that the root maintenance package stays private.",
-      "done": true,
+      "status": "Implemented",
       "detail": "Centralize npm keywords for all 14 packages and test that the root maintenance package stays private."
     },
     {
       "area": "Project workflows",
       "title": "README tabs on npmjs.com for 0.31.0",
-      "done": true,
+      "status": "Implemented",
       "detail": "Verify the rendered README tab for every Bocker package on npmjs.com after the 0.31.0 release."
     },
     {
       "area": "Networking & storage",
       "title": "Volume management and mount options",
-      "done": true,
+      "status": "Implemented",
       "detail": "Add a volume store and CLI management, file bind mounts, anonymous volumes, and configurable tmpfs mounts."
     },
     {
       "area": "Networking & storage",
       "title": "UDP publishing, port ranges and publish-all",
-      "done": true,
+      "status": "Implemented",
       "detail": "Add UDP publishing, port ranges, publish-all and `--expose`."
     },
     {
       "area": "Networking & storage",
       "title": "Named networks, service discovery and DNS",
-      "done": false,
+      "status": "In progress",
       "detail": "Add rootless named networks, service discovery, connect/disconnect and network inspection. B1 (network commands, stored config, IPAM, aliases, `--ip`, Compose project networks) is done; B2 (shared namespaces and a resolver) follows the accepted design note [`docs/design/networks-b2.md`](../design/networks-b2.md) in slices B2a to B2d: B2a (the network holder, started as an orphan) is done. B2b is partly done: the privileged refusal, generated `resolv.conf` and `hosts`, the holder's `started`/pidfd detach and in-place `connect`/`disconnect`, and CLI hot-plug for attached containers. B2b, B2c and B2d are done on the planned approach (youki joins the holder's namespaces by path), without the Linux check, which the user can't run yet; see the user to-do above. B3 (outbound TCP through a userspace proxy in the holder, `--internal` with no route and no forwarded names; design [`docs/design/networks-b3.md`](../design/networks-b3.md)) is done. `--dns`, `--dns-search`, `--dns-option` and `--add-host` (Compose too) are done. Outbound UDP (TPROXY relay, design [`docs/design/networks-b3-udp.md`](../design/networks-b3-udp.md)) is done; ICMP (`ping`) is deferred by decision: it needs the host's `ping_group_range` and a raw-socket responder, for mostly diagnostic value. Next: evaluate SCTP and additional drivers against Docker."
     },
     {
       "area": "Containers",
       "title": "Close cheap Docker deviations",
-      "done": true,
+      "status": "Implemented",
       "detail": "Close cheap deviations listed in `meta/DOCKER_DEVIATION.md`: create missing `-v` host directories, recursive bind mounts, multi-name `inspect` returning an array, and Docker's `ps` columns and status text."
     },
     {
       "area": "Builds & Compose",
       "title": "Dockerfile expansion, caching and Buildx",
-      "done": false,
+      "status": "Remaining",
       "detail": "Expand Dockerfile parsing and run semantics, then add layer caching, remote contexts, build mounts, outputs, multi-platform builds, and Buildx/Bake workflows."
     },
     {
       "area": "Builds & Compose",
       "title": "Compose variables and env files",
-      "done": true,
+      "status": "Implemented",
       "detail": "Add Compose variables with `.env`, `--env-file` and `env_file`."
     },
     {
       "area": "Builds & Compose",
       "title": "Compose dependency conditions",
-      "done": true,
+      "status": "Implemented",
       "detail": "Wait for Compose `depends_on` conditions (`service_healthy`, `service_completed_successfully`)."
     },
     {
       "area": "Builds & Compose",
       "title": "Compose profiles",
-      "done": true,
+      "status": "Implemented",
       "detail": "Add Compose profiles."
     },
     {
       "area": "Builds & Compose",
       "title": "Compose merge keys and x- fields",
-      "done": true,
+      "status": "Implemented",
       "detail": "Accept `x-` extension fields and YAML merge keys (`\u003c\u003c`) in Compose files."
     },
     {
       "area": "Builds & Compose",
       "title": "Attached Compose up, run, scaling and watch",
-      "done": false,
+      "status": "Remaining",
       "detail": "Add attached Compose `up`, one-off `run` and `exec`, several Compose files, scaling, events, and watch."
     },
     {
       "area": "Project workflows",
       "title": "Run all npm package tests in CI",
-      "done": true,
+      "status": "Implemented",
       "detail": "Run the keyword, BuildKit package and banner suites (part of `npm test` at the root) in CI, so that a stale banner or keyword list fails there."
     },
     {
       "area": "Project workflows",
       "title": "Check the remaining Docker deviations against the code",
-      "done": false,
+      "status": "In progress",
       "detail": "Check the remaining entries of `meta/DOCKER_DEVIATION.md` against the code. A partial check in December 2026 found four stale ones."
     },
     {
       "area": "Engine & platforms",
       "title": "CLI output, flags and diagnostics",
-      "done": false,
+      "status": "Remaining",
       "detail": "Match Docker output formats, aliases, exit codes, global flags, client configuration, system maintenance, and diagnostics across implemented commands."
     },
     {
       "area": "Engine & platforms",
       "title": "Docker Engine API server",
-      "done": false,
+      "status": "In progress",
       "detail": "Serve the Docker Engine API from `bocker system service` on a Unix socket, so the `docker` CLI, Compose v2, SDKs and Testcontainers work with Bocker. Design: [`docs/design/engine-api.md`](../design/engine-api.md), in slices E1 to E6, each starting with failing tests in `tests/packages/bocker/engine_api.rs` that use raw HTTP and the real `docker` CLI. E1 is done: the service, `/_ping`, `/version`, `/info`, version prefixes and errors. E2 is done: read-only images, containers, networks, volumes and `/system/df`. E3 is done: changes without streams (containers, image tag, delete and prune, networks and volumes). E4 is done: logs, attach, streamed `wait` conditions, `AutoRemove`, resize, exec, pull through `images/create` and events, on the service's own HTTP layer. E5 is done: streamed request bodies (16 MiB cap with 413 for the rest), `images/get` and `images/load`, `/auth`, push with Docker's progress, the classic `/build` (`DOCKER_BUILDKIT=0`), `commit`, and `docker compose up -d`, `ps`, `logs` and `down` on a two-service project. E6 so far: the `bocker` Docker context, on-demand start, and the VM socket's first slice (vsock in the guest, `--forward` on the host). Bind-mount paths are rewritten through the shares. Left: the macOS/Windows clients starting the forwarder (phase 4/5), TLS."
     },
     {
       "area": "Engine & platforms",
       "title": "Remove four Engine API deviations",
-      "done": true,
+      "status": "Implemented",
       "detail": "Remove four of the E2 Engine API deviations, with Red/Green TDD, before E3 (done: `31db183`, `3771fa9`, `c6f611f`) (analysis: \"Removing the E2 deviations\" in [`docs/design/engine-api.md`](../design/engine-api.md)): real `SizeRw` in `/system/df` via `writable_size`; split `Entrypoint` and `Cmd` in container documents; the missing list filters and regex `name`; and `RepoDigests` saved at pull and push. Keep the missing `bridge` network."
     },
     {
       "area": "Engine & platforms",
       "title": "Remove four stream deviations",
-      "done": true,
+      "status": "Implemented",
       "detail": "Remove four E4 stream deviations with Red/Green TDD (done: `b5fa54e`, `eceffc4`): detach keys on any attached input, `docker import` through `images/create?fromSrc`, per-layer pull progress, and the client's `X-Registry-Auth` login."
     },
     {
       "area": "Engine & platforms",
       "title": "Event log and bocker events",
-      "done": true,
+      "status": "Implemented",
       "detail": "Event log slice 1 and `bocker events` ([`docs/design/engine-api-events.md`](../design/engine-api-events.md)): `\u003cstore>/events.jsonl` written by every container and image change (with `kill`, `stop`, `restart`, `rename`, `update`, `import`, `load`, `pull`), rotation at 1 MiB, `GET /events` with Docker's replay rule, and `bocker events`/`system events` with `--since`, `--until`, `--filter`, `--format`."
     },
     {
       "area": "Engine & platforms",
       "title": "Network, volume and exec events",
-      "done": false,
+      "status": "Remaining",
       "detail": "Event log slices 2 and 3 ([`docs/design/engine-api-events.md`](../design/engine-api-events.md)): network and volume events (and the `network`/`volume` filters); exec sessions saved in the container's folder with an exec monitor, `ExecIDs`, and `exec_*` events. Removes the remaining \"Engine API streams\" deviations except identity tokens."
     },
     {
       "area": "Engine & platforms",
       "title": "Builder arguments, targets and push all tags",
-      "done": true,
+      "status": "Implemented",
       "detail": "Build arguments, labels and target stages in Bocker's builder, and in `POST /build`; `push` of every tag of a repository when no tag is given (done: `9bba77b`, `db7e542`, `011620e`): `ARG` with Docker's scoping, `--build-arg`, variable substitution (`$V`, `${V}`, `-`, `+`, `?` with or without `:`), `--label`, `--target`, several or no `-t`, `ADD` (archives unpacked, URLs downloaded), and `q` in `/build`."
     },
     {
       "area": "Engine & platforms",
       "title": "Builder gaps: ONBUILD, COPY options, RUN --mount",
-      "done": true,
+      "status": "Implemented",
       "detail": "Builder gaps (done: `9bc0bab`, `063dd4e`, `8d97c2d`, `2f996a3`): the `#`, `%` and `/` substitution forms; `COPY`/`ADD` `--chown`, `--chmod`, `--link` with layer owners; `ONBUILD`; `RUN --mount` (bind, cache, tmpfs, secret, ssh) with `bocker build --secret`/`--ssh`, `RUN --network` and `--security`. Tested by `features` and the new `build_mounts` suite, whose stand-in runtime makes the mounts for real."
     },
     {
       "area": "Engine & platforms",
       "title": "Builder prune and build cache API",
-      "done": true,
+      "status": "Implemented",
       "detail": "`builder prune` (done: `0ecb487`): `src/builder/cache.rs` keeps a record and lock per cache mount; `bocker builder prune`; `BuildCache` in `/system/df` and `POST /build/prune`. Tests: `builder_prune_clears_unused_cache_mounts` (build_mounts) and `reports_and_prunes_the_build_cache` (engine_api, with `docker system df` and `docker system prune`)."
     },
     {
       "area": "Engine & platforms",
       "title": "BuildKit check",
-      "done": true,
+      "status": "Implemented",
       "detail": "BuildKit check (done; `docs/design/buildkit.md`): rootless `buildkitd` (RootlessKit, runc worker, subordinate IDs) runs real `RUN` steps here; with a buildx remote builder and `default-load=true`, plain `docker build` and `docker compose build` load into Bocker through `/images/load` with no API change. The docker driver would need `/grpc`, a `/session` translation and dockerd's `moby` exporter. youki as BuildKit's worker fails on this host's cgroup v1."
     },
     {
       "area": "Engine & platforms",
       "title": "Ship BuildKit as a remote builder",
-      "done": true,
+      "status": "Implemented",
       "detail": "Ship BuildKit as a remote builder (option C in `docs/design/buildkit.md`): youki proved as BuildKit's worker on cgroup v2 (guest self-test, both architectures); optional `@bocker/buildkit` npm packages; `bocker buildkit info`, `start` and `stop`; `start` registers the buildx remote builder `bocker` and makes it the `bocker` Docker context's builder, checked with the real `docker buildx inspect bocker` and a real `docker build` into Bocker."
     },
     {
       "area": "Engine & platforms",
       "title": "Docker context for the Engine API",
-      "done": true,
+      "status": "Implemented",
       "detail": "E6, local part: `bocker system service` creates the Docker context `bocker` without switching to it (the user chose no switch); after `docker context use bocker`, plain `docker build` uses Bocker's BuildKit (real-stack test)."
     },
     {
       "area": "Engine & platforms",
       "title": "On-demand start through systemd",
-      "done": true,
+      "status": "Implemented",
       "detail": "On-demand start (E6; the user approved, Red/Green). The service takes a socket from systemd socket activation and exits after `--idle-timeout`; `bocker system service --install`/`--uninstall` writes and enables systemd user units; `bocker buildkit serve` starts BuildKit on the first connection behind its socket, and `--install` adds units for it. Left for the user: enabling the units on a host with a user systemd instance."
     },
     {
       "area": "Engine & platforms",
       "title": "Engine API through the Bocker VM",
-      "done": false,
+      "status": "In progress",
       "detail": "Rest of E6. The VM socket (the user approved, Red/Green): done, the guest serves the API on vsock port 2375, `system service --forward` relays the host socket to it, with `BOCKER_SHARES` it rewrites bind-mount paths in create requests and refuses unshared ones, Docker socket mounts reach the guest's own socket (`-H` repeats), `buildkit serve --forward` relays BuildKit to the guest's port 2376, container documents show host paths, and host-folder volumes work (also from `--mount volume-opt=`, Compose `driver_opts` and through the VM). The macOS client forwards to the VM by default (desktop slice 4); under WSL Docker tools go through a relay in the distribution per connection (named pipes on Windows). Ask first: TLS on TCP."
     },
     {
       "area": "Builds & Compose",
       "title": "Decide whether bocker build uses BuildKit",
-      "done": false,
+      "status": "Remaining",
       "detail": "Decide whether `bocker build` uses BuildKit too (layer cache, one layer per step), asking the user first. Large images are copied into Bocker as an archive on each build; sharing BuildKit's content store could avoid it later."
     },
     {
       "area": "Engine & platforms",
       "title": "Detect cgroup v1 hosts",
-      "done": true,
+      "status": "Implemented",
       "detail": "Detect cgroup v1 hosts and say plainly that containers and BuildKit builds need cgroup v2. If cgroup v1 support matters later, extend `scripts/youki-rootless.patch` so rootless youki skips cgroups it can't create (as runc does), rather than shipping runc."
     },
     {
-      "area": "Engine and platform compatibility",
+      "area": "Engine & platforms",
       "title": "Sizes in API lists, tabs in format templates",
-      "done": false,
+      "status": "Remaining",
       "detail": "Honour `size` in `GET /containers/json`, and turn `\\t` and `\\n` into real characters in every `--format` template, as `ps` does."
     },
     {
-      "area": "Engine and platform compatibility",
+      "area": "Engine & platforms",
       "title": "Order of stop and die events",
-      "done": false,
+      "status": "Remaining",
       "detail": "Record a container's `die` event before its exit code, or make `stop` wait for the event. `stop` can log its event first, because it waits for the exit code only. Seen once in `events_record_container_controls` under load, never in 60 repeats."
     },
     {
       "area": "Engine & platforms",
       "title": "Stop leftover lifecycle test monitors",
-      "done": true,
+      "status": "Implemented",
       "detail": "Fix the lifecycle tests that leave `bocker internal-monitor attached` processes running after their temporary store is removed."
     },
     {
       "area": "Engine & platforms",
       "title": "CLI filters and digests",
-      "done": true,
+      "status": "Implemented",
       "detail": "Bring the CLI up to the Engine API: `bocker ps --filter` with the same keys as `/containers/json` (shared matching in `src/containers/engine.rs`), registry digests in `bocker images --digests` and `bocker image inspect`, and Docker's in-use check in `bocker rmi` (with `--force`), as `DELETE /images` has."
     },
     {
       "area": "Engine & platforms",
       "title": "Docker contexts and plugins",
-      "done": false,
+      "status": "Remaining",
       "detail": "Add Docker contexts and plugin management."
     },
     {
       "area": "Engine & platforms",
       "title": "Bocker on macOS and Windows",
-      "done": false,
-      "detail": "Add Linux architecture builds, managed Linux guests on macOS and Windows, and platform-specific release verification, so one `npm install` works on Linux, macOS and Windows as Docker Desktop does. Design: [`docs/design/desktop-platforms.md`](../design/desktop-platforms.md), in five phases. Phases 1–3 are done: per-platform npm packages (`@bocker/linux-x64`, `-linux-arm64`) with the launcher's lookup and macOS/Windows message, and `scripts/build-linux.sh x64|arm64` and staging (phase 1); the reproducible VM image from `scripts/build-guest.sh x64|arm64`, booted and self-tested under QEMU on both architectures (phase 2); and the command bridge, `bocker guest-agent` with the `BOCKER_HOST` client and `BOCKER_SHARES` path rewriting (phase 3). The VM image release is automated (`bocker-vm-release.yml` by hand: build, boot, a source bundle from `scripts/guest-release.py`, a draft release); the first hosted attempt failed at Alpine installation, and validation of the fix is tracked above; phases 4 (macOS, through vfkit, the user's choice) and 5 (Windows, through WSL2), in six slices listed in the design note: the VM image download (done: `bocker machine fetch`), the vfkit driver (done: `machine start`/`stop`/`status`/`rm`; needs a Mac to check), the WSL driver (done: `machine start`/`stop`/`status`/`rm` through wsl.exe, `wsl://bocker` with `guest-agent --stdio`; needs Windows to check), client mode by default (done: commands start the machine and run in it, `system service` and `buildkit serve` forward to vfkit's sockets, and under WSL to the guest through named pipes and a `wsl.exe` relay), ports on macOS (done: the guest's loopback and wildcard TCP listeners are forwarded to the Mac by a forwarder beside vfkit, and UDP listeners followed, one flow per client), and the macOS/Windows builds, packages and CI (done: the client build without the `engine` feature, `src/cli.json` for path rewriting, the Windows console, `@bocker/darwin-arm64`/`-darwin-x64` with pinned vfkit v0.6.4 and `-win32-x64`, `scripts/build-desktop.sh`, and `.github/workflows/bocker-desktop.yml` on Linux, macOS arm64 and Intel, and Windows). A Windows on Arm package followed (`-win32-arm64`, `aarch64-pc-windows-gnullvm` through cargo-zigbuild; CI builds and packs it). End-to-end checks need the user's Mac and a Windows machine with WSL2. Track native Windows container support separately."
+      "status": "In progress",
+      "detail": "**Left: a user acceptance test (UAT)** on a Mac and on a Windows machine with WSL2. The maintainer test-ran Bocker and its platform packages on Devin cloud machines (macOS, Windows and Linux), and they ran fine. The ticket: add Linux architecture builds, managed Linux guests on macOS and Windows, and platform-specific release verification, so one `npm install` works on Linux, macOS and Windows as Docker Desktop does. Design: [`docs/design/desktop-platforms.md`](../design/desktop-platforms.md), in five phases. Phases 1–3 are done: per-platform npm packages (`@bocker/linux-x64`, `-linux-arm64`) with the launcher's lookup and macOS/Windows message, and `scripts/build-linux.sh x64|arm64` and staging (phase 1); the reproducible VM image from `scripts/build-guest.sh x64|arm64`, booted and self-tested under QEMU on both architectures (phase 2); and the command bridge, `bocker guest-agent` with the `BOCKER_HOST` client and `BOCKER_SHARES` path rewriting (phase 3). The VM image release is automated (`bocker-vm-release.yml` by hand: build, boot, a source bundle from `scripts/guest-release.py`, a draft release); the first hosted attempt failed at Alpine installation, and validation of the fix is tracked above; phases 4 (macOS, through vfkit, the user's choice) and 5 (Windows, through WSL2), in six slices listed in the design note: the VM image download (done: `bocker machine fetch`), the vfkit driver (done: `machine start`/`stop`/`status`/`rm`; needs a Mac to check), the WSL driver (done: `machine start`/`stop`/`status`/`rm` through wsl.exe, `wsl://bocker` with `guest-agent --stdio`; needs Windows to check), client mode by default (done: commands start the machine and run in it, `system service` and `buildkit serve` forward to vfkit's sockets, and under WSL to the guest through named pipes and a `wsl.exe` relay), ports on macOS (done: the guest's loopback and wildcard TCP listeners are forwarded to the Mac by a forwarder beside vfkit, and UDP listeners followed, one flow per client), and the macOS/Windows builds, packages and CI (done: the client build without the `engine` feature, `src/cli.json` for path rewriting, the Windows console, `@bocker/darwin-arm64`/`-darwin-x64` with pinned vfkit v0.6.4 and `-win32-x64`, `scripts/build-desktop.sh`, and `.github/workflows/bocker-desktop.yml` on Linux, macOS arm64 and Intel, and Windows). A Windows on Arm package followed (`-win32-arm64`, `aarch64-pc-windows-gnullvm` through cargo-zigbuild; CI builds and packs it). Track native Windows container support separately."
     },
     {
       "area": "Engine & platforms",
       "title": "VM image from npm",
-      "done": true,
+      "status": "Implemented",
       "detail": "Ship the VM image in opt-in npm packages (`@bocker/vm-\u003cplatform>`) that Bocker reads with `BOCKER_VM_IMAGE_SOURCE_TYPE=npm`, so the VM starts where GitHub is blocked; downloading stays the default."
     },
     {
       "area": "Engine & platforms",
       "title": "Swarm orchestration and secrets",
-      "done": false,
+      "status": "Remaining",
       "detail": "Specify Swarm, node, service, stack, secret, and config compatibility and the cluster services they require."
     }
   ],
@@ -733,7 +736,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "Client for macOS and Windows",
-        "detail": "On macOS and Windows, `bocker` is a client build without the Linux engine. `docs/design/desktop-platforms.md` has the design.\n\n- These run on the host: `machine`, `system service`, `buildkit serve`, help and `--version`. Every other command runs in the Bocker VM.\n- The client rewrites host paths with the grammar of the full CLI (`src/cli.json`).\n- It passes the terminal, Ctrl+C and resizes of the Windows console.\n- The macOS packages bundle vfkit v0.6.4 (pinned by SHA-256).\n- `system service` and `buildkit serve` forward Docker tools to the VM:\n  - On macOS, through Unix sockets.\n  - On Windows, through the named pipes `bocker_engine` and `bocker_buildkit`. `wsl.exe` relays each connection to the guest, which maps Windows paths.\n\nWhat was tested:\n\n| Package | Status |\n| --- | --- |\n| macOS | Built in CI. The unit tests run on Apple Silicon, and are only compiled for Intel. Not yet run end to end on a Mac. |\n| Windows x64 | Built and unit-tested in CI. Windows Server 2022 imported the WSL2 distribution and ran containers. Interactive console checks remain open. |\n| Windows on Arm | Cross-built and packed in CI. It has run on no Arm Windows machine yet. |"
+        "detail": "On macOS and Windows, `bocker` is a client build without the Linux engine. `docs/design/desktop-platforms.md` has the design.\n\n- These run on the host: `machine`, `system service`, `buildkit serve`, help and `--version`. Every other command runs in the Bocker VM.\n- The client rewrites host paths with the grammar of the full CLI (`src/cli.json`).\n- It passes the terminal, Ctrl+C and resizes of the Windows console.\n- The macOS packages bundle vfkit v0.6.4 (pinned by SHA-256).\n- `system service` and `buildkit serve` forward Docker tools to the VM:\n  - On macOS, through Unix sockets.\n  - On Windows, through the named pipes `bocker_engine` and `bocker_buildkit`. `wsl.exe` relays each connection to the guest, which maps Windows paths.\n\nWhat was tested:\n\n| Package | Status |\n| --- | --- |\n| macOS | Built in CI. The unit tests run on Apple Silicon, and are only compiled for Intel. The maintainer test-ran it on a Devin cloud machine, and it ran fine. A user acceptance test (UAT) remains. |\n| Windows x64 | Built and unit-tested in CI. Windows Server 2022 imported the WSL2 distribution and ran containers. The maintainer test-ran it on a Devin cloud machine, and it ran fine. A user acceptance test (UAT) remains. |\n| Windows on Arm | Cross-built and packed in CI. It has run on no Arm Windows machine yet. |"
       },
       {
         "title": "Automatic use of the Bocker VM",
@@ -1139,8 +1142,8 @@ footer a{color:var(--blue)}
   },
   "limits": [
     "The Engine API reaches the VM by `--forward` (bind mounts rewritten through `BOCKER_SHARES` and shown as host paths again, Docker socket mounts pointed at the guest's socket, BuildKit relayed by `buildkit serve --forward`), and on macOS and Windows it forwards to the Bocker VM by default (under WSL through a relay per connection, checked here with a stand-in wsl.exe and in the QEMU guest, not on Windows). BuildKit builds need `bocker buildkit start` and the `bocker` Docker context (`docker context use bocker`) or `--builder bocker`; without it, builds are classic (`DOCKER_BUILDKIT=0`). The service and BuildKit start on demand through systemd user units (`--install`), not yet checked on a host with a user systemd instance. Create ignores settings with no Bocker flag. Events cover only containers and images (no network, volume, exec, `commit` or `health_status` events); exec instances are lost when the service stops; identity tokens in `X-Registry-Auth` are ignored.",
-    "`bocker machine start` (vfkit) refuses a home folder whose path has a space or comma, and hasn't run on a Mac yet; Docker tools under WSL (named pipes, a `wsl.exe` relay per connection) haven't run with Docker on Windows, and WSL may stop an idle distribution, taking the guest service's in-memory state with it. On macOS, published ports appear on the Mac up to half a second after the guest listens.",
-    "The macOS and Windows packages are built and unit-tested in CI but still need an end-to-end VM run on a Mac, and the Windows console code (raw input, Ctrl+C, resizing) hasn't been used interactively. The Windows on Arm package has run on no Arm Windows machine (CI only cross-builds and packs it). arm64 containers have run only in the emulated arm64 guest under QEMU, not on arm64 hardware.",
+    "`bocker machine start` (vfkit) refuses a home folder whose path has a space or comma; Docker tools under WSL (named pipes, a `wsl.exe` relay per connection) haven't run with Docker on Windows, and WSL may stop an idle distribution, taking the guest service's in-memory state with it. On macOS, published ports appear on the Mac up to half a second after the guest listens.",
+    "The macOS and Windows packages are built and unit-tested in CI, and the maintainer test-ran them on Devin cloud machines without a problem; a user acceptance test (UAT) remains. No record says that these runs covered Docker tools under WSL or the Windows console, so both stay listed: the Windows console code (raw input, Ctrl+C, resizing) hasn't been used interactively. The Windows on Arm package has run on no Arm Windows machine (CI only cross-builds and packs it). arm64 containers have run only in the emulated arm64 guest under QEMU, not on arm64 hardware.",
     "Non-root container users rely on subordinate ID ranges, `newuidmap` and `newgidmap`, which were not verified with the bundled runtime. Root filesystem files stay owned by the invoking user, so other container users see them as root-owned.",
     "Bocker reads Docker credential helpers and plaintext config entries, but `login` and `logout` change only its own store. Docker identity tokens are unsupported.",
     "`pull --platform` selects one platform per tag. `create` and `run --platform` work only for platforms the host runs, and search results from a registry catalog have no descriptions or stars.",
@@ -1169,12 +1172,16 @@ footer a{color:var(--blue)}
 'use strict';
 const $=id=>document.getElementById(id);
 const {items,features,date,limits}=JSON.parse($('snapshot').textContent);
-const total=items.length,complete=items.filter(x=>x.done).length;
+const total=items.length,count=s=>items.filter(x=>x.status===s).length;
+const statuses=['Implemented','In progress','Remaining'];
+const [complete,wip,left]=statuses.map(count);
+$('wipArc').setAttribute('stroke-dasharray',(100*(complete+wip)/total)+' 100');
 $('arc').setAttribute('stroke-dasharray',(100*complete/total)+' 100');
 $('percent').textContent=Math.round(100*complete/total)+'%';
 $('done').textContent=complete;
-$('left').textContent=total-complete;
-$('scope').textContent=complete+' of '+total+' roadmap items completed';
+$('wip').textContent=wip;
+$('left').textContent=left;
+$('scope').textContent=complete+' of '+total+' roadmap items completed, '+wip+' in progress';
 $('date').textContent=new Date(date+'T12:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
 // Markdown start
 const esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
@@ -1214,36 +1221,37 @@ $('limits').innerHTML='<ul>'+limits.map(x=>'<li>'+rich(x)+'</li>').join('')+'</u
 const icon=path=>'<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">'+path+'</svg>';
 const tick=icon('<circle cx="8" cy="8" r="6.5"/><path d="m5 8 2 2 4-4"/>');
 const wait=icon('<circle cx="8" cy="8" r="6.5"/><path d="M8 4v4l3 1.5"/>');
+const half=icon('<circle cx="8" cy="8" r="6.5"/><path d="M8 1.5a6.5 6.5 0 0 1 0 13Z" fill="currentColor" stroke="none"/>');
 const arrow=icon('<path d="m4 6 4 4 4-4"/>');
 let inventory=false,area='',status='All',visible=[];
 const groups=[...new Set(items.map(x=>x.area))];
-const supported=Object.entries(features).flatMap(([area,entries])=>entries.map(({title,detail})=>({area,detail,title:title.replaceAll('`',''),done:true})));
-const state=x=>x.done?'Implemented':'Remaining';
+const supported=Object.entries(features).flatMap(([area,entries])=>entries.map(({title,detail})=>({area,detail,title:title.replaceAll('`',''),status:'Implemented'})));
+const badge={Implemented:['',tick],'In progress':['wip',half],Remaining:['pending',wait]};
 function reset(){area='';status='All';$('query').value='';render()}
 function render(){
   const list=inventory?supported:items;
   const terms=$('query').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const matches=list.filter(x=>(!area||area===x.area)&&terms.every(t=>[x.area,x.title,x.detail].join(' ').toLowerCase().includes(t)));
-  visible=matches.filter(x=>status==='All'||state(x)===status);
+  visible=matches.filter(x=>status==='All'||x.status===status);
   $('overview').setAttribute('aria-pressed',!inventory);
   $('inventory').setAttribute('aria-pressed',inventory);
   $('heading').textContent=inventory?'Feature inventory':'Feature checklist';
   $('areaHeading').textContent=inventory?'Inventory by area':'Checklist by area';
   $('head').hidden=$('tabs').hidden=$('next').hidden=inventory;
-  $('tabs').innerHTML=['All','Implemented','Remaining'].map(s=>'<button class="tab" aria-pressed="'+(status===s)+'">'+s+' <span class="count">'+matches.filter(x=>s==='All'||state(x)===s).length+'</span></button>').join('');
-  [...$('tabs').children].forEach((el,i)=>el.onclick=()=>{status=['All','Implemented','Remaining'][i];render();$('tabs').children[i].focus()});
+  $('tabs').innerHTML=['All',...statuses].map(s=>'<button class="tab" aria-pressed="'+(status===s)+'">'+s+' <span class="count">'+matches.filter(x=>s==='All'||x.status===s).length+'</span></button>').join('');
+  [...$('tabs').children].forEach((el,i)=>el.onclick=()=>{status=['All',...statuses][i];render();$('tabs').children[i].focus()});
   $('filter').hidden=!area&&!terms.length&&status==='All';
   $('match').textContent=(area?area+' · ':'')+visible.length+(visible.length===1?' result':' results');
   const areas=inventory?Object.keys(features):groups;
   $('areas').innerHTML=areas.map(a=>{
-    const sub=list.filter(x=>x.area===a),n=sub.filter(x=>x.done).length;
-    return '<button class="area" aria-pressed="'+(area===a)+'"><span class="row">'+esc(a)+'<small>'+(inventory?n:n+' / '+sub.length)+'</small></span>'+(inventory?'':'<span class="track"><span class="bar" style="width:'+100*n/sub.length+'%"></span></span>')+'</button>';
+    const sub=list.filter(x=>x.area===a),n=sub.filter(x=>x.status==='Implemented').length,part=sub.filter(x=>x.status==='In progress').length;
+    return '<button class="area" aria-pressed="'+(area===a)+'"><span class="row">'+esc(a)+'<small>'+(inventory?n:n+' / '+sub.length)+'</small></span>'+(inventory?'':'<span class="track"><span class="bar" style="width:'+100*n/sub.length+'%"></span><span class="bar part" style="width:'+100*part/sub.length+'%"></span></span>')+'</button>';
   }).join('');
   [...$('areas').children].forEach((el,i)=>el.onclick=()=>{area=area===areas[i]?'':areas[i];render();$('areas').children[i].focus({preventScroll:true})});
   $('results').innerHTML=inventory?areas.map(a=>{
     const entries=visible.filter(x=>x.area===a);
     return entries.length?'<section class="inventory"><h3>'+esc(a)+'</h3></section>'+entries.map(x=>'<details class="feature"'+(terms.length?' open':'')+'><summary><strong>'+esc(x.title)+'</strong>'+arrow+'</summary><div class="detail">'+markdown(x.detail)+'</div></details>').join(''):'';
-  }).join(''):visible.map(x=>'<details><summary><strong>'+esc(x.title)+'</strong><span class="muted">'+esc(x.area)+'</span><span class="status '+(x.done?'':'pending')+'">'+(x.done?tick:wait)+state(x)+'</span>'+arrow+'</summary><p class="detail">'+rich(x.detail)+'</p></details>').join('');
+  }).join(''):visible.map(x=>'<details><summary><strong>'+esc(x.title)+'</strong><span class="muted">'+esc(x.area)+'</span><span class="status '+badge[x.status][0]+'">'+badge[x.status][1]+x.status+'</span>'+arrow+'</summary><p class="detail">'+rich(x.detail)+'</p></details>').join('');
   if(!visible.length){
     $('results').innerHTML='<div class="empty">No matching features.<button class="link">Clear filters</button></div>';
     $('results').querySelector('button').onclick=reset;
@@ -1256,9 +1264,9 @@ $('inventory').onclick=()=>{inventory=true;reset()};
 $('query').oninput=render;
 $('clear').onclick=reset;
 $('allAreas').onclick=()=>{area='';render()};
-$('see').onclick=()=>{area='Engine & platforms';status='Remaining';$('query').value='';render()};
+$('see').onclick=()=>{area='Engine & platforms';status='In progress';$('query').value='';render()};
 $('download').onclick=()=>{
-  const rows=[['Area','Feature','Status','Details'],...visible.map(x=>[x.area,x.title,state(x),x.detail])];
+  const rows=[['Area','Feature','Status','Details'],...visible.map(x=>[x.area,x.title,x.status,x.detail])];
   const csv=rows.map(row=>row.map(value=>'"'+value.replaceAll('"','""')+'"').join(',')).join('\r\n');
   const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
   const link=document.createElement('a');link.href=url;link.download='bocker-'+(inventory?'inventory':'checklist')+'-'+date+'.csv';link.click();

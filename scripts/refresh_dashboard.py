@@ -6,16 +6,29 @@ from datetime import date
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = ROOT / "docs/feature-dashboard.html"
+# The mark of a PLAN.md ticket, and what the page calls it.
+STATUS = {"x": "Implemented", "~": "In progress", " ": "Remaining"}
 START = '<script type="application/json" id="snapshot">'
 
 
-def bullets(path, pattern):
+def bullets(text, pattern):
     section = None
-    for line in (ROOT / path).read_text().splitlines():
+    for line in text.splitlines():
         if line.startswith("## "):
             section = line[3:]
         if match := re.fullmatch(pattern, line):
             yield section, match.groups()
+
+
+def checklist(text, labels):
+    """Return the tickets of PLAN.md. `labels` keeps the area and title of a known ticket."""
+    items = []
+    for group, (mark, detail) in bullets(text, r"- \[(.)\] (.+)"):
+        if mark not in STATUS:
+            raise ValueError(f"PLAN.md has an unknown mark [{mark}]: {detail}")
+        area, title = labels.get(detail, (group, detail.replace(chr(96), "")))
+        items.append(dict(area=area, title=title, status=STATUS[mark], detail=detail))
+    return items
 
 
 def inventory(text):
@@ -45,12 +58,9 @@ def refresh():
     previous, tail = rest.split("</script>", 1)
     labels = {item["detail"]: (item["area"], item["title"])
               for item in json.loads(previous)["items"]}
-    items = []
-    for group, (mark, detail) in bullets("docs/.scrolls/PLAN.md", r"- \[([x ])\] (.+)"):
-        area, title = labels.get(detail, (group, detail.replace(chr(96), "")))
-        items.append(dict(area=area, title=title, done=mark == "x", detail=detail))
+    items = checklist((ROOT / "docs/.scrolls/PLAN.md").read_text(), labels)
     features = inventory((ROOT / "meta/FEATURES.md").read_text())
-    limits = [line for _, (line,) in bullets("docs/.scrolls/GAP_ANALYSIS.md", r"- (.+)")]
+    limits = [line for _, (line,) in bullets((ROOT / "docs/.scrolls/GAP_ANALYSIS.md").read_text(), r"- (.+)")]
     data = dict(date=date.today().isoformat(), items=items, features=features, limits=limits)
     snapshot = json.dumps(data, ensure_ascii=False, indent=2).replace("<", r"\u003c")
     PAGE.write_text(head + START + "\n" + snapshot + "\n</script>" + tail)

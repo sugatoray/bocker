@@ -31,8 +31,8 @@ class DashboardTest(unittest.TestCase):
     def test_snapshot(self):
         data = json.loads(PAGE.split('<script type="application/json" id="snapshot">')[1].split('</script>')[0])
         plan = (ROOT / 'docs/.scrolls/PLAN.md').read_text()
-        self.assertEqual([(x['done'], x['detail']) for x in data['items']],
-                         [(mark == 'x', text) for mark, text in re.findall(r'^- \[([x ])\] (.+)', plan, re.M)])
+        self.assertEqual([(x['status'], x['detail']) for x in data['items']],
+                         [(dashboard.STATUS[mark], text) for mark, text in re.findall(r'^- \[(.)\] (.+)', plan, re.M)])
         inventory = (ROOT / 'meta/FEATURES.md').read_text()
         shown = []
         for area, entries in data['features'].items():
@@ -44,6 +44,24 @@ class DashboardTest(unittest.TestCase):
         gaps = (ROOT / 'docs/.scrolls/GAP_ANALYSIS.md').read_text()
         self.assertEqual(data['limits'], re.findall(r'^- (.+)', gaps, re.M))
         self.assertNotRegex(PAGE, r'<(?:script|img|link) [^>]*(?:src|href)="https?:')
+
+
+class ChecklistTest(unittest.TestCase):
+    def test_marks_give_three_statuses(self):
+        text = '## Area\n\n- [x] Built.\n- [~] Needs a `last` check.\n- [ ] Later.\n'
+        self.assertEqual(dashboard.checklist(text, {'Later.': ('Other', 'Short')}), [
+            {'area': 'Area', 'title': 'Built.', 'status': 'Implemented', 'detail': 'Built.'},
+            {'area': 'Area', 'title': 'Needs a last check.', 'status': 'In progress', 'detail': 'Needs a `last` check.'},
+            {'area': 'Other', 'title': 'Short', 'status': 'Remaining', 'detail': 'Later.'}])
+
+    def test_an_unknown_mark_is_an_error(self):
+        with self.assertRaises(ValueError):
+            dashboard.checklist('- [X] Built.', {})
+
+    def test_the_page_knows_every_status(self):
+        script = PAGE.split("<script>\n'use strict';")[1]
+        for status in dashboard.STATUS.values():
+            self.assertIn("'" + status + "'", script)
 
 
 class InventoryTest(unittest.TestCase):
