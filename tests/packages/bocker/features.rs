@@ -4374,3 +4374,41 @@ fn compose_profiles_select_services() {
     // Nothing is pulled either; `example` could not be.
     assert_eq!(output(project.run(&["pull"], &[])), "");
 }
+
+#[test]
+fn rm_succeeds_while_another_command_writes_into_the_container_folder() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    scratch_image(root.path(), &home);
+    let names: Vec<String> = (0..10).map(|n| format!("c{n}")).collect();
+    let folders: Vec<_> = names
+        .iter()
+        .map(|name| {
+            output(cli(&home, &["create", "--name", name, "limits"]));
+            home.join("containers").join(name)
+        })
+        .collect();
+    let done = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        // `stop` leaves this mark, for example, without waiting for `rm`.
+        scope.spawn(|| {
+            while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                for folder in &folders {
+                    let _ = fs::write(folder.join("stopped-by-user"), "");
+                }
+            }
+        });
+        let results: Vec<_> = names.iter().map(|name| cli(&home, &["rm", name])).collect();
+        done.store(true, std::sync::atomic::Ordering::Relaxed);
+        for result in results {
+            output(result);
+        }
+    });
+    assert!(folders.iter().all(|folder| !folder.exists()));
+    let left: Vec<_> = fs::read_dir(&home)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.starts_with(".removed"))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+}

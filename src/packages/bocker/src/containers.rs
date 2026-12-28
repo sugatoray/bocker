@@ -1258,7 +1258,18 @@ impl Store {
             );
             self.delete_runtime(name)?;
         }
-        fs::remove_dir_all(bundle)?;
+        // Other commands may still write into the folder, as `stop` does. Once
+        // it has moved, they find no container.
+        let removed = tempfile::Builder::new()
+            .prefix(".removed-")
+            .tempdir_in(&self.root)?;
+        let moved = removed.path().join(name);
+        fs::rename(&bundle, &moved)?;
+        if let Err(error) = fs::remove_dir_all(&moved) {
+            // Keep what is left, so that `rm` can try again.
+            let _ = fs::rename(&moved, &bundle);
+            return Err(error.into());
+        }
         Ok(())
     }
 }
