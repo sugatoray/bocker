@@ -3411,3 +3411,68 @@ fn mount_volume_opts_are_checked() {
         "invalid option \"junk\": use KEY=VALUE",
     );
 }
+
+#[test]
+fn rmi_refuses_images_containers_use_and_force_removes_them() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    scratch_image(root.path(), &home);
+    let id = image_id(&home, "limits");
+    let short = &id[7..19];
+    output(cli(&home, &["tag", "limits", "copy:v1"]));
+    output(cli(&home, &["create", "--name", "user", "limits"]));
+    let container = output(cli(&home, &["ps", "-aq"]));
+    let container = &container.trim()[..12];
+    let refused = |args: &[&str], message: &str| {
+        let result = cli(&home, args);
+        assert_eq!(result.status.code(), Some(1), "{args:?}");
+        let error = String::from_utf8_lossy(&result.stderr).into_owned();
+        assert!(error.contains(message), "{args:?}: {error}");
+        error
+    };
+
+    // An ID that names several tags is ambiguous without force.
+    refused(
+        &["rmi", short],
+        &format!(
+            "conflict: unable to delete {short} (must be forced) - image is referenced in multiple repositories"
+        ),
+    );
+
+    // In a batch, one tag can go; the last one can't while a container uses
+    // the image. The other references still go.
+    fs::write(root.path().join("limits-context/program"), "other").unwrap();
+    let context = root.path().join("limits-context");
+    output(cli(
+        &home,
+        &["build", "-t", "unused", context.to_str().unwrap()],
+    ));
+    let error = refused(
+        &["rmi", "copy:v1", "limits", "missing", "unused"],
+        &format!(
+            "conflict: unable to remove repository reference \"limits:latest\" (must force) - container {container} is using its referenced image {short}"
+        ),
+    );
+    assert!(error.contains("image missing is not loaded"), "{error}");
+    let tags = output(cli(&home, &["images"]));
+    assert!(tags.contains(&format!("limits:latest\t{id}")), "{tags}");
+    assert!(!tags.contains("copy") && !tags.contains("unused"), "{tags}");
+    refused(
+        &["image", "rm", short],
+        &format!(
+            "conflict: unable to delete {short} (must be forced) - image is being used by stopped container {container}"
+        ),
+    );
+    assert!(home.join("configs").join(&id[7..]).exists());
+
+    output(cli(&home, &["tag", "limits", "copy:v1"]));
+    output(cli(&home, &["image", "rm", "--force", short]));
+    assert_eq!(output(cli(&home, &["images"])), "REFERENCE\tIMAGE ID\n");
+    assert!(!home.join("configs").join(&id[7..]).exists());
+
+    // As in Docker, force reports a missing image but doesn't fail.
+    refused(&["rmi", "limits"], "image limits is not loaded");
+    let forced = cli(&home, &["rmi", "-f", "limits"]);
+    assert!(forced.status.success());
+    assert!(String::from_utf8_lossy(&forced.stderr).contains("image limits is not loaded"));
+}

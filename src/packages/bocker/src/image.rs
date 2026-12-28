@@ -31,6 +31,7 @@ pub(crate) mod manifest_list;
 pub(crate) mod platform;
 pub(crate) mod prune;
 pub(crate) mod reference;
+pub(crate) mod remove;
 pub(crate) mod save;
 
 pub(crate) fn created(image: &Image) -> Option<DateTime<FixedOffset>> {

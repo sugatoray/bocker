@@ -697,6 +697,41 @@ fn container_prune_filters_stopped_and_created_containers_and_protects_live_ones
 }
 
 #[test]
+fn image_removal_never_takes_an_image_a_running_container_uses() {
+    let f = Fixture::new();
+    f.create("box", false);
+    f.ok(&["start", "box"]);
+    let short_image = f.ok(&["images", "-q"]).trim().to_owned();
+    let refusal = format!(
+        "conflict: unable to delete {short_image} (cannot be forced) - image is being used by running container {}",
+        &identity(&f, "box")[..12]
+    );
+    let refused = |args: &[&str]| {
+        let result = f.run(args);
+        assert_eq!(result.status.code(), Some(1), "{args:?}");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(&refusal), "{args:?}: {error}");
+        f.ok(&["image", "inspect", "fixture"]);
+    };
+    refused(&["rmi", "fixture"]);
+    refused(&["rmi", "--force", "fixture"]);
+    f.ok(&["pause", "box"]);
+    refused(&["image", "rm", "-f", &short_image]);
+    f.ok(&["unpause", "box"]);
+
+    // Another tag can still go, as it doesn't take the image.
+    f.ok(&["tag", "fixture", "copy"]);
+    f.ok(&["rmi", "copy"]);
+
+    f.ok(&["stop", "box"]);
+    let result = f.run(&["rmi", "fixture"]);
+    assert_eq!(result.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&result.stderr).contains("(must force)"));
+    f.ok(&["rmi", "-f", "fixture"]);
+    assert!(!f.run(&["image", "inspect", "fixture"]).status.success());
+}
+
+#[test]
 fn container_prune_requires_confirmation_and_valid_filters_before_removing_anything() {
     let f = Fixture::new();
     f.create("box", false);

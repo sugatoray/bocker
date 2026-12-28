@@ -909,7 +909,7 @@ fn container_documents_split_entrypoint_and_cmd() {
     );
 
     // Without its image, the whole command stays in Cmd.
-    service.run(&["rmi", "echo:local"]);
+    service.run(&["rmi", "-f", "echo:local"]);
     assert_eq!(
         config("args"),
         (
