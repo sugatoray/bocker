@@ -41,7 +41,7 @@ Three fixes came up on the way: an attached container could lose its result with
 
 ## Next steps
 
-1. Run CI on #65 before it is merged, then get it reviewed. CI runs only with the `run-ci` label. The user has said "Not now" each time, so wait until they ask for it. Issues #66 to #90 track the work up to `be5d3a9`; the shared youki build, the VM image check and the lockfile plan have no issues yet.
+1. Run CI on #65 before it is merged, then get it reviewed. CI runs only with the `run-ci` label. The user has said "Not now" each time, so wait until they ask for it. Issues #66 to #93 track all of its work up to `8834c0e`.
 2. Run the user acceptance test on a Mac and on Windows with WSL2 (the user). The user already test-ran Bocker and its platform packages on Devin cloud machines (macOS, Windows, Linux), and they ran fine. Cover what no record shows as tested: Docker tools under WSL, the Windows console (`-it`, Ctrl+C, resizing), and Windows on Arm. When the user says that it passed, mark the PLAN ticket `[x]`.
 3. Release soon after the merge: the published 0.31.0 still has the `/proc` problem. Do a rehearsal run of the VM image release first, and run the upstream check once by hand.
 4. Call out the behaviour changes at release: `rmi` refusals and exit status 1, the order and exit status of `ps`, `$` in Compose files, and unset `environment` names. The package changelog lists them.
