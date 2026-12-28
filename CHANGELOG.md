@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The [feature dashboard](docs/feature-dashboard.html) has two new statuses between Implemented and Remaining: UAT pending (built, waiting for a user acceptance test) and WIP (work in progress). Mark a ticket `[u]` or `[~]` in `docs/.scrolls/PLAN.md` for them.
 
 - [uv](https://docs.astral.sh/uv/) manages the repository's Python tools: a root [`pyproject.toml`](pyproject.toml) (not a package) and [`uv.lock`](uv.lock) hold pytest, PyYAML, cargo-zigbuild with Zig, and Playwright. `make test-python` runs all Python tests, and the Linux job of `Bocker desktop` runs it too.
+- `Bocker desktop` has a new job, Linux (engine suites). It runs all Rust unit tests and integration suites (`make test-rust`), then checks the registry dashboard in the runner's own Chrome (`make test-dashboard`). Before, CI ran only the client's unit tests and the machine suite on Linux.
 
 ### Changed
 

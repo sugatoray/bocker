@@ -234,6 +234,8 @@ The [`Makefile`](../Makefile) holds the formatters and linters. The **Bocker lin
 | `make deny` | Checks dependency licences, advisories, bans and sources against [`src/packages/bocker/deny.toml`](../src/packages/bocker/deny.toml) |
 | `make biome` | Lints the JavaScript with the rules in [`biome.json`](../biome.json), and fails on warnings |
 | `make test-python` | Runs the [Python tests](#python-tools) with pytest |
+| `make test-rust` | On Linux, runs the Rust unit tests and all integration suites. Run it as a regular user, not as root. |
+| `make test-dashboard` | Checks the registry dashboard in a browser that you have. Name another one with `CHROME=/path/to/chrome`. |
 
 - `make deny` fails on a crate with a licence that `deny.toml` does not allow, and on a new advisory. Each ignored advisory in that file has a reason.
 - Biome runs through `npx` at a pinned version. It does not need `npm install`.
@@ -280,6 +282,7 @@ CI runs only when someone asks for it. A push that changes only commit messages 
 
 - On Linux: the client build, the machine suite, and all npm package tests (`npm ci` and `npm test` from the repository root).
 - On Linux also: the [Python tests](#python-tools) (`make test-python`).
+- On Linux, in the job **Linux (engine suites)**: all Rust unit tests and integration suites (`make test-rust`), then the [registry dashboard check](#registries-and-oci-archives) in a browser (`make test-dashboard`).
 - On macOS (arm64 and Intel) and Windows: unit tests, and installs of the packed tarballs. The Intel unit tests are only compiled, because Rosetta on the runner can give wrong results.
 - On all four runners: the platform package tests under Node.js 22.
 
@@ -287,7 +290,7 @@ The native staging test compiles an executable that reports a version. On Window
 
 To read the results, run `gh api repos/sugatoray/bocker/actions/runs?branch=BRANCH`.
 
-**User namespaces:** the machine suite needs unprivileged user namespaces, because the stand-in vfkit runs its guest in one. Ubuntu 24.04 restricts them through AppArmor unless `kernel.apparmor_restrict_unprivileged_userns=0`.
+**User namespaces:** the machine suite needs unprivileged user namespaces, because the stand-in vfkit runs its guest in one. Other Rust suites also make them. Ubuntu 24.04 restricts them through AppArmor unless `kernel.apparmor_restrict_unprivileged_userns=0`.
 
 **Cargo caches:**
 
@@ -734,7 +737,7 @@ The named-pipe server (`src/bridge/npipe.rs`) has a unit test that runs only on 
 - HTTPS, with disposable certificates from the OpenSSL CLI.
 - Repository grants, which the OCI API and dashboard must respect.
 
-**The registry dashboard:** run `tests/packages/bocker/registry_dashboard.py` with Python Playwright and Chromium. It verifies the browser workflow, with read-only access and tag deletion included. See the [package test commands](../src/packages/bocker/README.md#build-and-test).
+**The registry dashboard:** run `make test-dashboard`. It runs `tests/packages/bocker/registry_dashboard.py` with Python Playwright and Chromium. It verifies the browser workflow, with read-only access and tag deletion included. See the [package test commands](../src/packages/bocker/README.md#build-and-test).
 
 **Interoperability checks:**
 

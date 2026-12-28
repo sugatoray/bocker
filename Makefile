@@ -26,7 +26,7 @@ CARGO_BIN := $(or $(CARGO_HOME),$(HOME)/.cargo)/bin
 CROSS_TARGETS := x86_64-pc-windows-gnu aarch64-pc-windows-gnullvm
 
 .DEFAULT_GOAL := help
-.PHONY: help tools lint fmt fmt-check clippy clippy-cross deny biome test-python
+.PHONY: help tools lint fmt fmt-check clippy clippy-cross deny biome test-python test-rust test-dashboard
 
 help: ## List the targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  %-13s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -97,3 +97,13 @@ biome: ## Lint the JavaScript with Biome (biome.json), failing on warnings
 
 test-python: ## Run the Python tests with pytest, through uv (pyproject.toml, uv.lock)
 	uv run --locked pytest
+
+# A regular user runs these, and the suites use a stand-in for the container
+# runtime. Every suite runs even after one fails.
+test-rust: ## Run the Rust unit tests and every integration suite (Linux, not as root)
+	cargo test --locked --no-fail-fast $(MANIFEST)
+
+CHROME ?= $(shell command -v google-chrome || command -v chromium)
+test-dashboard: ## Check the registry dashboard in a browser (CHROME=/path/to/chrome)
+	cargo build --locked $(MANIFEST)
+	uv run --locked --group browser tests/packages/bocker/registry_dashboard.py $(PACKAGE)/target/debug/bocker "$(CHROME)"

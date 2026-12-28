@@ -581,6 +581,12 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Project workflows",
+      "title": "Rust suites and dashboard check in CI",
+      "status": "Implemented",
+      "detail": "Run every Rust suite and the registry dashboard browser check in CI, in the Linux (engine suites) job."
+    },
+    {
+      "area": "Project workflows",
       "title": "Check the remaining Docker deviations against the code",
       "status": "WIP",
       "detail": "Check the remaining entries of `meta/DOCKER_DEVIATION.md` against the code. A partial check in December 2026 found four stale ones."
@@ -704,6 +710,12 @@ footer a{color:var(--blue)}
       "title": "CLI filters and digests",
       "status": "Implemented",
       "detail": "Bring the CLI up to the Engine API: `bocker ps --filter` with the same keys as `/containers/json` (shared matching in `src/containers/engine.rs`), registry digests in `bocker images --digests` and `bocker image inspect`, and Docker's in-use check in `bocker rmi` (with `--force`), as `DELETE /images` has."
+    },
+    {
+      "area": "Engine & platforms",
+      "title": "Test that leaves a container running",
+      "status": "Remaining",
+      "detail": "Stop `detach_keys_end_attach_without_a_terminal` (engine_api) from leaving its container `keep` and monitor running after its store is removed."
     },
     {
       "area": "Engine & platforms",

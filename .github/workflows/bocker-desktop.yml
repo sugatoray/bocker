@@ -107,6 +107,39 @@ jobs:
         working-directory: .
         run: make test-python
 
+  # The Linux engine: the job above tests only the client build.
+  linux-engine:
+    needs: gate
+    name: Linux (engine suites)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.gate.outputs.ref }}
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src/packages/bocker -> target
+          cache-bin: false
+          shared-key: desktop-linux-engine
+          save-if: ${{ env.SAVE_CARGO_CACHE }}
+      - name: uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+      - name: Rust tests
+        run: |
+          # Several suites make unprivileged user namespaces.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          make test-rust
+      # Uses the Chrome that the runner image has, so no browser is downloaded.
+      - name: Registry dashboard in a browser
+        if: ${{ !cancelled() }} # one failed suite doesn't hide this result
+        run: make test-dashboard
+
   # One job per Windows package, beside the Linux tests, so the Windows job
   # can start as soon as the packages are built.
   windows-build:
@@ -299,7 +332,7 @@ jobs:
 
   remove-label:
     name: Remove the run-ci label
-    needs: [gate, linux, windows-build, macos, windows]
+    needs: [gate, linux, linux-engine, windows-build, macos, windows]
     if: always() && github.event_name == 'pull_request' && needs.gate.result == 'success'
     runs-on: ubuntu-24.04
     permissions:
