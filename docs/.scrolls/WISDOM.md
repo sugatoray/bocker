@@ -146,6 +146,11 @@ Specific bugs that have bitten this project before — avoid repeating them.
 - **Writing input to a workload that has finished gives `BrokenPipe`.** That is the end of the input, not a failure of the attach. Treating it as an error lost the output and exit status in 1 to 4% of runs, and only under load. Repeat a suspected race with several copies in parallel.
 - **Deleting a folder that other processes write to fails with "Directory not empty".** Not every writer takes the store lock (`stop`, the monitor, a waiting `compose up`). Move the folder away with one `rename`, then delete it. Fixing one writer at a time only made the failure rarer.
 - **A stand-in runtime must stop when its store is gone.** A shell loop that waits for a state file to change never ends once the test's temporary folder is removed. Test for the file in the loop condition.
+- **Two listings a moment apart differ in their ages.** `1 second ago` becomes `2 seconds ago`, and the column widths change with it. Leave out the CREATED column when a test compares two `ps` tables. This has failed in two tests.
+- **State files outlive a restart.** `health.json` from the last run made a new run look healthy at once. Clear per-run state at each start, before anything can wait on it.
+- **An automatic restart counts itself before the new run exists.** Between the two, an exit code looks final. Read it under `restart.lock`, as `Store::progress` does.
+- **`gtmpl` is not Go's template engine.** `range` over a map has a random order, `range … else` always runs the `else` part, and `range` over null is an error. Give templates empty lists and maps instead of missing keys.
+- **serde reads `user: 1000` as a string only from text, not from a YAML value.** The interpolated Compose tree therefore goes back to text before it is parsed, and error line numbers come from a second parse of the original file.
 
 ## Ditches — bad patterns or decisions to avoid
 Bad patterns or decisions to never take, and why they were rejected.
@@ -222,5 +227,5 @@ Best practices worth reusing.
 - **Renaming an environment variable, match the prefixes too.** Some names are built at run time (`BOCKER_VM_IMAGE_SHA256_${cpu.toUpperCase()}`, `f'..._{arch.upper()}'`, `grep '^..._SHA256_'`), so a whole-word `\bNAME\b` search misses them. Replace the stem without a trailing word boundary, then grep the tree for every old stem. Rename in the tests first and watch them fail before touching the code.
 - **A container registry seldom serves its own layers.** It answers the manifest and redirects the layer to a CDN or storage host, sometimes a regional one picked by the client's location. In an allowlisted environment, prove a registry with a real layer pull and allow every host it touches (`meta/notes/envs/bocker-cloud-env.yml` records them).
 - **Interpolate Compose files on the parsed YAML, not on the text.** Otherwise a value with a newline, `#` or `: ` changes the document. The typed fields (ports, booleans, numbers) then need an explicit cast.
-- **Compare against the real client, not memory.** `docker compose config` needs no daemon, and `docker` can run against `bocker system service`, so the same input through both programs shows each difference in one diff.
+- **Compare against the real client, not memory.** `docker compose config` needs no daemon, and `docker` can run against `bocker system service`, so the same input through both programs shows each difference in one diff. Expectations written from memory were wrong several times.
 - **Give each parallel subagent its own notes file and worktree.** `SCROLLS.md` has the rule. Overlapping full test runs push the load far above the core count and make timing tests fail, so agree on who runs them.

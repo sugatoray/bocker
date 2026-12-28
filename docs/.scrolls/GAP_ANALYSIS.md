@@ -19,9 +19,11 @@ Concrete list of what is NOT implemented yet, or is a known partial/simplified i
 - Container copy uses the stored root filesystem. Live mounts and extended archive metadata need additional support.
 - Dockerfile builds have no BuildKit and no layer cache (one flattened layer); cache mounts ignore `uid`/`gid`.
 - The event log can show a container's `stop` before its `die`, when both happen within a moment.
-- Compose supports a subset of service configuration. It has no attached `up`, `run`, `exec`, scaling, `events` or `watch`, reads one file only (no merging, `extends` or `include`), and refuses `depends_on` with `restart: true`. While `up` waits for a dependency, `down` on the same project waits too.
+- Compose supports a subset of service configuration. It has no attached `up`, `run`, `exec`, scaling, `events` or `watch`, reads one file only (no merging, `extends` or `include`), and refuses `x-` extension fields, `env_file` with `format: raw` and `depends_on` with `restart: true`. It ignores `COMPOSE_ENV_FILES`. A failed `up` removes the dependency that failed, and its logs. A Windows path in `COMPOSE_FILE` inside a `.env` file isn't translated for the VM. While `up` waits for a dependency, `down` on the same project waits too.
 - Outbound access from user-defined networks covers TCP and UDP and needs `nft` with `tproxy` on the host; no ICMP (`ping`), and no UDP broadcast or multicast. Only the `bridge` driver exists, without `-o` options or IPv6. The embedded resolver ignores IPv6 `--dns` servers.
 - Shared networking has not run on the bundled youki; it rests on youki joining namespaces by path (user to-do in PLAN.md).
+- `rmi` prints no `Untagged:` or `Deleted:` lines and accepts `NAME@sha256:…` only for images pulled that way. Such a reference stays when the repository's tag is removed.
+- The Engine API ignores `size` in container lists, so `docker ps -s` shows no real sizes. `images` and `volume ls` print `\t` literally in a `--format` that isn't a table.
 - `inspect` covers containers only, in Bocker's own layout, with no `--type` or `--size`. Template `range` over a map has a random order, and `range … else` always runs the `else` part. `ps` shows a container waiting to restart as `Exited` and lists only published ports.
 - Port publishing forwards TCP and UDP. SCTP is rejected.
 

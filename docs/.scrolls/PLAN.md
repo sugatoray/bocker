@@ -74,6 +74,7 @@ Use the [Docker CLI comparison](../docker-cli-parity.md) as the compatibility ba
 - [x] Add Compose variables with `.env`, `--env-file` and `env_file`.
 - [x] Wait for Compose `depends_on` conditions (`service_healthy`, `service_completed_successfully`).
 - [x] Add Compose profiles.
+- [ ] Accept `x-` extension fields in Compose files, at the top level and in services. Many real files use them, and Bocker refuses the whole file.
 - [ ] Add attached Compose `up`, one-off `run` and `exec`, several Compose files, scaling, events, and watch.
 
 - [ ] Run the keyword, BuildKit package and banner suites (part of `npm test` at the root) in CI, so that a stale banner or keyword list fails there. Ask the user first.
@@ -97,6 +98,7 @@ Use the [Docker CLI comparison](../docker-cli-parity.md) as the compatibility ba
 - [ ] Rest of E6. The VM socket (the user approved, Red/Green): done, the guest serves the API on vsock port 2375, `system service --forward` relays the host socket to it, with `BOCKER_SHARES` it rewrites bind-mount paths in create requests and refuses unshared ones, Docker socket mounts reach the guest's own socket (`-H` repeats), `buildkit serve --forward` relays BuildKit to the guest's port 2376, container documents show host paths, and host-folder volumes work (also from `--mount volume-opt=`, Compose `driver_opts` and through the VM). The macOS client forwards to the VM by default (desktop slice 4); under WSL Docker tools go through a relay in the distribution per connection (named pipes on Windows). Ask first: TLS on TCP.
 - [ ] Decide whether `bocker build` uses BuildKit too (layer cache, one layer per step), asking the user first. Large images are copied into Bocker as an archive on each build; sharing BuildKit's content store could avoid it later.
 - [x] Detect cgroup v1 hosts and say plainly that containers and BuildKit builds need cgroup v2. If cgroup v1 support matters later, extend `scripts/youki-rootless.patch` so rootless youki skips cgroups it can't create (as runc does), rather than shipping runc.
+- [ ] Honour `size` in `GET /containers/json`, and turn `\t` and `\n` into real characters in every `--format` template, as `ps` does.
 - [ ] Record a container's `die` event before its exit code, or make `stop` wait for the event. `stop` can log its event first, because it waits for the exit code only. Seen once in `events_record_container_controls` under load, never in 60 repeats.
 - [x] Fix the lifecycle tests that leave `bocker internal-monitor attached` processes running after their temporary store is removed.
 - [x] Bring the CLI up to the Engine API: `bocker ps --filter` with the same keys as `/containers/json` (shared matching in `src/containers/engine.rs`), registry digests in `bocker images --digests` and `bocker image inspect`, and Docker's in-use check in `bocker rmi` (with `--force`), as `DELETE /images` has.

@@ -13,23 +13,23 @@ Branch `claude/gallant-euler-qfpi6h` holds the next work, on top of the 0.31.0 c
 5. **Compose profiles.**
 6. **Cgroup v1 hosts** get an explanation.
 
-Three fixes came up on the way: an attached container could lose its result with "Broken pipe", `rm` could fail with "Directory not empty", and the lifecycle tests left processes running. `SCROLLS.md` now has a rule for the notes of parallel subagents, which the user asked for.
+Three fixes came up on the way: an attached container could lose its result with "Broken pipe", `rm` could fail with "Directory not empty", and the lifecycle tests left processes running. `SCROLLS.md` now has a rule for the notes of parallel subagents, which the user asked for. Three subagents (images, containers, Compose) did much of this work. Their notes and reports are merged into these scrolls, so nothing in `.trash/` is needed.
 
 ## Verification
 
 - All 16 Rust suites pass on the merged code, run as a normal user. Clippy, with and without the engine, the client's unit tests, the 118 package tests and the skill and `tests/scripts/` suites pass too.
 - `manifest_declares_the_minimum_rust_version_of_locked_dependencies` needs `cargo` on the test user's `PATH`. It fails in the split run, and passes as root.
 - `events_record_container_controls` failed once in a full run (`stop` logged before `die`) and passed 60 of 60 repeats. The race is older than this work; PLAN has a ticket.
-- Several full runs at once (load above 30 on 4 cores) make timing tests fail. Run the suites alone before you trust a failure.
+- Several full runs at once (load above 30 on 4 cores) make timing tests fail. Run the suites alone before you trust a failure. These failed only under load, in this session or a subagent's: `health_checks_time_out_and_honor_the_start_period`, `health_checks_probe_the_workload_and_report_status`, `foreground_tty_run_rm_removes_the_container_after_a_detached_exit`, `idle_udp_flows_are_closed`, `compose_waits_through_automatic_restarts_of_a_dependency`, and HTTP timeouts in `local_registry`. Load is the likely cause, not a proven one.
 - `ps`, `images`, `rmi` and `compose config` were compared with Docker CLI 29.10.2 and Compose v5.8.1. The remaining differences are in the deviation register.
 - **Not checked:** nothing ran against the real youki, because this host has cgroup v1. CI has not run on the branch.
 
 ## Next steps
 
 1. Ask the user whether to open a pull request. CI runs only with the `run-ci` label, which needs approval.
-2. Call out the behaviour changes at release: `rmi` refusals and exit status 1, the order of `ps`, and `$` in Compose files. The package changelog lists them.
+2. Call out the behaviour changes at release: `rmi` refusals and exit status 1, the order and exit status of `ps`, `$` in Compose files, and unset `environment` names. The package changelog lists them.
 3. Check the rendered README tabs on npmjs.com for 0.31.0. See [the open gap](GAP_CONTEXT.md#npm-readme-rendering).
-4. Next gaps by value: attached `compose up`, `compose run` and `exec`; Docker's `inspect` layout; the event log slices 2 and 3; layer caching for `bocker build`.
+4. Next gaps by value: `x-` fields in Compose files (small, and it blocks whole files); attached `compose up`, `compose run` and `exec`; Docker's `inspect` layout; the event log slices 2 and 3; layer caching for `bocker build`.
 
 ## CI and other open work
 

@@ -21,11 +21,13 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ### Changed
 
 - **`bocker rmi` refuses to remove an image that a container uses**, as Docker does. `--force` removes it when the container is stopped. A running container's image is always kept. An image ID with several tags also needs `--force`. When a removal fails, the exit status is now 1 (it was 125).
-- `bocker ps` lists the newest container first.
+- `bocker ps` lists the newest container first, and exits with 1 when it fails (it was 125).
 - `$` in a Compose file now starts a variable. Write `$$` for a literal dollar sign. `bocker compose config` prints it that way too.
+- A name in a Compose service's `environment` that has no value anywhere now removes the image's value, as in Docker.
 
 ### Fixed
 
+- A restarted container no longer shows the health status of its last run.
 - An attached container that finished while its input was still arriving could lose its last output and exit status with a "Broken pipe" error.
 - `bocker rm` no longer fails with "Directory not empty" when another command, such as `bocker stop`, uses the container at the same moment.
 
