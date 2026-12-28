@@ -585,3 +585,36 @@ class TestWorkflow:
         assert (result.returncode == 0) == accepted, result.stderr
         if not accepted:
             assert 'successful' in result.stderr
+
+    @pytest.mark.parametrize('public', [True, False])
+    def test_the_npm_run_summary_names_the_vm_run_and_the_github_release(self, tmp_path, public):
+        steps = yaml.safe_load(NPM_WORKFLOW.read_text())['jobs']['linux']['steps']
+        runs = [step.get('run', '') for step in steps]
+        index = next(i for i, run in enumerate(runs) if 'GITHUB_STEP_SUMMARY' in run)
+        # Only a run that passed the checks is shown as the source of the images.
+        assert index > next(i for i, run in enumerate(runs) if 'BOCKER_RELEASE_TAG' in run)
+        assert index < next(i for i, run in enumerate(runs) if 'build-linux.sh' in run), 'shown before the slow builds'
+        assert set(steps[index]['env']) == {'GH_TOKEN', 'VM_RUN_ID', 'MODE', 'DIST_TAG'}
+
+        (tmp_path / 'package.json').write_text('{"version": "9.8.7"}')
+        # Stands in for gh: GitHub answers 404 for a draft release.
+        gh = tmp_path / 'gh'
+        gh.write_text(f'#!/bin/sh\n[ "$2" = repos/o/r/releases/tags/bocker-v9.8.7 ] || exit 9\nexit {0 if public else 1}\n')
+        gh.chmod(0o755)
+        env = {
+            'PATH': f'{tmp_path}:{os.environ["PATH"]}',
+            'VM_RUN_ID': '7',
+            'MODE': 'stage',
+            'DIST_TAG': 'latest',
+            'GITHUB_REPOSITORY': 'o/r',
+            'GITHUB_SERVER_URL': 'https://github.com',
+            'GITHUB_STEP_SUMMARY': str(tmp_path / 'summary'),
+        }
+        result = subprocess.run(['bash', '-e', '-c', runs[index]], cwd=tmp_path, env=env, capture_output=True, text=True)
+        assert result.returncode == 0, result.stderr
+        summary = (tmp_path / 'summary').read_text()
+        assert '| Version | 9.8.7 |' in summary
+        assert '| Mode | `stage`, npm tag `latest` |' in summary
+        assert '| VM image release run | [7](https://github.com/o/r/actions/runs/7) |' in summary
+        assert '| GitHub release | [bocker-v9.8.7](https://github.com/o/r/releases/tag/bocker-v9.8.7)' in summary
+        assert ('not public yet' in summary) != public

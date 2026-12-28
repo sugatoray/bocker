@@ -289,9 +289,10 @@ Use the same `master` commit for both workflows.
   1. It checks that the VM image run is for this version (`BOCKER_RELEASE_TAG` in its `pins.env`).
   2. It checks that nothing in the VM image has changed since that run. If something has, the job stops. Then run **Bocker VM image release** again.
   3. It takes youki from the VM image run. If youki's version, patches or build script have changed since that run, the job stops. Then run **Bocker VM image release** again.
-  4. It runs the manifest checks.
-  5. It builds and packs eight packages: two Linux, three BuildKit, two Windows (pinned to the VM images) and the launcher.
-  6. It runs the installed launcher.
+  4. It writes the summary of the run: the version, the mode, the VM image run and the GitHub release. The summary says so if that release is not public yet.
+  5. It runs the manifest checks.
+  6. It builds and packs eight packages: two Linux, three BuildKit, two Windows (pinned to the VM images) and the launcher.
+  7. It runs the installed launcher.
 - **macOS jobs:** they build, sign-check and pack the two macOS packages with the same pins. Then they run the installed launcher.
 - **Publish job:** it runs in the environment `npm`, and it is the only job with `id-token: write`.
   1. It takes those 10 tarballs, and the four VM packages from the VM image run.

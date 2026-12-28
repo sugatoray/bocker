@@ -108,6 +108,31 @@ jobs:
             exit 1
           fi
           grep '^BOCKER_VM_IMAGE_SHA256_' dist/vm-release/pins.env >> "$GITHUB_ENV"
+      - name: Show the VM image release run in the summary
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VM_RUN_ID: ${{ inputs.vm_run_id }}
+          MODE: ${{ inputs.mode }}
+          DIST_TAG: ${{ inputs.tag }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          tag=bocker-v$version
+          url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY
+          note=
+          # GitHub does not find a draft by its tag.
+          if ! gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" >/dev/null 2>&1; then
+            note=" (not public yet: publish it before the npm packages are live, because the macOS and Windows clients download their VM images from it)"
+          fi
+          {
+            echo "### npm publish"
+            echo
+            echo "| | |"
+            echo "| --- | --- |"
+            echo "| Version | $version |"
+            echo "| Mode | \`$MODE\`, npm tag \`$DIST_TAG\` |"
+            echo "| VM image release run | [$VM_RUN_ID]($url/actions/runs/$VM_RUN_ID) |"
+            echo "| GitHub release | [$tag]($url/releases/tag/$tag)$note |"
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
