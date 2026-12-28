@@ -76,7 +76,7 @@ case "$command" in
     if [ "$name" = "resizer" ]; then
       exec 0<>"$BOCKER_TEST_PTS"
       printf '%s\n' "$$" > "$pid_file"
-      while [ "$(/bin/cat "$root/$name/state")" != '{"status":"stopped"}' ]; do
+      while [ -f "$root/$name/state" ] && [ "$(/bin/cat "$root/$name/state")" != '{"status":"stopped"}' ]; do
         /bin/sleep 0.02
       done
       exit 0
@@ -111,7 +111,7 @@ print(paths.get("user") or "", paths.get("network") or "")' "$bundle/config.json
       exit 37
     fi
     if [ "$name" = "attached" ] && [ "$detach" = false ]; then
-      while [ "$(/bin/cat "$root/$name/state")" != '{"status":"stopped"}' ]; do
+      while [ -f "$root/$name/state" ] && [ "$(/bin/cat "$root/$name/state")" != '{"status":"stopped"}' ]; do
         /bin/sleep 0.02
       done
     fi ;;
@@ -3084,4 +3084,27 @@ fn a_failed_start_on_a_cgroup_v1_host_says_containers_need_cgroup_v2() {
     let (code, ran) = start(v1_path, &["start", "--attach", "exits"]);
     assert_eq!(code, Some(37));
     assert!(!ran.contains("cgroup v2"), "{ran}");
+}
+
+#[test]
+fn a_finished_test_leaves_no_monitor_or_workload_running() {
+    let f = Fixture::new();
+    f.ok(&["run", "-d", "--name", "attached", "fixture"]);
+    let root = f.root.path().to_str().unwrap().to_owned();
+    let running = || {
+        fs::read_dir("/proc")
+            .unwrap()
+            .flatten()
+            .filter_map(|entry| fs::read(entry.path().join("cmdline")).ok())
+            .map(|line| String::from_utf8_lossy(&line).replace('\0', " "))
+            .filter(|line| line.contains(&root))
+            .collect::<Vec<_>>()
+    };
+    assert!(!running().is_empty());
+    drop(f);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !running().is_empty() {
+        assert!(Instant::now() < deadline, "still running: {:?}", running());
+        thread::sleep(Duration::from_millis(50));
+    }
 }
