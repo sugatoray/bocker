@@ -193,7 +193,7 @@ footer a{color:var(--blue)}
       "area": "Networking & storage",
       "title": "Check shared namespaces on Linux",
       "status": "Remaining",
-      "detail": "**(User, when a Linux machine is available)** Run `sh tests/packages/bocker/shared_namespace.sh /abs/path/to/bocker alpine.tar` on a Linux machine with the bundled youki, and paste its output into a session. It checks whether youki joins the network holder's user and network namespaces by path, with and without `setgroups` denied. Networked containers were built on the assumption that both cases start; if only the `newuidmap` case starts, networked containers must require `uidmap` (a new deviation); if neither starts, switch to the re-exec alternative in `docs/design/networks-b2.md`. Then walk through that note's \"Verification only a Linux guest can do\" list."
+      "detail": "**(User, when a Linux machine is available)** Run `sh tests/packages/bocker/shared_namespace.sh /abs/path/to/bocker alpine.tar` on a Linux machine with the bundled youki, and paste its output into a session. It checks whether youki joins the network holder's user and network namespaces by path, with and without `setgroups` denied. Networked containers were built on the assumption that both cases start; if only the `newuidmap` case starts, networked containers must require `uidmap` (a new deviation); if neither starts, switch to the re-exec alternative in `docs/design/networks-b2.md`. Then walk through that note's \"Verification only a Linux guest can do\" list. A session may be able to do this itself in the VM image under QEMU, which runs the real youki; not tried yet."
     },
     {
       "area": "Images",
@@ -619,7 +619,7 @@ footer a{color:var(--blue)}
       "area": "Project workflows",
       "title": "Prebuilt youki for releases",
       "status": "Remaining",
-      "detail": "Publish a prebuilt, pinned youki, so that the VM image and npm workflows stop compiling it on each release (about 4 min 30 s each, for both architectures)."
+      "detail": "Publish a prebuilt, pinned youki, so that the VM image and npm workflows stop compiling it on each release. It saves about 2 minutes of a VM image release, and up to 4 of an npm publish."
     },
     {
       "area": "Project workflows",
@@ -1210,7 +1210,7 @@ footer a{color:var(--blue)}
     "Volumes use only the `local` driver, with only host-folder options (`type=none`, `o=bind`, `device`; no comma in a `--mount volume-opt` value), `volume update`, bind propagation, SELinux relabeling or `--volumes-from`.",
     "Restart policies and health checks run in the detached monitor. Foreground runs without a TTY are neither restarted nor checked, nothing restarts containers after a reboot, and `unless-stopped` behaves like `always`.",
     "Signal forwarding covers the standard signals. Real-time signals are not forwarded, and the npm launcher's fallback for Node releases without execve forwards only TERM to `run` and `start`.",
-    "Cgroup limits need delegated cgroup v2 controllers and were not verified with the bundled runtime. `--security-opt` accepts only `no-new-privileges` and `seccomp=unconfined`; seccomp profile files, AppArmor and SELinux labels, `--device`, `--sysctl`, `--oom-kill-disable`, block I/O weights and `--init` are unsupported. Containers start without Docker's default capabilities.",
+    "Cgroup limits need delegated cgroup v2 controllers. With the bundled runtime, only the memory limit was verified (guest self-test). `--security-opt` accepts only `no-new-privileges` and `seccomp=unconfined`; seccomp profile files, AppArmor and SELinux labels, `--device`, `--sysctl`, `--oom-kill-disable`, block I/O weights and `--init` are unsupported. Containers start without Docker's default capabilities.",
     "Cgroup v1 hosts aren't supported: rootless youki can't run containers there or serve as BuildKit's worker. Bocker only says so.",
     "Stats estimates usage without a dedicated cgroup and reports zero for shared or unreadable network namespaces.",
     "Container copy uses the stored root filesystem. Live mounts and extended archive metadata need additional support.",
@@ -1218,6 +1218,8 @@ footer a{color:var(--blue)}
     "The event log can show a container's `stop` before its `die`, when both happen within a moment.",
     "Compose supports a subset of service configuration. It has no attached `up`, `run`, `exec`, scaling, `events` or `watch`, reads one file only (no merging, `extends` or `include`), and refuses `env_file` with `format: raw` and `depends_on` with `restart: true`. It ignores `COMPOSE_ENV_FILES`. A failed `up` removes the dependency that failed, and its logs. A Windows path in `COMPOSE_FILE` inside a `.env` file isn't translated for the VM. While `up` waits for a dependency, `down` on the same project waits too.",
     "Outbound access from user-defined networks covers TCP and UDP and needs `nft` with `tproxy` on the host; no ICMP (`ping`), and no UDP broadcast or multicast. Only the `bridge` driver exists, without `-o` options or IPv6. The embedded resolver ignores IPv6 `--dns` servers.",
+    "The bundled youki 0.8.0 contains four known flaws in its crates (`serde_json`, `rustix`). youki 0.9.0 fixes three. Whether youki can reach them was not checked.",
+    "The weekly upstream check doesn't cover the Go modules in BuildKit, RootlessKit and vfkit, or the VM image's Alpine packages and libseccomp.",
     "Shared networking has not run on the bundled youki; it rests on youki joining namespaces by path (user to-do in PLAN.md).",
     "`rmi` prints no `Untagged:` or `Deleted:` lines and accepts `NAME@sha256:…` only for images pulled that way. Such a reference stays when the repository's tag is removed.",
     "The Engine API ignores `size` in container lists, so `docker ps -s` shows no real sizes. `images` and `volume ls` print `\\t` literally in a `--format` that isn't a table.",

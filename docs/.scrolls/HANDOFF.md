@@ -28,20 +28,23 @@ Three fixes came up on the way: an attached container could lose its result with
 
 ## Verification
 
-- In the last full run (`make test-rust` as a normal user, in a clean clone of the branch), all Rust suites passed in 85 seconds after the build. `make test-dashboard` passed there too, with Chromium 159. The 118 package tests and 121 Python tests pass; 4 Python tests are skipped, because they build and boot real VM images. Clippy last ran before the uv work, and no Rust code changed after it.
+- In the last full run (`make test-rust` as a normal user, in a clean clone of the branch), all Rust suites passed in 85 seconds after the build. `make test-dashboard` passed there too, with Chromium 159. No Rust code changed after that run, or after the last Clippy run. The 118 package tests and 166 Python tests pass. 4 Python tests are skipped without a VM image; they passed on x64 and arm64 images built with the `/proc` fix.
 - `manifest_declares_the_minimum_rust_version_of_locked_dependencies` needs `cargo` on the test user's `PATH`. `make test-rust` supplies it.
 - `events_record_container_controls` failed once in a full run (`stop` logged before `die`) and passed 60 of 60 repeats. The race is older than this work; PLAN has a ticket.
 - Several full runs at once (load above 30 on 4 cores) make timing tests fail. Run the suites alone before you trust a failure. These failed only under load, in this session or a subagent's: `health_checks_time_out_and_honor_the_start_period`, `health_checks_probe_the_workload_and_report_status`, `foreground_tty_run_rm_removes_the_container_after_a_detached_exit`, `idle_udp_flows_are_closed`, `compose_waits_through_automatic_restarts_of_a_dependency`, and HTTP timeouts in `local_registry`. Load is the likely cause, not a proven one.
 - `serve_forward_idle_timeout_exits` (buildkit) failed once with "Text file busy" and passed 60 of 60 repeats. A parallel test forked while the stand-in program was still open for writing; it is a test race.
 - `ps`, `images`, `rmi` and `compose config` were compared with Docker CLI 29.10.2 and Compose v5.8.1. The remaining differences are in the deviation register.
-- **Real youki:** it can't run on this host (cgroup v1), but it runs in the VM image under QEMU, which `apt-get install qemu-system-x86 qemu-system-arm` adds. The guest self-test ran there. The other new features of the branch have not run against it. CI has not run on the branch, so the uv setup in the four workflows and the new Linux job are untested on GitHub.
+- **Real youki:** it can't run on this host (cgroup v1), but it runs in the VM image under QEMU, which `apt-get install qemu-system-x86 qemu-system-arm` adds. The guest self-test ran there. The branch's other new features have not run against it.
+- **Not run on GitHub:** CI has not run on the branch, so the uv setup in the four workflows, the new Linux job, the split VM image release and the upstream check are untested there.
 
 ## Next steps
 
 1. Run CI on #65 before it is merged, then get it reviewed. CI runs only with the `run-ci` label. The user has said "Not now" each time, so wait until they ask for it.
 2. Run the user acceptance test on a Mac and on Windows with WSL2 (the user). The user already test-ran Bocker and its platform packages on Devin cloud machines (macOS, Windows, Linux), and they ran fine. Cover what no record shows as tested: Docker tools under WSL, the Windows console (`-it`, Ctrl+C, resizing), and Windows on Arm. When the user says that it passed, mark the PLAN ticket `[x]`.
-3. Call out the behaviour changes at release: `rmi` refusals and exit status 1, the order and exit status of `ps`, `$` in Compose files, and unset `environment` names. The package changelog lists them.
-4. Next gaps by value: attached `compose up`, `compose run` and `exec`; Docker's `inspect` layout; the event log slices 2 and 3; layer caching for `bocker build`.
+3. Release soon after the merge: the published 0.31.0 still has the `/proc` problem. Do a rehearsal run of the VM image release first, and run the upstream check once by hand.
+4. Call out the behaviour changes at release: `rmi` refusals and exit status 1, the order and exit status of `ps`, `$` in Compose files, and unset `environment` names. The package changelog lists them.
+5. Look at youki 0.9.0 around 21 January 2027, and at RootlessKit 3.x (PLAN has both).
+6. Next gaps by value: attached `compose up`, `compose run` and `exec`; Docker's `inspect` layout; the event log slices 2 and 3; layer caching for `bocker build`.
 
 ## CI and other open work
 
