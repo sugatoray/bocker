@@ -629,6 +629,12 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Project workflows",
+      "title": "Lock the GitHub Actions of the workflows",
+      "status": "Remaining",
+      "detail": "Lock the GitHub Actions that the workflows use with `gh actions-lock` (`.github/workflows/actions.lock`), after #65 is merged and its workflows have run once. The maintainer runs the tool, because a Cloud session can't reach other projects' API. Then add a check for an outdated lockfile, and Dependabot for updates. `actions/*` still use movable tags such as `@v6`."
+    },
+    {
+      "area": "Project workflows",
       "title": "Check the remaining Docker deviations against the code",
       "status": "WIP",
       "detail": "Check the remaining entries of `meta/DOCKER_DEVIATION.md` against the code. A partial check in December 2026 found four stale ones."

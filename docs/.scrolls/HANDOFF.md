@@ -46,7 +46,8 @@ Three fixes came up on the way: an attached container could lose its result with
 3. Release soon after the merge: the published 0.31.0 still has the `/proc` problem. Do a rehearsal run of the VM image release first, and run the upstream check once by hand.
 4. Call out the behaviour changes at release: `rmi` refusals and exit status 1, the order and exit status of `ps`, `$` in Compose files, and unset `environment` names. The package changelog lists them.
 5. Look at youki 0.9.0 around 21 January 2027, and at RootlessKit 3.x (PLAN has both).
-6. Next gaps by value: attached `compose up`, `compose run` and `exec`; Docker's `inspect` layout; the event log slices 2 and 3; layer caching for `bocker build`.
+6. After the merge and a first run of the workflows, lock their actions with `gh actions-lock` (PLAN). The user runs the tool. GitHub shows "No lockfile was found" until then; that is only a suggestion.
+7. Next gaps by value: attached `compose up`, `compose run` and `exec`; Docker's `inspect` layout; the event log slices 2 and 3; layer caching for `bocker build`.
 
 ## CI and other open work
 
