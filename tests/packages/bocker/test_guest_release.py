@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -483,6 +484,50 @@ class TestWorkflow:
             'guest-release.py assemble',
         ]:
             assert step in top
+
+    def test_the_draft_release_lists_the_pins_and_the_npm_packages(self, tmp_path):
+        steps = yaml.safe_load(WORKFLOW.read_text())['jobs']['publish']['steps']
+        checkout = next(step for step in steps if 'actions/checkout' in step.get('uses', ''))
+        # The job's token can write to the repository; git doesn't need it.
+        assert checkout['with']['persist-credentials'] is False
+        # A checkout after the download would delete the assets.
+        uses = [step.get('uses', '') for step in steps]
+        assert uses.index(checkout['uses']) < next(i for i, use in enumerate(uses) if 'download-artifact' in use)
+
+        version = json.loads((PACKAGE / 'package.json').read_text())['version']
+        repo = tmp_path / 'repo'
+        shutil.copytree(PACKAGE / 'scripts', repo / 'src/packages/bocker/scripts')
+        shutil.copytree(PACKAGE / 'bin', repo / 'src/packages/bocker/bin')
+        shutil.copy(PACKAGE / 'package.json', repo / 'src/packages/bocker')
+        (repo / 'release').mkdir()
+        (repo / 'release/asset').write_text('x')
+        (repo / 'release/pins.env').write_text(
+            f'BOCKER_RELEASE_TAG=bocker-v{version}\nBOCKER_VM_IMAGE_SHA256_X64=aa\nBOCKER_VM_IMAGE_SHA256_ARM64=bb\n'
+        )
+        # Stands in for gh: there is no release yet; keep what create gets.
+        gh = tmp_path / 'gh'
+        gh.write_text(
+            '#!/bin/bash\n[ "$2" = create ] || exit 1\nprintf "%s\\n" "$@" > "$OUT/args"\n'
+            'while [ $# -gt 0 ]; do [ "$1" = --notes-file ] && cp "$2" "$OUT/notes"; shift; done\n'
+        )
+        gh.chmod(0o755)
+        env = {
+            'PATH': f'{tmp_path}:{os.environ["PATH"]}',
+            'OUT': str(tmp_path),
+            'TAG': f'bocker-v{version}',
+            'GITHUB_REPOSITORY': 'o/r',
+            'GITHUB_SHA': 'c0ffee',
+            'PACKAGE': yaml.safe_load(WORKFLOW.read_text())['env']['PACKAGE'],
+        }
+        script = next(step['run'] for step in steps if 'gh release create' in step.get('run', ''))
+        result = subprocess.run(['bash', '-e', '-c', script], cwd=repo, env=env, capture_output=True, text=True)
+        assert result.returncode == 0, result.stderr
+        notes = (tmp_path / 'notes').read_text()
+        assert 'BOCKER_VM_IMAGE_SHA256_X64=aa\nBOCKER_VM_IMAGE_SHA256_ARM64=bb\n```\n\n## npm packages\n' in notes
+        assert f'(https://www.npmjs.com/package/@bocker/linux-x64/v/{version})' in notes
+        args = (tmp_path / 'args').read_text().splitlines()
+        assert '--draft' in args
+        assert args[-1] == './asset', 'only the assets are uploaded'
 
     def test_builds_and_boots_each_architecture_in_its_own_job(self):
         jobs = yaml.safe_load(WORKFLOW.read_text())['jobs']

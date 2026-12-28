@@ -273,7 +273,7 @@ Use the same `master` commit for both workflows.
 
 1. Run **Bocker VM image release**, with **Create a draft GitHub release with the assets**:
    - Unchecked, for a rehearsal.
-   - Checked, for a release. Review the draft that it makes. Publish the GitHub release before you distribute clients that download images by default.
+   - Checked, for a release. Review the draft that it makes. Its notes list the image checksums and link to the 14 npm packages. The links work after the packages are on npm. Publish the GitHub release before you distribute clients that download images by default.
 2. Copy the numeric run ID from the URL of the run that made the images that you will distribute.
    - The desktop clients embed the manifest checksums from that run.
    - The VM and youki artifacts expire after 14 days.
