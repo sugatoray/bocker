@@ -512,7 +512,12 @@ impl Store {
     }
 
     /// The `GET /containers/json` summaries of the selected containers.
-    pub(crate) fn engine_containers(&self, filters: &Filters, all: bool) -> Result<Vec<Value>> {
+    pub(crate) fn engine_containers(
+        &self,
+        filters: &Filters,
+        all: bool,
+        limit: Option<usize>,
+    ) -> Result<Vec<Value>> {
         let summary = |listed: Listed| {
             let container = &listed.container;
             let ports: Vec<Value> = listed
@@ -543,7 +548,7 @@ impl Store {
                 "Mounts": container.mounts,
             })
         };
-        let selected = self.select_containers(filters, all, None)?;
+        let selected = self.select_containers(filters, all, limit)?;
         Ok(selected.into_iter().map(summary).collect())
     }
 

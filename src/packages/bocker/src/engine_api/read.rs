@@ -307,7 +307,16 @@ fn history(root: &Path, name: &str) -> Result<Value> {
 pub(super) fn containers(root: &Path, query: &Query) -> Result<Value> {
     let filters = filters(query, &crate::containers::engine::FILTER_KEYS)?;
     let all = truthy(query.get("all"));
-    Ok(Value::Array(store(root).engine_containers(&filters, all)?))
+    let limit = match query.get("limit").filter(|limit| !limit.is_empty()) {
+        Some(limit) => limit
+            .parse::<i64>()
+            .map_err(|_| ApiError::new(400, format!("invalid limit {limit:?}")))?,
+        None => 0,
+    };
+    // Zero and negative limits mean none.
+    let limit = usize::try_from(limit).ok().filter(|limit| *limit > 0);
+    let containers = store(root).engine_containers(&filters, all, limit)?;
+    Ok(Value::Array(containers))
 }
 
 /// `GET /containers/{id}/json`
@@ -436,7 +445,7 @@ pub(super) fn disk_usage(root: &Path) -> Result<Value> {
         }
     }
     let mut containers = Vec::new();
-    for mut summary in store.engine_containers(&BTreeMap::new(), true)? {
+    for mut summary in store.engine_containers(&BTreeMap::new(), true, None)? {
         let id = summary["Id"].as_str().unwrap_or_default().to_owned();
         let (own, image) = store.container_sizes(&id)?;
         summary["SizeRw"] = json!(own);
