@@ -587,6 +587,9 @@ agent_socket = engine_socket = rest = None
 for i, arg in enumerate(args):
     if arg == '--device' and args[i + 1].startswith('virtio-vsock,'):
         fields = dict(f.split('=', 1) if '=' in f else (f, '') for f in args[i + 1].split(',')[1:])
+        # Only connect mode creates a Unix socket for the Mac client.
+        if 'connect' not in fields:
+            sys.exit('expected host-to-guest vsock forwarding')
         if fields.get('port') == '1024':
             agent_socket = fields['socketURL']
         if fields.get('port') == '2375':
@@ -866,15 +869,15 @@ fn vfkit_start_boots_the_guest_and_the_agent_answers() {
             dir.join("console.log").display()
         ),
         format!(
-            "virtio-vsock,port=1024,socketURL={},listen",
+            "virtio-vsock,port=1024,socketURL={},connect",
             dir.join("agent.sock").display()
         ),
         format!(
-            "virtio-vsock,port=2375,socketURL={},listen",
+            "virtio-vsock,port=2375,socketURL={},connect",
             dir.join("docker.sock").display()
         ),
         format!(
-            "virtio-vsock,port=2376,socketURL={},listen",
+            "virtio-vsock,port=2376,socketURL={},connect",
             dir.join("buildkit.sock").display()
         ),
     ] {
@@ -1868,10 +1871,16 @@ fn the_client_build_runs_containers_only_in_the_vm() {
     assert!(help.status.success());
     let help = text(&help.stdout);
     assert!(help.contains("machine"), "{help}");
-    assert!(
-        help.contains("Other commands (run, ps, build, compose and the rest) run in the Bocker VM"),
-        "{help}"
-    );
+    let (_, commands) = help
+        .split_once("VM commands:")
+        .expect("list VM commands offline");
+    for name in ["run", "ps", "build", "compose", "images", "logs", "exec"] {
+        assert!(
+            commands.split_whitespace().any(|word| word == name),
+            "{help}"
+        );
+    }
+    assert!(!commands.contains("internal-") && !commands.contains("guest-agent"));
     let version = bocker(&temp.path().join("bocker"), None, &release, None)
         .args(["--version"])
         .output()

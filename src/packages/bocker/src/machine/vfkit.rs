@@ -247,11 +247,13 @@ fn boot(directory: &Path, settings: &Settings) -> Result<()> {
             "--device",
             &format!("virtio-serial,logFilePath={}", console.display()),
         ]);
+    // The Mac opens each Unix socket and vfkit connects to a guest listener.
+    // vfkit's "listen" mode expects the guest to initiate the connection.
     for (port, name) in SOCKETS {
         command.args([
             "--device",
             &format!(
-                "virtio-vsock,port={port},socketURL={},listen",
+                "virtio-vsock,port={port},socketURL={},connect",
                 directory.join(name).display()
             ),
         ]);

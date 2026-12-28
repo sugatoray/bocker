@@ -2,6 +2,8 @@
 
 ## Current state
 
+**macOS startup fix pending release.** On Apple silicon with the npm VM image, 0.32.0 booted Linux but timed out waiting for the agent. Switching all three vfkit ports to `connect` let the same installation run Alpine and answer the Engine API ping. Desktop help now lists VM commands offline. Verify startup without the temporary vfkit override on the next release.
+
 **Bocker 0.32.0 is released** (checked on 28 December 2026):
 
 - [#65](https://github.com/sugatoray/bocker/pull/65) is merged as `a356095`. Its issues, #66 to #96, are closed.

@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The summary of a `Bocker VM image release` run shows its run ID, ready to copy as the `vm_run_id` of `Bocker npm publish`, and all inputs.
 - The summary of a `Bocker npm publish` run shows the version, the VM image release run, the GitHub release and all inputs of the run. It says so if that release is not public yet.
 
+### Fixed
+
+- On macOS, Bocker connects to the VM agent, Engine API and BuildKit through vfkit. Previously the VM booted but startup timed out after 120 seconds.
+- On macOS and Windows, `bocker --help` lists VM commands even when the VM is stopped.
+
 ## [0.32.0] - 2026-12-28
 
 ### Added

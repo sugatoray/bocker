@@ -7,6 +7,11 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Fixed
+
+- On macOS, Bocker connects to the VM agent, Engine API and BuildKit through vfkit. Previously the VM booted but startup timed out after 120 seconds.
+- On macOS and Windows, `bocker --help` lists VM commands even when the VM is stopped.
+
 ## [0.32.0] - 2026-12-28
 
 ### Added

@@ -15,12 +15,31 @@ use crate::machine;
     name = "bocker",
     version,
     about = "Build and run Linux container images with Bocker",
-    after_help = "Other commands (run, ps, build, compose and the rest) run in the Bocker VM, \
-which starts when needed. `bocker COMMAND --help` shows their help."
+    after_help = vm_help()
 )]
 struct Cli {
     #[command(subcommand)]
     command: Option<Action>,
+}
+
+fn vm_help() -> String {
+    let cli = crate::cli_command();
+    let mut names: Vec<_> = cli
+        .get_subcommands()
+        .map(|command| command.get_name())
+        .filter(|name| {
+            !name.starts_with("internal-") && !matches!(*name, "machine" | "help" | "guest-agent")
+        })
+        .collect();
+    names.sort_unstable();
+    let mut help = String::from("VM commands:\n");
+    for row in names.chunks(6) {
+        help.push_str("  ");
+        help.push_str(&row.join("  "));
+        help.push('\n');
+    }
+    help.push_str("\nThe VM starts when needed. Use `bocker COMMAND --help` for details.");
+    help
 }
 
 #[derive(Subcommand)]
