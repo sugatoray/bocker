@@ -251,7 +251,7 @@ CI runs only when someone asks for it. A push that changes only commit messages 
 
 **What `.github/workflows/bocker-desktop.yml` runs:**
 
-- On Linux: the client build and the machine suite.
+- On Linux: the client build, the machine suite, and all npm package tests (`npm ci` and `npm test` from the repository root).
 - On macOS (arm64 and Intel) and Windows: unit tests, and installs of the packed tarballs. The Intel unit tests are only compiled, because Rosetta on the runner can give wrong results.
 - On all four runners: the platform package tests under Node.js 22.
 
@@ -771,7 +771,7 @@ npx playwright install chromium
   - An entry in `platform-packages.yaml`.
   - The same image line at the start of its README as the others have.
   - A link and an npm version badge in the “Package guides” tables of the root README.
-- `npm run banner:check` and `npm test` fail while a page or PNG is out of date, or a companion package has no banner. The CI workflows do not run these commands yet.
+- `npm run banner:check` and `npm test` fail while a page or PNG is out of date, or a companion package has no banner. The Linux job of `bocker-desktop.yml` runs `npm test`, so the same mistakes fail in CI.
 - Do not edit the generated HTML pages by hand. Their in-browser editor is only for trying out words and exporting PNGs. See the [banner guide](../src/packages/bocker/docs/banner/README.md).
 
 ## npm packaging

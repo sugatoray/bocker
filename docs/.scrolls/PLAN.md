@@ -78,7 +78,7 @@ Use the [Docker CLI comparison](../docker-cli-parity.md) as the compatibility ba
 - [x] Accept `x-` extension fields and YAML merge keys (`<<`) in Compose files.
 - [ ] Add attached Compose `up`, one-off `run` and `exec`, several Compose files, scaling, events, and watch.
 
-- [ ] Run the keyword, BuildKit package and banner suites (part of `npm test` at the root) in CI, so that a stale banner or keyword list fails there. Ask the user first.
+- [x] Run the keyword, BuildKit package and banner suites (part of `npm test` at the root) in CI, so that a stale banner or keyword list fails there.
 - [ ] Check the remaining entries of `meta/DOCKER_DEVIATION.md` against the code. A partial check in December 2026 found four stale ones.
 
 ## Engine and platform compatibility

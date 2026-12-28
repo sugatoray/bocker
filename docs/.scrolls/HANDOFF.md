@@ -33,7 +33,7 @@ Three fixes came up on the way: an attached container could lose its result with
 
 ## CI and other open work
 
-- **CI does not run every package test.** The workflows skip the keyword, BuildKit package and banner suites, so a stale banner or keyword list fails only in a local `npm test`. PLAN has a ticket; the user has not decided.
+- **CI runs every package test, but has not done so yet.** The Linux job of `bocker-desktop.yml` now runs `npm ci` and `npm test`. The commands passed in a clean clone, and failed there with a stale keyword list and a changed banner template. The first run on GitHub needs the `run-ci` label.
 - **Deviation register:** entries for `ps`, `inspect`, `rmi` and Compose were checked against the code and Docker CLI 29.10.2 in this session. Most others were not.
 - Desktop and lint are manually gated. Successful `run-ci` label runs can save caches for the same PR. Authorized `/run-ci` comments restore only. A manual run on `master` can seed caches for other PRs. [CI measurements](../../meta/notes/ci/CI_SPEEDUP.md)
 - The desktop workflow tests the Linux client and uploads macOS and Windows packages. The npm workflow builds both full Linux packages in `npm-linux`.
