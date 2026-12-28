@@ -2,7 +2,7 @@
 
 ## Current state
 
-**macOS startup fix pending release.** On Apple silicon with the npm VM image, 0.32.0 booted Linux but timed out waiting for the agent. Switching all three vfkit ports to `connect` let the same installation run Alpine and answer the Engine API ping. Desktop help now lists VM commands offline. Desktop clients now prefer installed VM packages and support `machine fetch --force`. macOS checks agent readiness and reuses the forwarder. Verify startup without overrides on the next release.
+**Bocker 0.33.0 prepared for release.** On Apple silicon with the npm VM image, 0.32.0 booted Linux but timed out waiting for the agent. Switching all three vfkit ports to `connect` let the same installation run Alpine and answer the Engine API ping. Desktop help now lists VM commands offline. Desktop clients now prefer installed VM packages and support `machine fetch --force`. macOS checks agent readiness and reuses the forwarder. Verify startup without overrides on the next release.
 
 **Bocker 0.32.0 is released** (checked on 28 December 2026):
 
