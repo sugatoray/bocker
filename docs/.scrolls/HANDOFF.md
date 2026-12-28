@@ -4,7 +4,7 @@
 
 Bocker 0.31.0 is out: the [GitHub release](https://github.com/sugatoray/bocker/releases/tag/bocker-v0.31.0) and all 14 npm packages, with provenance. The user reports that every workflow passed. [#44](https://github.com/sugatoray/bocker/pull/44) and [#53](https://github.com/sugatoray/bocker/pull/53) are merged, and their parent issues are closed.
 
-Branch `claude/gallant-euler-qfpi6h` holds the next work, on top of the 0.31.0 commit. It has no pull request, and its version is still 0.31.0. The user asked for the five or six most important gaps, in order of priority:
+Branch `claude/gallant-euler-qfpi6h` holds the next work, on top of the 0.31.0 commit. [#65](https://github.com/sugatoray/bocker/pull/65) is its open pull request, and its version is still 0.31.0. The user asked for the five or six most important gaps, in order of priority:
 
 1. **`rmi` protects images in use**, with `--force`.
 2. **Compose variables:** `.env`, `--env-file`, `env_file` and the `COMPOSE_*` variables.
@@ -27,7 +27,7 @@ Three fixes came up on the way: an attached container could lose its result with
 
 ## Next steps
 
-1. Ask the user whether to open a pull request. CI runs only with the `run-ci` label, which needs approval.
+1. Get #65 reviewed and merged. CI runs only with the `run-ci` label, which needs the user's approval.
 2. Call out the behaviour changes at release: `rmi` refusals and exit status 1, the order and exit status of `ps`, `$` in Compose files, and unset `environment` names. The package changelog lists them.
 3. Check the rendered README tabs on npmjs.com for 0.31.0. See [the open gap](GAP_CONTEXT.md#npm-readme-rendering).
 4. Next gaps by value: attached `compose up`, `compose run` and `exec`; Docker's `inspect` layout; the event log slices 2 and 3; layer caching for `bocker build`.
