@@ -4412,3 +4412,64 @@ fn rm_succeeds_while_another_command_writes_into_the_container_folder() {
         .collect();
     assert!(left.is_empty(), "{left:?}");
 }
+
+#[test]
+fn compose_merges_yaml_anchors_and_ignores_extension_fields() {
+    let project = ComposeProject::new(&[
+        (
+            "compose.yaml",
+            r#"x-base: &base
+  image: example:${TAG}
+  pids_limit: ${LIMIT}
+  environment: &env { FROM: base, x-kept: "1" }
+  x-note: { any: [thing] }
+x-more: &more { working_dir: /more, read_only: true }
+x-app: &app
+  <<: *base
+  read_only: false
+services:
+  web:
+    <<: [*app, *more]
+    x-owner: team
+    environment: { <<: *env, FROM: web }
+    env_file: [{ path: web.env, x-e: 1 }]
+    build: { context: ., x-b: 1 }
+    healthcheck: { test: probe, x-h: 1 }
+    networks: { front: { aliases: [w], x-n: 1 } }
+    depends_on: { x-db: { condition: service_started, x-d: 1 } }
+  x-db: { image: db }
+networks: { front: { x-net: 1 } }
+volumes: { data: { x-v: 1 } }
+"#,
+        ),
+        ("web.env", ""),
+    ]);
+    let (config, stderr) = project.config(&[], &[("TAG", "1"), ("LIMIT", "50")]);
+    assert_eq!(stderr, "");
+    let web = &config["services"]["web"];
+    assert_eq!(web["image"], "example:1");
+    assert_eq!(web["pids_limit"], 50);
+    // Own keys win, then the merged mappings in their order.
+    assert_eq!(web["working_dir"], "/more");
+    assert_ne!(web["read_only"], true);
+    // Only fields are extensions, not names that a user chooses.
+    assert_eq!(web["environment"], json!({"FROM": "web", "x-kept": "1"}));
+    assert_eq!(config["services"]["x-db"]["image"], "db");
+    assert!(web["depends_on"]["x-db"].is_object());
+    assert_eq!(web["networks"]["front"], json!({"aliases": ["w"]}));
+
+    for (text, message) in [
+        (
+            "services: { web: { image: a, xtra: 1 } }",
+            "unknown field `xtra`",
+        ),
+        (
+            "services: { web: { <<: text, image: a } }",
+            "services.web: << needs a mapping or a list of mappings",
+        ),
+    ] {
+        project.write("compose.yaml", text);
+        let stderr = project.error(&["config"], &[]);
+        assert!(stderr.contains(message), "{stderr}");
+    }
+}

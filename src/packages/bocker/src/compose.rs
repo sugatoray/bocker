@@ -1,5 +1,6 @@
 mod dependencies;
 mod dotenv;
+mod extensions;
 mod interpolate;
 mod profiles;
 mod variables;
@@ -924,6 +925,7 @@ fn load_project(options: &Compose) -> Result<Loaded> {
         .to_owned();
     let text = fs::read_to_string(&file).with_context(|| format!("read {}", file.display()))?;
     let mut document: Value = serde_yaml_ng::from_str(&text)?;
+    extensions::merge(&mut document, &mut Vec::new())?;
     let name = project_name(
         options.project_name.as_deref(),
         &document,
@@ -932,6 +934,7 @@ fn load_project(options: &Compose) -> Result<Loaded> {
     )?;
     variables.set("COMPOSE_PROJECT_NAME", &name);
     interpolate::tree(&mut document, &mut Vec::new(), &variables)?;
+    extensions::drop_fields(&mut document);
     let mut project = deserialize(&document, &text)?;
     project.name = Some(name.clone());
     ensure!(

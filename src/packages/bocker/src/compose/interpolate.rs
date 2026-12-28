@@ -164,12 +164,7 @@ pub fn tree(value: &mut Value, path: &mut Vec<String>, variables: &Variables) ->
         }
         Value::Mapping(entries) => {
             for (key, item) in entries.iter_mut() {
-                path.push(match key {
-                    Value::String(text) => text.clone(),
-                    Value::Number(number) => number.to_string(),
-                    Value::Bool(value) => value.to_string(),
-                    _ => "?".into(),
-                });
+                path.push(key_text(key));
                 tree(item, path, variables)?;
                 path.pop();
             }
@@ -178,6 +173,16 @@ pub fn tree(value: &mut Value, path: &mut Vec<String>, variables: &Variables) ->
         _ => {}
     }
     Ok(())
+}
+
+/// A mapping's key, as messages show it.
+pub fn key_text(key: &Value) -> String {
+    match key {
+        Value::String(text) => text.clone(),
+        Value::Number(number) => number.to_string(),
+        Value::Bool(value) => value.to_string(),
+        _ => "?".into(),
+    }
 }
 
 /// `text` as the type of the Compose field at `path`.
