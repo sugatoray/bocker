@@ -95,8 +95,12 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           cargo build --locked --no-default-features --target-dir target/client
           BOCKER_CLIENT_BINARY=$PWD/target/client/debug/bocker cargo test --locked --test machine
+      # Every suite, so stale keywords, BuildKit packages or banners fail here.
       - name: npm package tests
-        run: node --test ../../../tests/packages/bocker/platform_packages.cjs ../../../tests/packages/bocker/publish_npm.cjs ../../../tests/packages/bocker/bump_version.cjs
+        working-directory: .
+        run: |
+          npm ci
+          npm test
 
   # One job per Windows package, beside the Linux tests, so the Windows job
   # can start as soon as the packages are built.
