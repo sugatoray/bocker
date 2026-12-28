@@ -21,6 +21,7 @@ use crate::{
     store::{Store, read_json},
 };
 
+pub(crate) mod cgroups;
 pub(crate) mod files;
 pub(crate) mod ports;
 

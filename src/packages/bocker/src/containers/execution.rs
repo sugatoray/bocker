@@ -318,6 +318,13 @@ impl Store {
         } else {
             runtime.wait()?
         };
+        // Without a PID, the runtime failed before it started the workload.
+        if !status.success()
+            && read_pid(execution)?.is_none()
+            && let Some(note) = super::cgroups::start_note()
+        {
+            eprintln!("bocker: {note}");
+        }
         if let Some(network) = &network {
             self.leave_networks(network);
         }
@@ -500,10 +507,14 @@ impl Store {
                     }
                     return Ok(ExitStatus::from_raw(0));
                 }
-                ensure!(
-                    status.success() && pid.is_some(),
-                    "container startup failed; see bocker logs {name}"
-                );
+                if !status.success() || pid.is_none() {
+                    let note = match pid {
+                        None => super::cgroups::start_note(),
+                        Some(_) => None,
+                    }
+                    .map_or_else(String::new, |note| format!("\n{note}"));
+                    bail!("container startup failed; see bocker logs {name}{note}");
+                }
                 return Ok(status);
             }
             if began.elapsed() >= START_TIMEOUT {

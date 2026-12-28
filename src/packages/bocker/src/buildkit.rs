@@ -416,6 +416,11 @@ fn start() -> Result<()> {
     register(&place.socket)
 }
 
+/// Says that builds can't run commands on a host without cgroup v2.
+fn cgroup_note() -> Option<String> {
+    crate::containers::cgroups::problem().map(|problem| format!("note: RUN steps {problem}"))
+}
+
 /// Runs rootless `buildkitd` serving on `socket`, recorded in `place`, and
 /// waits until it answers there.
 pub(crate) fn launch(place: &Place, socket: &Path) -> Result<std::process::Child> {
@@ -424,6 +429,9 @@ pub(crate) fn launch(place: &Place, socket: &Path) -> Result<std::process::Child
         "run Bocker as a regular, non-root user"
     );
     let binaries = locate()?;
+    if let Some(note) = cgroup_note() {
+        eprintln!("bocker: {note}");
+    }
     let youki = std::env::current_exe()?.with_file_name("youki");
     ensure!(
         executable(&youki),
@@ -751,6 +759,7 @@ fn info() -> Result<()> {
             ));
         }
     }
+    notes.extend(cgroup_note());
     for note in notes {
         println!("{note}");
     }

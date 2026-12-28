@@ -60,6 +60,8 @@ case "$command" in
       if [ "$name" = "--detach" ]; then detach=true; fi
     done
     printf 'run %s\n' "$name" >> "$trace"
+    # Fails as youki does when it can't set up the container's cgroup.
+    if [ "$name" = "refused" ]; then echo 'failed to create cgroup' >&2; exit 1; fi
     /bin/mkdir -p "$root/$name"
     printf '{"status":"running"}\n' > "$root/$name/state"
     if [ "$name" = quick ]; then
@@ -2929,4 +2931,63 @@ fn compose_refuses_volume_options_it_cannot_mount() {
         "volume data: volume device must be an absolute path, not \"./data\"",
     );
     assert!(volume_names(&f).is_empty(), "nothing was created");
+}
+
+/// A mounted cgroup v2 hierarchy: the host's own, or a hybrid host's.
+fn cgroup_v2() -> &'static str {
+    let mounts = fs::read_to_string("/proc/self/mounts").unwrap();
+    ["/sys/fs/cgroup", "/sys/fs/cgroup/unified"]
+        .into_iter()
+        .find(|path| {
+            mounts.lines().any(|line| {
+                let fields: Vec<_> = line.split(' ').collect();
+                fields[1] == *path && fields[2] == "cgroup2"
+            })
+        })
+        .expect("a cgroup v2 mount")
+}
+
+#[test]
+fn a_failed_start_on_a_cgroup_v1_host_says_containers_need_cgroup_v2() {
+    let f = Fixture::new();
+    let explanation = "Bocker containers need cgroup v2";
+    // A directory that isn't a cgroup v2 mount, as on a cgroup v1 host.
+    let v1 = tempfile::tempdir().unwrap();
+    let start = |root: &str, args: &[&str]| {
+        let output = f
+            .command(args)
+            .env("BOCKER_CGROUP_ROOT_PATH", root)
+            .output()
+            .unwrap();
+        (
+            output.status.code(),
+            String::from_utf8(output.stderr).unwrap(),
+        )
+    };
+    f.ok(&["create", "--name", "refused", "fixture"]);
+    let v1_path = v1.path().to_str().unwrap();
+
+    let (code, detached) = start(v1_path, &["start", "refused"]);
+    assert_ne!(code, Some(0));
+    assert!(detached.contains("see bocker logs refused"), "{detached}");
+    assert!(detached.contains(explanation), "{detached}");
+    assert!(detached.contains(v1_path), "{detached}");
+
+    let (code, attached) = start(v1_path, &["start", "--attach", "refused"]);
+    assert_eq!(code, Some(1));
+    assert!(attached.contains("failed to create cgroup"), "{attached}");
+    assert_eq!(attached.matches(explanation).count(), 1, "{attached}");
+
+    // With cgroup v2, the failure has another cause.
+    for args in [&["start", "refused"][..], &["start", "--attach", "refused"]] {
+        let (code, other) = start(cgroup_v2(), args);
+        assert_ne!(code, Some(0));
+        assert!(!other.contains("cgroup v2"), "{other}");
+    }
+
+    // A workload that ran and failed isn't a cgroup problem.
+    f.ok(&["create", "--name", "exits", "fixture"]);
+    let (code, ran) = start(v1_path, &["start", "--attach", "exits"]);
+    assert_eq!(code, Some(37));
+    assert!(!ran.contains("cgroup v2"), "{ran}");
 }

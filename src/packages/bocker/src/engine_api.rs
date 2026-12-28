@@ -898,6 +898,7 @@ fn info_document(root: &Path) -> Result<Value> {
         }
     }
     let (kernel, machine) = uname();
+    let cgroups = crate::containers::cgroups::start_note();
     let hostname = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();
     let id = format!(
         "{:x}",
@@ -929,7 +930,7 @@ fn info_document(root: &Path) -> Result<Value> {
         "Debug": false,
         "LoggingDriver": "json-file",
         "CgroupDriver": "cgroupfs",
-        "CgroupVersion": "2",
+        "CgroupVersion": if cgroups.is_none() { "2" } else { "1" },
         "KernelVersion": kernel,
         "OperatingSystem": operating_system(),
         "OSVersion": "",
@@ -960,7 +961,7 @@ fn info_document(root: &Path) -> Result<Value> {
         "Isolation": "",
         "InitBinary": "",
         "SecurityOptions": ["name=seccomp,profile=builtin", "name=rootless", "name=cgroupns"],
-        "Warnings": [],
+        "Warnings": cgroups.map(|note| format!("WARNING: {note}")).into_iter().collect::<Vec<_>>(),
     }))
 }
 

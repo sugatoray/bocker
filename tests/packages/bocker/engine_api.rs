@@ -117,6 +117,10 @@ struct Service {
 
 impl Service {
     fn start() -> Self {
+        Self::start_with(&[])
+    }
+
+    fn start_with(env: &[(&str, &str)]) -> Self {
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path().join("store");
         let socket = temp.path().join("run/docker.sock");
@@ -133,6 +137,7 @@ impl Service {
             .args(["system", "service", "--host"])
             .arg(format!("unix://{}", socket.display()))
             .env("BOCKER_HOME", &home)
+            .envs(env.iter().copied())
             .stdin(Stdio::null())
             .spawn()
             .unwrap();
@@ -371,6 +376,29 @@ fn refuses_unsupported_api_versions_and_unknown_paths() {
 }
 
 #[test]
+fn info_reports_the_hosts_cgroup_version() {
+    // A directory that isn't a cgroup v2 mount, as on a cgroup v1 host.
+    let v1 = tempfile::tempdir().unwrap();
+    let root = v1.path().to_str().unwrap();
+    let service = Service::start_with(&[("BOCKER_CGROUP_ROOT_PATH", root)]);
+    let info = service.request("GET", "/info").json();
+    assert_eq!(info["CgroupVersion"], "1");
+    let warning = info["Warnings"][0].as_str().unwrap();
+    assert!(warning.contains("need cgroup v2"), "{warning}");
+
+    let mounts = fs::read_to_string("/proc/self/mounts").unwrap();
+    let v2 = mounts
+        .lines()
+        .map(|line| line.split(' ').collect::<Vec<_>>())
+        .find(|fields| fields[2] == "cgroup2")
+        .expect("a cgroup v2 mount")[1];
+    let service = Service::start_with(&[("BOCKER_CGROUP_ROOT_PATH", v2)]);
+    let info = service.request("GET", "/info").json();
+    assert_eq!(info["CgroupVersion"], "2");
+    assert_eq!(info["Warnings"], serde_json::json!([]));
+}
+
+#[test]
 fn info_counts_the_store() {
     let service = Service::start();
     let empty = service.request("GET", "/info").json();
@@ -395,7 +423,6 @@ fn info_counts_the_store() {
     assert_eq!(info["ServerVersion"], VERSION);
     assert_eq!(info["OSType"], "linux");
     assert_eq!(info["Driver"], "bocker");
-    assert_eq!(info["CgroupVersion"], "2");
     assert_eq!(info["DefaultRuntime"], "youki");
     assert_eq!(info["DockerRootDir"], service.home.to_str().unwrap());
     assert!(info["NCPU"].as_u64().unwrap() >= 1);
