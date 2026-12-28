@@ -26,20 +26,21 @@ CARGO_BIN := $(or $(CARGO_HOME),$(HOME)/.cargo)/bin
 CROSS_TARGETS := x86_64-pc-windows-gnu aarch64-pc-windows-gnullvm
 
 .DEFAULT_GOAL := help
-.PHONY: help tools lint fmt fmt-check clippy clippy-cross deny biome
+.PHONY: help tools lint fmt fmt-check clippy clippy-cross deny biome test-python test-rust test-dashboard
 
 help: ## List the targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  %-13s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 # apk needs root to set file capabilities and directory ownership. Resolve
 # the commit time before sudo, since the checkout belongs to the caller.
+VM_ARCHES ?= x64 arm64
 .PHONY: vm-images
-vm-images: ## Assemble both Linux VM images from native builds (requires sudo)
+vm-images: ## Assemble the Linux VM images from native builds (requires sudo; VM_ARCHES=x64 for one)
 	@set -eu; \
 	epoch=$${SOURCE_DATE_EPOCH:-$$(git log -1 --format=%ct)}; \
 	node_dir=$$(dirname "$$(command -v node)"); \
 	mkdir -p $(PACKAGE)/dist/guest; \
-	for arch in x64 arm64; do \
+	for arch in $(VM_ARCHES); do \
 	  sudo env PATH="$$node_dir:/usr/bin:/bin" SOURCE_DATE_EPOCH="$$epoch" \
 	    sh $(PACKAGE)/scripts/build-guest.sh "$$arch"; \
 	  sudo chown -R "$$(id -u):$$(id -g)" "$(PACKAGE)/dist/guest/linux-$$arch"; \
@@ -84,7 +85,7 @@ else
 	cargo clippy --locked $(MANIFEST) --bin bocker --profile test -- -D warnings
 endif
 
-clippy-cross: ## Clippy on the Windows code and unit tests, from Linux (needs cargo-zigbuild and zig)
+clippy-cross: ## Clippy on the Windows code and unit tests, from Linux (needs cargo-zigbuild and zig: uv run --group build make clippy-cross)
 	for target in $(CROSS_TARGETS); do \
 	  cargo-zigbuild clippy --locked $(MANIFEST) --bin bocker --profile test --target $$target -- -D warnings || exit 1; \
 	done
@@ -94,3 +95,16 @@ deny: ## Check dependency licences, advisories, bans and sources (src/packages/b
 
 biome: ## Lint the JavaScript with Biome (biome.json), failing on warnings
 	$(BIOME) lint --error-on-warnings
+
+test-python: ## Run the Python tests with pytest, through uv (pyproject.toml, uv.lock)
+	uv run --locked pytest
+
+# A regular user runs these, and the suites use a stand-in for the container
+# runtime. Every suite runs even after one fails.
+test-rust: ## Run the Rust unit tests and every integration suite (Linux, not as root)
+	cargo test --locked --no-fail-fast $(MANIFEST)
+
+CHROME ?= $(shell command -v google-chrome || command -v chromium)
+test-dashboard: ## Check the registry dashboard in a browser (CHROME=/path/to/chrome)
+	cargo build --locked $(MANIFEST)
+	uv run --locked --group browser tests/packages/bocker/registry_dashboard.py $(PACKAGE)/target/debug/bocker "$(CHROME)"

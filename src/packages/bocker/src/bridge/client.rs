@@ -530,9 +530,7 @@ fn hello(args: Vec<String>, tty: Option<Size>, shares: Option<&str>) -> Result<H
         ),
         None => (args, cwd),
     };
-    let env: BTreeMap<_, _> = std::env::vars()
-        .filter(|(name, _)| forwarded(name))
-        .collect();
+    let env = guest_environment(std::env::vars(), shares.as_ref());
     Ok(Hello {
         version: protocol::VERSION,
         argv,
@@ -540,6 +538,23 @@ fn hello(args: Vec<String>, tty: Option<Size>, shares: Option<&str>) -> Result<H
         env,
         tty,
     })
+}
+
+/// The variables sent to the guest. COMPOSE_FILE names a host file, as
+/// `compose -f` does.
+fn guest_environment(
+    variables: impl Iterator<Item = (String, String)>,
+    shares: Option<&Shares>,
+) -> BTreeMap<String, String> {
+    variables
+        .filter(|(name, _)| forwarded(name))
+        .map(|(name, value)| {
+            let translated = shares
+                .filter(|_| name == "COMPOSE_FILE")
+                .and_then(|shares| shares.to_guest(&value));
+            (name, translated.unwrap_or(value))
+        })
+        .collect()
 }
 
 /// Whether a guest agent answers at `address`: it runs `bocker --version`
@@ -719,6 +734,26 @@ mod tests {
         ] {
             assert!(Address::parse(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn translates_the_compose_file_variable_for_the_guest() {
+        let shares = Shares::parse("C:\\Users=/mnt/c/Users", paths::Style::Windows).unwrap();
+        let sent = |value: &str, shares: Option<&Shares>| {
+            let variables = [("COMPOSE_FILE", value), ("OTHER", r"C:\Users\x")]
+                .map(|(name, value)| (name.to_owned(), value.to_owned()));
+            let sent = guest_environment(variables.into_iter(), shares);
+            assert_eq!(sent["OTHER"], r"C:\Users\x");
+            sent["COMPOSE_FILE"].clone()
+        };
+        assert_eq!(
+            sent(r"C:\Users\me\app.yaml", Some(&shares)),
+            "/mnt/c/Users/me/app.yaml"
+        );
+        assert_eq!(sent("app.yaml", Some(&shares)), "app.yaml");
+        // Compose may not run at all, so an unshared file is no error here.
+        assert_eq!(sent(r"D:\app.yaml", Some(&shares)), r"D:\app.yaml");
+        assert_eq!(sent(r"C:\Users\a", None), r"C:\Users\a");
     }
 
     #[test]

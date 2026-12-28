@@ -446,6 +446,24 @@ fn alive(pid: i32) -> bool {
 }
 
 #[test]
+fn start_and_info_say_that_builds_need_cgroup_v2() {
+    let daemon = Daemon::new();
+    let v1 = daemon.scene.path("cgroup-v1");
+    fs::create_dir(&v1).unwrap();
+    let env = [("BOCKER_CGROUP_ROOT_PATH", v1.to_str().unwrap())];
+    let note = "RUN steps need cgroup v2";
+
+    let started = daemon.bocker(&["buildkit", "start"], &env);
+    let stderr = text(&started.stderr);
+    assert!(started.status.success(), "{stderr}");
+    assert!(stderr.contains(note), "{stderr}");
+
+    let info = daemon.bocker(&["buildkit", "info"], &env);
+    assert!(info.status.success(), "{}", text(&info.stderr));
+    assert!(text(&info.stdout).contains(note), "{}", text(&info.stdout));
+}
+
+#[test]
 fn start_runs_rootless_buildkitd_and_stop_stops_it() {
     let daemon = Daemon::new();
     let socket = daemon.socket();

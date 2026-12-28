@@ -63,10 +63,40 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
+      # The run uploads its assets before its boot tests end.
+      - name: The VM image release run succeeded
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VM_RUN_ID: ${{ inputs.vm_run_id }}
+        run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VM_RUN_ID" --jq '"\(.path) \(.conclusion)"')
+          if [ "$run" != ".github/workflows/bocker-vm-release.yml success" ]; then
+            echo "Run $VM_RUN_ID is not a successful Bocker VM image release run (got: $run)." >&2
+            exit 1
+          fi
+      # Bocker itself is in the VM image, so a run from before a change to its
+      # code would put an older Bocker in the VMs than in the Linux packages.
+      - name: Nothing in the VM image has changed since that run
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VM_RUN_ID: ${{ inputs.vm_run_id }}
+        run: |
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VM_RUN_ID" --jq .head_sha)
+          sh scripts/check_vm_inputs.sh "$commit"
       - uses: actions/download-artifact@v7
         with:
           name: bocker-vm-release
           path: ${{ env.PACKAGE }}/dist/vm-release
+          run-id: ${{ inputs.vm_run_id }}
+          github-token: ${{ github.token }}
+      # The youki that ran in the boot tests. build-linux.sh refuses it if its
+      # version, patches or build script have changed since that run.
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: youki-*
+          merge-multiple: true
+          path: ${{ env.PACKAGE }}/dist/youki
           run-id: ${{ inputs.vm_run_id }}
           github-token: ${{ github.token }}
       - name: VM image pins for this version
@@ -78,13 +108,18 @@ jobs:
             exit 1
           fi
           grep '^BOCKER_VM_IMAGE_SHA256_' dist/vm-release/pins.env >> "$GITHUB_ENV"
+      - name: uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          enable-cache: false # what gets released uses no cache from other runs
       - name: Rust toolchain, zig and cargo-zigbuild
         run: |
-          rustup toolchain install stable --profile minimal --target x86_64-unknown-linux-musl,aarch64-unknown-linux-musl,x86_64-pc-windows-gnu,aarch64-pc-windows-gnullvm
-          rustup default stable
-          # The cargo-zigbuild wheel also installs Zig (the ziglang package).
-          pip install cargo-zigbuild
-          echo "$(python3 -m site --user-base)/bin" >> "$GITHUB_PATH"
+          rustup toolchain install # the one in rust-toolchain.toml
+          rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-pc-windows-gnu aarch64-pc-windows-gnullvm
+          # The build group of pyproject.toml, at the versions in uv.lock. The
+          # cargo-zigbuild wheel also installs Zig (the ziglang package).
+          uv sync --locked --only-group build
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
       - name: Check the manifests
         run: |
           node scripts/sync-platform-packages.cjs --check
@@ -92,8 +127,8 @@ jobs:
       - name: Linux packages
         run: |
           mkdir -p dist/npm
-          sh scripts/build-linux.sh x64
-          sh scripts/build-linux.sh arm64
+          BOCKER_YOUKI_BUILD_PATH=dist/youki/youki-linux-x64.tar sh scripts/build-linux.sh x64
+          BOCKER_YOUKI_BUILD_PATH=dist/youki/youki-linux-arm64.tar sh scripts/build-linux.sh arm64
           for key in linux-x64 linux-arm64; do
             node scripts/stage-platform-package.cjs "$key"
             npm pack "../../platform-packages/bocker-$key" --pack-destination dist/npm
@@ -165,8 +200,7 @@ jobs:
         run: grep '^BOCKER_VM_IMAGE_SHA256_' dist/vm-release/pins.env >> "$GITHUB_ENV"
       - name: Rust toolchain
         run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
+          rustup toolchain install # the one in rust-toolchain.toml
       - name: Build, stage and pack the package with vfkit
         run: |
           sh scripts/build-desktop.sh ${{ matrix.key }}

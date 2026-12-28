@@ -39,12 +39,14 @@ Use the same commit for both runs.
 
 1. Run [Bocker VM image release](https://github.com/sugatoray/bocker/actions/workflows/bocker-vm-release.yml) on `master`. Check **Create a draft GitHub release with the assets**.
 2. Review the draft, and publish it. The default VM downloads work only after this.
-3. Copy the numeric Actions run ID.
+3. Copy the numeric Actions run ID. The whole run must be successful, or **Bocker npm publish** refuses it.
 4. Run [Bocker npm publish](https://github.com/sugatoray/bocker/actions/workflows/bocker-npm-publish.yml) on `master` with:
    - `vm_run_id` set to that ID.
    - `mode=dry-run`.
    - `tag=latest`.
 5. Wait until all 14 packages pass. Then copy the npm run ID.
+
+If the commits are different, **Bocker npm publish** stops when a file that goes into the VM image has changed. Bocker's code is one of these files.
 
 0.30.0 was an exception to the rule about the same commit. Its [npm dry run](https://github.com/sugatoray/bocker/actions/runs/52078475152) used [VM run 52065073514](https://github.com/sugatoray/bocker/actions/runs/52065073514) from an earlier commit. This was safe because the [only change between them](https://github.com/sugatoray/bocker/pull/43) created a missing macOS output directory.
 
@@ -221,6 +223,7 @@ node scripts/publish-npm.cjs dist/npm --stage --tag latest
 - **Reruns.** The script skips published versions, but it cannot see staged ones. The trusted-publishing tokens of npm cannot run `npm stage list`.
   - A version that is already staged fails to stage again.
   - Approve or reject it on npmjs.com, then run the script again.
+- **README tabs.** After you approve a staged version, npmjs.com shows its README with a delay. An empty README tab is normal at first. Wait, and then look again.
 - **New packages.** If you stage a package that does not exist yet, npm publishes a public placeholder version, `0.0.0-stage`. It stays until you approve the real version.
 - **Tags are fixed.** The dist-tag is part of the staged version. To change it, reject the staged version and stage it again.
 
@@ -273,7 +276,8 @@ Use the same `master` commit for both workflows.
    - Checked, for a release. Review the draft that it makes. Publish the GitHub release before you distribute clients that download images by default.
 2. Copy the numeric run ID from the URL of the run that made the images that you will distribute.
    - The desktop clients embed the manifest checksums from that run.
-   - Both VM artifacts expire after 14 days.
+   - The VM and youki artifacts expire after 14 days.
+   - The run must be successful as a whole. It uploads the artifacts before its boot tests end.
 3. Run **Bocker npm publish** with `vm_run_id` set to that ID, `mode` set to `dry-run` and `tag` set to `latest`.
 4. Publish the packages:
    - **For the first publication,** follow [First Time Publishing](#first-time-publishing) to collect and stage the tested tarballs.
@@ -283,9 +287,11 @@ Use the same `master` commit for both workflows.
 
 - **Linux job:**
   1. It checks that the VM image run is for this version (`BOCKER_RELEASE_TAG` in its `pins.env`).
-  2. It runs the manifest checks.
-  3. It builds and packs eight packages: two Linux, three BuildKit, two Windows (pinned to the VM images) and the launcher.
-  4. It runs the installed launcher.
+  2. It checks that nothing in the VM image has changed since that run. If something has, the job stops. Then run **Bocker VM image release** again.
+  3. It takes youki from the VM image run. If youki's version, patches or build script have changed since that run, the job stops. Then run **Bocker VM image release** again.
+  4. It runs the manifest checks.
+  5. It builds and packs eight packages: two Linux, three BuildKit, two Windows (pinned to the VM images) and the launcher.
+  6. It runs the installed launcher.
 - **macOS jobs:** they build, sign-check and pack the two macOS packages with the same pins. Then they run the installed launcher.
 - **Publish job:** it runs in the environment `npm`, and it is the only job with `id-token: write`.
   1. It takes those 10 tarballs, and the four VM packages from the VM image run.

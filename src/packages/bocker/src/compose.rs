@@ -1,3 +1,10 @@
+mod dependencies;
+mod dotenv;
+mod extensions;
+mod interpolate;
+mod profiles;
+mod variables;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -9,6 +16,10 @@ use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, Subcommand};
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
+use serde_yaml_ng::Value;
+
+use dependencies::{Awaited, Dependencies};
+use variables::Variables;
 
 use crate::{
     builder::{self, Build},
@@ -24,6 +35,12 @@ pub struct Compose {
     file: Option<PathBuf>,
     #[arg(short = 'p', long, global = true)]
     project_name: Option<String>,
+    /// Read variables from FILE instead of the project's .env file
+    #[arg(long = "env-file", value_name = "FILE", global = true)]
+    env_files: Vec<PathBuf>,
+    /// Turn on the services of a profile, or of all of them with *
+    #[arg(long = "profile", value_name = "NAME", global = true)]
+    profiles: Vec<String>,
     #[command(subcommand)]
     command: Action,
 }
@@ -63,6 +80,9 @@ struct Project {
     name: Option<String>,
     version: Option<String>,
     services: BTreeMap<String, Service>,
+    /// Services whose profiles are off.
+    #[serde(skip)]
+    inactive: BTreeMap<String, Service>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     volumes: BTreeMap<String, Option<LocalVolume>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -138,9 +158,13 @@ struct Service {
     entrypoint: Option<Arguments>,
     working_dir: Option<String>,
     environment: Environment,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    env_file: Option<EnvFiles>,
     ports: Vec<Port>,
     volumes: Vec<String>,
     depends_on: Dependencies,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    profiles: Vec<String>,
     container_name: Option<String>,
     network_mode: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -150,9 +174,9 @@ struct Service {
     #[serde(skip_serializing_if = "Option::is_none")]
     healthcheck: Option<Healthcheck>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    mem_limit: Option<serde_yaml_ng::Value>,
+    mem_limit: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    cpus: Option<serde_yaml_ng::Value>,
+    cpus: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pids_limit: Option<i64>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -168,7 +192,7 @@ struct Service {
     #[serde(skip_serializing_if = "Option::is_none")]
     user: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    group_add: Vec<serde_yaml_ng::Value>,
+    group_add: Vec<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     dns: Option<OneOrMany>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -222,12 +246,12 @@ impl ExtraHosts {
     }
 }
 
-fn scalar(value: &Option<serde_yaml_ng::Value>, key: &str) -> Result<Option<String>> {
+fn scalar(value: &Option<Value>, key: &str) -> Result<Option<String>> {
     value
         .as_ref()
         .map(|value| match value {
-            serde_yaml_ng::Value::String(text) => Ok(text.clone()),
-            serde_yaml_ng::Value::Number(number) => Ok(number.to_string()),
+            Value::String(text) => Ok(text.clone()),
+            Value::Number(number) => Ok(number.to_string()),
             _ => bail!("invalid Compose {key} value"),
         })
         .transpose()
@@ -303,7 +327,7 @@ impl Arguments {
 #[derive(Deserialize, Serialize)]
 #[serde(untagged)]
 enum Environment {
-    Mapping(BTreeMap<String, serde_yaml_ng::Value>),
+    Mapping(BTreeMap<String, Value>),
     List(Vec<String>),
 }
 
@@ -314,35 +338,87 @@ impl Default for Environment {
 }
 
 impl Environment {
-    fn vars(&self) -> Result<Vec<String>> {
-        let mut vars = Vec::new();
+    /// The variables by name. One without a value takes it from the project's
+    /// variables, and stays none if it is unset there too.
+    fn entries(&self, variables: &Variables) -> Result<BTreeMap<String, Option<String>>> {
         match self {
-            Self::List(entries) => {
-                for entry in entries {
-                    if entry.contains('=') {
-                        vars.push(entry.clone());
-                    } else if let Ok(value) = std::env::var(entry) {
-                        vars.push(format!("{entry}={value}"));
-                    }
-                }
-            }
-            Self::Mapping(entries) => {
-                for (key, value) in entries {
+            Self::List(entries) => Ok(entries
+                .iter()
+                .map(|entry| match entry.split_once('=') {
+                    Some((key, value)) => (key.to_owned(), Some(value.to_owned())),
+                    None => (entry.clone(), variables.get(entry)),
+                })
+                .collect()),
+            Self::Mapping(entries) => entries
+                .iter()
+                .map(|(key, value)| {
                     let value = match value {
-                        serde_yaml_ng::Value::Null => match std::env::var(key) {
-                            Ok(value) => value,
-                            Err(_) => continue,
-                        },
-                        serde_yaml_ng::Value::String(value) => value.clone(),
-                        serde_yaml_ng::Value::Bool(value) => value.to_string(),
-                        serde_yaml_ng::Value::Number(value) => value.to_string(),
+                        Value::Null => variables.get(key),
+                        Value::String(value) => Some(value.clone()),
+                        Value::Bool(value) => Some(value.to_string()),
+                        Value::Number(value) => Some(value.to_string()),
                         _ => bail!("invalid Compose environment value for {key}"),
                     };
-                    vars.push(format!("{key}={value}"));
-                }
-            }
+                    Ok((key.clone(), value))
+                })
+                .collect(),
         }
-        Ok(vars)
+    }
+
+    /// `-e` options. A variable that stayed unset is a name alone, which
+    /// removes the image's value.
+    fn vars(&self) -> Result<Vec<String>> {
+        Ok(self
+            .entries(&Variables::default())?
+            .into_iter()
+            .map(|(key, value)| match value {
+                Some(value) => format!("{key}={value}"),
+                None => key,
+            })
+            .collect())
+    }
+}
+
+/// `env_file`: one path, or a list of paths and `{path, required}` entries.
+#[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+enum EnvFiles {
+    One(PathBuf),
+    Many(Vec<EnvFile>),
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+enum EnvFile {
+    Path(PathBuf),
+    Options(EnvFileOptions),
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct EnvFileOptions {
+    path: PathBuf,
+    #[serde(default = "yes")]
+    required: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl EnvFiles {
+    /// The files and whether each must exist.
+    fn paths(&self) -> Vec<(&Path, bool)> {
+        match self {
+            Self::One(path) => vec![(path, true)],
+            Self::Many(files) => files
+                .iter()
+                .map(|file| match file {
+                    EnvFile::Path(path) => (path.as_path(), true),
+                    EnvFile::Options(options) => (options.path.as_path(), options.required),
+                })
+                .collect(),
+        }
     }
 }
 
@@ -363,45 +439,8 @@ impl Port {
     }
 }
 
-#[derive(Deserialize, Serialize)]
-#[serde(untagged)]
-enum Dependencies {
-    Names(Vec<String>),
-    Options(BTreeMap<String, Dependency>),
-}
-
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct Dependency {
-    condition: String,
-}
-
-impl Default for Dependencies {
-    fn default() -> Self {
-        Self::Names(Vec::new())
-    }
-}
-
-impl Dependencies {
-    fn names(&self) -> Result<Vec<&str>> {
-        match self {
-            Self::Names(names) => Ok(names.iter().map(String::as_str).collect()),
-            Self::Options(options) => {
-                for (name, options) in options {
-                    ensure!(
-                        options.condition == "service_started",
-                        "unsupported dependency condition for {name}: {}",
-                        options.condition
-                    );
-                }
-                Ok(options.keys().map(String::as_str).collect())
-            }
-        }
-    }
-}
-
 fn visit<'a>(
-    services: &'a BTreeMap<String, Service>,
+    project: &'a Project,
     name: &'a str,
     visiting: &mut BTreeSet<&'a str>,
     visited: &mut BTreeSet<&'a str>,
@@ -411,11 +450,20 @@ fn visit<'a>(
         return Ok(());
     }
     ensure!(visiting.insert(name), "Compose dependency cycle at {name}");
-    let service = services
+    let service = project
+        .services
         .get(name)
         .with_context(|| format!("unknown service {name}"))?;
-    for dependency in service.depends_on.names()? {
-        visit(services, dependency, visiting, visited, order)?;
+    for need in service.depends_on.needs() {
+        if !project.services.contains_key(need.service) {
+            ensure!(
+                !need.required && project.inactive.contains_key(need.service),
+                "service {name:?} depends on undefined service {:?}: invalid compose project",
+                need.service
+            );
+            continue;
+        }
+        visit(project, need.service, visiting, visited, order)?;
     }
     visiting.remove(name);
     visited.insert(name);
@@ -433,18 +481,35 @@ fn order<'a>(project: &'a Project, selected: &'a [String]) -> Result<Vec<&'a str
         selected.iter().collect()
     };
     for name in roots {
-        visit(
-            &project.services,
-            name,
-            &mut visiting,
-            &mut visited,
-            &mut order,
-        )?;
+        visit(project, name, &mut visiting, &mut visited, &mut order)?;
     }
     Ok(order)
 }
 
 impl Service {
+    /// Puts the values of `env_file` and of variables named without a value
+    /// into `environment`.
+    fn resolve_environment(&mut self, variables: &Variables, directory: &Path) -> Result<()> {
+        let mut environment = self.environment.entries(variables)?;
+        if let Some(files) = self.env_file.take() {
+            let files = files
+                .paths()
+                .into_iter()
+                .map(|(path, required)| (directory.join(path), required))
+                .collect();
+            for (key, value) in variables::service_files(variables, files, &environment)? {
+                environment.entry(key).or_insert(Some(value));
+            }
+        }
+        self.environment = Environment::Mapping(
+            environment
+                .into_iter()
+                .map(|(key, value)| (key, value.map_or(Value::Null, Value::String)))
+                .collect(),
+        );
+        Ok(())
+    }
+
     fn runtime_options(&self) -> Result<RuntimeOptions> {
         Ok(RuntimeOptions {
             resources: Resources {
@@ -687,6 +752,24 @@ fn project_volume(
     Ok(name)
 }
 
+/// Waits for the dependencies of `service` that have a condition.
+fn await_dependencies(store: &Store, project: &Project, name: &str, service: &str) -> Result<()> {
+    let awaited = project.services[service]
+        .depends_on
+        .needs()
+        .into_iter()
+        .filter_map(|need| {
+            Some(Awaited {
+                service: need.service.to_owned(),
+                container: project.services.get(need.service)?.name(name, need.service),
+                condition: need.condition?,
+                required: need.required,
+            })
+        })
+        .collect();
+    dependencies::wait(store, awaited)
+}
+
 /// Creates the project's networks that `services` use, keeping existing ones.
 fn ensure_networks(store: &Store, project: &Project, name: &str, services: &[&str]) -> Result<()> {
     let used: BTreeSet<&str> = services
@@ -728,28 +811,132 @@ fn bind_source(source: &str) -> bool {
     source.starts_with('.') || source.starts_with('/')
 }
 
-fn load_project(file: Option<&Path>, name: Option<&str>) -> Result<(PathBuf, Project, String)> {
-    let file = match file {
-        Some(file) => file.to_owned(),
-        None => [
-            "compose.yaml",
-            "compose.yml",
-            "docker-compose.yaml",
-            "docker-compose.yml",
-        ]
-        .iter()
-        .map(PathBuf::from)
-        .find(|path| path.is_file())
-        .context("no Compose file found")?,
+/// A project with its name, the folder its paths start from and the
+/// variables it was read with.
+struct Loaded {
+    directory: PathBuf,
+    project: Project,
+    name: String,
+    variables: Variables,
+}
+
+/// Finds the Compose file, and reads the variables that apply to it.
+fn locate(options: &Compose) -> Result<(PathBuf, Variables)> {
+    let mut variables = Variables::from_shell();
+    variables.add_files(&options.env_files)?;
+    let defaults = options.env_files.is_empty();
+    let file = match &options.file {
+        Some(file) => file.clone(),
+        None => {
+            if defaults {
+                variables.add_default(Path::new("."))?;
+            }
+            match variables.compose_file()? {
+                Some(file) => file,
+                None => [
+                    "compose.yaml",
+                    "compose.yml",
+                    "docker-compose.yaml",
+                    "docker-compose.yml",
+                ]
+                .iter()
+                .map(PathBuf::from)
+                .find(|path| path.is_file())
+                .context("no Compose file found")?,
+            }
+        }
     };
     let file = file
         .canonicalize()
         .with_context(|| format!("open {}", file.display()))?;
+    if defaults {
+        variables.add_default(file.parent().context("Compose file has no directory")?)?;
+    }
+    Ok((file, variables))
+}
+
+/// The project's name: `-p`, then COMPOSE_PROJECT_NAME, then the file's
+/// `name`, then the folder.
+fn project_name(
+    option: Option<&str>,
+    document: &Value,
+    directory: &Path,
+    variables: &Variables,
+) -> Result<String> {
+    let mut name = option
+        .map(str::to_owned)
+        .or_else(|| variables.get("COMPOSE_PROJECT_NAME"))
+        .filter(|name| option.is_some() || !name.is_empty());
+    if name.is_none()
+        && let Some(value) = document.get("name").filter(|value| !value.is_null())
+    {
+        let mut value = value.clone();
+        interpolate::tree(&mut value, &mut vec!["name".into()], variables)?;
+        name = scalar(&Some(value), "name")?;
+    }
+    let name = name.unwrap_or_else(|| {
+        directory
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_ascii_lowercase()
+            .chars()
+            .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '-' || *ch == '_')
+            .collect()
+    });
+    ensure!(
+        !name.is_empty()
+            && name.as_bytes()[0].is_ascii_alphanumeric()
+            && name.bytes().all(|byte| byte.is_ascii_lowercase()
+                || byte.is_ascii_digit()
+                || b"_-".contains(&byte)),
+        "invalid Compose project name {name:?}"
+    );
+    Ok(name)
+}
+
+/// Reads the project out of an interpolated document.
+fn deserialize(document: &Value, original: &str) -> Result<Project> {
+    // Text rather than the tree, because only the text form lets an unquoted
+    // number fill a text field (`user: 1000`).
+    let text = serde_yaml_ng::to_string(document)?;
+    serde_yaml_ng::from_str(&text).map_err(|error| {
+        // Its line numbers belong to the generated text. Give the file's own
+        // where the file has the same error.
+        let message = |error: &serde_yaml_ng::Error| {
+            let text = error.to_string();
+            match text.rfind(" at line ") {
+                Some(end) => text[..end].to_owned(),
+                None => text,
+            }
+        };
+        match serde_yaml_ng::from_str::<Project>(original) {
+            Err(first) if message(&first) == message(&error) => first.into(),
+            _ => anyhow::anyhow!(message(&error)),
+        }
+    })
+}
+
+fn load_project(options: &Compose) -> Result<Loaded> {
+    let (file, mut variables) = locate(options)?;
     let directory = file
         .parent()
         .context("Compose file has no directory")?
         .to_owned();
-    let project: Project = serde_yaml_ng::from_reader(fs::File::open(file)?)?;
+    let text = fs::read_to_string(&file).with_context(|| format!("read {}", file.display()))?;
+    let mut document: Value = serde_yaml_ng::from_str(&text)?;
+    extensions::merge(&mut document, &mut Vec::new())?;
+    let name = project_name(
+        options.project_name.as_deref(),
+        &document,
+        &directory,
+        &variables,
+    )?;
+    variables.set("COMPOSE_PROJECT_NAME", &name);
+    interpolate::tree(&mut document, &mut Vec::new(), &variables)?;
+    extensions::drop_fields(&mut document);
+    let mut project = deserialize(&document, &text)?;
+    project.name = Some(name.clone());
     ensure!(
         !project.services.is_empty(),
         "Compose requires at least one service"
@@ -780,6 +967,12 @@ fn load_project(file: Option<&Path>, name: Option<&str>) -> Result<(PathBuf, Pro
             crate::networks::check_driver(driver)
                 .with_context(|| format!("Compose network {network}"))?;
         }
+    }
+    for (name, service) in &mut project.services {
+        service
+            .depends_on
+            .check()
+            .with_context(|| format!("service {name}"))?;
     }
     for (name, service) in &project.services {
         ensure!(
@@ -824,34 +1017,42 @@ fn load_project(file: Option<&Path>, name: Option<&str>) -> Result<(PathBuf, Pro
                 .with_context(|| format!("invalid port in service {name}"))?;
         }
     }
-    let name = name
-        .map(str::to_owned)
-        .or_else(|| project.name.clone())
-        .unwrap_or_else(|| {
-            directory
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .to_ascii_lowercase()
-                .chars()
-                .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '-' || *ch == '_')
-                .collect()
-        });
-    ensure!(
-        !name.is_empty()
-            && name.as_bytes()[0].is_ascii_alphanumeric()
-            && name.bytes().all(|byte| byte.is_ascii_lowercase()
-                || byte.is_ascii_digit()
-                || b"_-".contains(&byte)),
-        "invalid Compose project name {name:?}"
-    );
-    order(&project, &[])?;
-    Ok((directory, project, name))
+    // `down` and `ps` are about the containers there are, whatever profiles
+    // they were started with.
+    if matches!(options.command, Action::Down { .. } | Action::Ps) {
+        project.select(&[profiles::ALL.to_owned()]);
+    } else {
+        project.select(&profiles::requested(&options.profiles, &variables));
+        order(&project, &[])?;
+    }
+    Ok(Loaded {
+        directory,
+        project,
+        name,
+        variables,
+    })
 }
 
-pub fn run(store: &Store, options: Compose) -> Result<()> {
-    let (directory, project, name) =
-        load_project(options.file.as_deref(), options.project_name.as_deref())?;
+/// Runs a Compose command and returns its exit status.
+pub fn run(store: &Store, options: Compose) -> Result<i32> {
+    match execute(store, options) {
+        Ok(()) => Ok(0),
+        // As in Docker, where 1 also says that the project itself failed.
+        Err(error) if error.is::<dependencies::Failed>() => {
+            eprintln!("bocker: {error:#}");
+            Ok(1)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn execute(store: &Store, options: Compose) -> Result<()> {
+    let Loaded {
+        directory,
+        mut project,
+        name,
+        variables,
+    } = load_project(&options)?;
     let volumes_root = store.root.join("volumes").join(&name);
     let _project_lock = if matches!(&options.command, Action::Up { .. } | Action::Down { .. }) {
         let directory = store.root.join("compose");
@@ -867,7 +1068,15 @@ pub fn run(store: &Store, options: Compose) -> Result<()> {
         None
     };
     match options.command {
-        Action::Config => print!("{}", serde_yaml_ng::to_string(&project)?),
+        Action::Config => {
+            for (name, service) in &mut project.services {
+                service
+                    .resolve_environment(&variables, &directory)
+                    .with_context(|| format!("service {name}"))?;
+            }
+            // Escaped, so that the output is a valid Compose file.
+            print!("{}", serde_yaml_ng::to_string(&project)?.replace('$', "$$"));
+        }
         Action::Build => {
             for service in order(&project, &[])? {
                 project.services[service].build(store, &directory, &name, service)?;
@@ -893,6 +1102,20 @@ pub fn run(store: &Store, options: Compose) -> Result<()> {
                 detach,
                 "use compose up -d to start services in the background"
             );
+            project.activate(&services);
+            let selected: Vec<String> = order(&project, &services)?
+                .into_iter()
+                .map(str::to_owned)
+                .collect();
+            ensure!(!selected.is_empty(), "no service selected");
+            for service in &selected {
+                project
+                    .services
+                    .get_mut(service)
+                    .context("unknown service")?
+                    .resolve_environment(&variables, &directory)
+                    .with_context(|| format!("service {service}"))?;
+            }
             let existing: BTreeSet<_> = store
                 .project_containers(&name)?
                 .into_iter()
@@ -910,11 +1133,12 @@ pub fn run(store: &Store, options: Compose) -> Result<()> {
                         .as_deref()
                         .expect("Compose sets a container name");
                     if existing.contains(container) {
-                        let details = store.inspect(container)?;
                         if force_recreate || build {
                             store.stop(container, Duration::from_secs(1))?;
                             store.remove(container)?;
                         } else {
+                            await_dependencies(store, &project, &name, service)?;
+                            let details = store.inspect(container)?;
                             if details["state"]["status"] != "running" {
                                 ensure!(
                                     store.start(container, true, false)?.success(),
@@ -941,6 +1165,7 @@ pub fn run(store: &Store, options: Compose) -> Result<()> {
                             extra.ip,
                         )?;
                     }
+                    await_dependencies(store, &project, &name, service)?;
                     ensure!(
                         store.start(&container, true, false)?.success(),
                         "could not start {container}; see compose logs"
@@ -951,6 +1176,9 @@ pub fn run(store: &Store, options: Compose) -> Result<()> {
             })();
             if start.is_err() {
                 for container in created.iter().rev() {
+                    if store.resolve_container(container).is_err() {
+                        continue; // Someone else removed it.
+                    }
                     let _ = store.stop(container, Duration::from_secs(1));
                     if let Err(error) = store.remove(container) {
                         eprintln!("bocker: could not roll back {container}: {error:#}");
@@ -965,7 +1193,10 @@ pub fn run(store: &Store, options: Compose) -> Result<()> {
                 .into_iter()
                 .map(|c| c.name)
                 .collect();
-            let known = order(&project, &[])?
+            // A service that could never start must not keep the others up.
+            let services = order(&project, &[])
+                .unwrap_or_else(|_| project.services.keys().map(String::as_str).collect());
+            let known = services
                 .iter()
                 .rev()
                 .map(|service| project.services[*service].name(&name, service))
@@ -1021,6 +1252,7 @@ pub fn run(store: &Store, options: Compose) -> Result<()> {
             }
         }
         Action::Logs { services } => {
+            project.activate(&services);
             let existing: BTreeSet<_> = store
                 .project_containers(&name)?
                 .into_iter()

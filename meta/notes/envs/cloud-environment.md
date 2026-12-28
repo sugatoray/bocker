@@ -11,7 +11,7 @@ The environment started as a copy of `devx`, which has the hosts that the build 
   - The common public package registries: npm, PyPI, crates.io, the Go module proxy and apt mirrors. The environment allows these without a list.
   - MCP servers, also without a list.
 - **Allowed hosts:** 78, in the groups below. The environment stores only host names: no comments, no groups and no wildcards. The YAML file has their groups and reasons.
-- **Setup script:** `rustup update stable --no-self-update`. `Cargo.toml` needs a newer Rust than the base image has. The script runs when a fresh container starts on the environment.
+- **Setup script:** `rustup update stable --no-self-update`. `Cargo.toml` needs a newer Rust than the base image has. The script runs when a fresh container starts on the environment. In the repository, rustup now uses the version in `rust-toolchain.toml`, and downloads it from `static.rust-lang.org` at the first `cargo` command.
 - **Variables and secrets:** none.
 
 ## Groups
@@ -58,10 +58,10 @@ When you add or remove a host, make the same change in `bocker-cloud-env.yml` in
 
 ### Check the file
 
-[`scripts/check_cloud_env.py`](../../../scripts/check_cloud_env.py) checks the file and compares it with the environment. It needs PyYAML (`pip install pyyaml`). Run it from the repository root:
+[`scripts/check_cloud_env.py`](../../../scripts/check_cloud_env.py) checks the file and compares it with the environment. It needs PyYAML, which [uv](../../MAINTAINERS.md#python-tools) installs. Run it from the repository root:
 
 ```bash
-python3 scripts/check_cloud_env.py
+uv run scripts/check_cloud_env.py
 ```
 
 With no argument, it checks only the file:
@@ -74,7 +74,7 @@ With no argument, it checks only the file:
 ### Compare it with the environment
 
 ```bash
-python3 scripts/check_cloud_env.py hosts.txt
+uv run scripts/check_cloud_env.py hosts.txt
 ```
 
 `hosts.txt` can hold one of these. To read from standard input, give `-`.
@@ -91,7 +91,7 @@ The script reports:
 ### Print the hosts
 
 ```bash
-python3 scripts/check_cloud_env.py --list
+uv run scripts/check_cloud_env.py --list
 ```
 
 This prints the recorded hosts, one per line (`--json` for a JSON array). Use it to make the list for a new environment.
@@ -104,7 +104,7 @@ This prints the recorded hosts, one per line (`--json` for a JSON array). Use it
 | 1 | Something differs, or the file is inconsistent |
 | 2 | The script cannot read an input |
 
-`python3 tests/scripts/check_cloud_env.py` tests the script.
+`uv run pytest tests/scripts/test_check_cloud_env.py` tests the script.
 
 ## File format
 

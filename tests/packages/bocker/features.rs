@@ -3411,3 +3411,1065 @@ fn mount_volume_opts_are_checked() {
         "invalid option \"junk\": use KEY=VALUE",
     );
 }
+
+/// The image and three containers, oldest first, that the `ps` tests list.
+fn listed_containers(root: &std::path::Path) -> std::path::PathBuf {
+    let home = root.join("store");
+    scratch_image(root, &home);
+    output(cli(
+        &home,
+        &["volume", "create", "a-rather-long-volume-name"],
+    ));
+    for args in [
+        &[
+            "--name",
+            "first",
+            "-l",
+            "com.example.env-kind=prod,blue",
+            "limits",
+        ][..],
+        &[
+            "--name",
+            "second",
+            "-l",
+            "tier=web",
+            "-v",
+            "a-rather-long-volume-name:/data",
+            "limits",
+            "sh",
+            "-c",
+            "echo something long enough",
+        ],
+        &["--name", "third", "limits"],
+    ] {
+        output(cli(&home, &[&["create"], args].concat()));
+    }
+    home
+}
+
+fn names(home: &std::path::Path, args: &[&str]) -> Vec<String> {
+    let all = [&["ps", "--format", "{{.Names}}"], args].concat();
+    lines(output(cli(home, &all)))
+}
+
+/// The error text of a command that must exit with `code` and print nothing.
+fn refused(home: &std::path::Path, args: &[&str], code: i32) -> String {
+    let result = cli(home, args);
+    let error = String::from_utf8(result.stderr).unwrap();
+    assert_eq!(result.status.code(), Some(code), "{args:?}: {error}");
+    assert!(result.stdout.is_empty(), "{args:?}");
+    error
+}
+
+#[test]
+fn ps_filters_containers_like_the_engine_api() {
+    let root = tempfile::tempdir().unwrap();
+    let home = listed_containers(root.path());
+    let id = output(cli(&home, &["ps", "-aq", "--filter", "name=second"]));
+    let id_filter = format!("id={}", id.trim());
+    let everything = ["third", "second", "first"];
+    for (filters, expected) in [
+        (vec!["name=ir"], vec!["third", "first"]),
+        (vec!["name=^/first$"], vec!["first"]),
+        // Values of one key are alternatives; every key must match.
+        (vec!["name=first", "name=second"], vec!["second", "first"]),
+        (vec!["name=first", "label=tier"], vec![]),
+        (vec!["label=tier=web"], vec!["second"]),
+        (vec!["label=com.example.env-kind"], vec!["first"]),
+        (vec![id_filter.as_str()], vec!["second"]),
+        (vec!["ancestor=limits"], everything.to_vec()),
+        (vec!["volume=/data"], vec!["second"]),
+        (vec!["before=second"], vec!["first"]),
+        (vec!["since=second"], vec!["third"]),
+        (vec!["exited=0"], vec![]),
+        (vec!["health=none"], everything.to_vec()),
+        // Docker trims the key and value, and ignores an empty filter.
+        (vec![" Name = second "], vec!["second"]),
+        (vec![""], everything.to_vec()),
+    ] {
+        let mut args = vec!["-a"];
+        for filter in &filters {
+            args.extend(["-f", filter]);
+        }
+        assert_eq!(names(&home, &args), expected, "{filters:?}");
+    }
+    // A status filter looks at every container, others only at running ones.
+    assert_eq!(names(&home, &["--filter", "status=created"]), everything);
+    assert!(names(&home, &["--filter", "name=first"]).is_empty());
+    assert_eq!(
+        output(cli(&home, &["container", "ls", "-aq", "-f", "name=second"])),
+        id
+    );
+
+    for (filter, message) in [
+        ("bogus=x", "invalid filter 'bogus'"),
+        ("bogus", "invalid filter 'bogus': expected KEY=VALUE"),
+        ("status=sleeping", "invalid filter 'status=sleeping'"),
+        ("exited=soon", "invalid filter 'exited=soon'"),
+        ("publish=99999", "invalid filter 'publish=99999'"),
+        ("name=(", "invalid filter 'name=('"),
+        ("before=nope", "No such container: nope"),
+    ] {
+        assert_eq!(
+            refused(&home, &["ps", "-a", "-f", filter], 1),
+            format!("bocker: {message}\n")
+        );
+    }
+}
+
+#[test]
+fn ps_lists_the_last_created_containers_in_any_state() {
+    let root = tempfile::tempdir().unwrap();
+    let home = listed_containers(root.path());
+    for (args, expected) in [
+        (&["-l"][..], &["third"][..]),
+        (&["--latest"], &["third"]),
+        (&["-n", "2"], &["third", "second"]),
+        (&["--last", "9"], &["third", "second", "first"]),
+        (&["--last=2", "-l"], &["third", "second"]),
+        // The limit counts containers the filters matched.
+        (&["-l", "-f", "label=tier"], &["second"]),
+        // Without a positive count only running containers are listed.
+        (&["-n", "0"], &[]),
+        (&["-n", "-1"], &[]),
+        (&["-a", "-n", "-1"], &["third", "second", "first"]),
+    ] {
+        assert_eq!(names(&home, args), expected, "{args:?}");
+    }
+}
+
+#[test]
+fn ps_formats_tables_json_and_templates() {
+    let root = tempfile::tempdir().unwrap();
+    let home = listed_containers(root.path());
+    let list = |args: &[&str]| output(cli(&home, &[&["ps", "-a"], args].concat()));
+
+    // The ages, and with them the column widths, change between two calls.
+    let without_ages = |table: String| -> Vec<String> {
+        let start = table.find("CREATED").unwrap();
+        let end = table.find("STATUS").unwrap();
+        table
+            .lines()
+            .map(|line| {
+                let line: Vec<char> = line.chars().collect();
+                line[..start].iter().chain(&line[end..]).collect()
+            })
+            .collect()
+    };
+    assert_eq!(
+        without_ages(list(&["--format", "table"])),
+        without_ages(list(&[]))
+    );
+    let sized = list(&["-s"]);
+    assert!(sized.lines().next().unwrap().ends_with("NAMES     SIZE"));
+    assert!(sized.contains("0B (virtual 7B)"), "{sized}");
+
+    let rows: Vec<Value> = lines(list(&["--format", "json"]))
+        .iter()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(rows.len(), 3);
+    let row = &rows[1];
+    let keys: Vec<_> = row.as_object().unwrap().keys().cloned().collect();
+    assert_eq!(
+        keys,
+        [
+            "Command",
+            "CreatedAt",
+            "ID",
+            "Image",
+            "Labels",
+            "LocalVolumes",
+            "Mounts",
+            "Names",
+            "Networks",
+            "Ports",
+            "RunningFor",
+            "Size",
+            "State",
+            "Status",
+        ]
+    );
+    assert_eq!(row["Command"], "\"sh -c echo somethin…\"");
+    assert_eq!(row["ID"].as_str().unwrap().len(), 12);
+    assert_eq!(row["Image"], "limits");
+    assert_eq!(row["Labels"], "tier=web");
+    assert_eq!(row["LocalVolumes"], "1");
+    assert_eq!(row["Mounts"], "a-rather-long-…");
+    assert_eq!(row["Names"], "second");
+    assert_eq!(row["Ports"], "");
+    assert_eq!(row["State"], "created");
+    assert_eq!(row["Status"], "Created");
+    // Sizes are measured only when asked for.
+    assert_eq!(row["Size"], "0B");
+    assert!(row["RunningFor"].as_str().unwrap().ends_with(" ago"));
+    assert!(row["CreatedAt"].as_str().unwrap().ends_with(" +0000 UTC"));
+    let whole = list(&["--format", "{{json .}}", "-f", "name=second"]);
+    assert_eq!(&serde_json::from_str::<Value>(&whole).unwrap(), row);
+    let full = list(&["--no-trunc", "--format", "{{.Mounts}} {{.ID}}", "-n", "2"]);
+    let full = full.lines().nth(1).unwrap();
+    let (mount, id) = full.split_once(' ').unwrap();
+    assert_eq!((mount, id.len()), ("a-rather-long-volume-name", 64));
+
+    // An escaped tab or newline in a template is a real one.
+    assert_eq!(
+        list(&["--format", r"{{.Names}}\t{{upper .State}}", "-l"]),
+        "third\tCREATED\n"
+    );
+    assert_eq!(list(&["--format", "{{.Size}}", "-l"]), "0B (virtual 7B)\n");
+    for label in [
+        r#"{{.Label "com.example.env-kind"}}"#,
+        r#"{{"com.example.env-kind" | .Label}}"#,
+        r#"{{if (.Label "com.example.env-kind")}}{{$.Label "com.example.env-kind"}}{{end}}"#,
+        r#"{{with .Names}}{{$.Label `com.example.env-kind`}}{{end}}"#,
+    ] {
+        assert_eq!(list(&["--format", label]), "\n\nprod,blue\n", "{label}");
+    }
+    assert_eq!(
+        list(&["--format", r#"text .Label "x" {{print ".Label x"}}"#, "-l"]),
+        "text .Label \"x\" .Label x\n"
+    );
+    assert_eq!(
+        list(&[
+            "--format",
+            r#"table {{.Names}}\t{{.Label "com.example.env-kind"}}\t{{.CreatedAt}}\t{{.LocalVolumes}}"#,
+        ])
+        .lines()
+        .next()
+        .unwrap(),
+        "NAMES    env kind    CREATED AT                      LOCAL VOLUMES"
+    );
+    assert_eq!(
+        lines(list(&["--format", r"table {{.ID}}\t{{.Names}}"]))[0],
+        "CONTAINER ID   NAMES"
+    );
+
+    // Docker keeps quiet output and warns about the ignored format.
+    let quiet = cli(&home, &["ps", "-aq", "--format", "{{.Names}}"]);
+    assert_eq!(
+        String::from_utf8_lossy(&quiet.stderr),
+        "WARNING: Ignoring custom format, because both --format and --quiet are set.\n"
+    );
+    assert_eq!(output(quiet), list(&["-q"]));
+
+    for template in ["{{.Names", "{{.Names}} {{.Nope}}", "{{.Label}}"] {
+        let error = refused(&home, &["ps", "-a", "--format", template], 1);
+        assert!(error.contains("ps template"), "{error}");
+        assert!(error.len() < 200, "{error}");
+    }
+}
+
+#[test]
+fn inspect_formats_containers_with_templates() {
+    let root = tempfile::tempdir().unwrap();
+    let home = listed_containers(root.path());
+    let inspect = |format: &str, names: &[&str]| {
+        output(cli(&home, &[&["inspect", "-f", format], names].concat()))
+    };
+    let documents: Value =
+        serde_json::from_str(&output(cli(&home, &["inspect", "first", "second"]))).unwrap();
+    // Templates also see the collections the document leaves out when empty.
+    let mut second = documents[1].clone();
+    second["container"]["networks"] = json!({});
+    assert_eq!(
+        inspect(
+            "{{.container.name}} {{.state.status}} {{.restart_count}} {{.container.interactive}}",
+            &["first", "second"]
+        ),
+        "first created 0 false\nsecond created 0 false\n"
+    );
+    assert_eq!(
+        inspect("{{json .config.process.args}}", &["second"]),
+        "[\"sh\",\"-c\",\"echo something long enough\"]\n"
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(&inspect("{{json .}}", &["second"])).unwrap(),
+        second
+    );
+    assert_eq!(
+        inspect(
+            r#"{{index .container.labels "com.example.env-kind"}}{{range .container.mounts}}{{.Destination}}{{end}}"#,
+            &["first"]
+        ),
+        "prod,blue\n"
+    );
+    // Optional keys the document leaves out read as Go's missing map keys.
+    assert_eq!(
+        inspect(
+            "{{range .container.mounts}}x{{end}}{{json .container.labels}} {{.container.project}} {{.health}}",
+            &["third"]
+        ),
+        "{} <no value> <no value>\n"
+    );
+    let json = output(cli(
+        &home,
+        &[
+            "container",
+            "inspect",
+            "--format",
+            "json",
+            "first",
+            "second",
+        ],
+    ));
+    assert_eq!(json.lines().count(), 1);
+    assert_eq!(serde_json::from_str::<Value>(&json).unwrap(), documents);
+    // An empty format is no format.
+    assert_eq!(
+        inspect("", &["first"]),
+        output(cli(&home, &["inspect", "first"]))
+    );
+
+    let partial = cli(
+        &home,
+        &["inspect", "-f", "{{.container.name}}", "ghost", "third"],
+    );
+    assert_eq!(partial.status.code(), Some(1));
+    assert_eq!(partial.stdout, b"third\n");
+    assert_eq!(partial.stderr, b"bocker: No such object: ghost\n");
+
+    let error = refused(&home, &["inspect", "-f", "{{.container", "first"], 64);
+    assert!(error.contains("template parsing error"), "{error}");
+    let error = refused(&home, &["inspect", "-f", "{{.Name}}", "first"], 1);
+    assert!(error.contains("no field Name"), "{error}");
+    assert!(error.len() < 200, "{error}");
+}
+
+#[test]
+fn rmi_refuses_images_containers_use_and_force_removes_them() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    scratch_image(root.path(), &home);
+    let id = image_id(&home, "limits");
+    let short = &id[7..19];
+    output(cli(&home, &["tag", "limits", "copy:v1"]));
+    output(cli(&home, &["create", "--name", "user", "limits"]));
+    let container = output(cli(&home, &["ps", "-aq"]));
+    let container = &container.trim()[..12];
+    let refused = |args: &[&str], message: &str| {
+        let result = cli(&home, args);
+        assert_eq!(result.status.code(), Some(1), "{args:?}");
+        let error = String::from_utf8_lossy(&result.stderr).into_owned();
+        assert!(error.contains(message), "{args:?}: {error}");
+        error
+    };
+
+    // An ID that names several tags is ambiguous without force.
+    refused(
+        &["rmi", short],
+        &format!(
+            "conflict: unable to delete {short} (must be forced) - image is referenced in multiple repositories"
+        ),
+    );
+
+    // In a batch, one tag can go; the last one can't while a container uses
+    // the image. The other references still go.
+    fs::write(root.path().join("limits-context/program"), "other").unwrap();
+    let context = root.path().join("limits-context");
+    output(cli(
+        &home,
+        &["build", "-t", "unused", context.to_str().unwrap()],
+    ));
+    let error = refused(
+        &["rmi", "copy:v1", "limits", "missing", "unused"],
+        &format!(
+            "conflict: unable to remove repository reference \"limits:latest\" (must force) - container {container} is using its referenced image {short}"
+        ),
+    );
+    assert!(error.contains("image missing is not loaded"), "{error}");
+    let tags = output(cli(&home, &["images"]));
+    assert!(tags.contains(&format!("limits:latest\t{id}")), "{tags}");
+    assert!(!tags.contains("copy") && !tags.contains("unused"), "{tags}");
+    refused(
+        &["image", "rm", short],
+        &format!(
+            "conflict: unable to delete {short} (must be forced) - image is being used by stopped container {container}"
+        ),
+    );
+    assert!(home.join("configs").join(&id[7..]).exists());
+
+    output(cli(&home, &["tag", "limits", "copy:v1"]));
+    output(cli(&home, &["image", "rm", "--force", short]));
+    assert_eq!(output(cli(&home, &["images"])), "REFERENCE\tIMAGE ID\n");
+    assert!(!home.join("configs").join(&id[7..]).exists());
+
+    // As in Docker, force reports a missing image but doesn't fail.
+    refused(&["rmi", "limits"], "image limits is not loaded");
+    let forced = cli(&home, &["rmi", "-f", "limits"]);
+    assert!(forced.status.success());
+    assert!(String::from_utf8_lossy(&forced.stderr).contains("image limits is not loaded"));
+}
+
+#[test]
+fn images_and_inspect_show_the_digests_registries_gave_each_repository() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    let (image, server) = registry(&["/program"]);
+    output(cli(&home, &["pull", "--insecure-registry", &image]));
+    server.join().unwrap();
+    let inspect = |name: &str| -> Value {
+        serde_json::from_str(&output(cli(&home, &["image", "inspect", name]))).unwrap()
+    };
+    let inspected = inspect(&image);
+    let id = inspected["id"].as_str().unwrap().to_owned();
+    assert!(inspected["config"].is_object() && inspected["layers"].is_array());
+    let digests = inspected["repo_digests"].as_array().unwrap();
+    assert_eq!(digests.len(), 1, "{inspected}");
+    let digest = digests[0]
+        .as_str()
+        .unwrap()
+        .strip_prefix(&format!("{image}@"))
+        .unwrap()
+        .to_owned();
+    assert!(digest.starts_with("sha256:") && digest.len() == 71);
+
+    // A tag in another repository doesn't take the digest over.
+    output(cli(&home, &["tag", &image, "local:1"]));
+    output(cli(&home, &["tag", &image, &format!("{image}:2")]));
+    let format = "{{.Repository}} {{.Tag}} {{.Digest}}";
+    let listed = |args: &[&str]| {
+        let mut lines: Vec<_> = output(cli(&home, &[&["images"], args].concat()))
+            .lines()
+            .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
+            .collect();
+        lines.sort();
+        lines
+    };
+    let mut expected = vec![
+        format!("{image} 2 {digest}"),
+        format!("{image} latest {digest}"),
+        "local 1 <none>".to_owned(),
+    ];
+    expected.sort();
+    assert_eq!(listed(&["--format", format]), expected);
+    assert_eq!(listed(&["--digests", "--format", format]), expected);
+    let table = listed(&["--digests"]);
+    assert_eq!(table.len(), 4, "{table:?}");
+    let row = format!("{image} latest {digest} {}", &id[7..19]);
+    assert!(table.iter().any(|line| line.starts_with(&row)), "{table:?}");
+
+    // Each digest has a row; one without a tag shows only its repository.
+    let index_path = home.join("images.json");
+    let edit = |change: &dyn Fn(&mut Value)| {
+        let mut index: Value = serde_json::from_slice(&fs::read(&index_path).unwrap()).unwrap();
+        change(&mut index);
+        fs::write(&index_path, serde_json::to_vec(&index).unwrap()).unwrap();
+    };
+    let [a, b, c] = ["a", "b", "c"].map(|digit| format!("sha256:{}", digit.repeat(64)));
+    edit(&|index| {
+        index["tags"] = json!({"alpha:1": id, "beta:1": id});
+        index["digests"][&id] = json!([
+            format!("alpha@{a}"),
+            format!("alpha@{b}"),
+            format!("gamma@{c}")
+        ]);
+    });
+    let all = vec![
+        format!("alpha 1 {a}"),
+        format!("alpha 1 {b}"),
+        "beta 1 <none>".to_owned(),
+        format!("gamma <none> {c}"),
+    ];
+    assert_eq!(listed(&["--digests", "--format", format]), all);
+    assert_eq!(listed(&["alpha", "--format", format]), all[..2]);
+    assert_eq!(
+        listed(&["--filter", "reference=gamma", "--format", format]),
+        all[3..]
+    );
+    // Without digests in the output, each tag has one row.
+    let tags = "{{.Repository}} {{.Tag}}";
+    assert_eq!(listed(&["--format", tags]), ["alpha 1", "beta 1"]);
+    let json_digests = |args: &[&str]| -> Vec<Value> {
+        listed(args)
+            .iter()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap()["Digest"].clone())
+            .collect()
+    };
+    assert_eq!(
+        json_digests(&["--format", "json"]),
+        [json!("<none>"), json!("<none>")]
+    );
+    assert!(json_digests(&["--digests", "--format", "json"]).contains(&json!(a)));
+
+    // A repository's digests go with its last tag.
+    output(cli(&home, &["rmi", "alpha:1"]));
+    assert_eq!(
+        inspect("beta:1")["repo_digests"],
+        json!([format!("gamma@{c}")])
+    );
+
+    // An untagged image is still dangling, and names what it was pulled as.
+    edit(&|index| index["tags"] = json!({}));
+    assert_eq!(
+        listed(&["--filter", "dangling=true", "--format", format]),
+        all[3..]
+    );
+    edit(&|index| index["digests"] = json!({}));
+    assert_eq!(
+        listed(&["--digests", "--format", format]),
+        ["<none> <none> <none>"]
+    );
+    assert_eq!(inspect(&id)["repo_digests"], json!([]));
+}
+
+#[test]
+fn an_image_tagged_and_pulled_by_digest_is_one_reference_to_its_repository() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    scratch_image(root.path(), &home);
+    let id = image_id(&home, "limits");
+    let digest = format!("app@sha256:{}", "a".repeat(64));
+    let index_path = home.join("images.json");
+    let mut index: Value = serde_json::from_slice(&fs::read(&index_path).unwrap()).unwrap();
+    index["tags"] = json!({"app:1": id, digest.as_str(): id});
+    index["digests"] = json!({id.as_str(): [digest]});
+    let both = serde_json::to_vec(&index).unwrap();
+    fs::write(&index_path, &both).unwrap();
+    let listed = || output(cli(&home, &["images", "--format", "{{.Tag}} {{.Digest}}"]));
+    let pinned = "a".repeat(64);
+    assert_eq!(listed(), format!("1 sha256:{pinned}\n"));
+
+    // The digest reference was pulled by name, so it outlives the tag.
+    output(cli(&home, &["rmi", "app:1"]));
+    assert_eq!(listed(), format!("<none> sha256:{pinned}\n"));
+    output(cli(&home, &["rmi", &digest]));
+    assert_eq!(listed(), "");
+
+    // The ID names one repository, so it needs no force. The files went with
+    // the image, but removing it doesn't read them.
+    fs::write(&index_path, &both).unwrap();
+    output(cli(&home, &["rmi", &id]));
+    assert_eq!(output(cli(&home, &["images", "-q"])), "");
+}
+
+/// A Compose project folder, run from inside it with a known environment.
+struct ComposeProject {
+    root: tempfile::TempDir,
+}
+
+impl ComposeProject {
+    fn new(files: &[(&str, &str)]) -> Self {
+        let project = Self {
+            root: tempfile::tempdir().unwrap(),
+        };
+        for (name, text) in files {
+            project.write(name, text);
+        }
+        project
+    }
+
+    fn dir(&self) -> std::path::PathBuf {
+        self.root.path().join("app")
+    }
+
+    fn write(&self, name: &str, text: &str) {
+        let path = self.dir().join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    fn run(&self, args: &[&str], env: &[(&str, &str)]) -> Output {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_bocker"));
+        for name in ["COMPOSE_FILE", "COMPOSE_PROJECT_NAME", "COMPOSE_PROFILES"] {
+            command.env_remove(name);
+        }
+        command
+            .env("BOCKER_HOME", self.root.path().join("store"))
+            .envs(env.iter().copied())
+            .current_dir(self.dir())
+            .arg("compose")
+            .args(args)
+            .output()
+            .unwrap()
+    }
+
+    /// The resolved project and anything written to standard error.
+    fn config(&self, args: &[&str], env: &[(&str, &str)]) -> (Value, String) {
+        let mut all = args.to_vec();
+        all.push("config");
+        let result = self.run(&all, env);
+        let stderr = String::from_utf8_lossy(&result.stderr).into_owned();
+        (serde_yaml_ng::from_str(&output(result)).unwrap(), stderr)
+    }
+
+    fn error(&self, args: &[&str], env: &[(&str, &str)]) -> String {
+        let result = self.run(args, env);
+        assert!(!result.status.success(), "{args:?}: {result:?}");
+        String::from_utf8(result.stderr).unwrap()
+    }
+}
+
+#[test]
+fn compose_interpolates_values_without_changing_their_types() {
+    let project = ComposeProject::new(&[(
+        "compose.yaml",
+        r#"services:
+  web:
+    image: ${REPO:-example}:${TAG-latest}
+    command: run $NAME ${EMPTY:-colon} "${EMPTY-dash}" ${NAME:+alt} ${NONE:+never} ${EMPTY+set} ${NONE:-${NAME:-x}} $$HOME $${LITERAL} $5
+    entrypoint: ["${NAME}", "${NUMBER}"]
+    ports: ["${PORT}", "127.0.0.1:${PORT}:80"]
+    pids_limit: ${NUMBER}
+    read_only: ${FLAG}
+    mem_limit: ${MEMORY:-64m}
+    user: 1000
+    healthcheck: { test: "probe $${PORT}", retries: "${RETRIES:-4}", disable: "${NONE:-false}" }
+    environment:
+      OCTAL: ${OCTAL}
+      TRUTH: ${FLAG}
+      ${NAME}: key
+      INJECT: ${INJECT}
+  list:
+    image: example
+    environment: ["A=${OCTAL}", "SPACED=${INJECT}"]
+"#,
+    )]);
+    let env = [
+        ("NAME", "app"),
+        ("EMPTY", ""),
+        ("PORT", "8080"),
+        ("NUMBER", "50"),
+        ("FLAG", "true"),
+        ("OCTAL", "010"),
+        ("INJECT", "x\n  evil: [1] # no"),
+    ];
+    let (config, stderr) = project.config(&[], &env);
+    assert_eq!(stderr, "");
+    let web = &config["services"]["web"];
+    assert_eq!(web["image"], "example:latest");
+    // The output escapes dollar signs, so it is a valid Compose file again.
+    assert_eq!(
+        web["command"],
+        "run app colon \"\" alt  set app $$HOME $${LITERAL} $$5"
+    );
+    assert_eq!(web["entrypoint"], json!(["app", "50"]));
+    assert_eq!(web["ports"], json!(["8080", "127.0.0.1:8080:80"]));
+    assert_eq!(web["pids_limit"], 50);
+    assert_eq!(web["read_only"], true);
+    assert_eq!(web["mem_limit"], "64m");
+    assert_eq!(web["user"], "1000");
+    assert_eq!(web["healthcheck"]["retries"], 4);
+    assert_eq!(web["healthcheck"]["test"], "probe $${PORT}");
+    assert_eq!(
+        web["environment"],
+        json!({"OCTAL": "010", "TRUTH": "true", "$${NAME}": "key", "INJECT": "x\n  evil: [1] # no"})
+    );
+    assert_eq!(
+        config["services"]["list"]["environment"],
+        json!({"A": "010", "SPACED": "x\n  evil: [1] # no"})
+    );
+}
+
+#[test]
+fn compose_warns_once_about_an_unset_variable_and_locates_bad_ones() {
+    let project = ComposeProject::new(&[(
+        "compose.yaml",
+        "services:\n  web:\n    image: example\n    command: a${GONE}b $GONE\n",
+    )]);
+    let (config, stderr) = project.config(&[], &[]);
+    assert_eq!(config["services"]["web"]["command"], "ab ");
+    assert_eq!(
+        stderr,
+        "bocker: warning: The \"GONE\" variable is not set. Defaulting to a blank string.\n"
+    );
+    for (line, message) in [
+        (
+            "command: ${GONE:?set it, $$1}",
+            "error while interpolating services.web.command: required variable GONE is missing a value: set it, $1",
+        ),
+        (
+            "command: ${GONE?}",
+            "error while interpolating services.web.command: required variable GONE is missing a value",
+        ),
+        (
+            "command: ${EMPTY:?blank}",
+            "error while interpolating services.web.command: required variable EMPTY is missing a value: blank",
+        ),
+        (
+            "ports: ['80', '${PORT']",
+            "invalid interpolation format for services.web.ports.[].\nYou may need to escape any $ with another $.\n${PORT",
+        ),
+        (
+            "command: '${GONE!x}'",
+            "invalid interpolation format for services.web.command.",
+        ),
+        (
+            "read_only: ${WORD}",
+            "error while interpolating services.web.read_only: failed to cast to expected type: invalid boolean: word",
+        ),
+        (
+            "pids_limit: ${WORD}",
+            "error while interpolating services.web.pids_limit: failed to cast to expected type: invalid integer: word",
+        ),
+    ] {
+        project.write(
+            "compose.yaml",
+            &format!("services:\n  web:\n    image: example\n    {line}\n"),
+        );
+        let stderr = project.error(&["config"], &[("EMPTY", ""), ("WORD", "word")]);
+        assert!(stderr.contains(message), "{line}: {stderr}");
+    }
+    // Errors about the file itself still give the line of the file.
+    project.write(
+        "compose.yaml",
+        "# a comment\nservices:\n  web:\n    image: example\n    bogus: 1\n",
+    );
+    let stderr = project.error(&["config"], &[]);
+    assert!(
+        stderr.contains("unknown field `bogus`") && stderr.contains("line 5"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn compose_reads_variables_from_the_shell_and_env_files() {
+    let project = ComposeProject::new(&[
+        (
+            "compose.yaml",
+            "services:\n  web:\n    image: example\n    environment: { V: '$V', W: '${W-unset}', X: '${X-unset}' }\n",
+        ),
+        (
+            ".env",
+            "# comment\nV=dotenv\nexport W='lit $V' # comment\nX=\"${V}\\t$V\"\n",
+        ),
+        ("one.env", "V=one\nW=one\n"),
+        ("two.env", "V=two\nX=${W}\n"),
+        (
+            "sub/compose.yaml",
+            "services: { web: { image: 'example:$V' } }\n",
+        ),
+        ("sub/.env", "V=sub\n"),
+    ]);
+    let environment = |args: &[&str], env: &[(&str, &str)]| {
+        project.config(args, env).0["services"]["web"]["environment"].clone()
+    };
+    assert_eq!(
+        environment(&[], &[]),
+        json!({"V": "dotenv", "W": "lit $$V", "X": "dotenv\tdotenv"})
+    );
+    assert_eq!(
+        environment(&[], &[("V", "shell")]),
+        json!({"V": "shell", "W": "lit $$V", "X": "shell\tshell"})
+    );
+    // Later files win, and --env-file replaces the default .env.
+    assert_eq!(
+        environment(&["--env-file", "one.env", "--env-file", "two.env"], &[]),
+        json!({"V": "two", "W": "one", "X": "one"})
+    );
+    assert_eq!(
+        environment(&["--env-file", "one.env"], &[("V", "")]),
+        json!({"V": "", "W": "one", "X": "unset"})
+    );
+    // The default .env sits beside the Compose file.
+    let (config, _) = project.config(&["-f", "sub/compose.yaml"], &[]);
+    assert_eq!(config["services"]["web"]["image"], "example:sub");
+    let stderr = project.error(&["--env-file", "gone.env", "config"], &[]);
+    assert!(
+        stderr.contains("couldn't find env file: ") && stderr.contains("/app/gone.env"),
+        "{stderr}"
+    );
+    project.write("bad.env", "OK=1\nA B=secret\n");
+    let stderr = project.error(&["--env-file", "bad.env", "config"], &[]);
+    assert!(
+        stderr.contains("/app/bad.env: line 2: key cannot contain a space"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("secret"), "{stderr}");
+}
+
+#[test]
+fn compose_file_and_project_name_come_from_the_environment() {
+    let project = ComposeProject::new(&[
+        (
+            "sub/web.yaml",
+            "name: ${NAME:-infile}\nservices: { web: { image: 'example:${COMPOSE_PROJECT_NAME}-${WHERE}' } }\n",
+        ),
+        (".env", "COMPOSE_FILE=sub/web.yaml\nWHERE=cwd\n"),
+        ("sub/.env", "WHERE=sub\n"),
+    ]);
+    let image = |args: &[&str], env: &[(&str, &str)]| {
+        project.config(args, env).0["services"]["web"]["image"].clone()
+    };
+    assert_eq!(image(&[], &[]), "example:infile-cwd");
+    assert_eq!(image(&[], &[("NAME", "named")]), "example:named-cwd");
+    assert_eq!(
+        image(&[], &[("COMPOSE_PROJECT_NAME", "shell")]),
+        "example:shell-cwd"
+    );
+    assert_eq!(
+        image(&["-p", "flag"], &[("COMPOSE_PROJECT_NAME", "shell")]),
+        "example:flag-cwd"
+    );
+    assert_eq!(image(&["-f", "sub/web.yaml"], &[]), "example:infile-sub");
+    let (config, _) = project.config(&[], &[("COMPOSE_PROJECT_NAME", "shell")]);
+    assert_eq!(config["name"], "shell");
+    project.write("sub/.env", "WHERE=sub\nCOMPOSE_PROJECT_NAME=dotenv\n");
+    assert_eq!(image(&["-f", "sub/web.yaml"], &[]), "example:dotenv-sub");
+
+    let stderr = project.error(&["config"], &[("COMPOSE_FILE", "gone.yaml")]);
+    assert!(stderr.contains("open gone.yaml"), "{stderr}");
+    let stderr = project.error(&["config"], &[("COMPOSE_FILE", "sub/web.yaml:b.yaml")]);
+    assert!(
+        stderr.contains("COMPOSE_FILE can name only one file"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn compose_service_env_files_fill_the_environment() {
+    let project = ComposeProject::new(&[
+        (
+            "compose.yaml",
+            "services:\n  web:\n    image: example\n    env_file:\n      - one.env\n      - path: ${DIR}/two.env\n      - { path: gone.env, required: false }\n    environment:\n      B: inline\n      FROM_DOTENV:\n      FROM_SHELL:\n      UNSET:\n",
+        ),
+        (".env", "DIR=conf\nFROM_DOTENV=dotenv\nFROM_SHELL=dotenv\n"),
+        (
+            "one.env",
+            "A=1\nB=file\nC=${A}$DIR\nUNSET=file\nQUOTED=\"a b\" # note\nFROM_SHELL\n",
+        ),
+        ("conf/two.env", "A=2\nD=$C\n"),
+    ]);
+    let (config, stderr) = project.config(&[], &[("FROM_SHELL", "shell")]);
+    assert_eq!(stderr, "");
+    let web = &config["services"]["web"];
+    assert_eq!(
+        web["environment"],
+        json!({"A": "2", "B": "inline", "C": "1conf", "D": "1conf", "QUOTED": "a b",
+            "FROM_DOTENV": "dotenv", "FROM_SHELL": "shell", "UNSET": null})
+    );
+    assert!(web.get("env_file").is_none(), "{web}");
+
+    project.write(
+        "compose.yaml",
+        "services:\n  web:\n    image: example\n    env_file: gone.env\n",
+    );
+    let stderr = project.error(&["config"], &[]);
+    assert!(
+        stderr.contains("env file ") && stderr.contains("/app/gone.env not found"),
+        "{stderr}"
+    );
+    // Only commands that need the values read the files.
+    output(project.run(&["ps"], &[]));
+}
+
+#[test]
+fn compose_checks_dependency_conditions() {
+    let project = ComposeProject::new(&[]);
+    let write = |options: &str| {
+        project.write(
+            "compose.yaml",
+            &format!("services:\n  web:\n    image: example\n    depends_on: {{ db: {options} }}\n  db: {{ image: example }}\n"),
+        );
+    };
+    for (options, expected) in [
+        (
+            "{ condition: service_healthy }",
+            json!({"condition": "service_healthy", "required": true}),
+        ),
+        (
+            "{ condition: service_completed_successfully, required: false, restart: false }",
+            json!({"condition": "service_completed_successfully", "required": false}),
+        ),
+        (
+            "{}",
+            json!({"condition": "service_started", "required": true}),
+        ),
+        (
+            "",
+            json!({"condition": "service_started", "required": true}),
+        ),
+    ] {
+        write(options);
+        let (config, _) = project.config(&[], &[]);
+        assert_eq!(
+            config["services"]["web"]["depends_on"]["db"], expected,
+            "{options}"
+        );
+    }
+    for (options, message) in [
+        (
+            "{ condition: healthy }",
+            "service web: unsupported dependency condition for db: healthy (use service_started, service_healthy or service_completed_successfully)",
+        ),
+        (
+            "{ condition: service_started, restart: true }",
+            "service web: depends_on db: restart: true is not supported",
+        ),
+    ] {
+        write(options);
+        let stderr = project.error(&["config"], &[]);
+        assert!(stderr.contains(message), "{options}: {stderr}");
+    }
+}
+
+#[test]
+fn compose_profiles_select_services() {
+    let project = ComposeProject::new(&[(
+        "compose.yaml",
+        "services:\n  web: { image: example }\n  db: { image: example, profiles: [data, \"${EXTRA:-all}\"] }\n  tool: { image: example, profiles: [tools] }\n",
+    )]);
+    let services = |args: &[&str], env: &[(&str, &str)]| {
+        let (config, _) = project.config(args, env);
+        let services = config["services"].as_object().unwrap();
+        services.keys().cloned().collect::<Vec<_>>().join(" ")
+    };
+    assert_eq!(services(&[], &[]), "web");
+    assert_eq!(services(&["--profile", "data"], &[]), "db web");
+    assert_eq!(
+        services(&["--profile", "data", "--profile", "tools"], &[]),
+        "db tool web"
+    );
+    assert_eq!(services(&["--profile", "*"], &[]), "db tool web");
+    assert_eq!(services(&["--profile", "unknown"], &[]), "web");
+    assert_eq!(
+        services(&["--profile", "mine"], &[("EXTRA", "mine")]),
+        "db web"
+    );
+    assert_eq!(
+        services(&[], &[("COMPOSE_PROFILES", "data, tools")]),
+        "db tool web"
+    );
+    assert_eq!(services(&[], &[("COMPOSE_PROFILES", "*")]), "db tool web");
+    // The option replaces the variable.
+    assert_eq!(
+        services(&["--profile", "tools"], &[("COMPOSE_PROFILES", "data")]),
+        "tool web"
+    );
+    project.write(".env", "COMPOSE_PROFILES=tools\n");
+    assert_eq!(services(&[], &[]), "tool web");
+    let (config, _) = project.config(&[], &[]);
+    assert_eq!(config["services"]["tool"]["profiles"], json!(["tools"]));
+    project.write(".env", "");
+
+    // An active service can't need an inactive one, unless it is optional.
+    let write = |options: &str| {
+        project.write(
+            "compose.yaml",
+            &format!("services:\n  web: {{ image: example, depends_on: {options} }}\n  db: {{ image: example, profiles: [data], env_file: gone.env }}\n"),
+        );
+    };
+    let undefined = "service \"web\" depends on undefined service \"db\": invalid compose project";
+    write("[db]");
+    for args in [&["config"][..], &["up", "-d", "web"], &["up", "-d", "db"]] {
+        let stderr = project.error(args, &[]);
+        assert!(stderr.contains(undefined), "{args:?}: {stderr}");
+    }
+    write("{ db: { condition: service_healthy, required: false } }");
+    assert_eq!(services(&[], &[]), "web");
+    // Optional or not, a dependency must exist somewhere in the file.
+    write("{ nope: { condition: service_started, required: false } }");
+    let stderr = project.error(&["config"], &[]);
+    assert!(
+        stderr.contains("service \"web\" depends on undefined service \"nope\""),
+        "{stderr}"
+    );
+    // Without an active service there is nothing to start.
+    project.write(
+        "compose.yaml",
+        "services: { db: { image: example, profiles: [data] } }\n",
+    );
+    assert_eq!(services(&[], &[]), "");
+    let stderr = project.error(&["up", "-d"], &[]);
+    assert!(stderr.contains("no service selected"), "{stderr}");
+    // Nothing is pulled either; `example` could not be.
+    assert_eq!(output(project.run(&["pull"], &[])), "");
+}
+
+#[test]
+fn rm_succeeds_while_another_command_writes_into_the_container_folder() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    scratch_image(root.path(), &home);
+    let names: Vec<String> = (0..10).map(|n| format!("c{n}")).collect();
+    let folders: Vec<_> = names
+        .iter()
+        .map(|name| {
+            output(cli(&home, &["create", "--name", name, "limits"]));
+            home.join("containers").join(name)
+        })
+        .collect();
+    let done = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        // `stop` leaves this mark, for example, without waiting for `rm`.
+        scope.spawn(|| {
+            while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                for folder in &folders {
+                    let _ = fs::write(folder.join("stopped-by-user"), "");
+                }
+            }
+        });
+        let results: Vec<_> = names.iter().map(|name| cli(&home, &["rm", name])).collect();
+        done.store(true, std::sync::atomic::Ordering::Relaxed);
+        for result in results {
+            output(result);
+        }
+    });
+    assert!(folders.iter().all(|folder| !folder.exists()));
+    let left: Vec<_> = fs::read_dir(&home)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.starts_with(".removed"))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+}
+
+#[test]
+fn compose_merges_yaml_anchors_and_ignores_extension_fields() {
+    let project = ComposeProject::new(&[
+        (
+            "compose.yaml",
+            r#"x-base: &base
+  image: example:${TAG}
+  pids_limit: ${LIMIT}
+  environment: &env { FROM: base, x-kept: "1" }
+  x-note: { any: [thing] }
+x-more: &more { working_dir: /more, read_only: true }
+x-app: &app
+  <<: *base
+  read_only: false
+services:
+  web:
+    <<: [*app, *more]
+    x-owner: team
+    environment: { <<: *env, FROM: web }
+    env_file: [{ path: web.env, x-e: 1 }]
+    build: { context: ., x-b: 1 }
+    healthcheck: { test: probe, x-h: 1 }
+    networks: { front: { aliases: [w], x-n: 1 } }
+    depends_on: { x-db: { condition: service_started, x-d: 1 } }
+  x-db: { image: db }
+networks: { front: { x-net: 1 } }
+volumes: { data: { x-v: 1 } }
+"#,
+        ),
+        ("web.env", ""),
+    ]);
+    let (config, stderr) = project.config(&[], &[("TAG", "1"), ("LIMIT", "50")]);
+    assert_eq!(stderr, "");
+    let web = &config["services"]["web"];
+    assert_eq!(web["image"], "example:1");
+    assert_eq!(web["pids_limit"], 50);
+    // Own keys win, then the merged mappings in their order.
+    assert_eq!(web["working_dir"], "/more");
+    assert_ne!(web["read_only"], true);
+    // Only fields are extensions, not names that a user chooses.
+    assert_eq!(web["environment"], json!({"FROM": "web", "x-kept": "1"}));
+    assert_eq!(config["services"]["x-db"]["image"], "db");
+    assert!(web["depends_on"]["x-db"].is_object());
+    assert_eq!(web["networks"]["front"], json!({"aliases": ["w"]}));
+
+    for (text, message) in [
+        (
+            "services: { web: { image: a, xtra: 1 } }",
+            "unknown field `xtra`",
+        ),
+        (
+            "services: { web: { <<: text, image: a } }",
+            "services.web: << needs a mapping or a list of mappings",
+        ),
+    ] {
+        project.write("compose.yaml", text);
+        let stderr = project.error(&["config"], &[]);
+        assert!(stderr.contains(message), "{stderr}");
+    }
+}

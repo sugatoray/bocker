@@ -125,6 +125,15 @@ pub fn normalized_name(name: &str) -> Cow<'_, str> {
     Reference::parse(name).map_or(Cow::Borrowed(name), |reference| Cow::Owned(reference.name))
 }
 
+/// The repository a stored tag or `repository@digest` belongs to, as
+/// `RepoDigests` names it.
+pub fn repository_name(name: &str) -> String {
+    Reference::parse(name).map_or_else(
+        |_| name.to_owned(),
+        |reference| reference.repository_name().to_owned(),
+    )
+}
+
 fn is_hex(value: &str) -> bool {
     !value.is_empty()
         && value

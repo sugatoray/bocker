@@ -44,8 +44,8 @@ Native Windows containers are a separate item in PLAN.
 | 1 | Per-platform packages, the launcher, Linux arm64 build support, and a clear message on macOS and Windows until the VM exists. | Here: launcher and packaging tests, `npm pack` of every package, and an arm64 build. |
 | 2 | Build and publish the VM image with checksums. | Here: build it and boot it with QEMU where possible. |
 | 3 | The command bridge and path rewriting, with the guest agent. | Here: client and agent over a Unix socket in place of vsock. |
-| 4 | macOS VM management, virtiofs, the port forwarder and signing. | macOS CI builds it. End-to-end checks need a real Mac, because GitHub's macOS runners can't nest virtualization. |
-| 5 | Windows through WSL2. | Windows CI builds it. End-to-end checks need a Windows machine with WSL2. |
+| 4 | macOS VM management, virtiofs, the port forwarder and signing. | macOS CI builds it. End-to-end checks need a real Mac, because GitHub's macOS runners can't nest virtualization. Test-run by the maintainer on a cloud Mac; a user acceptance test remains. |
+| 5 | Windows through WSL2. | Windows CI builds it. End-to-end checks need a Windows machine with WSL2. Test-run by the maintainer on a cloud Windows machine; a user acceptance test remains. |
 
 ## Phase 1 details
 
@@ -77,7 +77,7 @@ Native Windows containers are a separate item in PLAN.
   - it imports an image and runs a rootless container;
   - it checks a memory limit;
   - it runs a command through the bridge over vsock loopback.
-- `tests/packages/bocker/guest_image.py` boots both architectures twice with the same data disk, to check that data persists.
+- `tests/packages/bocker/test_guest_image.py` boots both architectures twice with the same data disk, to check that data persists.
 - **Not yet done:**
   - Publishing: `.github/workflows/bocker-vm-release.yml`, run by hand, builds both images, boots them, bundles the sources of every package in them (`scripts/guest-release.py list` and `fetch`, into `bocker-vm-sources.tar`) and assembles the assets (`assemble`), printing the manifest pins; with `publish` it also creates a draft release. It hasn't run yet.
   - The client downloads them with `bocker machine fetch` (phase 4).

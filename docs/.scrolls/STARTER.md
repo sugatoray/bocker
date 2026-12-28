@@ -17,6 +17,10 @@ You're picking up work on **Bocker**. Before making changes, read the following 
 - **PLAN.md**: whenever ticket status changes, or priorities shift based on new requests.
 - **WISDOM.md**: whenever you hit a new trap/bug, make a mistake worth not repeating, or land on a pattern worth reusing.
 
+## Subagents
+
+Subagents keep temporary notes in `.trash/subagents/s-<subagent-id>/notes.md` and leave these files to the main agent, which updates them after each merge. See [`SCROLLS.md`](../../SCROLLS.md#subagents-keep-their-own-notes).
+
 ## Development strategy
 
 - Always use Red/Green TDD while developing or fixing code. _This is also mentioned inside **WISDOM.md**_.

@@ -6,9 +6,9 @@ What Bocker does, feature by feature. Add a section per feature when it ships â€
 
 `CHANGELOG.md` tracks notable changes to Bocker in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format with [Semantic Versioning](https://semver.org/) version numbers. Keep an `[Unreleased]` section at the top and add a dated section (`## [x.y.z] - YYYY-MM-DD`) for each release.
 
-## Bocker 0.31.0
+## Bocker 0.32.0
 
-The [feature dashboard](../feature-dashboard.html) works offline and provides a searchable checklist, area filters, feature inventory, known limitations and CSV export. Each inventory entry opens to show the details of one feature. Checklist completion counts each task equally.
+The [feature dashboard](../feature-dashboard.html) works offline and provides a searchable checklist, area filters, feature inventory, known limitations and CSV export. Each inventory entry opens to show the details of one feature. The checklist has four statuses: Implemented, UAT pending (built, waiting for a user acceptance test), WIP and Remaining. The completion percentage counts only implemented tasks, each equally.
 
 Bocker imports Docker archives, pulls OCI images from public registries, builds images from supported Dockerfiles, and manages rootless Linux containers. It also handles supported Compose projects and publishes TCP ports. The npm package is `@sugatoray-ai/bocker` and installs the `bocker` command.
 
@@ -22,7 +22,7 @@ Local commands resolve Docker Hub aliases, default tags, full image IDs, and uni
 
 `images` and `image ls` filter local images by reference, label, dangling status, or creation order relative to another image. They support repository and tag selection, quiet IDs, and explicit table, JSON, or Go-template output.
 
-`rmi` and `image rm` accept several image references in one call. Valid removals still apply when another reference fails, and the command reports the failure.
+`rmi` and `image rm` accept several image references in one call. Valid removals still apply when another reference fails, and the command reports the failure and exits with 1. Images that containers use are refused: `--force` overrides that for stopped containers, never for running ones. An ID with several tags needs `--force`. The Engine API's `DELETE /images` uses the same code: `src/packages/bocker/src/image/remove.rs`. `images --digests` and `image inspect` (`repo_digests`) show registry digests, which go when the image loses its last reference in that repository.
 
 `image prune` removes unused untagged images by default. `--all` includes unused tagged images. The command prompts for confirmation, supports age and label filters, and preserves images referenced by any container.
 
@@ -67,6 +67,18 @@ Container commands accept names, full 64-character IDs and unique prefixes. `ins
 
 Detached startup recognizes workloads that finish during the first status check. `wait` blocks until the selected containers exit and prints their exit codes. It works for attached and detached starts and can report codes after the workload has exited.
 
+## Listing and inspecting containers
+
+`ps` lists the newest container first. `--filter` takes the Engine API's keys through the shared `select_containers` in `src/packages/bocker/src/containers/engine.rs`; only `status` implies all states. `-n`, `-l`, `-s` and `--format` (table, `table TEMPLATE`, json or a Go template) work as in Docker, and `GET /containers/json` honours `limit`. The limit applies after the filters. `ps` errors exit with 1, and a bad `inspect` template with 64. `inspect --format` renders a template or JSON over Bocker's own layout. Code: `src/packages/bocker/src/containers/ps.rs`.
+
+## Cgroup v2 check
+
+Containers need cgroup v2. `src/packages/bocker/src/containers/cgroups.rs` checks `/sys/fs/cgroup` (or `BOCKER_CGROUP_ROOT_PATH`) and adds an explanation when the runtime fails before the workload starts. `buildkit start` and `buildkit info` print a note, and the API's `/info` reports the version with a warning. Nothing is refused up front.
+
+## Compose variables, conditions and profiles
+
+Compose files are interpolated on the parsed YAML, before the settings are read, with Docker's `:-`, `-`, `:?`, `?`, `:+`, `+` and `$$` forms and casts for typed fields. Values come from the shell, then `--env-file` files (the last one wins) or `.env` beside the Compose file; without `-f`, a `.env` in the current folder wins over that one. Errors in `.env` give a line number and never the value. An `environment` name that stays unset removes the image's value. Before that, YAML merge keys (`<<`) are applied, inner ones first; after it, `x-` fields are dropped where Compose allows them, but not names such as `environment` keys. `COMPOSE_FILE` (one file), `COMPOSE_PROJECT_NAME` and `COMPOSE_PROFILES` set defaults. Services accept `env_file`, `depends_on` conditions with `required`, and `profiles`. `up` waits for `service_healthy` and `service_completed_successfully`, fails with Docker's messages and exit status 1, and rolls back what it created. A one-shot dependency runs again on every `up`. Naming a service on `up` or `logs` turns on its profiles. `down` and `ps` cover every profile. Code: `src/packages/bocker/src/compose/`.
+
 ## Container logs
 
 `logs --follow` prints stored output, streams new output from detached containers, and exits after the container stops and the final output is read.
@@ -105,7 +117,7 @@ Operators can provide a PEM certificate and key to share the registry and dashbo
 
 `create` and `run` accept `--restart no|on-failure[:MAX]|always|unless-stopped`. When a detached workload exits, its monitor restarts it after a backoff that starts at 100 ms and doubles after each quick exit, up to one minute. `on-failure` restarts only after a nonzero exit and stops after `MAX` restarts. A user `stop`, a `kill` with SIGKILL or the stop signal, or `rm -f` leaves the container stopped. A manual `start` or `restart` resets `restart_count`, which `inspect` reports. `run --rm` rejects restart policies.
 
-Health checks come from the image `HEALTHCHECK` (now also accepted by `bocker build`) or from `--health-cmd`, `--health-interval`, `--health-timeout`, `--health-retries` and `--health-start-period`, which override it one setting at a time. `--no-healthcheck` disables it. The monitor runs each check inside the container through the runtime. `ps` shows `(health: starting)`, `(healthy)` or `(unhealthy)` after `running`. `inspect` shows `health` with the status, failing streak, and the last five results. Compose services accept `restart` and `healthcheck`. Code: `src/packages/bocker/src/containers/supervision.rs`.
+Health checks come from the image `HEALTHCHECK` (now also accepted by `bocker build`) or from `--health-cmd`, `--health-interval`, `--health-timeout`, `--health-retries` and `--health-start-period`, which override it one setting at a time. `--no-healthcheck` disables it. Each start clears the last run's health. The monitor runs each check inside the container through the runtime. `ps` shows `(health: starting)`, `(healthy)` or `(unhealthy)` after `running`. `inspect` shows `health` with the status, failing streak, and the last five results. Compose services accept `restart` and `healthcheck`. `Store::progress` reports a container's state to Compose's `depends_on` conditions. Code: `src/packages/bocker/src/containers/supervision.rs`.
 
 ## Resource limits and security options
 

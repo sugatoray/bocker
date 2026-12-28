@@ -445,21 +445,6 @@ impl Store {
         self.save_index(&index)
     }
 
-    pub fn remove_images(&self, names: &[String]) -> Result<()> {
-        let _lock = self.lock()?;
-        let mut index = self.index()?;
-        let errors: Vec<_> = names
-            .iter()
-            .filter_map(|name| index.remove_image(name).err())
-            .map(|error| format!("{error:#}"))
-            .collect();
-        if errors.len() < names.len() {
-            self.save_after_image_removal(&index)?;
-        }
-        ensure!(errors.is_empty(), "{}", errors.join("\n"));
-        Ok(())
-    }
-
     pub fn save_after_image_removal(&self, index: &Index) -> Result<u64> {
         let mut configs = BTreeSet::new();
         let mut layers = BTreeSet::new();
@@ -506,34 +491,12 @@ impl Store {
 }
 
 impl Index {
-    fn remove_image(&mut self, name: &str) -> Result<()> {
-        self.remove_reference(name).map(drop)
-    }
-
-    /// Removes a tag, or every tag of an image named by ID, and the image
-    /// when no tag is left. Returns the tags removed and the deleted image ID.
-    pub(crate) fn remove_reference(&mut self, name: &str) -> Result<(Vec<String>, Option<String>)> {
-        let resolved = self.resolve_reference(name)?;
-        let id = resolved.image.id.clone();
-        let before = self.tags.clone();
-        if let Some(reference) = resolved.reference {
-            let normalized = normalized_name(reference).into_owned();
-            self.tags
-                .retain(|tag, value| *value != id || normalized_name(tag) != normalized);
-        } else {
-            self.tags.retain(|_, value| *value != id);
-        }
-        let untagged = before
-            .into_keys()
-            .filter(|tag| !self.tags.contains_key(tag))
-            .collect();
-        let deleted = if self.tags.values().any(|value| *value == id) {
-            None
-        } else {
-            self.images.remove(&id);
-            Some(id)
-        };
-        Ok((untagged, deleted))
+    /// The `repository@sha256:...` names registries gave the image.
+    pub fn repo_digests(&self, id: &str) -> Vec<&str> {
+        self.digests
+            .get(id)
+            .map(|names| names.iter().map(String::as_str).collect())
+            .unwrap_or_default()
     }
 
     pub fn resolve(&self, name: &str) -> Result<&Image> {

@@ -7,6 +7,39 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-28
+
+### Added
+
+- `bocker ps` takes `--filter` (the keys of the Engine API), `--format`, `-n`/`--last`, `-l`/`--latest` and `-s`/`--size`. `bocker inspect` takes `--format` with a Go template or `json`.
+- `bocker images --digests` and `bocker image inspect` show the digests that registries gave at pull and push.
+- `bocker rmi` and `bocker image rm` take `-f`/`--force`.
+- Compose files can use variables (`$NAME`, `${NAME}`, and the `:-`, `-`, `:?`, `?`, `:+` and `+` forms), from the shell, `.env` or `--env-file`. `COMPOSE_FILE`, `COMPOSE_PROJECT_NAME` and `COMPOSE_PROFILES` work, and services take `env_file`.
+- `bocker compose up` waits for `depends_on` conditions (`service_healthy` and `service_completed_successfully`), and honours `required: false`.
+- Compose profiles: `profiles` on a service, and `--profile`.
+- Compose files can share settings with YAML merge keys (`<<: *common`, or a list), and can have `x-` extension fields.
+- `GET /containers/json` honours `limit`, so `docker ps -n` and `docker ps -l` work with Bocker's Engine API.
+- On a host without cgroup v2, a failed container start, `bocker buildkit start`, `bocker buildkit info` and the Engine API's `/info` say that Bocker needs it.
+
+### Changed
+
+- **`bocker rmi` refuses to remove an image that a container uses**, as Docker does. `--force` removes it when the container is stopped. A running container's image is always kept. An image ID with several tags also needs `--force`. When a removal fails, the exit status is now 1 (it was 125).
+- `bocker ps` lists the newest container first, and exits with 1 when it fails (it was 125).
+- `$` in a Compose file now starts a variable. Write `$$` for a literal dollar sign. `bocker compose config` prints it that way too.
+- A name in a Compose service's `environment` that has no value anywhere now removes the image's value, as in Docker.
+
+### Security
+
+- A symlink to `/proc` in a shared volume, or one that a container left for its next start, could make a mounted folder replace the container's `/proc`. The container now fails to start with an error. The fix is a patch from youki 0.9.0 on Bocker's youki 0.8.0.
+
+### Fixed
+
+- A restarted container no longer shows the health status of its last run.
+- An attached container that finished while its input was still arriving could lose its last output and exit status with a "Broken pipe" error.
+- `bocker rm` no longer fails with "Directory not empty" when another command, such as `bocker stop`, uses the container at the same moment.
+
+## [0.31.0] - 2026-12-28
+
 ### Added
 
 - Each npm package's README opens with a banner showing what the package is for, how to install it and a short CLI demo.

@@ -117,6 +117,10 @@ struct Service {
 
 impl Service {
     fn start() -> Self {
+        Self::start_with(&[])
+    }
+
+    fn start_with(env: &[(&str, &str)]) -> Self {
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path().join("store");
         let socket = temp.path().join("run/docker.sock");
@@ -133,6 +137,7 @@ impl Service {
             .args(["system", "service", "--host"])
             .arg(format!("unix://{}", socket.display()))
             .env("BOCKER_HOME", &home)
+            .envs(env.iter().copied())
             .stdin(Stdio::null())
             .spawn()
             .unwrap();
@@ -371,6 +376,29 @@ fn refuses_unsupported_api_versions_and_unknown_paths() {
 }
 
 #[test]
+fn info_reports_the_hosts_cgroup_version() {
+    // A directory that isn't a cgroup v2 mount, as on a cgroup v1 host.
+    let v1 = tempfile::tempdir().unwrap();
+    let root = v1.path().to_str().unwrap();
+    let service = Service::start_with(&[("BOCKER_CGROUP_ROOT_PATH", root)]);
+    let info = service.request("GET", "/info").json();
+    assert_eq!(info["CgroupVersion"], "1");
+    let warning = info["Warnings"][0].as_str().unwrap();
+    assert!(warning.contains("need cgroup v2"), "{warning}");
+
+    let mounts = fs::read_to_string("/proc/self/mounts").unwrap();
+    let v2 = mounts
+        .lines()
+        .map(|line| line.split(' ').collect::<Vec<_>>())
+        .find(|fields| fields[2] == "cgroup2")
+        .expect("a cgroup v2 mount")[1];
+    let service = Service::start_with(&[("BOCKER_CGROUP_ROOT_PATH", v2)]);
+    let info = service.request("GET", "/info").json();
+    assert_eq!(info["CgroupVersion"], "2");
+    assert_eq!(info["Warnings"], serde_json::json!([]));
+}
+
+#[test]
 fn info_counts_the_store() {
     let service = Service::start();
     let empty = service.request("GET", "/info").json();
@@ -395,7 +423,6 @@ fn info_counts_the_store() {
     assert_eq!(info["ServerVersion"], VERSION);
     assert_eq!(info["OSType"], "linux");
     assert_eq!(info["Driver"], "bocker");
-    assert_eq!(info["CgroupVersion"], "2");
     assert_eq!(info["DefaultRuntime"], "youki");
     assert_eq!(info["DockerRootDir"], service.home.to_str().unwrap());
     assert!(info["NCPU"].as_u64().unwrap() >= 1);
@@ -909,7 +936,7 @@ fn container_documents_split_entrypoint_and_cmd() {
     );
 
     // Without its image, the whole command stays in Cmd.
-    service.run(&["rmi", "echo:local"]);
+    service.run(&["rmi", "-f", "echo:local"]);
     assert_eq!(
         config("args"),
         (
@@ -1058,6 +1085,45 @@ fn container_lists_take_dockers_filters() {
     assert_eq!(exposed("first"), ["9090/tcp"]);
     assert_eq!(exposed("exits"), ["8080/tcp"]);
     service.run(&["kill", "healthy"]);
+}
+
+#[test]
+fn container_lists_take_a_limit() {
+    let service = Service::start();
+    service.sample_image();
+    for name in ["first", "second", "third"] {
+        service.run(&["create", "--name", name, "sample:local", "/hello.txt"]);
+        thread::sleep(Duration::from_millis(20));
+    }
+    let names = |parameters: &str| -> Vec<String> {
+        service
+            .get(&format!("/containers/json?{parameters}"))
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["Names"][0].as_str().unwrap()[1..].to_owned())
+            .collect()
+    };
+    // A limit includes containers in any state, newest first.
+    assert_eq!(names("limit=2"), ["third", "second"]);
+    assert_eq!(names("limit=9"), ["third", "second", "first"]);
+    let filters = query(r#"{"name":["^first$"]}"#);
+    assert_eq!(names(&format!("limit=1&filters={filters}")), ["first"]);
+    // Clients send 0 or a negative number for no limit.
+    for none in ["limit=0", "limit=-1", "limit="] {
+        assert_eq!(names(none), [""; 0], "{none}");
+        assert_eq!(names(&format!("all=1&{none}")).len(), 3, "{none}");
+    }
+    let bad = service.request("GET", "/containers/json?limit=two");
+    assert_eq!(bad.status, 400);
+
+    if let Some(mut docker) = service.docker() {
+        let output = docker
+            .args(["ps", "-l", "--format", "{{.Names}}"])
+            .output()
+            .unwrap();
+        assert_eq!(text(&output.stdout), "third\n", "{}", text(&output.stderr));
+    }
 }
 
 #[test]

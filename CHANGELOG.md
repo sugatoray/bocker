@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-28
+
+### Added
+
+- [`SCROLLS.md`](SCROLLS.md) says how subagents that work at the same time keep their own temporary notes, in `.trash/subagents/`.
+- The [feature dashboard](docs/feature-dashboard.html) has two new statuses between Implemented and Remaining: UAT pending (built, waiting for a user acceptance test) and WIP (work in progress). Mark a ticket `[u]` or `[~]` in `docs/.scrolls/PLAN.md` for them.
+
+- [uv](https://docs.astral.sh/uv/) manages the repository's Python tools: a root [`pyproject.toml`](pyproject.toml) (not a package) and [`uv.lock`](uv.lock) hold pytest, PyYAML, cargo-zigbuild with Zig, and Playwright. `make test-python` runs all Python tests, and the Linux job of `Bocker desktop` runs it too.
+- `Bocker desktop` has a new job, Linux (engine suites). It runs all Rust unit tests and integration suites (`make test-rust`), then checks the registry dashboard in the runner's own Chrome (`make test-dashboard`). Before, CI ran only the client's unit tests and the machine suite on Linux.
+
+- `Bocker upstream check` is a new weekly workflow. It looks for new releases and security advisories of youki, BuildKit, RootlessKit and vfkit, and for flaws in youki's crates. It keeps the findings in one GitHub issue.
+
+### Changed
+
+- [`rust-toolchain.toml`](rust-toolchain.toml) pins the Rust that builds and checks Bocker, on every machine and in CI. Before, each run took the newest stable Rust. `Bocker npm publish` refuses a VM image release run that used another Rust, Zig or cargo-zigbuild, and `Bocker upstream check` reports new Rust releases.
+- The Python tests use pytest instead of unittest. The three in `tests/packages/bocker/` are now `test_guest_image.py`, `test_guest_release.py` and `test_licenses.py`, so that pytest finds them.
+- `Bocker VM image release` builds and boots x64 and arm64 in parallel jobs, and collects the sources and licences while the images boot. `Bocker npm publish` now refuses a VM image release run that did not succeed. `make vm-images VM_ARCHES=x64` builds one image.
+- `Bocker VM image release` keeps the youki of its images for 14 days, and `Bocker npm publish` packs that youki instead of compiling it again. It stops if youki's version, its patches or its build script have changed since that run.
+- `Bocker npm publish` refuses a VM image release run if a file that goes into the VM image, such as Bocker's code or the licence notices, has changed since that run. Before, the macOS and Windows packages could get an older Bocker in their VM than the Linux packages. READMEs and workflows can still change.
+- The workflows install cargo-zigbuild and Zig with uv, at the versions in `uv.lock`, instead of the latest ones from `pip install`.
+- Bumped the Rust CLI, npm launcher and 13 companion packages to 0.32.0.
+
+### Fixed
+
+- The lifecycle tests no longer leave `bocker internal-monitor` processes and stand-in workloads running after their stores are removed.
+
+## [0.31.0] - 2026-12-28
+
 ### Added
 
 - Banners for the READMEs of all 14 npm packages in [`src/packages/bocker/docs/banner/`](src/packages/bocker/docs/banner/README.md), modelled on the one in `sugatoray/aiskills`: pages you can edit in the browser and export as PNG, built from YAML with `npm run banner:png`.

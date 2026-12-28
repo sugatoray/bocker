@@ -169,6 +169,7 @@ mod tests {
                 "bridge",
                 "builder",
                 "buildkit",
+                "compose",
                 "containers",
                 "engine_api",
                 "events",

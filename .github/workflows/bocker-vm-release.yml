@@ -27,10 +27,105 @@ env:
   PACKAGE: src/packages/bocker
 
 jobs:
+  # Each architecture is built and booted in its own jobs. The assets are
+  # assembled while the images boot, so they can exist in a run whose boot
+  # tests fail: the draft release waits for both, and bocker-npm-publish.yml
+  # takes only a run that succeeded as a whole.
   build:
-    name: Build, boot and bundle the VM images
+    name: Build the ${{ matrix.arch }} VM image
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 60
+    strategy:
+      matrix:
+        arch: [x64, arm64]
+    defaults:
+      run:
+        working-directory: ${{ env.PACKAGE }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          enable-cache: false # what gets released uses no cache from other runs
+      - name: Rust toolchain, zig and cargo-zigbuild
+        run: |
+          rustup toolchain install # the one in rust-toolchain.toml
+          rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+          # The build group of pyproject.toml, at the versions in uv.lock. The
+          # cargo-zigbuild wheel also installs Zig (the ziglang package).
+          uv sync --locked --only-group build
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+      - name: Bocker and youki
+        run: sh scripts/build-linux.sh ${{ matrix.arch }}
+      # Bocker npm publish packs this same youki instead of compiling it again.
+      - name: Pack youki for Bocker npm publish
+        run: sh scripts/youki-build.sh pack ${{ matrix.arch }} dist/youki-linux-${{ matrix.arch }}.tar
+      - uses: actions/upload-artifact@v6
+        with:
+          name: youki-${{ matrix.arch }}
+          path: ${{ env.PACKAGE }}/dist/youki-linux-${{ matrix.arch }}.tar
+          if-no-files-found: error
+          retention-days: 14
+      - name: BuildKit and RootlessKit
+        run: sh scripts/fetch-buildkit.sh ${{ matrix.arch }}
+      - name: Build the VM image
+        working-directory: .
+        run: make vm-images VM_ARCHES=${{ matrix.arch }}
+      # One tar file: artifacts don't keep file modes or allow every file name.
+      - name: Pack the image for the next jobs
+        run: tar -C dist/guest -cf dist/vm-image.tar linux-${{ matrix.arch }}
+      - uses: actions/upload-artifact@v6
+        with:
+          name: vm-image-${{ matrix.arch }}
+          path: ${{ env.PACKAGE }}/dist/vm-image.tar
+          if-no-files-found: error
+          compression-level: 0 # the large files in it are compressed already
+          retention-days: 14
+
+  boot:
+    name: Boot the ${{ matrix.arch }} VM image
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false # show the result of both
+      matrix:
+        arch: [x64, arm64]
+    defaults:
+      run:
+        working-directory: ${{ env.PACKAGE }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          enable-cache: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: vm-image-${{ matrix.arch }}
+          path: ${{ env.PACKAGE }}/dist
+      - name: QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ${{ matrix.arch == 'x64' && 'qemu-system-x86' || 'qemu-system-arm' }}
+          # Let QEMU use KVM for the x64 boot.
+          if [ -e /dev/kvm ]; then sudo chmod 666 /dev/kvm; fi
+          mkdir -p dist/guest
+          tar -C dist/guest -xf dist/vm-image.tar
+      - name: Boot the image and run its self-test
+        env:
+          BOCKER_VM_IMAGE_BUILD: ${{ matrix.arch }}
+          BOCKER_VM_IMAGE_OUT_PATH: ${{ github.workspace }}/${{ env.PACKAGE }}/dist/guest
+        run: uv run --locked pytest --durations=5 ../../../tests/packages/bocker/test_guest_image.py
+
+  assemble:
+    name: Bundle the sources and assemble the assets
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     outputs:
       tag: ${{ steps.assemble.outputs.tag }}
     defaults:
@@ -41,33 +136,16 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
-      - name: Rust toolchain, zig, cargo-zigbuild and QEMU
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: vm-image-*
+          path: ${{ env.PACKAGE }}/dist
+      - name: Unpack both images
         run: |
-          rustup toolchain install stable --profile minimal --target x86_64-unknown-linux-musl,aarch64-unknown-linux-musl
-          rustup default stable
-          # The cargo-zigbuild wheel also installs Zig (the ziglang package).
-          pip install cargo-zigbuild
-          echo "$(python3 -m site --user-base)/bin" >> "$GITHUB_PATH"
-          sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 qemu-system-arm
-          # Let QEMU use KVM for the x64 boot.
-          if [ -e /dev/kvm ]; then sudo chmod 666 /dev/kvm; fi
-      - name: Bocker and youki for both architectures
-        run: |
-          sh scripts/build-linux.sh x64
-          sh scripts/build-linux.sh arm64
-      - name: BuildKit and RootlessKit for both architectures
-        run: |
-          sh scripts/fetch-buildkit.sh x64
-          sh scripts/fetch-buildkit.sh arm64
-      - name: Build the VM images
-        working-directory: .
-        run: make vm-images
-      - name: Boot both images and run their self-tests
-        env:
-          BOCKER_VM_IMAGE_BUILD: x64 arm64
-          BOCKER_VM_IMAGE_OUT_PATH: ${{ github.workspace }}/${{ env.PACKAGE }}/dist/guest
-        run: python3 ../../../tests/packages/bocker/guest_image.py
+          mkdir -p dist/guest
+          for arch in x64 arm64; do
+            tar -C dist/guest -xf "dist/vm-image-$arch/vm-image.tar"
+          done
       - name: Bundle the sources of every package in the images
         run: |
           python3 -I scripts/guest-release.py list dist/sources.json dist/guest/linux-x64/rootfs.tar.gz dist/guest/linux-arm64/rootfs.tar.gz
@@ -118,7 +196,7 @@ jobs:
 
   publish:
     name: Create a draft release
-    needs: build
+    needs: [boot, assemble]
     if: github.event_name == 'workflow_dispatch' && inputs.publish
     runs-on: ubuntu-24.04
     permissions:
@@ -131,7 +209,7 @@ jobs:
       - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.build.outputs.tag }}
+          TAG: ${{ needs.assemble.outputs.tag }}
         run: |
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release $TAG already exists; delete it or bump the version first." >&2

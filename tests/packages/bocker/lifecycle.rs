@@ -60,6 +60,8 @@ case "$command" in
       if [ "$name" = "--detach" ]; then detach=true; fi
     done
     printf 'run %s\n' "$name" >> "$trace"
+    # Fails as youki does when it can't set up the container's cgroup.
+    if [ "$name" = "refused" ]; then echo 'failed to create cgroup' >&2; exit 1; fi
     /bin/mkdir -p "$root/$name"
     printf '{"status":"running"}\n' > "$root/$name/state"
     if [ "$name" = quick ]; then
@@ -74,7 +76,7 @@ case "$command" in
     if [ "$name" = "resizer" ]; then
       exec 0<>"$BOCKER_TEST_PTS"
       printf '%s\n' "$$" > "$pid_file"
-      while [ "$(/bin/cat "$root/$name/state")" != '{"status":"stopped"}' ]; do
+      while [ -f "$root/$name/state" ] && [ "$(/bin/cat "$root/$name/state")" != '{"status":"stopped"}' ]; do
         /bin/sleep 0.02
       done
       exit 0
@@ -108,8 +110,15 @@ print(paths.get("user") or "", paths.get("network") or "")' "$bundle/config.json
       printf '{"status":"stopped"}\n' > "$root/$name/state"
       exit 37
     fi
-    if [ "$name" = "attached" ] && [ "$detach" = false ]; then
-      while [ "$(/bin/cat "$root/$name/state")" != '{"status":"stopped"}' ]; do
+    # A test sets how a container behaves: NAME.run-exit ends it at once with
+    # that status, NAME.hold keeps it running until it is stopped.
+    if [ -f "$root/../$name.run-exit" ]; then
+      /bin/sleep 0.15
+      printf '{"status":"stopped"}\n' > "$root/$name/state"
+      exit "$(/bin/cat "$root/../$name.run-exit")"
+    fi
+    if { [ "$name" = "attached" ] || [ -f "$root/../$name.hold" ]; } && [ "$detach" = false ]; then
+      while [ -f "$root/$name/state" ] && [ "$(/bin/cat "$root/$name/state")" != '{"status":"stopped"}' ]; do
         /bin/sleep 0.02
       done
     fi ;;
@@ -697,6 +706,41 @@ fn container_prune_filters_stopped_and_created_containers_and_protects_live_ones
 }
 
 #[test]
+fn image_removal_never_takes_an_image_a_running_container_uses() {
+    let f = Fixture::new();
+    f.create("box", false);
+    f.ok(&["start", "box"]);
+    let short_image = f.ok(&["images", "-q"]).trim().to_owned();
+    let refusal = format!(
+        "conflict: unable to delete {short_image} (cannot be forced) - image is being used by running container {}",
+        &identity(&f, "box")[..12]
+    );
+    let refused = |args: &[&str]| {
+        let result = f.run(args);
+        assert_eq!(result.status.code(), Some(1), "{args:?}");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(&refusal), "{args:?}: {error}");
+        f.ok(&["image", "inspect", "fixture"]);
+    };
+    refused(&["rmi", "fixture"]);
+    refused(&["rmi", "--force", "fixture"]);
+    f.ok(&["pause", "box"]);
+    refused(&["image", "rm", "-f", &short_image]);
+    f.ok(&["unpause", "box"]);
+
+    // Another tag can still go, as it doesn't take the image.
+    f.ok(&["tag", "fixture", "copy"]);
+    f.ok(&["rmi", "copy"]);
+
+    f.ok(&["stop", "box"]);
+    let result = f.run(&["rmi", "fixture"]);
+    assert_eq!(result.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&result.stderr).contains("(must force)"));
+    f.ok(&["rmi", "-f", "fixture"]);
+    assert!(!f.run(&["image", "inspect", "fixture"]).status.success());
+}
+
+#[test]
 fn container_prune_requires_confirmation_and_valid_filters_before_removing_anything() {
     let f = Fixture::new();
     f.create("box", false);
@@ -1183,7 +1227,12 @@ fn container_aliases_list_and_signal_multiple_workloads() {
         f.create(name, false);
     }
     f.ok(&["start", "first", "last"]);
-    assert_eq!(f.ok(&["container", "ls", "-a"]), f.ok(&["ps", "-a"]));
+    // Without the ages, which can change between the two calls.
+    let list = ["-a", "--format", "{{.ID}} {{.Names}} {{.State}}"];
+    assert_eq!(
+        f.ok(&[&["container", "ls"], &list[..]].concat()),
+        f.ok(&[&["ps"], &list[..]].concat())
+    );
     assert_eq!(
         f.ok(&["container", "kill", "-s", "SIGTERM", "first", "last"]),
         "first\nlast\n"
@@ -2605,6 +2654,60 @@ fn ps_prints_docker_columns_and_status_text() {
     assert_eq!(row["PORTS"], "");
 }
 
+#[test]
+fn ps_filters_and_formats_running_and_exited_containers() {
+    let f = Fixture::new();
+    f.create("attached", false);
+    f.create("paused", false);
+    f.ok(&["start", "attached", "paused"]);
+    f.ok(&["pause", "paused"]);
+    f.create("fresh", false);
+    let exited = f.run(&["run", "--name", "exits", "fixture"]);
+    assert_eq!(exited.status.code(), Some(37));
+    fs::write(
+        f.home().join("containers/attached/ports.json"),
+        r#"[{"address":"127.0.0.1:8080","target":80}]"#,
+    )
+    .unwrap();
+    fs::write(
+        f.home().join("containers/attached/rootfs/added"),
+        vec![b'x'; 1500],
+    )
+    .unwrap();
+
+    let names = |args: &[&str]| {
+        lines(&f.ok(&[&["ps", "--format", "{{.Names}} {{.State}}"], args].concat()))
+    };
+    assert_eq!(names(&[]), ["paused paused", "attached running"]);
+    assert_eq!(names(&["-f", "status=running"]), ["attached running"]);
+    assert_eq!(names(&["-f", "status=paused"]), ["paused paused"]);
+    assert_eq!(names(&["-f", "status=exited"]), ["exits exited"]);
+    assert_eq!(names(&["-a", "-f", "exited=37"]), ["exits exited"]);
+    assert!(names(&["-a", "-f", "exited=0"]).is_empty());
+    // As in the Engine API, only a status filter implies --all.
+    assert!(names(&["-f", "exited=37"]).is_empty());
+    assert_eq!(names(&["-f", "publish=80"]), ["attached running"]);
+    assert_eq!(names(&["-l"]), ["exits exited"]);
+    assert_eq!(names(&["-n", "2"]), ["exits exited", "fresh created"]);
+
+    let row = f.ok(&[
+        "ps",
+        "-f",
+        "name=attached",
+        "--format",
+        "{{.Ports}}|{{.Status}}|{{.Size}}",
+    ]);
+    let cells: Vec<_> = row.trim_end().split('|').collect();
+    assert_eq!(cells[0], "127.0.0.1:8080->80/tcp");
+    assert!(cells[1].starts_with("Up "), "{row}");
+    assert_eq!(cells[2], "1.5kB (virtual 1.51kB)");
+
+    assert_eq!(
+        f.ok(&["inspect", "-f", "{{.state.status}}", "attached", "exits"]),
+        "running\nstopped\n"
+    );
+}
+
 fn lines(text: &str) -> Vec<String> {
     text.lines().map(str::to_owned).collect()
 }
@@ -2929,4 +3032,451 @@ fn compose_refuses_volume_options_it_cannot_mount() {
         "volume data: volume device must be an absolute path, not \"./data\"",
     );
     assert!(volume_names(&f).is_empty(), "nothing was created");
+}
+
+/// A mounted cgroup v2 hierarchy: the host's own, or a hybrid host's.
+fn cgroup_v2() -> &'static str {
+    let mounts = fs::read_to_string("/proc/self/mounts").unwrap();
+    ["/sys/fs/cgroup", "/sys/fs/cgroup/unified"]
+        .into_iter()
+        .find(|path| {
+            mounts.lines().any(|line| {
+                let fields: Vec<_> = line.split(' ').collect();
+                fields[1] == *path && fields[2] == "cgroup2"
+            })
+        })
+        .expect("a cgroup v2 mount")
+}
+
+#[test]
+fn a_failed_start_on_a_cgroup_v1_host_says_containers_need_cgroup_v2() {
+    let f = Fixture::new();
+    let explanation = "Bocker containers need cgroup v2";
+    // A directory that isn't a cgroup v2 mount, as on a cgroup v1 host.
+    let v1 = tempfile::tempdir().unwrap();
+    let start = |root: &str, args: &[&str]| {
+        let output = f
+            .command(args)
+            .env("BOCKER_CGROUP_ROOT_PATH", root)
+            .output()
+            .unwrap();
+        (
+            output.status.code(),
+            String::from_utf8(output.stderr).unwrap(),
+        )
+    };
+    f.ok(&["create", "--name", "refused", "fixture"]);
+    let v1_path = v1.path().to_str().unwrap();
+
+    let (code, detached) = start(v1_path, &["start", "refused"]);
+    assert_ne!(code, Some(0));
+    assert!(detached.contains("see bocker logs refused"), "{detached}");
+    assert!(detached.contains(explanation), "{detached}");
+    assert!(detached.contains(v1_path), "{detached}");
+
+    let (code, attached) = start(v1_path, &["start", "--attach", "refused"]);
+    assert_eq!(code, Some(1));
+    assert!(attached.contains("failed to create cgroup"), "{attached}");
+    assert_eq!(attached.matches(explanation).count(), 1, "{attached}");
+
+    // With cgroup v2, the failure has another cause.
+    for args in [&["start", "refused"][..], &["start", "--attach", "refused"]] {
+        let (code, other) = start(cgroup_v2(), args);
+        assert_ne!(code, Some(0));
+        assert!(!other.contains("cgroup v2"), "{other}");
+    }
+
+    // A workload that ran and failed isn't a cgroup problem.
+    f.ok(&["create", "--name", "exits", "fixture"]);
+    let (code, ran) = start(v1_path, &["start", "--attach", "exits"]);
+    assert_eq!(code, Some(37));
+    assert!(!ran.contains("cgroup v2"), "{ran}");
+}
+
+#[test]
+fn a_finished_test_leaves_no_monitor_or_workload_running() {
+    let f = Fixture::new();
+    f.ok(&["run", "-d", "--name", "attached", "fixture"]);
+    let root = f.root.path().to_str().unwrap().to_owned();
+    let running = || {
+        fs::read_dir("/proc")
+            .unwrap()
+            .flatten()
+            .filter_map(|entry| fs::read(entry.path().join("cmdline")).ok())
+            .map(|line| String::from_utf8_lossy(&line).replace('\0', " "))
+            .filter(|line| line.contains(&root))
+            .collect::<Vec<_>>()
+    };
+    assert!(!running().is_empty());
+    drop(f);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !running().is_empty() {
+        assert!(Instant::now() < deadline, "still running: {:?}", running());
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn compose_up_passes_interpolated_values_and_env_files_to_the_container() {
+    let f = Fixture::new();
+    let project = f.root.path().join("project");
+    fs::create_dir_all(&project).unwrap();
+    let context = f.root.path().join("with-env");
+    fs::create_dir(&context).unwrap();
+    fs::write(
+        context.join("Dockerfile"),
+        "FROM fixture\nENV CLEARED=image KEPT=image\n",
+    )
+    .unwrap();
+    f.ok(&["build", "-t", "with-env", context.to_str().unwrap()]);
+    let file = project.join("compose.yaml");
+    fs::write(
+        &file,
+        "services:\n  web:\n    image: ${IMAGE}\n    command: [serve, '${LEVEL}', '$$HOME']\n    env_file: web.env\n    network_mode: none\n    environment: [LEVEL, 'A=${LEVEL}', CLEARED]\n",
+    )
+    .unwrap();
+    fs::write(project.join(".env"), "IMAGE=with-env\nLEVEL=010\n").unwrap();
+    fs::write(project.join("web.env"), "A=file\nB=file\n").unwrap();
+    f.ok(&[
+        "compose",
+        "-p",
+        "demo",
+        "-f",
+        file.to_str().unwrap(),
+        "up",
+        "-d",
+    ]);
+    let config = &inspect(&f, "demo-web-1")["config"];
+    assert_eq!(
+        config["process"]["args"],
+        serde_json::json!(["serve", "010", "$HOME"])
+    );
+    let env: Vec<&str> = config["process"]["env"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    for expected in ["LEVEL=010", "A=010", "B=file", "KEPT=image"] {
+        assert!(env.contains(&expected), "{expected}: {env:?}");
+    }
+    assert!(!env.iter().any(|v| v.starts_with("CLEARED")), "{env:?}");
+}
+
+/// A project whose services run without a network, in containers named after
+/// the services, for the tests of dependency conditions.
+struct Dependent {
+    f: Fixture,
+    file: std::path::PathBuf,
+}
+
+/// A health check that runs often and gives up at the first failure.
+const CHECK: &str = "healthcheck: { test: probe, interval: 100ms, retries: 1 }";
+
+impl Dependent {
+    /// `web` depends on `dep` under `condition`; `dep` has `options` too.
+    fn new(condition: &str, options: &str) -> Self {
+        let f = Fixture::new();
+        let file = f.root.path().join("compose.yaml");
+        let project = Self { f, file };
+        project.write(condition, options);
+        project.set("web.hold", "");
+        project
+    }
+
+    fn write(&self, condition: &str, options: &str) {
+        let options = if options.is_empty() {
+            String::new()
+        } else {
+            format!("    {options}\n")
+        };
+        fs::write(
+            &self.file,
+            format!(
+                "services:\n  web:\n    image: fixture\n    container_name: web\n    network_mode: none\n    depends_on: {{ dep: {{ {condition} }} }}\n  dep:\n    image: fixture\n    container_name: dep\n    network_mode: none\n{options}"
+            ),
+        )
+        .unwrap();
+    }
+
+    /// Controls the stand-in runtime (`dep.hold`, `dep.probe-exit`).
+    fn set(&self, name: &str, value: &str) {
+        fs::write(self.f.home().join(name), value).unwrap();
+    }
+
+    fn spawn(&self) -> std::process::Child {
+        self.f
+            .command(&["compose", "-p", "demo", "-f", self.file.to_str().unwrap()])
+            .args(["up", "-d"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    }
+
+    /// Runs `up -d`, which must end by itself: exit status, stdout, stderr.
+    fn up(&self) -> (i32, String, String) {
+        finish(self.spawn())
+    }
+
+    fn exists(&self, container: &str) -> bool {
+        self.f.home().join("containers").join(container).exists()
+    }
+}
+
+fn finish(mut child: std::process::Child) -> (i32, String, String) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while child.try_wait().unwrap().is_none() {
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            let output = child.wait_with_output().unwrap();
+            panic!("up did not finish: {output:?}");
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    let output = child.wait_with_output().unwrap();
+    (
+        output.status.code().unwrap(),
+        String::from_utf8(output.stdout).unwrap(),
+        String::from_utf8(output.stderr).unwrap(),
+    )
+}
+
+#[test]
+fn compose_waits_until_a_dependency_is_healthy() {
+    let p = Dependent::new(
+        "condition: service_healthy",
+        "healthcheck: { test: probe, interval: 100ms, retries: 1000 }",
+    );
+    p.set("dep.hold", "");
+    p.set("dep.probe-exit", "1");
+    let mut up = p.spawn();
+    eventually("the dependency", || {
+        fs::read_to_string(p.f.home().join("trace")).is_ok_and(|t| t.contains("exec dep\n"))
+    });
+    thread::sleep(Duration::from_millis(500));
+    assert!(up.try_wait().unwrap().is_none(), "up did not wait");
+    assert_eq!(runs(&p.f, "web"), 0);
+    p.set("dep.probe-exit", "0");
+    let (code, stdout, stderr) = finish(up);
+    assert_eq!((code, stdout.as_str()), (0, "dep\nweb\n"), "{stderr}");
+    assert_eq!(stderr, "Container dep Waiting\nContainer dep Healthy\n");
+    assert_eq!(runs(&p.f, "web"), 1);
+
+    // A dependency that is healthy already holds nothing up.
+    let began = Instant::now();
+    let (code, _, stderr) = p.up();
+    assert_eq!(code, 0, "{stderr}");
+    assert!(began.elapsed() < Duration::from_secs(5));
+    assert_eq!((runs(&p.f, "dep"), runs(&p.f, "web")), (1, 1));
+    p.f.ok(&["stop", "dep", "web"]);
+}
+
+#[test]
+fn compose_fails_when_a_dependency_becomes_unhealthy_or_exits() {
+    let p = Dependent::new("condition: service_healthy", CHECK);
+    p.set("dep.hold", "");
+    p.set("dep.probe-exit", "1");
+    let (code, _, stderr) = p.up();
+    assert_eq!(code, 1, "{stderr}");
+    assert!(
+        stderr.contains("dependency failed to start: container dep is unhealthy"),
+        "{stderr}"
+    );
+    assert_eq!(runs(&p.f, "web"), 0);
+    assert!(!p.exists("dep"), "the new container was not rolled back");
+
+    // It exits before its first health check.
+    p.write(
+        "condition: service_healthy",
+        "healthcheck: { test: probe, interval: 1m }",
+    );
+    p.set("dep.run-exit", "3");
+    let (code, _, stderr) = p.up();
+    assert_eq!(code, 1, "{stderr}");
+    assert!(
+        stderr.contains("dependency failed to start: container dep exited (3)"),
+        "{stderr}"
+    );
+    assert_eq!(runs(&p.f, "web"), 0);
+}
+
+#[test]
+fn compose_judges_a_restarted_dependency_by_its_new_health() {
+    let p = Dependent::new("condition: service_healthy", CHECK);
+    p.set("dep.hold", "");
+    let (code, _, stderr) = p.up();
+    assert_eq!(code, 0, "{stderr}");
+    p.f.ok(&["stop", "dep", "web"]);
+    p.set("dep.probe-exit", "1");
+    let (code, _, stderr) = p.up();
+    assert_eq!(code, 1, "{stderr}");
+    assert!(stderr.contains("container dep is unhealthy"), "{stderr}");
+    assert_eq!(runs(&p.f, "web"), 1);
+    // Containers from an earlier up are not rolled back.
+    assert!(p.exists("dep") && p.exists("web"));
+    p.f.ok(&["stop", "dep"]);
+}
+
+#[test]
+fn compose_refuses_a_healthy_condition_without_a_health_check() {
+    let p = Dependent::new("condition: service_healthy", "");
+    p.set("dep.hold", "");
+    for options in ["", "healthcheck: { disable: true }"] {
+        p.write("condition: service_healthy", options);
+        let (code, _, stderr) = p.up();
+        assert_eq!(code, 1, "{stderr}");
+        assert!(
+            stderr.contains(
+                "dependency failed to start: container dep has no healthcheck configured"
+            ),
+            "{options}: {stderr}"
+        );
+        assert_eq!(runs(&p.f, "web"), 0);
+    }
+    // The image's own check counts.
+    let context = p.f.root.path().join("health");
+    fs::create_dir(&context).unwrap();
+    fs::write(
+        context.join("Dockerfile"),
+        "FROM fixture\nHEALTHCHECK --interval=100ms CMD [\"probe\"]\n",
+    )
+    .unwrap();
+    p.f.ok(&["build", "-t", "fixture", context.to_str().unwrap()]);
+    p.write("condition: service_healthy", "");
+    let (code, _, stderr) = p.up();
+    assert_eq!(code, 0, "{stderr}");
+    p.f.ok(&["stop", "dep", "web"]);
+}
+
+#[test]
+fn compose_waits_until_a_dependency_completes() {
+    let p = Dependent::new("condition: service_completed_successfully", "");
+    p.set("dep.run-exit", "0");
+    for expected in 1..=2 {
+        // A finished one-shot service runs again on every up, as in Docker.
+        let (code, stdout, stderr) = p.up();
+        assert_eq!((code, stdout.as_str()), (0, "dep\nweb\n"), "{stderr}");
+        assert_eq!(stderr, "Container dep Waiting\nContainer dep Exited\n");
+        assert_eq!((runs(&p.f, "dep"), runs(&p.f, "web")), (expected, 1));
+        let trace = p.f.trace();
+        assert!(trace.find("run dep").unwrap() < trace.find("run web").unwrap());
+    }
+    p.f.ok(&["stop", "web"]);
+    p.set("dep.run-exit", "3");
+    let (code, _, stderr) = p.up();
+    assert_eq!(code, 1, "{stderr}");
+    assert!(
+        stderr.contains("service \"dep\" didn't complete successfully: exit 3"),
+        "{stderr}"
+    );
+    assert_eq!(runs(&p.f, "web"), 1);
+}
+
+#[test]
+fn compose_waits_through_automatic_restarts_of_a_dependency() {
+    let p = Dependent::new(
+        "condition: service_completed_successfully",
+        "restart: on-failure",
+    );
+    p.set("dep.run-exit", "3");
+    let up = p.spawn();
+    eventually("a restart", || {
+        p.f.home().join("trace").exists() && runs(&p.f, "dep") >= 2
+    });
+    p.set("dep.run-exit", "0");
+    let (code, _, stderr) = finish(up);
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(runs(&p.f, "web"), 1);
+    p.f.ok(&["stop", "web"]);
+}
+
+#[test]
+fn compose_continues_without_an_optional_dependency() {
+    let p = Dependent::new("condition: service_healthy, required: false", CHECK);
+    p.set("dep.hold", "");
+    p.set("dep.probe-exit", "1");
+    let (code, stdout, stderr) = p.up();
+    assert_eq!((code, stdout.as_str()), (0, "dep\nweb\n"), "{stderr}");
+    assert!(
+        stderr.contains(
+            "bocker: warning: optional dependency \"dep\" failed to start: container dep is unhealthy"
+        ),
+        "{stderr}"
+    );
+    p.f.ok(&["stop", "dep", "web"]);
+}
+
+#[test]
+fn compose_stops_waiting_when_the_dependency_disappears() {
+    let p = Dependent::new(
+        "condition: service_healthy",
+        "healthcheck: { test: probe, interval: 100ms, retries: 1000 }",
+    );
+    p.set("dep.hold", "");
+    p.set("dep.probe-exit", "1");
+    let up = p.spawn();
+    eventually("the first probe", || {
+        fs::read_to_string(p.f.home().join("trace")).is_ok_and(|t| t.contains("exec dep\n"))
+    });
+    p.f.ok(&["rm", "--force", "dep"]);
+    let (code, _, stderr) = finish(up);
+    assert_eq!(code, 1, "{stderr}");
+    assert!(
+        stderr.contains("dependency failed to start: container dep "),
+        "{stderr}"
+    );
+    assert_eq!(runs(&p.f, "web"), 0);
+}
+
+#[test]
+fn compose_up_starts_active_and_named_services_and_down_removes_them_all() {
+    let f = Fixture::new();
+    let file = f.root.path().join("compose.yaml");
+    let service = |name: &str, more: &str| {
+        format!(
+            "  {name}: {{ image: fixture, container_name: {name}, network_mode: none{more} }}\n"
+        )
+    };
+    fs::write(
+        &file,
+        format!(
+            "services:\n{}{}{}{}{}",
+            service("web", ", depends_on: { db: { required: false } }"),
+            service("db", ", profiles: [data]"),
+            // Its missing dependency matters only while its profile is on.
+            service("broken", ", profiles: [broken], depends_on: [missing]"),
+            // Naming a service turns on its profiles, so `admin` finds `db`.
+            service("admin", ", profiles: [data, tools], depends_on: [db]"),
+            service("other", ", profiles: [tools]"),
+        ),
+    )
+    .unwrap();
+    let compose = |args: &[&str]| {
+        let mut all = vec!["compose", "-p", "demo", "-f", file.to_str().unwrap()];
+        all.extend(args);
+        f.ok(&all)
+    };
+    assert_eq!(compose(&["up", "-d"]), "web\n");
+    assert_eq!(compose(&["up", "-d", "admin"]), "db\nadmin\n");
+    assert_eq!(compose(&["up", "-d", "other"]), "other\n");
+    let names = |text: &str| {
+        text.lines()
+            .skip(1)
+            .map(|line| line.split('\t').next().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(&compose(&["ps"])), ["admin", "db", "other", "web"]);
+    assert_eq!(compose(&["logs"]), "==> web <==\n");
+    assert_eq!(compose(&["logs", "db"]), "==> db <==\n");
+    compose(&["down"]);
+    assert_eq!(names(&compose(&["ps"])), Vec::<String>::new());
+    assert!(!f.home().join("containers/admin").exists());
+    // With its profile on, the optional dependency starts first.
+    assert_eq!(
+        compose(&["--profile", "data", "up", "-d", "web"]),
+        "db\nweb\n"
+    );
+    compose(&["down"]);
+    assert!(!f.home().join("containers/db").exists());
 }

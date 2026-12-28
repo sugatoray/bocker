@@ -51,13 +51,17 @@ pub(super) fn forward(output: impl Write, keys: &[u8]) -> io::Result<bool> {
     forward_from(io::stdin().lock(), output, keys)
 }
 
-/// Copies input to output until the input ends (false) or carries the
-/// detach keys (true), which are not forwarded.
-pub(crate) fn forward_from(
-    mut input: impl Read,
-    mut output: impl Write,
-    keys: &[u8],
-) -> io::Result<bool> {
+/// Copies input to output until the input ends or the workload closes its
+/// side (false), or the input carries the detach keys (true), which are not
+/// forwarded.
+pub(crate) fn forward_from(input: impl Read, output: impl Write, keys: &[u8]) -> io::Result<bool> {
+    match copy_until(input, output, keys) {
+        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(false),
+        result => result,
+    }
+}
+
+fn copy_until(mut input: impl Read, mut output: impl Write, keys: &[u8]) -> io::Result<bool> {
     if keys.is_empty() {
         io::copy(&mut input, &mut output)?;
         return Ok(false);
@@ -152,4 +156,19 @@ pub(super) fn resize(pid: i32) {
         return;
     };
     unsafe { libc::ioctl(terminal.as_raw_fd(), libc::TIOCSWINSZ, &size) };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::forward_from;
+
+    // The workload can exit, closing its input, before the client's ends.
+    #[test]
+    fn input_for_a_finished_workload_is_dropped() {
+        for keys in [&b""[..], b"\x10\x11"] {
+            let (reader, writer) = std::io::pipe().unwrap();
+            drop(reader);
+            assert!(!forward_from(&b"late input"[..], writer, keys).unwrap());
+        }
+    }
 }

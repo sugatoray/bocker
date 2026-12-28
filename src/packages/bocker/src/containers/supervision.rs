@@ -259,8 +259,10 @@ fn restart_lock(bundle: &Path) -> Result<fs::File> {
         .open(bundle.join(RESTART_LOCK))?)
 }
 
-/// Clears automatic-restart state before a user starts a container.
+/// Clears automatic-restart state and the last run's health before a user
+/// starts a container.
 pub(super) fn reset(bundle: &Path) -> Result<()> {
+    remove_if_present(&bundle.join(HEALTH))?;
     remove_if_present(&bundle.join(STOPPED_BY_USER))?;
     remove_if_present(&bundle.join(RESTART_STATE))
 }
@@ -294,7 +296,74 @@ pub(super) fn health_suffix(bundle: &Path) -> Result<String> {
     })
 }
 
+/// Where a started container stands, for code that waits for it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Progress {
+    /// With its health status, or none if it has no health check.
+    Running {
+        health: Option<String>,
+    },
+    /// It exited with this status, and its restart policy starts it again.
+    Restarting(i32),
+    Exited(i32),
+}
+
 impl Store {
+    /// The progress of the container with this key, or none once it is gone.
+    pub fn progress(&self, key: &str) -> Result<Option<Progress>> {
+        let bundle = self.bundle(key)?;
+        match self.read_progress(key, &bundle) {
+            // It can be removed between any two reads.
+            Err(_) if !bundle.join("container.json").exists() => Ok(None),
+            result => result.map(Some),
+        }
+    }
+
+    fn read_progress(&self, key: &str, bundle: &Path) -> Result<Progress> {
+        let record: super::Container = read_json(&bundle.join("container.json"))?;
+        let exit = |run: Option<(String, Option<i32>)>| run.and_then(|(_, code)| code);
+        if exit(self.current_run(key)?).is_some() {
+            // An automatic restart counts itself and then starts the new run,
+            // all under this lock. Look again once neither can change.
+            let lock = restart_lock(bundle)?;
+            FileExt::lock_shared(&lock)?;
+            if let Some(code) = exit(self.current_run(key)?) {
+                let policy = match record.restart_policy.as_deref() {
+                    Some(policy) => RestartPolicy::parse(policy)?,
+                    None => RestartPolicy::No,
+                };
+                let restarts = policy.restarts(code, restart_count(bundle)?)
+                    && !bundle.join(STOPPED_BY_USER).exists();
+                return Ok(if restarts {
+                    Progress::Restarting(code)
+                } else {
+                    Progress::Exited(code)
+                });
+            }
+        }
+        // The monitor records the exit status, so without one the runtime
+        // tells whether the workload still runs. It can be between two runs
+        // for a moment, when its state can't be read.
+        let stopped = || {
+            self.state(key)
+                .is_ok_and(|state| state["status"] == "stopped")
+        };
+        if stopped() {
+            let times = super::execution::run_times(bundle, true)?;
+            if times.exited.is_some() {
+                return self.read_progress(key, bundle);
+            }
+            ensure!(!stopped(), "exit status is unavailable for container {key}");
+        }
+        let checked = record
+            .healthcheck
+            .is_some_and(|check| command(&check["Test"]).is_some());
+        let status = health(bundle)?["status"].as_str().map(str::to_owned);
+        Ok(Progress::Running {
+            health: checked.then(|| status.unwrap_or_else(|| "starting".into())),
+        })
+    }
+
     /// Applies the container's restart policy after a detached run exits.
     pub(super) fn restart_after_exit(
         &self,
@@ -333,6 +402,7 @@ impl Store {
         state.count += 1;
         state.delay_ms = delay.as_millis() as u64;
         write_atomic(&state_path, &state)?;
+        remove_if_present(&bundle.join(HEALTH))?;
         self.start_locked(name, bundle, true, false, None)?;
         Ok(())
     }

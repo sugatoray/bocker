@@ -74,7 +74,7 @@ The savings are estimates from the step times above, not measurements. "Wall" me
   - Alternatively, the Makefile can download the release tarball for `CARGO_DENY_VERSION` and check its SHA-256. Then `make tools` stays the one way to install the tools, locally and in CI.
   - cargo-deny publishes `x86_64-unknown-linux-musl` and macOS archives on [its releases](https://github.com/EmbarkStudios/cargo-deny/releases).
   - This also removes the yanked-crate warning about `pin-project-lite 0.2.16`. The warning comes from compiling cargo-deny with its own `Cargo.lock`.
-- **cargo-zigbuild:** `pip install cargo-zigbuild` installs a prebuilt wheel, and `ziglang` as a dependency.
+- **cargo-zigbuild:** `pip install cargo-zigbuild` installs a prebuilt wheel, and `ziglang` as a dependency. Since December 2026, `uv sync --locked --only-group build` installs the same wheels, at the versions in `uv.lock`.
   - It replaces both `pip install ziglang` and `cargo install --locked cargo-zigbuild` ([cargo-zigbuild README](https://github.com/rust-cross/cargo-zigbuild#installation)).
   - [PyPI](https://pypi.org/project/cargo-zigbuild/) has version 0.25.1 for Linux x86-64 and arm64, and for macOS.
   - `taiki-e/install-action` supports it also.
@@ -178,7 +178,7 @@ The desktop matrix now builds both packages in separate jobs on `macos-15`. The 
 ### 6. Smaller tweaks
 
 - **Debug info:** set `CARGO_PROFILE_DEV_DEBUG=0` and `CARGO_PROFILE_TEST_DEBUG=0` in CI. They make links faster and caches smaller; CI never runs a debugger. `rust-cache` already sets `CARGO_INCREMENTAL=0`.
-- **Pinned toolchain:** in the measured runs, `rustup toolchain install stable` replaced the 1.100.1 of the runner image with 1.101.0 before anything else ran. A `rust-toolchain.toml` can pin the toolchain.
+- **Pinned toolchain (done in December 2026):** in the measured runs, `rustup toolchain install stable` replaced the 1.100.1 of the runner image with 1.101.0 before anything else ran. A `rust-toolchain.toml` can pin the toolchain.
   - Cache keys then stay the same between runs. `stable` moves every six weeks and makes every cache invalid.
   - The download is not necessary when the image already has the pinned version.
   - Builds are more reproducible, but the automatic move to each new Rust release stops.

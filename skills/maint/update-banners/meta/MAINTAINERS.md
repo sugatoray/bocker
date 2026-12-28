@@ -17,7 +17,7 @@ The skill has no script. The builder is `src/packages/bocker/scripts/create-bann
 ## Running tests
 
 ```
-python3 tests/test_update_banners.py
+uv run pytest tests/test_update_banners.py
 ```
 
 When the builder's files, commands or messages change, change `SKILL.md`, the examples and the test together.

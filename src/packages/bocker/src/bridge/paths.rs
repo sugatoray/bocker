@@ -540,6 +540,7 @@ mod tests {
             "run --env-file=/Users/me/.env -w /app alpine",
             "build -f /Users/me/app/Dockerfile -t app /Users/me/app",
             "compose -f /Users/me/app/compose.yaml up -d",
+            "compose --env-file /Users/me/app/.env up -d",
             "cp /Users/me/file demo:/tmp",
             "volume create -o type=none -o o=bind -o device=/Users/me/data data",
             "run --mount type=bind,source=/Users/me/src,target=/src alpine",
@@ -714,6 +715,14 @@ mod tests {
         assert_eq!(
             rewritten("compose up -d -f /Volumes/data/compose.yaml", &shares).unwrap(),
             "compose up -d -f /mnt/data/compose.yaml"
+        );
+        assert_eq!(
+            rewritten(
+                "compose --env-file /Volumes/data/a.env --env-file=/Users/me/inner/b.env up -d",
+                &shares
+            )
+            .unwrap(),
+            "compose --env-file /mnt/data/a.env --env-file=/inner/b.env up -d"
         );
         assert_eq!(
             rewritten("save -o /Volumes/data/a.tar img", &shares).unwrap(),
