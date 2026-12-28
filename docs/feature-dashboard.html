@@ -157,7 +157,7 @@ footer a{color:var(--blue)}
 </section>
 <aside>
 <section class="panel box next" id="next"><div class="kicker">Up next</div>
-<h3>Bocker on macOS and Windows</h3><p>The Bocker VM runs through vfkit on macOS and WSL2 on Windows, with commands, Docker tools and published ports forwarded from the host. CI builds and tests the macOS and Windows packages. The VM images and npm packages shipped with Bocker 0.30.0. Native Mac and interactive Windows checks remain open.</p>
+<h3>Bocker on macOS and Windows</h3><p>The Bocker VM runs through vfkit on macOS and WSL2 on Windows, with commands, Docker tools and published ports forwarded from the host. CI builds and tests the macOS and Windows packages. The VM images and all 14 npm packages are published, now at Bocker 0.31.0. Native Mac and interactive Windows checks remain open.</p>
 <button class="link" id="see">View platform work →</button></section>
 <section class="panel box"><div class="row"><h3 id="areaHeading">Checklist by area</h3><button class="link" id="allAreas">All areas</button></div><div id="areas"></div></section>
 <section class="panel box"><h3>Runtime support</h3><p class="muted" style="margin:8px 0">Linux x86-64 and arm64, with cgroup v2 · Node.js 22+<br>macOS and Windows: through the Bocker VM, awaiting hardware checks<br>Rootless OCI runtime included</p><code>@sugatoray-ai/bocker</code></section>
@@ -175,6 +175,12 @@ footer a{color:var(--blue)}
       "title": "Bocker 0.30.0 VM and npm release",
       "done": true,
       "detail": "Verify the Bocker 0.30.0 VM release and all 14 npm packages."
+    },
+    {
+      "area": "Engine & platforms",
+      "title": "Bocker 0.31.0 VM and npm release",
+      "done": true,
+      "detail": "Release Bocker 0.31.0: the VM images and all 14 npm packages, with provenance."
     },
     {
       "area": "Networking & storage",
@@ -490,7 +496,7 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Project workflows",
-      "title": "Verify the rendered README tab for every Bocker package on npmjs.com after the 0.31.0 release.",
+      "title": "README tabs on npmjs.com for 0.31.0",
       "done": false,
       "detail": "Verify the rendered README tab for every Bocker package on npmjs.com after the 0.31.0 release."
     },
@@ -718,6 +724,10 @@ footer a{color:var(--blue)}
         "detail": "Bocker runs rootless Linux containers through the bundled Rust OCI runtime, on Linux x86-64 and arm64.\n\n- `@sugatoray-ai/bocker` installs on any system, and supplies the `bocker` command. It requires Node.js 22 or newer.\n- On Linux, npm adds the native binaries for the machine, from `@bocker/linux-x64` or `@bocker/linux-arm64`.\n- On other systems, npm adds the client for macOS (`-darwin-arm64`, `-darwin-x64`, with vfkit) or Windows (`-win32-x64`, `-win32-arm64`).\n- Installation needs no separate engine, daemon, compiler, or runtime download. On macOS and Windows, the first container command gets the VM image.\n- If a platform package is missing (for example after `--omit=optional`), a message names it."
       },
       {
+        "title": "npm release",
+        "detail": "Version 0.31.0 is on npm, for the main package and its 13 companion packages.\n\n| Packages | Names |\n| --- | --- |\n| Main | `@sugatoray-ai/bocker` |\n| Native binaries | `@bocker/linux-*`, `@bocker/darwin-*` and `@bocker/win32-*`, for x64 and arm64 |\n| VM images | `@bocker/vm-darwin-*` and `@bocker/vm-win32-*`, for x64 and arm64 |\n| BuildKit | `@bocker/buildkit`, `@bocker/buildkit-linux-x64` and `@bocker/buildkit-linux-arm64` |\n\n- Each package has a provenance attestation, which links it to the GitHub build.\n- A release has the same version for all 14 packages.\n- The GitHub release has the VM images, their checksums and their sources."
+      },
+      {
         "title": "Package licences and metadata",
         "detail": "- Every npm package has the Apache-2.0 licence and a copy of the repository's `LICENSE`. The VM image packages are the exception. They say `SEE LICENSE IN THIRD_PARTY.md`.\n- Packages with binaries have the licence texts of everything compiled into them, in `licenses/`. `THIRD_PARTY.md` links those files and their sources.\n- Each package names Sugato Ray as its author. It links the GitHub repository (with the folder of the package), its README and its issue tracker."
       },
@@ -751,7 +761,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "VM image from npm",
-        "detail": "`BOCKER_VM_IMAGE_SOURCE_TYPE=npm` takes the VM image from an opt-in npm package. Thus the VM starts where `github.com` is blocked.\n\n- The packages are `@bocker/vm-darwin-arm64`, `-darwin-x64`, `-win32-x64` and `-win32-arm64` (96 to 119 MB). All four are available on npm as of 0.30.0.\n- Install the package for your platform beside Bocker, at the same version. If it is missing, the error names it.\n- `machine fetch` and the first VM start copy the files from it, and check them against the same pins. They contact nothing.\n- When the variable is not set, or is `default` or `download`, Bocker downloads from `BOCKER_VM_IMAGE_URL` or GitHub Releases."
+        "detail": "`BOCKER_VM_IMAGE_SOURCE_TYPE=npm` takes the VM image from an opt-in npm package. Thus the VM starts where `github.com` is blocked.\n\n- The packages are `@bocker/vm-darwin-arm64`, `-darwin-x64`, `-win32-x64` and `-win32-arm64` (96 to 119 MB). All four are available on npm, from 0.30.0.\n- Install the package for your platform beside Bocker, at the same version. If it is missing, the error names it.\n- `machine fetch` and the first VM start copy the files from it, and check them against the same pins. They contact nothing.\n- When the variable is not set, or is `default` or `download`, Bocker downloads from `BOCKER_VM_IMAGE_URL` or GitHub Releases."
       },
       {
         "title": "VM image build",
@@ -1130,7 +1140,7 @@ footer a{color:var(--blue)}
   "limits": [
     "The Engine API reaches the VM by `--forward` (bind mounts rewritten through `BOCKER_SHARES` and shown as host paths again, Docker socket mounts pointed at the guest's socket, BuildKit relayed by `buildkit serve --forward`), and on macOS and Windows it forwards to the Bocker VM by default (under WSL through a relay per connection, checked here with a stand-in wsl.exe and in the QEMU guest, not on Windows). BuildKit builds need `bocker buildkit start` and the `bocker` Docker context (`docker context use bocker`) or `--builder bocker`; without it, builds are classic (`DOCKER_BUILDKIT=0`). The service and BuildKit start on demand through systemd user units (`--install`), not yet checked on a host with a user systemd instance. Create ignores settings with no Bocker flag. Events cover only containers and images (no network, volume, exec, `commit` or `health_status` events); exec instances are lost when the service stops; identity tokens in `X-Registry-Auth` are ignored.",
     "`bocker machine start` (vfkit) refuses a home folder whose path has a space or comma, and hasn't run on a Mac yet; Docker tools under WSL (named pipes, a `wsl.exe` relay per connection) haven't run with Docker on Windows, and WSL may stop an idle distribution, taking the guest service's in-memory state with it. On macOS, published ports appear on the Mac up to half a second after the guest listens.",
-    "The macOS and Windows packages are built and unit-tested in CI but still need an end-to-end VM run on a Mac, and the Windows console code (raw input, Ctrl+C, resizing) hasn't been used interactively. The Windows on Arm package has run on no Arm Windows machine (CI only cross-builds and packs it). arm64 containers have run only in the emulated arm64 guest under QEMU, not on arm64 hardware. VM images aren't published (the release workflow is ready but hasn't run), so `machine fetch` needs `BOCKER_VM_IMAGE_URL` and `BOCKER_VM_IMAGE_SHA256` until they are.",
+    "The macOS and Windows packages are built and unit-tested in CI but still need an end-to-end VM run on a Mac, and the Windows console code (raw input, Ctrl+C, resizing) hasn't been used interactively. The Windows on Arm package has run on no Arm Windows machine (CI only cross-builds and packs it). arm64 containers have run only in the emulated arm64 guest under QEMU, not on arm64 hardware.",
     "Non-root container users rely on subordinate ID ranges, `newuidmap` and `newgidmap`, which were not verified with the bundled runtime. Root filesystem files stay owned by the invoking user, so other container users see them as root-owned.",
     "Bocker reads Docker credential helpers and plaintext config entries, but `login` and `logout` change only its own store. Docker identity tokens are unsupported.",
     "`pull --platform` selects one platform per tag. `create` and `run --platform` work only for platforms the host runs, and search results from a registry catalog have no descriptions or stars.",
@@ -1152,7 +1162,7 @@ footer a{color:var(--blue)}
     "The Engine API ignores `size` in container lists, so `docker ps -s` shows no real sizes. `images` and `volume ls` print `\\t` literally in a `--format` that isn't a table.",
     "`inspect` covers containers only, in Bocker's own layout, with no `--type` or `--size`. Template `range` over a map has a random order, and `range … else` always runs the `else` part. `ps` shows a container waiting to restart as `Exited` and lists only published ports.",
     "Port publishing forwards TCP and UDP. SCTP is rejected.",
-    "npmjs.com showed empty README tabs for all 14 packages at 0.30.0 despite complete README content in the registry. Rendering needs verification for 0.31.0."
+    "npmjs.com showed empty README tabs for all 14 packages at 0.30.0 despite complete README content in the registry. The registry has all 14 READMEs for 0.31.0, but nobody has checked the rendered tabs."
   ]
 }
 </script>

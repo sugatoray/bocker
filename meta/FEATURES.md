@@ -20,6 +20,21 @@ Bocker runs rootless Linux containers through the bundled Rust OCI runtime, on L
 - Installation needs no separate engine, daemon, compiler, or runtime download. On macOS and Windows, the first container command gets the VM image.
 - If a platform package is missing (for example after `--omit=optional`), a message names it.
 
+### npm release
+
+Version 0.31.0 is on npm, for the main package and its 13 companion packages.
+
+| Packages | Names |
+| --- | --- |
+| Main | `@sugatoray-ai/bocker` |
+| Native binaries | `@bocker/linux-*`, `@bocker/darwin-*` and `@bocker/win32-*`, for x64 and arm64 |
+| VM images | `@bocker/vm-darwin-*` and `@bocker/vm-win32-*`, for x64 and arm64 |
+| BuildKit | `@bocker/buildkit`, `@bocker/buildkit-linux-x64` and `@bocker/buildkit-linux-arm64` |
+
+- Each package has a provenance attestation, which links it to the GitHub build.
+- A release has the same version for all 14 packages.
+- The GitHub release has the VM images, their checksums and their sources.
+
 ### Package licences and metadata
 
 - Every npm package has the Apache-2.0 licence and a copy of the repository's `LICENSE`. The VM image packages are the exception. They say `SEE LICENSE IN THIRD_PARTY.md`.
@@ -100,7 +115,7 @@ The same `machine` commands manage the Bocker VM through WSL2.
 
 `BOCKER_VM_IMAGE_SOURCE_TYPE=npm` takes the VM image from an opt-in npm package. Thus the VM starts where `github.com` is blocked.
 
-- The packages are `@bocker/vm-darwin-arm64`, `-darwin-x64`, `-win32-x64` and `-win32-arm64` (96 to 119 MB). All four are available on npm as of 0.30.0.
+- The packages are `@bocker/vm-darwin-arm64`, `-darwin-x64`, `-win32-x64` and `-win32-arm64` (96 to 119 MB). All four are available on npm, from 0.30.0.
 - Install the package for your platform beside Bocker, at the same version. If it is missing, the error names it.
 - `machine fetch` and the first VM start copy the files from it, and check them against the same pins. They contact nothing.
 - When the variable is not set, or is `default` or `download`, Bocker downloads from `BOCKER_VM_IMAGE_URL` or GitHub Releases.

@@ -31,4 +31,4 @@ The *why* behind every entry in `GAP_ANALYSIS.md`: deliberate scope cut, genuine
 
 The maintainer reported empty README tabs across all 14 packages after staged publication of 0.30.0. Each registry record contained the README byte for byte and listed a `0.0.0-stage` placeholder. npm maintainers identified a registry-side problem with similar symptoms in [npm/cli#9405](https://github.com/npm/cli/issues/9405). See also [npm/cli#10570](https://github.com/npm/cli/issues/10570).
 
-The refreshed 0.31.0 READMEs passed local tarball checks. After publication, compare each rendered page with its registry README. If the mismatch persists, include affected package URLs and versions in a support request.
+The refreshed 0.31.0 READMEs passed local tarball checks. The registry returns a README for all 14 packages at 0.31.0. npmjs.com refuses automated requests (403), so a person must compare each rendered page with its registry README. If the mismatch persists, include affected package URLs and versions in a support request.
