@@ -8,8 +8,8 @@ environment tools report it ({"network": {"allowed_hosts": [...], ...}}) or
 {"allowed_hosts": [...]}. With JSON that carries network settings, those are
 compared too.
 
-    python3 scripts/check_cloud_env.py [--yaml RECORD] [HOSTS]
-    python3 scripts/check_cloud_env.py [--yaml RECORD] --list [--json]
+    uv run scripts/check_cloud_env.py [--yaml RECORD] [HOSTS]
+    uv run scripts/check_cloud_env.py [--yaml RECORD] --list [--json]
 
 Without HOSTS it checks the record on its own. --list prints the recorded
 hosts, one per line or as a JSON array, to build an environment's list.
@@ -39,7 +39,7 @@ def load_record(path):
     try:
         import yaml
     except ImportError:
-        raise Unreadable('reading the record needs PyYAML: pip install pyyaml')
+        raise Unreadable('reading the record needs PyYAML: run it with "uv run"')
     try:
         record = yaml.safe_load(Path(path).read_text())
     except (OSError, yaml.YAMLError) as error:

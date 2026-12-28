@@ -16,7 +16,7 @@ For people developing this skill — not read as part of answering a
 ## Running tests
 
 ```
-python3 tests/test_check_docs.py
+uv run pytest tests/test_check_docs.py
 ```
 
 Write the failing test first for any change in behavior. The limits are `MAX_WORDS` and `MAX_SENTENCES` in the script. When you change one, change the rules in `SKILL.md` also.

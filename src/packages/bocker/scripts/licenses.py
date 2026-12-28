@@ -511,7 +511,7 @@ def zig_env():
         fields = dict(re.findall(r'\b(lib_dir|version)"?\s*[:=]\s*"([^"]*)"', result.stdout))
         if result.returncode == 0 and 'lib_dir' in fields:
             return Path(fields['lib_dir']).resolve(), fields.get('version', '')
-    raise Failure('zig is not installed: install it with "pip install ziglang" or from https://ziglang.org')
+    raise Failure('zig is not installed: run the build through "uv run --group build", or install it from https://ziglang.org')
 
 
 def zig(args):

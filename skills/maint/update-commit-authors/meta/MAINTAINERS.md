@@ -16,7 +16,7 @@ For people developing this skill — not read as part of answering a
 ## Running tests
 
 ```
-python3 tests/test_update_commit_authors.py
+uv run pytest tests/test_update_commit_authors.py
 ```
 
 Write the failing test first for any change in behavior. When the convention changes (a new agent, a new trailer to drop), change `AGENTS` or `DROP` in the script, the test, and `SKILL.md` together.

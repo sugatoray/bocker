@@ -26,7 +26,7 @@ CARGO_BIN := $(or $(CARGO_HOME),$(HOME)/.cargo)/bin
 CROSS_TARGETS := x86_64-pc-windows-gnu aarch64-pc-windows-gnullvm
 
 .DEFAULT_GOAL := help
-.PHONY: help tools lint fmt fmt-check clippy clippy-cross deny biome
+.PHONY: help tools lint fmt fmt-check clippy clippy-cross deny biome test-python
 
 help: ## List the targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  %-13s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -84,7 +84,7 @@ else
 	cargo clippy --locked $(MANIFEST) --bin bocker --profile test -- -D warnings
 endif
 
-clippy-cross: ## Clippy on the Windows code and unit tests, from Linux (needs cargo-zigbuild and zig)
+clippy-cross: ## Clippy on the Windows code and unit tests, from Linux (needs cargo-zigbuild and zig: uv run --group build make clippy-cross)
 	for target in $(CROSS_TARGETS); do \
 	  cargo-zigbuild clippy --locked $(MANIFEST) --bin bocker --profile test --target $$target -- -D warnings || exit 1; \
 	done
@@ -94,3 +94,6 @@ deny: ## Check dependency licences, advisories, bans and sources (src/packages/b
 
 biome: ## Lint the JavaScript with Biome (biome.json), failing on warnings
 	$(BIOME) lint --error-on-warnings
+
+test-python: ## Run the Python tests with pytest, through uv (pyproject.toml, uv.lock)
+	uv run --locked pytest
