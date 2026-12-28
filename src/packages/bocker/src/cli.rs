@@ -465,30 +465,69 @@ impl StopOptions {
 
 #[derive(clap::Args)]
 struct InspectOptions {
+    /// Output a Go template's text for each container, or compact JSON (json)
+    #[arg(short, long)]
+    format: Option<String>,
     #[arg(required = true, value_name = "CONTAINER")]
     names: Vec<String>,
 }
 
-/// Prints every container found as one JSON array, as Docker does, and
-/// fails with status 1 if any name was not found.
-fn inspect_containers(store: &Store, names: &[String]) -> Result<i32> {
+/// Prints every container found as one JSON array, or with a template as one
+/// line each, as Docker does, and fails with status 1 if any name was not
+/// found.
+fn inspect_containers(store: &Store, options: &InspectOptions) -> Result<i32> {
+    use crate::events::format::{parse_template, render, template_value};
+    use serde_json::json;
+    let format = options.format.as_deref().unwrap_or_default();
+    let template = match format {
+        "" | "json" => None,
+        body => match parse_template("inspect", body) {
+            Ok(template) => Some(template),
+            Err(error) => {
+                eprintln!("bocker: template parsing error: {error:#}");
+                // Docker's status for a template it can't parse.
+                return Ok(64);
+            }
+        },
+    };
     let mut found = Vec::new();
     let mut code = 0;
-    for name in names {
+    for name in &options.names {
         if store.resolve_container(name).is_err() {
             eprintln!("bocker: No such object: {name}");
             code = 1;
             continue;
         }
-        match store.inspect(name) {
-            Ok(details) => found.push(details),
-            Err(error) => {
-                eprintln!("bocker: {error:#}");
-                code = 1;
+        let result = store.inspect(name).and_then(|mut details| {
+            match &template {
+                Some(template) => {
+                    // The record leaves these out when empty, and a template
+                    // can't range over a missing value.
+                    for (key, empty) in [
+                        ("labels", json!({})),
+                        ("mounts", json!([])),
+                        ("networks", json!({})),
+                    ] {
+                        if details["container"][key].is_null() {
+                            details["container"][key] = empty;
+                        }
+                    }
+                    println!("{}", render(template, template_value(&details))?);
+                }
+                None => found.push(details),
             }
+            Ok(())
+        });
+        if let Err(error) = result {
+            eprintln!("bocker: {error:#}");
+            code = 1;
         }
     }
-    print_json(&found)?;
+    match format {
+        "" => print_json(&found)?,
+        "json" => println!("{}", serde_json::to_string(&found)?),
+        _ => {}
+    }
     Ok(code)
 }
 
@@ -934,10 +973,10 @@ fn run(action: Action) -> Result<i32> {
             let names = options.containers.clone();
             run_named_operations(names, |name| store.update(name, &options))?;
         }
-        Action::Inspect(InspectOptions { names })
+        Action::Inspect(options)
         | Action::Container {
-            command: ContainerAction::Inspect(InspectOptions { names }),
-        } => return inspect_containers(&store, &names),
+            command: ContainerAction::Inspect(options),
+        } => return inspect_containers(&store, &options),
         Action::Exec {
             name,
             command,

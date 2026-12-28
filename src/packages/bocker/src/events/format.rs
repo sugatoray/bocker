@@ -138,11 +138,42 @@ pub(crate) fn parse_template_with(
     Ok(template)
 }
 
-pub(crate) fn render(template: &Template, context: &TemplateContext) -> Result<String> {
-    template.render(context).map_err(|error| match error {
-        // The engine's message prints the whole value the field is missing from.
-        ExecError::NoFiledFor(field, _) => anyhow!("no field {field}"),
-        error => error.into(),
+pub(crate) fn render(template: &Template, context: TemplateContext) -> Result<String> {
+    template
+        .render(&context)
+        .map_err(|error| match error {
+            // The engine's message prints the whole value the field is missing from.
+            ExecError::NoFiledFor(field, _) => anyhow!("no field {field}"),
+            error => error.into(),
+        })
+        .with_context(|| format!("execute {} template", template.name))
+}
+
+/// A JSON document as template data. An unknown top-level key is an error;
+/// deeper ones have no value, because documents leave out empty fields.
+pub(crate) fn template_value(document: &Json) -> TemplateContext {
+    fn value(json: &Json) -> Value {
+        match json {
+            Json::Null => Value::NoValue,
+            Json::Bool(value) => Value::from(*value),
+            Json::String(text) => Value::from(text.as_str()),
+            Json::Number(number) => match (number.as_u64(), number.as_i64()) {
+                (Some(number), _) => Value::from(number),
+                (_, Some(number)) => Value::from(number),
+                _ => Value::from(number.as_f64().unwrap_or_default()),
+            },
+            Json::Array(items) => Value::Array(items.iter().map(value).collect()),
+            Json::Object(fields) => Value::Map(
+                fields
+                    .iter()
+                    .map(|(name, field)| (name.clone(), value(field)))
+                    .collect(),
+            ),
+        }
+    }
+    TemplateContext::from(match value(document) {
+        Value::Map(fields) => Value::Object(fields),
+        other => other,
     })
 }
 
@@ -155,10 +186,7 @@ pub(crate) fn write_template(
     // Finish rendering before printing any rows so invalid templates produce no partial output.
     let rendered: Vec<_> = contexts
         .into_iter()
-        .map(|context| {
-            render(template, &context)
-                .with_context(|| format!("execute {} template", template.name))
-        })
+        .map(|context| render(template, context))
         .collect::<Result<_>>()?;
     if table {
         write_columns(output, &rendered)?;

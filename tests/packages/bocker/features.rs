@@ -3643,3 +3643,79 @@ fn ps_formats_tables_json_and_templates() {
         assert!(error.len() < 200, "{error}");
     }
 }
+
+#[test]
+fn inspect_formats_containers_with_templates() {
+    let root = tempfile::tempdir().unwrap();
+    let home = listed_containers(root.path());
+    let inspect = |format: &str, names: &[&str]| {
+        output(cli(&home, &[&["inspect", "-f", format], names].concat()))
+    };
+    let documents: Value =
+        serde_json::from_str(&output(cli(&home, &["inspect", "first", "second"]))).unwrap();
+    // Templates also see the collections the document leaves out when empty.
+    let mut second = documents[1].clone();
+    second["container"]["networks"] = json!({});
+    assert_eq!(
+        inspect(
+            "{{.container.name}} {{.state.status}} {{.restart_count}} {{.container.interactive}}",
+            &["first", "second"]
+        ),
+        "first created 0 false\nsecond created 0 false\n"
+    );
+    assert_eq!(
+        inspect("{{json .config.process.args}}", &["second"]),
+        "[\"sh\",\"-c\",\"echo something long enough\"]\n"
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(&inspect("{{json .}}", &["second"])).unwrap(),
+        second
+    );
+    assert_eq!(
+        inspect(
+            r#"{{index .container.labels "com.example.env-kind"}}{{range .container.mounts}}{{.Destination}}{{end}}"#,
+            &["first"]
+        ),
+        "prod,blue\n"
+    );
+    // Optional keys the document leaves out read as Go's missing map keys.
+    assert_eq!(
+        inspect(
+            "{{range .container.mounts}}x{{end}}{{json .container.labels}} {{.container.project}} {{.health}}",
+            &["third"]
+        ),
+        "{} <no value> <no value>\n"
+    );
+    let json = output(cli(
+        &home,
+        &[
+            "container",
+            "inspect",
+            "--format",
+            "json",
+            "first",
+            "second",
+        ],
+    ));
+    assert_eq!(json.lines().count(), 1);
+    assert_eq!(serde_json::from_str::<Value>(&json).unwrap(), documents);
+    // An empty format is no format.
+    assert_eq!(
+        inspect("", &["first"]),
+        output(cli(&home, &["inspect", "first"]))
+    );
+
+    let partial = cli(
+        &home,
+        &["inspect", "-f", "{{.container.name}}", "ghost", "third"],
+    );
+    assert_eq!(partial.status.code(), Some(1));
+    assert_eq!(partial.stdout, b"third\n");
+    assert_eq!(partial.stderr, b"bocker: No such object: ghost\n");
+
+    let error = refused(&home, &["inspect", "-f", "{{.container", "first"], 64);
+    assert!(error.contains("template parsing error"), "{error}");
+    let error = refused(&home, &["inspect", "-f", "{{.Name}}", "first"], 1);
+    assert!(error.contains("no field Name"), "{error}");
+    assert!(error.len() < 200, "{error}");
+}

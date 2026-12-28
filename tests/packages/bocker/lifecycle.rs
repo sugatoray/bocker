@@ -2652,6 +2652,11 @@ fn ps_filters_and_formats_running_and_exited_containers() {
     assert_eq!(cells[0], "127.0.0.1:8080->80/tcp");
     assert!(cells[1].starts_with("Up "), "{row}");
     assert_eq!(cells[2], "1.5kB (virtual 1.51kB)");
+
+    assert_eq!(
+        f.ok(&["inspect", "-f", "{{.state.status}}", "attached", "exits"]),
+        "running\nstopped\n"
+    );
 }
 
 fn lines(text: &str) -> Vec<String> {
