@@ -39,7 +39,7 @@ Use the same commit for both runs.
 
 1. Run [Bocker VM image release](https://github.com/sugatoray/bocker/actions/workflows/bocker-vm-release.yml) on `master`. Check **Create a draft GitHub release with the assets**.
 2. Review the draft, and publish it. The default VM downloads work only after this.
-3. Copy the numeric Actions run ID.
+3. Copy the numeric Actions run ID. The whole run must be successful, or **Bocker npm publish** refuses it.
 4. Run [Bocker npm publish](https://github.com/sugatoray/bocker/actions/workflows/bocker-npm-publish.yml) on `master` with:
    - `vm_run_id` set to that ID.
    - `mode=dry-run`.
@@ -275,6 +275,7 @@ Use the same `master` commit for both workflows.
 2. Copy the numeric run ID from the URL of the run that made the images that you will distribute.
    - The desktop clients embed the manifest checksums from that run.
    - Both VM artifacts expire after 14 days.
+   - The run must be successful as a whole. It uploads the artifacts before its boot tests end.
 3. Run **Bocker npm publish** with `vm_run_id` set to that ID, `mode` set to `dry-run` and `tag` set to `latest`.
 4. Publish the packages:
    - **For the first publication,** follow [First Time Publishing](#first-time-publishing) to collect and stage the tested tarballs.

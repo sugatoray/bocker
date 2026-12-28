@@ -587,6 +587,18 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Project workflows",
+      "title": "Parallel VM image release jobs",
+      "status": "Implemented",
+      "detail": "Split `Bocker VM image release` into parallel jobs for each architecture, without a cache."
+    },
+    {
+      "area": "Project workflows",
+      "title": "Prebuilt youki for releases",
+      "status": "Remaining",
+      "detail": "Publish a prebuilt, pinned youki, so that the VM image and npm workflows stop compiling it on each release (about 4 min 30 s each, for both architectures)."
+    },
+    {
+      "area": "Project workflows",
       "title": "Check the remaining Docker deviations against the code",
       "status": "WIP",
       "detail": "Check the remaining entries of `meta/DOCKER_DEVIATION.md` against the code. A partial check in December 2026 found four stale ones."

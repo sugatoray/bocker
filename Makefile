@@ -33,13 +33,14 @@ help: ## List the targets
 
 # apk needs root to set file capabilities and directory ownership. Resolve
 # the commit time before sudo, since the checkout belongs to the caller.
+VM_ARCHES ?= x64 arm64
 .PHONY: vm-images
-vm-images: ## Assemble both Linux VM images from native builds (requires sudo)
+vm-images: ## Assemble the Linux VM images from native builds (requires sudo; VM_ARCHES=x64 for one)
 	@set -eu; \
 	epoch=$${SOURCE_DATE_EPOCH:-$$(git log -1 --format=%ct)}; \
 	node_dir=$$(dirname "$$(command -v node)"); \
 	mkdir -p $(PACKAGE)/dist/guest; \
-	for arch in x64 arm64; do \
+	for arch in $(VM_ARCHES); do \
 	  sudo env PATH="$$node_dir:/usr/bin:/bin" SOURCE_DATE_EPOCH="$$epoch" \
 	    sh $(PACKAGE)/scripts/build-guest.sh "$$arch"; \
 	  sudo chown -R "$$(id -u):$$(id -g)" "$(PACKAGE)/dist/guest/linux-$$arch"; \

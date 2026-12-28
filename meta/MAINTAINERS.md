@@ -642,7 +642,7 @@ The named-pipe server (`src/bridge/npipe.rs`) has a unit test that runs only on 
   - It looks in main, then in community.
   - It uses the mirror, then the upstream site.
 - **The asset names and pins.**
-- **The workflow:** it runs only by hand, and publishes only a draft.
+- **The workflow:** it runs only by hand, and publishes only a draft, after both images boot. `Bocker npm publish` accepts only a VM image release run that succeeded.
 
 ### Networks
 
@@ -829,7 +829,7 @@ A release contains 14 npm packages at the same version.
 ### VM images by hand
 
 1. On Linux, build Bocker, youki and BuildKit for both architectures.
-2. From the repository root, run `make vm-images`. It uses sudo, because Alpine sets file capabilities and directory ownership. Then it gives the output back to your user.
+2. From the repository root, run `make vm-images`. For one architecture, add `VM_ARCHES=x64` or `VM_ARCHES=arm64`. It uses sudo, because Alpine sets file capabilities and directory ownership. Then it gives the output back to your user.
 3. To boot the images as your regular user, run `BOCKER_VM_IMAGE_BUILD="x64 arm64" BOCKER_VM_IMAGE_OUT_PATH="$PWD/src/packages/bocker/dist/guest" uv run pytest tests/packages/bocker/test_guest_image.py`.
 
 ### Build steps
@@ -879,12 +879,12 @@ VM images are GitHub release assets under the tag `bocker-v<version>`. `bocker m
 **To make them on GitHub:**
 
 1. Run the `Bocker VM image release` workflow by hand (Actions, Run workflow). GitHub offers it after it is on the default branch. The workflow does this:
-   - It runs `scripts/build-linux.sh`, `scripts/fetch-buildkit.sh` and `scripts/build-guest.sh` for both architectures.
-   - It boots both images with `test_guest_image.py`.
-   - It runs `scripts/guest-release.py list`, `fetch` and `assemble`.
+   - It runs `scripts/build-linux.sh`, `scripts/fetch-buildkit.sh` and `scripts/build-guest.sh` for both architectures, each in its own job.
+   - It boots both images with `test_guest_image.py`, also in one job each.
+   - While the images boot, another job runs `scripts/guest-release.py list`, `fetch` and `assemble`.
    - It uploads the assets as an artifact.
    - It stages and packs the four VM image packages into the `bocker-vm-npm` artifact.
-2. Check the assets.
+2. Wait until the whole run succeeds, then check the assets. The run uploads them before its boot tests end, so do not use the assets of a failed run. `Bocker npm publish` refuses such a run.
 3. Run the workflow again with `publish`, to create a draft release.
 4. Publish the draft on GitHub.
 5. Get `BOCKER_VM_IMAGE_SHA256_X64` and `BOCKER_VM_IMAGE_SHA256_ARM64` from the summary of the run, or from `pins.env`.

@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The Python tests use pytest instead of unittest. The three in `tests/packages/bocker/` are now `test_guest_image.py`, `test_guest_release.py` and `test_licenses.py`, so that pytest finds them.
+- `Bocker VM image release` builds and boots x64 and arm64 in parallel jobs, and collects the sources and licences while the images boot. `Bocker npm publish` now refuses a VM image release run that did not succeed. `make vm-images VM_ARCHES=x64` builds one image.
 - The workflows install cargo-zigbuild and Zig with uv, at the versions in `uv.lock`, instead of the latest ones from `pip install`.
 
 ### Fixed

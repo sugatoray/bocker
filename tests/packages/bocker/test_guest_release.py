@@ -19,12 +19,14 @@ import tempfile
 import threading
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[3]
 PACKAGE = ROOT / 'src/packages/bocker'
 SCRIPT = PACKAGE / 'scripts/guest-release.py'
 EXTRA = PACKAGE / 'guest/sources.extra'
 WORKFLOW = ROOT / '.github/workflows/bocker-vm-release.yml'
+NPM_WORKFLOW = WORKFLOW.with_name('bocker-npm-publish.yml')
 VERSION = json.loads((PACKAGE / 'package.json').read_text())['version']
 COMMIT_A = 'a' * 40
 COMMIT_B = 'b' * 40
@@ -472,16 +474,60 @@ class TestWorkflow:
         assert "if: github.event_name == 'workflow_dispatch' && inputs.publish" in publish
         assert 'contents: write' in publish
         assert '--draft' in publish
-        # The build boots both images before anything is assembled.
-        assert 'BOCKER_VM_IMAGE_BUILD: x64 arm64' in top
         for step in [
-            'build-linux.sh x64',
-            'build-linux.sh arm64',
-            'fetch-buildkit.sh x64',
-            'fetch-buildkit.sh arm64',
-            'make vm-images',
+            'build-linux.sh ${{ matrix.arch }}',
+            'fetch-buildkit.sh ${{ matrix.arch }}',
+            'make vm-images VM_ARCHES=${{ matrix.arch }}',
             'guest-release.py list',
             'guest-release.py fetch',
             'guest-release.py assemble',
         ]:
             assert step in top
+
+    def test_builds_and_boots_each_architecture_in_its_own_job(self):
+        jobs = yaml.safe_load(WORKFLOW.read_text())['jobs']
+        for name in ['build', 'boot']:
+            assert jobs[name]['strategy']['matrix'] == {'arch': ['x64', 'arm64']}
+        assert jobs['boot']['needs'] == 'build'
+        boot = [step for step in jobs['boot']['steps'] if 'test_guest_image.py' in step.get('run', '')]
+        assert [step['env']['BOCKER_VM_IMAGE_BUILD'] for step in boot] == ['${{ matrix.arch }}']
+        # The sources and licences are collected while the images boot.
+        assert jobs['assemble']['needs'] == 'build'
+
+    def test_nothing_is_published_from_a_run_whose_images_did_not_boot(self):
+        jobs = yaml.safe_load(WORKFLOW.read_text())['jobs']
+        assert set(jobs['publish']['needs']) == {'boot', 'assemble'}
+        # The assets of a run are uploaded before its boot tests end, so
+        # publishing to npm first checks that the whole run succeeded.
+        npm = yaml.safe_load(NPM_WORKFLOW.read_text())['jobs']['linux']['steps']
+        runs = [step.get('run', '') for step in npm]
+        check = next(i for i, run in enumerate(runs) if 'actions/runs/$VM_RUN_ID' in run)
+        download = next(i for i, step in enumerate(npm) if 'download-artifact' in step.get('uses', ''))
+        assert check < download
+
+    @pytest.mark.parametrize(
+        'path, conclusion, accepted',
+        [
+            ('.github/workflows/bocker-vm-release.yml', 'success', True),
+            ('.github/workflows/bocker-vm-release.yml', 'failure', False),
+            ('.github/workflows/bocker-vm-release.yml', None, False),
+            ('.github/workflows/bocker-desktop.yml', 'success', False),
+        ],
+    )
+    def test_npm_publishing_accepts_only_a_successful_vm_release_run(self, tmp_path, path, conclusion, accepted):
+        npm = yaml.safe_load(NPM_WORKFLOW.read_text())['jobs']['linux']['steps']
+        script = next(step['run'] for step in npm if 'actions/runs/$VM_RUN_ID' in step.get('run', ''))
+        # Stands in for gh: applies the real --jq filter with jq.
+        gh = tmp_path / 'gh'
+        gh.write_text('#!/bin/sh\n[ "$1 $2 $3" = "api repos/o/r/actions/runs/7 --jq" ] || exit 9\necho "$RUN" | jq -r "$4"\n')
+        gh.chmod(0o755)
+        env = {
+            'PATH': f'{tmp_path}:{os.environ["PATH"]}',
+            'RUN': json.dumps({'path': path, 'conclusion': conclusion}),
+            'GITHUB_REPOSITORY': 'o/r',
+            'VM_RUN_ID': '7',
+        }
+        result = subprocess.run(['bash', '-e', '-c', script], env=env, capture_output=True, text=True)
+        assert (result.returncode == 0) == accepted, result.stderr
+        if not accepted:
+            assert 'successful' in result.stderr

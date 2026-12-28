@@ -63,6 +63,17 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
+      # The run uploads its assets before its boot tests end.
+      - name: The VM image release run succeeded
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VM_RUN_ID: ${{ inputs.vm_run_id }}
+        run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VM_RUN_ID" --jq '"\(.path) \(.conclusion)"')
+          if [ "$run" != ".github/workflows/bocker-vm-release.yml success" ]; then
+            echo "Run $VM_RUN_ID is not a successful Bocker VM image release run (got: $run)." >&2
+            exit 1
+          fi
       - uses: actions/download-artifact@v7
         with:
           name: bocker-vm-release
