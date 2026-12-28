@@ -700,7 +700,7 @@ To update Rust, read [Rust version](#rust-version).
 - `THIRD_PARTY.md` is one of these files, because each VM package contains its section about the VM image.
 - `sh scripts/check_vm_inputs.sh --list` shows these files. Changes to READMEs, workflows and the other npm packages are allowed.
 - When you add a file to the package, a test fails until the file is in a list. Use the list of the script, or the list of the test.
-- `rust-toolchain.toml` and `uv.lock` are also in the list, for the versions of Rust, Zig and cargo-zigbuild. `uv.lock` has the test tools too. Thus an update of pytest also needs a new VM image run.
+- `rust-toolchain.toml` and `uv.lock` are also in the list, for the versions of Rust, Zig and cargo-zigbuild. `uv.lock` has the test tools too. Thus an update of pytest also needs a new VM image run. This is intended: the VM image run and the npm publish of a release use the same tools, pytest included.
 - `uv run pytest tests/scripts/test_check_vm_inputs.py` tests the script and its step in the workflow.
 
 **One youki for each release:** `Bocker VM image release` compiles youki. `Bocker npm publish` packs the same youki, and does not compile it.
