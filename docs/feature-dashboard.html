@@ -192,8 +192,14 @@ footer a{color:var(--blue)}
     {
       "area": "Engine & platforms",
       "title": "Bocker 0.32.0 VM and npm release",
-      "status": "Remaining",
-      "detail": "Release Bocker 0.32.0, after CI and the merge of #65: a new VM image release run first, then all 14 npm packages. The version and changelogs are ready."
+      "status": "WIP",
+      "detail": "Release Bocker 0.32.0: the VM images are out in the GitHub release. All 14 npm packages are left."
+    },
+    {
+      "area": "Project workflows",
+      "title": "npm package list in release notes",
+      "status": "WIP",
+      "detail": "List the npm packages in the notes of each draft release (#98, waiting for its merge)."
     },
     {
       "area": "Networking & storage",
@@ -643,7 +649,7 @@ footer a{color:var(--blue)}
       "area": "Project workflows",
       "title": "Lock the GitHub Actions of the workflows",
       "status": "Remaining",
-      "detail": "Lock the GitHub Actions that the workflows use with `gh actions-lock` (`.github/workflows/actions.lock`), after #65 is merged and its workflows have run once. The maintainer runs the tool, because a Cloud session can't reach other projects' API. Then add a check for an outdated lockfile, and Dependabot for updates. `actions/*` still use movable tags such as `@v6`."
+      "detail": "Lock the GitHub Actions that the workflows use with `gh actions-lock` (`.github/workflows/actions.lock`), after the upstream check has run once. The maintainer runs the tool, because a Cloud session can't reach other projects' API. Then add a check for an outdated lockfile, and Dependabot for updates. `actions/*` still use movable tags such as `@v6`."
     },
     {
       "area": "Project workflows",
