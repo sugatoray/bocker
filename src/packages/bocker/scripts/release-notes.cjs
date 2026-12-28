@@ -27,10 +27,7 @@ const sections = [
   ['macOS', desktop('darwin').map(packageName)],
   ['Windows', desktop('win32').map(packageName)],
   ['VM images for macOS and Windows (optional)', Object.keys(DESKTOP).map(vmPackageName)],
-  [
-    'BuildKit (optional)',
-    [`${SCOPE}/buildkit`, ...Object.keys(LINUX).map((key) => `${SCOPE}/buildkit-${key}`)],
-  ],
+  ['BuildKit (optional)', [`${SCOPE}/buildkit`, ...Object.keys(LINUX).map((key) => `${SCOPE}/buildkit-${key}`)]],
 ];
 
 const lines = [
