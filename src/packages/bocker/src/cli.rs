@@ -727,7 +727,7 @@ fn run(action: Action) -> Result<i32> {
         | Action::Image {
             command: ImageAction::History(options),
         } => image::history(&store, options)?,
-        Action::Compose(options) => compose::run(&store, options)?,
+        Action::Compose(options) => return compose::run(&store, options),
         Action::Port { name, port } => {
             let bindings = store.published_ports(&name)?;
             if let Some(port) = port {
