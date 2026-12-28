@@ -1183,7 +1183,12 @@ fn container_aliases_list_and_signal_multiple_workloads() {
         f.create(name, false);
     }
     f.ok(&["start", "first", "last"]);
-    assert_eq!(f.ok(&["container", "ls", "-a"]), f.ok(&["ps", "-a"]));
+    // Without the ages, which can change between the two calls.
+    let list = ["-a", "--format", "{{.ID}} {{.Names}} {{.State}}"];
+    assert_eq!(
+        f.ok(&[&["container", "ls"], &list[..]].concat()),
+        f.ok(&[&["ps"], &list[..]].concat())
+    );
     assert_eq!(
         f.ok(&["container", "kill", "-s", "SIGTERM", "first", "last"]),
         "first\nlast\n"
