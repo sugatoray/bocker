@@ -59,41 +59,53 @@ download() {
     printf '%s  %s\n' "$2" "$3" | sha256sum -c
 }
 
-# BOCKER_YOUKI_ARCHIVE_PATH may name a local copy of the archive, for hosts that
-# can't reach codeload.github.com. `git archive` of the v0.8.0 tag through
-# `gzip -cn` reproduces it byte for byte.
-download https://codeload.github.com/youki-dev/youki/tar.gz/refs/tags/v0.8.0 \
-    4ee4affa6518c87ca657b30b3f71162886c3ea1729e052a5d0887b3920268080 "$staging/source.tgz" \
-    "${BOCKER_YOUKI_ARCHIVE_PATH:-}"
-mkdir "$staging/source" "$staging/sysroot"
-tar -xzf "$staging/source.tgz" -C "$staging/source" --strip-components=1
-for change in rootless proc-mounts; do
-    patch -d "$staging/source" -p1 < "scripts/youki-$change.patch"
-done
-
-if [ -n "${BOCKER_LIBSECCOMP_SYSROOT_PATH:-}" ]; then
-    sysroot=$BOCKER_LIBSECCOMP_SYSROOT_PATH
+# BOCKER_YOUKI_BUILD_PATH may name a youki that scripts/youki-build.sh packed. It
+# is used only if it was built from this same script and these same patches.
+prebuilt=$staging/prebuilt
+if [ -n "${BOCKER_YOUKI_BUILD_PATH:-}" ]; then
+    sh scripts/youki-build.sh unpack "$arch" "$BOCKER_YOUKI_BUILD_PATH" "$prebuilt"
 else
-    sysroot="$staging/sysroot"
-    alpine=https://dl-cdn.alpinelinux.org/alpine/v3.22/main/$alpine_arch
-    download "$alpine/libseccomp-static-2.6.2-r0.apk" "$seccomp_static" "$staging/static.apk"
-    download "$alpine/libseccomp-dev-2.6.2-r0.apk" "$seccomp_dev" "$staging/dev.apk"
-    tar -xzf "$staging/static.apk" -C "$sysroot" usr/lib/libseccomp.a
-    tar -xzf "$staging/dev.apk" -C "$sysroot" usr/lib/pkgconfig/libseccomp.pc
-fi
+    # BOCKER_YOUKI_ARCHIVE_PATH may name a local copy of the archive, for hosts that
+    # can't reach codeload.github.com. `git archive` of the v0.8.0 tag through
+    # `gzip -cn` reproduces it byte for byte.
+    download https://codeload.github.com/youki-dev/youki/tar.gz/refs/tags/v0.8.0 \
+        4ee4affa6518c87ca657b30b3f71162886c3ea1729e052a5d0887b3920268080 "$staging/source.tgz" \
+        "${BOCKER_YOUKI_ARCHIVE_PATH:-}"
+    mkdir "$staging/source" "$staging/sysroot"
+    tar -xzf "$staging/source.tgz" -C "$staging/source" --strip-components=1
+    for change in rootless proc-mounts; do
+        patch -d "$staging/source" -p1 < "scripts/youki-$change.patch"
+    done
 
-(
-    cd "$staging/source"
-    export PKG_CONFIG_SYSROOT_DIR="$sysroot" PKG_CONFIG_LIBDIR="$sysroot/usr/lib/pkgconfig"
-    export PKG_CONFIG_ALLOW_CROSS=1 LIBSECCOMP_LINK_TYPE=static LIBSECCOMP_LIB_PATH="$sysroot/usr/lib"
-    $build --locked --release --target "$target" --target-dir "$staging/target" -p youki --features v2,seccomp
-)
+    if [ -n "${BOCKER_LIBSECCOMP_SYSROOT_PATH:-}" ]; then
+        sysroot=$BOCKER_LIBSECCOMP_SYSROOT_PATH
+    else
+        sysroot="$staging/sysroot"
+        alpine=https://dl-cdn.alpinelinux.org/alpine/v3.22/main/$alpine_arch
+        download "$alpine/libseccomp-static-2.6.2-r0.apk" "$seccomp_static" "$staging/static.apk"
+        download "$alpine/libseccomp-dev-2.6.2-r0.apk" "$seccomp_dev" "$staging/dev.apk"
+        tar -xzf "$staging/static.apk" -C "$sysroot" usr/lib/libseccomp.a
+        tar -xzf "$staging/dev.apk" -C "$sysroot" usr/lib/pkgconfig/libseccomp.pc
+    fi
+
+    (
+        cd "$staging/source"
+        export PKG_CONFIG_SYSROOT_DIR="$sysroot" PKG_CONFIG_LIBDIR="$sysroot/usr/lib/pkgconfig"
+        export PKG_CONFIG_ALLOW_CROSS=1 LIBSECCOMP_LINK_TYPE=static LIBSECCOMP_LIB_PATH="$sysroot/usr/lib"
+        $build --locked --release --target "$target" --target-dir "$staging/target" -p youki --features v2,seccomp
+    )
+fi
 $build --locked --release --target "$target" --target-dir "$project/target"
 destination="$project/native/linux-$arch"
 mkdir -p "$destination"
 install -m 755 "$project/target/$target/release/bocker" "$destination/bocker"
-install -m 755 "$staging/target/$target/release/youki" "$destination/youki"
-install -m 644 "$staging/source/LICENSE" "$destination/youki-LICENSE"
+if [ -d "$prebuilt" ]; then
+    install -m 755 "$prebuilt/youki" "$destination/youki"
+    install -m 644 "$prebuilt/youki-LICENSE" "$destination/youki-LICENSE"
+else
+    install -m 755 "$staging/target/$target/release/youki" "$destination/youki"
+    install -m 644 "$staging/source/LICENSE" "$destination/youki-LICENSE"
+fi
 
 # The licence texts of everything in the two binaries, from each component's
 # source. youki links libseccomp too. BOCKER_LICENSES_PY_PATH is for tests.
@@ -101,6 +113,10 @@ licenses=${BOCKER_LICENSES_PY_PATH:-$project/scripts/licenses.py}
 rustc=$(rustup which --toolchain stable rustc 2>/dev/null || command -v rustc)
 rm -rf "$destination/licenses"
 RUSTC=$rustc python3 -I "$licenses" rust "$project/Cargo.toml" "$target" "$destination/licenses/bocker"
-RUSTC=$rustc python3 -I "$licenses" rust "$staging/source/Cargo.toml" "$target" "$destination/licenses/youki" --package youki --features v2,seccomp \
-    --source https://github.com/youki-dev/youki/tree/v0.8.0 \
-    --extra libseccomp 2.6.2 LGPL-2.1-only https://raw.githubusercontent.com/seccomp/libseccomp/v2.6.2/LICENSE 102900208eef27b766380135906d431dba87edaa7ec6aa72e6ebd3dd67f3a97b
+if [ -d "$prebuilt" ]; then
+    cp -R "$prebuilt/licenses/youki" "$destination/licenses/youki"
+else
+    RUSTC=$rustc python3 -I "$licenses" rust "$staging/source/Cargo.toml" "$target" "$destination/licenses/youki" --package youki --features v2,seccomp \
+        --source https://github.com/youki-dev/youki/tree/v0.8.0 \
+        --extra libseccomp 2.6.2 LGPL-2.1-only https://raw.githubusercontent.com/seccomp/libseccomp/v2.6.2/LICENSE 102900208eef27b766380135906d431dba87edaa7ec6aa72e6ebd3dd67f3a97b
+fi

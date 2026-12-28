@@ -88,7 +88,7 @@ Marks: `[x]` is done, `[u]` is UAT pending (built, and waiting only for a user a
 - [ ] Move to youki 0.9.0, about 30 days after its release (look at it around 21 January 2027). Rework `scripts/youki-rootless.patch`, which doesn't apply to it, and delete `scripts/youki-proc-mounts.patch`.
 - [x] Check weekly for new releases and advisories of youki, BuildKit, RootlessKit and vfkit, and for flaws in the crates that youki builds in.
 - [ ] Move RootlessKit from 2.3.6 to 3.x (3.4.0 came out on 2 December 2026). Read the breaking changes first, and check which version BuildKit is tested with.
-- [ ] Publish a prebuilt, pinned youki, so that the VM image and npm workflows stop compiling it on each release. It saves about 2 minutes of a VM image release, and up to 4 of an npm publish.
+- [x] Compile youki once for each release: `Bocker VM image release` keeps its youki for 14 days, and `Bocker npm publish` packs it after a check that youki's version, patches and build script are the same. It saves about 4 minutes of an npm publish.
 - [~] Check the remaining entries of `meta/DOCKER_DEVIATION.md` against the code. A partial check in December 2026 found four stale ones.
 
 ## Engine and platform compatibility

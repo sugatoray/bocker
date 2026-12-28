@@ -617,9 +617,9 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Project workflows",
-      "title": "Prebuilt youki for releases",
-      "status": "Remaining",
-      "detail": "Publish a prebuilt, pinned youki, so that the VM image and npm workflows stop compiling it on each release. It saves about 2 minutes of a VM image release, and up to 4 of an npm publish."
+      "title": "One youki build for each release",
+      "status": "Implemented",
+      "detail": "Compile youki once for each release: `Bocker VM image release` keeps its youki for 14 days, and `Bocker npm publish` packs it after a check that youki's version, patches and build script are the same. It saves about 4 minutes of an npm publish."
     },
     {
       "area": "Project workflows",

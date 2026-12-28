@@ -60,6 +60,15 @@ jobs:
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
       - name: Bocker and youki
         run: sh scripts/build-linux.sh ${{ matrix.arch }}
+      # Bocker npm publish packs this same youki instead of compiling it again.
+      - name: Pack youki for Bocker npm publish
+        run: sh scripts/youki-build.sh pack ${{ matrix.arch }} dist/youki-linux-${{ matrix.arch }}.tar
+      - uses: actions/upload-artifact@v6
+        with:
+          name: youki-${{ matrix.arch }}
+          path: ${{ env.PACKAGE }}/dist/youki-linux-${{ matrix.arch }}.tar
+          if-no-files-found: error
+          retention-days: 14
       - name: BuildKit and RootlessKit
         run: sh scripts/fetch-buildkit.sh ${{ matrix.arch }}
       - name: Build the VM image

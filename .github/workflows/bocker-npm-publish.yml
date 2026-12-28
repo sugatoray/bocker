@@ -80,6 +80,15 @@ jobs:
           path: ${{ env.PACKAGE }}/dist/vm-release
           run-id: ${{ inputs.vm_run_id }}
           github-token: ${{ github.token }}
+      # The youki that ran in the boot tests. build-linux.sh refuses it if its
+      # version, patches or build script have changed since that run.
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: youki-*
+          merge-multiple: true
+          path: ${{ env.PACKAGE }}/dist/youki
+          run-id: ${{ inputs.vm_run_id }}
+          github-token: ${{ github.token }}
       - name: VM image pins for this version
         run: |
           version=$(node -p "require('./package.json').version")
@@ -108,8 +117,8 @@ jobs:
       - name: Linux packages
         run: |
           mkdir -p dist/npm
-          sh scripts/build-linux.sh x64
-          sh scripts/build-linux.sh arm64
+          BOCKER_YOUKI_BUILD_PATH=dist/youki/youki-linux-x64.tar sh scripts/build-linux.sh x64
+          BOCKER_YOUKI_BUILD_PATH=dist/youki/youki-linux-arm64.tar sh scripts/build-linux.sh arm64
           for key in linux-x64 linux-arm64; do
             node scripts/stage-platform-package.cjs "$key"
             npm pack "../../platform-packages/bocker-$key" --pack-destination dist/npm

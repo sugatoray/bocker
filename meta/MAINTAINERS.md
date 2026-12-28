@@ -669,6 +669,13 @@ To update vfkit, read [Update vfkit](#update-vfkit).
 - `scripts/youki-rootless.patch` is Bocker's own.
 - `scripts/youki-proc-mounts.patch` is a fix from youki 0.9.0. Delete it when you move to that version.
 
+**One youki for each release:** `Bocker VM image release` compiles youki. `Bocker npm publish` packs the same youki, and does not compile it.
+
+- `scripts/youki-build.sh pack` puts youki, its licences and a list of checksums into one file. The workflow keeps this file as the artifact `youki-<arch>` for 14 days, as long as the VM images.
+- `scripts/build-linux.sh` uses the file that `BOCKER_YOUKI_BUILD_PATH` names. Without this variable, it compiles youki.
+- The checksums are those of `build-linux.sh`, `licenses.py` and the `youki-*.patch` files. If one of these files is different, the build stops. Then run `Bocker VM image release` again.
+- `uv run pytest tests/packages/bocker/test_youki_build.py` tests the script and both workflows.
+
 **To move to a new youki release:**
 
 1. Read its changelog and the [youki advisories](https://github.com/youki-dev/youki/security/advisories). Some security fixes have no advisory.
@@ -928,6 +935,7 @@ VM images are GitHub release assets under the tag `bocker-v<version>`. `bocker m
 
 1. Run the `Bocker VM image release` workflow by hand (Actions, Run workflow). GitHub offers it after it is on the default branch. The workflow does this:
    - It runs `scripts/build-linux.sh`, `scripts/fetch-buildkit.sh` and `scripts/build-guest.sh` for both architectures, each in its own job.
+   - It uploads the youki of each architecture as an artifact, for `Bocker npm publish`.
    - It boots both images with `test_guest_image.py`, also in one job each.
    - While the images boot, another job runs `scripts/guest-release.py list`, `fetch` and `assemble`.
    - It uploads the assets as an artifact.
@@ -1083,6 +1091,7 @@ These tables list each `BOCKER_*` variable that the code reads, by the part that
 | `BOCKER_PACKAGE_ROOT_PATH` | build, fetch and stage scripts | Replaces the package directory (mostly for tests) |
 | `BOCKER_PACKAGE_SIZE_LIMIT` | `platform-packages.cjs` | Replaces the 150 MB package size limit |
 | `BOCKER_YOUKI_ARCHIVE_PATH` | `build-linux.sh` | A local copy of the youki source archive |
+| `BOCKER_YOUKI_BUILD_PATH` | `build-linux.sh` | A youki that `youki-build.sh pack` packed, instead of compiling it |
 | `BOCKER_LIBSECCOMP_SYSROOT_PATH` | `build-linux.sh` | A local libseccomp sysroot instead of Alpine's packages |
 | `BOCKER_VFKIT_BINARY_PATH`, `BOCKER_VFKIT_LICENSE_PATH` | `fetch-vfkit.sh` | Local copies instead of downloads |
 | `BOCKER_VFKIT_CACHE_PATH` | `fetch-vfkit.sh` | Download cache (default `~/.cache/bocker-vfkit`) |

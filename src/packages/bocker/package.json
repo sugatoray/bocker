@@ -51,6 +51,7 @@
     "scripts/stage-buildkit-package.cjs",
     "scripts/stage-vm-package.cjs",
     "scripts/buildkit.pins",
+    "scripts/youki-build.sh",
     "scripts/youki-proc-mounts.patch",
     "scripts/youki-rootless.patch",
     "THIRD_PARTY.md",

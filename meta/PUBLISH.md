@@ -274,7 +274,7 @@ Use the same `master` commit for both workflows.
    - Checked, for a release. Review the draft that it makes. Publish the GitHub release before you distribute clients that download images by default.
 2. Copy the numeric run ID from the URL of the run that made the images that you will distribute.
    - The desktop clients embed the manifest checksums from that run.
-   - Both VM artifacts expire after 14 days.
+   - The VM and youki artifacts expire after 14 days.
    - The run must be successful as a whole. It uploads the artifacts before its boot tests end.
 3. Run **Bocker npm publish** with `vm_run_id` set to that ID, `mode` set to `dry-run` and `tag` set to `latest`.
 4. Publish the packages:
@@ -285,9 +285,10 @@ Use the same `master` commit for both workflows.
 
 - **Linux job:**
   1. It checks that the VM image run is for this version (`BOCKER_RELEASE_TAG` in its `pins.env`).
-  2. It runs the manifest checks.
-  3. It builds and packs eight packages: two Linux, three BuildKit, two Windows (pinned to the VM images) and the launcher.
-  4. It runs the installed launcher.
+  2. It takes youki from the VM image run. If youki's version, patches or build script have changed since that run, the job stops. Then run **Bocker VM image release** again.
+  3. It runs the manifest checks.
+  4. It builds and packs eight packages: two Linux, three BuildKit, two Windows (pinned to the VM images) and the launcher.
+  5. It runs the installed launcher.
 - **macOS jobs:** they build, sign-check and pack the two macOS packages with the same pins. Then they run the installed launcher.
 - **Publish job:** it runs in the environment `npm`, and it is the only job with `id-token: write`.
   1. It takes those 10 tarballs, and the four VM packages from the VM image run.
