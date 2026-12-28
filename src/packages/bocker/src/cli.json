@@ -538,6 +538,11 @@
           "value": true
         },
         {
+          "id": "env_files",
+          "long": "env-file",
+          "value": true
+        },
+        {
           "id": "help",
           "long": "help",
           "short": "h"
@@ -557,6 +562,11 @@
               "id": "project_name",
               "long": "project-name",
               "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
               "value": true
             },
             {
@@ -582,6 +592,11 @@
               "value": true
             },
             {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
@@ -601,6 +616,11 @@
               "id": "project_name",
               "long": "project-name",
               "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
               "value": true
             },
             {
@@ -639,6 +659,11 @@
               "value": true
             },
             {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
@@ -671,6 +696,11 @@
               "value": true
             },
             {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
@@ -693,6 +723,11 @@
               "value": true
             },
             {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
@@ -712,6 +747,11 @@
               "id": "project_name",
               "long": "project-name",
               "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
               "value": true
             },
             {

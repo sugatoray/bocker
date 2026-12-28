@@ -3411,3 +3411,313 @@ fn mount_volume_opts_are_checked() {
         "invalid option \"junk\": use KEY=VALUE",
     );
 }
+
+/// A Compose project folder, run from inside it with a known environment.
+struct ComposeProject {
+    root: tempfile::TempDir,
+}
+
+impl ComposeProject {
+    fn new(files: &[(&str, &str)]) -> Self {
+        let project = Self {
+            root: tempfile::tempdir().unwrap(),
+        };
+        for (name, text) in files {
+            project.write(name, text);
+        }
+        project
+    }
+
+    fn dir(&self) -> std::path::PathBuf {
+        self.root.path().join("app")
+    }
+
+    fn write(&self, name: &str, text: &str) {
+        let path = self.dir().join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    fn run(&self, args: &[&str], env: &[(&str, &str)]) -> Output {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_bocker"));
+        for name in ["COMPOSE_FILE", "COMPOSE_PROJECT_NAME", "COMPOSE_PROFILES"] {
+            command.env_remove(name);
+        }
+        command
+            .env("BOCKER_HOME", self.root.path().join("store"))
+            .envs(env.iter().copied())
+            .current_dir(self.dir())
+            .arg("compose")
+            .args(args)
+            .output()
+            .unwrap()
+    }
+
+    /// The resolved project and anything written to standard error.
+    fn config(&self, args: &[&str], env: &[(&str, &str)]) -> (Value, String) {
+        let mut all = args.to_vec();
+        all.push("config");
+        let result = self.run(&all, env);
+        let stderr = String::from_utf8_lossy(&result.stderr).into_owned();
+        (serde_yaml_ng::from_str(&output(result)).unwrap(), stderr)
+    }
+
+    fn error(&self, args: &[&str], env: &[(&str, &str)]) -> String {
+        let result = self.run(args, env);
+        assert!(!result.status.success(), "{args:?}: {result:?}");
+        String::from_utf8(result.stderr).unwrap()
+    }
+}
+
+#[test]
+fn compose_interpolates_values_without_changing_their_types() {
+    let project = ComposeProject::new(&[(
+        "compose.yaml",
+        r#"services:
+  web:
+    image: ${REPO:-example}:${TAG-latest}
+    command: run $NAME ${EMPTY:-colon} "${EMPTY-dash}" ${NAME:+alt} ${NONE:+never} ${EMPTY+set} ${NONE:-${NAME:-x}} $$HOME $${LITERAL} $5
+    entrypoint: ["${NAME}", "${NUMBER}"]
+    ports: ["${PORT}", "127.0.0.1:${PORT}:80"]
+    pids_limit: ${NUMBER}
+    read_only: ${FLAG}
+    mem_limit: ${MEMORY:-64m}
+    user: 1000
+    healthcheck: { test: "probe $${PORT}", retries: "${RETRIES:-4}", disable: "${NONE:-false}" }
+    environment:
+      OCTAL: ${OCTAL}
+      TRUTH: ${FLAG}
+      ${NAME}: key
+      INJECT: ${INJECT}
+  list:
+    image: example
+    environment: ["A=${OCTAL}", "SPACED=${INJECT}"]
+"#,
+    )]);
+    let env = [
+        ("NAME", "app"),
+        ("EMPTY", ""),
+        ("PORT", "8080"),
+        ("NUMBER", "50"),
+        ("FLAG", "true"),
+        ("OCTAL", "010"),
+        ("INJECT", "x\n  evil: [1] # no"),
+    ];
+    let (config, stderr) = project.config(&[], &env);
+    assert_eq!(stderr, "");
+    let web = &config["services"]["web"];
+    assert_eq!(web["image"], "example:latest");
+    // The output escapes dollar signs, so it is a valid Compose file again.
+    assert_eq!(
+        web["command"],
+        "run app colon \"\" alt  set app $$HOME $${LITERAL} $$5"
+    );
+    assert_eq!(web["entrypoint"], json!(["app", "50"]));
+    assert_eq!(web["ports"], json!(["8080", "127.0.0.1:8080:80"]));
+    assert_eq!(web["pids_limit"], 50);
+    assert_eq!(web["read_only"], true);
+    assert_eq!(web["mem_limit"], "64m");
+    assert_eq!(web["user"], "1000");
+    assert_eq!(web["healthcheck"]["retries"], 4);
+    assert_eq!(web["healthcheck"]["test"], "probe $${PORT}");
+    assert_eq!(
+        web["environment"],
+        json!({"OCTAL": "010", "TRUTH": "true", "$${NAME}": "key", "INJECT": "x\n  evil: [1] # no"})
+    );
+    assert_eq!(
+        config["services"]["list"]["environment"],
+        json!({"A": "010", "SPACED": "x\n  evil: [1] # no"})
+    );
+}
+
+#[test]
+fn compose_warns_once_about_an_unset_variable_and_locates_bad_ones() {
+    let project = ComposeProject::new(&[(
+        "compose.yaml",
+        "services:\n  web:\n    image: example\n    command: a${GONE}b $GONE\n",
+    )]);
+    let (config, stderr) = project.config(&[], &[]);
+    assert_eq!(config["services"]["web"]["command"], "ab ");
+    assert_eq!(
+        stderr,
+        "bocker: warning: The \"GONE\" variable is not set. Defaulting to a blank string.\n"
+    );
+    for (line, message) in [
+        (
+            "command: ${GONE:?set it, $$1}",
+            "error while interpolating services.web.command: required variable GONE is missing a value: set it, $1",
+        ),
+        (
+            "command: ${GONE?}",
+            "error while interpolating services.web.command: required variable GONE is missing a value",
+        ),
+        (
+            "command: ${EMPTY:?blank}",
+            "error while interpolating services.web.command: required variable EMPTY is missing a value: blank",
+        ),
+        (
+            "ports: ['80', '${PORT']",
+            "invalid interpolation format for services.web.ports.[].\nYou may need to escape any $ with another $.\n${PORT",
+        ),
+        (
+            "command: '${GONE!x}'",
+            "invalid interpolation format for services.web.command.",
+        ),
+        (
+            "read_only: ${WORD}",
+            "error while interpolating services.web.read_only: failed to cast to expected type: invalid boolean: word",
+        ),
+        (
+            "pids_limit: ${WORD}",
+            "error while interpolating services.web.pids_limit: failed to cast to expected type: invalid integer: word",
+        ),
+    ] {
+        project.write(
+            "compose.yaml",
+            &format!("services:\n  web:\n    image: example\n    {line}\n"),
+        );
+        let stderr = project.error(&["config"], &[("EMPTY", ""), ("WORD", "word")]);
+        assert!(stderr.contains(message), "{line}: {stderr}");
+    }
+    // Errors about the file itself still give the line of the file.
+    project.write(
+        "compose.yaml",
+        "# a comment\nservices:\n  web:\n    image: example\n    bogus: 1\n",
+    );
+    let stderr = project.error(&["config"], &[]);
+    assert!(
+        stderr.contains("unknown field `bogus`") && stderr.contains("line 5"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn compose_reads_variables_from_the_shell_and_env_files() {
+    let project = ComposeProject::new(&[
+        (
+            "compose.yaml",
+            "services:\n  web:\n    image: example\n    environment: { V: '$V', W: '${W-unset}', X: '${X-unset}' }\n",
+        ),
+        (
+            ".env",
+            "# comment\nV=dotenv\nexport W='lit $V' # comment\nX=\"${V}\\t$V\"\n",
+        ),
+        ("one.env", "V=one\nW=one\n"),
+        ("two.env", "V=two\nX=${W}\n"),
+        (
+            "sub/compose.yaml",
+            "services: { web: { image: 'example:$V' } }\n",
+        ),
+        ("sub/.env", "V=sub\n"),
+    ]);
+    let environment = |args: &[&str], env: &[(&str, &str)]| {
+        project.config(args, env).0["services"]["web"]["environment"].clone()
+    };
+    assert_eq!(
+        environment(&[], &[]),
+        json!({"V": "dotenv", "W": "lit $$V", "X": "dotenv\tdotenv"})
+    );
+    assert_eq!(
+        environment(&[], &[("V", "shell")]),
+        json!({"V": "shell", "W": "lit $$V", "X": "shell\tshell"})
+    );
+    // Later files win, and --env-file replaces the default .env.
+    assert_eq!(
+        environment(&["--env-file", "one.env", "--env-file", "two.env"], &[]),
+        json!({"V": "two", "W": "one", "X": "one"})
+    );
+    assert_eq!(
+        environment(&["--env-file", "one.env"], &[("V", "")]),
+        json!({"V": "", "W": "one", "X": "unset"})
+    );
+    // The default .env sits beside the Compose file.
+    let (config, _) = project.config(&["-f", "sub/compose.yaml"], &[]);
+    assert_eq!(config["services"]["web"]["image"], "example:sub");
+    let stderr = project.error(&["--env-file", "gone.env", "config"], &[]);
+    assert!(
+        stderr.contains("couldn't find env file: ") && stderr.contains("/app/gone.env"),
+        "{stderr}"
+    );
+    project.write("bad.env", "OK=1\nA B=secret\n");
+    let stderr = project.error(&["--env-file", "bad.env", "config"], &[]);
+    assert!(
+        stderr.contains("/app/bad.env: line 2: key cannot contain a space"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("secret"), "{stderr}");
+}
+
+#[test]
+fn compose_file_and_project_name_come_from_the_environment() {
+    let project = ComposeProject::new(&[
+        (
+            "sub/web.yaml",
+            "name: ${NAME:-infile}\nservices: { web: { image: 'example:${COMPOSE_PROJECT_NAME}-${WHERE}' } }\n",
+        ),
+        (".env", "COMPOSE_FILE=sub/web.yaml\nWHERE=cwd\n"),
+        ("sub/.env", "WHERE=sub\n"),
+    ]);
+    let image = |args: &[&str], env: &[(&str, &str)]| {
+        project.config(args, env).0["services"]["web"]["image"].clone()
+    };
+    assert_eq!(image(&[], &[]), "example:infile-cwd");
+    assert_eq!(image(&[], &[("NAME", "named")]), "example:named-cwd");
+    assert_eq!(
+        image(&[], &[("COMPOSE_PROJECT_NAME", "shell")]),
+        "example:shell-cwd"
+    );
+    assert_eq!(
+        image(&["-p", "flag"], &[("COMPOSE_PROJECT_NAME", "shell")]),
+        "example:flag-cwd"
+    );
+    assert_eq!(image(&["-f", "sub/web.yaml"], &[]), "example:infile-sub");
+    let (config, _) = project.config(&[], &[("COMPOSE_PROJECT_NAME", "shell")]);
+    assert_eq!(config["name"], "shell");
+    project.write("sub/.env", "WHERE=sub\nCOMPOSE_PROJECT_NAME=dotenv\n");
+    assert_eq!(image(&["-f", "sub/web.yaml"], &[]), "example:dotenv-sub");
+
+    let stderr = project.error(&["config"], &[("COMPOSE_FILE", "gone.yaml")]);
+    assert!(stderr.contains("open gone.yaml"), "{stderr}");
+    let stderr = project.error(&["config"], &[("COMPOSE_FILE", "sub/web.yaml:b.yaml")]);
+    assert!(
+        stderr.contains("COMPOSE_FILE can name only one file"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn compose_service_env_files_fill_the_environment() {
+    let project = ComposeProject::new(&[
+        (
+            "compose.yaml",
+            "services:\n  web:\n    image: example\n    env_file:\n      - one.env\n      - path: ${DIR}/two.env\n      - { path: gone.env, required: false }\n    environment:\n      B: inline\n      FROM_DOTENV:\n      FROM_SHELL:\n      UNSET:\n",
+        ),
+        (".env", "DIR=conf\nFROM_DOTENV=dotenv\nFROM_SHELL=dotenv\n"),
+        (
+            "one.env",
+            "A=1\nB=file\nC=${A}$DIR\nUNSET=file\nQUOTED=\"a b\" # note\nFROM_SHELL\n",
+        ),
+        ("conf/two.env", "A=2\nD=$C\n"),
+    ]);
+    let (config, stderr) = project.config(&[], &[("FROM_SHELL", "shell")]);
+    assert_eq!(stderr, "");
+    let web = &config["services"]["web"];
+    assert_eq!(
+        web["environment"],
+        json!({"A": "2", "B": "inline", "C": "1conf", "D": "1conf", "QUOTED": "a b",
+            "FROM_DOTENV": "dotenv", "FROM_SHELL": "shell", "UNSET": null})
+    );
+    assert!(web.get("env_file").is_none(), "{web}");
+
+    project.write(
+        "compose.yaml",
+        "services:\n  web:\n    image: example\n    env_file: gone.env\n",
+    );
+    let stderr = project.error(&["config"], &[]);
+    assert!(
+        stderr.contains("env file ") && stderr.contains("/app/gone.env not found"),
+        "{stderr}"
+    );
+    // Only commands that need the values read the files.
+    output(project.run(&["ps"], &[]));
+}

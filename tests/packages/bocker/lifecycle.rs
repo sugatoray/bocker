@@ -2930,3 +2930,50 @@ fn compose_refuses_volume_options_it_cannot_mount() {
     );
     assert!(volume_names(&f).is_empty(), "nothing was created");
 }
+
+#[test]
+fn compose_up_passes_interpolated_values_and_env_files_to_the_container() {
+    let f = Fixture::new();
+    let project = f.root.path().join("project");
+    fs::create_dir_all(&project).unwrap();
+    let context = f.root.path().join("with-env");
+    fs::create_dir(&context).unwrap();
+    fs::write(
+        context.join("Dockerfile"),
+        "FROM fixture\nENV CLEARED=image KEPT=image\n",
+    )
+    .unwrap();
+    f.ok(&["build", "-t", "with-env", context.to_str().unwrap()]);
+    let file = project.join("compose.yaml");
+    fs::write(
+        &file,
+        "services:\n  web:\n    image: ${IMAGE}\n    command: [serve, '${LEVEL}', '$$HOME']\n    env_file: web.env\n    network_mode: none\n    environment: [LEVEL, 'A=${LEVEL}', CLEARED]\n",
+    )
+    .unwrap();
+    fs::write(project.join(".env"), "IMAGE=with-env\nLEVEL=010\n").unwrap();
+    fs::write(project.join("web.env"), "A=file\nB=file\n").unwrap();
+    f.ok(&[
+        "compose",
+        "-p",
+        "demo",
+        "-f",
+        file.to_str().unwrap(),
+        "up",
+        "-d",
+    ]);
+    let config = &inspect(&f, "demo-web-1")["config"];
+    assert_eq!(
+        config["process"]["args"],
+        serde_json::json!(["serve", "010", "$HOME"])
+    );
+    let env: Vec<&str> = config["process"]["env"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    for expected in ["LEVEL=010", "A=010", "B=file", "KEPT=image"] {
+        assert!(env.contains(&expected), "{expected}: {env:?}");
+    }
+    assert!(!env.iter().any(|v| v.starts_with("CLEARED")), "{env:?}");
+}
