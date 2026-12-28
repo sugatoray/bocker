@@ -77,7 +77,7 @@ Native Windows containers are a separate item in PLAN.
   - it imports an image and runs a rootless container;
   - it checks a memory limit;
   - it runs a command through the bridge over vsock loopback.
-- `tests/packages/bocker/guest_image.py` boots both architectures twice with the same data disk, to check that data persists.
+- `tests/packages/bocker/test_guest_image.py` boots both architectures twice with the same data disk, to check that data persists.
 - **Not yet done:**
   - Publishing: `.github/workflows/bocker-vm-release.yml`, run by hand, builds both images, boots them, bundles the sources of every package in them (`scripts/guest-release.py list` and `fetch`, into `bocker-vm-sources.tar`) and assembles the assets (`assemble`), printing the manifest pins; with `publish` it also creates a draft release. It hasn't run yet.
   - The client downloads them with `bocker machine fetch` (phase 4).

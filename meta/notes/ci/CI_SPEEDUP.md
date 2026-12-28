@@ -74,7 +74,7 @@ The savings are estimates from the step times above, not measurements. "Wall" me
   - Alternatively, the Makefile can download the release tarball for `CARGO_DENY_VERSION` and check its SHA-256. Then `make tools` stays the one way to install the tools, locally and in CI.
   - cargo-deny publishes `x86_64-unknown-linux-musl` and macOS archives on [its releases](https://github.com/EmbarkStudios/cargo-deny/releases).
   - This also removes the yanked-crate warning about `pin-project-lite 0.2.16`. The warning comes from compiling cargo-deny with its own `Cargo.lock`.
-- **cargo-zigbuild:** `pip install cargo-zigbuild` installs a prebuilt wheel, and `ziglang` as a dependency.
+- **cargo-zigbuild:** `pip install cargo-zigbuild` installs a prebuilt wheel, and `ziglang` as a dependency. Since December 2026, `uv sync --locked --only-group build` installs the same wheels, at the versions in `uv.lock`.
   - It replaces both `pip install ziglang` and `cargo install --locked cargo-zigbuild` ([cargo-zigbuild README](https://github.com/rust-cross/cargo-zigbuild#installation)).
   - [PyPI](https://pypi.org/project/cargo-zigbuild/) has version 0.25.1 for Linux x86-64 and arm64, and for macOS.
   - `taiki-e/install-action` supports it also.

@@ -41,13 +41,18 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
+      - name: uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          enable-cache: false # what gets released uses no cache from other runs
       - name: Rust toolchain, zig, cargo-zigbuild and QEMU
         run: |
           rustup toolchain install stable --profile minimal --target x86_64-unknown-linux-musl,aarch64-unknown-linux-musl
           rustup default stable
-          # The cargo-zigbuild wheel also installs Zig (the ziglang package).
-          pip install cargo-zigbuild
-          echo "$(python3 -m site --user-base)/bin" >> "$GITHUB_PATH"
+          # The build group of pyproject.toml, at the versions in uv.lock. The
+          # cargo-zigbuild wheel also installs Zig (the ziglang package).
+          uv sync --locked --only-group build
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
           sudo apt-get update
           sudo apt-get install -y qemu-system-x86 qemu-system-arm
           # Let QEMU use KVM for the x64 boot.
@@ -67,7 +72,7 @@ jobs:
         env:
           BOCKER_VM_IMAGE_BUILD: x64 arm64
           BOCKER_VM_IMAGE_OUT_PATH: ${{ github.workspace }}/${{ env.PACKAGE }}/dist/guest
-        run: python3 ../../../tests/packages/bocker/guest_image.py
+        run: uv run --locked pytest ../../../tests/packages/bocker/test_guest_image.py
       - name: Bundle the sources of every package in the images
         run: |
           python3 -I scripts/guest-release.py list dist/sources.json dist/guest/linux-x64/rootfs.tar.gz dist/guest/linux-arm64/rootfs.tar.gz

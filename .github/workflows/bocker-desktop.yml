@@ -101,6 +101,11 @@ jobs:
         run: |
           npm ci
           npm test
+      - name: uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+      - name: Python tests
+        working-directory: .
+        run: make test-python
 
   # One job per Windows package, beside the Linux tests, so the Windows job
   # can start as soon as the packages are built.
@@ -128,13 +133,16 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
+      - name: uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
       - name: Rust toolchain, zig and cargo-zigbuild
         run: |
           rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
           rustup default stable
-          # The cargo-zigbuild wheel also installs Zig (the ziglang package).
-          pip install cargo-zigbuild
-          echo "$(python3 -m site --user-base)/bin" >> "$GITHUB_PATH"
+          # The build group of pyproject.toml, at the versions in uv.lock. The
+          # cargo-zigbuild wheel also installs Zig (the ziglang package).
+          uv sync --locked --only-group build
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:

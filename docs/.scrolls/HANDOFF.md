@@ -17,6 +17,7 @@ Later in the session, also at the user's request:
 
 - **CI** runs all npm package tests (below).
 - **Feature dashboard:** four statuses, set by the marks in `PLAN.md`. "Bocker on macOS and Windows" is UAT pending. Four partly built tickets are WIP (named networks, the Engine API server, the Engine API through the VM, and the deviation check). The assistant chose those four; the user has not confirmed them.
+- **uv and pytest:** a root `pyproject.toml` and `uv.lock` hold the Python tools, the eight Python test files use pytest, and the four workflows that ran `pip install cargo-zigbuild` use uv. CI runs `make test-python`. The workflow changes have not run on GitHub yet; locally, the locked cargo-zigbuild and Zig built the Windows client.
 - **0.31.0 release:** the feature list, plan and limits now describe it.
 
 Three fixes came up on the way: an attached container could lose its result with "Broken pipe", `rm` could fail with "Directory not empty", and the lifecycle tests left processes running. `SCROLLS.md` now has a rule for the notes of parallel subagents, which the user asked for. Three subagents (images, containers, Compose) did much of this work. Their notes and reports are merged into these scrolls, so nothing in `.trash/` is needed.

@@ -536,7 +536,7 @@ scripts/build-linux.sh arm64
 scripts/fetch-buildkit.sh x64
 scripts/fetch-buildkit.sh arm64
 make -C ../../.. vm-images
-BOCKER_VM_IMAGE_BUILD="x64 arm64" BOCKER_VM_IMAGE_OUT_PATH="$PWD/dist/guest" python3 ../../../tests/packages/bocker/guest_image.py
+BOCKER_VM_IMAGE_BUILD="x64 arm64" BOCKER_VM_IMAGE_OUT_PATH="$PWD/dist/guest" uv run pytest ../../../tests/packages/bocker/test_guest_image.py
 sh ../../../tests/packages/bocker/runtime.sh "$PWD/native/linux-x64/bocker" /path/to/alpine-save.tar
 sh ../../../tests/packages/bocker/workflows.sh "$PWD/native/linux-x64/bocker" /path/to/alpine-save.tar
 node scripts/stage-platform-package.cjs linux-x64
@@ -577,8 +577,8 @@ bocker save --format oci -o bocker-oci.tar alpine-smoke
 skopeo inspect oci-archive:bocker-oci.tar:alpine-smoke:latest
 ```
 
-The Rust HTTPS regression tests use the OpenSSL CLI to generate disposable certificates. To exercise the registry dashboard in headless Chromium, run the browser smoke test with Python Playwright installed:
+The Rust HTTPS regression tests use the OpenSSL CLI to generate disposable certificates. To exercise the registry dashboard in headless Chromium, run the browser smoke test. [uv](https://docs.astral.sh/uv/) installs Python Playwright for it:
 
 ```sh
-python ../../../tests/packages/bocker/registry_dashboard.py "$PWD/native/linux-x64/bocker" /path/to/chromium
+uv run --group browser ../../../tests/packages/bocker/registry_dashboard.py "$PWD/native/linux-x64/bocker" /path/to/chromium
 ```

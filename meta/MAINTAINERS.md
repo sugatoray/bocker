@@ -10,6 +10,7 @@ Write the guides in `meta/` in simple language, with lists in place of long para
 | --- | --- |
 | [`src/packages/bocker/`](../src/packages/bocker/) | The Rust CLI, the npm wrapper for `@sugatoray-ai/bocker`, and the native build scripts |
 | [`src/platform-packages/`](../src/platform-packages/) | The thirteen [companion packages](#companion-packages) |
+| [`pyproject.toml`](../pyproject.toml), [`uv.lock`](../uv.lock) | The [Python tools](#python-tools), managed by uv |
 | [`tests/`](../tests/) | All tests, in folders that mirror [what they test](#test-folders) |
 | [`scripts/`](../scripts/) | Scripts for the whole repository |
 | [`skills/maint/`](../skills/maint/) | This repository's own [maintenance skills](#agent-skills) |
@@ -111,9 +112,25 @@ The script changes nothing if a place that it expects is missing. `tests/package
 ### Test folders
 
 - [`tests/packages/bocker/`](../tests/packages/bocker/) holds the tests for `src/packages/bocker/`, its `scripts/` included. The Linux runtime checks are shell scripts in the same folder.
-- [`tests/scripts/`](../tests/scripts/) holds the tests for the top-level [`scripts/`](../scripts/). Each Python script has one test file with the same name and the prefix `test_`. For example, `tests/scripts/test_check_cloud_env.py` tests `scripts/check_cloud_env.py`. To run them all, use `python3 -m unittest discover -s tests/scripts`.
+- [`tests/scripts/`](../tests/scripts/) holds the tests for the top-level [`scripts/`](../scripts/). Each Python script has one test file with the same name and the prefix `test_`. For example, `tests/scripts/test_check_cloud_env.py` tests `scripts/check_cloud_env.py`. To run them, use `uv run pytest tests/scripts`.
 - Put nothing else at the top of `tests/`.
 - Cargo finds the Rust integration tests through explicit targets in the package manifest.
+
+### Python tools
+
+[uv](https://docs.astral.sh/uv/) manages the Python tools of this repository. The root [`pyproject.toml`](../pyproject.toml) lists them, and [`uv.lock`](../uv.lock) pins their versions. It is not a package, in the same way as the private root [`package.json`](../package.json). Nothing builds or publishes it.
+
+| Group | What it holds | How to use it |
+| --- | --- | --- |
+| `dev` (default) | pytest, and PyYAML for `scripts/check_cloud_env.py` | `uv run pytest` |
+| `build` | cargo-zigbuild, and Zig with it | `uv run --group build COMMAND` |
+| `browser` | Playwright for `tests/packages/bocker/registry_dashboard.py` | `uv run --group browser COMMAND` |
+
+- `uv run` creates `.venv/` and installs what is missing. Git ignores `.venv/` and `__pycache__/`.
+- `make test-python` runs all Python tests, as CI does. It fails if `uv.lock` does not match `pyproject.toml`.
+- Write Python tests for pytest. Name each file `test_*.py` and each class `Test*`, or pytest does not find them.
+- To add a tool, run `uv add --group GROUP NAME`. To update the versions, run `uv lock --upgrade`. Commit `uv.lock` with the change.
+- The scripts in `src/packages/bocker/scripts/` use only the standard library. The build scripts start them with `python3 -I`, without uv.
 
 ### Agent skills
 
@@ -128,9 +145,9 @@ The script changes nothing if a place that it expects is missing. `tests/package
 
 | Skill | What it does | Tests |
 | --- | --- | --- |
-| [`update-commit-authors`](../skills/maint/update-commit-authors/SKILL.md) | Rewrites local commits to Sugato Ray as author and committer, with `Co-authored-by` trailers for Sugato Ray and the agent | `python3 skills/maint/update-commit-authors/tests/test_update_commit_authors.py` |
-| [`update-banners`](../skills/maint/update-banners/SKILL.md) | Changes and rebuilds the [README banners](#banners) | `python3 skills/maint/update-banners/tests/test_update_banners.py` |
-| [`simple-docs`](../skills/maint/simple-docs/SKILL.md) | Rewrites a guide in simple language and checks that no fact is lost | `python3 skills/maint/simple-docs/tests/test_check_docs.py` |
+| [`update-commit-authors`](../skills/maint/update-commit-authors/SKILL.md) | Rewrites local commits to Sugato Ray as author and committer, with `Co-authored-by` trailers for Sugato Ray and the agent | `uv run pytest skills/maint/update-commit-authors` |
+| [`update-banners`](../skills/maint/update-banners/SKILL.md) | Changes and rebuilds the [README banners](#banners) | `uv run pytest skills/maint/update-banners` |
+| [`simple-docs`](../skills/maint/simple-docs/SKILL.md) | Rewrites a guide in simple language and checks that no fact is lost | `uv run pytest skills/maint/simple-docs` |
 
 ## Commit messages
 
@@ -213,9 +230,10 @@ The [`Makefile`](../Makefile) holds the formatters and linters. The **Bocker lin
 | `make help` | Lists the targets |
 | `make fmt` | Formats Rust and JavaScript in place |
 | `make clippy` | On Linux, checks every target of the full and the client builds. On macOS, checks the binary and its unit tests, because the integration tests are Linux-only. |
-| `make clippy-cross` | Checks the Windows code from Linux with cargo-zigbuild |
+| `make clippy-cross` | Checks the Windows code from Linux with cargo-zigbuild. To get cargo-zigbuild from uv, run `uv run --group build make clippy-cross`. |
 | `make deny` | Checks dependency licences, advisories, bans and sources against [`src/packages/bocker/deny.toml`](../src/packages/bocker/deny.toml) |
 | `make biome` | Lints the JavaScript with the rules in [`biome.json`](../biome.json), and fails on warnings |
+| `make test-python` | Runs the [Python tests](#python-tools) with pytest |
 
 - `make deny` fails on a crate with a licence that `deny.toml` does not allow, and on a new advisory. Each ignored advisory in that file has a reason.
 - Biome runs through `npx` at a pinned version. It does not need `npm install`.
@@ -261,6 +279,7 @@ CI runs only when someone asks for it. A push that changes only commit messages 
 **What `.github/workflows/bocker-desktop.yml` runs:**
 
 - On Linux: the client build, the machine suite, and all npm package tests (`npm ci` and `npm test` from the repository root).
+- On Linux also: the [Python tests](#python-tools) (`make test-python`).
 - On macOS (arm64 and Intel) and Windows: unit tests, and installs of the packed tarballs. The Intel unit tests are only compiled, because Rosetta on the runner can give wrong results.
 - On all four runners: the platform package tests under Node.js 22.
 
@@ -580,7 +599,7 @@ The named-pipe server (`src/bridge/npipe.rs`) has a unit test that runs only on 
 
 ### VM image
 
-`tests/packages/bocker/guest_image.py` checks the VM image. Its fast tests need no network.
+`tests/packages/bocker/test_guest_image.py` checks the VM image. Its fast tests need no network.
 
 **To build and boot both images:**
 
@@ -612,7 +631,7 @@ The named-pipe server (`src/bridge/npipe.rs`) has a unit test that runs only on 
 
 ### VM image release
 
-`tests/packages/bocker/guest_release.py` checks `scripts/guest-release.py` and the release workflow without network access. A local HTTP server replaces the aports archive API, the distfiles mirror and an upstream site. Fake root filesystems hold small apk databases. It checks:
+`tests/packages/bocker/test_guest_release.py` checks `scripts/guest-release.py` and the release workflow without network access. A local HTTP server replaces the aports archive API, the distfiles mirror and an upstream site. Fake root filesystems hold small apk databases. It checks:
 
 - **The list:** one entry for each origin and version. libseccomp comes from `guest/sources.extra`, and must match `build-linux.sh`.
 - **The bundle:**
@@ -808,14 +827,14 @@ A release contains 14 npm packages at the same version.
 
 1. On Linux, build Bocker, youki and BuildKit for both architectures.
 2. From the repository root, run `make vm-images`. It uses sudo, because Alpine sets file capabilities and directory ownership. Then it gives the output back to your user.
-3. To boot the images as your regular user, run `BOCKER_VM_IMAGE_BUILD="x64 arm64" BOCKER_VM_IMAGE_OUT_PATH="$PWD/src/packages/bocker/dist/guest" python3 tests/packages/bocker/guest_image.py`.
+3. To boot the images as your regular user, run `BOCKER_VM_IMAGE_BUILD="x64 arm64" BOCKER_VM_IMAGE_OUT_PATH="$PWD/src/packages/bocker/dist/guest" uv run pytest tests/packages/bocker/test_guest_image.py`.
 
 ### Build steps
 
 Do these steps from the package directory. `PUBLISH.md` refers to their numbers.
 
 1. **Build the Linux binaries.** Run `scripts/build-linux.sh x64` and `scripts/build-linux.sh arm64`.
-   - On an x86-64 host, arm64 builds through `cargo-zigbuild`. Install it and Zig with `pip install cargo-zigbuild`.
+   - On an x86-64 host, arm64 builds through `cargo-zigbuild`. To get it and Zig, start the build with `uv run --group build`.
    - If you cannot reach `codeload.github.com`, set `BOCKER_YOUKI_ARCHIVE_PATH` (see the package README).
 2. **Stage and pack the Linux packages.**
    - First, change the version in `package.json` and run `node scripts/sync-platform-packages.cjs`. This also copies the `LICENSE` of the repository into the main package and every package folder.
@@ -823,7 +842,7 @@ Do these steps from the package directory. `PUBLISH.md` refers to their numbers.
    - Run `npm pack ../../platform-packages/bocker-<platform>` for each.
    - Read the [licence rules](#licences) before you change a `license` field.
 3. **Build the desktop packages,** with the VM image pins of step 9 set.
-   - Windows: run `scripts/build-desktop.sh win32-x64` and `win32-arm64` on any machine with cargo-zigbuild.
+   - Windows: run `uv run --group build scripts/build-desktop.sh win32-x64` and `win32-arm64` on any machine. uv supplies cargo-zigbuild.
    - macOS: run `scripts/build-desktop.sh darwin-arm64` and `darwin-x64` on a Mac.
    - Alternatively, take the packages from the artifacts of the `bocker-desktop` workflow.
    - Stage each with `node scripts/stage-platform-package.cjs <platform>`, and then `npm pack` it.
@@ -858,7 +877,7 @@ VM images are GitHub release assets under the tag `bocker-v<version>`. `bocker m
 
 1. Run the `Bocker VM image release` workflow by hand (Actions, Run workflow). GitHub offers it after it is on the default branch. The workflow does this:
    - It runs `scripts/build-linux.sh`, `scripts/fetch-buildkit.sh` and `scripts/build-guest.sh` for both architectures.
-   - It boots both images with `guest_image.py`.
+   - It boots both images with `test_guest_image.py`.
    - It runs `scripts/guest-release.py list`, `fetch` and `assemble`.
    - It uploads the assets as an artifact.
    - It stages and packs the four VM image packages into the `bocker-vm-npm` artifact.
@@ -942,9 +961,9 @@ When you add a host to the environment or remove one, change the YAML file in th
 
 | Command | What it does |
 | --- | --- |
-| `python3 scripts/check_cloud_env.py [HOSTS]` | Checks the file, and compares it with the hosts of the environment. `HOSTS` is a plain list or the JSON of the environment. |
-| `python3 scripts/check_cloud_env.py --list` | Prints the hosts |
-| `python3 tests/scripts/test_check_cloud_env.py` | Tests the script |
+| `uv run scripts/check_cloud_env.py [HOSTS]` | Checks the file, and compares it with the hosts of the environment. `HOSTS` is a plain list or the JSON of the environment. |
+| `uv run scripts/check_cloud_env.py --list` | Prints the hosts |
+| `uv run pytest tests/scripts/test_check_cloud_env.py` | Tests the script |
 
 ## Formal verification (research only)
 
@@ -1022,7 +1041,7 @@ These tables list each `BOCKER_*` variable that the code reads, by the part that
 | `BOCKER_BUILDKIT_CACHE_PATH` | `fetch-buildkit.sh` | Download cache (default `~/.cache/bocker-buildkit`) |
 | `BOCKER_BUILDKIT_PINS_PATH` | `fetch-buildkit.sh` | Another pins file (tests) |
 | `BOCKER_VM_IMAGE_CACHE_PATH` | `build-guest.sh` | Alpine package cache (default `~/.cache/bocker-guest`) |
-| `BOCKER_VM_IMAGE_OUT_PATH` | `build-guest.sh`, `stage-vm-package.cjs`, `guest_image.py` | VM image output directory (default `dist/guest`) |
+| `BOCKER_VM_IMAGE_OUT_PATH` | `build-guest.sh`, `stage-vm-package.cjs`, `test_guest_image.py` | VM image output directory (default `dist/guest`) |
 | `BOCKER_LICENSES_PY_PATH` | build and fetch scripts | Another `licenses.py` (tests) |
 | `BOCKER_LICENSES_CACHE_PATH` | `licenses.py` | Download cache (default `~/.cache/bocker-licenses`) |
 | `BOCKER_SPDX_URL`, `BOCKER_GOPROXY`, `BOCKER_GO_SOURCE_URL`, `BOCKER_RUST_SOURCE_URL` | `licenses.py` | Other servers for licence texts |
@@ -1034,7 +1053,7 @@ These tables list each `BOCKER_*` variable that the code reads, by the part that
 | Variable | Purpose |
 |---|---|
 | `BOCKER_CLIENT_BINARY` | Run the machine suite with a client-only binary on the host side |
-| `BOCKER_VM_IMAGE_BUILD` | `guest_image.py`: build and boot real images (`"x64 arm64"`) |
+| `BOCKER_VM_IMAGE_BUILD` | `test_guest_image.py`: build and boot real images (`"x64 arm64"`) |
 | `BOCKER_WRITE_CLI_SCHEMA` | Rewrite the committed `src/cli.json` |
 | `BOCKER_TEST_DOCKER` | The `docker` CLI the Engine API tests use |
 | `BOCKER_TEST_FREEZER` | `snapshot.sh`: also run the cgroup freezer checks |

@@ -12,6 +12,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [`SCROLLS.md`](SCROLLS.md) says how subagents that work at the same time keep their own temporary notes, in `.trash/subagents/`.
 - The [feature dashboard](docs/feature-dashboard.html) has two new statuses between Implemented and Remaining: UAT pending (built, waiting for a user acceptance test) and WIP (work in progress). Mark a ticket `[u]` or `[~]` in `docs/.scrolls/PLAN.md` for them.
 
+- [uv](https://docs.astral.sh/uv/) manages the repository's Python tools: a root [`pyproject.toml`](pyproject.toml) (not a package) and [`uv.lock`](uv.lock) hold pytest, PyYAML, cargo-zigbuild with Zig, and Playwright. `make test-python` runs all Python tests, and the Linux job of `Bocker desktop` runs it too.
+
+### Changed
+
+- The Python tests use pytest instead of unittest. The three in `tests/packages/bocker/` are now `test_guest_image.py`, `test_guest_release.py` and `test_licenses.py`, so that pytest finds them.
+- The workflows install cargo-zigbuild and Zig with uv, at the versions in `uv.lock`, instead of the latest ones from `pip install`.
+
 ### Fixed
 
 - The lifecycle tests no longer leave `bocker internal-monitor` processes and stand-in workloads running after their stores are removed.
