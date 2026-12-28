@@ -3411,3 +3411,235 @@ fn mount_volume_opts_are_checked() {
         "invalid option \"junk\": use KEY=VALUE",
     );
 }
+
+/// The image and three containers, oldest first, that the `ps` tests list.
+fn listed_containers(root: &std::path::Path) -> std::path::PathBuf {
+    let home = root.join("store");
+    scratch_image(root, &home);
+    output(cli(
+        &home,
+        &["volume", "create", "a-rather-long-volume-name"],
+    ));
+    for args in [
+        &[
+            "--name",
+            "first",
+            "-l",
+            "com.example.env-kind=prod,blue",
+            "limits",
+        ][..],
+        &[
+            "--name",
+            "second",
+            "-l",
+            "tier=web",
+            "-v",
+            "a-rather-long-volume-name:/data",
+            "limits",
+            "sh",
+            "-c",
+            "echo something long enough",
+        ],
+        &["--name", "third", "limits"],
+    ] {
+        output(cli(&home, &[&["create"], args].concat()));
+    }
+    home
+}
+
+fn names(home: &std::path::Path, args: &[&str]) -> Vec<String> {
+    let all = [&["ps", "--format", "{{.Names}}"], args].concat();
+    lines(output(cli(home, &all)))
+}
+
+/// The error text of a command that must exit with `code` and print nothing.
+fn refused(home: &std::path::Path, args: &[&str], code: i32) -> String {
+    let result = cli(home, args);
+    let error = String::from_utf8(result.stderr).unwrap();
+    assert_eq!(result.status.code(), Some(code), "{args:?}: {error}");
+    assert!(result.stdout.is_empty(), "{args:?}");
+    error
+}
+
+#[test]
+fn ps_filters_containers_like_the_engine_api() {
+    let root = tempfile::tempdir().unwrap();
+    let home = listed_containers(root.path());
+    let id = output(cli(&home, &["ps", "-aq", "--filter", "name=second"]));
+    let id_filter = format!("id={}", id.trim());
+    let everything = ["third", "second", "first"];
+    for (filters, expected) in [
+        (vec!["name=ir"], vec!["third", "first"]),
+        (vec!["name=^/first$"], vec!["first"]),
+        // Values of one key are alternatives; every key must match.
+        (vec!["name=first", "name=second"], vec!["second", "first"]),
+        (vec!["name=first", "label=tier"], vec![]),
+        (vec!["label=tier=web"], vec!["second"]),
+        (vec!["label=com.example.env-kind"], vec!["first"]),
+        (vec![id_filter.as_str()], vec!["second"]),
+        (vec!["ancestor=limits"], everything.to_vec()),
+        (vec!["volume=/data"], vec!["second"]),
+        (vec!["before=second"], vec!["first"]),
+        (vec!["since=second"], vec!["third"]),
+        (vec!["exited=0"], vec![]),
+        (vec!["health=none"], everything.to_vec()),
+        // Docker trims the key and value, and ignores an empty filter.
+        (vec![" Name = second "], vec!["second"]),
+        (vec![""], everything.to_vec()),
+    ] {
+        let mut args = vec!["-a"];
+        for filter in &filters {
+            args.extend(["-f", filter]);
+        }
+        assert_eq!(names(&home, &args), expected, "{filters:?}");
+    }
+    // A status filter looks at every container, others only at running ones.
+    assert_eq!(names(&home, &["--filter", "status=created"]), everything);
+    assert!(names(&home, &["--filter", "name=first"]).is_empty());
+    assert_eq!(
+        output(cli(&home, &["container", "ls", "-aq", "-f", "name=second"])),
+        id
+    );
+
+    for (filter, message) in [
+        ("bogus=x", "invalid filter 'bogus'"),
+        ("bogus", "invalid filter 'bogus': expected KEY=VALUE"),
+        ("status=sleeping", "invalid filter 'status=sleeping'"),
+        ("exited=soon", "invalid filter 'exited=soon'"),
+        ("publish=99999", "invalid filter 'publish=99999'"),
+        ("name=(", "invalid filter 'name=('"),
+        ("before=nope", "No such container: nope"),
+    ] {
+        assert_eq!(
+            refused(&home, &["ps", "-a", "-f", filter], 1),
+            format!("bocker: {message}\n")
+        );
+    }
+}
+
+#[test]
+fn ps_lists_the_last_created_containers_in_any_state() {
+    let root = tempfile::tempdir().unwrap();
+    let home = listed_containers(root.path());
+    for (args, expected) in [
+        (&["-l"][..], &["third"][..]),
+        (&["--latest"], &["third"]),
+        (&["-n", "2"], &["third", "second"]),
+        (&["--last", "9"], &["third", "second", "first"]),
+        (&["--last=2", "-l"], &["third", "second"]),
+        // The limit counts containers the filters matched.
+        (&["-l", "-f", "label=tier"], &["second"]),
+        // Without a positive count only running containers are listed.
+        (&["-n", "0"], &[]),
+        (&["-n", "-1"], &[]),
+        (&["-a", "-n", "-1"], &["third", "second", "first"]),
+    ] {
+        assert_eq!(names(&home, args), expected, "{args:?}");
+    }
+}
+
+#[test]
+fn ps_formats_tables_json_and_templates() {
+    let root = tempfile::tempdir().unwrap();
+    let home = listed_containers(root.path());
+    let list = |args: &[&str]| output(cli(&home, &[&["ps", "-a"], args].concat()));
+
+    assert_eq!(list(&["--format", "table"]), list(&[]));
+    let sized = list(&["-s"]);
+    assert!(sized.lines().next().unwrap().ends_with("NAMES     SIZE"));
+    assert!(sized.contains("0B (virtual 7B)"), "{sized}");
+
+    let rows: Vec<Value> = lines(list(&["--format", "json"]))
+        .iter()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(rows.len(), 3);
+    let row = &rows[1];
+    let keys: Vec<_> = row.as_object().unwrap().keys().cloned().collect();
+    assert_eq!(
+        keys,
+        [
+            "Command",
+            "CreatedAt",
+            "ID",
+            "Image",
+            "Labels",
+            "LocalVolumes",
+            "Mounts",
+            "Names",
+            "Networks",
+            "Ports",
+            "RunningFor",
+            "Size",
+            "State",
+            "Status",
+        ]
+    );
+    assert_eq!(row["Command"], "\"sh -c echo somethin…\"");
+    assert_eq!(row["ID"].as_str().unwrap().len(), 12);
+    assert_eq!(row["Image"], "limits");
+    assert_eq!(row["Labels"], "tier=web");
+    assert_eq!(row["LocalVolumes"], "1");
+    assert_eq!(row["Mounts"], "a-rather-long-…");
+    assert_eq!(row["Names"], "second");
+    assert_eq!(row["Ports"], "");
+    assert_eq!(row["State"], "created");
+    assert_eq!(row["Status"], "Created");
+    // Sizes are measured only when asked for.
+    assert_eq!(row["Size"], "0B");
+    assert!(row["RunningFor"].as_str().unwrap().ends_with(" ago"));
+    assert!(row["CreatedAt"].as_str().unwrap().ends_with(" +0000 UTC"));
+    let whole = list(&["--format", "{{json .}}", "-f", "name=second"]);
+    assert_eq!(&serde_json::from_str::<Value>(&whole).unwrap(), row);
+    let full = list(&["--no-trunc", "--format", "{{.Mounts}} {{.ID}}", "-n", "2"]);
+    let full = full.lines().nth(1).unwrap();
+    let (mount, id) = full.split_once(' ').unwrap();
+    assert_eq!((mount, id.len()), ("a-rather-long-volume-name", 64));
+
+    // An escaped tab or newline in a template is a real one.
+    assert_eq!(
+        list(&["--format", r"{{.Names}}\t{{upper .State}}", "-l"]),
+        "third\tCREATED\n"
+    );
+    assert_eq!(list(&["--format", "{{.Size}}", "-l"]), "0B (virtual 7B)\n");
+    for label in [
+        r#"{{.Label "com.example.env-kind"}}"#,
+        r#"{{"com.example.env-kind" | .Label}}"#,
+        r#"{{if (.Label "com.example.env-kind")}}{{$.Label "com.example.env-kind"}}{{end}}"#,
+        r#"{{with .Names}}{{$.Label `com.example.env-kind`}}{{end}}"#,
+    ] {
+        assert_eq!(list(&["--format", label]), "\n\nprod,blue\n", "{label}");
+    }
+    assert_eq!(
+        list(&["--format", r#"text .Label "x" {{print ".Label x"}}"#, "-l"]),
+        "text .Label \"x\" .Label x\n"
+    );
+    assert_eq!(
+        list(&[
+            "--format",
+            r#"table {{.Names}}\t{{.Label "com.example.env-kind"}}\t{{.CreatedAt}}\t{{.LocalVolumes}}"#,
+        ])
+        .lines()
+        .next()
+        .unwrap(),
+        "NAMES    env kind    CREATED AT                      LOCAL VOLUMES"
+    );
+    assert_eq!(
+        lines(list(&["--format", r"table {{.ID}}\t{{.Names}}"]))[0],
+        "CONTAINER ID   NAMES"
+    );
+
+    // Docker keeps quiet output and warns about the ignored format.
+    let quiet = cli(&home, &["ps", "-aq", "--format", "{{.Names}}"]);
+    assert_eq!(
+        String::from_utf8_lossy(&quiet.stderr),
+        "WARNING: Ignoring custom format, because both --format and --quiet are set.\n"
+    );
+    assert_eq!(output(quiet), list(&["-q"]));
+
+    for template in ["{{.Names", "{{.Names}} {{.Nope}}", "{{.Label}}"] {
+        let error = refused(&home, &["ps", "-a", "--format", template], 1);
+        assert!(error.contains("ps template"), "{error}");
+        assert!(error.len() < 200, "{error}");
+    }
+}

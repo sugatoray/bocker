@@ -260,7 +260,7 @@ enum Action {
     /// Wait for containers and print their exit codes
     Wait(WaitOptions),
     /// List containers
-    Ps(PsOptions),
+    Ps(containers::PsOptions),
     /// Show the configuration and state of one or more containers
     Inspect(InspectOptions),
     /// Execute a command in a running container
@@ -339,19 +339,6 @@ struct WaitOptions {
     names: Vec<String>,
 }
 
-#[derive(clap::Args)]
-struct PsOptions {
-    /// Show all containers, not only running and paused ones
-    #[arg(short, long)]
-    all: bool,
-    /// Only print container IDs
-    #[arg(short, long)]
-    quiet: bool,
-    /// Show full IDs and commands
-    #[arg(long)]
-    no_trunc: bool,
-}
-
 #[derive(Subcommand)]
 enum ContainerAction {
     /// Change container resource limits and restart policies
@@ -362,7 +349,7 @@ enum ContainerAction {
     Wait(WaitOptions),
     /// List containers
     #[command(visible_aliases = ["list", "ps"])]
-    Ls(PsOptions),
+    Ls(containers::PsOptions),
     /// Show the configuration and state of one or more containers
     Inspect(InspectOptions),
 
@@ -926,19 +913,16 @@ fn run(action: Action) -> Result<i32> {
         } => {
             run_batch(names, |name| store.wait_exit(name))?;
         }
-        Action::Ps(PsOptions {
-            all,
-            quiet,
-            no_trunc,
-        })
+        Action::Ps(options)
         | Action::Container {
-            command:
-                ContainerAction::Ls(PsOptions {
-                    all,
-                    quiet,
-                    no_trunc,
-                }),
-        } => store.ps(all, quiet, no_trunc)?,
+            command: ContainerAction::Ls(options),
+        } => {
+            // Docker's `ps` fails with status 1, not 125.
+            if let Err(error) = store.ps(&options) {
+                eprintln!("bocker: {error:#}");
+                return Ok(1);
+            }
+        }
         Action::Update(options)
         | Action::Container {
             command: ContainerAction::Update(options),
