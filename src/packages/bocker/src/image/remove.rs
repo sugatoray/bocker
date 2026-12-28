@@ -6,7 +6,7 @@ use std::{collections::BTreeSet, fmt};
 use anyhow::{Result, bail};
 
 use crate::{
-    image::reference::{Reference, normalized_name},
+    image::reference::{normalized_name, repository_name},
     store::{Index, Store},
 };
 
@@ -36,6 +36,7 @@ fn conflict(message: String) -> anyhow::Error {
 pub struct Removal {
     /// The image the reference names.
     id: String,
+    /// Tags, then `repository@digest` names.
     pub untagged: Vec<String>,
     /// The image's ID, when no tag keeps it.
     pub deleted: Option<String>,
@@ -55,15 +56,7 @@ fn single_reference(index: &Index, id: &str) -> bool {
         .filter(|(_, value)| *value == id)
         .map(|(name, _)| name)
         .collect();
-    let repositories: BTreeSet<_> = names
-        .iter()
-        .map(|name| {
-            Reference::parse(name).map_or_else(
-                |_| (*name).clone(),
-                |reference| reference.repository_name().to_owned(),
-            )
-        })
-        .collect();
+    let repositories: BTreeSet<_> = names.iter().map(|name| repository_name(name)).collect();
     repositories.len() <= 1 && names.iter().filter(|name| !name.contains('@')).count() <= 1
 }
 
@@ -84,6 +77,9 @@ impl Store {
                     .retain(|tag, id| *id != removal.id || !removal.untagged.contains(tag));
                 if let Some(id) = &removal.deleted {
                     index.images.remove(id);
+                }
+                if let Some(digests) = index.digests.get_mut(&removal.id) {
+                    digests.retain(|name| !removal.untagged.contains(name));
                 }
                 Ok(removal)
             })
@@ -115,7 +111,7 @@ impl Store {
                 short(&id)
             )));
         }
-        let (untagged, kept): (Vec<_>, Vec<_>) = index
+        let (mut untagged, kept): (Vec<_>, Vec<_>) = index
             .tags
             .iter()
             .filter(|(_, value)| **value == id)
@@ -125,6 +121,21 @@ impl Store {
                     .as_ref()
                     .is_none_or(|reference| normalized_name(tag) == *reference)
             });
+        // A repository's digests go with the image's last reference there.
+        let digests: Vec<_> = index
+            .repo_digests(&id)
+            .into_iter()
+            .filter(|digest| {
+                let repository = repository_name(digest);
+                reference
+                    .as_ref()
+                    .is_none_or(|reference| repository_name(reference) == repository)
+                    && !kept.iter().any(|tag| repository_name(tag) == repository)
+                    && !untagged.iter().any(|tag| tag == digest)
+            })
+            .map(str::to_owned)
+            .collect();
+        untagged.extend(digests);
         if !kept.is_empty() {
             return Ok(Removal {
                 id,

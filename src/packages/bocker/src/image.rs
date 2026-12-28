@@ -312,6 +312,24 @@ pub(crate) fn age_text(seconds: i64) -> String {
     }
 }
 
+/// `bocker image inspect`: the store's record, with the image's digests.
+pub fn inspect(store: &Store, name: &str) -> Result<()> {
+    #[derive(serde::Serialize)]
+    struct Inspected<'a> {
+        #[serde(flatten)]
+        image: &'a Image,
+        repo_digests: Vec<&'a str>,
+    }
+    let index = store.index()?;
+    let image = index.resolve(name)?;
+    let inspected = Inspected {
+        image,
+        repo_digests: index.repo_digests(&image.id),
+    };
+    println!("{}", serde_json::to_string_pretty(&inspected)?);
+    Ok(())
+}
+
 pub fn history(store: &Store, options: History) -> Result<()> {
     let format = HistoryFormat::parse(&options.format, options.quiet)?;
     let lock = store.lock()?;

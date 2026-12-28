@@ -491,6 +491,14 @@ impl Store {
 }
 
 impl Index {
+    /// The `repository@sha256:...` names registries gave the image.
+    pub fn repo_digests(&self, id: &str) -> Vec<&str> {
+        self.digests
+            .get(id)
+            .map(|names| names.iter().map(String::as_str).collect())
+            .unwrap_or_default()
+    }
+
     pub fn resolve(&self, name: &str) -> Result<&Image> {
         Ok(self.resolve_reference(name)?.image)
     }

@@ -3476,3 +3476,145 @@ fn rmi_refuses_images_containers_use_and_force_removes_them() {
     assert!(forced.status.success());
     assert!(String::from_utf8_lossy(&forced.stderr).contains("image limits is not loaded"));
 }
+
+#[test]
+fn images_and_inspect_show_the_digests_registries_gave_each_repository() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    let (image, server) = registry(&["/program"]);
+    output(cli(&home, &["pull", "--insecure-registry", &image]));
+    server.join().unwrap();
+    let inspect = |name: &str| -> Value {
+        serde_json::from_str(&output(cli(&home, &["image", "inspect", name]))).unwrap()
+    };
+    let inspected = inspect(&image);
+    let id = inspected["id"].as_str().unwrap().to_owned();
+    assert!(inspected["config"].is_object() && inspected["layers"].is_array());
+    let digests = inspected["repo_digests"].as_array().unwrap();
+    assert_eq!(digests.len(), 1, "{inspected}");
+    let digest = digests[0]
+        .as_str()
+        .unwrap()
+        .strip_prefix(&format!("{image}@"))
+        .unwrap()
+        .to_owned();
+    assert!(digest.starts_with("sha256:") && digest.len() == 71);
+
+    // A tag in another repository doesn't take the digest over.
+    output(cli(&home, &["tag", &image, "local:1"]));
+    output(cli(&home, &["tag", &image, &format!("{image}:2")]));
+    let format = "{{.Repository}} {{.Tag}} {{.Digest}}";
+    let listed = |args: &[&str]| {
+        let mut lines: Vec<_> = output(cli(&home, &[&["images"], args].concat()))
+            .lines()
+            .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
+            .collect();
+        lines.sort();
+        lines
+    };
+    let mut expected = vec![
+        format!("{image} 2 {digest}"),
+        format!("{image} latest {digest}"),
+        "local 1 <none>".to_owned(),
+    ];
+    expected.sort();
+    assert_eq!(listed(&["--format", format]), expected);
+    assert_eq!(listed(&["--digests", "--format", format]), expected);
+    let table = listed(&["--digests"]);
+    assert_eq!(table.len(), 4, "{table:?}");
+    let row = format!("{image} latest {digest} {}", &id[7..19]);
+    assert!(table.iter().any(|line| line.starts_with(&row)), "{table:?}");
+
+    // Each digest has a row; one without a tag shows only its repository.
+    let index_path = home.join("images.json");
+    let edit = |change: &dyn Fn(&mut Value)| {
+        let mut index: Value = serde_json::from_slice(&fs::read(&index_path).unwrap()).unwrap();
+        change(&mut index);
+        fs::write(&index_path, serde_json::to_vec(&index).unwrap()).unwrap();
+    };
+    let [a, b, c] = ["a", "b", "c"].map(|digit| format!("sha256:{}", digit.repeat(64)));
+    edit(&|index| {
+        index["tags"] = json!({"alpha:1": id, "beta:1": id});
+        index["digests"][&id] = json!([
+            format!("alpha@{a}"),
+            format!("alpha@{b}"),
+            format!("gamma@{c}")
+        ]);
+    });
+    let all = vec![
+        format!("alpha 1 {a}"),
+        format!("alpha 1 {b}"),
+        "beta 1 <none>".to_owned(),
+        format!("gamma <none> {c}"),
+    ];
+    assert_eq!(listed(&["--digests", "--format", format]), all);
+    assert_eq!(listed(&["alpha", "--format", format]), all[..2]);
+    assert_eq!(
+        listed(&["--filter", "reference=gamma", "--format", format]),
+        all[3..]
+    );
+    // Without digests in the output, each tag has one row.
+    let tags = "{{.Repository}} {{.Tag}}";
+    assert_eq!(listed(&["--format", tags]), ["alpha 1", "beta 1"]);
+    let json_digests = |args: &[&str]| -> Vec<Value> {
+        listed(args)
+            .iter()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap()["Digest"].clone())
+            .collect()
+    };
+    assert_eq!(
+        json_digests(&["--format", "json"]),
+        [json!("<none>"), json!("<none>")]
+    );
+    assert!(json_digests(&["--digests", "--format", "json"]).contains(&json!(a)));
+
+    // A repository's digests go with its last tag.
+    output(cli(&home, &["rmi", "alpha:1"]));
+    assert_eq!(
+        inspect("beta:1")["repo_digests"],
+        json!([format!("gamma@{c}")])
+    );
+
+    // An untagged image is still dangling, and names what it was pulled as.
+    edit(&|index| index["tags"] = json!({}));
+    assert_eq!(
+        listed(&["--filter", "dangling=true", "--format", format]),
+        all[3..]
+    );
+    edit(&|index| index["digests"] = json!({}));
+    assert_eq!(
+        listed(&["--digests", "--format", format]),
+        ["<none> <none> <none>"]
+    );
+    assert_eq!(inspect(&id)["repo_digests"], json!([]));
+}
+
+#[test]
+fn an_image_tagged_and_pulled_by_digest_is_one_reference_to_its_repository() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    scratch_image(root.path(), &home);
+    let id = image_id(&home, "limits");
+    let digest = format!("app@sha256:{}", "a".repeat(64));
+    let index_path = home.join("images.json");
+    let mut index: Value = serde_json::from_slice(&fs::read(&index_path).unwrap()).unwrap();
+    index["tags"] = json!({"app:1": id, digest.as_str(): id});
+    index["digests"] = json!({id.as_str(): [digest]});
+    let both = serde_json::to_vec(&index).unwrap();
+    fs::write(&index_path, &both).unwrap();
+    let listed = || output(cli(&home, &["images", "--format", "{{.Tag}} {{.Digest}}"]));
+    let pinned = "a".repeat(64);
+    assert_eq!(listed(), format!("1 sha256:{pinned}\n"));
+
+    // The digest reference was pulled by name, so it outlives the tag.
+    output(cli(&home, &["rmi", "app:1"]));
+    assert_eq!(listed(), format!("<none> sha256:{pinned}\n"));
+    output(cli(&home, &["rmi", &digest]));
+    assert_eq!(listed(), "");
+
+    // The ID names one repository, so it needs no force. The files went with
+    // the image, but removing it doesn't read them.
+    fs::write(&index_path, &both).unwrap();
+    output(cli(&home, &["rmi", &id]));
+    assert_eq!(output(cli(&home, &["images", "-q"])), "");
+}

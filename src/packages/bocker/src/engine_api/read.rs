@@ -127,15 +127,6 @@ fn unix_time(image: &Image) -> i64 {
     created(image).map_or(0, |at| at.timestamp())
 }
 
-/// The `repository@sha256:...` names registries gave the image.
-fn repo_digests<'a>(index: &'a Index, image: &Image) -> Vec<&'a str> {
-    index
-        .digests
-        .get(&image.id)
-        .map(|names| names.iter().map(String::as_str).collect())
-        .unwrap_or_default()
-}
-
 fn image_summary(
     image: &Image,
     tags: &[&str],
@@ -173,7 +164,7 @@ pub(super) fn images(root: &Path, query: &Query) -> Result<Value> {
     let mut sizes = Sizes::new(&store);
     let mut summaries = Vec::new();
     for (image, tags) in selected {
-        let digests = repo_digests(&index, image);
+        let digests = index.repo_digests(&image.id);
         summaries.push(image_summary(
             image,
             &tags,
@@ -237,7 +228,7 @@ fn image(root: &Path, name: &str) -> Result<Value> {
     let mut document = json!({
         "Id": image.id,
         "RepoTags": tags(&index, image),
-        "RepoDigests": repo_digests(&index, image),
+        "RepoDigests": index.repo_digests(&image.id),
         "Parent": "",
         "Comment": config["comment"].as_str().unwrap_or_default(),
         "Created": created(image)
@@ -435,7 +426,7 @@ pub(super) fn disk_usage(root: &Path) -> Result<Value> {
         for (image, tags) in list::select(&index, &[])? {
             let size = sizes.image(image)?;
             let containers = per_image.get(image.id.as_str()).copied().unwrap_or(0);
-            let digests = repo_digests(&index, image);
+            let digests = index.repo_digests(&image.id);
             let mut summary = image_summary(image, &tags, &digests, size, containers);
             summary["SharedSize"] = json!(0);
             images.push(summary);

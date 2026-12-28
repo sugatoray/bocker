@@ -752,7 +752,7 @@ fn run(action: Action) -> Result<i32> {
         } => image::list::list(&store, options)?,
         Action::Image {
             command: ImageAction::Inspect { image },
-        } => print_json(store.index()?.resolve(&image)?)?,
+        } => image::inspect(&store, &image)?,
         Action::Rmi(options)
         | Action::Image {
             command: ImageAction::Rm(options),

@@ -14,7 +14,7 @@ use serde::Serialize;
 
 use crate::{
     events::format::{parse_template, write_template},
-    image::reference::{Reference, id_prefix},
+    image::reference::{Reference, id_prefix, repository_name},
     image::{Label, age_text, created, layer_size, size_text},
     store::{Image, Index, Store},
 };
@@ -126,7 +126,7 @@ impl<'a> Filters<'a> {
     }
 
     fn matches(&self, entry: EntryRow<'_>) -> bool {
-        (self.dangling.is_empty() || self.dangling.contains(&entry.reference.is_none()))
+        (self.dangling.is_empty() || self.dangling.contains(&entry.dangling))
             && self.labels.iter().all(|label| label.matches(entry.image))
             && self
                 .before
@@ -167,6 +167,10 @@ impl<'a> Filters<'a> {
 #[derive(Clone, Copy)]
 struct EntryRow<'a> {
     reference: Option<&'a str>,
+    /// A digest a registry gave the image in the tag's repository.
+    digest: Option<&'a str>,
+    /// Whether the image has no tag at all.
+    dangling: bool,
     image: &'a Image,
     created: Option<DateTime<FixedOffset>>,
 }
@@ -234,15 +238,8 @@ impl Row<'_> {
     }
 }
 
-pub fn list(store: &Store, options: Options) -> Result<()> {
-    let lock = store.lock()?;
-    let index = store.index()?;
-    let filters = Filters::parse(&index, &options.filter)?;
-    let requested = options
-        .repository
-        .as_deref()
-        .map(Reference::parse)
-        .transpose()?;
+/// The images' rows: one for each tag, and one for each untagged image.
+fn tag_entries(index: &Index) -> Vec<EntryRow<'_>> {
     let mut entries = Vec::new();
     let mut named = BTreeSet::new();
     for (name, id) in &index.tags {
@@ -250,6 +247,8 @@ pub fn list(store: &Store, options: Options) -> Result<()> {
             named.insert(id);
             entries.push(EntryRow {
                 reference: Some(name),
+                digest: None,
+                dangling: false,
                 image,
                 created: created(image),
             });
@@ -262,10 +261,79 @@ pub fn list(store: &Store, options: Options) -> Result<()> {
             .filter(|image| !named.contains(&image.id))
             .map(|image| EntryRow {
                 reference: None,
+                digest: None,
+                dangling: true,
                 image,
                 created: created(image),
             }),
     );
+    entries
+}
+
+/// The rows Docker shows with digests: one for each tag and digest of the
+/// same repository, and one for each digest whose repository has no tag.
+fn digest_entries(index: &Index) -> Vec<EntryRow<'_>> {
+    let mut entries = Vec::new();
+    for image in index.images.values() {
+        let (pinned, tags): (Vec<&str>, Vec<&str>) = index
+            .tags
+            .iter()
+            .filter(|(_, id)| **id == image.id)
+            .map(|(name, _)| name.as_str())
+            .partition(|name| name.contains('@'));
+        let row = |reference, digest| EntryRow {
+            reference,
+            digest,
+            dangling: tags.is_empty() && pinned.is_empty(),
+            image,
+            created: created(image),
+        };
+        let mut digests: BTreeSet<&str> = index.repo_digests(&image.id).into_iter().collect();
+        digests.extend(&pinned);
+        let mut shown = BTreeSet::new();
+        for tag in &tags {
+            let repository = repository_name(tag);
+            let own: Vec<_> = digests
+                .iter()
+                .filter(|name| repository_name(name) == repository)
+                .collect();
+            if own.is_empty() {
+                entries.push(row(Some(*tag), None));
+            }
+            for name in own {
+                shown.insert(*name);
+                entries.push(row(Some(*tag), Some(split_name(name).2)));
+            }
+        }
+        let rest: Vec<_> = digests.difference(&shown).collect();
+        if tags.is_empty() && rest.is_empty() {
+            entries.push(row(None, None));
+        }
+        entries.extend(rest.into_iter().map(|name| row(Some(*name), None)));
+    }
+    entries
+}
+
+pub fn list(store: &Store, options: Options) -> Result<()> {
+    let lock = store.lock()?;
+    let index = store.index()?;
+    let filters = Filters::parse(&index, &options.filter)?;
+    let requested = options
+        .repository
+        .as_deref()
+        .map(Reference::parse)
+        .transpose()?;
+    // Like Docker, a template that asks for digests gets them unasked.
+    let with_digests = options.digests
+        || options
+            .format
+            .as_deref()
+            .is_some_and(|format| format.contains(".Digest"));
+    let mut entries = if with_digests {
+        digest_entries(&index)
+    } else {
+        tag_entries(&index)
+    };
     entries.retain(|entry| {
         requested.as_ref().is_none_or(|requested| {
             entry
@@ -321,6 +389,7 @@ pub fn list(store: &Store, options: Options) -> Result<()> {
         let (repository, tag, digest) = entry
             .reference
             .map_or(("<none>", "<none>", "<none>"), split_name);
+        let digest = entry.digest.unwrap_or(digest);
         let mut size = 0_u64;
         for layer in &entry.image.layers {
             let bytes = match sizes.entry(layer.as_str()) {
@@ -403,6 +472,8 @@ pub(crate) fn select<'a>(
         named.insert(id.as_str());
         let entry = EntryRow {
             reference: Some(name),
+            digest: None,
+            dangling: false,
             image,
             created: created(image),
         };
@@ -416,6 +487,8 @@ pub(crate) fn select<'a>(
     for image in index.images.values() {
         let entry = EntryRow {
             reference: None,
+            digest: None,
+            dangling: true,
             image,
             created: created(image),
         };
