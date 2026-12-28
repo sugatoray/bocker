@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [uv](https://docs.astral.sh/uv/) manages the repository's Python tools: a root [`pyproject.toml`](pyproject.toml) (not a package) and [`uv.lock`](uv.lock) hold pytest, PyYAML, cargo-zigbuild with Zig, and Playwright. `make test-python` runs all Python tests, and the Linux job of `Bocker desktop` runs it too.
 - `Bocker desktop` has a new job, Linux (engine suites). It runs all Rust unit tests and integration suites (`make test-rust`), then checks the registry dashboard in the runner's own Chrome (`make test-dashboard`). Before, CI ran only the client's unit tests and the machine suite on Linux.
 
+- `Bocker upstream check` is a new weekly workflow. It looks for new releases and security advisories of youki, BuildKit, RootlessKit and vfkit, and for flaws in youki's crates. It keeps the findings in one GitHub issue.
+
 ### Changed
 
 - The Python tests use pytest instead of unittest. The three in `tests/packages/bocker/` are now `test_guest_image.py`, `test_guest_release.py` and `test_licenses.py`, so that pytest finds them.

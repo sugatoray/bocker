@@ -86,7 +86,8 @@ Marks: `[x]` is done, `[u]` is UAT pending (built, and waiting only for a user a
 - [x] Split `Bocker VM image release` into parallel jobs for each architecture, without a cache.
 - [x] Refuse mounts that a symlink puts on a container's `/proc` (youki fix backported to 0.8.0).
 - [ ] Move to youki 0.9.0, about 30 days after its release (look at it around 21 January 2027). Rework `scripts/youki-rootless.patch`, which doesn't apply to it, and delete `scripts/youki-proc-mounts.patch`.
-- [ ] Check weekly for new releases and advisories of youki, BuildKit, RootlessKit and vfkit, and for flaws in the crates that youki builds in. Nothing reports them today.
+- [x] Check weekly for new releases and advisories of youki, BuildKit, RootlessKit and vfkit, and for flaws in the crates that youki builds in.
+- [ ] Move RootlessKit from 2.3.6 to 3.x (3.4.0 came out on 2 December 2026). Read the breaking changes first, and check which version BuildKit is tested with.
 - [ ] Publish a prebuilt, pinned youki, so that the VM image and npm workflows stop compiling it on each release (about 4 min 30 s each, for both architectures).
 - [~] Check the remaining entries of `meta/DOCKER_DEVIATION.md` against the code. A partial check in December 2026 found four stale ones.
 

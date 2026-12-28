@@ -278,6 +278,8 @@ CI runs only when someone asks for it. A push that changes only commit messages 
 - The comment uses the workflow files on the default branch (`master`), so it works only after they are merged there. Its runs do not show as checks on the pull request.
 - A later trigger on the same pull request cancels the run in progress. Other labels and comments do not.
 
+One workflow runs by itself: the weekly [check for updates of the bundled programs](#updates-of-the-bundled-programs).
+
 **What `.github/workflows/bocker-desktop.yml` runs:**
 
 - On Linux: the client build, the machine suite, and all npm package tests (`npm ci` and `npm test` from the repository root).
@@ -625,6 +627,37 @@ The named-pipe server (`src/bridge/npipe.rs`) has a unit test that runs only on 
 
 - `BOCKER_BUILDKIT_ARCHIVE_PATH` and `BOCKER_BUILDKIT_LICENSE_PATH`.
 - `BOCKER_ROOTLESSKIT_ARCHIVE_PATH` and `BOCKER_ROOTLESSKIT_LICENSE_PATH`.
+
+### Updates of the bundled programs
+
+The **Bocker upstream check** workflow ([`bocker-upstream-check.yml`](../.github/workflows/bocker-upstream-check.yml)) runs [`scripts/check_upstreams.py`](../scripts/check_upstreams.py) each Monday. It checks youki, BuildKit, RootlessKit and vfkit.
+
+**What it looks for:**
+
+- New stable releases on GitHub. It says when a release is 30 days old, and thus ready to move to.
+- Lines in the release notes that mention security.
+- Security advisories on GitHub that affect the version that Bocker ships.
+- Flaws in the crates that Bocker's youki is built from. cargo-deny finds them in the RustSec database.
+
+**How it reports:**
+
+- It keeps one GitHub issue up to date, and adds a comment for each new finding.
+- It closes the issue when nothing is left.
+- If you close the issue, it opens a new one only for a new finding.
+- If a source does not answer, the run fails and the issue stays as it is.
+
+**How to run it by hand:**
+
+- Use **Actions → Bocker upstream check → Run workflow**. The report is in the summary of the run. Select `issue` to update the issue too.
+- On your machine, run `make tools`, then `python3 scripts/check_upstreams.py`. It only prints the report.
+- `uv run pytest tests/scripts/test_check_upstreams.py` tests the script and the workflow.
+
+**Limits:**
+
+- GitHub runs a schedule only from the default branch. In a public repository, it stops the schedule after 60 days without activity. Then enable the workflow again in the Actions tab.
+- It does not check the Go modules in BuildKit, RootlessKit and vfkit, or the Alpine packages.
+
+To update vfkit, read [Update vfkit](#update-vfkit).
 
 **To move to a new BuildKit or RootlessKit release:**
 
