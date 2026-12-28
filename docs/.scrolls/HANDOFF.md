@@ -2,11 +2,11 @@
 
 ## Current state
 
-**0.32.0 is half released** (checked on 28 December 2026):
+**Bocker 0.32.0 is released** (checked on 28 December 2026):
 
 - [#65](https://github.com/sugatoray/bocker/pull/65) is merged as `a356095`. Its issues, #66 to #96, are closed.
 - The [GitHub release](https://github.com/sugatoray/bocker/releases/tag/bocker-v0.32.0) is public. Its VM images come from [run 52266621585](https://github.com/sugatoray/bocker/actions/runs/52266621585) on `master`, which took 11 minutes with the draft release.
-- **npm has 0.32.0 for 13 of the 14 packages** (checked at 10:55 UTC). `@bocker/darwin-arm64` was still at 0.31.0: [run 52274252476](https://github.com/sugatoray/bocker/actions/runs/52274252476) staged all 14, but this one was not live. The launcher is, so npm skips the missing package without an error on an Apple Silicon Mac, and Bocker can't run there. The user must approve it on npmjs.com (stage ID `abb990a9-603a-4a22-9ed4-94a429d837ce`).
+- **All 14 npm packages** are at 0.32.0, with provenance from [run 52274252476](https://github.com/sugatoray/bocker/actions/runs/52274252476). The four macOS and Windows clients pin the VM images of the GitHub release. A test install from npm ran on Linux x64, and one for an Apple Silicon Mac got the right files. The macOS and Windows programs were not run.
 
 Branch `claude/gallant-euler-qfpi6h` starts from `master` again. [#98](https://github.com/sugatoray/bocker/pull/98) is its open pull request, for issue #99: the draft release that `Bocker VM image release` makes lists the npm packages of its version (`scripts/release-notes.cjs`), and the run's summary links to the draft. The summary of a `Bocker npm publish` run names the VM image run, the GitHub release and all inputs. The changed step first runs on GitHub at the next release. The user pasted the list into the 0.32.0 release by hand. #98 changes no file of the VM images, so the run above stays valid.
 
@@ -49,7 +49,7 @@ Three fixes came up on the way: an attached container could lose its result with
 
 ## Next steps
 
-1. Check that `@bocker/darwin-arm64` is at 0.32.0 on npm, with provenance. The other 13 are, and the pins of the launcher are right. Then update what still names 0.31.0 as the published version: this file, `meta/FEATURES.md` and PLAN. Refresh the dashboard.
+1. Look at the README tabs of the 14 packages on npmjs.com (the user). They fill in some time after the approval.
 2. Get #98 merged. CI runs only with the `run-ci` label, and the user starts it. The user has also declined a watch on the pull request.
 3. Run the user acceptance test on a Mac and on Windows with WSL2 (the user). The user already test-ran Bocker and its platform packages on Devin cloud machines (macOS, Windows, Linux), and they ran fine. Cover what no record shows as tested: Docker tools under WSL, the Windows console (`-it`, Ctrl+C, resizing), and Windows on Arm. When the user says that it passed, mark the PLAN ticket `[x]`.
 4. Run `Bocker upstream check` once by hand without `issue`, and read its summary (the user).
