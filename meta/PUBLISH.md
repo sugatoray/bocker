@@ -221,6 +221,7 @@ node scripts/publish-npm.cjs dist/npm --stage --tag latest
 - **Reruns.** The script skips published versions, but it cannot see staged ones. The trusted-publishing tokens of npm cannot run `npm stage list`.
   - A version that is already staged fails to stage again.
   - Approve or reject it on npmjs.com, then run the script again.
+- **README tabs.** After you approve a staged version, npmjs.com shows its README with a delay. An empty README tab is normal at first. Wait, and then look again.
 - **New packages.** If you stage a package that does not exist yet, npm publishes a public placeholder version, `0.0.0-stage`. It stays until you approve the real version.
 - **Tags are fixed.** The dist-tag is part of the staged version. To change it, reject the staged version and stage it again.
 
