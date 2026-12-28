@@ -152,6 +152,7 @@ Specific bugs that have bitten this project before — avoid repeating them.
 - **`gtmpl` is not Go's template engine.** `range` over a map has a random order, `range … else` always runs the `else` part, and `range` over null is an error. Give templates empty lists and maps instead of missing keys.
 - **serde reads `user: 1000` as a string only from text, not from a YAML value.** The interpolated Compose tree therefore goes back to text before it is parsed, and error line numbers come from a second parse of the original file.
 - **`serde_yaml_ng` leaves YAML merge keys alone.** `<<` arrives as an ordinary key, and `Value::apply_merge` mishandles a merged mapping that has a `<<` itself. `compose/extensions.rs` merges depth-first instead.
+- **npmjs.com can show an empty README tab while the registry has the README.** It happened to all 14 packages after the staged 0.30.0 release, and was gone at 0.31.0. The cause looked registry-side: [npm/cli#9405](https://github.com/npm/cli/issues/9405) and [npm/cli#10570](https://github.com/npm/cli/issues/10570). Check the pages by hand after a release, because the site answers automated requests with 403.
 
 ## Ditches — bad patterns or decisions to avoid
 Bad patterns or decisions to never take, and why they were rejected.

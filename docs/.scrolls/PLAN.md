@@ -65,7 +65,7 @@ Use the [Docker CLI comparison](../docker-cli-parity.md) as the compatibility ba
 ## Project workflows
 
 - [x] Centralize npm keywords for all 14 packages and test that the root maintenance package stays private.
-- [ ] Verify the rendered README tab for every Bocker package on npmjs.com after the 0.31.0 release.
+- [x] Verify the rendered README tab for every Bocker package on npmjs.com after the 0.31.0 release.
 
 - [x] Add a volume store and CLI management, file bind mounts, anonymous volumes, and configurable tmpfs mounts.
 - [x] Add UDP publishing, port ranges, publish-all and `--expose`.

@@ -27,6 +27,4 @@ Concrete list of what is NOT implemented yet, or is a known partial/simplified i
 - `inspect` covers containers only, in Bocker's own layout, with no `--type` or `--size`. Template `range` over a map has a random order, and `range … else` always runs the `else` part. `ps` shows a container waiting to restart as `Exited` and lists only published ports.
 - Port publishing forwards TCP and UDP. SCTP is rejected.
 
-- npmjs.com showed empty README tabs for all 14 packages at 0.30.0 despite complete README content in the registry. The registry has all 14 READMEs for 0.31.0, but nobody has checked the rendered tabs.
-
 See `GAP_CONTEXT.md` for the reasoning behind each entry.
