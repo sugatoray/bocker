@@ -231,5 +231,15 @@ jobs:
             node "../$PACKAGE/scripts/release-notes.cjs"
           } > ../notes.md
           rm pins.env
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \
-            --title "Bocker VM images ${TAG#bocker-v}" --notes-file ../notes.md ./*
+          title="Bocker VM images ${TAG#bocker-v}"
+          url=$(gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \
+            --title "$title" --notes-file ../notes.md ./*)
+          echo "$url"
+          # A draft has a temporary address, which stops working when it is published.
+          {
+            echo "### Draft release"
+            echo
+            echo "Review and publish: [$title]($url)"
+            echo
+            echo "After you publish it, its address is $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG"
+          } >> "$GITHUB_STEP_SUMMARY"

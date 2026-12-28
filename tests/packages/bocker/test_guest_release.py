@@ -509,6 +509,7 @@ class TestWorkflow:
         gh.write_text(
             '#!/bin/bash\n[ "$2" = create ] || exit 1\nprintf "%s\\n" "$@" > "$OUT/args"\n'
             'while [ $# -gt 0 ]; do [ "$1" = --notes-file ] && cp "$2" "$OUT/notes"; shift; done\n'
+            'echo https://github.com/o/r/releases/tag/untagged-1f\n'
         )
         gh.chmod(0o755)
         env = {
@@ -517,6 +518,8 @@ class TestWorkflow:
             'TAG': f'bocker-v{version}',
             'GITHUB_REPOSITORY': 'o/r',
             'GITHUB_SHA': 'c0ffee',
+            'GITHUB_SERVER_URL': 'https://github.com',
+            'GITHUB_STEP_SUMMARY': str(tmp_path / 'summary'),
             'PACKAGE': yaml.safe_load(WORKFLOW.read_text())['env']['PACKAGE'],
         }
         script = next(step['run'] for step in steps if 'gh release create' in step.get('run', ''))
@@ -528,6 +531,12 @@ class TestWorkflow:
         args = (tmp_path / 'args').read_text().splitlines()
         assert '--draft' in args
         assert args[-1] == './asset', 'only the assets are uploaded'
+        # The run's summary links to the draft, and to its address once published.
+        summary = (tmp_path / 'summary').read_text()
+        assert summary.startswith('### Draft release\n')
+        assert f'[Bocker VM images {version}](https://github.com/o/r/releases/tag/untagged-1f)' in summary
+        assert f'https://github.com/o/r/releases/tag/bocker-v{version}\n' in summary
+        assert 'untagged-1f' in result.stdout, 'the log still shows the address'
 
     def test_builds_and_boots_each_architecture_in_its_own_job(self):
         jobs = yaml.safe_load(WORKFLOW.read_text())['jobs']

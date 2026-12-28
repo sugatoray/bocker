@@ -975,7 +975,7 @@ VM images are GitHub release assets under the tag `bocker-v<version>`. `bocker m
    - It uploads the assets as an artifact.
    - It stages and packs the four VM image packages into the `bocker-vm-npm` artifact.
 2. Wait until the whole run succeeds, then check the assets. The run uploads them before its boot tests end, so do not use the assets of a failed run. `Bocker npm publish` refuses such a run.
-3. Run the workflow again with `publish`, to create a draft release. `scripts/release-notes.cjs` writes the list of npm packages in its notes. It takes the version from `package.json`.
+3. Run the workflow again with `publish`, to create a draft release. `scripts/release-notes.cjs` writes the list of npm packages in its notes. It takes the version from `package.json`. The summary of the run links to the draft.
 4. Publish the draft on GitHub.
 5. Get `BOCKER_VM_IMAGE_SHA256_X64` and `BOCKER_VM_IMAGE_SHA256_ARM64` from the summary of the run, or from `pins.env`.
 6. Build the macOS and Windows clients (step 3 above) with these two variables set. The clients then pin these images.
