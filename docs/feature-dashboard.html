@@ -164,7 +164,7 @@ footer a{color:var(--blue)}
 </section>
 <aside>
 <section class="panel box next" id="next"><div class="kicker">UAT pending</div>
-<h3>Bocker on macOS and Windows</h3><p>The Bocker VM runs through vfkit on macOS and WSL2 on Windows, with commands, Docker tools and published ports forwarded from the host. CI builds and tests the macOS and Windows packages. The VM images and all 14 npm packages are published, now at Bocker 0.31.0. The maintainer test-ran Bocker and its platform packages on macOS, Windows and Linux cloud machines. A final user acceptance test (UAT) remains.</p>
+<h3>Bocker on macOS and Windows</h3><p>0.32.0 is published. The 0.33.0 client prefers an installed VM image and checks the macOS guest agent before reporting success. Acceptance testing with matching 0.33.0 images remains open on macOS and Windows with WSL2.</p>
 <button class="link" id="see">View what awaits a user test →</button></section>
 <section class="panel box"><div class="row"><h3 id="areaHeading">Checklist by area</h3><button class="link" id="allAreas">All areas</button></div><div id="areas"></div></section>
 <section class="panel box"><h3>Runtime support</h3><p class="muted" style="margin:8px 0">Linux x86-64 and arm64, with cgroup v2 · Node.js 22+<br>macOS and Windows: through the Bocker VM, awaiting a final user test<br>Rootless OCI runtime included</p><code>@sugatoray-ai/bocker</code></section>
@@ -178,8 +178,8 @@ footer a{color:var(--blue)}
   "date": "2026-12-28",
   "items": [
     {
-      "area": "Desktop VM startup",
-      "title": "[Start without shell exports](../design/desktop-vm-startup.md), reuse the macOS forwarder, verify agent readiness and support automatic npm selection and forced image refresh on both desktop platforms.",
+      "area": "Engine & platforms",
+      "title": "Desktop VM startup without shell exports",
       "status": "UAT pending",
       "detail": "[Start without shell exports](../design/desktop-vm-startup.md), reuse the macOS forwarder, verify agent readiness and support automatic npm selection and forced image refresh on both desktop platforms."
     },
@@ -202,10 +202,16 @@ footer a{color:var(--blue)}
       "detail": "Release Bocker 0.32.0: the VM images and all 14 npm packages, with provenance."
     },
     {
+      "area": "Engine & platforms",
+      "title": "Bocker 0.33.0 VM and npm release",
+      "status": "Remaining",
+      "detail": "Release Bocker 0.33.0 with matching VM images and all 14 npm packages. Verify the draft package links and workflow summaries."
+    },
+    {
       "area": "Project workflows",
       "title": "Release notes and run summaries",
-      "status": "WIP",
-      "detail": "List the npm packages in the notes of each draft release, and show the run ID, the inputs and the release links in the summaries of both release workflows (#98, waiting for its merge)."
+      "status": "Implemented",
+      "detail": "List the npm packages in the notes of each draft release, and show the run ID, the inputs and the release links in the summaries of both release workflows ([#98](https://github.com/sugatoray/bocker/pull/98))."
     },
     {
       "area": "Networking & storage",
@@ -799,7 +805,7 @@ footer a{color:var(--blue)}
       "area": "Engine & platforms",
       "title": "Bocker on macOS and Windows",
       "status": "UAT pending",
-      "detail": "**Left: a user acceptance test (UAT)** on a Mac and on a Windows machine with WSL2. The maintainer test-ran Bocker and its platform packages on Devin cloud machines (macOS, Windows and Linux), and they ran fine. The ticket: add Linux architecture builds, managed Linux guests on macOS and Windows, and platform-specific release verification, so one `npm install` works on Linux, macOS and Windows as Docker Desktop does. Design: [`docs/design/desktop-platforms.md`](../design/desktop-platforms.md), in five phases. Phases 1–3 are done: per-platform npm packages (`@bocker/linux-x64`, `-linux-arm64`) with the launcher's lookup and macOS/Windows message, and `scripts/build-linux.sh x64|arm64` and staging (phase 1); the reproducible VM image from `scripts/build-guest.sh x64|arm64`, booted and self-tested under QEMU on both architectures (phase 2); and the command bridge, `bocker guest-agent` with the `BOCKER_HOST` client and `BOCKER_SHARES` path rewriting (phase 3). The VM image release is automated (`bocker-vm-release.yml` by hand: build, boot, a source bundle from `scripts/guest-release.py`, a draft release); it built the images of the 0.30.0 and 0.31.0 releases; phases 4 (macOS, through vfkit, the user's choice) and 5 (Windows, through WSL2), in six slices listed in the design note: the VM image download (done: `bocker machine fetch`), the vfkit driver (done: `machine start`/`stop`/`status`/`rm`; needs a Mac to check), the WSL driver (done: `machine start`/`stop`/`status`/`rm` through wsl.exe, `wsl://bocker` with `guest-agent --stdio`; needs Windows to check), client mode by default (done: commands start the machine and run in it, `system service` and `buildkit serve` forward to vfkit's sockets, and under WSL to the guest through named pipes and a `wsl.exe` relay), ports on macOS (done: the guest's loopback and wildcard TCP listeners are forwarded to the Mac by a forwarder beside vfkit, and UDP listeners followed, one flow per client), and the macOS/Windows builds, packages and CI (done: the client build without the `engine` feature, `src/cli.json` for path rewriting, the Windows console, `@bocker/darwin-arm64`/`-darwin-x64` with pinned vfkit v0.6.4 and `-win32-x64`, `scripts/build-desktop.sh`, and `.github/workflows/bocker-desktop.yml` on Linux, macOS arm64 and Intel, and Windows). A Windows on Arm package followed (`-win32-arm64`, `aarch64-pc-windows-gnullvm` through cargo-zigbuild; CI builds and packs it). Track native Windows container support separately."
+      "detail": "**Left: a user acceptance test (UAT)** on a Mac and on a Windows machine with WSL2. Verify the matching 0.33.0 client and VM together on both platforms, including a container run, bind mounts, published ports and restart. The ticket: add Linux architecture builds, managed Linux guests on macOS and Windows, and platform-specific release verification, so one `npm install` works on Linux, macOS and Windows as Docker Desktop does. Design: [`docs/design/desktop-platforms.md`](../design/desktop-platforms.md), in five phases. Phases 1–3 are done: per-platform npm packages (`@bocker/linux-x64`, `-linux-arm64`) with the launcher's lookup and macOS/Windows message, and `scripts/build-linux.sh x64|arm64` and staging (phase 1); the reproducible VM image from `scripts/build-guest.sh x64|arm64`, booted and self-tested under QEMU on both architectures (phase 2); and the command bridge, `bocker guest-agent` with the `BOCKER_HOST` client and `BOCKER_SHARES` path rewriting (phase 3). The VM image release is automated (`bocker-vm-release.yml` by hand: build, boot, a source bundle from `scripts/guest-release.py`, a draft release); it built the images of the 0.30.0 and 0.31.0 releases; phases 4 (macOS, through vfkit, the user's choice) and 5 (Windows, through WSL2), in six slices listed in the design note: the VM image download (done: `bocker machine fetch`), the vfkit driver (done: `machine start`/`stop`/`status`/`rm`; needs a Mac to check), the WSL driver (done: `machine start`/`stop`/`status`/`rm` through wsl.exe, `wsl://bocker` with `guest-agent --stdio`; needs Windows to check), client mode by default (done: commands start the machine and run in it, `system service` and `buildkit serve` forward to vfkit's sockets, and under WSL to the guest through named pipes and a `wsl.exe` relay), ports on macOS (done: the guest's loopback and wildcard TCP listeners are forwarded to the Mac by a forwarder beside vfkit, and UDP listeners followed, one flow per client), and the macOS/Windows builds, packages and CI (done: the client build without the `engine` feature, `src/cli.json` for path rewriting, the Windows console, `@bocker/darwin-arm64`/`-darwin-x64` with pinned vfkit v0.6.4 and `-win32-x64`, `scripts/build-desktop.sh`, and `.github/workflows/bocker-desktop.yml` on Linux, macOS arm64 and Intel, and Windows). A Windows on Arm package followed (`-win32-arm64`, `aarch64-pc-windows-gnullvm` through cargo-zigbuild; CI builds and packs it). Track native Windows container support separately."
     },
     {
       "area": "Engine & platforms",
@@ -854,11 +860,11 @@ footer a{color:var(--blue)}
       },
       {
         "title": "VM image download",
-        "detail": "`machine fetch` downloads and checks the VM image, for macOS (vfkit) and Windows (WSL2).\n\n- It checks the pinned SHA-256 of `manifest.json`. Then it checks the size and SHA-256 of each file against the manifest.\n- It uses cached files again."
+        "detail": "`machine fetch` downloads and checks the VM image, for macOS (vfkit) and Windows (WSL2).\n\n- It checks the pinned SHA-256 of `manifest.json`. Then it checks the size and SHA-256 of each file against the manifest.\n- It reuses verified files. `machine fetch --force` refreshes all boot assets from the selected source after checking their integrity."
       },
       {
         "title": "VM image from npm",
-        "detail": "`BOCKER_VM_IMAGE_SOURCE_TYPE=npm` takes the VM image from an opt-in npm package. Thus the VM starts where `github.com` is blocked.\n\n- The packages are `@bocker/vm-darwin-arm64`, `-darwin-x64`, `-win32-x64` and `-win32-arm64` (96 to 119 MB). All four are available on npm, from 0.30.0.\n- Install the package for your platform beside Bocker, at the same version. If it is missing, the error names it.\n- `machine fetch` and the first VM start copy the files from it, and check them against the same pins. They contact nothing.\n- When the variable is not set, or is `default` or `download`, Bocker downloads from `BOCKER_VM_IMAGE_URL` or GitHub Releases."
+        "detail": "`BOCKER_VM_IMAGE_SOURCE_TYPE=npm` takes the VM image from an opt-in npm package. Thus the VM starts where `github.com` is blocked.\n\n- The packages are `@bocker/vm-darwin-arm64`, `-darwin-x64`, `-win32-x64` and `-win32-arm64` (96 to 119 MB). All four are available on npm, from 0.30.0.\n- Install the package for your platform beside Bocker, at the same version. If it is missing, the error names it.\n- `machine fetch` and the first VM start copy the files from it, and check them against the same pins. They contact nothing.\n- In 0.33.0, an unset source prefers the installed VM package and downloads if absent. Explicit `default` or `download` selects `BOCKER_VM_IMAGE_URL` or GitHub Releases even with a package installed."
       },
       {
         "title": "VM image build",
@@ -1237,7 +1243,7 @@ footer a{color:var(--blue)}
   "limits": [
     "The Engine API reaches the VM by `--forward` (bind mounts rewritten through `BOCKER_SHARES` and shown as host paths again, Docker socket mounts pointed at the guest's socket, BuildKit relayed by `buildkit serve --forward`), and on macOS and Windows it forwards to the Bocker VM by default (under WSL through a relay per connection, checked here with a stand-in wsl.exe and in the QEMU guest, not on Windows). BuildKit builds need `bocker buildkit start` and the `bocker` Docker context (`docker context use bocker`) or `--builder bocker`; without it, builds are classic (`DOCKER_BUILDKIT=0`). The service and BuildKit start on demand through systemd user units (`--install`), not yet checked on a host with a user systemd instance. Create ignores settings with no Bocker flag. Events cover only containers and images (no network, volume, exec, `commit` or `health_status` events); exec instances are lost when the service stops; identity tokens in `X-Registry-Auth` are ignored.",
     "`bocker machine start` (vfkit) refuses a home folder whose path has a space or comma; Docker tools under WSL (named pipes, a `wsl.exe` relay per connection) haven't run with Docker on Windows, and WSL may stop an idle distribution, taking the guest service's in-memory state with it. On macOS, published ports appear on the Mac up to half a second after the guest listens.",
-    "The macOS and Windows packages are built and unit-tested in CI, and the maintainer test-ran them on Devin cloud machines without a problem; a user acceptance test (UAT) remains. No record says that these runs covered Docker tools under WSL or the Windows console, so both stay listed: the Windows console code (raw input, Ctrl+C, resizing) hasn't been used interactively. The Windows on Arm package has run on no Arm Windows machine (CI only cross-builds and packs it). arm64 containers have run only in the emulated arm64 guest under QEMU, not on arm64 hardware.",
+    "End-to-end acceptance of the 0.33.0 client with matching VM images remains open on macOS and Windows. Native checks covered image selection on both platforms and macOS forwarder reuse with a stand-in guest. No record says that these runs covered Docker tools under WSL or the Windows console, so both stay listed: the Windows console code (raw input, Ctrl+C, resizing) hasn't been used interactively. The Windows on Arm package has run on no Arm Windows machine (CI only cross-builds and packs it). The 0.32.0 Alpine run on Apple silicon required a temporary vfkit override.",
     "Non-root container users rely on subordinate ID ranges, `newuidmap` and `newgidmap`, which were not verified with the bundled runtime. Root filesystem files stay owned by the invoking user, so other container users see them as root-owned.",
     "Bocker reads Docker credential helpers and plaintext config entries, but `login` and `logout` change only its own store. Docker identity tokens are unsupported.",
     "`pull --platform` selects one platform per tag. `create` and `run --platform` work only for platforms the host runs, and search results from a registry catalog have no descriptions or stars.",
