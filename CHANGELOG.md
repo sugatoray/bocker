@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-28
+
 ### Added
 
 - [`SCROLLS.md`](SCROLLS.md) says how subagents that work at the same time keep their own temporary notes, in `.trash/subagents/`.
@@ -25,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Bocker VM image release` keeps the youki of its images for 14 days, and `Bocker npm publish` packs that youki instead of compiling it again. It stops if youki's version, its patches or its build script have changed since that run.
 - `Bocker npm publish` refuses a VM image release run if a file that goes into the VM image, such as Bocker's code or the licence notices, has changed since that run. Before, the macOS and Windows packages could get an older Bocker in their VM than the Linux packages. READMEs and workflows can still change.
 - The workflows install cargo-zigbuild and Zig with uv, at the versions in `uv.lock`, instead of the latest ones from `pip install`.
+- Bumped the Rust CLI, npm launcher and 13 companion packages to 0.32.0.
 
 ### Fixed
 

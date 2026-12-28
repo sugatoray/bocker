@@ -4,7 +4,7 @@
 
 Bocker 0.31.0 is out: the [GitHub release](https://github.com/sugatoray/bocker/releases/tag/bocker-v0.31.0) and all 14 npm packages, with provenance (checked in the registry). The user reports that every workflow passed, and that the README tabs on npmjs.com show correctly. [#44](https://github.com/sugatoray/bocker/pull/44) and [#53](https://github.com/sugatoray/bocker/pull/53) are merged, and their parent issues are closed.
 
-Branch `claude/gallant-euler-qfpi6h` holds the next work, on top of the 0.31.0 commit. [#65](https://github.com/sugatoray/bocker/pull/65) is its open pull request, and its version is still 0.31.0. The user asked for the five or six most important gaps, in order of priority:
+Branch `claude/gallant-euler-qfpi6h` holds the next work, on top of the 0.31.0 commit. [#65](https://github.com/sugatoray/bocker/pull/65) is its open pull request. At the user's request its version is now 0.32.0, in all 14 npm packages, the CLI and the main banner. 0.32.0 is not released. The user asked for the five or six most important gaps, in order of priority:
 
 1. **`rmi` protects images in use**, with `--force`.
 2. **Compose variables:** `.env`, `--env-file`, `env_file` and the `COMPOSE_*` variables.

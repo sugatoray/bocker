@@ -7,6 +7,8 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-28
+
 ### Added
 
 - `bocker ps` takes `--filter` (the keys of the Engine API), `--format`, `-n`/`--last`, `-l`/`--latest` and `-s`/`--size`. `bocker inspect` takes `--format` with a Go template or `json`.
