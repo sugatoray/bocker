@@ -450,6 +450,22 @@ bocker compose --profile tools up -d
 
 Variables come from your shell, then from `.env` beside the Compose file, or from the files you pass with `--env-file`. `${NAME:?message}` stops with an error when the variable is missing. Write `$$` for a literal dollar sign. `COMPOSE_FILE`, `COMPOSE_PROJECT_NAME` and `COMPOSE_PROFILES` set the defaults for `-f`, `-p` and `--profile`. `up` fails when a dependency becomes unhealthy or exits with an error.
 
+Put settings that several services share in an `x-` field, and merge them with `<<`. A service's own keys win:
+
+```yaml
+x-common: &common
+  image: example/web:1.4
+  restart: unless-stopped
+
+services:
+  web:
+    <<: *common
+    ports: ["8080:80"]
+  worker:
+    <<: *common
+    command: work
+```
+
 ## Develop in a local project
 
 From a project directory, run a shell or a build command from an already loaded image:

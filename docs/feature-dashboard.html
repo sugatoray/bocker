@@ -544,9 +544,9 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Builds & Compose",
-      "title": "Compose x- extension fields",
-      "done": false,
-      "detail": "Accept `x-` extension fields in Compose files, at the top level and in services. Many real files use them, and Bocker refuses the whole file."
+      "title": "Compose merge keys and x- fields",
+      "done": true,
+      "detail": "Accept `x-` extension fields and YAML merge keys (`\u003c\u003c`) in Compose files."
     },
     {
       "area": "Builds & Compose",
@@ -1102,6 +1102,10 @@ footer a{color:var(--blue)}
         "detail": "Values in a Compose file can use `$NAME` and `${NAME}`. Bocker replaces them before it reads the settings.\n\n| Form | Result |\n| --- | --- |\n| `${NAME:-default}`, `${NAME-default}` | The default, if the variable is empty or unset (`:-`), or unset (`-`) |\n| `${NAME:?message}`, `${NAME?message}` | An error with the message, for the same cases |\n| `${NAME:+other}`, `${NAME+other}` | The other value, if the variable has a value (`:+`), or is set (`+`) |\n| `$$` | A dollar sign |\n\n- Values come from the shell first, and then from `.env` in the project folder. `--env-file` replaces `.env`, and you can repeat it.\n- An unset variable becomes blank, with a warning.\n- `env_file` gives variables to the container of a service. `environment` replaces them.\n- `compose config` prints the project after the replacement."
       },
       {
+        "title": "Shared Compose settings",
+        "detail": "- YAML anchors and merge keys (`\u003c\u003c: *common`) copy settings into a service or another mapping.\n  - The keys of the service replace the merged keys.\n  - In a list of merges, the first one wins.\n- Fields that start with `x-` are permitted, and Bocker ignores them. Use them to keep shared settings."
+      },
+      {
         "title": "Compose startup order",
         "detail": "`depends_on` sets the startup order. `up` waits for these conditions:\n\n- `service_started` (the default).\n- `service_healthy`: the health check of the dependency passes. If it becomes unhealthy or stops, `up` fails.\n- `service_completed_successfully`: the dependency exits with status 0.\n\nWith `required: false`, a problem with the dependency does not stop the service."
       },
@@ -1141,7 +1145,7 @@ footer a{color:var(--blue)}
     "Container copy uses the stored root filesystem. Live mounts and extended archive metadata need additional support.",
     "Dockerfile builds have no BuildKit and no layer cache (one flattened layer); cache mounts ignore `uid`/`gid`.",
     "The event log can show a container's `stop` before its `die`, when both happen within a moment.",
-    "Compose supports a subset of service configuration. It has no attached `up`, `run`, `exec`, scaling, `events` or `watch`, reads one file only (no merging, `extends` or `include`), and refuses `x-` extension fields, `env_file` with `format: raw` and `depends_on` with `restart: true`. It ignores `COMPOSE_ENV_FILES`. A failed `up` removes the dependency that failed, and its logs. A Windows path in `COMPOSE_FILE` inside a `.env` file isn't translated for the VM. While `up` waits for a dependency, `down` on the same project waits too.",
+    "Compose supports a subset of service configuration. It has no attached `up`, `run`, `exec`, scaling, `events` or `watch`, reads one file only (no merging, `extends` or `include`), and refuses `env_file` with `format: raw` and `depends_on` with `restart: true`. It ignores `COMPOSE_ENV_FILES`. A failed `up` removes the dependency that failed, and its logs. A Windows path in `COMPOSE_FILE` inside a `.env` file isn't translated for the VM. While `up` waits for a dependency, `down` on the same project waits too.",
     "Outbound access from user-defined networks covers TCP and UDP and needs `nft` with `tproxy` on the host; no ICMP (`ping`), and no UDP broadcast or multicast. Only the `bridge` driver exists, without `-o` options or IPv6. The embedded resolver ignores IPv6 `--dns` servers.",
     "Shared networking has not run on the bundled youki; it rests on youki joining namespaces by path (user to-do in PLAN.md).",
     "`rmi` prints no `Untagged:` or `Deleted:` lines and accepts `NAME@sha256:…` only for images pulled that way. Such a reference stays when the repository's tag is removed.",

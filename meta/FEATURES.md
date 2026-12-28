@@ -964,6 +964,13 @@ Values in a Compose file can use `$NAME` and `${NAME}`. Bocker replaces them bef
 - `env_file` gives variables to the container of a service. `environment` replaces them.
 - `compose config` prints the project after the replacement.
 
+### Shared Compose settings
+
+- YAML anchors and merge keys (`<<: *common`) copy settings into a service or another mapping.
+  - The keys of the service replace the merged keys.
+  - In a list of merges, the first one wins.
+- Fields that start with `x-` are permitted, and Bocker ignores them. Use them to keep shared settings.
+
 ### Compose startup order
 
 `depends_on` sets the startup order. `up` waits for these conditions:

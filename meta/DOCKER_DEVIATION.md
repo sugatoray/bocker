@@ -480,10 +480,12 @@ Docker listens on all interfaces, but Bocker listens on loopback by default.
   - `COMPOSE_FILE` can name several files.
   - `depends_on` accepts `restart: true`.
   - An unquoted YAML number in `environment` is changed to decimal (`010` becomes `8`).
+  - `compose config` prints `x-` fields. An `environment` name that starts with `x-` becomes a variable with the name `#extensions`.
 - **Bocker:**
   - `COMPOSE_FILE` names one file. Several files give an error.
   - `restart: true` gives an error.
   - An unquoted number keeps its text (`010`). `1e3` becomes `1000.0`.
+  - `compose config` omits `x-` fields. An `environment` name that starts with `x-` stays the same.
   - `up` stops with an error if a dependency restarts for 90 seconds and does not become ready.
 - **Why:** Bocker does not merge Compose files, and does not restart services together. The limit prevents an endless wait.
 - **To get Docker's behavior:** write one file, and put quotes around numbers.

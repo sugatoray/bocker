@@ -15,6 +15,7 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - Compose files can use variables (`$NAME`, `${NAME}`, and the `:-`, `-`, `:?`, `?`, `:+` and `+` forms), from the shell, `.env` or `--env-file`. `COMPOSE_FILE`, `COMPOSE_PROJECT_NAME` and `COMPOSE_PROFILES` work, and services take `env_file`.
 - `bocker compose up` waits for `depends_on` conditions (`service_healthy` and `service_completed_successfully`), and honours `required: false`.
 - Compose profiles: `profiles` on a service, and `--profile`.
+- Compose files can share settings with YAML merge keys (`<<: *common`, or a list), and can have `x-` extension fields.
 - `GET /containers/json` honours `limit`, so `docker ps -n` and `docker ps -l` work with Bocker's Engine API.
 - On a host without cgroup v2, a failed container start, `bocker buildkit start`, `bocker buildkit info` and the Engine API's `/info` say that Bocker needs it.
 
