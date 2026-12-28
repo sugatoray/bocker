@@ -618,6 +618,7 @@ The named-pipe server (`src/bridge/npipe.rs`) has a unit test that runs only on 
 
 - Runs a rootless container, and checks a memory limit.
 - Calls the bridge over vsock.
+- Mounts a folder on a symlink to `/proc`, in a volume and after a restart. youki must refuse both.
 - Builds a Dockerfile on the `buildkitd` that `bocker buildkit start` runs, with youki as its worker.
 
 **BuildKit downloads:** `scripts/fetch-buildkit.sh` gets the releases pinned in `scripts/buildkit.pins` from `github.com`, and their `LICENSE` files from `raw.githubusercontent.com`. It checks every digest, and caches the files in `~/.cache/bocker-buildkit`. To use local copies, set these variables:
@@ -629,6 +630,20 @@ The named-pipe server (`src/bridge/npipe.rs`) has a unit test that runs only on 
 
 1. In `scripts/buildkit.pins`, change its version and all of its digests together. RootlessKit publishes a `SHA256SUMS` file.
 2. Rebuild and boot both VM images.
+
+**youki patches:** `scripts/build-linux.sh` applies two patches to youki 0.8.0.
+
+- `scripts/youki-rootless.patch` is Bocker's own.
+- `scripts/youki-proc-mounts.patch` is a fix from youki 0.9.0. Delete it when you move to that version.
+
+**To move to a new youki release:**
+
+1. Read its changelog and the [youki advisories](https://github.com/youki-dev/youki/security/advisories). Some security fixes have no advisory.
+2. Wait about 30 days after a normal release. Do not wait for a security fix that affects Bocker. Move to that release, or add only the fix as a patch.
+3. In `scripts/build-linux.sh`, change the version in the download URL and in `--source`, and the digest.
+4. Make the patches fit, and delete each patch that the release contains.
+5. Change the version in `THIRD_PARTY.md`, the package `README.md` and `platform_packages.cjs`.
+6. Rebuild and boot both VM images. The self-test runs the real youki.
 
 **Alpine pins:** when Alpine removes a pinned version from its mirror, the build fails. To update the pins, run `scripts/build-guest.sh --update-lock x64` and `arm64`.
 

@@ -84,6 +84,9 @@ Marks: `[x]` is done, `[u]` is UAT pending (built, and waiting only for a user a
 - [x] Manage the repository's Python tools with uv (`pyproject.toml`, `uv.lock`), move the Python tests to pytest, and run them in CI with `make test-python`.
 - [x] Run every Rust suite and the registry dashboard browser check in CI, in the Linux (engine suites) job.
 - [x] Split `Bocker VM image release` into parallel jobs for each architecture, without a cache.
+- [x] Refuse mounts that a symlink puts on a container's `/proc` (youki fix backported to 0.8.0).
+- [ ] Move to youki 0.9.0, about 30 days after its release (look at it around 21 January 2027). Rework `scripts/youki-rootless.patch`, which doesn't apply to it, and delete `scripts/youki-proc-mounts.patch`.
+- [ ] Check weekly for new releases and advisories of youki, BuildKit, RootlessKit and vfkit, and for flaws in the crates that youki builds in. Nothing reports them today.
 - [ ] Publish a prebuilt, pinned youki, so that the VM image and npm workflows stop compiling it on each release (about 4 min 30 s each, for both architectures).
 - [~] Check the remaining entries of `meta/DOCKER_DEVIATION.md` against the code. A partial check in December 2026 found four stale ones.
 

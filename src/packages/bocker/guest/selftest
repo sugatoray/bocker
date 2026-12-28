@@ -68,6 +68,30 @@ say "engine socket ${socket}"
 as_bocker 'bocker run --rm -v /run/bocker/docker.sock:/docker.sock selftest:local /bin/busybox test -S /docker.sock' \
     && say "socket mount is a socket" || fail "socket mount"
 
+# A symlink to /proc must not let a mount cover the container's /proc. Bocker
+# checks the image's files when it creates a container, so youki must refuse a
+# symlink that a volume brings, or that a container leaves for its next start.
+as_bocker 'mkdir -p ~/planted && echo planted > ~/planted/marker'
+look='if /bin/busybox test -e /proc/marker; then echo replaced; else echo intact; fi'
+# Say that the start in $2 was refused because of /proc.
+refused() {
+    case "$2" in
+    *replaced* | *intact*) fail "$1: /proc is ${2##* }" ;;
+    *"not type proc"*) say "$1 refused" ;;
+    *) fail "$1: $2" ;;
+    esac
+}
+as_bocker 'bocker run --rm -v links:/v selftest:local /bin/busybox sh -c "/bin/busybox ln -sfn /proc /v/link; /bin/busybox mkdir -p /v/folder"' || fail "links volume"
+said=$(as_bocker "bocker run --rm -v links:/v -v ~/planted:/v/folder selftest:local /bin/busybox sh -c '$look'" 2>&1)
+say "mount on a volume's folder leaves /proc ${said}"
+said=$(as_bocker "bocker run --rm -v links:/v -v ~/planted:/v/link selftest:local /bin/busybox sh -c '$look'" 2>&1)
+refused "mount on a volume's symlink to /proc" "$said"
+as_bocker 'bocker rm -f swap >/dev/null 2>&1'
+as_bocker "bocker run --name swap -v ~/planted:/srv/data selftest:local /bin/busybox sh -c 'PATH=/bin; if busybox test -e /swapped; then $look; else busybox mv /srv /old && busybox mkdir /srv && busybox ln -s /proc /srv/data && busybox touch /swapped; fi'" || fail "swap"
+said=$(as_bocker 'bocker start -a swap' 2>&1)
+refused "mount on a symlink to /proc after a restart" "$said"
+as_bocker 'bocker rm -f swap >/dev/null' || fail "rm swap"
+
 # Docker tools under WSL: wsl.exe runs wsl-relay for each connection, here
 # with one request on standard input. Its first byte says the service
 # answers; the rest is the Engine API's reply.

@@ -26,6 +26,10 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - `$` in a Compose file now starts a variable. Write `$$` for a literal dollar sign. `bocker compose config` prints it that way too.
 - A name in a Compose service's `environment` that has no value anywhere now removes the image's value, as in Docker.
 
+### Security
+
+- A symlink to `/proc` in a shared volume, or one that a container left for its next start, could make a mounted folder replace the container's `/proc`. The container now fails to start with an error. The fix is a patch from youki 0.9.0 on Bocker's youki 0.8.0.
+
 ### Fixed
 
 - A restarted container no longer shows the health status of its last run.

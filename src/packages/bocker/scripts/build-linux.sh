@@ -67,7 +67,9 @@ download https://codeload.github.com/youki-dev/youki/tar.gz/refs/tags/v0.8.0 \
     "${BOCKER_YOUKI_ARCHIVE_PATH:-}"
 mkdir "$staging/source" "$staging/sysroot"
 tar -xzf "$staging/source.tgz" -C "$staging/source" --strip-components=1
-patch -d "$staging/source" -p1 < scripts/youki-rootless.patch
+for change in rootless proc-mounts; do
+    patch -d "$staging/source" -p1 < "scripts/youki-$change.patch"
+done
 
 if [ -n "${BOCKER_LIBSECCOMP_SYSROOT_PATH:-}" ]; then
     sysroot=$BOCKER_LIBSECCOMP_SYSROOT_PATH

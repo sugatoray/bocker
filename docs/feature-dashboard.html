@@ -592,6 +592,24 @@ footer a{color:var(--blue)}
       "detail": "Split `Bocker VM image release` into parallel jobs for each architecture, without a cache."
     },
     {
+      "area": "Containers",
+      "title": "Protect /proc from symlinked mounts",
+      "status": "Implemented",
+      "detail": "Refuse mounts that a symlink puts on a container's `/proc` (youki fix backported to 0.8.0)."
+    },
+    {
+      "area": "Engine & platforms",
+      "title": "Move to youki 0.9.0",
+      "status": "Remaining",
+      "detail": "Move to youki 0.9.0, about 30 days after its release (look at it around 21 January 2027). Rework `scripts/youki-rootless.patch`, which doesn't apply to it, and delete `scripts/youki-proc-mounts.patch`."
+    },
+    {
+      "area": "Project workflows",
+      "title": "Weekly check of bundled components",
+      "status": "Remaining",
+      "detail": "Check weekly for new releases and advisories of youki, BuildKit, RootlessKit and vfkit, and for flaws in the crates that youki builds in. Nothing reports them today."
+    },
+    {
       "area": "Project workflows",
       "title": "Prebuilt youki for releases",
       "status": "Remaining",

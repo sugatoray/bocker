@@ -408,6 +408,10 @@ class TestBuiltImage:
                 in first
             ), first[-6000:]
             assert 'bocker-selftest: socket mount is a socket' in first, first[-6000:]
+            # A symlink to /proc never lets a mount cover the container's /proc.
+            assert "bocker-selftest: mount on a volume's folder leaves /proc intact" in first, first[-6000:]
+            assert "bocker-selftest: mount on a volume's symlink to /proc refused" in first, first[-6000:]
+            assert 'bocker-selftest: mount on a symlink to /proc after a restart refused' in first, first[-6000:]
             # The relay wsl.exe runs for Docker tools under WSL, run here.
             assert 'bocker-selftest: wsl relay says HTTP/1.1 200 OK' in first, first[-6000:]
             # BuildKit builds with Bocker's youki on cgroup v2, and Bocker runs
