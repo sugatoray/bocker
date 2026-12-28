@@ -112,8 +112,8 @@ def github(monkeypatch):
 class TestPins:
     def test_reads_the_version_of_every_component(self):
         pins = check.pinned()
-        assert list(pins) == ['youki', 'BuildKit', 'RootlessKit', 'vfkit']
-        assert all(re.fullmatch(r'v\d+\.\d+\.\d+', version) for version in pins.values())
+        assert list(pins) == ['youki', 'BuildKit', 'RootlessKit', 'vfkit', 'Rust']
+        assert all(re.fullmatch(r'v?\d+\.\d+\.\d+', version) for version in pins.values())
 
     def test_fails_when_a_pin_is_missing(self, tmp_path):
         for name in ['build-linux.sh', 'buildkit.pins', 'vfkit.pins']:
@@ -145,6 +145,12 @@ class TestReleases:
         releases = [release('v0.10.0', '2026-12-20'), release('v0.9.0', '2026-11-28'), release('v0.8.1', '2026-10-01')]
         assert check.ready(releases, TODAY)['tag_name'] == 'v0.9.0'
         assert check.ready(releases[:1], TODAY) is None
+
+    def test_only_clear_words_count_in_the_notes_of_rust(self):
+        # They are long, and use words such as "safety" for the language.
+        notes = release('1.102.0', '2026-12-20', '- Document safety of `escape_ascii`\n- Fix CVE-2026-2 in cargo')
+        assert check.hints(notes, 'Rust') == ['Fix CVE-2026-2 in cargo']
+        assert len(check.hints(notes, 'youki')) == 2
 
     def test_quotes_release_notes_that_mention_security_without_links_or_mentions(self):
         body = '- faster start by @someone in https://github.com/x/y/pull/1\n- fix CVE-2026-1 `now` by @someone in https://github.com/x/y/pull/2\n'

@@ -2,8 +2,8 @@
 
 Usage: check_upstreams.py [--issue]
 
-It compares the pinned versions of youki, BuildKit, RootlessKit and vfkit with
-their GitHub releases and security advisories. It also runs cargo-deny
+It compares the pinned versions of youki, BuildKit, RootlessKit, vfkit and the
+Rust that compiles Bocker with their GitHub releases and security advisories. It also runs cargo-deny
 (`make tools`) on the crates that Bocker's youki is built from. It prints a
 report. With --issue it keeps one GitHub issue in GITHUB_REPOSITORY up to date,
 as .github/workflows/bocker-upstream-check.yml does every week.
@@ -31,13 +31,15 @@ COMPONENTS = {
     'BuildKit': 'moby/buildkit',
     'RootlessKit': 'rootless-containers/rootlesskit',
     'vfkit': 'crc-org/vfkit',
+    'Rust': 'rust-lang/rust',
 }
-# The file and the text that hold each pinned version.
+# The file, from SCRIPTS, and the text that hold each pinned version.
 PINS = {
     'youki': ('build-linux.sh', r'youki/tar\.gz/refs/tags/(v[\d.]+)'),
     'BuildKit': ('buildkit.pins', r'^buildkit_version=(v[\d.]+)$'),
     'RootlessKit': ('buildkit.pins', r'^rootlesskit_version=(v[\d.]+)$'),
     'vfkit': ('vfkit.pins', r'^vfkit_version=(v[\d.]+)$'),
+    'Rust': ('../../../../rust-toolchain.toml', r'^channel = "([\d.]+)"'),
 }
 # How long to wait before Bocker moves to a normal release.
 WAIT = timedelta(days=30)
@@ -46,6 +48,8 @@ GUIDE = 'https://github.com/sugatoray/bocker/blob/HEAD/meta/MAINTAINERS.md#updat
 # Words in release notes that deserve a look. Security fixes don't always get
 # an advisory, or say that they are one.
 SECURITY = re.compile(r'CVE-\d|GHSA-|secur|vulnerab|escape|symlink|safety|privilege', re.I)
+# Rust's notes are long, and use some of these words for the language itself.
+CLEARLY_SECURITY = re.compile(r'CVE-\d|GHSA-|secur|vulnerab', re.I)
 # The targets and features of scripts/build-linux.sh.
 DENY = """\
 [graph]
@@ -123,13 +127,13 @@ def quote(text, limit=160):
     return f'`{text[: limit - 1] + "…" if len(text) > limit else text}`' if text else 'not given'
 
 
-def hints(release):
+def hints(release, name=None):
     """The lines of the release notes that mention security."""
-    lines = []
+    lines, words = [], CLEARLY_SECURITY if name == 'Rust' else SECURITY
     for line in (release['body'] or '').splitlines():
         # GitHub's own notes end each line in "by @author in URL".
         line = re.sub(r' by @\S+ in https?://\S+$', '', line.strip()).lstrip('-*# ').replace('`', '')
-        if SECURITY.search(line):
+        if words.search(line):
             lines.append(line)
     return lines
 
@@ -199,8 +203,8 @@ def youki_flaws(version):
         config.write_text(DENY)
         clone = ['git', '-c', 'advice.detachedHead=false', 'clone', '--quiet', '--depth', '1', '--branch', version]
         subprocess.run([*clone, f'https://github.com/{COMPONENTS["youki"]}', source], check=True)
-        # +stable: youki's rust-toolchain.toml must not pick the toolchain.
-        deny = ['cargo', '+stable', 'deny', '--manifest-path', source / 'crates/youki/Cargo.toml']
+        # youki's own rust-toolchain.toml must not pick the toolchain.
+        deny = ['cargo', f'+{pinned()["Rust"]}', 'deny', '--manifest-path', source / 'crates/youki/Cargo.toml']
         deny += ['--features', 'v2,seccomp', '--format', 'json', 'check', '--config', config, 'advisories']
         return flaws(subprocess.run(deny, stderr=subprocess.PIPE, text=True, cwd=tmp).stderr)
 
@@ -235,7 +239,7 @@ def report(today, crates):
         link = f'https://github.com/{repo}/releases'
         when = f'{usable["tag_name"]} now' if usable else f'{latest["tag_name"]} from {day(latest) + WAIT}'
         updates.append(f'| {name} | {version} | [{latest["tag_name"]}]({link}/tag/{latest["tag_name"]}) | {day(latest)} | {when} |')
-        lines = [(r['tag_name'], hint) for r in found for hint in hints(r)]
+        lines = [(r['tag_name'], hint) for r in found for hint in hints(r, name)]
         notes += [f'- {name} {tag}: {quote(hint)}' for tag, hint in lines[:10]]
         if len(lines) > 10:
             notes.append(f'- {name}: {len(lines) - 10} more in its [release notes]({link})')
@@ -253,7 +257,7 @@ def report(today, crates):
     if notes:
         text += ['Release notes that mention security, which may matter before the wait is over:', '', *notes, '']
     if not keys:
-        text = ['Everything that Bocker ships is up to date.', '']
+        text = ['Everything that Bocker ships or is built with is up to date.', '']
     text += [f'Last check: {today}. The [maintainer guide]({GUIDE}) says how to update each program.', '']
     return sorted(keys), '\n'.join(text)
 

@@ -178,7 +178,7 @@ The desktop matrix now builds both packages in separate jobs on `macos-15`. The 
 ### 6. Smaller tweaks
 
 - **Debug info:** set `CARGO_PROFILE_DEV_DEBUG=0` and `CARGO_PROFILE_TEST_DEBUG=0` in CI. They make links faster and caches smaller; CI never runs a debugger. `rust-cache` already sets `CARGO_INCREMENTAL=0`.
-- **Pinned toolchain:** in the measured runs, `rustup toolchain install stable` replaced the 1.100.1 of the runner image with 1.101.0 before anything else ran. A `rust-toolchain.toml` can pin the toolchain.
+- **Pinned toolchain (done in December 2026):** in the measured runs, `rustup toolchain install stable` replaced the 1.100.1 of the runner image with 1.101.0 before anything else ran. A `rust-toolchain.toml` can pin the toolchain.
   - Cache keys then stay the same between runs. `stable` moves every six weeks and makes every cache invalid.
   - The download is not necessary when the image already has the pinned version.
   - Builds are more reproducible, but the automatic move to each new Rust release stops.

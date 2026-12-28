@@ -132,6 +132,29 @@ The script changes nothing if a place that it expects is missing. `tests/package
 - To add a tool, run `uv add --group GROUP NAME`. To update the versions, run `uv lock --upgrade`. Commit `uv.lock` with the change.
 - The scripts in `src/packages/bocker/scripts/` use only the standard library. The build scripts start them with `python3 -I`, without uv.
 
+### Rust version
+
+[`rust-toolchain.toml`](../rust-toolchain.toml) pins the Rust that builds and checks Bocker. Its comments explain each key and the values that it accepts.
+
+- **How it works:** rustup reads this file by itself in the repository. It installs what is missing when you run `cargo`. The workflows run `rustup toolchain install`, which reads the same file.
+- **Where it applies:** in the folder that you run `cargo` from. `scripts/build-linux.sh` names the version explicitly, because youki has a `rust-toolchain.toml` of its own.
+- **In the npm package:** there is no such file, and `build-linux.sh` uses the `stable` Rust of the packager.
+- **Different from `rust-version`:** `rust-version` in `Cargo.toml` is the oldest Rust that can compile Bocker.
+
+**To move to a new Rust:**
+
+1. Wait for the **Bocker upstream check** to report it, or look at the [Rust releases](https://github.com/rust-lang/rust/releases).
+2. Change `channel` in `rust-toolchain.toml`.
+3. Run `make lint` and `make test-rust`. A new Clippy can find new problems.
+4. For a release, run **Bocker VM image release** again. `Bocker npm publish` refuses a VM image run that used another Rust.
+
+**CI integration:** many CI tools read `rust-toolchain.toml` to set up Rust. One is the GitHub Action [rust-toolchain-toml](https://github.com/marketplace/actions/rust-toolchain-toml). Bocker does not need it, because the runners of GitHub have rustup:
+
+- The action reads `channel`, `components` and `targets`, but not `profile` (checked in December 2026, v1.3.5).
+- It downloads the latest `yq` in each run, without a pinned version. That is a risk in a workflow that publishes.
+
+`uv run pytest tests/scripts/test_rust_toolchain.py` checks the file, and that no workflow or script names another Rust.
+
 ### Agent skills
 
 **Skills from `sugatoray/aiskills`** are in [`.agents/skills/`](../.agents/skills/) for Codex. `.claude/skills/` has symlinks to them for Claude Code.
@@ -630,7 +653,7 @@ The named-pipe server (`src/bridge/npipe.rs`) has a unit test that runs only on 
 
 ### Updates of the bundled programs
 
-The **Bocker upstream check** workflow ([`bocker-upstream-check.yml`](../.github/workflows/bocker-upstream-check.yml)) runs [`scripts/check_upstreams.py`](../scripts/check_upstreams.py) each Monday. It checks youki, BuildKit, RootlessKit and vfkit.
+The **Bocker upstream check** workflow ([`bocker-upstream-check.yml`](../.github/workflows/bocker-upstream-check.yml)) runs [`scripts/check_upstreams.py`](../scripts/check_upstreams.py) each Monday. It checks youki, BuildKit, RootlessKit and vfkit, and the Rust that compiles Bocker.
 
 **What it looks for:**
 
@@ -659,6 +682,8 @@ The **Bocker upstream check** workflow ([`bocker-upstream-check.yml`](../.github
 
 To update vfkit, read [Update vfkit](#update-vfkit).
 
+To update Rust, read [Rust version](#rust-version).
+
 **To move to a new BuildKit or RootlessKit release:**
 
 1. In `scripts/buildkit.pins`, change its version and all of its digests together. RootlessKit publishes a `SHA256SUMS` file.
@@ -675,7 +700,7 @@ To update vfkit, read [Update vfkit](#update-vfkit).
 - `THIRD_PARTY.md` is one of these files, because each VM package contains its section about the VM image.
 - `sh scripts/check_vm_inputs.sh --list` shows these files. Changes to READMEs, workflows and the other npm packages are allowed.
 - When you add a file to the package, a test fails until the file is in a list. Use the list of the script, or the list of the test.
-- It does not see a newer Rust, Zig or cargo-zigbuild.
+- `rust-toolchain.toml` and `uv.lock` are also in the list, for the versions of Rust, Zig and cargo-zigbuild. `uv.lock` has the test tools too. Thus an update of pytest also needs a new VM image run.
 - `uv run pytest tests/scripts/test_check_vm_inputs.py` tests the script and its step in the workflow.
 
 **One youki for each release:** `Bocker VM image release` compiles youki. `Bocker npm publish` packs the same youki, and does not compile it.

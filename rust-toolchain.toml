@@ -1,0 +1,42 @@
+# The Rust that builds and checks Bocker, on every machine and in CI. rustup
+# reads this file by itself in this folder and below, and installs what is
+# missing. Rules for changing it: meta/MAINTAINERS.md, "Rust version".
+#
+# Every key that rustup knows, and what it accepts
+# (https://rust-lang.github.io/rustup/overrides.html#the-toolchain-file):
+#
+# channel: the Rust to use.
+#   "1.101.0"             one exact version. Bocker uses this form, so that Rust
+#                         changes only when someone changes this line.
+#   "1.101"               the newest patch release of 1.101
+#   "stable"              the newest release, about every six weeks
+#   "beta", "nightly"     the previews of the next releases
+#   "nightly-2026-01-15"  the preview of one day ("stable-DATE" and "beta-DATE"
+#                         work too)
+#
+# profile: the set of components to start from.
+#   "minimal"   rustc, cargo and the standard library
+#   "default"   minimal, with rustfmt, clippy and the offline documentation
+#   "complete"  everything. The rustup guide says never to use it, because it
+#               almost always fails.
+#
+# components: official rustup components to add to the profile, such as
+#   "clippy", "rustfmt", "rust-src", "rust-analyzer" or "llvm-tools".
+#   `rustup component list` shows them all. Programs from `cargo install`, such
+#   as cargo-deny, can't be listed here (`make tools` installs that one).
+#
+# targets: platforms to cross-compile for, besides this machine's own.
+#   `rustup target list` shows them all. Bocker's workflows add only those that
+#   a job needs, with `rustup target add`, so none is listed here:
+#   "x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl",
+#   "x86_64-pc-windows-gnu", "aarch64-pc-windows-gnullvm",
+#   "x86_64-apple-darwin", "aarch64-apple-darwin"
+#
+# path: the absolute path of a toolchain that you built yourself. It can't be
+#   used together with channel, and rustup then ignores the other keys. It
+#   works on one machine only, so don't commit it.
+
+[toolchain]
+channel = "1.101.0"
+profile = "minimal"
+components = ["clippy", "rustfmt"]

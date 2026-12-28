@@ -629,6 +629,12 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Project workflows",
+      "title": "Pinned Rust version",
+      "status": "Implemented",
+      "detail": "Pin the Rust version in `rust-toolchain.toml` for every build and check, compare it and `uv.lock` in the VM image check, and report new Rust releases in the weekly check."
+    },
+    {
+      "area": "Project workflows",
       "title": "Lock the GitHub Actions of the workflows",
       "status": "Remaining",
       "detail": "Lock the GitHub Actions that the workflows use with `gh actions-lock` (`.github/workflows/actions.lock`), after #65 is merged and its workflows have run once. The maintainer runs the tool, because a Cloud session can't reach other projects' API. Then add a check for an outdated lockfile, and Dependabot for updates. `actions/*` still use movable tags such as `@v6`."
@@ -1232,7 +1238,7 @@ footer a{color:var(--blue)}
     "Outbound access from user-defined networks covers TCP and UDP and needs `nft` with `tproxy` on the host; no ICMP (`ping`), and no UDP broadcast or multicast. Only the `bridge` driver exists, without `-o` options or IPv6. The embedded resolver ignores IPv6 `--dns` servers.",
     "The bundled youki 0.8.0 contains four known flaws in its crates (`serde_json`, `rustix`). youki 0.9.0 fixes three. Whether youki can reach them was not checked.",
     "The weekly upstream check doesn't cover the Go modules in BuildKit, RootlessKit and vfkit, or the VM image's Alpine packages and libseccomp.",
-    "An npm publish accepts a VM image run from before a change to a VM package's README, or from before a new Rust, Zig or cargo-zigbuild. npm then gets the older README, or VMs whose Bocker another compiler version built.",
+    "An npm publish accepts a VM image run from before a change to a VM package's README. npm then gets the older README.",
     "Shared networking has not run on the bundled youki; it rests on youki joining namespaces by path (user to-do in PLAN.md).",
     "`rmi` prints no `Untagged:` or `Deleted:` lines and accepts `NAME@sha256:…` only for images pulled that way. Such a reference stays when the repository's tag is removed.",
     "The Engine API ignores `size` in container lists, so `docker ps -s` shows no real sizes. `images` and `volume ls` print `\\t` literally in a `--format` that isn't a table.",

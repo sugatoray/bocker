@@ -11,7 +11,7 @@ The environment started as a copy of `devx`, which has the hosts that the build 
   - The common public package registries: npm, PyPI, crates.io, the Go module proxy and apt mirrors. The environment allows these without a list.
   - MCP servers, also without a list.
 - **Allowed hosts:** 78, in the groups below. The environment stores only host names: no comments, no groups and no wildcards. The YAML file has their groups and reasons.
-- **Setup script:** `rustup update stable --no-self-update`. `Cargo.toml` needs a newer Rust than the base image has. The script runs when a fresh container starts on the environment.
+- **Setup script:** `rustup update stable --no-self-update`. `Cargo.toml` needs a newer Rust than the base image has. The script runs when a fresh container starts on the environment. In the repository, rustup now uses the version in `rust-toolchain.toml`, and downloads it from `static.rust-lang.org` at the first `cargo` command.
 - **Variables and secrets:** none.
 
 ## Groups

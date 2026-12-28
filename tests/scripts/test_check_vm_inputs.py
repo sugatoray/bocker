@@ -40,10 +40,13 @@ IN_THE_IMAGE = [
     f'{PACKAGE}/scripts/platform-packages.cjs',
     f'{PACKAGE}/bin/platform.cjs',
     'src/platform-packages/bocker-vm-win32-x64/package.json',
+    # The versions of Rust, and of Zig and cargo-zigbuild.
+    'rust-toolchain.toml',
+    'uv.lock',
 ]
 NOT_IN_THE_IMAGE = [
     'README.md',
-    'uv.lock',
+    'pyproject.toml',
     '.github/workflows/bocker-npm-publish.yml',
     'tests/packages/bocker/lifecycle.rs',
     'src/platform-packages/bocker-vm-win32-x64/README.md',

@@ -32,16 +32,24 @@ project=$PWD
 staging=$(mktemp -d)
 trap 'rm -rf "$staging"' EXIT
 
+# The Rust of the repository's rust-toolchain.toml. It is named explicitly,
+# because youki has a file of its own that must not choose. The npm package has
+# none, and could be installed in a project with another one: there it is stable.
+toolchain=stable
+if [ -d ../../platform-packages ] && [ -f ../../../rust-toolchain.toml ]; then
+    toolchain=$(sed -n 's/^channel = "\([^"]*\)".*/\1/p' ../../../rust-toolchain.toml)
+fi
+
 # Pick a C compiler for the target: an explicit CC_<target>, a musl cross
 # compiler, musl-gcc on x86-64 hosts, or cargo-zigbuild for cross builds.
 target_var=$(echo "$target" | tr - _)
 cross_prefix=${target%%-*}-linux-musl
-build="cargo +stable build"
+build="cargo +$toolchain build"
 if eval "[ -z \"\${CC_${target_var}:-}\" ]" && ! command -v "$cross_prefix-gcc" >/dev/null; then
     if [ "$arch" = x64 ] && [ "$(uname -m)" = x86_64 ] && command -v musl-gcc >/dev/null; then
         export CC_x86_64_unknown_linux_musl=musl-gcc
     elif command -v cargo-zigbuild >/dev/null; then
-        build="cargo +stable zigbuild"
+        build="cargo +$toolchain zigbuild"
     else
         echo "No C compiler for $target. Install $cross_prefix-gcc, set CC_${target_var}, or install cargo-zigbuild and zig." >&2
         exit 1
@@ -110,7 +118,7 @@ fi
 # The licence texts of everything in the two binaries, from each component's
 # source. youki links libseccomp too. BOCKER_LICENSES_PY_PATH is for tests.
 licenses=${BOCKER_LICENSES_PY_PATH:-$project/scripts/licenses.py}
-rustc=$(rustup which --toolchain stable rustc 2>/dev/null || command -v rustc)
+rustc=$(rustup which --toolchain "$toolchain" rustc 2>/dev/null || command -v rustc)
 rm -rf "$destination/licenses"
 RUSTC=$rustc python3 -I "$licenses" rust "$project/Cargo.toml" "$target" "$destination/licenses/bocker"
 if [ -d "$prebuilt" ]; then

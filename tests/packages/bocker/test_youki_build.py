@@ -107,6 +107,22 @@ class TestReuse:
         [build] = project.log.read_text().splitlines()
         assert 'youki' not in build
 
+    def test_takes_rust_from_the_repository_only_in_a_checkout(self, project):
+        file = project.pack('x64')
+        # An installed npm package can be in someone else's project.
+        checkout = project.root.parent / 'repo/src/packages/bocker'
+        installed = project.root.parent / 'app/node_modules/@sugatoray-ai/bocker'
+        for root, expected in [(checkout, '+1.2.3 '), (installed, '+stable ')]:
+            shutil.copytree(project.root, root)
+            (root.parents[2] / 'rust-toolchain.toml').write_text('# channel = "0.0.1"\n[toolchain]\nchannel = "1.2.3" # why\n')
+            project.root = root
+            project.log.write_text('')
+            if root == checkout:
+                (root.parents[1] / 'platform-packages').mkdir()
+            result = project.sh('build-linux.sh', 'x64', BOCKER_YOUKI_BUILD_PATH=str(file))
+            assert result.returncode == 0, result.stderr
+            assert project.log.read_text().startswith(expected)
+
     def test_a_relative_path_works(self, project):
         project.pack('x64')
         result = project.sh('build-linux.sh', 'x64', BOCKER_YOUKI_BUILD_PATH='dist/youki-linux-x64.tar')

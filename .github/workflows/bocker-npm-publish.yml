@@ -114,8 +114,8 @@ jobs:
           enable-cache: false # what gets released uses no cache from other runs
       - name: Rust toolchain, zig and cargo-zigbuild
         run: |
-          rustup toolchain install stable --profile minimal --target x86_64-unknown-linux-musl,aarch64-unknown-linux-musl,x86_64-pc-windows-gnu,aarch64-pc-windows-gnullvm
-          rustup default stable
+          rustup toolchain install # the one in rust-toolchain.toml
+          rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-pc-windows-gnu aarch64-pc-windows-gnullvm
           # The build group of pyproject.toml, at the versions in uv.lock. The
           # cargo-zigbuild wheel also installs Zig (the ziglang package).
           uv sync --locked --only-group build
@@ -200,8 +200,7 @@ jobs:
         run: grep '^BOCKER_VM_IMAGE_SHA256_' dist/vm-release/pins.env >> "$GITHUB_ENV"
       - name: Rust toolchain
         run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
+          rustup toolchain install # the one in rust-toolchain.toml
       - name: Build, stage and pack the package with vfkit
         run: |
           sh scripts/build-desktop.sh ${{ matrix.key }}

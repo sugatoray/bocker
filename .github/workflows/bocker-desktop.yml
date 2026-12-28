@@ -78,8 +78,7 @@ jobs:
           node-version: 22
       - name: Rust toolchain
         run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
+          rustup toolchain install # the one in rust-toolchain.toml
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -119,8 +118,7 @@ jobs:
           ref: ${{ needs.gate.outputs.ref }}
       - name: Rust toolchain
         run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
+          rustup toolchain install # the one in rust-toolchain.toml
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -170,8 +168,8 @@ jobs:
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
       - name: Rust toolchain, zig and cargo-zigbuild
         run: |
-          rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
-          rustup default stable
+          rustup toolchain install # the one in rust-toolchain.toml
+          rustup target add ${{ matrix.target }}
           # The build group of pyproject.toml, at the versions in uv.lock. The
           # cargo-zigbuild wheel also installs Zig (the ziglang package).
           uv sync --locked --only-group build
@@ -241,8 +239,8 @@ jobs:
           architecture: ${{ matrix.node-arch }}
       - name: Rust toolchain
         run: |
-          rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
-          rustup default stable
+          rustup toolchain install # the one in rust-toolchain.toml
+          rustup target add ${{ matrix.target }}
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -307,6 +305,8 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
+      - name: Rust toolchain
+        run: rustup toolchain install # the one in rust-toolchain.toml
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:

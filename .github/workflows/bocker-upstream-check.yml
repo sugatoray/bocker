@@ -1,5 +1,6 @@
 # Look once a week for new releases and security problems of the programs that
-# Bocker ships: youki (and the crates in it), BuildKit, RootlessKit and vfkit.
+# Bocker ships, youki (and the crates in it), BuildKit, RootlessKit and vfkit,
+# and of the Rust that compiles Bocker.
 # The findings go into one GitHub issue, which scripts/check_upstreams.py keeps
 # up to date. GitHub runs a schedule only from the default branch.
 name: Bocker upstream check
@@ -31,8 +32,7 @@ jobs:
           persist-credentials: false
       - name: Rust toolchain and cargo-deny
         run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
+          rustup toolchain install # the one in rust-toolchain.toml
           make tools
       - name: Check the releases and advisories
         shell: bash # with pipefail, so that tee does not hide a failure
