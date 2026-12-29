@@ -544,7 +544,7 @@ Image commands accept Docker Hub aliases, names without `:latest`, full image ID
 - `--privileged`. It grants every capability, and removes the seccomp filter and path masks. All of this stays in the rootless user namespace.
 - `--security-opt no-new-privileges[=true|false]` or `seccomp=unconfined`.
 
-By default, containers have no capabilities, and use no-new-privileges. This is stricter than Docker.
+By default, containers have only the `NET_BIND_SERVICE` capability, and use no-new-privileges. This is stricter than Docker. With this capability, container root can listen on ports below 1024, such as 80. `--cap-drop NET_BIND_SERVICE` or `--cap-drop ALL` removes it.
 
 ### Container users and groups
 

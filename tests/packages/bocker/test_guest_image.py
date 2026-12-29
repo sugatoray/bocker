@@ -395,6 +395,9 @@ class TestBuiltImage:
             assert 'bocker-selftest: container says hello-from-the-guest' in first, first[-6000:]
             assert 'bocker-selftest: init is docker-init, exit status 7' in first, first[-6000:]
             assert 'bocker-selftest: memory limit 67108864' in first, first[-6000:]
+            # Containers get NET_BIND_SERVICE, unless it is dropped.
+            assert 'bocker-selftest: port 80 by default: listening' in first, first[-6000:]
+            assert 'bocker-selftest: port 80 --cap-drop NET_BIND_SERVICE: refused' in first, first[-6000:]
             assert f'bocker-selftest: bridge over vsock says bocker {VERSION}' in first, first[-6000:]
             assert 'bocker-selftest: bridge exit status 1' in first, first[-6000:]
             # The Engine API that init keeps on vsock port 2375, reached the

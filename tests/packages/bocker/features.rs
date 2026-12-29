@@ -1384,10 +1384,73 @@ fn create_keeps_strict_defaults_without_runtime_options() {
     assert!(spec["linux"]["resources"].is_null());
     assert!(spec["process"]["rlimits"].is_null());
     assert_eq!(spec["root"]["readonly"], false);
-    assert_eq!(spec["process"]["capabilities"]["bounding"], json!([]));
+    // Servers can listen on ports below 1024, such as 80. Nothing else is granted.
+    for set in ["bounding", "permitted", "effective"] {
+        assert_eq!(
+            spec["process"]["capabilities"][set],
+            json!(["CAP_NET_BIND_SERVICE"]),
+            "{set}"
+        );
+    }
+    for set in ["inheritable", "ambient"] {
+        assert_eq!(spec["process"]["capabilities"][set], json!([]), "{set}");
+    }
     assert_eq!(spec["process"]["noNewPrivileges"], true);
     assert!(spec["linux"]["seccomp"].is_object());
     assert!(mount_options(&spec, "/dev/shm").contains(&"size=65536k".to_owned()));
+}
+
+#[test]
+fn cap_add_and_cap_drop_adjust_the_default_capability() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    scratch_image(root.path(), &home);
+    for (name, flags, expected) in [
+        (
+            "dropped",
+            &["--cap-drop", "net_bind_service"][..],
+            json!([]),
+        ),
+        ("all-dropped", &["--cap-drop", "ALL"], json!([])),
+        (
+            "other-dropped",
+            &["--cap-drop", "CAP_CHOWN"],
+            json!(["CAP_NET_BIND_SERVICE"]),
+        ),
+        (
+            "added",
+            &["--cap-add", "CHOWN"],
+            json!(["CAP_CHOWN", "CAP_NET_BIND_SERVICE"]),
+        ),
+        (
+            "swapped",
+            &["--cap-add", "CHOWN", "--cap-drop", "NET_BIND_SERVICE"],
+            json!(["CAP_CHOWN"]),
+        ),
+        // As in Docker, an explicit add wins over a drop.
+        (
+            "both",
+            &[
+                "--cap-add",
+                "NET_BIND_SERVICE",
+                "--cap-drop",
+                "NET_BIND_SERVICE",
+            ],
+            json!(["CAP_NET_BIND_SERVICE"]),
+        ),
+    ] {
+        let mut args = vec!["create", "--name", name];
+        args.extend_from_slice(flags);
+        args.push("limits");
+        output(cli(&home, &args));
+        let spec = spec(&home, name);
+        for set in ["bounding", "permitted", "effective"] {
+            assert_eq!(
+                spec["process"]["capabilities"][set], expected,
+                "{name}: {set}"
+            );
+        }
+    }
 }
 
 #[test]

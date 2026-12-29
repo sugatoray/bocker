@@ -212,8 +212,15 @@ What the classic endpoints do:
 
 | Feature | Docker | Bocker | Why | To get Docker's behavior |
 | --- | --- | --- | --- | --- |
-| Capabilities | Starts with a default set of 14 | Starts with none | Least privilege | `--cap-add` for each capability that you need, or `--privileged` |
+| Capabilities | Starts with a default set of 14 | Starts with only `NET_BIND_SERVICE` | Least privilege | `--cap-add` for each capability that you need, or `--privileged` |
 | `no-new-privileges` | Off by default | On by default | Least privilege | `--security-opt no-new-privileges=false` |
+
+### Ports below 1024
+
+- **Docker:** all container users can listen on them. With `--network host`, only container root can.
+- **Bocker:** only container root can, through `NET_BIND_SERVICE`. With `--network host`, no container user can.
+- **Why:** Bocker does not set the `net.ipv4.ip_unprivileged_port_start` sysctl. With `--network host`, the host's network does not accept capabilities from the rootless user namespace.
+- **To get Docker's behavior:** none. Use a port from 1024 up in the container, and publish it with `-p`.
 
 ### Seccomp
 

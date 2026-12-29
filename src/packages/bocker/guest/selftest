@@ -37,6 +37,14 @@ limit=$(cat /sys/fs/cgroup/bocker/*/memory.max 2>/dev/null | grep -v max | head 
 say "memory limit ${limit}"
 as_bocker 'bocker rm -f limited >/dev/null' || fail "rm -f"
 
+# A server can listen on port 80 by default, but not without the capability.
+# /proc/net/tcp shows the listener, so this needs no network.
+port80='/bin/busybox nc -l -p 80 & /bin/busybox sleep 2; if /bin/busybox cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | /bin/busybox grep -q ":0050 "; then echo listening; else echo refused; fi'
+for drop in '' '--cap-drop NET_BIND_SERVICE'; do
+    said=$(as_bocker "bocker run --rm $drop selftest:local /bin/busybox sh -c '$port80' 2>/dev/null") || fail "port 80 $drop"
+    say "port 80 ${drop:-by default}: ${said}"
+done
+
 # The command bridge over vsock loopback (CID 1), the way the host reaches
 # the agent over virtio vsock.
 as_bocker 'bocker guest-agent --listen vsock:1025 >/dev/null 2>&1 &'

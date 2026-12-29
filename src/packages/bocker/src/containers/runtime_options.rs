@@ -52,6 +52,10 @@ const CAPABILITIES: [&str; 41] = [
     "CHECKPOINT_RESTORE",
 ];
 
+/// What a container gets without `--cap-add`: servers can listen on ports
+/// below 1024, such as 80. Docker's other default capabilities stay out.
+const DEFAULT_CAPABILITIES: [&str; 1] = ["NET_BIND_SERVICE"];
+
 const ULIMITS: [&str; 15] = [
     "core",
     "cpu",
@@ -384,11 +388,10 @@ impl RuntimeOptions {
             .map(|name| capability(name))
             .collect::<Result<BTreeSet<_>>>()?;
         let all = || CAPABILITIES.iter().map(|cap| cap.to_string()).collect();
-        // Bocker starts from no capabilities, stricter than Docker's default set.
         let mut set: BTreeSet<String> = if self.privileged || adds.contains("ALL") {
             all()
         } else {
-            BTreeSet::new()
+            DEFAULT_CAPABILITIES.map(str::to_owned).into()
         };
         if !self.privileged {
             if drops.contains("ALL") {

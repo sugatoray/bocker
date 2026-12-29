@@ -1060,7 +1060,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "Security options",
-        "detail": "`create` and `run` accept:\n\n- `--read-only`.\n- `--cap-add` and `--cap-drop`, with or without `CAP_`, or `ALL`.\n- `--privileged`. It grants every capability, and removes the seccomp filter and path masks. All of this stays in the rootless user namespace.\n- `--security-opt no-new-privileges[=true|false]` or `seccomp=unconfined`.\n\nBy default, containers have no capabilities, and use no-new-privileges. This is stricter than Docker."
+        "detail": "`create` and `run` accept:\n\n- `--read-only`.\n- `--cap-add` and `--cap-drop`, with or without `CAP_`, or `ALL`.\n- `--privileged`. It grants every capability, and removes the seccomp filter and path masks. All of this stays in the rootless user namespace.\n- `--security-opt no-new-privileges[=true|false]` or `seccomp=unconfined`.\n\nBy default, containers have only the `NET_BIND_SERVICE` capability, and use no-new-privileges. This is stricter than Docker. With this capability, container root can listen on ports below 1024, such as 80. `--cap-drop NET_BIND_SERVICE` or `--cap-drop ALL` removes it."
       },
       {
         "title": "Container users and groups",
@@ -1286,7 +1286,7 @@ footer a{color:var(--blue)}
     "Volumes use only the `local` driver, with only host-folder options (`type=none`, `o=bind`, `device`; no comma in a `--mount volume-opt` value), `volume update`, bind propagation, SELinux relabeling or `--volumes-from`.",
     "Restart policies and health checks run in the detached monitor. Foreground runs without a TTY are neither restarted nor checked, nothing restarts containers after a reboot, and `unless-stopped` behaves like `always`.",
     "Signal forwarding covers the standard signals. Real-time signals are not forwarded, and the npm launcher's fallback for Node releases without execve forwards only TERM to `run` and `start`.",
-    "Cgroup limits need delegated cgroup v2 controllers. With the bundled runtime, only the memory limit was verified (guest self-test). `--security-opt` accepts only `no-new-privileges` and `seccomp=unconfined`; seccomp profile files, AppArmor and SELinux labels, `--device`, `--sysctl`, `--oom-kill-disable`, and block I/O weights are unsupported. Compose has no `init` key. Containers start without Docker's default capabilities.",
+    "Cgroup limits need delegated cgroup v2 controllers. With the bundled runtime, only the memory limit was verified (guest self-test). `--security-opt` accepts only `no-new-privileges` and `seccomp=unconfined`; seccomp profile files, AppArmor and SELinux labels, `--device`, `--sysctl`, `--oom-kill-disable`, and block I/O weights are unsupported. Compose has no `init` key. Of Docker's default capabilities, containers start only with `NET_BIND_SERVICE`, so images that change file owners or switch users need `--cap-add`. Non-root users can't listen on ports below 1024.",
     "Cgroup v1 hosts aren't supported: rootless youki can't run containers there or serve as BuildKit's worker. Bocker only says so.",
     "Stats estimates usage without a dedicated cgroup and reports zero for shared or unreadable network namespaces.",
     "Container copy uses the stored root filesystem. Live mounts and extended archive metadata need additional support.",
