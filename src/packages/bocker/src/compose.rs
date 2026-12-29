@@ -1,8 +1,12 @@
+mod attached;
 mod dependencies;
 mod dotenv;
 mod extensions;
 mod interpolate;
+mod merge;
 mod profiles;
+mod run;
+mod up;
 mod variables;
 
 use std::{
@@ -14,11 +18,11 @@ use std::{
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, Subcommand};
-use fs2::FileExt;
 use serde::{Deserialize, Serialize};
 use serde_yaml_ng::Value;
 
 use dependencies::{Awaited, Dependencies};
+use merge::Source;
 use variables::Variables;
 
 use crate::{
@@ -31,8 +35,9 @@ use crate::{
 
 #[derive(Args)]
 pub struct Compose {
+    /// Read the project from FILE; repeat it to merge later files over it
     #[arg(short, long, global = true)]
-    file: Option<PathBuf>,
+    file: Vec<PathBuf>,
     #[arg(short = 'p', long, global = true)]
     project_name: Option<String>,
     /// Read variables from FILE instead of the project's .env file
@@ -53,14 +58,22 @@ enum Action {
     Build,
     /// Pull the project's service images
     Pull,
-    /// Create and start the services
-    Up {
-        #[arg(short, long)]
-        detach: bool,
-        #[arg(long)]
-        build: bool,
-        #[arg(long)]
-        force_recreate: bool,
+    /// Create and start the services, and show their output
+    Up(up::Up),
+    /// Run a one-off command in a new container of a service
+    Run(Box<run::Run>),
+    /// Run a command in a service's running container
+    Exec(run::Exec),
+    /// Stop the services without removing their containers
+    Stop {
+        #[command(flatten)]
+        timeout: Timeout,
+        services: Vec<String>,
+    },
+    /// Stop the services' containers and start them again
+    Restart {
+        #[command(flatten)]
+        timeout: Timeout,
         services: Vec<String>,
     },
     /// Stop and remove the project's containers
@@ -72,6 +85,13 @@ enum Action {
     Ps,
     /// Display service output
     Logs { services: Vec<String> },
+}
+
+#[derive(Args)]
+struct Timeout {
+    /// Seconds before SIGKILL. Use -1 for an indefinite wait
+    #[arg(short = 't', long, allow_negative_numbers = true)]
+    timeout: Option<i64>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -753,7 +773,13 @@ fn project_volume(
 }
 
 /// Waits for the dependencies of `service` that have a condition.
-fn await_dependencies(store: &Store, project: &Project, name: &str, service: &str) -> Result<()> {
+fn await_dependencies(
+    store: &Store,
+    project: &Project,
+    name: &str,
+    service: &str,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<()> {
     let awaited = project.services[service]
         .depends_on
         .needs()
@@ -767,7 +793,7 @@ fn await_dependencies(store: &Store, project: &Project, name: &str, service: &st
             })
         })
         .collect();
-    dependencies::wait(store, awaited)
+    dependencies::wait(store, awaited, cancelled)
 }
 
 /// Creates the project's networks that `services` use, keeping existing ones.
@@ -820,46 +846,37 @@ struct Loaded {
     variables: Variables,
 }
 
-/// Finds the Compose file, and reads the variables that apply to it.
-fn locate(options: &Compose) -> Result<(PathBuf, Variables)> {
+/// Finds the Compose files, and reads the variables that apply to them.
+fn locate(options: &Compose) -> Result<(Vec<PathBuf>, Variables)> {
     let mut variables = Variables::from_shell();
     variables.add_files(&options.env_files)?;
     let defaults = options.env_files.is_empty();
-    let file = match &options.file {
-        Some(file) => file.clone(),
-        None => {
-            if defaults {
-                variables.add_default(Path::new("."))?;
-            }
-            match variables.compose_file()? {
-                Some(file) => file,
-                None => [
-                    "compose.yaml",
-                    "compose.yml",
-                    "docker-compose.yaml",
-                    "docker-compose.yml",
-                ]
-                .iter()
-                .map(PathBuf::from)
-                .find(|path| path.is_file())
-                .context("no Compose file found")?,
-            }
+    let mut files = options.file.clone();
+    if files.is_empty() {
+        if defaults {
+            variables.add_default(Path::new("."))?;
         }
-    };
-    let file = file
-        .canonicalize()
-        .with_context(|| format!("open {}", file.display()))?;
-    if defaults {
-        variables.add_default(file.parent().context("Compose file has no directory")?)?;
+        files = variables.compose_files()?;
     }
-    Ok((file, variables))
+    if files.is_empty() {
+        files = merge::default_files(&std::env::current_dir()?)?;
+    }
+    for file in &mut files {
+        *file = file
+            .canonicalize()
+            .with_context(|| format!("open {}", file.display()))?;
+    }
+    if defaults {
+        variables.add_default(files[0].parent().context("Compose file has no directory")?)?;
+    }
+    Ok((files, variables))
 }
 
-/// The project's name: `-p`, then COMPOSE_PROJECT_NAME, then the file's
-/// `name`, then the folder.
+/// The project's name: `-p`, then COMPOSE_PROJECT_NAME, then the last
+/// `name` in the files, then the folder.
 fn project_name(
     option: Option<&str>,
-    document: &Value,
+    sources: &[Source],
     directory: &Path,
     variables: &Variables,
 ) -> Result<String> {
@@ -868,7 +885,11 @@ fn project_name(
         .or_else(|| variables.get("COMPOSE_PROJECT_NAME"))
         .filter(|name| option.is_some() || !name.is_empty());
     if name.is_none()
-        && let Some(value) = document.get("name").filter(|value| !value.is_null())
+        && let Some(value) = sources
+            .iter()
+            .rev()
+            .filter_map(|source| source.document.get("name"))
+            .find(|value| !value.is_null() && value.as_str() != Some(""))
     {
         let mut value = value.clone();
         interpolate::tree(&mut value, &mut vec!["name".into()], variables)?;
@@ -896,46 +917,65 @@ fn project_name(
 }
 
 /// Reads the project out of an interpolated document.
-fn deserialize(document: &Value, original: &str) -> Result<Project> {
+fn deserialize(document: &Value) -> serde_yaml_ng::Result<Project> {
     // Text rather than the tree, because only the text form lets an unquoted
     // number fill a text field (`user: 1000`).
-    let text = serde_yaml_ng::to_string(document)?;
-    serde_yaml_ng::from_str(&text).map_err(|error| {
-        // Its line numbers belong to the generated text. Give the file's own
-        // where the file has the same error.
-        let message = |error: &serde_yaml_ng::Error| {
-            let text = error.to_string();
-            match text.rfind(" at line ") {
-                Some(end) => text[..end].to_owned(),
-                None => text,
-            }
-        };
-        match serde_yaml_ng::from_str::<Project>(original) {
-            Err(first) if message(&first) == message(&error) => first.into(),
-            _ => anyhow::anyhow!(message(&error)),
+    serde_yaml_ng::from_str(&serde_yaml_ng::to_string(document)?)
+}
+
+/// The project that the files make together. `stages` has each file with the
+/// document after it was merged.
+fn merged_project(stages: &[(&Source, Value)]) -> Result<Project> {
+    let (_, document) = stages.last().context("no Compose file found")?;
+    let message = |error: &serde_yaml_ng::Error| {
+        let text = error.to_string();
+        match text.rfind(" at line ") {
+            Some(end) => text[..end].to_owned(),
+            None => text,
         }
-    })
+    };
+    let error = match deserialize(document) {
+        Ok(project) => return Ok(project),
+        Err(error) => message(&error),
+    };
+    let source = stages
+        .iter()
+        .find(|(_, document)| deserialize(document).is_err_and(|other| message(&other) == error))
+        .map_or(stages[0].0, |(source, _)| source);
+    // Its line numbers belong to the generated text. Give the file's own
+    // where the file has the same error.
+    let error = match serde_yaml_ng::from_str::<Project>(&source.text) {
+        Err(first) if message(&first) == error => first.into(),
+        _ => anyhow::anyhow!(error),
+    };
+    Err(error.context(source.path.display().to_string()))
 }
 
 fn load_project(options: &Compose) -> Result<Loaded> {
-    let (file, mut variables) = locate(options)?;
-    let directory = file
+    let (files, mut variables) = locate(options)?;
+    let directory = files[0]
         .parent()
         .context("Compose file has no directory")?
         .to_owned();
-    let text = fs::read_to_string(&file).with_context(|| format!("read {}", file.display()))?;
-    let mut document: Value = serde_yaml_ng::from_str(&text)?;
-    extensions::merge(&mut document, &mut Vec::new())?;
+    let mut sources = files
+        .iter()
+        .map(|file| Source::read(file))
+        .collect::<Result<Vec<_>>>()?;
     let name = project_name(
         options.project_name.as_deref(),
-        &document,
+        &sources,
         &directory,
         &variables,
     )?;
     variables.set("COMPOSE_PROJECT_NAME", &name);
-    interpolate::tree(&mut document, &mut Vec::new(), &variables)?;
-    extensions::drop_fields(&mut document);
-    let mut project = deserialize(&document, &text)?;
+    let mut document = Value::Null;
+    let mut stages = Vec::with_capacity(sources.len());
+    for source in &mut sources {
+        source.interpolate(&variables)?;
+        document = source.over(document)?;
+        stages.push((&*source, document.clone()));
+    }
+    let mut project = merged_project(&stages)?;
     project.name = Some(name.clone());
     ensure!(
         !project.services.is_empty(),
@@ -1017,9 +1057,16 @@ fn load_project(options: &Compose) -> Result<Loaded> {
                 .with_context(|| format!("invalid port in service {name}"))?;
         }
     }
-    // `down` and `ps` are about the containers there are, whatever profiles
-    // they were started with.
-    if matches!(options.command, Action::Down { .. } | Action::Ps) {
+    // These are about the containers there are, whatever profiles they were
+    // started with.
+    if matches!(
+        options.command,
+        Action::Down { .. }
+            | Action::Ps
+            | Action::Stop { .. }
+            | Action::Restart { .. }
+            | Action::Exec(_)
+    ) {
         project.select(&[profiles::ALL.to_owned()]);
     } else {
         project.select(&profiles::requested(&options.profiles, &variables));
@@ -1036,38 +1083,80 @@ fn load_project(options: &Compose) -> Result<Loaded> {
 /// Runs a Compose command and returns its exit status.
 pub fn run(store: &Store, options: Compose) -> Result<i32> {
     match execute(store, options) {
-        Ok(()) => Ok(0),
         // As in Docker, where 1 also says that the project itself failed.
         Err(error) if error.is::<dependencies::Failed>() => {
             eprintln!("bocker: {error:#}");
             Ok(1)
         }
-        Err(error) => Err(error),
+        result => result,
     }
 }
 
-fn execute(store: &Store, options: Compose) -> Result<()> {
+/// The project's services in dependency order. One that could never start
+/// must not keep the others from being stopped.
+fn all_services(project: &Project) -> Vec<&str> {
+    order(project, &[]).unwrap_or_else(|_| project.services.keys().map(String::as_str).collect())
+}
+
+/// Stops or restarts the containers that the services have.
+fn stop_or_restart(
+    store: &Store,
+    loaded: &Loaded,
+    services: &[String],
+    timeout: Option<i64>,
+    restart: bool,
+) -> Result<()> {
+    ensure!(
+        timeout.is_none_or(|timeout| timeout >= -1),
+        "stop timeout must be -1 or nonnegative"
+    );
+    loaded.project.require(services)?;
+    let mut selected = all_services(&loaded.project);
+    selected.retain(|service| services.is_empty() || services.iter().any(|name| name == service));
+    if !restart {
+        selected.reverse();
+    }
+    let existing: BTreeSet<_> = store
+        .project_containers(&loaded.name)?
+        .into_iter()
+        .map(|container| container.name)
+        .collect();
+    for service in selected {
+        let container = loaded.container(service);
+        if existing.contains(&container) {
+            store.stop_or_restart(&container, None, timeout, restart)?;
+            println!("{container}");
+        }
+    }
+    Ok(())
+}
+
+fn execute(store: &Store, options: Compose) -> Result<i32> {
+    let loaded = load_project(&options)?;
+    match options.command {
+        Action::Up(options) => return up::run(store, loaded, options),
+        Action::Run(options) => return run::run(store, loaded, *options),
+        Action::Exec(options) => return run::exec(store, &loaded, options),
+        Action::Stop { timeout, services } => {
+            stop_or_restart(store, &loaded, &services, timeout.timeout, false)?;
+        }
+        Action::Restart { timeout, services } => {
+            stop_or_restart(store, &loaded, &services, timeout.timeout, true)?;
+        }
+        command => manage(store, loaded, command)?,
+    }
+    Ok(0)
+}
+
+fn manage(store: &Store, loaded: Loaded, command: Action) -> Result<()> {
     let Loaded {
         directory,
         mut project,
         name,
         variables,
-    } = load_project(&options)?;
+    } = loaded;
     let volumes_root = store.root.join("volumes").join(&name);
-    let _project_lock = if matches!(&options.command, Action::Up { .. } | Action::Down { .. }) {
-        let directory = store.root.join("compose");
-        fs::create_dir_all(&directory)?;
-        let file = fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(directory.join(&name))?;
-        FileExt::lock_exclusive(&file)?;
-        Some(file)
-    } else {
-        None
-    };
-    match options.command {
+    match command {
         Action::Config => {
             for (name, service) in &mut project.services {
                 service
@@ -1092,111 +1181,14 @@ fn execute(store: &Store, options: Compose) -> Result<()> {
                 }
             }
         }
-        Action::Up {
-            detach,
-            build,
-            force_recreate,
-            services,
-        } => {
-            ensure!(
-                detach,
-                "use compose up -d to start services in the background"
-            );
-            project.activate(&services);
-            let selected: Vec<String> = order(&project, &services)?
-                .into_iter()
-                .map(str::to_owned)
-                .collect();
-            ensure!(!selected.is_empty(), "no service selected");
-            for service in &selected {
-                project
-                    .services
-                    .get_mut(service)
-                    .context("unknown service")?
-                    .resolve_environment(&variables, &directory)
-                    .with_context(|| format!("service {service}"))?;
-            }
-            let existing: BTreeSet<_> = store
-                .project_containers(&name)?
-                .into_iter()
-                .map(|c| c.name)
-                .collect();
-            let mut created = Vec::new();
-            ensure_networks(store, &project, &name, &order(&project, &services)?)?;
-            let start = (|| -> Result<()> {
-                for service in order(&project, &services)? {
-                    let config = &project.services[service];
-                    let options =
-                        config.create(&name, service, &directory, store, &project.volumes)?;
-                    let container = options
-                        .name
-                        .as_deref()
-                        .expect("Compose sets a container name");
-                    if existing.contains(container) {
-                        if force_recreate || build {
-                            store.stop(container, Duration::from_secs(1))?;
-                            store.remove(container)?;
-                        } else {
-                            await_dependencies(store, &project, &name, service)?;
-                            let record = store.resolve_container(container)?;
-                            if store.state(&record.key)?["status"] != "running" {
-                                ensure!(
-                                    store.start(container, true, false)?.success(),
-                                    "could not start {container}; see compose logs"
-                                );
-                            }
-                            println!("{container}");
-                            continue;
-                        }
-                    }
-                    if config.build.is_some()
-                        && (build || store.index()?.lookup(&options.image)?.is_none())
-                    {
-                        config.build(store, &directory, &name, service)?;
-                    }
-                    registry::ensure_image(store, &options.image, options.pull, false, None)?;
-                    let container = store.create(&options, None)?;
-                    created.push(container.clone());
-                    for extra in config.attachments(&name, service)?.into_iter().skip(1) {
-                        store.connect_network(
-                            &extra.network,
-                            &container,
-                            extra.aliases,
-                            extra.ip,
-                        )?;
-                    }
-                    await_dependencies(store, &project, &name, service)?;
-                    ensure!(
-                        store.start(&container, true, false)?.success(),
-                        "could not start {container}; see compose logs"
-                    );
-                    println!("{container}");
-                }
-                Ok(())
-            })();
-            if start.is_err() {
-                for container in created.iter().rev() {
-                    if store.resolve_container(container).is_err() {
-                        continue; // Someone else removed it.
-                    }
-                    let _ = store.stop(container, Duration::from_secs(1));
-                    if let Err(error) = store.remove(container) {
-                        eprintln!("bocker: could not roll back {container}: {error:#}");
-                    }
-                }
-            }
-            start?;
-        }
         Action::Down { volumes } => {
+            let _lock = up::lock_project(store, &name)?;
             let existing: BTreeSet<_> = store
                 .project_containers(&name)?
                 .into_iter()
                 .map(|c| c.name)
                 .collect();
-            // A service that could never start must not keep the others up.
-            let services = order(&project, &[])
-                .unwrap_or_else(|_| project.services.keys().map(String::as_str).collect());
-            let known = services
+            let known = all_services(&project)
                 .iter()
                 .rev()
                 .map(|service| project.services[*service].name(&name, service))
@@ -1210,8 +1202,14 @@ fn execute(store: &Store, options: Compose) -> Result<()> {
                         .filter(|container| !known.contains(container)),
                 )
             {
-                store.stop(container, Duration::from_secs(1))?;
-                store.remove(container)?;
+                let removed = store
+                    .stop(container, Duration::from_secs(1))
+                    // A `compose run` in the foreground may still hold it.
+                    .and_then(|()| store.remove_container(container, true, false));
+                // One made with `run --rm` removes itself.
+                if removed.is_err() && store.resolve_container(container).is_ok() {
+                    removed?;
+                }
             }
             {
                 let _lock = store.lock()?;
@@ -1275,6 +1273,11 @@ fn execute(store: &Store, options: Compose) -> Result<()> {
                 }
             }
         }
+        Action::Up(_)
+        | Action::Run(_)
+        | Action::Exec(_)
+        | Action::Stop { .. }
+        | Action::Restart { .. } => unreachable!(),
     }
     Ok(())
 }

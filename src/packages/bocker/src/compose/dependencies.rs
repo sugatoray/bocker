@@ -9,6 +9,7 @@ use std::{
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 
+use super::attached::Interrupted;
 use crate::{containers::Progress, store::Store};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(200);
@@ -180,8 +181,8 @@ impl Awaited {
 }
 
 /// Waits until every dependency reaches its condition, or one that is
-/// required can't any more.
-pub fn wait(store: &Store, awaited: Vec<Awaited>) -> Result<()> {
+/// required can't any more, or `cancelled` says to stop.
+pub fn wait(store: &Store, awaited: Vec<Awaited>, cancelled: &dyn Fn() -> bool) -> Result<()> {
     let mut pending = Vec::with_capacity(awaited.len());
     for dependency in awaited {
         // It may be gone already. Then it has no progress either.
@@ -193,6 +194,7 @@ pub fn wait(store: &Store, awaited: Vec<Awaited>) -> Result<()> {
         pending.push((dependency, key, None::<Instant>));
     }
     while !pending.is_empty() {
+        ensure!(!cancelled(), Interrupted);
         let mut waiting = Vec::with_capacity(pending.len());
         for (dependency, key, mut since) in pending {
             let progress = match &key {

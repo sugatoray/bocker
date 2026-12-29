@@ -33,7 +33,7 @@ The first run of networks, Compose, restarts and `--user` on the real youki, in 
 4. Look at youki 0.9.0 around 21 January 2027, and at RootlessKit 3.x (PLAN has both).
 5. After a first run of the upstream check, lock the actions of the workflows with `gh actions-lock` (PLAN). The user runs the tool. GitHub shows "No lockfile was found" until then; that is only a suggestion.
 6. For a later release, update Rust, `uv.lock` or a bundled program before the VM image run, not between that run and the npm publish.
-7. Next gaps by value: attached `compose up`, `compose run` and `exec`; saved exec sessions.
+7. Next gaps by value: Compose scaling, `extends` and `include`; saved exec sessions.
 
 ## CI and other open work
 

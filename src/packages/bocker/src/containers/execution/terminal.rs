@@ -17,6 +17,27 @@ pub(crate) fn keys(spec: &str) -> Result<Vec<u8>> {
         .collect()
 }
 
+/// Opens the input of a workload, or none if it takes none or has exited.
+pub(super) fn open_input(path: &std::path::Path) -> io::Result<Option<std::fs::File>> {
+    use std::os::{fd::AsRawFd, unix::fs::OpenOptionsExt};
+    // Opening must not hang if the workload just exited.
+    let pipe = match std::fs::OpenOptions::new()
+        .write(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+        .open(path)
+    {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        // Nothing has the other end open anymore.
+        Err(error) if error.raw_os_error() == Some(libc::ENXIO) => return Ok(None),
+        result => result?,
+    };
+    // Once connected, let the reader apply backpressure to this client.
+    if unsafe { libc::fcntl(pipe.as_raw_fd(), libc::F_SETFL, 0) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(Some(pipe))
+}
+
 pub(super) struct RawInput(libc::termios);
 impl RawInput {
     pub(super) fn enter() -> io::Result<Option<Self>> {
@@ -160,7 +181,25 @@ pub(super) fn resize(pid: i32) {
 
 #[cfg(test)]
 mod tests {
-    use super::forward_from;
+    use super::{forward_from, open_input};
+    use std::os::unix::ffi::OsStrExt;
+
+    // As with `run -it IMAGE true`, which can end before the client connects.
+    #[test]
+    fn a_finished_workload_takes_no_input() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("stdin");
+        assert!(open_input(&path).unwrap().is_none());
+        let name = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        assert!(open_input(&path).unwrap().is_none());
+        let _reader = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&path)
+            .unwrap();
+        assert!(open_input(&path).unwrap().is_some());
+    }
 
     // The workload can exit, closing its input, before the client's ends.
     #[test]

@@ -370,6 +370,8 @@ Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that n
 - Grouped aliases, together with their top-level commands. Include missing references between valid ones for batch commands.
 - Compose volumes and `run --rm` cleanup, because these need `compose up` and an attached run that finishes. `run --rm` uses the `exits` workload, so that the container exits on its own.
 
+`lifecycle/compose.rs` is a module of this suite. It tests `compose up` (attached), `run`, `exec`, `stop` and `restart`.
+
 **Rules for `lifecycle.rs`:**
 
 - Run pruning checks in a disposable `BOCKER_HOME`.

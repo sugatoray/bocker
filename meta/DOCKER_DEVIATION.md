@@ -518,25 +518,37 @@ Docker listens on all interfaces, but Bocker listens on loopback by default.
 ### `compose` variables and conditions
 
 - **Docker:**
-  - `COMPOSE_FILE` can name several files.
   - `depends_on` accepts `restart: true`.
   - An unquoted YAML number in `environment` is changed to decimal (`010` becomes `8`).
   - `compose config` prints `x-` fields. An `environment` name that starts with `x-` becomes a variable with the name `#extensions`.
 - **Bocker:**
-  - `COMPOSE_FILE` names one file. Several files give an error.
   - `restart: true` gives an error.
   - An unquoted number keeps its text (`010`). `1e3` becomes `1000.0`.
   - `compose config` omits `x-` fields. An `environment` name that starts with `x-` stays the same.
   - `up` stops with an error if a dependency restarts for 90 seconds and does not become ready.
-- **Why:** Bocker does not merge Compose files, and does not restart services together. The limit prevents an endless wait.
-- **To get Docker's behavior:** write one file, and put quotes around numbers.
+- **Why:** Bocker does not restart services together. The limit prevents an endless wait.
+- **To get Docker's behavior:** put quotes around numbers.
 
-### `compose up`
+### Several Compose files
 
-- **Docker:** runs attached by default.
-- **Bocker:** requires `-d`.
-- **Why:** attached Compose output is not implemented.
-- **To get Docker's behavior:** use `compose up -d` and `compose logs`.
+- **Docker:** `-f -` reads a file from standard input. `COMPOSE_ENV_FILES` names variable files. Files can use `extends` and `include`.
+- **Bocker:** does not support these. If `-f` is before and after the subcommand, Bocker uses only the files after it.
+- **Why:** they are not implemented. The option parser causes the `-f` difference.
+- **To get Docker's behavior:** write the settings to a file, use `--env-file`, and put all `-f` options before the subcommand.
+
+### `compose up`, `run`, `exec`, `stop` and `restart`
+
+- **Docker:**
+  - `up` has a menu with keys, colors, `--scale`, `--wait`, `--watch` and `--no-deps`.
+  - `exec`, `run` and `restart` have `--index`, `--quiet` and `--no-deps` options.
+  - `stop` and `restart` use only the services of the active profiles.
+- **Bocker:**
+  - `up` has no menu, colors or those options. It builds and pulls all images before it starts a container.
+  - The options `--index`, `--quiet` and `restart --no-deps` give an error.
+  - `stop` and `restart` use the services of all profiles, as `down` does.
+  - `exec -d` returns after the command starts, and gives exit status 125 if it cannot start.
+- **Why:** a service has one container, because scaling is not implemented. The other options are not implemented.
+- **To get Docker's behavior:** name the services for `stop` and `restart`.
 
 ## Images, builds and registries
 

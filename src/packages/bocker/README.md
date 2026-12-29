@@ -433,10 +433,16 @@ bocker compose config
 bocker compose up -d --build
 bocker compose ps
 bocker compose logs web
+bocker compose exec web sh
+bocker compose run --rm web npm test
+bocker compose restart web
+bocker compose stop
 bocker compose down
 ```
 
-Use `-f` to select a Compose file and `-p` to select a project name. Bocker supports image and build services, container commands, environment variables, directory bind mounts, named volumes (stored as `<project>_<volume>` volumes, with older Compose volume data moved in on the next `up`; `driver_opts: {type: none, o: bind, device: /PATH}` makes one a host folder), startup dependencies, project networks (a `<project>_default` network plus declared `networks` with `aliases` and `ipv4_address`, removed by `down`), TCP and UDP ports, `restart` policies, `healthcheck` settings (`test`, `interval`, `timeout`, `retries`, `start_period` and `disable`), and the `mem_limit`, `cpus`, `pids_limit`, `read_only`, `cap_add`, `cap_drop`, `privileged`, `security_opt`, `user` and `group_add` keys. `compose up -d --force-recreate` applies edited service settings to existing containers. `compose down` keeps named volume data. Add `--volumes` to remove it. A `privileged` service, or one that adds `SYS_ADMIN` or `NET_ADMIN`, needs `network_mode: none` or `host`, because services otherwise join a project network.
+Without `-d`, `compose up` stays attached: it shows each service's output with its name in front, and stops the services when you press Ctrl+C (press it again to kill them). `--abort-on-container-exit`, `--abort-on-container-failure` and `--exit-code-from SERVICE` end it with a container, which suits test runs. `compose run` starts the service's dependencies and then a new container for one command; `compose exec` runs a command in the running container. Both use a terminal when there is one (`-T` turns that off).
+
+Use `-f` to select a Compose file and `-p` to select a project name (after `run`, `-p` publishes a port, as in Docker). Bocker supports image and build services, container commands, environment variables, directory bind mounts, named volumes (stored as `<project>_<volume>` volumes, with older Compose volume data moved in on the next `up`; `driver_opts: {type: none, o: bind, device: /PATH}` makes one a host folder), startup dependencies, project networks (a `<project>_default` network plus declared `networks` with `aliases` and `ipv4_address`, removed by `down`), TCP and UDP ports, `restart` policies, `healthcheck` settings (`test`, `interval`, `timeout`, `retries`, `start_period` and `disable`), and the `mem_limit`, `cpus`, `pids_limit`, `read_only`, `cap_add`, `cap_drop`, `privileged`, `security_opt`, `user` and `group_add` keys. `compose up -d --force-recreate` applies edited service settings to existing containers. `compose down` keeps named volume data. Add `--volumes` to remove it. A `privileged` service, or one that adds `SYS_ADMIN` or `NET_ADMIN`, needs `network_mode: none` or `host`, because services otherwise join a project network.
 
 A Compose file can use variables, wait for its dependencies and keep optional services behind profiles:
 
@@ -466,6 +472,12 @@ bocker compose --profile tools up -d
 ```
 
 Variables come from your shell, then from `.env` beside the Compose file, or from the files you pass with `--env-file`. `${NAME:?message}` stops with an error when the variable is missing. Write `$$` for a literal dollar sign. `COMPOSE_FILE`, `COMPOSE_PROJECT_NAME` and `COMPOSE_PROFILES` set the defaults for `-f`, `-p` and `--profile`. `up` fails when a dependency becomes unhealthy or exits with an error.
+
+Repeat `-f` to merge several files, each over the ones before it, or list them in `COMPOSE_FILE` with `:` between them. Without either, Bocker looks for `compose.yaml`, `compose.yml`, `docker-compose.yml` and `docker-compose.yaml` in the current folder and then in its parents, and merges `compose.override.yml` over it when there is one. `!reset` removes a value from an earlier file and `!override` replaces it instead of merging:
+
+```sh
+bocker compose -f compose.yaml -f compose.ci.yaml up --exit-code-from test
+```
 
 Put settings that several services share in an `x-` field, and merge them with `<<`. A service's own keys win:
 

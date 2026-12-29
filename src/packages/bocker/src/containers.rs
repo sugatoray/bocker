@@ -44,6 +44,7 @@ pub use stats::Stats;
 mod prune;
 pub use prune::Prune;
 mod supervision;
+pub(crate) use supervision::restarting_by_user;
 pub use supervision::{HealthOptions, Progress, RestartPolicy};
 mod runtime_options;
 pub use runtime_options::{Resources, RuntimeOptions};
@@ -1005,6 +1006,8 @@ impl Store {
             }
             Err(error) => return Err(error.into()),
         };
+        // Tells an attached `compose up` that the container comes back.
+        let _restarting = supervision::user_restart(&bundle)?;
         self.stop_recorded(name, signal, grace)?;
         if !already_locked {
             // An attached start holds this lock until its runtime process exits.
@@ -1209,11 +1212,38 @@ impl Store {
         let mut process_file = tempfile::NamedTempFile::new_in(bundle)?;
         serde_json::to_writer(process_file.as_file_mut(), &process)?;
         let mut command = self.runtime()?;
-        command
-            .args(["exec", "--process"])
-            .arg(process_file.path())
-            .arg(name);
+        command.args(["exec", "--process"]).arg(process_file.path());
+        if spec.detach {
+            command.arg("--detach");
+        }
+        command.arg(name);
         Ok((command, process_file))
+    }
+
+    /// Runs a process in a running container and leaves it there, without
+    /// input or output.
+    pub(crate) fn exec_detached(&self, name: &str, spec: ExecSpec) -> Result<()> {
+        let spec = ExecSpec {
+            detach: true,
+            tty: false,
+            ..spec
+        };
+        let (mut command, process) = self.exec_command(name, &spec)?;
+        // A file, because the process keeps the runtime's standard error.
+        let errors = tempfile::NamedTempFile::new_in(
+            process.path().parent().context("missing process folder")?,
+        )?;
+        let status = command
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(errors.reopen()?)
+            .status()?;
+        ensure!(
+            status.success(),
+            "exec in {name}: {}",
+            fs::read_to_string(errors.path())?.trim()
+        );
+        Ok(())
     }
 
     pub fn logs(&self, name: &str, follow: bool) -> Result<()> {
@@ -1377,4 +1407,6 @@ pub(crate) struct ExecSpec {
     /// `KEY=value` settings that override the container's.
     pub env: Vec<String>,
     pub workdir: Option<String>,
+    /// Return once the process has started.
+    pub detach: bool,
 }

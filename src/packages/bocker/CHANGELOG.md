@@ -9,6 +9,9 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- `bocker compose up` works without `-d`: it shows the output of the services and stops them on Ctrl+C. `--abort-on-container-exit`, `--abort-on-container-failure`, `--exit-code-from`, `--attach`, `--attach-dependencies`, `--no-attach`, `--no-log-prefix` and `--timeout` work as in Docker.
+- `bocker compose run`, `exec`, `stop` and `restart`.
+- Compose merges several files: repeat `-f`, or list them in `COMPOSE_FILE`. Override files such as `compose.override.yml` are found by themselves, and `!reset` and `!override` work.
 - `bocker build` caches layers: a step runs again only when its files, settings or an earlier step changed, and a build in which nothing changed gives the same image at once. `--no-cache` runs every step. The cache keeps the changes of each step, up to 10 GB. `bocker builder prune`, `docker system df` and `docker system prune` cover it, and Compose builds and `DOCKER_BUILDKIT=0 docker build` use it too.
 - `bocker events` and `docker events` also show networks (`create`, `connect`, `disconnect`, `destroy`, `prune`), volumes (`create`, `mount`, `unmount`, `destroy`, `prune`) and commands run with `exec` (`exec_create`, `exec_start`, `exec_die`), with Docker's attributes and order. The `network` and `volume` filters work, and `container`, `network` and `volume` match the start of an ID or name, as in Docker.
 - `bocker version` shows the versions of the client and the engine. On macOS and Windows, the client is the program on your computer and the engine is the one in the Bocker VM.
@@ -20,6 +23,8 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- Without `-f`, Compose also looks for its file in the parent folders, and prefers `docker-compose.yml` to `docker-compose.yaml`, as Docker does.
+- `bocker compose up` builds and pulls all images before it starts the first container.
 - **`bocker inspect` and `bocker image inspect` print Docker's layout.** Scripts and templates that use Bocker's earlier names need a change: for example, `{{.container.name}}` is now `{{.Name}}` (with a leading `/`), `{{.state.status}}` is `{{.State.Status}}` (a stopped container is `exited`), `restart_count` is `RestartCount`, `health` is `State.Health`, and an image's `repo_digests` is `RepoDigests`. `image inspect` now prints an array, and exits with 1 for a missing image (it was 125).
 - Containers in the Engine API show more of the options they were created with, such as `Binds`, `CapAdd`, `Privileged`, `Dns` and `Healthcheck`. `Config.User` is the user you gave.
 - Containers start with seven of Docker's default capabilities: `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `KILL`, `NET_BIND_SERVICE`, `SETGID` and `SETUID`. They also get the user's subordinate IDs where the host has them. So images that listen on port 80, take over folders and switch users, such as nginx, Apache and Redis, run without extra flags. `--cap-drop ALL` gives the earlier defaults. Existing containers and `RUN` steps keep the old user mapping; `RUN` steps get only `NET_BIND_SERVICE`.
@@ -27,6 +32,7 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- `bocker run -it` with a command that ends at once no longer fails with "No such device or address".
 - Images keep the setuid, setgid and sticky bits of their files. Before, unpacking a layer dropped them. Programs still gain rights from a setuid bit only with `--security-opt no-new-privileges=false`.
 - Images with files inside a directory that is closed to writing (mode 0555) can be imported, started and removed without root. Before, they failed with `Permission denied`.
 - Input that a client sends while a container starts, as with `docker run -i` through the Engine API, always reaches the container. Before, it was sometimes lost, and the container then waited for its end forever.

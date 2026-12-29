@@ -121,6 +121,7 @@ fn create(root: &Path, reference: &str, body: &[u8]) -> Result<Reply> {
         user: text("User"),
         env: strings(&body["Env"]),
         workdir: text("WorkingDir"),
+        detach: false,
     };
     let id = crate::containers::identity::new_id()?;
     store.exec_event(&container.key, &id, ExecEvent::Create(&spec.args));

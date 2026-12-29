@@ -21,6 +21,7 @@ use crate::store::{Store, read_json};
 const STOPPED_BY_USER: &str = "stopped-by-user";
 const RESTART_STATE: &str = "restart.json";
 const RESTART_LOCK: &str = "restart.lock";
+const USER_RESTART_LOCK: &str = "user-restart.lock";
 const HEALTH: &str = "health.json";
 const FIRST_DELAY: Duration = Duration::from_millis(100);
 const MAX_DELAY: Duration = Duration::from_secs(60);
@@ -252,11 +253,15 @@ fn remove_if_present(path: &Path) -> Result<()> {
 }
 
 fn restart_lock(bundle: &Path) -> Result<fs::File> {
+    open_lock(bundle, RESTART_LOCK)
+}
+
+fn open_lock(bundle: &Path, name: &str) -> Result<fs::File> {
     Ok(OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
-        .open(bundle.join(RESTART_LOCK))?)
+        .open(bundle.join(name))?)
 }
 
 /// Clears automatic-restart state and the last run's health before a user
@@ -275,6 +280,22 @@ pub(super) fn mark_stopped(bundle: &Path) -> Result<()> {
     FileExt::lock_exclusive(&lock)?;
     FileExt::unlock(&lock)?;
     Ok(())
+}
+
+/// Held while a user's restart stops the container and starts it again.
+pub(super) fn user_restart(bundle: &Path) -> Result<fs::File> {
+    let lock = open_lock(bundle, USER_RESTART_LOCK)?;
+    FileExt::lock_exclusive(&lock)?;
+    Ok(lock)
+}
+
+pub(crate) fn restarting_by_user(bundle: &Path) -> Result<bool> {
+    // Without creating it: the container may be gone.
+    match fs::File::open(bundle.join(USER_RESTART_LOCK)) {
+        Ok(lock) => Ok(FileExt::try_lock_shared(&lock).is_err()),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error.into()),
+    }
 }
 
 pub(super) fn restart_count(bundle: &Path) -> Result<u32> {

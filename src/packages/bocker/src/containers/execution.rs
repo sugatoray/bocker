@@ -714,9 +714,14 @@ impl Store {
             return Ok(None);
         };
         let id = id.trim().to_owned();
-        let code = read_text(&execution_path(&bundle, &id)?.join("exit-code"))?
-            .and_then(|code| code.trim().parse().ok());
+        let code = self.run_exit(key, &id)?;
         Ok(Some((id, code)))
+    }
+
+    /// The exit code of one execution, once it has exited.
+    pub(crate) fn run_exit(&self, key: &str, run: &str) -> Result<Option<i32>> {
+        let execution = execution_path(&self.bundle(key)?, run)?;
+        Ok(read_text(&execution.join("exit-code"))?.and_then(|code| code.trim().parse().ok()))
     }
 
     /// The input FIFO of an execution, once it exists.
@@ -881,7 +886,6 @@ impl Store {
         execution: &Path,
         mut session: Session,
     ) -> Result<bool> {
-        use std::os::unix::fs::OpenOptionsExt;
         let current = bundle.join("current-execution");
         let run = execution
             .file_name()
@@ -900,18 +904,10 @@ impl Store {
         }
         let (sender, receiver) = std::sync::mpsc::channel();
         let _raw;
-        if session.stdin && input.exists() {
+        if session.stdin
+            && let Some(pipe) = terminal::open_input(&input)?
+        {
             let keys = if tty { session.keys } else { Vec::new() };
-            let pipe = fs::OpenOptions::new()
-                .write(true)
-                .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
-                .open(input)?;
-            use std::os::fd::AsRawFd;
-            // Opening must not hang if the workload just exited. Once connected,
-            // let the reader apply backpressure to this client.
-            if unsafe { libc::fcntl(pipe.as_raw_fd(), libc::F_SETFL, 0) } < 0 {
-                return Err(io::Error::last_os_error().into());
-            }
             _raw = if tty {
                 terminal::RawInput::enter()?
             } else {
