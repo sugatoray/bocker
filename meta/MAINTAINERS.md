@@ -645,6 +645,9 @@ The named-pipe server (`src/bridge/npipe.rs`) has a unit test that runs only on 
 - Runs a rootless container, and checks a memory limit.
 - Calls the bridge over vsock.
 - Mounts a folder on a symlink to `/proc`, in a volume and after a restart. youki must refuse both.
+- Publishes a port from the default network, with `--user`, from a named network and from Compose. A Compose service also reaches another by name.
+- Runs a command and a health check in a container that runs as another user.
+- Checks the restart policy of a container that exits at once, ten short runs on a named network, and ten removals of a running container.
 - Builds a Dockerfile on the `buildkitd` that `bocker buildkit start` runs, with youki as its worker.
 
 **BuildKit downloads:** `scripts/fetch-buildkit.sh` gets the releases pinned in `scripts/buildkit.pins` from `github.com`, and their `LICENSE` files from `raw.githubusercontent.com`. It checks every digest, and caches the files in `~/.cache/bocker-buildkit`. To use local copies, set these variables:
@@ -690,10 +693,12 @@ To update Rust, read [Rust version](#rust-version).
 1. In `scripts/buildkit.pins`, change its version and all of its digests together. RootlessKit publishes a `SHA256SUMS` file.
 2. Rebuild and boot both VM images.
 
-**youki patches:** `scripts/build-linux.sh` applies two patches to youki 0.8.0.
+**youki patches:** `scripts/build-linux.sh` applies four patches to youki 0.8.0.
 
 - `scripts/youki-rootless.patch` is Bocker's own.
 - `scripts/youki-proc-mounts.patch` is a fix from youki 0.9.0. Delete it when you move to that version.
+- `scripts/youki-state-file.patch` is Bocker's own. It makes youki replace the state file of a container at once. youki 0.9.0 does not have this fix.
+- `scripts/youki-exec-user.patch` is Bocker's own. `exec` and health checks need it in a container that runs as another user. youki 0.9.0 does not have this fix.
 
 **The VM image must match the commit of the npm publish:** the image contains Bocker itself. Thus a VM image run from before a change to Bocker's code has an older Bocker.
 

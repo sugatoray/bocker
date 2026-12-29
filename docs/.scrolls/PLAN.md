@@ -16,7 +16,7 @@ Marks: `[x]` is done, `[u]` is UAT pending (built, and waiting only for a user a
 - [ ] Release Bocker 0.33.0 with matching VM images and all 14 npm packages. Verify the draft package links and workflow summaries.
 - [x] List the npm packages in the notes of each draft release, and show the run ID, the inputs and the release links in the summaries of both release workflows ([#98](https://github.com/sugatoray/bocker/pull/98)).
 
-- [ ] **(User, when a Linux machine is available)** Run `sh tests/packages/bocker/shared_namespace.sh /abs/path/to/bocker alpine.tar` on a Linux machine with the bundled youki, and paste its output into a session. It checks whether youki joins the network holder's user and network namespaces by path, with and without `setgroups` denied. Networked containers were built on the assumption that both cases start; if only the `newuidmap` case starts, networked containers must require `uidmap` (a new deviation); if neither starts, switch to the re-exec alternative in `docs/design/networks-b2.md`. Then walk through that note's "Verification only a Linux guest can do" list. A session may be able to do this itself in the VM image under QEMU, which runs the real youki; not tried yet.
+- [x] Check networks on the real youki: named networks, name lookup, isolation, connect, published ports and Compose ran in the VM image under QEMU in December 2026, and the guest self-test covers the main cases. Left from the list in `docs/design/networks-b2.md`: the case without `newuidmap` (`setgroups` denied) and members after `kill -9` of the holder.
 
 ## Day-to-day Linux workflows
 
@@ -92,7 +92,7 @@ Marks: `[x]` is done, `[u]` is UAT pending (built, and waiting only for a user a
 - [x] Run every Rust suite and the registry dashboard browser check in CI, in the Linux (engine suites) job.
 - [x] Split `Bocker VM image release` into parallel jobs for each architecture, without a cache.
 - [x] Refuse mounts that a symlink puts on a container's `/proc` (youki fix backported to 0.8.0).
-- [ ] Move to youki 0.9.0, about 30 days after its release (look at it around 21 January 2027). Rework `scripts/youki-rootless.patch`, which doesn't apply to it, and delete `scripts/youki-proc-mounts.patch`.
+- [ ] Move to youki 0.9.0, about 30 days after its release (look at it around 21 January 2027). Rework `scripts/youki-rootless.patch`, which doesn't apply to it, and delete `scripts/youki-proc-mounts.patch`. Keep `scripts/youki-state-file.patch` and `scripts/youki-exec-user.patch`: 0.9.0 has neither fix.
 - [x] Check weekly for new releases and advisories of youki, BuildKit, RootlessKit and vfkit, and for flaws in the crates that youki builds in.
 - [ ] Move RootlessKit from 2.3.6 to 3.x (3.4.0 came out on 2 December 2026). Read the breaking changes first, and check which version BuildKit is tested with.
 - [x] Compile youki once for each release: `Bocker VM image release` keeps its youki for 14 days, and `Bocker npm publish` packs it after a check that youki's version, patches and build script are the same. It saves about 4 minutes of an npm publish.

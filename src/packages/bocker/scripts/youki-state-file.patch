@@ -1,0 +1,53 @@
+Bocker's own change. youki 0.9.0 still saves the state in place, so keep this
+patch when Bocker moves to that version.
+
+It replaces a container's state.json at once instead of rewriting it in place.
+`youki run --keep` saves the state when the workload exits, while the
+`youki kill` that ended it saves it too. Together they could leave the end of
+one state behind the other. No later command could read that file, so
+`bocker rm -f` failed and the container stayed.
+
+diff --git a/crates/libcontainer/src/container/state.rs b/crates/libcontainer/src/container/state.rs
+index f12e131..a2d7d6f 100644
+--- a/crates/libcontainer/src/container/state.rs
++++ b/crates/libcontainer/src/container/state.rs
+@@ -162,13 +162,14 @@ impl State {
+     #[instrument(level = "trace")]
+     pub fn save(&self, container_root: &Path) -> Result<()> {
+         let state_file_path = Self::file_path(container_root);
++        // Other processes read and save the state at any time. Write it to a
++        // new file and replace the old one at once, so that none sees, or
++        // leaves, a mix of two states.
++        let new_file_path = container_root.join(format!(".state-{:016x}", fastrand::u64(..)));
+         let file = fs::OpenOptions::new()
+-            .read(true)
+             .write(true)
+-            .append(false)
+-            .create(true)
+-            .truncate(true)
+-            .open(&state_file_path)
++            .create_new(true)
++            .open(&new_file_path)
+             .map_err(|err| {
+                 tracing::error!(
+                     state_file_path = ?state_file_path,
+@@ -204,6 +205,19 @@ impl State {
+             }
+         })?;
+ 
++        drop(writer);
++        fs::rename(&new_file_path, &state_file_path).map_err(|err| {
++            tracing::error!(
++                ?state_file_path,
++                %err,
++                "failed to replace container state file",
++            );
++            StateError::WriteStateFile {
++                state_file_path: state_file_path.to_owned(),
++                source: err,
++            }
++        })?;
++
+         Ok(())
+     }
+ 

@@ -12,7 +12,7 @@ use anyhow::{Context, Result, bail, ensure};
 
 use crate::{containers::ports::Relay, status_code, store::Store};
 
-const POLL_INTERVAL: Duration = Duration::from_millis(50);
+pub(super) const POLL_INTERVAL: Duration = Duration::from_millis(50);
 const START_TIMEOUT: Duration = Duration::from_secs(15);
 const OUTPUT_DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
 // Interactive echo travels through the output file, so poll it often.
@@ -494,6 +494,18 @@ impl Store {
                 && state == Some("running")
             {
                 self.on_started(name, startup, pid, &mut monitor)?;
+                return Ok(ExitStatus::from_raw(0));
+            }
+            // The workload is already done, but its monitor waits for this
+            // launch to end before it restarts the container.
+            if pid.is_some()
+                && state == Some("stopped")
+                && execution.join("exit-code").exists()
+                && self.has_restart_policy(name)?
+            {
+                if let Some(network) = &startup.network {
+                    self.leave_networks(network);
+                }
                 return Ok(ExitStatus::from_raw(0));
             }
             if let Some(status) = monitor.try_wait()? {

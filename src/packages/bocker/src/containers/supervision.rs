@@ -364,6 +364,11 @@ impl Store {
         })
     }
 
+    pub(super) fn has_restart_policy(&self, name: &str) -> Result<bool> {
+        let record: super::Container = read_json(&self.bundle(name)?.join("container.json"))?;
+        Ok(record.restart_policy.is_some())
+    }
+
     /// Applies the container's restart policy after a detached run exits.
     pub(super) fn restart_after_exit(
         &self,
@@ -388,17 +393,34 @@ impl Store {
         } else {
             (Duration::from_millis(state.delay_ms) * 2).min(MAX_DELAY)
         };
-        thread::sleep(delay);
-        let lock = restart_lock(bundle)?;
-        FileExt::lock_exclusive(&lock)?;
-        let operation = super::open_operation_lock(bundle)?;
-        if bundle.join(STOPPED_BY_USER).exists()
-            || FileExt::try_lock_exclusive(&operation).is_err()
-            // A user started the container again while this monitor waited.
-            || fs::read_to_string(bundle.join("current-execution"))?.trim() != execution
+        // The runtime refused this run, so another would fail as well.
+        if !self
+            .state(name)
+            .is_ok_and(|state| state["status"] == "stopped")
         {
             return Ok(());
         }
+        thread::sleep(delay);
+        let current = bundle.join("current-execution");
+        // A workload can exit before the command that started it is done and
+        // lets go of the operation lock. Wait for that, but without the
+        // restart lock, which a stop needs while it holds the other one.
+        let (_restart, _operation) = loop {
+            let lock = restart_lock(bundle)?;
+            FileExt::lock_exclusive(&lock)?;
+            if bundle.join(STOPPED_BY_USER).exists()
+                // A user started the container again, or removed it.
+                || fs::read_to_string(&current).map_or(true, |id| id.trim() != execution)
+            {
+                return Ok(());
+            }
+            let operation = super::open_operation_lock(bundle)?;
+            if FileExt::try_lock_exclusive(&operation).is_ok() {
+                break (lock, operation);
+            }
+            drop(lock);
+            thread::sleep(super::execution::POLL_INTERVAL);
+        };
         state.count += 1;
         state.delay_ms = delay.as_millis() as u64;
         write_atomic(&state_path, &state)?;

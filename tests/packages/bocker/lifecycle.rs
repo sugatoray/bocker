@@ -1876,6 +1876,48 @@ fn on_failure_restarts_until_the_retry_limit_and_a_manual_start_resets_it() {
 }
 
 #[test]
+fn on_failure_restarts_a_container_that_exits_before_its_start_returns() {
+    // "quick" is gone before `start` first sees it running, so `start` still
+    // holds the operation lock when the monitor wants to restart it.
+    let f = Fixture::new();
+    f.ok(&[
+        "create",
+        "--name",
+        "quick",
+        "--restart",
+        "on-failure:2",
+        "fixture",
+    ]);
+    let began = Instant::now();
+    f.ok(&["start", "quick"]);
+    assert!(began.elapsed() < Duration::from_secs(5), "start hung");
+    eventually("two restarts", || runs(&f, "quick") == 3);
+    thread::sleep(Duration::from_millis(1200));
+    assert_eq!(runs(&f, "quick"), 3, "{}", f.trace());
+    assert_eq!(inspect(&f, "quick")["RestartCount"], 2);
+    assert_eq!(f.ok(&["wait", "quick"]), "23\n");
+}
+
+#[test]
+fn a_restart_policy_does_not_retry_a_container_the_runtime_refused() {
+    let f = Fixture::new();
+    let began = Instant::now();
+    let output = f.run(&[
+        "run",
+        "-d",
+        "--name",
+        "refused",
+        "--restart",
+        "always",
+        "fixture",
+    ]);
+    assert_eq!(output.status.code(), Some(125));
+    assert!(began.elapsed() < Duration::from_secs(5), "run hung");
+    thread::sleep(Duration::from_millis(500));
+    assert_eq!(runs(&f, "refused"), 1, "{}", f.trace());
+}
+
+#[test]
 fn always_restarts_until_a_manual_stop() {
     let f = Fixture::new();
     f.ok(&[

@@ -27,6 +27,11 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - `docker system prune --filter label=…` through the Engine API no longer fails at the build cache, after it has already removed containers.
 - Health check results in the Engine API use Docker's field names, so Docker clients show their exit codes.
 - On macOS and Windows, a host path after `history -H` or `commit --pause` is translated for the VM.
+- Containers with published ports start on user-defined networks, in Compose projects and with `--user`. With subordinate user IDs, as in the Bocker VM, they failed with "loopback setup requires a rootless user namespace".
+- `bocker exec` and health checks work in containers that run as another user (`--user`, or the image's `USER`). They failed with "Permission Denied: /proc/PID/ns".
+- Restart policies apply to a container that exits before its start is done. It ran only once.
+- A container on a user-defined network that exits at once no longer fails now and then with "is not in the network namespace".
+- `bocker rm -f` and other commands no longer fail with "failed to parse container state file". Two youki processes could write the file at the same time; `scripts/youki-state-file.patch` prevents it.
 
 ## [0.33.0] - 2026-12-28
 

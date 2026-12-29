@@ -95,6 +95,84 @@ said=$(as_bocker 'bocker start -a swap' 2>&1)
 refused "mount on a symlink to /proc after a restart" "$said"
 as_bocker 'bocker rm -f swap >/dev/null' || fail "rm swap"
 
+# Published ports, with the ID mappings that --user and the network holder
+# need, and in Compose. The server answers each connection with one line.
+as_bocker 'bocker network inspect selftest >/dev/null 2>&1 || bocker network create selftest >/dev/null' || fail "network create"
+answer() {
+    said=
+    for attempt in 1 2 3 4 5 6 7 8 9 10; do
+        said=$(timeout 5 nc 127.0.0.1 "$1" < /dev/null 2>/dev/null) && [ -n "$said" ] && break
+        sleep 1
+    done
+    echo "$said"
+}
+publish() {
+    as_bocker "bocker run -d --name published $2 selftest:local /bin/busybox nc -lk -p 8080 -e /bin/busybox echo hello-from-a-port >/dev/null" \
+        || { fail "$1"; as_bocker 'bocker logs published' | head -n 5; }
+    say "$1 says $(answer 18080)"
+    as_bocker 'bocker rm -f published >/dev/null'
+}
+publish "published port" "-p 18080:8080"
+publish "published port with --user" "-p 18080:8080 --user 1000:1000"
+publish "published port on a named network" "-p 18080:8080 --network selftest"
+as_bocker 'mkdir -p ~/compose-test && cat > ~/compose-test/compose.yaml' <<'YAML'
+services:
+  web:
+    image: selftest:local
+    command: [/bin/busybox, nc, -lk, -p, "8080", -e, /bin/busybox, echo, hello-from-a-port]
+    ports: ["18081:8080"]
+  client:
+    image: selftest:local
+    command: [/bin/busybox, sh, -c, "for i in 1 2 3 4 5; do /bin/busybox nc web 8080 < /dev/null && break; /bin/busybox sleep 1; done; /bin/busybox sleep 600"]
+    depends_on: [web]
+YAML
+as_bocker 'cd ~/compose-test && bocker compose up -d >/dev/null' || fail "compose up"
+say "compose port says $(answer 18081)"
+said=
+for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    said=$(as_bocker 'cd ~/compose-test && bocker compose logs client' | grep -o 'hello-from-a-port') && break
+    sleep 1
+done
+say "compose service reached by name says ${said}"
+as_bocker 'cd ~/compose-test && bocker compose down >/dev/null' || fail "compose down"
+
+# Commands and health checks in a container that runs as another user, whose
+# processes belong to a subordinate ID outside it.
+as_bocker "bocker run -d --name other --user 1000:1000 --health-cmd '/bin/busybox true' --health-interval 1s selftest:local /bin/busybox sleep 600 >/dev/null" || fail "run --user"
+said=$(as_bocker 'bocker exec other /bin/busybox id -u' 2>&1) || fail "exec with --user: ${said}"
+say "exec with --user runs as ${said}"
+health=
+for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    health=$(as_bocker 'bocker ps --filter name=other' | grep -o '(healthy)') && break
+    sleep 1
+done
+say "health check with --user says ${health}"
+as_bocker 'bocker rm -f other >/dev/null' || fail "rm other"
+
+# Workloads that end before their start is done: the restart policy still
+# applies, and the network holder doesn't mistake them for strangers.
+as_bocker 'bocker run -d --name flaky --restart on-failure:2 selftest:local /bin/busybox sh -c "echo tick; exit 3" >/dev/null' || fail "run --restart"
+ticks=0
+for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+    ticks=$(as_bocker 'bocker logs flaky' | grep -c tick)
+    [ "$ticks" -ge 3 ] && break
+    sleep 1
+done
+say "restart policy ran a quick exit ${ticks} times"
+as_bocker 'bocker rm -f flaky >/dev/null' || fail "rm flaky"
+short=0
+for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    as_bocker 'bocker run --rm --network selftest selftest:local /bin/busybox true' && short=$((short + 1))
+done
+say "short runs on a named network: ${short} of 10"
+# The kill and the end of the run save the container's state together.
+removed=0
+for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    as_bocker 'bocker run -d --name doomed selftest:local /bin/busybox sleep 600 >/dev/null && bocker rm -f doomed >/dev/null' \
+        && removed=$((removed + 1))
+done
+say "running containers removed: ${removed} of 10"
+
 # Docker tools under WSL: wsl.exe runs wsl-relay for each connection, here
 # with one request on standard input. Its first byte says the service
 # answers; the rest is the Engine API's reply.

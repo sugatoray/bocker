@@ -321,6 +321,21 @@ fn a_started_member_is_detached_when_its_workload_exits() {
     // The other member stays attached.
     assert_eq!(links(home, B), json!(["vbbbbbbbbbbb0"]));
 
+    // So does one that has exited but that its parent hasn't reaped yet.
+    attach(home, A, vec![endpoint(NET1, "172.30.0.2")]);
+    let mut zombie = enter(&a).arg("true").spawn().unwrap();
+    let stat = format!("/proc/{}/stat", zombie.id());
+    assert!(wait_until(Duration::from_secs(5), || {
+        std::fs::read_to_string(&stat).unwrap().contains(") Z ")
+    }));
+    let reply = request(
+        home,
+        json!({"op": "started", "container": A, "pid": zombie.id()}),
+    );
+    zombie.wait().unwrap();
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert!(links(home, A).is_null());
+
     // A workload that is already gone detaches its member at once.
     let mut finished = Command::new("true").spawn().unwrap();
     let gone = finished.id();

@@ -128,7 +128,7 @@ class TestReuse:
         result = project.sh('build-linux.sh', 'x64', BOCKER_YOUKI_BUILD_PATH='dist/youki-linux-x64.tar')
         assert result.returncode == 0, result.stderr
 
-    @pytest.mark.parametrize('name', ['build-linux.sh', 'youki-rootless.patch', 'youki-proc-mounts.patch', 'licenses.py'])
+    @pytest.mark.parametrize('name', ['build-linux.sh', 'youki-rootless.patch', 'youki-proc-mounts.patch', 'youki-state-file.patch', 'youki-exec-user.patch', 'licenses.py'])
     def test_refuses_a_youki_from_other_inputs(self, project, name):
         file = project.pack('x64')
         with open(project.root / 'scripts' / name, 'a') as script:

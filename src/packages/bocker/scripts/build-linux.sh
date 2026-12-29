@@ -81,7 +81,7 @@ else
         "${BOCKER_YOUKI_ARCHIVE_PATH:-}"
     mkdir "$staging/source" "$staging/sysroot"
     tar -xzf "$staging/source.tgz" -C "$staging/source" --strip-components=1
-    for change in rootless proc-mounts; do
+    for change in rootless proc-mounts state-file exec-user; do
         patch -d "$staging/source" -p1 < "scripts/youki-$change.patch"
     done
 

@@ -71,6 +71,11 @@ if command == "run":
     os.makedirs(directory(name), exist_ok=True)
     with open(os.path.join(root, "..", "trace"), "a") as trace:
         trace.write(json.dumps({"run": name, "network": paths.get("network"), "mapped": mapped}) + "\n")
+    for hook in spec.get("hooks", {}).get("createContainer", []):
+        # youki runs these inside the container's namespaces.
+        done = subprocess.run(hook["args"], executable=hook["path"], input=b"{}", preexec_fn=join)
+        if done.returncode:
+            sys.exit(f"fake runtime: hook failed with status {done.returncode}")
     child = subprocess.Popen(argv, env=env, preexec_fn=join)
     open(os.path.join(directory(name), "pid"), "w").write(str(child.pid))
     open(pid_file, "w").write(str(child.pid))
@@ -425,9 +430,23 @@ fn a_container_that_leaves_every_network_gets_its_own_namespaces_back() {
 
 #[test]
 fn published_ports_reach_a_networked_container() {
+    published_port("/no-external-container-engine");
+}
+
+/// As above, in a holder whose user namespace also maps subordinate IDs.
+#[test]
+fn published_ports_reach_a_networked_container_with_subordinate_ids() {
+    if !Path::new("/usr/bin/newuidmap").exists() {
+        eprintln!("skipped: needs newuidmap (the uidmap package) and subordinate IDs");
+        return;
+    }
+    published_port("/usr/bin");
+}
+
+fn published_port(path: &str) {
     let f = Fixture::new();
     networks(&f);
-    f.ok(&[
+    let args = [
         "run",
         "-d",
         "--name",
@@ -440,7 +459,14 @@ fn published_ports_reach_a_networked_container() {
         "/usr/bin/python3",
         "-c",
         SERVER,
-    ]);
+    ];
+    let started = f.command(&args).env("PATH", path).output().unwrap();
+    assert!(
+        started.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&started.stderr),
+        f.ok(&["logs", "web"])
+    );
     assert!(wait_until(Duration::from_secs(10), || f
         .ok(&["logs", "web"])
         .contains("ready")));
