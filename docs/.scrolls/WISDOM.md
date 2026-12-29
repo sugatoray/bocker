@@ -169,6 +169,12 @@ Specific bugs that have bitten this project before — avoid repeating them.
 - **A passing dashboard test does not mean that the dashboard is true.** It only proves that the page matches `PLAN.md`, `FEATURES.md` and `GAP_ANALYSIS.md`. After the 0.31.0 release those files still described 0.30.0 and said that the VM images were not published, and nothing failed. After a release, or when the user reports a test, check the claims at their source (`npm view`, `gh api …/releases`) and search the docs for the old version and for words such as "not published", "hasn't run" and "yet".
 - Don't start the Rust suites with a shell `&` from a script: background jobs ignore SIGINT, children inherit that, and `forwards_signals_to_the_command` (bridge) then hangs. Reset the signals first (Python's `signal.signal(SIGINT, SIG_DFL)`).
 
+- **A new create option needs a place in `inspect`.** If the runtime spec can't give the option back as the user wrote it, add it to `Requested` (`containers/requested.rs`). A new list or map that can be null also goes into `COLLECTIONS` in `engine_api/inspect.rs`, or a template can't `range` over it.
+- **Read a container's command through `containers::init::command`.** With `--init`, `process.args` starts with `/sbin/docker-init --`, which users must not see in `ps`, `inspect` or `commit`.
+- **Rust programs ignore SIGPIPE, and children inherit that through `exec`.** The init resets it, or `yes | head` in a container never ends quietly.
+- **clap's `takes_values()` is also true for `--init[=BOOL]`.** An option with `require_equals` never takes the next argument, so the path rewriting must not skip it (`takes_next` in `bridge/paths.rs`).
+- Resolve conflicts in `src/cli.json` by regenerating it, never by hand.
+
 ## Ditches — bad patterns or decisions to avoid
 Bad patterns or decisions to never take, and why they were rejected.
 

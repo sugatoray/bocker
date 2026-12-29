@@ -6,6 +6,8 @@
 
 The [desktop startup design](../design/desktop-vm-startup.md) covers automatic npm image selection, explicit download and npm overrides, forced refresh, agent readiness and forwarder reuse. Desktop help lists VM commands offline.
 
+**29 December 2026, everyday commands.** `version`, `info`, `system df`, `system prune`, `run --init` and Docker's `inspect` layout (a breaking change) are on `claude/project-thread-ou6523`, built on the branch of #104. All ran with real containers in the 0.32.0 VM image with this Bocker swapped in, under QEMU, and the VM self-test passed. Nothing ran on a Mac or on Windows.
+
 ## Verification
 
 - On an Apple silicon Mac, published 0.32.0 booted Linux but timed out. A temporary vfkit wrapper using `connect` for all three services restored Engine API ping and an Alpine run. A later agent refusal coincided with nine forwarders. The cause of the refusal remains uncertain.
@@ -20,7 +22,7 @@ The [desktop startup design](../design/desktop-vm-startup.md) covers automatic n
 4. Look at youki 0.9.0 around 21 January 2027, and at RootlessKit 3.x (PLAN has both).
 5. After a first run of the upstream check, lock the actions of the workflows with `gh actions-lock` (PLAN). The user runs the tool. GitHub shows "No lockfile was found" until then; that is only a suggestion.
 6. For a later release, update Rust, `uv.lock` or a bundled program before the VM image run, not between that run and the npm publish.
-7. Next gaps by value: attached `compose up`, `compose run` and `exec`; Docker's `inspect` layout; the event log slices 2 and 3; layer caching for `bocker build`.
+7. Next gaps by value: attached `compose up`, `compose run` and `exec`; the event log slices 2 and 3; layer caching for `bocker build`.
 
 ## CI and other open work
 

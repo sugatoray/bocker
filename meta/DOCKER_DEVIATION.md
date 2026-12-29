@@ -451,13 +451,45 @@ Docker listens on all interfaces, but Bocker listens on loopback by default.
 
 ### `inspect` layout
 
-- **Docker:** prints a JSON array in the object layout of Docker, for containers, images, networks and volumes.
-- **Bocker:** prints a JSON array in its own container layout: `container`, `state`, `config`, `ports`, `restart_count` and `health`.
-  - It inspects containers only. Use `image`, `network` or `volume inspect` for the others.
-  - `--format` templates use the names of this layout, for example `{{.container.name}}`. An unknown top-level name is an error.
-  - `--type` and `--size` are not available.
-- **Why:** the record format grew independently.
+- **Docker:** fills every field of the layout, and `--type` also takes `plugin` and the Swarm types.
+- **Bocker:** uses the same layout, with these differences:
+  - `--type` takes `container`, `image`, `network` and `volume`.
+  - `LogPath`, `ResolvConfPath` and `HostsPath` are empty.
+  - `--mount` entries are only in `Mounts`, not in `HostConfig.Mounts`. `Mounts` has no `Mode`, `Driver` or `Propagation`.
+  - `PortBindings` shows the listen address that Bocker chose, and the ports of `-P`. `NetworkSettings.Ports` leaves out ports that are not published.
+  - `Hostname` is the name of the container.
+  - Containers from an earlier Bocker do not show options such as `Binds` and `CapAdd`.
+  - In a template, an unknown field below the top level prints `<no value>`. In Docker it is an error. An empty list or map that Docker shows as `null` is `[]` or `{}`.
+- **Why:** Bocker reports only what its store records.
 - **To get Docker's behavior:** none.
+
+### `--init`
+
+- **Docker:** runs tini as `/sbin/docker-init`. `--init` also works with Compose.
+- **Bocker:** runs its own binary there. Its messages start with `docker-init:`. Compose `init` is not supported.
+  - It refuses `--init` if the container has a mount at `/sbin/docker-init`.
+  - `HostConfig.Init` is `null` after `--init=false`.
+- **Why:** the static binary of Bocker is already on every host, so it needs no other package.
+- **To get Docker's behavior:** set `BOCKER_INIT_BINARY_PATH` to a static tini.
+
+### `version` and `info`
+
+- **Docker:** also shows the Go version, commit, build date, context, CLI plugins, containerd and runc.
+- **Bocker:** leaves these out. If the Bocker in the VM is older than this change, `version` shows its version as the client too.
+- **Why:** Bocker has no such parts, or does not record them.
+- **To get Docker's behavior:** none.
+
+### `system df` and `system prune`
+
+- **Docker:** shows an unknown filter in the prompt first. Its reclaimable size can be wrong when images share layers.
+- **Bocker:**
+  - `system df` counts the layers that only unused images have as reclaimable.
+  - `system prune` refuses an unknown filter with exit status 125, before it removes something.
+  - `label=` keeps all build cache, because caches have no labels.
+  - The total is `unknown` if the image of a removed container is gone. It can be larger than the size in `system df`, because it counts the stored files.
+  - The cache of `bocker buildkit` stays.
+- **Why:** these are safer, or follow from how Bocker stores data.
+- **To get Docker's behavior:** use `buildctl prune` for the cache of BuildKit.
 
 ### `ps`
 
@@ -562,7 +594,7 @@ Docker does not have these, so they cannot conflict. Scripts written for Docker 
   - `BOCKER_VM_IMAGE_SOURCE_TYPE`, `BOCKER_VM_IMAGE_URL` and `BOCKER_VM_IMAGE_SHA256`.
   - `BOCKER_VFKIT_PATH` and `BOCKER_WSL_PATH`.
 - **`registry serve` and `registry gc`,** with the dashboard.
-- **Other variables:** `BOCKER_HOME`, `BOCKER_PUBLISH_ADDRESS`, `BOCKER_REGISTRY_PORT`, `BOCKER_SUBUID_PATH` and `BOCKER_SUBGID_PATH`.
+- **Other variables:** `BOCKER_HOME`, `BOCKER_INIT_BINARY_PATH`, `BOCKER_PUBLISH_ADDRESS`, `BOCKER_REGISTRY_PORT`, `BOCKER_SUBUID_PATH` and `BOCKER_SUBGID_PATH`.
 
 ## Keeping this file current
 

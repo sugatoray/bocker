@@ -22,7 +22,7 @@ Local commands resolve Docker Hub aliases, default tags, full image IDs, and uni
 
 `images` and `image ls` filter local images by reference, label, dangling status, or creation order relative to another image. They support repository and tag selection, quiet IDs, and explicit table, JSON, or Go-template output.
 
-`rmi` and `image rm` accept several image references in one call. Valid removals still apply when another reference fails, and the command reports the failure and exits with 1. Images that containers use are refused: `--force` overrides that for stopped containers, never for running ones. An ID with several tags needs `--force`. The Engine API's `DELETE /images` uses the same code: `src/packages/bocker/src/image/remove.rs`. `images --digests` and `image inspect` (`repo_digests`) show registry digests, which go when the image loses its last reference in that repository.
+`rmi` and `image rm` accept several image references in one call. Valid removals still apply when another reference fails, and the command reports the failure and exits with 1. Images that containers use are refused: `--force` overrides that for stopped containers, never for running ones. An ID with several tags needs `--force`. The Engine API's `DELETE /images` uses the same code: `src/packages/bocker/src/image/remove.rs`. `images --digests` and `image inspect` (`RepoDigests`) show registry digests, which go when the image loses its last reference in that repository.
 
 `image prune` removes unused untagged images by default. `--all` includes unused tagged images. The command prompts for confirmation, supports age and label filters, and preserves images referenced by any container.
 
@@ -43,7 +43,7 @@ The npm attachment launcher replaces itself with the native process where Node s
 
 `container ls` (also `container list` and `container ps`), `container kill` and `container wait` share their top-level implementations. Batch wait prints exit codes in argument order, skips failed references and returns a failure status if any failed.
 
-Container commands accept names, full 64-character IDs and unique prefixes. `inspect` returns the full ID in `container.id`. `ps` shows its first 12 characters. Ambiguous prefixes are rejected.
+Container commands accept names, full 64-character IDs and unique prefixes. `inspect` returns the full ID in `Id`. `ps` shows its first 12 characters. Ambiguous prefixes are rejected.
 
 `rename` and `container rename` change a container name without restarting it. Its ID, files, logs and runtime state persist. The old name is available immediately.
 
@@ -69,7 +69,7 @@ Detached startup recognizes workloads that finish during the first status check.
 
 ## Listing and inspecting containers
 
-`ps` lists the newest container first. `--filter` takes the Engine API's keys through the shared `select_containers` in `src/packages/bocker/src/containers/engine.rs`; only `status` implies all states. `-n`, `-l`, `-s` and `--format` (table, `table TEMPLATE`, json or a Go template) work as in Docker, and `GET /containers/json` honours `limit`. The limit applies after the filters. `ps` errors exit with 1, and a bad `inspect` template with 64. `inspect --format` renders a template or JSON over Bocker's own layout. Code: `src/packages/bocker/src/containers/ps.rs`.
+`ps` lists the newest container first. `--filter` takes the Engine API's keys through the shared `select_containers` in `src/packages/bocker/src/containers/engine.rs`; only `status` implies all states. `-n`, `-l`, `-s` and `--format` (table, `table TEMPLATE`, json or a Go template) work as in Docker, and `GET /containers/json` honours `limit`. The limit applies after the filters. `ps` errors exit with 1, and a bad `inspect` template with 64. Code: `src/packages/bocker/src/containers/ps.rs`.
 
 ## Cgroup v2 check
 
@@ -115,9 +115,9 @@ Operators can provide a PEM certificate and key to share the registry and dashbo
 
 ## Restart policies and health checks
 
-`create` and `run` accept `--restart no|on-failure[:MAX]|always|unless-stopped`. When a detached workload exits, its monitor restarts it after a backoff that starts at 100 ms and doubles after each quick exit, up to one minute. `on-failure` restarts only after a nonzero exit and stops after `MAX` restarts. A user `stop`, a `kill` with SIGKILL or the stop signal, or `rm -f` leaves the container stopped. A manual `start` or `restart` resets `restart_count`, which `inspect` reports. `run --rm` rejects restart policies.
+`create` and `run` accept `--restart no|on-failure[:MAX]|always|unless-stopped`. When a detached workload exits, its monitor restarts it after a backoff that starts at 100 ms and doubles after each quick exit, up to one minute. `on-failure` restarts only after a nonzero exit and stops after `MAX` restarts. A user `stop`, a `kill` with SIGKILL or the stop signal, or `rm -f` leaves the container stopped. A manual `start` or `restart` resets `RestartCount`, which `inspect` reports. `run --rm` rejects restart policies.
 
-Health checks come from the image `HEALTHCHECK` (now also accepted by `bocker build`) or from `--health-cmd`, `--health-interval`, `--health-timeout`, `--health-retries` and `--health-start-period`, which override it one setting at a time. `--no-healthcheck` disables it. Each start clears the last run's health. The monitor runs each check inside the container through the runtime. `ps` shows `(health: starting)`, `(healthy)` or `(unhealthy)` after `running`. `inspect` shows `health` with the status, failing streak, and the last five results. Compose services accept `restart` and `healthcheck`. `Store::progress` reports a container's state to Compose's `depends_on` conditions. Code: `src/packages/bocker/src/containers/supervision.rs`.
+Health checks come from the image `HEALTHCHECK` (now also accepted by `bocker build`) or from `--health-cmd`, `--health-interval`, `--health-timeout`, `--health-retries` and `--health-start-period`, which override it one setting at a time. `--no-healthcheck` disables it. Each start clears the last run's health. The monitor runs each check inside the container through the runtime. `ps` shows `(health: starting)`, `(healthy)` or `(unhealthy)` after `running`. `inspect` shows `State.Health` with the status, failing streak, and the last five results. Compose services accept `restart` and `healthcheck`. `Store::progress` reports a container's state to Compose's `depends_on` conditions. Code: `src/packages/bocker/src/containers/supervision.rs`.
 
 ## Resource limits and security options
 
@@ -149,13 +149,25 @@ Health checks come from the image `HEALTHCHECK` (now also accepted by `bocker bu
 
 ## Docker-style mounts, inspect and ps
 
-`-v` creates a missing host directory, and binds and volumes are mounted recursively; `--mount` accepts `bind-recursive=enabled|disabled`. `inspect` and `container inspect` take several containers and print a JSON array, reporting missing names as `No such object` with status 1. `ps` and `container ls` print Docker's columns (CONTAINER ID, IMAGE, COMMAND, CREATED, STATUS, PORTS, NAMES) with its status wording, such as `Up 5 minutes (healthy)` or `Exited (0) 2 minutes ago`, its command truncation and its port grouping, and accept `-q` and `--no-trunc`. Code: `src/packages/bocker/src/containers/listing.rs`.
+`-v` creates a missing host directory, and binds and volumes are mounted recursively; `--mount` accepts `bind-recursive=enabled|disabled`. `inspect` takes several names; see [Docker's inspect layout](#dockers-inspect-layout). `ps` and `container ls` print Docker's columns (CONTAINER ID, IMAGE, COMMAND, CREATED, STATUS, PORTS, NAMES) with its status wording, such as `Up 5 minutes (healthy)` or `Exited (0) 2 minutes ago`, its command truncation and its port grouping, and accept `-q` and `--no-trunc`. Code: `src/packages/bocker/src/containers/listing.rs`.
 
 <!--
 ## <Feature name>
 What it does, from a user's perspective. A pointer to where it lives in the code
 (`path/to/file.ext:line`) if that saves the next reader time.
 -->
+
+## Docker's inspect layout
+
+`inspect` finds containers, images, networks and volumes, in that order, and prints Docker's documents, the same ones the Engine API returns. `--type`, `-s`/`--size` and `--format` work; missing names give `no such object` with status 1. `container inspect` and `image inspect` share the code. `container.json` keeps the options as given (`requested`) for fields the runtime spec can't give back. The OCI spec is only in the store's `containers/<key>/config.json`. Code: `src/packages/bocker/src/engine_api/inspect.rs`, `containers/engine.rs` and `containers/requested.rs`.
+
+## Version, info, system df and system prune
+
+`version`, `info`, `system df [-v]` and `system prune [-a] [--volumes] [--filter]` print Docker's text over the Engine API's documents, with `--format`. Through the bridge, the client sends `BOCKER_CLIENT_VERSION`, so `version` shows the Mac or Windows program as the client. Code: `src/packages/bocker/src/system.rs` and `system/`.
+
+## Init process
+
+`create` and `run --init` (and `HostConfig.Init` in the API) run Bocker's own static binary as the container's first process, mounted read-only at `/sbin/docker-init`. It forwards signals, reaps orphans and returns the workload's status. Each start refreshes the mount source. `BOCKER_INIT_BINARY_PATH` names another binary. Code: `src/packages/bocker/src/containers/init.rs`.
 
 ## Connected user-defined networks
 

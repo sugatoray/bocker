@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `bocker version` shows the versions of the client and the engine. On macOS and Windows, the client is the program on your computer and the engine is the one in the Bocker VM.
+- `bocker info` (also `bocker system info`) shows the engine's settings and what the store holds.
+- `bocker system df` shows the disk space that images, containers, volumes and build caches use. `-v` lists each object.
+- `bocker system prune` removes stopped containers, unused networks, dangling images and unused build cache in one command. `-a` includes tagged images that no container uses, and `--volumes` includes unused anonymous volumes.
+- `bocker run --init` and `bocker create --init` start a small init process in the container. It forwards signals and cleans up finished child processes. The Engine API accepts `HostConfig.Init`.
+- `bocker inspect` also finds images, networks and volumes, and takes `--type` and `--size`. `bocker image inspect` takes several names and `--format`.
+
+### Changed
+
+- **`bocker inspect` and `bocker image inspect` print Docker's layout.** Scripts and templates that use Bocker's earlier names need a change: for example, `{{.container.name}}` is now `{{.Name}}` (with a leading `/`), `{{.state.status}}` is `{{.State.Status}}` (a stopped container is `exited`), `restart_count` is `RestartCount`, `health` is `State.Health`, and an image's `repo_digests` is `RepoDigests`. `image inspect` now prints an array, and exits with 1 for a missing image (it was 125).
+- Containers in the Engine API show more of the options they were created with, such as `Binds`, `CapAdd`, `Privileged`, `Dns` and `Healthcheck`. `Config.User` is the user you gave.
+
+### Fixed
+
+- `docker system df` through the Engine API counts layers that several images share once. It could show more reclaimable space than the images use.
+- `docker system prune --filter label=…` through the Engine API no longer fails at the build cache, after it has already removed containers.
+- Health check results in the Engine API use Docker's field names, so Docker clients show their exit codes.
+- On macOS and Windows, a host path after `history -H` or `commit --pause` is translated for the VM.
+
 ## [0.33.0] - 2026-12-28
 
 ### Added
