@@ -283,9 +283,19 @@ fn fetch(driver: Driver, force: bool) -> Result<PathBuf> {
     };
     let parsed: Manifest =
         serde_json::from_slice(&manifest).context("read the VM image manifest")?;
+    // An npm update of Bocker alone leaves the VM image package behind.
+    let hint = match &source {
+        Source::Npm(_) => {
+            let package = guest.package(driver);
+            format!(
+                ". Update the package: npm install --global {package}@{VERSION}. Or set BOCKER_VM_IMAGE_SOURCE_TYPE=download to download the image instead"
+            )
+        }
+        Source::Download(_) => String::new(),
+    };
     ensure!(
         parsed.bocker == VERSION,
-        "the VM image is for Bocker {}, not {VERSION}",
+        "the VM image is for Bocker {}, not {VERSION}{hint}",
         parsed.bocker
     );
     ensure!(
@@ -297,7 +307,7 @@ fn fetch(driver: Driver, force: bool) -> Result<PathBuf> {
     let digest = format!("{:x}", Sha256::digest(&manifest));
     ensure!(
         digest == pin,
-        "the VM image manifest has SHA-256 {digest}, but this Bocker expects {pin}"
+        "the VM image manifest has SHA-256 {digest}, but this Bocker expects {pin}{hint}"
     );
     let mut replacements = Vec::new();
 

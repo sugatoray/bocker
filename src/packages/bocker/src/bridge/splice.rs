@@ -1,24 +1,84 @@
 //! Byte relays with each side's end of input passed on.
 
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
+use std::net::{Shutdown, TcpStream};
 use std::os::unix::net::UnixStream;
 use std::thread;
 
-/// Copies bytes both ways between a client connection and a TCP connection,
-/// passing on each side's end of input, until both sides are done.
-pub fn splice(reader: impl Read + Send + 'static, unix: UnixStream, tcp: std::net::TcpStream) {
-    let (Ok(mut tcp_reader), Ok(mut unix_writer)) = (tcp.try_clone(), unix.try_clone()) else {
+use super::protocol::Frame;
+
+/// A connection whose two directions close separately.
+pub trait Duplex: Read + Write + Send + Sized + 'static {
+    fn duplicate(&self) -> io::Result<Self>;
+    fn close(&self, how: Shutdown);
+}
+
+impl Duplex for UnixStream {
+    fn duplicate(&self) -> io::Result<Self> {
+        self.try_clone()
+    }
+    fn close(&self, how: Shutdown) {
+        let _ = self.shutdown(how);
+    }
+}
+
+impl Duplex for TcpStream {
+    fn duplicate(&self) -> io::Result<Self> {
+        self.try_clone()
+    }
+    fn close(&self, how: Shutdown) {
+        let _ = self.shutdown(how);
+    }
+}
+
+/// Carries `plain`'s bytes over an agent connection as `Data` frames, both
+/// ways, until both sides have sent `End`. `reader` reads that connection.
+pub fn framed(mut reader: impl Read, agent: UnixStream, plain: impl Duplex) {
+    let (Ok(mut source), Ok(mut frames)) = (plain.duplicate(), agent.try_clone()) else {
         return;
     };
-    let back = thread::spawn(move || {
-        let _ = io::copy(&mut tcp_reader, &mut unix_writer);
-        let _ = unix.shutdown(std::net::Shutdown::Write);
+    let out = thread::spawn(move || {
+        let mut buffer = vec![0; 64 * 1024];
+        loop {
+            let frame = match source.read(&mut buffer) {
+                Ok(0) => Frame::End,
+                Ok(read) => Frame::Data(buffer[..read].to_vec()),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(_) => Frame::End,
+            };
+            if frame.write_to(&mut frames).is_err() {
+                // Nothing reads this side any more.
+                source.close(Shutdown::Both);
+                return;
+            }
+            if frame == Frame::End {
+                return;
+            }
+        }
     });
-    let mut reader = reader;
-    let mut tcp_writer = &tcp;
-    let _ = io::copy(&mut reader, &mut tcp_writer);
-    let _ = tcp.shutdown(std::net::Shutdown::Write);
-    let _ = back.join();
+    let mut plain = plain;
+    loop {
+        match Frame::read_from(&mut reader) {
+            Ok(Some(Frame::Data(data))) => {
+                if plain.write_all(&data).is_err() {
+                    // The other side left without reading everything.
+                    plain.close(Shutdown::Both);
+                    break;
+                }
+            }
+            Ok(Some(Frame::End)) => {
+                plain.close(Shutdown::Write);
+                break;
+            }
+            // The agent connection broke without an end.
+            _ => {
+                plain.close(Shutdown::Both);
+                break;
+            }
+        }
+    }
+    let _ = out.join();
+    let _ = agent.shutdown(Shutdown::Both);
 }
 
 #[cfg_attr(engine, allow(dead_code))]

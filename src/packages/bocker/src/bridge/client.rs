@@ -34,6 +34,37 @@ pub enum Address {
         distro: String,
         port: u32,
     },
+    /// A service in the vfkit guest, by its vsock port, through the guest
+    /// agent at this Unix socket. vfkit also has a socket for the service,
+    /// but doesn't pass on the end of input there.
+    #[cfg(unix)]
+    AgentService {
+        agent: String,
+        port: u32,
+    },
+}
+
+/// Asks the guest agent at `path` for the service on `port`, and returns a
+/// socket that carries the service's bytes.
+#[cfg(unix)]
+fn agent_service(path: &str, port: u32) -> io::Result<UnixStream> {
+    let mut agent = UnixStream::connect(path)?;
+    agent.set_read_timeout(Some(std::time::Duration::from_secs(30)))?;
+    Frame::Service(port).write_to(&mut agent)?;
+    match Frame::read_from(&mut agent)? {
+        Some(Frame::Connected) => {}
+        Some(Frame::Error(message)) => return Err(io::Error::other(message)),
+        _ => {
+            return Err(io::Error::other(
+                "the guest agent didn't connect; if the Bocker VM is from an older Bocker, restart it (bocker machine stop, then start)",
+            ));
+        }
+    }
+    agent.set_read_timeout(None)?;
+    let (near, far) = UnixStream::pair()?;
+    let reader = agent.try_clone()?;
+    thread::spawn(move || super::splice::framed(reader, agent, far));
+    Ok(near)
 }
 
 /// Copies `reader` to `writer` until the end of input, a read at a time.
@@ -140,6 +171,7 @@ impl Address {
                 io::ErrorKind::Unsupported,
                 "a WSL distribution carries only Bocker commands, not sockets",
             )),
+            Address::AgentService { agent, port } => agent_service(agent, *port),
             Address::WslService { .. } => {
                 let (mut reader, mut writer, child) = self.open()?.into_parts();
                 let (near, far) = UnixStream::pair()?;
@@ -240,6 +272,10 @@ impl std::fmt::Display for Address {
             Address::Vsock { cid, port } => write!(f, "vsock://{cid}:{port}"),
             Address::Wsl { distro } => write!(f, "wsl://{distro}"),
             Address::WslService { distro, port } => write!(f, "wsl://{distro}:{port}"),
+            #[cfg(unix)]
+            Address::AgentService { agent, port } => {
+                write!(f, "unix://{agent} (guest port {port})")
+            }
         }
     }
 }

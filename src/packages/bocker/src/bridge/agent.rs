@@ -19,7 +19,7 @@ use std::thread;
 
 use anyhow::{Context, Result, bail};
 
-use super::client::{CLIENT_VERSION, forwarded};
+use super::client::{Address, CLIENT_VERSION, forwarded};
 use super::protocol::{Frame, Hello, Size, VERSION};
 
 /// Where frames to the client go; each frame is flushed as a whole.
@@ -104,11 +104,26 @@ fn vsock_listen(port: u32) -> io::Result<OwnedFd> {
 
 struct Agent {
     program: PathBuf,
+    /// Where each service of the guest listens, by its vsock port.
+    services: BTreeMap<u32, Address>,
     /// Commands from an unshared client directory run here.
     empty: tempfile::TempDir,
 }
 
-fn agent(exec: Option<PathBuf>) -> Result<Agent> {
+/// `PORT=ADDRESS`, as `--service` takes it.
+fn service(spec: &str) -> Result<(u32, Address)> {
+    spec.split_once('=')
+        .and_then(|(port, address)| Some((port.parse().ok()?, Address::parse(address).ok()?)))
+        .with_context(|| {
+            format!("--service takes PORT=unix:///PATH or PORT=vsock://CID:PORT, not {spec:?}")
+        })
+}
+
+fn agent(exec: Option<PathBuf>, services: &[String]) -> Result<Agent> {
+    let services = services
+        .iter()
+        .map(|spec| service(spec))
+        .collect::<Result<_>>()?;
     let program = match exec {
         Some(program) => program,
         None => std::env::current_exe().context("find the bocker executable")?,
@@ -117,17 +132,53 @@ fn agent(exec: Option<PathBuf>) -> Result<Agent> {
         .prefix("bocker-unshared-")
         .tempdir()?;
     std::fs::set_permissions(empty.path(), std::fs::Permissions::from_mode(0o555))?;
-    Ok(Agent { program, empty })
+    Ok(Agent {
+        program,
+        services,
+        empty,
+    })
+}
+
+/// How long a client may take to say what it wants. vfkit doesn't tell the
+/// guest that a client left, so without a limit each one that connects and
+/// leaves would keep its connection open for good.
+const REQUEST_TIMEOUT_MS: i32 = 30_000;
+
+fn sends_something(stream: &UnixStream, timeout_ms: i32) -> bool {
+    let mut poll = libc::pollfd {
+        fd: stream.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    unsafe { libc::poll(&mut poll, 1, timeout_ms) != 0 }
 }
 
 /// Serves until the listener fails.
-pub fn serve(listen: &str, exec: Option<PathBuf>) -> Result<i32> {
+pub fn serve(listen: &str, exec: Option<PathBuf>, services: &[String]) -> Result<i32> {
     let listener = Listener::bind(listen)?;
-    let agent = Arc::new(agent(exec)?);
+    let agent = Arc::new(agent(exec, services)?);
     loop {
-        let stream = listener.accept().context("accept a connection")?;
+        let stream = match listener.accept() {
+            Ok(stream) => stream,
+            // One client that left, or too many open files for a moment,
+            // must not end the commands that run.
+            Err(error)
+                if matches!(
+                    error.raw_os_error(),
+                    Some(libc::ECONNABORTED | libc::EINTR | libc::EMFILE | libc::ENFILE)
+                ) =>
+            {
+                eprintln!("bocker: accept a connection: {error}");
+                thread::sleep(std::time::Duration::from_millis(100));
+                continue;
+            }
+            Err(error) => return Err(error).context("accept a connection"),
+        };
         let agent = agent.clone();
         thread::spawn(move || {
+            if !sends_something(&stream, REQUEST_TIMEOUT_MS) {
+                return;
+            }
             let (Ok(reader), Ok(writer)) = (stream.try_clone(), stream.try_clone()) else {
                 return;
             };
@@ -136,7 +187,12 @@ pub fn serve(listen: &str, exec: Option<PathBuf>) -> Result<i32> {
                 Ok(Handled::Done) => {}
                 Ok(Handled::Dialed(tcp, reader)) => {
                     if let Ok(unix) = stream.try_clone() {
-                        super::splice::splice(reader, unix, tcp);
+                        super::splice::framed(reader, unix, tcp);
+                    }
+                }
+                Ok(Handled::Service(service, reader)) => {
+                    if let Ok(unix) = stream.try_clone() {
+                        super::splice::framed(reader, unix, service);
                     }
                 }
                 Ok(Handled::Datagrams(udp, reader)) => relay_datagrams(udp, reader, &writer),
@@ -168,7 +224,7 @@ pub fn serve_stdio(exec: Option<PathBuf>) -> Result<i32> {
         libc::dup2(null.as_raw_fd(), 0);
         libc::dup2(null.as_raw_fd(), 1);
     }
-    let agent = agent(exec)?;
+    let agent = agent(exec, &[])?;
     let writer: Writer = Arc::new(Mutex::new(Box::new(output)));
     if let Err(error) = agent.handle(input, &writer, false) {
         let _ = write_frame(&writer, &Frame::Error(format!("{error:#}")));
@@ -215,8 +271,10 @@ fn pump(
 /// What a connection asked for, once its first request is answered.
 enum Handled<R> {
     Done,
-    /// A guest TCP connection, to splice with the client's connection.
+    /// A guest TCP connection, whose bytes travel as frames.
     Dialed(std::net::TcpStream, io::BufReader<R>),
+    /// A connection to a service of the guest, carried the same way.
+    Service(UnixStream, io::BufReader<R>),
     /// A UDP socket connected to a guest port, whose datagrams travel as
     /// frames on the client's connection.
     Datagrams(std::net::UdpSocket, io::BufReader<R>),
@@ -371,6 +429,20 @@ impl Agent {
                     .with_context(|| format!("connect to {target} in the Bocker VM"))?;
                 write_frame(writer, &Frame::Connected)?;
                 return Ok(Handled::Dialed(tcp, reader));
+            }
+            Some(Frame::Service(port)) => {
+                if !can_dial {
+                    bail!("this connection carries only Bocker commands, not services");
+                }
+                let address = self
+                    .services
+                    .get(&port)
+                    .with_context(|| format!("the Bocker VM has no service on port {port}"))?;
+                let service = address
+                    .connect()
+                    .with_context(|| format!("reach the service at {address}"))?;
+                write_frame(writer, &Frame::Connected)?;
+                return Ok(Handled::Service(service, reader));
             }
             Some(Frame::UdpPorts) => {
                 write_frame(writer, &Frame::Listening(udp_listening()))?;
@@ -595,6 +667,14 @@ fn relay_input(mut reader: impl Read, mut input: Input, leader: i32, finished: &
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_client_that_says_nothing_is_dropped() {
+        let (client, server) = UnixStream::pair().unwrap();
+        assert!(!sends_something(&server, 50));
+        (&client).write_all(b"x").unwrap();
+        assert!(sends_something(&server, 50));
+    }
 
     #[test]
     fn listening_sockets_come_from_proc_net_tcp() {

@@ -411,7 +411,11 @@ fn desktop_auto_selects_installed_packages_and_rejects_incompatible_versions() {
         assert!(release.requests().is_empty());
         let old = Guest::new("0.0.1", ARCH.1);
         fs::write(package.join("manifest.json"), old.manifest).unwrap();
-        fails_with(&fetch.output().unwrap(), "0.0.1");
+        let refused = fetch.output().unwrap();
+        fails_with(&refused, "0.0.1");
+        // It says how to update the package, and how to do without it.
+        fails_with(&refused, &format!("@{VERSION}"));
+        fails_with(&refused, "BOCKER_VM_IMAGE_SOURCE_TYPE=download");
         assert!(release.requests().is_empty());
     }
 }
@@ -662,6 +666,7 @@ def guest_network():
         fcntl.ioctl(s, 0x8914, struct.pack('16sh', b'lo', flags | 1))
 def agent_guest():
     guest_network()
+    tcp_server()
     # STANDIN_UDP_ECHO=PORT: a UDP echo server on the guest's loopback, in
     # the agent's network, with its PID in STANDIN_UDP_PID.
     port = os.environ.get('STANDIN_UDP_ECHO')
@@ -676,13 +681,69 @@ def agent_guest():
                 s.sendto(b'echo:' + data, peer)
         finally:
             os._exit(0)
+def proxy(path, guest):
+    # As vfkit 0.6.4 does in connect mode: bytes both ways, but neither
+    # side's end of input is passed on. Both sockets close once both
+    # directions have ended.
+    import threading, time
+    ready = time.time() + float(os.environ.get('STANDIN_BOOT', '0'))
+    listener = socket.socket(socket.AF_UNIX)
+    listener.bind(path)
+    listener.listen(128)
+    def copy(source, target):
+        try:
+            while data := source.recv(65536):
+                target.sendall(data)
+        except OSError:
+            pass
+    def serve(client):
+        upstream = socket.socket(socket.AF_UNIX)
+        time.sleep(float(os.environ.get('STANDIN_DELAY', '0')))
+        try:
+            if time.time() < ready:
+                raise OSError('the guest is still booting')
+            upstream.connect(guest)
+            back = threading.Thread(target=copy, args=(upstream, client), daemon=True)
+            back.start()
+            copy(client, upstream)
+            back.join()
+        except OSError:
+            pass
+        client.close()
+        upstream.close()
+    def accept():
+        while True:
+            client, _ = listener.accept()
+            threading.Thread(target=serve, args=(client,), daemon=True).start()
+    threading.Thread(target=accept, daemon=True).start()
+def tcp_server():
+    # STANDIN_TCP_COUNT=PORT: a TCP server on the guest's loopback that
+    # answers only at the end of its input, with the number of bytes.
+    port = os.environ.get('STANDIN_TCP_COUNT')
+    if port and os.fork() == 0:
+        try:
+            os.closerange(3, 65536)
+            s = socket.create_server(('127.0.0.1', int(port)))
+            open(os.environ['STANDIN_UDP_PID'], 'w').write(str(os.getpid()))
+            while True:
+                client, _ = s.accept()
+                total = 0
+                while data := client.recv(65536):
+                    total += len(data)
+                client.sendall(b'%d bytes' % total)
+                client.close()
+        finally:
+            os._exit(0)
 agent = engine = None
 if not os.environ.get('STANDIN_NO_AGENT'):
     # The guest is its own system: none of the host's Bocker settings.
     env = {k: v for k, v in os.environ.items() if not k.startswith('BOCKER_')}
     env['BOCKER_HOME'] = os.environ['STANDIN_GUEST_HOME']
-    agent = subprocess.Popen([os.environ['STANDIN_BOCKER'], 'guest-agent', '--listen', 'unix:' + agent_socket], env=env, stdin=subprocess.DEVNULL, preexec_fn=agent_guest)
-    engine = subprocess.Popen([os.environ['STANDIN_BOCKER'], 'system', 'service', '--host', 'unix://' + engine_socket], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, preexec_fn=guest_network)
+    guest = os.environ['STANDIN_GUEST_HOME'] + '-'
+    agent = subprocess.Popen([os.environ['STANDIN_BOCKER'], 'guest-agent', '--listen', 'unix:' + guest + 'agent', '--service', '2375=unix://' + guest + 'engine'], env=env, stdin=subprocess.DEVNULL, preexec_fn=agent_guest)
+    engine = subprocess.Popen([os.environ['STANDIN_BOCKER'], 'system', 'service', '--host', 'unix://' + guest + 'engine'], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, preexec_fn=guest_network)
+    proxy(agent_socket, guest + 'agent')
+    proxy(engine_socket, guest + 'engine')
 def finish(*_):
     for child in (agent, engine):
         if child:
@@ -700,6 +761,10 @@ while True:
         if not chunk:
             break
         request += chunk
+    if not request:
+        # Only a check that vfkit is alive.
+        connection.close()
+        continue
     head, _, body = request.decode().partition('\r\n\r\n')
     length = int(([l.split(':', 1)[1] for l in head.split('\r\n') if l.lower().startswith('content-length:')] or ['0'])[0])
     while len(body.encode()) < length:
@@ -1519,6 +1584,75 @@ fn desktop_existing_vm_needs_a_responsive_agent() {
     assert_eq!(vm.launches().len(), 1);
 }
 
+/// After a reboot or a crash, `vfkit.pid` can name any other process.
+#[test]
+fn desktop_stale_vfkit_pid_is_not_the_vm() {
+    let vm = Vfkit::new();
+    let mut other = Command::new("sleep").arg("600").spawn().unwrap();
+    let record = vm.machine_dir().join("vfkit.pid");
+    let steps: [&[&str]; 3] = [&["stop"], &["rm", "--force"], &["start"]];
+    let outputs = steps.map(|args| {
+        fs::create_dir_all(vm.machine_dir()).unwrap();
+        fs::write(&record, format!("{}\n", other.id())).unwrap();
+        vm.run(args)
+    });
+    let survived = other.try_wait().unwrap().is_none();
+    let _ = other.kill();
+    let _ = other.wait();
+    assert!(survived, "Bocker killed a process that isn't its VM");
+    for output in &outputs {
+        assert!(output.status.success(), "{}", text(&output.stderr));
+    }
+    assert_eq!(vm.launches().len(), 1);
+    assert_ne!(vm.pid(), Some(other.id() as i32));
+}
+
+/// Ctrl+C on the first command leaves the VM booting.
+#[test]
+fn desktop_command_waits_for_a_vm_that_is_still_booting() {
+    let vm = Vfkit::new();
+    let mut first = vm
+        .command(&["start"])
+        .env("STANDIN_BOOT", "4")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let socket = vm.machine_dir().join("agent.sock");
+    for _ in 0..200 {
+        if socket.exists() {
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(20));
+    }
+    first.kill().unwrap();
+    first.wait().unwrap();
+    let output = vm.bare(&["images"]).output().unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert_eq!(vm.launches().len(), 1);
+}
+
+#[test]
+fn desktop_command_waits_for_a_busy_agent() {
+    let vm = Vfkit::new();
+    let started = vm
+        .command(&["start"])
+        .env("STANDIN_DELAY", "2.5")
+        .output()
+        .unwrap();
+    assert!(started.status.success(), "{}", text(&started.stderr));
+    // As if the VM had started long ago.
+    let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    fs::File::options()
+        .write(true)
+        .open(vm.machine_dir().join("vfkit.pid"))
+        .unwrap()
+        .set_modified(long_ago)
+        .unwrap();
+    let output = vm.bare(&["images"]).output().unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
+}
+
 #[test]
 fn desktop_forwarder_belongs_to_its_own_vm() {
     let first = Vfkit::new();
@@ -1601,12 +1735,24 @@ fn system_service_forwards_to_the_vfkit_vm_by_default() {
         .spawn()
         .unwrap();
     let mut reply = String::new();
+    let mut ended = false;
     for _ in 0..400 {
         if let Ok(mut stream) = std::os::unix::net::UnixStream::connect(&socket) {
             stream
                 .write_all(b"GET /version HTTP/1.1\r\nHost: docker\r\nConnection: close\r\n\r\n")
                 .unwrap();
             std::io::Read::read_to_string(&mut stream, &mut reply).unwrap();
+            // `docker run -i` ends its input by closing one direction. The
+            // engine then closes this idle keep-alive connection.
+            let mut stream = std::os::unix::net::UnixStream::connect(&socket).unwrap();
+            stream
+                .set_read_timeout(Some(std::time::Duration::from_secs(10)))
+                .unwrap();
+            stream
+                .write_all(b"GET /version HTTP/1.1\r\nHost: docker\r\n\r\n")
+                .unwrap();
+            stream.shutdown(std::net::Shutdown::Write).unwrap();
+            ended = std::io::Read::read_to_end(&mut stream, &mut Vec::new()).is_ok();
             break;
         }
         if let Ok(Some(status)) = service.try_wait() {
@@ -1621,6 +1767,7 @@ fn system_service_forwards_to_the_vfkit_vm_by_default() {
     let _ = service.wait();
     assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
     assert!(reply.contains("Bocker"), "{reply}");
+    assert!(ended, "the end of input didn't reach the engine");
     // The VM started for it.
     assert_eq!(vm.launches().len(), 1);
 }
@@ -1857,6 +2004,34 @@ fn vfkit_forwards_ports_the_guest_listens_on_to_the_host() {
     let stop = vm.run(&["stop"]);
     assert!(stop.status.success(), "{}", text(&stop.stderr));
     wait_gone(forwarder);
+}
+
+#[test]
+fn vfkit_port_forwarding_passes_on_the_end_of_input() {
+    let vm = Vfkit::new();
+    let port = free_port();
+    let booted = vm
+        .bare(&["volume", "ls"])
+        .env("STANDIN_TCP_COUNT", port.to_string())
+        .env("STANDIN_UDP_PID", vm.temp.path().join("udp.pid"))
+        .output()
+        .unwrap();
+    assert!(booted.status.success(), "{}", text(&booted.stderr));
+    let mut stream = (0..100)
+        .find_map(|_| {
+            thread::sleep(std::time::Duration::from_millis(100));
+            std::net::TcpStream::connect(("127.0.0.1", port)).ok()
+        })
+        .expect("the port reaches the host");
+    let sent = vec![7; 300_000];
+    stream.write_all(&sent).unwrap();
+    stream.shutdown(std::net::Shutdown::Write).unwrap();
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_secs(10)))
+        .unwrap();
+    let mut reply = String::new();
+    std::io::Read::read_to_string(&mut stream, &mut reply).expect("the server saw the end");
+    assert_eq!(reply, "300000 bytes");
 }
 
 /// A UDP port no one on the host uses now.

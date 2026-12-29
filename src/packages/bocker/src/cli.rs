@@ -126,6 +126,9 @@ enum Action {
         /// Serve one command on standard input and output (WSL)
         #[arg(long)]
         stdio: bool,
+        /// Where a service of the guest listens: PORT=ADDRESS, repeatable
+        #[arg(long, value_name = "PORT=ADDRESS")]
+        service: Vec<String>,
         /// Run this program instead of bocker (for tests)
         #[arg(long, hide = true)]
         exec: Option<PathBuf>,
@@ -558,10 +561,11 @@ fn run(action: Action) -> Result<i32> {
         Action::GuestAgent {
             listen,
             stdio,
+            service,
             exec,
         } => {
             return match listen {
-                Some(listen) if !*stdio => bridge::agent::serve(listen, exec.clone()),
+                Some(listen) if !*stdio => bridge::agent::serve(listen, exec.clone(), service),
                 _ => bridge::agent::serve_stdio(exec.clone()),
             };
         }

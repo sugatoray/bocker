@@ -92,7 +92,7 @@ pub(crate) fn guest_address(
         Address::Wsl { distro } | Address::WslService { distro, .. } => {
             Ok(Some(Address::WslService { distro, port }))
         }
-        Address::Unix(_) => bail!(
+        Address::Unix(_) | Address::AgentService { .. } => bail!(
             "BOCKER_HOST names a Unix socket, so name the guest's {what} with --forward unix:///PATH or vsock://CID:PORT"
         ),
     }

@@ -5,10 +5,15 @@
 //!
 //! A connection can instead start with `Ports`, answered by `Listening`, or
 //! with `Dial`, answered by `Connected` (or `Error`), after which the
-//! connection carries raw bytes to and from that guest TCP port. For UDP,
-//! `UdpPorts` is answered by `Listening`, and `DialUdp` by `Connected`, after
-//! which each datagram travels as one `Datagram` frame both ways. The macOS
-//! port forwarder uses them.
+//! connection carries that guest TCP port's bytes both ways as `Data` frames,
+//! with `End` at each side's end of input. `Service` does the same for a
+//! service in the guest, by its vsock port. For UDP, `UdpPorts` is answered by
+//! `Listening`, and `DialUdp` by `Connected`, after which each datagram travels
+//! as one `Datagram` frame both ways, until the client sends `End`. The macOS
+//! port forwarder and sockets use them.
+//!
+//! `End` is a frame because vfkit doesn't pass on that one side closed: the
+//! other side never sees the end of a connection it is still reading.
 
 use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
@@ -58,7 +63,7 @@ pub enum Frame {
     Dial(std::net::SocketAddr),
     /// The guest's listening TCP addresses on loopback or every address.
     Listening(Vec<std::net::SocketAddr>),
-    /// `Dial` succeeded; raw bytes follow.
+    /// `Dial`, `DialUdp` or `Service` succeeded.
     Connected,
     /// Which guest UDP ports to forward (answered by `Listening`).
     UdpPorts,
@@ -66,6 +71,13 @@ pub enum Frame {
     DialUdp(std::net::SocketAddr),
     /// One UDP datagram, either way, after `DialUdp`.
     Datagram(Vec<u8>),
+    /// Connect to the guest service on this vsock port (2375 the Engine API,
+    /// 2376 BuildKit).
+    Service(u32),
+    /// Bytes of the connection that `Dial` or `Service` opened.
+    Data(Vec<u8>),
+    /// No more `Data` or `Datagram` frames come from this side.
+    End,
 }
 
 const HELLO: u8 = 1;
@@ -78,6 +90,9 @@ const DIAL: u8 = 7;
 const UDP_PORTS: u8 = 8;
 const DIAL_UDP: u8 = 9;
 const DATAGRAM: u8 = 10;
+const SERVICE: u8 = 11;
+const DATA: u8 = 12;
+const END: u8 = 13;
 const STDOUT: u8 = 16;
 const STDERR: u8 = 17;
 const EXIT: u8 = 18;
@@ -117,6 +132,9 @@ impl Frame {
             Frame::UdpPorts => (UDP_PORTS, Vec::new()),
             Frame::DialUdp(address) => (DIAL_UDP, address.to_string().into_bytes()),
             Frame::Datagram(data) => (DATAGRAM, data.clone()),
+            Frame::Service(port) => (SERVICE, port.to_be_bytes().to_vec()),
+            Frame::Data(data) => (DATA, data.clone()),
+            Frame::End => (END, Vec::new()),
         };
         let mut frame = Vec::with_capacity(5 + payload.len());
         frame.push(kind);
@@ -212,6 +230,15 @@ impl Frame {
                     .ok_or_else(|| invalid("dial udp: not an address"))?,
             ),
             DATAGRAM => Frame::Datagram(payload),
+            SERVICE => {
+                fixed(4)?;
+                Frame::Service(u32::from_be_bytes(payload.try_into().unwrap()))
+            }
+            DATA => Frame::Data(payload),
+            END => {
+                fixed(0)?;
+                Frame::End
+            }
             LISTENING => Frame::Listening(
                 serde_json::from_slice(&payload).map_err(|e| invalid(format!("listening: {e}")))?,
             ),
@@ -267,6 +294,9 @@ mod tests {
         round_trip(Frame::DialUdp("127.0.0.1:5353".parse().unwrap()));
         round_trip(Frame::Datagram(b"a datagram".to_vec()));
         round_trip(Frame::Datagram(Vec::new()));
+        round_trip(Frame::Service(2375));
+        round_trip(Frame::Data(b"bytes".to_vec()));
+        round_trip(Frame::End);
     }
 
     #[test]
