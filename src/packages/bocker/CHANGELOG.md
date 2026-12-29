@@ -44,6 +44,7 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - On macOS, a command waits for a VM that is still booting or busy, up to its start timeout, and commands no longer queue behind each other meanwhile.
 - When the installed VM image package has another version than Bocker, the error says how to update it or how to download the image instead.
 - `bocker run -it` with a command that ends at once no longer fails with "No such device or address".
+- `bocker build` stores a file with several names (hard links) once in the image, and `COPY` keeps such links. Before, each name got a full copy: one `COPY` onto `busybox:1.37` made an image of 417 MB. Build your images again to make them smaller.
 - Images keep the setuid, setgid and sticky bits of their files. Before, unpacking a layer dropped them. Programs still gain rights from a setuid bit only with `--security-opt no-new-privileges=false`.
 - Images with files inside a directory that is closed to writing (mode 0555) can be imported, started and removed without root. Before, they failed with `Permission denied`.
 - Input that a client sends while a container starts, as with `docker run -i` through the Engine API, always reaches the container. Before, it was sometimes lost, and the container then waited for its end forever.

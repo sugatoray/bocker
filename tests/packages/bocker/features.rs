@@ -396,6 +396,92 @@ fn layer_entries(
 }
 
 #[test]
+fn builds_store_hard_links_once() {
+    // BusyBox has one program with 400 names. A copy for each name turned an
+    // image of 2 MB into one of 417 MB.
+    let program = vec![b'x'; 100_000];
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    let context = root.path().join("context");
+    fs::create_dir_all(context.join("tree")).unwrap();
+    let mut archive = tar::Builder::new(Vec::new());
+    let mut header = tar::Header::new_gnu();
+    header.set_size(program.len() as u64);
+    header.set_mode(0o755);
+    header.set_uid(7);
+    archive
+        .append_data(&mut header, "bin/busybox", program.as_slice())
+        .unwrap();
+    header.set_entry_type(tar::EntryType::Link);
+    header.set_size(0);
+    for name in ["bin/cat", "bin/sh"] {
+        archive
+            .append_link(&mut header, name, "bin/busybox")
+            .unwrap();
+    }
+    let base = root.path().join("base.tar");
+    fs::write(&base, archive.into_inner().unwrap()).unwrap();
+    output(cli(&home, &["import", base.to_str().unwrap(), "base:1"]));
+    fs::write(context.join("tree/one"), &program).unwrap();
+    fs::hard_link(context.join("tree/one"), context.join("tree/two")).unwrap();
+    fs::write(context.join("small"), "small").unwrap();
+
+    let dir = context.to_str().unwrap();
+    // Builds an image, checks that two names are one file in its
+    // containers, and returns the size of the image.
+    let build = |dockerfile: &str, one: &str, two: &str| {
+        use std::os::unix::fs::MetadataExt;
+        fs::write(context.join("Dockerfile"), dockerfile).unwrap();
+        output(cli(&home, &["build", "--no-cache", "-t", "linked:1", dir]));
+        output(cli(
+            &home,
+            &["create", "--name", "check", "linked:1", "/program"],
+        ));
+        let rootfs = home.join("containers/check/rootfs");
+        let inode = |name: &str| fs::metadata(rootfs.join(name)).unwrap().ino();
+        assert_eq!(fs::read(rootfs.join(two)).unwrap(), program);
+        assert_eq!(inode(one), inode(two), "{dockerfile}: {one}, {two}");
+        output(cli(&home, &["rm", "check"]));
+        let image = output(cli(&home, &["image", "inspect", "linked:1"]));
+        let image: Value = serde_json::from_str(&image).unwrap();
+        image[0]["Size"].as_u64().unwrap()
+    };
+
+    let size = build("FROM base:1\nCOPY small /small\n", "bin/busybox", "bin/cat");
+    assert!(size < 150_000, "one COPY onto the base: {size}");
+    let owners = layer_entries(&home, "linked:1");
+    for name in ["bin/busybox", "bin/cat", "bin/sh"] {
+        assert_eq!((owners[name].0, owners[name].2), (7, 0o755), "{name}");
+    }
+
+    let size = build(
+        "FROM base:1 AS one\nFROM scratch\nCOPY --from=one /bin /bin\n",
+        "bin/busybox",
+        "bin/sh",
+    );
+    assert!(size < 150_000, "COPY --from: {size}");
+
+    let size = build(
+        "FROM scratch\nCOPY --chown=5 --chmod=700 tree /tree\n",
+        "tree/one",
+        "tree/two",
+    );
+    assert!(size < 150_000, "COPY from the context: {size}");
+    let owners = layer_entries(&home, "linked:1");
+    assert_eq!(owners["tree/one"], (5, 5, 0o700));
+    assert_eq!(owners["tree/two"], (5, 5, 0o700));
+
+    // Files that share a name in turn: the last one wins, and a link to the
+    // first must not get its content.
+    fs::create_dir_all(context.join("a")).unwrap();
+    fs::create_dir_all(context.join("b")).unwrap();
+    fs::write(context.join("a/f"), &program).unwrap();
+    fs::hard_link(context.join("a/f"), context.join("a/g")).unwrap();
+    fs::write(context.join("b/f"), "other").unwrap();
+    build("FROM scratch\nCOPY a/f b/f a/g /d/\n", "d/g", "d/g");
+}
+
+#[test]
 fn copy_options_set_owners_and_modes_in_the_layer() {
     let root = tempfile::tempdir().unwrap();
     let home = root.path().join("store");
