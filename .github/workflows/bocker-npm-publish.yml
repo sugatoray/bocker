@@ -59,7 +59,7 @@ jobs:
       run:
         working-directory: ${{ env.PACKAGE }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v6
         with:
           node-version: 22
@@ -84,7 +84,7 @@ jobs:
         run: |
           commit=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VM_RUN_ID" --jq .head_sha)
           sh scripts/check_vm_inputs.sh "$commit"
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: bocker-vm-release
           path: ${{ env.PACKAGE }}/dist/vm-release
@@ -92,7 +92,7 @@ jobs:
           github-token: ${{ github.token }}
       # The youki that ran in the boot tests. build-linux.sh refuses it if its
       # version, patches or build script have changed since that run.
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           pattern: youki-*
           merge-multiple: true
@@ -136,7 +136,7 @@ jobs:
             jq -r 'to_entries[] | "| `\(.key)` | `\(.value)` |"' <<< "$INPUTS"
           } >> "$GITHUB_STEP_SUMMARY"
       - name: uv
-        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: false # what gets released uses no cache from other runs
       - name: Rust toolchain, zig and cargo-zigbuild
@@ -187,7 +187,7 @@ jobs:
           "$prefix/bin/bocker" --version > version.txt
           grep -qx "bocker $(node -p 'require("./package.json").version')" version.txt
           ls -l dist/npm
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: npm-linux
           path: ${{ env.PACKAGE }}/dist/npm/*.tgz
@@ -213,11 +213,11 @@ jobs:
       run:
         working-directory: ${{ env.PACKAGE }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v6
         with:
           node-version: 22
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: bocker-vm-release
           path: ${{ env.PACKAGE }}/dist/vm-release
@@ -242,7 +242,7 @@ jobs:
           npm install --global --prefix "$prefix" --omit=optional ./dist/launcher/*.tgz ./dist/npm/*.tgz
           "$prefix/bin/bocker" --version > version.txt
           grep -qx "bocker $(node -p 'require("./package.json").version')" version.txt
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: npm-${{ matrix.key }}
           path: ${{ env.PACKAGE }}/dist/npm/*.tgz
@@ -263,7 +263,7 @@ jobs:
       run:
         working-directory: ${{ env.PACKAGE }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v6
         with:
           node-version: 24
@@ -272,12 +272,12 @@ jobs:
         run: |
           npm install --global npm@^11.15.0
           npm --version
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           pattern: npm-*
           path: ${{ env.PACKAGE }}/dist/npm
           merge-multiple: true
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: bocker-vm-npm
           path: ${{ env.PACKAGE }}/dist/npm

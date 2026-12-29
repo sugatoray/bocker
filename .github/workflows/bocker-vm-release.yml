@@ -42,12 +42,12 @@ jobs:
       run:
         working-directory: ${{ env.PACKAGE }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v6
         with:
           node-version: 22
       - name: uv
-        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: false # what gets released uses no cache from other runs
       - name: Rust toolchain, zig and cargo-zigbuild
@@ -63,7 +63,7 @@ jobs:
       # Bocker npm publish packs this same youki instead of compiling it again.
       - name: Pack youki for Bocker npm publish
         run: sh scripts/youki-build.sh pack ${{ matrix.arch }} dist/youki-linux-${{ matrix.arch }}.tar
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: youki-${{ matrix.arch }}
           path: ${{ env.PACKAGE }}/dist/youki-linux-${{ matrix.arch }}.tar
@@ -77,7 +77,7 @@ jobs:
       # One tar file: artifacts don't keep file modes or allow every file name.
       - name: Pack the image for the next jobs
         run: tar -C dist/guest -cf dist/vm-image.tar linux-${{ matrix.arch }}
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: vm-image-${{ matrix.arch }}
           path: ${{ env.PACKAGE }}/dist/vm-image.tar
@@ -98,12 +98,12 @@ jobs:
       run:
         working-directory: ${{ env.PACKAGE }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: uv
-        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: false
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: vm-image-${{ matrix.arch }}
           path: ${{ env.PACKAGE }}/dist
@@ -132,11 +132,11 @@ jobs:
       run:
         working-directory: ${{ env.PACKAGE }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v6
         with:
           node-version: 22
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           pattern: vm-image-*
           path: ${{ env.PACKAGE }}/dist
@@ -192,7 +192,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           ls -l dist/release
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: bocker-vm-release
           path: ${{ env.PACKAGE }}/dist/release/
@@ -207,7 +207,7 @@ jobs:
             npm pack "../../platform-packages/bocker-vm-$platform" --pack-destination dist/npm
           done
           ls -l dist/npm
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: bocker-vm-npm
           path: ${{ env.PACKAGE }}/dist/npm/
@@ -222,10 +222,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: bocker-vm-release
           path: release

@@ -79,7 +79,7 @@ jobs:
       run:
         working-directory: ${{ env.PACKAGE }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.gate.outputs.ref }}
       - uses: actions/setup-node@v6
@@ -110,7 +110,7 @@ jobs:
           npm ci
           npm test
       - name: uv
-        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - name: Python tests
         working-directory: .
         run: make test-python
@@ -122,7 +122,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.gate.outputs.ref }}
       - name: Rust toolchain
@@ -136,7 +136,7 @@ jobs:
           shared-key: desktop-linux-engine
           save-if: ${{ env.SAVE_CARGO_CACHE }}
       - name: uv
-        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - name: Rust tests
         run: |
           # Several suites make unprivileged user namespaces.
@@ -167,14 +167,14 @@ jobs:
       run:
         working-directory: ${{ env.PACKAGE }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.gate.outputs.ref }}
       - uses: actions/setup-node@v6
         with:
           node-version: 22
       - name: uv
-        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - name: Rust toolchain, zig and cargo-zigbuild
         run: |
           rustup toolchain install # the one in rust-toolchain.toml
@@ -206,7 +206,7 @@ jobs:
         if: matrix.key == 'win32-x64'
         run: npm pack --pack-destination dist
       - run: ls -l dist
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: bocker-${{ matrix.key }}
           path: ${{ env.PACKAGE }}/dist/*.tgz
@@ -234,7 +234,7 @@ jobs:
       run:
         working-directory: ${{ env.PACKAGE }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.gate.outputs.ref }}
       - name: Rosetta
@@ -293,7 +293,7 @@ jobs:
           grep -qx 'State: not created' status.txt
           grep -qx 'Driver: vfkit' status.txt
           cat version.txt status.txt
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: bocker-${{ matrix.key }}
           path: ${{ env.PACKAGE }}/dist/bocker-${{ matrix.key }}-*.tgz
@@ -308,7 +308,7 @@ jobs:
         working-directory: ${{ env.PACKAGE }}
         shell: bash
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.gate.outputs.ref }}
       - uses: actions/setup-node@v6
@@ -327,7 +327,7 @@ jobs:
         run: cargo test --locked --bin bocker
       - name: npm package tests
         run: node --test ../../../tests/packages/bocker/platform_packages.cjs
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: bocker-win32-x64
           path: ${{ env.PACKAGE }}/dist
