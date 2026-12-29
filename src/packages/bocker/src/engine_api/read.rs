@@ -219,7 +219,7 @@ fn tags<'a>(index: &'a Index, image: &Image) -> Vec<&'a str> {
 }
 
 /// `GET /images/{name}/json`
-fn image(root: &Path, name: &str) -> Result<Value> {
+pub(super) fn image(root: &Path, name: &str) -> Result<Value> {
     let store = store(root);
     let _lock = store.lock()?;
     let index = store.index()?;
@@ -230,7 +230,13 @@ fn image(root: &Path, name: &str) -> Result<Value> {
         "RepoTags": tags(&index, image),
         "RepoDigests": index.repo_digests(&image.id),
         "Parent": "",
-        "Comment": config["comment"].as_str().unwrap_or_default(),
+        // As Docker does: the last history entry's comment, unless the
+        // config has its own.
+        "Comment": config["comment"]
+            .as_str()
+            .filter(|text| !text.is_empty())
+            .or_else(|| config["history"].as_array()?.last()?["comment"].as_str())
+            .unwrap_or_default(),
         "Created": created(image)
             .map(|at| at.to_rfc3339_opts(SecondsFormat::Nanos, true))
             .unwrap_or_default(),
@@ -320,10 +326,19 @@ pub(super) fn containers(root: &Path, query: &Query) -> Result<Value> {
 }
 
 /// `GET /containers/{id}/json`
-fn container(root: &Path, reference: &str) -> Result<Value> {
-    store(root)
+pub(super) fn container(root: &Path, reference: &str, size: bool) -> Result<Value> {
+    let store = store(root);
+    let mut document = store
         .engine_container(reference)?
-        .ok_or_else(|| ApiError::new(404, format!("No such container: {reference}")).into())
+        .ok_or_else(|| ApiError::new(404, format!("No such container: {reference}")))?;
+    if size {
+        let _lock = store.lock()?;
+        let id = document["Id"].as_str().unwrap_or(reference);
+        let (own, image) = store.container_sizes(id)?;
+        document["SizeRw"] = json!(own);
+        document["SizeRootFs"] = json!(own + image.unwrap_or(0));
+    }
+    Ok(document)
 }
 
 /// A network as JSON. Predefined networks have no creation time, which the
@@ -372,7 +387,7 @@ pub(super) fn networks(root: &Path, query: &Query) -> Result<Value> {
 }
 
 /// `GET /networks/{id}`
-fn network(root: &Path, reference: &str) -> Result<Value> {
+pub(super) fn network(root: &Path, reference: &str) -> Result<Value> {
     match store(root).find_network(reference) {
         Ok(network) => network_value(&network),
         Err(error) if format!("{error:#}").contains("ambiguous") => {
@@ -508,7 +523,7 @@ pub(crate) fn disk_usage(root: &Path) -> Result<DiskUsage> {
 }
 
 /// Routes `GET` requests for one object by name, or `None` for other paths.
-pub(super) fn object(root: &Path, path: &str) -> Option<Result<Value>> {
+pub(super) fn object(root: &Path, path: &str, query: &Query) -> Option<Result<Value>> {
     let decoded = |text: &str| super::percent_decode(text);
     if let Some(rest) = path.strip_prefix("/images/") {
         if let Some(name) = rest.strip_suffix("/json") {
@@ -522,7 +537,7 @@ pub(super) fn object(root: &Path, path: &str) -> Option<Result<Value>> {
     if let Some(rest) = path.strip_prefix("/containers/") {
         let name = rest.strip_suffix("/json")?;
         return (!name.contains('/') || name.starts_with('/'))
-            .then(|| container(root, &decoded(name)));
+            .then(|| container(root, &decoded(name), truthy(query.get("size"))));
     }
     if let Some(name) = path.strip_prefix("/networks/") {
         return (!name.is_empty() && !name.contains('/')).then(|| network(root, &decoded(name)));

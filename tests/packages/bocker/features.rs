@@ -62,17 +62,11 @@ fn builds_a_scratch_image_from_the_context() {
     );
 }
 
-/// The image's runtime settings (the OCI config's `config`), from
-/// `bocker image inspect`.
+/// The image's runtime settings (`Config`), from `bocker image inspect`.
 fn image_config(home: &std::path::Path, reference: &str) -> Value {
     let inspected: Value =
         serde_json::from_str(&output(cli(home, &["image", "inspect", reference]))).unwrap();
-    let inspected = if inspected.is_array() {
-        inspected[0].clone()
-    } else {
-        inspected
-    };
-    inspected["config"]["config"].clone()
+    inspected[0]["Config"].clone()
 }
 
 #[test]
@@ -1144,7 +1138,7 @@ fn platform_registry() -> (Routes, Vec<(&'static str, String)>) {
 fn image_id(home: &std::path::Path, image: &str) -> String {
     let inspected: Value =
         serde_json::from_str(&output(cli(home, &["image", "inspect", image]))).unwrap();
-    inspected["id"].as_str().unwrap().to_owned()
+    inspected[0]["Id"].as_str().unwrap().to_owned()
 }
 
 #[test]
@@ -1355,7 +1349,7 @@ fn create_applies_resource_limits_and_security_options() {
         serde_json::from_str::<serde_json::Value>(&output(cli(&home, &["inspect", "limits"])))
             .unwrap()[0]
             .clone();
-    assert_eq!(record["config"]["linux"]["resources"]["pids"]["limit"], 50);
+    assert_eq!(record["HostConfig"]["PidsLimit"], 50);
 
     output(cli(
         &home,
@@ -1693,7 +1687,7 @@ fn user_names_resolve_ids_supplementary_groups_home_and_subordinate_mappings() {
         serde_json::from_str::<serde_json::Value>(&output(users.run(&["inspect", "app"]))).unwrap()
             [0]
         .clone();
-    assert_eq!(record["config"]["process"]["user"]["uid"], 1000);
+    assert_eq!(record["Config"]["User"], "app");
 }
 
 #[test]
@@ -2101,7 +2095,7 @@ fn volumes_mount_named_anonymous_and_image_declared_paths() {
         serde_json::from_str::<serde_json::Value>(&output(cli(&home, &["inspect", "check"])))
             .unwrap()[0]
             .clone();
-    let mounts = inspected["container"]["mounts"].as_array().unwrap();
+    let mounts = inspected["Mounts"].as_array().unwrap();
     assert!(mounts.iter().any(|m| m["Type"] == "volume"
         && m["Name"] == "seeded"
         && m["Destination"] == "/seed"
@@ -2301,7 +2295,7 @@ fn publish_accepts_udp_ranges_expose_and_publish_all() {
     ));
     let image: Value =
         serde_json::from_str(&output(cli(&home, &["image", "inspect", "exposed"]))).unwrap();
-    let exposed = &image["config"]["config"]["ExposedPorts"];
+    let exposed = &image[0]["Config"]["ExposedPorts"];
     for key in ["80/tcp", "53/udp", "9000/tcp", "9001/tcp"] {
         assert!(exposed.get(key).is_some(), "{key}: {exposed}");
     }
@@ -2675,7 +2669,7 @@ fn endpoint(home: &std::path::Path, container: &str, network: &str) -> Value {
         serde_json::from_str::<serde_json::Value>(&output(cli(home, &["inspect", container])))
             .unwrap()[0]
             .clone();
-    inspected["container"]["networks"][network].clone()
+    inspected["NetworkSettings"]["Networks"][network].clone()
 }
 
 #[test]
@@ -2712,7 +2706,7 @@ fn containers_join_networks_with_aliases_and_addresses() {
         serde_json::from_str::<serde_json::Value>(&output(cli(&home, &["inspect", "web"])))
             .unwrap()[0]
             .clone();
-    assert_eq!(inspected["container"]["network_mode"], "app");
+    assert_eq!(inspected["HostConfig"]["NetworkMode"], "app");
     // Until shared network namespaces exist, a member still gets its own namespace.
     assert!(
         spec(&home, "web")["linux"]["namespaces"]
@@ -2741,7 +2735,7 @@ fn containers_join_networks_with_aliases_and_addresses() {
     assert_eq!(endpoint(&home, "db", "fixed")["IPAddress"], "10.30.0.10");
 
     let members = &network(&home, "app")["Containers"];
-    let web_id = inspected["container"]["id"].as_str().unwrap();
+    let web_id = inspected["Id"].as_str().unwrap();
     assert_eq!(members[web_id]["Name"], "web");
     assert_eq!(members[web_id]["IPv4Address"], "172.18.0.2/16");
     assert_eq!(members.as_object().unwrap().len(), 2);
@@ -2854,7 +2848,7 @@ fn containers_join_networks_with_aliases_and_addresses() {
         serde_json::from_str::<serde_json::Value>(&output(cli(&home, &["inspect", "api"])))
             .unwrap()[0]
             .clone();
-    assert_eq!(inspected["container"]["network_mode"], "none");
+    assert_eq!(inspected["HostConfig"]["NetworkMode"], "none");
 
     output(cli(&home, &["rm", "web"]));
     let error = failure(cli(&home, &["network", "rm", "fixed"]));
@@ -2952,7 +2946,7 @@ fn network_connect_and_disconnect_hot_plug_attached_containers() {
 
     let inspected: Value =
         serde_json::from_str::<Value>(&output(cli(&home, &["inspect", "web"]))).unwrap()[0].clone();
-    let id = inspected["container"]["id"].as_str().unwrap().to_owned();
+    let id = inspected["Id"].as_str().unwrap().to_owned();
     let primary = endpoint(&home, "web", "app");
     let attachment = |endpoint: &Value| {
         json!({
@@ -3115,12 +3109,12 @@ fn dns_options_and_extra_hosts_are_validated_and_recorded() {
         ],
     ));
     let inspected: Value = serde_json::from_str(&output(cli(&home, &["inspect", "web"]))).unwrap();
-    let container = &inspected[0]["container"];
-    assert_eq!(container["dns"], json!(["192.0.2.53", "2001:db8::53"]));
-    assert_eq!(container["dns_search"], json!(["corp.example"]));
-    assert_eq!(container["dns_options"], json!(["timeout:2", "attempts:3"]));
+    let container = &inspected[0]["HostConfig"];
+    assert_eq!(container["Dns"], json!(["192.0.2.53", "2001:db8::53"]));
+    assert_eq!(container["DnsSearch"], json!(["corp.example"]));
+    assert_eq!(container["DnsOptions"], json!(["timeout:2", "attempts:3"]));
     assert_eq!(
-        container["extra_hosts"],
+        container["ExtraHosts"],
         json!(["db:10.0.0.9", "v6:2001:db8::9", "gw:host-gateway"])
     );
 }
@@ -3189,7 +3183,7 @@ fn host_folder_volumes_bind_their_device() {
     // An empty folder is filled from the image, as an empty volume is.
     assert_eq!(fs::read_to_string(folder.join("file")).unwrap(), "seeded");
     let mounts: Value = serde_json::from_str(&output(cli(&home, &["inspect", "user"]))).unwrap();
-    let mount = &mounts[0]["container"]["mounts"][0];
+    let mount = &mounts[0]["Mounts"][0];
     assert_eq!(mount["Type"], "volume");
     assert_eq!(mount["Name"], "hostdir");
     output(cli(&home, &["rm", "user"]));
@@ -3668,35 +3662,33 @@ fn inspect_formats_containers_with_templates() {
     };
     let documents: Value =
         serde_json::from_str(&output(cli(&home, &["inspect", "first", "second"]))).unwrap();
-    // Templates also see the collections the document leaves out when empty.
-    let mut second = documents[1].clone();
-    second["container"]["networks"] = json!({});
     assert_eq!(
         inspect(
-            "{{.container.name}} {{.state.status}} {{.restart_count}} {{.container.interactive}}",
+            "{{.Name}} {{.State.Status}} {{.RestartCount}} {{.Config.OpenStdin}}",
             &["first", "second"]
         ),
-        "first created 0 false\nsecond created 0 false\n"
+        "/first created 0 false\n/second created 0 false\n"
     );
     assert_eq!(
-        inspect("{{json .config.process.args}}", &["second"]),
+        inspect("{{json .Config.Cmd}}", &["second"]),
         "[\"sh\",\"-c\",\"echo something long enough\"]\n"
     );
     assert_eq!(
-        serde_json::from_str::<Value>(&inspect("{{json .}}", &["second"])).unwrap(),
-        second
+        serde_json::from_str::<Value>(&inspect("{{json .NetworkSettings}}", &["second"])).unwrap(),
+        documents[1]["NetworkSettings"]
     );
     assert_eq!(
         inspect(
-            r#"{{index .container.labels "com.example.env-kind"}}{{range .container.mounts}}{{.Destination}}{{end}}"#,
+            r#"{{index .Config.Labels "com.example.env-kind"}}{{range .Mounts}}{{.Destination}}{{end}}"#,
             &["first"]
         ),
         "prod,blue\n"
     );
-    // Optional keys the document leaves out read as Go's missing map keys.
+    // Templates can range over collections that are null when empty, and
+    // optional keys the document leaves out read as Go's missing map keys.
     assert_eq!(
         inspect(
-            "{{range .container.mounts}}x{{end}}{{json .container.labels}} {{.container.project}} {{.health}}",
+            "{{range .Mounts}}x{{end}}{{range .HostConfig.CapAdd}}x{{end}}{{json .Config.Labels}} {{.Config.Project}} {{.State.Health}}",
             &["third"]
         ),
         "{} <no value> <no value>\n"
@@ -3720,18 +3712,15 @@ fn inspect_formats_containers_with_templates() {
         output(cli(&home, &["inspect", "first"]))
     );
 
-    let partial = cli(
-        &home,
-        &["inspect", "-f", "{{.container.name}}", "ghost", "third"],
-    );
+    let partial = cli(&home, &["inspect", "-f", "{{.Name}}", "ghost", "third"]);
     assert_eq!(partial.status.code(), Some(1));
-    assert_eq!(partial.stdout, b"third\n");
-    assert_eq!(partial.stderr, b"bocker: No such object: ghost\n");
+    assert_eq!(partial.stdout, b"/third\n");
+    assert_eq!(partial.stderr, b"bocker: no such object: ghost\n");
 
-    let error = refused(&home, &["inspect", "-f", "{{.container", "first"], 64);
+    let error = refused(&home, &["inspect", "-f", "{{.Name", "first"], 64);
     assert!(error.contains("template parsing error"), "{error}");
-    let error = refused(&home, &["inspect", "-f", "{{.Name}}", "first"], 1);
-    assert!(error.contains("no field Name"), "{error}");
+    let error = refused(&home, &["inspect", "-f", "{{.Nope}}", "first"], 1);
+    assert!(error.contains("no field Nope"), "{error}");
     assert!(error.len() < 200, "{error}");
 }
 
@@ -3808,12 +3797,13 @@ fn images_and_inspect_show_the_digests_registries_gave_each_repository() {
     output(cli(&home, &["pull", "--insecure-registry", &image]));
     server.join().unwrap();
     let inspect = |name: &str| -> Value {
-        serde_json::from_str(&output(cli(&home, &["image", "inspect", name]))).unwrap()
+        serde_json::from_str::<Value>(&output(cli(&home, &["image", "inspect", name]))).unwrap()[0]
+            .clone()
     };
     let inspected = inspect(&image);
-    let id = inspected["id"].as_str().unwrap().to_owned();
-    assert!(inspected["config"].is_object() && inspected["layers"].is_array());
-    let digests = inspected["repo_digests"].as_array().unwrap();
+    let id = inspected["Id"].as_str().unwrap().to_owned();
+    assert!(inspected["Config"].is_object() && inspected["RootFS"]["Layers"].is_array());
+    let digests = inspected["RepoDigests"].as_array().unwrap();
     assert_eq!(digests.len(), 1, "{inspected}");
     let digest = digests[0]
         .as_str()
@@ -3894,7 +3884,7 @@ fn images_and_inspect_show_the_digests_registries_gave_each_repository() {
     // A repository's digests go with its last tag.
     output(cli(&home, &["rmi", "alpha:1"]));
     assert_eq!(
-        inspect("beta:1")["repo_digests"],
+        inspect("beta:1")["RepoDigests"],
         json!([format!("gamma@{c}")])
     );
 
@@ -3909,7 +3899,7 @@ fn images_and_inspect_show_the_digests_registries_gave_each_repository() {
         listed(&["--digests", "--format", format]),
         ["<none> <none> <none>"]
     );
-    assert_eq!(inspect(&id)["repo_digests"], json!([]));
+    assert_eq!(inspect(&id)["RepoDigests"], json!([]));
 }
 
 #[test]

@@ -25,6 +25,7 @@ mod exec;
 pub(crate) mod forward;
 mod http;
 mod images;
+pub(crate) mod inspect;
 mod pull;
 mod push;
 mod read;
@@ -736,7 +737,7 @@ fn route_reply(method: &str, path: &str, query: &Query, body: &[u8], root: &Path
         ("GET", "/networks") => ok(read::networks(root, query)),
         ("GET", "/volumes") => ok(read::volumes(root, query)),
         ("GET", "/system/df") => ok(read::disk_usage(root).map(|usage| usage.document)),
-        ("GET", path) => match read::object(root, path) {
+        ("GET", path) => match read::object(root, path, query) {
             Some(result) => ok(result),
             None => return Reply::error(404, "page not found"),
         },

@@ -268,8 +268,8 @@ enum Action {
     Wait(WaitOptions),
     /// List containers
     Ps(containers::PsOptions),
-    /// Show the configuration and state of one or more containers
-    Inspect(InspectOptions),
+    /// Show details of containers, images, networks and volumes
+    Inspect(engine_api::inspect::Options),
     /// Execute a command in a running container
     Exec {
         #[arg(short, long)]
@@ -314,13 +314,9 @@ enum ImageAction {
     /// Show the recorded history of an image
     History(image::History),
     /// Create a local tag that refers to an existing image
-    Tag {
-        source: String,
-        target: String,
-    },
-    Inspect {
-        image: String,
-    },
+    Tag { source: String, target: String },
+    /// Show details of one or more images
+    Inspect(engine_api::inspect::ImageOptions),
     /// Remove one or more local images or tags
     #[command(alias = "remove")]
     Rm(image::remove::Options),
@@ -355,7 +351,7 @@ enum ContainerAction {
     #[command(visible_aliases = ["list", "ps"])]
     Ls(containers::PsOptions),
     /// Show the configuration and state of one or more containers
-    Inspect(InspectOptions),
+    Inspect(engine_api::inspect::ContainerOptions),
 
     /// Start existing containers
     Start(StartOptions),
@@ -465,79 +461,6 @@ impl StopOptions {
             store.stop_or_restart(name, self.signal.as_deref(), self.timeout, restart)
         })
     }
-}
-
-#[derive(clap::Args)]
-struct InspectOptions {
-    /// Output a Go template's text for each container, or compact JSON (json)
-    #[arg(short, long)]
-    format: Option<String>,
-    #[arg(required = true, value_name = "CONTAINER")]
-    names: Vec<String>,
-}
-
-/// Prints every container found as one JSON array, or with a template as one
-/// line each, as Docker does, and fails with status 1 if any name was not
-/// found.
-fn inspect_containers(store: &Store, options: &InspectOptions) -> Result<i32> {
-    use crate::events::format::{parse_template, render, template_value};
-    use serde_json::json;
-    let format = options.format.as_deref().unwrap_or_default();
-    let template = match format {
-        "" | "json" => None,
-        body => match parse_template("inspect", body) {
-            Ok(template) => Some(template),
-            Err(error) => {
-                eprintln!("bocker: template parsing error: {error:#}");
-                // Docker's status for a template it can't parse.
-                return Ok(64);
-            }
-        },
-    };
-    let mut found = Vec::new();
-    let mut code = 0;
-    for name in &options.names {
-        if store.resolve_container(name).is_err() {
-            eprintln!("bocker: No such object: {name}");
-            code = 1;
-            continue;
-        }
-        let result = store.inspect(name).and_then(|mut details| {
-            match &template {
-                Some(template) => {
-                    // The record leaves these out when empty, and a template
-                    // can't range over a missing value.
-                    for (key, empty) in [
-                        ("labels", json!({})),
-                        ("mounts", json!([])),
-                        ("networks", json!({})),
-                    ] {
-                        if details["container"][key].is_null() {
-                            details["container"][key] = empty;
-                        }
-                    }
-                    println!("{}", render(template, template_value(&details))?);
-                }
-                None => found.push(details),
-            }
-            Ok(())
-        });
-        if let Err(error) = result {
-            eprintln!("bocker: {error:#}");
-            code = 1;
-        }
-    }
-    match format {
-        "" => print_json(&found)?,
-        "json" => println!("{}", serde_json::to_string(&found)?),
-        _ => {}
-    }
-    Ok(code)
-}
-
-fn print_json(value: &impl serde::Serialize) -> Result<()> {
-    println!("{}", serde_json::to_string_pretty(value)?);
-    Ok(())
 }
 
 pub(crate) fn status_code(status: ExitStatus) -> i32 {
@@ -799,8 +722,8 @@ fn run(action: Action) -> Result<i32> {
             command: ImageAction::Ls(options),
         } => image::list::list(&store, options)?,
         Action::Image {
-            command: ImageAction::Inspect { image },
-        } => image::inspect(&store, &image)?,
+            command: ImageAction::Inspect(options),
+        } => return engine_api::inspect::images(&store, &options),
         Action::Rmi(options)
         | Action::Image {
             command: ImageAction::Rm(options),
@@ -989,10 +912,10 @@ fn run(action: Action) -> Result<i32> {
             let names = options.containers.clone();
             run_named_operations(names, |name| store.update(name, &options))?;
         }
-        Action::Inspect(options)
-        | Action::Container {
+        Action::Inspect(options) => return engine_api::inspect::any(&store, &options),
+        Action::Container {
             command: ContainerAction::Inspect(options),
-        } => return inspect_containers(&store, &options),
+        } => return engine_api::inspect::containers(&store, &options),
         Action::Exec {
             name,
             command,

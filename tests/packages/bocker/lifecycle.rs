@@ -256,7 +256,7 @@ fn restart_starts_created_and_stopped_containers_and_replaces_running_processes(
     let state: serde_json::Value =
         serde_json::from_str::<serde_json::Value>(&fixture.ok(&["inspect", "service"])).unwrap()[0]
             .clone();
-    assert_eq!(state["state"]["status"], "running");
+    assert_eq!(state["State"]["Status"], "running");
 }
 
 #[test]
@@ -431,7 +431,7 @@ fn kill_defaults_to_sigkill_and_accepts_a_batch_with_bad_targets() {
     let state: serde_json::Value =
         serde_json::from_str::<serde_json::Value>(&fixture.ok(&["inspect", "last"])).unwrap()[0]
             .clone();
-    assert_eq!(state["state"]["status"], "stopped");
+    assert_eq!(state["State"]["Status"], "exited");
 }
 
 #[test]
@@ -569,7 +569,7 @@ fn env_files_preserve_literal_values_and_cli_precedence() {
     let inspect: serde_json::Value =
         serde_json::from_str::<serde_json::Value>(&f.ok(&["inspect", "envtest"])).unwrap()[0]
             .clone();
-    let vars = inspect["config"]["process"]["env"].as_array().unwrap();
+    let vars = inspect["Config"]["Env"].as_array().unwrap();
     for expected in [
         "A= x # literal  ",
         "B=\"literal\"",
@@ -643,14 +643,14 @@ fn labels_merge_with_image_and_file_defaults_and_survive_commit() {
     let info: serde_json::Value =
         serde_json::from_str::<serde_json::Value>(&f.ok(&["inspect", "app"])).unwrap()[0].clone();
     let expected = serde_json::json!({"base":"kept","source":"cli","version":"1=2","empty":""});
-    assert_eq!(info["container"]["labels"], expected);
+    assert_eq!(info["Config"]["Labels"], expected);
     f.ok(&["commit", "app", "result"]);
     let result: serde_json::Value =
         serde_json::from_str(&f.ok(&["image", "inspect", "result"])).unwrap();
-    assert_eq!(result["config"]["config"]["Labels"], expected);
+    assert_eq!(result[0]["Config"]["Labels"], expected);
     let original: serde_json::Value =
         serde_json::from_str(&f.ok(&["image", "inspect", "labeled"])).unwrap();
-    assert_eq!(original["config"]["config"]["Labels"]["source"], "image");
+    assert_eq!(original[0]["Config"]["Labels"]["source"], "image");
 }
 
 #[test]
@@ -773,9 +773,7 @@ fn container_prune_requires_confirmation_and_valid_filters_before_removing_anyth
 fn identity(f: &Fixture, name: &str) -> String {
     let info: serde_json::Value =
         serde_json::from_str::<serde_json::Value>(&f.ok(&["inspect", name])).unwrap()[0].clone();
-    let id = info["container"]["id"]
-        .as_str()
-        .expect("persistent container ID");
+    let id = info["Id"].as_str().expect("persistent container ID");
     assert_eq!(id.len(), 64);
     assert!(id.bytes().all(|b| b.is_ascii_hexdigit()));
     id.to_owned()
@@ -1120,7 +1118,7 @@ fn stop_defaults_follow_image_container_and_command_precedence() {
     f.ok(&["commit", "override", "preserved"]);
     let image: serde_json::Value =
         serde_json::from_str(&f.ok(&["image", "inspect", "preserved"])).unwrap();
-    assert_eq!(image["config"]["config"]["StopSignal"], "SIGUSR1");
+    assert_eq!(image[0]["Config"]["StopSignal"], "SIGUSR1");
 }
 
 #[test]
@@ -1863,15 +1861,18 @@ fn on_failure_restarts_until_the_retry_limit_and_a_manual_start_resets_it() {
     thread::sleep(Duration::from_millis(800));
     assert_eq!(runs(&f, "exits"), 3, "{}", f.trace());
     let state = inspect(&f, "exits");
-    assert_eq!(state["container"]["restart_policy"], "on-failure:2");
-    assert_eq!(state["restart_count"], 2);
+    assert_eq!(
+        state["HostConfig"]["RestartPolicy"],
+        serde_json::json!({"Name": "on-failure", "MaximumRetryCount": 2})
+    );
+    assert_eq!(state["RestartCount"], 2);
     assert_eq!(f.ok(&["wait", "exits"]), "37\n");
 
     f.ok(&["start", "exits"]);
     eventually("a fresh retry budget", || runs(&f, "exits") == 6);
     thread::sleep(Duration::from_millis(800));
     assert_eq!(runs(&f, "exits"), 6, "{}", f.trace());
-    assert_eq!(inspect(&f, "exits")["restart_count"], 2);
+    assert_eq!(inspect(&f, "exits")["RestartCount"], 2);
 }
 
 #[test]
@@ -1892,7 +1893,7 @@ fn always_restarts_until_a_manual_stop() {
     let settled = runs(&f, "exits");
     thread::sleep(Duration::from_millis(1500));
     assert_eq!(runs(&f, "exits"), settled, "{}", f.trace());
-    assert!(inspect(&f, "exits")["restart_count"].as_u64().unwrap() >= 2);
+    assert!(inspect(&f, "exits")["RestartCount"].as_u64().unwrap() >= 2);
 }
 
 #[test]
@@ -1904,8 +1905,8 @@ fn containers_without_a_restart_policy_run_once() {
     thread::sleep(Duration::from_millis(500));
     assert_eq!(runs(&f, "exits"), 1);
     let state = inspect(&f, "exits");
-    assert_eq!(state["restart_count"], 0);
-    assert!(state["container"]["restart_policy"].is_null());
+    assert_eq!(state["RestartCount"], 0);
+    assert_eq!(state["HostConfig"]["RestartPolicy"]["Name"], "no");
 }
 
 #[test]
@@ -1956,7 +1957,7 @@ fn health_checks_probe_the_workload_and_report_status() {
         "2",
         "fixture",
     ]);
-    let healthy = || inspect(&f, "attached")["health"]["status"] == "healthy";
+    let healthy = || inspect(&f, "attached")["State"]["Health"]["Status"] == "healthy";
     eventually("a healthy status", healthy);
     assert!(
         ps_row(&f.ok(&["ps"]), "attached")["STATUS"].ends_with(" (healthy)"),
@@ -1973,26 +1974,26 @@ fn health_checks_probe_the_workload_and_report_status() {
     );
     assert_eq!(probe["terminal"], false);
     let state = inspect(&f, "attached");
-    let last = state["health"]["log"]
+    let last = state["State"]["Health"]["Log"]
         .as_array()
         .unwrap()
         .last()
         .unwrap()
         .clone();
-    assert_eq!(last["exit_code"], 0);
-    assert_eq!(last["output"], "probe-output\n");
+    assert_eq!(last["ExitCode"], 0);
+    assert_eq!(last["Output"], "probe-output\n");
     assert_eq!(
-        state["container"]["healthcheck"]["Test"],
+        state["Config"]["Healthcheck"]["Test"],
         serde_json::json!(["CMD-SHELL", "probe --quick"])
     );
 
     fs::write(f.home().join("attached.probe-exit"), "1").unwrap();
     eventually("an unhealthy status", || {
-        inspect(&f, "attached")["health"]["status"] == "unhealthy"
+        inspect(&f, "attached")["State"]["Health"]["Status"] == "unhealthy"
     });
     let state = inspect(&f, "attached");
-    assert!(state["health"]["failing_streak"].as_u64().unwrap() >= 2);
-    assert!(state["health"]["log"].as_array().unwrap().len() <= 5);
+    assert!(state["State"]["Health"]["FailingStreak"].as_u64().unwrap() >= 2);
+    assert!(state["State"]["Health"]["Log"].as_array().unwrap().len() <= 5);
     assert!(ps_row(&f.ok(&["ps"]), "attached")["STATUS"].ends_with(" (unhealthy)"));
 
     fs::remove_file(f.home().join("attached.probe-exit")).unwrap();
@@ -2024,20 +2025,23 @@ fn health_checks_time_out_and_honor_the_start_period() {
     f.ok(&["start", "attached"]);
     // Failures inside the start period do not count against the container.
     thread::sleep(Duration::from_millis(600));
-    assert_eq!(inspect(&f, "attached")["health"]["status"], "starting");
+    assert_eq!(
+        inspect(&f, "attached")["State"]["Health"]["Status"],
+        "starting"
+    );
     eventually("an unhealthy status after the start period", || {
-        inspect(&f, "attached")["health"]["status"] == "unhealthy"
+        inspect(&f, "attached")["State"]["Health"]["Status"] == "unhealthy"
     });
     fs::remove_file(f.home().join("attached.probe-exit")).unwrap();
     fs::write(f.home().join("attached.probe-sleep"), "").unwrap();
     eventually("a timed-out probe", || {
-        inspect(&f, "attached")["health"]["log"]
+        inspect(&f, "attached")["State"]["Health"]["Log"]
             .as_array()
             .unwrap()
             .iter()
             .any(|entry| {
-                entry["exit_code"] == -1
-                    && entry["output"]
+                entry["ExitCode"] == -1
+                    && entry["Output"]
                         .as_str()
                         .unwrap()
                         .contains("exceeded timeout")
@@ -2059,7 +2063,7 @@ fn image_health_checks_merge_with_overrides_and_can_be_disabled() {
     f.ok(&["build", "-t", "checked", context.to_str().unwrap()]);
     f.ok(&["run", "-d", "--name", "attached", "checked"]);
     eventually("an image probe", || {
-        inspect(&f, "attached")["health"]["status"] == "healthy"
+        inspect(&f, "attached")["State"]["Health"]["Status"] == "healthy"
     });
     let probe: serde_json::Value = serde_json::from_str(
         &fs::read_to_string(f.home().join("runtime/attached/probe.json")).unwrap(),
@@ -2076,7 +2080,7 @@ fn image_health_checks_merge_with_overrides_and_can_be_disabled() {
         "7",
         "checked",
     ]);
-    let check = &inspect(&f, "tuned")["container"]["healthcheck"];
+    let check = &inspect(&f, "tuned")["Config"]["Healthcheck"];
     assert_eq!(check["Test"], serde_json::json!(["CMD", "probe", "image"]));
     assert_eq!(check["Retries"], 7);
     assert_eq!(check["Interval"], 100_000_000);
@@ -2084,10 +2088,10 @@ fn image_health_checks_merge_with_overrides_and_can_be_disabled() {
     f.ok(&["create", "--name", "quiet", "--no-healthcheck", "checked"]);
     let state = inspect(&f, "quiet");
     assert_eq!(
-        state["container"]["healthcheck"]["Test"],
+        state["Config"]["Healthcheck"]["Test"],
         serde_json::json!(["NONE"])
     );
-    assert!(state["health"].is_null());
+    assert!(state["State"]["Health"].is_null());
 
     for (args, message) in [
         (vec!["--health-interval", "5x"], "invalid health interval"),
@@ -2131,8 +2135,8 @@ fn update_changes_stored_limits_and_live_resources() {
     assert_eq!(config["linux"]["resources"]["memory"]["limit"], 67108864);
     assert_eq!(config["linux"]["resources"]["cpu"]["quota"], 50000);
     assert_eq!(
-        inspect(&f, "attached")["container"]["restart_policy"],
-        "on-failure:3"
+        inspect(&f, "attached")["HostConfig"]["RestartPolicy"]["MaximumRetryCount"],
+        3
     );
     assert!(
         !f.home().join("trace").exists(),
@@ -2148,10 +2152,7 @@ fn update_changes_stored_limits_and_live_resources() {
     .unwrap();
     assert_eq!(live["pids"]["limit"], 20);
     assert_eq!(live["memory"]["limit"], 67108864);
-    assert_eq!(
-        inspect(&f, "attached")["config"]["linux"]["resources"]["pids"]["limit"],
-        20
-    );
+    assert_eq!(inspect(&f, "attached")["HostConfig"]["PidsLimit"], 20);
 
     for (args, message) in [
         (
@@ -2361,7 +2362,7 @@ fn compose_creates_project_networks_with_service_aliases() {
         let inspected: serde_json::Value =
             serde_json::from_str::<serde_json::Value>(&f.ok(&["inspect", container])).unwrap()[0]
                 .clone();
-        inspected["container"]["networks"].clone()
+        inspected["NetworkSettings"]["Networks"].clone()
     };
     let web = networks("demo-web-1");
     assert_eq!(web["demo_front"]["Aliases"], serde_json::json!(["web"]));
@@ -2515,12 +2516,12 @@ fn inspect_prints_an_array_for_one_or_more_containers() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|item| item["container"]["name"].as_str().unwrap())
+        .map(|item| item["Name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["beta", "alpha"]);
+    assert_eq!(names, ["/beta", "/alpha"]);
     let one: serde_json::Value = serde_json::from_str(&f.ok(&["inspect", "alpha"])).unwrap();
     assert_eq!(one.as_array().unwrap().len(), 1);
-    assert_eq!(one[0]["state"]["status"], "created");
+    assert_eq!(one[0]["State"]["Status"], "created");
     assert_eq!(
         f.ok(&["container", "inspect", "alpha"]),
         f.ok(&["inspect", "alpha"])
@@ -2530,10 +2531,10 @@ fn inspect_prints_an_array_for_one_or_more_containers() {
     let partial = f.run(&["inspect", "alpha", "ghost"]);
     assert!(!partial.status.success());
     let found: serde_json::Value = serde_json::from_slice(&partial.stdout).unwrap();
-    assert_eq!(found[0]["container"]["name"], "alpha");
+    assert_eq!(found[0]["Name"], "/alpha");
     assert_eq!(found.as_array().unwrap().len(), 1);
     let stderr = String::from_utf8_lossy(&partial.stderr);
-    assert!(stderr.contains("No such object: ghost"), "{stderr}");
+    assert!(stderr.contains("no such object: ghost"), "{stderr}");
     let none = f.run(&["inspect", "ghost"]);
     assert!(!none.status.success());
     assert_eq!(String::from_utf8_lossy(&none.stdout).trim(), "[]");
@@ -2703,8 +2704,8 @@ fn ps_filters_and_formats_running_and_exited_containers() {
     assert_eq!(cells[2], "1.5kB (virtual 1.51kB)");
 
     assert_eq!(
-        f.ok(&["inspect", "-f", "{{.state.status}}", "attached", "exits"]),
-        "running\nstopped\n"
+        f.ok(&["inspect", "-f", "{{.State.Status}}", "attached", "exits"]),
+        "running\nexited\n"
     );
 }
 
@@ -2891,22 +2892,22 @@ fn compose_services_take_dns_options_and_extra_hosts() {
     compose(&["up", "-d"]);
     let record = |container: &str| {
         serde_json::from_str::<serde_json::Value>(&f.ok(&["inspect", container])).unwrap()[0]
-            ["container"]
+            ["HostConfig"]
             .clone()
     };
     let web = record("dns-web-1");
-    assert_eq!(web["dns"], serde_json::json!(["192.0.2.53"]));
-    assert_eq!(web["dns_search"], serde_json::json!(["corp.example"]));
-    assert_eq!(web["dns_options"], serde_json::json!(["timeout:2"]));
-    assert_eq!(web["extra_hosts"], serde_json::json!(["db:10.9.9.9"]));
+    assert_eq!(web["Dns"], serde_json::json!(["192.0.2.53"]));
+    assert_eq!(web["DnsSearch"], serde_json::json!(["corp.example"]));
+    assert_eq!(web["DnsOptions"], serde_json::json!(["timeout:2"]));
+    assert_eq!(web["ExtraHosts"], serde_json::json!(["db:10.9.9.9"]));
     let api = record("dns-api-1");
-    assert_eq!(api["dns"], serde_json::json!(["192.0.2.53", "192.0.2.54"]));
+    assert_eq!(api["Dns"], serde_json::json!(["192.0.2.53", "192.0.2.54"]));
     assert_eq!(
-        api["dns_search"],
+        api["DnsSearch"],
         serde_json::json!(["a.example", "b.example"])
     );
     assert_eq!(
-        api["extra_hosts"],
+        api["ExtraHosts"],
         serde_json::json!(["db:10.9.9.9", "v6:2001:db8::9"])
     );
     // Both are on the project network, so the resolver stays in front.
@@ -3146,12 +3147,9 @@ fn compose_up_passes_interpolated_values_and_env_files_to_the_container() {
         "up",
         "-d",
     ]);
-    let config = &inspect(&f, "demo-web-1")["config"];
-    assert_eq!(
-        config["process"]["args"],
-        serde_json::json!(["serve", "010", "$HOME"])
-    );
-    let env: Vec<&str> = config["process"]["env"]
+    let config = &inspect(&f, "demo-web-1")["Config"];
+    assert_eq!(config["Cmd"], serde_json::json!(["serve", "010", "$HOME"]));
+    let env: Vec<&str> = config["Env"]
         .as_array()
         .unwrap()
         .iter()

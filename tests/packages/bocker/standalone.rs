@@ -99,7 +99,7 @@ fn loads_lays_out_lists_inspects_and_removes_an_image_without_an_engine() {
     assert!(ok(&home, &["images"]).contains("example/tiny:latest"));
     let details: Value =
         serde_json::from_str(&ok(&home, &["image", "inspect", "example/tiny"])).unwrap();
-    assert_eq!(details["config"]["config"]["Cmd"][0], "/sample");
+    assert_eq!(details[0]["Config"]["Cmd"][0], "/sample");
     ok(
         &home,
         &["create", "--tty", "--name", "example", "example/tiny"],
@@ -107,7 +107,7 @@ fn loads_lays_out_lists_inspects_and_removes_an_image_without_an_engine() {
     let details: Value =
         serde_json::from_str::<serde_json::Value>(&ok(&home, &["inspect", "example"])).unwrap()[0]
             .clone();
-    assert_eq!(details["config"]["process"]["terminal"], true);
+    assert_eq!(details["Config"]["Tty"], true);
     assert_eq!(
         fs::read(home.join("containers/example/rootfs/message.txt")).unwrap(),
         b"new"
@@ -220,7 +220,7 @@ fn tags_an_existing_image_by_reference_and_id_and_removes_only_the_old_tag() {
     ok(&home, &["load", "-i", archive.to_str().unwrap()]);
     let original: Value =
         serde_json::from_str(&ok(&home, &["image", "inspect", "example/tiny"])).unwrap();
-    let id = original["id"].as_str().unwrap();
+    let id = original[0]["Id"].as_str().unwrap();
     ok(&home, &["tag", "example/tiny", "example/release"]);
     ok(&home, &["image", "tag", id, "example/release:v2"]);
 
@@ -234,8 +234,13 @@ fn tags_an_existing_image_by_reference_and_id_and_removes_only_the_old_tag() {
     assert!(!listing.contains(&bad_destination));
     assert!(listing.contains("example/release:latest"));
     assert!(listing.contains("example/release:v2"));
-    let tagged: Value =
+    let mut tagged: Value =
         serde_json::from_str(&ok(&home, &["image", "inspect", "example/release"])).unwrap();
+    assert_eq!(
+        tagged[0]["RepoTags"],
+        json!(["example/release:latest", "example/release:v2"])
+    );
+    tagged[0]["RepoTags"] = original[0]["RepoTags"].clone();
     assert_eq!(tagged, original);
 
     ok(&home, &["create", "--name", "tagged", "example/release:v2"]);
@@ -335,9 +340,10 @@ fn saves_images_from_stores_created_before_raw_configuration_was_retained() {
     ok(&destination, &["load", "-i", exported.to_str().unwrap()]);
     let after: Value =
         serde_json::from_str(&ok(&destination, &["image", "inspect", "example/tiny"])).unwrap();
-    assert_eq!(after["config"], before["config"]);
-    assert_eq!(after["layers"], before["layers"]);
-    assert_ne!(after["id"], before["id"]);
+    assert_eq!(after[0]["Config"], before[0]["Config"]);
+    assert_eq!(after[0]["RootFS"], before[0]["RootFS"]);
+    assert_eq!(after[0]["Size"], before[0]["Size"]);
+    assert_ne!(after[0]["Id"], before[0]["Id"]);
 }
 
 #[test]
@@ -362,11 +368,11 @@ fn imports_a_root_filesystem_as_a_tagged_image() {
     );
     let image: Value =
         serde_json::from_str(&ok(&home, &["image", "inspect", "example/rootfs:latest"])).unwrap();
-    assert_eq!(image["id"], id.trim());
-    assert_eq!(image["layers"].as_array().unwrap().len(), 1);
-    assert_eq!(image["config"]["os"], "linux");
-    assert_eq!(image["config"]["architecture"], architecture());
-    assert_eq!(image["config"]["history"][0]["comment"], "local snapshot");
+    assert_eq!(image[0]["Id"], id.trim());
+    assert_eq!(image[0]["RootFS"]["Layers"].as_array().unwrap().len(), 1);
+    assert_eq!(image[0]["Os"], "linux");
+    assert_eq!(image[0]["Architecture"], architecture());
+    assert_eq!(image[0]["Comment"], "local snapshot");
     ok(
         &home,
         &[
@@ -503,7 +509,7 @@ fn image_history_is_newest_first_and_distinguishes_metadata_only_layers() {
     ok(&home, &["load", "-i", path.to_str().unwrap()]);
     let image: Value =
         serde_json::from_str(&ok(&home, &["image", "inspect", "example/tiny"])).unwrap();
-    let id = image["id"].as_str().unwrap();
+    let id = image[0]["Id"].as_str().unwrap();
     let rows = history(&home);
     assert_eq!(rows, json!([
         {"ID": id, "CreatedAt": "2024-03-01T01:00:00Z", "CreatedSince": "2024-03-01T01:00:00Z",
@@ -589,11 +595,20 @@ fn resolves_docker_hub_aliases_and_writes_one_familiar_tag() {
     let archive = temp.path().join("fixture.tar");
     fixture(&archive, "config.json");
     ok(&home, &["load", "-i", archive.to_str().unwrap()]);
-    let original = ok(&home, &["image", "inspect", "example/tiny"]);
+    let original = ok(
+        &home,
+        &["image", "inspect", "-f", "{{.Id}}", "example/tiny"],
+    );
     assert_eq!(
         ok(
             &home,
-            &["image", "inspect", "docker.io/example/tiny:latest"]
+            &[
+                "image",
+                "inspect",
+                "-f",
+                "{{.Id}}",
+                "docker.io/example/tiny:latest"
+            ]
         ),
         original
     );
@@ -614,7 +629,11 @@ fn resolves_docker_hub_aliases_and_writes_one_familiar_tag() {
         "docker.io/library/pantry:latest",
         "index.docker.io/library/pantry",
     ] {
-        assert_eq!(ok(&home, &["image", "inspect", name]), original, "{name}");
+        assert_eq!(
+            ok(&home, &["image", "inspect", "-f", "{{.Id}}", name]),
+            original,
+            "{name}"
+        );
     }
     assert!(
         !cli(
@@ -633,7 +652,13 @@ fn resolves_docker_hub_aliases_and_writes_one_familiar_tag() {
     );
     ok(&home, &["rmi", "index.docker.io/pantry"]);
     assert!(!cli(&home, &["image", "inspect", "pantry"]).status.success());
-    assert_eq!(ok(&home, &["image", "inspect", "example/tiny"]), original);
+    assert_eq!(
+        ok(
+            &home,
+            &["image", "inspect", "-f", "{{.Id}}", "example/tiny"]
+        ),
+        original
+    );
 }
 
 #[test]
@@ -663,7 +688,7 @@ fn resolves_and_updates_legacy_aliases_without_confusing_registry_or_digest() {
         &format!("pantry:debug@{pin}"),
     ] {
         let image: Value = serde_json::from_str(&ok(&home, &["image", "inspect", name])).unwrap();
-        assert_eq!(image["id"], id, "{name}");
+        assert_eq!(image[0]["Id"], id, "{name}");
     }
     assert!(
         !cli(&home, &["image", "inspect", &format!("pantry@{id}")])
@@ -722,9 +747,15 @@ fn short_and_bare_image_ids_work_across_local_commands() {
     ok(&home, &["load", "-i", archive.to_str().unwrap()]);
     let short = &id[7..19];
     let prefixed = &id[..19];
-    let original = ok(&home, &["image", "inspect", "example/tiny"]);
+    let original = ok(
+        &home,
+        &["image", "inspect", "-f", "{{.Id}}", "example/tiny"],
+    );
     for name in [short, prefixed, &id[7..]] {
-        assert_eq!(ok(&home, &["image", "inspect", name]), original);
+        assert_eq!(
+            ok(&home, &["image", "inspect", "-f", "{{.Id}}", name]),
+            original
+        );
     }
     assert_eq!(
         ok(&home, &["history", "-q", prefixed]),
@@ -745,7 +776,10 @@ fn short_and_bare_image_ids_work_across_local_commands() {
     ok(&home, &["load", "-i", archive.to_str().unwrap()]);
     ok(&home, &["tag", &other, short]);
     assert!(ok(&home, &["image", "inspect", short]).contains(&other));
-    assert_eq!(ok(&home, &["image", "inspect", prefixed]), original);
+    assert_eq!(
+        ok(&home, &["image", "inspect", "-f", "{{.Id}}", prefixed]),
+        original
+    );
     ok(&home, &["rmi", "-f", prefixed]);
     assert!(!cli(&home, &["image", "inspect", prefixed]).status.success());
     assert!(ok(&home, &["image", "inspect", short]).contains(&other));
@@ -875,7 +909,7 @@ fn import_changes_configure_default_process_and_preserve_docker_metadata() {
     );
     let image: Value =
         serde_json::from_str(&ok(&home, &["image", "inspect", "local/imported"])).unwrap();
-    let config = &image["config"]["config"];
+    let config = &image[0]["Config"];
     assert_eq!(config["WorkingDir"], "/app/nested");
     assert_eq!(
         config["Labels"],
@@ -981,9 +1015,9 @@ fn import_and_history_select_platform_metadata_and_reject_mismatches() {
     );
     let image: Value =
         serde_json::from_str(&ok(&home, &["image", "inspect", "local/arm"])).unwrap();
-    assert_eq!(image["config"]["os"], "linux");
-    assert_eq!(image["config"]["architecture"], "arm64");
-    assert_eq!(image["config"]["variant"], "v8");
+    assert_eq!(image[0]["Os"], "linux");
+    assert_eq!(image[0]["Architecture"], "arm64");
+    assert_eq!(image[0]["Variant"], "v8");
     let expected = ok(
         &home,
         &["history", "--human=false", "--format", "json", "local/arm"],

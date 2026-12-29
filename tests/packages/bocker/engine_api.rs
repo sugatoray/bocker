@@ -836,6 +836,258 @@ fn the_docker_cli_reads_the_store() {
     assert!(error.contains("no such object: nope"), "{error}");
 }
 
+// `bocker inspect` in Docker's layout: the same documents as the Engine API,
+// and as the Docker CLI prints them.
+
+#[test]
+fn bocker_inspect_prints_what_docker_inspect_prints() {
+    let service = Service::start();
+    let archive = service.temp.path().join("rootfs.tar");
+    rootfs(&archive);
+    service.run(&[
+        "import",
+        "--change",
+        "EXPOSE 80 53/udp",
+        "--change",
+        "VOLUME /data",
+        "--change",
+        "HEALTHCHECK --interval=5s CMD /probe",
+        archive.to_str().unwrap(),
+        "same:1",
+    ]);
+    service.run(&["network", "create", "front"]);
+    service.run(&["volume", "create", "stored"]);
+    service.run(&[
+        "create",
+        "--name",
+        "web",
+        "--network",
+        "front",
+        "--network-alias",
+        "www",
+        "-p",
+        "8080:80",
+        "same:1",
+        "/hello.txt",
+    ]);
+    // A container found before an image of the same name.
+    service.run(&["create", "--name", "same", "same:1", "/hello.txt"]);
+    service.run(&["create", "--name", "exits", "same:1", "/hello.txt"]);
+    service.run(&["start", "exits"]);
+    service.run(&["wait", "exits"]);
+
+    let document = |path: &str| serde_json::json!([service.get(path)]);
+    let bocker = |args: &[&str]| -> Value { serde_json::from_str(&service.run(args)).unwrap() };
+    let web = document("/containers/web/json");
+    assert_eq!(bocker(&["inspect", "web"]), web);
+    assert_eq!(bocker(&["container", "inspect", "web"]), web);
+    let sized = document("/containers/web/json?size=1");
+    assert!(sized[0]["SizeRootFs"].as_u64().unwrap() > 0, "{sized}");
+    assert_eq!(sized[0]["SizeRw"], 0);
+    assert!(web[0].get("SizeRw").is_none(), "{web}");
+    assert_eq!(bocker(&["container", "inspect", "--size", "web"]), sized);
+    let image = document("/images/same:1/json");
+    assert_eq!(bocker(&["inspect", "same:1"]), image);
+    assert_eq!(bocker(&["image", "inspect", "same:1"]), image);
+    assert_eq!(bocker(&["inspect", "front"]), document("/networks/front"));
+    assert_eq!(bocker(&["inspect", "stored"]), document("/volumes/stored"));
+
+    if service.docker().is_none() {
+        eprintln!("skipped: no docker CLI");
+        return;
+    }
+    for args in [
+        &[
+            "inspect", "web", "same:1", "front", "stored", "exits", "nope",
+        ][..],
+        &["inspect", "same"],
+        &["inspect", "-s", "web"],
+        &["inspect", "-f", "json", "web", "front"],
+        &["inspect", "-f", "{{.Id}}", "web", "nope"],
+        &[
+            "inspect",
+            "-f",
+            "{{.State.Status}} {{.State.ExitCode}}",
+            "exits",
+        ],
+        &["inspect", "-f", "{{json .Config.Cmd}}", "web"],
+        &["inspect", "--type", "image", "same:1"],
+        &["inspect", "--type", "image", "-s", "same:1"],
+        &["inspect", "--type", "image", "web"],
+        &["inspect", "--type", "container", "same:1"],
+        &["inspect", "--type", "network", "nope"],
+        &["inspect", "--type", "volume", "nope"],
+        &["container", "inspect", "-s", "web", "nope"],
+        &["image", "inspect", "same:1", "nope"],
+        &["image", "inspect", "-f", "{{.Os}} {{.Id}}", "same:1"],
+    ] {
+        let docker = service.docker().unwrap().args(args).output().unwrap();
+        let bocker = service.bocker().args(args).output().unwrap();
+        assert_eq!(text(&bocker.stdout), text(&docker.stdout), "{args:?}");
+        assert_eq!(bocker.status.code(), docker.status.code(), "{args:?}");
+        let message = |stderr: &[u8]| {
+            text(stderr)
+                .replace("Error response from daemon: ", "")
+                .replace("error: ", "")
+                .replace("bocker: ", "")
+        };
+        assert_eq!(message(&bocker.stderr), message(&docker.stderr), "{args:?}");
+    }
+    let bogus = service
+        .bocker()
+        .args(["inspect", "--type", "bogus", "web"])
+        .output()
+        .unwrap();
+    assert_eq!(bogus.status.code(), Some(1));
+    assert!(text(&bogus.stderr).contains(r#"unknown type: "bogus": must be one of"#));
+}
+
+#[test]
+fn container_documents_show_the_options_given_at_creation() {
+    use serde_json::json;
+    let service = Service::start();
+    service.sample_image();
+    let source = service.temp.path().join("src");
+    fs::create_dir(&source).unwrap();
+    let bind = format!("{}:/src:ro", source.display());
+    service.run(&[
+        "create",
+        "--name",
+        "full",
+        "--user",
+        "0:0",
+        "--group-add",
+        "0",
+        "--cap-add",
+        "net_raw",
+        "--cap-drop",
+        "CAP_CHOWN",
+        "--security-opt",
+        "seccomp=unconfined",
+        "--ulimit",
+        "nofile=100:200",
+        "--shm-size",
+        "1m",
+        "--cpus",
+        "0.5",
+        "--dns",
+        "192.0.2.53",
+        "--dns-search",
+        "corp.example",
+        "--dns-option",
+        "timeout:2",
+        "--add-host",
+        "db:10.0.0.9",
+        "-v",
+        &bind,
+        "-v",
+        "named:/named",
+        "-v",
+        "/anonymous",
+        "--tmpfs",
+        "/scratch:size=1m",
+        "-p",
+        "9000-9001:80",
+        "-p",
+        "53/udp",
+        "-P",
+        "--health-cmd",
+        "probe",
+        "sample:local",
+        "/hello.txt",
+    ]);
+    let full = service.get("/containers/full/json");
+    let host = &full["HostConfig"];
+    for (field, expected) in [
+        ("GroupAdd", json!(["0"])),
+        ("CapAdd", json!(["CAP_NET_RAW"])),
+        ("CapDrop", json!(["CAP_CHOWN"])),
+        ("Privileged", json!(false)),
+        ("SecurityOpt", json!(["seccomp=unconfined"])),
+        (
+            "Ulimits",
+            json!([{"Name": "nofile", "Hard": 200, "Soft": 100}]),
+        ),
+        ("ShmSize", json!(1048576)),
+        ("NanoCpus", json!(500_000_000)),
+        // As in Docker, `--cpus` isn't shown as a quota.
+        ("CpuQuota", json!(0)),
+        ("CpuPeriod", json!(0)),
+        ("Dns", json!(["192.0.2.53"])),
+        ("DnsSearch", json!(["corp.example"])),
+        ("DnsOptions", json!(["timeout:2"])),
+        ("ExtraHosts", json!(["db:10.0.0.9"])),
+        ("Binds", json!([bind, "named:/named"])),
+        ("Tmpfs", json!({"/scratch": "size=1m"})),
+        ("PublishAllPorts", json!(true)),
+        (
+            "PortBindings",
+            json!({
+                "80/tcp": [{"HostIp": "127.0.0.1", "HostPort": "9000-9001"}],
+                "53/udp": [{"HostIp": "127.0.0.1", "HostPort": ""}],
+            }),
+        ),
+    ] {
+        assert_eq!(host[field], expected, "{field}");
+    }
+    assert_eq!(full["Config"]["User"], "0:0");
+    assert_eq!(
+        full["Config"]["Healthcheck"]["Test"],
+        json!(["CMD-SHELL", "probe"])
+    );
+    assert_eq!(full["Config"]["Volumes"], json!({"/anonymous": {}}));
+
+    service.run(&["create", "--name", "plain", "sample:local", "/hello.txt"]);
+    let plain = service.get("/containers/plain/json");
+    // As the caller gave it: nothing.
+    assert_eq!(plain["Config"]["User"], "");
+    assert_eq!(plain["HostConfig"]["ShmSize"], 67108864);
+    assert_eq!(plain["HostConfig"]["NanoCpus"], 0);
+    assert!(plain["HostConfig"]["CapAdd"].is_null(), "{plain}");
+    assert!(plain["Config"].get("Healthcheck").is_none(), "{plain}");
+
+    // `update` moves between the two ways to limit CPU time.
+    service.run(&["update", "--cpus", "0.25", "plain"]);
+    let host = service.get("/containers/plain/json")["HostConfig"].clone();
+    assert_eq!(host["NanoCpus"], 250_000_000);
+    assert_eq!(host["CpuQuota"], 0);
+    service.run(&["update", "--cpu-quota", "20000", "plain"]);
+    let host = service.get("/containers/plain/json")["HostConfig"].clone();
+    assert_eq!(host["NanoCpus"], 0);
+    assert_eq!(host["CpuQuota"], 20000);
+
+    if let Some(mut docker) = service.docker() {
+        // `docker port` reads the whole document into Docker's typed fields.
+        let port = docker.args(["port", "full"]).output().unwrap();
+        assert!(port.status.success(), "{}", text(&port.stderr));
+    }
+}
+
+#[test]
+fn health_log_entries_use_dockers_names() {
+    let service = Service::start();
+    service.sample_image();
+    service.run(&[
+        "run",
+        "-d",
+        "--name",
+        "healthy",
+        "--health-cmd",
+        "true",
+        "--health-interval",
+        "100ms",
+        "sample:local",
+        "/hello.txt",
+    ]);
+    let health = || service.get("/containers/healthy/json")["State"]["Health"].clone();
+    eventually("a healthy status", || health()["Status"] == "healthy");
+    let entry = health()["Log"][0].clone();
+    assert_eq!(entry["ExitCode"], 0, "{entry}");
+    assert!(entry["Start"].is_string() && entry["End"].is_string());
+    assert!(entry["Output"].is_string(), "{entry}");
+    service.run(&["kill", "healthy"]);
+}
+
 // Removing the E2 deviations ("Removing the E2 deviations" in
 // docs/design/engine-api.md).
 

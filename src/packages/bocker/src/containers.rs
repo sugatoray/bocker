@@ -34,6 +34,7 @@ pub(crate) mod identity;
 pub(crate) mod init;
 mod processes;
 mod ps;
+mod requested;
 pub use ps::Options as PsOptions;
 mod stats;
 pub use processes::Top;
@@ -199,6 +200,9 @@ pub struct Container {
     /// Bocker's init runs the command (`--init`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub init: bool,
+    /// The options `inspect` shows as given. Older records omit it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) requested: Option<requested::Requested>,
 }
 
 pub struct Workspace {
@@ -617,6 +621,8 @@ impl Store {
         let root = temp.path().join("rootfs");
         fs::create_dir(&root)?;
         self.apply_image_layers(image, &root)?;
+        let requested =
+            requested::Requested::new(options, &image.config["config"], workspace.as_ref())?;
         let mut spec = make_spec(options, &image.config, &name, &root, workspace)?;
         if !networks.is_empty() {
             crate::networks::check_shareable(&spec, &network_mode)?;
@@ -662,6 +668,7 @@ impl Store {
             dns: options.dns_settings()?,
             exposed_ports: Some(exposed_ports(&image.config["config"], &options.expose)?),
             init: options.init,
+            requested: Some(requested),
         };
         init::apply(&record, &mut spec)?;
         write_json(&temp.path().join("config.json"), &spec)?;
@@ -740,19 +747,6 @@ impl Store {
             String::from_utf8_lossy(&output.stderr).trim()
         );
         Ok(serde_json::from_slice(&output.stdout)?)
-    }
-
-    pub fn inspect(&self, name: &str) -> Result<Value> {
-        let container = self.resolve_container(name)?;
-        let name = container.key.as_str();
-        let bundle = self.bundle(name)?;
-        let config: Value = read_json(&bundle.join("config.json"))?;
-        Ok(json!({
-            "container": container, "state": self.state(name)?, "config": config,
-            "ports": ports::bindings(&bundle)?,
-            "restart_count": supervision::restart_count(&bundle)?,
-            "health": supervision::health(&bundle)?,
-        }))
     }
 
     pub fn published_ports(&self, name: &str) -> Result<Vec<ports::Binding>> {
@@ -903,14 +897,20 @@ impl Store {
         let mut file = tempfile::NamedTempFile::new_in(&bundle)?;
         serde_json::to_writer(file.as_file_mut(), &config)?;
         file.persist(&config_path)?;
-        if let Some(policy) = restart {
+        let mut requested = record.requested.clone().unwrap_or_default();
+        let requested = requested.update(&options.resources).then_some(requested);
+        if restart.is_some() || requested.is_some() {
             let path = bundle.join("container.json");
             let mut stored: Value = read_json(&path)?;
-            match policy {
-                Some(policy) => stored["restart_policy"] = json!(policy),
-                None => {
+            match restart {
+                Some(Some(policy)) => stored["restart_policy"] = json!(policy),
+                Some(None) => {
                     stored.as_object_mut().unwrap().remove("restart_policy");
                 }
+                None => {}
+            }
+            if let Some(requested) = requested {
+                stored["requested"] = json!(requested);
             }
             let mut file = tempfile::NamedTempFile::new_in(&bundle)?;
             serde_json::to_writer(file.as_file_mut(), &stored)?;

@@ -6,7 +6,7 @@ archive=$2
 work=$(mktemp -d)
 export BOCKER_HOME="$work/store"
 run() { PATH=/no-external-engine "$binary" "$@"; }
-container_id() { run inspect "$1" | sed -n 's/.*"id": "\([a-f0-9]\{64\}\)".*/\1/p'; }
+container_id() { run inspect "$1" | sed -n 's/.*"Id": "\([a-f0-9]\{64\}\)".*/\1/p'; }
 cleanup() {
     run kill "${id:-original}" >/dev/null 2>&1 || true
     run rm "${id:-original}" >/dev/null 2>&1 || true
@@ -15,7 +15,7 @@ cleanup() {
 trap cleanup EXIT
 run load -i "$archive"
 run create --name original alpine:3.22 sh -c 'echo ready; exec sleep 300'
-id=$(run inspect original | sed -n 's/.*"id": "\([a-f0-9]\{64\}\)".*/\1/p')
+id=$(run inspect original | sed -n 's/.*"Id": "\([a-f0-9]\{64\}\)".*/\1/p')
 test "${#id}" = 64
 short=$(printf '%.12s' "$id")
 run start "$short"

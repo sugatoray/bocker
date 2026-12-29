@@ -433,16 +433,13 @@ fn commit_preserves_layers_deletions_and_effective_configuration() {
     assert!(id.starts_with("sha256:"));
     let image: serde_json::Value =
         serde_json::from_slice(&f.ok(&["image", "inspect", "snapshot"])).unwrap();
-    assert_eq!(image["id"], id.trim());
-    assert_eq!(image["layers"].as_array().unwrap().len(), 2);
-    let config = &image["config"];
-    assert_eq!(config["author"], "Tester");
-    assert_eq!(
-        config["history"].as_array().unwrap().last().unwrap()["comment"],
-        "revision"
-    );
-    assert_eq!(config["config"]["Labels"]["release"], "one");
-    assert_eq!(config["config"]["Entrypoint"], serde_json::json!(["/new"]));
+    assert_eq!(image[0]["Id"], id.trim());
+    assert_eq!(image[0]["RootFS"]["Layers"].as_array().unwrap().len(), 2);
+    let config = &image[0]["Config"];
+    assert_eq!(image[0]["Author"], "Tester");
+    assert_eq!(image[0]["Comment"], "revision");
+    assert_eq!(config["Labels"]["release"], "one");
+    assert_eq!(config["Entrypoint"], serde_json::json!(["/new"]));
     f.ok(&["create", "--name", "copy", "snapshot"]);
     let copy = f.path("store/containers/copy/rootfs");
     assert!(!copy.join("payload").exists());
@@ -450,9 +447,9 @@ fn commit_preserves_layers_deletions_and_effective_configuration() {
     let record: serde_json::Value =
         serde_json::from_slice::<serde_json::Value>(&f.ok(&["inspect", "copy"])).unwrap()[0]
             .clone();
-    let process = &record["config"]["process"];
-    assert_eq!(process["args"], serde_json::json!(["/new", "arg"]));
-    let env = process["env"].as_array().unwrap();
+    assert_eq!(record["Path"], "/new");
+    assert_eq!(record["Args"], serde_json::json!(["arg"]));
+    let env = record["Config"]["Env"].as_array().unwrap();
     assert!(
         env.iter().any(|v| v == "KEY=new")
             && env.iter().any(|v| v == "KEEP=yes")

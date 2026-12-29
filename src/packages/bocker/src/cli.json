@@ -2224,6 +2224,12 @@
           "name": "inspect",
           "options": [
             {
+              "id": "format",
+              "long": "format",
+              "short": "f",
+              "value": true
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
@@ -2231,7 +2237,7 @@
           ],
           "positionals": [
             {
-              "id": "image"
+              "id": "names"
             }
           ]
         },
@@ -3154,6 +3160,11 @@
               "long": "format",
               "short": "f",
               "value": true
+            },
+            {
+              "id": "size",
+              "long": "size",
+              "short": "s"
             },
             {
               "id": "help",
@@ -4450,6 +4461,16 @@
           "long": "format",
           "short": "f",
           "value": true
+        },
+        {
+          "id": "kind",
+          "long": "type",
+          "value": true
+        },
+        {
+          "id": "size",
+          "long": "size",
+          "short": "s"
         },
         {
           "id": "help",
