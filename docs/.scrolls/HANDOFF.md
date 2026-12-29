@@ -45,10 +45,10 @@ PR #164, on top of #162, adds `SECURITY.md` to the root and to all 14 npm packag
 
 ## Next steps
 
-1. Do the [acceptance test](../../meta/UAT.md) with matching 0.33.0 packages on Apple silicon and Windows with WSL2, after these steps.
+1. Do the [acceptance test](../../meta/UAT.md) with matching 0.33.1 packages on Apple silicon and Windows with WSL2, after these steps.
    - Build fresh VM images from the final revision before acceptance testing; the first arm64 check is a rehearsal run.
    - Start in a clean shell with no wrapper or host override. Run a container, check a bind mount and published ports, repeat commands concurrently and verify stop and restart. Expect one macOS forwarder per VM.
-2. For release, build fresh VM images from the final revision before the npm dry run. Check both run summaries, the draft package links and all 14 package versions. Follow the [publishing guide](../../meta/PUBLISH.md). The user controls CI, merge and publication.
+2. 0.33.0 is live on npm and GitHub since 29 December 2026. 0.33.1 has #184, #185 and #186, then the version change. Its VM images and staged packages come after all four are merged, and the acceptance test comes before the approval. For release, build fresh VM images from the final revision before the npm dry run. Check both run summaries, the draft package links and all 14 package versions. Follow the [publishing guide](../../meta/PUBLISH.md). The user controls CI, merge and publication.
 3. After 0.33.0, move to youki 0.9.0 around 21 January 2027, and to RootlessKit 3.x (PLAN has both).
 4. Lock the actions of the workflows with `gh actions-lock` (PLAN). The user runs the tool. GitHub shows "No lockfile was found" until then; that is only a suggestion.
 5. For a later release, update Rust, `uv.lock` or a bundled program before the VM image run, not between that run and the npm publish.
