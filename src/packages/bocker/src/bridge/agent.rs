@@ -19,7 +19,7 @@ use std::thread;
 
 use anyhow::{Context, Result, bail};
 
-use super::client::forwarded;
+use super::client::{CLIENT_VERSION, forwarded};
 use super::protocol::{Frame, Hello, Size, VERSION};
 
 /// Where frames to the client go; each frame is flushed as a whole.
@@ -449,7 +449,7 @@ impl Agent {
         let env: BTreeMap<_, _> = hello
             .env
             .iter()
-            .filter(|(name, _)| forwarded(name))
+            .filter(|(name, _)| forwarded(name) || *name == CLIENT_VERSION)
             .collect();
         command.envs(env);
         match &hello.cwd {

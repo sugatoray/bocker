@@ -36,6 +36,7 @@ fn process_config(mut config: Value, container: &Container, process: &Value) -> 
     let args = process["args"]
         .as_array()
         .context("missing process arguments")?;
+    let args = crate::containers::init::command(container, args);
     if let Some(entry) = &container.entrypoint_override {
         config["Entrypoint"] = if entry.is_empty() {
             json!([])

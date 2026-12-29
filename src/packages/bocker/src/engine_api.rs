@@ -25,13 +25,14 @@ mod exec;
 pub(crate) mod forward;
 mod http;
 mod images;
+pub(crate) mod inspect;
 mod pull;
 mod push;
 mod read;
 mod stream;
 mod write;
 
-pub(crate) use read::tree_size;
+pub(crate) use read::{DiskUsage, disk_usage, tree_size};
 
 pub const API_VERSION: (u32, u32) = (1, 47);
 pub const MIN_API_VERSION: (u32, u32) = (1, 24);
@@ -735,8 +736,8 @@ fn route_reply(method: &str, path: &str, query: &Query, body: &[u8], root: &Path
         ("GET", "/containers/json") => ok(read::containers(root, query)),
         ("GET", "/networks") => ok(read::networks(root, query)),
         ("GET", "/volumes") => ok(read::volumes(root, query)),
-        ("GET", "/system/df") => ok(read::disk_usage(root)),
-        ("GET", path) => match read::object(root, path) {
+        ("GET", "/system/df") => ok(read::disk_usage(root).map(|usage| usage.document)),
+        ("GET", path) => match read::object(root, path, query) {
             Some(result) => ok(result),
             None => return Reply::error(404, "page not found"),
         },
@@ -823,7 +824,7 @@ fn go_arch() -> &'static str {
     }
 }
 
-fn version_document() -> Value {
+pub(crate) fn version_document() -> Value {
     let (kernel, _) = uname();
     let api = version_text(API_VERSION);
     let min = version_text(MIN_API_VERSION);
@@ -884,7 +885,7 @@ fn operating_system() -> String {
         .unwrap_or_else(|| "Linux".into())
 }
 
-fn info_document(root: &Path) -> Result<Value> {
+pub(crate) fn info_document(root: &Path) -> Result<Value> {
     let store = Store {
         root: root.to_path_buf(),
     };
@@ -959,7 +960,7 @@ fn info_document(root: &Path) -> Result<Value> {
         },
         "LiveRestoreEnabled": true,
         "Isolation": "",
-        "InitBinary": "",
+        "InitBinary": "docker-init",
         "SecurityOptions": ["name=seccomp,profile=builtin", "name=rootless", "name=cgroupns"],
         "Warnings": cgroups.map(|note| format!("WARNING: {note}")).into_iter().collect::<Vec<_>>(),
     }))

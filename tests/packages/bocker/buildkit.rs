@@ -1112,12 +1112,8 @@ fn real_docker_buildx_builds_into_bocker() {
             .success()
     );
 
-    // Bocker's inspect prints the stored image: its OCI config under "config".
     let json: serde_json::Value = serde_json::from_slice(&inspected.stdout).unwrap();
-    assert_eq!(
-        json["config"]["config"]["Labels"]["via"], "buildkit",
-        "{json}"
-    );
+    assert_eq!(json[0]["Config"]["Labels"]["via"], "buildkit", "{json}");
 }
 
 // `bocker system service` on its default socket creates the Docker context

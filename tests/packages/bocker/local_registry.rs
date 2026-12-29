@@ -177,7 +177,7 @@ fn create_image(root: &Path, home: &Path, reference: &str) -> String {
 fn image_id(home: &Path, reference: &str) -> String {
     let info: Value =
         serde_json::from_str(&ok(cli(home, &["image", "inspect", reference], None))).unwrap();
-    info["id"].as_str().unwrap().to_owned()
+    info[0]["Id"].as_str().unwrap().to_owned()
 }
 
 fn login(home: &Path, server: &Server) {

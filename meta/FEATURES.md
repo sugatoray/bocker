@@ -161,6 +161,28 @@ Images and containers are in a store on disk.
 - Set `BOCKER_HOME` to use another directory.
 - Bocker also recognizes the earlier `CRATEPORT_HOME` setting, and can use the previous default store again.
 
+### Versions and engine information
+
+- `version` shows the versions of the client and the engine. On macOS and Windows, the client is the program on the host, and the engine is in the Bocker VM.
+- `info` and `system info` show the settings of the engine, the number of containers and images, and warnings.
+- Both take `--format` with a Go template or `json`.
+
+### Disk usage
+
+`system df` shows the count, size and reclaimable space of images, containers, volumes and build caches.
+
+- `-v` shows each object.
+- `--format` takes `json`, a Go template or `table TEMPLATE`.
+- A layer that several images share counts once.
+
+### Prune everything
+
+`system prune` removes stopped containers, unused networks, dangling images and unused build cache.
+
+- `-a` includes tagged images that no container uses. `--volumes` includes unused anonymous volumes.
+- `--filter` takes `until`, `label` and `label!`. You cannot use `until` with `--volumes`.
+- It asks first, unless you pass `-f`. It checks all filters before it removes something.
+
 ## Engine API service
 
 ### Server and versions
@@ -404,7 +426,7 @@ Other requests do not change. Without `BOCKER_SHARES`, other paths do not change
   - They accept a repository and optional tag, and the reference, label, dangling, before, and since filters.
   - Output: a table, newline-delimited JSON or Go templates, with quiet IDs and full IDs.
   - `--digests` shows the digest that a registry gave at `pull` or `push`.
-- `image inspect` shows the stored image metadata as JSON, with `repo_digests`.
+- `image inspect` shows one or more images as a JSON array in the layout of Docker, with `RepoDigests`. It takes `--format`.
 - `tag` and `image tag` add a reference.
 - `rmi` and `image rm` remove one or more references. They delete image data that is not used, and keep layers that other images share.
   - They refuse an image that a container uses. `--force` removes it if the container is stopped, but never if it runs.
@@ -452,7 +474,7 @@ Image commands accept Docker Hub aliases, names without `:latest`, full image ID
 ### Container names and IDs
 
 - Container commands accept names, full 64-character IDs and unique prefixes. They reject ambiguous prefixes.
-- `inspect` returns the full ID in `container.id` of each array entry. `ps` shows its first 12 characters.
+- `inspect` returns the full ID in `Id` of each array entry. `ps` shows its first 12 characters.
 - `rename` and `container rename` change a name without a restart.
   - The ID, files, logs and runtime state stay the same.
   - The old name is available immediately.
@@ -485,7 +507,7 @@ Image commands accept Docker Hub aliases, names without `:latest`, full image ID
 - The detached monitor restarts the workload after it exits. It waits 100 ms, and doubles the delay after each quick exit, up to one minute.
 - `on-failure` restarts only after a nonzero exit, up to `MAX` times when given.
 - These leave the container stopped: `stop`, `rm -f`, and `kill` with SIGKILL or the stop signal.
-- A manual `start` or `restart` resets the count. `inspect` reports `restart_count`.
+- A manual `start` or `restart` resets the count. `inspect` reports `RestartCount`.
 - You cannot use `run --rm` with a restart policy.
 
 ### Health checks
@@ -633,11 +655,25 @@ A volume can keep its data in a host folder: `volume create --opt type=none --op
 - `--format` takes `table`, `json`, a Go template or `table TEMPLATE`.
 - Each start records its start time. The exit time is the time when the exit code was recorded.
 
-### Inspect containers
+### Inspect objects
 
-`inspect` and `container inspect` take one or more containers. They print a JSON array of the configuration and state. For a missing name, they print the others first, and then report `No such object` with exit status 1.
+`inspect` takes one or more names, and prints a JSON array in the layout of Docker.
 
-`--format` prints a Go template or compact JSON for each container. Templates use the layout of Bocker, for example `{{.container.name}} {{.state.status}}`.
+- It looks for a container, then an image, a network and a volume. `--type` limits the search to one of them.
+- `container inspect` and `image inspect` look for one type only.
+- `-s`/`--size` adds `SizeRw` and `SizeRootFs` to containers.
+- `--format` prints a Go template or compact JSON, for example `{{.Name}} {{.State.Status}}`.
+- For a missing name, it prints the others first. Then it reports `no such object`, with exit status 1.
+- The document is the same as in the Engine API.
+
+### Init process
+
+`create` and `run` accept `--init`.
+
+- The init is the binary of Bocker, mounted read-only at `/sbin/docker-init`. It is the first process of the container.
+- It forwards signals to your command, cleans up finished child processes, and returns the exit status of your command.
+- `BOCKER_INIT_BINARY_PATH` names another init binary.
+- `ps`, `inspect` and `commit` show your command without the init.
 
 ### Exec
 
@@ -804,7 +840,7 @@ Where the settings go:
 - **On a user-defined network:** `resolv.conf` keeps `127.0.0.11`, with the search domains and options. It adds `ndots:0` unless you set that option. The holder forwards outside names to the IPv4 `--dns` servers of the container.
 - **On `none` or `host`:** the servers go into a generated `resolv.conf`.
 - **Extra hosts:** `--add-host` entries are at the end of `/etc/hosts`.
-- `inspect` shows `dns`, `dns_search`, `dns_options` and `extra_hosts`.
+- `inspect` shows `Dns`, `DnsSearch`, `DnsOptions` and `ExtraHosts` in `HostConfig`.
 
 ### Publish ports
 

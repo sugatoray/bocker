@@ -579,6 +579,35 @@ fn forward(mut client: TcpStream, target: u16) -> Result<()> {
     Ok(())
 }
 
+/// The published ports as requested, in Docker's `HostConfig.PortBindings`
+/// form. An empty `HostPort` asks for any free port.
+pub fn requested(bundle: &Path) -> Result<serde_json::Value> {
+    use serde_json::json;
+    let path = bundle.join("publish.json");
+    let rules: Vec<Publish> = if path.exists() {
+        serde_json::from_slice(&fs::read(path)?)?
+    } else {
+        Vec::new()
+    };
+    let mut map = json!({});
+    for rule in rules {
+        let port = match (rule.published, rule.published_end) {
+            (0, _) => String::new(),
+            (first, 0) => first.to_string(),
+            (first, last) => format!("{first}-{last}"),
+        };
+        let entry = &mut map[format!("{}/{}", rule.target, rule.protocol.as_str())];
+        if entry.is_null() {
+            *entry = json!([]);
+        }
+        entry
+            .as_array_mut()
+            .context("port bindings")?
+            .push(json!({ "HostIp": rule.host.to_string(), "HostPort": port }));
+    }
+    Ok(map)
+}
+
 pub fn bindings(bundle: &Path) -> Result<Vec<Binding>> {
     let path = bundle.join("ports.json");
     if !path.exists() {

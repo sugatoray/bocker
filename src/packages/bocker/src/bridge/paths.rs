@@ -223,7 +223,7 @@ pub struct OptionSchema {
     pub short: Option<char>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub aliases: Vec<String>,
-    /// Whether it takes a value.
+    /// Whether it takes the next argument as its value.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub value: bool,
 }
@@ -235,6 +235,12 @@ pub struct PositionalSchema {
     /// Everything after it belongs to it (a container's own command).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub trailing: bool,
+}
+
+/// Whether an option takes the next argument as its value. One whose value
+/// needs `=`, such as `--init[=BOOL]`, never does.
+fn takes_next(option: &clap::Arg) -> bool {
+    option.get_action().takes_values() && !option.is_require_equals_set()
 }
 
 #[allow(dead_code)]
@@ -263,7 +269,7 @@ fn describe(command: &Command) -> Schema {
                     .into_iter()
                     .map(str::to_owned)
                     .collect(),
-                value: a.get_action().takes_values(),
+                value: takes_next(a),
             })
             .collect(),
         positionals: command
@@ -341,7 +347,7 @@ pub fn rewrite(command: &Command, args: &[String], shares: &Shares) -> Result<Ve
                     a.get_long() == Some(name)
                         || a.get_all_aliases().is_some_and(|all| all.contains(&name))
                 })
-                .is_some_and(|a| a.get_action().takes_values());
+                .is_some_and(takes_next);
             match (inline, takes_value) {
                 (Some(value), _) => {
                     out.push(format!("--{name}={}", rewrite_option(name, value, shares)?))
@@ -366,7 +372,7 @@ pub fn rewrite(command: &Command, args: &[String], shares: &Shares) -> Result<Ve
                 else {
                     continue;
                 };
-                if !option.get_action().takes_values() {
+                if !takes_next(option) {
                     continue;
                 }
                 let name = option.get_long().unwrap_or_default();
@@ -691,6 +697,19 @@ mod tests {
             rewritten("container run -e A=/opt img", &shares).unwrap(),
             "container run -e A=/opt img"
         );
+    }
+
+    #[test]
+    fn an_optional_value_never_takes_the_next_argument() {
+        for line in [
+            "run -d --init -v /Volumes/data/site:/www nginx",
+            "run --init=true --env-file /Volumes/data/env nginx",
+        ] {
+            assert_eq!(
+                rewritten(line, &posix()).unwrap(),
+                line.replace("/Volumes/data", "/mnt/data"),
+            );
+        }
     }
 
     #[test]

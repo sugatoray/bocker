@@ -1,7 +1,7 @@
 //! Slice E2: the read-only endpoints for images, containers, networks,
 //! volumes and disk usage. Each answers from the same store the CLI uses.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -219,7 +219,7 @@ fn tags<'a>(index: &'a Index, image: &Image) -> Vec<&'a str> {
 }
 
 /// `GET /images/{name}/json`
-fn image(root: &Path, name: &str) -> Result<Value> {
+pub(super) fn image(root: &Path, name: &str) -> Result<Value> {
     let store = store(root);
     let _lock = store.lock()?;
     let index = store.index()?;
@@ -230,7 +230,13 @@ fn image(root: &Path, name: &str) -> Result<Value> {
         "RepoTags": tags(&index, image),
         "RepoDigests": index.repo_digests(&image.id),
         "Parent": "",
-        "Comment": config["comment"].as_str().unwrap_or_default(),
+        // As Docker does: the last history entry's comment, unless the
+        // config has its own.
+        "Comment": config["comment"]
+            .as_str()
+            .filter(|text| !text.is_empty())
+            .or_else(|| config["history"].as_array()?.last()?["comment"].as_str())
+            .unwrap_or_default(),
         "Created": created(image)
             .map(|at| at.to_rfc3339_opts(SecondsFormat::Nanos, true))
             .unwrap_or_default(),
@@ -320,10 +326,19 @@ pub(super) fn containers(root: &Path, query: &Query) -> Result<Value> {
 }
 
 /// `GET /containers/{id}/json`
-fn container(root: &Path, reference: &str) -> Result<Value> {
-    store(root)
+pub(super) fn container(root: &Path, reference: &str, size: bool) -> Result<Value> {
+    let store = store(root);
+    let mut document = store
         .engine_container(reference)?
-        .ok_or_else(|| ApiError::new(404, format!("No such container: {reference}")).into())
+        .ok_or_else(|| ApiError::new(404, format!("No such container: {reference}")))?;
+    if size {
+        let _lock = store.lock()?;
+        let id = document["Id"].as_str().unwrap_or(reference);
+        let (own, image) = store.container_sizes(id)?;
+        document["SizeRw"] = json!(own);
+        document["SizeRootFs"] = json!(own + image.unwrap_or(0));
+    }
+    Ok(document)
 }
 
 /// A network as JSON. Predefined networks have no creation time, which the
@@ -372,7 +387,7 @@ pub(super) fn networks(root: &Path, query: &Query) -> Result<Value> {
 }
 
 /// `GET /networks/{id}`
-fn network(root: &Path, reference: &str) -> Result<Value> {
+pub(super) fn network(root: &Path, reference: &str) -> Result<Value> {
     match store(root).find_network(reference) {
         Ok(network) => network_value(&network),
         Err(error) if format!("{error:#}").contains("ambiguous") => {
@@ -418,8 +433,16 @@ pub(super) fn volume(root: &Path, name: &str) -> Result<Value> {
     }
 }
 
+/// What a store holds on disk.
+pub(crate) struct DiskUsage {
+    /// The `GET /system/df` document.
+    pub document: Value,
+    /// Bytes of the layers that only images without containers use.
+    pub unused_layers: u64,
+}
+
 /// `GET /system/df`
-pub(super) fn disk_usage(root: &Path) -> Result<Value> {
+pub(crate) fn disk_usage(root: &Path) -> Result<DiskUsage> {
     let store = store(root);
     let records = store.container_records()?;
     let mut per_image: HashMap<&str, i64> = HashMap::new();
@@ -428,20 +451,41 @@ pub(super) fn disk_usage(root: &Path) -> Result<Value> {
     }
     let _lock = store.lock()?;
     let mut images = Vec::new();
-    let mut layers_size = 0_u64;
+    let (mut layers_size, mut unused_layers) = (0_u64, 0_u64);
     {
         let index = store.index()?;
         let mut sizes = Sizes::new(&store);
-        for (image, tags) in list::select(&index, &[])? {
+        let selected = list::select(&index, &[])?;
+        // For each layer, how many images have it, and whether one of them
+        // has a container.
+        let mut layers: HashMap<&str, (usize, bool)> = HashMap::new();
+        for (image, _) in &selected {
+            let used = per_image.contains_key(image.id.as_str());
+            for layer in image.layers.iter().collect::<BTreeSet<_>>() {
+                let entry = layers.entry(layer).or_default();
+                entry.0 += 1;
+                entry.1 |= used;
+            }
+        }
+        for (image, tags) in selected {
             let size = sizes.image(image)?;
             let containers = per_image.get(image.id.as_str()).copied().unwrap_or(0);
             let digests = index.repo_digests(&image.id);
             let mut summary = image_summary(image, &tags, &digests, size, containers);
-            summary["SharedSize"] = json!(0);
+            let mut shared = 0_u64;
+            for layer in &image.layers {
+                if layers[layer.as_str()].0 > 1 {
+                    shared += sizes.layer(layer)?;
+                }
+            }
+            summary["SharedSize"] = json!(shared);
             images.push(summary);
         }
-        for size in sizes.layers.values() {
+        for (layer, size) in &sizes.layers {
             layers_size += size;
+            if !layers[layer.as_str()].1 {
+                unused_layers += size;
+            }
         }
     }
     let mut containers = Vec::new();
@@ -462,7 +506,7 @@ pub(super) fn disk_usage(root: &Path) -> Result<Value> {
         });
         volumes.push(value);
     }
-    Ok(json!({
+    let document = json!({
         "LayersSize": layers_size,
         "Images": images,
         "Containers": containers,
@@ -471,11 +515,15 @@ pub(super) fn disk_usage(root: &Path) -> Result<Value> {
             .iter()
             .map(crate::builder::cache::Entry::to_json)
             .collect::<Vec<_>>(),
-    }))
+    });
+    Ok(DiskUsage {
+        document,
+        unused_layers,
+    })
 }
 
 /// Routes `GET` requests for one object by name, or `None` for other paths.
-pub(super) fn object(root: &Path, path: &str) -> Option<Result<Value>> {
+pub(super) fn object(root: &Path, path: &str, query: &Query) -> Option<Result<Value>> {
     let decoded = |text: &str| super::percent_decode(text);
     if let Some(rest) = path.strip_prefix("/images/") {
         if let Some(name) = rest.strip_suffix("/json") {
@@ -489,7 +537,7 @@ pub(super) fn object(root: &Path, path: &str) -> Option<Result<Value>> {
     if let Some(rest) = path.strip_prefix("/containers/") {
         let name = rest.strip_suffix("/json")?;
         return (!name.contains('/') || name.starts_with('/'))
-            .then(|| container(root, &decoded(name)));
+            .then(|| container(root, &decoded(name), truthy(query.get("size"))));
     }
     if let Some(name) = path.strip_prefix("/networks/") {
         return (!name.is_empty() && !name.contains('/')).then(|| network(root, &decoded(name)));

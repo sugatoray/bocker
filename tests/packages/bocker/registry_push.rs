@@ -374,7 +374,7 @@ fn build(dir: &Path, home: &Path, image: &str) -> String {
 fn image_id(home: &Path, reference: &str) -> String {
     let image: Value =
         serde_json::from_str(&ok(cli(home, &["image", "inspect", reference], None))).unwrap();
-    image["id"].as_str().unwrap().to_owned()
+    image[0]["Id"].as_str().unwrap().to_owned()
 }
 
 #[test]

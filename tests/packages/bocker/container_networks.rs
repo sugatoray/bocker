@@ -221,7 +221,7 @@ impl Fixture {
 
     fn id(&self, name: &str) -> String {
         let inspected: Value = serde_json::from_str(&self.ok(&["inspect", name])).unwrap();
-        inspected[0]["container"]["id"].as_str().unwrap().to_owned()
+        inspected[0]["Id"].as_str().unwrap().to_owned()
     }
 
     /// Starts a detached server on `network` and waits until it listens.

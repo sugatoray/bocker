@@ -1098,6 +1098,71 @@
           ]
         },
         {
+          "name": "info",
+          "options": [
+            {
+              "id": "format",
+              "long": "format",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ]
+        },
+        {
+          "name": "df",
+          "options": [
+            {
+              "id": "verbose",
+              "long": "verbose",
+              "short": "v"
+            },
+            {
+              "id": "format",
+              "long": "format",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ]
+        },
+        {
+          "name": "prune",
+          "options": [
+            {
+              "id": "all",
+              "long": "all",
+              "short": "a"
+            },
+            {
+              "id": "force",
+              "long": "force",
+              "short": "f"
+            },
+            {
+              "id": "volumes",
+              "long": "volumes"
+            },
+            {
+              "id": "filter",
+              "long": "filter",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ]
+        },
+        {
           "name": "help",
           "subcommands": [
             {
@@ -1107,9 +1172,50 @@
               "name": "events"
             },
             {
+              "name": "info"
+            },
+            {
+              "name": "df"
+            },
+            {
+              "name": "prune"
+            },
+            {
               "name": "help"
             }
           ]
+        }
+      ]
+    },
+    {
+      "name": "version",
+      "options": [
+        {
+          "id": "format",
+          "long": "format",
+          "short": "f",
+          "value": true
+        },
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ]
+    },
+    {
+      "name": "info",
+      "options": [
+        {
+          "id": "format",
+          "long": "format",
+          "short": "f",
+          "value": true
+        },
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
         }
       ]
     },
@@ -1446,8 +1552,7 @@
         {
           "id": "human",
           "long": "human",
-          "short": "H",
-          "value": true
+          "short": "H"
         },
         {
           "id": "format",
@@ -2073,8 +2178,7 @@
             {
               "id": "human",
               "long": "human",
-              "short": "H",
-              "value": true
+              "short": "H"
             },
             {
               "id": "format",
@@ -2120,6 +2224,12 @@
           "name": "inspect",
           "options": [
             {
+              "id": "format",
+              "long": "format",
+              "short": "f",
+              "value": true
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
@@ -2127,7 +2237,7 @@
           ],
           "positionals": [
             {
-              "id": "image"
+              "id": "names"
             }
           ]
         },
@@ -2539,6 +2649,10 @@
           "value": true
         },
         {
+          "id": "init",
+          "long": "init"
+        },
+        {
           "id": "help",
           "long": "help",
           "short": "h"
@@ -2812,8 +2926,7 @@
         {
           "id": "pause",
           "long": "pause",
-          "short": "p",
-          "value": true
+          "short": "p"
         },
         {
           "id": "help",
@@ -3047,6 +3160,11 @@
               "long": "format",
               "short": "f",
               "value": true
+            },
+            {
+              "id": "size",
+              "long": "size",
+              "short": "s"
             },
             {
               "id": "help",
@@ -3381,8 +3499,7 @@
             {
               "id": "pause",
               "long": "pause",
-              "short": "p",
-              "value": true
+              "short": "p"
             },
             {
               "id": "help",
@@ -3806,6 +3923,10 @@
           "value": true
         },
         {
+          "id": "init",
+          "long": "init"
+        },
+        {
           "id": "help",
           "long": "help",
           "short": "h"
@@ -4111,6 +4232,10 @@
           "value": true
         },
         {
+          "id": "init",
+          "long": "init"
+        },
+        {
           "id": "help",
           "long": "help",
           "short": "h"
@@ -4338,6 +4463,16 @@
           "value": true
         },
         {
+          "id": "kind",
+          "long": "type",
+          "value": true
+        },
+        {
+          "id": "size",
+          "long": "size",
+          "short": "s"
+        },
+        {
           "id": "help",
           "long": "help",
           "short": "h"
@@ -4535,8 +4670,23 @@
             },
             {
               "name": "events"
+            },
+            {
+              "name": "info"
+            },
+            {
+              "name": "df"
+            },
+            {
+              "name": "prune"
             }
           ]
+        },
+        {
+          "name": "version"
+        },
+        {
+          "name": "info"
         },
         {
           "name": "machine",

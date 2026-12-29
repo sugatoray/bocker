@@ -155,12 +155,7 @@ impl Fixture {
     fn env(&self, image: &str) -> Vec<String> {
         let inspected: Value =
             serde_json::from_str(&self.ok(&["image", "inspect", image])).unwrap();
-        let inspected = if inspected.is_array() {
-            inspected[0].clone()
-        } else {
-            inspected
-        };
-        serde_json::from_value(inspected["config"]["config"]["Env"].clone()).unwrap_or_default()
+        serde_json::from_value(inspected[0]["Config"]["Env"].clone()).unwrap_or_default()
     }
 }
 
