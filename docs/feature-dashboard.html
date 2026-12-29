@@ -652,10 +652,10 @@ footer a{color:var(--blue)}
       "detail": "Refuse mounts that a symlink puts on a container's `/proc` (youki fix backported to 0.8.0)."
     },
     {
-      "area": "Engine & platforms",
-      "title": "Move to youki 0.9.0",
+      "area": "Project workflows",
+      "title": "Move to youki 0.9.0, about 30 days after its release (look at it around 21 January 2027). Delete scripts/youki-proc-mounts.patch: 0.9.0 has that fix. Keep the state-file, exec-user, setgroups and terminal-newlines patches: 0.9.0 has none of these fixes. The state-file, setgroups and terminal-newlines patches apply as they are, and exec-user applies after the rootless patch. Shorten scripts/youki-rootless.patch: its changes to builder_impl.rs are in 0.9.0, and the one to init_builder.rs moves to cgroup_uses_systemd. libcontainer 0.9.0 passes cargo check with the first three and the rootless patch; nothing has run yet.",
       "status": "Remaining",
-      "detail": "Move to youki 0.9.0, about 30 days after its release (look at it around 21 January 2027). Delete `scripts/youki-proc-mounts.patch`: 0.9.0 has that fix. Keep the state-file, exec-user and setgroups patches: 0.9.0 has none of these fixes. The state-file and setgroups patches apply as they are, and exec-user applies after the rootless patch. Shorten `scripts/youki-rootless.patch`: its changes to `builder_impl.rs` are in 0.9.0, and the one to `init_builder.rs` moves to `cgroup_uses_systemd`. libcontainer 0.9.0 passes `cargo check` with these four; nothing has run yet."
+      "detail": "Move to youki 0.9.0, about 30 days after its release (look at it around 21 January 2027). Delete `scripts/youki-proc-mounts.patch`: 0.9.0 has that fix. Keep the state-file, exec-user, setgroups and terminal-newlines patches: 0.9.0 has none of these fixes. The state-file, setgroups and terminal-newlines patches apply as they are, and exec-user applies after the rootless patch. Shorten `scripts/youki-rootless.patch`: its changes to `builder_impl.rs` are in 0.9.0, and the one to `init_builder.rs` moves to `cgroup_uses_systemd`. libcontainer 0.9.0 passes `cargo check` with the first three and the rootless patch; nothing has run yet."
     },
     {
       "area": "Project workflows",

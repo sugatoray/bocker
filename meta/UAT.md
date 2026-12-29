@@ -58,6 +58,7 @@ cat out.txt
 
 **8. Terminal.** Run `bocker run -it --rm busybox:1.37 sh`.
 
+- Each line of output and each prompt starts at the left edge of the window.
 - Type `stty size`, change the size of the window, and type it again. The numbers change.
 - Run `sleep 60` and press Ctrl+C. The shell stays open.
 - Type `exit`. The terminal works normally.

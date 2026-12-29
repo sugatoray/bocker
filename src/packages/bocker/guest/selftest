@@ -30,6 +30,10 @@ say "container says ${said}"
 # With --init, Bocker's own binary is PID 1 and returns the workload's status.
 said=$(as_bocker 'bocker run --rm --init selftest:local /bin/busybox sh -c "/bin/busybox cat /proc/1/comm; exit 7"')
 say "init is ${said}, exit status $?"
+# A container's terminal ends each line with "\r\n". Without the "\r", the
+# output of an interactive shell moves right with each line on a raw terminal.
+said=$(as_bocker 'bocker run --rm -t selftest:local /bin/busybox echo line' | od -An -c | tr -s ' ')
+say "terminal line is${said}"
 # Read the limit from outside: Bocker's container cgroups sit beside its own.
 as_bocker 'bocker run -d --name limited -m 64m selftest:local /bin/busybox sleep 600 >/dev/null' || fail "run -d"
 limit=$(cat /sys/fs/cgroup/bocker/*/memory.max 2>/dev/null | grep -v max | head -n 1)

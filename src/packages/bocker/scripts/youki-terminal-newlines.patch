@@ -1,0 +1,109 @@
+Bocker's own patch.
+
+A container's terminal must turn "\n" into "\r\n", as with Docker. Like runc,
+youki turns that off (ONLCR) when it relays the terminal itself, and has its
+own terminal add the "\r". Bocker gives it a pipe and passes the output to a
+client in raw mode, so nothing added the "\r" and each line of an interactive
+shell started where the last one ended.
+
+With this patch the container's terminal keeps ONLCR, and youki's own terminal
+passes the output on unchanged, so a program that turns ONLCR off itself also
+gets what it asked for.
+
+diff --git a/crates/libcontainer/src/tty.rs b/crates/libcontainer/src/tty.rs
+--- a/crates/libcontainer/src/tty.rs
++++ b/crates/libcontainer/src/tty.rs
+@@ -24,7 +24,6 @@
+ use nix::sys::socket::{self, UnixAddr};
+ use nix::sys::stat::{SFlag, major, minor};
+ use nix::sys::statfs::FsType;
+-use nix::sys::termios::{self, OutputFlags, SetArg};
+ use nix::unistd::{close, dup2_stderr, dup2_stdin, dup2_stdout};
+ 
+ use crate::syscall::Syscall;
+@@ -81,8 +80,6 @@
+     CreateConsoleSocketFd { source: nix::Error },
+     #[error("could not create pseudo terminal")]
+     CreatePseudoTerminal { source: nix::Error },
+-    #[error("failed to clear ONLCR on pty")]
+-    ClearOnlcr { source: nix::Error },
+     #[error("failed to send pty master")]
+     SendPtyMaster { source: nix::Error },
+     #[error("could not close console socket")]
+@@ -346,29 +343,12 @@
+             close(console_fd).map_err(|err| TTYError::CloseConsoleSocket { source: err })?;
+             PtyMaster::SentToSocket
+         }
+-        None => {
+-            clear_onlcr(&master)?;
+-            PtyMaster::Foreground(master)
+-        }
++        // Keep the default ONLCR: whoever reads the relayed output, such as a
++        // terminal in raw mode, expects "\r\n" like from any other terminal.
++        None => PtyMaster::Foreground(master),
+     })
+ }
+ 
+-/// Clear the ONLCR output flag on the PTY so the container's "\n" is not
+-/// rewritten to "\r\n": a not-very-well-known default of Linux unix98 ptys is
+-/// that they have +onlcr.
+-///
+-/// runc does the same for the foreground path only ((*tty).recvtty); for the
+-/// console-socket path the receiver of the master owns the termios, so it is
+-/// left untouched there.
+-///
+-/// See: https://github.com/opencontainers/runc/blob/v1.4.0/tty.go
+-fn clear_onlcr(pty: &OwnedFd) -> Result<()> {
+-    let mut attrs = termios::tcgetattr(pty).map_err(|err| TTYError::ClearOnlcr { source: err })?;
+-    attrs.output_flags.remove(OutputFlags::ONLCR);
+-    termios::tcsetattr(pty, SetArg::TCSANOW, &attrs)
+-        .map_err(|err| TTYError::ClearOnlcr { source: err })
+-}
+-
+ /// Mount PTY slave on /dev/console.
+ ///
+ /// This bind-mounts the PTY slave device onto /dev/console so programs
+@@ -534,23 +514,6 @@
+ 
+         Ok(())
+     }
+-
+-    #[test]
+-    fn test_clear_onlcr() -> Result<()> {
+-        let openpty_result =
+-            pty::openpty(None, None).map_err(|e| TTYError::CreatePseudoTerminal { source: e })?;
+-
+-        // Linux unix98 ptys default to +onlcr.
+-        let attrs = termios::tcgetattr(&openpty_result.master)?;
+-        assert!(attrs.output_flags.contains(OutputFlags::ONLCR));
+-
+-        clear_onlcr(&openpty_result.master)?;
+-
+-        let attrs = termios::tcgetattr(&openpty_result.master)?;
+-        assert!(!attrs.output_flags.contains(OutputFlags::ONLCR));
+-
+-        Ok(())
+-    }
+ 
+     #[test]
+     fn test_verify_pty_slave_with_real_pty() -> Result<()> {
+diff --git a/crates/youki/src/commands/foreground.rs b/crates/youki/src/commands/foreground.rs
+--- a/crates/youki/src/commands/foreground.rs
++++ b/crates/youki/src/commands/foreground.rs
+@@ -9,7 +9,7 @@
+ use nix::sys::eventfd::{EfdFlags, EventFd};
+ use nix::sys::signal::{self, kill};
+ use nix::sys::signalfd::SigSet;
+-use nix::sys::termios::{self, OutputFlags, Termios};
++use nix::sys::termios::{self, Termios};
+ use nix::sys::wait::{WaitPidFlag, WaitStatus, waitpid};
+ use nix::unistd::Pid;
+ use nix::{libc, unistd};
+@@ -30,7 +30,6 @@
+             termios::tcgetattr(stdin_fd).with_context(|| "failed to get terminal attributes")?;
+         let mut raw = original.clone();
+         termios::cfmakeraw(&mut raw);
+-        raw.output_flags.insert(OutputFlags::OPOST);
+         termios::tcsetattr(&stdin, termios::SetArg::TCSANOW, &raw)
+             .with_context(|| "failed to set raw terminal attributes")?;
+ 
