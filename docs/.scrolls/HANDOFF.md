@@ -12,6 +12,10 @@ The [desktop startup design](../design/desktop-vm-startup.md) covers automatic n
 
 PR #113 (on top of #115) gives containers seven default capabilities and subordinate IDs, so nginx, Apache and Redis run without flags. It adds `scripts/youki-setgroups.patch`, so it needs new VM images, and the guest self-test covers it.
 
+## Terminal newlines, for 0.33.1
+
+`run -it`, `attach` and `compose run` showed each line further to the right, in 0.32.0 and 0.33.0, on every platform. The cause is in youki (WISDOM). The new `scripts/youki-terminal-newlines.patch` fixes it. It ran in the published 0.33.0 x64 VM image under QEMU with only youki swapped, through the CLI, the vsock bridge, Compose and the Docker CLI. It needs new VM images, and an older `youki-<arch>` artifact is refused. The guest self-test covers it. Nothing ran on a Mac or on Windows.
+
 ## Verification
 
 - On an Apple silicon Mac, published 0.32.0 booted Linux but timed out. A temporary vfkit wrapper using `connect` for all three services restored Engine API ping and an Alpine run. A later agent refusal coincided with nine forwarders. The cause of the refusal remains uncertain.

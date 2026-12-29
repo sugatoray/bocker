@@ -394,6 +394,8 @@ class TestBuiltImage:
             assert 'bocker-selftest: image imported' in first, first[-6000:]
             assert 'bocker-selftest: container says hello-from-the-guest' in first, first[-6000:]
             assert 'bocker-selftest: init is docker-init, exit status 7' in first, first[-6000:]
+            # Interactive shells need the carriage return on a raw terminal.
+            assert r'bocker-selftest: terminal line is l i n e \r \n' in first, first[-6000:]
             assert 'bocker-selftest: memory limit 67108864' in first, first[-6000:]
             # Any container user can listen on port 80, unless it is dropped.
             for flags in ['by default', '--user 1000', '--network host']:
