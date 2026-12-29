@@ -30,7 +30,7 @@ The first run of networks, Compose, restarts and `--user` on the real youki, in 
 ## Next steps
 
 1. Do the [acceptance test](../../meta/UAT.md) with matching 0.33.0 packages on Apple silicon and Windows with WSL2, after the merges below.
-   - Merge order: #104, then #115 (runtime fixes), #113 (port 80), #114 (new commands; it changes the `inspect` layout) and the pull request with the acceptance test. The last four build on #104 and are independent.
+   - Merge order: #104, #114 and #115 are in. Then #113 (port 80), #116 (Compose), #117 (build cache, events), #119 (image permissions, on top of #117) and #118 (the acceptance test). #116 and #117 have code conflicts with others, so run the suites again after them. Regenerate `src/cli.json` and the dashboard after each merge.
    - #115 changes youki's patches, and three of them change the guest. So build new VM images only after the last merge. A rehearsal run is the first arm64 check.
    - Move the changelog entries under Unreleased into 0.33.0. Start in a clean shell with no wrapper or host override. Run a container, check a bind mount and published ports, repeat commands concurrently and verify stop and restart. Expect one macOS forwarder per VM.
 2. For release, build fresh VM images from the final revision before the npm dry run. Check both run summaries, the draft package links and all 14 package versions. Follow the [publishing guide](../../meta/PUBLISH.md). The user controls CI, merge and publication.

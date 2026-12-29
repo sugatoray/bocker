@@ -5,7 +5,7 @@ This guide tests a Bocker release on a real Mac and on a real Windows computer. 
 - Do the test after the VM images are built from the final commit, and before you publish to npm.
 - Each part takes about 20 minutes, without the downloads.
 - Write the result of each step in the [report](#report). If a step fails, continue with the next one.
-- For 0.33.0, first merge [#104](https://github.com/sugatoray/bocker/pull/104) and the pull requests that build on it: #113 (port 80), #114 (new commands), #115 (container start and restart) and the one with this guide. Without them, some steps fail.
+- For 0.33.0, first merge #113 (port 80), #116 (Compose), #117 (build cache and events), #119 (image permissions) and the one with this guide. Without them, some steps fail.
 - The commands use version 0.33.0. Change it for a later release.
 
 > **Caution:** step 2 of each part deletes the Bocker VM on that computer, with its images, containers and volumes. Save what you want to keep first, with `bocker save -o FILE IMAGE`.
