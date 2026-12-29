@@ -31,8 +31,7 @@ def triggers(workflow):
 
 
 def cleanup_job():
-    [job] = yaml.safe_load(CLEANUP.read_text())['jobs'].values()
-    return job
+    return yaml.safe_load(CLEANUP.read_text())['jobs']['cleanup']
 
 
 def run_cleanup(folder, runs, **env):
@@ -92,3 +91,35 @@ def test_runs_only_for_other_labels_and_can_delete_runs():
     job = cleanup_job()
     assert "github.event.label.name != 'run-ci'" in job['if']
     assert job['permissions'] == {'actions': 'write'}
+
+
+@pytest.mark.parametrize('name', ['bocker-desktop.yml', 'bocker-lint.yml'])
+def test_stop_ci_cancels_the_run_of_its_pull_request_and_starts_none(name):
+    workflow = yaml.safe_load((WORKFLOWS / name).read_text())
+    group = workflow['concurrency']['group']
+    # The labels that share the group of the pull request's runs.
+    assert """contains(fromJSON('["run-ci", "stop-ci"]'), github.event.label.name)""" in group
+    assert 'github.event.pull_request.number || github.event.issue.number' in group
+    assert workflow['concurrency']['cancel-in-progress'] is True
+    gate = workflow['jobs']['gate']['if']
+    assert "github.event.label.name == 'run-ci'" in gate
+    assert 'stop-ci' not in gate
+
+
+def test_stop_ci_removes_both_labels(tmp_path):
+    job = yaml.safe_load(CLEANUP.read_text())['jobs']['stop']
+    assert "github.event.label.name == 'stop-ci'" in job['if']
+    assert job['permissions'] == {'pull-requests': 'write'}
+    [step] = job['steps']
+    gh = tmp_path / 'gh'
+    gh.write_text(FAKE_GH)
+    gh.chmod(0o755)
+    # Either label can be gone already, so a failed removal is only a warning.
+    result = subprocess.run(
+        ['bash', '-e', '-c', step['run']], cwd=tmp_path, capture_output=True, text=True,
+        env={'PATH': f'{tmp_path}:{os.environ["PATH"]}', 'GITHUB_REPOSITORY': 'o/r', 'PR': '7', 'DELETE_STATUS': '1'})
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / 'deleted.txt').read_text().splitlines() == [
+        'api -X DELETE repos/o/r/issues/7/labels/stop-ci --silent',
+        'api -X DELETE repos/o/r/issues/7/labels/run-ci --silent',
+    ]

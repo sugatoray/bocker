@@ -6,6 +6,7 @@
 # Bocker desktop run removes it when it ends, so adding it again re-runs CI),
 # comment `/run-ci` on it (once this file is on the default branch), or use
 # Run workflow in the Actions tab. Pushes alone don't start it.
+# The `stop-ci` label stops the pull request's run.
 name: Bocker lint
 
 on:
@@ -18,11 +19,12 @@ on:
 permissions:
   contents: read
 
-# Only a trigger shares the PR's group, so an unrelated label or comment
-# doesn't cancel a run in progress. bocker-ci-label.yml deletes the skipped run
-# that such a label leaves, which would hide the real one on the PR.
+# Only a trigger and the stop-ci label share the PR's group, so an unrelated
+# label or comment doesn't cancel a run in progress. stop-ci does cancel it, and
+# its own run is skipped. bocker-ci-label.yml deletes the skipped run that a
+# label leaves, which would hide the real one on the PR.
 concurrency:
-  group: bocker-lint-${{ github.event.pull_request.number || github.event.issue.number || github.ref }}-${{ (github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-ci' || startsWith(github.event.comment.body, '/run-ci')) && 'run' || github.run_id }}
+  group: bocker-lint-${{ github.event.pull_request.number || github.event.issue.number || github.ref }}-${{ (github.event_name == 'workflow_dispatch' || contains(fromJSON('["run-ci", "stop-ci"]'), github.event.label.name) || startsWith(github.event.comment.body, '/run-ci')) && 'run' || github.run_id }}
   cancel-in-progress: true
 
 env:

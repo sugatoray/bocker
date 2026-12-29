@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `bocker run --init` and `bocker create --init` start a small init process in the container. It forwards signals and cleans up finished child processes. The Engine API accepts `HostConfig.Init`.
 - `bocker inspect` also finds images, networks and volumes, and takes `--type` and `--size`. `bocker image inspect` takes several names and `--format`.
 
+- The `stop-ci` label on a pull request stops its running CI. Add `run-ci` to start it again.
+
 ### Changed
 
 - **`bocker inspect` and `bocker image inspect` print Docker's layout.** Scripts and templates that use Bocker's earlier names need a change: for example, `{{.container.name}}` is now `{{.Name}}` (with a leading `/`), `{{.state.status}}` is `{{.State.Status}}` (a stopped container is `exited`), `restart_count` is `RestartCount`, `health` is `State.Health`, and an image's `repo_digests` is `RepoDigests`. `image inspect` now prints an array, and exits with 1 for a missing image (it was 125).
