@@ -187,7 +187,8 @@ impl<'a> Start<'a> {
         }
         (hooks.starting)(service, &container)?;
         await_dependencies(store, project, name, service, hooks.cancelled)?;
-        if store.inspect(&container)?["state"]["status"] != "running" {
+        let key = store.resolve_container(&container)?.key;
+        if store.state(&key)?["status"] != "running" {
             ensure!(
                 store.start(&container, true, false)?.success(),
                 "could not start {container}; see compose logs"

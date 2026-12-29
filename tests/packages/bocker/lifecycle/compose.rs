@@ -70,11 +70,14 @@ impl Project {
         stderr
     }
 
-    fn status(&self, name: &str) -> String {
-        inspect(&self.f, name)["state"]["status"]
-            .as_str()
-            .unwrap()
-            .to_owned()
+    /// A container's stored `config.json` or `container.json`.
+    fn stored(&self, name: &str, file: &str) -> serde_json::Value {
+        let path = self.f.home().join("containers").join(name).join(file);
+        serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
+    }
+
+    fn args(&self, name: &str) -> serde_json::Value {
+        self.stored(name, "config.json")["process"]["args"].clone()
     }
 
     /// What the runtime did since the last call.
@@ -94,8 +97,7 @@ impl Project {
         names
     }
 
-    /// Whether the runtime has the container in this state. Unlike
-    /// `status`, it can be asked while the container starts.
+    /// Whether the runtime has the container in this state. It can be asked while the container starts.
     fn is(&self, name: &str, status: &str) -> bool {
         fs::read_to_string(self.f.home().join("runtime").join(name).join("state"))
             .is_ok_and(|state| state.contains(status))
@@ -135,18 +137,18 @@ fn stop_and_restart_follow_the_dependency_order() {
     assert_eq!(p.ok(&["stop"]), "web\njob\ndb\n");
     assert_eq!(p.trace(), "kill web TERM\nkill job TERM\nkill db TERM\n");
     assert_eq!(p.containers(), ["db", "job", "web"]);
-    assert_eq!(p.status("web"), "stopped");
+    assert!(p.is("web", "stopped"));
 
     assert_eq!(p.ok(&["restart"]), "db\njob\nweb\n");
     for name in ["web", "db", "job"] {
-        assert_eq!(p.status(name), "running");
+        assert!(p.is(name, "running"));
     }
     p.trace();
     // A named service leaves its dependencies alone.
     assert_eq!(p.ok(&["restart", "--timeout", "3", "web"]), "web\n");
     assert_eq!(p.trace(), "kill web TERM\ndelete web\nrun web\n");
     assert_eq!(p.ok(&["stop", "-t", "3", "web"]), "web\n");
-    assert_eq!(p.status("db"), "running");
+    assert!(p.is("db", "running"));
 
     for command in ["stop", "restart"] {
         let stderr = p.error(&[command, "web", "gone"]);
@@ -257,8 +259,9 @@ fn run_starts_the_dependencies_and_then_a_container_of_its_own() {
     assert_eq!((result.0, result.1.as_str()), (9, ""), "{}", result.2);
     assert_eq!(p.trace(), "run db\nrun once\n");
     assert_eq!(p.containers(), ["db", "once"]);
-    let once = inspect(&p.f, "once");
-    let process = &once["config"]["process"];
+    let once = p.stored("once", "container.json");
+    let config = p.stored("once", "config.json");
+    let process = &config["process"];
     assert_eq!(process["args"], serde_json::json!(["check", "--rm", "-x"]));
     assert_eq!(process["cwd"], "/srv");
     assert_eq!(
@@ -271,8 +274,8 @@ fn run_starts_the_dependencies_and_then_a_container_of_its_own() {
     }
     // The service's ports and restart policy are for the service itself.
     assert!(!p.f.home().join("containers/once/publish.json").exists());
-    assert!(once["container"]["restart_policy"].is_null());
-    let labels = &once["container"]["labels"];
+    assert!(once["restart_policy"].is_null());
+    let labels = &once["labels"];
     assert_eq!(labels["team"], "blue");
     assert_eq!(labels["com.docker.compose.project"], "demo");
     assert_eq!(labels["com.docker.compose.service"], "web");
@@ -285,10 +288,7 @@ fn run_starts_the_dependencies_and_then_a_container_of_its_own() {
     let name = trace.strip_prefix("run ").unwrap().trim();
     assert_eq!(name.len(), "demo-web-run-".len() + 12, "{name}");
     assert!(name.starts_with("demo-web-run-"), "{name}");
-    assert_eq!(
-        inspect(&p.f, name)["config"]["process"]["args"],
-        serde_json::json!(["serve"])
-    );
+    assert_eq!(p.args(name), serde_json::json!(["serve"]));
 
     // `stop` is about the services; `down` removes one-off containers too.
     assert_eq!(p.ok(&["stop"]), "db\n");
@@ -323,7 +323,7 @@ fn run_removes_the_container_with_rm_and_can_leave_it_in_the_background() {
         p.ok(&["run", "-d", "--rm", "--name", "back", "web"]),
         "back\n"
     );
-    assert_eq!(p.status("back"), "running");
+    assert!(p.is("back", "running"));
     assert!(!p.f.home().join("containers/back/publish.json").exists());
     p.f.ok(&["stop", "back"]);
     eventually("the removal", || p.containers().is_empty());
@@ -340,10 +340,7 @@ fn run_removes_the_container_with_rm_and_can_leave_it_in_the_background() {
         "true",
     ]);
     assert!(p.f.home().join("containers/ports/publish.json").exists());
-    assert_eq!(
-        inspect(&p.f, "ports")["config"]["process"]["args"],
-        serde_json::json!(["sh", "-c", "true"])
-    );
+    assert_eq!(p.args("ports"), serde_json::json!(["sh", "-c", "true"]));
     let stderr = p.error(&["run", "-P", "-p", "80", "web"]);
     assert!(stderr.contains("cannot be used with"), "{stderr}");
     let stderr = p.error(&["run", "gone"]);
@@ -481,7 +478,7 @@ fn up_and_run_take_several_files_and_volumes_of_the_project() {
     fs::write(&second, "services: { web: { command: [two] } }\n").unwrap();
     p.ok(&["up", "-d"]);
     p.ok(&["run", "--name", "once", "-v", "more:/more", "web"]);
-    let names: Vec<_> = inspect(&p.f, "once")["container"]["mounts"]
+    let names: Vec<_> = p.stored("once", "container.json")["mounts"]
         .as_array()
         .unwrap()
         .iter()
@@ -501,10 +498,7 @@ fn up_and_run_take_several_files_and_volumes_of_the_project() {
     up.extend(files);
     up.extend(["up", "-d"]);
     p.f.ok(&up);
-    assert_eq!(
-        inspect(&p.f, "web")["config"]["process"]["args"],
-        serde_json::json!(["two"])
-    );
+    assert_eq!(p.args("web"), serde_json::json!(["two"]));
 }
 
 #[test]
@@ -531,7 +525,7 @@ fn up_can_be_interrupted_while_it_waits_for_a_dependency() {
     assert_eq!(code, 130, "{stderr}");
     // Its output was shown while the start was still going on.
     assert!(stdout.contains("db   | starting\n"), "{stdout}");
-    assert_eq!(p.status("db"), "stopped");
+    assert!(p.is("db", "stopped"));
     assert_eq!(runs(&p.f, "web"), 0);
 }
 
@@ -559,7 +553,7 @@ fn up_can_end_with_its_first_container() {
         assert_eq!(code, 5, "{args:?}: {stderr}");
         assert!(stdout.contains("test exited with code 5"), "{stdout}");
         if args.len() < 4 {
-            assert_eq!(p.status("db"), "stopped", "{args:?}");
+            assert!(p.is("db", "stopped"), "{args:?}");
         }
         p.f.ok(&["stop", "db"]);
     }
