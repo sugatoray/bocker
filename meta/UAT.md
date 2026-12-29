@@ -3,9 +3,9 @@
 This guide tests a Bocker release on a real Mac and on a real Windows computer. CI cannot do this, because its Macs and Windows computers cannot start the VM.
 
 - Do the test after the VM images are built from the final commit, and before you publish to npm.
-- Each part takes about 20 minutes, without the downloads.
+- Each part takes about 30 minutes, without the downloads.
 - Write the result of each step in the [report](#report). If a step fails, continue with the next one.
-- For 0.33.0, first merge #113 (port 80), #116 (Compose), #117 (build cache and events), #119 (image permissions) and the one with this guide. Without them, some steps fail.
+- For 0.33.0, build the VM images after all pull requests of the release are merged. Older images fail some steps.
 - The commands use version 0.33.0. Change it for a later release.
 
 > **Caution:** step 2 of each part deletes the Bocker VM on that computer, with its images, containers and volumes. Save what you want to keep first, with `bocker save -o FILE IMAGE`.
@@ -96,34 +96,76 @@ echo hello | docker -H unix:///tmp/bocker-uat.sock run -i --rm busybox:1.37 cat
 kill %1
 ```
 
-**13. Named network, Compose and restart policy.** Expect `ok` from the first `curl`, `ok` from the second, and three times `tick`.
+**13. Named network and restart policy.** Expect `ok`, and then three times `tick`.
 
 ```sh
 bocker network create uat
 bocker run -d --name web --network uat --user 1000 -p 18082:8080 busybox:1.37 sh -c 'echo ok > /tmp/index.html; exec httpd -f -p 8080 -h /tmp'
 sleep 2; curl -s http://127.0.0.1:18082/
-mkdir -p compose && cat > compose/compose.yaml <<'Y'
-services:
-  web:
-    image: busybox:1.37
-    command: ["sh", "-c", "echo ok > /tmp/index.html; exec httpd -f -p 8080 -h /tmp"]
-    ports: ["18083:8080"]
-Y
-(cd compose && bocker compose up -d && sleep 2 && curl -s http://127.0.0.1:18083/; bocker compose down)
 bocker run -d --name again --restart on-failure:2 busybox:1.37 sh -c 'echo tick; exit 3'
 sleep 10; bocker logs again
 ```
 
-**14. Port 80, `exec` and removal.** Expect `ok`, then `1000`, then `gone`.
+**14. Compose with two files.** Expect the output of both services with their names in front. It contains `v1` and `mode=override`. Then Compose stops both services, and the last line is `exit 5`.
 
 ```sh
-bocker run -d --name p80 -p 18084:80 busybox:1.37 sh -c 'echo ok > /tmp/index.html; exec httpd -f -p 80 -h /tmp'
-sleep 2; curl -s http://127.0.0.1:18084/
+mkdir -p stack/site && cd stack
+echo v1 > site/index.html
+cat > compose.yaml <<'Y'
+services:
+  web:
+    image: nginx:1.29-alpine
+    ports: ["18083:80"]
+    volumes: ["./site:/usr/share/nginx/html:ro"]
+  job:
+    image: busybox:1.37
+    command: ["sh", "-c", "sleep 3; wget -qO- http://web/; echo mode=$$MODE; exit 5"]
+    depends_on: [web]
+Y
+cat > compose.override.yaml <<'Y'
+services:
+  job:
+    environment: {MODE: override}
+Y
+bocker compose up --exit-code-from job; echo "exit $?"
+```
+
+**15. Compose commands.** Stay in the folder `stack`. Expect `v1`, `v2`, `one-off`, `v2`, and then a list in which both containers are `stopped`.
+
+```sh
+bocker compose up -d web; sleep 3; curl -s http://127.0.0.1:18083/
+echo v2 > site/index.html
+bocker compose exec web cat /usr/share/nginx/html/index.html
+bocker compose run --rm job echo one-off
+bocker compose restart web; sleep 3; curl -s http://127.0.0.1:18083/
+bocker compose stop; bocker compose ps
+```
+
+Then run `bocker compose up web`, and press Ctrl+C after 5 seconds. Expect `Gracefully stopping...`, and then the prompt. Last, run `bocker compose down; cd ..`. `bocker ps -a` shows no container with `stack` in its name.
+
+**16. nginx on port 80, `exec` and removal.** Expect `<title>Welcome to nginx!</title>`, then `1000`, then `gone`. nginx starts as root, and its workers use another user.
+
+```sh
+bocker run -d --name p80 -p 18084:80 nginx:1.29-alpine
+sleep 3; curl -s http://127.0.0.1:18084/ | grep title
 bocker exec web id -u
 bocker rm -f p80 && echo gone
 ```
 
-**15. Information commands.** Expect a macOS client and a Linux server from the first command, then disk usage, then `running`.
+**17. Build cache.** The first build takes more than 10 seconds. The second build shows `Using cache` for steps 2 to 4, and takes about a second. The third build shows `Using cache` only for step 2, and prints the same date as the first one, and `two`.
+
+```sh
+mkdir -p cache && cd cache
+printf 'FROM busybox:1.37\nRUN sleep 10; date > /built\nCOPY note.txt /note.txt\nRUN cat /built /note.txt\n' > Dockerfile
+echo one > note.txt
+time bocker build -t uat-cache .
+time bocker build -t uat-cache .
+echo two > note.txt
+time bocker build -t uat-cache .
+cd ..
+```
+
+**18. Information commands.** Expect a macOS client and a Linux server from the first command, then disk usage, then `running`.
 
 ```sh
 bocker version
@@ -131,7 +173,7 @@ bocker system df
 bocker inspect --format '{{.State.Status}}' web
 ```
 
-**16. Stop and start.** Expect no `vfkit` and no `internal-port-forwarder` after the stop. After the start, expect the containers in the list.
+**19. Stop and start.** Expect no `vfkit` and no `internal-port-forwarder` after the stop. After the start, expect the containers in the list.
 
 ```sh
 bocker machine stop
@@ -140,7 +182,7 @@ bocker machine start
 bocker ps -a
 ```
 
-**17. Start after Ctrl+C.** Expect the list of images, and not a message to stop the VM.
+**20. Start after Ctrl+C.** Expect the list of images, and not a message to stop the VM.
 
 ```sh
 bocker machine stop
@@ -148,11 +190,11 @@ bocker images      # press Ctrl+C after 2 seconds
 bocker images
 ```
 
-**18. Start after a restart of the Mac.** Leave the VM running, restart the Mac, then run `bocker images`. Expect `Starting the Bocker VM...` and the list.
+**21. Start after a restart of the Mac.** Leave the VM running, restart the Mac, then run `bocker images`. Expect `Starting the Bocker VM...` and the list.
 
-**19. Sleep.** Let the Mac sleep for 10 minutes with the VM running. Then run `bocker ps`. Expect the list.
+**22. Sleep.** Let the Mac sleep for 10 minutes with the VM running. Then run `bocker ps`. Expect the list.
 
-**20. Long run.** Leave the VM running for a day of normal use. Then do steps 9 to 11 again. The cause of an earlier outage is not confirmed, so this step matters.
+**23. Long run.** Leave the VM running for a day of normal use. Then do steps 9 to 11 again. The cause of an earlier outage is not confirmed, so this step matters.
 
 ### If the VM stops answering
 
@@ -226,34 +268,81 @@ docker -H npipe:////./pipe/bocker_engine run --rm -v "${PWD}:/work" busybox:1.37
 
 The second command prints `from Windows`.
 
-**12. Named network, Compose and restart policy.** Expect `ok`, `ok`, and three times `tick`.
+**12. Named network and restart policy.** Expect `ok`, and then three times `tick`.
 
 ```powershell
 bocker network create uat
 bocker run -d --name web --network uat --user 1000 -p 18082:8080 busybox:1.37 sh -c 'echo ok > /tmp/index.html; exec httpd -f -p 8080 -h /tmp'
 Start-Sleep 2; curl.exe -s http://127.0.0.1:18082/
-mkdir compose; @'
-services:
-  web:
-    image: busybox:1.37
-    command: ["sh", "-c", "echo ok > /tmp/index.html; exec httpd -f -p 8080 -h /tmp"]
-    ports: ["18083:8080"]
-'@ | Set-Content -Encoding ascii compose\compose.yaml
-cd compose; bocker compose up -d; Start-Sleep 2; curl.exe -s http://127.0.0.1:18083/; bocker compose down; cd ..
 bocker run -d --name again --restart on-failure:2 busybox:1.37 sh -c 'echo tick; exit 3'
 Start-Sleep 10; bocker logs again
 ```
 
-**13. Port 80, `exec` and removal.** Expect `ok`, then `1000`, then `gone`.
+**13. Compose with two files.** Expect the same as in step 14 of the Mac part. The last line is `exit 5`.
 
 ```powershell
-bocker run -d --name p80 -p 18084:80 busybox:1.37 sh -c 'echo ok > /tmp/index.html; exec httpd -f -p 80 -h /tmp'
-Start-Sleep 2; curl.exe -s http://127.0.0.1:18084/
+mkdir stack\site; cd stack
+Set-Content -Encoding ascii site\index.html 'v1'
+@'
+services:
+  web:
+    image: nginx:1.29-alpine
+    ports: ["18083:80"]
+    volumes: ["./site:/usr/share/nginx/html:ro"]
+  job:
+    image: busybox:1.37
+    command: ["sh", "-c", "sleep 3; wget -qO- http://web/; echo mode=$$MODE; exit 5"]
+    depends_on: [web]
+'@ | Set-Content -Encoding ascii compose.yaml
+@'
+services:
+  job:
+    environment: {MODE: override}
+'@ | Set-Content -Encoding ascii compose.override.yaml
+bocker compose up --exit-code-from job; "exit $LASTEXITCODE"
+```
+
+**14. Compose commands.** Stay in the folder `stack`. Expect `v1`, `v2`, `one-off`, `v2`, and then a list in which both containers are `stopped`.
+
+```powershell
+bocker compose up -d web; Start-Sleep 3; curl.exe -s http://127.0.0.1:18083/
+Set-Content -Encoding ascii site\index.html 'v2'
+bocker compose exec web cat /usr/share/nginx/html/index.html
+bocker compose run --rm job echo one-off
+bocker compose restart web; Start-Sleep 3; curl.exe -s http://127.0.0.1:18083/
+bocker compose stop; bocker compose ps
+```
+
+Then do the Ctrl+C test at the end of step 15 of the Mac part.
+
+**15. nginx on port 80, `exec` and removal.** Expect `<title>Welcome to nginx!</title>`, then `1000`, then `gone`.
+
+```powershell
+bocker run -d --name p80 -p 18084:80 nginx:1.29-alpine
+Start-Sleep 3; curl.exe -s http://127.0.0.1:18084/ | Select-String title
 bocker exec web id -u
 bocker rm -f p80; if ($LASTEXITCODE -eq 0) { 'gone' }
 ```
 
-**14. Information commands.** Expect a Windows client and a Linux server from the first command, then disk usage, then `running`.
+**16. Build cache.** Expect the same as in step 17 of the Mac part.
+
+```powershell
+mkdir cache; cd cache
+@'
+FROM busybox:1.37
+RUN sleep 10; date > /built
+COPY note.txt /note.txt
+RUN cat /built /note.txt
+'@ | Set-Content -Encoding ascii Dockerfile
+Set-Content -Encoding ascii note.txt 'one'
+Measure-Command { bocker build -t uat-cache . | Out-Default }
+Measure-Command { bocker build -t uat-cache . | Out-Default }
+Set-Content -Encoding ascii note.txt 'two'
+Measure-Command { bocker build -t uat-cache . | Out-Default }
+cd ..
+```
+
+**17. Information commands.** Expect a Windows client and a Linux server from the first command, then disk usage, then `running`.
 
 ```powershell
 bocker version
@@ -261,7 +350,7 @@ bocker system df
 bocker inspect --format '{{.State.Status}}' web
 ```
 
-**15. Stop and start.** Expect the containers in the list.
+**18. Stop and start.** Expect the containers in the list.
 
 ```powershell
 bocker machine stop
@@ -269,9 +358,9 @@ bocker machine start
 bocker ps -a
 ```
 
-**16. WSL shutdown.** Run `wsl --shutdown`, then `bocker images`. Expect the list.
+**19. WSL shutdown.** Run `wsl --shutdown`, then `bocker images`. Expect the list.
 
-**17. Idle.** Start `bocker run -d --name idle busybox:1.37 sleep 3600`. Do nothing with WSL for 10 minutes, then run `bocker ps`. Write down if `idle` still runs. WSL can stop an idle distribution, and this is a known limit.
+**20. Idle.** Start `bocker run -d --name idle busybox:1.37 sleep 3600`. Do nothing with WSL for 10 minutes, then run `bocker ps`. Write down if `idle` still runs. WSL can stop an idle distribution, and this is a known limit.
 
 **If a step fails,** add the output of these commands to the report:
 
