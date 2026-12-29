@@ -412,6 +412,20 @@ class TestBuiltImage:
             assert "bocker-selftest: mount on a volume's folder leaves /proc intact" in first, first[-6000:]
             assert "bocker-selftest: mount on a volume's symlink to /proc refused" in first, first[-6000:]
             assert 'bocker-selftest: mount on a symlink to /proc after a restart refused' in first, first[-6000:]
+            # Published ports, networks, Compose and restarts on the real youki.
+            for port in (
+                'published port',
+                'published port with --user',
+                'published port on a named network',
+                'compose port',
+                'compose service reached by name',
+            ):
+                assert f'bocker-selftest: {port} says hello-from-a-port' in first, first[-6000:]
+            assert 'bocker-selftest: exec with --user runs as 1000' in first, first[-6000:]
+            assert 'bocker-selftest: health check with --user says (healthy)' in first, first[-6000:]
+            assert 'bocker-selftest: restart policy ran a quick exit 3 times' in first, first[-6000:]
+            assert 'bocker-selftest: short runs on a named network: 10 of 10' in first, first[-6000:]
+            assert 'bocker-selftest: running containers removed: 10 of 10' in first, first[-6000:]
             # The relay wsl.exe runs for Docker tools under WSL, run here.
             assert 'bocker-selftest: wsl relay says HTTP/1.1 200 OK' in first, first[-6000:]
             # BuildKit builds with Bocker's youki on cgroup v2, and Bocker runs

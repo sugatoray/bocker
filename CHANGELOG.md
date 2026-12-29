@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The self-test of the VM image checks published ports, user-defined networks, Compose, restart policies and removal with the real youki.
+
 ## [0.33.0] - 2026-12-28
 
 ### Added

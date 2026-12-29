@@ -12,6 +12,10 @@ The [desktop startup design](../design/desktop-vm-startup.md) covers automatic n
 - Before the version bump, native macOS arm64 and Windows x64 builds used the published 0.32.0 VM packages without contacting the test mirror. Explicit download with `--force` fetched every asset. macOS reused one forwarder and detected a missing agent with a stand-in VM because nested virtualization was unavailable. Windows coverage here stopped at image fetch.
 - Linux passed 94 full and 21 client unit tests, the 37 machine tests against both builds, Clippy and formatting. After the bump, the CLI reported 0.33.0 and 121 npm, 37 machine and nine dashboard tests passed.
 
+## Runtime fixes for 0.33.0 (branch `claude/project-thread-n32ak4`)
+
+The first run of networks, Compose, restarts and `--user` on the real youki, in the VM image under QEMU, found five bugs in 0.32.0: `-p` with named networks, Compose or `--user`; restart policies of containers that exit at once; a race in short networked runs; garbled `state.json` files that made `rm -f` fail for good; and `exec` and health checks with `--user`. All are fixed with a failing test first, and the guest self-test now covers them (x64 only so far). Two of the fixes are new youki patches, so an older `youki-<arch>` artifact is refused.
+
 ## Next steps
 
 1. Test matching 0.33.0 packages on Apple silicon and Windows with WSL2. Start in a clean shell with no wrapper or host override. Run a container, check a bind mount and published ports, repeat commands concurrently and verify stop and restart. Expect one macOS forwarder per VM.
