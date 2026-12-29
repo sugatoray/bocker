@@ -27,7 +27,7 @@ The first run of networks, Compose, restarts and `--user` on the real youki, in 
 ## Build cache and events
 
 - `bocker build` caches layers, and the event log covers networks, volumes and execs. Both ran with the real youki in the 0.32.0 VM image under QEMU, with this branch's `bocker` in it.
-- `Bocker upstream check` has never run because it reached `master` on Monday 28 December at 09:27 UTC, after that day's 04:23 slot. The first scheduled run is Monday 4 January 2027, 04:23 UTC.
+- `Bocker upstream check` ran for the first time on 29 December 2026, by hand ([run](https://github.com/sugatoray/bocker/actions/runs/52455495133)). None of its eight advisories affects Bocker: the four of BuildKit were misread ranges, now fixed in the script, and the four crate flaws can't be reached in youki (GAP_CONTEXT). The first scheduled run is Monday 4 January 2027, 04:23 UTC. It will open an issue for the crate flaws and the new releases.
 
 ## Next steps
 
@@ -35,11 +35,10 @@ The first run of networks, Compose, restarts and `--user` on the real youki, in 
    - Build fresh VM images from the final revision before acceptance testing; the first arm64 check is a rehearsal run.
    - Start in a clean shell with no wrapper or host override. Run a container, check a bind mount and published ports, repeat commands concurrently and verify stop and restart. Expect one macOS forwarder per VM.
 2. For release, build fresh VM images from the final revision before the npm dry run. Check both run summaries, the draft package links and all 14 package versions. Follow the [publishing guide](../../meta/PUBLISH.md). The user controls CI, merge and publication.
-3. Run `Bocker upstream check` once by hand without `issue`, and read its summary (the user).
-4. Look at youki 0.9.0 around 21 January 2027, and at RootlessKit 3.x (PLAN has both).
-5. After a first run of the upstream check, lock the actions of the workflows with `gh actions-lock` (PLAN). The user runs the tool. GitHub shows "No lockfile was found" until then; that is only a suggestion.
-6. For a later release, update Rust, `uv.lock` or a bundled program before the VM image run, not between that run and the npm publish.
-7. Next gap by value: images from `bocker build` store each hard link as a full copy (PLAN).
+3. After 0.33.0, move to youki 0.9.0 around 21 January 2027, and to RootlessKit 3.x (PLAN has both).
+4. Lock the actions of the workflows with `gh actions-lock` (PLAN). The user runs the tool. GitHub shows "No lockfile was found" until then; that is only a suggestion.
+5. For a later release, update Rust, `uv.lock` or a bundled program before the VM image run, not between that run and the npm publish.
+6. Next gap by value: images from `bocker build` store each hard link as a full copy (PLAN).
 
 ## CI and other open work
 

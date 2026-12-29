@@ -655,7 +655,7 @@ footer a{color:var(--blue)}
       "area": "Engine & platforms",
       "title": "Move to youki 0.9.0",
       "status": "Remaining",
-      "detail": "Move to youki 0.9.0, about 30 days after its release (look at it around 21 January 2027). Rework `scripts/youki-rootless.patch`, which doesn't apply to it, and delete `scripts/youki-proc-mounts.patch`. Keep `scripts/youki-state-file.patch` and `scripts/youki-exec-user.patch`: 0.9.0 has neither fix."
+      "detail": "Move to youki 0.9.0, about 30 days after its release (look at it around 21 January 2027). Delete `scripts/youki-proc-mounts.patch`: 0.9.0 has that fix. Keep the state-file, exec-user and setgroups patches: 0.9.0 has none of these fixes. The state-file and setgroups patches apply as they are, and exec-user applies after the rootless patch. Shorten `scripts/youki-rootless.patch`: its changes to `builder_impl.rs` are in 0.9.0, and the one to `init_builder.rs` moves to `cgroup_uses_systemd`. libcontainer 0.9.0 passes `cargo check` with these four; nothing has run yet."
     },
     {
       "area": "Project workflows",
@@ -667,7 +667,7 @@ footer a{color:var(--blue)}
       "area": "Engine & platforms",
       "title": "Move to RootlessKit 3.x",
       "status": "Remaining",
-      "detail": "Move RootlessKit from 2.3.6 to 3.x (3.4.0 came out on 2 December 2026). Read the breaking changes first, and check which version BuildKit is tested with."
+      "detail": "Move RootlessKit from 2.3.6 to 3.x (3.4.0 came out on 2 December 2026). BuildKit v0.35.2 has v3.2.0 in its own rootless images. Bocker uses RootlessKit only with `--net=host`, so most changes, which are in the network and port drivers, don't reach it. It can move together with youki 0.9.0, because both need new VM images."
     },
     {
       "area": "Project workflows",

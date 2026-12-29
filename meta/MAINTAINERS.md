@@ -673,7 +673,7 @@ The **Bocker upstream check** workflow ([`bocker-upstream-check.yml`](../.github
 
 - New stable releases on GitHub. It says when a release is 30 days old, and thus ready to move to.
 - Lines in the release notes that mention security.
-- Security advisories on GitHub that affect the version that Bocker ships.
+- Security advisories on GitHub that affect the version that Bocker ships. If the affected range has no upper bound, the script uses the fixed version as the end of the range.
 - Flaws in the crates that Bocker's youki is built from. cargo-deny finds them in the RustSec database.
 
 **How it reports:**
@@ -692,6 +692,7 @@ The **Bocker upstream check** workflow ([`bocker-upstream-check.yml`](../.github
 **Limits:**
 
 - GitHub runs a schedule only from the default branch. In a public repository, it stops the schedule after 60 days without activity. Then enable the workflow again in the Actions tab.
+- It does not know if Bocker can reach a flaw. For a flaw in a crate, check the features and the functions that youki uses.
 - It does not check the Go modules in BuildKit, RootlessKit and vfkit, or the Alpine packages.
 
 To update vfkit, read [Update vfkit](#update-vfkit).
@@ -703,13 +704,13 @@ To update Rust, read [Rust version](#rust-version).
 1. In `scripts/buildkit.pins`, change its version and all of its digests together. RootlessKit publishes a `SHA256SUMS` file.
 2. Rebuild and boot both VM images.
 
-**youki patches:** `scripts/build-linux.sh` applies four patches to youki 0.8.0.
+**youki patches:** `scripts/build-linux.sh` applies five patches to youki 0.8.0.
 
 - `scripts/youki-rootless.patch` is Bocker's own.
 - `scripts/youki-proc-mounts.patch` is a fix from youki 0.9.0. Delete it when you move to that version.
 - `scripts/youki-state-file.patch` is Bocker's own. It makes youki replace the state file of a container at once. youki 0.9.0 does not have this fix.
 - `scripts/youki-exec-user.patch` is Bocker's own. `exec` and health checks need it in a container that runs as another user. youki 0.9.0 does not have this fix.
-- `scripts/youki-setgroups.patch` is Bocker's own. Images that start as root and switch to another user need it, and so does `--group-add`.
+- `scripts/youki-setgroups.patch` is Bocker's own. Images that start as root and switch to another user need it, and so does `--group-add`. youki 0.9.0 does not have this fix.
 
 **The VM image must match the commit of the npm publish:** the image contains Bocker itself. Thus a VM image run from before a change to Bocker's code has an older Bocker.
 
