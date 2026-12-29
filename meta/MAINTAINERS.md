@@ -527,6 +527,7 @@ Each Engine API slice in `docs/design/engine-api.md` starts with tests that fail
   3. It uses `chroot`, and runs the process.
 - The base image holds `/bin/sh` of the host, and the libraries that `ldd` lists. Thus its Dockerfiles use shell builtins only.
 - `RUN` is in `src/builder/run.rs`.
+- The layer cache is in `src/builder/layer_cache.rs`. The key of a step must hold all that the step reads. If a step starts to read something new, add it to `Copy::inputs` in `src/builder.rs` or to `cache_inputs` in `run.rs`. Increase `VERSION` when the key or the result of a step changes.
 - Cache mounts are in `src/builder/cache.rs`. Each cache has one directory, one `.json` record and one `.lock`. Never delete the lock files, or two processes can lock different files.
 
 ### BuildKit

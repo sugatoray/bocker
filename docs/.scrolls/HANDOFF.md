@@ -20,6 +20,11 @@ PR #113 (on top of #115) gives containers seven default capabilities and subordi
 
 The first run of networks, Compose, restarts and `--user` on the real youki, in the VM image under QEMU, found five bugs in 0.32.0: `-p` with named networks, Compose or `--user`; restart policies of containers that exit at once; a race in short networked runs; garbled `state.json` files that made `rm -f` fail for good; and `exec` and health checks with `--user`. All are fixed with a failing test first, and the guest self-test now covers them (x64 only so far). Two of the fixes are new youki patches, so an older `youki-<arch>` artifact is refused.
 
+## Build cache and events
+
+- `bocker build` caches layers, and the event log covers networks, volumes and execs. Both ran with the real youki in the 0.32.0 VM image under QEMU, with this branch's `bocker` in it.
+- `Bocker upstream check` has never run because it reached `master` on Monday 28 December at 09:27 UTC, after that day's 04:23 slot. The first scheduled run is Monday 4 January 2027, 04:23 UTC.
+
 ## Next steps
 
 1. Test matching 0.33.0 packages on Apple silicon and Windows with WSL2. Start in a clean shell with no wrapper or host override. Run a container, check a bind mount and published ports, repeat commands concurrently and verify stop and restart. Expect one macOS forwarder per VM.
@@ -28,7 +33,7 @@ The first run of networks, Compose, restarts and `--user` on the real youki, in 
 4. Look at youki 0.9.0 around 21 January 2027, and at RootlessKit 3.x (PLAN has both).
 5. After a first run of the upstream check, lock the actions of the workflows with `gh actions-lock` (PLAN). The user runs the tool. GitHub shows "No lockfile was found" until then; that is only a suggestion.
 6. For a later release, update Rust, `uv.lock` or a bundled program before the VM image run, not between that run and the npm publish.
-7. Next gaps by value: attached `compose up`, `compose run` and `exec`; the event log slices 2 and 3; layer caching for `bocker build`.
+7. Next gaps by value: attached `compose up`, `compose run` and `exec`; saved exec sessions; setuid bits and read-only directories in image layers.
 
 ## CI and other open work
 
@@ -38,6 +43,6 @@ The first run of networks, Compose, restarts and `--user` on the real youki, in 
 - Desktop and lint are manually gated. Successful `run-ci` label runs can save caches for the same PR. Authorized `/run-ci` comments restore only. A manual run on `master` can seed caches for other PRs. [CI measurements](../../meta/notes/ci/CI_SPEEDUP.md)
 - The desktop workflow tests the Linux client and engine, and uploads macOS and Windows packages. The npm workflow builds both full Linux packages in `npm-linux`.
 - **cargo-deny ignores** in `deny.toml`: `chrono`, `rustls-pemfile` (via `tiny_http_dh`) and `unsafe-libyaml` (via `serde_yaml_ng`) are unmaintained with no upgrade; the user hasn't decided whether to replace them.
-- **Ask first:** Engine API E6 (TLS); event log slices 2 and 3; BuildKit for `bocker build`.
+- **Ask first:** Engine API E6 (TLS); saved exec sessions; BuildKit for `bocker build`.
 - **User to-dos:** run the arm64 build on arm64 hardware; phase 4 checks on a Mac, as part of the UAT (install the darwin package with the main tarball; vfkit flags, virtiofs, graceful `machine stop`, `-p` ports reaching the Mac); phase 5 checks on Windows with WSL2, also part of the UAT (the console: `-it` raw input, Ctrl+C, resizing); check rootless BuildKit with youki on a real cgroup v2 Linux host with `bocker buildkit start`; run `bocker system service --install` on a host with a user systemd instance and check that the first `docker version` starts Bocker and the first `docker build` starts BuildKit.
 - **Cloud environment threads:** ECR Public rate-limited the test pulls, so its layer CDN host isn't allowed yet; `registry.k8s.io` and MCR pick regional hosts, so a session from another region may need one more host (add it to the environment and the YAML together).
