@@ -131,7 +131,7 @@ How the forwarded socket behaves:
 
 What the classic endpoints do:
 
-- **`POST /build`** is the classic builder endpoint only. The builder of Bocker runs it. It takes `t` (any number, or none), `target`, `labels`, `buildargs`, `dockerfile`, `networkmode` and `q`.
+- **`POST /build`** is the classic builder endpoint only. The builder of Bocker runs it. It takes `t` (any number, or none), `target`, `labels`, `buildargs`, `dockerfile`, `networkmode`, `nocache` and `q`.
 - **The build cache API** is `/build/prune`, and the `BuildCache` list in `/system/df`.
   - `docker system prune` and `system df` use it.
   - `docker builder prune` goes through buildx. It needs `DOCKER_BUILDKIT=0`, as `docker build` does.
@@ -542,7 +542,9 @@ Docker listens on all interfaces, but Bocker listens on loopback by default.
 
 - **Docker:** one layer for each instruction that changes the filesystem, with BuildKit caching.
 - **Bocker:** one flattened layer. History records each step with zero bytes. `COPY --link` is accepted, and makes no difference.
-- **Why:** a simple builder without a cache.
+  - The builder has its own cache of steps. `--cache-from` and `--cache-to` are not available.
+  - `COPY --from` runs again when any file of the source stage changed, not only the copied ones.
+- **Why:** the image stays simple, and the cache is separate from it.
 - **To get Docker's behavior:** none.
 
 ### `rmi`
@@ -565,9 +567,9 @@ Docker listens on all interfaces, but Bocker listens on loopback by default.
 - **Bocker:**
   - `uid` and `gid` are checked and ignored. The cache belongs to the user that runs the build, which is root inside the step. `mode` applies.
   - Caches are in `BOCKER_HOME/build-cache`.
-  - `builder prune` removes every unused cache, with or without `--all`, because there is no other kind of build cache. Its filters are `until` (last use) and `id`.
+  - `builder prune` removes every unused cache, with or without `--all`, and every cached step. Its filters are `until` (last use) and `id`.
   - `/build/prune` refuses space limits.
-- **Why:** a rootless build cannot give files to other IDs on the host without subordinate ID mapping. Bocker has no layer cache to keep.
+- **Why:** a rootless build cannot give files to other IDs on the host without subordinate ID mapping. Images do not need the cache after the build.
 - **To get Docker's behavior:** if the owner matters, use `chown` inside the step.
 
 ### `login` and `logout`

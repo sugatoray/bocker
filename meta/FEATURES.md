@@ -214,7 +214,7 @@ These endpoints read the store, with the 404 messages of Docker:
 - **Container documents** show `Config.Entrypoint` separately from `Config.Cmd`, and show `Config.ExposedPorts`.
 - **`SizeRw`** in `/system/df` counts only the changes of the container itself.
 - **`RepoDigests`** lists the digests that a registry gave at `pull` or `push`. You can inspect an image by its digest.
-- **Build cache:** `/system/df` lists cache mounts as `BuildCache`, and `POST /build/prune` removes them. Thus `docker system df` and `docker system prune` include the build cache. `docker builder prune` needs `DOCKER_BUILDKIT=0`.
+- **Build cache:** `/system/df` lists cache mounts and cached steps as `BuildCache`, and `POST /build/prune` removes them. Thus `docker system df` and `docker system prune` include the build cache. `docker builder prune` needs `DOCKER_BUILDKIT=0`.
 
 ### Change the store
 
@@ -887,9 +887,22 @@ Supported instructions: `FROM`, `RUN`, `COPY`, `ADD`, `WORKDIR`, `ENV`, `ARG`, `
 
 The OCI history records the Dockerfile steps. It gives the filesystem size to the single stored snapshot.
 
+### Cache build steps
+
+The builder keeps the file changes of each `RUN`, `COPY`, `ADD` and `WORKDIR` step. It uses them again when the step and all steps before it are the same.
+
+- **Files** count by content and permissions, not by time. Files that `.dockerignore` excludes do not count.
+- **`RUN`** also depends on the environment, the user, the directory, the shell, the build arguments and the network. Secrets and cache mounts do not count.
+- **Downloads** of `ADD` count by content.
+- **No change:** the build gives the same image ID, and unpacks no files.
+- **`--no-cache`** runs every step.
+- **Size:** at most 10 GB. Bocker removes the least recently used steps first.
+
+The cache is in `BOCKER_HOME/build-cache/layers`. Compose builds and `POST /build` use it too.
+
 ### Prune the build cache
 
-`builder prune` removes the caches of cache mounts that are not used. It accepts `-a`, `-f` and `--filter until=`/`id=`. The prompt and output are the same as Docker's.
+`builder prune` removes the cached steps, and the caches of cache mounts that are not used. It accepts `-a`, `-f` and `--filter until=`/`id=`. The prompt and output are the same as Docker's.
 
 ### BuildKit: find it
 
