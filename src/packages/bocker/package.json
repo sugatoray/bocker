@@ -57,6 +57,7 @@
     "scripts/youki-rootless.patch",
     "scripts/youki-setgroups.patch",
     "scripts/youki-state-file.patch",
+    "SECURITY.md",
     "THIRD_PARTY.md",
     "Cargo.toml",
     "Cargo.lock",

@@ -33,6 +33,7 @@
   ],
   "files": [
     "bocker.exe",
+    "SECURITY.md",
     "THIRD_PARTY.md",
     "licenses"
   ],

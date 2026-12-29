@@ -36,6 +36,7 @@
     "manifest.json",
     "vmlinuz",
     "initramfs.gz",
+    "SECURITY.md",
     "THIRD_PARTY.md",
     "licenses"
   ],

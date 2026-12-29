@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `bocker system prune` removes stopped containers, unused networks, dangling images and unused build cache in one command. `-a` includes tagged images that no container uses, and `--volumes` includes unused anonymous volumes.
 - `bocker run --init` and `bocker create --init` start a small init process in the container. It forwards signals and cleans up finished child processes. The Engine API accepts `HostConfig.Init`.
 - `bocker inspect` also finds images, networks and volumes, and takes `--type` and `--size`. `bocker image inspect` takes several names and `--format`.
+- Every npm package includes `SECURITY.md`, which tells you how to report a vulnerability privately.
 
 ### Changed
 

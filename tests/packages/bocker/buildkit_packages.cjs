@@ -140,7 +140,9 @@ function packageTree(t) {
   packageRoot(root);
   const packages = path.join(top, 'src', 'platform-packages');
   fs.cpSync(platformPackages, packages, { recursive: true });
-  fs.copyFileSync(path.resolve(platformPackages, '../../LICENSE'), path.join(top, 'LICENSE'));
+  for (const file of ['LICENSE', 'SECURITY.md']) {
+    fs.copyFileSync(path.resolve(platformPackages, '../..', file), path.join(top, file));
+  }
   return { root, packages };
 }
 
@@ -266,6 +268,7 @@ test('staging writes a BuildKit platform package without buildctl', (t) => {
   assert.deepEqual(packed(out), [
     'LICENSE',
     'README.md',
+    'SECURITY.md',
     'THIRD_PARTY.md',
     'buildkit-LICENSE',
     'buildkitd',
@@ -319,7 +322,7 @@ test('staging writes the BuildKit package that pins both platform packages', (t)
     '@bocker/buildkit-linux-x64': manifest.version,
     '@bocker/buildkit-linux-arm64': manifest.version,
   });
-  assert.deepEqual(packed(out), ['LICENSE', 'README.md', 'THIRD_PARTY.md', 'package.json']);
+  assert.deepEqual(packed(out), ['LICENSE', 'README.md', 'SECURITY.md', 'THIRD_PARTY.md', 'package.json']);
 });
 
 test('staging refuses a missing binary', (t) => {
@@ -361,11 +364,11 @@ test('the BuildKit packages are maintained in src/platform-packages', () => {
       fs
         .readFileSync(path.join(directory, '.gitignore'), 'utf8')
         .replace(/\r\n/g, '\n')
-        .endsWith('/*\n!/.gitignore\n!/package.json\n!/README.md\n!/LICENSE\n'),
+        .endsWith('/*\n!/.gitignore\n!/package.json\n!/README.md\n!/LICENSE\n!/SECURITY.md\n'),
     );
   }
   const main = JSON.parse(fs.readFileSync(path.join(platformPackages, 'bocker-buildkit', 'package.json'), 'utf8'));
-  assert.deepEqual(main.files, ['README.md', 'THIRD_PARTY.md']);
+  assert.deepEqual(main.files, ['README.md', 'SECURITY.md', 'THIRD_PARTY.md']);
   assert.deepEqual(main.optionalDependencies, {
     '@bocker/buildkit-linux-x64': manifest.version,
     '@bocker/buildkit-linux-arm64': manifest.version,
@@ -378,6 +381,7 @@ test('the BuildKit packages are maintained in src/platform-packages', () => {
     assert.deepEqual(template.bocker, { buildkit: pins.buildkit_version, rootlesskit: pins.rootlesskit_version });
     assert.deepEqual([...template.files].sort(), [
       'README.md',
+      'SECURITY.md',
       'THIRD_PARTY.md',
       'buildkit-LICENSE',
       'buildkitd',

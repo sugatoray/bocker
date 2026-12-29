@@ -16,6 +16,7 @@ Write the guides in `meta/` in simple language, with lists in place of long para
 | [`skills/maint/`](../skills/maint/) | This repository's own [maintenance skills](#agent-skills) |
 | [`.agents/skills/`](../.agents/skills/) | Skills for Codex, with links for Claude Code in `.claude/skills/` |
 | [Bocker Scrolls](../docs/.scrolls/STARTER.md) | The handoff, gap notes and backlog, and how to update them |
+| [`SECURITY.md`](../SECURITY.md) | How to report a vulnerability. Every npm package has a [copy](#security-policy). |
 | [Bocker changelog](../CHANGELOG.md) | User-facing changes. Record each one here. |
 
 ### Rust source
@@ -86,6 +87,7 @@ Keep these fields after `description` and `keywords`.
 - The fields that all packages share with the main package: `version`, `author`, `contributors`, `license`, `homepage`, `repository`, `bugs` and `funding`. `repository.directory` becomes the folder of the package itself.
 - The BuildKit versions in the `bocker` field.
 - The `optionalDependencies` of the main package.
+- The copies of the root `LICENSE` and `SECURITY.md` in the main package and every companion package.
 
 These values come from `src/packages/bocker/package.json` and `scripts/buildkit.pins`. After you change one of those files:
 
@@ -947,7 +949,7 @@ Do these steps from the package directory. `PUBLISH.md` refers to their numbers.
    - On an x86-64 host, arm64 builds through `cargo-zigbuild`. To get it and Zig, start the build with `uv run --group build`.
    - If you cannot reach `codeload.github.com`, set `BOCKER_YOUKI_ARCHIVE_PATH` (see the package README).
 2. **Stage and pack the Linux packages.**
-   - First, change the version in `package.json` and run `node scripts/sync-platform-packages.cjs`. This also copies the `LICENSE` of the repository into the main package and every package folder.
+   - First, change the version in `package.json` and run `node scripts/sync-platform-packages.cjs`. This also copies the `LICENSE` and `SECURITY.md` of the repository into the main package and every package folder.
    - Run `node scripts/stage-platform-package.cjs linux-x64` and `linux-arm64`.
    - Run `npm pack ../../platform-packages/bocker-<platform>` for each.
    - Read the [licence rules](#licences) before you change a `license` field.
@@ -957,7 +959,7 @@ Do these steps from the package directory. `PUBLISH.md` refers to their numbers.
    - Alternatively, take the packages from the artifacts of the `bocker-desktop` workflow.
    - Stage each with `node scripts/stage-platform-package.cjs <platform>`, and then `npm pack` it.
 4. **Pack the main package.** Run `npm pack` in the package directory.
-   - The prepack check refuses an `os` or `cpu` field. It also refuses platform pins that differ from the version.
+   - The prepack check refuses an `os` or `cpu` field. It also refuses platform pins that differ from the version, and a package without `LICENSE` or `SECURITY.md`.
    - Give tarball paths to `npm install` with a `./` or `/` in front. npm reads `dist/x.tgz` as a GitHub repository.
 5. **Test the arm64 binary on an x86-64 host.** Run `qemu-aarch64-static native/linux-arm64/bocker --version` (package `qemu-user-static`). youki fails there without binfmt ("failed to seal /proc/self/exe"). The emulator causes this, not the build.
 6. **Test the install.**
@@ -1062,6 +1064,21 @@ After the first manual publish, the **Bocker npm publish** workflow (`bocker-npm
 - `BOCKER_SPDX_URL`, `BOCKER_GOPROXY`, `BOCKER_GO_SOURCE_URL` and `BOCKER_RUST_SOURCE_URL` point it at mirrors.
 
 The script fails on a crate or module that has no licence file, and no SPDX licence that it can download. Before you release, repair that upstream, or name the licence file that the script should use.
+
+### Security policy
+
+The root [`SECURITY.md`](../SECURITY.md) tells people how to report a vulnerability. The main package and the thirteen companion packages each have a copy, and npm publishes it with the package.
+
+**To change the policy:**
+
+1. Edit only the root `SECURITY.md`.
+2. Use full `https://` links. Relative links do not work in the copies.
+3. From the repository root, run `npm run packages:sync`.
+4. Commit the root file and the copies. `npm run packages:check` fails if a copy is different.
+
+**In a new package:** list `SECURITY.md` in `files` in `package.json`. npm always packs `LICENSE`, but it packs `SECURITY.md` only if `files` lists it. Staging refuses a companion package that does not list it.
+
+**Private reports:** the policy links to the private report form of GitHub. The form works only while **Private vulnerability reporting** is on, in the [security settings](https://github.com/sugatoray/bocker/settings/security_analysis) of the repository. To see its state, run `gh api repos/sugatoray/bocker/private-vulnerability-reporting`.
 
 ## Cloud environment
 
