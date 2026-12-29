@@ -227,9 +227,38 @@ fn on_path(tool: &str) -> bool {
     })
 }
 
-/// The OCI `uidMappings` and `gidMappings` for this user.
-pub fn mappings(user: &User) -> Result<(Value, Value)> {
+/// Every ID the invoking user has, if both subordinate ranges exist, cover
+/// `user` and can be installed.
+fn subordinate_mappings(user: &User) -> Option<(Value, Value)> {
+    if !on_path("newuidmap") || !on_path("newgidmap") {
+        return None;
+    }
+    let (uid, gid) = unsafe { (libc::geteuid(), libc::getegid()) };
+    let highest_gid = user.additional_gids.iter().copied().max().unwrap_or(0);
+    let uids = mapping(
+        uid,
+        user.uid.max(1),
+        "UID",
+        "BOCKER_SUBUID_PATH",
+        "/etc/subuid",
+    );
+    let gids = mapping(
+        gid,
+        highest_gid.max(user.gid).max(1),
+        "GID",
+        "BOCKER_SUBGID_PATH",
+        "/etc/subgid",
+    );
+    Some((uids.ok()?, gids.ok()?))
+}
+
+/// The OCI `uidMappings` and `gidMappings` for this user. With `spare_ids`,
+/// container root can also switch to other users where the host allows it.
+pub fn mappings(user: &User, spare_ids: bool) -> Result<(Value, Value)> {
     let (host_uid, host_gid) = unsafe { (libc::geteuid(), libc::getegid()) };
+    if spare_ids && let Some(mappings) = subordinate_mappings(user) {
+        return Ok(mappings);
+    }
     let highest_gid = user
         .additional_gids
         .iter()

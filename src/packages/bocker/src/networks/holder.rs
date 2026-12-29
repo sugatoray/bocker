@@ -1098,9 +1098,9 @@ fn log_tail(path: &Path) -> String {
     text.lines().last().unwrap_or("no output").to_string()
 }
 
-/// Maps the holder's new user namespace: root is the invoking user, and
+/// Maps the new user namespace of the holder or of a cleanup helper: root is the invoking user, and
 /// subordinate ranges follow when `newuidmap`/`newgidmap` can install them.
-fn map_user(pid: u32) -> Result<()> {
+pub(crate) fn map_user(pid: u32) -> Result<()> {
     let (uids, gids, helpers) = users::holder_mappings();
     let arguments = |ranges: &[[u64; 3]]| -> Vec<String> {
         ranges.iter().flatten().map(u64::to_string).collect()

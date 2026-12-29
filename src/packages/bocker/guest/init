@@ -42,6 +42,9 @@ for interface in /sys/class/net/eth*; do
     udhcpc -i "$name" -q -f -n -t 10 -T 1 -s /usr/share/udhcpc/default.script >/dev/null 2>&1 &
 done
 echo 0 2147483647 > /proc/sys/net/ipv4/ping_group_range
+# Bocker is not root here, but -p 80:80 and servers with --network host need
+# the ports below 1024, as they have in Docker Desktop's VM.
+echo 0 > /proc/sys/net/ipv4/ip_unprivileged_port_start
 
 # Kernel arguments: bocker.data=DEVICE picks the data disk (default
 # /dev/vda), bocker.share=TAG:PATH mounts a virtiofs share at PATH, and

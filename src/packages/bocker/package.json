@@ -55,6 +55,7 @@
     "scripts/youki-exec-user.patch",
     "scripts/youki-proc-mounts.patch",
     "scripts/youki-rootless.patch",
+    "scripts/youki-setgroups.patch",
     "scripts/youki-state-file.patch",
     "THIRD_PARTY.md",
     "Cargo.toml",

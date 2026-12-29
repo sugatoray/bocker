@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use super::{Stage, container_path, stage as open_stage};
 use crate::{
-    containers::{Create, copy_tree, make_spec},
+    containers::{Create, RuntimeOptions, copy_tree, make_spec},
     image::config::command,
     store::Store,
 };
@@ -304,6 +304,10 @@ pub(super) fn run(
         command: command(rest, &stage.shell)?,
         entrypoint: Some(String::new()),
         network,
+        runtime: RuntimeOptions {
+            build_step: true,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let name = stage

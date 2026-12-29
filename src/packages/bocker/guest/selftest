@@ -37,13 +37,30 @@ limit=$(cat /sys/fs/cgroup/bocker/*/memory.max 2>/dev/null | grep -v max | head 
 say "memory limit ${limit}"
 as_bocker 'bocker rm -f limited >/dev/null' || fail "rm -f"
 
-# A server can listen on port 80 by default, but not without the capability.
+# Servers can listen on port 80 as any user, but not without the capability.
 # /proc/net/tcp shows the listener, so this needs no network.
 port80='/bin/busybox nc -l -p 80 & /bin/busybox sleep 2; if /bin/busybox cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | /bin/busybox grep -q ":0050 "; then echo listening; else echo refused; fi'
-for drop in '' '--cap-drop NET_BIND_SERVICE'; do
-    said=$(as_bocker "bocker run --rm $drop selftest:local /bin/busybox sh -c '$port80' 2>/dev/null") || fail "port 80 $drop"
-    say "port 80 ${drop:-by default}: ${said}"
+for flags in '' '--user 1000' '--network host' '--cap-drop NET_BIND_SERVICE'; do
+    said=$(as_bocker "bocker run --rm $flags selftest:local /bin/busybox sh -c '$port80' 2>/dev/null") || fail "port 80 $flags"
+    say "port 80 ${flags:-by default}: ${said}"
 done
+
+# Many images start as root, hand a folder to another user, write to it and
+# switch to that user with its groups, as nginx and Redis do. The folder is
+# closed to Bocker's own user, and `rm` must delete it all the same.
+cat > /tmp/switch.sh <<'SCRIPT'
+/bin/busybox mkdir -p /etc /data
+echo 'app:x:101:102::/:/bin/sh' > /etc/passwd
+printf 'app:x:102:\nlogs:x:103:app\n' > /etc/group
+/bin/busybox chown 101:102 /data && /bin/busybox chmod 700 /data && echo kept > /data/file
+/bin/busybox su app -c '/bin/busybox id -u; /bin/busybox id -G; /bin/busybox cat /data/file'
+SCRIPT
+chmod 644 /tmp/switch.sh
+said=$(as_bocker 'bocker run --name switch -v /tmp/switch.sh:/switch.sh:ro selftest:local /bin/busybox sh /switch.sh' 2>&1 | tr '\n' ' ')
+say "switched user: ${said}"
+said=$(as_bocker 'bocker run --rm --group-add 33 selftest:local /bin/busybox id -G' 2>&1)
+say "added group: ${said}"
+as_bocker 'bocker rm switch >/dev/null' && say "removed another user's files" || fail "rm of another user's files"
 
 # The command bridge over vsock loopback (CID 1), the way the host reaches
 # the agent over virtio vsock.

@@ -544,7 +544,12 @@ Image commands accept Docker Hub aliases, names without `:latest`, full image ID
 - `--privileged`. It grants every capability, and removes the seccomp filter and path masks. All of this stays in the rootless user namespace.
 - `--security-opt no-new-privileges[=true|false]` or `seccomp=unconfined`.
 
-By default, containers have only the `NET_BIND_SERVICE` capability, and use no-new-privileges. This is stricter than Docker. With this capability, container root can listen on ports below 1024, such as 80. `--cap-drop NET_BIND_SERVICE` or `--cap-drop ALL` removes it.
+By default, containers have seven capabilities: `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `KILL`, `NET_BIND_SERVICE`, `SETGID` and `SETUID`. They also use no-new-privileges. This is stricter than Docker.
+
+- Images that start as root and switch to another user, such as nginx, Apache and Redis, run without extra flags. This needs subordinate ID ranges on the host.
+- All container users can listen on ports below 1024, such as 80. This is not possible with `--network host`, except in the Bocker VM.
+- `--cap-drop` removes a capability, and `--cap-drop ALL` removes all of them.
+- `RUN` steps of `bocker build` have only `NET_BIND_SERVICE`, and cannot switch users.
 
 ### Container users and groups
 

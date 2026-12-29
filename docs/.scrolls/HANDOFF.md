@@ -8,7 +8,7 @@ The [desktop startup design](../design/desktop-vm-startup.md) covers automatic n
 
 **29 December 2026, everyday commands.** `version`, `info`, `system df`, `system prune`, `run --init` and Docker's `inspect` layout (a breaking change) are on `claude/project-thread-ou6523`, built on the branch of #104. All ran with real containers in the 0.32.0 VM image with this Bocker swapped in, under QEMU, and the VM self-test passed. Nothing ran on a Mac or on Windows.
 
-Containers now start with `NET_BIND_SERVICE` (a PR stacked on #104). The guest self-test checks port 80 with and without it; run it with the next VM images.
+PR #113 (on top of #115) gives containers seven default capabilities and subordinate IDs, so nginx, Apache and Redis run without flags. It adds `scripts/youki-setgroups.patch`, so it needs new VM images, and the guest self-test covers it.
 
 ## Verification
 

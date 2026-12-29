@@ -20,7 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`bocker inspect` and `bocker image inspect` print Docker's layout.** Scripts and templates that use Bocker's earlier names need a change: for example, `{{.container.name}}` is now `{{.Name}}` (with a leading `/`), `{{.state.status}}` is `{{.State.Status}}` (a stopped container is `exited`), `restart_count` is `RestartCount`, `health` is `State.Health`, and an image's `repo_digests` is `RepoDigests`. `image inspect` now prints an array, and exits with 1 for a missing image (it was 125).
 - Containers in the Engine API show more of the options they were created with, such as `Binds`, `CapAdd`, `Privileged`, `Dns` and `Healthcheck`. `Config.User` is the user you gave.
-- Containers start with the `NET_BIND_SERVICE` capability, as in Docker, so a server that runs as container root can listen on port 80. `--cap-drop NET_BIND_SERVICE` or `--cap-drop ALL` removes it. `RUN` steps of `bocker build` get it too. Existing containers keep the capabilities they were created with.
+- Containers start with seven of Docker's default capabilities: `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `KILL`, `NET_BIND_SERVICE`, `SETGID` and `SETUID`. They also get the user's subordinate IDs where the host has them. So images that listen on port 80, take over folders and switch users, such as nginx, Apache and Redis, run without extra flags. `--cap-drop ALL` gives the earlier defaults. Existing containers and `RUN` steps keep the old user mapping; `RUN` steps get only `NET_BIND_SERVICE`.
+- Non-root container users can listen on ports below 1024, as in Docker, except with `--network host` or `--cap-drop NET_BIND_SERVICE`.
 - The self-test of the VM image checks published ports, user-defined networks, Compose, restart policies and removal with the real youki.
 
 ### Fixed

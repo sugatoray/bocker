@@ -1288,6 +1288,8 @@ fn create_applies_resource_limits_and_security_options() {
             "create",
             "--name",
             "limits",
+            "--cap-drop",
+            "ALL",
             "-m",
             "64m",
             "--memory-reservation",
@@ -1374,6 +1376,17 @@ fn create_applies_resource_limits_and_security_options() {
     assert!(spec["linux"]["resources"]["pids"].is_null());
 }
 
+/// What containers get without `--cap-add`, in the order of the spec.
+const DEFAULT_CAPABILITIES: [&str; 7] = [
+    "CAP_CHOWN",
+    "CAP_DAC_OVERRIDE",
+    "CAP_FOWNER",
+    "CAP_KILL",
+    "CAP_NET_BIND_SERVICE",
+    "CAP_SETGID",
+    "CAP_SETUID",
+];
+
 #[test]
 fn create_keeps_strict_defaults_without_runtime_options() {
     let root = tempfile::tempdir().unwrap();
@@ -1384,11 +1397,11 @@ fn create_keeps_strict_defaults_without_runtime_options() {
     assert!(spec["linux"]["resources"].is_null());
     assert!(spec["process"]["rlimits"].is_null());
     assert_eq!(spec["root"]["readonly"], false);
-    // Servers can listen on ports below 1024, such as 80. Nothing else is granted.
+    // Enough to listen on port 80, take over folders and switch users.
     for set in ["bounding", "permitted", "effective"] {
         assert_eq!(
             spec["process"]["capabilities"][set],
-            json!(["CAP_NET_BIND_SERVICE"]),
+            json!(DEFAULT_CAPABILITIES),
             "{set}"
         );
     }
@@ -1401,42 +1414,37 @@ fn create_keeps_strict_defaults_without_runtime_options() {
 }
 
 #[test]
-fn cap_add_and_cap_drop_adjust_the_default_capability() {
+fn cap_add_and_cap_drop_adjust_the_default_capabilities() {
     let root = tempfile::tempdir().unwrap();
     let home = root.path().join("store");
     scratch_image(root.path(), &home);
+    let without = |dropped: &str| -> Vec<&str> {
+        DEFAULT_CAPABILITIES
+            .into_iter()
+            .filter(|cap| *cap != dropped)
+            .collect()
+    };
+    let mut added = vec!["CAP_AUDIT_WRITE"];
+    added.extend(DEFAULT_CAPABILITIES);
     for (name, flags, expected) in [
         (
             "dropped",
             &["--cap-drop", "net_bind_service"][..],
-            json!([]),
+            without("CAP_NET_BIND_SERVICE"),
         ),
-        ("all-dropped", &["--cap-drop", "ALL"], json!([])),
+        ("all-dropped", &["--cap-drop", "ALL"], vec![]),
+        ("other-dropped", &["--cap-drop", "CAP_SYSLOG"], without("")),
+        ("added", &["--cap-add", "AUDIT_WRITE"], added),
         (
-            "other-dropped",
-            &["--cap-drop", "CAP_CHOWN"],
-            json!(["CAP_NET_BIND_SERVICE"]),
-        ),
-        (
-            "added",
-            &["--cap-add", "CHOWN"],
-            json!(["CAP_CHOWN", "CAP_NET_BIND_SERVICE"]),
-        ),
-        (
-            "swapped",
-            &["--cap-add", "CHOWN", "--cap-drop", "NET_BIND_SERVICE"],
-            json!(["CAP_CHOWN"]),
+            "only-one",
+            &["--cap-add", "CHOWN", "--cap-drop", "ALL"],
+            vec!["CAP_CHOWN"],
         ),
         // As in Docker, an explicit add wins over a drop.
         (
             "both",
-            &[
-                "--cap-add",
-                "NET_BIND_SERVICE",
-                "--cap-drop",
-                "NET_BIND_SERVICE",
-            ],
-            json!(["CAP_NET_BIND_SERVICE"]),
+            &["--cap-add", "KILL", "--cap-drop", "KILL"],
+            without(""),
         ),
     ] {
         let mut args = vec!["create", "--name", name];
@@ -1446,11 +1454,61 @@ fn cap_add_and_cap_drop_adjust_the_default_capability() {
         let spec = spec(&home, name);
         for set in ["bounding", "permitted", "effective"] {
             assert_eq!(
-                spec["process"]["capabilities"][set], expected,
+                spec["process"]["capabilities"][set],
+                json!(expected),
                 "{name}: {set}"
             );
         }
     }
+}
+
+#[test]
+fn every_container_user_can_listen_on_low_ports_unless_it_is_dropped() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    scratch_image(root.path(), &home);
+    output(cli(&home, &["network", "create", "app"]));
+    let setting = json!({"net.ipv4.ip_unprivileged_port_start": "0"});
+    for (name, flags, expected) in [
+        ("plain", &[][..], setting.clone()),
+        ("member", &["--network", "app"], setting.clone()),
+        ("privileged", &["--privileged"], setting),
+        // The host's own network is not the container's to change.
+        ("hosted", &["--network", "host"], Value::Null),
+        ("dropped", &["--cap-drop", "NET_BIND_SERVICE"], Value::Null),
+        ("none", &["--cap-drop", "ALL"], Value::Null),
+    ] {
+        let mut args = vec!["create", "--name", name];
+        args.extend_from_slice(flags);
+        args.push("limits");
+        output(cli(&home, &args));
+        assert_eq!(spec(&home, name)["linux"]["sysctl"], expected, "{name}");
+    }
+}
+
+#[test]
+fn rm_deletes_folders_that_the_container_locked() {
+    use std::os::unix::fs::PermissionsExt;
+    // Files of other container users can't be deleted from outside either.
+    // A folder without write permission fails in the same way.
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    scratch_image(root.path(), &home);
+    let lock = |folder: &std::path::Path| {
+        fs::create_dir(folder).unwrap();
+        fs::write(folder.join("file"), "kept").unwrap();
+        fs::set_permissions(folder, fs::Permissions::from_mode(0o000)).unwrap();
+    };
+    output(cli(
+        &home,
+        &["create", "--name", "locked", "-v", "data:/data", "limits"],
+    ));
+    lock(&home.join("containers/locked/rootfs/cache"));
+    lock(&home.join("volumes/data/_data/cache"));
+    output(cli(&home, &["rm", "locked"]));
+    assert!(!home.join("containers/locked").exists());
+    output(cli(&home, &["volume", "rm", "data"]));
+    assert!(!home.join("volumes/data").exists());
 }
 
 #[test]
@@ -1773,7 +1831,6 @@ fn default_root_skips_image_memberships_but_honors_explicit_groups() {
     output(users.run(&["create", "--name", "default", "alpine-like"]));
     let spec = users.spec("default");
     assert_eq!(spec["process"]["user"], json!({"uid": 0, "gid": 0}));
-    assert_eq!(spec["linux"]["gidMappings"].as_array().unwrap().len(), 1);
     assert_eq!(env_value(&spec, "HOME").as_deref(), Some("/root"));
 
     output(users.run(&[
@@ -1807,11 +1864,15 @@ fn image_users_apply_and_explicit_users_override_them() {
     output(users.run(&["create", "--name", "root", "-u", "0", "as-app"]));
     let spec = users.spec("root");
     assert_eq!(spec["process"]["user"], json!({"uid": 0, "gid": 0}));
-    assert_eq!(
-        spec["linux"]["uidMappings"].as_array().unwrap().len(),
-        1,
-        "root needs no subordinate IDs"
-    );
+    // Root can switch to another user, as many images do at startup.
+    for key in ["uidMappings", "gidMappings"] {
+        assert_eq!(
+            spec["linux"][key],
+            users.spec("image-user")["linux"][key],
+            "{key}"
+        );
+        assert_eq!(spec["linux"][key][1]["size"], 65536, "{key}");
+    }
     assert_eq!(env_value(&spec, "HOME").as_deref(), Some("/root"));
 
     output(users.run(&["create", "--name", "numeric", "-u", "1234:44", "users"]));
@@ -1832,6 +1893,25 @@ fn image_users_apply_and_explicit_users_override_them() {
     let spec = users.spec("grouped");
     assert_eq!(spec["process"]["user"], json!({"uid": 1000, "gid": 44}));
     assert_eq!(env_value(&spec, "HOME").as_deref(), Some("/data"));
+}
+
+#[test]
+fn root_containers_start_without_subordinate_ids() {
+    // Root needs only the caller's own ID, so a host without the ranges or
+    // the tools still runs these containers.
+    for missing in ["subuid", "subgid", "bin/newuidmap"] {
+        let users = Users::new();
+        fs::remove_file(users.ids.join(missing)).unwrap();
+        output(users.run(&["create", "--name", "root", "users"]));
+        let spec = users.spec("root");
+        for key in ["uidMappings", "gidMappings"] {
+            assert_eq!(
+                spec["linux"][key].as_array().unwrap().len(),
+                1,
+                "{missing}: {key}"
+            );
+        }
+    }
 }
 
 #[test]

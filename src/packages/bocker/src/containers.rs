@@ -25,6 +25,7 @@ pub(crate) mod cgroups;
 pub(crate) mod files;
 pub(crate) mod ports;
 
+pub mod cleanup;
 pub(crate) mod engine;
 mod execution;
 pub(crate) mod listing;
@@ -459,7 +460,7 @@ pub fn make_spec(
         .as_deref()
         .unwrap_or_else(|| config["User"].as_str().unwrap_or_default());
     let user = users::resolve(root, user, &options.group_add)?;
-    let (uid_mappings, gid_mappings) = users::mappings(&user)?;
+    let (uid_mappings, gid_mappings) = users::mappings(&user, !options.runtime.build_step)?;
 
     let mut entrypoint = match &options.entrypoint {
         Some(value) if value.is_empty() => Vec::new(),
@@ -1284,10 +1285,10 @@ impl Store {
             .tempdir_in(&self.root)?;
         let moved = removed.path().join(name);
         fs::rename(&bundle, &moved)?;
-        if let Err(error) = fs::remove_dir_all(&moved) {
+        if let Err(error) = cleanup::remove_tree(&moved) {
             // Keep what is left, so that `rm` can try again.
             let _ = fs::rename(&moved, &bundle);
-            return Err(error.into());
+            return Err(error);
         }
         Ok(())
     }
