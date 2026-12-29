@@ -18,8 +18,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `bocker run --init` and `bocker create --init` start a small init process in the container. It forwards signals and cleans up finished child processes. The Engine API accepts `HostConfig.Init`.
 - `bocker inspect` also finds images, networks and volumes, and takes `--type` and `--size`. `bocker image inspect` takes several names and `--format`.
 
-- The `stop-ci` label or a `/stop-ci` comment on a pull request stops its running CI. Add `run-ci` to start it again.
-
 ### Changed
 
 - **`bocker inspect` and `bocker image inspect` print Docker's layout.** Scripts and templates that use Bocker's earlier names need a change: for example, `{{.container.name}}` is now `{{.Name}}` (with a leading `/`), `{{.state.status}}` is `{{.State.Status}}` (a stopped container is `exited`), `restart_count` is `RestartCount`, `health` is `State.Health`, and an image's `repo_digests` is `RepoDigests`. `image inspect` now prints an array, and exits with 1 for a missing image (it was 125).
@@ -30,8 +28,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- A `/run-ci` comment from someone without access to the repository no longer cancels the CI run of a pull request.
-- Adding another label to a pull request no longer hides its CI run. The run went on, but GitHub showed the skipped run of the other label instead.
 - Images keep the setuid, setgid and sticky bits of their files. Before, unpacking a layer dropped them. Programs still gain rights from a setuid bit only with `--security-opt no-new-privileges=false`.
 - Images with files inside a directory that is closed to writing (mode 0555) can be imported, started and removed without root. Before, they failed with `Permission denied`.
 - Input that a client sends while a container starts, as with `docker run -i` through the Engine API, always reaches the container. Before, it was sometimes lost, and the container then waited for its end forever.
