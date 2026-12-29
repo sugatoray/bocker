@@ -13,10 +13,11 @@ use std::{
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 
-use super::{Stage, container_path, stage as open_stage};
+use super::{Stage, container_path, layer_cache::hash_tree, stage as open_stage};
 use crate::{
     containers::{Create, RuntimeOptions, copy_tree, make_spec},
     image::config::command,
+    registry::{self, PullPolicy},
     store::Store,
 };
 
@@ -112,12 +113,14 @@ struct Held {
     stages: Vec<Stage>,
 }
 
-pub(super) fn run(
-    stage: &mut Stage,
-    args: &str,
-    inputs: &Inputs,
-    run_env: &[String],
-) -> Result<()> {
+/// A `RUN` instruction's options and command.
+struct Step<'a> {
+    mounts: Vec<BTreeMap<String, String>>,
+    network: String,
+    command: &'a str,
+}
+
+fn parse<'a>(args: &'a str, inputs: &Inputs) -> Result<Step<'a>> {
     let mut rest = args.trim_start();
     let mut mounts = Vec::new();
     let mut network = inputs.network.to_owned();
@@ -150,7 +153,63 @@ pub(super) fn run(
         rest = after.trim_start();
     }
     ensure!(!rest.is_empty(), "RUN requires a command");
-    let root = stage.root();
+    Ok(Step {
+        mounts,
+        network,
+        command: rest,
+    })
+}
+
+/// What a `RUN` reads, for the layer cache. As in BuildKit, neither a
+/// secret nor the content of a cache mount counts. `None` when it reads a
+/// stage that isn't cached.
+pub(super) fn cache_inputs(stage: &Stage, args: &str, inputs: &Inputs) -> Result<Option<Value>> {
+    let step = parse(args, inputs)?;
+    let mut read = Vec::new();
+    for fields in &step.mounts {
+        if fields.get("type").is_some_and(|kind| kind != "bind") {
+            continue;
+        }
+        read.push(match fields.get("from") {
+            Some(from) => match inputs.previous.get(from) {
+                Some(stage) => match &stage.state {
+                    Some(state) => state.clone(),
+                    None => return Ok(None),
+                },
+                None => {
+                    registry::ensure_image(inputs.store, from, PullPolicy::Missing, false, None)?;
+                    inputs.store.index()?.resolve(from)?.id.clone()
+                }
+            },
+            None => hash_tree(&source_path(fields, inputs.context)?, Path::new(""), None)?,
+        });
+    }
+    let config = &stage.config["config"];
+    Ok(Some(json!([
+        "RUN",
+        command(step.command, &stage.shell)?,
+        step.mounts,
+        step.network,
+        // What `make_spec` takes from the image.
+        [&config["Env"], &config["User"], &config["WorkingDir"]],
+        // Predefined proxy arguments don't count, as in Docker.
+        stage.run_env(&BTreeMap::new()),
+        read,
+    ])))
+}
+
+pub(super) fn run(
+    stage: &mut Stage,
+    args: &str,
+    inputs: &Inputs,
+    run_env: &[String],
+) -> Result<()> {
+    let Step {
+        mounts,
+        network,
+        command: rest,
+    } = parse(args, inputs)?;
+    let root = stage.root()?;
     let mut held = Held::default();
     let mut specs = Vec::new();
     let mut env = run_env.to_vec();
@@ -365,23 +424,28 @@ fn bind_source(
     inputs: &Inputs,
     held: &mut Held,
 ) -> Result<PathBuf> {
-    let source = fields
-        .get("source")
-        .or_else(|| fields.get("src"))
-        .map(String::as_str)
-        .unwrap_or("/");
     let base = match fields.get("from") {
         Some(from) => match inputs.previous.get(from) {
-            Some(stage) => stage.root(),
+            Some(stage) => stage.root()?,
             None => {
                 let stage = open_stage(inputs.store, from, inputs.previous)?;
-                let root = stage.root();
+                let root = stage.root()?;
                 held.stages.push(stage);
                 root
             }
         },
         None => inputs.context.to_owned(),
     };
+    source_path(fields, &base)
+}
+
+/// A bind mount's source under `base`, which it can't leave.
+fn source_path(fields: &BTreeMap<String, String>, base: &Path) -> Result<PathBuf> {
+    let source = fields
+        .get("source")
+        .or_else(|| fields.get("src"))
+        .map(String::as_str)
+        .unwrap_or("/");
     let base = base.canonicalize()?;
     let mut depth = 0i32;
     for part in Path::new(source).components() {

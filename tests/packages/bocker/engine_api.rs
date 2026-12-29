@@ -4389,6 +4389,32 @@ fn pulls_report_layers_and_use_the_clients_credentials() {
 /// Cache mounts show in `/system/df` and go with `/build/prune`, which
 /// `docker system df` and `docker system prune` use.
 #[test]
+fn builds_reuse_cached_steps_unless_nocache() {
+    let service = Service::start();
+    let context = dockerfile_context("FROM scratch\nCOPY Dockerfile /d\nWORKDIR /w\n");
+    let build = |query: &str| {
+        let built = service.send_bytes("POST", &format!("/build?t=again:1{query}"), &context);
+        assert_eq!(built.status, 200, "{}", text(&built.body));
+        text(&built.body)
+    };
+    let first = build("");
+    assert!(!first.contains("Using cache"), "{first}");
+    let again = build("");
+    assert_eq!(
+        again.matches(r#"{"stream":" ---> Using cache\n"}"#).count(),
+        2,
+        "{again}"
+    );
+    let id = |output: &str| {
+        let start = output.find("sha256:").unwrap();
+        output[start..start + 71].to_owned()
+    };
+    assert_eq!(id(&first), id(&again));
+    let fresh = build("&nocache=1");
+    assert!(!fresh.contains("Using cache"), "{fresh}");
+}
+
+#[test]
 fn reports_and_prunes_the_build_cache() {
     let service = Service::start();
     let context = dockerfile_context(
@@ -4398,10 +4424,26 @@ fn reports_and_prunes_the_build_cache() {
     let built = service.send_bytes("POST", "/build?t=cached:1", &context);
     assert_eq!(built.status, 200, "{}", text(&built.body));
     let df = service.get("/system/df");
-    let caches = df["BuildCache"].as_array().unwrap();
-    assert_eq!(caches.len(), 2, "{df}");
+    let (caches, layers): (Vec<&Value>, Vec<&Value>) = df["BuildCache"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .partition(|cache| cache["Type"] == "exec.cachemount");
+    // Each cache mount, and the files each step changed.
+    assert_eq!((caches.len(), layers.len()), (2, 2), "{df}");
+    for layer in layers {
+        assert_eq!(layer["Type"], "regular");
+        assert!(
+            layer["Description"]
+                .as_str()
+                .unwrap()
+                .starts_with("RUN --mount=type=cache"),
+            "{layer}"
+        );
+        assert!(layer["ID"].as_str().unwrap().len() == 25, "{layer}");
+        assert!(layer["Size"].is_u64(), "{layer}");
+    }
     for cache in caches {
-        assert_eq!(cache["Type"], "exec.cachemount");
         assert_eq!(cache["InUse"], false);
         assert_eq!(cache["Shared"], false);
         assert_eq!(cache["UsageCount"], 1);
@@ -4425,7 +4467,7 @@ fn reports_and_prunes_the_build_cache() {
             .lines()
             .find(|l| l.starts_with("Build Cache"))
             .unwrap();
-        assert!(row.split_whitespace().nth(2) == Some("2"), "{summary}");
+        assert!(row.split_whitespace().nth(2) == Some("4"), "{summary}");
     }
     let refused = service.request("POST", "/build/prune?reserved-space=1000");
     assert_eq!(refused.status, 400, "{}", text(&refused.body));
@@ -4454,7 +4496,7 @@ fn reports_and_prunes_the_build_cache() {
             let pruned: Value = serde_json::from_slice(&pruned.body).unwrap();
             assert_eq!(
                 pruned["CachesDeleted"].as_array().unwrap().len(),
-                2,
+                4,
                 "{pruned}"
             );
         }

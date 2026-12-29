@@ -511,6 +511,10 @@
           "value": true
         },
         {
+          "id": "no_cache",
+          "long": "no-cache"
+        },
+        {
           "id": "help",
           "long": "help",
           "short": "h"

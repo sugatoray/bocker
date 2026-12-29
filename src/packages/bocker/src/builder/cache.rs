@@ -1,7 +1,8 @@
 //! The build cache: the directories `RUN --mount=type=cache` keeps between
-//! builds, under `<store>/build-cache`.
+//! builds, under `<store>/build-cache`, and in its `layers` folder what the
+//! steps of builds changed (`layer_cache`). Listing and pruning cover both.
 //!
-//! Each cache is a directory named by the SHA-256 of its `id`, with a
+//! Each cache mount is a directory named by the SHA-256 of its `id`, with a
 //! `<name>.json` record (Docker's `exec.cachemount` fields) and a
 //! `<name>.lock` file. A build holds the lock while its step runs: shared
 //! for `sharing=shared`, exclusive for `locked` and `private`. Prune takes
@@ -22,6 +23,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use super::layer_cache;
 use crate::{image::size_text, store::Store};
 
 #[derive(Subcommand)]
@@ -32,8 +34,8 @@ pub enum BuilderAction {
 
 #[derive(Args)]
 pub struct PruneOptions {
-    /// Remove all build cache (Bocker keeps only cache mounts, so this is
-    /// the same as without it)
+    /// Remove all build cache (the same as without it: Bocker removes all
+    /// the cache no build is using)
     #[arg(short, long)]
     all: bool,
     /// Skip the confirmation prompt
@@ -53,14 +55,22 @@ struct Record {
     usage_count: u64,
 }
 
-/// A cache mount as `/system/df` shows it.
+/// A cache mount or a cached step, as `/system/df` shows it.
 pub struct Entry {
     id: String,
     name: String,
-    record: Record,
+    /// Docker's type: `exec.cachemount` or `regular`.
+    kind: &'static str,
+    description: String,
+    created_at: String,
+    last_used_at: String,
+    usage_count: u64,
     in_use: bool,
     size: u64,
 }
+
+const MOUNT: &str = "exec.cachemount";
+const STEP: &str = "regular";
 
 /// A cache directory held for one step.
 pub struct Held {
@@ -73,7 +83,7 @@ fn directory(root: &Path) -> PathBuf {
     root.join("build-cache")
 }
 
-fn now() -> String {
+pub(super) fn now() -> String {
     DateTime::<Utc>::from(std::time::SystemTime::now()).to_rfc3339_opts(SecondsFormat::Nanos, true)
 }
 
@@ -136,10 +146,23 @@ pub fn open(root: &Path, id: &str, target: &str, sharing: &str, mode: u32) -> Re
     })
 }
 
-/// Every cache in the store.
+/// Every cache mount and cached step in the store.
 pub fn list(root: &Path) -> Result<Vec<Entry>> {
     let caches = directory(root);
-    let mut entries = Vec::new();
+    let mut entries: Vec<Entry> = layer_cache::list(root)?
+        .into_iter()
+        .map(|(key, record)| Entry {
+            id: key.chars().take(25).collect(),
+            name: key,
+            kind: STEP,
+            description: record.description,
+            created_at: record.created_at,
+            last_used_at: record.last_used_at,
+            usage_count: record.usage_count,
+            in_use: false,
+            size: record.size,
+        })
+        .collect();
     let Ok(listing) = fs::read_dir(&caches) else {
         return Ok(entries);
     };
@@ -164,11 +187,15 @@ pub fn list(root: &Path) -> Result<Vec<Entry>> {
             id: name[..25].to_owned(),
             name: name.to_owned(),
             size: crate::engine_api::tree_size(&caches.join(name)),
-            record,
+            kind: MOUNT,
+            description: format!("cached mount {} (id {})", record.target, record.id),
+            created_at: record.created_at,
+            last_used_at: record.last_used_at,
+            usage_count: record.usage_count,
             in_use,
         });
     }
-    entries.sort_by(|a, b| a.record.created_at.cmp(&b.record.created_at));
+    entries.sort_by(|a, b| a.created_at.cmp(&b.created_at));
     Ok(entries)
 }
 
@@ -179,14 +206,14 @@ impl Entry {
             "ID": self.id,
             "Parent": "",
             "Parents": null,
-            "Type": "exec.cachemount",
-            "Description": format!("cached mount {} (id {})", self.record.target, self.record.id),
+            "Type": self.kind,
+            "Description": self.description,
             "InUse": self.in_use,
             "Shared": false,
             "Size": self.size,
-            "CreatedAt": self.record.created_at,
-            "LastUsedAt": self.record.last_used_at,
-            "UsageCount": self.record.usage_count,
+            "CreatedAt": self.created_at,
+            "LastUsedAt": self.last_used_at,
+            "UsageCount": self.usage_count,
         })
     }
 }
@@ -229,7 +256,7 @@ impl Filters {
     fn matches(&self, entry: &Entry) -> bool {
         !self.labelled
             && self.until.is_none_or(|until| {
-                DateTime::parse_from_rfc3339(&entry.record.last_used_at)
+                DateTime::parse_from_rfc3339(&entry.last_used_at)
                     .is_ok_and(|used| used.to_utc() < until)
             })
             && (self.ids.is_empty() || self.ids.iter().any(|id| entry.id.starts_with(id.as_str())))
@@ -242,8 +269,14 @@ pub fn prune(root: &Path, filters: &Filters) -> Result<(Vec<String>, u64)> {
     let caches = directory(root);
     let mut deleted = Vec::new();
     let mut reclaimed = 0;
+    let mut steps = Vec::new();
     for entry in list(root)? {
         if entry.in_use || !filters.matches(&entry) {
+            continue;
+        }
+        if entry.kind == STEP {
+            steps.push(entry.name);
+            deleted.push(entry.id);
             continue;
         }
         let lock = File::create(caches.join(format!("{}.lock", entry.name)))?;
@@ -257,6 +290,9 @@ pub fn prune(root: &Path, filters: &Filters) -> Result<(Vec<String>, u64)> {
         fs::remove_file(caches.join(format!("{}.json", entry.name)))?;
         reclaimed += entry.size;
         deleted.push(entry.id);
+    }
+    if !steps.is_empty() {
+        reclaimed += layer_cache::remove(root, &steps)?;
     }
     Ok((deleted, reclaimed))
 }
