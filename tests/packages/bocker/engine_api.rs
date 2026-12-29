@@ -925,9 +925,11 @@ fn bocker_inspect_prints_what_docker_inspect_prints() {
         let bocker = service.bocker().args(args).output().unwrap();
         assert_eq!(text(&bocker.stdout), text(&docker.stdout), "{args:?}");
         assert_eq!(bocker.status.code(), docker.status.code(), "{args:?}");
+        // Docker 28 writes `Error: No such object`, and 29 `error: no such object`.
         let message = |stderr: &[u8]| {
             text(stderr)
-                .replace("Error response from daemon: ", "")
+                .to_lowercase()
+                .replace("error response from daemon: ", "")
                 .replace("error: ", "")
                 .replace("bocker: ", "")
         };
