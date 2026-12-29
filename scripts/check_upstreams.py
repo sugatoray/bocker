@@ -138,23 +138,35 @@ def hints(release, name=None):
     return lines
 
 
-def in_range(version, text):
-    """Whether `version` is in a range such as '>= 1.0, < 1.2', or None if the
-    text is anything else. GitHub lets people write what they like here."""
-    bounds = []
-    for part in (text or '').split(','):
+def bounds(text):
+    """'>= 1.0, < 1.2', '>= 1.0 < 1.2' or '1.0 - 1.2' as [(sign, version)], or
+    None if the text is anything else. GitHub lets people write what they like
+    here."""
+    text = re.sub(r'^\s*(v?[\d.]+)\s+[-–]\s+(v?[\d.]+)\s*$', r'>= \1, <= \2', text or '')
+    found = []
+    for part in re.sub(r'(?<=[\d.])\s+(?=[<>=])', ', ', text).split(','):
         match = re.fullmatch(r'\s*(<=|>=|<|>|=)?\s*(v?[\d.]+)\s*', part)
         if not match or not parse(match[2]):
             return None
-        bounds.append((match[1] or '=', parse(match[2])))
+        found.append((match[1] or '=', parse(match[2])))
     # One lower and one upper bound at most. More are several ranges.
-    kinds = [sign[0] for sign, _ in bounds]
+    kinds = [sign[0] for sign, _ in found]
     if len(kinds) != len(set(kinds)) or ('=' in kinds and len(kinds) > 1):
         return None
-    tests = {
-        '<': version.__lt__, '<=': version.__le__, '>': version.__gt__, '>=': version.__ge__, '=': version.__eq__,
-    }
-    return all(tests[sign](bound) for sign, bound in bounds)
+    return found
+
+
+def fixed_in(version, text):
+    """Whether `version` has the fix, from patched versions such as '1.2.3',
+    '1.1.9, 1.2.3', '1.2.3+' or '> 1.2.2'. False also if the text is anything
+    else."""
+    for part in (text or '').split(','):
+        match = re.fullmatch(r'\s*(>=|>)?\s*(v?[\d.]+)\+?\s*', part)
+        if not match or not parse(match[2]):
+            return False
+        if version < parse(match[2]) or (match[1] == '>' and version == parse(match[2])):
+            return False
+    return True
 
 
 def affects(version, advisory):
@@ -162,12 +174,17 @@ def affects(version, advisory):
     if advisory.get('withdrawn_at') or advisory.get('state') != 'published':
         return 'no'
     version, answers = parse(version), set()
+    tests = {
+        '<': version.__lt__, '<=': version.__le__, '>': version.__gt__, '>=': version.__ge__, '=': version.__eq__,
+    }
     for item in advisory.get('vulnerabilities') or [{}]:
-        inside = in_range(version, item.get('vulnerable_version_range'))
-        if inside is None:
-            patched = [parse(part) for part in (item.get('patched_versions') or '').split(',')]
-            inside = False if all(patched) and version >= max(patched) else None
-        answers.add({True: 'yes', False: 'no', None: 'check'}[inside])
+        limits = bounds(item.get('vulnerable_version_range'))
+        answer = 'check' if limits is None else 'yes' if all(tests[sign](bound) for sign, bound in limits) else 'no'
+        # A range that isn't clear, or that has no end, such as '>= 1.0', ends
+        # where the fix came out.
+        if all(sign[0] == '>' for sign, _ in limits or []) and fixed_in(version, item.get('patched_versions')):
+            answer = 'no'
+        answers.add(answer)
     return next(answer for answer in ('yes', 'check', 'no') if answer in answers)
 
 

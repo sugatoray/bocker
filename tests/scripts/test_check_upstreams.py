@@ -174,9 +174,41 @@ class TestAdvisories:
         ('', '', 'check'),
         (None, None, 'check'),
         ('< 0.9.0-rc1', None, 'check'),
+        # The other ways in which upstreams write a range.
+        ('v0.7.0 - v0.7.4', '', 'no'),
+        ('v0.7.0 - v0.8.0', '', 'yes'),
+        ('v0.8.1 - v0.8.4', '', 'no'),
+        ('>= v0.7.0 <= v0.7.4', '', 'no'),
+        ('>= v0.7.0 <= v0.8.0', '', 'yes'),
+        ('< 0.7.5 < 0.8.3', '', 'check'),
+        ('v0.7.0 - v0.9.0-rc1', '', 'check'),
+        # Without an upper bound, the patched versions are the upper bound.
+        ('>= 0.6.0', '0.7.1+', 'no'),
+        ('>= 0.6.0', '0.8.0', 'no'),
+        ('>= 0.6.0', '> 0.8.0', 'yes'),
+        ('>= 0.6.0', '0.8.1+', 'yes'),
+        ('>= 0.6.0', '0.7.1, 0.8.1', 'yes'),
+        ('>= 0.6.0', '', 'yes'),
+        ('>= 0.6.0', 'the next release', 'yes'),
+        # An upper bound that contradicts the patched versions wins.
+        ('< 0.9.0', '0.7.1', 'yes'),
+        ('= 0.8.0', '0.7.1', 'yes'),
+        ('all versions', '0.7.1+', 'no'),
+        ('all versions', '> 0.8.0', 'check'),
     ])
     def test_affects(self, affected, patched, expected):
         assert check.affects('v0.8.0', advisory(affected, patched)) == expected
+
+    @pytest.mark.parametrize('affected, patched, last_affected', [
+        ('v0.26.0 - v0.34.1', 'v0.34.2+', 'v0.34.1'),  # GHSA-2fqp-xg6f-v7gj
+        ('>= v0.28.0 <= v0.33.0', '> v0.33.1', 'v0.33.0'),  # GHSA-p3rc-w3hc-pqvv
+        ('>= 0.31.0', 'v0.33.1+', 'v0.33.0'),  # GHSA-2f5p-x9ph-g97x
+        ('v0.30.0 - v0.31.1', 'v0.31.2+', 'v0.31.1'),  # GHSA-hw3h-2gp9-cxpv
+    ])
+    def test_reads_the_advisories_of_buildkit(self, affected, patched, last_affected):
+        # The first run reported all four for v0.35.2, which has the fixes.
+        assert check.affects('v0.35.2', advisory(affected, patched)) == 'no'
+        assert check.affects(last_affected, advisory(affected, patched)) == 'yes'
 
     def test_the_worst_answer_of_several_packages_counts(self):
         both = advisory('< 0.5', '0.5')
