@@ -39,7 +39,7 @@ use crate::{
 };
 
 /// Part of every key: change it when a step's result or its key changes.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
 /// The size past which the changes used least recently are removed.
 const LIMIT: u64 = 10 << 30;
@@ -609,7 +609,7 @@ mod tests {
             File::create(&layer).unwrap(),
         )
         .unwrap();
-        layers::apply_exact(&layer, &two).unwrap();
+        layers::apply(&layer, &two).unwrap();
         assert_eq!(fs::read(two.join("hard")).unwrap(), b"g");
         let inode = |name: &str| fs::symlink_metadata(two.join(name)).unwrap().ino();
         assert_eq!(inode("file"), inode("hard"));

@@ -479,3 +479,92 @@ fn commit_supports_untagged_images_and_rejects_invalid_snapshots_atomically() {
     assert!(String::from_utf8_lossy(&error.stderr).contains("whiteout"));
     assert_eq!(fs::read(f.path("store/images.json")).unwrap(), before);
 }
+
+#[test]
+fn images_keep_special_modes_and_files_in_closed_directories() {
+    let fixture = Fixture::new();
+    let mut archive = tar::Builder::new(Vec::new());
+    for (path, mode, content) in [
+        ("bin/", 0o755, None),
+        ("bin/su", 0o4755, Some("su")),
+        ("bin/wall", 0o2755, Some("wall")),
+        ("tmp/", 0o1777, None),
+        ("mail/", 0o2775, None),
+        // Each file comes after the directory that is closed to writing.
+        ("ro/", 0o555, None),
+        ("ro/d/", 0o500, None),
+        ("ro/d/f", 0o444, Some("f")),
+        ("ro/g", 0o644, Some("g")),
+    ] {
+        let content = content.map(str::as_bytes);
+        let mut header = tar::Header::new_gnu();
+        header.set_entry_type(match content {
+            Some(_) => tar::EntryType::Regular,
+            None => tar::EntryType::Directory,
+        });
+        header.set_mode(mode);
+        header.set_size(content.unwrap_or_default().len() as u64);
+        let content = content.unwrap_or_default();
+        archive.append_data(&mut header, path, content).unwrap();
+    }
+    let imported = fixture.stdin(&["import", "-", "base:1"], &archive.into_inner().unwrap());
+    let stderr = String::from_utf8_lossy(&imported.stderr);
+    assert!(imported.status.success(), "{stderr}");
+
+    // Later steps and layers can still change what is in there, as root can.
+    let context = fixture.path("context");
+    fs::write(
+        context.join("Dockerfile"),
+        "FROM base:1 AS one\nCOPY payload /ro/d/new\nWORKDIR /ro/work\nFROM one\nCMD [\"/x\"]\n",
+    )
+    .unwrap();
+    let context = context.to_str().unwrap();
+    fixture.ok(&["build", "-t", "next:1", context]);
+    // The same again, unpacked from the cache.
+    fixture.ok(&["rmi", "next:1"]);
+    fixture.ok(&["build", "-t", "next:1", context]);
+    fixture.ok(&["create", "--name", "a", "-v", "data:/ro", "next:1"]);
+    let root = fixture.path("store/containers/a/rootfs");
+    let mode = |path: &str| fs::metadata(root.join(path)).unwrap().permissions().mode() & 0o7777;
+    for (path, expected) in [
+        ("bin/su", 0o4755),
+        ("bin/wall", 0o2755),
+        ("tmp", 0o1777),
+        ("mail", 0o2775),
+        ("ro", 0o555),
+        ("ro/d", 0o500),
+        ("ro/d/f", 0o444),
+    ] {
+        assert_eq!(mode(path), expected, "{path}: {:o}", mode(path));
+    }
+    assert_eq!(fs::read(root.join("ro/d/new")).unwrap(), b"image");
+    assert!(root.join("ro/work").is_dir());
+    let changed = String::from_utf8(fixture.ok(&["diff", "a"])).unwrap();
+    assert_eq!(changed, "");
+
+    // A layer that removes a closed directory.
+    fs::set_permissions(root.join("ro"), fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(root.join("ro/d"), fs::Permissions::from_mode(0o755)).unwrap();
+    fs::remove_dir_all(root.join("ro/d")).unwrap();
+    fs::set_permissions(root.join("ro"), fs::Permissions::from_mode(0o555)).unwrap();
+    fixture.ok(&["commit", "a", "less:1"]);
+    fixture.ok(&["create", "--name", "b", "less:1"]);
+    let less = fixture.path("store/containers/b/rootfs/ro");
+    assert!(!less.join("d").exists() && less.join("g").exists());
+
+    // Everything can be removed again, and nothing is left behind.
+    fixture.ok(&["rm", "a", "b"]);
+    fixture.ok(&["volume", "rm", "data"]);
+    let left: Vec<_> = ["store", "store/containers", "store/volumes"]
+        .iter()
+        .flat_map(|path| fs::read_dir(fixture.path(path)).unwrap())
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| {
+            [".tmp", ".bocker-", ".removed-", "build-"]
+                .iter()
+                .any(|prefix| name.starts_with(prefix))
+                && name != "build-cache"
+        })
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+}

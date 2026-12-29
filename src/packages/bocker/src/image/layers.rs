@@ -1,6 +1,8 @@
 use std::{
-    fs::{self, File},
+    collections::BTreeMap,
+    fs::{self, File, Permissions},
     io::{self, BufReader, Cursor, Read},
+    os::unix::fs::{MetadataExt, PermissionsExt},
     path::{Component, Path, PathBuf},
 };
 
@@ -90,10 +92,120 @@ pub fn decoded<'a>(mut input: impl Read + 'a) -> Result<Box<dyn Read + 'a>> {
     }
 }
 
+const OWNER: u32 = 0o700;
+
+/// Removes a folder, even if folders in it are closed to writing: root in
+/// a container can do that, but the user who owns the files can't at once.
+pub fn remove_tree(path: &Path) -> io::Result<()> {
+    fn open(directory: &Path) -> io::Result<()> {
+        let mode = fs::symlink_metadata(directory)?.mode();
+        if mode & OWNER != OWNER {
+            fs::set_permissions(directory, Permissions::from_mode(mode & 0o7777 | OWNER))?;
+        }
+        for entry in directory.read_dir()? {
+            let entry = entry?;
+            if entry.file_type()?.is_dir() {
+                open(&entry.path())?;
+            }
+        }
+        Ok(())
+    }
+    match fs::remove_dir_all(path) {
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            open(path)?;
+            fs::remove_dir_all(path)
+        }
+        result => result,
+    }
+}
+
+/// A temporary folder for a root filesystem, which can hold folders closed
+/// to writing that `TempDir` alone would leave behind.
+pub struct Staging(tempfile::TempDir);
+
+impl From<tempfile::TempDir> for Staging {
+    fn from(directory: tempfile::TempDir) -> Self {
+        Self(directory)
+    }
+}
+
+impl Staging {
+    pub fn new_in(parent: &Path) -> io::Result<Self> {
+        tempfile::tempdir_in(parent).map(Self)
+    }
+
+    pub fn path(&self) -> &Path {
+        self.0.path()
+    }
+}
+
+impl Drop for Staging {
+    fn drop(&mut self) {
+        let _ = remove_tree(self.0.path());
+    }
+}
+
+/// Folders opened to writing for a while, with the modes to give back.
+pub struct Opened<'a> {
+    root: &'a Path,
+    modes: BTreeMap<PathBuf, u32>,
+}
+
+impl<'a> Opened<'a> {
+    pub fn new(root: &'a Path) -> Self {
+        Self {
+            root,
+            modes: BTreeMap::new(),
+        }
+    }
+
+    /// Opens the folder at `relative`, whose mode is to be `mode` later.
+    fn directory(&mut self, relative: &Path, mode: u32) -> Result<()> {
+        let mode = mode & 0o7777;
+        if mode & OWNER == OWNER {
+            self.modes.remove(relative);
+        } else {
+            self.modes.insert(relative.to_owned(), mode);
+            let path = self.root.join(relative);
+            fs::set_permissions(path, Permissions::from_mode(mode | OWNER))?;
+        }
+        Ok(())
+    }
+
+    /// Opens the folders on the way to `relative`.
+    pub fn parents(&mut self, relative: &Path) -> Result<()> {
+        let mut parent = PathBuf::new();
+        for component in relative.parent().into_iter().flat_map(Path::components) {
+            parent.push(component);
+            match metadata(&self.root.join(&parent))? {
+                Some(entry) if entry.is_dir() => {
+                    if entry.mode() & OWNER != OWNER {
+                        self.directory(&parent, entry.mode())?;
+                    }
+                }
+                // Missing, or not a folder: that is for the caller to handle.
+                _ => break,
+            }
+        }
+        Ok(())
+    }
+
+    /// Closes the folders again, the inner ones first.
+    pub fn close(self) -> Result<()> {
+        for (relative, mode) in self.modes.iter().rev() {
+            let path = self.root.join(relative);
+            if metadata(&path)?.is_some_and(|entry| entry.is_dir()) {
+                fs::set_permissions(path, Permissions::from_mode(*mode))?;
+            }
+        }
+        Ok(())
+    }
+}
+
 fn remove(path: &Path) -> Result<()> {
     if let Some(entry) = metadata(path)? {
         if entry.is_dir() {
-            fs::remove_dir_all(path)?;
+            remove_tree(path)?;
         } else {
             fs::remove_file(path)?;
         }
@@ -108,16 +220,9 @@ pub fn whiteout(relative: &Path) -> Option<&[u8]> {
         .strip_prefix(b".wh.")
 }
 
+/// Unpacks a layer over `root`, with setuid, setgid and sticky bits.
 pub fn apply(layer: &Path, root: &Path) -> Result<()> {
-    apply_with(layer, root, false)
-}
-
-/// Applies a layer, setuid, setgid and sticky bits included.
-pub fn apply_exact(layer: &Path, root: &Path) -> Result<()> {
-    apply_with(layer, root, true)
-}
-
-fn apply_with(layer: &Path, root: &Path, all_modes: bool) -> Result<()> {
+    let mut opened = Opened::new(root);
     // Whiteouts affect lower layers, including when they arrive after new files.
     let mut archive = tar::Archive::new(open(layer)?);
     for entry in archive.entries()? {
@@ -127,6 +232,7 @@ fn apply_with(layer: &Path, root: &Path, all_modes: bool) -> Result<()> {
             continue;
         };
         ensure!(entry.header().entry_type().is_file(), "invalid whiteout");
+        opened.parents(&relative)?;
         let marker = safe_parent(root, &relative, false)?;
         let parent = marker.parent().context("whiteout without a parent")?;
         if name == b".wh..opq" {
@@ -143,13 +249,14 @@ fn apply_with(layer: &Path, root: &Path, all_modes: bool) -> Result<()> {
     }
 
     let mut archive = tar::Archive::new(open(layer)?);
-    archive.set_preserve_permissions(all_modes);
+    archive.set_preserve_permissions(true);
     for entry in archive.entries()? {
         let mut entry = entry?;
         let relative = safe_relative(&entry.path()?)?;
         if relative.as_os_str().is_empty() || whiteout(&relative).is_some() {
             continue;
         }
+        opened.parents(&relative)?;
         let target = safe_parent(root, &relative, true)?;
         let kind = entry.header().entry_type();
         ensure!(
@@ -159,6 +266,7 @@ fn apply_with(layer: &Path, root: &Path, all_modes: bool) -> Result<()> {
         );
         if kind.is_hard_link() {
             let source = safe_relative(&entry.link_name()?.context("missing hardlink source")?)?;
+            opened.parents(&source)?;
             let source = safe_parent(root, &source, false)?;
             ensure!(
                 metadata(&source)?.is_some_and(|source| source.is_file()),
@@ -175,6 +283,9 @@ fn apply_with(layer: &Path, root: &Path, all_modes: bool) -> Result<()> {
             "could not unpack {}",
             relative.display()
         );
+        if kind.is_dir() {
+            opened.directory(&relative, entry.header().mode()?)?;
+        }
     }
-    Ok(())
+    opened.close()
 }

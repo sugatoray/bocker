@@ -130,7 +130,7 @@ fn compare_base<T>(
     compare: impl FnOnce(&Entry, &Scope) -> Result<T>,
 ) -> Result<T> {
     let current = container_scope(store, &container.key)?;
-    let baseline = tempfile::tempdir_in(&store.root)?;
+    let baseline = crate::image::layers::Staging::new_in(&store.root)?;
     store.apply_image_layers(image, baseline.path())?;
     let before = Scope::container(baseline.path())?.open(Path::new("/"), true)?;
     compare(&before, &current)

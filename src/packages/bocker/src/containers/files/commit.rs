@@ -90,7 +90,7 @@ pub fn commit(store: &Store, options: Commit) -> Result<String> {
     config["config"] =
         apply_changes(effective, &options.changes).context("invalid commit change")?;
 
-    let stage = tempfile::tempdir_in(&store.root)?;
+    let stage = layers::Staging::new_in(&store.root)?;
     let baseline = stage.path().join("baseline");
     fs::create_dir(&baseline)?;
     store.apply_image_layers(base, &baseline)?;

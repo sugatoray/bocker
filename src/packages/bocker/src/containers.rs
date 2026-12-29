@@ -588,6 +588,7 @@ impl Store {
         let temp = tempfile::Builder::new()
             .prefix(".bocker-")
             .tempdir_in(&base)?;
+        let temp = crate::image::layers::Staging::from(temp);
         let name = match &options.name {
             Some(name) => name.clone(),
             None => format!(

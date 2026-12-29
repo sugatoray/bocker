@@ -348,7 +348,6 @@ fn mount_point(root: &Path, target: &str, file: bool) -> Result<PathBuf> {
 }
 
 pub(crate) fn copy_tree(from: &Path, to: &Path) -> Result<()> {
-    fs::set_permissions(to, fs::metadata(from)?.permissions())?;
     for entry in fs::read_dir(from)? {
         let entry = entry?;
         let source = entry.path();
@@ -363,6 +362,8 @@ pub(crate) fn copy_tree(from: &Path, to: &Path) -> Result<()> {
             fs::copy(&source, &destination)?;
         }
     }
+    // Last, because this can close the folder to writing.
+    fs::set_permissions(to, fs::metadata(from)?.permissions())?;
     Ok(())
 }
 

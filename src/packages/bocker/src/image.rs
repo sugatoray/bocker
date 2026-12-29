@@ -131,7 +131,7 @@ pub(crate) fn import_from(
         platform.os == "linux",
         "import platform {platform} is unsupported: expected Linux"
     );
-    let staging = tempfile::tempdir_in(&store.root)?;
+    let staging = layers::Staging::new_in(&store.root)?;
     let layer = staging.path().join("layer.tar");
     let root = staging.path().join("rootfs");
     fs::create_dir(&root)?;

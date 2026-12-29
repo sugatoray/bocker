@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use super::{Stage, container_path, layer_cache::hash_tree, stage as open_stage};
 use crate::{
     containers::{Create, RuntimeOptions, copy_tree, make_spec},
-    image::config::command,
+    image::{config::command, layers},
     registry::{self, PullPolicy},
     store::Store,
 };
@@ -109,7 +109,7 @@ fn flag(fields: &BTreeMap<String, String>, keys: &[&str]) -> Result<bool> {
 #[derive(Default)]
 struct Held {
     caches: Vec<crate::builder::cache::Held>,
-    temporary: Vec<tempfile::TempDir>,
+    temporary: Vec<layers::Staging>,
     stages: Vec<Stage>,
 }
 
@@ -241,7 +241,7 @@ pub(super) fn run(
                 let source = bind_source(fields, inputs, &mut held)?;
                 let source = if writable {
                     // Writes go to a copy and are thrown away.
-                    let copy = tempfile::tempdir_in(&inputs.store.root)?;
+                    let copy = layers::Staging::new_in(&inputs.store.root)?;
                     let path = copy.path().join("data");
                     if source.is_dir() {
                         fs::create_dir(&path)?;
@@ -312,7 +312,7 @@ pub(super) fn run(
                     }
                 }
                 let target = target(Some(format!("/run/secrets/{id}")))?;
-                let directory = tempfile::tempdir_in(&inputs.store.root)?;
+                let directory = layers::Staging::new_in(&inputs.store.root)?;
                 let file = directory.path().join("secret");
                 fs::write(&file, content)?;
                 let mode = match fields.get("mode") {
