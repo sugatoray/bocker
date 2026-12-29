@@ -1,0 +1,91 @@
+# Keep a CI run visible on its pull request when someone adds another label.
+#
+# GitHub can't start a workflow for one label only: every label starts Bocker
+# desktop and Bocker lint, and without `run-ci` all their jobs are skipped.
+# The pull request shows only the newest run of each workflow, so such a
+# skipped run hides the real one, which goes on but looks stopped. This
+# deletes the skipped runs, and the real run shows again.
+#
+# The `stop-ci` label, or a `/stop-ci` comment, cancels the CI run of its pull
+# request through the concurrency groups of those workflows. This then removes
+# the labels, so that they can be used again.
+name: Bocker CI label
+
+on:
+  pull_request:
+    types: [labeled]
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+# Labels added together need one cleanup, the last. Every other event gets its
+# own group, so that it doesn't cancel a cleanup.
+concurrency:
+  group: >-
+    bocker-ci-label-${{ github.event.pull_request.number || github.event.issue.number }}-${{
+      github.event_name == 'pull_request' && !contains(fromJSON('["run-ci", "stop-ci"]'), github.event.label.name)
+      && 'cleanup' || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  stop:
+    name: Remove the stop-ci label
+    if: >-
+      (github.event_name == 'pull_request' && github.event.label.name == 'stop-ci' &&
+       github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+       startsWith(github.event.comment.body, '/stop-ci') &&
+       contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      # The desktop run removes run-ci when it ends, but not if it is stopped
+      # before its first job. Adding a label that is still there does nothing.
+      - name: Remove stop-ci and run-ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number || github.event.issue.number }}
+        run: |
+          for label in stop-ci run-ci; do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/$label" --silent ||
+              echo "::warning::$label was not removed. It may be gone already."
+          done
+
+  cleanup:
+    name: Delete the skipped CI runs of other labels
+    # The token of a pull request from a fork can't delete runs.
+    if: >-
+      github.event_name == 'pull_request' && github.event.label.name != 'run-ci' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Delete the skipped runs of this commit
+        shell: bash # with pipefail, so that jq does not hide a failed request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          # Every workflow that a label starts, except this one.
+          WORKFLOWS: bocker-desktop.yml bocker-lint.yml
+          # A skipped run can take some seconds to end and to be listed. One of
+          # stop-ci first waits until the run that it cancels has ended.
+          PASSES: ${{ github.event.label.name == 'stop-ci' && 24 || 6 }}
+          PAUSE: 5
+        run: |
+          for pass in $(seq "$PASSES"); do
+            for workflow in $WORKFLOWS; do
+              ids=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?event=pull_request&head_sha=$HEAD_SHA&per_page=100" |
+                jq -r '.workflow_runs[] | select(.status == "completed" and .conclusion == "skipped") | .id')
+              for id in $ids; do
+                echo "Pass $pass: deleting skipped run $id of $workflow"
+                gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/runs/$id" ||
+                  echo "::warning::Run $id of $workflow was not deleted."
+              done
+            done
+            sleep "$PAUSE"
+          done
