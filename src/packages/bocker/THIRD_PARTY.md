@@ -5,7 +5,7 @@ The per-platform packages carry the native binaries and these notices. The Linux
 - [Youki 0.8.0 source](https://github.com/youki-dev/youki/tree/v0.8.0) and [its licence](https://github.com/youki-dev/youki/blob/v0.8.0/LICENSE), packaged as `youki-LICENSE`
 - [Youki patch](scripts/youki-rootless.patch) by Bocker
 - [Youki `/proc` mount patch](scripts/youki-proc-mounts.patch), from [Youki commit cf29d478](https://github.com/youki-dev/youki/commit/cf29d478f0d2ecae20b2cae3d29aef83990e8ead)
-- [Youki state file patch](scripts/youki-state-file.patch), [`exec` patch](scripts/youki-exec-user.patch) and [`setgroups` patch](scripts/youki-setgroups.patch) by Bocker
+- [Youki state file patch](scripts/youki-state-file.patch), [`exec` patch](scripts/youki-exec-user.patch), [`setgroups` patch](scripts/youki-setgroups.patch) and [terminal newline patch](scripts/youki-terminal-newlines.patch) by Bocker
 
 Each platform package's `licenses/` folder holds the licence texts of everything compiled into its binaries. [`scripts/licenses.py`](scripts/licenses.py) downloads them from each component's source when the package is built. Each folder's `README.md` lists every component with its licence, a link to its source and links to its packaged licence files:
 

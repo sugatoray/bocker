@@ -56,6 +56,7 @@
     "scripts/youki-proc-mounts.patch",
     "scripts/youki-rootless.patch",
     "scripts/youki-setgroups.patch",
+    "scripts/youki-terminal-newlines.patch",
     "scripts/youki-state-file.patch",
     "SECURITY.md",
     "THIRD_PARTY.md",

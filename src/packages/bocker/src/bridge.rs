@@ -9,6 +9,8 @@
 #[cfg(engine)]
 pub mod agent;
 pub mod client;
+#[cfg(unix)]
+pub mod mux;
 #[cfg(windows)]
 pub mod npipe;
 pub mod paths;

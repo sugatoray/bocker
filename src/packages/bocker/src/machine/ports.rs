@@ -9,6 +9,10 @@
 //! from the client, as Docker's own UDP proxy does. WSL forwards `localhost`
 //! itself, so it needs none.
 //!
+//! All of this goes over one agent connection (`bridge/mux.rs`), because a
+//! burst of connections can end vfkit's accept loop for good. The forwarder
+//! also listens on `relay.sock`, so commands reach the agent the same way.
+//!
 //! The forwarder runs detached (`bocker internal-port-forwarder DIR`), with
 //! its PID in `ports.pid`, what it forwards in `ports.json` and its messages
 //! in `ports.log`. It exits once vfkit is gone.
@@ -17,17 +21,19 @@ use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::net::{SocketAddr, TcpListener, UdpSocket};
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::UnixListener;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 
-use crate::bridge::client::Address;
+use crate::bridge::mux::Link;
 use crate::bridge::protocol::Frame;
 
 /// How often the forwarder asks the guest what listens.
@@ -35,6 +41,16 @@ const POLL: Duration = Duration::from_millis(500);
 const COMMAND: &str = "internal-port-forwarder";
 /// How long a UDP flow lasts without a datagram from its client.
 const UDP_IDLE: Duration = Duration::from_secs(90);
+
+/// TCP connections relayed at once. More wait in the listener's queue, so a
+/// burst doesn't use up the open files of the guest agent (4096).
+const MAX_RELAYS: usize = 400;
+/// The Unix socket, beside vfkit's own, that leads to the agent through the
+/// forwarder's connection.
+pub(super) const RELAY: &str = "relay.sock";
+/// How long the agent may send nothing, while the forwarder asks for its
+/// ports, before the forwarder opens a new connection.
+const SILENCE: Duration = Duration::from_secs(15);
 
 /// A guest port to forward: its address, and whether it is UDP.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -84,6 +100,18 @@ fn owns_forwarder(pid: i32, directory: &Path) -> bool {
         && args.next().is_none()
 }
 
+/// Whether the forwarder started in the last seconds, so that it may not
+/// listen yet.
+pub(super) fn started_lately(directory: &Path) -> bool {
+    fs::metadata(directory.join("ports.pid"))
+        .and_then(|file| file.modified())
+        .is_ok_and(|started| {
+            started
+                .elapsed()
+                .is_ok_and(|age| age < Duration::from_secs(5))
+        })
+}
+
 /// Starts the forwarder for the VM in `directory`, unless it runs already.
 pub fn ensure(directory: &Path) -> Result<()> {
     if running(directory).is_some() {
@@ -131,6 +159,7 @@ pub fn stop(directory: &Path) {
     }
     let _ = fs::remove_file(directory.join("ports.pid"));
     let _ = fs::remove_file(directory.join("ports.json"));
+    let _ = fs::remove_file(directory.join(RELAY));
 }
 
 /// The host addresses being forwarded (`ADDRESS` or `ADDRESS/udp`), for
@@ -146,7 +175,7 @@ pub fn forwarded(directory: &Path) -> Vec<String> {
 }
 
 /// Asks the agent which guest TCP and UDP ports to forward.
-fn listening(agent: &Address) -> Result<Vec<Port>> {
+fn listening(agent: &Link) -> Result<Vec<Port>> {
     let mut ports = Vec::new();
     for (request, udp) in [(Frame::Ports, false), (Frame::UdpPorts, true)] {
         let mut stream = agent.connect().context("reach the guest agent")?;
@@ -166,7 +195,7 @@ fn listening(agent: &Address) -> Result<Vec<Port>> {
 /// Opens a UDP flow to `address` in the guest and sends its replies to
 /// `peer` from `socket`, until the agent connection closes.
 fn udp_flow(
-    agent: &Address,
+    agent: &Link,
     address: SocketAddr,
     socket: &UdpSocket,
     peer: SocketAddr,
@@ -198,7 +227,7 @@ fn end_flow(flow: &std::os::unix::net::UnixStream) {
 
 /// Relays datagrams arriving on `socket` until `closed` is set: each client
 /// address gets its own flow, closed after `UDP_IDLE` without a datagram.
-fn serve_udp(agent: Address, address: SocketAddr, socket: UdpSocket, closed: Arc<AtomicBool>) {
+fn serve_udp(agent: Arc<Link>, address: SocketAddr, socket: UdpSocket, closed: Arc<AtomicBool>) {
     let _ = socket.set_read_timeout(Some(Duration::from_millis(200)));
     let mut flows: HashMap<SocketAddr, (std::os::unix::net::UnixStream, Instant)> = HashMap::new();
     let mut buffer = vec![0u8; 65536];
@@ -239,7 +268,7 @@ fn serve_udp(agent: Address, address: SocketAddr, socket: UdpSocket, closed: Arc
 }
 
 /// Relays one connection to `address` in the guest.
-fn relay(agent: &Address, address: SocketAddr, tcp: std::net::TcpStream) -> Result<()> {
+fn relay(agent: &Link, address: SocketAddr, tcp: std::net::TcpStream) -> Result<()> {
     let mut unix = agent.connect().context("reach the guest agent")?;
     Frame::Dial(address).write_to(&mut unix)?;
     match Frame::read_from(&mut unix)? {
@@ -252,17 +281,29 @@ fn relay(agent: &Address, address: SocketAddr, tcp: std::net::TcpStream) -> Resu
 }
 
 /// Accepts connections on `listener` until `closed` is set.
-fn accept(agent: Address, address: SocketAddr, listener: TcpListener, closed: Arc<AtomicBool>) {
+fn accept(
+    agent: Arc<Link>,
+    relays: Arc<AtomicUsize>,
+    address: SocketAddr,
+    listener: TcpListener,
+    closed: Arc<AtomicBool>,
+) {
     let _ = listener.set_nonblocking(true);
     while !closed.load(Ordering::SeqCst) {
+        if relays.load(Ordering::SeqCst) >= MAX_RELAYS {
+            thread::sleep(Duration::from_millis(10));
+            continue;
+        }
         match listener.accept() {
             Ok((tcp, _)) => {
                 let _ = tcp.set_nonblocking(false);
-                let agent = agent.clone();
+                let (agent, running) = (agent.clone(), relays.clone());
+                relays.fetch_add(1, Ordering::SeqCst);
                 thread::spawn(move || {
                     if let Err(error) = relay(&agent, address, tcp) {
                         eprintln!("bocker: can't relay a connection to {address}: {error:#}");
                     }
+                    running.fetch_sub(1, Ordering::SeqCst);
                 });
             }
             Err(_) => thread::sleep(Duration::from_millis(50)),
@@ -270,9 +311,48 @@ fn accept(agent: Address, address: SocketAddr, listener: TcpListener, closed: Ar
     }
 }
 
+/// Lets commands reach the agent through `relay.sock`.
+fn serve_relay(directory: &Path, agent: Arc<Link>) -> Result<()> {
+    let path = directory.join(RELAY);
+    let _ = fs::remove_file(&path);
+    let listener = UnixListener::bind(&path).context("listen for commands")?;
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let result = stream.and_then(|stream| agent.attach(stream));
+            if let Err(error) = result {
+                eprintln!("bocker: can't relay a command to the Bocker VM: {error}");
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+    });
+    Ok(())
+}
+
+/// Allows this process as many open files as the system lets it: each
+/// connection takes several, and macOS starts programs with 256.
+fn raise_open_files() {
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    unsafe {
+        if libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) == 0 {
+            // macOS refuses "unlimited" and more than 10240 (OPEN_MAX).
+            let wanted = limit.rlim_max.min(10240);
+            if limit.rlim_cur < wanted {
+                limit.rlim_cur = wanted;
+                libc::setrlimit(libc::RLIMIT_NOFILE, &limit);
+            }
+        }
+    }
+}
+
 /// `bocker internal-port-forwarder DIR`: forwards until vfkit is gone.
 pub fn run(directory: PathBuf) -> Result<i32> {
-    let agent = super::vfkit::agent(&directory);
+    raise_open_files();
+    let agent = Arc::new(Link::new(super::vfkit::agent(&directory)));
+    let relays = Arc::new(AtomicUsize::new(0));
     let mut open: BTreeMap<Port, Arc<AtomicBool>> = BTreeMap::new();
     let mut refused = BTreeSet::new();
     let mut last_error = None;
@@ -280,6 +360,10 @@ pub fn run(directory: PathBuf) -> Result<i32> {
     let Some(vm_pid) = super::vfkit::running_pid(&directory) else {
         return Ok(0);
     };
+    // The ports still work without it, and commands then go to vfkit.
+    if let Err(error) = serve_relay(&directory, agent.clone()) {
+        eprintln!("bocker: {error:#}");
+    }
     // Whose PID it is was checked above; twice a second, a look at the file
     // is enough.
     while super::vfkit::recorded_pid(&directory) == Some(vm_pid) {
@@ -300,7 +384,7 @@ pub fn run(directory: PathBuf) -> Result<i32> {
                         continue;
                     }
                     let closed = Arc::new(AtomicBool::new(false));
-                    let agent = agent.clone();
+                    let (agent, relays) = (agent.clone(), relays.clone());
                     let started = if port.udp {
                         UdpSocket::bind(port.address).map(|socket| {
                             let closed = closed.clone();
@@ -309,7 +393,9 @@ pub fn run(directory: PathBuf) -> Result<i32> {
                     } else {
                         TcpListener::bind(port.address).map(|listener| {
                             let closed = closed.clone();
-                            thread::spawn(move || accept(agent, port.address, listener, closed));
+                            thread::spawn(move || {
+                                accept(agent, relays, port.address, listener, closed)
+                            });
                         })
                     };
                     match started {
@@ -339,11 +425,17 @@ pub fn run(directory: PathBuf) -> Result<i32> {
                     eprintln!("bocker: can't list the Bocker VM's ports: {message}");
                     last_error = Some(message);
                 }
+                // The PID may belong to another program by now.
+                if super::vfkit::running_pid(&directory) != Some(vm_pid) {
+                    break;
+                }
+                agent.drop_silent(SILENCE);
             }
         }
         thread::sleep(POLL);
     }
     let _ = fs::remove_file(directory.join("ports.json"));
+    let _ = fs::remove_file(directory.join(RELAY));
     Ok(0)
 }
 
@@ -379,13 +471,21 @@ mod tests {
         let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
         let port = socket.local_addr().unwrap();
         let closed = Arc::new(AtomicBool::new(false));
-        let address = Address::Unix(path.to_string_lossy().into_owned());
+        let link = Arc::new(Link::new(crate::bridge::client::Address::Unix(
+            path.to_string_lossy().into_owned(),
+        )));
         let server = {
             let closed = closed.clone();
-            thread::spawn(move || serve_udp(address, port, socket, closed))
+            thread::spawn(move || serve_udp(link, port, socket, closed))
         };
         let client = UdpSocket::bind("127.0.0.1:0").unwrap();
         client.send_to(b"hello", port).unwrap();
+        // The agent of an older VM can't share a connection.
+        let (mut refused, _) = agent.accept().unwrap();
+        assert_eq!(Frame::read_from(&mut refused).unwrap(), Some(Frame::Mux));
+        Frame::Error("unknown frame kind 14".into())
+            .write_to(&mut refused)
+            .unwrap();
         let (mut flow, _) = agent.accept().unwrap();
         flow.set_read_timeout(Some(Duration::from_secs(10)))
             .unwrap();

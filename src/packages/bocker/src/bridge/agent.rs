@@ -95,14 +95,35 @@ fn vsock_listen(port: u32) -> io::Result<OwnedFd> {
     address.svm_port = port;
     let size = std::mem::size_of::<libc::sockaddr_vm>() as libc::socklen_t;
     if unsafe { libc::bind(fd, (&address as *const libc::sockaddr_vm).cast(), size) } < 0
-        || unsafe { libc::listen(fd, 64) } < 0
+        || unsafe { libc::listen(fd, 1024) } < 0
     {
         return Err(io::Error::last_os_error());
     }
     Ok(socket)
 }
 
+/// Allows the agent as many open files as the system lets it, and returns the
+/// limit it had, which its commands keep.
+fn raise_open_files() -> Option<libc::rlimit> {
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    unsafe {
+        if libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) != 0 {
+            return None;
+        }
+        let raised = libc::rlimit {
+            rlim_cur: limit.rlim_max,
+            ..limit
+        };
+        (libc::setrlimit(libc::RLIMIT_NOFILE, &raised) == 0).then_some(limit)
+    }
+}
+
 struct Agent {
+    /// The limit on open files that commands get.
+    open_files: Option<libc::rlimit>,
     program: PathBuf,
     /// Where each service of the guest listens, by its vsock port.
     services: BTreeMap<u32, Address>,
@@ -133,6 +154,7 @@ fn agent(exec: Option<PathBuf>, services: &[String]) -> Result<Agent> {
         .tempdir()?;
     std::fs::set_permissions(empty.path(), std::fs::Permissions::from_mode(0o555))?;
     Ok(Agent {
+        open_files: None,
         program,
         services,
         empty,
@@ -156,7 +178,9 @@ fn sends_something(stream: &UnixStream, timeout_ms: i32) -> bool {
 /// Serves until the listener fails.
 pub fn serve(listen: &str, exec: Option<PathBuf>, services: &[String]) -> Result<i32> {
     let listener = Listener::bind(listen)?;
-    let agent = Arc::new(agent(exec, services)?);
+    let mut agent = agent(exec, services)?;
+    agent.open_files = raise_open_files();
+    let agent = Arc::new(agent);
     loop {
         let stream = match listener.accept() {
             Ok(stream) => stream,
@@ -174,34 +198,63 @@ pub fn serve(listen: &str, exec: Option<PathBuf>, services: &[String]) -> Result
             }
             Err(error) => return Err(error).context("accept a connection"),
         };
-        let agent = agent.clone();
-        thread::spawn(move || {
-            if !sends_something(&stream, REQUEST_TIMEOUT_MS) {
-                return;
+        serve_connection(&agent, stream, true);
+    }
+}
+
+/// How long the shared connection may be silent. The port forwarder asks for
+/// the ports twice a second, and vfkit doesn't tell the guest that it left.
+const MUX_SILENCE: std::time::Duration = std::time::Duration::from_secs(300);
+
+/// Serves one connection on its own thread. `can_share` is false for a stream
+/// of a shared connection.
+fn serve_connection(agent: &Arc<Agent>, stream: UnixStream, can_share: bool) {
+    let agent = agent.clone();
+    let started = thread::Builder::new().spawn(move || {
+        if !sends_something(&stream, REQUEST_TIMEOUT_MS) {
+            return;
+        }
+        let (Ok(reader), Ok(writer)) = (stream.try_clone(), stream.try_clone()) else {
+            return;
+        };
+        let writer: Writer = Arc::new(Mutex::new(Box::new(writer)));
+        match agent.handle(reader, &writer, true) {
+            Ok(Handled::Done) => {}
+            Ok(Handled::Dialed(tcp, reader)) => {
+                if let Ok(unix) = stream.try_clone() {
+                    super::splice::framed(reader, unix, tcp);
+                }
             }
-            let (Ok(reader), Ok(writer)) = (stream.try_clone(), stream.try_clone()) else {
-                return;
-            };
-            let writer: Writer = Arc::new(Mutex::new(Box::new(writer)));
-            match agent.handle(reader, &writer, true) {
-                Ok(Handled::Done) => {}
-                Ok(Handled::Dialed(tcp, reader)) => {
-                    if let Ok(unix) = stream.try_clone() {
-                        super::splice::framed(reader, unix, tcp);
-                    }
-                }
-                Ok(Handled::Service(service, reader)) => {
-                    if let Ok(unix) = stream.try_clone() {
-                        super::splice::framed(reader, unix, service);
-                    }
-                }
-                Ok(Handled::Datagrams(udp, reader)) => relay_datagrams(udp, reader, &writer),
-                Err(error) => {
-                    let _ = write_frame(&writer, &Frame::Error(format!("{error:#}")));
+            Ok(Handled::Service(service, reader)) => {
+                if let Ok(unix) = stream.try_clone() {
+                    super::splice::framed(reader, unix, service);
                 }
             }
-            let _ = stream.shutdown(std::net::Shutdown::Both);
-        });
+            Ok(Handled::Datagrams(udp, reader)) => relay_datagrams(udp, reader, &writer),
+            Ok(Handled::Shared(reader)) if can_share => {
+                let _ = stream.set_read_timeout(Some(MUX_SILENCE));
+                if let Ok(connection) = stream.try_clone()
+                    && write_frame(&writer, &Frame::Connected).is_ok()
+                {
+                    super::mux::Mux::new(connection).run(
+                        reader,
+                        Some(&|stream| serve_connection(&agent, stream, false)),
+                    );
+                }
+            }
+            Ok(Handled::Shared(_)) => {
+                let message = "a shared connection can't carry another one".to_owned();
+                let _ = write_frame(&writer, &Frame::Error(message));
+            }
+            Err(error) => {
+                let _ = write_frame(&writer, &Frame::Error(format!("{error:#}")));
+            }
+        }
+        let _ = stream.shutdown(std::net::Shutdown::Both);
+    });
+    // Too many threads for a moment must not end the commands that run.
+    if let Err(error) = started {
+        eprintln!("bocker: serve a connection: {error}");
     }
 }
 
@@ -278,6 +331,8 @@ enum Handled<R> {
     /// A UDP socket connected to a guest port, whose datagrams travel as
     /// frames on the client's connection.
     Datagrams(std::net::UdpSocket, io::BufReader<R>),
+    /// Many connections over this one.
+    Shared(io::BufReader<R>),
 }
 
 /// Sends each `Datagram` frame from the client to the guest port, and each
@@ -488,6 +543,12 @@ impl Agent {
                 write_frame(writer, &Frame::Connected)?;
                 return Ok(Handled::Datagrams(udp, reader));
             }
+            Some(Frame::Mux) => {
+                if !can_dial {
+                    bail!("this connection carries only one Bocker command");
+                }
+                return Ok(Handled::Shared(reader));
+            }
             Some(_) => bail!("the client didn't start with a command"),
             None => return Ok(Handled::Done),
         };
@@ -518,6 +579,17 @@ impl Agent {
     fn command(&self, hello: &Hello) -> Result<Command> {
         let mut command = Command::new(&self.program);
         command.args(&hello.argv);
+        if let Some(limit) = self.open_files {
+            unsafe {
+                command.pre_exec(move || {
+                    if libc::setrlimit(libc::RLIMIT_NOFILE, &limit) == 0 {
+                        Ok(())
+                    } else {
+                        Err(io::Error::last_os_error())
+                    }
+                });
+            }
+        }
         let env: BTreeMap<_, _> = hello
             .env
             .iter()

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Output in interactive containers no longer moves right with each line. This affected `run -it`, `start -ai`, `attach`, `compose run` and `docker run -it` on macOS, Windows and Linux. As with Docker, the output and logs of a container with a terminal (`-t`) now end each line with `\r\n`. On macOS and Windows, the fix needs the new VM image.
+- Programs that turn off newline conversion in a terminal opened with `exec -it` now get their output unchanged.
+
 ## [0.33.0] - 2026-12-28
 
 ### Added

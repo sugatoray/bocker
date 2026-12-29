@@ -2,6 +2,8 @@
 
 ## Current state
 
+**29 December 2026, for 0.33.1.** The Mac acceptance test of 0.33.0 failed at step 10: vfkit stopped accepting connections to the agent, twice. The fix (branch `claude/project-thread-8hjjbr`) carries ports and commands over one connection (`bridge/mux.rs`). It passed on Linux and in the 0.33.0 x64 VM image under QEMU, with the new agent. It needs new VM images and step 10 on a Mac. Ctrl+C on `bocker compose up` returns before the containers stop on a Mac; that fix gets its own PR.
+
 **29 December 2026, 0.33.0.** #104 and #113 to #119 are merged, and the changelogs have everything under 0.33.0. #118 added safer VM stop and connections on macOS, one port forwarder, and the acceptance test. The Compose, restart, nginx and build cache steps of that test ran in the 0.32.0 x64 VM image under QEMU, with Bocker and youki built from its branch.
 
 **28 December 2026.** [PR #104](https://github.com/sugatoray/bocker/pull/104) prepares 0.33.0 across the Rust CLI and all 14 npm packages. [0.32.0](https://github.com/sugatoray/bocker/releases/tag/bocker-v0.32.0) remains the published release ([VM build](https://github.com/sugatoray/bocker/actions/runs/52266621585), [npm publish](https://github.com/sugatoray/bocker/actions/runs/52274252476)). [PR #98](https://github.com/sugatoray/bocker/pull/98) merged the draft package list and workflow summaries. Check those outputs on the next release. Keep npm tarballs off GitHub releases to avoid storing the VM images twice.
@@ -11,6 +13,10 @@ The [desktop startup design](../design/desktop-vm-startup.md) covers automatic n
 **29 December 2026, everyday commands.** `version`, `info`, `system df`, `system prune`, `run --init` and Docker's `inspect` layout (a breaking change) are on `claude/project-thread-ou6523`, built on the branch of #104. All ran with real containers in the 0.32.0 VM image with this Bocker swapped in, under QEMU, and the VM self-test passed. Nothing ran on a Mac or on Windows.
 
 PR #113 (on top of #115) gives containers seven default capabilities and subordinate IDs, so nginx, Apache and Redis run without flags. It adds `scripts/youki-setgroups.patch`, so it needs new VM images, and the guest self-test covers it.
+
+## Terminal newlines, for 0.33.1
+
+`run -it`, `attach` and `compose run` showed each line further to the right, in 0.32.0 and 0.33.0, on every platform. The cause is in youki (WISDOM). The new `scripts/youki-terminal-newlines.patch` fixes it. It ran in the published 0.33.0 x64 VM image under QEMU with only youki swapped, through the CLI, the vsock bridge, Compose and the Docker CLI. It needs new VM images, and an older `youki-<arch>` artifact is refused. The guest self-test covers it. Nothing ran on a Mac or on Windows.
 
 ## Verification
 
