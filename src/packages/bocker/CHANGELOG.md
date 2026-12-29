@@ -7,6 +7,11 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Fixed
+
+- On macOS, many quick connections to a published port could stop the Bocker VM from answering until it was restarted. Published ports and commands now share one lasting connection to the VM, so a burst no longer overloads vfkit. This needs the new VM image: after the update, run `bocker machine stop`. The next command starts the new VM.
+- On macOS, the port forwarder ends when its VM is gone, even if another program now has the VM's process ID.
+
 ## [0.33.0] - 2026-12-28
 
 ### Added

@@ -12,6 +12,9 @@
 //! as one `Datagram` frame both ways, until the client sends `End`. The macOS
 //! port forwarder and sockets use them.
 //!
+//! `Mux`, answered by `Connected`, makes one connection carry many: see
+//! `mux.rs`.
+//!
 //! `End` is a frame because vfkit doesn't pass on that one side closed: the
 //! other side never sees the end of a connection it is still reading.
 
@@ -78,6 +81,18 @@ pub enum Frame {
     Data(Vec<u8>),
     /// No more `Data` or `Datagram` frames come from this side.
     End,
+    /// Carry many agent connections over this one (answered by `Connected`).
+    Mux,
+    /// Start this stream.
+    Open(u32),
+    /// Bytes of a stream.
+    StreamData(u32, Vec<u8>),
+    /// No more bytes of this stream come from this side.
+    StreamEnd(u32),
+    /// This side reads no more of this stream.
+    StreamStop(u32),
+    /// This side has read so many bytes of the stream.
+    Credit(u32, u32),
 }
 
 const HELLO: u8 = 1;
@@ -93,12 +108,18 @@ const DATAGRAM: u8 = 10;
 const SERVICE: u8 = 11;
 const DATA: u8 = 12;
 const END: u8 = 13;
+const MUX: u8 = 14;
+const OPEN: u8 = 15;
 const STDOUT: u8 = 16;
 const STDERR: u8 = 17;
 const EXIT: u8 = 18;
 const ERROR: u8 = 19;
 const LISTENING: u8 = 20;
 const CONNECTED: u8 = 21;
+const STREAM_DATA: u8 = 22;
+const STREAM_END: u8 = 23;
+const STREAM_STOP: u8 = 24;
+const CREDIT: u8 = 25;
 
 fn invalid(message: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message.into())
@@ -135,6 +156,12 @@ impl Frame {
             Frame::Service(port) => (SERVICE, port.to_be_bytes().to_vec()),
             Frame::Data(data) => (DATA, data.clone()),
             Frame::End => (END, Vec::new()),
+            Frame::Mux => (MUX, Vec::new()),
+            Frame::Open(id) => (OPEN, id.to_be_bytes().to_vec()),
+            Frame::StreamData(id, data) => (STREAM_DATA, [&id.to_be_bytes()[..], data].concat()),
+            Frame::StreamEnd(id) => (STREAM_END, id.to_be_bytes().to_vec()),
+            Frame::StreamStop(id) => (STREAM_STOP, id.to_be_bytes().to_vec()),
+            Frame::Credit(id, bytes) => (CREDIT, [id.to_be_bytes(), bytes.to_be_bytes()].concat()),
         };
         let mut frame = Vec::with_capacity(5 + payload.len());
         frame.push(kind);
@@ -178,6 +205,12 @@ impl Frame {
                     payload.len()
                 )))
             }
+        };
+        let number = |at: usize| -> io::Result<u32> {
+            payload
+                .get(at..at + 4)
+                .map(|bytes| u32::from_be_bytes(bytes.try_into().unwrap()))
+                .ok_or_else(|| invalid(format!("frame {} is too short", header[0])))
         };
         let frame = match header[0] {
             HELLO => Frame::Hello(
@@ -239,6 +272,31 @@ impl Frame {
                 fixed(0)?;
                 Frame::End
             }
+            MUX => {
+                fixed(0)?;
+                Frame::Mux
+            }
+            OPEN => {
+                fixed(4)?;
+                Frame::Open(number(0)?)
+            }
+            STREAM_DATA => {
+                let id = number(0)?;
+                payload.drain(..4);
+                Frame::StreamData(id, payload)
+            }
+            STREAM_END => {
+                fixed(4)?;
+                Frame::StreamEnd(number(0)?)
+            }
+            STREAM_STOP => {
+                fixed(4)?;
+                Frame::StreamStop(number(0)?)
+            }
+            CREDIT => {
+                fixed(8)?;
+                Frame::Credit(number(0)?, number(4)?)
+            }
             LISTENING => Frame::Listening(
                 serde_json::from_slice(&payload).map_err(|e| invalid(format!("listening: {e}")))?,
             ),
@@ -297,6 +355,13 @@ mod tests {
         round_trip(Frame::Service(2375));
         round_trip(Frame::Data(b"bytes".to_vec()));
         round_trip(Frame::End);
+        round_trip(Frame::Mux);
+        round_trip(Frame::Open(7));
+        round_trip(Frame::StreamData(7, b"bytes".to_vec()));
+        round_trip(Frame::StreamData(u32::MAX, Vec::new()));
+        round_trip(Frame::StreamEnd(7));
+        round_trip(Frame::StreamStop(7));
+        round_trip(Frame::Credit(7, 65536));
     }
 
     #[test]
@@ -344,6 +409,7 @@ mod tests {
                 .contains("signal 9")
         );
         assert!(Frame::read_from(&[18, 0, 0, 0, 1, 0][..]).is_err());
+        assert!(Frame::read_from(&[22, 0, 0, 0, 1, 0][..]).is_err());
         assert!(
             Frame::read_from(&[1, 0, 0, 0, 2, b'{', b'x'][..])
                 .unwrap_err()

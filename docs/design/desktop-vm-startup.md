@@ -25,6 +25,6 @@ Both sources share a cache keyed by version and architecture. Normal fetches reu
 
 Automatic startup and `machine start` check readiness with a guest command. A live vfkit process alone cannot establish readiness. Retry briefly for an existing VM, then explain how to restart manually. Containers may still be running while the agent is unavailable. An explicit BOCKER_HOST selects an external agent and bypasses automatic startup.
 
-Serialize startup and reuse one TCP/UDP forwarder per VM across concurrent clients. Check ownership before stopping a process because a stale PID can be reused. macOS lacks Linux procfs. Duplicate forwarders were observed on macOS, though their role in the agent outage remains unconfirmed.
+Serialize startup and reuse one TCP/UDP forwarder per VM across concurrent clients. Check ownership before stopping a process because a stale PID can be reused. macOS lacks Linux procfs. Duplicate forwarders were observed on macOS, though their role in the agent outage remains unconfirmed. vfkit's accept loop for `agent.sock` can end for good in a burst of connections (confirmed on a Mac with 0.33.0), so the forwarder and the commands share one connection.
 
 See [desktop platforms](desktop-platforms.md) for the VM architecture.
