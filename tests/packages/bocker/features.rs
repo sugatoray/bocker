@@ -1512,6 +1512,31 @@ fn rm_deletes_folders_that_the_container_locked() {
 }
 
 #[test]
+fn sizes_and_prune_skip_folders_that_the_container_locked() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    scratch_image(root.path(), &home);
+    output(cli(&home, &["create", "--name", "locked", "limits"]));
+    let rootfs = home.join("containers/locked/rootfs");
+    fs::write(rootfs.join("open"), "12345").unwrap();
+    // 0o000 can't be listed. 0o400 can, but its files can't be opened.
+    for (name, mode) in [("closed", 0o000), ("listed", 0o400)] {
+        fs::create_dir(rootfs.join(name)).unwrap();
+        fs::write(rootfs.join(name).join("file"), "hidden").unwrap();
+        fs::set_permissions(rootfs.join(name), fs::Permissions::from_mode(mode)).unwrap();
+    }
+    let size = output(cli(&home, &["ps", "-a", "--format", "{{.Size}}"]));
+    assert!(size.starts_with("5B "), "{size}");
+    output(cli(&home, &["system", "df"]));
+    // A listing or an archive with missing files would be wrong, so these fail.
+    assert!(!cli(&home, &["diff", "locked"]).status.success());
+    assert!(!cli(&home, &["commit", "locked", "copy:1"]).status.success());
+    output(cli(&home, &["container", "prune", "-f"]));
+    assert!(!home.join("containers/locked").exists());
+}
+
+#[test]
 fn privileged_and_capability_sets_follow_docker_rules() {
     let root = tempfile::tempdir().unwrap();
     let home = root.path().join("store");
