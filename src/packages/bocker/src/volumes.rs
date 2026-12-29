@@ -316,7 +316,8 @@ impl Store {
     pub(crate) fn remove_volume_locked(&self, name: &str) -> Result<u64> {
         let root = self.volume_root(name);
         let size = directory_size(&root)?;
-        fs::remove_dir_all(&root).with_context(|| format!("remove volume {name}"))?;
+        crate::containers::cleanup::remove_tree(&root)
+            .with_context(|| format!("remove volume {name}"))?;
         Ok(size)
     }
 }
@@ -327,7 +328,13 @@ fn directory_size(path: &Path) -> Result<u64> {
         return Ok(metadata.len());
     }
     let mut total = 0;
-    for entry in fs::read_dir(path)? {
+    // A folder of another container user can be closed to this one. Its
+    // files don't count, rather than fail the whole command.
+    let entries = match fs::read_dir(path) {
+        Err(error) if error.kind() == ErrorKind::PermissionDenied => return Ok(0),
+        entries => entries?,
+    };
+    for entry in entries {
         total += directory_size(&entry?.path())?;
     }
     Ok(total)

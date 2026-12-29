@@ -212,8 +212,15 @@ What the classic endpoints do:
 
 | Feature | Docker | Bocker | Why | To get Docker's behavior |
 | --- | --- | --- | --- | --- |
-| Capabilities | Starts with a default set of 14 | Starts with none | Least privilege | `--cap-add` for each capability that you need, or `--privileged` |
+| Capabilities | Starts with a default set of 14 | Starts with 7 of them: `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `KILL`, `NET_BIND_SERVICE`, `SETGID` and `SETUID` | Least privilege | `--cap-add` for each capability that you need, or `--privileged` |
 | `no-new-privileges` | Off by default | On by default | Least privilege | `--security-opt no-new-privileges=false` |
+
+### Ports below 1024
+
+- **Docker:** all container users can listen on them. `--cap-drop NET_BIND_SERVICE` does not change this. With `--network host`, only container root can.
+- **Bocker:** all container users can, but not with `--cap-drop NET_BIND_SERVICE`. With `--network host`, no container user can. The Bocker VM is an exception: there, all can.
+- **Why:** the host's network does not accept capabilities from the rootless user namespace.
+- **To get Docker's behavior:** on Linux, run `sudo sysctl net.ipv4.ip_unprivileged_port_start=80`. This lets all users of the host listen on ports from 80 up.
 
 ### Seccomp
 

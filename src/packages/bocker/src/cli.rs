@@ -134,6 +134,9 @@ enum Action {
     InternalLoopback,
     #[command(hide = true)]
     InternalPortProxy { bundle: PathBuf },
+    /// Deletes a folder as root of a user namespace, for `rm`
+    #[command(hide = true)]
+    InternalRemoveTree { path: PathBuf },
     /// Forwards the Bocker VM's ports to this computer (macOS)
     #[command(hide = true)]
     InternalPortForwarder { directory: PathBuf },
@@ -575,6 +578,9 @@ fn run(action: Action) -> Result<i32> {
         }
         Action::Version(options) => return system::version(options),
         Action::InternalLoopback => return containers::ports::loopback_up().map(|()| 0),
+        Action::InternalRemoveTree { path } => {
+            return containers::cleanup::serve(path).map(|()| 0);
+        }
         Action::InternalRelay { service } => return crate::engine_api::wsl_relay::run(*service),
         Action::InternalPortProxy { bundle } => {
             return containers::ports::proxy(bundle).map(|()| 0);
@@ -607,6 +613,7 @@ fn run(action: Action) -> Result<i32> {
         | Action::Version(_)
         | Action::InternalLoopback
         | Action::InternalPortForwarder { .. }
+        | Action::InternalRemoveTree { .. }
         | Action::InternalRelay { .. }
         | Action::InternalPortProxy { .. } => {
             unreachable!()

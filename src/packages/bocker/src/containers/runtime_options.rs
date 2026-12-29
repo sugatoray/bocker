@@ -1,6 +1,6 @@
 //! Resource limits and security options, applied to the OCI runtime spec.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, path::Path};
 
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
@@ -51,6 +51,27 @@ const CAPABILITIES: [&str; 41] = [
     "BPF",
     "CHECKPOINT_RESTORE",
 ];
+
+/// What a container gets without `--cap-add`: enough for servers that listen
+/// on ports below 1024 and for images that start as root, take over their
+/// folders and switch to another user. Docker's other defaults stay out.
+const DEFAULT_CAPABILITIES: [&str; 7] = [
+    "CHOWN",
+    "DAC_OVERRIDE",
+    "FOWNER",
+    "KILL",
+    "NET_BIND_SERVICE",
+    "SETGID",
+    "SETUID",
+];
+
+/// A `RUN` step gets no other users, so it needs none of the capabilities
+/// for them.
+const BUILD_CAPABILITIES: [&str; 1] = ["NET_BIND_SERVICE"];
+
+/// The first port that needs no capability, a setting of each network
+/// namespace. Kernels before 4.11 have no such setting.
+const LOW_PORT_SETTING: &str = "net.ipv4.ip_unprivileged_port_start";
 
 const ULIMITS: [&str; 15] = [
     "core",
@@ -311,6 +332,10 @@ pub struct RuntimeOptions {
     /// set it; `workspace --read-only` refers to the workspace mount instead.
     #[arg(skip)]
     pub read_only: bool,
+    /// A `RUN` step of a build. Its files go into a layer, so it gets no
+    /// other users, whose files Bocker could not read back.
+    #[arg(skip)]
+    pub build_step: bool,
 }
 
 impl RuntimeOptions {
@@ -384,11 +409,12 @@ impl RuntimeOptions {
             .map(|name| capability(name))
             .collect::<Result<BTreeSet<_>>>()?;
         let all = || CAPABILITIES.iter().map(|cap| cap.to_string()).collect();
-        // Bocker starts from no capabilities, stricter than Docker's default set.
         let mut set: BTreeSet<String> = if self.privileged || adds.contains("ALL") {
             all()
+        } else if self.build_step {
+            BUILD_CAPABILITIES.map(str::to_owned).into()
         } else {
-            BTreeSet::new()
+            DEFAULT_CAPABILITIES.map(str::to_owned).into()
         };
         if !self.privileged {
             if drops.contains("ALL") {
@@ -397,6 +423,14 @@ impl RuntimeOptions {
                 set.retain(|cap| !drops.contains(cap));
             }
             set.extend(adds.into_iter().filter(|cap| cap != "ALL"));
+        }
+        // The kernel gives a non-root user no capabilities at exec, so such a
+        // server needs the setting. It can't change the host's own network.
+        if super::own_network(spec)
+            && set.contains("NET_BIND_SERVICE")
+            && Path::new("/proc/sys/net/ipv4/ip_unprivileged_port_start").exists()
+        {
+            spec["linux"]["sysctl"] = json!({LOW_PORT_SETTING: "0"});
         }
         let caps: Vec<String> = set.iter().map(|cap| format!("CAP_{cap}")).collect();
         spec["process"]["capabilities"] = json!({

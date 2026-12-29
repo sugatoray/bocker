@@ -25,6 +25,7 @@ pub(crate) mod cgroups;
 pub(crate) mod files;
 pub(crate) mod ports;
 
+pub mod cleanup;
 pub(crate) mod engine;
 mod execution;
 pub(crate) mod listing;
@@ -459,7 +460,7 @@ pub fn make_spec(
         .as_deref()
         .unwrap_or_else(|| config["User"].as_str().unwrap_or_default());
     let user = users::resolve(root, user, &options.group_add)?;
-    let (uid_mappings, gid_mappings) = users::mappings(&user)?;
+    let (uid_mappings, gid_mappings) = users::mappings(&user, !options.runtime.build_step)?;
 
     let mut entrypoint = match &options.entrypoint {
         Some(value) if value.is_empty() => Vec::new(),
@@ -830,16 +831,20 @@ impl Store {
         crate::networks::files::apply(bundle, &record, &mut config)?;
         init::apply(&record, &mut config)?;
         let network = self.join_networks(&record, bundle, &mut config)?;
-        let relay = if bundle.join("publish.json").is_file() {
-            let old_bindings = bundle.join("ports.json");
-            if old_bindings.exists() {
-                fs::remove_file(old_bindings)?;
-            }
+        // The loopback interface of a new network namespace starts down. The
+        // hook does nothing new in a namespace that the network holder made.
+        if own_network(&config) {
             let binary = std::env::current_exe()?;
             config["hooks"] = json!({"createContainer": [{
                 "path": binary, "args": [binary.to_str().context("Bocker binary path must be UTF-8")?,
                     "internal-loopback"], "timeout": 10
             }]});
+        }
+        let relay = if bundle.join("publish.json").is_file() {
+            let old_bindings = bundle.join("ports.json");
+            if old_bindings.exists() {
+                fs::remove_file(old_bindings)?;
+            }
             Some(ports::Relay::reserve(bundle)?)
         } else {
             None
@@ -1284,13 +1289,20 @@ impl Store {
             .tempdir_in(&self.root)?;
         let moved = removed.path().join(name);
         fs::rename(&bundle, &moved)?;
-        if let Err(error) = fs::remove_dir_all(&moved) {
+        if let Err(error) = cleanup::remove_tree(&moved) {
             // Keep what is left, so that `rm` can try again.
             let _ = fs::rename(&moved, &bundle);
-            return Err(error.into());
+            return Err(error);
         }
         Ok(())
     }
+}
+
+/// Whether the container has a network namespace, and not the host's.
+pub(crate) fn own_network(spec: &Value) -> bool {
+    spec["linux"]["namespaces"]
+        .as_array()
+        .is_some_and(|all| all.iter().any(|namespace| namespace["type"] == "network"))
 }
 
 fn open_operation_lock(bundle: &Path) -> Result<File> {

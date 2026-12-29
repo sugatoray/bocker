@@ -1,0 +1,68 @@
+Bocker's own patch.
+
+A rootless container can use setgroups when newgidmap writes its group
+mapping, as in runc. youki turned setgroups off for every rootless container,
+so images that start as root and switch to another user (Redis, Apache,
+nginx) failed or kept root's groups, and it refused supplementary groups.
+
+A container whose only group is the caller's still gets no setgroups, because
+the caller could use it to leave a group (CVE-2014-8989). newgidmap maps more
+groups only if the administrator granted them in /etc/subgid.
+
+diff --git a/crates/libcontainer/src/process/container_main_process.rs b/crates/libcontainer/src/process/container_main_process.rs
+index ad30204..384a156 100644
+--- a/crates/libcontainer/src/process/container_main_process.rs
++++ b/crates/libcontainer/src/process/container_main_process.rs
+@@ -476,7 +476,7 @@ fn handle_seccomp_notify(
+ 
+ fn setup_mapping(config: &UserNamespaceConfig, pid: Pid) -> Result<()> {
+     tracing::debug!("write mapping for pid {:?}", pid);
+-    if !config.privileged {
++    if !config.allows_setgroups() {
+         // The main process is running as an unprivileged user and cannot write the mapping
+         // until "deny" has been written to setgroups. See CVE-2014-8989.
+         std::fs::write(format!("/proc/{pid}/setgroups"), "deny")
+diff --git a/crates/libcontainer/src/process/init/process.rs b/crates/libcontainer/src/process/init/process.rs
+index 48d9a3c..4b277be 100644
+--- a/crates/libcontainer/src/process/init/process.rs
++++ b/crates/libcontainer/src/process/init/process.rs
+@@ -846,7 +846,7 @@ fn set_supplementary_gids(
+             .collect();
+ 
+         match user_ns_config {
+-            Some(r) if r.privileged => {
++            Some(r) if r.allows_setgroups() => {
+                 syscall.set_groups(&gids).map_err(|err| {
+                     tracing::error!(?err, ?gids, "failed to set privileged supplementary gids");
+                     InitProcessError::SyscallOther(err)
+diff --git a/crates/libcontainer/src/user_ns.rs b/crates/libcontainer/src/user_ns.rs
+index 4ed3a31..81f99a9 100644
+--- a/crates/libcontainer/src/user_ns.rs
++++ b/crates/libcontainer/src/user_ns.rs
+@@ -199,6 +199,13 @@ impl UserNamespaceConfig {
+         Ok(())
+     }
+ 
++    /// Whether `setgroups` works in the new namespace: newgidmap, unlike an
++    /// unprivileged user, can write the mapping without turning it off.
++    pub fn allows_setgroups(&self) -> bool {
++        self.privileged
++            || self.newgidmap.is_some() && self.gid_mappings.as_ref().is_some_and(|m| m.len() > 1)
++    }
++
+     pub fn with_id_mapper(&mut self, mapper: UserNamespaceIDMapper) {
+         self.id_mapper = mapper
+     }
+@@ -287,9 +294,10 @@ fn validate_spec_for_new_user_ns(
+         .as_ref()
+         .and_then(|process| process.user().additional_gids().as_ref())
+     {
+-        let privileged = !utils::rootless_required(syscall)?;
++        // More than one mapping is written by newgidmap.
++        let allowed = !utils::rootless_required(syscall)? || gid_mappings.len() > 1;
+ 
+-        match (privileged, additional_gids.is_empty()) {
++        match (allowed, additional_gids.is_empty()) {
+             (true, false) => {
+                 for gid in additional_gids {
+                     if !is_id_mapped(*gid, gid_mappings) {

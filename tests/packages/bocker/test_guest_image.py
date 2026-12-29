@@ -395,6 +395,14 @@ class TestBuiltImage:
             assert 'bocker-selftest: container says hello-from-the-guest' in first, first[-6000:]
             assert 'bocker-selftest: init is docker-init, exit status 7' in first, first[-6000:]
             assert 'bocker-selftest: memory limit 67108864' in first, first[-6000:]
+            # Any container user can listen on port 80, unless it is dropped.
+            for flags in ['by default', '--user 1000', '--network host']:
+                assert f'bocker-selftest: port 80 {flags}: listening' in first, first[-6000:]
+            assert 'bocker-selftest: port 80 --cap-drop NET_BIND_SERVICE: refused' in first, first[-6000:]
+            # Container root can hand files to another user and become it.
+            assert 'bocker-selftest: switched user: 101 102 103 kept' in first, first[-6000:]
+            assert 'bocker-selftest: added group: 0 33' in first, first[-6000:]
+            assert "bocker-selftest: removed another user's files" in first, first[-6000:]
             assert f'bocker-selftest: bridge over vsock says bocker {VERSION}' in first, first[-6000:]
             assert 'bocker-selftest: bridge exit status 1' in first, first[-6000:]
             # The Engine API that init keeps on vsock port 2375, reached the
@@ -424,6 +432,7 @@ class TestBuiltImage:
                 assert f'bocker-selftest: {port} says hello-from-a-port' in first, first[-6000:]
             assert 'bocker-selftest: exec with --user runs as 1000' in first, first[-6000:]
             assert 'bocker-selftest: health check with --user says (healthy)' in first, first[-6000:]
+            assert 'bocker-selftest: own loopback says hello-from-loopback' in first, first[-6000:]
             assert 'bocker-selftest: restart policy ran a quick exit 3 times' in first, first[-6000:]
             assert 'bocker-selftest: short runs on a named network: 10 of 10' in first, first[-6000:]
             assert 'bocker-selftest: running containers removed: 10 of 10' in first, first[-6000:]

@@ -1378,6 +1378,21 @@
       ]
     },
     {
+      "name": "internal-remove-tree",
+      "options": [
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "path"
+        }
+      ]
+    },
+    {
       "name": "internal-port-forwarder",
       "options": [
         {
@@ -4716,6 +4731,9 @@
         },
         {
           "name": "internal-port-proxy"
+        },
+        {
+          "name": "internal-remove-tree"
         },
         {
           "name": "internal-port-forwarder"
