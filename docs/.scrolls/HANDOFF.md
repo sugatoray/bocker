@@ -16,6 +16,8 @@ PR #113 (on top of #115) gives containers seven default capabilities and subordi
 - Before the version bump, native macOS arm64 and Windows x64 builds used the published 0.32.0 VM packages without contacting the test mirror. Explicit download with `--force` fetched every asset. macOS reused one forwarder and detected a missing agent with a stand-in VM because nested virtualization was unavailable. Windows coverage here stopped at image fetch.
 - Linux passed 94 full and 21 client unit tests, the 37 machine tests against both builds, Clippy and formatting. After the bump, the CLI reported 0.33.0 and 121 npm, 37 machine and nine dashboard tests passed.
 
+**29 December 2026, on top of #104.** A review of #104 found that a stale `vfkit.pid` could make `machine stop` kill another process, that vfkit loses the end of a connection, and that commands failed while the VM booted or was busy. All three are fixed with regression tests. The lost end is a possible cause of the unexplained agent outage: in a simulation with vfkit's proxy library, about 450 abandoned connections ended the guest agent with "Too many open files", while 39,600 forwarder polls left nothing behind. Only a Mac can confirm it.
+
 ## Runtime fixes for 0.33.0 (branch `claude/project-thread-n32ak4`)
 
 The first run of networks, Compose, restarts and `--user` on the real youki, in the VM image under QEMU, found five bugs in 0.32.0: `-p` with named networks, Compose or `--user`; restart policies of containers that exit at once; a race in short networked runs; garbled `state.json` files that made `rm -f` fail for good; and `exec` and health checks with `--user`. All are fixed with a failing test first, and the guest self-test now covers them (x64 only so far). Two of the fixes are new youki patches, so an older `youki-<arch>` artifact is refused.
@@ -27,7 +29,10 @@ The first run of networks, Compose, restarts and `--user` on the real youki, in 
 
 ## Next steps
 
-1. Test matching 0.33.0 packages on Apple silicon and Windows with WSL2. Start in a clean shell with no wrapper or host override. Run a container, check a bind mount and published ports, repeat commands concurrently and verify stop and restart. Expect one macOS forwarder per VM.
+1. Do the [acceptance test](../../meta/UAT.md) with matching 0.33.0 packages on Apple silicon and Windows with WSL2, after the merges below.
+   - Merge order: #104, then #115 (runtime fixes), #113 (port 80), #114 (new commands; it changes the `inspect` layout) and the pull request with the acceptance test. The last four build on #104 and are independent.
+   - #115 changes youki's patches, and three of them change the guest. So build new VM images only after the last merge. A rehearsal run is the first arm64 check.
+   - Move the changelog entries under Unreleased into 0.33.0. Start in a clean shell with no wrapper or host override. Run a container, check a bind mount and published ports, repeat commands concurrently and verify stop and restart. Expect one macOS forwarder per VM.
 2. For release, build fresh VM images from the final revision before the npm dry run. Check both run summaries, the draft package links and all 14 package versions. Follow the [publishing guide](../../meta/PUBLISH.md). The user controls CI, merge and publication.
 3. Run `Bocker upstream check` once by hand without `issue`, and read its summary (the user).
 4. Look at youki 0.9.0 around 21 January 2027, and at RootlessKit 3.x (PLAN has both).

@@ -274,3 +274,5 @@ Best practices worth reusing.
 - **`compose run -p` publishes a port,** though `-p` is a global option of `compose`. The global argument is hidden there by one with the same clap ID.
 - **Merge Compose files after interpolating each one, and before reading the settings.** Record `!reset` and `!override` paths first, and remove `<<` from them. Random files through `docker compose config` found more differences than reading its source.
 - **An image for a runtime check needs what the check uses.** One made of busybox alone has no `/tmp`, and a redirect into it looked like a Bocker failure.
+- vfkit 0.6.4 in `connect` mode doesn't pass on that one side closed a connection. On macOS, everything that crosses it needs an end in the protocol (`Frame::End`), and the guest needs a limit for clients that say nothing. The stand-in vfkit in `machine.rs` loses the end in the same way, so keep that when you change it.
+- A PID file outlives a crash or a reboot, and its PID can belong to any process then. Prove whose it is (vfkit's control socket answers, or the command line names this VM's folder) before you trust or signal it.

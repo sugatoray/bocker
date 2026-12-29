@@ -54,6 +54,7 @@ All paths in this section are in `src/packages/bocker/`.
 | `scripts/stage-platform-package.cjs` | Copies the binaries of each platform into its package in `src/platform-packages/` |
 | `scripts/build-desktop.sh` | Builds the macOS and Windows clients into `native/<platform>/` |
 | `scripts/fetch-vfkit.sh` | Adds the vfkit release pinned in `scripts/vfkit.pins` to the macOS clients |
+| `scripts/check-help.cjs` | Checks that the help of an installed desktop client lists every command in `src/cli.json`. The desktop workflow runs it. |
 | `scripts/build-guest.sh` | Builds the VM image into the ignored `dist/guest/` |
 
 `guest/` holds the files and Alpine package locks for the VM image that macOS and Windows run in a VM. [`docs/design/desktop-platforms.md`](../docs/design/desktop-platforms.md) has the design for macOS and Windows.
@@ -602,13 +603,17 @@ It does these steps:
 
 - It logs its arguments as JSON lines.
 - It runs a real `bocker guest-agent`, with its own `BOCKER_HOME`, on the socket of its `virtio-vsock,port=1024` device.
-- It runs a real `bocker system service` on the `docker.sock` of port 2375, so that `system service` on the host can forward to it.
+- It runs a real `bocker system service` for port 2375, so that `system service` on the host can forward to it.
+- It copies bytes between the sockets of the Mac and those of the guest as vfkit 0.6.4 does: it does not pass on the end of input of either side.
 - It answers `POST /vm/state` on its `--restful-uri` socket.
 - It runs the guest processes in their own user and network namespace, with their own loopback, as a VM does. Thus the host reaches a guest port only through the port forwarder.
 
 | Variable | Effect on the stand-in vfkit |
 | --- | --- |
 | `STANDIN_UDP_ECHO=PORT` | Starts a UDP echo server in the guest, for the UDP forwarding test. Its PID is in `STANDIN_UDP_PID`. |
+| `STANDIN_TCP_COUNT=PORT` | Starts a TCP server in the guest that answers only at the end of its input. Its PID is in `STANDIN_UDP_PID`. |
+| `STANDIN_BOOT=SECONDS` | The guest does not answer for this time |
+| `STANDIN_DELAY=SECONDS` | Each connection to the guest waits for this time |
 | `STANDIN_FAIL` | Exits 3 with a message |
 | `STANDIN_NO_AGENT` | Keeps the agent from starting |
 
@@ -987,7 +992,7 @@ VM images are GitHub release assets under the tag `bocker-v<version>`. `bocker m
    - It stages and packs the four VM image packages into the `bocker-vm-npm` artifact.
 2. Wait until the whole run succeeds, then check the assets. The run uploads them before its boot tests end, so do not use the assets of a failed run. `Bocker npm publish` refuses such a run.
 3. Run the workflow again with `publish`, to create a draft release. `scripts/release-notes.cjs` writes the list of npm packages in its notes. It takes the version from `package.json`. The summary of the run links to the draft.
-4. Publish the draft on GitHub.
+4. Do the [acceptance test](UAT.md) on a Mac and on Windows. Then publish the draft on GitHub.
 5. Get `BOCKER_VM_IMAGE_SHA256_X64` and `BOCKER_VM_IMAGE_SHA256_ARM64` from the summary of the run, or from `pins.env`.
 6. Build the macOS and Windows clients (step 3 above) with these two variables set. The clients then pin these images.
 
@@ -1016,7 +1021,8 @@ VM images are GitHub release assets under the tag `bocker-v<version>`. `bocker m
 
 1. Change all three lines of `scripts/vfkit.pins` together.
 2. Check the flags of the new release against `src/machine/vfkit.rs`.
-3. Update `THIRD_PARTY.md`.
+3. Check if its proxy passes on the end of input now (`pkg/vf/vsock.go`). Bocker does not need it, but `docker.sock` in the machine folder does.
+4. Update `THIRD_PARTY.md`.
 
 ### Publishing
 
