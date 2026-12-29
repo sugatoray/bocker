@@ -305,17 +305,21 @@ fn io_ok(status: libc::c_int) -> Result<()> {
     Ok(())
 }
 
+/// Whether root in a user namespace with this `uid_map` is one unprivileged
+/// user outside it. Other lines map subordinate IDs.
+fn rootless(uid_map: &str) -> bool {
+    uid_map.lines().any(|line| {
+        let mut fields = line.split_whitespace().map(str::parse::<u32>);
+        matches!(
+            (fields.next(), fields.next(), fields.next()),
+            (Some(Ok(0)), Some(Ok(outside)), Some(Ok(1))) if outside != 0
+        )
+    })
+}
+
 pub fn loopback_up() -> Result<()> {
-    let mapping = fs::read_to_string("/proc/self/uid_map")?;
-    let mut fields = mapping.split_whitespace();
     ensure!(
-        fields.next() == Some("0")
-            && fields
-                .next()
-                .and_then(|value| value.parse::<u32>().ok())
-                .is_some_and(|uid| uid != 0)
-            && fields.next() == Some("1")
-            && fields.next().is_none(),
+        rootless(&fs::read_to_string("/proc/self/uid_map")?),
         "loopback setup requires a rootless user namespace"
     );
     let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
@@ -586,6 +590,19 @@ pub fn bindings(bundle: &Path) -> Result<Vec<Binding>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rootless_namespaces_map_their_root_to_an_unprivileged_user() {
+        assert!(rootless("         0       1000          1\n"));
+        // With subordinate IDs: for `--user`, and in the network holder.
+        assert!(rootless("0 1000 1\n1 100000 65536\n"));
+        assert!(rootless("1 100000 999\n0 1000 1\n"));
+        // The host's own namespace, a rootful one, and one without a root.
+        assert!(!rootless("0 0 4294967295\n"));
+        assert!(!rootless("0 0 1\n1 100000 65536\n"));
+        assert!(!rootless("1000 1000 1\n"));
+        assert!(!rootless(""));
+    }
 
     #[test]
     fn udp_relay_returns_replies_to_each_client() {
