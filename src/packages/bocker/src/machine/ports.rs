@@ -89,11 +89,18 @@ pub fn ensure(directory: &Path) -> Result<()> {
     if running(directory).is_some() {
         return Ok(());
     }
+    launch(
+        &std::env::current_exe().context("find the bocker executable")?,
+        directory,
+    )
+}
+
+fn launch(program: &Path, directory: &Path) -> Result<()> {
     let log = fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(directory.join("ports.log"))?;
-    let mut child = Command::new(std::env::current_exe().context("find the bocker executable")?)
+    let mut child = Command::new(program)
         .arg(COMMAND)
         .arg(directory)
         .stdin(Stdio::null())
@@ -108,6 +115,13 @@ pub fn ensure(directory: &Path) -> Result<()> {
         let _ = child.kill();
         let _ = child.wait();
         return Err(error);
+    }
+    // A new process has no command line for some milliseconds. Wait until
+    // the next command recognises it, or that command starts a second one.
+    // The caller holds the start lock.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while running(directory).is_none() && child.try_wait()?.is_none() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(2));
     }
     Ok(())
 }
@@ -338,6 +352,23 @@ pub fn run(directory: PathBuf) -> Result<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_forwarder_is_recognised_at_once() {
+        for _ in 0..100 {
+            let temp = tempfile::tempdir().unwrap();
+            std::os::unix::fs::symlink("/dev/null", temp.path().join("ports.log")).unwrap();
+            // `yes` keeps running with any arguments.
+            launch(Path::new("/usr/bin/yes"), temp.path()).unwrap();
+            let seen = running(temp.path());
+            let pid = fs::read_to_string(temp.path().join("ports.pid")).unwrap();
+            unsafe {
+                libc::kill(pid.parse().unwrap(), libc::SIGKILL);
+                libc::waitpid(pid.parse().unwrap(), std::ptr::null_mut(), 0);
+            }
+            assert!(seen.is_some(), "another command would start a second one");
+        }
+    }
 
     #[test]
     fn a_closed_udp_port_ends_its_flows_with_a_frame() {
