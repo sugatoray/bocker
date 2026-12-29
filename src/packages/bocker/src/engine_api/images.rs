@@ -113,6 +113,7 @@ fn build(root: &Path, query: &Query, request: &Request) -> Result<Outcome> {
         .filter(|t| !t.is_empty())
         .map(str::to_owned);
     let quiet = matches!(query.get("q"), Some("1" | "true" | "True"));
+    let no_cache = matches!(query.get("nocache"), Some("1" | "true" | "True"));
     let file = match query.get("dockerfile").filter(|f| !f.is_empty()) {
         Some(file) => Some(
             crate::image::layers::safe_relative(Path::new(file))
@@ -143,6 +144,7 @@ fn build(root: &Path, query: &Query, request: &Request) -> Result<Outcome> {
         network,
         context,
         build_args,
+        no_cache,
         // Secrets and SSH agents need BuildKit's session; the classic API
         // has no way to send them.
         ..Default::default()

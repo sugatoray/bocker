@@ -101,7 +101,7 @@ enum Action {
     },
     /// Show the published ports for a running container
     Port { name: String, port: Option<String> },
-    /// Show events from the store: containers and images
+    /// Show events from the store: containers, images, networks and volumes
     Events(events::Options),
     /// Manage Bocker as a service
     System {

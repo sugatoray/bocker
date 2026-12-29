@@ -113,14 +113,16 @@ How the forwarded socket behaves:
   - `bocker events` prints times in UTC.
   - Exec instances are in the memory of the service, and `ExecIDs` stays null.
   - `X-Registry-Auth` works for a username and password. An identity token is ignored, and saved logins apply.
-- **Why:** network, volume and exec events, and saved exec sessions, are slices 2 and 3 of [`docs/design/engine-api-events.md`](../docs/design/engine-api-events.md). Bocker does not support identity tokens yet.
-- **To get Docker's behavior:** watch containers and images. Log in with a password, or with `bocker login`.
+  - Health checks record no `exec_*` events.
+- **Why:** a health check runs every few seconds, and its events would push all others out of the log. Saved exec sessions are the rest of slice 3 of [`docs/design/engine-api-events.md`](../docs/design/engine-api-events.md). Bocker does not support identity tokens yet.
+- **To get Docker's behavior:** read the health of a container with `bocker inspect`. Log in with a password, or with `bocker login`.
 
 | Object | Events that Bocker records | Not recorded yet |
 | --- | --- | --- |
-| Container | create, start, die, kill, stop, restart, pause, unpause, rename, update and destroy | `commit`, `exec_*` and `health_status` |
+| Container | create, start, die, kill, stop, restart, pause, unpause, rename, update, destroy, exec_create, exec_start and exec_die | `attach`, `commit`, `exec_detach`, `health_status`, `prune` and others |
 | Image | tag, untag, delete, import, load and pull | A build or commit shows only as a `tag` |
-| Network, volume and exec | None | All |
+| Network | create, connect, disconnect, destroy and prune | None |
+| Volume | create, mount, unmount, destroy and prune | None |
 
 ### Engine API builds
 
@@ -131,7 +133,7 @@ How the forwarded socket behaves:
 
 What the classic endpoints do:
 
-- **`POST /build`** is the classic builder endpoint only. The builder of Bocker runs it. It takes `t` (any number, or none), `target`, `labels`, `buildargs`, `dockerfile`, `networkmode` and `q`.
+- **`POST /build`** is the classic builder endpoint only. The builder of Bocker runs it. It takes `t` (any number, or none), `target`, `labels`, `buildargs`, `dockerfile`, `networkmode`, `nocache` and `q`.
 - **The build cache API** is `/build/prune`, and the `BuildCache` list in `/system/df`.
   - `docker system prune` and `system df` use it.
   - `docker builder prune` goes through buildx. It needs `DOCKER_BUILDKIT=0`, as `docker build` does.
@@ -542,7 +544,9 @@ Docker listens on all interfaces, but Bocker listens on loopback by default.
 
 - **Docker:** one layer for each instruction that changes the filesystem, with BuildKit caching.
 - **Bocker:** one flattened layer. History records each step with zero bytes. `COPY --link` is accepted, and makes no difference.
-- **Why:** a simple builder without a cache.
+  - The builder has its own cache of steps. `--cache-from` and `--cache-to` are not available.
+  - `COPY --from` runs again when any file of the source stage changed, not only the copied ones.
+- **Why:** the image stays simple, and the cache is separate from it.
 - **To get Docker's behavior:** none.
 
 ### `rmi`
@@ -565,9 +569,9 @@ Docker listens on all interfaces, but Bocker listens on loopback by default.
 - **Bocker:**
   - `uid` and `gid` are checked and ignored. The cache belongs to the user that runs the build, which is root inside the step. `mode` applies.
   - Caches are in `BOCKER_HOME/build-cache`.
-  - `builder prune` removes every unused cache, with or without `--all`, because there is no other kind of build cache. Its filters are `until` (last use) and `id`.
+  - `builder prune` removes every unused cache, with or without `--all`, and every cached step. Its filters are `until` (last use) and `id`.
   - `/build/prune` refuses space limits.
-- **Why:** a rootless build cannot give files to other IDs on the host without subordinate ID mapping. Bocker has no layer cache to keep.
+- **Why:** a rootless build cannot give files to other IDs on the host without subordinate ID mapping. Images do not need the cache after the build.
 - **To get Docker's behavior:** if the owner matters, use `chown` inside the step.
 
 ### `login` and `logout`

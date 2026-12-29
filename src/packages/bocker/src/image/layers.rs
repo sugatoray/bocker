@@ -109,6 +109,15 @@ pub fn whiteout(relative: &Path) -> Option<&[u8]> {
 }
 
 pub fn apply(layer: &Path, root: &Path) -> Result<()> {
+    apply_with(layer, root, false)
+}
+
+/// Applies a layer, setuid, setgid and sticky bits included.
+pub fn apply_exact(layer: &Path, root: &Path) -> Result<()> {
+    apply_with(layer, root, true)
+}
+
+fn apply_with(layer: &Path, root: &Path, all_modes: bool) -> Result<()> {
     // Whiteouts affect lower layers, including when they arrive after new files.
     let mut archive = tar::Archive::new(open(layer)?);
     for entry in archive.entries()? {
@@ -134,6 +143,7 @@ pub fn apply(layer: &Path, root: &Path) -> Result<()> {
     }
 
     let mut archive = tar::Archive::new(open(layer)?);
+    archive.set_preserve_permissions(all_modes);
     for entry in archive.entries()? {
         let mut entry = entry?;
         let relative = safe_relative(&entry.path()?)?;

@@ -1,4 +1,5 @@
 use std::{
+    cell::RefCell,
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     path::{Path, PathBuf},
@@ -10,7 +11,10 @@ use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use serde_json::{Value, json};
 
 use crate::{
-    builder::substitution::{Words, expand},
+    builder::{
+        layer_cache::{LayerCache, Manifest, State, hash_tree, key},
+        substitution::{Words, expand},
+    },
     containers::platform,
     image::config::{add_env, command, instructions, timestamp},
     image::layers,
@@ -20,6 +24,7 @@ use crate::{
 };
 
 pub(crate) mod cache;
+mod layer_cache;
 pub(crate) mod substitution;
 
 mod run;
@@ -52,6 +57,9 @@ pub struct Build {
     /// ID=SOCKET
     #[arg(long, value_name = "default|ID=SOCKET")]
     pub ssh: Vec<String>,
+    /// Run every step again instead of using the results of earlier builds
+    #[arg(long)]
+    pub no_cache: bool,
     pub context: PathBuf,
 }
 
@@ -62,11 +70,48 @@ struct Stage {
     history: Vec<Value>,
     /// The build arguments this stage declared, with their values.
     args: BTreeMap<String, String>,
+    files: RefCell<Files>,
+    /// The layer cache's key for the files as they are now, or `None` once
+    /// a step's changes could not be kept.
+    state: Option<String>,
+}
+
+/// A stage's files. Image layers and cached steps are unpacked only when
+/// something needs them, so a build that is all cached unpacks nothing.
+#[derive(Default)]
+struct Files {
+    /// The layers these files come from, in order.
+    layers: Vec<Layer>,
+    /// How many of them are in the root filesystem.
+    applied: usize,
     /// Owners (uid, gid) of the files not owned by root, by path relative
     /// to the root filesystem. Files on disk all belong to the user running
     /// the build, so the snapshot takes owners from here.
     owners: Owners,
+    /// The files after the last step, where known.
+    manifest: Option<Manifest>,
 }
+
+/// A layer, linked into its stage's directory so that nothing removes it.
+struct Layer {
+    path: PathBuf,
+    /// Whether a cached step made it, not an image.
+    cached: bool,
+}
+
+/// Marks an error from unpacking a cached step: the build can still run
+/// without the cache.
+#[derive(Debug)]
+struct CacheDamaged;
+
+impl std::fmt::Display for CacheDamaged {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("could not use the build cache")
+    }
+}
+
+/// What the builder says after a step it took from the cache, as Docker does.
+const USING_CACHE: &str = " ---> Using cache";
 
 type Owners = BTreeMap<PathBuf, (u64, u64)>;
 
@@ -260,8 +305,94 @@ impl Stage {
             .collect()
     }
 
-    fn root(&self) -> PathBuf {
-        self.directory.path().join("rootfs")
+    /// The root filesystem, unpacked up to the last step.
+    fn root(&self) -> Result<PathBuf> {
+        let root = self.directory.path().join("rootfs");
+        let files = &mut *self.files.borrow_mut();
+        while let Some(layer) = files.layers.get(files.applied) {
+            files.manifest = None;
+            if layer.cached {
+                layers::apply_exact(&layer.path, &root)
+                    .and_then(|()| layer_owners(&layer.path, &mut files.owners))
+                    .context(CacheDamaged)?;
+            } else {
+                layers::apply(&layer.path, &root)?;
+                layer_owners(&layer.path, &mut files.owners)?;
+            }
+            files.applied += 1;
+        }
+        Ok(root)
+    }
+
+    /// Runs a step that changes files, or takes its changes from the cache.
+    /// `inputs` is all the step reads besides the stage's files, or `None`
+    /// when that is unknown. `say` gets the builder's lines.
+    fn cached_step(
+        &mut self,
+        cache: &LayerCache,
+        inputs: Option<Value>,
+        description: &str,
+        say: &mut dyn FnMut(&str),
+        run: impl FnOnce(&mut Self) -> Result<()>,
+    ) -> Result<()> {
+        let (Some(state), Some(inputs)) = (self.state.take(), inputs) else {
+            return run(self);
+        };
+        let step = key(&json!([state, inputs]));
+        let number = self.files.get_mut().layers.len();
+        let path = self.directory.path().join(format!("layer-{number}"));
+        if let Some(digest) = cache.find(&step, &path) {
+            self.files
+                .get_mut()
+                .layers
+                .push(Layer { path, cached: true });
+            self.state = Some(key(&json!([step, digest])));
+            say(USING_CACHE);
+            return Ok(());
+        }
+        let root = self.root()?;
+        let files = self.files.get_mut();
+        let owners = files.owners.clone();
+        let before = match files.manifest.take() {
+            Some(manifest) => Ok(manifest),
+            None => layer_cache::manifest(&root),
+        };
+        if let Ok(before) = &before {
+            layer_cache::settle(before);
+        }
+        run(self)?;
+        let files = self.files.get_mut();
+        let saved = before.and_then(|before| {
+            let after = layer_cache::manifest(&root)?;
+            layer_cache::write_changes(
+                &root,
+                State {
+                    files: &before,
+                    owners: &owners,
+                },
+                State {
+                    files: &after,
+                    owners: &files.owners,
+                },
+                std::io::BufWriter::new(File::create(&path)?),
+            )?;
+            files.manifest = Some(after);
+            cache.save(&step, description, &path)
+        });
+        match saved {
+            Ok(digest) => {
+                files.layers.push(Layer { path, cached: true });
+                files.applied += 1;
+                self.state = Some(key(&json!([step, digest])));
+            }
+            Err(error) => {
+                let _ = fs::remove_file(&path);
+                say(&format!(
+                    "[Warning] The rest of this stage is not cached: {error:#}"
+                ));
+            }
+        }
+        Ok(())
     }
 
     fn cwd(&self) -> &str {
@@ -278,20 +409,40 @@ fn stage(store: &Store, base: &str, previous: &BTreeMap<String, Stage>) -> Resul
         .tempdir_in(&store.root)?;
     let root = directory.path().join("rootfs");
     fs::create_dir(&root)?;
+    let mut files = Files::default();
+    let mut add = |source: &Path, cached: bool| -> Result<()> {
+        let number = files.layers.len();
+        let path = directory.path().join(format!("layer-{number}"));
+        // Where links aren't possible, a copy does.
+        if fs::hard_link(source, &path).is_err() {
+            fs::copy(source, &path).with_context(|| format!("open {}", source.display()))?;
+        }
+        files.layers.push(Layer { path, cached });
+        Ok(())
+    };
     if let Some(base) = previous.get(base) {
-        let tar = snapshot(&base.root(), directory.path(), &Owners::new())?;
-        layers::apply(tar.path(), &root)?;
+        if base.state.is_some() {
+            for layer in &base.files.borrow().layers {
+                add(&layer.path, layer.cached)?;
+            }
+        } else {
+            let tar = snapshot(&base.root()?, directory.path(), &Owners::new())?;
+            layers::apply(tar.path(), &root)?;
+            files.owners = base.files.borrow().owners.clone();
+        }
         return Ok(Stage {
             directory,
             config: base.config.clone(),
             shell: base.shell.clone(),
             history: base.history.clone(),
             args: BTreeMap::new(),
-            owners: base.owners.clone(),
+            files: RefCell::new(files),
+            state: base.state.clone(),
         });
     }
-    let mut owners = Owners::new();
+    let state;
     let config = if base.eq_ignore_ascii_case("scratch") {
+        state = key(&json!(["scratch", platform()]));
         json!({"os":"linux","architecture":platform(),"config": {}})
     } else {
         registry::ensure_image(store, base, PullPolicy::Missing, false, None)?;
@@ -299,9 +450,9 @@ fn stage(store: &Store, base: &str, previous: &BTreeMap<String, Stage>) -> Resul
         let index = store.index()?;
         let image = index.resolve(base)?;
         for layer in &image.layers {
-            layers::apply(&store.layer(layer), &root)?;
-            layer_owners(&store.layer(layer), &mut owners)?;
+            add(&store.layer(layer), false)?;
         }
+        state = key(&json!(["image", image.id]));
         image.config.clone()
     };
     let history = config["history"].as_array().cloned().unwrap_or_default();
@@ -311,7 +462,8 @@ fn stage(store: &Store, base: &str, previous: &BTreeMap<String, Stage>) -> Resul
         shell: vec!["/bin/sh".into(), "-c".into()],
         history,
         args: BTreeMap::new(),
-        owners,
+        files: RefCell::new(files),
+        state: Some(state),
     })
 }
 
@@ -459,26 +611,18 @@ fn unpack_into(archive: &mut tar::Builder<&File>, source: &Path, destination: &P
     Ok(())
 }
 
-/// Downloads `url` as one file, mode 0600, dated by `Last-Modified`, as
-/// Docker's `ADD` does. Remote archives are not unpacked.
-fn add_url(
-    archive: &mut tar::Builder<&File>,
-    url: &str,
-    destination: &Path,
-    directory: bool,
-    temp: &Path,
-) -> Result<()> {
+/// A file `ADD` downloaded, dated by `Last-Modified`, as Docker does.
+struct Download {
+    file: tempfile::NamedTempFile,
+    modified: u64,
+}
+
+fn is_url(source: &str) -> bool {
+    source.starts_with("http://") || source.starts_with("https://")
+}
+
+fn download(url: &str, temp: &Path) -> Result<Download> {
     let parsed = url::Url::parse(url).with_context(|| format!("invalid ADD URL {url}"))?;
-    let target = if directory {
-        let name = parsed
-            .path_segments()
-            .and_then(|mut segments| segments.next_back())
-            .filter(|name| !name.is_empty())
-            .with_context(|| format!("cannot determine a file name from {url}"))?;
-        destination.join(layers::safe_relative(Path::new(name))?)
-    } else {
-        destination.to_owned()
-    };
     let response = crate::image::http_get(&parsed).with_context(|| format!("download {url}"))?;
     let modified = response
         .headers()
@@ -488,142 +632,247 @@ fn add_url(
         .map_or(0, |time| time.timestamp().max(0) as u64);
     let mut file = tempfile::NamedTempFile::new_in(temp)?;
     std::io::copy(&mut response.into_body().into_reader(), &mut file)?;
-    let mut header = tar::Header::new_gnu();
-    header.set_size(file.as_file().metadata()?.len());
-    header.set_mode(0o600);
-    header.set_mtime(modified);
-    header.set_entry_type(tar::EntryType::Regular);
-    archive.append_data(&mut header, &target, File::open(file.path())?)?;
-    Ok(())
+    Ok(Download { file, modified })
 }
 
-fn copy(
-    stage: &mut Stage,
-    context: &Path,
-    args: &str,
-    ignore: &Gitignore,
-    previous: &BTreeMap<String, Stage>,
-    add: bool,
+/// Adds the file downloaded from `url`, mode 0600. Remote archives are not
+/// unpacked.
+fn add_url(
+    archive: &mut tar::Builder<&File>,
+    url: &str,
+    download: &Download,
+    destination: &Path,
+    directory: bool,
 ) -> Result<()> {
-    let name = if add { "ADD" } else { "COPY" };
-    let (options, args) = copy_options(name, args)?;
-    let (base, from_stage) = match &options.from {
-        Some(from) => {
-            let previous = previous
-                .get(from)
-                .with_context(|| format!("unknown build stage {from}"))?;
-            (previous.root(), true)
-        }
-        None => (context.to_owned(), false),
-    };
-    let owner = match &options.chown {
-        Some(spec) => chown_ids(&stage.root(), spec)?,
-        None => (0, 0),
-    };
-    let mut items: Vec<String> = if args.starts_with('[') {
-        serde_json::from_str(args)?
+    let target = if directory {
+        let parsed = url::Url::parse(url)?;
+        let name = parsed
+            .path_segments()
+            .and_then(|mut segments| segments.next_back())
+            .filter(|name| !name.is_empty())
+            .with_context(|| format!("cannot determine a file name from {url}"))?;
+        destination.join(layers::safe_relative(Path::new(name))?)
     } else {
-        shell_words::split(args)?
+        destination.to_owned()
     };
-    ensure!(items.len() >= 2, "{name} needs a source and destination");
-    let dest = items.pop().unwrap();
-    let relative = container_path(stage.cwd(), &dest)?;
-    let root = stage.root();
-    let directory = dest.ends_with('/')
-        || dest == "."
-        || fs::symlink_metadata(layers::safe_parent(&root, &relative, false)?)
-            .is_ok_and(|entry| entry.is_dir());
-    let file = tempfile::NamedTempFile::new_in(stage.directory.path())?;
-    {
-        let mut archive = tar::Builder::new(file.as_file());
-        archive.follow_symlinks(false);
-        for entry in &items {
-            if add && (entry.starts_with("http://") || entry.starts_with("https://")) {
-                ensure!(
-                    items.len() == 1 || directory,
-                    "ADD with multiple sources requires a directory destination"
-                );
-                add_url(
-                    &mut archive,
-                    entry,
-                    &relative,
-                    directory,
-                    stage.directory.path(),
-                )?;
-                continue;
-            }
-            let rel = layers::safe_relative(Path::new(entry.trim_start_matches('/')))?;
-            let source = layers::safe_parent(&base, &rel, false)?;
-            let meta =
-                fs::symlink_metadata(&source).with_context(|| format!("{name} source {entry}"))?;
-            if !from_stage {
-                ensure!(
-                    !ignore
-                        .matched_path_or_any_parents(&rel, meta.is_dir())
-                        .is_ignore(),
-                    "{name} source {entry} is excluded by .dockerignore"
-                );
-            }
-            if add && meta.is_file() && is_archive(&source)? {
-                unpack_into(&mut archive, &source, &relative)?;
-                continue;
-            }
-            let target = if directory && !meta.is_dir() {
-                relative.join(rel.file_name().context("invalid source name")?)
-            } else {
-                ensure!(
-                    items.len() == 1 || directory,
-                    "{name} with multiple sources requires a directory destination"
-                );
-                relative.clone()
-            };
-            append_tree(
-                &mut archive,
-                &source,
-                &target,
-                &rel,
-                (!from_stage).then_some(ignore),
-            )?;
-        }
-        archive.finish()?;
-    }
-    // Apply --chmod, and record the owner of every copied path.
-    let mut copied = Vec::new();
-    let file = rewrite(file.path(), stage.directory.path(), |path, header| {
-        if let Some(mode) = options.chmod
-            && !header.entry_type().is_symlink()
-        {
-            header.set_mode(mode);
-        }
-        copied.push(layer_path(path));
-        Ok(())
-    })?;
-    layers::apply(file.path(), &root)?;
-    for path in copied {
-        if owner == (0, 0) {
-            stage.owners.remove(&path);
+    let mut header = tar::Header::new_gnu();
+    header.set_size(download.file.as_file().metadata()?.len());
+    header.set_mode(0o600);
+    header.set_mtime(download.modified);
+    header.set_entry_type(tar::EntryType::Regular);
+    archive.append_data(&mut header, &target, File::open(download.file.path())?)?;
+    Ok(())
+}
+
+/// A `COPY` or `ADD` instruction, with what it reads.
+struct Copy<'a> {
+    name: &'a str,
+    options: CopyOptions,
+    sources: Vec<String>,
+    destination: String,
+    context: &'a Path,
+    ignore: &'a Gitignore,
+    previous: &'a BTreeMap<String, Stage>,
+    downloads: BTreeMap<String, Download>,
+}
+
+impl<'a> Copy<'a> {
+    /// Reads the instruction, and downloads what `ADD` takes from URLs: the
+    /// cache can't tell otherwise whether it changed.
+    fn new(
+        name: &'a str,
+        args: &str,
+        context: &'a Path,
+        ignore: &'a Gitignore,
+        previous: &'a BTreeMap<String, Stage>,
+        temp: &Path,
+    ) -> Result<Self> {
+        let (options, args) = copy_options(name, args)?;
+        let mut sources: Vec<String> = if args.starts_with('[') {
+            serde_json::from_str(args)?
         } else {
-            stage.owners.insert(path, owner);
+            shell_words::split(args)?
+        };
+        ensure!(sources.len() >= 2, "{name} needs a source and destination");
+        let destination = sources.pop().unwrap();
+        let mut downloads = BTreeMap::new();
+        if name == "ADD" {
+            for url in sources.iter().filter(|source| is_url(source)) {
+                downloads.insert(url.clone(), download(url, temp)?);
+            }
         }
+        Ok(Self {
+            name,
+            options,
+            sources,
+            destination,
+            context,
+            ignore,
+            previous,
+            downloads,
+        })
+    }
+
+    /// The stage of `--from`.
+    fn stage(&self) -> Result<Option<&Stage>> {
+        self.options
+            .from
+            .as_ref()
+            .map(|from| {
+                self.previous
+                    .get(from)
+                    .with_context(|| format!("unknown build stage {from}"))
+            })
+            .transpose()
+    }
+
+    /// A source's path in `base` and on disk, and its metadata.
+    fn source(&self, base: &Path, entry: &str) -> Result<(PathBuf, PathBuf, fs::Metadata)> {
+        let name = self.name;
+        let relative = layers::safe_relative(Path::new(entry.trim_start_matches('/')))?;
+        let source = layers::safe_parent(base, &relative, false)?;
+        let metadata =
+            fs::symlink_metadata(&source).with_context(|| format!("{name} source {entry}"))?;
+        if self.options.from.is_none() {
+            ensure!(
+                !self
+                    .ignore
+                    .matched_path_or_any_parents(&relative, metadata.is_dir())
+                    .is_ignore(),
+                "{name} source {entry} is excluded by .dockerignore"
+            );
+        }
+        Ok((relative, source, metadata))
+    }
+
+    /// What the instruction reads, for the layer cache. `None` for a stage
+    /// that isn't cached.
+    fn inputs(&self, cwd: &str) -> Result<Option<Value>> {
+        let mut read = Vec::new();
+        if let Some(stage) = self.stage()? {
+            let Some(state) = &stage.state else {
+                return Ok(None);
+            };
+            read.push(state.clone());
+        } else {
+            for entry in &self.sources {
+                read.push(match self.downloads.get(entry) {
+                    Some(download) => digest(File::open(download.file.path())?)?,
+                    None => {
+                        let (relative, source, _) = self.source(self.context, entry)?;
+                        hash_tree(&source, &relative, Some(self.ignore))?
+                    }
+                });
+            }
+        }
+        Ok(Some(json!([
+            self.name,
+            self.options.from.is_some(),
+            self.options.chown,
+            self.options.chmod,
+            self.sources,
+            self.destination,
+            cwd,
+            read,
+        ])))
+    }
+
+    fn run(&self, stage: &mut Stage) -> Result<()> {
+        let name = self.name;
+        let add = name == "ADD";
+        let from = self.stage()?;
+        let base = match from {
+            Some(from) => from.root()?,
+            None => self.context.to_owned(),
+        };
+        let root = stage.root()?;
+        let owner = match &self.options.chown {
+            Some(spec) => chown_ids(&root, spec)?,
+            None => (0, 0),
+        };
+        let items = &self.sources;
+        let dest = &self.destination;
+        let relative = container_path(stage.cwd(), dest)?;
+        let directory = dest.ends_with('/')
+            || dest == "."
+            || fs::symlink_metadata(layers::safe_parent(&root, &relative, false)?)
+                .is_ok_and(|entry| entry.is_dir());
+        let file = tempfile::NamedTempFile::new_in(stage.directory.path())?;
+        {
+            let mut archive = tar::Builder::new(file.as_file());
+            archive.follow_symlinks(false);
+            for entry in items {
+                if let Some(download) = self.downloads.get(entry) {
+                    ensure!(
+                        items.len() == 1 || directory,
+                        "ADD with multiple sources requires a directory destination"
+                    );
+                    add_url(&mut archive, entry, download, &relative, directory)?;
+                    continue;
+                }
+                let (rel, source, meta) = self.source(&base, entry)?;
+                if add && meta.is_file() && is_archive(&source)? {
+                    unpack_into(&mut archive, &source, &relative)?;
+                    continue;
+                }
+                let target = if directory && !meta.is_dir() {
+                    relative.join(rel.file_name().context("invalid source name")?)
+                } else {
+                    ensure!(
+                        items.len() == 1 || directory,
+                        "{name} with multiple sources requires a directory destination"
+                    );
+                    relative.clone()
+                };
+                append_tree(
+                    &mut archive,
+                    &source,
+                    &target,
+                    &rel,
+                    from.is_none().then_some(self.ignore),
+                )?;
+            }
+            archive.finish()?;
+        }
+        // Apply --chmod, and record the owner of every copied path.
+        let mut copied = Vec::new();
+        let file = rewrite(file.path(), stage.directory.path(), |path, header| {
+            if let Some(mode) = self.options.chmod
+                && !header.entry_type().is_symlink()
+            {
+                header.set_mode(mode);
+            }
+            copied.push(layer_path(path));
+            Ok(())
+        })?;
+        layers::apply(file.path(), &root)?;
+        let owners = &mut stage.files.get_mut().owners;
+        for path in copied {
+            if owner == (0, 0) {
+                owners.remove(&path);
+            } else {
+                owners.insert(path, owner);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Makes `WORKDIR`'s directory, unless the image has it.
+fn make_directory(root: &Path, directory: &Path) -> Result<()> {
+    let relative = directory.strip_prefix("/")?;
+    let destination = layers::safe_parent(root, relative, true)?;
+    match fs::symlink_metadata(&destination) {
+        Ok(metadata) => ensure!(metadata.is_dir(), "WORKDIR is not a directory"),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => fs::create_dir(destination)?,
+        Err(error) => return Err(error.into()),
     }
     Ok(())
 }
 
+/// Runs an instruction that changes only the image's settings.
 fn step(stage: &mut Stage, instruction: &str, args: &str) -> Result<()> {
     match instruction {
-        "WORKDIR" => {
-            let relative = container_path(stage.cwd(), args)?;
-            let root = stage.root();
-            let destination = layers::safe_parent(&root, &relative, true)?;
-            match fs::symlink_metadata(&destination) {
-                Ok(metadata) => ensure!(metadata.is_dir(), "WORKDIR is not a directory"),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                    fs::create_dir(destination)?
-                }
-                Err(error) => return Err(error.into()),
-            }
-            stage.config["config"]["WorkingDir"] = json!(Path::new("/").join(relative));
-        }
         "ENV" => add_env(&mut stage.config["config"], args)?,
         "STOPSIGNAL" => {
             crate::image::config::normalize_signal(args)?;
@@ -652,9 +901,15 @@ fn step(stage: &mut Stage, instruction: &str, args: &str) -> Result<()> {
 
 /// Builds an image and returns its first name, or its ID when untagged.
 pub fn build(store: &Store, options: &Build) -> Result<String> {
+    let mut step = String::new();
     let id = build_with(store, options, &mut |line| {
-        if line.starts_with("[Warning]") {
+        if line == USING_CACHE {
+            // Without the step's own output, say why there is none.
+            eprintln!("Using cache: {step}");
+        } else if line.starts_with("[Warning]") {
             eprintln!("{line}");
+        } else {
+            step = line.to_owned();
         }
     })?;
     match options.tag.first() {
@@ -665,12 +920,28 @@ pub fn build(store: &Store, options: &Build) -> Result<String> {
 
 /// Builds an image, tags it with every `tag`, and returns its ID. `step`
 /// gets Docker's `Step N/M : INSTRUCTION args` line before each instruction
-/// runs, and warnings.
+/// runs, ` ---> Using cache` after it when it needn't run, and warnings.
 pub fn build_with(
     store: &Store,
     options: &Build,
     step_line: &mut dyn FnMut(&str),
 ) -> Result<String> {
+    match attempt(store, options, !options.no_cache, step_line) {
+        Err(error) if !options.no_cache && error.is::<CacheDamaged>() => {
+            step_line(&format!("[Warning] Building without the cache: {error:#}"));
+            attempt(store, options, false, step_line)
+        }
+        result => result,
+    }
+}
+
+fn attempt(
+    store: &Store,
+    options: &Build,
+    lookup: bool,
+    step_line: &mut dyn FnMut(&str),
+) -> Result<String> {
+    let cache = LayerCache::open(&store.root, lookup)?;
     let tags = options
         .tag
         .iter()
@@ -844,14 +1115,20 @@ pub fn build_with(
                     .as_mut()
                     .context("Dockerfile must start with FROM")?;
                 if instruction == "COPY" || instruction == "ADD" {
-                    copy(
-                        stage,
-                        &context,
+                    let copy = Copy::new(
+                        &instruction,
                         &args,
+                        &context,
                         &filter,
                         &previous,
-                        instruction == "ADD",
+                        stage.directory.path(),
                     )?;
+                    // The step itself reports what is wrong with its sources.
+                    let inputs = copy.inputs(stage.cwd()).ok().flatten();
+                    let description = format!("{instruction} {args}");
+                    stage.cached_step(&cache, inputs, &description, step_line, |stage| {
+                        copy.run(stage)
+                    })?;
                 } else if instruction == "RUN" {
                     let run_env = stage.run_env(&build_args);
                     let inputs = run::Inputs {
@@ -862,7 +1139,19 @@ pub fn build_with(
                         secrets: &secrets,
                         ssh: &ssh,
                     };
-                    run::run(stage, &args, &inputs, &run_env)?;
+                    let read = run::cache_inputs(stage, &args, &inputs).ok().flatten();
+                    let description = format!("RUN {args}");
+                    stage.cached_step(&cache, read, &description, step_line, |stage| {
+                        run::run(stage, &args, &inputs, &run_env)
+                    })?;
+                } else if instruction == "WORKDIR" {
+                    let directory = Path::new("/").join(container_path(stage.cwd(), &args)?);
+                    let inputs = json!(["WORKDIR", directory]);
+                    let description = format!("WORKDIR {args}");
+                    stage.cached_step(&cache, Some(inputs), &description, step_line, |stage| {
+                        make_directory(&stage.root()?, &directory)
+                    })?;
+                    stage.config["config"]["WorkingDir"] = json!(directory);
                 } else {
                     step(stage, &instruction, &args)?;
                 }
@@ -913,10 +1202,36 @@ pub fn build_with(
         ));
     }
     let mut final_stage = current.context("Dockerfile has no FROM instruction")?;
+    for label in &options.labels {
+        let (name, value) = label.split_once('=').unwrap_or((label, ""));
+        ensure!(!name.is_empty(), "invalid label {label:?}");
+        final_stage.config["config"]["Labels"][name] = json!(value);
+    }
+    // The same files, settings and history make the same image.
+    let image_key = final_stage.state.as_ref().map(|state| {
+        let mut config = final_stage.config.clone();
+        for changing in ["created", "rootfs", "history"] {
+            config[changing] = Value::Null;
+        }
+        let steps: Vec<_> = final_stage
+            .history
+            .iter()
+            .map(|entry| &entry["created_by"])
+            .collect();
+        key(&json!(["image", state, config, steps]))
+    });
+    if let Some(id) = image_key.as_ref().and_then(|key| cache.image(key))
+        && store.index()?.images.contains_key(&id)
+    {
+        for tag in &tags {
+            store.tag_image(&id, tag)?;
+        }
+        return Ok(id);
+    }
     let layer = snapshot(
-        &final_stage.root(),
+        &final_stage.root()?,
         final_stage.directory.path(),
-        &final_stage.owners,
+        &final_stage.files.borrow().owners,
     )?;
     final_stage.config["rootfs"] =
         json!({"type":"layers","diff_ids":[format!("sha256:{}", digest(layer.reopen()?)?)]});
@@ -933,11 +1248,6 @@ pub fn build_with(
     }));
     final_stage.config["created"] = json!(created);
     final_stage.config["history"] = json!(final_stage.history);
-    for label in &options.labels {
-        let (name, value) = label.split_once('=').unwrap_or((label, ""));
-        ensure!(!name.is_empty(), "invalid label {label:?}");
-        final_stage.config["config"]["Labels"][name] = json!(value);
-    }
     let config = serde_json::to_vec(&final_stage.config)?;
     let id = store.install_image(
         tags.first().map(String::as_str),
@@ -946,6 +1256,17 @@ pub fn build_with(
     )?;
     for extra in tags.iter().skip(1) {
         store.tag_image(&tags[0], extra)?;
+    }
+    if let Some(key) = image_key {
+        let index = store.index()?;
+        let images = index.images.keys().map(String::as_str).collect();
+        // The image is built, whatever becomes of the cache.
+        if let Err(error) = cache
+            .save_image(&key, &id)
+            .and_then(|()| cache.trim(&images))
+        {
+            step_line(&format!("[Warning] build cache: {error:#}"));
+        }
     }
     Ok(id)
 }

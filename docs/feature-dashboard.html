@@ -557,9 +557,9 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Builds & Compose",
-      "title": "Dockerfile expansion, caching and Buildx",
+      "title": "Dockerfile expansion and Buildx",
       "status": "Remaining",
-      "detail": "Expand Dockerfile parsing and run semantics, then add layer caching, remote contexts, build mounts, outputs, multi-platform builds, and Buildx/Bake workflows."
+      "detail": "Expand Dockerfile parsing and run semantics, then add remote contexts, build mounts, outputs, multi-platform builds, and Buildx/Bake workflows."
     },
     {
       "area": "Builds & Compose",
@@ -742,10 +742,28 @@ footer a{color:var(--blue)}
       "detail": "Event log slice 1 and `bocker events` ([`docs/design/engine-api-events.md`](../design/engine-api-events.md)): `\u003cstore>/events.jsonl` written by every container and image change (with `kill`, `stop`, `restart`, `rename`, `update`, `import`, `load`, `pull`), rotation at 1 MiB, `GET /events` with Docker's replay rule, and `bocker events`/`system events` with `--since`, `--until`, `--filter`, `--format`."
     },
     {
+      "area": "Builds & Compose",
+      "title": "Layer cache for bocker build",
+      "status": "Implemented",
+      "detail": "Layer cache for `bocker build` (`src/builder/layer_cache.rs`): the changes of each `RUN`, `COPY`, `ADD` and `WORKDIR`, `--no-cache`, `builder prune`, 10 GB limit. Tests: `build_mounts` and `engine_api`; also run with the real youki in the VM image."
+    },
+    {
       "area": "Engine & platforms",
       "title": "Network, volume and exec events",
+      "status": "Implemented",
+      "detail": "Network, volume and exec events (event log slice 2 and the events of slice 3), with the `network` and `volume` filters."
+    },
+    {
+      "area": "Images",
+      "title": "Special mode bits and read-only directories in layers",
       "status": "Remaining",
-      "detail": "Event log slices 2 and 3 ([`docs/design/engine-api-events.md`](../design/engine-api-events.md)): network and volume events (and the `network`/`volume` filters); exec sessions saved in the container's folder with an exec monitor, `ExecIDs`, and `exec_*` events. Removes the remaining \"Engine API streams\" deviations except identity tokens."
+      "detail": "Keep setuid, setgid and sticky bits when image layers are unpacked, and unpack files inside read-only directories without root (GAP_ANALYSIS). `apply_exact` in `src/image/layers.rs` already keeps the bits for cached steps."
+    },
+    {
+      "area": "Engine & platforms",
+      "title": "Saved exec sessions",
+      "status": "Remaining",
+      "detail": "Rest of event log slice 3 ([`docs/design/engine-api-events.md`](../design/engine-api-events.md)): exec sessions saved in the container's folder with an exec monitor, and `ExecIDs`. Removes the remaining \"Engine API streams\" deviations except identity tokens."
     },
     {
       "area": "Engine & platforms",
@@ -799,7 +817,7 @@ footer a{color:var(--blue)}
       "area": "Builds & Compose",
       "title": "Decide whether bocker build uses BuildKit",
       "status": "Remaining",
-      "detail": "Decide whether `bocker build` uses BuildKit too (layer cache, one layer per step), asking the user first. Large images are copied into Bocker as an archive on each build; sharing BuildKit's content store could avoid it later."
+      "detail": "Decide whether `bocker build` uses BuildKit too (one layer per step), asking the user first. Large images are copied into Bocker as an archive on each build; sharing BuildKit's content store could avoid it later."
     },
     {
       "area": "Engine & platforms",
@@ -918,7 +936,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "Events",
-        "detail": "`events` (also `system events`) shows the events of the store, as `docker events` does.\n\n| Object | Events |\n| --- | --- |\n| Container | create, start, die, kill, stop, restart, pause, unpause, rename, update and destroy |\n| Image | tag, untag, delete, import, load and pull |\n\n- Every CLI command, the Engine API service and the container monitors append to one log in the store. The file is `events.jsonl`, which is rotated at 1 MiB. Thus no event is missed.\n- `--since` shows old events again. It takes a Unix timestamp, an RFC 3339 time or a duration such as `10m`.\n- Without `--until`, the command follows new events.\n- `--filter` takes the keys of Docker: `type`, `event`, `container`, `image` and `label`.\n- `--format` takes `json`, or a Go template with the field names of Docker.\n- The default line is the same as Docker's: time, type, action, ID and the sorted attributes."
+        "detail": "`events` (also `system events`) shows the events of the store, as `docker events` does.\n\n| Object | Events |\n| --- | --- |\n| Container | create, start, die, kill, stop, restart, pause, unpause, rename, update, destroy, exec_create, exec_start and exec_die |\n| Image | tag, untag, delete, import, load and pull |\n| Network | create, connect, disconnect, destroy and prune |\n| Volume | create, mount, unmount, destroy and prune |\n\n- Every CLI command, the Engine API service and the container monitors append to one log in the store. The file is `events.jsonl`, which is rotated at 1 MiB. Thus no event is missed.\n- `--since` shows old events again. It takes a Unix timestamp, an RFC 3339 time or a duration such as `10m`.\n- Without `--until`, the command follows new events.\n- `--filter` takes the keys of Docker: `type`, `event`, `container`, `image`, `network`, `volume` and `label`.\n- `--format` takes `json`, or a Go template with the field names of Docker.\n- The default line is the same as Docker's: time, type, action, ID and the sorted attributes."
       },
       {
         "title": "Image and container store",
@@ -944,7 +962,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "Read the store",
-        "detail": "These endpoints read the store, with the 404 messages of Docker:\n\n| Endpoints | Docker commands that work |\n| --- | --- |\n| `/images/json`, `/images/{name}/json` and `/history` | `docker images`, `inspect` and `history` |\n| `/containers/json` (with `all`, `limit` and the filters), `/containers/{id}/json` | `ps` and `inspect` |\n| `/networks` and `/networks/{id}` | `network ls`/`inspect` |\n| `/volumes` and `/volumes/{name}` | `volume ls`/`inspect` |\n| `/system/df` | `system df` |\n\n- **Filters:** lists take the filters of Docker.\n  - `name` is a regular expression for containers.\n  - `until` works for images (also in `bocker images`).\n  - `dangling` works for networks.\n- **Container documents** show `Config.Entrypoint` separately from `Config.Cmd`, and show `Config.ExposedPorts`.\n- **`SizeRw`** in `/system/df` counts only the changes of the container itself.\n- **`RepoDigests`** lists the digests that a registry gave at `pull` or `push`. You can inspect an image by its digest.\n- **Build cache:** `/system/df` lists cache mounts as `BuildCache`, and `POST /build/prune` removes them. Thus `docker system df` and `docker system prune` include the build cache. `docker builder prune` needs `DOCKER_BUILDKIT=0`."
+        "detail": "These endpoints read the store, with the 404 messages of Docker:\n\n| Endpoints | Docker commands that work |\n| --- | --- |\n| `/images/json`, `/images/{name}/json` and `/history` | `docker images`, `inspect` and `history` |\n| `/containers/json` (with `all`, `limit` and the filters), `/containers/{id}/json` | `ps` and `inspect` |\n| `/networks` and `/networks/{id}` | `network ls`/`inspect` |\n| `/volumes` and `/volumes/{name}` | `volume ls`/`inspect` |\n| `/system/df` | `system df` |\n\n- **Filters:** lists take the filters of Docker.\n  - `name` is a regular expression for containers.\n  - `until` works for images (also in `bocker images`).\n  - `dangling` works for networks.\n- **Container documents** show `Config.Entrypoint` separately from `Config.Cmd`, and show `Config.ExposedPorts`.\n- **`SizeRw`** in `/system/df` counts only the changes of the container itself.\n- **`RepoDigests`** lists the digests that a registry gave at `pull` or `push`. You can inspect an image by its digest.\n- **Build cache:** `/system/df` lists cache mounts and cached steps as `BuildCache`, and `POST /build/prune` removes them. Thus `docker system df` and `docker system prune` include the build cache. `docker builder prune` needs `DOCKER_BUILDKIT=0`."
       },
       {
         "title": "Change the store",
@@ -952,7 +970,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "Streams",
-        "detail": "These endpoints stream. Thus `docker run` in the foreground, `run -i --rm`, `start -a`, `logs -f`, `exec`, `pull`, `import` and `events` work.\n\n- **Logs:** with `follow` and `tail`.\n- **Attach:** before or after start, with input and `StdinOnce`. Detach keys work on any attached input.\n- **Wait:** `wait` with `next-exit` and `removed`, and `AutoRemove`.\n- **Terminal resize.**\n- **Exec:** through pipes or a terminal, with `Env` and `WorkingDir`, and detached.\n- **Pulls:** through `images/create`, with Docker's progress for each layer and the login of the client.\n- **Imports:** through `images/create?fromSrc`.\n- **Events:** `/events` for containers and images. `since` and `until` show the history from the event log of the store, as in Docker."
+        "detail": "These endpoints stream. Thus `docker run` in the foreground, `run -i --rm`, `start -a`, `logs -f`, `exec`, `pull`, `import` and `events` work.\n\n- **Logs:** with `follow` and `tail`.\n- **Attach:** before or after start, with input and `StdinOnce`. Detach keys work on any attached input.\n- **Wait:** `wait` with `next-exit` and `removed`, and `AutoRemove`.\n- **Terminal resize.**\n- **Exec:** through pipes or a terminal, with `Env` and `WorkingDir`, and detached.\n- **Pulls:** through `images/create`, with Docker's progress for each layer and the login of the client.\n- **Imports:** through `images/create?fromSrc`.\n- **Events:** `/events` for containers, images, networks, volumes and `exec`. `since` and `until` show the history from the event log of the store, as in Docker."
       },
       {
         "title": "Move and build images",
@@ -1235,8 +1253,12 @@ footer a{color:var(--blue)}
         "detail": "The OCI history records the Dockerfile steps. It gives the filesystem size to the single stored snapshot."
       },
       {
+        "title": "Cache build steps",
+        "detail": "The builder keeps the file changes of each `RUN`, `COPY`, `ADD` and `WORKDIR` step. It uses them again when the step and all steps before it are the same.\n\n- **Files** count by content and permissions, not by time. Files that `.dockerignore` excludes do not count.\n- **`RUN`** also depends on the environment, the user, the directory, the shell, the build arguments and the network. Secrets and cache mounts do not count.\n- **Downloads** of `ADD` count by content.\n- **No change:** the build gives the same image ID, and unpacks no files.\n- **`--no-cache`** runs every step.\n- **Size:** at most 10 GB. Bocker removes the least recently used steps first.\n\nThe cache is in `BOCKER_HOME/build-cache/layers`. Compose builds and `POST /build` use it too."
+      },
+      {
         "title": "Prune the build cache",
-        "detail": "`builder prune` removes the caches of cache mounts that are not used. It accepts `-a`, `-f` and `--filter until=`/`id=`. The prompt and output are the same as Docker's."
+        "detail": "`builder prune` removes the cached steps, and the caches of cache mounts that are not used. It accepts `-a`, `-f` and `--filter until=`/`id=`. The prompt and output are the same as Docker's."
       },
       {
         "title": "BuildKit: find it",
@@ -1299,7 +1321,7 @@ footer a{color:var(--blue)}
     ]
   },
   "limits": [
-    "The Engine API reaches the VM by `--forward` (bind mounts rewritten through `BOCKER_SHARES` and shown as host paths again, Docker socket mounts pointed at the guest's socket, BuildKit relayed by `buildkit serve --forward`), and on macOS and Windows it forwards to the Bocker VM by default (under WSL through a relay per connection, checked here with a stand-in wsl.exe and in the QEMU guest, not on Windows). BuildKit builds need `bocker buildkit start` and the `bocker` Docker context (`docker context use bocker`) or `--builder bocker`; without it, builds are classic (`DOCKER_BUILDKIT=0`). The service and BuildKit start on demand through systemd user units (`--install`), not yet checked on a host with a user systemd instance. Create ignores settings with no Bocker flag. Events cover only containers and images (no network, volume, exec, `commit` or `health_status` events); exec instances are lost when the service stops; identity tokens in `X-Registry-Auth` are ignored.",
+    "The Engine API reaches the VM by `--forward` (bind mounts rewritten through `BOCKER_SHARES` and shown as host paths again, Docker socket mounts pointed at the guest's socket, BuildKit relayed by `buildkit serve --forward`), and on macOS and Windows it forwards to the Bocker VM by default (under WSL through a relay per connection, checked here with a stand-in wsl.exe and in the QEMU guest, not on Windows). BuildKit builds need `bocker buildkit start` and the `bocker` Docker context (`docker context use bocker`) or `--builder bocker`; without it, builds are classic (`DOCKER_BUILDKIT=0`). The service and BuildKit start on demand through systemd user units (`--install`), not yet checked on a host with a user systemd instance. Create ignores settings with no Bocker flag. Events leave out `commit`, `health_status` and the execs of health checks; exec instances are lost when the service stops; identity tokens in `X-Registry-Auth` are ignored.",
     "`bocker machine start` (vfkit) refuses a home folder whose path has a space or comma; Docker tools under WSL (named pipes, a `wsl.exe` relay per connection) haven't run with Docker on Windows, and WSL may stop an idle distribution, taking the guest service's in-memory state with it. On macOS, published ports appear on the Mac up to half a second after the guest listens.",
     "End-to-end acceptance of the 0.33.0 client with matching VM images remains open on macOS and Windows. Native checks covered image selection on both platforms and macOS forwarder reuse with a stand-in guest. No record says that these runs covered Docker tools under WSL or the Windows console, so both stay listed: the Windows console code (raw input, Ctrl+C, resizing) hasn't been used interactively. The Windows on Arm package has run on no Arm Windows machine (CI only cross-builds and packs it). The 0.32.0 Alpine run on Apple silicon required a temporary vfkit override.",
     "Non-root container users rely on subordinate ID ranges, `newuidmap` and `newgidmap`. The guest self-test checks runs, ports, `exec` and health checks as such a user. Root filesystem files stay owned by the invoking user, so other container users see them as root-owned.",
@@ -1316,7 +1338,8 @@ footer a{color:var(--blue)}
     "Cgroup v1 hosts aren't supported: rootless youki can't run containers there or serve as BuildKit's worker. Bocker only says so.",
     "Stats estimates usage without a dedicated cgroup and reports zero for shared or unreadable network namespaces.",
     "Container copy uses the stored root filesystem. Live mounts and extended archive metadata need additional support.",
-    "Dockerfile builds have no BuildKit and no layer cache (one flattened layer); cache mounts ignore `uid`/`gid`.",
+    "`bocker build` doesn't use BuildKit and gives one flattened layer. Its layer cache has no `--cache-from` or `--cache-to`, Compose reads no `no_cache`, and `COPY --from` runs again when anything in the source stage changed. Cache mounts ignore `uid`/`gid`.",
+    "Unpacking image layers drops setuid, setgid and sticky bits, and fails without root on files inside a read-only directory (0555), so such an image builds but doesn't start. Both seen with the real youki in the VM image.",
     "The event log can show a container's `stop` before its `die`, when both happen within a moment.",
     "Compose supports a subset of service configuration. It has no attached `up`, `run`, `exec`, scaling, `events` or `watch`, reads one file only (no merging, `extends` or `include`), and refuses `env_file` with `format: raw` and `depends_on` with `restart: true`. It ignores `COMPOSE_ENV_FILES`. A failed `up` removes the dependency that failed, and its logs. A Windows path in `COMPOSE_FILE` inside a `.env` file isn't translated for the VM. While `up` waits for a dependency, `down` on the same project waits too.",
     "Outbound access from user-defined networks covers TCP and UDP and needs `nft` with `tproxy` on the host; no ICMP (`ping`), and no UDP broadcast or multicast. Only the `bridge` driver exists, without `-o` options or IPv6. The embedded resolver ignores IPv6 `--dns` servers.",

@@ -1,4 +1,4 @@
-//! `RUN --mount` and `RUN --network` in the builder.
+//! `RUN --mount`, `RUN --network` and the layer cache in the builder.
 //!
 //! The real youki needs cgroups this host may not have, so a stand-in
 //! runtime does what matters here: it enters new user and mount
@@ -183,11 +183,15 @@ fn entries(bytes: &[u8]) -> BTreeMap<String, Vec<u8>> {
     files
 }
 
-/// `/bin/sh` and the libraries `ldd` says it loads, at the paths it loads
-/// them from (copying follows symlinks).
 fn shell_files() -> Vec<PathBuf> {
-    let listed = Command::new("ldd").arg("/bin/sh").output().unwrap();
-    let mut files = vec![PathBuf::from("/bin/sh")];
+    program_files("/bin/sh")
+}
+
+/// A host program and the libraries `ldd` says it loads, at the paths it
+/// loads them from (copying follows symlinks).
+fn program_files(program: &str) -> Vec<PathBuf> {
+    let listed = Command::new("ldd").arg(program).output().unwrap();
+    let mut files = vec![PathBuf::from(program)];
     for word in String::from_utf8_lossy(&listed.stdout).split_whitespace() {
         if word.starts_with('/') {
             files.push(PathBuf::from(word));
@@ -423,7 +427,8 @@ fn builder_prune_clears_unused_cache_mounts() {
         .lines()
         .filter(|l| l.len() == 25 && l.chars().all(|c| c.is_ascii_hexdigit()))
         .count();
-    assert_eq!(deleted, 2, "{pruned}");
+    // Two caches, and the steps of the builds so far.
+    assert!(deleted > 2, "{pruned}");
     assert!(
         fs::read_dir(&caches)
             .unwrap()
@@ -439,4 +444,378 @@ fn builder_prune_clears_unused_cache_mounts() {
     assert!(!all.contains("Total reclaimed space: 0B"), "{all}");
     let stderr = f.fails(&["builder", "prune", "-f", "--filter", "bogus=1"]);
     assert!(stderr.contains("invalid filter"), "{stderr}");
+}
+
+/// A build context whose Dockerfile the layer cache tests rewrite.
+struct Project<'a> {
+    f: &'a Fixture,
+    context: PathBuf,
+}
+
+impl<'a> Project<'a> {
+    fn new(f: &'a Fixture) -> Self {
+        let context = f.path("project");
+        fs::create_dir_all(&context).unwrap();
+        Self { f, context }
+    }
+
+    fn write(&self, name: &str, text: &str) {
+        fs::write(self.context.join(name), text).unwrap();
+    }
+
+    /// Builds `dockerfile` as `tag`, returning the steps taken from the cache.
+    fn build(&self, dockerfile: &str, tag: &str, options: &[&str]) -> Vec<String> {
+        self.write("Dockerfile", dockerfile);
+        let mut args = vec!["build", "-t", tag];
+        args.extend(options);
+        args.push(self.context.to_str().unwrap());
+        let result = self.f.run(&args, &[]);
+        let stderr = String::from_utf8_lossy(&result.stderr).into_owned();
+        assert!(result.status.success(), "{stderr}");
+        stderr
+            .lines()
+            .filter_map(|line| line.strip_prefix("Using cache: Step "))
+            .map(|step| step.split_once(" : ").unwrap().1.to_owned())
+            .collect()
+    }
+
+    fn id(&self, image: &str) -> String {
+        let inspected: Value =
+            serde_json::from_str(&self.f.ok(&["image", "inspect", image])).unwrap();
+        let inspected = inspected.get(0).cloned().unwrap_or(inspected);
+        inspected["Id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("no id in {inspected}"))
+            .to_owned()
+    }
+
+    /// The text of a file in the image, such as a count from [`counted`].
+    fn stamp(&self, image: &str, name: &str) -> String {
+        text(&self.f.layer(image), name)
+    }
+}
+
+/// A `RUN` that writes how often steps like it ran, counted in a cache mount.
+fn counted(target: &str) -> String {
+    format!(
+        "RUN --mount=type=cache,target=/count n=0; \
+         [ -e /count/n ] && read n < /count/n; n=$((n+1)); echo $n > /count/n; echo $n > {target}"
+    )
+}
+
+#[test]
+fn unchanged_steps_come_from_the_layer_cache() {
+    let f = Fixture::new();
+    let p = Project::new(&f);
+    p.write("a", "one");
+    p.write("b", "one");
+    let (early, late) = (counted("/early"), counted("/late"));
+    let dockerfile = |label: &str| {
+        format!(
+            "FROM tools:1\nLABEL v={label}\nCOPY a /a\n{early}\nCOPY b /b\n{late}\nWORKDIR /w\n"
+        )
+    };
+    assert_eq!(p.build(&dockerfile("1"), "c:1", &[]), [""; 0]);
+    assert_eq!(
+        (p.stamp("c:1", "early"), p.stamp("c:1", "late")),
+        ("1".into(), "2".into())
+    );
+
+    // Nothing changed: every step is reused, and so is the image.
+    let hits = p.build(&dockerfile("1"), "c:2", &[]);
+    assert_eq!(
+        hits,
+        [
+            "COPY a /a",
+            &early[..],
+            "COPY b /b",
+            &late[..],
+            "WORKDIR /w"
+        ]
+    );
+    assert_eq!(p.id("c:1"), p.id("c:2"));
+
+    // A new modification time alone, or a label, changes no files.
+    p.write("a", "one");
+    assert_eq!(p.build(&dockerfile("2"), "c:3", &[]).len(), 5);
+    assert_ne!(p.id("c:1"), p.id("c:3"));
+    assert_eq!(p.stamp("c:3", "late"), "2");
+
+    // A changed file reruns its step and the later ones only.
+    p.write("b", "two");
+    assert_eq!(
+        p.build(&dockerfile("1"), "c:4", &[]),
+        ["COPY a /a", &early[..]]
+    );
+    assert_eq!(
+        (p.stamp("c:4", "early"), p.stamp("c:4", "late")),
+        ("1".into(), "3".into())
+    );
+    assert_eq!(p.stamp("c:4", "b"), "two");
+
+    // So does a changed mode.
+    fs::set_permissions(p.context.join("b"), fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(p.build(&dockerfile("1"), "c:5", &[]).len(), 2);
+
+    // --no-cache runs everything, and later builds start from its results.
+    assert_eq!(p.build(&dockerfile("1"), "c:6", &["--no-cache"]), [""; 0]);
+    let fresh = p.stamp("c:6", "early");
+    assert_ne!(fresh, "1");
+    assert_eq!(p.build(&dockerfile("1"), "c:7", &[]).len(), 5);
+    assert_eq!(p.stamp("c:7", "early"), fresh);
+    assert_eq!(p.id("c:6"), p.id("c:7"));
+
+    // Files .dockerignore leaves out don't matter.
+    p.write(".dockerignore", "tree/skip\n");
+    fs::create_dir(p.context.join("tree")).unwrap();
+    p.write("tree/keep", "1");
+    p.write("tree/skip", "1");
+    let tree = "FROM tools:1\nCOPY tree /tree\n";
+    p.build(tree, "t:1", &[]);
+    p.write("tree/skip", "2");
+    assert_eq!(p.build(tree, "t:2", &[]).len(), 1);
+    p.write("tree/keep", "2");
+    assert_eq!(p.build(tree, "t:3", &[]).len(), 0);
+    // Excluding a file already cached is still refused.
+    p.write(".dockerignore", "a\n");
+    p.write("Dockerfile", "FROM tools:1\nCOPY a /a\n");
+    let stderr = f.fails(&["build", "-t", "t:4", p.context.to_str().unwrap()]);
+    assert!(stderr.contains("excluded by .dockerignore"), "{stderr}");
+}
+
+#[test]
+fn what_a_run_step_sees_is_part_of_its_cache_key() {
+    let f = Fixture::new();
+    let p = Project::new(&f);
+    let run = counted("/n");
+    let after = |before: &str| format!("FROM tools:1\nARG A\n{before}\n{run}\n");
+    p.build(&after("ENV E=1"), "e:1", &[]);
+    assert_eq!(p.build(&after("ENV E=1"), "e:2", &[]).len(), 1);
+    assert_eq!(p.build(&after("ENV E=2"), "e:3", &[]).len(), 0);
+    assert_eq!(
+        p.build(&after("ENV E=1"), "e:4", &["--build-arg", "A=x"])
+            .len(),
+        0
+    );
+    assert_eq!(
+        p.build(&after("ENV E=1"), "e:5", &["--build-arg", "A=x"])
+            .len(),
+        1
+    );
+    assert_eq!(
+        p.build(&after("ENV E=1"), "e:6", &["--network", "host"])
+            .len(),
+        0
+    );
+    // Predefined proxies don't change the result, as in Docker.
+    assert_eq!(
+        p.build(&after("ENV E=1"), "e:7", &["--build-arg", "HTTP_PROXY=p"])
+            .len(),
+        1
+    );
+    assert_eq!(
+        p.build(&after("CMD [\"x\"]\nEXPOSE 80"), "e:8", &[]).len(),
+        0
+    );
+    assert_eq!(
+        p.build(&after("CMD [\"y\"]\nEXPOSE 81"), "e:9", &[]).len(),
+        1
+    );
+
+    // A bind mount counts by content; a secret doesn't count at all.
+    p.write("input", "one");
+    p.write("key", "s3cret-value");
+    let secret = format!("id=k,src={}", p.context.join("key").display());
+    let mounts = "FROM tools:1\nRUN --mount=type=bind,source=input,target=/i \
+                  --mount=type=secret,id=k read a < /i; read b < /run/secrets/k; echo $a ${#b} > /o\n";
+    p.build(mounts, "m:1", &["--secret", &secret]);
+    assert_eq!(p.stamp("m:1", "o"), "one 12");
+    p.write("key", "other");
+    assert_eq!(p.build(mounts, "m:2", &["--secret", &secret]).len(), 1);
+    p.write("input", "two");
+    assert_eq!(p.build(mounts, "m:3", &["--secret", &secret]).len(), 0);
+    assert_eq!(p.stamp("m:3", "o"), "two 5");
+    for entry in fs::read_dir(f.path("store/build-cache/layers")).unwrap() {
+        let bytes = fs::read(entry.unwrap().path()).unwrap();
+        assert!(
+            !bytes.windows(12).any(|w| w == b"s3cret-value"),
+            "secret stored"
+        );
+    }
+}
+
+#[test]
+fn stages_use_the_layer_cache() {
+    let f = Fixture::new();
+    let p = Project::new(&f);
+    p.write("src", "one");
+    let (make, last) = (counted("/made"), counted("/last"));
+    let dockerfile = format!(
+        "FROM tools:1 AS make\nCOPY src /src\n{make}\nFROM make AS more\n{last}\n\
+         FROM tools:1\nCOPY --from=make /made /src /out/\nCOPY --from=more /last /last\n"
+    );
+    p.build(&dockerfile, "s:1", &[]);
+    assert_eq!(p.build(&dockerfile, "s:2", &[]).len(), 5);
+    assert_eq!(p.id("s:1"), p.id("s:2"));
+    // A stage rerun with another result reaches the stages that use it,
+    // though their instructions are the same.
+    p.build(&dockerfile, "make:1", &["--no-cache", "--target", "make"]);
+    assert_eq!(p.build(&dockerfile, "s:3", &[]).len(), 2);
+    assert_eq!(
+        (p.stamp("s:3", "out/made"), p.stamp("s:3", "last")),
+        ("3".into(), "4".into())
+    );
+    p.write("src", "two");
+    assert_eq!(p.build(&dockerfile, "s:4", &[]).len(), 0);
+    assert_eq!(p.stamp("s:4", "out/src"), "two");
+}
+
+/// Every entry's kind, mode, owner, link target and content.
+type Details = BTreeMap<String, (u8, u32, u64, u64, String, Vec<u8>)>;
+
+fn details(f: &Fixture, image: &str) -> Details {
+    let saved = f.path("details.tar");
+    f.ok(&["save", "-o", saved.to_str().unwrap(), image]);
+    let files = entries(&fs::read(&saved).unwrap());
+    let manifest: Value = serde_json::from_slice(&files["manifest.json"]).unwrap();
+    let layer = &files[manifest[0]["Layers"][0].as_str().unwrap()];
+    let mut found = Details::new();
+    for entry in tar::Archive::new(&layer[..]).entries().unwrap() {
+        let mut entry = entry.unwrap();
+        let name = entry.path().unwrap().display().to_string();
+        let mut body = Vec::new();
+        entry.read_to_end(&mut body).unwrap();
+        let link = entry
+            .link_name()
+            .unwrap()
+            .unwrap_or_default()
+            .display()
+            .to_string();
+        let header = entry.header();
+        found.insert(
+            name.trim_start_matches("./")
+                .trim_end_matches('/')
+                .to_owned(),
+            (
+                header.entry_type().as_byte(),
+                header.mode().unwrap(),
+                header.uid().unwrap(),
+                header.gid().unwrap(),
+                link,
+                body,
+            ),
+        );
+    }
+    // The root directory's own mode isn't part of a layer.
+    found.remove("");
+    found.remove(".");
+    found
+}
+
+#[test]
+fn replayed_steps_leave_the_same_files() {
+    let f = Fixture::new();
+    let p = Project::new(&f);
+    // Real tools, for changes the shell can't make itself.
+    let tools = p.context.join("bin");
+    for program in ["rm", "chmod", "ln", "mkdir", "mv"] {
+        for file in program_files(&format!("/bin/{program}")) {
+            let target = tools.join(file.strip_prefix("/").unwrap());
+            fs::create_dir_all(target.parent().unwrap()).unwrap();
+            fs::copy(&file, &target).unwrap();
+        }
+    }
+    fs::create_dir_all(p.context.join("tree/dir/deep")).unwrap();
+    for name in ["gone", "kept", "swap", "same", "dir/deep/x", "dir/y"] {
+        p.write(&format!("tree/{name}"), name);
+    }
+    let dockerfile = "FROM tools:1\nCOPY bin /\nCOPY --chown=7:8 tree /t\nWORKDIR /t\n\
+        RUN set -e; rm gone; rm -r dir; echo f > dir; rm swap; mkdir -p swap/in; echo s > swap/in/s; \
+        echo b > bit; chmod 4755 bit; mkdir sticky; chmod 1777 sticky; ln -s kept link; ln kept hard; \
+        mkdir closed; echo c > closed/c; chmod 555 closed\n\
+        RUN echo more >> hard; mv swap/in moved; ln -sf same link\n\
+        COPY --chown=9 tree/same /t/same\nCOPY --chown=5 tree/kept /t/new/\n";
+    p.build(dockerfile, "r:1", &[]);
+    let expected = details(&f, "r:1");
+    assert_eq!(expected["t/bit"].1 & 0o7777, 0o4755);
+    assert_eq!(expected["t/kept"].5, b"keptmore\n");
+    assert_eq!(expected["t/same"].2, 9);
+    assert!(!expected.contains_key("t/gone"));
+    f.ok(&["rmi", "r:1"]);
+    // The image is gone, so its files are put together from the cache.
+    assert_eq!(p.build(dockerfile, "r:2", &[]).len(), 7);
+    let replayed = details(&f, "r:2");
+    for (name, entry) in &expected {
+        assert_eq!(replayed.get(name), Some(entry), "{name}");
+    }
+    assert_eq!(replayed.len(), expected.len());
+
+    // A damaged cache costs a rebuild, not the build.
+    f.ok(&["rmi", "r:2"]);
+    for entry in fs::read_dir(f.path("store/build-cache/layers")).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|e| e == "tar") {
+            fs::write(&path, "damaged").unwrap();
+        }
+    }
+    p.write("Dockerfile", dockerfile);
+    let result = f.run(&["build", "-t", "r:3", p.context.to_str().unwrap()], &[]);
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(result.status.success(), "{stderr}");
+    assert!(stderr.contains("[Warning]"), "{stderr}");
+    assert_eq!(details(&f, "r:3"), expected);
+}
+
+#[test]
+fn steps_the_cache_cannot_keep_still_build() {
+    let f = Fixture::new();
+    let p = Project::new(&f);
+    for program in ["mkfifo", "rm"] {
+        for file in program_files(&format!("/bin/{program}")) {
+            let target = p.context.join("bin").join(file.strip_prefix("/").unwrap());
+            fs::create_dir_all(target.parent().unwrap()).unwrap();
+            fs::copy(&file, &target).unwrap();
+        }
+    }
+    let count = counted("/n");
+    // A layer can't hold a named pipe, but a later step may remove it.
+    let dockerfile = format!(
+        "FROM tools:1 AS pipe\nCOPY bin /\nRUN mkfifo /pipe\nRUN rm /pipe\n{count}\n\
+         FROM pipe\nCOPY --from=pipe /n /copy\n"
+    );
+    p.build(&dockerfile, "p:1", &[]);
+    assert_eq!(p.build(&dockerfile, "p:2", &[]), ["COPY bin /"]);
+    let layer = f.layer("p:2");
+    assert_eq!(
+        (text(&layer, "n"), text(&layer, "copy")),
+        ("2".into(), "2".into())
+    );
+    assert!(!layer.contains_key("pipe"));
+}
+
+#[test]
+fn downloads_count_by_content() {
+    let f = Fixture::new();
+    let p = Project::new(&f);
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/file", server.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for (body, stream) in ["one", "one", "two"].iter().zip(server.incoming()) {
+            use std::io::Write;
+            let mut stream = stream.unwrap();
+            let _ = stream.read(&mut [0; 4096]);
+            let length = body.len();
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{body}"
+            )
+            .unwrap();
+        }
+    });
+    let dockerfile = format!("FROM scratch\nADD {url} /f\n");
+    let local = ["--build-arg", "NO_PROXY=127.0.0.1"];
+    assert_eq!(p.build(&dockerfile, "u:1", &local).len(), 0);
+    assert_eq!(p.build(&dockerfile, "u:2", &local).len(), 1);
+    assert_eq!(p.build(&dockerfile, "u:3", &local).len(), 0);
+    assert_eq!(p.stamp("u:3", "f"), "two");
 }

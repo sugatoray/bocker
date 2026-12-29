@@ -267,6 +267,7 @@ impl Store {
         };
         serde_json::to_writer_pretty(fs::File::create(temp.path().join(METADATA))?, &volume)?;
         fs::rename(temp.keep(), &root)?;
+        self.volume_event("create", &volume.name);
         Ok((volume, true))
     }
 
@@ -309,7 +310,14 @@ impl Store {
             reclaimed = reclaimed.saturating_add(self.remove_volume_locked(&volume.name)?);
             deleted.push(volume.name);
         }
+        self.prune_event("volume", reclaimed);
         Ok((deleted, reclaimed))
+    }
+
+    /// Records a volume's creation or removal, with Docker's attributes.
+    fn volume_event(&self, action: &str, name: &str) {
+        let attributes = BTreeMap::from([("driver".into(), "local".into())]);
+        self.record_event("volume", action, name, attributes);
     }
 
     /// Removes a volume. The caller holds the store lock.
@@ -318,6 +326,7 @@ impl Store {
         let size = directory_size(&root)?;
         crate::containers::cleanup::remove_tree(&root)
             .with_context(|| format!("remove volume {name}"))?;
+        self.volume_event("destroy", name);
         Ok(size)
     }
 }

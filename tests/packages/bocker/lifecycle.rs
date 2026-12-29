@@ -83,15 +83,20 @@ case "$command" in
     fi
     # Like youki, join namespaces the spec names by path; the workload is
     # then a process inside them.
-    workload=$$
     joined=$(/usr/bin/python3 -c 'import json,sys
 paths={n["type"]: n.get("path") for n in json.load(open(sys.argv[1]))["linux"]["namespaces"]}
 print(paths.get("user") or "", paths.get("network") or "")' "$bundle/config.json")
     if [ -n "${joined% *}" ]; then
-      /usr/bin/nsenter --preserve-credentials --user="${joined% *}" --net="${joined#* }" /bin/sleep 1 &
+      /usr/bin/nsenter --preserve-credentials --user="${joined% *}" --net="${joined#* }" \
+        /bin/sh -c 'if [ -n "$1" ]; then echo "$$" > "$1"; fi; exec /bin/sleep 1' sh "$pid_file" &
       workload=$!
+      # The process ID counts only once the workload has joined them.
+      while [ -n "$pid_file" ] && [ "$(/bin/cat "$pid_file" 2>/dev/null)" != "$workload" ] && kill -0 "$workload" 2>/dev/null; do
+        /bin/sleep 0.01
+      done
+    elif [ -n "$pid_file" ]; then
+      printf '%s\n' "$$" > "$pid_file"
     fi
-    if [ -n "$pid_file" ]; then printf '%s\n' "$workload" > "$pid_file"; fi
     if [ "$name" = "splitter" ]; then
       echo out-before
       echo err-before >&2

@@ -538,6 +538,7 @@ impl Store {
             },
         )?;
         file.persist(self.network_path(name))?;
+        self.network_event("create", &network, None);
         Ok(network)
     }
 
@@ -652,29 +653,34 @@ impl Store {
         let spec: serde_json::Value = read_json(&self.bundle(&record.key)?.join("config.json"))?;
         check_shareable(&spec, &network.name)?;
         let endpoint = self.new_endpoint(&network, ip, aliases)?;
-        self.hot_plug(json!({
+        let connected = self.hot_plug(json!({
             "op": "connect", "container": record.id,
             "endpoint": attachment(&record.name, &record.id, &endpoint, network.internal),
         }))?;
-        record.networks.insert(network.name, endpoint);
-        self.save_record(&record)
+        record.networks.insert(network.name.clone(), endpoint);
+        self.save_record(&record)?;
+        if connected {
+            self.record_connected(&record, &network);
+        }
+        Ok(())
     }
 
     /// Changes a running container's links in place. Only a holder that has
-    /// the container attached does anything; none is started for it.
-    fn hot_plug(&self, body: serde_json::Value) -> Result<()> {
+    /// the container attached does anything; none is started for it. Returns
+    /// whether the links changed.
+    fn hot_plug(&self, body: serde_json::Value) -> Result<bool> {
         let Some(reply) = holder::request_running(&self.root, &body)? else {
-            return Ok(());
+            return Ok(false);
         };
         if reply["ok"] == true {
-            return Ok(());
+            return Ok(true);
         }
         let error = reply["error"].as_str().unwrap_or("no reason given");
         ensure!(
             error.ends_with(holder::NOT_ATTACHED),
             "the network holder refused: {error}"
         );
-        Ok(())
+        Ok(false)
     }
 
     pub fn disconnect_network(&self, network: &str, container: &str, force: bool) -> Result<()> {
@@ -696,7 +702,9 @@ impl Store {
         if record.network_mode.as_deref() == Some(&network.name) {
             record.network_mode = Some("none".into());
         }
-        self.save_record(&record)
+        self.save_record(&record)?;
+        self.record_disconnected(&record, &network);
+        Ok(())
     }
 
     /// Removes the unused user-defined networks the filters match and
@@ -714,6 +722,7 @@ impl Store {
             self.remove_network_locked(&network)?;
             deleted.push(network.name);
         }
+        self.prune_event("network", 0);
         Ok(deleted)
     }
 
@@ -731,7 +740,9 @@ impl Store {
             network.name
         );
         fs::remove_file(self.network_path(&network.name))
-            .with_context(|| format!("remove network {}", network.name))
+            .with_context(|| format!("remove network {}", network.name))?;
+        self.network_event("destroy", network, None);
+        Ok(())
     }
 }
 

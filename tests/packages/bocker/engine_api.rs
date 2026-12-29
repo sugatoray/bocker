@@ -3075,7 +3075,11 @@ fn streams_events() {
         "{lines:?}"
     );
     assert_eq!(lines[0]["Actor"]["ID"], image.as_str());
-    assert!(json_lines(&named.join().unwrap().body).is_empty());
+    // Docker compares the container filter with the names of all objects, so
+    // it finds the image `other:1`, but not the container `ev`.
+    let lines = json_lines(&named.join().unwrap().body);
+    assert_eq!(actions_of(&lines, "container"), Vec::<String>::new());
+    assert_eq!(actions_of(&lines, "image"), ["tag", "untag"]);
 
     // An until in the past ends the stream at once, after any history.
     let past = service.send(
@@ -3118,6 +3122,16 @@ fn streams_events() {
     assert_eq!(printed.lines().count(), 1, "{printed}");
     assert!(printed.contains("container start"), "{printed}");
     assert!(printed.contains("name=cli"), "{printed}");
+}
+
+/// The actions of the events of one type, in order.
+fn actions_of(lines: &[Value], kind: &str) -> Vec<String> {
+    let lines: Vec<Value> = lines
+        .iter()
+        .filter(|e| e["Type"] == kind)
+        .cloned()
+        .collect();
+    actions(&lines)
 }
 
 /// The actions of container events, in order.
@@ -3305,6 +3319,252 @@ fn events_record_container_controls() {
     assert!(actions[9..].contains(&"update".to_owned()), "{actions:?}");
 }
 
+/// Every event since `since`, as `type action` with the exec command cut off.
+fn event_kinds(service: &Service, since: &str) -> (Vec<String>, Vec<Value>) {
+    let until = now_precise();
+    let path = format!("/events?since={since}&until={until}");
+    let lines = json_lines(&service.send("GET", &path, None).body);
+    let kinds = lines
+        .iter()
+        .map(|e| {
+            let action = e["Action"].as_str().unwrap();
+            format!("{} {action}", e["Type"].as_str().unwrap())
+        })
+        .collect();
+    (kinds, lines)
+}
+
+#[test]
+fn events_record_networks_and_volumes() {
+    let service = Service::start();
+    service.sample_image();
+    let since = now_precise();
+    let network = service.run(&["network", "create", "ev-net"]);
+    let network = network.trim();
+    service.run(&["volume", "create", "data"]);
+    // The volume exists already, so this creates nothing.
+    service.run(&["volume", "create", "data"]);
+    let host = service.temp.path().join("host");
+    fs::create_dir(&host).unwrap();
+    let bind = format!("{}:/host", host.display());
+    service.run(&[
+        "create",
+        "--name",
+        "app",
+        "--network",
+        "ev-net",
+        "-v",
+        "data:/data:ro",
+        "-v",
+        "made:/made",
+        "-v",
+        &bind,
+        "sample:local",
+        "/bin/sh",
+        "-c",
+        "exit 0",
+    ]);
+    // Changing the networks of a container that doesn't run connects nothing.
+    service.run(&["network", "create", "spare"]);
+    service.run(&["network", "connect", "spare", "app"]);
+    service.run(&["network", "disconnect", "spare", "app"]);
+    let run = [
+        "network connect",
+        "volume mount",
+        "volume mount",
+        "container start",
+        "network disconnect",
+        "volume unmount",
+        "volume unmount",
+        "container die",
+    ];
+    service.run(&["start", "-a", "app"]);
+    service.run(&["start", "app"]);
+    service.run(&["wait", "app"]);
+    thread::sleep(Duration::from_millis(200));
+    service.run(&["rm", "app"]);
+    service.run(&["network", "rm", "ev-net"]);
+    service.run(&["volume", "rm", "data"]);
+    service.run(&["network", "prune", "-f"]);
+    service.run(&["volume", "prune", "-a", "-f"]);
+    let (kinds, lines) = event_kinds(&service, &since);
+    let mut expected = vec![
+        "network create",
+        "volume create",
+        "volume create",
+        "container create",
+        "network create",
+    ];
+    expected.extend(run);
+    expected.extend(run);
+    expected.extend([
+        "container destroy",
+        "network destroy",
+        "volume destroy",
+        "network destroy",
+        "network prune",
+        "volume destroy",
+        "volume prune",
+    ]);
+    assert_eq!(kinds, expected);
+
+    let id = lines[3]["Actor"]["ID"].as_str().unwrap();
+    let actor = |position: usize| &lines[position]["Actor"];
+    assert_eq!(
+        *actor(0),
+        serde_json::json!({"ID": network, "Attributes": {"name": "ev-net", "type": "bridge"}})
+    );
+    let joined = serde_json::json!({"ID": network,
+        "Attributes": {"name": "ev-net", "type": "bridge", "container": id}});
+    assert_eq!(*actor(5), joined);
+    assert_eq!(*actor(9), joined);
+    assert_eq!(
+        *actor(1),
+        serde_json::json!({"ID": "data", "Attributes": {"driver": "local"}})
+    );
+    assert_eq!(
+        *actor(6),
+        serde_json::json!({"ID": "data", "Attributes": {"driver": "local", "container": id,
+            "destination": "/data", "propagation": "", "read/write": "false"}})
+    );
+    assert_eq!(actor(7)["ID"], "made");
+    assert_eq!(actor(7)["Attributes"]["read/write"], "true");
+    assert_eq!(
+        *actor(10),
+        serde_json::json!({"ID": "data", "Attributes": {"driver": "local", "container": id}})
+    );
+    // Docker's older container fields stay out of the other types.
+    assert!(lines[0].get("status").is_none(), "{:?}", lines[0]);
+
+    // The filters take a network by name or ID and a volume by name.
+    let shown = |filter: &str| {
+        let until = now_precise();
+        let args = ["events", "--since", &since, "--until", &until];
+        let args = [&args[..], &["--format", "{{.Action}}", "--filter", filter]].concat();
+        service.run(&args).lines().count()
+    };
+    for filter in ["network=ev-net", &format!("network={}", &network[..12])] {
+        assert_eq!(shown(filter), 6, "{filter}");
+    }
+    assert_eq!(shown("volume=data"), 6);
+    assert_eq!(shown("type=volume"), 13);
+}
+
+#[test]
+fn a_failed_start_leaves_no_connection_or_mount_open_in_the_events() {
+    let service = Service::start();
+    service.sample_image();
+    service.run(&[
+        "create",
+        "--name",
+        "app",
+        "-v",
+        "data:/data",
+        "sample:local",
+        "/bin/sh",
+    ]);
+    let runtime = service.bin.join("youki");
+    fs::write(&runtime, "#!/bin/sh\nexit 1\n").unwrap();
+    for args in [&["start", "app"][..], &["start", "-a", "app"]] {
+        let since = now_precise();
+        let output = service.bocker().args(args).output().unwrap();
+        assert!(!output.status.success());
+        thread::sleep(Duration::from_millis(200));
+        let (kinds, _) = event_kinds(&service, &since);
+        let count = |kind: &str| kinds.iter().filter(|k| *k == kind).count();
+        for (open, close) in [
+            ("network connect", "network disconnect"),
+            ("volume mount", "volume unmount"),
+        ] {
+            assert_eq!((count(open), count(close)), (1, 1), "{args:?}: {kinds:?}");
+        }
+    }
+}
+
+#[test]
+fn events_record_execs() {
+    let service = Service::start();
+    service.sample_image();
+    service.run(&["run", "-d", "--name", "box", "sample:local", "serve"]);
+    let since = now_precise();
+    let id = create_exec(
+        &service,
+        "box",
+        serde_json::json!({"Cmd": ["/bin/sh", "-c", "exit 3"], "AttachStdout": true}),
+    );
+    service.expect(
+        "POST",
+        &format!("/exec/{id}/start"),
+        Some(serde_json::json!({"Detach": true})),
+        200,
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while service.get(&format!("/exec/{id}/json"))["Running"] == true {
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(20));
+    }
+    let status = service
+        .bocker()
+        .args(["exec", "box", "/bin/sh", "-c", "exit 4"])
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(4));
+    let tty = create_exec(
+        &service,
+        "box",
+        serde_json::json!({"Cmd": ["/bin/sh"], "Tty": true, "AttachStdout": true}),
+    );
+    service.run(&["rm", "-f", "box"]);
+    // An exec of a container that is gone, or not running, records nothing.
+    let stopped = service.send("POST", &format!("/exec/{tty}/start"), None);
+    assert_ne!(stopped.status, 200);
+
+    let (kinds, lines) = event_kinds(&service, &since);
+    let execs: Vec<&str> = kinds
+        .iter()
+        .filter(|kind| kind.contains("exec_"))
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        execs,
+        [
+            "container exec_create: /bin/sh -c exit 3",
+            "container exec_start: /bin/sh -c exit 3",
+            "container exec_die",
+            "container exec_create: /bin/sh -c exit 4",
+            "container exec_start: /bin/sh -c exit 4",
+            "container exec_die",
+            // Docker joins the program and its arguments with a space, also
+            // when there are none.
+            "container exec_create: /bin/sh ",
+        ]
+    );
+    for (position, code) in [(2, "3"), (5, "4")] {
+        let attributes = &lines[position]["Actor"]["Attributes"];
+        assert_eq!(attributes["exitCode"], code);
+        assert_eq!(attributes["name"], "box");
+        assert_eq!(attributes["image"], "sample:local");
+        assert_eq!(
+            attributes["execID"],
+            lines[position - 1]["Actor"]["Attributes"]["execID"]
+        );
+    }
+    assert_eq!(lines[0]["Actor"]["Attributes"]["execID"], id.as_str());
+    assert_eq!(lines[0]["status"], "exec_create: /bin/sh -c exit 3");
+
+    // Docker matches these actions without their command.
+    let until = now_precise();
+    let args = ["events", "--since", &since, "--until", &until];
+    let shown = |filter: &str| {
+        let args = [&args[..], &["--filter", filter]].concat();
+        service.run(&args).lines().count()
+    };
+    assert_eq!(shown("event=exec_create"), 3);
+    assert_eq!(shown("event=exec_start"), 2);
+    assert_eq!(shown("event=exec_die"), 2);
+    assert_eq!(shown("event=exec"), 0);
+}
+
 #[test]
 fn bocker_events_reads_the_same_history() {
     let service = Service::start();
@@ -3321,7 +3581,7 @@ fn bocker_events_reads_the_same_history() {
 
     let printed = service.run(&["events", "--since", &since, "--until", &until]);
     let lines: Vec<&str> = printed.lines().collect();
-    assert_eq!(lines.len(), 3, "{printed}");
+    assert_eq!(lines.len(), 5, "{printed}");
     // Docker's format: time, type, action, ID, then sorted attributes.
     let first: Vec<&str> = lines[0].splitn(5, ' ').collect();
     assert!(
@@ -3330,8 +3590,12 @@ fn bocker_events_reads_the_same_history() {
     );
     assert_eq!(first[1..4], ["container", "create", id.as_str()]);
     assert_eq!(first[4], "(image=sample:local, name=cli, team=a)");
-    assert!(lines[2].contains(" container die "), "{printed}");
-    assert!(lines[2].contains("exitCode=0"), "{printed}");
+    // Docker connects a container to the network `none` too.
+    assert!(lines[1].contains(" network connect "), "{printed}");
+    assert!(lines[1].contains("name=none, type=null"), "{printed}");
+    assert!(lines[3].contains(" network disconnect "), "{printed}");
+    assert!(lines[4].contains(" container die "), "{printed}");
+    assert!(lines[4].contains("exitCode=0"), "{printed}");
 
     let json = service.run(&[
         "events",
@@ -3362,7 +3626,9 @@ fn bocker_events_reads_the_same_history() {
         template.lines().collect::<Vec<_>>(),
         [
             "container create cli",
+            "network connect none",
             "container start cli",
+            "network disconnect none",
             "container die cli"
         ]
     );
@@ -4389,6 +4655,32 @@ fn pulls_report_layers_and_use_the_clients_credentials() {
 /// Cache mounts show in `/system/df` and go with `/build/prune`, which
 /// `docker system df` and `docker system prune` use.
 #[test]
+fn builds_reuse_cached_steps_unless_nocache() {
+    let service = Service::start();
+    let context = dockerfile_context("FROM scratch\nCOPY Dockerfile /d\nWORKDIR /w\n");
+    let build = |query: &str| {
+        let built = service.send_bytes("POST", &format!("/build?t=again:1{query}"), &context);
+        assert_eq!(built.status, 200, "{}", text(&built.body));
+        text(&built.body)
+    };
+    let first = build("");
+    assert!(!first.contains("Using cache"), "{first}");
+    let again = build("");
+    assert_eq!(
+        again.matches(r#"{"stream":" ---> Using cache\n"}"#).count(),
+        2,
+        "{again}"
+    );
+    let id = |output: &str| {
+        let start = output.find("sha256:").unwrap();
+        output[start..start + 71].to_owned()
+    };
+    assert_eq!(id(&first), id(&again));
+    let fresh = build("&nocache=1");
+    assert!(!fresh.contains("Using cache"), "{fresh}");
+}
+
+#[test]
 fn reports_and_prunes_the_build_cache() {
     let service = Service::start();
     let context = dockerfile_context(
@@ -4398,10 +4690,26 @@ fn reports_and_prunes_the_build_cache() {
     let built = service.send_bytes("POST", "/build?t=cached:1", &context);
     assert_eq!(built.status, 200, "{}", text(&built.body));
     let df = service.get("/system/df");
-    let caches = df["BuildCache"].as_array().unwrap();
-    assert_eq!(caches.len(), 2, "{df}");
+    let (caches, layers): (Vec<&Value>, Vec<&Value>) = df["BuildCache"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .partition(|cache| cache["Type"] == "exec.cachemount");
+    // Each cache mount, and the files each step changed.
+    assert_eq!((caches.len(), layers.len()), (2, 2), "{df}");
+    for layer in layers {
+        assert_eq!(layer["Type"], "regular");
+        assert!(
+            layer["Description"]
+                .as_str()
+                .unwrap()
+                .starts_with("RUN --mount=type=cache"),
+            "{layer}"
+        );
+        assert!(layer["ID"].as_str().unwrap().len() == 25, "{layer}");
+        assert!(layer["Size"].is_u64(), "{layer}");
+    }
     for cache in caches {
-        assert_eq!(cache["Type"], "exec.cachemount");
         assert_eq!(cache["InUse"], false);
         assert_eq!(cache["Shared"], false);
         assert_eq!(cache["UsageCount"], 1);
@@ -4425,7 +4733,7 @@ fn reports_and_prunes_the_build_cache() {
             .lines()
             .find(|l| l.starts_with("Build Cache"))
             .unwrap();
-        assert!(row.split_whitespace().nth(2) == Some("2"), "{summary}");
+        assert!(row.split_whitespace().nth(2) == Some("4"), "{summary}");
     }
     let refused = service.request("POST", "/build/prune?reserved-space=1000");
     assert_eq!(refused.status, 400, "{}", text(&refused.body));
@@ -4454,7 +4762,7 @@ fn reports_and_prunes_the_build_cache() {
             let pruned: Value = serde_json::from_slice(&pruned.body).unwrap();
             assert_eq!(
                 pruned["CachesDeleted"].as_array().unwrap().len(),
-                2,
+                4,
                 "{pruned}"
             );
         }

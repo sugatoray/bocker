@@ -21,6 +21,7 @@ use crate::{
     store::{Store, read_json},
 };
 
+mod attached;
 pub(crate) mod cgroups;
 pub(crate) mod files;
 pub(crate) mod ports;
@@ -1135,7 +1136,30 @@ impl Store {
         if !interactive {
             command.stdin(Stdio::null());
         }
-        Ok(command.status()?)
+        let key = self.resolve_container(name)?.key;
+        let id = identity::new_id()?;
+        self.exec_event(&key, &id, ExecEvent::Create(&spec.args));
+        self.exec_event(&key, &id, ExecEvent::Start(&spec.args));
+        let status = command.status()?;
+        self.exec_event(&key, &id, ExecEvent::Die(crate::status_code(status)));
+        Ok(status)
+    }
+
+    /// Records Docker's event for an exec of the container `key`. The
+    /// actions for its creation and start name the command.
+    pub(crate) fn exec_event(&self, key: &str, id: &str, event: ExecEvent) {
+        // As in Docker, the program and its arguments, even if there are none.
+        let command = |args: &[String]| format!("{} {}", args[0], args[1..].join(" "));
+        let mut extra = vec![("execID", id.to_owned())];
+        let action = match event {
+            ExecEvent::Create(args) => format!("exec_create: {}", command(args)),
+            ExecEvent::Start(args) => format!("exec_start: {}", command(args)),
+            ExecEvent::Die(code) => {
+                extra.push(("exitCode", code.to_string()));
+                "exec_die".into()
+            }
+        };
+        self.container_event_for(key, &action, &extra);
     }
 
     /// The runtime command that runs a process in a running container, and
@@ -1334,6 +1358,13 @@ fn wait_operation_lock(lock: &File) -> Result<()> {
             }
         }
     }
+}
+
+/// What happened to an exec, with its arguments or its exit code.
+pub(crate) enum ExecEvent<'a> {
+    Create(&'a [String]),
+    Start(&'a [String]),
+    Die(i32),
 }
 
 /// What `exec` runs beyond the container's own process settings.

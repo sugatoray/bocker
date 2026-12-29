@@ -86,5 +86,5 @@ buildx's remote driver dials BuildKit's socket itself, so starting the Engine AP
 - **Size.** `buildkitd` is 82 MB (38 MB gzipped), plus `buildkit-runc` (14 MB) or youki, which Bocker already ships, and RootlessKit (14 MB) unless Bocker sets up the namespace itself. It could be a separate optional npm package, fetched the first time it's needed.
 - **youki or runc.** youki works as BuildKit's worker on cgroup v2 (proved in the VM image, above), so Bocker needs no runc there. Linux hosts with cgroup v1 would still need runc or a youki change.
 - **Copying.** Each build sends the whole image to Bocker as a tar through `/images/load`. That is fine for small images and slow for large ones. Option B's content-store import, or sharing `buildkitd`'s store, would avoid it later.
-- **Two builders.** `bocker build` keeps its own builder. Once `buildkitd` ships, `bocker build` could use it too, which would bring a layer cache and one layer per step to the CLI as well.
+- **Two builders.** `bocker build` keeps its own builder. Once `buildkitd` ships, `bocker build` could use it too, which would bring one layer per step to the CLI as well.
 - **Requirements.** The Docker CLI needs buildx 0.14 or later for `default-load`, and the host needs subordinate IDs, as `run -u` already does.

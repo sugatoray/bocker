@@ -389,6 +389,32 @@ fn a_restart_after_the_holder_dies_reconnects_running_members() {
 }
 
 #[test]
+fn events_follow_a_running_containers_networks() {
+    let f = Fixture::new();
+    networks(&f);
+    f.server("member", "app");
+    let shown = |action: &str| {
+        let filter = format!("event={action}");
+        let args = ["events", "--since", "1h", "--until", "0s", "--filter"];
+        let args = [
+            &args[..],
+            &[&filter, "--format", "{{.Actor.Attributes.name}}"],
+        ]
+        .concat();
+        let names = f.ok(&args);
+        names.lines().map(str::to_owned).collect::<Vec<_>>()
+    };
+    assert_eq!(shown("connect"), ["app"]);
+    f.ok(&["network", "connect", "other", "member"]);
+    assert_eq!(shown("connect"), ["app", "other"]);
+    f.ok(&["network", "disconnect", "app", "member"]);
+    assert_eq!(shown("disconnect"), ["app"]);
+    f.ok(&["rm", "-f", "member"]);
+    // The exit leaves only the network that was still connected.
+    assert_eq!(shown("disconnect"), ["app", "other"]);
+}
+
+#[test]
 fn a_running_member_is_connected_to_another_network_in_place() {
     let f = Fixture::new();
     networks(&f);

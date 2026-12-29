@@ -62,6 +62,10 @@ pub struct Actor {
     pub attributes: BTreeMap<String, String>,
 }
 
+/// Actions with details after a colon, such as an exec's command. A filter
+/// for one of them makes Docker compare the start of every action.
+const PREFIXED: &[&str] = &["exec_create", "exec_start", "health_status"];
+
 /// One event, in the shape of Docker's `events.Message`.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub struct Event {
@@ -115,6 +119,9 @@ impl Event {
     /// The JSON line written to the log.
     fn line(&self) -> Result<Vec<u8>> {
         let mut event = self.clone();
+        // An exec's action holds its whole command.
+        cut(&mut event.action, VALUE_LIMIT);
+        event.status.iter_mut().for_each(|s| cut(s, VALUE_LIMIT));
         for value in event.actor.attributes.values_mut() {
             cut(value, VALUE_LIMIT);
         }
@@ -139,17 +146,25 @@ impl Event {
     pub fn matches(&self, filters: &BTreeMap<String, Vec<String>>) -> bool {
         let attributes = &self.actor.attributes;
         let id = &self.actor.id;
+        // Docker compares these keys with the start of any object's ID or
+        // name, whatever its type.
+        let named = |value: &str| {
+            id.starts_with(value)
+                || attributes
+                    .get("name")
+                    .is_some_and(|name| name.starts_with(value))
+        };
         filters.iter().all(|(key, values)| {
             values.is_empty()
                 || values.iter().any(|value| match key.as_str() {
                     "type" => *value == self.kind,
-                    "event" => *value == self.action,
-                    "scope" => value == "local",
-                    "container" => {
-                        self.kind == "container"
-                            && (id.starts_with(value.as_str())
-                                || attributes.get("name") == Some(value))
+                    "event" => {
+                        *value == self.action
+                            || (values.iter().any(|v| PREFIXED.contains(&v.as_str()))
+                                && self.action.starts_with(value.as_str()))
                     }
+                    "scope" => value == "local",
+                    "container" | "network" | "volume" => named(value),
                     "image" => match self.kind.as_str() {
                         "container" => self.from.as_ref() == Some(value),
                         "image" => {
@@ -605,6 +620,47 @@ mod tests {
         assert!(!filter("label", "team=b"));
         assert!(!filter("network", "bridge"));
         assert!(check_filters(&BTreeMap::from([("colour".into(), vec![])])).is_err());
+    }
+
+    #[test]
+    fn matches_names_and_exec_actions_by_prefix_as_docker_does() {
+        let matches = |event: &Event, key: &str, values: &[&str]| {
+            let values = values.iter().map(|v| (*v).to_owned()).collect();
+            event.matches(&BTreeMap::from([(key.to_owned(), values)]))
+        };
+        let exec = event("exec_start: sh -c ls", 1);
+        assert!(matches(&exec, "event", &["exec_start"]));
+        assert!(matches(&exec, "event", &["die", "exec_start"]));
+        assert!(!matches(&exec, "event", &["exec_create"]));
+        assert!(!matches(&exec, "event", &["exec"]));
+        assert!(!matches(&event("restart", 1), "event", &["re"]));
+        let network = Event::new(
+            "network",
+            "connect",
+            "f00d",
+            BTreeMap::from([("name".into(), "blue".into())]),
+            UNIX_EPOCH,
+        );
+        assert!(matches(&network, "network", &["blue"]));
+        assert!(matches(&network, "network", &["bl"]));
+        assert!(matches(&network, "network", &["f0"]));
+        assert!(!matches(&network, "network", &["green"]));
+        assert!(!matches(&network, "volume", &["data"]));
+        let volume = Event::new("volume", "create", "data", BTreeMap::new(), UNIX_EPOCH);
+        assert!(matches(&volume, "volume", &["data"]));
+        assert!(!matches(&volume, "network", &["blue"]));
+        assert!(matches(&event("start", 1), "container", &["we"]));
+        assert!(!matches(&volume, "container", &["web"]));
+    }
+
+    #[test]
+    fn a_long_command_keeps_its_attributes() {
+        let long = event(&format!("exec_create: {}", "x".repeat(100_000)), 1);
+        let line = long.line().unwrap();
+        assert!(line.len() < LINE_LIMIT + 1);
+        let kept: Event = serde_json::from_slice(&line).unwrap();
+        assert!(kept.action.starts_with("exec_create: xxx"));
+        assert_eq!(kept.actor.attributes["name"], "web");
     }
 
     #[test]
