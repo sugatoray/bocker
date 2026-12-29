@@ -4664,22 +4664,18 @@ fn init_forwards_signals_and_leaves_the_workload_default_ones() {
     assert_eq!(child.wait().unwrap().code(), Some(5));
 
     // Nothing blocked or ignored is left over from the init, and the
-    // workload leads its own process group.
+    // workload leads its own process group. The workload reads its own state:
+    // a shell blocks every signal for a moment whenever it starts a program.
     let status = Command::new(&init)
-        .args([
-            "--",
-            "sh",
-            "-c",
-            "grep -E '^Sig(Blk|Ign)' /proc/$$/status; cut -d' ' -f1,5 /proc/$$/stat",
-        ])
+        .args(["--", "cat", "/proc/self/status", "/proc/self/stat"])
         .output()
         .unwrap();
     let text = String::from_utf8(status.stdout).unwrap();
     let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(lines[0], "SigBlk:\t0000000000000000");
-    assert_eq!(lines[1], "SigIgn:\t0000000000000000");
-    let (pid, group) = lines[2].split_once(' ').unwrap();
-    assert_eq!(pid, group);
+    assert!(lines.contains(&"SigBlk:\t0000000000000000"), "{text}");
+    assert!(lines.contains(&"SigIgn:\t0000000000000000"), "{text}");
+    let stat: Vec<&str> = lines.last().unwrap().split(' ').collect();
+    assert_eq!(stat[0], stat[4], "{text}");
 }
 
 #[test]
