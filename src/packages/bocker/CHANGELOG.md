@@ -7,6 +7,10 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Fixed
+
+- Ctrl+C on `bocker compose up` and other commands started through npm waits until Bocker has finished stopping. Before, the prompt came back while containers were still stopping.
+
 ## [0.33.0] - 2026-12-28
 
 ### Added

@@ -4,6 +4,7 @@
 const { spawn } = require('node:child_process');
 const { constants } = require('node:os');
 const path = require('node:path');
+const { isatty } = require('node:tty');
 const { locate, locateBuildkit, locateVm } = require('./platform.cjs');
 
 const key = `${process.platform}-${process.arch}`;
@@ -53,6 +54,12 @@ if (!native) {
   ];
   const signals = attach ? proxied.filter((signal) => signal in constants.signals) : ['SIGTERM'];
   const handlers = signals.map((signal) => [signal, () => child.kill(signal)]);
+  if (!attach) {
+    // Ctrl+C in a terminal reaches Bocker too, so only wait until it has
+    // stopped: a second signal would mean "stop at once".
+    const inTerminal = [0, 1, 2].some((fd) => isatty(fd));
+    handlers.push(['SIGINT', () => inTerminal || child.kill('SIGINT')]);
+  }
   for (const [signal, handler] of handlers) process.on(signal, handler);
   const cleanup = () => {
     for (const [signal, handler] of handlers) process.off(signal, handler);
