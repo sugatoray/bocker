@@ -105,7 +105,7 @@ ${section.replaceAll('](guest/', `](${source}guest/`)}
 
 ## Sources
 
-The corresponding sources of the image in this package are in [bocker-vm-sources.tar](${release}bocker-vm-sources.tar), listed with their licences in [bocker-vm-sources.json](${release}bocker-vm-sources.json). If you can't download them from there, anyone may ask for the same sources for at least three years after this package's release, on a physical medium or by another download, for no more than the cost of providing them, by opening an issue at https://github.com/sugatoray/bocker/issues.
+The corresponding sources of the image in this package are in [bocker-vm-sources.tar](${release}bocker-vm-sources.tar), listed with their licences in [bocker-vm-sources.json](${release}bocker-vm-sources.json). If you can't download them from there, anyone may ask for the same sources for at least three years after this package's release, on a physical medium or by another download, for no more than the cost of providing them, in a discussion at https://github.com/sugatoray/bocker/discussions.
 `,
 );
 const tooBig = checkSize(root, out);

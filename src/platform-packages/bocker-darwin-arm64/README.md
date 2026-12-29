@@ -16,3 +16,7 @@ bocker --version
 The first container command starts the VM. To avoid downloading its image from GitHub Releases, install [`@bocker/vm-darwin-arm64`](https://www.npmjs.com/package/@bocker/vm-darwin-arm64) at the same version. Bocker selects it automatically.
 
 [Set up the VM behind a firewall](https://github.com/sugatoray/bocker/blob/master/src/packages/bocker/README.md#behind-a-firewall)
+
+## Contributing and support
+
+Report bugs and gaps, and ask questions, in [GitHub Discussions](https://github.com/sugatoray/bocker/discussions). Only collaborators can open issues and pull requests. Read the [contributing guide](https://github.com/sugatoray/bocker/blob/master/CONTRIBUTING.md) first.

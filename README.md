@@ -92,6 +92,12 @@ The runtime checks use a Docker archive of `alpine:3.22` as a fixture and a Linu
 - [Repository changelog](CHANGELOG.md) · [Package changelog](src/packages/bocker/CHANGELOG.md)
 - [Scrolls orientation](docs/.scrolls/STARTER.md)
 
+## Contributing and support
+
+- **Bugs, gaps and questions:** use [GitHub Discussions](https://github.com/sugatoray/bocker/discussions). Only collaborators can open issues and pull requests. The [contributing guide](CONTRIBUTING.md) tells you what to include.
+- **Vulnerabilities:** report them privately, as [`SECURITY.md`](SECURITY.md) describes. Do not use Discussions for these.
+- **New versions:** each release typically has an [announcement](https://github.com/sugatoray/bocker/discussions/categories/announcements) in Discussions.
+
 [#npm-sugatoray-ai-bocker]: https://www.npmjs.com/package/@sugatoray-ai/bocker
 [#npm-bocker-buildkit]: https://www.npmjs.com/package/@bocker/buildkit
 [#npm-bocker-linux-x64]: https://www.npmjs.com/package/@bocker/linux-x64

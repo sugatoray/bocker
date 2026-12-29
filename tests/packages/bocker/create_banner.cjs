@@ -33,6 +33,7 @@ test('every companion package has a banner naming it, its files and no version',
     assert.ok(html.includes(`<p class="package" data-edit>${name}</p>`), name);
     assert.ok(!html.includes(pkg.version), `${name}: a version would make the image stale on every bump`);
     if (values.features_label === 'contents') {
+      assert.ok(!values.features.includes('SECURITY.md'), `${name}: a banner leaves out the notices`);
       assert.ok(values.features.length && values.features.every((file) => files.includes(file)), name);
     }
     const url = `https://raw.githubusercontent.com/sugatoray/bocker/master/src/packages/bocker/docs/banner/platform-packages/${path.basename(png)}`;

@@ -16,7 +16,7 @@
   ],
   "homepage": "https://github.com/sugatoray/bocker#readme",
   "bugs": {
-    "url": "https://github.com/sugatoray/bocker/issues"
+    "url": "https://github.com/sugatoray/bocker/discussions"
   },
   "repository": {
     "type": "git",
@@ -33,6 +33,7 @@
   ],
   "files": [
     "bocker.exe",
+    "SECURITY.md",
     "THIRD_PARTY.md",
     "licenses"
   ],

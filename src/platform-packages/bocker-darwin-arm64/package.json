@@ -17,7 +17,7 @@
   ],
   "homepage": "https://github.com/sugatoray/bocker#readme",
   "bugs": {
-    "url": "https://github.com/sugatoray/bocker/issues"
+    "url": "https://github.com/sugatoray/bocker/discussions"
   },
   "repository": {
     "type": "git",
@@ -36,6 +36,7 @@
     "bocker",
     "vfkit",
     "vfkit-LICENSE",
+    "SECURITY.md",
     "THIRD_PARTY.md",
     "licenses"
   ],

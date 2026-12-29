@@ -22,6 +22,7 @@ function fixture(t) {
   const copy = (relative) => fs.cpSync(path.join(repo, relative), path.join(root, relative), { recursive: true });
   for (const file of [
     'LICENSE',
+    'SECURITY.md',
     'docs/.scrolls/SPEC.md',
     'docs/docker-cli-parity.md',
     'src/packages/bocker/bin',
@@ -38,7 +39,7 @@ function fixture(t) {
       if (fs.existsSync(path.join(repo, relative))) copy(relative);
     }
   }
-  // A checkout already has the LICENSE copies that sync-platform-packages.cjs writes.
+  // A checkout already has the LICENSE and SECURITY.md copies that sync-platform-packages.cjs writes.
   const sync = spawnSync(
     process.execPath,
     [path.join(root, 'src/packages/bocker/scripts/sync-platform-packages.cjs')],

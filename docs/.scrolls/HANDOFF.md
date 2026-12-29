@@ -29,6 +29,10 @@ The first run of networks, Compose, restarts and `--user` on the real youki, in 
 - `bocker build` caches layers, and the event log covers networks, volumes and execs. Both ran with the real youki in the 0.32.0 VM image under QEMU, with this branch's `bocker` in it.
 - `Bocker upstream check` ran for the first time on 29 December 2026, by hand ([run](https://github.com/sugatoray/bocker/actions/runs/52455495133)). None of its eight advisories affects Bocker: the four of BuildKit were misread ranges, now fixed in the script, and the four crate flaws can't be reached in youki (GAP_CONTEXT). The first scheduled run is Monday 4 January 2027, 04:23 UTC. It will open an issue for the crate flaws and the new releases.
 
+## Security policy
+
+PR #164, on top of #162, adds `SECURITY.md` to the root and to all 14 npm packages, and a root `CONTRIBUTING.md` that every README links to. `SECURITY.md` links to GitHub's private report form. The user chose this form and turned on private vulnerability reporting on 29 December 2026.
+
 ## Next steps
 
 1. Do the [acceptance test](../../meta/UAT.md) with matching 0.33.0 packages on Apple silicon and Windows with WSL2, after these steps.

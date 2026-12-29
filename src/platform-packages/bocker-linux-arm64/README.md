@@ -16,3 +16,7 @@ bocker --version
 Keep optional dependencies enabled so npm installs both binaries. For Docker builds, add [`@bocker/buildkit`](https://www.npmjs.com/package/@bocker/buildkit).
 
 [Run your first container](https://github.com/sugatoray/bocker/blob/master/src/packages/bocker/README.md#run-your-first-container)
+
+## Contributing and support
+
+Report bugs and gaps, and ask questions, in [GitHub Discussions](https://github.com/sugatoray/bocker/discussions). Only collaborators can open issues and pull requests. Read the [contributing guide](https://github.com/sugatoray/bocker/blob/master/CONTRIBUTING.md) first.
