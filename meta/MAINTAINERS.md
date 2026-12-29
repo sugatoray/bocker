@@ -31,6 +31,7 @@ All paths in this section are in `src/packages/bocker/`.
   - `Store::record_event`.
   - The reader that `GET /events` and `bocker events` share.
   - The CLI command.
+- **`src/system.rs` and `src/system/`** are `version`, `info`, `system df` and `system prune`.
 - **`src/bridge/`** is the command bridge: `bocker guest-agent` and the `BOCKER_HOST` client.
 - **`src/cli.json`** is the grammar of the full CLI. The client uses it to rewrite paths. After you change an option or command:
   1. Run `BOCKER_WRITE_CLI_SCHEMA=1 cargo test --locked --bin bocker the_committed_cli_schema_is_current`.
@@ -386,7 +387,7 @@ Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that n
 
 **How tests read results:**
 
-- `inspect` prints an array, so tests read `[0]` of it.
+- `inspect` prints an array in Docker's layout, so tests read `[0]` of it. The runtime spec is in `containers/<key>/config.json`.
 - Lifecycle tests read `ps` through `ps_rows`/`ps_row`, which cut each line at the column offsets of the header. Match STATUS by prefix or suffix (`Up `, `Exited (37) `, `(Paused)`), because durations vary.
 - Each execution records `started-at`. The exit time is the modification time of the `exit-code` file.
 - Limits and security options: create the container in `features.rs`, and read `containers/<name>/config.json`.

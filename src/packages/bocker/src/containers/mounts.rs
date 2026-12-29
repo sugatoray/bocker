@@ -52,7 +52,7 @@ enum Source {
 
 pub(crate) struct Planned {
     source: Source,
-    target: String,
+    pub(super) target: String,
     readonly: bool,
 }
 

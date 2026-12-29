@@ -192,11 +192,13 @@ impl Entry {
 }
 
 /// What prune removes: caches last used before `until`, or with the IDs
-/// in `ids` (when any are given).
+/// in `ids` (when any are given). Caches have no labels, so a `label` filter
+/// matches none of them and `label!` all.
 #[derive(Default)]
 pub struct Filters {
     pub until: Option<DateTime<Utc>>,
     pub ids: Vec<String>,
+    pub labelled: bool,
 }
 
 impl Filters {
@@ -216,6 +218,8 @@ impl Filters {
                     )
                 }
                 "id" => filters.ids.push(value.to_owned()),
+                "label" => filters.labelled = true,
+                "label!" => {}
                 _ => bail!("invalid filter {name:?}: use until or id"),
             }
         }
@@ -223,10 +227,12 @@ impl Filters {
     }
 
     fn matches(&self, entry: &Entry) -> bool {
-        self.until.is_none_or(|until| {
-            DateTime::parse_from_rfc3339(&entry.record.last_used_at)
-                .is_ok_and(|used| used.to_utc() < until)
-        }) && (self.ids.is_empty() || self.ids.iter().any(|id| entry.id.starts_with(id.as_str())))
+        !self.labelled
+            && self.until.is_none_or(|until| {
+                DateTime::parse_from_rfc3339(&entry.record.last_used_at)
+                    .is_ok_and(|used| used.to_utc() < until)
+            })
+            && (self.ids.is_empty() || self.ids.iter().any(|id| entry.id.starts_with(id.as_str())))
     }
 }
 

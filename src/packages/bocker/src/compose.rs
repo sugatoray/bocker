@@ -1138,8 +1138,8 @@ fn execute(store: &Store, options: Compose) -> Result<()> {
                             store.remove(container)?;
                         } else {
                             await_dependencies(store, &project, &name, service)?;
-                            let details = store.inspect(container)?;
-                            if details["state"]["status"] != "running" {
+                            let record = store.resolve_container(container)?;
+                            if store.state(&record.key)?["status"] != "running" {
                                 ensure!(
                                     store.start(container, true, false)?.success(),
                                     "could not start {container}; see compose logs"
@@ -1242,12 +1242,12 @@ fn execute(store: &Store, options: Compose) -> Result<()> {
         Action::Ps => {
             println!("NAME\tIMAGE\tSTATUS");
             for record in store.project_containers(&name)? {
-                let details = store.inspect(&record.name)?;
+                let state = store.state(&record.key)?;
                 println!(
                     "{}\t{}\t{}",
                     record.name,
                     record.image,
-                    details["state"]["status"].as_str().unwrap_or("unknown")
+                    state["status"].as_str().unwrap_or("unknown")
                 );
             }
         }

@@ -175,7 +175,7 @@ footer a{color:var(--blue)}
 </main>
 <script type="application/json" id="snapshot">
 {
-  "date": "2026-12-28",
+  "date": "2026-12-29",
   "items": [
     {
       "area": "Engine & platforms",
@@ -671,6 +671,24 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Engine & platforms",
+      "title": "Version, info, system df and system prune",
+      "status": "Implemented",
+      "detail": "Add `version`, `info`, `system df` and `system prune`, on the Engine API's documents (`src/system.rs`)."
+    },
+    {
+      "area": "Containers",
+      "title": "Init process for run and create",
+      "status": "Implemented",
+      "detail": "Add `--init` to `run` and `create`, with Bocker's own binary as the init (`src/containers/init.rs`)."
+    },
+    {
+      "area": "Containers",
+      "title": "Docker's inspect layout",
+      "status": "Implemented",
+      "detail": "Print Docker's `inspect` layout for containers, images, networks and volumes, with `--type` and `--size`."
+    },
+    {
+      "area": "Engine & platforms",
       "title": "CLI output, flags and diagnostics",
       "status": "Remaining",
       "detail": "Match Docker output formats, aliases, exit codes, global flags, client configuration, system maintenance, and diagnostics across implemented commands."
@@ -881,6 +899,18 @@ footer a{color:var(--blue)}
       {
         "title": "Image and container store",
         "detail": "Images and containers are in a store on disk.\n\n- Set `BOCKER_HOME` to use another directory.\n- Bocker also recognizes the earlier `CRATEPORT_HOME` setting, and can use the previous default store again."
+      },
+      {
+        "title": "Versions and engine information",
+        "detail": "- `version` shows the versions of the client and the engine. On macOS and Windows, the client is the program on the host, and the engine is in the Bocker VM.\n- `info` and `system info` show the settings of the engine, the number of containers and images, and warnings.\n- Both take `--format` with a Go template or `json`."
+      },
+      {
+        "title": "Disk usage",
+        "detail": "`system df` shows the count, size and reclaimable space of images, containers, volumes and build caches.\n\n- `-v` shows each object.\n- `--format` takes `json`, a Go template or `table TEMPLATE`.\n- A layer that several images share counts once."
+      },
+      {
+        "title": "Prune everything",
+        "detail": "`system prune` removes stopped containers, unused networks, dangling images and unused build cache.\n\n- `-a` includes tagged images that no container uses. `--volumes` includes unused anonymous volumes.\n- `--filter` takes `until`, `label` and `label!`. You cannot use `until` with `--volumes`.\n- It asks first, unless you pass `-f`. It checks all filters before it removes something."
       }
     ],
     "Engine API service": [
@@ -972,7 +1002,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "List, tag and remove images",
-        "detail": "- `images` and `image ls` list local image IDs and tags.\n  - They accept a repository and optional tag, and the reference, label, dangling, before, and since filters.\n  - Output: a table, newline-delimited JSON or Go templates, with quiet IDs and full IDs.\n  - `--digests` shows the digest that a registry gave at `pull` or `push`.\n- `image inspect` shows the stored image metadata as JSON, with `repo_digests`.\n- `tag` and `image tag` add a reference.\n- `rmi` and `image rm` remove one or more references. They delete image data that is not used, and keep layers that other images share.\n  - They refuse an image that a container uses. `--force` removes it if the container is stopped, but never if it runs.\n  - If the image has another tag, they remove only the tag that you name.\n  - An image ID with more than one tag needs `--force`.\n  - If one removal fails, the others continue, and the exit status is 1."
+        "detail": "- `images` and `image ls` list local image IDs and tags.\n  - They accept a repository and optional tag, and the reference, label, dangling, before, and since filters.\n  - Output: a table, newline-delimited JSON or Go templates, with quiet IDs and full IDs.\n  - `--digests` shows the digest that a registry gave at `pull` or `push`.\n- `image inspect` shows one or more images as a JSON array in the layout of Docker, with `RepoDigests`. It takes `--format`.\n- `tag` and `image tag` add a reference.\n- `rmi` and `image rm` remove one or more references. They delete image data that is not used, and keep layers that other images share.\n  - They refuse an image that a container uses. `--force` removes it if the container is stopped, but never if it runs.\n  - If the image has another tag, they remove only the tag that you name.\n  - An image ID with more than one tag needs `--force`.\n  - If one removal fails, the others continue, and the exit status is 1."
       },
       {
         "title": "Prune images",
@@ -1002,7 +1032,7 @@ footer a{color:var(--blue)}
     "Containers and workspaces": [
       {
         "title": "Container names and IDs",
-        "detail": "- Container commands accept names, full 64-character IDs and unique prefixes. They reject ambiguous prefixes.\n- `inspect` returns the full ID in `container.id` of each array entry. `ps` shows its first 12 characters.\n- `rename` and `container rename` change a name without a restart.\n  - The ID, files, logs and runtime state stay the same.\n  - The old name is available immediately."
+        "detail": "- Container commands accept names, full 64-character IDs and unique prefixes. They reject ambiguous prefixes.\n- `inspect` returns the full ID in `Id` of each array entry. `ps` shows its first 12 characters.\n- `rename` and `container rename` change a name without a restart.\n  - The ID, files, logs and runtime state stay the same.\n  - The old name is available immediately."
       },
       {
         "title": "Create and run",
@@ -1018,7 +1048,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "Restart policies",
-        "detail": "`create` and `run` accept `--restart no|on-failure[:MAX]|always|unless-stopped`.\n\n- The detached monitor restarts the workload after it exits. It waits 100 ms, and doubles the delay after each quick exit, up to one minute.\n- `on-failure` restarts only after a nonzero exit, up to `MAX` times when given.\n- These leave the container stopped: `stop`, `rm -f`, and `kill` with SIGKILL or the stop signal.\n- A manual `start` or `restart` resets the count. `inspect` reports `restart_count`.\n- You cannot use `run --rm` with a restart policy."
+        "detail": "`create` and `run` accept `--restart no|on-failure[:MAX]|always|unless-stopped`.\n\n- The detached monitor restarts the workload after it exits. It waits 100 ms, and doubles the delay after each quick exit, up to one minute.\n- `on-failure` restarts only after a nonzero exit, up to `MAX` times when given.\n- These leave the container stopped: `stop`, `rm -f`, and `kill` with SIGKILL or the stop signal.\n- A manual `start` or `restart` resets the count. `inspect` reports `RestartCount`.\n- You cannot use `run --rm` with a restart policy."
       },
       {
         "title": "Health checks",
@@ -1065,8 +1095,12 @@ footer a{color:var(--blue)}
         "detail": "`ps` and `container ls` list running and paused containers. `container list` and `container ps` do the same.\n\n- The columns are the same as Docker's: CONTAINER ID, IMAGE, COMMAND, CREATED, STATUS, PORTS, NAMES.\n- The status is text such as `Up 5 minutes (healthy)`, `Up 2 hours (Paused)`, `Exited (0) 3 minutes ago` or `Created`.\n- The newest container is first.\n- `-a` includes other states, `-q` prints only IDs, and `--no-trunc` shows full IDs and commands.\n- `-n`/`--last` and `-l`/`--latest` show the last created containers, in all states. `-s`/`--size` adds the size of the writable files.\n- `--filter KEY=VALUE` has the same keys as the Engine API, such as `name`, `label`, `status`, `ancestor`, `health`, `network` and `volume`. Values of one key are alternatives, and all keys must match.\n- `--format` takes `table`, `json`, a Go template or `table TEMPLATE`.\n- Each start records its start time. The exit time is the time when the exit code was recorded."
       },
       {
-        "title": "Inspect containers",
-        "detail": "`inspect` and `container inspect` take one or more containers. They print a JSON array of the configuration and state. For a missing name, they print the others first, and then report `No such object` with exit status 1.\n\n`--format` prints a Go template or compact JSON for each container. Templates use the layout of Bocker, for example `{{.container.name}} {{.state.status}}`."
+        "title": "Inspect objects",
+        "detail": "`inspect` takes one or more names, and prints a JSON array in the layout of Docker.\n\n- It looks for a container, then an image, a network and a volume. `--type` limits the search to one of them.\n- `container inspect` and `image inspect` look for one type only.\n- `-s`/`--size` adds `SizeRw` and `SizeRootFs` to containers.\n- `--format` prints a Go template or compact JSON, for example `{{.Name}} {{.State.Status}}`.\n- For a missing name, it prints the others first. Then it reports `no such object`, with exit status 1.\n- The document is the same as in the Engine API."
+      },
+      {
+        "title": "Init process",
+        "detail": "`create` and `run` accept `--init`.\n\n- The init is the binary of Bocker, mounted read-only at `/sbin/docker-init`. It is the first process of the container.\n- It forwards signals to your command, cleans up finished child processes, and returns the exit status of your command.\n- `BOCKER_INIT_BINARY_PATH` names another init binary.\n- `ps`, `inspect` and `commit` show your command without the init."
       },
       {
         "title": "Exec",
@@ -1160,7 +1194,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "DNS options and extra hosts",
-        "detail": "`create` and `run` accept these options. Compose has the keys `dns`, `dns_search`, `dns_opt` and `extra_hosts`.\n\n- `--dns`.\n- `--dns-search` (`.` for none).\n- `--dns-option` (alias `--dns-opt`).\n- `--add-host HOST:IP` or `HOST=IP`. The IP can be `host-gateway`: the default-route address of the host, or `BOCKER_HOST_GATEWAY_IP`.\n\nWhere the settings go:\n\n- **On a user-defined network:** `resolv.conf` keeps `127.0.0.11`, with the search domains and options. It adds `ndots:0` unless you set that option. The holder forwards outside names to the IPv4 `--dns` servers of the container.\n- **On `none` or `host`:** the servers go into a generated `resolv.conf`.\n- **Extra hosts:** `--add-host` entries are at the end of `/etc/hosts`.\n- `inspect` shows `dns`, `dns_search`, `dns_options` and `extra_hosts`."
+        "detail": "`create` and `run` accept these options. Compose has the keys `dns`, `dns_search`, `dns_opt` and `extra_hosts`.\n\n- `--dns`.\n- `--dns-search` (`.` for none).\n- `--dns-option` (alias `--dns-opt`).\n- `--add-host HOST:IP` or `HOST=IP`. The IP can be `host-gateway`: the default-route address of the host, or `BOCKER_HOST_GATEWAY_IP`.\n\nWhere the settings go:\n\n- **On a user-defined network:** `resolv.conf` keeps `127.0.0.11`, with the search domains and options. It adds `ndots:0` unless you set that option. The holder forwards outside names to the IPv4 `--dns` servers of the container.\n- **On `none` or `host`:** the servers go into a generated `resolv.conf`.\n- **Extra hosts:** `--add-host` entries are at the end of `/etc/hosts`.\n- `inspect` shows `Dns`, `DnsSearch`, `DnsOptions` and `ExtraHosts` in `HostConfig`."
       },
       {
         "title": "Publish ports",
@@ -1245,6 +1279,7 @@ footer a{color:var(--blue)}
     "`bocker machine start` (vfkit) refuses a home folder whose path has a space or comma; Docker tools under WSL (named pipes, a `wsl.exe` relay per connection) haven't run with Docker on Windows, and WSL may stop an idle distribution, taking the guest service's in-memory state with it. On macOS, published ports appear on the Mac up to half a second after the guest listens.",
     "End-to-end acceptance of the 0.33.0 client with matching VM images remains open on macOS and Windows. Native checks covered image selection on both platforms and macOS forwarder reuse with a stand-in guest. No record says that these runs covered Docker tools under WSL or the Windows console, so both stay listed: the Windows console code (raw input, Ctrl+C, resizing) hasn't been used interactively. The Windows on Arm package has run on no Arm Windows machine (CI only cross-builds and packs it). The 0.32.0 Alpine run on Apple silicon required a temporary vfkit override.",
     "Non-root container users rely on subordinate ID ranges, `newuidmap` and `newgidmap`, which were not verified with the bundled runtime. Root filesystem files stay owned by the invoking user, so other container users see them as root-owned.",
+    "`exec` fails in a container started with `-u` and a non-root user on the real youki (`Permission Denied: /proc/PID/ns`), seen in the VM image under QEMU. Health checks run through `exec`, so they probably fail there too.",
     "Bocker reads Docker credential helpers and plaintext config entries, but `login` and `logout` change only its own store. Docker identity tokens are unsupported.",
     "`pull --platform` selects one platform per tag. `create` and `run --platform` work only for platforms the host runs, and search results from a registry catalog have no descriptions or stars.",
     "`manifest push` publishes lists only when every entry is in the list's own repository, because Bocker does not mount blobs across repositories. `manifest inspect` has no `--verbose` output.",
@@ -1252,7 +1287,7 @@ footer a{color:var(--blue)}
     "Volumes use only the `local` driver, with only host-folder options (`type=none`, `o=bind`, `device`; no comma in a `--mount volume-opt` value), `volume update`, bind propagation, SELinux relabeling or `--volumes-from`.",
     "Restart policies and health checks run in the detached monitor. Foreground runs without a TTY are neither restarted nor checked, nothing restarts containers after a reboot, and `unless-stopped` behaves like `always`.",
     "Signal forwarding covers the standard signals. Real-time signals are not forwarded, and the npm launcher's fallback for Node releases without execve forwards only TERM to `run` and `start`.",
-    "Cgroup limits need delegated cgroup v2 controllers. With the bundled runtime, only the memory limit was verified (guest self-test). `--security-opt` accepts only `no-new-privileges` and `seccomp=unconfined`; seccomp profile files, AppArmor and SELinux labels, `--device`, `--sysctl`, `--oom-kill-disable`, block I/O weights and `--init` are unsupported. Containers start without Docker's default capabilities.",
+    "Cgroup limits need delegated cgroup v2 controllers. With the bundled runtime, only the memory limit was verified (guest self-test). `--security-opt` accepts only `no-new-privileges` and `seccomp=unconfined`; seccomp profile files, AppArmor and SELinux labels, `--device`, `--sysctl`, `--oom-kill-disable`, and block I/O weights are unsupported. Compose has no `init` key. Containers start without Docker's default capabilities.",
     "Cgroup v1 hosts aren't supported: rootless youki can't run containers there or serve as BuildKit's worker. Bocker only says so.",
     "Stats estimates usage without a dedicated cgroup and reports zero for shared or unreadable network namespaces.",
     "Container copy uses the stored root filesystem. Live mounts and extended archive metadata need additional support.",
@@ -1266,7 +1301,7 @@ footer a{color:var(--blue)}
     "Shared networking has not run on the bundled youki; it rests on youki joining namespaces by path (user to-do in PLAN.md).",
     "`rmi` prints no `Untagged:` or `Deleted:` lines and accepts `NAME@sha256:…` only for images pulled that way. Such a reference stays when the repository's tag is removed.",
     "The Engine API ignores `size` in container lists, so `docker ps -s` shows no real sizes. `images` and `volume ls` print `\\t` literally in a `--format` that isn't a table.",
-    "`inspect` covers containers only, in Bocker's own layout, with no `--type` or `--size`. Template `range` over a map has a random order, and `range … else` always runs the `else` part. `ps` shows a container waiting to restart as `Exited` and lists only published ports.",
+    "`inspect` leaves some of Docker's fields empty (`LogPath`, `HostConfig.Mounts`, mount `Mode` and `Driver`), and `--type` has no `plugin` or Swarm types. An unknown nested template field prints `\u003cno value>`. Template `range` over a map has a random order, and `range … else` always runs the `else` part. `ps` shows a container waiting to restart as `Exited` and lists only published ports.",
     "Port publishing forwards TCP and UDP. SCTP is rejected."
   ]
 }

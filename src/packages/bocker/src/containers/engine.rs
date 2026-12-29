@@ -386,11 +386,12 @@ fn port_map(bindings: &[ports::Binding]) -> Value {
     Value::Object(map)
 }
 
-fn process_args(config: &Value) -> Vec<String> {
+fn process_args(container: &Container, config: &Value) -> Vec<String> {
     config["process"]["args"]
         .as_array()
         .map(|args| {
-            args.iter()
+            super::init::command(container, args)
+                .iter()
                 .filter_map(Value::as_str)
                 .map(str::to_owned)
                 .collect()
@@ -503,7 +504,7 @@ impl Store {
             selected.push(Listed {
                 state: docker_state(status),
                 status: status_text,
-                command: process_args(&config).join(" "),
+                command: process_args(&container, &config).join(" "),
                 bindings,
                 container,
             });
@@ -590,7 +591,7 @@ impl Store {
         let config: Value = read_json(&bundle.join("config.json"))?;
         let process = &config["process"];
         let resources = &config["linux"]["resources"];
-        let args = process_args(&config);
+        let args = process_args(&container, &config);
         let (entrypoint, cmd) = split_command(entrypoint(self, &container)?, &args);
         let running = matches!(status, "running" | "paused");
         let bindings = ports::bindings(&bundle)?;
@@ -615,18 +616,35 @@ impl Store {
                 .map_or_else(|| ZERO_TIME.to_owned(), |(_, at)| rfc3339(at)),
         });
         if !health.is_null() {
+            let log = health["log"].as_array();
+            let log: Vec<Value> = log
+                .into_iter()
+                .flatten()
+                .map(|probe| {
+                    json!({
+                        "Start": probe["start"],
+                        "End": probe["end"],
+                        "ExitCode": probe["exit_code"],
+                        "Output": probe["output"],
+                    })
+                })
+                .collect();
             docker_state["Health"] = json!({
                 "Status": health["status"],
                 "FailingStreak": health["failing_streak"],
-                "Log": health["log"],
+                "Log": log,
             });
         }
-        let user = format!(
-            "{}:{}",
-            process["user"]["uid"].as_u64().unwrap_or(0),
-            process["user"]["gid"].as_u64().unwrap_or(0)
-        );
-        Ok(Some(json!({
+        let requested = container.requested.clone().unwrap_or_default();
+        let user = requested.user().map(str::to_owned).unwrap_or_else(|| {
+            format!(
+                "{}:{}",
+                process["user"]["uid"].as_u64().unwrap_or(0),
+                process["user"]["gid"].as_u64().unwrap_or(0)
+            )
+        });
+        let dns = &container.dns;
+        let mut document = json!({
             "Id": container.id,
             "Created": container.created.clone().unwrap_or_else(|| ZERO_TIME.to_owned()),
             "Path": args.first().cloned().unwrap_or_default(),
@@ -649,8 +667,14 @@ impl Store {
                 "NetworkMode": network_mode(&container),
                 "RestartPolicy": restart_policy(container.restart_policy.as_deref()),
                 "AutoRemove": self.removes_on_exit(&container.key)?,
-                "PortBindings": port_map(&bindings),
+                "PortBindings": ports::requested(&bundle)?,
+                "Dns": dns.dns,
+                "DnsSearch": dns.dns_search,
+                "DnsOptions": dns.dns_options,
+                "ExtraHosts": dns.extra_hosts,
+                "LogConfig": { "Type": "json-file", "Config": {} },
                 "Runtime": "youki",
+                "Init": container.init.then_some(true),
                 "Memory": resources["memory"]["limit"].as_i64().unwrap_or(0),
                 "MemoryReservation": resources["memory"]["reservation"].as_i64().unwrap_or(0),
                 "MemorySwap": resources["memory"]["swap"].as_i64().unwrap_or(0),
@@ -678,7 +702,7 @@ impl Store {
                 "Cmd": cmd,
                 "Image": container.image,
                 "ExposedPorts": if exposed.is_empty() { Value::Null } else { Value::Object(exposed) },
-                "Volumes": null,
+                "Volumes": requested.volumes(),
                 "WorkingDir": process["cwd"],
                 "Entrypoint": entrypoint,
                 "Labels": container.labels,
@@ -689,6 +713,11 @@ impl Store {
                 "Networks": networks(&container),
                 "Ports": if running { port_map(&bindings) } else { json!({}) },
             },
-        })))
+        });
+        requested.host_config(&mut document["HostConfig"], &config);
+        if let Some(check) = &container.healthcheck {
+            document["Config"]["Healthcheck"] = check.clone();
+        }
+        Ok(Some(document))
     }
 }

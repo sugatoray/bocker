@@ -836,6 +836,260 @@ fn the_docker_cli_reads_the_store() {
     assert!(error.contains("no such object: nope"), "{error}");
 }
 
+// `bocker inspect` in Docker's layout: the same documents as the Engine API,
+// and as the Docker CLI prints them.
+
+#[test]
+fn bocker_inspect_prints_what_docker_inspect_prints() {
+    let service = Service::start();
+    let archive = service.temp.path().join("rootfs.tar");
+    rootfs(&archive);
+    service.run(&[
+        "import",
+        "--change",
+        "EXPOSE 80 53/udp",
+        "--change",
+        "VOLUME /data",
+        "--change",
+        "HEALTHCHECK --interval=5s CMD /probe",
+        archive.to_str().unwrap(),
+        "same:1",
+    ]);
+    service.run(&["network", "create", "front"]);
+    service.run(&["volume", "create", "stored"]);
+    service.run(&[
+        "create",
+        "--name",
+        "web",
+        "--network",
+        "front",
+        "--network-alias",
+        "www",
+        "-p",
+        "8080:80",
+        "same:1",
+        "/hello.txt",
+    ]);
+    // A container found before an image of the same name.
+    service.run(&["create", "--name", "same", "same:1", "/hello.txt"]);
+    service.run(&["create", "--name", "exits", "same:1", "/hello.txt"]);
+    service.run(&["start", "exits"]);
+    service.run(&["wait", "exits"]);
+
+    let document = |path: &str| serde_json::json!([service.get(path)]);
+    let bocker = |args: &[&str]| -> Value { serde_json::from_str(&service.run(args)).unwrap() };
+    let web = document("/containers/web/json");
+    assert_eq!(bocker(&["inspect", "web"]), web);
+    assert_eq!(bocker(&["container", "inspect", "web"]), web);
+    let sized = document("/containers/web/json?size=1");
+    assert!(sized[0]["SizeRootFs"].as_u64().unwrap() > 0, "{sized}");
+    assert_eq!(sized[0]["SizeRw"], 0);
+    assert!(web[0].get("SizeRw").is_none(), "{web}");
+    assert_eq!(bocker(&["container", "inspect", "--size", "web"]), sized);
+    let image = document("/images/same:1/json");
+    assert_eq!(bocker(&["inspect", "same:1"]), image);
+    assert_eq!(bocker(&["image", "inspect", "same:1"]), image);
+    assert_eq!(bocker(&["inspect", "front"]), document("/networks/front"));
+    assert_eq!(bocker(&["inspect", "stored"]), document("/volumes/stored"));
+
+    if service.docker().is_none() {
+        eprintln!("skipped: no docker CLI");
+        return;
+    }
+    for args in [
+        &[
+            "inspect", "web", "same:1", "front", "stored", "exits", "nope",
+        ][..],
+        &["inspect", "same"],
+        &["inspect", "-s", "web"],
+        &["inspect", "-f", "json", "web", "front"],
+        &["inspect", "-f", "{{.Id}}", "web", "nope"],
+        &[
+            "inspect",
+            "-f",
+            "{{.State.Status}} {{.State.ExitCode}}",
+            "exits",
+        ],
+        &["inspect", "-f", "{{json .Config.Cmd}}", "web"],
+        &["inspect", "--type", "image", "same:1"],
+        &["inspect", "--type", "image", "-s", "same:1"],
+        &["inspect", "--type", "image", "web"],
+        &["inspect", "--type", "container", "same:1"],
+        &["inspect", "--type", "network", "nope"],
+        &["inspect", "--type", "volume", "nope"],
+        &["container", "inspect", "-s", "web", "nope"],
+        &["image", "inspect", "same:1", "nope"],
+        &["image", "inspect", "-f", "{{.Os}} {{.Id}}", "same:1"],
+    ] {
+        let docker = service.docker().unwrap().args(args).output().unwrap();
+        let bocker = service.bocker().args(args).output().unwrap();
+        assert_eq!(text(&bocker.stdout), text(&docker.stdout), "{args:?}");
+        assert_eq!(bocker.status.code(), docker.status.code(), "{args:?}");
+        // Docker 28 writes `Error: No such object`, and 29 `error: no such object`.
+        let message = |stderr: &[u8]| {
+            text(stderr)
+                .to_lowercase()
+                .replace("error response from daemon: ", "")
+                .replace("error: ", "")
+                .replace("bocker: ", "")
+        };
+        assert_eq!(message(&bocker.stderr), message(&docker.stderr), "{args:?}");
+    }
+    let bogus = service
+        .bocker()
+        .args(["inspect", "--type", "bogus", "web"])
+        .output()
+        .unwrap();
+    assert_eq!(bogus.status.code(), Some(1));
+    assert!(text(&bogus.stderr).contains(r#"unknown type: "bogus": must be one of"#));
+}
+
+#[test]
+fn container_documents_show_the_options_given_at_creation() {
+    use serde_json::json;
+    let service = Service::start();
+    service.sample_image();
+    let source = service.temp.path().join("src");
+    fs::create_dir(&source).unwrap();
+    let bind = format!("{}:/src:ro", source.display());
+    service.run(&[
+        "create",
+        "--name",
+        "full",
+        "--user",
+        "0:0",
+        "--group-add",
+        "0",
+        "--cap-add",
+        "net_raw",
+        "--cap-drop",
+        "CAP_CHOWN",
+        "--security-opt",
+        "seccomp=unconfined",
+        "--ulimit",
+        "nofile=100:200",
+        "--shm-size",
+        "1m",
+        "--cpus",
+        "0.5",
+        "--dns",
+        "192.0.2.53",
+        "--dns-search",
+        "corp.example",
+        "--dns-option",
+        "timeout:2",
+        "--add-host",
+        "db:10.0.0.9",
+        "-v",
+        &bind,
+        "-v",
+        "named:/named",
+        "-v",
+        "/anonymous",
+        "--tmpfs",
+        "/scratch:size=1m",
+        "-p",
+        "9000-9001:80",
+        "-p",
+        "53/udp",
+        "-P",
+        "--health-cmd",
+        "probe",
+        "sample:local",
+        "/hello.txt",
+    ]);
+    let full = service.get("/containers/full/json");
+    let host = &full["HostConfig"];
+    for (field, expected) in [
+        ("GroupAdd", json!(["0"])),
+        ("CapAdd", json!(["CAP_NET_RAW"])),
+        ("CapDrop", json!(["CAP_CHOWN"])),
+        ("Privileged", json!(false)),
+        ("SecurityOpt", json!(["seccomp=unconfined"])),
+        (
+            "Ulimits",
+            json!([{"Name": "nofile", "Hard": 200, "Soft": 100}]),
+        ),
+        ("ShmSize", json!(1048576)),
+        ("NanoCpus", json!(500_000_000)),
+        // As in Docker, `--cpus` isn't shown as a quota.
+        ("CpuQuota", json!(0)),
+        ("CpuPeriod", json!(0)),
+        ("Dns", json!(["192.0.2.53"])),
+        ("DnsSearch", json!(["corp.example"])),
+        ("DnsOptions", json!(["timeout:2"])),
+        ("ExtraHosts", json!(["db:10.0.0.9"])),
+        ("Binds", json!([bind, "named:/named"])),
+        ("Tmpfs", json!({"/scratch": "size=1m"})),
+        ("PublishAllPorts", json!(true)),
+        (
+            "PortBindings",
+            json!({
+                "80/tcp": [{"HostIp": "127.0.0.1", "HostPort": "9000-9001"}],
+                "53/udp": [{"HostIp": "127.0.0.1", "HostPort": ""}],
+            }),
+        ),
+    ] {
+        assert_eq!(host[field], expected, "{field}");
+    }
+    assert_eq!(full["Config"]["User"], "0:0");
+    assert_eq!(
+        full["Config"]["Healthcheck"]["Test"],
+        json!(["CMD-SHELL", "probe"])
+    );
+    assert_eq!(full["Config"]["Volumes"], json!({"/anonymous": {}}));
+
+    service.run(&["create", "--name", "plain", "sample:local", "/hello.txt"]);
+    let plain = service.get("/containers/plain/json");
+    // As the caller gave it: nothing.
+    assert_eq!(plain["Config"]["User"], "");
+    assert_eq!(plain["HostConfig"]["ShmSize"], 67108864);
+    assert_eq!(plain["HostConfig"]["NanoCpus"], 0);
+    assert!(plain["HostConfig"]["CapAdd"].is_null(), "{plain}");
+    assert!(plain["Config"].get("Healthcheck").is_none(), "{plain}");
+
+    // `update` moves between the two ways to limit CPU time.
+    service.run(&["update", "--cpus", "0.25", "plain"]);
+    let host = service.get("/containers/plain/json")["HostConfig"].clone();
+    assert_eq!(host["NanoCpus"], 250_000_000);
+    assert_eq!(host["CpuQuota"], 0);
+    service.run(&["update", "--cpu-quota", "20000", "plain"]);
+    let host = service.get("/containers/plain/json")["HostConfig"].clone();
+    assert_eq!(host["NanoCpus"], 0);
+    assert_eq!(host["CpuQuota"], 20000);
+
+    if let Some(mut docker) = service.docker() {
+        // `docker port` reads the whole document into Docker's typed fields.
+        let port = docker.args(["port", "full"]).output().unwrap();
+        assert!(port.status.success(), "{}", text(&port.stderr));
+    }
+}
+
+#[test]
+fn health_log_entries_use_dockers_names() {
+    let service = Service::start();
+    service.sample_image();
+    service.run(&[
+        "run",
+        "-d",
+        "--name",
+        "healthy",
+        "--health-cmd",
+        "true",
+        "--health-interval",
+        "100ms",
+        "sample:local",
+        "/hello.txt",
+    ]);
+    let health = || service.get("/containers/healthy/json")["State"]["Health"].clone();
+    eventually("a healthy status", || health()["Status"] == "healthy");
+    let entry = health()["Log"][0].clone();
+    assert_eq!(entry["ExitCode"], 0, "{entry}");
+    assert!(entry["Start"].is_string() && entry["End"].is_string());
+    assert!(entry["Output"].is_string(), "{entry}");
+    service.run(&["kill", "healthy"]);
+}
+
 // Removing the E2 deviations ("Removing the E2 deviations" in
 // docs/design/engine-api.md).
 
@@ -1381,6 +1635,7 @@ fn creates_and_controls_containers() {
             "RestartPolicy": {"Name": "on-failure", "MaximumRetryCount": 2},
             "Memory": 67108864,
             "NetworkMode": "default",
+            "Init": true,
         },
     });
     let created = service.expect(
@@ -1415,6 +1670,10 @@ fn creates_and_controls_containers() {
     );
     assert_eq!(inspect["HostConfig"]["Memory"], 67108864);
     assert_eq!(inspect["HostConfig"]["NetworkMode"], "none");
+    // The init is not part of the command that Docker clients see.
+    assert_eq!(inspect["HostConfig"]["Init"], true);
+    assert_eq!(inspect["Path"], "/hello.txt");
+    assert_eq!(inspect["Args"], serde_json::json!(["now"]));
 
     service.conflict(
         "POST",
@@ -4264,5 +4523,411 @@ fn container_create_makes_volumes_with_driver_options() {
     assert_eq!(
         refused["message"],
         "volume option o=\"bind,rbind\" has a comma, which a --mount field can't carry"
+    );
+}
+
+// `bocker version`, `info`, `system df` and `system prune`, which print what
+// the docker CLI prints for the same store.
+
+impl Service {
+    /// Runs bocker and returns its exit status, stdout and stderr.
+    fn outcome(&self, args: &[&str]) -> (i32, String, String) {
+        let output = self.bocker().args(args).output().unwrap();
+        (
+            output.status.code().unwrap(),
+            text(&output.stdout),
+            text(&output.stderr),
+        )
+    }
+
+    /// Runs bocker with an answer for its prompt and returns its stdout.
+    fn answered(&self, args: &[&str], answer: &[u8]) -> String {
+        let mut child = self
+            .bocker()
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(answer).unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success());
+        text(&output.stdout)
+    }
+
+    /// Two images that share a layer (one of them unused and one untagged
+    /// copy), a running and two created containers, volumes, a network and a
+    /// build cache mount.
+    fn busy_store(&self) {
+        self.sample_image();
+        self.run(&[
+            "create",
+            "--name",
+            "web",
+            "sample:local",
+            "/hello.txt",
+            "now",
+        ]);
+        self.run(&[
+            "create",
+            "--name",
+            "idle",
+            "-v",
+            "data:/data",
+            "sample:local",
+            "/x",
+        ]);
+        self.run(&["start", "web"]);
+        fs::write(self.home.join("volumes/data/_data/file"), [0; 1_234_567]).unwrap();
+        fs::write(self.home.join("containers/idle/rootfs/new"), [0; 2000]).unwrap();
+        self.run(&["commit", "idle", "derived:1"]);
+        self.run(&[
+            "create",
+            "--name",
+            "anonymous",
+            "-v",
+            "/scratch",
+            "sample:local",
+            "/x",
+        ]);
+        self.run(&["volume", "create", "kept"]);
+        self.run(&["network", "create", "unused"]);
+        let caches = self.home.join("build-cache");
+        let name = "ab".repeat(32);
+        fs::create_dir_all(caches.join(&name)).unwrap();
+        fs::write(caches.join(&name).join("file"), "cached").unwrap();
+        fs::write(caches.join(format!("{name}.lock")), "").unwrap();
+        fs::write(
+            caches.join(format!("{name}.json")),
+            r#"{"id":"one","target":"/cache","created_at":"2026-01-01T00:00:00Z",
+                "last_used_at":"2026-01-02T00:00:00Z","usage_count":3}"#,
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn version_shows_the_client_and_the_engine() {
+    let service = Service::start();
+    let arch = match std::env::consts::ARCH {
+        "x86_64" => "amd64",
+        "aarch64" => "arm64",
+        other => other,
+    };
+    assert_eq!(
+        service.run(&["version"]),
+        format!(
+            "Client: Bocker {VERSION}\n Version:           {VERSION}\n OS/Arch:           linux/{arch}\n\n\
+             Server: Bocker {VERSION}\n Engine:\n  Version:          {VERSION}\n  \
+             API version:      1.47 (minimum version 1.24)\n  OS/Arch:          linux/{arch}\n  \
+             Experimental:     false"
+        )
+    );
+    assert_eq!(
+        service.run(&[
+            "version",
+            "-f",
+            "{{.Client.Version}} {{.Server.Version}} {{.Server.APIVersion}} {{.Server.Os}}"
+        ]),
+        format!("{VERSION} {VERSION} 1.47 linux")
+    );
+    for format in ["json", "{{json .}}"] {
+        let document: Value =
+            serde_json::from_str(&service.run(&["version", "--format", format])).unwrap();
+        assert_eq!(document["Server"], service.get("/version"));
+        assert_eq!(document["Client"]["Version"], VERSION);
+    }
+    // A command that came over the bridge carries the client's version.
+    let bridged = service
+        .bocker()
+        .env("BOCKER_CLIENT_VERSION", "0.1.2 darwin arm64")
+        .args([
+            "version",
+            "-f",
+            "{{.Client.Version}} {{.Client.Os}}/{{.Client.Arch}} {{.Server.Version}}",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(
+        text(&bridged.stdout).trim(),
+        format!("0.1.2 darwin/arm64 {VERSION}")
+    );
+}
+
+#[test]
+fn info_describes_the_engine_and_its_store() {
+    let service = Service::start();
+    service.sample_image();
+    service.run(&["create", "--name", "web", "sample:local", "/hello.txt"]);
+    service.run(&["start", "web"]);
+    let (code, info, warnings) = service.outcome(&["info"]);
+    assert_eq!(code, 0, "{warnings}");
+    for line in [
+        "Client: Bocker",
+        "Server:",
+        " Containers: 1",
+        "  Running: 1",
+        " Images: 1",
+        " Storage Driver: bocker",
+        "  Network: bridge host none",
+        " Default Runtime: youki",
+        "   Profile: builtin",
+    ] {
+        assert!(info.lines().any(|l| l.starts_with(line)), "{line}: {info}");
+    }
+    assert!(info.contains(&format!("\n Server Version: {VERSION}\n")));
+    let document: Value = serde_json::from_str(&service.run(&["info", "-f", "json"])).unwrap();
+    assert_eq!(document["ContainersRunning"], 1);
+    assert_eq!(document["ClientInfo"]["Version"], VERSION);
+    assert_eq!(
+        service.run(&["system", "info", "-f", "{{.Images}} {{.ServerVersion}}"]),
+        format!("1 {VERSION}")
+    );
+    for warning in document["Warnings"].as_array().unwrap() {
+        assert!(!info.contains(warning.as_str().unwrap()));
+        assert!(warnings.contains(warning.as_str().unwrap()), "{warnings}");
+    }
+}
+
+#[test]
+fn version_and_info_report_bad_templates_as_docker_does() {
+    let service = Service::start();
+    for command in [&["version"][..], &["info"], &["system", "df"]] {
+        let run = |format| service.outcome(&[command, &["--format", format]].concat());
+        let (code, out, error) = run("{{.Nope}}");
+        assert_eq!((code, out.as_str()), (1, ""), "{command:?}");
+        assert!(error.contains("Nope"), "{error}");
+        let (code, out, error) = run("{{.Nope");
+        assert_eq!((code, out.as_str()), (64, ""), "{command:?}");
+        assert!(error.contains("template parsing error"), "{error}");
+    }
+}
+
+#[test]
+fn system_df_counts_used_and_reclaimable_space() {
+    let service = Service::start();
+    service.busy_store();
+    // The derived image shares the used image's 5-byte layer, so only its
+    // own 2000 bytes can be reclaimed.
+    assert_eq!(
+        service.run(&["system", "df"]),
+        "TYPE            TOTAL     ACTIVE    SIZE      RECLAIMABLE\n\
+         Images          2         1         2.005kB   2kB (99%)\n\
+         Containers      3         1         2kB       2kB (100%)\n\
+         Local Volumes   3         2         1.235MB   0B (0%)\n\
+         Build Cache     1         0         6B        6B"
+    );
+    assert_eq!(
+        service.run(&["system", "df", "--format", "{{.Type}}={{.TotalCount}}"]),
+        "Images=2\nContainers=3\nLocal Volumes=3\nBuild Cache=1"
+    );
+    assert_eq!(
+        service.run(&["system", "df", "--format", r"table {{.Type}}\t{{.Active}}"]),
+        "TYPE            ACTIVE\nImages          1\nContainers      1\nLocal Volumes   2\nBuild Cache     0"
+    );
+    let rows: Vec<Value> = service
+        .run(&["system", "df", "--format", "json"])
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(
+        rows[3],
+        serde_json::json!({
+            "Type": "Build Cache", "TotalCount": "1", "Active": "0",
+            "Size": "6B", "Reclaimable": "6B",
+        })
+    );
+
+    let verbose = service.run(&["system", "df", "-v"]);
+    let row = |start: &str| -> Vec<&str> {
+        let line = verbose.lines().find(|l| l.starts_with(start));
+        line.unwrap_or_else(|| panic!("{start}: {verbose}"))
+            .split("  ")
+            .map(str::trim)
+            .filter(|cell| !cell.is_empty())
+            .collect()
+    };
+    let derived = row("derived");
+    assert_eq!(derived[4..], ["2kB", "5B", "2kB", "0"], "{verbose}");
+    let web = service.run(&["ps", "-q"]);
+    let web = row(&web);
+    assert_eq!(web[1..5], ["sample:local", "\"/hello.txt now\"", "0", "0B"]);
+    assert_eq!(web.last(), Some(&"web"));
+    assert_eq!(row("data"), ["data", "1", "1.235MB"]);
+    assert_eq!(row("kept"), ["kept", "0", "0B"]);
+    assert!(verbose.contains("\nBuild cache usage: 6B\n"), "{verbose}");
+    assert_eq!(row("abababababab")[1..3], ["exec.cachemount", "6B"]);
+    let document: Value =
+        serde_json::from_str(&service.run(&["system", "df", "-v", "--format", "json"])).unwrap();
+    for (section, count) in [
+        ("Images", 2),
+        ("Containers", 3),
+        ("Volumes", 3),
+        ("BuildCache", 1),
+    ] {
+        assert_eq!(document[section].as_array().unwrap().len(), count);
+    }
+    assert_eq!(
+        service.run(&[
+            "system",
+            "df",
+            "-v",
+            "--format",
+            "{{range .Volumes}}{{.Links}}{{end}}"
+        ]),
+        "110"
+    );
+}
+
+#[test]
+fn system_df_matches_the_docker_cli() {
+    let service = Service::start();
+    if service.docker().is_none() {
+        eprintln!("skipped: no docker CLI");
+        return;
+    }
+    let same = |args: &[&str]| {
+        let docker = service.docker_output(args).unwrap();
+        assert_eq!(service.run(args), docker.trim(), "{args:?}");
+    };
+    // An empty store, and one where no image shares a layer.
+    same(&["system", "df"]);
+    service.sample_image();
+    service.run(&["create", "--name", "web", "sample:local", "/hello.txt"]);
+    service.run(&["volume", "create", "data"]);
+    fs::write(service.home.join("volumes/data/_data/file"), [0; 1_234_567]).unwrap();
+    same(&["system", "df"]);
+    same(&["system", "df", "--format", "json"]);
+    same(&["system", "df", "--format", r"table {{.Type}}\t{{.Size}}"]);
+    same(&[
+        "system",
+        "df",
+        "-v",
+        "--format",
+        "{{range .Volumes}}{{.Name}} {{.Size}}{{end}}",
+    ]);
+}
+
+#[test]
+fn system_prune_asks_and_then_removes_unused_data() {
+    let service = Service::start();
+    service.busy_store();
+    let warning = "WARNING! This will remove:\n  - all stopped containers\n  \
+        - all networks not used by at least one container\n  - all dangling images\n  \
+        - unused build cache\n\nAre you sure you want to continue? [y/N] ";
+    for answer in [&b"n\n"[..], b"", b"yes please\n"] {
+        assert_eq!(
+            service.answered(&["system", "prune"], answer).trim_end(),
+            warning.trim_end()
+        );
+    }
+    assert_eq!(service.run(&["ps", "-aq"]).lines().count(), 3);
+    let everything = service.answered(
+        &["system", "prune", "-a", "--volumes", "--filter", "label=x"],
+        b"n\n",
+    );
+    for line in [
+        "  - all anonymous volumes not used by at least one container\n",
+        "  - all images without at least one container associated to them\n",
+        "  - all build cache\n",
+        "  Items to be pruned will be filtered with:\n  - label=x\n",
+    ] {
+        assert!(everything.contains(line), "{everything}");
+    }
+
+    let ids: Vec<String> = ["anonymous", "idle"]
+        .iter()
+        .map(|name| {
+            service.run(&[
+                "ps",
+                "-aq",
+                "--no-trunc",
+                "--filter",
+                &format!("name={name}"),
+            ])
+        })
+        .collect();
+    let pruned = service.answered(&["system", "prune"], b"y\n");
+    let (_, pruned) = pruned.split_once("[y/N] ").unwrap();
+    assert_eq!(
+        pruned,
+        format!(
+            "Deleted Containers:\n{}\n{}\n\nDeleted Networks:\nunused\n\n\
+             Deleted build cache objects:\n{}\n\nTotal reclaimed space: 2.006kB\n",
+            ids[0],
+            ids[1],
+            &"ab".repeat(32)[..25]
+        )
+    );
+    // The tagged image and every volume stay.
+    assert_eq!(service.run(&["images", "-q"]).lines().count(), 2);
+    assert_eq!(service.run(&["volume", "ls", "-q"]).lines().count(), 3);
+
+    let rest = service.run(&["system", "prune", "-af", "--volumes"]);
+    assert!(rest.starts_with("Deleted Volumes:\n"), "{rest}");
+    assert!(
+        rest.contains("Deleted Images:\nuntagged: derived:1\ndeleted: sha256:"),
+        "{rest}"
+    );
+    // Pruning counts the files it deletes: the layer's tar and records too.
+    let (_, total) = rest.split_once("\n\nTotal reclaimed space: ").unwrap();
+    assert!(total.ends_with("kB"), "{rest}");
+    // Named volumes and what the running container uses stay.
+    assert_eq!(service.run(&["volume", "ls", "-q"]), "data\nkept");
+    assert_eq!(service.run(&["ps", "--format", "{{.Names}}"]), "web");
+    assert_eq!(
+        service.run(&["system", "prune", "-af", "--volumes"]),
+        "Total reclaimed space: 0B"
+    );
+}
+
+#[test]
+fn system_prune_filters_and_unknown_sizes() {
+    let service = Service::start();
+    service.busy_store();
+    let (code, out, error) =
+        service.outcome(&["system", "prune", "-f", "--volumes", "--filter", "until=1h"]);
+    assert_eq!((code, out.as_str()), (1, ""));
+    assert!(
+        error.contains(r#"the "until" filter is not supported with "--volumes""#),
+        "{error}"
+    );
+    for bad in ["nope=1", "bad", "until=soon"] {
+        let (code, out, _) = service.outcome(&["system", "prune", "--filter", bad]);
+        assert_eq!((code, out.as_str()), (125, ""), "{bad}");
+    }
+    // Cache mounts have no labels, so a label filter keeps them.
+    service.run(&[
+        "create",
+        "--name",
+        "marked",
+        "-l",
+        "x=1",
+        "sample:local",
+        "/x",
+    ]);
+    let marked = service.run(&["ps", "-aq", "--no-trunc", "--filter", "name=marked"]);
+    let pruned = service.run(&["system", "prune", "-af", "--filter", "label=x"]);
+    assert_eq!(
+        pruned,
+        format!("Deleted Containers:\n{marked}\n\nTotal reclaimed space: 0B")
+    );
+    let old = service.run(&["system", "prune", "-f", "--filter", "until=24h"]);
+    assert!(old.starts_with("Deleted build cache objects:"), "{old}");
+    assert_eq!(service.run(&["ps", "-aq"]).lines().count(), 3);
+    if let Some(docker) = service.docker_output(&["system", "prune", "-f", "--filter", "label=x"]) {
+        assert_eq!(docker.trim(), "Total reclaimed space: 0B");
+    }
+
+    // Without its image, a container's own size can't be told.
+    let index = service.home.join("images.json");
+    let mut stored: Value = serde_json::from_slice(&fs::read(&index).unwrap()).unwrap();
+    stored["images"] = serde_json::json!({});
+    stored["tags"] = serde_json::json!({});
+    fs::write(&index, serde_json::to_vec(&stored).unwrap()).unwrap();
+    let pruned = service.run(&["system", "prune", "-f"]);
+    assert!(
+        pruned.ends_with("Total reclaimed space: unknown"),
+        "{pruned}"
     );
 }

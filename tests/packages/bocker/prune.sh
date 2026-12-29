@@ -5,7 +5,7 @@ archive=$2
 work=$(mktemp -d)
 export BOCKER_HOME="$work/store"
 run() { PATH=/no-external-engine "$bocker" "$@"; }
-container_id() { run inspect "$1" | sed -n 's/.*"id": "\([a-f0-9]\{64\}\)".*/\1/p'; }
+container_id() { run inspect "$1" | sed -n 's/.*"Id": "\([a-f0-9]\{64\}\)".*/\1/p'; }
 cleanup() {
     run unpause source >/dev/null 2>&1 || true
     run kill source >/dev/null 2>&1 || true

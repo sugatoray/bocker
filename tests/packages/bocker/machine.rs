@@ -1975,7 +1975,9 @@ fn the_client_build_runs_containers_only_in_the_vm() {
     let (_, commands) = help
         .split_once("VM commands:")
         .expect("list VM commands offline");
-    for name in ["run", "ps", "build", "compose", "images", "logs", "exec"] {
+    for name in [
+        "run", "ps", "build", "compose", "images", "logs", "exec", "version", "info", "system",
+    ] {
         assert!(
             commands.split_whitespace().any(|word| word == name),
             "{help}"

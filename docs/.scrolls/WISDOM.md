@@ -169,6 +169,12 @@ Specific bugs that have bitten this project before — avoid repeating them.
 - **A passing dashboard test does not mean that the dashboard is true.** It only proves that the page matches `PLAN.md`, `FEATURES.md` and `GAP_ANALYSIS.md`. After the 0.31.0 release those files still described 0.30.0 and said that the VM images were not published, and nothing failed. After a release, or when the user reports a test, check the claims at their source (`npm view`, `gh api …/releases`) and search the docs for the old version and for words such as "not published", "hasn't run" and "yet".
 - Don't start the Rust suites with a shell `&` from a script: background jobs ignore SIGINT, children inherit that, and `forwards_signals_to_the_command` (bridge) then hangs. Reset the signals first (Python's `signal.signal(SIGINT, SIG_DFL)`).
 
+- **A new create option needs a place in `inspect`.** If the runtime spec can't give the option back as the user wrote it, add it to `Requested` (`containers/requested.rs`). A new list or map that can be null also goes into `COLLECTIONS` in `engine_api/inspect.rs`, or a template can't `range` over it.
+- **Read a container's command through `containers::init::command`.** With `--init`, `process.args` starts with `/sbin/docker-init --`, which users must not see in `ps`, `inspect` or `commit`.
+- **Rust programs ignore SIGPIPE, and children inherit that through `exec`.** The init resets it, or `yes | head` in a container never ends quietly.
+- **clap's `takes_values()` is also true for `--init[=BOOL]`.** An option with `require_equals` never takes the next argument, so the path rewriting must not skip it (`takes_next` in `bridge/paths.rs`).
+- Resolve conflicts in `src/cli.json` by regenerating it, never by hand.
+
 ## Ditches — bad patterns or decisions to avoid
 Bad patterns or decisions to never take, and why they were rejected.
 
@@ -253,3 +259,4 @@ Best practices worth reusing.
 - Text from other projects (release notes, advisories) goes into an issue only inside code spans, so that it can't mention people, link back or add markup.
 - To try a changed guest script without a rebuild, append a gzipped cpio archive with that file to a published `initramfs.gz` (padded to 512 bytes) and boot it with `scripts/boot-guest-qemu.sh`. The kernel unpacks both archives, and the later file wins. QEMU without KVM takes under two minutes for x64.
 - Before you add a check to CI, break what it guards in a scratch copy, and see that this check fails and the existing ones don't. With the registry dashboard's Delete button broken, all 12 `local_registry` tests passed and only the browser check failed.
+- **A test must not read a shell's own signal state from a program that the shell starts.** dash blocks every signal for a moment around each fork, so `sh -c 'grep SigBlk /proc/$$/status'` saw a full mask in almost half of the runs under load. Let the process under test read `/proc/self/status`.
