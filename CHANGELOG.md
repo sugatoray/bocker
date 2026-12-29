@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `bocker build` caches layers: a step runs again only when its files, settings or an earlier step changed, and a build in which nothing changed gives the same image at once. `--no-cache` runs every step. The cache keeps the changes of each step, up to 10 GB. `bocker builder prune`, `docker system df` and `docker system prune` cover it, and Compose builds and `DOCKER_BUILDKIT=0 docker build` use it too.
+- `bocker events` and `docker events` also show networks (`create`, `connect`, `disconnect`, `destroy`, `prune`), volumes (`create`, `mount`, `unmount`, `destroy`, `prune`) and commands run with `exec` (`exec_create`, `exec_start`, `exec_die`), with Docker's attributes and order. The `network` and `volume` filters work, and `container`, `network` and `volume` match the start of an ID or name, as in Docker.
 - `bocker version` shows the versions of the client and the engine. On macOS and Windows, the client is the program on your computer and the engine is the one in the Bocker VM.
 - `bocker info` (also `bocker system info`) shows the engine's settings and what the store holds.
 - `bocker system df` shows the disk space that images, containers, volumes and build caches use. `-v` lists each object.
@@ -27,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Input that a client sends while a container starts, as with `docker run -i` through the Engine API, always reaches the container. Before, it was sometimes lost, and the container then waited for its end forever.
 - `docker system df` through the Engine API counts layers that several images share once. It could show more reclaimable space than the images use.
 - `docker system prune --filter label=…` through the Engine API no longer fails at the build cache, after it has already removed containers.
 - Health check results in the Engine API use Docker's field names, so Docker clients show their exit codes.

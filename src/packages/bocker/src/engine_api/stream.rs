@@ -1,8 +1,11 @@
 //! Engine API endpoints that stream (slice E4): logs, attach, exec, pull and
 //! events. They return an `Outcome` that streams or takes over the connection.
 
+use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::net::Shutdown;
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -334,7 +337,6 @@ fn send_input(
     mut input: Box<dyn Read + Send>,
     keys: &[u8],
 ) -> Result<bool> {
-    use std::os::{fd::AsRawFd, unix::fs::OpenOptionsExt};
     let run = loop {
         match target.progress(store) {
             Progress::Running(run) => break run,
@@ -342,24 +344,47 @@ fn send_input(
             Progress::Exited | Progress::Gone => return Ok(false),
         }
     };
-    let Some(path) = store.run_input(&target.key, &run)? else {
+    let Some(fifo) = open_input(store, target, &run)? else {
         // The workload does not read input; drop what the client sends.
         io::copy(&mut input, &mut io::sink())?;
         return Ok(false);
     };
-    let fifo = std::fs::OpenOptions::new()
-        .write(true)
-        .custom_flags(libc::O_NONBLOCK)
-        .open(path)?;
-    if unsafe { libc::fcntl(fifo.as_raw_fd(), libc::F_SETFL, 0) } < 0 {
-        return Err(io::Error::last_os_error().into());
-    }
     // Docker applies the detach keys to any attached input, terminal or not.
     let detached = forward_from(input, &fifo, keys)?;
     if !detached && store.stdin_once(&target.key)? {
         store.close_run_input(&target.key, &run)?;
     }
     Ok(detached)
+}
+
+/// Opens a run's input, or None when the workload does not read input. A run
+/// is current before its input exists and has a reader, so wait for that.
+fn open_input(store: &Store, target: &Target, run: &str) -> Result<Option<File>> {
+    let record = store.bundle(&target.key)?.join("container.json");
+    loop {
+        if let Some(path) = store.run_input(&target.key, run)? {
+            let opened = OpenOptions::new()
+                .write(true)
+                .custom_flags(libc::O_NONBLOCK)
+                .open(path);
+            match opened {
+                Ok(fifo) => {
+                    if unsafe { libc::fcntl(fifo.as_raw_fd(), libc::F_SETFL, 0) } < 0 {
+                        return Err(io::Error::last_os_error().into());
+                    }
+                    return Ok(Some(fifo));
+                }
+                Err(error) if error.raw_os_error() == Some(libc::ENXIO) => {}
+                Err(error) => return Err(error.into()),
+            }
+        } else if crate::store::read_json::<serde_json::Value>(&record)?["interactive"] != true {
+            return Ok(None);
+        }
+        if !matches!(target.progress(store), Progress::Running(_)) {
+            return Ok(None);
+        }
+        thread::sleep(ATTACH_POLL);
+    }
 }
 
 /// `POST /containers/{id}/wait`. Docker sends the response head at once,
@@ -454,5 +479,46 @@ mod tests {
         let mut raw = Vec::new();
         emit(&mut raw, true, 2, b"hi").unwrap();
         assert_eq!(raw, b"hi");
+    }
+
+    /// A run is current a moment before its input exists. A client that
+    /// attaches in between must not take it for one without input.
+    #[test]
+    fn waits_for_the_input_of_a_run_that_is_starting() {
+        use std::os::unix::ffi::OsStrExt;
+        let root = tempfile::tempdir().unwrap();
+        let bundle = root.path().join("containers/web");
+        let run = bundle.join("executions/run-1");
+        std::fs::create_dir_all(&run).unwrap();
+        std::fs::write(bundle.join("current-execution"), "run-1").unwrap();
+        let store = Store {
+            root: root.path().to_owned(),
+        };
+        let target = Target::new(&store, "web").unwrap();
+        let record = |interactive: bool| {
+            let json = serde_json::json!({ "interactive": interactive });
+            std::fs::write(bundle.join("container.json"), json.to_string()).unwrap();
+        };
+        record(false);
+        assert!(open_input(&store, &target, "run-1").unwrap().is_none());
+
+        record(true);
+        let path = run.join("stdin");
+        let starting = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(100));
+            let name = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+            assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+            // The reader comes a moment after the FIFO.
+            thread::sleep(Duration::from_millis(100));
+            let mut options = OpenOptions::new();
+            options.read(true).write(true).open(path).unwrap()
+        });
+        assert!(open_input(&store, &target, "run-1").unwrap().is_some());
+        drop(starting.join().unwrap());
+
+        // A run that failed to start ends the wait.
+        std::fs::remove_file(run.join("stdin")).unwrap();
+        std::fs::write(run.join("exit-code"), "125").unwrap();
+        assert!(open_input(&store, &target, "run-1").unwrap().is_none());
     }
 }
