@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On macOS, many quick connections to a published port could stop the Bocker VM from answering until it was restarted. Published ports and commands now share one lasting connection to the VM, so a burst no longer overloads vfkit. This needs the new VM image: after the update, run `bocker machine stop`. The next command starts the new VM.
 - On macOS, the port forwarder ends when its VM is gone, even if another program now has the VM's process ID.
 - Ctrl+C on `bocker compose up` and other commands started through npm waits until Bocker has finished stopping. Before, the prompt came back while containers were still stopping.
+- The README banners of the VM image packages (`@bocker/vm-*`) no longer set `BOCKER_VM_IMAGE_SOURCE_TYPE=npm`. Since 0.33.0, Bocker uses an installed VM image package by itself.
 
 ## [0.33.0] - 2026-12-28
 
