@@ -95,10 +95,10 @@ test('the main package installs everywhere and pins each platform package', () =
   }
 });
 
-test('every package names its author, repository, homepage and issue tracker', () => {
+test('every package names its author, repository, homepage and place to report bugs', () => {
   assert.equal(manifest.author, 'Sugato Ray (https://github.com/sugatoray)');
   assert.equal(manifest.homepage, 'https://github.com/sugatoray/bocker#readme');
-  assert.deepEqual(manifest.bugs, { url: 'https://github.com/sugatoray/bocker/issues' });
+  assert.deepEqual(manifest.bugs, { url: 'https://github.com/sugatoray/bocker/discussions' });
   assert.deepEqual(manifest.repository, {
     type: 'git',
     url: 'git+https://github.com/sugatoray/bocker.git',
@@ -768,6 +768,10 @@ for (const key of desktop) {
       notice,
     );
     assert.ok(!notice.includes('](guest/'), 'links to files in the main package are absolute');
+    assert.ok(
+      notice.includes('in a discussion at https://github.com/sugatoray/bocker/discussions'),
+      'the source offer',
+    );
     for (const name of guestLicenses) {
       assert.ok(notice.includes(`](licenses/${name}/README.md)`), `THIRD_PARTY.md links licenses/${name}`);
     }

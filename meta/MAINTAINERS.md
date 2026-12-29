@@ -66,7 +66,8 @@ All paths in this section are in `src/packages/bocker/`.
 [`src/packages/bocker/package.json`](../src/packages/bocker/package.json) names its author and links in the same way as [`@sugatoray-ai/aiskills`](https://github.com/sugatoray/aiskills/blob/master/src/packages/aiskills/package.json):
 
 - `"author": "Sugato Ray (https://github.com/sugatoray)"`.
-- `homepage` and `bugs` point to this repository.
+- `homepage` points to this repository.
+- `bugs` points to its [Discussions](https://github.com/sugatoray/bocker/discussions), because only collaborators can open issues.
 - `repository` is a git URL with the `directory` of the package.
 
 Keep these fields after `description` and `keywords`.
