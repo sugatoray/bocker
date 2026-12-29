@@ -690,6 +690,10 @@ def proxy(path, guest):
     listener = socket.socket(socket.AF_UNIX)
     listener.bind(path)
     listener.listen(128)
+    # STANDIN_ACCEPTS=N: after N connections, no one accepts any more, while
+    # the process and the socket stay. vfkit's accept loop ends like that
+    # after one error, for good.
+    left = int(os.environ.get('STANDIN_ACCEPTS', '-1'))
     def copy(source, target):
         try:
             while data := source.recv(65536):
@@ -712,7 +716,9 @@ def proxy(path, guest):
         client.close()
         upstream.close()
     def accept():
-        while True:
+        nonlocal left
+        while left != 0:
+            left -= 1
             client, _ = listener.accept()
             threading.Thread(target=serve, args=(client,), daemon=True).start()
     threading.Thread(target=accept, daemon=True).start()
@@ -750,6 +756,13 @@ def finish(*_):
             child.kill()
     sys.exit(0)
 signal.signal(signal.SIGTERM, finish)
+def become_another_program(*_):
+    # The PID lives on, but not as vfkit: all its sockets close.
+    for child in (agent, engine):
+        if child:
+            child.kill()
+    os.execvp('sleep', ['sleep', '600'])
+signal.signal(signal.SIGUSR1, become_another_program)
 server = socket.socket(socket.AF_UNIX)
 server.bind(rest)
 server.listen(4)
@@ -1587,7 +1600,17 @@ fn desktop_existing_vm_needs_a_responsive_agent() {
     let vm = Vfkit::new();
     assert!(vm.run(&["start"]).status.success());
     let pid = vm.pid();
+    // One command first, so that the forwarder has its connection.
+    assert!(vm.bare(&["images"]).output().unwrap().status.success());
     fs::remove_file(vm.machine_dir().join("agent.sock")).unwrap();
+    // The forwarder's connection still reaches the agent.
+    let output = vm.bare(&["images"]).output().unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let forwarder = vm.forwarder().unwrap();
+    let _ = Command::new("kill")
+        .args(["-9", &forwarder.to_string()])
+        .status();
+    wait_gone(forwarder);
     fails_with(&vm.run(&["start"]), "bocker machine stop");
     fails_with(
         &vm.bare(&["images"]).output().unwrap(),
@@ -1681,6 +1704,31 @@ fn desktop_forwarder_belongs_to_its_own_vm() {
     assert!(alive(original));
     assert!(first.run(&["start"]).status.success());
     assert_eq!(first.forwarder(), Some(original));
+}
+
+/// After a crash of vfkit, its PID can go to another program. The forwarder
+/// must not take that program for its VM and stay.
+#[test]
+fn desktop_forwarder_ends_when_another_program_has_the_vm_pid() {
+    let vm = Vfkit::new();
+    assert!(vm.run(&["start"]).status.success());
+    let (vfkit, forwarder) = (vm.pid().unwrap(), vm.forwarder().unwrap());
+    // The forwarder has checked its VM once it listens.
+    for _ in 0..200 {
+        if vm.machine_dir().join("relay.sock").exists() {
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let _ = Command::new("kill")
+        .args(["-USR1", &vfkit.to_string()])
+        .status();
+    let gone = (0..200).any(|_| {
+        thread::sleep(std::time::Duration::from_millis(50));
+        !alive(forwarder)
+    });
+    assert!(alive(vfkit));
+    assert!(gone, "the forwarder outlived its VM");
 }
 
 #[test]
@@ -2041,6 +2089,61 @@ fn vfkit_port_forwarding_passes_on_the_end_of_input() {
     let mut reply = String::new();
     std::io::Read::read_to_string(&mut stream, &mut reply).expect("the server saw the end");
     assert_eq!(reply, "300000 bytes");
+}
+
+/// Each connection through vfkit can be its last: on a Mac, a burst of 400
+/// connections to a published port ended vfkit's accept loop, and then no
+/// command reached the VM. So the ports and the commands that follow share
+/// the few connections of the start.
+#[test]
+fn vfkit_port_bursts_and_commands_share_one_vm_connection() {
+    let vm = Vfkit::new();
+    let port = free_port();
+    let bare = |args: &[&str]| {
+        let mut command = vm.bare(args);
+        command
+            .env("STANDIN_ACCEPTS", "12")
+            .env("STANDIN_TCP_COUNT", port.to_string())
+            .env("STANDIN_UDP_PID", vm.temp.path().join("udp.pid"));
+        command
+    };
+    let booted = bare(&["volume", "ls"]).output().unwrap();
+    assert!(booted.status.success(), "{}", text(&booted.stderr));
+    let connect = || std::net::TcpStream::connect(("127.0.0.1", port));
+    (0..100)
+        .find_map(|_| {
+            thread::sleep(std::time::Duration::from_millis(100));
+            connect().ok()
+        })
+        .expect("the port reaches the host");
+    for _ in 0..400 {
+        drop(connect().unwrap());
+    }
+    // The port still works, also for many clients at once.
+    let clients: Vec<_> = (0..50)
+        .map(|_| {
+            let mut stream = connect().unwrap();
+            thread::spawn(move || {
+                stream
+                    .set_read_timeout(Some(std::time::Duration::from_secs(20)))
+                    .unwrap();
+                stream.write_all(&vec![7; 300_000]).unwrap();
+                stream.shutdown(std::net::Shutdown::Write).unwrap();
+                let mut reply = String::new();
+                std::io::Read::read_to_string(&mut stream, &mut reply).unwrap();
+                reply
+            })
+        })
+        .collect();
+    for client in clients {
+        assert_eq!(client.join().unwrap(), "300000 bytes");
+    }
+    for _ in 0..10 {
+        let output = bare(&["volume", "ls"]).output().unwrap();
+        assert!(output.status.success(), "{}", text(&output.stderr));
+    }
+    let log = fs::read_to_string(vm.machine_dir().join("ports.log")).unwrap();
+    assert!(!log.contains("can't"), "{log}");
 }
 
 /// A UDP port no one on the host uses now.
