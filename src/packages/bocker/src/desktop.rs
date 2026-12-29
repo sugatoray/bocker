@@ -38,7 +38,10 @@ fn vm_help() -> String {
         help.push_str(&row.join("  "));
         help.push('\n');
     }
-    help.push_str("\nThe VM starts when needed. Use `bocker COMMAND --help` for details.");
+    help.push_str(
+        "\nThese commands run in the Bocker VM, which starts when needed. \
+         Use `bocker COMMAND --help` for details.",
+    );
     help
 }
 
