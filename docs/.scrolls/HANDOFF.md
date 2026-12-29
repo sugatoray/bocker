@@ -29,6 +29,10 @@ The first run of networks, Compose, restarts and `--user` on the real youki, in 
 - `bocker build` caches layers, and the event log covers networks, volumes and execs. Both ran with the real youki in the 0.32.0 VM image under QEMU, with this branch's `bocker` in it.
 - `Bocker upstream check` ran for the first time on 29 December 2026, by hand ([run](https://github.com/sugatoray/bocker/actions/runs/52455495133)). None of its eight advisories affects Bocker: the four of BuildKit were misread ranges, now fixed in the script, and the four crate flaws can't be reached in youki (GAP_CONTEXT). The first scheduled run is Monday 4 January 2027, 04:23 UTC. It will open an issue for the crate flaws and the new releases.
 
+## Hard links in built images
+
+`bocker build` gave each name of a hard-linked file a full copy, because `tar`'s `append_dir_all` doesn't know links. One `COPY` onto `busybox:1.37` made an image of 417 MB; it is now 4.4 MB, as large as the unpacked base. The fix is on top of #164. It ran with the real youki in the 0.32.0 x64 VM image under QEMU, with the layer cache. It changes only the `bocker` program, which is also in the VM images. Images built earlier stay large until they are built again.
+
 ## Security policy
 
 PR #164, on top of #162, adds `SECURITY.md` to the root and to all 14 npm packages, and a root `CONTRIBUTING.md` that every README links to. `SECURITY.md` links to GitHub's private report form. The user chose this form and turned on private vulnerability reporting on 29 December 2026.
@@ -42,7 +46,6 @@ PR #164, on top of #162, adds `SECURITY.md` to the root and to all 14 npm packag
 3. After 0.33.0, move to youki 0.9.0 around 21 January 2027, and to RootlessKit 3.x (PLAN has both).
 4. Lock the actions of the workflows with `gh actions-lock` (PLAN). The user runs the tool. GitHub shows "No lockfile was found" until then; that is only a suggestion.
 5. For a later release, update Rust, `uv.lock` or a bundled program before the VM image run, not between that run and the npm publish.
-6. Next gap by value: images from `bocker build` store each hard link as a full copy (PLAN).
 
 ## CI and other open work
 
