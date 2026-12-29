@@ -147,6 +147,21 @@ test('every package publishes the repository SECURITY.md', () => {
   }
 });
 
+test('every README links the contributing guide', () => {
+  const repository = path.resolve(pkg, '../../..');
+  assert.ok(fs.existsSync(path.join(repository, 'CONTRIBUTING.md')));
+  const top = fs.readFileSync(path.join(repository, 'README.md'), 'utf8');
+  assert.ok(top.includes('](CONTRIBUTING.md)'));
+  assert.ok(top.includes('](SECURITY.md)'));
+  // The package READMEs are also shown on npm, where relative links break.
+  const directories = [pkg, ...fs.readdirSync(platformPackages).map((folder) => path.join(platformPackages, folder))];
+  for (const directory of directories) {
+    const readme = fs.readFileSync(path.join(directory, 'README.md'), 'utf8');
+    assert.ok(readme.includes('](https://github.com/sugatoray/bocker/blob/master/CONTRIBUTING.md)'), directory);
+    assert.ok(readme.includes('](https://github.com/sugatoray/bocker/discussions)'), directory);
+  }
+});
+
 test('the platform table names every package and planned platform', () => {
   const platform = require(path.join(pkg, 'bin', 'platform.cjs'));
   assert.equal(platform.packageName('linux-arm64'), '@bocker/linux-arm64');

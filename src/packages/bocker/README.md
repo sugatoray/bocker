@@ -611,3 +611,7 @@ The Rust HTTPS regression tests use the OpenSSL CLI to generate disposable certi
 ```sh
 uv run --group browser ../../../tests/packages/bocker/registry_dashboard.py "$PWD/native/linux-x64/bocker" /path/to/chromium
 ```
+
+## Contributing and support
+
+Report bugs and gaps, and ask questions, in [GitHub Discussions](https://github.com/sugatoray/bocker/discussions). Only collaborators can open issues and pull requests. Read the [contributing guide](https://github.com/sugatoray/bocker/blob/master/CONTRIBUTING.md) first.

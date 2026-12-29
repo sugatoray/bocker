@@ -24,6 +24,8 @@ Things you must respect or conform to (external requirements, API contracts, pla
 - The Cloud host blocks the mount namespace operations youki needs, but allows unprivileged user and network namespaces, bridges, veth pairs and binding `127.0.0.11:53` inside a namespace. Network plumbing can be tested here as the `tester` user; youki itself cannot. `ip` isn't installed by default, so don't make Bocker or its tests depend on it. The real youki does run here in the VM image under QEMU (`scripts/boot-guest-qemu.sh`), with cgroup v2.
 - Ticket marks in `PLAN.md` have fixed meanings on the feature dashboard (the user asked for this): `[x]` Implemented; `[u]` UAT pending, for built work that waits only for a user's acceptance test; `[~]` WIP, for work that is being worked on, never for finished work that needs a test; `[ ]` Remaining. Only the user can turn `[u]` into `[x]`.
 
+- Only collaborators can open issues and pull requests (the user's setting). In user-facing text, send people to GitHub Discussions, never to issues. `CONTRIBUTING.md` at the root is the one guide, and every package README links to it.
+
 ## Traps
 
 - The banner shows the version, so a bump makes `banner_2x.png` stale. Run `npm run banner:png` after `bump-version.cjs`; the PNG records the hash of the page it came from, and `npm test` compares them.

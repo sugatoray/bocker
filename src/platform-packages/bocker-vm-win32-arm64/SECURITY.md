@@ -32,4 +32,4 @@ Some packages include programs from other projects, such as youki, BuildKit, Roo
 
 ## Other bugs
 
-For a bug that is not a security problem, open an [issue](https://github.com/sugatoray/bocker/issues).
+For a bug that is not a security problem, use [GitHub Discussions](https://github.com/sugatoray/bocker/discussions). The [contributing guide](https://github.com/sugatoray/bocker/blob/master/CONTRIBUTING.md) tells you what to include.

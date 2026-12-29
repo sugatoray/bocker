@@ -17,6 +17,7 @@ Write the guides in `meta/` in simple language, with lists in place of long para
 | [`.agents/skills/`](../.agents/skills/) | Skills for Codex, with links for Claude Code in `.claude/skills/` |
 | [Bocker Scrolls](../docs/.scrolls/STARTER.md) | The handoff, gap notes and backlog, and how to update them |
 | [`SECURITY.md`](../SECURITY.md) | How to report a vulnerability. Every npm package has a [copy](#security-policy). |
+| [`CONTRIBUTING.md`](../CONTRIBUTING.md) | Where users report bugs and gaps. See [Contributing guide](#contributing-guide). |
 | [Bocker changelog](../CHANGELOG.md) | User-facing changes. Record each one here. |
 
 ### Rust source
@@ -1079,6 +1080,15 @@ The root [`SECURITY.md`](../SECURITY.md) tells people how to report a vulnerabil
 **In a new package:** list `SECURITY.md` in `files` in `package.json`. npm always packs `LICENSE`, but it packs `SECURITY.md` only if `files` lists it. Staging refuses a companion package that does not list it.
 
 **Private reports:** the policy links to the private report form of GitHub. The form works only while **Private vulnerability reporting** is on, in the [security settings](https://github.com/sugatoray/bocker/settings/security_analysis) of the repository. To see its state, run `gh api repos/sugatoray/bocker/private-vulnerability-reporting`.
+
+### Contributing guide
+
+The root [`CONTRIBUTING.md`](../CONTRIBUTING.md) tells users where to report bugs and gaps. Only collaborators can open issues and pull requests, so it sends all other people to [GitHub Discussions](https://github.com/sugatoray/bocker/discussions).
+
+- There is one file, at the root. The packages do not have copies.
+- The root README and all 14 package READMEs link to it. In a package README, use the full `https://` link.
+- `platform_packages.cjs` fails if one of these links is missing.
+- Each release typically has an announcement in Discussions.
 
 ## Cloud environment
 

@@ -18,3 +18,7 @@ bocker buildkit info
 Run `bocker buildkit stop` when finished. The platform package lists the bundled versions in the `bocker` field of its manifest and includes licence details in `THIRD_PARTY.md`.
 
 [Configure Docker and Buildx](https://github.com/sugatoray/bocker/blob/master/src/packages/bocker/README.md#rootless-buildkit-for-docker-build)
+
+## Contributing and support
+
+Report bugs and gaps, and ask questions, in [GitHub Discussions](https://github.com/sugatoray/bocker/discussions). Only collaborators can open issues and pull requests. Read the [contributing guide](https://github.com/sugatoray/bocker/blob/master/CONTRIBUTING.md) first.

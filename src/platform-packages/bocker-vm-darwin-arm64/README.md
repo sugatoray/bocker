@@ -21,3 +21,7 @@ Bocker automatically selects this installed image. Set `BOCKER_VM_IMAGE_SOURCE_T
 The package contains `Image` and `initramfs.gz`, which vfkit boots, and the image's `manifest.json`. See `THIRD_PARTY.md` in the installed package for Alpine Linux components and their licences.
 
 [VM setup and troubleshooting](https://github.com/sugatoray/bocker/blob/master/src/packages/bocker/README.md#behind-a-firewall)
+
+## Contributing and support
+
+Report bugs and gaps, and ask questions, in [GitHub Discussions](https://github.com/sugatoray/bocker/discussions). Only collaborators can open issues and pull requests. Read the [contributing guide](https://github.com/sugatoray/bocker/blob/master/CONTRIBUTING.md) first.

@@ -31,7 +31,7 @@ The first run of networks, Compose, restarts and `--user` on the real youki, in 
 
 ## Security policy
 
-PR #164, on top of #162, adds `SECURITY.md` to the root and to all 14 npm packages. It links to GitHub's private report form, and private vulnerability reporting was still off on 29 December 2026. The user chose this form and must turn the setting on before #164 merges.
+PR #164, on top of #162, adds `SECURITY.md` to the root and to all 14 npm packages, and a root `CONTRIBUTING.md` that every README links to. `SECURITY.md` links to GitHub's private report form, and private vulnerability reporting was still off on 29 December 2026. The user chose this form and must turn the setting on before #164 merges.
 
 ## Next steps
 
