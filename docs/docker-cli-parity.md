@@ -1,8 +1,8 @@
 # Docker CLI parity
 
-The baseline is Docker CLI 29.9.2, Compose 2.40.3, and Buildx 0.31.0. The comparison uses local help output for Docker and its command groups, and Bocker 0.32.0's command definitions and tests. A command name in both CLIs does not establish flag, output, exit-code, or API compatibility.
+The baseline is Docker CLI 29.9.2, Compose 2.40.3, and Buildx 0.31.0. The comparison uses local help output for Docker and its command groups, and Bocker 0.33.0's command definitions and tests. A command name in both CLIs does not establish flag, output, exit-code, or API compatibility.
 
-| Area | Docker CLI coverage | Bocker 0.32.0 baseline and remaining work |
+| Area | Docker CLI coverage | Bocker 0.33.0 baseline and remaining work |
 | --- | --- | --- |
 | Image references | `pull`, `images`, `tag`, `rmi`, `image ls/inspect/rm`, filtering, and multireference operations | Local lookups support Docker Hub aliases and unique short IDs. Image listing supports reference, label, dangling, before, and since filters, and explicit table, JSON, and Go-template output. Registry digests show in `images --digests` and `image inspect`. Batch removal refuses images that containers use, with `--force` as in Docker. Docker's `Untagged`/`Deleted` output and further default output parity remain. |
 | Registry and manifests | `login`, `logout`, `pull`, `push`, `search`, and `manifest` management | Password-stdin login, logout, authenticated pulls and pushes that also read Docker credential helpers and plaintext Docker config entries, and single-platform OCI push are available. `search` with limit, filters, untruncated output and templates (falling back to the registry catalog), `pull --platform`, and `manifest create`, `inspect`, `annotate`, `push` and `rm` for lists of manifests in the same repository are available. Storing logins through credential helpers, identity tokens, cross-repository manifest lists and `manifest inspect --verbose` remain. |

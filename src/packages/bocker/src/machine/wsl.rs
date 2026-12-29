@@ -118,7 +118,7 @@ pub fn start(cpus: Option<u32>, memory: Option<u64>, disk: Option<u64>) -> Resul
 /// a command runs.
 fn boot() -> Result<()> {
     if !exists()? {
-        let images = fetch(Driver::Wsl)?;
+        let images = fetch(Driver::Wsl, false)?;
         let directory = home()?.join("wsl");
         super::create_private(&directory)?;
         checked(

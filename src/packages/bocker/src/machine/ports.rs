@@ -60,10 +60,37 @@ fn running(directory: &Path) -> Option<i32> {
         .trim()
         .parse()
         .ok()?;
-    let ours = fs::read(format!("/proc/{pid}/cmdline"))
-        .map(|line| line.split(|b| *b == 0).any(|arg| arg == COMMAND.as_bytes()))
-        .unwrap_or(false);
-    (super::vfkit::alive(pid) && ours).then_some(pid)
+    (pid > 1 && super::vfkit::alive(pid) && owns_forwarder(pid, directory)).then_some(pid)
+}
+
+// macOS has no procfs. Ask ps for the complete command, including long
+// paths, and match the executable and this VM's directory before signaling.
+#[cfg(target_os = "macos")]
+fn owns_forwarder(pid: i32, directory: &Path) -> bool {
+    let Ok(executable) = std::env::current_exe() else {
+        return false;
+    };
+    let expected = format!(
+        "{} {COMMAND} {}\n",
+        executable.display(),
+        directory.display()
+    );
+    Command::new("/bin/ps")
+        .args(["-ww", "-p", &pid.to_string(), "-o", "command="])
+        .output()
+        .is_ok_and(|output| output.status.success() && output.stdout == expected.as_bytes())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn owns_forwarder(pid: i32, directory: &Path) -> bool {
+    let Ok(line) = fs::read(format!("/proc/{pid}/cmdline")) else {
+        return false;
+    };
+    let mut args = line.split(|byte| *byte == 0);
+    args.nth(1) == Some(COMMAND.as_bytes())
+        && args.next() == Some(directory.as_os_str().as_encoded_bytes())
+        && args.next() == Some(&[][..])
+        && args.next().is_none()
 }
 
 /// Starts the forwarder for the VM in `directory`, unless it runs already.
@@ -75,7 +102,7 @@ pub fn ensure(directory: &Path) -> Result<()> {
         .create(true)
         .append(true)
         .open(directory.join("ports.log"))?;
-    let child = Command::new(std::env::current_exe().context("find the bocker executable")?)
+    let mut child = Command::new(std::env::current_exe().context("find the bocker executable")?)
         .arg(COMMAND)
         .arg(directory)
         .stdin(Stdio::null())
@@ -84,7 +111,13 @@ pub fn ensure(directory: &Path) -> Result<()> {
         .process_group(0)
         .spawn()
         .context("start the port forwarder")?;
-    super::write_atomically(directory, "ports.pid", child.id().to_string().as_bytes())?;
+    if let Err(error) =
+        super::write_atomically(directory, "ports.pid", child.id().to_string().as_bytes())
+    {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(error);
+    }
     Ok(())
 }
 
@@ -233,7 +266,10 @@ pub fn run(directory: PathBuf) -> Result<i32> {
     let mut refused = BTreeSet::new();
     let mut last_error = None;
     let mut shown: Option<Vec<String>> = None;
-    while super::vfkit::running_pid(&directory).is_some() {
+    let Some(vm_pid) = super::vfkit::running_pid(&directory) else {
+        return Ok(0);
+    };
+    while super::vfkit::running_pid(&directory) == Some(vm_pid) {
         match listening(&agent) {
             Ok(wanted) => {
                 last_error = None;

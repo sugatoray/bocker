@@ -109,7 +109,7 @@ The same `machine` commands manage the Bocker VM through WSL2.
 `machine fetch` downloads and checks the VM image, for macOS (vfkit) and Windows (WSL2).
 
 - It checks the pinned SHA-256 of `manifest.json`. Then it checks the size and SHA-256 of each file against the manifest.
-- It uses cached files again.
+- It reuses verified files. `machine fetch --force` refreshes all boot assets from the selected source after checking their integrity.
 
 ### VM image from npm
 
@@ -118,7 +118,7 @@ The same `machine` commands manage the Bocker VM through WSL2.
 - The packages are `@bocker/vm-darwin-arm64`, `-darwin-x64`, `-win32-x64` and `-win32-arm64` (96 to 119 MB). All four are available on npm, from 0.30.0.
 - Install the package for your platform beside Bocker, at the same version. If it is missing, the error names it.
 - `machine fetch` and the first VM start copy the files from it, and check them against the same pins. They contact nothing.
-- When the variable is not set, or is `default` or `download`, Bocker downloads from `BOCKER_VM_IMAGE_URL` or GitHub Releases.
+- In 0.33.0, an unset source prefers the installed VM package and downloads if absent. Explicit `default` or `download` selects `BOCKER_VM_IMAGE_URL` or GitHub Releases even with a package installed.
 
 ### VM image build
 

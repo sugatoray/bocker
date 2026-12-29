@@ -561,13 +561,16 @@ fn guest_environment(
 /// and exits 0 within `timeout`. A socket that accepts and then drops the
 /// connection, as vfkit's does before the guest is up, doesn't answer.
 pub fn answers(address: &Address, timeout: std::time::Duration) -> bool {
-    let Ok(connection) = address.open() else {
-        return false;
-    };
+    // Include opening the socket in the deadline: a full accept queue
+    // can block connect before the agent receives a request.
+    let address = address.clone();
     let (tx, rx) = std::sync::mpsc::channel();
     thread::spawn(move || {
-        let mut connection = connection;
-        let _ = tx.send(converse(&mut connection));
+        let _ = tx.send(
+            address
+                .open()
+                .is_ok_and(|mut connection| converse(&mut connection)),
+        );
     });
     rx.recv_timeout(timeout).unwrap_or(false)
 }

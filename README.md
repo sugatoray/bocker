@@ -21,7 +21,7 @@ bocker --version
 | macOS (Apple silicon or Intel) | Hardware virtualization support. Bocker includes vfkit. |
 | Windows (x64 or ARM64) | WSL2. Run `wsl --install` as administrator if needed, then restart Windows. |
 
-On macOS and Windows, the first container command downloads the VM image from GitHub Releases and starts the VM. **If GitHub is blocked**, [install the matching VM image through npm](src/packages/bocker/README.md#behind-a-firewall) before running your first container.
+On macOS and Windows, the first container command starts the VM automatically. Bocker uses the matching installed VM image package when present and downloads from GitHub Releases otherwise. **If GitHub is blocked**, [install the matching VM image through npm](src/packages/bocker/README.md#behind-a-firewall) before running your first container.
 
 ## Run your first container
 

@@ -70,7 +70,7 @@ function vmPackageName(key) {
 
 // The directory of the VM image package for this platform
 // (npm install --global @bocker/vm-<platform>), if it is
-// installed. Bocker reads it with BOCKER_VM_IMAGE_SOURCE_TYPE=npm and
+// installed. Bocker prefers it unless a download is requested and
 // checks every file itself.
 function locateVm(key, root) {
   if (!(key in DESKTOP)) return undefined;

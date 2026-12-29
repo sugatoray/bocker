@@ -10,13 +10,11 @@ Enable WSL2 first. Run these commands in PowerShell.
 
 ```powershell
 npm install --global @sugatoray-ai/bocker @bocker/vm-win32-arm64
-$env:BOCKER_VM_IMAGE_SOURCE_TYPE = "npm"
-bocker machine fetch
-bocker machine start
+bocker ps
 bocker machine status
 ```
 
-Set `BOCKER_VM_IMAGE_SOURCE_TYPE=npm` in each new shell or save it in your shell profile. Bocker checks the manifest against the SHA-256 pinned in the client and verifies each image file before use.
+Bocker automatically selects this installed image. Set `BOCKER_VM_IMAGE_SOURCE_TYPE=npm` to require local files or use `download` to select the release server. Run `bocker machine fetch --force` to refresh cached files. Bocker checks the manifest against the SHA-256 pinned in the client and verifies each image file before use.
 
 ## Image contents
 
