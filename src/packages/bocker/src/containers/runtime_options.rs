@@ -426,10 +426,7 @@ impl RuntimeOptions {
         }
         // The kernel gives a non-root user no capabilities at exec, so such a
         // server needs the setting. It can't change the host's own network.
-        let own_network = spec["linux"]["namespaces"]
-            .as_array()
-            .is_some_and(|all| all.iter().any(|namespace| namespace["type"] == "network"));
-        if own_network
+        if super::own_network(spec)
             && set.contains("NET_BIND_SERVICE")
             && Path::new("/proc/sys/net/ipv4/ip_unprivileged_port_start").exists()
         {

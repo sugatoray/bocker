@@ -68,6 +68,21 @@ if command == "run":
             for kind, flag in (("user", os.CLONE_NEWUSER), ("network", os.CLONE_NEWNET)):
                 with open(paths[kind]) as namespace:
                     os.setns(namespace.fileno(), flag)
+    sandbox = None
+    if "network" in paths and not paths["network"]:
+        # A new network namespace, whose loopback interface starts down. This
+        # process holds it until the workload is in it.
+        sandbox = subprocess.Popen(
+            ["/usr/bin/unshare", "--user", "--map-root-user", "--net", "/bin/sh", "-c", "echo ready; exec /bin/sleep 60"],
+            stdout=subprocess.PIPE,
+        )
+        assert sandbox.stdout.readline() == b"ready\n"
+        fresh = {kind: f"/proc/{sandbox.pid}/ns/{file}" for kind, file in (("user", "user"), ("network", "net"))}
+
+        def join():
+            for kind, flag in (("user", os.CLONE_NEWUSER), ("network", os.CLONE_NEWNET)):
+                with open(fresh[kind]) as namespace:
+                    os.setns(namespace.fileno(), flag)
     os.makedirs(directory(name), exist_ok=True)
     with open(os.path.join(root, "..", "trace"), "a") as trace:
         trace.write(json.dumps({"run": name, "network": paths.get("network"), "mapped": mapped}) + "\n")
@@ -77,6 +92,8 @@ if command == "run":
         if done.returncode:
             sys.exit(f"fake runtime: hook failed with status {done.returncode}")
     child = subprocess.Popen(argv, env=env, preexec_fn=join)
+    if sandbox:
+        sandbox.kill()
     open(os.path.join(directory(name), "pid"), "w").write(str(child.pid))
     open(pid_file, "w").write(str(child.pid))
     code = child.wait()
@@ -318,6 +335,38 @@ fn members_of_a_network_reach_each_other_and_other_networks_do_not() {
     assert!(wait_until(Duration::from_secs(5), || f
         .attached()
         .is_empty()));
+}
+
+#[test]
+fn containers_without_a_network_reach_their_own_loopback() {
+    const SELF: &str = "import socket
+s=socket.socket()
+try:
+    s.bind(('127.0.0.1', 8080)); s.listen(1)
+    c=socket.create_connection(('127.0.0.1', 8080), timeout=3)
+    print('reached')
+except OSError as e:
+    print('failed', e)";
+    let f = Fixture::new();
+    for flags in [&[][..], &["--network", "none"]] {
+        let mut args = vec!["run", "--rm"];
+        args.extend_from_slice(flags);
+        args.extend(["fixture", "/usr/bin/python3", "-c", SELF]);
+        assert_eq!(f.ok(&args).trim(), "reached", "{flags:?}");
+    }
+    // The host's own network is not the container's to change.
+    f.ok(&[
+        "run",
+        "--name",
+        "hosted",
+        "--network",
+        "host",
+        "fixture",
+        "/bin/true",
+    ]);
+    let spec = fs::read(f.home().join("containers/hosted/config.json")).unwrap();
+    let spec: Value = serde_json::from_slice(&spec).unwrap();
+    assert!(spec["hooks"].is_null(), "{spec}");
 }
 
 #[test]

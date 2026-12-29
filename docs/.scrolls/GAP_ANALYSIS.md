@@ -15,7 +15,6 @@ Concrete list of what is NOT implemented yet, or is a known partial/simplified i
 - Signal forwarding covers the standard signals. Real-time signals are not forwarded, and the npm launcher's fallback for Node releases without execve forwards only TERM to `run` and `start`.
 - Cgroup limits need delegated cgroup v2 controllers. With the bundled runtime, only the memory limit was verified (guest self-test). `--security-opt` accepts only `no-new-privileges` and `seccomp=unconfined`; seccomp profile files, AppArmor and SELinux labels, `--device`, `--sysctl`, `--oom-kill-disable`, and block I/O weights are unsupported. Compose has no `init` key. Containers start with 7 of Docker's 14 default capabilities.
 - `export`, `diff`, `commit` and `cp` can't read files that a container closed to its root user's caller, such as nginx's cache folders (mode 0700, another owner); only `rm` and `volume rm` handle them. `RUN` steps can't `chown` or switch users. `exec -u` and `--user` keep the caller's own group (shown as root) as an extra group.
-- A container with no network and no published port has its loopback interface down, so a health check on `127.0.0.1` fails there.
 - In the VM self-test, the first command over the vsock bridge sometimes exits with 125 instead of 1 on a busy machine (cause unknown).
 - Cgroup v1 hosts aren't supported: rootless youki can't run containers there or serve as BuildKit's worker. Bocker only says so.
 - Stats estimates usage without a dedicated cgroup and reports zero for shared or unreadable network namespaces.

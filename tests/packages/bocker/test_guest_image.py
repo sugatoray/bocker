@@ -432,6 +432,7 @@ class TestBuiltImage:
                 assert f'bocker-selftest: {port} says hello-from-a-port' in first, first[-6000:]
             assert 'bocker-selftest: exec with --user runs as 1000' in first, first[-6000:]
             assert 'bocker-selftest: health check with --user says (healthy)' in first, first[-6000:]
+            assert 'bocker-selftest: own loopback says hello-from-loopback' in first, first[-6000:]
             assert 'bocker-selftest: restart policy ran a quick exit 3 times' in first, first[-6000:]
             assert 'bocker-selftest: short runs on a named network: 10 of 10' in first, first[-6000:]
             assert 'bocker-selftest: running containers removed: 10 of 10' in first, first[-6000:]

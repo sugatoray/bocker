@@ -161,6 +161,10 @@ done
 say "compose service reached by name says ${said}"
 as_bocker 'cd ~/compose-test && bocker compose down >/dev/null' || fail "compose down"
 
+# A container without a network reaches its own servers, for health checks.
+said=$(as_bocker "bocker run --rm selftest:local /bin/busybox sh -c 'echo hello-from-loopback | /bin/busybox nc -l -s 127.0.0.1 -p 8080 & /bin/busybox sleep 1; /bin/busybox nc 127.0.0.1 8080 </dev/null'" 2>&1)
+say "own loopback says ${said}"
+
 # Commands and health checks in a container that runs as another user, whose
 # processes belong to a subordinate ID outside it.
 as_bocker "bocker run -d --name other --user 1000:1000 --health-cmd '/bin/busybox true' --health-interval 1s selftest:local /bin/busybox sleep 600 >/dev/null" || fail "run --user"

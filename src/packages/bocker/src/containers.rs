@@ -831,16 +831,20 @@ impl Store {
         crate::networks::files::apply(bundle, &record, &mut config)?;
         init::apply(&record, &mut config)?;
         let network = self.join_networks(&record, bundle, &mut config)?;
-        let relay = if bundle.join("publish.json").is_file() {
-            let old_bindings = bundle.join("ports.json");
-            if old_bindings.exists() {
-                fs::remove_file(old_bindings)?;
-            }
+        // The loopback interface of a new network namespace starts down. The
+        // hook does nothing new in a namespace that the network holder made.
+        if own_network(&config) {
             let binary = std::env::current_exe()?;
             config["hooks"] = json!({"createContainer": [{
                 "path": binary, "args": [binary.to_str().context("Bocker binary path must be UTF-8")?,
                     "internal-loopback"], "timeout": 10
             }]});
+        }
+        let relay = if bundle.join("publish.json").is_file() {
+            let old_bindings = bundle.join("ports.json");
+            if old_bindings.exists() {
+                fs::remove_file(old_bindings)?;
+            }
             Some(ports::Relay::reserve(bundle)?)
         } else {
             None
@@ -1292,6 +1296,13 @@ impl Store {
         }
         Ok(())
     }
+}
+
+/// Whether the container has a network namespace, and not the host's.
+pub(crate) fn own_network(spec: &Value) -> bool {
+    spec["linux"]["namespaces"]
+        .as_array()
+        .is_some_and(|all| all.iter().any(|namespace| namespace["type"] == "network"))
 }
 
 fn open_operation_lock(bundle: &Path) -> Result<File> {
