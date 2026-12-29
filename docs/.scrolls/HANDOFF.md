@@ -2,6 +2,8 @@
 
 ## Current state
 
+**29 December 2026, PR stack.** #117 is merged; #119, #116 and #118 remain open in that order above `master`. #116 and #118 were rebased onto their current parents after resolving conflicts; both are clean and mergeable. PR #118 adds safeguards for VM shutdown and connections, prevents a second macOS port forwarder from starting during the first one's startup window, and makes its forwarding test wait for status to catch up. The latest test adjustment has not been run in this session.
+
 **28 December 2026.** [PR #104](https://github.com/sugatoray/bocker/pull/104) prepares 0.33.0 across the Rust CLI and all 14 npm packages. [0.32.0](https://github.com/sugatoray/bocker/releases/tag/bocker-v0.32.0) remains the published release ([VM build](https://github.com/sugatoray/bocker/actions/runs/52266621585), [npm publish](https://github.com/sugatoray/bocker/actions/runs/52274252476)). [PR #98](https://github.com/sugatoray/bocker/pull/98) merged the draft package list and workflow summaries. Check those outputs on the next release. Keep npm tarballs off GitHub releases to avoid storing the VM images twice.
 
 The [desktop startup design](../design/desktop-vm-startup.md) covers automatic npm image selection, explicit download and npm overrides, forced refresh, agent readiness and forwarder reuse. Desktop help lists VM commands offline.
@@ -30,8 +32,8 @@ The first run of networks, Compose, restarts and `--user` on the real youki, in 
 ## Next steps
 
 1. Do the [acceptance test](../../meta/UAT.md) with matching 0.33.0 packages on Apple silicon and Windows with WSL2, after the merges below.
-   - Merge order: #104, #114 and #115 are in. Then #113 (port 80), #116 (Compose), #117 (build cache, events), #119 (image permissions, on top of #117) and #118 (the acceptance test). #116 and #117 have code conflicts with others, so run the suites again after them. Regenerate `src/cli.json` and the dashboard after each merge.
-   - #115 changes youki's patches, and three of them change the guest. So build new VM images only after the last merge. A rehearsal run is the first arm64 check.
+   - Current stack order: #117 (merged), #119, #116, #118. Merge the open PRs bottom-up. Run the suites after merges that change code, and regenerate `src/cli.json` and the dashboard when required.
+   - Build fresh VM images from the final revision before acceptance testing; the first arm64 check is a rehearsal run.
    - Move the changelog entries under Unreleased into 0.33.0. Start in a clean shell with no wrapper or host override. Run a container, check a bind mount and published ports, repeat commands concurrently and verify stop and restart. Expect one macOS forwarder per VM.
 2. For release, build fresh VM images from the final revision before the npm dry run. Check both run summaries, the draft package links and all 14 package versions. Follow the [publishing guide](../../meta/PUBLISH.md). The user controls CI, merge and publication.
 3. Run `Bocker upstream check` once by hand without `issue`, and read its summary (the user).
