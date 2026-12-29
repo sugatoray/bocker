@@ -103,7 +103,7 @@ Marks: `[x]` is done, `[u]` is UAT pending (built, and waiting only for a user a
 - [x] Compile youki once for each release: `Bocker VM image release` keeps its youki for 14 days, and `Bocker npm publish` packs it after a check that youki's version, patches and build script are the same. It saves about 4 minutes of an npm publish.
 - [x] Refuse an npm publish from a VM image release run if a file that goes into the VM image, such as Bocker's code, has changed since that run.
 - [x] Pin the Rust version in `rust-toolchain.toml` for every build and check, compare it and `uv.lock` in the VM image check, and report new Rust releases in the weekly check.
-- [ ] Lock the GitHub Actions that the workflows use with `gh actions-lock` (`.github/workflows/actions.lock`), after the upstream check has run once. The maintainer runs the tool, because a Cloud session can't reach other projects' API. Then add a check for an outdated lockfile, and Dependabot for updates. `actions/*` still use movable tags such as `@v6`.
+- [ ] Lock the GitHub Actions that the workflows use with `gh actions-lock` (`.github/workflows/actions.lock`), after the upstream check has run once. The maintainer runs the tool, because a Cloud session can't reach other projects' API. Then add a check for an outdated lockfile. Dependabot (`.github/dependabot.yml`) updates the lockfile together with an action. `actions/*` still use movable tags such as `@v6`.
 - [~] Check the remaining entries of `meta/DOCKER_DEVIATION.md` against the code. A partial check in December 2026 found four stale ones.
 
 ## Engine and platform compatibility

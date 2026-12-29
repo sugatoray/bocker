@@ -47,6 +47,10 @@ PR #164, on top of #162, adds `SECURITY.md` to the root and to all 14 npm packag
 4. Lock the actions of the workflows with `gh actions-lock` (PLAN). The user runs the tool. GitHub shows "No lockfile was found" until then; that is only a suggestion.
 5. For a later release, update Rust, `uv.lock` or a bundled program before the VM image run, not between that run and the npm publish.
 
+## Dependabot
+
+`.github/dependabot.yml` is in #166. The user merges it only after 0.33.0 is released, because the first run starts soon after the merge.
+
 ## CI and other open work
 
 - **What CI runs on Linux, once asked:** all npm package tests, the Python tests, every Rust suite and the registry dashboard check.
