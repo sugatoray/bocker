@@ -822,8 +822,7 @@
             {
               "id": "interactive",
               "long": "interactive",
-              "short": "i",
-              "value": true
+              "short": "i"
             },
             {
               "id": "tty",
@@ -909,8 +908,7 @@
             {
               "id": "interactive",
               "long": "interactive",
-              "short": "i",
-              "value": true
+              "short": "i"
             },
             {
               "id": "tty",

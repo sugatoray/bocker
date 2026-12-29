@@ -242,7 +242,9 @@ fn run_starts_the_dependencies_and_then_a_container_of_its_own() {
             "-l",
             "team=blue",
             "--cap-add",
-            "CHOWN",
+            "SYS_CHROOT",
+            "--cap-drop",
+            "KILL",
             "-u",
             "0",
             "-w",
@@ -264,10 +266,9 @@ fn run_starts_the_dependencies_and_then_a_container_of_its_own() {
     let process = &config["process"];
     assert_eq!(process["args"], serde_json::json!(["check", "--rm", "-x"]));
     assert_eq!(process["cwd"], "/srv");
-    assert_eq!(
-        process["capabilities"]["bounding"],
-        serde_json::json!(["CAP_CHOWN"])
-    );
+    let capabilities = process["capabilities"]["bounding"].as_array().unwrap();
+    assert!(capabilities.contains(&"CAP_SYS_CHROOT".into()));
+    assert!(!capabilities.contains(&"CAP_KILL".into()));
     let env = process["env"].as_array().unwrap();
     for expected in ["A=flag", "B=file", "SHELL_VALUE=shell"] {
         assert!(env.contains(&expected.into()), "{expected}: {env:?}");
