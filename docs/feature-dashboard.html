@@ -586,10 +586,16 @@ footer a{color:var(--blue)}
       "detail": "Accept `x-` extension fields and YAML merge keys (`\u003c\u003c`) in Compose files."
     },
     {
-      "area": "Builds & Compose",
-      "title": "Attached Compose up, run, scaling and watch",
+      "area": "Project workflows",
+      "title": "Add attached Compose up, one-off run and exec, stop, restart, and several Compose files.",
+      "status": "Implemented",
+      "detail": "Add attached Compose `up`, one-off `run` and `exec`, `stop`, `restart`, and several Compose files."
+    },
+    {
+      "area": "Project workflows",
+      "title": "Add Compose scaling, events, watch, extends and include.",
       "status": "Remaining",
-      "detail": "Add attached Compose `up`, one-off `run` and `exec`, several Compose files, scaling, events, and watch."
+      "detail": "Add Compose scaling, events, watch, `extends` and `include`."
     },
     {
       "area": "Project workflows",
@@ -1288,7 +1294,19 @@ footer a{color:var(--blue)}
     "Compose": [
       {
         "title": "Compose commands",
-        "detail": "`compose config`, `build`, `pull`, `up -d`, `ps`, `logs`, and `down` manage projects within the supported Compose subset.\n\n- Choose a Compose file with `-f` or `COMPOSE_FILE`, and a project name with `-p` or `COMPOSE_PROJECT_NAME`.\n- Detached startup can select services, build images, or create containers again."
+        "detail": "`compose config`, `build`, `pull`, `up`, `run`, `exec`, `stop`, `restart`, `ps`, `logs`, and `down` manage projects within the supported Compose subset.\n\n- Choose Compose files with `-f` or `COMPOSE_FILE`, and a project name with `-p` or `COMPOSE_PROJECT_NAME`.\n- `up` can select services, build images, or create containers again.\n- `stop` stops services in reverse dependency order. `restart` starts them again in dependency order. `-t` sets the seconds before a kill."
+      },
+      {
+        "title": "Attached `compose up`",
+        "detail": "Without `-d`, `up` shows the output of the services until all of them end.\n\n- Each line starts with the name of its container. `--no-log-prefix` removes the name.\n- Ctrl+C stops the services, with exit status 130. A second Ctrl+C kills them.\n- `--attach`, `--attach-dependencies` and `--no-attach` select the services to show.\n- `--abort-on-container-exit` and `--abort-on-container-failure` stop all services when one ends or fails.\n- `--exit-code-from SERVICE` returns the exit status of that service."
+      },
+      {
+        "title": "One-off Compose commands",
+        "detail": "- `compose run SERVICE [COMMAND]` starts the dependencies, and then a new container for one command.\n  - The container has no ports of the service, unless you use `-P`. `-p` publishes a port.\n  - `--rm` removes the container at the end. `-d` leaves it in the background.\n  - `-e`, `--env-from-file`, `-v`, `-u`, `-w`, `--entrypoint`, `--name`, `--no-deps` and other options change the container.\n- `compose exec SERVICE COMMAND` runs a command in the running container of a service. It accepts `-d`, `-e`, `-T`, `-u` and `-w`."
+      },
+      {
+        "title": "Several Compose files",
+        "detail": "Repeat `-f`, or put a list in `COMPOSE_FILE`. Each file is merged over the files before it, with the rules of Docker.\n\n- Mappings are merged. Most lists are joined. `command` and `entrypoint` are replaced.\n- `!reset` removes a value, and `!override` replaces it without a merge.\n- Relative paths start at the folder of the first file.\n- Without `-f`, Bocker finds the Compose file in the current folder or a parent folder. It also merges the override file, such as `compose.override.yml`."
       },
       {
         "title": "Compose variables",
@@ -1340,7 +1358,7 @@ footer a{color:var(--blue)}
     "Container copy uses the stored root filesystem. Live mounts and extended archive metadata need additional support.",
     "`bocker build` doesn't use BuildKit and gives one flattened layer. Its layer cache has no `--cache-from` or `--cache-to`, Compose reads no `no_cache`, and `COPY --from` runs again when anything in the source stage changed. Cache mounts ignore `uid`/`gid`.",
     "The event log can show a container's `stop` before its `die`, when both happen within a moment.",
-    "Compose supports a subset of service configuration. It has no attached `up`, `run`, `exec`, scaling, `events` or `watch`, reads one file only (no merging, `extends` or `include`), and refuses `env_file` with `format: raw` and `depends_on` with `restart: true`. It ignores `COMPOSE_ENV_FILES`. A failed `up` removes the dependency that failed, and its logs. A Windows path in `COMPOSE_FILE` inside a `.env` file isn't translated for the VM. While `up` waits for a dependency, `down` on the same project waits too.",
+    "Compose supports a subset of service configuration. It has no scaling, `events` or `watch`, no `extends` or `include`, no `up --wait` or `--no-deps`, and refuses `env_file` with `format: raw` and `depends_on` with `restart: true`. It ignores `COMPOSE_ENV_FILES`. A failed `up` removes the dependency that failed, and its logs. A Windows path in `COMPOSE_FILE` inside a `.env` file isn't translated for the VM. While `up` waits for a dependency, `down` on the same project waits too.",
     "Outbound access from user-defined networks covers TCP and UDP and needs `nft` with `tproxy` on the host; no ICMP (`ping`), and no UDP broadcast or multicast. Only the `bridge` driver exists, without `-o` options or IPv6. The embedded resolver ignores IPv6 `--dns` servers.",
     "The bundled youki 0.8.0 contains four known flaws in its crates (`serde_json`, `rustix`). youki 0.9.0 fixes three. Whether youki can reach them was not checked.",
     "The weekly upstream check doesn't cover the Go modules in BuildKit, RootlessKit and vfkit, or the VM image's Alpine packages and libseccomp.",

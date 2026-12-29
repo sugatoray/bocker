@@ -1014,10 +1014,38 @@ With `system service --forward` beside it, `docker build` on the host builds in 
 
 ### Compose commands
 
-`compose config`, `build`, `pull`, `up -d`, `ps`, `logs`, and `down` manage projects within the supported Compose subset.
+`compose config`, `build`, `pull`, `up`, `run`, `exec`, `stop`, `restart`, `ps`, `logs`, and `down` manage projects within the supported Compose subset.
 
-- Choose a Compose file with `-f` or `COMPOSE_FILE`, and a project name with `-p` or `COMPOSE_PROJECT_NAME`.
-- Detached startup can select services, build images, or create containers again.
+- Choose Compose files with `-f` or `COMPOSE_FILE`, and a project name with `-p` or `COMPOSE_PROJECT_NAME`.
+- `up` can select services, build images, or create containers again.
+- `stop` stops services in reverse dependency order. `restart` starts them again in dependency order. `-t` sets the seconds before a kill.
+
+### Attached `compose up`
+
+Without `-d`, `up` shows the output of the services until all of them end.
+
+- Each line starts with the name of its container. `--no-log-prefix` removes the name.
+- Ctrl+C stops the services, with exit status 130. A second Ctrl+C kills them.
+- `--attach`, `--attach-dependencies` and `--no-attach` select the services to show.
+- `--abort-on-container-exit` and `--abort-on-container-failure` stop all services when one ends or fails.
+- `--exit-code-from SERVICE` returns the exit status of that service.
+
+### One-off Compose commands
+
+- `compose run SERVICE [COMMAND]` starts the dependencies, and then a new container for one command.
+  - The container has no ports of the service, unless you use `-P`. `-p` publishes a port.
+  - `--rm` removes the container at the end. `-d` leaves it in the background.
+  - `-e`, `--env-from-file`, `-v`, `-u`, `-w`, `--entrypoint`, `--name`, `--no-deps` and other options change the container.
+- `compose exec SERVICE COMMAND` runs a command in the running container of a service. It accepts `-d`, `-e`, `-T`, `-u` and `-w`.
+
+### Several Compose files
+
+Repeat `-f`, or put a list in `COMPOSE_FILE`. Each file is merged over the files before it, with the rules of Docker.
+
+- Mappings are merged. Most lists are joined. `command` and `entrypoint` are replaced.
+- `!reset` removes a value, and `!override` replaces it without a merge.
+- Relative paths start at the folder of the first file.
+- Without `-f`, Bocker finds the Compose file in the current folder or a parent folder. It also merges the override file, such as `compose.override.yml`.
 
 ### Compose variables
 

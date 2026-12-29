@@ -42,6 +42,18 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - A container without a network or published ports can reach its own `127.0.0.1`, so health checks on it work. Its loopback interface was down.
 - `--group-add`, and users that belong to extra groups in the image, work with the bundled youki. It refused such containers.
 - `bocker rm` and `volume rm` delete files that belong to other container users. They failed with "Permission denied".
+- `bocker compose up` works without `-d`: it shows the output of the services and stops them on Ctrl+C. `--abort-on-container-exit`, `--abort-on-container-failure`, `--exit-code-from`, `--attach`, `--attach-dependencies`, `--no-attach`, `--no-log-prefix` and `--timeout` work as in Docker.
+- `bocker compose run`, `exec`, `stop` and `restart`.
+- Compose merges several files: repeat `-f`, or list them in `COMPOSE_FILE`. Override files such as `compose.override.yml` are found by themselves, and `!reset` and `!override` work.
+
+### Changed
+
+- Without `-f`, Compose also looks for its file in the parent folders, and prefers `docker-compose.yml` to `docker-compose.yaml`, as Docker does.
+- `bocker compose up` builds and pulls all images before it starts the first container.
+
+### Fixed
+
+- `bocker run -it` with a command that ends at once no longer fails with "No such device or address".
 
 ## [0.33.0] - 2026-12-28
 
