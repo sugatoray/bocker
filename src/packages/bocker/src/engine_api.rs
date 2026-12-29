@@ -960,7 +960,7 @@ pub(crate) fn info_document(root: &Path) -> Result<Value> {
         },
         "LiveRestoreEnabled": true,
         "Isolation": "",
-        "InitBinary": "",
+        "InitBinary": "docker-init",
         "SecurityOptions": ["name=seccomp,profile=builtin", "name=rootless", "name=cgroupns"],
         "Warnings": cgroups.map(|note| format!("WARNING: {note}")).into_iter().collect::<Vec<_>>(),
     }))
