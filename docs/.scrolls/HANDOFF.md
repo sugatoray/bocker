@@ -47,6 +47,7 @@ The first run of networks, Compose, restarts and `--user` on the real youki, in 
 - **What CI runs on Linux, once asked:** all npm package tests, the Python tests, every Rust suite and the registry dashboard check.
 - **Known leak in a test:** `detach_keys_end_attach_without_a_terminal` (engine_api) leaves its container and monitor running. It is harmless in CI; PLAN has a ticket.
 - **Deviation register:** entries for `ps`, `inspect`, `rmi` and Compose were checked against the code and Docker CLI 29.10.2 in this session. Most others were not.
+- `bocker-ci-label.yml` deletes the skipped runs that other labels cause, so they don't hide a `run-ci` run (WISDOM).
 - Desktop and lint are manually gated. Successful `run-ci` label runs can save caches for the same PR. Authorized `/run-ci` comments restore only. A manual run on `master` can seed caches for other PRs. [CI measurements](../../meta/notes/ci/CI_SPEEDUP.md)
 - The desktop workflow tests the Linux client and engine, and uploads macOS and Windows packages. The npm workflow builds both full Linux packages in `npm-linux`.
 - **cargo-deny ignores** in `deny.toml`: `chrono`, `rustls-pemfile` (via `tiny_http_dh`) and `unsafe-libyaml` (via `serde_yaml_ng`) are unmaintained with no upgrade; the user hasn't decided whether to replace them.

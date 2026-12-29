@@ -22,7 +22,8 @@ permissions:
   contents: read
 
 # Only a trigger shares the PR's group, so an unrelated label or comment
-# doesn't cancel a run in progress.
+# doesn't cancel a run in progress. bocker-ci-label.yml deletes the skipped run
+# that such a label leaves, which would hide the real one on the PR.
 concurrency:
   group: bocker-desktop-${{ github.event.pull_request.number || github.event.issue.number || github.ref }}-${{ (github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-ci' || startsWith(github.event.comment.body, '/run-ci')) && 'run' || github.run_id }}
   cancel-in-progress: true
