@@ -6,6 +6,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "lifecycle/compose.rs"]
+mod compose;
+
 struct Fixture {
     root: tempfile::TempDir,
 }
@@ -45,6 +48,8 @@ case "$command" in
     /bin/rm -rf "$root/$1" ;;
   kill)
     printf 'kill %s %s\n' "$1" "$2" >> "$trace"
+    # NAME.stubborn makes a container end only when it is killed.
+    if [ -f "$root/../$1.stubborn" ] && [ "$2" != KILL ]; then exit 0; fi
     printf '{"status":"stopped"}\n' > "$root/$1/state" ;;
   run)
     detach=false
@@ -115,6 +120,8 @@ print(paths.get("user") or "", paths.get("network") or "")' "$bundle/config.json
       printf '{"status":"stopped"}\n' > "$root/$name/state"
       exit 37
     fi
+    # NAME.output is what a container prints first.
+    if [ -f "$root/../$name.output" ]; then /bin/cat "$root/../$name.output"; fi
     # A test sets how a container behaves: NAME.run-exit ends it at once with
     # that status, NAME.hold keeps it running until it is stopped.
     if [ -f "$root/../$name.run-exit" ]; then
@@ -2426,6 +2433,16 @@ fn compose_creates_project_networks_with_service_aliases() {
     );
     // A second up keeps the existing networks.
     compose(&["up", "-d"]);
+    // A one-off container joins the networks without the service's names.
+    compose(&["run", "--name", "plain", "db"]);
+    compose(&["run", "--name", "named", "--use-aliases", "db"]);
+    let plain = networks("plain");
+    for network in ["demo_back", "demo_front"] {
+        assert!(plain[network].is_object(), "{plain}");
+        assert!(!plain[network].to_string().contains("\"db\""), "{plain}");
+    }
+    assert_eq!(networks("named")["demo_back"]["Aliases"][1], "database");
+    assert_eq!(networks("named")["demo_front"]["Aliases"][0], "db");
     compose(&["down"]);
     assert_eq!(network_names(&f), ["host", "none"]);
 }

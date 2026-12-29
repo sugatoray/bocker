@@ -671,6 +671,363 @@
               "long": "force-recreate"
             },
             {
+              "id": "abort_on_container_exit",
+              "long": "abort-on-container-exit"
+            },
+            {
+              "id": "abort_on_container_failure",
+              "long": "abort-on-container-failure"
+            },
+            {
+              "id": "exit_code_from",
+              "long": "exit-code-from",
+              "value": true
+            },
+            {
+              "id": "attach",
+              "long": "attach",
+              "value": true
+            },
+            {
+              "id": "attach_dependencies",
+              "long": "attach-dependencies"
+            },
+            {
+              "id": "no_attach",
+              "long": "no-attach",
+              "value": true
+            },
+            {
+              "id": "no_log_prefix",
+              "long": "no-log-prefix"
+            },
+            {
+              "id": "timeout",
+              "long": "timeout",
+              "short": "t",
+              "value": true
+            },
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "services"
+            }
+          ]
+        },
+        {
+          "name": "run",
+          "options": [
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "value": true
+            },
+            {
+              "id": "build",
+              "long": "build"
+            },
+            {
+              "id": "cap_add",
+              "long": "cap-add",
+              "value": true
+            },
+            {
+              "id": "cap_drop",
+              "long": "cap-drop",
+              "value": true
+            },
+            {
+              "id": "detach",
+              "long": "detach",
+              "short": "d"
+            },
+            {
+              "id": "entrypoint",
+              "long": "entrypoint",
+              "value": true
+            },
+            {
+              "id": "env",
+              "long": "env",
+              "short": "e",
+              "value": true
+            },
+            {
+              "id": "env_from_file",
+              "long": "env-from-file",
+              "value": true
+            },
+            {
+              "id": "label",
+              "long": "label",
+              "short": "l",
+              "value": true
+            },
+            {
+              "id": "name",
+              "long": "name",
+              "value": true
+            },
+            {
+              "id": "no_deps",
+              "long": "no-deps"
+            },
+            {
+              "id": "publish",
+              "long": "publish",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "service_ports",
+              "long": "service-ports",
+              "short": "P"
+            },
+            {
+              "id": "pull",
+              "long": "pull",
+              "value": true
+            },
+            {
+              "id": "rm",
+              "long": "rm"
+            },
+            {
+              "id": "interactive",
+              "long": "interactive",
+              "short": "i",
+              "value": true
+            },
+            {
+              "id": "tty",
+              "long": "tty",
+              "short": "t"
+            },
+            {
+              "id": "no_tty",
+              "long": "no-tty",
+              "short": "T",
+              "aliases": [
+                "no-TTY"
+              ]
+            },
+            {
+              "id": "use_aliases",
+              "long": "use-aliases"
+            },
+            {
+              "id": "user",
+              "long": "user",
+              "short": "u",
+              "value": true
+            },
+            {
+              "id": "volume",
+              "long": "volume",
+              "short": "v",
+              "value": true
+            },
+            {
+              "id": "workdir",
+              "long": "workdir",
+              "short": "w",
+              "value": true
+            },
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "service"
+            },
+            {
+              "id": "command",
+              "trailing": true
+            }
+          ]
+        },
+        {
+          "name": "exec",
+          "options": [
+            {
+              "id": "detach",
+              "long": "detach",
+              "short": "d"
+            },
+            {
+              "id": "env",
+              "long": "env",
+              "short": "e",
+              "value": true
+            },
+            {
+              "id": "interactive",
+              "long": "interactive",
+              "short": "i",
+              "value": true
+            },
+            {
+              "id": "tty",
+              "long": "tty",
+              "short": "t"
+            },
+            {
+              "id": "no_tty",
+              "long": "no-tty",
+              "short": "T",
+              "aliases": [
+                "no-TTY"
+              ]
+            },
+            {
+              "id": "user",
+              "long": "user",
+              "short": "u",
+              "value": true
+            },
+            {
+              "id": "workdir",
+              "long": "workdir",
+              "short": "w",
+              "value": true
+            },
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "service"
+            },
+            {
+              "id": "command",
+              "trailing": true
+            }
+          ]
+        },
+        {
+          "name": "stop",
+          "options": [
+            {
+              "id": "timeout",
+              "long": "timeout",
+              "short": "t",
+              "value": true
+            },
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "services"
+            }
+          ]
+        },
+        {
+          "name": "restart",
+          "options": [
+            {
+              "id": "timeout",
+              "long": "timeout",
+              "short": "t",
+              "value": true
+            },
+            {
               "id": "file",
               "long": "file",
               "short": "f",
@@ -824,6 +1181,18 @@
             },
             {
               "name": "up"
+            },
+            {
+              "name": "run"
+            },
+            {
+              "name": "exec"
+            },
+            {
+              "name": "stop"
+            },
+            {
+              "name": "restart"
             },
             {
               "name": "down"
@@ -4638,6 +5007,18 @@
             },
             {
               "name": "up"
+            },
+            {
+              "name": "run"
+            },
+            {
+              "name": "exec"
+            },
+            {
+              "name": "stop"
+            },
+            {
+              "name": "restart"
             },
             {
               "name": "down"

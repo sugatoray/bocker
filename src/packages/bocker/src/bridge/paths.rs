@@ -185,9 +185,10 @@ fn strip_prefix<'a>(path: &'a str, host: &str, style: Style) -> Option<&'a str> 
 }
 
 /// Options whose values are host files, by long name.
-const FILE_OPTIONS: [&str; 7] = [
+const FILE_OPTIONS: [&str; 8] = [
     "file",
     "env-file",
+    "env-from-file",
     "label-file",
     "cidfile",
     "iidfile",
@@ -750,6 +751,15 @@ mod tests {
             )
             .unwrap(),
             "compose --env-file /mnt/data/a.env --env-file=/inner/b.env up -d"
+        );
+        // `-p` publishes a port here, and what follows the service is its own.
+        assert_eq!(
+            rewritten(
+                "compose run -p 80 --env-from-file /Volumes/data/a.env -v /Users/me/x:/x web cat /Users/me",
+                &shares
+            )
+            .unwrap(),
+            "compose run -p 80 --env-from-file /mnt/data/a.env -v /Users/me/x:/x web cat /Users/me"
         );
         assert_eq!(
             rewritten("save -o /Volumes/data/a.tar img", &shares).unwrap(),

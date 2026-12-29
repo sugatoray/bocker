@@ -483,30 +483,40 @@ fn create_and_run(
     prepare_image(store, &create)?;
     let record = store.create_record(&create, workspace)?;
     let name = record.name;
-    let result = if detach {
-        store.start(&record.id, true, create.interactive)
-    } else {
+    if !detach {
         let client = containers::Client {
             detach_keys: client.detach_keys,
             sig_proxy: client.sig_proxy,
             auto_remove: rm,
         };
-        match store.start_attached(&record.id, create.interactive, &client) {
-            // The workload keeps running and removes itself on exit.
-            Ok(containers::Launched::Detached) => return Ok(0),
-            result => result.map(containers::Launched::status),
-        }
-    };
-    if rm {
-        store
-            .remove_container(&record.id, false, true)
-            .context("remove temporary container")?;
+        return run_attached(store, &record.id, create.interactive, client);
     }
-    let status = result?;
-    if detach && status.success() {
+    let status = store.start(&record.id, true, create.interactive)?;
+    if status.success() {
         println!("{name}");
     }
     Ok(status_code(status))
+}
+
+/// Starts a new container in the foreground, and with `auto_remove` removes
+/// it after its end. Returns its exit status.
+pub(crate) fn run_attached(
+    store: &Store,
+    id: &str,
+    interactive: bool,
+    client: containers::Client,
+) -> Result<i32> {
+    let result = match store.start_attached(id, interactive, &client) {
+        // The workload keeps running and removes itself on exit.
+        Ok(containers::Launched::Detached) => return Ok(0),
+        result => result.map(containers::Launched::status),
+    };
+    if client.auto_remove {
+        store
+            .remove_container(id, false, true)
+            .context("remove temporary container")?;
+    }
+    Ok(status_code(result?))
 }
 
 fn prepare_image(store: &Store, create: &Create) -> Result<()> {

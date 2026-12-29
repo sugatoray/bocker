@@ -714,9 +714,14 @@ impl Store {
             return Ok(None);
         };
         let id = id.trim().to_owned();
-        let code = read_text(&execution_path(&bundle, &id)?.join("exit-code"))?
-            .and_then(|code| code.trim().parse().ok());
+        let code = self.run_exit(key, &id)?;
         Ok(Some((id, code)))
+    }
+
+    /// The exit code of one execution, once it has exited.
+    pub(crate) fn run_exit(&self, key: &str, run: &str) -> Result<Option<i32>> {
+        let execution = execution_path(&self.bundle(key)?, run)?;
+        Ok(read_text(&execution.join("exit-code"))?.and_then(|code| code.trim().parse().ok()))
     }
 
     /// The input FIFO of an execution, once it exists.
