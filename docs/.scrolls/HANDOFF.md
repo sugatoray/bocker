@@ -2,7 +2,7 @@
 
 ## Current state
 
-**29 December 2026, 0.33.0.** #104, #113 to #117 and #119 are merged. #118 is the last open pull request and targets `master`: safer VM stop and connections on macOS, one port forwarder, and the acceptance test. The Compose, restart, nginx and build cache steps of that test ran in the 0.32.0 x64 VM image under QEMU, with Bocker and youki built from this branch.
+**29 December 2026, 0.33.0.** #104 and #113 to #119 are merged, and the changelogs have everything under 0.33.0. #118 added safer VM stop and connections on macOS, one port forwarder, and the acceptance test. The Compose, restart, nginx and build cache steps of that test ran in the 0.32.0 x64 VM image under QEMU, with Bocker and youki built from its branch.
 
 **28 December 2026.** [PR #104](https://github.com/sugatoray/bocker/pull/104) prepares 0.33.0 across the Rust CLI and all 14 npm packages. [0.32.0](https://github.com/sugatoray/bocker/releases/tag/bocker-v0.32.0) remains the published release ([VM build](https://github.com/sugatoray/bocker/actions/runs/52266621585), [npm publish](https://github.com/sugatoray/bocker/actions/runs/52274252476)). [PR #98](https://github.com/sugatoray/bocker/pull/98) merged the draft package list and workflow summaries. Check those outputs on the next release. Keep npm tarballs off GitHub releases to avoid storing the VM images twice.
 
@@ -32,9 +32,8 @@ The first run of networks, Compose, restarts and `--user` on the real youki, in 
 ## Next steps
 
 1. Do the [acceptance test](../../meta/UAT.md) with matching 0.33.0 packages on Apple silicon and Windows with WSL2, after these steps.
-   - First merge #118.
    - Build fresh VM images from the final revision before acceptance testing; the first arm64 check is a rehearsal run.
-   - Move the changelog entries under Unreleased into 0.33.0. Start in a clean shell with no wrapper or host override. Run a container, check a bind mount and published ports, repeat commands concurrently and verify stop and restart. Expect one macOS forwarder per VM.
+   - Start in a clean shell with no wrapper or host override. Run a container, check a bind mount and published ports, repeat commands concurrently and verify stop and restart. Expect one macOS forwarder per VM.
 2. For release, build fresh VM images from the final revision before the npm dry run. Check both run summaries, the draft package links and all 14 package versions. Follow the [publishing guide](../../meta/PUBLISH.md). The user controls CI, merge and publication.
 3. Run `Bocker upstream check` once by hand without `issue`, and read its summary (the user).
 4. Look at youki 0.9.0 around 21 January 2027, and at RootlessKit 3.x (PLAN has both).

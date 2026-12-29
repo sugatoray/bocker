@@ -7,8 +7,11 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-28
+
 ### Added
 
+- Desktop clients automatically use an installed VM image package. Select `BOCKER_VM_IMAGE_SOURCE_TYPE=download` or `default` to use the release server. Use `bocker machine fetch --force` to refresh verified files from the selected source.
 - `bocker compose up` works without `-d`: it shows the output of the services and stops them on Ctrl+C. `--abort-on-container-exit`, `--abort-on-container-failure`, `--exit-code-from`, `--attach`, `--attach-dependencies`, `--no-attach`, `--no-log-prefix` and `--timeout` work as in Docker.
 - `bocker compose run`, `exec`, `stop` and `restart`.
 - Compose merges several files: repeat `-f`, or list them in `COMPOSE_FILE`. Override files such as `compose.override.yml` are found by themselves, and `!reset` and `!override` work.
@@ -32,6 +35,13 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- macOS reuses the VM's port forwarder and checks the guest agent before reporting successful startup.
+- On macOS, Bocker connects to the VM agent, Engine API and BuildKit through vfkit. Previously the VM booted but startup timed out after 120 seconds.
+- On macOS and Windows, `bocker --help` lists VM commands even when the VM is stopped.
+- On macOS, the end of a connection reaches the VM: a server behind a published port sees that its client finished, and `docker run -i` through `bocker system service` ends when its input ends. Connections that nobody uses no longer collect in the VM, where about 450 of them could stop the guest agent.
+- On macOS, `bocker machine stop`, `rm --force` and `start` no longer mistake another process for the VM after a crash or a restart of the Mac. Before, `stop` could kill that process.
+- On macOS, a command waits for a VM that is still booting or busy, up to its start timeout, and commands no longer queue behind each other meanwhile.
+- When the installed VM image package has another version than Bocker, the error says how to update it or how to download the image instead.
 - `bocker run -it` with a command that ends at once no longer fails with "No such device or address".
 - Images keep the setuid, setgid and sticky bits of their files. Before, unpacking a layer dropped them. Programs still gain rights from a setuid bit only with `--security-opt no-new-privileges=false`.
 - Images with files inside a directory that is closed to writing (mode 0555) can be imported, started and removed without root. Before, they failed with `Permission denied`.
@@ -49,26 +59,11 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - `--group-add`, and users that belong to extra groups in the image, work with the bundled youki. It refused such containers.
 - `bocker rm` and `volume rm` delete files that belong to other container users. They failed with "Permission denied".
 
-## [0.33.0] - 2026-12-28
-
-### Added
-
-- Desktop clients automatically use an installed VM image package. Select `BOCKER_VM_IMAGE_SOURCE_TYPE=download` or `default` to use the release server. Use `bocker machine fetch --force` to refresh verified files from the selected source.
-
-### Fixed
-
-- macOS reuses the VM's port forwarder and checks the guest agent before reporting successful startup.
-- On macOS, Bocker connects to the VM agent, Engine API and BuildKit through vfkit. Previously the VM booted but startup timed out after 120 seconds.
-- On macOS and Windows, `bocker --help` lists VM commands even when the VM is stopped.
-- On macOS, the end of a connection reaches the VM: a server behind a published port sees that its client finished, and `docker run -i` through `bocker system service` ends when its input ends. Connections that nobody uses no longer collect in the VM, where about 450 of them could stop the guest agent.
-- On macOS, `bocker machine stop`, `rm --force` and `start` no longer mistake another process for the VM after a crash or a restart of the Mac. Before, `stop` could kill that process.
-- On macOS, a command waits for a VM that is still booting or busy, up to its start timeout, and commands no longer queue behind each other meanwhile.
-- When the installed VM image package has another version than Bocker, the error says how to update it or how to download the image instead.
-
 ### Upgrading
 
 - On Windows, a `bocker` WSL distribution from an earlier version stays in use after an update. Save the images that you want to keep (`bocker save`), then run `bocker machine rm --force`. This deletes the images, containers and volumes in it. The next command imports the new version.
 - If you installed a `@bocker/vm-<platform>` package, update it together with Bocker.
+- `bocker inspect` and `bocker image inspect` print another layout. Change scripts and `--format` templates that read them. See **Changed**.
 
 ## [0.32.0] - 2026-12-28
 
