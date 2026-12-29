@@ -886,7 +886,6 @@ impl Store {
         execution: &Path,
         mut session: Session,
     ) -> Result<bool> {
-        use std::os::unix::fs::OpenOptionsExt;
         let current = bundle.join("current-execution");
         let run = execution
             .file_name()
@@ -905,18 +904,10 @@ impl Store {
         }
         let (sender, receiver) = std::sync::mpsc::channel();
         let _raw;
-        if session.stdin && input.exists() {
+        if session.stdin
+            && let Some(pipe) = terminal::open_input(&input)?
+        {
             let keys = if tty { session.keys } else { Vec::new() };
-            let pipe = fs::OpenOptions::new()
-                .write(true)
-                .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
-                .open(input)?;
-            use std::os::fd::AsRawFd;
-            // Opening must not hang if the workload just exited. Once connected,
-            // let the reader apply backpressure to this client.
-            if unsafe { libc::fcntl(pipe.as_raw_fd(), libc::F_SETFL, 0) } < 0 {
-                return Err(io::Error::last_os_error().into());
-            }
             _raw = if tty {
                 terminal::RawInput::enter()?
             } else {
