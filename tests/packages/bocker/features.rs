@@ -4128,7 +4128,12 @@ impl ComposeProject {
 
     fn run(&self, args: &[&str], env: &[(&str, &str)]) -> Output {
         let mut command = Command::new(env!("CARGO_BIN_EXE_bocker"));
-        for name in ["COMPOSE_FILE", "COMPOSE_PROJECT_NAME", "COMPOSE_PROFILES"] {
+        for name in [
+            "COMPOSE_FILE",
+            "COMPOSE_PATH_SEPARATOR",
+            "COMPOSE_PROJECT_NAME",
+            "COMPOSE_PROFILES",
+        ] {
             command.env_remove(name);
         }
         command
@@ -4366,11 +4371,194 @@ fn compose_file_and_project_name_come_from_the_environment() {
 
     let stderr = project.error(&["config"], &[("COMPOSE_FILE", "gone.yaml")]);
     assert!(stderr.contains("open gone.yaml"), "{stderr}");
-    let stderr = project.error(&["config"], &[("COMPOSE_FILE", "sub/web.yaml:b.yaml")]);
+    // A list, in the order of its entries. Its first file sets the folder.
+    project.write(
+        "b.yaml",
+        "services: { web: { image: 'second:${WHERE}', build: . } }\n",
+    );
+    for (list, separator) in [("sub/web.yaml:b.yaml", ""), ("sub/web.yaml,b.yaml", ",")] {
+        let env = [
+            ("COMPOSE_FILE", list),
+            ("COMPOSE_PATH_SEPARATOR", separator),
+        ];
+        assert_eq!(image(&[], &env), "second:cwd");
+    }
+    for list in ["sub/web.yaml:gone.yaml", "sub/web.yaml:"] {
+        project.error(&["config"], &[("COMPOSE_FILE", list)]);
+    }
+    // A file whose name has the separator still counts as one file.
+    project.write("b:c.yaml", "services: { web: { image: colon } }\n");
+    assert_eq!(image(&[], &[("COMPOSE_FILE", "b:c.yaml")]), "colon");
+}
+
+#[test]
+fn compose_merges_several_files() {
+    let project = ComposeProject::new(&[
+        (
+            "sub/base.yaml",
+            r#"name: first
+x-common: &common { read_only: true }
+services:
+  web:
+    <<: *common
+    image: "base:$V"
+    build: ./web
+    command: [run, base]
+    env_file: base.env
+    environment: { A: 1, B: base }
+    ports: ["80:80"]
+    volumes: ["data:/data", "./conf:/conf"]
+    depends_on: [db]
+    healthcheck: { test: [CMD, base], retries: 3 }
+  db: { image: db }
+volumes: { data: }
+"#,
+        ),
+        ("sub/base.env", "FROM_FILE=base\n"),
+        ("sub/.env", "V=sub\n"),
+        (".env", "V=cwd\n"),
+        (
+            "other/over.yaml",
+            r#"name: second-$V
+x-common: &common { user: "$V" }
+services:
+  web:
+    <<: *common
+    build: { dockerfile: Other }
+    command: serve
+    environment: ["B=over", "C=3"]
+    ports: ["80:80", "81:81"]
+    volumes: ["./other:/conf"]
+    depends_on: { db: { condition: service_healthy } }
+    healthcheck: { test: over }
+"#,
+        ),
+        (
+            "last.yaml",
+            "services:\n  web:\n    ports: !override ['9:9']\n    healthcheck: !reset null\n  extra: { image: extra }\n",
+        ),
+    ]);
+    let files = ["-f", "sub/base.yaml", "-f", "other/over.yaml"];
+    let (config, stderr) = project.config(&files, &[]);
+    assert_eq!(stderr, "");
+    assert_eq!(config["name"], "second-sub");
+    let web = &config["services"]["web"];
+    assert_eq!(web["image"], "base:sub");
+    assert_eq!(web["read_only"], true);
+    assert_eq!(web["user"], "sub");
+    assert_eq!(
+        web["build"],
+        json!({"context": "./web", "dockerfile": "Other"})
+    );
+    assert_eq!(web["command"], "serve");
+    assert_eq!(
+        web["environment"],
+        json!({"A": "1", "B": "over", "C": "3", "FROM_FILE": "base"})
+    );
+    assert_eq!(web["ports"], json!(["80:80", "81:81"]));
+    assert_eq!(web["volumes"], json!(["data:/data", "./other:/conf"]));
+    assert_eq!(web["depends_on"]["db"]["condition"], "service_healthy");
+    assert_eq!(web["healthcheck"], json!({"test": "over", "retries": 3}));
+
+    let (config, _) = project.config(&[&files[..], &["--file=last.yaml"]].concat(), &[]);
+    let web = &config["services"]["web"];
+    assert_eq!(web["ports"], json!(["9:9"]));
+    assert!(web.get("healthcheck").is_none(), "{web}");
+    assert_eq!(config["services"]["extra"]["image"], "extra");
+}
+
+#[test]
+fn compose_errors_name_the_file_among_several() {
+    let project = ComposeProject::new(&[
+        (
+            "a.yaml",
+            "# a comment\nservices:\n  web:\n    image: example\n",
+        ),
+        ("empty.yaml", "# nothing yet\n"),
+    ]);
+    let files = ["-f", "a.yaml", "-f", "b.yaml", "config"];
+    let error = |text: &str| {
+        project.write("b.yaml", text);
+        project.error(&files, &[])
+    };
+    for (text, messages) in [
+        (
+            "services:\n  web:\n    bogus: 1\n",
+            ["unknown field `bogus`", "line 3"],
+        ),
+        (
+            "services: { web: { user: '${GONE?}' } }",
+            ["required variable GONE", ""],
+        ),
+        ("services: { web: { image: [", ["line", ""]),
+        (
+            "services: { web: [] }",
+            ["cannot override services.web", ""],
+        ),
+        ("[]", ["cannot override", ""]),
+    ] {
+        let stderr = error(text);
+        assert!(
+            stderr.contains("/app/b.yaml: ")
+                && messages.iter().all(|message| stderr.contains(message)),
+            "{text}: {stderr}"
+        );
+    }
+    project.write("b.yaml", "services: { web: { user: me } }");
+    project.write("a.yaml", "services:\n  web:\n    bogus: 1\n");
+    let stderr = project.error(&files, &[]);
     assert!(
-        stderr.contains("COMPOSE_FILE can name only one file"),
+        stderr.contains("/app/a.yaml: ") && stderr.contains("line 3"),
         "{stderr}"
     );
+    let stderr = project.error(&["-f", "b.yaml", "-f", "gone.yaml", "config"], &[]);
+    assert!(stderr.contains("open gone.yaml"), "{stderr}");
+    project.write("b.yaml", "services: { web: { image: b } }");
+    let (config, _) = project.config(&["-f", "b.yaml", "-f", "empty.yaml"], &[]);
+    assert_eq!(config["services"]["web"]["image"], "b");
+}
+
+#[test]
+fn compose_finds_the_default_files_and_their_override() {
+    let service = |image: &str| format!("services: {{ web: {{ image: '{image}' }} }}\n");
+    let project = ComposeProject::new(&[]);
+    let image =
+        |project: &ComposeProject| project.config(&[], &[]).0["services"]["web"]["image"].clone();
+    // An override alone is no project.
+    project.write("compose.override.yaml", &service("override:yaml"));
+    let stderr = project.error(&["config"], &[]);
+    assert!(stderr.contains("no Compose file found"), "{stderr}");
+    // Each name that comes earlier in Docker's order wins.
+    for name in [
+        "docker-compose.yaml",
+        "docker-compose.yml",
+        "compose.yml",
+        "compose.yaml",
+    ] {
+        project.write(name, &service(name));
+        fs::remove_file(project.dir().join("compose.override.yaml")).unwrap();
+        assert_eq!(image(&project), name);
+        project.write("compose.override.yaml", &service("override:yaml"));
+        assert_eq!(image(&project), "override:yaml");
+    }
+    project.write("compose.override.yml", &service("override:$V"));
+    let (config, stderr) = project.config(&[], &[("V", "yml")]);
+    assert_eq!(config["services"]["web"]["image"], "override:yml");
+    assert!(
+        stderr.contains("compose.override.yaml") && stderr.contains("docker-compose.yml"),
+        "{stderr}"
+    );
+    // Named files come without the override.
+    let (config, _) = project.config(&["-f", "compose.yaml"], &[]);
+    assert_eq!(config["services"]["web"]["image"], "compose.yaml");
+    // A folder inside the project finds it too, and its .env comes first.
+    let nested = ComposeProject {
+        root: tempfile::tempdir_in(project.dir()).unwrap(),
+    };
+    nested.write(".env", "V=here\n");
+    let (config, _) = nested.config(&[], &[]);
+    assert_eq!(config["services"]["web"]["image"], "override:here");
+    assert_eq!(config["name"], "app");
 }
 
 #[test]

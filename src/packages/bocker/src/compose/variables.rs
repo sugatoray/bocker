@@ -103,21 +103,24 @@ impl Variables {
         Ok(())
     }
 
-    /// The Compose file that `COMPOSE_FILE` names.
-    pub fn compose_file(&self) -> Result<Option<PathBuf>> {
+    /// The Compose files that `COMPOSE_FILE` names.
+    pub fn compose_files(&self) -> Result<Vec<PathBuf>> {
         let Some(value) = self.get("COMPOSE_FILE").filter(|value| !value.is_empty()) else {
-            return Ok(None);
+            return Ok(Vec::new());
         };
+        if Path::new(&value).exists() {
+            return Ok(vec![value.into()]);
+        }
         let separator = self
             .get("COMPOSE_PATH_SEPARATOR")
             .filter(|separator| !separator.is_empty())
             .unwrap_or_else(|| ":".into());
-        let path = PathBuf::from(&value);
+        let files: Vec<PathBuf> = value.split(&separator).map(PathBuf::from).collect();
         ensure!(
-            path.exists() || !value.contains(&separator),
-            "COMPOSE_FILE can name only one file, not {value:?}"
+            files.iter().all(|file| !file.as_os_str().is_empty()),
+            "COMPOSE_FILE has an empty file name: {value:?}"
         );
-        Ok(Some(path))
+        Ok(files)
     }
 }
 

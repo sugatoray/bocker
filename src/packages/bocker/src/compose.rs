@@ -2,6 +2,7 @@ mod dependencies;
 mod dotenv;
 mod extensions;
 mod interpolate;
+mod merge;
 mod profiles;
 mod variables;
 
@@ -19,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use serde_yaml_ng::Value;
 
 use dependencies::{Awaited, Dependencies};
+use merge::Source;
 use variables::Variables;
 
 use crate::{
@@ -31,8 +33,9 @@ use crate::{
 
 #[derive(Args)]
 pub struct Compose {
+    /// Read the project from FILE; repeat it to merge later files over it
     #[arg(short, long, global = true)]
-    file: Option<PathBuf>,
+    file: Vec<PathBuf>,
     #[arg(short = 'p', long, global = true)]
     project_name: Option<String>,
     /// Read variables from FILE instead of the project's .env file
@@ -820,46 +823,37 @@ struct Loaded {
     variables: Variables,
 }
 
-/// Finds the Compose file, and reads the variables that apply to it.
-fn locate(options: &Compose) -> Result<(PathBuf, Variables)> {
+/// Finds the Compose files, and reads the variables that apply to them.
+fn locate(options: &Compose) -> Result<(Vec<PathBuf>, Variables)> {
     let mut variables = Variables::from_shell();
     variables.add_files(&options.env_files)?;
     let defaults = options.env_files.is_empty();
-    let file = match &options.file {
-        Some(file) => file.clone(),
-        None => {
-            if defaults {
-                variables.add_default(Path::new("."))?;
-            }
-            match variables.compose_file()? {
-                Some(file) => file,
-                None => [
-                    "compose.yaml",
-                    "compose.yml",
-                    "docker-compose.yaml",
-                    "docker-compose.yml",
-                ]
-                .iter()
-                .map(PathBuf::from)
-                .find(|path| path.is_file())
-                .context("no Compose file found")?,
-            }
+    let mut files = options.file.clone();
+    if files.is_empty() {
+        if defaults {
+            variables.add_default(Path::new("."))?;
         }
-    };
-    let file = file
-        .canonicalize()
-        .with_context(|| format!("open {}", file.display()))?;
-    if defaults {
-        variables.add_default(file.parent().context("Compose file has no directory")?)?;
+        files = variables.compose_files()?;
     }
-    Ok((file, variables))
+    if files.is_empty() {
+        files = merge::default_files(&std::env::current_dir()?)?;
+    }
+    for file in &mut files {
+        *file = file
+            .canonicalize()
+            .with_context(|| format!("open {}", file.display()))?;
+    }
+    if defaults {
+        variables.add_default(files[0].parent().context("Compose file has no directory")?)?;
+    }
+    Ok((files, variables))
 }
 
-/// The project's name: `-p`, then COMPOSE_PROJECT_NAME, then the file's
-/// `name`, then the folder.
+/// The project's name: `-p`, then COMPOSE_PROJECT_NAME, then the last
+/// `name` in the files, then the folder.
 fn project_name(
     option: Option<&str>,
-    document: &Value,
+    sources: &[Source],
     directory: &Path,
     variables: &Variables,
 ) -> Result<String> {
@@ -868,7 +862,11 @@ fn project_name(
         .or_else(|| variables.get("COMPOSE_PROJECT_NAME"))
         .filter(|name| option.is_some() || !name.is_empty());
     if name.is_none()
-        && let Some(value) = document.get("name").filter(|value| !value.is_null())
+        && let Some(value) = sources
+            .iter()
+            .rev()
+            .filter_map(|source| source.document.get("name"))
+            .find(|value| !value.is_null() && value.as_str() != Some(""))
     {
         let mut value = value.clone();
         interpolate::tree(&mut value, &mut vec!["name".into()], variables)?;
@@ -896,46 +894,65 @@ fn project_name(
 }
 
 /// Reads the project out of an interpolated document.
-fn deserialize(document: &Value, original: &str) -> Result<Project> {
+fn deserialize(document: &Value) -> serde_yaml_ng::Result<Project> {
     // Text rather than the tree, because only the text form lets an unquoted
     // number fill a text field (`user: 1000`).
-    let text = serde_yaml_ng::to_string(document)?;
-    serde_yaml_ng::from_str(&text).map_err(|error| {
-        // Its line numbers belong to the generated text. Give the file's own
-        // where the file has the same error.
-        let message = |error: &serde_yaml_ng::Error| {
-            let text = error.to_string();
-            match text.rfind(" at line ") {
-                Some(end) => text[..end].to_owned(),
-                None => text,
-            }
-        };
-        match serde_yaml_ng::from_str::<Project>(original) {
-            Err(first) if message(&first) == message(&error) => first.into(),
-            _ => anyhow::anyhow!(message(&error)),
+    serde_yaml_ng::from_str(&serde_yaml_ng::to_string(document)?)
+}
+
+/// The project that the files make together. `stages` has each file with the
+/// document after it was merged.
+fn merged_project(stages: &[(&Source, Value)]) -> Result<Project> {
+    let (_, document) = stages.last().context("no Compose file found")?;
+    let message = |error: &serde_yaml_ng::Error| {
+        let text = error.to_string();
+        match text.rfind(" at line ") {
+            Some(end) => text[..end].to_owned(),
+            None => text,
         }
-    })
+    };
+    let error = match deserialize(document) {
+        Ok(project) => return Ok(project),
+        Err(error) => message(&error),
+    };
+    let source = stages
+        .iter()
+        .find(|(_, document)| deserialize(document).is_err_and(|other| message(&other) == error))
+        .map_or(stages[0].0, |(source, _)| source);
+    // Its line numbers belong to the generated text. Give the file's own
+    // where the file has the same error.
+    let error = match serde_yaml_ng::from_str::<Project>(&source.text) {
+        Err(first) if message(&first) == error => first.into(),
+        _ => anyhow::anyhow!(error),
+    };
+    Err(error.context(source.path.display().to_string()))
 }
 
 fn load_project(options: &Compose) -> Result<Loaded> {
-    let (file, mut variables) = locate(options)?;
-    let directory = file
+    let (files, mut variables) = locate(options)?;
+    let directory = files[0]
         .parent()
         .context("Compose file has no directory")?
         .to_owned();
-    let text = fs::read_to_string(&file).with_context(|| format!("read {}", file.display()))?;
-    let mut document: Value = serde_yaml_ng::from_str(&text)?;
-    extensions::merge(&mut document, &mut Vec::new())?;
+    let mut sources = files
+        .iter()
+        .map(|file| Source::read(file))
+        .collect::<Result<Vec<_>>>()?;
     let name = project_name(
         options.project_name.as_deref(),
-        &document,
+        &sources,
         &directory,
         &variables,
     )?;
     variables.set("COMPOSE_PROJECT_NAME", &name);
-    interpolate::tree(&mut document, &mut Vec::new(), &variables)?;
-    extensions::drop_fields(&mut document);
-    let mut project = deserialize(&document, &text)?;
+    let mut document = Value::Null;
+    let mut stages = Vec::with_capacity(sources.len());
+    for source in &mut sources {
+        source.interpolate(&variables)?;
+        document = source.over(document)?;
+        stages.push((&*source, document.clone()));
+    }
+    let mut project = merged_project(&stages)?;
     project.name = Some(name.clone());
     ensure!(
         !project.services.is_empty(),
