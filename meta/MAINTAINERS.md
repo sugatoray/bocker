@@ -196,7 +196,7 @@ Write each commit subject as a [Conventional Commit](https://www.conventionalcom
 - **Scope:** optional. It names the area:
   - Engine: `image`, `registry`, `containers`, `volumes`, `network`, `compose`, `cli`, `engine-api`, `events`, `builder` and `buildkit`.
   - Desktop: `machine`, `guest`, `bridge` and `desktop`.
-  - Repository: `npm`, `licences`, `skills`, `scrolls`, `changelog`, `maintainers`, `env` and `dashboard`.
+  - Repository: `npm`, `licences`, `skills`, `scrolls`, `changelog`, `maintainers`, `env`, `dashboard` and `deps` (Dependabot).
 - **Breaking change:** put `!` after the type or scope, and add a `BREAKING CHANGE:` footer.
 - **Authors:** Sugato Ray is author and committer. Add the `Co-authored-by` trailers that [`/update-commit-authors`](../skills/maint/update-commit-authors/SKILL.md) writes. That skill does not change subjects.
 - **Rewriting a subject:** do this only on unpushed commits, or when the user permits a force-push. Then:
@@ -745,6 +745,32 @@ To update Rust, read [Rust version](#rust-version).
 6. Rebuild and boot both VM images. The self-test runs the real youki.
 
 **Alpine pins:** when Alpine removes a pinned version from its mirror, the build fails. To update the pins, run `scripts/build-guest.sh --update-lock x64` and `arm64`.
+
+### Dependabot
+
+[`.github/dependabot.yml`](../.github/dependabot.yml) makes Dependabot open pull requests for new versions. It opens at most one each month for each area, and waits until a version is 30 days old.
+
+| Area | What it updates |
+| --- | --- |
+| `github-actions` | The actions in `.github/workflows/` |
+| `cargo` | Bocker's own crates, in `Cargo.toml` and `Cargo.lock` |
+| `uv` | The [Python tools](#python-tools), cargo-zigbuild and Zig, in `uv.lock` |
+
+**Before you merge one of its pull requests:**
+
+1. Add the `run-ci` label. CI does not start by itself.
+2. Do not merge between a VM image run and the npm publish of that release. `Cargo.lock` and `uv.lock` go into the VM image, so the publish then stops.
+3. If one version in the group breaks the build, comment `@dependabot ignore <name> major version` (or `minor version`). Dependabot then leaves it out.
+
+**What it does not cover:**
+
+- npm. The packages pin each other, and the sync script sets those versions.
+- Rust, youki, BuildKit, RootlessKit and vfkit. The [weekly check](#updates-of-the-bundled-programs) reports them.
+- The versions of Biome and cargo-deny in the `Makefile`, and the Alpine pins.
+
+**Security updates** do not wait 30 days. They work only while **Dependabot security updates** is on, in the [security settings](https://github.com/sugatoray/bocker/settings/security_analysis).
+
+`uv run pytest tests/scripts/test_dependabot.py` tests the file. GitHub reads it only from the default branch.
 
 ### VM image release
 

@@ -689,9 +689,9 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Project workflows",
-      "title": "Lock the GitHub Actions of the workflows",
+      "title": "Lock the GitHub Actions that the workflows use with gh actions-lock (.github/workflows/actions.lock), after the upstream check has run once. The maintainer runs the tool, because a Cloud session can't reach other projects' API. Then add a check for an outdated lockfile. Dependabot (.github/dependabot.yml) updates the lockfile together with an action. actions/* still use movable tags such as @v6.",
       "status": "Remaining",
-      "detail": "Lock the GitHub Actions that the workflows use with `gh actions-lock` (`.github/workflows/actions.lock`), after the upstream check has run once. The maintainer runs the tool, because a Cloud session can't reach other projects' API. Then add a check for an outdated lockfile, and Dependabot for updates. `actions/*` still use movable tags such as `@v6`."
+      "detail": "Lock the GitHub Actions that the workflows use with `gh actions-lock` (`.github/workflows/actions.lock`), after the upstream check has run once. The maintainer runs the tool, because a Cloud session can't reach other projects' API. Then add a check for an outdated lockfile. Dependabot (`.github/dependabot.yml`) updates the lockfile together with an action. `actions/*` still use movable tags such as `@v6`."
     },
     {
       "area": "Project workflows",
