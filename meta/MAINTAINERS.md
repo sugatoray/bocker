@@ -421,7 +421,7 @@ Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that n
 
 | Command | What it checks |
 | --- | --- |
-| `node --test tests/packages/bocker/attach_launcher.cjs` | Direct-PID signals and the older Node fallback |
+| `node --test tests/packages/bocker/attach_launcher.cjs` | Direct-PID signals, Ctrl+C in a terminal (needs `python3`) and the older Node fallback |
 | `node --test tests/packages/bocker/buildkit_packages.cjs` | The optional BuildKit packages |
 | `node --test tests/packages/bocker/platform_packages.cjs` | The packages for each platform |
 
