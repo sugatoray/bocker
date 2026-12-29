@@ -1,0 +1,55 @@
+Bocker's own change. youki 0.9.0 has the same code, so keep this
+patch when Bocker moves to that version.
+
+Lets `youki exec` find the namespaces of a container that runs as a user other
+than root. In a rootless container that user is a subordinate ID, and only it
+may list /proc/PID/ns, so exec and health checks failed with "Permission
+Denied: /proc/PID/ns". The files in that folder have fixed names.
+
+diff --git a/crates/libcontainer/src/container/tenant_builder.rs b/crates/libcontainer/src/container/tenant_builder.rs
+index c829516..c720603 100644
+--- a/crates/libcontainer/src/container/tenant_builder.rs
++++ b/crates/libcontainer/src/container/tenant_builder.rs
+@@ -32,6 +32,33 @@ use crate::validator::Validator;
+ use crate::{tty, utils};
+ 
+ const NAMESPACE_TYPES: &[&str] = &["user", "ipc", "uts", "net", "pid", "mnt", "cgroup", "time"];
++
++/// The namespace files of a process, by name. Only the user that a process
++/// runs as may list /proc/PID/ns, but the owner of its user namespace may open
++/// the files in it.
++fn namespaces_of(pid: i32) -> HashMap<OsString, Namespace> {
++    let directory = PathBuf::from(format!("/proc/{pid}/ns"));
++    NAMESPACE_TYPES
++        .iter()
++        .map(|name| (OsString::from(name), directory.join(name)))
++        // Leave out only the kinds that this kernel doesn't have. For any
++        // other error, joining the namespace has to fail.
++        .filter(|(_, path)| {
++            !fs::symlink_metadata(path).is_err_and(|err| err.kind() == std::io::ErrorKind::NotFound)
++        })
++        .map(|(ns_type, path)| {
++            let namespace = Namespace {
++                ns_type: ns_type.clone(),
++                path,
++                // Only the path is used.
++                identifier: 0,
++                device_id: 0,
++            };
++            (ns_type, namespace)
++        })
++        .collect()
++}
++
+ const TENANT_NOTIFY: &str = "tenant-notify-";
+ const TENANT_TTY: &str = "tenant-tty-";
+ 
+@@ -458,7 +485,7 @@ impl TenantContainerBuilder {
+             .linux()
+             .as_ref()
+             .and_then(|l| l.namespaces().as_deref());
+-        let ns = self.get_namespaces(init_process.namespaces()?.0, spec_namespaces)?;
++        let ns = self.get_namespaces(namespaces_of(container_pid.as_raw()), spec_namespaces)?;
+ 
+         // it should never be the case that linux is not present in spec
+         let spec_linux = spec.linux().as_ref().unwrap();
