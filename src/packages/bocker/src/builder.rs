@@ -1,7 +1,9 @@
 use std::{
     cell::RefCell,
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashMap},
     fs::{self, File},
+    io::Write,
+    os::unix::fs::{FileTypeExt, MetadataExt},
     path::{Path, PathBuf},
 };
 
@@ -468,11 +470,77 @@ fn stage(store: &Store, base: &str, previous: &BTreeMap<String, Stage>) -> Resul
     })
 }
 
+/// The names an archive has for each file with several, by device and inode.
+type Links = HashMap<(u64, u64), Vec<PathBuf>>;
+
+/// Adds what isn't a directory. A file the archive already has under
+/// another name becomes a hard link to it.
+fn append_file<W: Write>(
+    archive: &mut tar::Builder<W>,
+    source: &Path,
+    metadata: &fs::Metadata,
+    target: &Path,
+    links: &mut Links,
+) -> Result<()> {
+    let kind = metadata.file_type();
+    if kind.is_file() && metadata.nlink() > 1 {
+        let names = links.entry((metadata.dev(), metadata.ino())).or_default();
+        names.push(target.to_owned());
+        if names.len() > 1 {
+            let mut header = tar::Header::new_gnu();
+            header.set_metadata(metadata);
+            header.set_entry_type(tar::EntryType::Link);
+            header.set_size(0);
+            archive.append_link(&mut header, target, &names[0])?;
+            return Ok(());
+        }
+    }
+    if kind.is_file() || kind.is_symlink() {
+        archive.append_path_with_name(source, target)?;
+    } else {
+        ensure!(
+            !kind.is_socket(),
+            "{}: a socket cannot be archived",
+            target.display()
+        );
+        let mut header = tar::Header::new_gnu();
+        header.set_metadata(metadata); // with the file's type
+        header.set_size(0);
+        archive.append_data(&mut header, target, std::io::empty())?;
+    }
+    Ok(())
+}
+
+/// Archives a root filesystem as one layer.
 fn snapshot(root: &Path, temp: &Path, owners: &Owners) -> Result<tempfile::NamedTempFile> {
     let mut archive = tar::Builder::new(tempfile::NamedTempFile::new_in(temp)?);
     archive.follow_symlinks(false);
-    archive.append_dir_all(".", root)?;
+    let mut links = Links::new();
+    let mut pending = vec![PathBuf::from(".")];
+    while let Some(path) = pending.pop() {
+        let source = root.join(&path);
+        let metadata = fs::symlink_metadata(&source)?;
+        if metadata.is_dir() {
+            archive.append_dir(&path, &source)?;
+            let mut children = fs::read_dir(&source)?
+                .map(|entry| Ok(path.join(entry?.file_name())))
+                .collect::<std::io::Result<Vec<_>>>()?;
+            children.sort_by(|a, b| b.cmp(a));
+            pending.extend(children);
+        } else {
+            append_file(&mut archive, &source, &metadata, &path, &mut links)?;
+        }
+    }
     let raw = archive.into_inner()?;
+    // A name that `RUN` linked to a file has no owner recorded, but the file
+    // may have one under another name.
+    let mut owners = owners.clone();
+    for names in links.into_values() {
+        let names: Vec<_> = names.iter().map(|name| layer_path(name)).collect();
+        if let Some(owner) = names.iter().find_map(|name| owners.get(name)).copied() {
+            owners.extend(names.into_iter().map(|name| (name, owner)));
+        }
+    }
     // Every file on disk belongs to the user running the build: give each
     // entry its recorded owner, or root.
     rewrite(raw.path(), temp, |path, header| {
@@ -538,6 +606,7 @@ fn append_tree(
     target: &Path,
     relative: &Path,
     ignore: Option<&Gitignore>,
+    links: &mut Links,
 ) -> Result<()> {
     let metadata = fs::symlink_metadata(source)?;
     if metadata.is_dir() {
@@ -564,6 +633,7 @@ fn append_tree(
                 &target.join(entry.file_name()),
                 &child,
                 ignore,
+                links,
             )?;
         }
     } else {
@@ -573,7 +643,7 @@ fn append_tree(
             source.display()
         );
         ensure!(!target.as_os_str().is_empty(), "cannot copy a file over /");
-        archive.append_path_with_name(source, target)?;
+        append_file(archive, source, &metadata, target, links)?;
     }
     Ok(())
 }
@@ -831,6 +901,8 @@ impl<'a> Copy<'a> {
                     &target,
                     &rel,
                     from.is_none().then_some(self.ignore),
+                    // Per source: the next one may replace files of this one.
+                    &mut Links::new(),
                 )?;
             }
             archive.finish()?;
@@ -1272,4 +1344,29 @@ fn attempt(
         }
     }
     Ok(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// All names of a file have one owner on disk. `RUN ln` adds a name
+    /// that has none recorded, which must not give the file to root.
+    #[test]
+    fn hard_links_share_their_owner_in_a_snapshot() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("root");
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("b"), "x").unwrap();
+        for link in ["a", "c"] {
+            fs::hard_link(root.join("b"), root.join(link)).unwrap();
+        }
+        fs::write(root.join("other"), "x").unwrap();
+        let owners = Owners::from([("b".into(), (7, 8))]);
+        let layer = snapshot(&root, temp.path(), &owners).unwrap();
+        let mut read = Owners::new();
+        layer_owners(layer.path(), &mut read).unwrap();
+        let expected = ["a", "b", "c"].map(|name| (name.into(), (7, 8)));
+        assert_eq!(read, Owners::from(expected));
+    }
 }

@@ -738,7 +738,12 @@ fn replayed_steps_leave_the_same_files() {
     p.build(dockerfile, "r:1", &[]);
     let expected = details(&f, "r:1");
     assert_eq!(expected["t/bit"].1 & 0o7777, 0o4755);
-    assert_eq!(expected["t/kept"].5, b"keptmore\n");
+    // One file with two names, which keeps its owner.
+    assert_eq!(expected["t/hard"].5, b"keptmore\n");
+    assert_eq!(expected["t/kept"].4, "./t/hard");
+    for name in ["t/hard", "t/kept"] {
+        assert_eq!((expected[name].2, expected[name].3), (7, 8), "{name}");
+    }
     assert_eq!(expected["t/same"].2, 9);
     assert!(!expected.contains_key("t/gone"));
     f.ok(&["rmi", "r:1"]);

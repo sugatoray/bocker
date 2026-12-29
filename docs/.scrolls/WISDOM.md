@@ -189,6 +189,7 @@ Specific bugs that have bitten this project before — avoid repeating them.
 - **Rust programs ignore SIGPIPE, and children inherit that through `exec`.** The init resets it, or `yes | head` in a container never ends quietly.
 - **clap's `takes_values()` is also true for `--init[=BOOL]`.** An option with `require_equals` never takes the next argument, so the path rewriting must not skip it (`takes_next` in `bridge/paths.rs`).
 - Resolve conflicts in `src/cli.json` by regenerating it, never by hand.
+- `tar::Builder::append_dir_all` and `append_path_with_name` write each hard link as a full file, and tests that compare names and contents don't notice. Give a new archive writer an inode map, and test the inodes or the size. Keep a separate map for each `COPY` source, because a later source can replace the first name.
 
 ## Ditches — bad patterns or decisions to avoid
 Bad patterns or decisions to never take, and why they were rejected.
