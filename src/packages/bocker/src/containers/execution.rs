@@ -36,7 +36,7 @@ fn read_text(path: &Path) -> Result<Option<String>> {
     }
 }
 
-fn write_atomic(path: &Path, data: &str) -> Result<()> {
+pub(super) fn write_atomic(path: &Path, data: &str) -> Result<()> {
     let mut temporary =
         tempfile::NamedTempFile::new_in(path.parent().context("missing execution directory")?)?;
     temporary.write_all(data.as_bytes())?;
@@ -53,6 +53,13 @@ fn execution_path(bundle: &Path, id: &str) -> Result<PathBuf> {
         "invalid container execution ID"
     );
     Ok(bundle.join("executions").join(id))
+}
+
+/// The folder of the container's current execution, if it was ever started.
+pub(super) fn current(bundle: &Path) -> Result<Option<PathBuf>> {
+    read_text(&bundle.join("current-execution"))?
+        .map(|id| execution_path(bundle, id.trim()))
+        .transpose()
 }
 
 fn new_execution(bundle: &Path) -> Result<PathBuf> {
@@ -187,7 +194,11 @@ impl Store {
                 return Err(error);
             }
         };
-        self.container_event_for(name, "start", &[]);
+        let record = self.resolve_container(name).ok();
+        if let Some(record) = &record {
+            self.record_attached(record, &execution);
+            self.container_event(record, "start", &[]);
+        }
         let result = self.launch_execution(
             name,
             bundle,
@@ -199,6 +210,9 @@ impl Store {
         if result.is_err() {
             if let Some(network) = &network {
                 self.leave_networks(network);
+            }
+            if let Some(record) = &record {
+                self.record_detached(&record.id, &execution);
             }
             if !execution.join("exit-code").exists() {
                 write_atomic(&execution.join("exit-code"), "125")
@@ -328,6 +342,9 @@ impl Store {
         if let Some(network) = &network {
             self.leave_networks(network);
         }
+        if let Ok(record) = self.resolve_container(name) {
+            self.record_detached(&record.id, execution);
+        }
         write_atomic(
             &execution.join("exit-code"),
             &status_code(status).to_string(),
@@ -431,10 +448,11 @@ impl Store {
         }
         let code = status_code(status);
         // The holder also notices by pidfd; this is the fast path.
-        if let Ok(record) = self.resolve_container(name)
-            && !record.networks.is_empty()
-        {
-            self.leave_networks(&record.id);
+        if let Ok(record) = self.resolve_container(name) {
+            if !record.networks.is_empty() {
+                self.leave_networks(&record.id);
+            }
+            self.record_detached(&record.id, &execution);
         }
         write_atomic(&execution.join("exit-code"), &code.to_string())?;
         self.container_event_for(name, "die", &[("exitCode", code.to_string())]);

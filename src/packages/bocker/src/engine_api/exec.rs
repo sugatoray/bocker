@@ -22,7 +22,7 @@ use super::read::store;
 use super::stream::{MULTIPLEXED, RAW, emit, find_container};
 use super::write::{bad, conflict, parse_body, strings};
 use super::{ApiError, Outcome, Query, Reply, http::Request};
-use crate::containers::ExecSpec;
+use crate::containers::{ExecEvent, ExecSpec};
 use crate::store::Store;
 
 struct Exec {
@@ -123,6 +123,7 @@ fn create(root: &Path, reference: &str, body: &[u8]) -> Result<Reply> {
         workdir: text("WorkingDir"),
     };
     let id = crate::containers::identity::new_id()?;
+    store.exec_event(&container.key, &id, ExecEvent::Create(&spec.args));
     execs().insert(
         id.clone(),
         Exec {
@@ -234,16 +235,12 @@ fn finish(id: &str, code: i32) {
     }
 }
 
-fn wait(id: &str, mut child: Child) {
-    let code = child.wait().map(crate::status_code).unwrap_or(126);
-    finish(id, code);
-}
-
 /// `POST /exec/{id}/start`
 fn start(root: &Path, id: &str, body: &[u8]) -> Result<Outcome> {
     let body = parse_body(body)?;
     let store = store(root);
     let (key, spec, [stdin, stdout, stderr]) = claim(&store, id)?;
+    store.exec_event(&key, id, ExecEvent::Start(&spec.args));
     let launch = |configure: &dyn Fn(&mut Command) -> Result<()>| -> Result<(Child, tempfile::NamedTempFile)> {
         let (mut command, process) = store.exec_command(&key, &spec)?;
         configure(&mut command)?;
@@ -258,7 +255,7 @@ fn start(root: &Path, id: &str, body: &[u8]) -> Result<Outcome> {
                 .stderr(Stdio::null());
             Ok(())
         });
-        let (child, process) = match launched {
+        let (mut child, process) = match launched {
             Ok(launched) => launched,
             Err(error) => {
                 finish(id, 126);
@@ -269,7 +266,9 @@ fn start(root: &Path, id: &str, body: &[u8]) -> Result<Outcome> {
         let id = id.to_owned();
         thread::spawn(move || {
             let _process = process;
-            wait(&id, child);
+            let code = child.wait().map(crate::status_code).unwrap_or(126);
+            store.exec_event(&key, &id, ExecEvent::Die(code));
+            finish(&id, code);
         });
         return Ok(Reply {
             status: 200,
@@ -367,6 +366,7 @@ fn start(root: &Path, id: &str, body: &[u8]) -> Result<Outcome> {
             for pump in pumps {
                 let _ = pump.join();
             }
+            store.exec_event(&key, &id, ExecEvent::Die(code));
             finish(&id, code);
             let _ = socket.shutdown(Shutdown::Both);
         }),
