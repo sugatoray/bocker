@@ -36,6 +36,8 @@ mod outbound;
 mod resolver;
 use crate::containers::users;
 
+/// How long a process that is not in its member's namespace has to show as exited.
+const EXIT_GRACE: Duration = Duration::from_millis(250);
 const DEFAULT_IDLE: Duration = Duration::from_secs(60);
 
 /// How an error about an unknown container ends; clients match on it.
@@ -209,6 +211,15 @@ fn in_same_namespace(namespace: &File, pid: i32) -> Result<bool> {
     let ours = namespace.metadata()?;
     use std::os::unix::fs::MetadataExt;
     Ok(theirs.dev() == ours.dev() && theirs.ino() == ours.ino())
+}
+
+/// Whether process `pid` is gone, or a zombie that its parent hasn't reaped.
+fn exited(pid: i32) -> bool {
+    fs::read_to_string(format!("/proc/{pid}/stat")).map_or(true, |stat| {
+        // The command name before the state can hold any character.
+        stat.rsplit_once(") ")
+            .is_some_and(|(_, rest)| rest.starts_with(['Z', 'X']))
+    })
 }
 
 /// A file descriptor that becomes readable when process `pid` exits.
@@ -557,14 +568,24 @@ impl Holder {
     fn started(&mut self, container: &str, pid: i32) -> Result<Value> {
         ensure!(pid > 0, "invalid process ID {pid}");
         let member = self.member(container)?;
-        // The workload already exited, so the member is done.
-        if !Path::new(&format!("/proc/{pid}")).exists() {
-            return self.detach(container);
+        // A process gives up its namespaces a moment before it shows as
+        // exited, so look again before refusing one.
+        let deadline = Instant::now() + EXIT_GRACE;
+        loop {
+            // The workload already exited, so the member is done.
+            if exited(pid) {
+                return self.detach(container);
+            }
+            let found = in_same_namespace(&member.namespace, pid);
+            if matches!(found, Ok(true)) {
+                break;
+            }
+            if Instant::now() >= deadline {
+                found?;
+                bail!("process {pid} is not in the network namespace of container {container}");
+            }
+            std::thread::sleep(Duration::from_millis(5));
         }
-        ensure!(
-            in_same_namespace(&member.namespace, pid)?,
-            "process {pid} is not in the network namespace of container {container}"
-        );
         member.workload = Some(pidfd(pid)?);
         Ok(json!({"ok": true}))
     }
