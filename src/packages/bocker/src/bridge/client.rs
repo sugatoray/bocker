@@ -560,21 +560,40 @@ pub fn client_version() -> String {
     format!("{} {os} {arch}", env!("CARGO_PKG_VERSION"))
 }
 
-/// The variables sent to the guest. COMPOSE_FILE names a host file, as
+/// The variables sent to the guest. COMPOSE_FILE names host files, as
 /// `compose -f` does.
 fn guest_environment(
     variables: impl Iterator<Item = (String, String)>,
     shares: Option<&Shares>,
 ) -> BTreeMap<String, String> {
-    variables
-        .filter(|(name, _)| forwarded(name))
-        .map(|(name, value)| {
-            let translated = shares
-                .filter(|_| name == "COMPOSE_FILE")
-                .and_then(|shares| shares.to_guest(&value));
-            (name, translated.unwrap_or(value))
-        })
-        .collect()
+    const SEPARATOR: &str = "COMPOSE_PATH_SEPARATOR";
+    let mut sent: BTreeMap<_, _> = variables.filter(|(name, _)| forwarded(name)).collect();
+    let style = shares.map_or(paths::Style::native(), Shares::style);
+    let separator = sent
+        .get(SEPARATOR)
+        .filter(|separator| !separator.is_empty())
+        .cloned();
+    if let Some(files) = sent.get_mut("COMPOSE_FILE") {
+        let default = match style {
+            paths::Style::Posix => ":",
+            paths::Style::Windows => ";",
+        };
+        let used = separator.as_deref().unwrap_or(default);
+        let translated: Vec<String> = files
+            .split(used)
+            .map(|file| {
+                shares
+                    .and_then(|shares| shares.to_guest(file))
+                    .unwrap_or_else(|| file.to_owned())
+            })
+            .collect();
+        *files = translated.join(used);
+        // The guest's own default is ":".
+        if separator.is_none() && default != ":" && translated.len() > 1 {
+            sent.insert(SEPARATOR.into(), default.into());
+        }
+    }
+    sent
 }
 
 /// Whether a guest agent answers at `address`: it runs `bocker --version`
@@ -777,6 +796,49 @@ mod tests {
         // Compose may not run at all, so an unshared file is no error here.
         assert_eq!(sent(r"D:\app.yaml", Some(&shares)), r"D:\app.yaml");
         assert_eq!(sent(r"C:\Users\a", None), r"C:\Users\a");
+    }
+
+    #[test]
+    fn translates_every_file_of_a_compose_file_list() {
+        let windows = Shares::parse("C:\\Users=/mnt/c/Users", paths::Style::Windows).unwrap();
+        let posix = Shares::parse("/Users/me=/home/me", paths::Style::Posix).unwrap();
+        let sent = |file: &str, separator: Option<&str>, shares: &Shares| {
+            let variables = [
+                ("COMPOSE_FILE", Some(file)),
+                ("COMPOSE_PATH_SEPARATOR", separator),
+            ]
+            .into_iter()
+            .filter_map(|(name, value)| Some((name.to_owned(), value?.to_owned())));
+            let mut sent = guest_environment(variables, Some(shares));
+            (
+                sent.remove("COMPOSE_FILE").unwrap(),
+                sent.remove("COMPOSE_PATH_SEPARATOR"),
+            )
+        };
+        let own =
+            |file: &str, separator: Option<&str>| (file.to_owned(), separator.map(str::to_owned));
+        assert_eq!(
+            sent("/Users/me/a.yaml:b.yaml:/Users/me/c.yaml", None, &posix),
+            own("/home/me/a.yaml:b.yaml:/home/me/c.yaml", None)
+        );
+        assert_eq!(
+            sent("/Users/me/a.yaml,/Users/me/b.yaml", Some(","), &posix),
+            own("/home/me/a.yaml,/home/me/b.yaml", Some(","))
+        );
+        // Windows separates with ";", which the guest has to be told. An
+        // unshared file keeps its drive's colon.
+        assert_eq!(
+            sent(r"C:\Users\a.yaml;b.yaml;D:\c.yaml", None, &windows),
+            own(r"/mnt/c/Users/a.yaml;b.yaml;D:\c.yaml", Some(";"))
+        );
+        assert_eq!(
+            sent(r"C:\Users\a.yaml;C:\Users\b.yaml", Some(""), &windows),
+            own("/mnt/c/Users/a.yaml;/mnt/c/Users/b.yaml", Some(";"))
+        );
+        assert_eq!(
+            sent(r"C:\Users\a.yaml|b.yaml", Some("|"), &windows),
+            own("/mnt/c/Users/a.yaml|b.yaml", Some("|"))
+        );
     }
 
     #[test]

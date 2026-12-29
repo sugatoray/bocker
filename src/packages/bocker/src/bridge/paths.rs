@@ -737,6 +737,14 @@ mod tests {
         );
         assert_eq!(
             rewritten(
+                "compose -f /Volumes/data/a.yaml --file=/Users/me/inner/b.yaml -f c.yaml config",
+                &shares
+            )
+            .unwrap(),
+            "compose -f /mnt/data/a.yaml --file=/inner/b.yaml -f c.yaml config"
+        );
+        assert_eq!(
+            rewritten(
                 "compose --env-file /Volumes/data/a.env --env-file=/Users/me/inner/b.env up -d",
                 &shares
             )
