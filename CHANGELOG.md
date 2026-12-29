@@ -7,8 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-28
+
 ### Added
 
+- Desktop clients automatically use an installed VM image package. Select `BOCKER_VM_IMAGE_SOURCE_TYPE=download` or `default` to use the release server. Use `bocker machine fetch --force` to refresh verified files from the selected source.
+- The draft release that `Bocker VM image release` makes now lists the npm packages of its version, with links. [`release-notes.cjs`](src/packages/bocker/scripts/release-notes.cjs) writes the list. The run's summary links to the draft.
+- The summary of a `Bocker VM image release` run shows its run ID, ready to copy as the `vm_run_id` of `Bocker npm publish`, and all inputs.
+- The summary of a `Bocker npm publish` run shows the version, the VM image release run, the GitHub release and all inputs of the run. It says so if that release is not public yet.
 - `bocker build` caches layers: a step runs again only when its files, settings or an earlier step changed, and a build in which nothing changed gives the same image at once. `--no-cache` runs every step. The cache keeps the changes of each step, up to 10 GB. `bocker builder prune`, `docker system df` and `docker system prune` cover it, and Compose builds and `DOCKER_BUILDKIT=0 docker build` use it too.
 - `bocker events` and `docker events` also show networks (`create`, `connect`, `disconnect`, `destroy`, `prune`), volumes (`create`, `mount`, `unmount`, `destroy`, `prune`) and commands run with `exec` (`exec_create`, `exec_start`, `exec_die`), with Docker's attributes and order. The `network` and `volume` filters work, and `container`, `network` and `volume` match the start of an ID or name, as in Docker.
 - `bocker version` shows the versions of the client and the engine. On macOS and Windows, the client is the program on your computer and the engine is the one in the Bocker VM.
@@ -28,6 +34,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- macOS reuses the VM's port forwarder and checks the guest agent before reporting successful startup.
+- On macOS, Bocker connects to the VM agent, Engine API and BuildKit through vfkit. Previously the VM booted but startup timed out after 120 seconds.
+- On macOS and Windows, `bocker --help` lists VM commands even when the VM is stopped.
+- On macOS, the end of a connection reaches the VM: a server behind a published port sees that its client finished, and `docker run -i` through `bocker system service` ends when its input ends. Connections that nobody uses no longer collect in the VM, where about 450 of them could stop the guest agent.
+- On macOS, `bocker machine stop`, `rm --force` and `start` no longer mistake another process for the VM after a crash or a restart of the Mac. Before, `stop` could kill that process.
+- On macOS, a command waits for a VM that is still booting or busy, up to its start timeout, and commands no longer queue behind each other meanwhile.
+- When the installed VM image package has another version than Bocker, the error says how to update it or how to download the image instead.
 - Images keep the setuid, setgid and sticky bits of their files. Before, unpacking a layer dropped them. Programs still gain rights from a setuid bit only with `--security-opt no-new-privileges=false`.
 - Images with files inside a directory that is closed to writing (mode 0555) can be imported, started and removed without root. Before, they failed with `Permission denied`.
 - Input that a client sends while a container starts, as with `docker run -i` through the Engine API, always reaches the container. Before, it was sometimes lost, and the container then waited for its end forever.
@@ -36,29 +49,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Health check results in the Engine API use Docker's field names, so Docker clients show their exit codes.
 - On macOS and Windows, a host path after `history -H` or `commit --pause` is translated for the VM.
 
-## [0.33.0] - 2026-12-28
-
-### Added
-
-- Desktop clients automatically use an installed VM image package. Select `BOCKER_VM_IMAGE_SOURCE_TYPE=download` or `default` to use the release server. Use `bocker machine fetch --force` to refresh verified files from the selected source.
-- The draft release that `Bocker VM image release` makes now lists the npm packages of its version, with links. [`release-notes.cjs`](src/packages/bocker/scripts/release-notes.cjs) writes the list. The run's summary links to the draft.
-- The summary of a `Bocker VM image release` run shows its run ID, ready to copy as the `vm_run_id` of `Bocker npm publish`, and all inputs.
-- The summary of a `Bocker npm publish` run shows the version, the VM image release run, the GitHub release and all inputs of the run. It says so if that release is not public yet.
-
-### Fixed
-
-- macOS reuses the VM's port forwarder and checks the guest agent before reporting successful startup.
-- On macOS, Bocker connects to the VM agent, Engine API and BuildKit through vfkit. Previously the VM booted but startup timed out after 120 seconds.
-- On macOS and Windows, `bocker --help` lists VM commands even when the VM is stopped.
-- On macOS, the end of a connection reaches the VM: a server behind a published port sees that its client finished, and `docker run -i` through `bocker system service` ends when its input ends. Connections that nobody uses no longer collect in the VM, where about 450 of them could stop the guest agent.
-- On macOS, `bocker machine stop`, `rm --force` and `start` no longer mistake another process for the VM after a crash or a restart of the Mac. Before, `stop` could kill that process.
-- On macOS, a command waits for a VM that is still booting or busy, up to its start timeout, and commands no longer queue behind each other meanwhile.
-- When the installed VM image package has another version than Bocker, the error says how to update it or how to download the image instead.
-
 ### Upgrading
 
 - On Windows, a `bocker` WSL distribution from an earlier version stays in use after an update. Save the images that you want to keep (`bocker save`), then run `bocker machine rm --force`. This deletes the images, containers and volumes in it. The next command imports the new version.
 - If you installed a `@bocker/vm-<platform>` package, update it together with Bocker.
+- `bocker inspect` and `bocker image inspect` print another layout. Change scripts and `--format` templates that read them. See **Changed**.
 
 ## [0.32.0] - 2026-12-28
 
