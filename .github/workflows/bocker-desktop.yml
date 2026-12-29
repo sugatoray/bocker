@@ -9,7 +9,7 @@
 # Bocker desktop run removes it when it ends, so adding it again re-runs CI),
 # comment `/run-ci` on it (once this file is on the default branch), or use
 # Run workflow in the Actions tab. Pushes alone don't start it.
-# The `stop-ci` label stops the pull request's run.
+# The `stop-ci` label or a `/stop-ci` comment stops the pull request's run.
 name: Bocker desktop
 
 on:
@@ -22,12 +22,18 @@ on:
 permissions:
   contents: read
 
-# Only a trigger and the stop-ci label share the PR's group, so an unrelated
-# label or comment doesn't cancel a run in progress. stop-ci does cancel it, and
-# its own run is skipped. bocker-ci-label.yml deletes the skipped run that a
-# label leaves, which would hide the real one on the PR.
+# Only run-ci and stop-ci (labels, or comments of the people that the gate
+# accepts) share the PR's group, so nothing else cancels a run in progress.
+# stop-ci cancels it, and its own run is skipped. bocker-ci-label.yml deletes
+# the skipped run that a label leaves, which would hide the real one on the PR.
 concurrency:
-  group: bocker-desktop-${{ github.event.pull_request.number || github.event.issue.number || github.ref }}-${{ (github.event_name == 'workflow_dispatch' || contains(fromJSON('["run-ci", "stop-ci"]'), github.event.label.name) || startsWith(github.event.comment.body, '/run-ci')) && 'run' || github.run_id }}
+  group: >-
+    bocker-desktop-${{ github.event.pull_request.number || github.event.issue.number || github.ref }}-${{
+      (github.event_name == 'workflow_dispatch' ||
+       contains(fromJSON('["run-ci", "stop-ci"]'), github.event.label.name) ||
+       ((startsWith(github.event.comment.body, '/run-ci') || startsWith(github.event.comment.body, '/stop-ci')) &&
+        contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)))
+      && 'run' || github.run_id }}
   cancel-in-progress: true
 
 env:

@@ -302,7 +302,7 @@ CI runs only when someone asks for it. A push that changes only commit messages 
 - The desktop run removes the label at its end. Add the label again to start a new run.
 - The comment uses the workflow files on the default branch (`master`), so it works only after they are merged there. Its runs do not show as checks on the pull request.
 - A later trigger on the same pull request cancels the run in progress. Other labels and comments do not.
-- The `stop-ci` label cancels the `Bocker desktop` and `Bocker lint` runs of its pull request, including those that a `/run-ci` comment started. It does not stop other pull requests, or runs started with **Run workflow**. `stop-ci` and `run-ci` are then removed. Add `run-ci` to start CI again.
+- The `stop-ci` label, or a `/stop-ci` comment, cancels the `Bocker desktop` and `Bocker lint` runs of its pull request, including those that a `/run-ci` comment started. It does not stop other pull requests, or runs started with **Run workflow**. `stop-ci` and `run-ci` are then removed. Add `run-ci` to start CI again. Like `/run-ci`, the comment works only for an owner, member or collaborator, and only once the workflow files are on `master`.
 - Another label also starts both workflows, with every job skipped. GitHub shows only the newest run of a workflow on a pull request, so the skipped run hides the real one for up to about a minute. Do not add `run-ci` again: that cancels the real run. The workflow `bocker-ci-label.yml` deletes the skipped runs, and then the real run shows again. If you add a workflow that starts on a label, add it to `WORKFLOWS` in that file.
 
 One workflow runs by itself: the weekly [check for updates of the bundled programs](#updates-of-the-bundled-programs).

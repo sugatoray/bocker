@@ -7,6 +7,7 @@ pull request, so an all-skipped run would hide the one that run-ci started.
 from pathlib import Path
 import json
 import os
+import re
 import shutil
 import subprocess
 
@@ -87,28 +88,87 @@ def test_covers_every_workflow_that_a_label_starts():
     assert labelled - {CLEANUP.name} == set(step['env']['WORKFLOWS'].split())
 
 
-def test_runs_only_for_other_labels_and_can_delete_runs():
-    job = cleanup_job()
-    assert "github.event.label.name != 'run-ci'" in job['if']
-    assert job['permissions'] == {'actions': 'write'}
+def test_can_delete_runs():
+    assert cleanup_job()['permissions'] == {'actions': 'write'}
+
+
+def evaluate(expression, github):
+    """Evaluate the few parts of GitHub's expression language that these workflows use."""
+    def lookup(match):
+        value = github
+        for key in match[0].split('.')[1:]:
+            value = (value or {}).get(key)
+        return repr(value)
+
+    parts = re.split(r"('[^']*')", expression)  # leaves the quoted strings alone
+    for i in range(0, len(parts), 2):
+        part = re.sub(r'\bgithub(\.\w+)+', lookup, parts[i])
+        parts[i] = re.sub(r'!(?!=)', ' not ', part.replace('&&', ' and ').replace('||', ' or '))
+    return eval(' '.join(''.join(parts).split()), {
+        'contains': lambda items, item: item in items,
+        'startsWith': lambda text, start: (text or '').startswith(start),
+        'fromJSON': json.loads,
+    })
+
+
+def group(workflow, github):
+    return re.sub(r'\$\{\{(.*?)\}\}', lambda m: str(evaluate(m[1], github)), workflow['concurrency']['group'], flags=re.S)
+
+
+REPOSITORY = {'repository': 'o/r', 'run_id': 99}
+
+
+def label(name, pr=7, repo='o/r'):
+    return {**REPOSITORY, 'event_name': 'pull_request', 'event': {
+        'label': {'name': name}, 'pull_request': {'number': pr, 'head': {'repo': {'full_name': repo}}}}}
+
+
+def comment(body, who='OWNER', number=7, on_pr=True):
+    issue = {'number': number, 'pull_request': {'url': 'u'} if on_pr else None}
+    return {**REPOSITORY, 'event_name': 'issue_comment', 'event': {
+        'comment': {'body': body, 'author_association': who}, 'issue': issue}}
 
 
 @pytest.mark.parametrize('name', ['bocker-desktop.yml', 'bocker-lint.yml'])
-def test_stop_ci_cancels_the_run_of_its_pull_request_and_starts_none(name):
+def test_only_run_ci_and_stop_ci_reach_the_run_of_a_pull_request(name):
     workflow = yaml.safe_load((WORKFLOWS / name).read_text())
-    group = workflow['concurrency']['group']
-    # The labels that share the group of the pull request's runs.
-    assert """contains(fromJSON('["run-ci", "stop-ci"]'), github.event.label.name)""" in group
-    assert 'github.event.pull_request.number || github.event.issue.number' in group
     assert workflow['concurrency']['cancel-in-progress'] is True
-    gate = workflow['jobs']['gate']['if']
-    assert "github.event.label.name == 'run-ci'" in gate
-    assert 'stop-ci' not in gate
+    running = group(workflow, label('run-ci'))
+    starts = lambda event: bool(evaluate(workflow['jobs']['gate']['if'], event))
+
+    for event in [label('run-ci'), comment('/run-ci'), comment('/run-ci', 'COLLABORATOR')]:
+        assert group(workflow, event) == running
+        assert starts(event)
+    for event in [label('stop-ci'), comment('/stop-ci'), comment('/stop-ci please', 'MEMBER')]:
+        assert group(workflow, event) == running
+        assert not starts(event)
+    # Anyone can comment on a public repository, so these must not cancel CI.
+    for event in [label('bug'), comment('Looks good'), comment('see /stop-ci'),
+                  *(comment(body, who) for body in ('/run-ci', '/stop-ci') for who in ('NONE', 'CONTRIBUTOR'))]:
+        assert group(workflow, event) != running
+        assert not starts(event)
+    for event in [label('stop-ci', pr=8), comment('/stop-ci', number=8)]:
+        assert group(workflow, event) != running
+
+
+def test_the_label_workflow_runs_the_right_job():
+    workflow = yaml.safe_load(CLEANUP.read_text())
+    jobs = lambda event: {name for name, job in workflow['jobs'].items() if evaluate(job['if'], event)}
+    assert jobs(label('bug')) == {'cleanup'}
+    assert jobs(label('stop-ci')) == {'cleanup', 'stop'}
+    assert jobs(comment('/stop-ci')) == {'stop'}
+    for event in [label('run-ci'), label('bug', repo='fork/r'), label('stop-ci', repo='fork/r'), comment('/run-ci'),
+                  comment('Hello'), comment('/stop-ci', 'NONE'), comment('/stop-ci', on_pr=False)]:
+        assert jobs(event) == set()
+    # Only a cleanup may cancel a cleanup.
+    cleanup = group(workflow, label('bug'))
+    assert group(workflow, label('documentation')) == cleanup
+    for event in [label('run-ci'), label('stop-ci'), comment('Hello'), comment('/stop-ci')]:
+        assert group(workflow, event) != cleanup
 
 
 def test_stop_ci_removes_both_labels(tmp_path):
     job = yaml.safe_load(CLEANUP.read_text())['jobs']['stop']
-    assert "github.event.label.name == 'stop-ci'" in job['if']
     assert job['permissions'] == {'pull-requests': 'write'}
     [step] = job['steps']
     gh = tmp_path / 'gh'
