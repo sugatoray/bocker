@@ -34,7 +34,7 @@ All paths in this section are in `src/packages/bocker/`.
   - The reader that `GET /events` and `bocker events` share.
   - The CLI command.
 - **`src/system.rs` and `src/system/`** are `version`, `info`, `system df` and `system prune`.
-- **`src/bridge/`** is the command bridge: `bocker guest-agent` and the `BOCKER_HOST` client.
+- **`src/bridge/`** is the command bridge: `bocker guest-agent` and the `BOCKER_HOST` client. `mux.rs` carries many agent connections over one, for the macOS port forwarder.
 - **`src/cli.json`** is the grammar of the full CLI. The client uses it to rewrite paths. After you change an option or command:
   1. Run `BOCKER_WRITE_CLI_SCHEMA=1 cargo test --locked --bin bocker the_committed_cli_schema_is_current`.
   2. Commit the file. The test fails while the file is stale.
@@ -619,6 +619,7 @@ It does these steps:
 | `STANDIN_UDP_ECHO=PORT` | Starts a UDP echo server in the guest, for the UDP forwarding test. Its PID is in `STANDIN_UDP_PID`. |
 | `STANDIN_TCP_COUNT=PORT` | Starts a TCP server in the guest that answers only at the end of its input. Its PID is in `STANDIN_UDP_PID`. |
 | `STANDIN_BOOT=SECONDS` | The guest does not answer for this time |
+| `STANDIN_ACCEPTS=N` | Accepts no more connections after `N`, while the process and its sockets stay, as vfkit does after an accept error |
 | `STANDIN_DELAY=SECONDS` | Each connection to the guest waits for this time |
 | `STANDIN_FAIL` | Exits 3 with a message |
 | `STANDIN_NO_AGENT` | Keeps the agent from starting |

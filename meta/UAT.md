@@ -71,14 +71,21 @@ sleep 2
 node -e 'require("net").connect({port:18081,host:"127.0.0.1"}).on("data",d=>process.stdout.write(d)).setTimeout(10000,function(){console.log("FAILED: no answer");this.destroy()}).end("hello")'
 ```
 
-**10. Connections do not collect.** The two numbers must be almost equal. If the second is higher by hundreds, the step failed.
+**10. Connections do not collect.** Expect these results:
+
+- The two numbers are almost equal. If the second is higher by hundreds, the step failed.
+- `bocker ps` shows the container `count`, five times. If a command says that the guest agent did not respond, the step failed.
+- The last command prints `5`, and `grep` prints `0`.
 
 ```sh
 VFKIT=$(cat ~/.local/share/bocker/machine/vfkit.pid)
 lsof -p "$VFKIT" | wc -l
 node -e 'const n=require("net");let i=0;(function f(){if(i++<400)n.connect({port:18081,host:"127.0.0.1"},function(){this.destroy();f()}).on("error",e=>{console.log(e.message);f()})})()'
+for i in 1 2 3 4 5; do bocker ps; done
+node -e 'require("net").connect({port:18081,host:"127.0.0.1"}).on("data",d=>process.stdout.write(d)).setTimeout(10000,function(){console.log("FAILED: no answer");this.destroy()}).end("hello")'
 sleep 35
 lsof -p "$VFKIT" | wc -l
+grep -c "can't relay" ~/.local/share/bocker/machine/ports.log
 ```
 
 **11. One port forwarder.** Expect ten times `ok`, and then exactly one process.
@@ -207,7 +214,7 @@ cd ~/.local/share/bocker/machine
   PID=$(cat vfkit.pid); ps -ww -o pid,etime,rss,command -p "$PID"
   echo "open files of vfkit:"; lsof -p "$PID" | wc -l; lsof -p "$PID" | awk '{print $5}' | sort | uniq -c
   echo "forwarders:"; pgrep -fl internal-port-forwarder
-  for s in agent docker buildkit; do echo "$s:"; nc -U -z -w 3 "$s.sock"; echo "exit $?"; done
+  for s in agent relay docker buildkit; do echo "$s:"; nc -U -z -w 3 "$s.sock"; echo "exit $?"; done
   for f in vfkit.log ports.log console.log; do echo "== $f"; tail -n 100 "$f"; done
 } > ~/bocker-outage.txt 2>&1
 ```

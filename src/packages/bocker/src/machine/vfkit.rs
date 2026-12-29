@@ -112,6 +112,30 @@ pub(super) fn agent(directory: &Path) -> Address {
     Address::Unix(directory.join("agent.sock").to_string_lossy().into_owned())
 }
 
+/// The way to the agent through the port forwarder's one connection, while
+/// the forwarder serves it.
+fn relay(directory: &Path) -> Option<Address> {
+    let path = directory.join(super::ports::RELAY);
+    UnixStream::connect(&path).ok()?;
+    Some(Address::Unix(path.to_string_lossy().into_owned()))
+}
+
+/// Where commands go: the relay, which a forwarder opens a moment after it
+/// starts, or vfkit's own socket.
+fn route(directory: &Path) -> Address {
+    let deadline = Instant::now() + Duration::from_secs(1);
+    loop {
+        if let Some(address) = relay(directory) {
+            return address;
+        }
+        // The forwarder of an older Bocker never opens it.
+        if Instant::now() >= deadline || !super::ports::started_lately(directory) {
+            return agent(directory);
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 /// Sends `{"state": STATE}` to vfkit's REST socket.
 fn request_state(directory: &Path, state: &str) -> Result<()> {
     let mut stream = UnixStream::connect(directory.join("vfkit.sock"))
@@ -199,7 +223,7 @@ pub fn ensure() -> Result<super::Target> {
         ensure_ready(&directory, lock)?;
     }
     Ok(super::Target {
-        host: agent(&directory).to_string(),
+        host: route(&directory).to_string(),
         shares: Some(shares()?),
     })
 }
@@ -214,10 +238,10 @@ pub fn shares() -> Result<String> {
 /// agent, starting the VM first if it isn't running.
 pub fn forward(port: u32) -> Result<Address> {
     ensure()?;
-    Ok(Address::AgentService {
-        agent: home()?.join("agent.sock").to_string_lossy().into_owned(),
-        port,
-    })
+    let Address::Unix(agent) = route(&home()?) else {
+        unreachable!("vfkit's agent has a Unix socket");
+    };
+    Ok(Address::AgentService { agent, port })
 }
 
 // A working Engine API may still be serving containers while the agent
@@ -236,7 +260,10 @@ fn ensure_ready(directory: &Path, lock: fs::File) -> Result<()> {
         .and_then(|age| seconds("BOCKER_MACHINE_START_TIMEOUT", 120).checked_sub(age))
         .unwrap_or_default();
     for attempt in 1.. {
-        if client::answers(&address, Duration::from_secs(10)) {
+        // vfkit's socket can be dead while the forwarder's connection lives.
+        if relay(directory).is_some_and(|relay| client::answers(&relay, Duration::from_secs(10)))
+            || client::answers(&address, Duration::from_secs(10))
+        {
             let _lock = super::start_lock(directory)?;
             return super::ports::ensure(directory);
         }
@@ -397,7 +424,7 @@ pub fn status() -> Result<()> {
         return Ok(());
     };
     let state = match running_pid(&directory) {
-        Some(_) if client::answers(&agent(&directory), Duration::from_secs(5)) => "running",
+        Some(_) if client::answers(&route(&directory), Duration::from_secs(5)) => "running",
         Some(_) => "starting",
         None => "stopped",
     };
