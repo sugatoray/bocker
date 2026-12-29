@@ -35,10 +35,26 @@ fn platform() -> &'static str {
     }
 }
 
-fn script(path: &Path, body: &str) {
+// Put an executable in place from a child process. A file that this process
+// holds open for writing also stays open in every child that another test
+// starts at that moment, until it execs, and running the file then fails with
+// "Text file busy" (ETXTBSY).
+fn install(from: &Path, to: &Path) {
+    let status = Command::new("cp").arg(from).arg(to).status().unwrap();
+    assert!(status.success(), "cp {} {}", from.display(), to.display());
+}
+
+fn executable(path: &Path, text: &str) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(path, format!("#!/bin/sh\n{body}\n")).unwrap();
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    let draft = path.with_extension("draft");
+    fs::write(&draft, text).unwrap();
+    fs::set_permissions(&draft, fs::Permissions::from_mode(0o755)).unwrap();
+    install(&draft, path);
+    fs::remove_file(draft).unwrap();
+}
+
+fn script(path: &Path, body: &str) {
+    executable(path, &format!("#!/bin/sh\n{body}\n"));
 }
 
 fn fake_buildkitd(path: &Path, version: &str) {
@@ -265,7 +281,7 @@ fn a_checkout_uses_native_buildkit_beside_native_bocker() {
     let native = scene.path("native");
     let bocker = native.join(platform()).join("bocker");
     fs::create_dir_all(bocker.parent().unwrap()).unwrap();
-    fs::copy(BOCKER, &bocker).unwrap();
+    install(Path::new(BOCKER), &bocker);
     let fetched = native.join(format!("buildkit-{}", platform()));
     fake_buildkitd(&fetched.join("buildkitd"), &buildkit);
     fake_rootlesskit(&fetched.join("rootlesskit"), &rootlesskit);
@@ -319,9 +335,7 @@ fn python() -> String {
 }
 
 fn standin(path: &Path, body: &str) {
-    fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(path, format!("#!{}\n{body}", python())).unwrap();
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    executable(path, &format!("#!{}\n{body}", python()));
 }
 
 const ROOTLESSKIT: &str = r#"
@@ -384,7 +398,7 @@ impl Daemon {
         let scene = Scene::new();
         let bocker = scene.path("app/bocker");
         fs::create_dir_all(bocker.parent().unwrap()).unwrap();
-        fs::copy(BOCKER, &bocker).unwrap();
+        install(Path::new(BOCKER), &bocker);
         script(&scene.path("app/youki"), "exit 0");
         standin(&scene.path("bin/rootlesskit"), ROOTLESSKIT);
         standin(&scene.path("bin/buildkitd"), BUILDKITD);
@@ -980,8 +994,8 @@ fn real_stack() -> Option<RealStack> {
     let dir = tempfile::tempdir().unwrap();
     let app = dir.path().join("app");
     fs::create_dir_all(&app).unwrap();
-    fs::copy(BOCKER, app.join("bocker")).unwrap();
-    fs::copy(&youki, app.join("youki")).unwrap();
+    install(Path::new(BOCKER), &app.join("bocker"));
+    install(&youki, &app.join("youki"));
     for sub in ["home", "run", "docker", "ctx"] {
         fs::create_dir_all(dir.path().join(sub)).unwrap();
     }
