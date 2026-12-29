@@ -12,9 +12,10 @@ use anyhow::{Context, Result, ensure};
 
 use crate::networks::holder::map_user;
 
-/// Like `fs::remove_dir_all`, also for files of other container users.
+/// Like `fs::remove_dir_all`, also for closed folders and for files of other
+/// container users.
 pub(crate) fn remove_tree(path: &Path) -> Result<()> {
-    match fs::remove_dir_all(path) {
+    match crate::image::layers::remove_tree(path) {
         Err(error) if error.kind() == ErrorKind::PermissionDenied => {
             remove_as_container_root(path).with_context(|| error.to_string())
         }

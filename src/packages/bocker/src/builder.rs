@@ -64,7 +64,7 @@ pub struct Build {
 }
 
 struct Stage {
-    directory: tempfile::TempDir,
+    directory: layers::Staging,
     config: Value,
     shell: Vec<String>,
     history: Vec<Value>,
@@ -312,7 +312,7 @@ impl Stage {
         while let Some(layer) = files.layers.get(files.applied) {
             files.manifest = None;
             if layer.cached {
-                layers::apply_exact(&layer.path, &root)
+                layers::apply(&layer.path, &root)
                     .and_then(|()| layer_owners(&layer.path, &mut files.owners))
                     .context(CacheDamaged)?;
             } else {
@@ -407,6 +407,7 @@ fn stage(store: &Store, base: &str, previous: &BTreeMap<String, Stage>) -> Resul
     let directory = tempfile::Builder::new()
         .prefix("build-")
         .tempdir_in(&store.root)?;
+    let directory = layers::Staging::from(directory);
     let root = directory.path().join("rootfs");
     fs::create_dir(&root)?;
     let mut files = Files::default();
@@ -861,13 +862,15 @@ impl<'a> Copy<'a> {
 /// Makes `WORKDIR`'s directory, unless the image has it.
 fn make_directory(root: &Path, directory: &Path) -> Result<()> {
     let relative = directory.strip_prefix("/")?;
+    let mut opened = layers::Opened::new(root);
+    opened.parents(relative)?;
     let destination = layers::safe_parent(root, relative, true)?;
     match fs::symlink_metadata(&destination) {
         Ok(metadata) => ensure!(metadata.is_dir(), "WORKDIR is not a directory"),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => fs::create_dir(destination)?,
         Err(error) => return Err(error.into()),
     }
-    Ok(())
+    opened.close()
 }
 
 /// Runs an instruction that changes only the image's settings.
