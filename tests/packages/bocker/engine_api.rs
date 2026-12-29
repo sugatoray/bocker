@@ -1381,6 +1381,7 @@ fn creates_and_controls_containers() {
             "RestartPolicy": {"Name": "on-failure", "MaximumRetryCount": 2},
             "Memory": 67108864,
             "NetworkMode": "default",
+            "Init": true,
         },
     });
     let created = service.expect(
@@ -1415,6 +1416,10 @@ fn creates_and_controls_containers() {
     );
     assert_eq!(inspect["HostConfig"]["Memory"], 67108864);
     assert_eq!(inspect["HostConfig"]["NetworkMode"], "none");
+    // The init is not part of the command that Docker clients see.
+    assert_eq!(inspect["HostConfig"]["Init"], true);
+    assert_eq!(inspect["Path"], "/hello.txt");
+    assert_eq!(inspect["Args"], serde_json::json!(["now"]));
 
     service.conflict(
         "POST",

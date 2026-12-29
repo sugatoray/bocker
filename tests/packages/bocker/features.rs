@@ -4473,3 +4473,267 @@ volumes: { data: { x-v: 1 } }
         assert!(stderr.contains(message), "{stderr}");
     }
 }
+
+/// A store with a tiny image, `init:1`, whose command is `/app/run now`.
+fn init_store(root: &std::path::Path) -> std::path::PathBuf {
+    let home = root.join("store");
+    let context = root.join("context");
+    fs::create_dir(&context).unwrap();
+    fs::write(context.join("run"), "fixture").unwrap();
+    fs::write(
+        context.join("Dockerfile"),
+        "FROM scratch\nCOPY run /app/run\nENTRYPOINT [\"/app/run\"]\nCMD [\"now\"]\n",
+    )
+    .unwrap();
+    output(cli(
+        &home,
+        &["build", "-t", "init:1", context.to_str().unwrap()],
+    ));
+    home
+}
+
+fn init_mounts(spec: &Value) -> Vec<Value> {
+    spec["mounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|mount| mount["destination"] == "/sbin/docker-init")
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn init_wraps_the_command_and_mounts_bocker_as_docker_init() {
+    let root = tempfile::tempdir().unwrap();
+    let home = init_store(root.path());
+    for (name, flag) in [("plain", None), ("off", Some("--init=false"))] {
+        let mut args = vec!["create", "--name", name];
+        args.extend(flag);
+        args.push("init:1");
+        output(cli(&home, &args));
+        let spec = spec(&home, name);
+        assert_eq!(spec["process"]["args"], json!(["/app/run", "now"]));
+        assert_eq!(init_mounts(&spec), Vec::<Value>::new());
+    }
+    for (name, flag) in [("on", "--init"), ("explicit", "--init=true")] {
+        output(cli(&home, &["create", "--name", name, flag, "init:1"]));
+        let spec = spec(&home, name);
+        assert_eq!(
+            spec["process"]["args"],
+            json!(["/sbin/docker-init", "--", "/app/run", "now"])
+        );
+        let binary = fs::canonicalize(env!("CARGO_BIN_EXE_bocker")).unwrap();
+        assert_eq!(
+            init_mounts(&spec),
+            [
+                json!({"destination": "/sbin/docker-init", "type": "bind", "source": binary,
+                "options": ["bind", "ro", "nosuid", "nodev"]})
+            ]
+        );
+    }
+    // The user's command is what is shown and committed.
+    let commands = output(cli(
+        &home,
+        &[
+            "ps",
+            "-a",
+            "--no-trunc",
+            "--filter",
+            "name=^on$",
+            "--format",
+            "{{.Command}}",
+        ],
+    ));
+    assert_eq!(commands.trim(), "\"/app/run now\"");
+    output(cli(&home, &["commit", "on", "kept:1"]));
+    let config = image_config(&home, "kept:1");
+    assert_eq!(config["Entrypoint"], json!(["/app/run"]));
+    assert_eq!(config["Cmd"], json!(["now"]));
+}
+
+#[test]
+fn init_binary_comes_from_the_environment_and_must_be_usable() {
+    let root = tempfile::tempdir().unwrap();
+    let home = init_store(root.path());
+    let create = |binary: &std::path::Path, extra: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_bocker"))
+            .env("BOCKER_HOME", &home)
+            .env("BOCKER_INIT_BINARY_PATH", binary)
+            .args([&["create", "--init"], extra, &["init:1"]].concat())
+            .output()
+            .unwrap()
+    };
+    let stderr = |result: &Output| String::from_utf8_lossy(&result.stderr).into_owned();
+
+    // A script or a static binary runs in any image; a dynamic one may not.
+    let script = root.path().join("tini");
+    fs::write(&script, "#!/bin/sh\n").unwrap();
+    let created = create(&script, &["--name", "script"]);
+    assert_eq!(stderr(&created), "");
+    assert_eq!(
+        init_mounts(&spec(&home, "script"))[0]["source"],
+        json!(script)
+    );
+    let dynamic = std::path::Path::new("/usr/bin/python3")
+        .canonicalize()
+        .unwrap();
+    let created = create(&dynamic, &["--name", "dynamic"]);
+    assert!(created.status.success());
+    assert!(
+        stderr(&created).contains("is dynamically linked")
+            && stderr(&created).contains("BOCKER_INIT_BINARY_PATH"),
+        "{}",
+        stderr(&created)
+    );
+
+    let missing = create(&root.path().join("nowhere"), &["--name", "missing"]);
+    assert_eq!(missing.status.code(), Some(125));
+    assert!(
+        stderr(&missing).contains("init binary"),
+        "{}",
+        stderr(&missing)
+    );
+    assert!(!home.join("containers/missing").exists());
+
+    // A mount of the user's at the same place would run as the init.
+    let bind = format!("{}:/sbin/docker-init", script.display());
+    let clash = create(&script, &["--name", "clash", "-v", &bind]);
+    assert_eq!(clash.status.code(), Some(125));
+    assert!(
+        stderr(&clash).contains("--init") && stderr(&clash).contains("/sbin/docker-init"),
+        "{}",
+        stderr(&clash)
+    );
+    assert!(!home.join("containers/clash").exists());
+}
+
+/// Bocker's binary under the name that makes it a container's init.
+fn docker_init(root: &std::path::Path) -> std::path::PathBuf {
+    let path = root.join("docker-init");
+    if !path.exists() {
+        std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_bocker"), &path).unwrap();
+    }
+    path
+}
+
+#[test]
+fn init_returns_the_workloads_status_and_reports_commands_it_cannot_run() {
+    let root = tempfile::tempdir().unwrap();
+    let init = docker_init(root.path());
+    let run = |args: &[&str]| {
+        Command::new(&init)
+            .args(args)
+            // A container's environment must not make it a Bocker client.
+            .env("BOCKER_HOST", "unix:///nowhere.sock")
+            .output()
+            .unwrap()
+    };
+    let done = run(&["--", "sh", "-c", "echo out; echo err >&2; exit 7"]);
+    assert_eq!(done.status.code(), Some(7));
+    assert_eq!(String::from_utf8_lossy(&done.stdout), "out\n");
+    assert_eq!(String::from_utf8_lossy(&done.stderr), "err\n");
+    assert_eq!(
+        run(&["--", "sh", "-c", "kill -9 $$"]).status.code(),
+        Some(137)
+    );
+
+    let missing = run(&["--", "/no/such/program"]);
+    assert_eq!(missing.status.code(), Some(127));
+    assert_eq!(
+        String::from_utf8_lossy(&missing.stderr),
+        "docker-init: exec /no/such/program: No such file or directory\n"
+    );
+    let plain = root.path().join("plain");
+    fs::write(&plain, "not a program").unwrap();
+    let refused = run(&["--", plain.to_str().unwrap()]);
+    assert_eq!(refused.status.code(), Some(126));
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("Permission denied"));
+    let empty = run(&["--"]);
+    assert_eq!(empty.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&empty.stderr).contains("no command"));
+}
+
+#[test]
+fn init_forwards_signals_and_leaves_the_workload_default_ones() {
+    let root = tempfile::tempdir().unwrap();
+    let init = docker_init(root.path());
+    let script = "trap 'echo got term; exit 5' TERM; trap 'echo got usr1' USR1; echo ready; \
+                  while :; do sleep 0.05; done";
+    let mut child = Command::new(&init)
+        .args(["--", "sh", "-c", script])
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = std::io::BufRead::lines(std::io::BufReader::new(child.stdout.take().unwrap()));
+    let mut line = || lines.next().unwrap().unwrap();
+    assert_eq!(line(), "ready");
+    unsafe { libc::kill(child.id() as i32, libc::SIGUSR1) };
+    assert_eq!(line(), "got usr1");
+    unsafe { libc::kill(child.id() as i32, libc::SIGTERM) };
+    assert_eq!(line(), "got term");
+    assert_eq!(child.wait().unwrap().code(), Some(5));
+
+    // Nothing blocked or ignored is left over from the init, and the
+    // workload leads its own process group.
+    let status = Command::new(&init)
+        .args([
+            "--",
+            "sh",
+            "-c",
+            "grep -E '^Sig(Blk|Ign)' /proc/$$/status; cut -d' ' -f1,5 /proc/$$/stat",
+        ])
+        .output()
+        .unwrap();
+    let text = String::from_utf8(status.stdout).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines[0], "SigBlk:\t0000000000000000");
+    assert_eq!(lines[1], "SigIgn:\t0000000000000000");
+    let (pid, group) = lines[2].split_once(' ').unwrap();
+    assert_eq!(pid, group);
+}
+
+#[test]
+fn init_reaps_orphans_and_gives_the_workload_the_terminal() {
+    let root = tempfile::tempdir().unwrap();
+    let init = docker_init(root.path());
+    // As PID 1 of a namespace, it inherits the orphan that the inner shell
+    // leaves; an unreaped one would stay in state Z.
+    let script = "sh -c 'sleep 0.1 & echo $! > \"$0\"' \"$0\"; sleep 0.5; \
+                  test -e /proc/$(cat \"$0\") && echo zombie || echo reaped; readlink /proc/1/exe";
+    let result = Command::new("unshare")
+        .args(["--user", "--pid", "--fork", "--mount-proc"])
+        .arg(&init)
+        .args(["--", "sh", "-c", script])
+        .arg(root.path().join("orphan"))
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&result.stdout).into_owned();
+    assert!(
+        text.starts_with("reaped\n") && text.contains("bocker"),
+        "{text}{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    // On a terminal the workload is the foreground group, so it can read.
+    let reader = "import os,pty,sys\n\
+        pid, fd = pty.fork()\n\
+        if pid == 0: os.execv(sys.argv[1], [sys.argv[1], '--', 'sh', '-c', 'read line; echo \"got $line\"'])\n\
+        os.write(fd, b'hello\\n')\n\
+        text = b''\n\
+        while True:\n\
+        \x20   try: chunk = os.read(fd, 1000)\n\
+        \x20   except OSError: break\n\
+        \x20   if not chunk: break\n\
+        \x20   text += chunk\n\
+        sys.stdout.write(text.decode())\n\
+        sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))\n";
+    let result = Command::new("timeout")
+        .args(["20", "python3", "-c", reader])
+        .arg(&init)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success() && String::from_utf8_lossy(&result.stdout).contains("got hello"),
+        "{result:?}"
+    );
+}

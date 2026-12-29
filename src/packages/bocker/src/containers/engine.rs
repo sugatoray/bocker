@@ -386,11 +386,12 @@ fn port_map(bindings: &[ports::Binding]) -> Value {
     Value::Object(map)
 }
 
-fn process_args(config: &Value) -> Vec<String> {
+fn process_args(container: &Container, config: &Value) -> Vec<String> {
     config["process"]["args"]
         .as_array()
         .map(|args| {
-            args.iter()
+            super::init::command(container, args)
+                .iter()
                 .filter_map(Value::as_str)
                 .map(str::to_owned)
                 .collect()
@@ -503,7 +504,7 @@ impl Store {
             selected.push(Listed {
                 state: docker_state(status),
                 status: status_text,
-                command: process_args(&config).join(" "),
+                command: process_args(&container, &config).join(" "),
                 bindings,
                 container,
             });
@@ -590,7 +591,7 @@ impl Store {
         let config: Value = read_json(&bundle.join("config.json"))?;
         let process = &config["process"];
         let resources = &config["linux"]["resources"];
-        let args = process_args(&config);
+        let args = process_args(&container, &config);
         let (entrypoint, cmd) = split_command(entrypoint(self, &container)?, &args);
         let running = matches!(status, "running" | "paused");
         let bindings = ports::bindings(&bundle)?;
@@ -651,6 +652,7 @@ impl Store {
                 "AutoRemove": self.removes_on_exit(&container.key)?,
                 "PortBindings": port_map(&bindings),
                 "Runtime": "youki",
+                "Init": container.init.then_some(true),
                 "Memory": resources["memory"]["limit"].as_i64().unwrap_or(0),
                 "MemoryReservation": resources["memory"]["reservation"].as_i64().unwrap_or(0),
                 "MemorySwap": resources["memory"]["swap"].as_i64().unwrap_or(0),

@@ -31,6 +31,7 @@ pub(crate) mod listing;
 pub use execution::{Attach, Client, DEFAULT_DETACH_KEYS, Launched};
 pub(crate) use execution::{Follower, detach_keys, forward_from};
 pub(crate) mod identity;
+pub(crate) mod init;
 mod processes;
 mod ps;
 pub use ps::Options as PsOptions;
@@ -143,6 +144,10 @@ pub struct Create {
     /// Add a supplementary group, by name or numeric ID
     #[arg(long = "group-add", value_name = "GROUP")]
     pub group_add: Vec<String>,
+    /// Run an init in the container that forwards signals and reaps processes
+    #[arg(long, action = clap::ArgAction::Set, num_args = 0..=1, require_equals = true,
+        default_value_t = false, default_missing_value = "true", value_name = "BOOL")]
+    pub init: bool,
     #[arg(skip)]
     pub project: Option<String>,
     pub image: String,
@@ -191,6 +196,9 @@ pub struct Container {
     /// omit it; readers fall back to the image.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exposed_ports: Option<Vec<String>>,
+    /// Bocker's init runs the command (`--init`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub init: bool,
 }
 
 pub struct Workspace {
@@ -589,6 +597,14 @@ impl Store {
         let (network_mode, networks) =
             self.container_network(&options.network, &options.network_aliases, options.ip)?;
         let planned = mounts::plan(options, &image.config["config"])?;
+        if options.init {
+            ensure!(
+                !planned.iter().any(|mount| mount.target == init::PATH),
+                "--init needs {}, but the container has a mount there",
+                init::PATH
+            );
+            init::check()?;
+        }
         let id = identity::new_id()?;
         // A renamed container can still own the original directory.
         let key = if self.bundle(&name)?.exists() {
@@ -645,7 +661,9 @@ impl Store {
             networks,
             dns: options.dns_settings()?,
             exposed_ports: Some(exposed_ports(&image.config["config"], &options.expose)?),
+            init: options.init,
         };
+        init::apply(&record, &mut spec)?;
         write_json(&temp.path().join("config.json"), &spec)?;
         write_json(&temp.path().join("container.json"), &record)?;
         // Host networking shares the host's ports, so there is nothing to publish.
@@ -816,6 +834,7 @@ impl Store {
         let original: Value = read_json(&config_path)?;
         let mut config = original.clone();
         crate::networks::files::apply(bundle, &record, &mut config)?;
+        init::apply(&record, &mut config)?;
         let network = self.join_networks(&record, bundle, &mut config)?;
         let relay = if bundle.join("publish.json").is_file() {
             let old_bindings = bundle.join("ports.json");

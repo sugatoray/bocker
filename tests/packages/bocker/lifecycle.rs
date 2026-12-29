@@ -3480,3 +3480,40 @@ fn compose_up_starts_active_and_named_services_and_down_removes_them_all() {
     compose(&["down"]);
     assert!(!f.home().join("containers/db").exists());
 }
+
+#[test]
+fn start_refreshes_the_init_mount_and_wraps_the_command_once() {
+    let f = Fixture::new();
+    f.ok(&["create", "--init", "--name", "service", "fixture"]);
+    let path = f.home().join("containers/service/config.json");
+    let read = || serde_json::from_slice::<serde_json::Value>(&fs::read(&path).unwrap()).unwrap();
+    let mut spec = read();
+    for mount in spec["mounts"].as_array_mut().unwrap() {
+        if mount["destination"] == "/sbin/docker-init" {
+            // As after an npm upgrade that moved Bocker.
+            mount["source"] = "/old/version/bocker".into();
+        }
+    }
+    fs::write(&path, spec.to_string()).unwrap();
+    for _ in 0..2 {
+        f.ok(&["restart", "service"]);
+        let spec = read();
+        assert_eq!(
+            spec["process"]["args"],
+            serde_json::json!(["/sbin/docker-init", "--", "/payload"])
+        );
+        let sources: Vec<_> = spec["mounts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|mount| mount["destination"] == "/sbin/docker-init")
+            .map(|mount| mount["source"].as_str().unwrap().to_owned())
+            .collect();
+        let binary = f.root.path().join("bocker").canonicalize().unwrap();
+        assert_eq!(sources, [binary.to_str().unwrap()]);
+    }
+    assert_eq!(
+        f.ok(&["ps", "--no-trunc", "--format", "{{.Command}}"]),
+        "\"/payload\"\n"
+    );
+}

@@ -330,6 +330,9 @@ fn create_args(body: &Value, query: &Query) -> Result<(Vec<String>, bool)> {
     if host["PublishAllPorts"].as_bool() == Some(true) {
         args.push("--publish-all".into());
     }
+    if host["Init"].as_bool() == Some(true) {
+        args.push("--init".into());
+    }
     let network = match host["NetworkMode"].as_str().unwrap_or_default() {
         "" | "default" => "none",
         other => other,

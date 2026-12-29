@@ -76,6 +76,9 @@ pub(crate) fn routed(args: &[String]) -> bool {
 }
 
 fn main() {
+    // First, because the rest reads a container's environment and arguments.
+    #[cfg(engine)]
+    containers::init::dispatch();
     // With BOCKER_HOST set, or on macOS and Windows, this process is a
     // client of a Bocker guest.
     let host = std::env::var_os("BOCKER_HOST");
