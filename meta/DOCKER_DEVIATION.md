@@ -113,14 +113,16 @@ How the forwarded socket behaves:
   - `bocker events` prints times in UTC.
   - Exec instances are in the memory of the service, and `ExecIDs` stays null.
   - `X-Registry-Auth` works for a username and password. An identity token is ignored, and saved logins apply.
-- **Why:** network, volume and exec events, and saved exec sessions, are slices 2 and 3 of [`docs/design/engine-api-events.md`](../docs/design/engine-api-events.md). Bocker does not support identity tokens yet.
-- **To get Docker's behavior:** watch containers and images. Log in with a password, or with `bocker login`.
+  - Health checks record no `exec_*` events.
+- **Why:** a health check runs every few seconds, and its events would push all others out of the log. Saved exec sessions are the rest of slice 3 of [`docs/design/engine-api-events.md`](../docs/design/engine-api-events.md). Bocker does not support identity tokens yet.
+- **To get Docker's behavior:** read the health of a container with `bocker inspect`. Log in with a password, or with `bocker login`.
 
 | Object | Events that Bocker records | Not recorded yet |
 | --- | --- | --- |
-| Container | create, start, die, kill, stop, restart, pause, unpause, rename, update and destroy | `commit`, `exec_*` and `health_status` |
+| Container | create, start, die, kill, stop, restart, pause, unpause, rename, update, destroy, exec_create, exec_start and exec_die | `attach`, `commit`, `exec_detach`, `health_status`, `prune` and others |
 | Image | tag, untag, delete, import, load and pull | A build or commit shows only as a `tag` |
-| Network, volume and exec | None | All |
+| Network | create, connect, disconnect, destroy and prune | None |
+| Volume | create, mount, unmount, destroy and prune | None |
 
 ### Engine API builds
 

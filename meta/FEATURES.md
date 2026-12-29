@@ -144,13 +144,15 @@ The same `machine` commands manage the Bocker VM through WSL2.
 
 | Object | Events |
 | --- | --- |
-| Container | create, start, die, kill, stop, restart, pause, unpause, rename, update and destroy |
+| Container | create, start, die, kill, stop, restart, pause, unpause, rename, update, destroy, exec_create, exec_start and exec_die |
 | Image | tag, untag, delete, import, load and pull |
+| Network | create, connect, disconnect, destroy and prune |
+| Volume | create, mount, unmount, destroy and prune |
 
 - Every CLI command, the Engine API service and the container monitors append to one log in the store. The file is `events.jsonl`, which is rotated at 1 MiB. Thus no event is missed.
 - `--since` shows old events again. It takes a Unix timestamp, an RFC 3339 time or a duration such as `10m`.
 - Without `--until`, the command follows new events.
-- `--filter` takes the keys of Docker: `type`, `event`, `container`, `image` and `label`.
+- `--filter` takes the keys of Docker: `type`, `event`, `container`, `image`, `network`, `volume` and `label`.
 - `--format` takes `json`, or a Go template with the field names of Docker.
 - The default line is the same as Docker's: time, type, action, ID and the sorted attributes.
 
@@ -240,7 +242,7 @@ These endpoints stream. Thus `docker run` in the foreground, `run -i --rm`, `sta
 - **Exec:** through pipes or a terminal, with `Env` and `WorkingDir`, and detached.
 - **Pulls:** through `images/create`, with Docker's progress for each layer and the login of the client.
 - **Imports:** through `images/create?fromSrc`.
-- **Events:** `/events` for containers and images. `since` and `until` show the history from the event log of the store, as in Docker.
+- **Events:** `/events` for containers, images, networks, volumes and `exec`. `since` and `until` show the history from the event log of the store, as in Docker.
 
 ### Move and build images
 

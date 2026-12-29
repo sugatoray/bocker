@@ -1,6 +1,6 @@
 # Engine API events and saved exec sessions
 
-Status: slice 1 done, with `bocker events`; slices 2 and 3 proposed. Follows slice E4 of [`engine-api.md`](engine-api.md); each part starts with failing tests in `tests/packages/bocker/engine_api.rs`, and finishing it removes its part of the "Engine API streams" row in `meta/DOCKER_DEVIATION.md`.
+Status: slices 1 and 2 done, with `bocker events` and the `exec_*` events of slice 3; saved exec sessions proposed. Follows slice E4 of [`engine-api.md`](engine-api.md); each part starts with failing tests in `tests/packages/bocker/engine_api.rs`, and finishing it removes its part of the "Engine API streams" row in `meta/DOCKER_DEVIATION.md`.
 
 ## Why
 
@@ -50,6 +50,18 @@ Docker's daemon sees every change because every change goes through it. Bocker h
 - **`bocker events`** (and `bocker system events`) reads the same log: `--since`/`--until` take a Unix timestamp, an RFC 3339 time, a date, or a duration before now; `--filter key=value`; `--format json` or a Go template with Docker's field names (`.Type`, `.Action`, `.Actor.ID`, `.Actor.Attributes`, `.TimeNano` …). Times print in UTC; Docker prints local time.
 - Tests: `events_keep_a_history`, `events_record_container_controls` and `bocker_events_reads_the_same_history` in `engine_api.rs` (all failed first), and unit tests for concurrent writers, rotation, windows and following.
 
+## What slice 2 built, with the exec events
+
+Checked against the source of moby 28.5.2.
+
+- **Networks.** `create`, `destroy` and `prune` come from the store functions in `networks.rs`. A start records `connect` for each network, the predefined ones too, and the end of the run records `disconnect`. `network connect` and `disconnect` record events only when they change a running container, as in Docker.
+- **Volumes.** `create` (only for a new volume), `destroy` and `prune` come from `volumes.rs`. Each run records `mount` and `unmount` for each volume.
+- **Order.** `connect`, `mount`, `start`, then `disconnect`, `unmount`, `die`. Docker cleans up before it logs `die`.
+- **`attached.json`.** Each execution lists what it connected and mounted (`containers/attached.rs`). Whoever sees the end first (the monitor, an attached start or a failed launch) reads and removes the file, so each `connect` and `mount` gets one counterpart. A monitor that is killed records none.
+- **Exec.** `bocker exec` and the Engine API record `exec_create: COMMAND`, `exec_start: COMMAND` and `exec_die`, with `execID`. The command is cut at 512 bytes with the rest of the action.
+- **No events for health checks.** Docker records `exec_*` events for each check. A check every 5 seconds would fill both log files in a few hours and push out the history, so Bocker leaves them out.
+- **Filters.** `container`, `network` and `volume` match the start of the ID or name of any object, whatever its type: this is what Docker does. `event=exec_create` matches the action without its command.
+
 ## Saved exec sessions
 
 - `POST /containers/{id}/exec` writes `<bundle>/execs/<id>.json` (the command, user, environment, working directory, terminal and attach flags) instead of keeping it in memory. `GET /exec/{id}/json` reads it; container documents list the files as `ExecIDs`. Removing the container removes them, as Docker does.
@@ -60,8 +72,8 @@ Docker's daemon sees every change because every change goes through it. Bocker h
 ## Slices
 
 1. **Event log, containers and images.** `record_event` and the container and image callers; the service reads the log with `since` and `until`; rotation. Tests: `--since` replays a stop that happened before the request; a container created and removed at once still shows both events; two processes writing at once give whole lines.
-2. **Networks and volumes.** The remaining callers and filter keys (`network`, `volume`). Test: `docker events --filter type=network` sees create, connect, disconnect, destroy.
-3. **Saved exec sessions.** Files, `ExecIDs`, the exec monitor. Test: an exec inspected after the service restarts reports its exit code.
+2. **Networks and volumes** (done). The remaining callers and filter keys (`network`, `volume`). Test: `docker events --filter type=network` sees create, connect, disconnect, destroy.
+3. **Saved exec sessions** (the `exec_*` events are done). Files, `ExecIDs`, the exec monitor. Test: an exec inspected after the service restarts reports its exit code.
 
 ## Open questions
 

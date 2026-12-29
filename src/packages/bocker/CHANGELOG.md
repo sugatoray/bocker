@@ -9,6 +9,7 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- `bocker events` and `docker events` also show networks (`create`, `connect`, `disconnect`, `destroy`, `prune`), volumes (`create`, `mount`, `unmount`, `destroy`, `prune`) and commands run with `exec` (`exec_create`, `exec_start`, `exec_die`), with Docker's attributes and order. The `network` and `volume` filters work, and `container`, `network` and `volume` match the start of an ID or name, as in Docker.
 - `bocker build` caches layers: a step runs again only when its files, settings or an earlier step changed, and a build in which nothing changed gives the same image at once. `--no-cache` runs every step. The cache keeps the changes of each step, up to 10 GB. `bocker builder prune`, `docker system df` and `docker system prune` cover it, and Compose builds and `DOCKER_BUILDKIT=0 docker build` use it too.
 - `bocker version` shows the versions of the client and the engine. On macOS and Windows, the client is the program on your computer and the engine is the one in the Bocker VM.
 - `bocker info` (also `bocker system info`) shows the engine's settings and what the store holds.
