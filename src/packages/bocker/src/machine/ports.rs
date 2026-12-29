@@ -89,18 +89,16 @@ pub fn ensure(directory: &Path) -> Result<()> {
     if running(directory).is_some() {
         return Ok(());
     }
-    launch(
-        &std::env::current_exe().context("find the bocker executable")?,
-        directory,
-    )
+    let program = std::env::current_exe().context("find the bocker executable")?;
+    launch(Command::new(program), directory)
 }
 
-fn launch(program: &Path, directory: &Path) -> Result<()> {
+fn launch(mut command: Command, directory: &Path) -> Result<()> {
     let log = fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(directory.join("ports.log"))?;
-    let mut child = Command::new(program)
+    let mut child = command
         .arg(COMMAND)
         .arg(directory)
         .stdin(Stdio::null())
@@ -357,9 +355,12 @@ mod tests {
     fn a_new_forwarder_is_recognised_at_once() {
         for _ in 0..100 {
             let temp = tempfile::tempdir().unwrap();
-            std::os::unix::fs::symlink("/dev/null", temp.path().join("ports.log")).unwrap();
-            // `yes` keeps running with any arguments.
-            launch(Path::new("/usr/bin/yes"), temp.path()).unwrap();
+            // A script with the command's name, which stops until it is killed.
+            // Don't use `yes`: on macOS it changes its own arguments.
+            fs::write(temp.path().join(COMMAND), "kill -STOP $$\n").unwrap();
+            let mut command = Command::new("/bin/bash");
+            command.current_dir(temp.path());
+            launch(command, temp.path()).unwrap();
             let seen = running(temp.path());
             let pid = fs::read_to_string(temp.path().join("ports.pid")).unwrap();
             unsafe {
