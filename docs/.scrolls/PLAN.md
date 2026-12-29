@@ -7,6 +7,10 @@ Marks: `[x]` is done, `[u]` is UAT pending (built, and waiting only for a user a
 ## Desktop VM startup
 
 - [u] [Start without shell exports](../design/desktop-vm-startup.md), reuse the macOS forwarder, verify agent readiness and support automatic npm selection and forced image refresh on both desktop platforms.
+- [ ] Warn when the `bocker` WSL distribution comes from another Bocker version, and update it without losing images and volumes. Now only `machine rm` replaces it.
+- [ ] Say so when `machine stop` waits for a start or a download that another command is doing.
+- [ ] Refuse, or support, a macOS data folder with characters outside ASCII: vfkit percent-encodes them in its socket paths, so the VM can't start.
+- [ ] Remove `BOCKER_VM_IMAGE_SOURCE_TYPE=npm` from the banners of the VM image packages; it isn't needed since 0.33.0.
 
 ## User to-do
 
@@ -108,6 +112,7 @@ Marks: `[x]` is done, `[u]` is UAT pending (built, and waiting only for a user a
 - [x] Add `--init` to `run` and `create`, with Bocker's own binary as the init (`src/containers/init.rs`).
 - [x] Print Docker's `inspect` layout for containers, images, networks and volumes, with `--type` and `--size`.
 - [ ] Read files of other container users in `export`, `diff`, `commit` and `cp`, in a user namespace as `rm` does.
+- [ ] Keep hard links in the images of `bocker build`. `snapshot` in `src/builder.rs` stores each link as a full copy: one `COPY` onto `busybox:1.37` turns 2 MB into 417 MB, and makes the build slow. 0.32.0 has this too. The writer in `src/builder/layer_cache.rs` already keeps links.
 - [ ] Let `RUN` steps of `bocker build` change file owners and switch users, and record the owners in the layer.
 - [ ] Drop the caller's own group from processes of other users (`--user`, `exec -u`).
 - [ ] Find out why the first command over the vsock bridge sometimes exits with 125 in the VM self-test on a busy machine.

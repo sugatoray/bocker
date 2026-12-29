@@ -66,11 +66,46 @@ pub(super) fn alive(pid: i32) -> bool {
         .unwrap_or(false)
 }
 
-pub(super) fn running_pid(directory: &Path) -> Option<i32> {
+/// The live process that `vfkit.pid` names. After a crash or a reboot, that
+/// can be another program: see `running_pid`.
+pub(super) fn recorded_pid(directory: &Path) -> Option<i32> {
     fs::read_to_string(directory.join("vfkit.pid"))
         .ok()
         .and_then(|pid| pid.trim().parse().ok())
         .filter(|&pid| alive(pid))
+}
+
+/// The PID of this VM's vfkit, while it runs. Its control socket accepts
+/// connections only while vfkit lives; the command line covers the moment
+/// before vfkit opens that socket.
+pub(super) fn running_pid(directory: &Path) -> Option<i32> {
+    let control = directory.join("vfkit.sock");
+    recorded_pid(directory).filter(|&pid| {
+        UnixStream::connect(&control).is_ok()
+            || command_line(pid)
+                .is_some_and(|line| line.contains(&format!("unix://{}", control.display())))
+    })
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn command_line(pid: i32) -> Option<String> {
+    // In the C locale, ps escapes every character outside ASCII.
+    let output = Command::new("/bin/ps")
+        .args(["-ww", "-p", &pid.to_string(), "-o", "command="])
+        .env("LC_ALL", "en_US.UTF-8")
+        .output()
+        .ok()?;
+    output.status.success().then(|| {
+        String::from_utf8_lossy(&output.stdout)
+            .trim_end()
+            .to_owned()
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(super) fn command_line(pid: i32) -> Option<String> {
+    let line = fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+    Some(String::from_utf8_lossy(&line).replace('\0', " "))
 }
 
 pub(super) fn agent(directory: &Path) -> Address {
@@ -155,13 +190,13 @@ fn shared_home() -> Result<String> {
 /// output stays clean.
 pub fn ensure() -> Result<super::Target> {
     let directory = home()?;
-    let _lock = super::start_lock(&directory)?;
+    let lock = super::start_lock(&directory)?;
     if running_pid(&directory).is_none() {
         eprintln!("Starting the Bocker VM...");
         let settings = Settings::resolve(&directory, None, None, None)?;
         boot(&directory, &settings)?;
     } else {
-        ensure_ready(&directory)?;
+        ensure_ready(&directory, lock)?;
     }
     Ok(super::Target {
         host: agent(&directory).to_string(),
@@ -175,31 +210,44 @@ pub fn shares() -> Result<String> {
     Ok(format!("{home}={home}"))
 }
 
-/// The guest's Engine API (port 2375) or BuildKit (2376) socket, starting the
-/// VM first if it isn't running.
+/// The guest's Engine API (port 2375) or BuildKit (2376), through the guest
+/// agent, starting the VM first if it isn't running.
 pub fn forward(port: u32) -> Result<Address> {
     ensure()?;
-    let name = SOCKETS
-        .iter()
-        .find(|(p, _)| *p == port)
-        .map(|(_, name)| *name)
-        .context("no such guest port")?;
-    Ok(Address::Unix(
-        home()?.join(name).to_string_lossy().into_owned(),
-    ))
+    Ok(Address::AgentService {
+        agent: home()?.join("agent.sock").to_string_lossy().into_owned(),
+        port,
+    })
 }
 
 // A working Engine API may still be serving containers while the agent
 // is down. Leave recovery of an existing VM to the user.
-fn ensure_ready(directory: &Path) -> Result<()> {
+// A VM that started a moment ago may still be booting (Ctrl+C on the first
+// command leaves it so), and a busy one can answer late, so wait for both.
+// The lock is free meanwhile, so commands don't queue behind a slow agent.
+fn ensure_ready(directory: &Path, lock: fs::File) -> Result<()> {
+    drop(lock);
     let address = agent(directory);
-    for attempt in 0..3 {
-        if attempt > 0 {
-            std::thread::sleep(Duration::from_millis(200));
-        }
-        if client::answers(&address, Duration::from_secs(2)) {
+    let asked = Instant::now();
+    let booting = fs::metadata(directory.join("vfkit.pid"))
+        .and_then(|file| file.modified())
+        .ok()
+        .and_then(|started| started.elapsed().ok())
+        .and_then(|age| seconds("BOCKER_MACHINE_START_TIMEOUT", 120).checked_sub(age))
+        .unwrap_or_default();
+    for attempt in 1.. {
+        if client::answers(&address, Duration::from_secs(10)) {
+            let _lock = super::start_lock(directory)?;
             return super::ports::ensure(directory);
         }
+        // An agent that is gone refuses at once: three tries are enough.
+        if recorded_pid(directory).is_none()
+            || (asked.elapsed() >= booting
+                && (attempt >= 3 || asked.elapsed() >= Duration::from_secs(10)))
+        {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(200));
     }
     bail!(
         "vfkit is running but the guest agent at {address} did not respond. Containers may still be running. When ready, run `bocker machine stop` then `bocker machine start`"
@@ -209,10 +257,10 @@ fn ensure_ready(directory: &Path) -> Result<()> {
 pub fn start(cpus: Option<u32>, memory: Option<u64>, disk: Option<u64>) -> Result<()> {
     let directory = home()?;
     super::create_private(&directory)?;
-    let _lock = super::start_lock(&directory)?;
+    let lock = super::start_lock(&directory)?;
     let settings = Settings::resolve(&directory, cpus, memory, disk)?;
     if running_pid(&directory).is_some() {
-        ensure_ready(&directory)?;
+        ensure_ready(&directory, lock)?;
         let changed = Settings::load(&directory)?.is_some_and(|recorded| recorded != settings);
         settings.save(&directory)?;
         println!("Bocker VM is already running");

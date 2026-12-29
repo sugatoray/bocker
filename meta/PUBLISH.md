@@ -279,7 +279,8 @@ Use the same `master` commit for both workflows.
    - The VM and youki artifacts expire after 14 days.
    - The run must be successful as a whole. It uploads the artifacts before its boot tests end.
 3. Run **Bocker npm publish** with `vm_run_id` set to that ID, `mode` set to `dry-run` and `tag` set to `latest`.
-4. Publish the packages:
+4. Do the [acceptance test](UAT.md) on a Mac and on Windows, with the packages of these two runs.
+5. Publish the packages:
    - **For the first publication,** follow [First Time Publishing](#first-time-publishing) to collect and stage the tested tarballs.
    - **For later releases,** when trusted publishing is configured, run **Bocker npm publish** again with the same `vm_run_id` and tag. Choose `stage` for approval by a maintainer, or `publish` to publish immediately.
 

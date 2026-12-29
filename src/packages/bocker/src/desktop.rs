@@ -164,6 +164,8 @@ fn target(forward: Option<&str>, port: u32) -> Result<crate::bridge::client::Add
     };
     match address {
         Address::Unix(_) | Address::WslService { .. } => Ok(address),
+        #[cfg(unix)]
+        Address::AgentService { .. } => Ok(address),
         other => bail!("--forward must be unix:///PATH, not {other}"),
     }
 }

@@ -67,7 +67,7 @@ On macOS and Windows, ordinary `bocker` commands run in the Bocker VM without se
 
 - They start the VM when necessary. Concurrent commands share one start. Progress goes to standard error.
 - The VM shares the home folder (vfkit) or each drive (WSL).
-- On macOS, `system service` and `buildkit serve` forward to the Engine API and BuildKit sockets of the vfkit VM by default.
+- On macOS, `system service` and `buildkit serve` forward to the Engine API and BuildKit of the vfkit VM by default, through its guest agent.
 
 ### Published ports on macOS
 

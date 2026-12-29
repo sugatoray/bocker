@@ -1712,6 +1712,11 @@
           "long": "stdio"
         },
         {
+          "id": "service",
+          "long": "service",
+          "value": true
+        },
+        {
           "id": "exec",
           "long": "exec",
           "value": true

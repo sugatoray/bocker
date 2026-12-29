@@ -185,6 +185,30 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Engine & platforms",
+      "title": "Update of an existing WSL distribution",
+      "status": "Remaining",
+      "detail": "Warn when the `bocker` WSL distribution comes from another Bocker version, and update it without losing images and volumes. Now only `machine rm` replaces it."
+    },
+    {
+      "area": "Engine & platforms",
+      "title": "Message while machine stop waits",
+      "status": "Remaining",
+      "detail": "Say so when `machine stop` waits for a start or a download that another command is doing."
+    },
+    {
+      "area": "Engine & platforms",
+      "title": "macOS data folders with non-ASCII paths",
+      "status": "Remaining",
+      "detail": "Refuse, or support, a macOS data folder with characters outside ASCII: vfkit percent-encodes them in its socket paths, so the VM can't start."
+    },
+    {
+      "area": "Engine & platforms",
+      "title": "Banners of the VM image packages",
+      "status": "Remaining",
+      "detail": "Remove `BOCKER_VM_IMAGE_SOURCE_TYPE=npm` from the banners of the VM image packages; it isn't needed since 0.33.0."
+    },
+    {
+      "area": "Engine & platforms",
       "title": "Bocker 0.30.0 VM and npm release",
       "status": "Implemented",
       "detail": "Verify the Bocker 0.30.0 VM release and all 14 npm packages."
@@ -701,6 +725,12 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Engine & platforms",
+      "title": "Keep hard links in built images",
+      "status": "Remaining",
+      "detail": "Keep hard links in the images of `bocker build`. `snapshot` in `src/builder.rs` stores each link as a full copy: one `COPY` onto `busybox:1.37` turns 2 MB into 417 MB, and makes the build slow. 0.32.0 has this too. The writer in `src/builder/layer_cache.rs` already keeps links."
+    },
+    {
+      "area": "Engine & platforms",
       "title": "User switching in RUN steps",
       "status": "Remaining",
       "detail": "Let `RUN` steps of `bocker build` change file owners and switch users, and record the owners in the layer."
@@ -906,7 +936,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "Automatic use of the Bocker VM",
-        "detail": "On macOS and Windows, ordinary `bocker` commands run in the Bocker VM without setup.\n\n- They start the VM when necessary. Concurrent commands share one start. Progress goes to standard error.\n- The VM shares the home folder (vfkit) or each drive (WSL).\n- On macOS, `system service` and `buildkit serve` forward to the Engine API and BuildKit sockets of the vfkit VM by default."
+        "detail": "On macOS and Windows, ordinary `bocker` commands run in the Bocker VM without setup.\n\n- They start the VM when necessary. Concurrent commands share one start. Progress goes to standard error.\n- The VM shares the home folder (vfkit) or each drive (WSL).\n- On macOS, `system service` and `buildkit serve` forward to the Engine API and BuildKit of the vfkit VM by default, through its guest agent."
       },
       {
         "title": "Published ports on macOS",
@@ -1340,7 +1370,7 @@ footer a{color:var(--blue)}
   },
   "limits": [
     "The Engine API reaches the VM by `--forward` (bind mounts rewritten through `BOCKER_SHARES` and shown as host paths again, Docker socket mounts pointed at the guest's socket, BuildKit relayed by `buildkit serve --forward`), and on macOS and Windows it forwards to the Bocker VM by default (under WSL through a relay per connection, checked here with a stand-in wsl.exe and in the QEMU guest, not on Windows). BuildKit builds need `bocker buildkit start` and the `bocker` Docker context (`docker context use bocker`) or `--builder bocker`; without it, builds are classic (`DOCKER_BUILDKIT=0`). The service and BuildKit start on demand through systemd user units (`--install`), not yet checked on a host with a user systemd instance. Create ignores settings with no Bocker flag. Events leave out `commit`, `health_status` and the execs of health checks; exec instances are lost when the service stops; identity tokens in `X-Registry-Auth` are ignored.",
-    "`bocker machine start` (vfkit) refuses a home folder whose path has a space or comma; Docker tools under WSL (named pipes, a `wsl.exe` relay per connection) haven't run with Docker on Windows, and WSL may stop an idle distribution, taking the guest service's in-memory state with it. On macOS, published ports appear on the Mac up to half a second after the guest listens.",
+    "`bocker machine start` (vfkit) refuses a home folder whose path has a space or comma; Docker tools under WSL (named pipes, a `wsl.exe` relay per connection) haven't run with Docker on Windows, and WSL may stop an idle distribution, taking the guest service's in-memory state with it. The `bocker` WSL distribution of an older version stays in use after an update until `machine rm`. On macOS, tools that dial vfkit's `docker.sock` directly, not `system service`, lose the end of their input. Published ports appear on the Mac up to half a second after the guest listens.",
     "End-to-end acceptance of the 0.33.0 client with matching VM images remains open on macOS and Windows. Native checks covered image selection on both platforms and macOS forwarder reuse with a stand-in guest. No record says that these runs covered Docker tools under WSL or the Windows console, so both stay listed: the Windows console code (raw input, Ctrl+C, resizing) hasn't been used interactively. The Windows on Arm package has run on no Arm Windows machine (CI only cross-builds and packs it). The 0.32.0 Alpine run on Apple silicon required a temporary vfkit override.",
     "Non-root container users rely on subordinate ID ranges, `newuidmap` and `newgidmap`. The guest self-test checks runs, ports, `exec` and health checks as such a user. Root filesystem files stay owned by the invoking user, so other container users see them as root-owned.",
     "Bocker reads Docker credential helpers and plaintext config entries, but `login` and `logout` change only its own store. Docker identity tokens are unsupported.",
@@ -1356,7 +1386,7 @@ footer a{color:var(--blue)}
     "Cgroup v1 hosts aren't supported: rootless youki can't run containers there or serve as BuildKit's worker. Bocker only says so.",
     "Stats estimates usage without a dedicated cgroup and reports zero for shared or unreadable network namespaces.",
     "Container copy uses the stored root filesystem. Live mounts and extended archive metadata need additional support.",
-    "`bocker build` doesn't use BuildKit and gives one flattened layer. Its layer cache has no `--cache-from` or `--cache-to`, Compose reads no `no_cache`, and `COPY --from` runs again when anything in the source stage changed. Cache mounts ignore `uid`/`gid`.",
+    "`bocker build` doesn't use BuildKit and gives one flattened layer. It stores hard links as full copies, so images with many links, such as busybox, become large. Its layer cache has no `--cache-from` or `--cache-to`, Compose reads no `no_cache`, and `COPY --from` runs again when anything in the source stage changed. Cache mounts ignore `uid`/`gid`.",
     "The event log can show a container's `stop` before its `die`, when both happen within a moment.",
     "Compose supports a subset of service configuration. It has no scaling, `events` or `watch`, no `extends` or `include`, no `up --wait` or `--no-deps`, and refuses `env_file` with `format: raw` and `depends_on` with `restart: true`. It ignores `COMPOSE_ENV_FILES`. A failed `up` removes the dependency that failed, and its logs. A Windows path in `COMPOSE_FILE` inside a `.env` file isn't translated for the VM. While `up` waits for a dependency, `down` on the same project waits too.",
     "Outbound access from user-defined networks covers TCP and UDP and needs `nft` with `tproxy` on the host; no ICMP (`ping`), and no UDP broadcast or multicast. Only the `bridge` driver exists, without `-o` options or IPv6. The embedded resolver ignores IPv6 `--dns` servers.",

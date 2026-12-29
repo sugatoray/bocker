@@ -63,22 +63,13 @@ fn running(directory: &Path) -> Option<i32> {
     (pid > 1 && super::vfkit::alive(pid) && owns_forwarder(pid, directory)).then_some(pid)
 }
 
-// macOS has no procfs. Ask ps for the complete command, including long
-// paths, and match the executable and this VM's directory before signaling.
+// macOS has no procfs, so ask ps. The executable isn't compared: another
+// path to Bocker (a symlink, another Node version) still means this VM's
+// forwarder.
 #[cfg(target_os = "macos")]
 fn owns_forwarder(pid: i32, directory: &Path) -> bool {
-    let Ok(executable) = std::env::current_exe() else {
-        return false;
-    };
-    let expected = format!(
-        "{} {COMMAND} {}\n",
-        executable.display(),
-        directory.display()
-    );
-    Command::new("/bin/ps")
-        .args(["-ww", "-p", &pid.to_string(), "-o", "command="])
-        .output()
-        .is_ok_and(|output| output.status.success() && output.stdout == expected.as_bytes())
+    super::vfkit::command_line(pid)
+        .is_some_and(|line| line.ends_with(&format!(" {COMMAND} {}", directory.display())))
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -98,11 +89,16 @@ pub fn ensure(directory: &Path) -> Result<()> {
     if running(directory).is_some() {
         return Ok(());
     }
+    let program = std::env::current_exe().context("find the bocker executable")?;
+    launch(Command::new(program), directory)
+}
+
+fn launch(mut command: Command, directory: &Path) -> Result<()> {
     let log = fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(directory.join("ports.log"))?;
-    let mut child = Command::new(std::env::current_exe().context("find the bocker executable")?)
+    let mut child = command
         .arg(COMMAND)
         .arg(directory)
         .stdin(Stdio::null())
@@ -117,6 +113,13 @@ pub fn ensure(directory: &Path) -> Result<()> {
         let _ = child.kill();
         let _ = child.wait();
         return Err(error);
+    }
+    // A new process has no command line for some milliseconds. Wait until
+    // the next command recognises it, or that command starts a second one.
+    // The caller holds the start lock.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while running(directory).is_none() && child.try_wait()?.is_none() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(2));
     }
     Ok(())
 }
@@ -185,6 +188,14 @@ fn udp_flow(
     Ok(unix)
 }
 
+/// Ends a UDP flow. vfkit doesn't tell the guest that this side closed, so
+/// the guest needs a frame that says so.
+fn end_flow(flow: &std::os::unix::net::UnixStream) {
+    let _ = flow.set_write_timeout(Some(Duration::from_secs(1)));
+    let _ = Frame::End.write_to(flow);
+    let _ = flow.shutdown(std::net::Shutdown::Both);
+}
+
 /// Relays datagrams arriving on `socket` until `closed` is set: each client
 /// address gets its own flow, closed after `UDP_IDLE` without a datagram.
 fn serve_udp(agent: Address, address: SocketAddr, socket: UdpSocket, closed: Arc<AtomicBool>) {
@@ -217,13 +228,13 @@ fn serve_udp(agent: Address, address: SocketAddr, socket: UdpSocket, closed: Arc
         flows.retain(|_, (flow, last)| {
             let keep = last.elapsed() < UDP_IDLE;
             if !keep {
-                let _ = flow.shutdown(std::net::Shutdown::Both);
+                end_flow(flow);
             }
             keep
         });
     }
     for (flow, _) in flows.values() {
-        let _ = flow.shutdown(std::net::Shutdown::Both);
+        end_flow(flow);
     }
 }
 
@@ -236,7 +247,7 @@ fn relay(agent: &Address, address: SocketAddr, tcp: std::net::TcpStream) -> Resu
         Some(Frame::Error(message)) => bail!("{message}"),
         _ => bail!("the guest agent didn't connect"),
     }
-    crate::bridge::splice::splice(unix.try_clone()?, unix, tcp);
+    crate::bridge::splice::framed(unix.try_clone()?, unix, tcp);
     Ok(())
 }
 
@@ -269,7 +280,9 @@ pub fn run(directory: PathBuf) -> Result<i32> {
     let Some(vm_pid) = super::vfkit::running_pid(&directory) else {
         return Ok(0);
     };
-    while super::vfkit::running_pid(&directory) == Some(vm_pid) {
+    // Whose PID it is was checked above; twice a second, a look at the file
+    // is enough.
+    while super::vfkit::recorded_pid(&directory) == Some(vm_pid) {
         match listening(&agent) {
             Ok(wanted) => {
                 last_error = None;
@@ -332,4 +345,61 @@ pub fn run(directory: PathBuf) -> Result<i32> {
     }
     let _ = fs::remove_file(directory.join("ports.json"));
     Ok(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_forwarder_is_recognised_at_once() {
+        for _ in 0..100 {
+            let temp = tempfile::tempdir().unwrap();
+            // A script with the command's name, which stops until it is killed.
+            // Don't use `yes`: on macOS it changes its own arguments.
+            fs::write(temp.path().join(COMMAND), "kill -STOP $$\n").unwrap();
+            let mut command = Command::new("/bin/bash");
+            command.current_dir(temp.path());
+            launch(command, temp.path()).unwrap();
+            let seen = running(temp.path());
+            let pid = fs::read_to_string(temp.path().join("ports.pid")).unwrap();
+            unsafe {
+                libc::kill(pid.parse().unwrap(), libc::SIGKILL);
+                libc::waitpid(pid.parse().unwrap(), std::ptr::null_mut(), 0);
+            }
+            assert!(seen.is_some(), "another command would start a second one");
+        }
+    }
+
+    #[test]
+    fn a_closed_udp_port_ends_its_flows_with_a_frame() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("agent.sock");
+        let agent = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let port = socket.local_addr().unwrap();
+        let closed = Arc::new(AtomicBool::new(false));
+        let address = Address::Unix(path.to_string_lossy().into_owned());
+        let server = {
+            let closed = closed.clone();
+            thread::spawn(move || serve_udp(address, port, socket, closed))
+        };
+        let client = UdpSocket::bind("127.0.0.1:0").unwrap();
+        client.send_to(b"hello", port).unwrap();
+        let (mut flow, _) = agent.accept().unwrap();
+        flow.set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        assert_eq!(
+            Frame::read_from(&mut flow).unwrap(),
+            Some(Frame::DialUdp(port))
+        );
+        Frame::Connected.write_to(&mut flow).unwrap();
+        assert_eq!(
+            Frame::read_from(&mut flow).unwrap(),
+            Some(Frame::Datagram(b"hello".to_vec()))
+        );
+        closed.store(true, Ordering::SeqCst);
+        assert_eq!(Frame::read_from(&mut flow).unwrap(), Some(Frame::End));
+        server.join().unwrap();
+    }
 }

@@ -9,7 +9,7 @@
     "keywords:check": "node scripts/sync-package-keywords.cjs --check",
     "packages:sync": "node src/packages/bocker/scripts/sync-platform-packages.cjs && npm run keywords:sync",
     "packages:check": "node src/packages/bocker/scripts/sync-platform-packages.cjs --check && npm run keywords:check",
-    "test": "node --test tests/packages/bocker/package_keywords.cjs tests/packages/bocker/platform_packages.cjs tests/packages/bocker/buildkit_packages.cjs tests/packages/bocker/publish_npm.cjs tests/packages/bocker/release_notes.cjs tests/packages/bocker/bump_version.cjs tests/packages/bocker/create_banner.cjs"
+    "test": "node --test tests/packages/bocker/package_keywords.cjs tests/packages/bocker/platform_packages.cjs tests/packages/bocker/buildkit_packages.cjs tests/packages/bocker/publish_npm.cjs tests/packages/bocker/release_notes.cjs tests/packages/bocker/check_help.cjs tests/packages/bocker/bump_version.cjs tests/packages/bocker/create_banner.cjs"
   },
   "devDependencies": {
     "yaml": "2.8.4"
