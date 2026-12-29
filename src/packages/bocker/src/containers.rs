@@ -27,7 +27,7 @@ pub(crate) mod ports;
 
 pub(crate) mod engine;
 mod execution;
-mod listing;
+pub(crate) mod listing;
 pub use execution::{Attach, Client, DEFAULT_DETACH_KEYS, Launched};
 pub(crate) use execution::{Follower, detach_keys, forward_from};
 pub(crate) mod identity;

@@ -29,6 +29,8 @@ mod registry;
 #[cfg(engine)]
 mod store;
 #[cfg(engine)]
+mod system;
+#[cfg(engine)]
 mod volumes;
 
 #[cfg(engine)]
@@ -160,6 +162,7 @@ mod tests {
                 "networks",
                 "registry",
                 "store",
+                "system",
                 "volumes",
             ])
         );
@@ -178,6 +181,7 @@ mod tests {
                 "machine",
                 "networks",
                 "registry",
+                "system",
             ])
         );
         for folder in &folders {

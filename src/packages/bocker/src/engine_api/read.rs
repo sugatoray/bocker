@@ -1,7 +1,7 @@
 //! Slice E2: the read-only endpoints for images, containers, networks,
 //! volumes and disk usage. Each answers from the same store the CLI uses.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -418,8 +418,16 @@ pub(super) fn volume(root: &Path, name: &str) -> Result<Value> {
     }
 }
 
+/// What a store holds on disk.
+pub(crate) struct DiskUsage {
+    /// The `GET /system/df` document.
+    pub document: Value,
+    /// Bytes of the layers that only images without containers use.
+    pub unused_layers: u64,
+}
+
 /// `GET /system/df`
-pub(super) fn disk_usage(root: &Path) -> Result<Value> {
+pub(crate) fn disk_usage(root: &Path) -> Result<DiskUsage> {
     let store = store(root);
     let records = store.container_records()?;
     let mut per_image: HashMap<&str, i64> = HashMap::new();
@@ -428,20 +436,41 @@ pub(super) fn disk_usage(root: &Path) -> Result<Value> {
     }
     let _lock = store.lock()?;
     let mut images = Vec::new();
-    let mut layers_size = 0_u64;
+    let (mut layers_size, mut unused_layers) = (0_u64, 0_u64);
     {
         let index = store.index()?;
         let mut sizes = Sizes::new(&store);
-        for (image, tags) in list::select(&index, &[])? {
+        let selected = list::select(&index, &[])?;
+        // For each layer, how many images have it, and whether one of them
+        // has a container.
+        let mut layers: HashMap<&str, (usize, bool)> = HashMap::new();
+        for (image, _) in &selected {
+            let used = per_image.contains_key(image.id.as_str());
+            for layer in image.layers.iter().collect::<BTreeSet<_>>() {
+                let entry = layers.entry(layer).or_default();
+                entry.0 += 1;
+                entry.1 |= used;
+            }
+        }
+        for (image, tags) in selected {
             let size = sizes.image(image)?;
             let containers = per_image.get(image.id.as_str()).copied().unwrap_or(0);
             let digests = index.repo_digests(&image.id);
             let mut summary = image_summary(image, &tags, &digests, size, containers);
-            summary["SharedSize"] = json!(0);
+            let mut shared = 0_u64;
+            for layer in &image.layers {
+                if layers[layer.as_str()].0 > 1 {
+                    shared += sizes.layer(layer)?;
+                }
+            }
+            summary["SharedSize"] = json!(shared);
             images.push(summary);
         }
-        for size in sizes.layers.values() {
+        for (layer, size) in &sizes.layers {
             layers_size += size;
+            if !layers[layer.as_str()].1 {
+                unused_layers += size;
+            }
         }
     }
     let mut containers = Vec::new();
@@ -462,7 +491,7 @@ pub(super) fn disk_usage(root: &Path) -> Result<Value> {
         });
         volumes.push(value);
     }
-    Ok(json!({
+    let document = json!({
         "LayersSize": layers_size,
         "Images": images,
         "Containers": containers,
@@ -471,7 +500,11 @@ pub(super) fn disk_usage(root: &Path) -> Result<Value> {
             .iter()
             .map(crate::builder::cache::Entry::to_json)
             .collect::<Vec<_>>(),
-    }))
+    });
+    Ok(DiskUsage {
+        document,
+        unused_layers,
+    })
 }
 
 /// Routes `GET` requests for one object by name, or `None` for other paths.

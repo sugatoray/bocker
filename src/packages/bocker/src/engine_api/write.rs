@@ -970,7 +970,7 @@ pub(super) fn prune_build_cache(root: &Path, query: &Query) -> Result<Reply> {
             return Err(bad(format!("{limit} is not supported: use filters")));
         }
     }
-    let args = prune_filters(query, &["until", "id"])?;
+    let args = prune_filters(query, &["until", "id", "label", "label!"])?;
     let filters = crate::builder::cache::Filters::parse(&args).map_err(as_bad)?;
     let (deleted, reclaimed) = crate::builder::cache::prune(root, &filters)?;
     Ok(Reply::json(

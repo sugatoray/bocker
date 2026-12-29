@@ -45,6 +45,12 @@ enum SystemAction {
     },
     /// Show events from the store, as docker system events does
     Events(events::Options),
+    /// Show the engine's settings and what the store holds
+    Info(system::FormatOptions),
+    /// Show the disk space that images, containers, volumes and caches use
+    Df(system::UsageOptions),
+    /// Remove stopped containers, unused networks, images and build cache
+    Prune(system::PruneOptions),
 }
 
 #[derive(Subcommand)]
@@ -102,6 +108,10 @@ enum Action {
         #[command(subcommand)]
         command: SystemAction,
     },
+    /// Show the versions of the Bocker client and engine
+    Version(system::FormatOptions),
+    /// Show the engine's settings and what the store holds
+    Info(system::FormatOptions),
     /// Manage the Linux VM that Bocker on macOS and Windows runs containers in
     Machine {
         #[command(subcommand)]
@@ -640,6 +650,7 @@ fn run(action: Action) -> Result<i32> {
                 engine_api::serve(host, idle_timeout.as_deref(), forward.as_deref())
             };
         }
+        Action::Version(options) => return system::version(options),
         Action::InternalLoopback => return containers::ports::loopback_up().map(|()| 0),
         Action::InternalRelay { service } => return crate::engine_api::wsl_relay::run(*service),
         Action::InternalPortProxy { bundle } => {
@@ -657,9 +668,20 @@ fn run(action: Action) -> Result<i32> {
         | Action::System {
             command: SystemAction::Events(options),
         } => events::print(&store, &options)?,
+        Action::Info(options)
+        | Action::System {
+            command: SystemAction::Info(options),
+        } => return system::info(&store, &options),
+        Action::System {
+            command: SystemAction::Df(options),
+        } => return system::disk_usage(&store, &options),
+        Action::System {
+            command: SystemAction::Prune(options),
+        } => return system::prune(&store, &options),
         Action::GuestAgent { .. }
         | Action::Machine { .. }
         | Action::System { .. }
+        | Action::Version(_)
         | Action::InternalLoopback
         | Action::InternalPortForwarder { .. }
         | Action::InternalRelay { .. }

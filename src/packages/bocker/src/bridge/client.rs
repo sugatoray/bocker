@@ -530,7 +530,8 @@ fn hello(args: Vec<String>, tty: Option<Size>, shares: Option<&str>) -> Result<H
         ),
         None => (args, cwd),
     };
-    let env = guest_environment(std::env::vars(), shares.as_ref());
+    let mut env = guest_environment(std::env::vars(), shares.as_ref());
+    env.insert(CLIENT_VERSION.to_owned(), client_version());
     Ok(Hello {
         version: protocol::VERSION,
         argv,
@@ -538,6 +539,25 @@ fn hello(args: Vec<String>, tty: Option<Size>, shares: Option<&str>) -> Result<H
         env,
         tty,
     })
+}
+
+/// Tells the guest's `bocker version` which client a command came from. The
+/// agent lets this one `BOCKER_` variable through.
+pub const CLIENT_VERSION: &str = "BOCKER_CLIENT_VERSION";
+
+/// This program's version, system and CPU type, with Go's names for them as
+/// Docker shows: `0.33.0 darwin arm64`.
+pub fn client_version() -> String {
+    let os = match std::env::consts::OS {
+        "macos" => "darwin",
+        os => os,
+    };
+    let arch = match std::env::consts::ARCH {
+        "x86_64" => "amd64",
+        "aarch64" => "arm64",
+        arch => arch,
+    };
+    format!("{} {os} {arch}", env!("CARGO_PKG_VERSION"))
 }
 
 /// The variables sent to the guest. COMPOSE_FILE names a host file, as

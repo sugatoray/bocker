@@ -363,3 +363,18 @@ fn reports_an_unreachable_guest() {
         "bocker: BOCKER_HOST must be unix:///PATH, vsock://CID:PORT or wsl://DISTRIBUTION, not \"tcp://example:1\"\n"
     );
 }
+
+/// `version` runs in the guest, so the client says which version it is.
+#[test]
+fn tells_the_guest_the_clients_version() {
+    let agent = Agent::start(Some("/bin/sh"));
+    let output = agent
+        .client()
+        .env("BOCKER_CLIENT_VERSION", "not this")
+        .args(["-c", "echo \"$BOCKER_CLIENT_VERSION\""])
+        .output()
+        .unwrap();
+    let sent = text(&output.stdout);
+    let expected = format!("{} linux ", env!("CARGO_PKG_VERSION"));
+    assert!(sent.starts_with(&expected), "{sent}");
+}
