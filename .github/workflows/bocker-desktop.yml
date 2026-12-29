@@ -279,7 +279,7 @@ jobs:
           bocker --version > version.txt
           grep -qx "bocker $(node -p 'require("./package.json").version')" version.txt
           bocker --help > help.txt
-          grep -q 'run in the Bocker VM' help.txt
+          node scripts/check-help.cjs < help.txt
           BOCKER_HOME=$RUNNER_TEMP/bocker bocker machine status > status.txt
           grep -qx 'State: not created' status.txt
           grep -qx 'Driver: vfkit' status.txt
@@ -328,7 +328,7 @@ jobs:
           bocker --version > version.txt
           grep -qx "bocker $(node -p 'require("./package.json").version')" version.txt
           bocker --help > help.txt
-          grep -q 'run in the Bocker VM' help.txt
+          node scripts/check-help.cjs < help.txt
 
   remove-label:
     name: Remove the run-ci label
