@@ -926,6 +926,20 @@ fn wait_gone(pid: i32) {
     panic!("process {pid} is still running");
 }
 
+/// Waits until `machine status` shows `expected`: a forwarded port answers a
+/// moment before the forwarder records it.
+fn status_shows(vm: &Vfkit, expected: &str) {
+    let mut shown = String::new();
+    for _ in 0..50 {
+        shown = text(&vm.run(&["status"]).stdout);
+        if shown.contains(expected) {
+            return;
+        }
+        thread::sleep(std::time::Duration::from_millis(100));
+    }
+    panic!("no {expected} in {shown}");
+}
+
 fn flag<'a>(args: &'a [String], name: &str) -> Vec<&'a str> {
     args.windows(2)
         .filter(|pair| pair[0] == name)
@@ -1976,12 +1990,7 @@ fn vfkit_forwards_ports_the_guest_listens_on_to_the_host() {
             .contains("docker-distribution-api-version"),
         "{reply}"
     );
-    let status = vm.run(&["status"]);
-    assert!(
-        text(&status.stdout).contains(&format!("127.0.0.1:{port}")),
-        "{}",
-        text(&status.stdout)
-    );
+    status_shows(&vm, &format!("127.0.0.1:{port}"));
 
     // When the guest stops listening, so does the host.
     let _ = Command::new("kill")
@@ -2081,12 +2090,7 @@ fn vfkit_forwards_udp_ports_the_guest_listens_on_to_the_host() {
     );
     assert_eq!(udp_ask(&second, port, b"two").unwrap(), b"echo:two");
     assert_eq!(udp_ask(&first, port, b"three").unwrap(), b"echo:three");
-    let status = vm.run(&["status"]);
-    assert!(
-        text(&status.stdout).contains(&format!("127.0.0.1:{port}/udp")),
-        "{}",
-        text(&status.stdout)
-    );
+    status_shows(&vm, &format!("127.0.0.1:{port}/udp"));
 
     // When the guest stops listening, the host lets the port go.
     let echo = fs::read_to_string(&pid_file).unwrap();
