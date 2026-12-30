@@ -7,7 +7,7 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
-## [0.33.1] - 2026-12-29
+## [0.33.1] - 2026-12-30
 
 ### Fixed
 
