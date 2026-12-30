@@ -89,6 +89,29 @@ fn ok(home: &Path, args: &[&str]) -> String {
     String::from_utf8(result.stdout).unwrap()
 }
 
+/// Checks that every row of a table starts a cell under each heading, and that
+/// no tabs are left to a terminal's tab stops.
+fn assert_aligned(table: &str, headings: &[&str]) {
+    assert!(!table.contains('\t'), "{table}");
+    let mut lines = table.lines();
+    let header = lines.next().unwrap();
+    for heading in headings {
+        let at = header
+            .find(heading)
+            .unwrap_or_else(|| panic!("no {heading}: {table}"));
+        for row in lines.clone().map(|row| row.chars().collect::<Vec<_>>()) {
+            // An empty last cell ends the row early.
+            if let Some(first) = row.get(at) {
+                assert!(*first != ' ', "{heading} is empty or shifted: {table}");
+                assert!(
+                    at == 0 || row[at - 1] == ' ',
+                    "{heading} is shifted: {table}"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn loads_lays_out_lists_inspects_and_removes_an_image_without_an_engine() {
     let temp = tempfile::tempdir().unwrap();
@@ -96,7 +119,9 @@ fn loads_lays_out_lists_inspects_and_removes_an_image_without_an_engine() {
     let archive = temp.path().join("image.tar");
     fixture(&archive, "config.json");
     assert!(ok(&home, &["load", "-i", archive.to_str().unwrap()]).contains("example/tiny:latest"));
-    assert!(ok(&home, &["images"]).contains("example/tiny:latest"));
+    let images = ok(&home, &["images"]);
+    assert!(images.contains("example/tiny:latest"));
+    assert_aligned(&images, &["REFERENCE", "IMAGE ID"]);
     let details: Value =
         serde_json::from_str(&ok(&home, &["image", "inspect", "example/tiny"])).unwrap();
     assert_eq!(details[0]["Config"]["Cmd"][0], "/sample");
@@ -419,7 +444,7 @@ fn imports_a_gzip_root_filesystem_from_stdin_without_a_tag() {
     );
     let id = String::from_utf8(result.stdout).unwrap();
     assert!(id.trim().starts_with("sha256:"));
-    assert!(ok(&home, &["image", "ls"]).contains(&format!("<none>\t{}", id.trim())));
+    assert!(ok(&home, &["image", "ls"]).contains(&format!("<none>      {}", id.trim())));
     assert!(ok(&home, &["image", "inspect", id.trim()]).contains(id.trim()));
 }
 
@@ -524,6 +549,10 @@ fn image_history_is_newest_first_and_distinguishes_metadata_only_layers() {
     assert!(table.contains("CREATED BY"));
     assert!(table.contains("ago"));
     assert!(!table.contains(command));
+    assert_aligned(
+        &table,
+        &["IMAGE", "CREATED", "CREATED BY", "SIZE", "COMMENT"],
+    );
     let formatted = ok(
         &home,
         &["image", "history", "--format", "json", "example/tiny"],
@@ -644,7 +673,7 @@ fn resolves_docker_hub_aliases_and_writes_one_familiar_tag() {
         .success()
     );
     let images = ok(&home, &["images"]);
-    assert!(images.contains("\npantry:latest\t"));
+    assert!(images.contains("\npantry:latest "));
     assert!(!images.contains("docker.io"));
     assert_eq!(
         save_tags(&home, "docker.io/library/pantry"),
@@ -731,7 +760,7 @@ fn retagging_an_alias_replaces_the_same_local_reference() {
 
     ok(&home, &["tag", &latest, "index.docker.io/library/pantry"]);
     assert!(ok(&home, &["image", "inspect", "pantry"]).contains(&latest));
-    assert_eq!(ok(&home, &["images"]).matches("pantry:latest\t").count(), 1);
+    assert_eq!(ok(&home, &["images"]).matches("pantry:latest ").count(), 1);
 }
 
 #[test]

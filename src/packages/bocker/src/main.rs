@@ -125,6 +125,21 @@ fn main() {
 mod tests {
     use std::{collections::BTreeSet, fs, path::Path};
 
+    #[cfg(engine)]
+    #[test]
+    fn every_option_that_creates_a_container_has_help() {
+        let cli = <crate::cli::Cli as clap::CommandFactory>::command();
+        for name in ["run", "create", "workspace"] {
+            let command = cli.find_subcommand(name).unwrap();
+            let missing: Vec<_> = command
+                .get_arguments()
+                .filter(|arg| !arg.is_hide_set() && arg.get_help().is_none())
+                .map(|arg| arg.get_id().as_str())
+                .collect();
+            assert!(missing.is_empty(), "bocker {name}: {missing:?}");
+        }
+    }
+
     // Each top-level module is an entry point (main, cli, desktop), a module
     // nearly everything uses, or the root of a folder of the same name that
     // holds its helpers.
