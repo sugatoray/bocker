@@ -2,8 +2,21 @@
 
 All notable changes to `@sugatoray-ai/bocker` are documented in this file.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html):
+
+- **MAJOR** (`x.0.0`): a change that can break existing use, such as:
+  - **CLI:** a removed or renamed command, option or alias, a changed default,
+    an option that becomes required, or a different meaning, exit status or
+    output format that scripts may rely on.
+  - **Settings and data:** a removed or renamed environment variable, or a
+    data folder layout that an existing installation can't use.
+- **MINOR** (`0.x.0`): something new that keeps existing use working, such as a
+  new command, option or alias.
+- **PATCH** (`0.0.x`): a fix that changes nothing else.
+
+While the version is `0.y.z`, a minor bump may still include breaking changes;
+they are listed under **Changed** or **Removed** with a note.
 
 ## [Unreleased]
 
