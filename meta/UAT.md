@@ -5,14 +5,14 @@ This guide tests a Bocker release on a real Mac and on a real Windows computer. 
 - Do the test after the VM images are built from the final commit, and before you publish to npm.
 - Each part takes about 30 minutes, without the downloads.
 - Write the result of each step in the [report](#report). If a step fails, continue with the next one.
-- For 0.33.0, build the VM images after all pull requests of the release are merged. Older images fail some steps.
-- The commands use version 0.33.0. Change it for a later release.
+- Build the VM images after all pull requests of the release are merged. Older images fail some steps.
+- The commands use version 0.33.1. Change it for a later release.
 
 > **Caution:** step 2 of each part deletes the Bocker VM on that computer, with its images, containers and volumes. Save what you want to keep first, with `bocker save -o FILE IMAGE`.
 
 ## Get the packages
 
-You need two successful runs from the same commit: **Bocker VM image release**, and **Bocker npm publish** with `mode=dry-run`. See [Running it](PUBLISH.md#running-it). Neither needs a published release.
+You need two successful runs from the same commit: **Bocker VM image release**, and **Bocker npm publish** with `mode=stage` or `mode=dry-run`. The files of a `stage` run are the ones that npm holds for approval. See [Running it](PUBLISH.md#running-it). Neither needs a published release.
 
 Set `VM_RUN` and `NPM_RUN` to their run IDs. Then download the packages. You need the GitHub CLI.
 
@@ -43,8 +43,8 @@ Use a new terminal window. No `BOCKER_*` variable must be set: `env | grep BOCKE
 | --- | --- | --- |
 | 1 | `sw_vers; uname -m; node --version` | Write them in the report. |
 | 2 | `bocker machine rm --force` (only if Bocker is installed) | `Bocker VM removed` |
-| 3 | `npm install --global ./pkgs/sugatoray-ai-bocker-0.33.0.tgz ./pkgs/bocker-darwin-arm64-0.33.0.tgz ./pkgs/bocker-vm-darwin-arm64-0.33.0.tgz` | No error |
-| 4 | `bocker --version; bocker --help` | `bocker 0.33.0`. The help lists `run`, `ps` and `compose`, and does not start the VM. |
+| 3 | `npm install --global ./pkgs/sugatoray-ai-bocker-0.33.1.tgz ./pkgs/bocker-darwin-arm64-0.33.1.tgz ./pkgs/bocker-vm-darwin-arm64-0.33.1.tgz` | No error |
+| 4 | `bocker --version; bocker --help` | `bocker 0.33.1`. The help lists `run`, `ps` and `compose`, and does not start the VM. |
 | 5 | `time bocker run --rm busybox:1.37 echo hello` | `Starting the Bocker VM...`, then `hello`. Write down the time. |
 | 6 | `bocker machine status` | `State: running` |
 
@@ -229,8 +229,8 @@ Use PowerShell in Windows Terminal. No `BOCKER_*` variable must be set: `Get-Chi
 | --- | --- | --- |
 | 1 | `winver; wsl --version; node --version` | Write them in the report. If WSL is missing, run `wsl --install --no-distribution` as an administrator, and restart. |
 | 2 | `bocker machine rm --force` (only if Bocker is installed) | The distribution is removed. An older one stays in use without this step. |
-| 3 | `npm install --global (Get-Item pkgs\sugatoray-ai-bocker-0.33.0.tgz, pkgs\bocker-win32-x64-0.33.0.tgz, pkgs\bocker-vm-win32-x64-0.33.0.tgz).FullName` | No error |
-| 4 | `bocker --version; bocker --help` | `bocker 0.33.0`. The help lists `run`, `ps` and `compose`. `wsl --list` does not show `bocker` yet. |
+| 3 | `npm install --global (Get-Item pkgs\sugatoray-ai-bocker-0.33.1.tgz, pkgs\bocker-win32-x64-0.33.1.tgz, pkgs\bocker-vm-win32-x64-0.33.1.tgz).FullName` | No error |
+| 4 | `bocker --version; bocker --help` | `bocker 0.33.1`. The help lists `run`, `ps` and `compose`. `wsl --list` does not show `bocker` yet. |
 | 5 | `Measure-Command { bocker run --rm busybox:1.37 echo hello \| Out-Default }` | `Starting the Bocker VM...`, then `hello`. Write down the time. |
 | 6 | `bocker machine status; wsl --list --verbose` | The machine runs. `bocker` has version 2. |
 

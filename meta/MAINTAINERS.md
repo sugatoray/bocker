@@ -110,7 +110,7 @@ These values come from `src/packages/bocker/package.json` and `scripts/buildkit.
    - The install commands in the README.
    - The version in `docs/.scrolls/SPEC.md` and `docs/docker-cli-parity.md`.
    - The platform packages, through `sync-platform-packages.cjs`.
-2. Add the changelog entries by hand.
+2. Add the changelog entries by hand, and change the version in the [acceptance test](UAT.md).
 3. Rebuild the [banner](#banners), because it shows the version.
 
 The script changes nothing if a place that it expects is missing. `tests/packages/bocker/bump_version.cjs` tests it.

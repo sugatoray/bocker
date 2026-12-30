@@ -7,13 +7,15 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.33.1] - 2026-12-29
+
 ### Fixed
 
-- Ctrl+C on `bocker compose up` and other commands started through npm waits until Bocker has finished stopping. Before, the prompt came back while containers were still stopping.
-- On macOS, many quick connections to a published port could stop the Bocker VM from answering until it was restarted. Published ports and commands now share one lasting connection to the VM, so a burst no longer overloads vfkit. This needs the new VM image: after the update, run `bocker machine stop`. The next command starts the new VM.
-- On macOS, the port forwarder ends when its VM is gone, even if another program now has the VM's process ID.
 - Output in interactive containers no longer moves right with each line. This affected `run -it`, `start -ai`, `attach`, `compose run` and `docker run -it` on macOS, Windows and Linux. As with Docker, the output and logs of a container with a terminal (`-t`) now end each line with `\r\n`. On macOS and Windows, the fix needs the new VM image.
 - Programs that turn off newline conversion in a terminal opened with `exec -it` now get their output unchanged.
+- On macOS, many quick connections to a published port could stop the Bocker VM from answering until it was restarted. Published ports and commands now share one lasting connection to the VM, so a burst no longer overloads vfkit. This needs the new VM image: after the update, run `bocker machine stop`. The next command starts the new VM.
+- On macOS, the port forwarder ends when its VM is gone, even if another program now has the VM's process ID.
+- Ctrl+C on `bocker compose up` and other commands started through npm waits until Bocker has finished stopping. Before, the prompt came back while containers were still stopping.
 
 ## [0.33.0] - 2026-12-28
 

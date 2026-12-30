@@ -280,6 +280,8 @@ Use the same `master` commit for both workflows.
    - The run must be successful as a whole. It uploads the artifacts before its boot tests end.
 3. Run **Bocker npm publish** with `vm_run_id` set to that ID, `mode` set to `dry-run` and `tag` set to `latest`.
 4. Do the [acceptance test](UAT.md) on a Mac and on Windows, with the packages of these two runs.
+   - To test the exact files that go live, use `mode=stage` in step 3 instead, and skip the run in step 5. Approve nothing and keep the GitHub release a draft until the test passes. Then publish the GitHub release, and approve the packages in [two rounds](#staged-publishing---stage).
+   - If the test fails, reject the 14 staged packages on npmjs.com and delete the draft release. The version number stays free, so you can use it again after the fix.
 5. Publish the packages:
    - **For the first publication,** follow [First Time Publishing](#first-time-publishing) to collect and stage the tested tarballs.
    - **For later releases,** when trusted publishing is configured, run **Bocker npm publish** again with the same `vm_run_id` and tag. Choose `stage` for approval by a maintainer, or `publish` to publish immediately.

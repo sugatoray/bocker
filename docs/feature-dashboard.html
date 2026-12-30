@@ -164,7 +164,7 @@ footer a{color:var(--blue)}
 </section>
 <aside>
 <section class="panel box next" id="next"><div class="kicker">UAT pending</div>
-<h3>Bocker on macOS and Windows</h3><p>0.32.0 is published. The 0.33.0 client prefers an installed VM image and checks the macOS guest agent before reporting success. Acceptance testing with matching 0.33.0 images remains open on macOS and Windows with WSL2.</p>
+<h3>Bocker on macOS and Windows</h3><p>0.33.0 is published. Its client prefers an installed VM image and checks the macOS guest agent before reporting success. Acceptance testing with matching 0.33.1 images remains open on macOS and Windows with WSL2.</p>
 <button class="link" id="see">View what awaits a user test →</button></section>
 <section class="panel box"><div class="row"><h3 id="areaHeading">Checklist by area</h3><button class="link" id="allAreas">All areas</button></div><div id="areas"></div></section>
 <section class="panel box"><h3>Runtime support</h3><p class="muted" style="margin:8px 0">Linux x86-64 and arm64, with cgroup v2 · Node.js 22+<br>macOS and Windows: through the Bocker VM, awaiting a final user test<br>Rootless OCI runtime included</p><code>@sugatoray-ai/bocker</code></section>
@@ -228,8 +228,14 @@ footer a{color:var(--blue)}
     {
       "area": "Engine & platforms",
       "title": "Bocker 0.33.0 VM and npm release",
+      "status": "Implemented",
+      "detail": "Release Bocker 0.33.0: the VM images and all 14 npm packages, with provenance."
+    },
+    {
+      "area": "Engine & platforms",
+      "title": "Bocker 0.33.1 VM and npm release",
       "status": "Remaining",
-      "detail": "Release Bocker 0.33.0 with matching VM images and all 14 npm packages. Verify the draft package links and workflow summaries."
+      "detail": "Release Bocker 0.33.1 with the fixes from the Mac acceptance test. Test the staged packages on a Mac and on Windows before anything is approved."
     },
     {
       "area": "Project workflows",
