@@ -80,7 +80,7 @@ Keep these fields after `description` and `keywords`.
 - Four `bocker-vm-<platform>` folders with VM images.
 - Three folders for BuildKit: `bocker-buildkit` and its Linux binaries.
 
-**What you edit by hand:** descriptions and READMEs. Manage [npm keywords](#npm-keywords) in one central file.
+**What you edit by hand:** descriptions, READMEs and [changelogs](#changelogs-of-the-companion-packages). Manage [npm keywords](#npm-keywords) in one central file.
 
 **What staging copies in:** binaries, licences and `THIRD_PARTY.md`. The `.gitignore` in `src/platform-packages/` keeps these out of git.
 
@@ -100,7 +100,7 @@ These values come from `src/packages/bocker/package.json` and `scripts/buildkit.
 **Checks:**
 
 - The BuildKit packages keep their `Apache-2.0` licence.
-- Staging refuses a folder with an incorrect `name`, `os`, `cpu`, `files` or shared field.
+- Staging refuses a folder with an incorrect `name`, `os`, `cpu`, `files` or shared field, or a changelog without an entry for the version.
 - `platform_packages.cjs` runs `sync-platform-packages.cjs --check` against the repository.
 
 ### New version
@@ -110,7 +110,8 @@ These values come from `src/packages/bocker/package.json` and `scripts/buildkit.
    - The install commands in the README.
    - The version in `docs/.scrolls/SPEC.md` and `docs/docker-cli-parity.md`.
    - The platform packages, through `sync-platform-packages.cjs`.
-2. Add the changelog entries by hand, and change the version in the [acceptance test](UAT.md).
+   - The [changelogs of the companion packages](#changelogs-of-the-companion-packages): each gets an entry for the new version.
+2. Add the entries of the two Bocker changelogs by hand, check those of the companion packages, and change the version in the [acceptance test](UAT.md).
 3. Rebuild the [banner](#banners), because it shows the version.
 
 The script changes nothing if a place that it expects is missing. `tests/packages/bocker/bump_version.cjs` tests it.
@@ -220,6 +221,26 @@ and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html):
 
 While the version is `0.y.z`, a minor bump may still include breaking changes;
 they are listed under **Changed** or **Removed** with a note.
+
+### Changelogs of the companion packages
+
+Each package in `src/platform-packages/` has its own `CHANGELOG.md`, which npm publishes with it. It links to [Bocker's changelog](../src/packages/bocker/CHANGELOG.md) at the top, and lists only what changed in that package.
+
+**When you change a package,** write it under `[Unreleased]` in the changelog of each package that the change reaches:
+
+| Change | Packages |
+| --- | --- |
+| youki or its patches | Linux clients and VM images |
+| Alpine, the kernel or `guest/` | VM images |
+| vfkit, the port forwarder or the start of the VM on a Mac | macOS clients |
+| WSL2 support | Windows clients, and the Windows VM images if `guest/` changes |
+| BuildKit or RootlessKit | `bocker-buildkit-*` and VM images |
+| The rest of the `bocker` program | None. Bocker's changelog has it. |
+
+**For a new version,** `bump-version.cjs` turns `[Unreleased]` into the entry of the version. If nothing is there, it writes “No changes specific to this package”. Check that this is true.
+
+- All packages list the same versions and dates as Bocker's changelog. If you change a date there, change it in all of them. `npm test` compares them.
+- An edit to one of these changelogs does not need a new VM image run. If you edit the changelog of a VM image package after that run, the package keeps the older text.
 
 ## Docker compatibility and tests
 
@@ -741,7 +762,7 @@ To update Rust, read [Rust version](#rust-version).
 
 - `scripts/check_vm_inputs.sh` (in the root folder) compares the commit of the VM image run with the commit of the npm publish. It stops the publish if a file that goes into the image or its npm packages is different.
 - `THIRD_PARTY.md` is one of these files, because each VM package contains its section about the VM image.
-- `sh scripts/check_vm_inputs.sh --list` shows these files. Changes to READMEs, workflows and the other npm packages are allowed.
+- `sh scripts/check_vm_inputs.sh --list` shows these files. Changes to READMEs, changelogs, workflows and the other npm packages are allowed.
 - When you add a file to the package, a test fails until the file is in a list. Use the list of the script, or the list of the test.
 - `rust-toolchain.toml` and `uv.lock` are also in the list, for the versions of Rust, Zig and cargo-zigbuild. `uv.lock` has the test tools too. Thus an update of pytest also needs a new VM image run. This is intended: the VM image run and the npm publish of a release use the same tools, pytest included.
 - `uv run pytest tests/scripts/test_check_vm_inputs.py` tests the script and its step in the workflow.

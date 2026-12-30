@@ -35,6 +35,7 @@
   "files": [
     "manifest.json",
     "rootfs.tar.gz",
+    "CHANGELOG.md",
     "SECURITY.md",
     "THIRD_PARTY.md",
     "licenses"

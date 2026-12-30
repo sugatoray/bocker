@@ -266,6 +266,7 @@ test('staging writes a BuildKit platform package without buildctl', (t) => {
   assert.equal(staged.bin, undefined);
   assert.deepEqual(staged.bocker, { buildkit: pins.buildkit_version, rootlesskit: pins.rootlesskit_version });
   assert.deepEqual(packed(out), [
+    'CHANGELOG.md',
     'LICENSE',
     'README.md',
     'SECURITY.md',
@@ -322,7 +323,14 @@ test('staging writes the BuildKit package that pins both platform packages', (t)
     '@bocker/buildkit-linux-x64': manifest.version,
     '@bocker/buildkit-linux-arm64': manifest.version,
   });
-  assert.deepEqual(packed(out), ['LICENSE', 'README.md', 'SECURITY.md', 'THIRD_PARTY.md', 'package.json']);
+  assert.deepEqual(packed(out), [
+    'CHANGELOG.md',
+    'LICENSE',
+    'README.md',
+    'SECURITY.md',
+    'THIRD_PARTY.md',
+    'package.json',
+  ]);
 });
 
 test('staging refuses a missing binary', (t) => {
@@ -364,11 +372,11 @@ test('the BuildKit packages are maintained in src/platform-packages', () => {
       fs
         .readFileSync(path.join(directory, '.gitignore'), 'utf8')
         .replace(/\r\n/g, '\n')
-        .endsWith('/*\n!/.gitignore\n!/package.json\n!/README.md\n!/LICENSE\n!/SECURITY.md\n'),
+        .endsWith('/*\n!/.gitignore\n!/package.json\n!/README.md\n!/CHANGELOG.md\n!/LICENSE\n!/SECURITY.md\n'),
     );
   }
   const main = JSON.parse(fs.readFileSync(path.join(platformPackages, 'bocker-buildkit', 'package.json'), 'utf8'));
-  assert.deepEqual(main.files, ['README.md', 'SECURITY.md', 'THIRD_PARTY.md']);
+  assert.deepEqual(main.files, ['README.md', 'CHANGELOG.md', 'SECURITY.md', 'THIRD_PARTY.md']);
   assert.deepEqual(main.optionalDependencies, {
     '@bocker/buildkit-linux-x64': manifest.version,
     '@bocker/buildkit-linux-arm64': manifest.version,
@@ -380,6 +388,7 @@ test('the BuildKit packages are maintained in src/platform-packages', () => {
     assert.deepEqual(template.cpu, [arch]);
     assert.deepEqual(template.bocker, { buildkit: pins.buildkit_version, rootlesskit: pins.rootlesskit_version });
     assert.deepEqual([...template.files].sort(), [
+      'CHANGELOG.md',
       'README.md',
       'SECURITY.md',
       'THIRD_PARTY.md',

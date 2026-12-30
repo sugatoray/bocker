@@ -4,8 +4,11 @@
 // package.json, Cargo.toml and Cargo.lock, the README's install commands, the
 // version named in docs/.scrolls/SPEC.md and docs/docker-cli-parity.md, then
 // the platform packages and optionalDependencies through
-// sync-platform-packages.cjs. It checks every place before writing any, so a
-// missing one leaves everything as it was. Changelog history is not touched.
+// sync-platform-packages.cjs. The changelog of each platform package gets an
+// entry for the new version: what is under Unreleased, or else a line that says
+// nothing changed in that package. The changelogs of Bocker and the repository
+// are edited by hand. It checks every place before writing any, so a missing
+// one leaves everything as it was.
 // Usage:
 //   node scripts/bump-version.cjs NEW_VERSION
 // BOCKER_PACKAGE_ROOT_PATH overrides the package directory (used by tests).
@@ -13,6 +16,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { directory, folders } = require('./platform-packages.cjs');
 
 const args = process.argv.slice(2);
 if (args.length !== 1) {
@@ -62,8 +66,31 @@ for (const [file, pattern, replacement] of edits) {
   pattern.lastIndex = 0;
   writes.push([file, text.replace(pattern, replacement)]);
 }
+
+// What the changelog of a package says when nothing is under Unreleased.
+function unchanged(folder) {
+  const none = 'No changes specific to this package.';
+  if (folder.startsWith('bocker-buildkit')) return none;
+  const program = folder.startsWith('bocker-vm-') ? 'program in the image' : 'program';
+  return `${none} The \`bocker\` ${program} is updated to this version.`;
+}
+const today = new Date().toISOString().slice(0, 10);
+for (const folder of folders()) {
+  const file = path.join(directory(root), folder, 'CHANGELOG.md');
+  const text = fs.existsSync(file) ? read(file).replace(/\r\n/g, '\n') : '';
+  const match = /^## \[Unreleased\]\n([\s\S]*?)(?=^## \[)/m.exec(text);
+  if (!match) {
+    missing.push(shown(file));
+    continue;
+  }
+  const entry = match[1].trim() || unchanged(folder);
+  const section = `## [Unreleased]\n\n## [${next}] - ${today}\n\n${entry}\n\n`;
+  writes.push([file, text.slice(0, match.index) + section + text.slice(match.index + match[0].length)]);
+}
 if (missing.length) {
-  console.error(`Did not find version ${current} where expected in: ${missing.join(', ')}. Nothing was changed.`);
+  console.error(
+    `Did not find version ${current}, or a place for the new one, in: ${missing.join(', ')}. Nothing was changed.`,
+  );
   process.exit(1);
 }
 const reported = new Set();
@@ -90,5 +117,5 @@ for (const extra of [[], ['--check']]) {
   }
 }
 console.log(
-  `Bocker ${current} -> ${next}. Add a changelog entry, run npm run banner:png at the repository root, then run the tests.`,
+  `Bocker ${current} -> ${next}. Add an entry to both Bocker changelogs, check those of the platform packages, run npm run banner:png at the repository root, then run the tests.`,
 );

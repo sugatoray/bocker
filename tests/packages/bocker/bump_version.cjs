@@ -34,7 +34,7 @@ function fixture(t) {
   ])
     copy(file);
   for (const folder of fs.readdirSync(path.join(repo, 'src/platform-packages'))) {
-    for (const file of ['package.json', 'README.md', '.gitignore']) {
+    for (const file of ['package.json', 'README.md', 'CHANGELOG.md', '.gitignore']) {
       const relative = path.join('src/platform-packages', folder, file);
       if (fs.existsSync(path.join(repo, relative))) copy(relative);
     }
@@ -86,6 +86,7 @@ test('bumps every place the version is written, and nothing else', (t) => {
   const platform = fs
     .readdirSync(path.join(root, 'src/platform-packages'))
     .map((f) => `src/platform-packages/${f}/package.json`);
+  const changelogs = platform.map((file) => file.replace('package.json', 'CHANGELOG.md'));
   assert.deepEqual(
     files,
     [
@@ -96,9 +97,10 @@ test('bumps every place the version is written, and nothing else', (t) => {
       'src/packages/bocker/README.md',
       'src/packages/bocker/package.json',
       ...platform,
+      ...changelogs,
     ].sort(),
   );
-  for (const file of files) {
+  for (const file of files.filter((name) => !changelogs.includes(name))) {
     const old = before[file].split('\n');
     const now = after[file].split('\n');
     assert.equal(now.length, old.length, file);
@@ -133,6 +135,38 @@ test('bumps every place the version is written, and nothing else', (t) => {
   assert.deepEqual([...reported].sort(), files, 'reports the changed files, relative to the repository');
 });
 
+test('adds an entry for the new version to the changelog of every companion package', (t) => {
+  const root = fixture(t);
+  const changelog = (folder) => path.join(root, 'src/platform-packages', folder, 'CHANGELOG.md');
+  const read = (folder) => fs.readFileSync(changelog(folder), 'utf8');
+  const start = Object.fromEntries(
+    fs.readdirSync(path.join(root, 'src/platform-packages')).map((folder) => {
+      const text = read(folder).replace(/^## \[Unreleased\]\n[\s\S]*?(?=^## \[)/m, '## [Unreleased]\n\n');
+      fs.writeFileSync(changelog(folder), text);
+      return [folder, text];
+    }),
+  );
+  const note = '### Fixed\n\n- The price is $1 and $&.\n\n';
+  fs.writeFileSync(
+    changelog('bocker-linux-x64'),
+    start['bocker-linux-x64'].replace('## [Unreleased]\n\n', () => `## [Unreleased]\n\n${note}`),
+  );
+  const result = bump(root, NEW);
+  assert.equal(result.status, 0, result.stderr);
+  const today = new Date().toISOString().slice(0, 10);
+  const none = 'No changes specific to this package.';
+  const program = `${none} The \`bocker\` program is updated to this version.`;
+  const image = `${none} The \`bocker\` program in the image is updated to this version.`;
+  for (const [folder, text] of Object.entries(start)) {
+    let entry = `${program}\n\n`;
+    if (folder.startsWith('bocker-vm-')) entry = `${image}\n\n`;
+    if (folder.startsWith('bocker-buildkit')) entry = `${none}\n\n`;
+    if (folder === 'bocker-linux-x64') entry = note;
+    const expected = text.replace('## [Unreleased]\n\n', () => `## [Unreleased]\n\n## [${NEW}] - ${today}\n\n${entry}`);
+    assert.equal(read(folder), expected, folder);
+  }
+});
+
 test('rejects a version that is not x.y.z', (t) => {
   const root = fixture(t);
   const before = snapshot(root);
@@ -150,6 +184,17 @@ test('refuses the version it already has', (t) => {
   const result = bump(root, current);
   assert.equal(result.status, 1);
   assert.match(result.stderr, new RegExp(`already ${current.replace(/\./g, '\\.')}`));
+});
+
+test('writes nothing when a changelog has no place for the new version', (t) => {
+  const root = fixture(t);
+  const file = path.join(root, 'src/platform-packages/bocker-buildkit/CHANGELOG.md');
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('## [Unreleased]\n', ''));
+  const before = snapshot(root);
+  const result = bump(root, NEW);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /bocker-buildkit\/CHANGELOG\.md/);
+  assert.deepEqual(changed(before, snapshot(root)), []);
 });
 
 test('writes nothing when a place it expects is missing', (t) => {

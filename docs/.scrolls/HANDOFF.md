@@ -57,6 +57,10 @@ PR #164, on top of #162, adds `SECURITY.md` to the root and to all 14 npm packag
 
 `.github/dependabot.yml` is in #166. The user merges it only after 0.33.0 is released, because the first run starts soon after the merge.
 
+## Changelogs of the companion packages
+
+Each of the 13 `@bocker/*` packages has its own `CHANGELOG.md`, and `bump-version.cjs` adds an entry for a new version. The old entries come from the published packages: youki changed in 0.32.0 and 0.33.0, while BuildKit, RootlessKit, vfkit and the macOS kernel are the same in 0.30.0 to 0.33.0. The user chose separate files with only the package's own changes. This changes `platform-packages.cjs` and the manifests of the VM packages, so it can't merge between a VM image run and its npm publish.
+
 ## CI and other open work
 
 - **What CI runs on Linux, once asked:** all npm package tests, the Python tests, every Rust suite and the registry dashboard check.

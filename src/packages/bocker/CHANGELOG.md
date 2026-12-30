@@ -22,6 +22,10 @@ they are listed under **Changed** or **Removed** with a note.
 
 ## [0.33.1] - 2026-12-30
 
+### Added
+
+- Each of the 13 `@bocker/*` packages includes its own `CHANGELOG.md`, with every version since 0.30.0. It lists what changed in that package, and links to Bocker's changelog for the rest.
+
 ### Fixed
 
 - Output in interactive containers no longer moves right with each line. This affected `run -it`, `start -ai`, `attach`, `compose run` and `docker run -it` on macOS, Windows and Linux. As with Docker, the output and logs of a container with a terminal (`-t`) now end each line with `\r\n`. On macOS and Windows, the fix needs the new VM image.
