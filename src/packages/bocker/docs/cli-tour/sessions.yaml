@@ -1,0 +1,89 @@
+# The terminal sessions of the CLI tour. `npm run tour:record` runs these
+# commands in order, in a new store and a folder with the files below.
+#
+# A command that ends with another status than `exit` (0 by default) stops the
+# recording. `wait_seconds` waits before the command, and `shorten` cuts long
+# output to its first and last lines.
+folder: app
+
+files:
+  Dockerfile: |
+    FROM alpine:3.22
+    RUN echo "hello from bocker" > /hello.txt
+    CMD ["cat", "/hello.txt"]
+  compose.yaml: |
+    services:
+      web:
+        image: nginx:alpine
+        ports: ["8081:80"]
+      cache:
+        image: redis:alpine
+
+sessions:
+  - id: help
+    title: Help
+    entries:
+      - command: bocker --help
+
+  - id: images
+    title: Images
+    entries:
+      - command: bocker pull nginx:alpine
+      - command: bocker pull redis:alpine
+      - command: bocker build -t hello .
+      - command: bocker build -t hello .
+      - command: bocker images
+      - command: bocker history hello
+      - command: bocker search --limit 5 nginx
+
+  - id: containers
+    title: Containers
+    entries:
+      - command: bocker run --rm hello
+      - command: bocker run -d --name web -p 8080:80 nginx:alpine
+      - command: bocker ps
+        wait_seconds: 2
+      - command: curl -sI localhost:8080
+      - command: bocker exec web nginx -v
+      - command: bocker logs web
+        shorten: true
+      - command: bocker port web
+      - command: bocker top web
+      - command: bocker stats --no-stream web
+      - command: bocker stop web
+      - command: bocker ps -a
+      - command: bocker rm web
+
+  - id: compose
+    title: Compose
+    entries:
+      - command: bocker compose up -d
+      - command: bocker compose ps
+        wait_seconds: 2
+      - command: curl -sI localhost:8081
+      - command: bocker compose exec cache redis-cli ping
+      - command: bocker compose logs web
+        shorten: true
+      - command: bocker network ls
+      - command: bocker compose down
+
+  - id: system
+    title: System
+    entries:
+      - command: bocker version
+      - command: bocker info
+      - command: bocker system df
+      - command: bocker volume create data
+      - command: bocker volume ls
+
+  - id: errors
+    title: Errors
+    entries:
+      - command: bocker rnu alpine
+        exit: 2
+      - command: bocker run nosuch/image:1
+        exit: 125
+      - command: bocker stop ghost
+        exit: 125
+      - command: bocker run --memroy 1g alpine:3.22
+        exit: 2

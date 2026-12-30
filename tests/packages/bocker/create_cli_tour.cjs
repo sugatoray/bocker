@@ -59,11 +59,11 @@ test('the committed recording has every session and command of sessions.yaml', (
   assert.deepEqual(list(tour.loadRecording().sessions.list), list(sessions));
 });
 
-test('a new command or option in the grammar is reported, an internal command is not', () => {
+test('a new command or option in the grammar is reported, internal and help commands are not', () => {
   const cli = {
     subcommands: [
       { name: 'ps', options: [{ long: 'all' }] },
-      { name: 'image', subcommands: [{ name: 'ls' }] },
+      { name: 'image', subcommands: [{ name: 'ls' }, { name: 'help' }] },
       { name: 'internal-x', options: [{ long: 'y' }] },
     ],
   };

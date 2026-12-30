@@ -39,6 +39,12 @@ The first run of networks, Compose, restarts and `--user` on the real youki, in 
 
 `bocker build` gave each name of a hard-linked file a full copy, because `tar`'s `append_dir_all` doesn't know links. One `COPY` onto `busybox:1.37` made an image of 417 MB; it is now 4.4 MB, as large as the unpacked base. The fix is on top of #164. It ran with the real youki in the 0.32.0 x64 VM image under QEMU, with the layer cache. It changes only the `bocker` program, which is also in the VM images. Images built earlier stay large until they are built again.
 
+## CLI tour
+
+`src/packages/bocker/docs/cli-tour/cli-tour.html` shows recorded sessions and the help of every command. `scripts/create-cli-tour.cjs` builds it (`npm run tour`, `tour:help`, `tour:record`). `npm test` fails if the help lacks a command or option of `src/cli.json`. The first recording is of 0.33.1 (commit 6af92e7), with the youki of 0.33.0. Nothing of it ships in npm or goes into the VM image.
+
+The recording showed two rough edges, not fixed: `images`, `history`, `top` and `compose ps` separate columns with tabs, so they don't line up, and seven options of `run` have no description (`--rm`, `-d`, `--name`, `-t`, `-e`, `-w`, `--entrypoint`).
+
 ## Security policy
 
 PR #164, on top of #162, adds `SECURITY.md` to the root and to all 14 npm packages, and a root `CONTRIBUTING.md` that every README links to. `SECURITY.md` links to GitHub's private report form. The user chose this form and turned on private vulnerability reporting on 29 December 2026.
