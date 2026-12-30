@@ -38,6 +38,7 @@ All paths in this section are in `src/packages/bocker/`.
 - **`src/cli.json`** is the grammar of the full CLI. The client uses it to rewrite paths. After you change an option or command:
   1. Run `BOCKER_WRITE_CLI_SCHEMA=1 cargo test --locked --bin bocker the_committed_cli_schema_is_current`.
   2. Commit the file. The test fails while the file is stale.
+  3. Record the help of the [CLI tour](#cli-tour) again. `npm test` fails while it lacks the change.
 
 Each top-level `.rs` file in `src/packages/bocker/src/` is an entry point, or the parent of a folder with the same name. For example, `image.rs` is the parent of `image/`.
 
@@ -946,7 +947,7 @@ The [private root package](../package.json) supplies these commands:
 | `npm run keywords:check` | Report stale keywords without writing files. |
 | `npm run packages:sync` | Sync platform metadata, licences and keywords together. |
 | `npm run packages:check` | Check platform metadata, licences and keywords. |
-| `npm test` | Run keyword, platform, BuildKit, publishing, version and banner tests. |
+| `npm test` | Run keyword, platform, BuildKit, publishing, version, banner and CLI tour tests. |
 
 ## Banners
 
@@ -983,6 +984,24 @@ npx playwright install chromium
   - A link and an npm version badge in the “Package guides” tables of the root README.
 - `npm run banner:check` and `npm test` fail while a page or PNG is out of date, or a companion package has no banner. The Linux job of `bocker-desktop.yml` runs `npm test`, so the same mistakes fail in CI.
 - Do not edit the generated HTML pages by hand. Their in-browser editor is only for trying out words and exporting PNGs. See the [banner guide](../src/packages/bocker/docs/banner/README.md).
+
+## CLI tour
+
+[`cli-tour.html`](../src/packages/bocker/docs/cli-tour/cli-tour.html) is a single page that shows real output of the CLI: recorded terminal sessions, and the help of every command. Open the file in a browser. Do not edit it by hand.
+
+| To change | Edit or run |
+| --- | --- |
+| The recorded commands | [`sessions.yaml`](../src/packages/bocker/docs/cli-tour/sessions.yaml), then `npm run tour:record -- PATH_TO_BOCKER` |
+| The layout | [`template.html`](../src/packages/bocker/docs/cli-tour/template.html), then `npm run tour` |
+| The help, after you change a command or an option | `npm run tour:help -- PATH_TO_BOCKER` |
+
+- Run the commands at the repository root, after `npm ci`.
+- `npm run tour:record` runs containers. It needs a Linux host that can run Bocker, network access, and free ports 8080 and 8081. It uses a new store, so it does not touch your containers and images.
+- `npm run tour:check` and `npm test` fail in these cases:
+  - The page does not match the recording or the template.
+  - The recorded help lacks a command or option of `src/cli.json`.
+- A version bump does not make the page fail. The page shows the versions that it was recorded with. To show a new version, record again.
+- See the [CLI tour guide](../src/packages/bocker/docs/cli-tour/README.md).
 
 ## npm packaging
 
