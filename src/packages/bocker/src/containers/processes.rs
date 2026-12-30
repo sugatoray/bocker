@@ -4,7 +4,7 @@ use anyhow::{Context, Result, bail, ensure};
 use chrono::{DateTime, Utc};
 use clap::Args;
 
-use super::Store;
+use super::{Store, listing::write_table};
 
 #[derive(Args)]
 pub struct Top {
@@ -198,20 +198,15 @@ impl Store {
             .context("missing uptime")?
             .parse::<f64>()?;
         let boot = std::time::SystemTime::now() - std::time::Duration::from_secs_f64(uptime);
+        let mut table = Vec::new();
         if cols.iter().any(|(_, label)| !label.is_empty()) {
-            println!(
-                "{}",
-                cols.iter()
-                    .map(|(_, label)| *label)
-                    .collect::<Vec<_>>()
-                    .join("\t")
-            );
+            table.push(cols.iter().map(|(_, label)| (*label).to_owned()).collect());
         }
         for row in rows {
             let started = row.start as f64 / hz as f64;
             let date = DateTime::<Utc>::from(boot + std::time::Duration::from_secs_f64(started));
             let seconds = row.cpu / hz as u64;
-            let values = cols
+            let cells = cols
                 .iter()
                 .map(|(key, _)| match *key {
                     "pid" => row.pid.to_string(),
@@ -232,8 +227,8 @@ impl Store {
                     _ => row.args.clone(),
                 })
                 .collect::<Vec<_>>();
-            println!("{}", values.join("\t"));
+            table.push(cells);
         }
-        Ok(())
+        write_table(&mut std::io::stdout().lock(), table.into_iter())
     }
 }

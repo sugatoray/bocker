@@ -20,6 +20,14 @@ they are listed under **Changed** or **Removed** with a note.
 
 ## [Unreleased]
 
+### Changed
+
+- `images`, `image ls`, `history`, `top` and `compose ps` align their columns with spaces, as `ps` does. Before, a tab separated the columns, so long names pushed them out of line. **Scripts that split this output at tabs need a change:** use `--quiet` or `--format` with `images` and `history`, and split at spaces for the others.
+
+### Fixed
+
+- The help of `run`, `create` and `workspace` describes every option. `--rm`, `-d`, `--name`, `-t`, `-e`, `-w`, `--entrypoint` and others had no description.
+
 ## [0.33.1] - 2026-12-30
 
 ### Added

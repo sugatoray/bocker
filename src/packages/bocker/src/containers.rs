@@ -55,13 +55,16 @@ pub(crate) use mounts::copy_tree;
 
 #[derive(Args, Default)]
 pub struct Create {
+    /// Name the container
     #[arg(long)]
     pub name: Option<String>,
+    /// Give the container a terminal
     #[arg(short, long)]
     pub tty: bool,
     /// Keep stdin open for later attach clients
     #[arg(short, long)]
     pub interactive: bool,
+    /// Set an environment variable, or pass on the caller's with only KEY
     #[arg(short, long = "env", value_name = "KEY[=VALUE]")]
     pub env: Vec<String>,
     /// Read environment variables from a file, before explicit -e overrides
@@ -79,8 +82,10 @@ pub struct Create {
     /// Read label assignments before explicit label overrides
     #[arg(long = "label-file", value_name = "FILE")]
     pub label_files: Vec<PathBuf>,
+    /// Working directory inside the container
     #[arg(short = 'w', long)]
     pub workdir: Option<String>,
+    /// Replace the image's entrypoint
     #[arg(long)]
     pub entrypoint: Option<String>,
     /// Network mode: none, host, or a user-defined network
@@ -154,7 +159,9 @@ pub struct Create {
     pub init: bool,
     #[arg(skip)]
     pub project: Option<String>,
+    /// Image to run: a name, or the ID of a local image
     pub image: String,
+    /// Command and arguments to run instead of the image's own command
     #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
     pub command: Vec<String>,
 }
