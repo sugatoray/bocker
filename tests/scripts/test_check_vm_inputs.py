@@ -50,6 +50,7 @@ NOT_IN_THE_IMAGE = [
     '.github/workflows/bocker-npm-publish.yml',
     'tests/packages/bocker/lifecycle.rs',
     'src/platform-packages/bocker-vm-win32-x64/README.md',
+    'src/platform-packages/bocker-vm-win32-x64/CHANGELOG.md',
     'src/platform-packages/bocker-linux-x64/package.json',
     f'{PACKAGE}/README.md',
     f'{PACKAGE}/CHANGELOG.md',

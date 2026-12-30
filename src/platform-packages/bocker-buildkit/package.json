@@ -30,6 +30,7 @@
   ],
   "files": [
     "README.md",
+    "CHANGELOG.md",
     "SECURITY.md",
     "THIRD_PARTY.md"
   ],

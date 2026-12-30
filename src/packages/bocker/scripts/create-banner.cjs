@@ -30,7 +30,9 @@ const esc = (text) => String(text).replace(/[&<>"]/g, (c) => escapes[c]);
 
 /** The names of the packed files a package is for, without its notices. */
 const contents = (pkg) =>
-  pkg.files.filter((file) => !/^(licenses|README\.md|SECURITY\.md|THIRD_PARTY\.md)$|-LICENSE$/.test(file));
+  pkg.files.filter(
+    (file) => !/^(licenses|README\.md|CHANGELOG\.md|SECURITY\.md|THIRD_PARTY\.md)$|-LICENSE$/.test(file),
+  );
 
 /** `config` with its `{name}` references filled in from a package.json and `extra`. */
 function expandValues(config, pkg, extra = {}) {

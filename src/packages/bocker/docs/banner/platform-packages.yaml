@@ -77,8 +77,6 @@ groups:
       - "npm install -g {package_name}"
     terminal_title: "~ — zsh"
     terminal_lines:
-      - "$ export BOCKER_VM_IMAGE_SOURCE_TYPE=npm"
-      - ""
       - "$ bocker machine start"
       - "Bocker VM is running"
       - ""
@@ -97,8 +95,6 @@ groups:
     install_commands: *vm_install
     terminal_title: PowerShell
     terminal_lines:
-      - "$ $env:BOCKER_VM_IMAGE_SOURCE_TYPE = \"npm\""
-      - ""
       - "$ bocker machine start"
       - "Bocker VM is running"
       - ""

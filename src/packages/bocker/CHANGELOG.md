@@ -2,12 +2,29 @@
 
 All notable changes to `@sugatoray-ai/bocker` are documented in this file.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html):
+
+- **MAJOR** (`x.0.0`): a change that can break existing use, such as:
+  - **CLI:** a removed or renamed command, option or alias, a changed default,
+    an option that becomes required, or a different meaning, exit status or
+    output format that scripts may rely on.
+  - **Settings and data:** a removed or renamed environment variable, or a
+    data folder layout that an existing installation can't use.
+- **MINOR** (`0.x.0`): something new that keeps existing use working, such as a
+  new command, option or alias.
+- **PATCH** (`0.0.x`): a fix that changes nothing else.
+
+While the version is `0.y.z`, a minor bump may still include breaking changes;
+they are listed under **Changed** or **Removed** with a note.
 
 ## [Unreleased]
 
-## [0.33.1] - 2026-12-29
+## [0.33.1] - 2026-12-30
+
+### Added
+
+- Each of the 13 `@bocker/*` packages includes its own `CHANGELOG.md`, with every version since 0.30.0. It lists what changed in that package, and links to Bocker's changelog for the rest.
 
 ### Fixed
 
@@ -16,6 +33,7 @@ and the package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - On macOS, many quick connections to a published port could stop the Bocker VM from answering until it was restarted. Published ports and commands now share one lasting connection to the VM, so a burst no longer overloads vfkit. This needs the new VM image: after the update, run `bocker machine stop`. The next command starts the new VM.
 - On macOS, the port forwarder ends when its VM is gone, even if another program now has the VM's process ID.
 - Ctrl+C on `bocker compose up` and other commands started through npm waits until Bocker has finished stopping. Before, the prompt came back while containers were still stopping.
+- The README banners of the VM image packages (`@bocker/vm-*`) no longer set `BOCKER_VM_IMAGE_SOURCE_TYPE=npm`. Since 0.33.0, Bocker uses an installed VM image package by itself.
 
 ## [0.33.0] - 2026-12-28
 

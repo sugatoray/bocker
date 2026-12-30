@@ -6,7 +6,8 @@
 # It fails if a file that goes into the VM image or its packages differs
 # between COMMIT and HEAD. Bocker itself is in the image, so any change to its
 # code counts, and so do the licence notices in THIRD_PARTY.md and the versions
-# of Rust (rust-toolchain.toml), Zig and cargo-zigbuild (uv.lock). READMEs, workflows and the other npm packages don't. The version
+# of Rust (rust-toolchain.toml), Zig and cargo-zigbuild (uv.lock).
+# READMEs, changelogs, workflows and the other npm packages don't. The version
 # in package.json doesn't either: bocker-npm-publish.yml compares it with the
 # run's pins.env.
 set -eu
@@ -20,7 +21,8 @@ set -- "${1:-}" \
     "$scripts/fetch-buildkit.sh" "$scripts/buildkit.pins" "$scripts/licenses.py" \
     "$scripts/guest-archive.py" "$scripts/guest-release.py" "$scripts/stage-vm-package.cjs" \
     "$scripts/platform-packages.cjs" "$package/bin/platform.cjs" "$package/THIRD_PARTY.md" \
-    rust-toolchain.toml uv.lock "src/platform-packages/bocker-vm-*" ":(exclude)src/platform-packages/*/README.md"
+    rust-toolchain.toml uv.lock "src/platform-packages/bocker-vm-*" \
+    ":(exclude)src/platform-packages/*/README.md" ":(exclude)src/platform-packages/*/CHANGELOG.md"
 run=$1
 shift
 

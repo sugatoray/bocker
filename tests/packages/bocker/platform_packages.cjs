@@ -147,6 +147,30 @@ test('every package publishes the repository SECURITY.md', () => {
   }
 });
 
+test('every companion package has its own changelog, with the versions of Bocker', () => {
+  const versions = (file) =>
+    [...fs.readFileSync(file, 'utf8').matchAll(/^## \[(\d.*?)\] - (\S+)/gm)].map((match) => match.slice(1).join(' '));
+  const bocker = versions(path.join(pkg, 'CHANGELOG.md'));
+  assert.ok(bocker[0].startsWith(`${manifest.version} `), 'Bocker has an entry for this version');
+  const url = 'https://github.com/sugatoray/bocker/blob/master/src/packages/bocker/CHANGELOG.md';
+  for (const folder of fs.readdirSync(platformPackages)) {
+    const file = path.join(platformPackages, folder, 'CHANGELOG.md');
+    assert.deepEqual(versions(file), bocker, `${folder}: the versions and dates of Bocker's changelog`);
+    const text = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+    const { name, files } = JSON.parse(fs.readFileSync(path.join(platformPackages, folder, 'package.json'), 'utf8'));
+    const top = text.slice(0, text.indexOf('\n## '));
+    assert.ok(
+      top.includes(`\`${name}\``) && top.includes(`](${url})`),
+      `${folder}: names the package and links Bocker's`,
+    );
+    // The changelog is also shown on npm, where relative links break.
+    for (const [, target] of text.matchAll(/\]\(([^)]*)\)/g)) assert.match(target, /^https:\/\//);
+    for (const entry of text.split(/^## \[\d.*$/m).slice(1)) assert.ok(entry.trim(), `${folder}: an empty entry`);
+    // Unlike LICENSE, npm packs CHANGELOG.md only when "files" lists it.
+    assert.ok(files.includes('CHANGELOG.md'), folder);
+  }
+});
+
 test('every README links the contributing guide', () => {
   const repository = path.resolve(pkg, '../../..');
   assert.ok(fs.existsSync(path.join(repository, 'CONTRIBUTING.md')));
@@ -404,6 +428,23 @@ function assertStagedBinary(root, out, key, file) {
   }
 }
 
+test('staging refuses a package whose changelog has no entry for the version', (t) => {
+  const { root, packages } = packageTree(t);
+  nativeTree(root, 'linux-arm64');
+  const file = path.join(packages, 'bocker-linux-arm64', 'CHANGELOG.md');
+  const text = fs.readFileSync(file, 'utf8');
+  fs.writeFileSync(file, text.replace(`## [${manifest.version}]`, '## [9.9.9]'));
+  const outdated = stage(root, 'linux-arm64');
+  assert.equal(outdated.status, 1);
+  assert.match(outdated.stderr, /bocker-linux-arm64\/CHANGELOG\.md has no entry for /);
+  fs.rmSync(file);
+  assert.equal(stage(root, 'linux-arm64').status, 1);
+  fs.writeFileSync(file, text);
+  const result = stage(root, 'linux-arm64');
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(fs.readFileSync(file, 'utf8'), text, 'staging keeps the checked-in changelog');
+});
+
 test('staging writes a platform package that npm can pack', (t) => {
   const { root, packages } = packageTree(t);
   nativeTree(root, 'linux-arm64');
@@ -441,6 +482,7 @@ test('staging writes a platform package that npm can pack', (t) => {
   assert.deepEqual(
     files,
     [
+      'CHANGELOG.md',
       'LICENSE',
       'README.md',
       'SECURITY.md',
@@ -570,6 +612,7 @@ for (const key of ['darwin-arm64', 'darwin-x64']) {
     assert.deepEqual(
       files,
       [
+        'CHANGELOG.md',
         'LICENSE',
         'README.md',
         'SECURITY.md',
@@ -600,7 +643,16 @@ for (const key of ['win32-x64', 'win32-arm64']) {
     assert.ok(notices.includes('licenses/zig/README.md'));
     assert.deepEqual(
       files,
-      ['LICENSE', 'README.md', 'SECURITY.md', 'THIRD_PARTY.md', 'bocker.exe', ...notices, 'package.json'].sort(),
+      [
+        'CHANGELOG.md',
+        'LICENSE',
+        'README.md',
+        'SECURITY.md',
+        'THIRD_PARTY.md',
+        'bocker.exe',
+        ...notices,
+        'package.json',
+      ].sort(),
     );
   });
 }
@@ -617,7 +669,7 @@ test('staging a desktop package refuses a missing vfkit', (t) => {
   );
 });
 
-const keep = '/*\n!/.gitignore\n!/package.json\n!/README.md\n!/LICENSE\n!/SECURITY.md\n';
+const keep = '/*\n!/.gitignore\n!/package.json\n!/README.md\n!/CHANGELOG.md\n!/LICENSE\n!/SECURITY.md\n';
 
 test('each platform package is maintained in src/platform-packages', () => {
   const names = fs
@@ -640,7 +692,7 @@ test('each platform package is maintained in src/platform-packages', () => {
     const binary = os === 'win32' ? 'bocker.exe' : 'bocker';
     assert.deepEqual(
       [...template.files].sort(),
-      [binary, ...companions, 'SECURITY.md', 'THIRD_PARTY.md', 'licenses'].sort(),
+      [binary, ...companions, 'CHANGELOG.md', 'SECURITY.md', 'THIRD_PARTY.md', 'licenses'].sort(),
     );
     assert.ok(
       fs
@@ -681,7 +733,7 @@ test('each VM image package is maintained in src/platform-packages', () => {
     assert.deepEqual(template.publishConfig, { access: 'public' });
     assert.deepEqual(
       [...template.files].sort(),
-      ['manifest.json', ...vmPayload(key), 'SECURITY.md', 'THIRD_PARTY.md', 'licenses'].sort(),
+      ['manifest.json', ...vmPayload(key), 'CHANGELOG.md', 'SECURITY.md', 'THIRD_PARTY.md', 'licenses'].sort(),
     );
     const readme = fs.readFileSync(path.join(directory, 'README.md'), 'utf8').replace(/\r\n/g, '\n');
     assert.ok(
@@ -782,6 +834,7 @@ for (const key of desktop) {
     assert.deepEqual(
       files,
       [
+        'CHANGELOG.md',
         'LICENSE',
         'README.md',
         'SECURITY.md',
@@ -950,7 +1003,7 @@ test('staging refuses a manifest that leaves out a binary', (t) => {
   assert.notEqual(result.status, 0);
   assert.ok(
     result.stderr.includes(
-      'src/platform-packages/bocker-linux-arm64/package.json: "files" must list bocker, youki, youki-LICENSE, SECURITY.md, THIRD_PARTY.md and licenses.',
+      'src/platform-packages/bocker-linux-arm64/package.json: "files" must list bocker, youki, youki-LICENSE, CHANGELOG.md, SECURITY.md, THIRD_PARTY.md and licenses.',
     ),
     result.stderr,
   );

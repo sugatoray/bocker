@@ -136,7 +136,7 @@ For a new version:
 
 1. Run `node scripts/bump-version.cjs NEW_VERSION`.
 2. Run `npm run banner:png` at the repository root, because the banner shows the version.
-3. Update both changelogs.
+3. Update both Bocker changelogs, and check the new entries of the [companion packages](MAINTAINERS.md#changelogs-of-the-companion-packages).
 
 Before you build, check the package metadata:
 

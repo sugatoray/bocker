@@ -3,7 +3,7 @@
 // The npm packages kept in src/platform-packages/: the six
 // @bocker/<platform> packages, the three BuildKit packages and
 // the four @bocker/vm-<platform> VM image packages.
-// Each folder's package.json and README.md are written by hand. Staging adds
+// Each folder's package.json, README.md and CHANGELOG.md are written by hand. Staging adds
 // the binaries and notices, which git ignores, and
 // scripts/sync-platform-packages.cjs keeps the fields shared with the main
 // package in step.
@@ -23,10 +23,11 @@ const VM_LICENSE = 'SEE LICENSE IN THIRD_PARTY.md';
 const COMPANIONS = { linux: ['youki', 'youki-LICENSE'], darwin: ['vfkit', 'vfkit-LICENSE'], win32: [] };
 const BUILDKIT_FILES = ['buildkitd', 'rootlesskit', 'buildkit-LICENSE', 'rootlesskit-LICENSE'];
 // Copies of the repository's files, which scripts/sync-platform-packages.cjs
-// keeps in step. npm always packs LICENSE, but SECURITY.md only from "files".
+// keeps in step. npm always packs LICENSE, but SECURITY.md and CHANGELOG.md
+// only from "files".
 const COPIES = ['LICENSE', 'SECURITY.md'];
 // Everything else in a package folder comes from staging.
-const KEEP = ['.gitignore', 'package.json', 'README.md', ...COPIES];
+const KEEP = ['.gitignore', 'package.json', 'README.md', 'CHANGELOG.md', ...COPIES];
 // The npm registry documents no size limit, but uploads of 200 to 256 MB fail
 // with HTTP 413 and npm's maintainers advise staying well under that
 // (npm/npm#12750). The largest package, a VM image, is about 120 MB.
@@ -87,7 +88,7 @@ function expected(folder, main, pins) {
     for (const key of Object.keys(LINUX)) optionalDependencies[`${BUILDKIT}-${key}`] = main.version;
     return {
       synced: { ...synced, license: BUILDKIT_LICENSE, optionalDependencies },
-      fixed: { name: BUILDKIT, os: ['linux'], files: ['README.md', 'SECURITY.md', 'THIRD_PARTY.md'] },
+      fixed: { name: BUILDKIT, os: ['linux'], files: ['README.md', 'CHANGELOG.md', 'SECURITY.md', 'THIRD_PARTY.md'] },
     };
   }
   if (folder.startsWith('bocker-buildkit-')) {
@@ -103,7 +104,7 @@ function expected(folder, main, pins) {
         name: `${BUILDKIT}-${key}`,
         os: [os],
         cpu: [cpu],
-        files: ['README.md', 'SECURITY.md', 'THIRD_PARTY.md', ...BUILDKIT_FILES, 'licenses'],
+        files: ['README.md', 'CHANGELOG.md', 'SECURITY.md', 'THIRD_PARTY.md', ...BUILDKIT_FILES, 'licenses'],
       },
     };
   }
@@ -116,7 +117,7 @@ function expected(folder, main, pins) {
         name: `${SCOPE}/vm-${key}`,
         os: [os],
         cpu: [cpu],
-        files: ['manifest.json', ...vmPayload(key), 'SECURITY.md', 'THIRD_PARTY.md', 'licenses'],
+        files: ['manifest.json', ...vmPayload(key), 'CHANGELOG.md', 'SECURITY.md', 'THIRD_PARTY.md', 'licenses'],
       },
     };
   }
@@ -128,7 +129,7 @@ function expected(folder, main, pins) {
       name: `${SCOPE}/${key}`,
       os: [os],
       cpu: [cpu],
-      files: [executable(key), ...COMPANIONS[os], 'SECURITY.md', 'THIRD_PARTY.md', 'licenses'],
+      files: [executable(key), ...COMPANIONS[os], 'CHANGELOG.md', 'SECURITY.md', 'THIRD_PARTY.md', 'licenses'],
     },
   };
 }
@@ -180,6 +181,11 @@ function verify(root, folder, main, pins) {
           : `"${field}" must be ${JSON.stringify(value)}. ${SYNC}`,
       );
     }
+  }
+  const changelog = path.join(path.dirname(file), 'CHANGELOG.md');
+  const text = fs.existsSync(changelog) ? fs.readFileSync(changelog, 'utf8') : '';
+  if (!text.split(/\r?\n/).some((line) => line.startsWith(`## [${main.version}] - `))) {
+    return { error: `${shown(root, changelog)} has no entry for ${main.version}.` };
   }
   return { manifest, out: path.dirname(file) };
 }

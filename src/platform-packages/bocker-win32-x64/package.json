@@ -34,6 +34,7 @@
   ],
   "files": [
     "bocker.exe",
+    "CHANGELOG.md",
     "SECURITY.md",
     "THIRD_PARTY.md",
     "licenses"
