@@ -898,6 +898,12 @@ footer a{color:var(--blue)}
       "detail": "Stop `detach_keys_end_attach_without_a_terminal` (engine_api) from leaving its container `keep` and monitor running after its store is removed."
     },
     {
+      "area": "Networking & storage",
+      "title": "Reliable test of network events",
+      "status": "Remaining",
+      "detail": "Make `events_follow_a_running_containers_networks` (container_networks) reliable. Run alone on a Cloud machine, it failed 6 times out of 10 on `master` in December 2026, because the `disconnect` event of a removed container was not in the log yet or was missing. Find out which. It passed in CI."
+    },
+    {
       "area": "Engine & platforms",
       "title": "Docker contexts and plugins",
       "status": "Remaining",

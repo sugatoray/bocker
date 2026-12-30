@@ -2,11 +2,18 @@
 
 ## Current state
 
-**29 December 2026, for 0.33.1.** The Mac acceptance test of 0.33.0 failed at step 10: vfkit stopped accepting connections to the agent, twice. The fix (branch `claude/project-thread-8hjjbr`) carries ports and commands over one connection (`bridge/mux.rs`). It passed on Linux and in the 0.33.0 x64 VM image under QEMU, with the new agent. It needs new VM images and step 10 on a Mac. Ctrl+C on `bocker compose up` returns before the containers stop on a Mac; that fix gets its own PR.
+**30 December 2026, 0.33.1 is ready to build.** 0.33.0 is live on npm and GitHub since 29 December. Its acceptance test on a Mac found three bugs. All of 0.33.1 is on `master` now:
 
-**29 December 2026, 0.33.0.** #104 and #113 to #119 are merged, and the changelogs have everything under 0.33.0. #118 added safer VM stop and connections on macOS, one port forwarder, and the acceptance test. The Compose, restart, nginx and build cache steps of that test ran in the 0.32.0 x64 VM image under QEMU, with Bocker and youki built from its branch.
+- **The three fixes:** line endings in `run -it` (#184), the VM that stopped answering after many quick connections (#185), and the early prompt after Ctrl+C (#186). #184 and #185 need new VM images, and no Mac has confirmed any of them.
+- **#187** moves the CLI and all 14 npm packages to 0.33.1. The publishing guide says how to test the staged packages before anything is approved.
+- **#191** updates the banners of the VM image packages, explains the changelog format, and gives each `@bocker/*` package its own changelog.
+- **#193** adds the CLI tour.
 
-**28 December 2026.** [PR #104](https://github.com/sugatoray/bocker/pull/104) prepares 0.33.0 across the Rust CLI and all 14 npm packages. [0.32.0](https://github.com/sugatoray/bocker/releases/tag/bocker-v0.32.0) remains the published release ([VM build](https://github.com/sugatoray/bocker/actions/runs/52266621585), [npm publish](https://github.com/sugatoray/bocker/actions/runs/52274252476)). [PR #98](https://github.com/sugatoray/bocker/pull/98) merged the draft package list and workflow summaries. Check those outputs on the next release. Keep npm tarballs off GitHub releases to avoid storing the VM images twice.
+#195 brings the feature dashboard and these notes up to date. CI passed on the whole stack up to #195 on Linux, macOS and Windows, before this note was added. Nobody has started the VM image run or the npm run of 0.33.1.
+
+**Not before 0.33.1 is on npm:** #194 (table columns and option help) and #189 (`sha2` 0.11) change what goes into the VM images, so the npm run would refuse the images. #190 changes the actions of the release workflows.
+
+Keep npm tarballs off GitHub releases to avoid storing the VM images twice.
 
 The [desktop startup design](../design/desktop-vm-startup.md) covers automatic npm image selection, explicit download and npm overrides, forced refresh, agent readiness and forwarder reuse. Desktop help lists VM commands offline.
 
@@ -54,14 +61,15 @@ PR #164, on top of #162, adds `SECURITY.md` to the root and to all 14 npm packag
 1. Do the [acceptance test](../../meta/UAT.md) with matching 0.33.1 packages on Apple silicon and Windows with WSL2, after these steps.
    - Build fresh VM images from the final revision before acceptance testing; the first arm64 check is a rehearsal run.
    - Start in a clean shell with no wrapper or host override. Run a container, check a bind mount and published ports, repeat commands concurrently and verify stop and restart. Expect one macOS forwarder per VM.
-2. 0.33.0 is live on npm and GitHub since 29 December 2026. 0.33.1 has #184, #185 and #186, then the version change. The updated banners of the VM image packages go on top of the version change; they are not in the VM images. Its VM images and staged packages come after all four are merged, and the acceptance test comes before the approval. For release, build fresh VM images from the final revision before the npm dry run. Check both run summaries, the draft package links and all 14 package versions. Follow the [publishing guide](../../meta/PUBLISH.md). The user controls CI, merge and publication.
-3. After 0.33.0, move to youki 0.9.0 around 21 January 2027, and to RootlessKit 3.x (PLAN has both).
+2. The order for 0.33.1, from the [publishing guide](../../meta/PUBLISH.md): the VM image run with a draft release, the npm run with `mode=stage`, the acceptance test with the files of those two runs, then the GitHub release, the 13 `@bocker/*` packages, and the launcher last. Check that both runs use the same commit, and that all 14 packages have a `CHANGELOG.md`. The user controls CI, merge and publication.
+   - When it is live, change the published version in `meta/FEATURES.md`, tick the release in PLAN, and refresh the dashboard.
+3. After 0.33.1, move to youki 0.9.0 around 21 January 2027, and to RootlessKit 3.x (PLAN has both).
 4. Lock the actions of the workflows with `gh actions-lock` (PLAN). The user runs the tool. GitHub shows "No lockfile was found" until then; that is only a suggestion.
 5. For a later release, update Rust, `uv.lock` or a bundled program before the VM image run, not between that run and the npm publish.
 
 ## Dependabot
 
-`.github/dependabot.yml` is in #166. The user merges it only after 0.33.0 is released, because the first run starts soon after the merge.
+`.github/dependabot.yml` (#166) is on `master`. It opened #189 and #190, which wait for 0.33.1 (see Current state). A Dependabot change of `Cargo.toml`, `Cargo.lock` or `uv.lock` must not land between a VM image run and its npm run.
 
 ## Changelogs of the companion packages
 
