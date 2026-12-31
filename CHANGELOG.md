@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The help of `run`, `create` and `workspace` describes every option. `--rm`, `-d`, `--name`, `-t`, `-e`, `-w`, `--entrypoint` and others had no description.
 - `bocker build` without the folder to build from now says what `<CONTEXT>` is, and suggests adding `.` for the current folder. On macOS and Windows, this needs the new VM image.
+- Build steps can look up host names with `bocker build --network host`. Before, they got no `/etc/resolv.conf`, so package installs such as `npm ci`, `uv sync` and `apk add` failed unless the image had its own. On macOS and Windows, this needs the new VM image.
 - On macOS, `bocker machine stop` shuts the VM down in a few seconds instead of cutting its power after 30. Containers get their stop signal and their stop timeout first, and the VM's disk is unmounted. Before, the VM ignored the request to stop, so containers ended as in a crash and could lose their last writes. If the VM still doesn't shut down in time, `machine stop` now says that it cut the power. This needs the new VM image, so the first stop after the update, of a VM that an older Bocker started, still takes 30 seconds.
 
 ## [0.33.1] - 2026-12-30

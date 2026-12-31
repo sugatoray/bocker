@@ -306,6 +306,35 @@ RUN --network=none --mount=type=tmpfs,target=/t echo ok > /result-net
 }
 
 #[test]
+fn run_steps_on_the_host_network_get_its_resolver() {
+    let f = Fixture::new();
+    let context = f.path("app");
+    fs::create_dir(&context).unwrap();
+    fs::write(context.join("mine.conf"), "nameserver 192.0.2.1\n").unwrap();
+    // Steps can write to the file, as in Docker, but that isn't kept.
+    let resolver = "while read -r line; do echo \"$line\"; done < /etc/resolv.conf";
+    fs::write(
+        context.join("Dockerfile"),
+        format!(
+            "FROM tools:1\n\
+             RUN {resolver} > /host; echo changed > /etc/resolv.conf\n\
+             RUN --mount=type=bind,source=mine.conf,target=/etc/resolv.conf {resolver} > /mine\n\
+             RUN --network=none test ! -e /etc/resolv.conf\n"
+        ),
+    )
+    .unwrap();
+    let app = context.to_str().unwrap();
+    f.ok(&["build", "--network", "host", "-t", "app:1", app]);
+
+    let files = f.layer("app:1");
+    let host = fs::read_to_string("/etc/resolv.conf").unwrap();
+    let words = |text: &str| -> Vec<String> { text.split_whitespace().map(Into::into).collect() };
+    assert_eq!(words(&text(&files, "host")), words(&host));
+    assert_eq!(text(&files, "mine"), "nameserver 192.0.2.1");
+    assert!(!files.keys().any(|name| name.contains("resolv.conf")));
+}
+
+#[test]
 fn run_options_are_checked() {
     let f = Fixture::new();
     let context = f.path("context");
