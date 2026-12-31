@@ -1,0 +1,918 @@
+//! `bocker ui`: the browser interface's server. The attacks its design lists
+//! (`meta/notes/bocker-ui/PROPOSAL.md`) are tried here with raw requests; the
+//! page itself is checked in a browser by `browser_ui.py`.
+
+use std::{
+    fs,
+    io::{BufRead, BufReader, Cursor, Read, Write},
+    net::{Shutdown, TcpListener, TcpStream},
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
+
+use serde_json::{Value, json};
+
+const BOCKER: &str = env!("CARGO_BIN_EXE_bocker");
+
+/// Enough of youki to start, stop and delete containers. The container's
+/// command runs on the host until the container is killed.
+const RUNTIME: &str = r#"#!/bin/sh
+set -eu
+RUN_PROCESS='import json, os, sys
+p = json.load(open(sys.argv[1]))["process"]
+os.execve("/bin/sh", p["args"], {"PATH": "/usr/bin:/bin"})'
+[ "$1" = "--root" ]
+root=$2
+shift 2
+command=$1
+shift
+case "$command" in
+  state) /bin/cat "$root/$1/state" ;;
+  kill) printf '{"status":"stopped"}\n' > "$root/$1/state" ;;
+  delete) /bin/rm -rf "$root/$1" ;;
+  run)
+    pid_file= bundle= previous=
+    for name in "$@"; do
+      case "$previous" in --pid-file) pid_file=$name ;; --bundle) bundle=$name ;; esac
+      previous=$name
+    done
+    /bin/mkdir -p "$root/$name"
+    printf '{"status":"running"}\n' > "$root/$name/state"
+    if [ -n "$pid_file" ]; then printf '%s\n' "$$" > "$pid_file"; fi
+    /usr/bin/python3 -c "$RUN_PROCESS" "$bundle/config.json" || true
+    while [ -f "$root/$name/state" ] && [ "$(/bin/cat "$root/$name/state")" != '{"status":"stopped"}' ]; do
+      /bin/sleep 0.05
+    done ;;
+  *) exit 0 ;;
+esac
+"#;
+
+struct Ui {
+    child: Child,
+    port: u16,
+    /// The one-time code in the address `bocker ui` prints.
+    code: String,
+    bin: PathBuf,
+    home: PathBuf,
+    temp: tempfile::TempDir,
+}
+
+struct Response {
+    status: u16,
+    head: String,
+    body: Vec<u8>,
+}
+
+impl Response {
+    fn json(&self) -> Value {
+        serde_json::from_slice(&self.body).unwrap_or_else(|e| panic!("{e}: {}", self.text()))
+    }
+
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&self.body).into_owned()
+    }
+}
+
+/// Reads `address#code` from what `bocker ui` prints.
+fn address(output: impl Read) -> (u16, String) {
+    for line in BufReader::new(output).lines() {
+        let line = line.unwrap();
+        if let Some((_, rest)) = line.split_once("http://127.0.0.1:")
+            && let Some((port, code)) = rest.split_once("/#")
+        {
+            return (port.parse().unwrap(), code.trim().to_owned());
+        }
+    }
+    panic!("bocker ui printed no address");
+}
+
+impl Ui {
+    fn start() -> Self {
+        Self::start_with(&[])
+    }
+
+    fn start_with(env: &[(&str, &str)]) -> Self {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("store");
+        fs::create_dir_all(temp.path().join("user/site/css")).unwrap();
+        // Bocker runs youki from its own folder.
+        let source = Path::new(BOCKER);
+        let bin = tempfile::tempdir_in(source.parent().unwrap())
+            .unwrap()
+            .keep();
+        fs::hard_link(source, bin.join("bocker")).unwrap();
+        fs::write(bin.join("youki"), RUNTIME).unwrap();
+        fs::set_permissions(bin.join("youki"), fs::Permissions::from_mode(0o700)).unwrap();
+        let mut child = Self::command(&bin, &home)
+            .args(["ui", "--no-open", "--port", "0"])
+            .envs(env.iter().copied())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let (port, code) = address(child.stdout.take().unwrap());
+        Self {
+            child,
+            port,
+            code,
+            bin,
+            home,
+            temp,
+        }
+    }
+
+    fn command(bin: &Path, home: &Path) -> Command {
+        let mut command = Command::new(bin.join("bocker"));
+        command
+            .env("BOCKER_HOME", home)
+            // Where the folder rule looks for the user's files.
+            .env("HOME", home.parent().unwrap().join("user"))
+            .env("DOCKER_CONFIG", home.join("no-docker-config"))
+            .env_remove("BOCKER_HOST")
+            .env_remove("BOCKER_MACHINE_DRIVER")
+            .stdin(Stdio::null());
+        command
+    }
+
+    fn bocker(&self, args: &[&str]) -> String {
+        let output = Self::command(&self.bin, &self.home)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    }
+
+    fn origin(&self) -> String {
+        format!("http://127.0.0.1:{}", self.port)
+    }
+
+    /// Sends exactly these headers, and leaves the connection open.
+    fn open(&self, method: &str, path: &str, headers: &[(&str, &str)], body: &str) -> TcpStream {
+        let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        let mut head = format!("{method} {path} HTTP/1.1\r\n");
+        for (name, value) in headers {
+            head += &format!("{name}: {value}\r\n");
+        }
+        head += &format!("Content-Length: {}\r\n\r\n{body}", body.len());
+        stream.write_all(head.as_bytes()).unwrap();
+        stream
+    }
+
+    fn send(&self, method: &str, path: &str, headers: &[(&str, &str)], body: &str) -> Response {
+        let mut raw = Vec::new();
+        self.open(method, path, headers, body)
+            .read_to_end(&mut raw)
+            .unwrap();
+        parse(&raw)
+    }
+
+    /// Trades the one-time code for the key, as the page does.
+    fn sign_in(&self, code: &str) -> Response {
+        let host = format!("127.0.0.1:{}", self.port);
+        let body = json!({ "code": code }).to_string();
+        let headers = [("Host", host.as_str()), ("Origin", &self.origin())];
+        self.send("POST", "/api/session", &headers, &body)
+    }
+
+    fn page(&self) -> Page<'_> {
+        let key = self.sign_in(&self.code).json()["key"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        Page { ui: self, key }
+    }
+
+    /// An image whose containers print a line and an escape, then wait.
+    fn image(&self, name: &str) {
+        let archive = self.temp.path().join("rootfs.tar");
+        let mut tar = tar::Builder::new(Vec::new());
+        let mut header = tar::Header::new_gnu();
+        header.set_size(5);
+        header.set_mode(0o644);
+        header.set_cksum();
+        tar.append_data(&mut header, "hello.txt", Cursor::new(b"hello"))
+            .unwrap();
+        fs::write(&archive, tar.into_inner().unwrap()).unwrap();
+        self.bocker(&[
+            "import",
+            "--change",
+            r#"CMD ["/bin/sh", "-c", "echo to-stdout; echo to-stderr >&2"]"#,
+            "--change",
+            "EXPOSE 8080",
+            archive.to_str().unwrap(),
+            name,
+        ]);
+    }
+}
+
+impl Drop for Ui {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let _ = fs::remove_dir_all(&self.bin);
+    }
+}
+
+/// A signed-in page.
+struct Page<'a> {
+    ui: &'a Ui,
+    key: String,
+}
+
+impl Page<'_> {
+    fn headers(&self) -> Vec<(&'static str, String)> {
+        vec![
+            ("Host", format!("127.0.0.1:{}", self.ui.port)),
+            ("Origin", self.ui.origin()),
+            ("X-Bocker-Key", self.key.clone()),
+        ]
+    }
+
+    fn get(&self, path: &str) -> Response {
+        let headers = self.headers();
+        let headers: Vec<_> = headers.iter().map(|(n, v)| (*n, v.as_str())).collect();
+        self.ui.send("GET", path, &headers, "")
+    }
+
+    fn post(&self, path: &str, body: Value) -> Response {
+        let headers = self.headers();
+        let headers: Vec<_> = headers.iter().map(|(n, v)| (*n, v.as_str())).collect();
+        self.ui.send("POST", path, &headers, &body.to_string())
+    }
+}
+
+fn parse(raw: &[u8]) -> Response {
+    let split = raw
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .unwrap_or_else(|| panic!("no HTTP response: {:?}", String::from_utf8_lossy(raw)));
+    let head = String::from_utf8_lossy(&raw[..split]).into_owned();
+    let mut rest = &raw[split + 4..];
+    let mut body = Vec::new();
+    if head
+        .to_ascii_lowercase()
+        .contains("transfer-encoding: chunked")
+    {
+        loop {
+            let end = rest.windows(2).position(|w| w == b"\r\n").unwrap();
+            let size =
+                usize::from_str_radix(std::str::from_utf8(&rest[..end]).unwrap(), 16).unwrap();
+            if size == 0 {
+                break;
+            }
+            body.extend_from_slice(&rest[end + 2..end + 2 + size]);
+            rest = &rest[end + 4 + size..];
+        }
+    } else {
+        body.extend_from_slice(rest);
+    }
+    Response {
+        status: head.split(' ').nth(1).unwrap().parse().unwrap(),
+        head,
+        body,
+    }
+}
+
+#[test]
+fn the_page_is_public_but_every_action_needs_the_key() {
+    let ui = Ui::start();
+    let host = format!("127.0.0.1:{}", ui.port);
+    let page = ui.send("GET", "/", &[("Host", &host)], "");
+    assert_eq!(page.status, 200);
+    for header in [
+        "Content-Security-Policy: default-src 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",
+        "X-Content-Type-Options: nosniff",
+        "Referrer-Policy: no-referrer",
+        "Cross-Origin-Resource-Policy: same-origin",
+        "Cache-Control: no-store",
+    ] {
+        assert!(page.head.contains(header), "{header} not in {}", page.head);
+    }
+    // The page's files hold no key and no code.
+    assert!(!page.text().contains(&ui.code));
+
+    let signed_in = ui.page();
+    let origin = ui.origin();
+    let wrong = "0".repeat(signed_in.key.len());
+    for path in [
+        "/api/containers",
+        "/api/images",
+        "/api/machine",
+        "/api/hub/search?q=x",
+        "/api/registry/api/repositories",
+        "/api/nothing",
+    ] {
+        for key in [None, Some(wrong.as_str()), Some("")] {
+            let mut headers = vec![("Host", host.as_str()), ("Origin", origin.as_str())];
+            headers.extend(key.map(|key| ("X-Bocker-Key", key)));
+            assert_eq!(
+                ui.send("GET", path, &headers, "").status,
+                401,
+                "{path} {key:?}"
+            );
+        }
+    }
+    assert_eq!(signed_in.get("/api/containers").json(), json!([]));
+    // A key in the address or a cookie, which browsers send to other ports,
+    // isn't accepted.
+    let cookie = format!("X-Bocker-Key={}; key={}", signed_in.key, signed_in.key);
+    let path = format!("/api/containers?key={}", signed_in.key);
+    let headers = [("Host", host.as_str()), ("Cookie", &cookie)];
+    assert_eq!(ui.send("GET", &path, &headers, "").status, 401);
+}
+
+#[test]
+fn other_websites_are_refused_even_with_the_key() {
+    let ui = Ui::start();
+    let page = ui.page();
+    let host = format!("127.0.0.1:{}", ui.port);
+    let key = page.key.as_str();
+    // Another origin, including a page of a container on another port.
+    for origin in [
+        "https://example.com",
+        "http://127.0.0.1:8080",
+        "http://localhost:1",
+        "null",
+    ] {
+        for (method, path) in [
+            ("GET", "/api/containers"),
+            ("POST", "/api/containers/run"),
+            ("POST", "/api/session"),
+        ] {
+            let headers = [
+                ("Host", host.as_str()),
+                ("Origin", origin),
+                ("X-Bocker-Key", key),
+            ];
+            let answer = ui.send(method, path, &headers, "{}");
+            assert_eq!(answer.status, 403, "{origin} {method} {path}");
+            assert!(
+                !answer
+                    .head
+                    .to_ascii_lowercase()
+                    .contains("access-control-allow"),
+                "{}",
+                answer.head
+            );
+        }
+    }
+    // A change must name its origin.
+    let headers = [("Host", host.as_str()), ("X-Bocker-Key", key)];
+    assert_eq!(
+        ui.send("POST", "/api/containers/remove", &headers, "{}")
+            .status,
+        403
+    );
+    // A preflight from another website gets no permission.
+    let headers = [
+        ("Host", host.as_str()),
+        ("Origin", "https://example.com"),
+        ("Access-Control-Request-Headers", "x-bocker-key"),
+    ];
+    assert_eq!(
+        ui.send("OPTIONS", "/api/containers", &headers, "").status,
+        403
+    );
+}
+
+#[test]
+fn a_name_pointed_at_this_computer_is_refused() {
+    let ui = Ui::start();
+    let page = ui.page();
+    let port = ui.port;
+    for host in [
+        format!("attacker.example:{port}"),
+        "attacker.example".into(),
+        "127.0.0.1".into(),
+        "127.0.0.1:1".into(),
+        format!("127.0.0.1:{port}.attacker.example"),
+        format!("[::1]:{port}"),
+    ] {
+        let origin = format!("http://{host}");
+        let headers = [
+            ("Host", host.as_str()),
+            ("Origin", &origin),
+            ("X-Bocker-Key", &page.key),
+        ];
+        for path in ["/", "/api/containers"] {
+            assert_eq!(
+                ui.send("GET", path, &headers, "").status,
+                403,
+                "{host} {path}"
+            );
+        }
+    }
+    assert_eq!(ui.send("GET", "/", &[], "").status, 403);
+    let own = format!("127.0.0.1:{port}");
+    let twice = [("Host", own.as_str()), ("Host", "attacker.example")];
+    assert_eq!(ui.send("GET", "/", &twice, "").status, 403);
+    // `localhost` is this computer: the page opens at its one address.
+    let local = format!("localhost:{port}");
+    let moved = ui.send("GET", "/", &[("Host", &local)], "");
+    assert_eq!(moved.status, 307);
+    assert!(
+        moved
+            .head
+            .contains(&format!("Location: http://127.0.0.1:{port}/")),
+        "{}",
+        moved.head
+    );
+    let headers = [("Host", local.as_str()), ("X-Bocker-Key", &page.key)];
+    assert_eq!(ui.send("GET", "/api/containers", &headers, "").status, 403);
+}
+
+#[test]
+fn listens_on_loopback_only() {
+    let ui = Ui::start();
+    // 0100007F is 127.0.0.1; 0A is LISTEN.
+    let table = fs::read_to_string("/proc/net/tcp").unwrap();
+    let port = format!(":{:04X}", ui.port);
+    let listening: Vec<&str> = table
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split_whitespace().skip(1);
+            let (local, _, state) = (fields.next()?, fields.next()?, fields.next()?);
+            (local.ends_with(&port) && state == "0A").then_some(local)
+        })
+        .collect();
+    assert_eq!(listening, [format!("0100007F{port}")]);
+}
+
+#[test]
+fn a_code_works_once_and_a_second_bocker_ui_gets_its_own() {
+    let ui = Ui::start();
+    assert_eq!(ui.sign_in("wrong").status, 401);
+    let first = ui.sign_in(&ui.code);
+    assert_eq!(first.status, 200);
+    assert_eq!(ui.sign_in(&ui.code).status, 401);
+
+    // The file that lets a second command ask for a code is private.
+    let record = ui.home.join("ui.json");
+    assert_eq!(
+        fs::metadata(&record).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let output = Ui::command(&ui.bin, &ui.home)
+        .args(["ui", "--no-open", "--port", &ui.port.to_string()])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let (port, code) = address(Cursor::new(output.stdout));
+    assert_eq!(port, ui.port);
+    assert_ne!(code, ui.code);
+    assert_eq!(ui.sign_in(&code).json(), first.json());
+
+    // Another program on the port is an error, and gets no key.
+    let other = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = other.local_addr().unwrap().port().to_string();
+    let output = Ui::command(&ui.bin, &ui.home)
+        .args(["ui", "--no-open", "--port", &port])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(125));
+    let message = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(
+        message.contains(&format!("port {port} is in use")),
+        "{message}"
+    );
+    assert!(message.contains("BOCKER_UI_PORT"), "{message}");
+    other.set_nonblocking(true).unwrap();
+    assert!(other.accept().is_err(), "the other program was contacted");
+}
+
+/// The browser gets a private file to open, never an address with a code on
+/// a command line that other users can list.
+#[test]
+fn opens_the_browser_through_a_private_file() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("store");
+    let opened = temp.path().join("opened");
+    let tools = temp.path().join("tools");
+    fs::create_dir(&tools).unwrap();
+    let script = format!("#!/bin/sh\nprintf '%s' \"$*\" > '{}'\n", opened.display());
+    fs::write(tools.join("xdg-open"), script).unwrap();
+    fs::set_permissions(tools.join("xdg-open"), fs::Permissions::from_mode(0o700)).unwrap();
+    let mut child = Command::new(BOCKER)
+        .args(["ui", "--port", "0"])
+        .env("BOCKER_HOME", &home)
+        .env("PATH", format!("{}:/usr/bin:/bin", tools.display()))
+        .env_remove("BOCKER_HOST")
+        .env_remove("BOCKER_MACHINE_DRIVER")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let (port, code) = address(child.stdout.take().unwrap());
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while fs::read(&opened).unwrap_or_default().is_empty() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(20));
+    }
+    let file = fs::read_to_string(&opened).unwrap_or_default();
+    let page = fs::read_to_string(&file).unwrap_or_default();
+    let mode = fs::metadata(&file).map(|file| file.permissions().mode() & 0o777);
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert!(!file.contains(&code), "{file}");
+    assert_eq!(mode.unwrap(), 0o600);
+    assert!(
+        page.contains(&format!("http://127.0.0.1:{port}/#{code}")),
+        "{page}"
+    );
+}
+
+#[test]
+fn runs_stops_starts_and_deletes_a_container() {
+    let ui = Ui::start();
+    ui.image("local/web:v1");
+    let page = ui.page();
+    let run = page.post(
+        "/api/containers/run",
+        json!({
+            "image": "local/web:v1",
+            "name": "web",
+            "env": ["GREETING=hello, world"],
+            // Only the fields the form has are passed on.
+            "HostConfig": {"Binds": ["/:/host"], "Privileged": true},
+            "binds": ["/:/host"],
+        }),
+    );
+    assert_eq!(run.status, 200, "{}", run.text());
+    let id = run.json()["Id"].as_str().unwrap().to_owned();
+    let listed = page.get("/api/containers").json();
+    assert_eq!(listed[0]["Names"], json!(["/web"]));
+    assert_eq!(listed[0]["State"], "running");
+    let details = page.get(&format!("/api/container?id={id}")).json();
+    assert!(
+        details["Config"]["Env"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("GREETING=hello, world")),
+        "{details}"
+    );
+    assert!(!details.to_string().contains("/host"), "{details}");
+
+    for (action, state) in [
+        ("stop", "exited"),
+        ("start", "running"),
+        ("restart", "running"),
+    ] {
+        let path = format!("/api/containers/{action}");
+        let done = page.post(&path, json!({ "id": id }));
+        assert_eq!(done.status, 200, "{action}: {}", done.text());
+        assert_eq!(page.get("/api/containers").json()[0]["State"], state);
+    }
+    let gone = page.post("/api/containers/remove", json!({ "id": id }));
+    assert_eq!(gone.status, 200, "{}", gone.text());
+    assert_eq!(page.get("/api/containers").json(), json!([]));
+    // Docker's own message reaches the page.
+    let missing = page.post("/api/containers/start", json!({ "id": "web" }));
+    assert_eq!(missing.status, 404);
+    assert_eq!(missing.json()["message"], "No such container: web");
+}
+
+#[test]
+fn a_container_that_cannot_start_is_not_left_behind() {
+    let ui = Ui::start();
+    ui.image("local/web:v1");
+    let page = ui.page();
+    let taken = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = taken.local_addr().unwrap().port();
+    let run = page.post(
+        "/api/containers/run",
+        json!({"image": "local/web:v1", "name": "web", "hostPort": port, "containerPort": 8080}),
+    );
+    assert!(run.status >= 400, "{}", run.text());
+    assert!(
+        run.json()["message"]
+            .as_str()
+            .is_some_and(|m| !m.is_empty())
+    );
+    assert_eq!(page.get("/api/containers").json(), json!([]));
+    for ports in [json!({"hostPort": 0}), json!({"hostPort": 8080})] {
+        let mut body = json!({"image": "local/web:v1"});
+        body.as_object_mut()
+            .unwrap()
+            .extend(ports.as_object().unwrap().clone());
+        assert_eq!(page.post("/api/containers/run", body).status, 400);
+    }
+}
+
+#[test]
+fn logs_stream_as_plain_text_and_end_with_the_reader() {
+    let ui = Ui::start();
+    ui.image("local/web:v1");
+    let page = ui.page();
+    page.post(
+        "/api/containers/run",
+        json!({"image": "local/web:v1", "name": "web"}),
+    );
+    let headers = page.headers();
+    let headers: Vec<_> = headers.iter().map(|(n, v)| (*n, v.as_str())).collect();
+    let threads = |ui: &Ui| {
+        fs::read_dir(format!("/proc/{}/task", ui.child.id()))
+            .unwrap()
+            .count()
+    };
+    let before = threads(&ui);
+    let mut stream = ui.open("GET", "/api/logs?id=web", &headers, "");
+    let mut seen = String::new();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !(seen.contains("to-stdout\n") && seen.contains("to-stderr\n")) {
+        assert!(Instant::now() < deadline, "{seen:?}");
+        let mut buffer = [0; 1024];
+        let read = stream.read(&mut buffer).unwrap();
+        assert!(read > 0, "the log ended: {seen:?}");
+        seen += &String::from_utf8_lossy(&buffer[..read]);
+    }
+    assert!(!seen.contains('\0'), "Docker's frames are left: {seen:?}");
+    // The container prints nothing more, and the page moves on.
+    stream.shutdown(Shutdown::Both).unwrap();
+    drop(stream);
+    while threads(&ui) > before {
+        assert!(Instant::now() < deadline, "the closed log is still read");
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn images_volumes_and_networks_are_listed_and_deleted() {
+    let ui = Ui::start();
+    ui.image("local/web:v1");
+    ui.bocker(&["volume", "create", "data"]);
+    ui.bocker(&["network", "create", "shop"]);
+    let page = ui.page();
+    let images = page.get("/api/images").json();
+    assert_eq!(images[0]["RepoTags"], json!(["local/web:v1"]));
+    let image = page.get("/api/image?id=local/web:v1").json();
+    assert!(
+        image["Config"]["ExposedPorts"]["8080/tcp"].is_object(),
+        "{image}"
+    );
+    assert_eq!(
+        page.get("/api/volumes").json()["Volumes"][0]["Name"],
+        "data"
+    );
+    let named = |page: &Page| {
+        let networks = page.get("/api/networks").json();
+        networks
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n["Name"] == "shop")
+    };
+    assert!(named(&page));
+    for (kind, id) in [
+        ("images", "local/web:v1"),
+        ("volumes", "data"),
+        ("networks", "shop"),
+    ] {
+        let gone = page.post(&format!("/api/{kind}/remove"), json!({ "id": id }));
+        assert_eq!(gone.status, 200, "{kind}: {}", gone.text());
+    }
+    assert_eq!(page.get("/api/images").json(), json!([]));
+    assert!(!named(&page));
+}
+
+/// A container gets only the folders the form names, and the whole home
+/// folder only with a separate yes, whatever sends the request.
+#[test]
+fn shares_folders_only_as_the_user_chose() {
+    let ui = Ui::start();
+    ui.image("local/web:v1");
+    let page = ui.page();
+    let user = ui.temp.path().join("user").canonicalize().unwrap();
+    let run = |folder: Value, agreed: bool| {
+        page.post(
+            "/api/containers/run",
+            json!({"image": "local/web:v1", "folders": [folder], "shareHome": agreed}),
+        )
+    };
+    let at = |host: &Path| json!({"host": host, "container": "/data"});
+
+    let link = ui.temp.path().join("link");
+    std::os::unix::fs::symlink(&user, &link).unwrap();
+    let above = user.parent().unwrap();
+    for host in [
+        user.as_path(),
+        &user.join("site/.."),
+        &link,
+        above,
+        Path::new("/"),
+    ] {
+        let asked = run(at(host), false);
+        assert_eq!(asked.status, 409, "{host:?}: {}", asked.text());
+        assert_eq!(asked.json()["confirm"], "home");
+    }
+    for (folder, why) in [
+        (json!({"host": "site", "container": "/data"}), "full path"),
+        (at(&user.join("missing")), "no folder"),
+        (at(&ui.temp.path().join("rootfs.tar")), "no folder"),
+        (at(&ui.home), "Bocker keeps"),
+        (
+            json!({"host": user.join("site"), "container": "data"}),
+            "full path",
+        ),
+        (
+            json!({"host": user.join("site"), "container": "/a,source=/"}),
+            "comma",
+        ),
+        (json!({"host": user.join("site"), "container": "/"}), "/"),
+        (json!(user.join("site")), "folder"),
+    ] {
+        let refused = run(folder.clone(), true);
+        assert_eq!(refused.status, 400, "{folder}: {}", refused.text());
+        assert!(refused.text().contains(why), "{folder}: {}", refused.text());
+    }
+    // A comma would start another field of the mount.
+    let comma = user.join("a,source=");
+    fs::create_dir(&comma).unwrap();
+    assert_eq!(run(at(&comma), true).status, 400);
+    assert_eq!(page.get("/api/containers").json(), json!([]));
+
+    let mounts = |answer: Response| {
+        assert_eq!(answer.status, 200, "{}", answer.text());
+        let id = answer.json()["Id"].as_str().unwrap().to_owned();
+        page.get(&format!("/api/container?id={id}")).json()["Mounts"].clone()
+    };
+    let site = user.join("site");
+    let shared = mounts(run(
+        json!({"host": site, "container": "/data", "readOnly": true}),
+        false,
+    ));
+    assert_eq!(shared.as_array().unwrap().len(), 1, "{shared}");
+    assert_eq!(shared[0]["Source"], json!(site));
+    assert_eq!(shared[0]["Destination"], "/data");
+    assert_eq!(shared[0]["RW"], false);
+    assert_eq!(mounts(run(at(&user), true))[0]["Source"], json!(user));
+
+    // The page picks from the folders the server lists.
+    let listed = page.get("/api/folders").json();
+    assert_eq!(listed["path"], json!(user));
+    assert_eq!(listed["folders"], json!(["a,source=", "site"]));
+    let query: String =
+        url::form_urlencoded::byte_serialize(site.to_str().unwrap().as_bytes()).collect();
+    let listed = page.get(&format!("/api/folders?path={query}")).json();
+    assert_eq!(listed["parent"], json!(user));
+    assert_eq!(listed["folders"], json!(["css"]));
+}
+
+/// The page updates itself from the store's events, and leaves no reader
+/// behind when it closes.
+#[test]
+fn events_stream_and_end_with_the_reader() {
+    let ui = Ui::start();
+    let page = ui.page();
+    let headers = page.headers();
+    let headers: Vec<_> = headers.iter().map(|(n, v)| (*n, v.as_str())).collect();
+    let threads = || {
+        fs::read_dir(format!("/proc/{}/task", ui.child.id()))
+            .unwrap()
+            .count()
+    };
+    let before = threads();
+    let mut stream = ui.open("GET", "/api/events", &headers, "");
+    let mut seen = String::new();
+    let mut buffer = [0; 4096];
+    while !seen.contains("\r\n\r\n") {
+        let read = stream.read(&mut buffer).unwrap();
+        seen += &String::from_utf8_lossy(&buffer[..read]);
+    }
+    thread::sleep(Duration::from_millis(200));
+    ui.bocker(&["volume", "create", "data"]);
+    // The answer comes in chunks, some as small as one word.
+    while !seen.contains("volume") {
+        let read = stream.read(&mut buffer).unwrap();
+        assert!(read > 0, "{seen}");
+        seen += &String::from_utf8_lossy(&buffer[..read]);
+    }
+    drop(stream);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while threads() > before {
+        assert!(Instant::now() < deadline, "the closed stream is still read");
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// The registry's own sign-in passes through, to the local registry only.
+#[test]
+fn relays_the_local_registry_and_nothing_else() {
+    let registry = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = registry.local_addr().unwrap().port();
+    let ui = Ui::start_with(&[("BOCKER_REGISTRY_PORT", &port.to_string())]);
+    let page = ui.page();
+    let served = thread::spawn(move || {
+        let (mut stream, _) = registry.accept().unwrap();
+        let mut head = String::new();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        while !head.ends_with("\r\n\r\n") {
+            reader.read_line(&mut head).unwrap();
+        }
+        stream
+            .write_all(b"HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic\r\nSet-Cookie: a=b\r\nContent-Type: text/html\r\nContent-Length: 2\r\n\r\n{}")
+            .unwrap();
+        head
+    });
+    let mut headers = page.headers();
+    headers.push(("Authorization", "Basic YTpi".into()));
+    headers.push(("Cookie", "secret=1".into()));
+    let headers: Vec<_> = headers.iter().map(|(n, v)| (*n, v.as_str())).collect();
+    let answer = ui.send("GET", "/api/registry/v2/_catalog?n=5", &headers, "");
+    assert_eq!((answer.status, answer.text().as_str()), (401, "{}"));
+    // The browser would ask for a password, keep a cookie, or show a page.
+    for header in ["www-authenticate", "set-cookie", "text/html"] {
+        assert!(
+            !answer.head.to_ascii_lowercase().contains(header),
+            "{}",
+            answer.head
+        );
+    }
+    let head = served.join().unwrap();
+    assert!(
+        head.starts_with("GET /v2/_catalog?n=5 HTTP/1.1\r\n"),
+        "{head}"
+    );
+    assert!(head.contains("Authorization: Basic YTpi\r\n"), "{head}");
+    for private in [page.key.as_str(), "secret=1"] {
+        assert!(!head.contains(private), "{head}");
+    }
+    // Nothing listens there now.
+    let gone = page.get("/api/registry/v2/");
+    assert_eq!(gone.status, 503, "{}", gone.text());
+    assert!(
+        gone.text().contains("bocker registry serve"),
+        "{}",
+        gone.text()
+    );
+}
+
+/// Names go to the Engine API as one path segment, and nothing but the
+/// listed actions is there.
+#[test]
+fn offers_only_its_own_actions() {
+    let ui = Ui::start();
+    let page = ui.page();
+    for id in [
+        "../images/json",
+        "a/b",
+        "a?force=1",
+        "a%2Fjson",
+        "",
+        "-x",
+        "a b",
+    ] {
+        let refused = page.post("/api/containers/remove", json!({ "id": id }));
+        assert_eq!(refused.status, 400, "{id:?}: {}", refused.text());
+    }
+    for path in [
+        "/api/containers/exec",
+        "/api/containers/create",
+        "/api/build",
+        "/containers/json",
+        "/v1.47/containers/json",
+    ] {
+        assert_eq!(page.post(path, json!({ "id": "a" })).status, 404, "{path}");
+    }
+    assert_eq!(page.get("/api/containers/run").status, 404);
+    assert_eq!(page.get("/../Cargo.toml").status, 404);
+    // On Linux there is no VM to manage.
+    assert_eq!(page.get("/api/machine").json()["state"], "none");
+    assert_eq!(page.post("/api/machine/stop", json!({})).status, 404);
+}
+
+/// Pulls from a registry that isn't there: the failure reaches the page.
+#[test]
+fn a_failed_pull_says_why() {
+    let ui = Ui::start();
+    let page = ui.page();
+    let free = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = free.local_addr().unwrap().port();
+    drop(free);
+    let pull = page.post(
+        "/api/images/pull",
+        json!({ "image": format!("127.0.0.1:{port}/none:v1") }),
+    );
+    assert!(pull.status >= 400, "{}", pull.text());
+    assert!(
+        pull.json()["message"]
+            .as_str()
+            .is_some_and(|m| !m.is_empty())
+    );
+    assert_eq!(
+        page.post("/api/images/pull", json!({"image": ""})).status,
+        400
+    );
+}

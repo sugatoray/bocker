@@ -8,10 +8,10 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use serde_json::json;
 
-use super::http::Request;
 use super::read::{image_not_found, store};
 use super::write::{bad, import_image};
 use super::{Outcome, Query, Reply, percent_decode};
+use crate::bridge::http::Request;
 
 /// Routes image archive requests, or None for other paths.
 pub(super) fn route(

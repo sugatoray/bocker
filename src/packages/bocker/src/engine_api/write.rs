@@ -595,7 +595,7 @@ pub(super) fn import_image(
     root: &Path,
     query: &Query,
     source: &str,
-    body: super::http::BodyStream,
+    body: crate::bridge::http::BodyStream,
 ) -> Result<Reply> {
     let url = source.starts_with("http://") || source.starts_with("https://");
     if source != "-" && !url {

@@ -120,6 +120,8 @@ enum Action {
         #[command(subcommand)]
         command: machine::Action,
     },
+    /// Open the browser interface for this computer's containers
+    Ui(crate::ui::Options),
     /// Serve commands from Bocker clients on macOS and Windows (runs in the Bocker VM)
     #[command(hide = true)]
     GuestAgent {
@@ -569,6 +571,7 @@ fn run_batch<T: std::fmt::Display>(
 fn run(action: Action) -> Result<i32> {
     match &action {
         Action::Machine { command } => return machine::run(command),
+        Action::Ui(options) => return crate::ui::run(options),
         Action::GuestAgent {
             listen,
             stdio,
@@ -637,6 +640,7 @@ fn run(action: Action) -> Result<i32> {
         } => return system::prune(&store, &options),
         Action::GuestAgent { .. }
         | Action::Machine { .. }
+        | Action::Ui(_)
         | Action::System { .. }
         | Action::Version(_)
         | Action::InternalLoopback

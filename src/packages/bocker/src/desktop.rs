@@ -28,7 +28,8 @@ fn vm_help() -> String {
         .get_subcommands()
         .map(|command| command.get_name())
         .filter(|name| {
-            !name.starts_with("internal-") && !matches!(*name, "machine" | "help" | "guest-agent")
+            !name.starts_with("internal-")
+                && !matches!(*name, "machine" | "ui" | "help" | "guest-agent")
         })
         .collect();
     names.sort_unstable();
@@ -62,6 +63,8 @@ enum Action {
         #[command(subcommand)]
         command: BuildkitAction,
     },
+    /// Open the browser interface for the containers in the Bocker VM
+    Ui(crate::ui::Options),
     #[cfg(unix)]
     #[command(hide = true)]
     InternalPortForwarder { directory: std::path::PathBuf },
@@ -135,6 +138,7 @@ pub(crate) fn main() -> ! {
             "BuildKit",
             "buildkitd.sock",
         ),
+        Some(Action::Ui(options)) => crate::ui::run(&options),
         #[cfg(unix)]
         Some(Action::InternalPortForwarder { directory }) => machine::ports::run(directory),
     };

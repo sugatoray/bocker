@@ -16,7 +16,8 @@ use std::time::Duration;
 use anyhow::Result;
 
 use super::read::store;
-use super::{ApiError, Outcome, Query, http::Request};
+use super::{ApiError, Outcome, Query};
+use crate::bridge::http::Request;
 use crate::containers::{Container, Follower, detach_keys, forward_from};
 use crate::store::Store;
 

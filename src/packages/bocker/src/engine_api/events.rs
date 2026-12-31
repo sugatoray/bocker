@@ -55,6 +55,11 @@ fn events(root: &Path, query: &Query) -> Result<Outcome> {
         write: Box::new(move |out| {
             out.flush()?;
             read(&root, &window, |event| {
+                let Some(event) = event else {
+                    // Fails once the client has gone.
+                    out.flush()?;
+                    return Ok(());
+                };
                 serde_json::to_writer(&mut *out, event)?;
                 out.write_all(b"\n")?;
                 out.flush()?;

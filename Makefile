@@ -26,7 +26,7 @@ CARGO_BIN := $(or $(CARGO_HOME),$(HOME)/.cargo)/bin
 CROSS_TARGETS := x86_64-pc-windows-gnu aarch64-pc-windows-gnullvm
 
 .DEFAULT_GOAL := help
-.PHONY: help tools lint fmt fmt-check clippy clippy-cross deny biome test-python test-rust test-dashboard test-explore
+.PHONY: help tools lint fmt fmt-check clippy clippy-cross deny biome test-python test-rust test-dashboard test-ui test-explore
 
 help: ## List the targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  %-13s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -108,6 +108,10 @@ CHROME ?= $(shell command -v google-chrome || command -v chromium)
 test-dashboard: ## Check the registry dashboard in a browser (CHROME=/path/to/chrome)
 	cargo build --locked $(MANIFEST)
 	uv run --locked --group browser tests/packages/bocker/registry_dashboard.py $(PACKAGE)/target/debug/bocker "$(CHROME)"
+
+test-ui: ## Check the browser interface (bocker ui) in a browser, not as root (CHROME=/path/to/chrome)
+	cargo build --locked $(MANIFEST)
+	uv run --locked --group browser tests/packages/bocker/browser_ui.py $(PACKAGE)/target/debug/bocker "$(CHROME)"
 
 test-explore: ## Check the Explore section in a browser (CHROME=/path/to/chrome)
 	uv run --locked --group browser tests/packages/bocker/hub_explore.py "$(CHROME)"

@@ -9,6 +9,7 @@
 #[cfg(engine)]
 pub mod agent;
 pub mod client;
+pub mod http;
 #[cfg(unix)]
 pub mod mux;
 #[cfg(windows)]

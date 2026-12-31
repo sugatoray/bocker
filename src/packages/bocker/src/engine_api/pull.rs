@@ -12,7 +12,8 @@ use base64::Engine;
 use serde_json::{Value, json};
 
 use super::read::store;
-use super::{ApiError, Outcome, Query, http::Request};
+use super::{ApiError, Outcome, Query};
+use crate::bridge::http::Request;
 use crate::registry::auth::Credentials;
 use crate::registry::{PullEvent, Pulled, pull_image_with};
 

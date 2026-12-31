@@ -21,7 +21,8 @@ use serde_json::json;
 use super::read::store;
 use super::stream::{MULTIPLEXED, RAW, emit, find_container};
 use super::write::{bad, conflict, parse_body, strings};
-use super::{ApiError, Outcome, Query, Reply, http::Request};
+use super::{ApiError, Outcome, Query, Reply};
+use crate::bridge::http::Request;
 use crate::containers::{ExecEvent, ExecSpec};
 use crate::store::Store;
 
