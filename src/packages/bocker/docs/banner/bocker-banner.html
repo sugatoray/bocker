@@ -256,7 +256,7 @@
   :root[data-skin="lightsout"] #banner .mark { box-shadow: 0 10px 30px rgba(29,155,240, .25); }
   :root[data-skin="lightsout-green"] #banner { --bg: #000000; --term-bg: #0a0a0b; --term-line: #2f3336; }
   :root[data-skin="lightsout-green"] #banner:not(.ink-dark) { --teal: #c9f375; --violet: #e7e9ea; }
-  :root[data-skin="lightsout-green"] #banner.ink-dark { --teal: #235735; --violet: #3f6a2e; }
+  :root[data-skin="lightsout-green"] #banner.ink-dark { --teal: #2f7600; --violet: #4a9e00; }
   :root[data-skin="lightsout-green"] #banner .bg-glow { background: radial-gradient(620px 420px at 8% 0%, rgba(201,243,117, .22), transparent 70%), radial-gradient(560px 460px at 100% 100%, rgba(108,197,131, .20), transparent 70%); }
   :root[data-skin="lightsout-green"] #banner .term-body .p, :root[data-skin="lightsout-green"] #banner .install .dollar { color: #c9f375; }
   :root[data-skin="lightsout-green"] #banner .term-body .cursor { background: #c9f375; }
@@ -341,6 +341,9 @@
 
   /* The mark of Lights Out Green stays light with dark ink too. */
   :root[data-skin="lightsout-green"] #banner .mark { background: linear-gradient(135deg, #c9f375, #e7e9ea); }
+  /* On a light page, brighter greens for the mark and the name: they are big enough to read. */
+  :root[data-skin="lightsout-green"] #banner.ink-dark .mark { background: linear-gradient(135deg, #c9f375, #a5ea2e); }
+  :root[data-skin="lightsout-green"] #banner.ink-dark .grad { background-image: linear-gradient(90deg, #4a9e00, #55a800); }
 
   /* Evergreen and Panes also have the type, the mark and the shapes that the
      themes of `bocker ui` have (src/desktop/ui/theme.css). */
@@ -541,7 +544,7 @@
 
 <script>
 (() => {
-  const STORE_KEY = 'bocker-banner:f178409e85e4';
+  const STORE_KEY = 'bocker-banner:9786dfceb04c';
   const banner = document.getElementById('banner');
   const scaler = document.getElementById('scaler');
   const stage = document.getElementById('stage');

@@ -9,7 +9,8 @@ LOOKS = ("lightsout", "lightsout-green", "evergreen", "panes")
 SHOW_BOTH = "([look, theme]) => { Object.assign(document.documentElement.dataset, { look, theme }); }"
 SHOW_LOOK = "look => { document.documentElement.dataset.look = look; }"
 
-# The contrast of each visible text with the background behind it.
+# The contrast of each visible text with the background behind it. The name in
+# the header is large and bold, so WCAG AA asks for 3 there, not 4.5.
 LOW_CONTRAST = """() => {
   const rgb = (color) => color.match(/[\\d.]+/g).map(Number);
   const light = ([r, g, b]) => [r, g, b]
@@ -28,9 +29,9 @@ LOW_CONTRAST = """() => {
       && [...node.childNodes].some((child) => child.nodeType === 3 && child.data.trim()))
     .map((node) => {
       const [a, b] = [light(rgb(getComputedStyle(node).color)), light(behind(node))];
-      return [(Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05), node.textContent.trim().slice(0, 40)];
+      return [(Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05), node.textContent.trim().slice(0, 40), node.closest('.brand-word') ? 3 : 4.5];
     })
-    .filter(([ratio]) => ratio < 4.5);
+    .filter(([ratio, , least]) => ratio < least);
 }"""
 
 
