@@ -8,8 +8,6 @@
 - **#191** gives each `@bocker/*` package its own changelog, and **#193** adds the CLI tour.
 - **#205** pins `musl` 1.2.5-r14, because Alpine removed r13 and the first VM image run failed. **#206** splits the arm64 boot test into two jobs that share the checks of `guest/selftest`, through the kernel argument `bocker.selftest=PART`. It also fixes the network holder, which refused containers that were slow to start.
 
-**No longer waiting for the release:** #194 (table columns and option help), #189 (`sha2` 0.11) and #190 (actions of the release workflows).
-
 Keep npm tarballs off GitHub releases to avoid storing the VM images twice.
 
 The [desktop startup design](../design/desktop-vm-startup.md) covers automatic npm image selection, explicit download and npm overrides, forced refresh, agent readiness and forwarder reuse. Desktop help lists VM commands offline.
@@ -18,12 +16,24 @@ The [desktop startup design](../design/desktop-vm-startup.md) covers automatic n
 
 PR #113 (on top of #115) gives containers seven default capabilities and subordinate IDs, so nginx, Apache and Redis run without flags. It adds `scripts/youki-setgroups.patch`, so it needs new VM images, and the guest self-test covers it.
 
-## Preparing 0.34.0
+## Releasing 0.34.0
 
-The version bump to 0.34.0 is on `claude/project-thread-xgwgkd`, on top of #194. The other pull requests for 0.34.0 stack on it.
+Everything for 0.34.0 is on `master`, up to #231. The changelogs have the date 31 December 2026, and the CLI tour shows 0.34.0.
 
-- **Changelogs:** write entries under `[0.34.0]`, not `[Unreleased]`. In a companion package that changes, replace the line "No changes specific to this package".
-- **Before the VM image run:** set the date of `[0.34.0]` to the release day in all changelogs (`npm test` compares them), and record the CLI tour again, because it still shows 0.33.1.
+| PR | What it does | New VM images |
+| --- | --- | --- |
+| #194 | Aligned table columns, and help for every option of `run`, `create` and `workspace` | Yes |
+| #215 | The version | Yes |
+| #217 | Fast and clean `machine stop` on a Mac | Yes |
+| #218 | `.dockerignore` for the repository | No |
+| #219 | A tip when `build` has no context | Yes |
+| #220 | Five example Dockerfiles; host names in `build --network host`; Dockerfiles with a byte order mark | Yes |
+| #228 | Window resizes on a Mac | No, it is in the Mac client |
+| #231 | `stop` and `kill` of a container that is being removed | Yes |
+
+- **The VM image run** comes after the last release pull request is merged. Use the same `master` commit for the VM image run and the npm run.
+- **Merge nothing else into `master` until 0.34.0 is live on npm.** #189 (`sha2`) and the browser interface change files of the VM images, and #190 changes the actions of the release workflows.
+- **For 0.35.0:** the browser interface (#221 to #226), and `scripts/uat_mac.sh` (#230), which can already test 0.34.0.
 
 ## Fast and clean `machine stop`, for 0.34.0
 
@@ -64,9 +74,9 @@ The first run of networks, Compose, restarts and `--user` on the real youki, in 
 
 ## CLI tour
 
-`src/packages/bocker/docs/cli-tour/cli-tour.html` shows recorded sessions and the help of every command. `scripts/create-cli-tour.cjs` builds it (`npm run tour`, `tour:help`, `tour:record`). `npm test` fails if the help lacks a command or option of `src/cli.json`. The first recording is of 0.33.1 (commit 6af92e7), with the youki of 0.33.0. Nothing of it ships in npm or goes into the VM image.
+`src/packages/bocker/docs/cli-tour/cli-tour.html` shows recorded sessions and the help of every command. `scripts/create-cli-tour.cjs` builds it (`npm run tour`, `tour:help`, `tour:record`). `npm test` fails if the help lacks a command or option of `src/cli.json`. The recording is of 0.34.0 (commit 7c8b4a1), with the youki of 0.33.1, which has the same patches. Nothing of it ships in npm or goes into the VM image.
 
-The recording showed two rough edges, fixed in a PR on top of it: `images`, `history`, `top` and `compose ps` now align their columns with `listing::write_table`, and a unit test requires help for every option of `run`, `create` and `workspace`. That PR changes Bocker's code, so it must merge after the 0.33.1 VM image and npm runs. Other commands still have options without help, such as `exec -it`, `build -f`, `start -a` and `compose up --build`.
+Other commands still have options without help, such as `exec -it`, `build -f`, `start -a` and `compose up --build`.
 
 ## Security policy
 
@@ -74,18 +84,18 @@ PR #164, on top of #162, adds `SECURITY.md` to the root and to all 14 npm packag
 
 ## Next steps
 
-1. Do the [acceptance test](../../meta/UAT.md) with matching 0.33.1 packages on Apple silicon and Windows with WSL2, after these steps.
+1. Do the [acceptance test](../../meta/UAT.md) with matching 0.34.0 packages on Apple silicon and Windows with WSL2, after these steps.
    - Build fresh VM images from the final revision before acceptance testing; the first arm64 check is a rehearsal run.
    - Start in a clean shell with no wrapper or host override. Run a container, check a bind mount and published ports, repeat commands concurrently and verify stop and restart. Expect one macOS forwarder per VM.
-2. The order for 0.33.1, from the [publishing guide](../../meta/PUBLISH.md): the VM image run with a draft release, the npm run with `mode=stage`, the acceptance test with the files of those two runs, then the GitHub release, the 13 `@bocker/*` packages, and the launcher last. Check that both runs use the same commit, and that all 14 packages have a `CHANGELOG.md`. The user controls CI, merge and publication.
+2. The order for 0.34.0, from the [publishing guide](../../meta/PUBLISH.md): the VM image run with a draft release, the npm run with `mode=stage`, the acceptance test with the files of those two runs, then the GitHub release, the 13 `@bocker/*` packages, and the launcher last. Check that both runs use the same commit, and that all 14 packages have a `CHANGELOG.md`. The user controls CI, merge and publication.
    - When it is live, change the published version in `meta/FEATURES.md`, tick the release in PLAN, and refresh the dashboard.
-3. After 0.33.1, move to youki 0.9.0 around 21 January 2027, and to RootlessKit 3.x (PLAN has both).
+3. After 0.34.0, move to youki 0.9.0 around 21 January 2027, and to RootlessKit 3.x (PLAN has both).
 4. Lock the actions of the workflows with `gh actions-lock` (PLAN). The user runs the tool. GitHub shows "No lockfile was found" until then; that is only a suggestion.
 5. For a later release, update Rust, `uv.lock` or a bundled program before the VM image run, not between that run and the npm publish.
 
 ## Dependabot
 
-`.github/dependabot.yml` (#166) is on `master`. It opened #189 and #190, which wait for 0.33.1 (see Current state). A Dependabot change of `Cargo.toml`, `Cargo.lock` or `uv.lock` must not land between a VM image run and its npm run.
+`.github/dependabot.yml` (#166) is on `master`. It opened #189 and #190, which wait until 0.34.0 is live (see Releasing 0.34.0). A Dependabot change of `Cargo.toml`, `Cargo.lock` or `uv.lock` must not land between a VM image run and its npm run.
 
 ## Changelogs of the companion packages
 

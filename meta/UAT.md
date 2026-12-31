@@ -230,6 +230,22 @@ bocker ps
 bocker rm -f ex-python ex-node ex-web; cd ..
 ```
 
+**25. Fixes of 0.34.0.** You can do this step before the long run. Expect these results:
+
+- The build fails, and its error has a `tip:` that says to add `.` to the end of the command.
+- The columns of `bocker images` line up.
+- `kill` prints `brief` five times, without an error, and the last list has no container `brief`.
+
+```sh
+bocker build -t app
+bocker images
+for i in 1 2 3 4 5; do
+  bocker run --rm --name brief busybox:1.37 sleep 60 &
+  sleep 3; bocker kill brief; wait
+done
+bocker ps -a
+```
+
 ### If the VM stops answering
 
 Do this **before** `bocker machine stop`, because the stop removes the evidence. It writes `bocker-outage.txt`.
@@ -424,6 +440,18 @@ $text = (Get-Content -Raw dockerfiles\Dockerfile.web) -replace "`r?`n", "`r`n"
 [IO.File]::WriteAllText("$PWD\Dockerfile.crlf", $text, [Text.UTF8Encoding]::new($true))
 bocker build -f Dockerfile.crlf -t crlf-example dockerfiles/web
 cd ..
+```
+
+**22. Fixes of 0.34.0.** Expect the same as in step 25 of the Mac part.
+
+```powershell
+bocker build -t app
+bocker images
+1..5 | ForEach-Object {
+  $run = Start-Job { bocker run --rm --name brief busybox:1.37 sleep 60 }
+  Start-Sleep 5; bocker kill brief; $run | Wait-Job | Remove-Job
+}
+bocker ps -a
 ```
 
 **If a step fails,** add the output of these commands to the report:

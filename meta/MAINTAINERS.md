@@ -236,7 +236,7 @@ Each package in `src/platform-packages/` has its own `CHANGELOG.md`, which npm p
 | --- | --- |
 | youki or its patches | Linux clients and VM images |
 | Alpine, the kernel or `guest/` | VM images |
-| vfkit, the port forwarder or the start of the VM on a Mac | macOS clients |
+| vfkit, the port forwarder, the start or stop of the VM on a Mac, or another fix for the Mac only | macOS clients |
 | WSL2 support | Windows clients, and the Windows VM images if `guest/` changes |
 | BuildKit or RootlessKit | `bocker-buildkit-*` and VM images |
 | The rest of the `bocker` program | None. Bocker's changelog has it. |
