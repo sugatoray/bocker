@@ -544,7 +544,7 @@ def part_events(page, api):
     show(page, "containers")
     expect(page.get_by_text("Up 2 minutes")).to_be_visible()
     api["/api/containers"] = []
-    api.held[-1].fulfill(body='{"Type":"container"}\n')
+    api.held.pop().fulfill(body='{"Type":"container"}\n')
     expect(page.get_by_text("No containers yet")).to_be_visible(timeout=3000)
 
 
@@ -605,6 +605,8 @@ def check_parts(source, chromium, parts=PARTS, prepare=lambda page: None):
                     else:
                         part(page, api)
                     assert not problems, problems
+                    for stream in api.held:
+                        stream.abort()
                     page.unroute_all(behavior="ignoreErrors")
                     page.close()
                     address = again()

@@ -49,6 +49,8 @@ On a Mac, 0.33.1's `machine stop` took 30 seconds and then cut the VM's power. T
 
 ## Browser interface
 
+The browser tests wait for Playwright to hold each events request. At the end of each check they abort the outstanding streams before removing the handlers. A 350 ms delay in the events request reproduced the original timing failure.
+
 Branch `claude/project-thread-sn7z55`, on top of #220, the last pull request for 0.34.0. The user has not decided whether it is part of 0.34.0, so its changelog entries are under `[Unreleased]`. The user approved the core on 31 December 2026, and added the folder rule. [The proposal](../../meta/notes/bocker-ui/PROPOSAL.md) has the design and the threats; `meta/MAINTAINERS.md` (Browser interface) has the code and how to add a section.
 
 - **Built:** `bocker ui` in both builds, with its protections, all core screens, folder sharing, the VM's state, start and stop, and the Explore section from branch `claude/project-thread-4zgng6`.
