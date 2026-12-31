@@ -2220,7 +2220,14 @@ fn the_browser_interface_limits_the_shells_and_ends_their_streams() {
     let mut rest = Vec::new();
     std::io::Read::read_to_end(&mut last.stream, &mut rest).unwrap();
     assert!(rest.ends_with(b"0\r\n\r\n"), "{}", text_lossy(&rest));
-    Shell::open(&ui);
+    let mut last = Shell::open(&ui);
+
+    // Stopping the VM ends the ones that are open, and leaves the page.
+    assert_eq!(ui.ask("POST", "/api/machine/stop", "{}").0, 200);
+    std::io::Read::read_to_end(&mut last.stream, &mut Vec::new()).unwrap();
+    let body = serde_json::json!({ "id": last.id, "data": "x" }).to_string();
+    assert_eq!(ui.ask("POST", "/api/shell/input", &body).0, 404);
+    assert_eq!(ui.ask("GET", "/api/machine", "").1["state"], "stopped");
 }
 
 #[test]

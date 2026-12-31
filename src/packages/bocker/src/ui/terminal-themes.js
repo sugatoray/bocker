@@ -131,7 +131,7 @@ function customize(api) {
       group('Main colors', MAIN),
       group('Colors that programs use', NORMAL),
       group('Bright colors', BRIGHT),
-      node('div', { className: 'pair' }, sizeLabel, node('label', {}, 'Cursor', cursorStyle)),
+      node('div', { className: 'pair' }, sizeLabel, node('label', {}, 'Cursor shape', cursorStyle)),
       node(
         'p',
         { className: 'muted' },

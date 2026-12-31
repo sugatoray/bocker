@@ -204,6 +204,19 @@ def walk_shell(page, store, screenshots):
     if screenshots:
         page.screenshot(path=screenshots / "shell-own-theme.png")
 
+    # Cancel changes nothing, and Delete goes back to the first theme.
+    button("Customize…").click()
+    dialog.get_by_label("Red", exact=True).fill("#123456")
+    dialog.get_by_role("combobox").select_option("Bar")
+    dialog.get_by_role("button", name="Cancel").click()
+    assert json.loads(file.read_text()) == saved
+    button("Customize…").click()
+    expect(dialog.get_by_label("Red", exact=True)).to_have_value(saved["themes"]["Mine"]["red"])
+    dialog.get_by_role("button", name="Delete this theme").click()
+    expect(button("Bocker")).to_have_attribute("aria-pressed", "true")
+    expect(button("Mine")).to_have_count(0)
+    assert json.loads(file.read_text()) == {"fontSize": 17, "cursorStyle": "block"}
+
     # The page reads the file again when the user comes back to it.
     again = lambda: page.evaluate("dispatchEvent(new Event('focus'))")
     file.write_text('{"theme": "Night", "themes": {"Night": {"extends": "Nord", "background": "#000000"}}}')
@@ -221,6 +234,34 @@ def walk_shell(page, store, screenshots):
     expect(button("Bocker")).to_have_attribute("aria-pressed", "true")
     expect(page.get_by_text("has a mistake")).to_have_count(0)
     page.locator(".vm-shell textarea").focus()
+
+    # A long paste arrives whole, and so does fast output.
+    enter("cat > pasted")
+    page.locator(".vm-shell textarea").evaluate("""(item) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', `${'x'.repeat(99)}\\n`.repeat(400));
+      item.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true }));
+    }""")
+    page.keyboard.press("Control+d")
+    enter("clear; echo $(wc -c < pasted) by''tes; rm pasted")
+    expect(rows).to_contain_text("40000 bytes", timeout=15000)
+    enter("seq 30000; echo do''ne")
+    expect(rows).to_contain_text("30000done", timeout=15000)
+
+    # The browser asks before it closes a page with an open shell.
+    questions = []
+
+    def stay(question):
+        questions.append(question.type)
+        question.dismiss()
+
+    page.on("dialog", stay)
+    page.evaluate("setTimeout(() => location.reload())")
+    page.wait_for_timeout(300)
+    enter("clear; echo st''ayed")
+    expect(rows).to_contain_text("stayed")
+    assert questions == ["beforeunload"], questions
+    page.remove_listener("dialog", stay)
 
     # It follows the size of the window, and stays while the user looks at
     # another section.
@@ -712,7 +753,47 @@ def part_session(page, api, again):
     expect(page.get_by_role("navigation")).to_be_visible()
 
 
-PARTS = [part_containers, part_log, part_run, part_folders, part_images, part_networks, part_events, part_session]
+def part_shell(page, api):
+    api["/api/machine"] = {"state": "running"}
+    api["/api/terminal"] = (500, {"message": "no themes"})
+    page.reload()
+    page.get_by_role("navigation").get_by_role("link", name="VM shell").click()
+    expect(page.get_by_text("no themes")).to_be_visible()
+    colors = {"background": "#000000", "foreground": "#ffffff"}
+    themes = [{"name": "Bocker", "builtIn": True, "colors": colors}]
+    api["/api/terminal"] = {"theme": "Bocker", "themes": themes, "path": "/t.json", "error": None}
+
+    # A refusal says why, and the user can try again.
+    api["/api/shell"] = (429, {"message": "3 shells are open already."})
+    start = page.get_by_role("button", name="Open a shell")
+    start.click()
+    expect(page.get_by_text("3 shells are open already.")).to_be_visible()
+    expect(start).to_be_enabled()
+    # The first yes lasts until the page closes.
+    api["/api/shell"] = (409, {"message": "It reaches your files.", "confirm": "home"})
+    start.click()
+    expect(page.get_by_role("dialog").get_by_text("It reaches your files.")).to_be_visible()
+    api["/api/shell"] = lambda route: route.fulfill(body="hello\n", headers={"X-Bocker-Shell": "s1"})
+    page.get_by_role("dialog").get_by_role("button", name="Open the shell").click()
+    expect(page.get_by_text("The shell has ended.")).to_be_visible()
+    expect(page.locator(".xterm-rows")).to_contain_text("hello")
+    with page.expect_response("**/api/shell"):
+        start.click()
+    expect(start).to_be_enabled()
+    asked = [body["shareHome"] for body in api.posted("/api/shell")]
+    assert asked == [False, False, True, True], asked
+    # A server that still says no isn't asked for ever.
+    api["/api/shell"] = (409, {"message": "It reaches your files.", "confirm": "home"})
+    start.click()
+    expect(page.get_by_role("alert").get_by_text("It reaches your files.")).to_be_visible()
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    # Nothing is typed into a shell that has ended.
+    page.locator(".vm-shell textarea").focus()
+    page.keyboard.type("x")
+    assert not api.posted("/api/shell/input")
+
+
+PARTS = [part_containers, part_log, part_run, part_folders, part_images, part_networks, part_events, part_shell, part_session]
 
 
 def check_parts(source, chromium, parts=PARTS, prepare=lambda page: None):
