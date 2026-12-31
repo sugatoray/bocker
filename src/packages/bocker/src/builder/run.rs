@@ -214,6 +214,19 @@ pub(super) fn run(
     let mut specs = Vec::new();
     let mut env = run_env.to_vec();
     let mut agents = 0;
+    // The host's network needs its resolver. The step gets a copy that it can
+    // write to, and that isn't kept, as in Docker. It comes first, so that the
+    // step's own mounts cover it.
+    if network == "host"
+        && let Ok(resolver) = fs::read("/etc/resolv.conf")
+    {
+        let directory = layers::Staging::new_in(&inputs.store.root)?;
+        let file = directory.path().join("resolv.conf");
+        fs::write(&file, resolver)?;
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o644))?;
+        held.temporary.push(directory);
+        specs.push(bind("/etc/resolv.conf", &file, false));
+    }
     for fields in &mounts {
         let kind = fields.get("type").map(String::as_str).unwrap_or("bind");
         let target = fields

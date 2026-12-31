@@ -1,0 +1,14 @@
+# A Node.js web app. npm ci installs the packages that package-lock.json pins.
+#
+#   bocker build -f dockerfiles/Dockerfile.node --network host -t node-example dockerfiles/node
+#   bocker run -it --rm -p 3000:3000 node-example
+FROM node:26-alpine
+ENV NODE_ENV=production
+WORKDIR /app
+# Copy the app after the install, so that a change to it does not install again.
+COPY package.json package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci
+COPY server.js ./
+EXPOSE 3000
+USER node
+CMD ["node", "server.js"]

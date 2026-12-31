@@ -1,0 +1,3 @@
+# Git on Windows can check files out with CRLF line endings. The examples go
+# into Linux images, so keep LF there.
+/dockerfiles/** text=auto eol=lf

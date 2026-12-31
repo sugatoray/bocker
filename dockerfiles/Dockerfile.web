@@ -1,0 +1,10 @@
+# A static website on nginx, with a health check.
+#
+#   bocker build -f dockerfiles/Dockerfile.web -t web-example dockerfiles/web
+#   bocker run -d --name web -p 8080:80 web-example
+#   bocker ps    # shows "(healthy)" after a few seconds
+FROM nginx:1.30-alpine
+COPY . /usr/share/nginx/html
+EXPOSE 80
+HEALTHCHECK --interval=5s --timeout=3s --retries=3 \
+  CMD wget -q -O /dev/null http://127.0.0.1/
