@@ -68,6 +68,8 @@
   --bar-on: #2c7a2c;
   /* The mark of Lights Out, and the light behind it. */
   --brand: #1d9bf0;
+  --brand-end: #e7e9ea;
+  --wordmark: var(--link);
   --glow: rgb(29 155 240 / .12);
   /* Commands and logs. */
   --console: #0a0a0b;
@@ -126,18 +128,20 @@
 
 /* Lights Out with the lime green of Evergreen instead of the blue. */
 :root[data-look="lightsout-green"] {
-  --selected: #eaf6d6;
-  --selected-line: #c3dd97;
-  --current: #eaf6d6;
-  --current-text: #235735;
+  --selected: #e6f8c6;
+  --selected-line: #b5e05c;
+  --current: #e6f8c6;
+  --current-text: #2f7600;
   --hover: #f0f5ea;
-  --focus: #347a4b;
+  --focus: #4a9e00;
   --accent: #c9f375;
   --accent-hover: #b9e563;
   --on-accent: #15251d;
-  --link: #235735;
+  --link: #2f7600;
   --bar-hover: #f0f5ea;
   --brand: #c9f375;
+  --brand-end: #a5ea2e;
+  --wordmark: #4a9e00;
   --glow: rgb(201 243 117 / .35);
 }
 :root[data-look="lightsout-green"][data-theme="dark"] {
@@ -153,6 +157,8 @@
   --link: #c9f375;
   --bar-hover: #16181c;
   --glow: rgb(201 243 117 / .12);
+  --brand-end: #e7e9ea;
+  --wordmark: #c9f375;
 }
 
 :root[data-look="evergreen"] {
@@ -322,11 +328,11 @@
 [data-look="evergreen"] .brand-icon span { width: 17px; height: 3px; border-radius: 1px; background: var(--on-accent); }
 [data-look="evergreen"] .brand-icon span:nth-child(2) { width: 13px; }
 [data-look="evergreen"] .brand-icon span:nth-child(3) { width: 9px; }
-[data-look^="lightsout"] .brand-icon { background: linear-gradient(135deg, var(--brand), #e7e9ea); color: #071a1d; font: 800 1rem/1 var(--mono); letter-spacing: -.05em; }
+[data-look^="lightsout"] .brand-icon { background: linear-gradient(135deg, var(--brand), var(--brand-end)); color: #071a1d; font: 800 1rem/1 var(--mono); letter-spacing: -.05em; }
 [data-look^="lightsout"] .brand-icon::before { content: "[_]"; }
 [data-look^="lightsout"] .brand-icon span { display: none; }
 [data-look^="lightsout"] .brand-name { font: 800 1.6rem/1 var(--mono); letter-spacing: -.05em; text-transform: lowercase; }
-[data-look^="lightsout"] .brand-word span { color: var(--link); }
+[data-look^="lightsout"] .brand-word span { color: var(--wordmark); }
 [data-look="panes"] .brand-icon { display: none; }
 [data-look="panes"] .brand-pixels { display: block; flex: none; width: 145px; height: 35px; fill: currentColor; }
 [data-look="panes"] .brand-pixels path:first-child { fill: var(--link); }

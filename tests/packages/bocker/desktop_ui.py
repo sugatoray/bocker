@@ -304,6 +304,7 @@ def walk_shell(page, store, screenshots):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
+# The name in the header is large and bold, so WCAG AA asks for 3 there, not 4.5.
 # The text on the page that has too little contrast (WCAG AA) with what is
 # behind it, and the boxes that are still white in the dark theme.
 UNREADABLE = """() => {
@@ -328,7 +329,7 @@ UNREADABLE = """() => {
     const [light, dark] = [channels(getComputedStyle(element).color).slice(0, 3), behind(element)]
       .map(luminance).sort((a, b) => b - a);
     const ratio = (light + .05) / (dark + .05);
-    if (ratio < 4.5) problems.push(`${element.tagName}.${element.className} "${element.textContent.slice(0, 30)}" ${ratio.toFixed(1)}`);
+    if (ratio < (element.closest('.brand-word') ? 3 : 4.5)) problems.push(`${element.tagName}.${element.className} "${element.textContent.slice(0, 30)}" ${ratio.toFixed(1)}`);
     if (document.documentElement.dataset.theme === 'dark' && luminance(behind(element)) > .85)
       problems.push(`${element.tagName}.${element.className} "${element.textContent.slice(0, 30)}" is on white`);
   }
