@@ -34,6 +34,7 @@ they are listed under **Changed** or **Removed** with a note.
 - Build steps can look up host names with `bocker build --network host`. Before, they got no `/etc/resolv.conf`, so package installs such as `npm ci`, `uv sync` and `apk add` failed unless the image had its own. On macOS and Windows, this needs the new VM image.
 - On macOS, `bocker machine stop` shuts the VM down in a few seconds instead of cutting its power after 30. Containers get their stop signal and their stop timeout first, and the VM's disk is unmounted. Before, the VM ignored the request to stop, so containers ended as in a crash and could lose their last writes. If the VM still doesn't shut down in time, `machine stop` now says that it cut the power. This needs the new VM image, so the first stop after the update, of a VM that an older Bocker started, still takes 30 seconds.
 - On macOS, interactive containers follow the size of the terminal window. Before, `run -it`, `start -ai`, `exec -it` and `attach` kept the size that the window had when they started.
+- `bocker stop` and `bocker kill` work on a container that is being removed at that moment, for example because it was started with `--rm`. Before, they could fail with `read runtime state ... No such file or directory`, or wait until their timeout and then fail. On macOS and Windows, this needs the new VM image.
 
 ## [0.33.1] - 2026-12-30
 

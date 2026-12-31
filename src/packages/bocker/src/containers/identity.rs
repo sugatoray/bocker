@@ -22,7 +22,12 @@ impl Store {
                 continue;
             }
             validate_name(&key)?;
-            let bytes = fs::read(entry.path().join("container.json"))?;
+            let bytes = match fs::read(entry.path().join("container.json")) {
+                Ok(bytes) => bytes,
+                // Another process removed it after the folder was listed.
+                Err(_) if !entry.path().exists() => continue,
+                Err(error) => return Err(error.into()),
+            };
             let mut record: Container = serde_json::from_slice(&bytes)?;
             // Older records have no ID. Derive it without modifying the store
             // on reads. A subsequent metadata write persists this same ID.

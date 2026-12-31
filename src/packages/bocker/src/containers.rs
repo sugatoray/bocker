@@ -747,17 +747,33 @@ impl Store {
         Ok(command)
     }
 
+    fn has_runtime_state(&self, name: &str) -> bool {
+        self.root.join("runtime").join(name).exists()
+    }
+
     pub(crate) fn state(&self, name: &str) -> Result<Value> {
-        if !self.root.join("runtime").join(name).exists() {
-            return Ok(json!({"status": "created"}));
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while self.has_runtime_state(name) {
+            let output = self.runtime()?.args(["state", name]).output()?;
+            if output.status.success() {
+                return Ok(serde_json::from_slice(&output.stdout)?);
+            }
+            // Another process may be removing the state, file by file, as
+            // the monitor of a `--rm` container does. Look again.
+            ensure!(
+                !self.has_runtime_state(name) || Instant::now() < deadline,
+                "read runtime state for {name}: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            );
+            thread::sleep(Duration::from_millis(20));
         }
-        let output = self.runtime()?.args(["state", name]).output()?;
-        ensure!(
-            output.status.success(),
-            "read runtime state for {name}: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
-        Ok(serde_json::from_slice(&output.stdout)?)
+        Ok(json!({"status": "created"}))
+    }
+
+    /// Whether a container that was running has ended. Its runtime state may
+    /// be gone already, because only an ended container is removed.
+    fn has_ended(&self, name: &str) -> Result<bool> {
+        Ok(self.state(name)?["status"] == "stopped" || !self.has_runtime_state(name))
     }
 
     pub fn published_ports(&self, name: &str) -> Result<Vec<ports::Binding>> {
@@ -1055,7 +1071,9 @@ impl Store {
     fn stop_with_signal(&self, name: &str, signal: &str, grace: Option<Duration>) -> Result<bool> {
         let bundle = self.bundle(name)?;
         ensure!(bundle.is_dir(), "container {name} does not exist");
-        supervision::mark_stopped(&bundle)?;
+        if !supervision::mark_stopped(&bundle)? {
+            return Ok(false);
+        }
         match self.state(name)?["status"].as_str() {
             Some("paused") => self.freeze(name, false)?,
             Some("running") => (),
@@ -1073,13 +1091,11 @@ impl Store {
     }
 
     fn signal(&self, name: &str, signal: &str) -> Result<()> {
+        let output = self.runtime()?.args(["kill", name, signal]).output()?;
         ensure!(
-            self.runtime()?
-                .args(["kill", name, signal])
-                .status()?
-                .success()
-                || self.state(name)?["status"] == "stopped",
-            "could not send {signal} to container {name}"
+            output.status.success() || self.has_ended(name)?,
+            "could not send {signal} to container {name}: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
         );
         let number = crate::image::config::signal_number(signal);
         self.container_event_for(name, "kill", &[("signal", number)]);
@@ -1101,7 +1117,10 @@ impl Store {
             record.stop_signal.as_deref().unwrap_or("TERM"),
         )?;
         if matches!(signal, "KILL" | "9") || signal == stop_signal {
-            supervision::mark_stopped(&bundle)?;
+            ensure!(
+                supervision::mark_stopped(&bundle)?,
+                "container {name} is not running"
+            );
         }
         self.signal(name, signal)?;
         if matches!(signal, "KILL" | "9") {
@@ -1116,7 +1135,7 @@ impl Store {
     fn wait_stopped(&self, name: &str, timeout: Option<Duration>) -> Result<bool> {
         let start = Instant::now();
         loop {
-            if self.state(name)?["status"] == "stopped" {
+            if self.has_ended(name)? {
                 return Ok(true);
             }
             let remaining = timeout

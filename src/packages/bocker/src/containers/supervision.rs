@@ -273,13 +273,20 @@ pub(super) fn reset(bundle: &Path) -> Result<()> {
 }
 
 /// Records a user stop. Waits for any automatic restart that is launching,
-/// so that the caller then sees and stops the new run.
-pub(super) fn mark_stopped(bundle: &Path) -> Result<()> {
-    fs::write(bundle.join(STOPPED_BY_USER), "")?;
-    let lock = restart_lock(bundle)?;
-    FileExt::lock_exclusive(&lock)?;
-    FileExt::unlock(&lock)?;
-    Ok(())
+/// so that the caller then sees and stops the new run. Returns false if the
+/// container is gone, as when `--rm` removes it at that moment.
+pub(super) fn mark_stopped(bundle: &Path) -> Result<bool> {
+    let mark = || -> Result<()> {
+        fs::write(bundle.join(STOPPED_BY_USER), "")?;
+        let lock = restart_lock(bundle)?;
+        FileExt::lock_exclusive(&lock)?;
+        FileExt::unlock(&lock)?;
+        Ok(())
+    };
+    match mark() {
+        Err(_) if !bundle.is_dir() => Ok(false),
+        result => result.map(|()| true),
+    }
 }
 
 /// Held while a user's restart stops the container and starts it again.
