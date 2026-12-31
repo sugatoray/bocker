@@ -1145,3 +1145,53 @@ fn a_failed_pull_says_why() {
         400
     );
 }
+
+#[test]
+fn another_program_can_start_it_and_end_it() {
+    let temp = tempfile::tempdir().unwrap();
+    let command = |args: &[&str]| {
+        let mut command = Command::new(BOCKER);
+        command
+            .args(["ui", "--json"])
+            .args(args)
+            .env("BOCKER_HOME", temp.path().join("store"))
+            .env_remove("BOCKER_HOST")
+            .env_remove("BOCKER_MACHINE_DRIVER");
+        command
+    };
+    let mut child = command(&["--exit-with-stdin", "--port", "0"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let details: Value = serde_json::from_str(&line).expect(&line);
+    assert_eq!(details["reused"], false);
+    let (address, code) = details["url"].as_str().unwrap().split_once("/#").unwrap();
+    let port: u16 = address
+        .strip_prefix("http://127.0.0.1:")
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_eq!(code.len(), 64, "{line}");
+
+    // A second one hands over a page of the first, and ends.
+    let second = command(&["--port", &port.to_string()]).output().unwrap();
+    let again: Value = serde_json::from_slice(&second.stdout)
+        .unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&second.stderr)));
+    assert_eq!(again["reused"], true);
+    assert!(again["url"].as_str().unwrap().starts_with(address));
+    assert_ne!(again["url"], details["url"]);
+
+    assert!(child.try_wait().unwrap().is_none());
+    drop(child.stdin.take());
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while child.try_wait().unwrap().is_none() {
+        assert!(Instant::now() < deadline, "it still runs");
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(TcpStream::connect(("127.0.0.1", port)).is_err());
+}

@@ -1,7 +1,7 @@
 // How the terminal looks: quick picks, a dialog for the user's own theme, and
 // the file that holds both. The server checks the file and fills in colours.
 
-import { field, open, problem } from './dialogs.js';
+import { field, open, problem } from './dialog.js';
 import { button, node } from './dom.js';
 
 const MAIN = [
@@ -131,7 +131,7 @@ function customize(api) {
       group('Main colors', MAIN),
       group('Colors that programs use', NORMAL),
       group('Bright colors', BRIGHT),
-      node('div', { className: 'pair' }, sizeLabel, node('label', {}, 'Cursor shape', cursorStyle)),
+      node('div', { className: 'pair' }, sizeLabel, node('label', {}, 'Cursor', cursorStyle)),
       node(
         'p',
         { className: 'muted' },

@@ -1,4 +1,5 @@
-"""Browser check of `bocker ui`. Pass the Bocker binary and a Chromium executable.
+"""Browser check of `bocker ui`. Pass the Bocker binary and a Chromium executable,
+or --webkit for the engine of Safari, which Playwright installs.
 
 It runs the real server with a stand-in for the container runtime, as a user
 other than root. The Bocker VM's screens get stand-in answers, since only
@@ -63,7 +64,7 @@ MARKUP = "<img src=x onerror='window.hacked=1'>"
 COMMAND = ["/bin/sh", "-c", f'printf "\\033[32mready\\033[0m\\n"; echo "{MARKUP}"']
 
 
-def check(source, chromium, screenshots):
+def check(source, launch, screenshots):
     # Bocker runs youki from its own folder.
     with tempfile.TemporaryDirectory(dir=source.parent) as tools, tempfile.TemporaryDirectory() as directory:
         binary = Path(tools) / "bocker"
@@ -97,7 +98,7 @@ def check(source, chromium, screenshots):
             try:
                 address = re.search(r"http://\S+", server.stdout.readline())[0]
                 with sync_playwright() as playwright:
-                    browser = playwright.chromium.launch(executable_path=chromium)
+                    browser = launch(playwright)
                     page = browser.new_page(viewport={"width": 1280, "height": 860}, device_scale_factor=2)
                     problems = []
                     page.on("pageerror", lambda error: problems.append(str(error)))
@@ -111,7 +112,7 @@ def check(source, chromium, screenshots):
                 bocker("rm", "--force", "web") if (root / "store/containers/web").exists() else None
 
 
-def check_shell(source, chromium, screenshots):
+def check_shell(source, launch, screenshots):
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory).resolve()
         (root / "projects").mkdir()
@@ -126,7 +127,7 @@ def check_shell(source, chromium, screenshots):
             try:
                 address = re.search(r"http://\S+", server.stdout.readline())[0]
                 with sync_playwright() as playwright:
-                    browser = playwright.chromium.launch(executable_path=chromium)
+                    browser = launch(playwright)
                     page = browser.new_page(viewport={"width": 1280, "height": 860}, device_scale_factor=2)
                     problems = []
                     page.on("pageerror", lambda error: problems.append(str(error)))
@@ -298,10 +299,15 @@ def walk(page, address, bocker, user, screenshots):
     dialog = page.get_by_role("dialog")
 
     page.goto(address)
-    expect(heading("No containers yet")).to_be_visible()
+    # It opens on the dashboard. This computer has no VM to start or stop.
+    expect(heading("The engine is running")).to_be_visible()
+    expect(page.get_by_role("link", name="0 of 0 containers running")).to_be_visible()
+    expect(page.get_by_role("main").get_by_role("button")).to_have_count(0)
     # The code is gone from the address, and a reload stays signed in.
-    assert page.url == f"{base}#containers", page.url
+    assert page.url == f"{base}#dashboard", page.url
     page.reload()
+    expect(heading("The engine is running")).to_be_visible()
+    go("Containers")
     expect(heading("No containers yet")).to_be_visible()
 
     # Run, with a folder chosen from the picker.
@@ -337,6 +343,12 @@ def walk(page, address, bocker, user, screenshots):
     go("Containers")
     expect(page.get_by_text("1 running, 0 stopped")).to_be_visible()
     shot("containers")
+    go("Dashboard")
+    expect(page.get_by_role("link", name="1 of 1 container running")).to_be_visible()
+    shot("dashboard")
+    page.get_by_role("main").get_by_role("link", name="web", exact=True).click()
+    expect(page.get_by_role("log")).to_contain_text("ready")
+    go("Containers")
     bocker("stop", "--time", "0", "web")
     expect(page.get_by_text("0 running, 1 stopped")).to_be_visible()
     button("Start web").click()
@@ -406,14 +418,33 @@ def walk(page, address, bocker, user, screenshots):
 
         return answer
 
-    page.route("**/api/machine/start", switch("running"))
+    page.route("**/api/machine/start", lambda route: route.fulfill(status=500, json={"message": "no space left"}))
     page.route("**/api/machine/stop", switch("stopped"))
     page.reload()
+    # A section that needs the VM says why it is empty.
     expect(heading("The Bocker VM is stopped")).to_be_visible()
-    shot("stopped")
+    go("Dashboard")
+    expect(heading("The Bocker VM is stopped")).to_be_visible()
     button("Start the VM").click()
+    expect(page.get_by_role("alert")).to_have_text("no space left")
+    shot("stopped")
+    held = []
+    page.route("**/api/machine/start", held.append)
+    button("Start the VM").click()
+    expect(heading("The Bocker VM is starting")).to_be_visible()
+    expect(button("Starting…")).to_be_disabled()
+    shot("starting")
+    switch("running")(held[0])
+    expect(heading("The Bocker VM is running")).to_be_visible()
+    expect(page.get_by_text("It keeps running, with your containers, when you close this page")).to_be_visible()
+    shot("running")
+    button("Stop the VM").click()
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(heading("The Bocker VM is running")).to_be_visible()
+    go("Engine")
     expect(page.get_by_text("4096 MiB")).to_be_visible()
     shot("engine")
+    go("Dashboard")
     button("Stop the VM").click()
     dialog.get_by_role("button", name="Stop the VM").click()
     expect(heading("The Bocker VM is stopped")).to_be_visible()
@@ -422,7 +453,7 @@ def walk(page, address, bocker, user, screenshots):
     page.unroute_all()
     page.set_viewport_size({"width": 390, "height": 844})
     page.reload()
-    for name in ("Containers", "Images", "Networks", "Engine"):
+    for name in ("Dashboard", "Containers", "Images", "Networks", "Engine"):
         go(name)
         expect(heading(name)).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), name
@@ -796,7 +827,7 @@ def part_shell(page, api):
 PARTS = [part_containers, part_log, part_run, part_folders, part_images, part_networks, part_events, part_shell, part_session]
 
 
-def check_parts(source, chromium, parts=PARTS, prepare=lambda page: None):
+def check_parts(source, launch, parts=PARTS, prepare=lambda page: None):
     with tempfile.TemporaryDirectory() as directory, sync_playwright() as playwright:
         env = {**os.environ, "BOCKER_HOME": f"{directory}/store", "HOME": directory}
         for name in ("BOCKER_HOST", "BOCKER_MACHINE_DRIVER"):
@@ -819,7 +850,7 @@ def check_parts(source, chromium, parts=PARTS, prepare=lambda page: None):
                     with start(port) as another:
                         return read(another)
 
-                browser = playwright.chromium.launch(executable_path=chromium)
+                browser = launch(playwright)
                 for part in parts:
                     page = browser.new_page()
                     prepare(page)
@@ -846,13 +877,21 @@ def check_parts(source, chromium, parts=PARTS, prepare=lambda page: None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
-    parser.add_argument("chromium")
+    parser.add_argument("chromium", nargs="?")
+    parser.add_argument("--webkit", action="store_true", help="use WebKit instead of Chromium")
     parser.add_argument("--screenshots", type=Path, help="keep pictures of the screens in this folder")
     options = parser.parse_args()
     if options.screenshots:
         options.screenshots.mkdir(parents=True, exist_ok=True)
-    chromium = shutil.which(options.chromium) or options.chromium
-    check(options.binary.resolve(), chromium, options.screenshots)
-    check_shell(options.binary.resolve(), chromium, options.screenshots)
-    check_parts(options.binary.resolve(), chromium)
+    if options.webkit == bool(options.chromium):
+        parser.error("pass a Chromium executable or --webkit")
+
+    def launch(playwright):
+        if options.webkit:
+            return playwright.webkit.launch()
+        return playwright.chromium.launch(executable_path=shutil.which(options.chromium) or options.chromium)
+
+    check(options.binary.resolve(), launch, options.screenshots)
+    check_shell(options.binary.resolve(), launch, options.screenshots)
+    check_parts(options.binary.resolve(), launch)
     print("the browser interface works")

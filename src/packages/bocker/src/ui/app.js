@@ -7,6 +7,8 @@
 //   api.post(path, body)          the same, for a change
 //   api.stream(path, options, f)  calls f with each line of a long answer
 //   api.open(path, body, signal)  the Response of a change that streams bytes
+//   api.vm                        the engine's `state`, `failure` (why the last
+//                                 start or stop didn't work), start() and stop()
 //   api.registry(path, options)   the Response of the local registry
 //   api.changed(f)                calls f when containers may have changed;
 //                                 returns a function that ends that
@@ -15,8 +17,9 @@
 //                                 the shared dialogs
 
 import * as containers from './containers.js';
+import * as dashboard from './dashboard.js';
 import { ask, pull, run } from './dialogs.js';
-import { button, node } from './dom.js';
+import { node } from './dom.js';
 import * as engine from './engine.js';
 import * as explore from './explore.js';
 import * as images from './images.js';
@@ -27,6 +30,7 @@ import { networks, volumes } from './storage.js';
 // Sections with `local` need the engine; the others work without it. Those with `vm`
 // are for macOS and Windows, where the engine is in a VM.
 const SECTIONS = [
+  { group: 'Overview', id: 'dashboard', title: 'Dashboard', mount: dashboard.mount },
   { group: 'This computer', id: 'containers', title: 'Containers', mount: containers.mount, local: true },
   { group: 'This computer', id: 'images', title: 'Images', mount: images.mount, local: true },
   { group: 'This computer', id: 'volumes', title: 'Volumes', mount: volumes, local: true },
@@ -120,6 +124,15 @@ const api = {
   },
   refresh: () => refresh(),
   ask,
+  vm: {
+    // `none` where the engine runs on this computer itself.
+    get state() {
+      return busy || machine.state;
+    },
+    failure: '',
+    start: () => power('start', 'starting'),
+    stop: () => power('stop', 'stopping'),
+  },
   run: (image) => run(api, image),
   pull: (image) => pull(api, image),
 };
@@ -142,61 +155,48 @@ function closed(message) {
   );
 }
 
-const ready = () => machine?.state === 'running' || machine?.state === 'none';
+const ready = () => api.vm.state === 'running' || api.vm.state === 'none';
+
+// Starts or stops the VM. The page shows it at once, and why it failed.
+async function power(action, state) {
+  if (busy) return;
+  busy = state;
+  api.vm.failure = '';
+  describe();
+  draw();
+  try {
+    machine = await api.post(`/api/machine/${action}`, {});
+  } catch (problem) {
+    api.vm.failure = problem.message;
+  }
+  busy = '';
+  await refresh();
+}
 
 function stopped() {
-  const error = node('p', { className: 'error', role: 'alert' });
-  const starting = busy || machine.state === 'starting';
-  const start = button(starting ? 'Starting…' : 'Start the VM', 'primary', async () => {
-    busy = 'starting';
-    draw(true);
-    let failure = '';
-    try {
-      machine = await api.post('/api/machine/start', {});
-    } catch (problem) {
-      failure = problem.message;
-    }
-    busy = '';
-    await refresh();
-    const place = main.querySelector('.error');
-    if (failure && place) place.textContent = failure;
-  });
-  start.disabled = Boolean(starting);
-  const first = machine.state === 'not created';
   return node(
     'section',
     { className: 'panel notice' },
-    node(
-      'h1',
-      {},
-      starting ? 'The Bocker VM is starting' : first ? 'Set up the Bocker VM' : 'The Bocker VM is stopped',
-    ),
-    node(
-      'p',
-      { className: 'muted' },
-      first
-        ? 'Bocker runs containers in a small Linux VM. The first start downloads it, which can take a few minutes.'
-        : 'Your containers, images and volumes are safe on its disk. Start the VM to see and use them.',
-    ),
-    start,
-    error,
-    node('code', {}, 'bocker machine start'),
+    node('h1', {}, dashboard.title(api.vm.state)),
+    dashboard.text(api.vm.state),
+    ...dashboard.powerButton(api),
   );
 }
 
-// Shows the section the address names. `again` also redraws one that is
-// already there.
-function draw(again = false) {
+// Shows the section the address names, unless it is there already.
+function draw() {
   if (!key || !machine) return;
   const [id, ...rest] = location.hash.slice(1).split('/');
   const section = offered().find((item) => item.id === id) ?? SECTIONS[0];
   const blocked = section.local && !ready();
-  const now = blocked ? `stopped ${machine.state} ${busy}` : `${section.id}/${rest.join('/')}`;
+  // The dashboard and the notice about a stopped VM follow the VM.
+  const vm = blocked || section.mount === dashboard.mount ? `${api.vm.state} ${api.vm.failure}` : '';
+  const now = `${section.id}/${rest.join('/')} ${vm}`;
   for (const link of nav.querySelectorAll('a')) {
     if (link.hash === `#${section.id}`) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
-  if (now === shown && !again) return;
+  if (now === shown) return;
   shown = now;
   leave();
   leave = () => {};
@@ -225,8 +225,7 @@ function drawNav() {
 }
 
 function describe() {
-  const words = { none: 'Engine is running', running: 'Bocker VM is running', starting: 'Bocker VM is starting' };
-  engineLine.textContent = busy ? words.starting : (words[machine.state] ?? 'Bocker VM is stopped');
+  engineLine.textContent = dashboard.title(api.vm.state);
   engineLine.dataset.state = ready() ? 'on' : 'off';
 }
 
@@ -293,7 +292,7 @@ async function start() {
   const code = location.hash.slice(1);
   if (/^[0-9a-f]{64}$/.test(code)) {
     // Out of the address bar and the history before anything else.
-    history.replaceState(null, '', '/#containers');
+    history.replaceState(null, '', '/#dashboard');
     const response = await request('/api/session', change({ code }));
     if (!response.ok) {
       // A code used twice: this tab may hold the key already.

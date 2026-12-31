@@ -1,22 +1,12 @@
 // The engine: the Bocker VM on macOS and Windows, this computer on Linux.
 
+import { stopVm } from './dashboard.js';
 import { button, facts, heading, live, node, size } from './dom.js';
 
 export function mount(element, api) {
   const error = node('p', { className: 'error', role: 'alert' });
   const body = node('div', {});
   element.append(body, error);
-
-  const stop = async (control) => {
-    const text = 'Every running container stops too. Containers, images and volumes stay on the disk of the VM.';
-    control.disabled = true;
-    try {
-      await api.ask('Stop the Bocker VM?', text, 'Stop the VM', () => api.post('/api/machine/stop', {}));
-    } finally {
-      control.disabled = false;
-      api.refresh();
-    }
-  };
 
   const section = live(
     body,
@@ -30,7 +20,7 @@ export function mount(element, api) {
         vm ? 'The Linux VM that runs your containers.' : 'Bocker runs your containers directly on this computer.',
       );
       return [
-        heading('Engine', note, ...(vm ? [button('Stop the VM', 'danger', stop)] : [])),
+        heading('Engine', note, ...(vm ? [button('Stop the VM', 'danger', () => stopVm(api))] : [])),
         facts([
           ['Version', `Bocker ${info.ServerVersion}`],
           ['Processors', `${machine.cpus ?? info.NCPU}`],

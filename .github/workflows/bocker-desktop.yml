@@ -149,6 +149,10 @@ jobs:
       - name: Browser interface in a browser
         if: ${{ !cancelled() }}
         run: make test-ui
+      # The one browser that isn't in the image: Playwright downloads it.
+      - name: Browser interface in WebKit
+        if: ${{ !cancelled() }}
+        run: make test-ui-webkit
       - name: Explore section in a browser
         if: ${{ !cancelled() }}
         run: make test-explore

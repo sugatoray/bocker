@@ -27,6 +27,7 @@ The two sections meet often: you find an image in Explore, pull it, and run it f
 
 | Screen | First version | Later |
 | --- | --- | --- |
+| Dashboard | Added after the core: the opening view, with the VM's state and a button to start or stop it | |
 | Containers | List, filter, run (with chosen folders), start, stop, delete, live logs, details | CPU and memory, terminal, browsing files |
 | Images | List, pull with progress, run, delete | Build from a folder |
 | Volumes and networks | List, delete | Create |
@@ -38,6 +39,10 @@ The split follows what Bocker already has:
 - The Engine API lists and changes all of these. It streams logs and pull progress, and it reports events, so the page can update itself.
 - It has no route for CPU and memory, although `bocker stats` measures them. It has none for copying files.
 - It can run a terminal in a container, but the browser interface has no way to it yet. The shell in the VM shows one way.
+
+## Closing the app
+
+**Decision, 31 December 2026:** closing the page or ending `bocker ui` leaves the VM and its containers running. Only the button on the dashboard, the one in Engine, or `bocker machine stop` stops the VM. The dashboard says so. A later desktop app follows the same rule.
 
 ## How the page reaches the VM on a Mac
 
@@ -107,4 +112,31 @@ A harmful program or browser extension that runs under your own account can get 
 4. Explore and My registry, which can be built alongside steps 2 and 3.
 5. A test on a Mac before release.
 6. The shell inside the VM.
-7. CPU and memory, then a terminal in a container.
+7. The dashboard, and the preparations for a desktop app.
+8. CPU and memory, then a terminal in a container.
+
+## Future Plan - Deferred
+
+A desktop app made with [Tauri](https://tauri.app) can show the same interface in a window of its own, with an icon in the menu bar. It is not planned for a release yet.
+
+**How it would work:** the app starts `bocker ui` in the background and shows its page. There is no second version of the interface, and the app runs the `bocker` command instead of a Bocker library.
+
+### Prepared now
+
+| Preparation | Why |
+| --- | --- |
+| `bocker ui --json` prints the address as one line of JSON | The app reads it without parsing a sentence. The address has a one-time code, so the app must not log it. |
+| `bocker ui --exit-with-stdin` stops when its standard input closes | The server ends with the app, also when the app crashes. The VM goes on. |
+| `ui/platform.js` holds the steps that a browser does in its own way: opening links and choosing folders | The app replaces one file to use the computer's own folder dialog. |
+| `make test-ui-webkit` checks the page in WebKit | On a Mac, Tauri uses WebKit, the engine of Safari. |
+
+### Deferred
+
+- **The Tauri app itself,** with its menu bar icon, notifications and automatic updates.
+- **Apple signing.** It needs a paid Apple Developer account, which costs about 100 US dollars a year. Without it, macOS warns people who download the app. An app that you build on your own Mac runs without it.
+
+### Rules for the app
+
+- The key and all checks of the server stay on, because other programs and websites can still reach its port.
+- The page gets only the few native features that it needs, such as the folder dialog. Otherwise a flaw in the page could reach much more of the computer.
+- Closing the app leaves the VM running. If the app starts the VM, the VM must not be the app's child process.

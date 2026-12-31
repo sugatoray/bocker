@@ -311,6 +311,7 @@ The [`Makefile`](../Makefile) holds the formatters and linters. The **Bocker lin
 | `make test-rust` | On Linux, runs the Rust unit tests and all integration suites. Run it as a regular user, not as root. |
 | `make test-dashboard` | Checks the registry dashboard in a browser that you have. Name another one with `CHROME=/path/to/chrome`. |
 | `make test-ui` | Checks the browser interface in a browser, with a stand-in for the container runtime. Run it as a regular user. It uses the same browser setting. |
+| `make test-ui-webkit` | The same check in WebKit, the engine of Safari. Playwright downloads WebKit first, and installs system libraries with sudo. |
 | `make test-explore` | Checks the Explore section of the browser interface, with a stand-in Docker Hub. It uses the same browser setting. |
 | `make test-registry` | Checks the My registry section in a browser, with a real local registry. Do not run it as root. It uses the same browser setting. |
 
@@ -363,7 +364,7 @@ One workflow runs by itself: the weekly [check for updates of the bundled progra
 
 - On Linux: the client build, the machine suite, and all npm package tests (`npm ci` and `npm test` from the repository root).
 - On Linux also: the [Python tests](#python-tools) (`make test-python`).
-- On Linux, in the job **Linux (engine suites)**: all Rust unit tests and integration suites (`make test-rust`), then four checks in a browser: the [registry dashboard](#registries-and-oci-archives) (`make test-dashboard`), the [browser interface](#browser-interface) (`make test-ui`), and its Explore (`make test-explore`) and My registry (`make test-registry`) sections.
+- On Linux, in the job **Linux (engine suites)**: all Rust unit tests and integration suites (`make test-rust`), then four checks in a browser: the [registry dashboard](#registries-and-oci-archives) (`make test-dashboard`), the [browser interface](#browser-interface) (`make test-ui`, and `make test-ui-webkit` in WebKit), and its Explore (`make test-explore`) and My registry (`make test-registry`) sections.
 - On macOS (arm64 and Intel) and Windows: unit tests, and installs of the packed tarballs. The Intel unit tests are only compiled, because Rosetta on the runner can give wrong results.
 - On all four runners: the platform package tests under Node.js 22.
 
@@ -1006,10 +1007,12 @@ npx playwright install chromium
 | `ui/folders.rs` | The rule for the folders that a container can get |
 | `ui/upstream.rs` | The connection to the Engine API. It never starts the VM. |
 | `ui/app.js` | The page's frame, and `api`, which each section gets |
+| `ui/dashboard.js` | The opening view, and the words and the button for the VM's state |
+| `ui/platform.js` | Opening links and choosing folders, which a desktop app would do in its own way |
 | `ui/shell.rs`, `ui/shell.js` | The shell in the VM. `bocker internal-shell` is its other end, in the guest. |
 | `ui/terminal.rs`, `ui/terminal-themes.js`, `ui/terminal-themes.json` | The terminal's look: the user's `terminal.json`, the picker, and the built-in themes |
 | `ui/xterm/` | xterm.js, unchanged from npm |
-| `ui/dialogs.js` | Run, Pull, the folder picker and confirmations |
+| `ui/dialog.js`, `ui/dialogs.js` | The parts of a dialog; Run, Pull and confirmations |
 
 To add a section:
 
@@ -1021,6 +1024,8 @@ Rules:
 
 - Show names, labels and log lines with `textContent`, never as HTML.
 - Never pass on a field that the page sends without a check. Add a test in `tests/packages/bocker/ui.rs` that tries to misuse a new action.
+- Links that leave the page get `target="_blank"`. Only `ui/platform.js` opens windows or picks folders.
+- Don't rename or remove the fields that `--json` prints.
 - Keep the key out of addresses, cookies and command lines.
 
 To update xterm.js, copy these files from the new `@xterm/xterm` and `@xterm/addon-fit` packages: `lib/xterm.mjs`, `css/xterm.css`, `LICENSE` and `lib/addon-fit.mjs`. Change the versions in `THIRD_PARTY.md`, and run `make test-ui`. It fails if the new version writes styles in a way that the page's security policy refuses. `ui/shell.js` redirects the ways that version 6 uses.

@@ -454,6 +454,7 @@ Image commands accept Docker Hub aliases, names without `:latest`, full image ID
 
 `bocker ui` serves a page on `127.0.0.1` and opens it in the browser. The proposal is in [`notes/bocker-ui/`](notes/bocker-ui/PROPOSAL.md).
 
+- **Dashboard:** the opening view. It shows the state of the VM with a button to start or stop it, counts, and the running containers. Closing the page leaves the VM running.
 - **Containers:** list, filter, run, start, stop, delete, live log and details.
 - **Images:** list, pull with progress, run and delete. **Volumes and networks:** list and delete.
 - **Explore:** search Docker Hub, read about an image, choose a tag and pull it.
@@ -464,6 +465,7 @@ Image commands accept Docker Hub aliases, names without `:latest`, full image ID
 - Every request needs a key, the app's own address and, for changes, its own origin. The page has a fixed list of actions.
 - A container gets no folder unless the user picks one. The whole home folder needs a separate confirmation. The server enforces both.
 - The default port is `7070`. Change it with `BOCKER_UI_PORT` or `--port`. `--forward unix:///PATH` shows another Engine API.
+- `--json` and `--exit-with-stdin` let another program start it and end it. A desktop app is [deferred](notes/bocker-ui/PROPOSAL.md#future-plan---deferred).
 - Left for later: CPU and memory, a terminal in a container, and browsing files.
 
 ### Local registry
