@@ -1,5 +1,5 @@
 // The theme of every Bocker page, which has two parts:
-// - the look: Lights Out (the default), Evergreen or Panes
+// - the look: Lights Out (the default), Lights Out Green, Evergreen or Panes
 // - its colors: light, dark, or those of the system
 // A page loads this in its head without `defer`, so that it never shows in
 // another theme first. It connects:
@@ -13,7 +13,7 @@
   const KEY = 'bocker-theme';
   const LOOK_KEY = 'bocker-look';
   // The first is the default. theme.css has the colors of each.
-  const LOOKS = ['lightsout', 'evergreen', 'panes'];
+  const LOOKS = ['lightsout', 'lightsout-green', 'evergreen', 'panes'];
   const CHOICES = ['system', 'light', 'dark'];
   const system = window.matchMedia('(prefers-color-scheme: dark)');
   let choice = read(KEY, CHOICES);

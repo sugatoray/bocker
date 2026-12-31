@@ -1,9 +1,10 @@
-/* The three themes of every Bocker page, `bocker ui` and the dashboard of
-   `bocker registry serve`: Lights Out (the default), Evergreen and Panes.
+/* The four themes of every Bocker page, `bocker ui` and the dashboard of
+   `bocker registry serve`: Lights Out (the default), Lights Out Green, Evergreen and
+   Panes.
    theme.js sets data-look to the theme, and data-theme to light or dark. The
    first block has what the themes share, and the light Lights Out. Each theme
    also sets every color below for light and for dark. The banners have the
-   same three: see docs/banner/themes.json. */
+   same four: see docs/banner/themes.json. */
 @font-face { font-family: "Bricolage Grotesque"; font-weight: 200 800; src: url("/fonts/bricolage-grotesque.woff2") format("woff2"); }
 @font-face { font-family: "Public Sans"; font-weight: 100 900; src: url("/fonts/public-sans.woff2") format("woff2"); }
 @font-face { font-family: "JetBrains Mono"; font-weight: 100 800; src: url("/fonts/jetbrains-mono.woff2") format("woff2"); }
@@ -65,6 +66,9 @@
   --bar-control: #d5dde2;
   --bar-hover: #eaf1f6;
   --bar-on: #2c7a2c;
+  /* The mark of Lights Out, and the light behind it. */
+  --brand: #1d9bf0;
+  --glow: rgb(29 155 240 / .12);
   /* Commands and logs. */
   --console: #0a0a0b;
   --console-text: #e7e9ea;
@@ -78,8 +82,8 @@
   --off: #7a8a95;
 }
 
-:root[data-look="lightsout"] { background: radial-gradient(620px 420px at 0% 0%, rgb(29 155 240 / .12), transparent 70%) no-repeat var(--page); }
-:root[data-look="lightsout"][data-theme="dark"] {
+:root[data-look^="lightsout"] { background: radial-gradient(620px 420px at 0% 0%, var(--glow), transparent 70%) no-repeat var(--page); }
+:root[data-look^="lightsout"][data-theme="dark"] {
   color-scheme: dark;
   --page: #000;
   --text: #e7e9ea;
@@ -118,6 +122,37 @@
   --wait-line: #5c4a20;
   --wait-panel: #17130a;
   --off: #7a8a90;
+}
+
+/* Lights Out with the lime green of Evergreen instead of the blue. */
+:root[data-look="lightsout-green"] {
+  --selected: #eaf6d6;
+  --selected-line: #c3dd97;
+  --current: #eaf6d6;
+  --current-text: #235735;
+  --hover: #f0f5ea;
+  --focus: #347a4b;
+  --accent: #c9f375;
+  --accent-hover: #b9e563;
+  --on-accent: #15251d;
+  --link: #235735;
+  --bar-hover: #f0f5ea;
+  --brand: #c9f375;
+  --glow: rgb(201 243 117 / .35);
+}
+:root[data-look="lightsout-green"][data-theme="dark"] {
+  --selected: #1d2a0f;
+  --selected-line: #3f5722;
+  --current: #1d2a0f;
+  --current-text: #c9f375;
+  --hover: #16181c;
+  --focus: #c9f375;
+  --accent: #c9f375;
+  --accent-hover: #b9e563;
+  --on-accent: #15251d;
+  --link: #c9f375;
+  --bar-hover: #16181c;
+  --glow: rgb(201 243 117 / .12);
 }
 
 :root[data-look="evergreen"] {
@@ -287,11 +322,11 @@
 [data-look="evergreen"] .brand-icon span { width: 17px; height: 3px; border-radius: 1px; background: var(--on-accent); }
 [data-look="evergreen"] .brand-icon span:nth-child(2) { width: 13px; }
 [data-look="evergreen"] .brand-icon span:nth-child(3) { width: 9px; }
-[data-look="lightsout"] .brand-icon { background: linear-gradient(135deg, #1d9bf0, #e7e9ea); color: #071a1d; font: 800 1rem/1 var(--mono); letter-spacing: -.05em; }
-[data-look="lightsout"] .brand-icon::before { content: "[_]"; }
-[data-look="lightsout"] .brand-icon span { display: none; }
-[data-look="lightsout"] .brand-name { font: 800 1.6rem/1 var(--mono); letter-spacing: -.05em; text-transform: lowercase; }
-[data-look="lightsout"] .brand-word span { color: var(--link); }
+[data-look^="lightsout"] .brand-icon { background: linear-gradient(135deg, var(--brand), #e7e9ea); color: #071a1d; font: 800 1rem/1 var(--mono); letter-spacing: -.05em; }
+[data-look^="lightsout"] .brand-icon::before { content: "[_]"; }
+[data-look^="lightsout"] .brand-icon span { display: none; }
+[data-look^="lightsout"] .brand-name { font: 800 1.6rem/1 var(--mono); letter-spacing: -.05em; text-transform: lowercase; }
+[data-look^="lightsout"] .brand-word span { color: var(--link); }
 [data-look="panes"] .brand-icon { display: none; }
 [data-look="panes"] .brand-pixels { display: block; flex: none; width: 145px; height: 35px; fill: currentColor; }
 [data-look="panes"] .brand-pixels path:first-child { fill: var(--link); }

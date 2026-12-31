@@ -977,7 +977,7 @@ In Claude Code or Codex, [`/update-banners`](../skills/maint/update-banners/SKIL
 | The launcher's text | [`config.yaml`](../src/packages/bocker/docs/banner/config.yaml) |
 | The 13 companion packages' text | [`platform-packages.yaml`](../src/packages/bocker/docs/banner/platform-packages.yaml), where similar packages share a group |
 | The layout of every banner | [`banner-template.html`](../src/packages/bocker/docs/banner/banner-template.html) |
-| The colours of every banner | `theme` in `config.yaml`, an id from [`themes.json`](../src/packages/bocker/docs/banner/themes.json). Lights Out, Evergreen and Panes match the themes of `bocker ui`, and the last two also have their own type and shapes in the template. |
+| The colours of every banner | `theme` in `config.yaml`, an id from [`themes.json`](../src/packages/bocker/docs/banner/themes.json). Lights Out, Lights Out Green, Evergreen and Panes match the themes of `bocker ui`, and the last two also have their own type and shapes in the template. |
 
 The build needs network access for Google Fonts. Do this setup once on each machine:
 
@@ -1012,7 +1012,7 @@ npx playwright install chromium
 | `desktop/ui/platform.js` | Opening links and choosing folders, which a desktop app would do in its own way |
 | `desktop/ui/shell.rs`, `desktop/ui/shell.js` | The shell in the VM. `bocker internal-shell` is its other end, in the guest. |
 | `desktop/ui/terminal.rs`, `desktop/ui/terminal-themes.js`, `desktop/ui/terminal-themes.json` | The terminal's look: the user's `terminal.json`, the picker, and the built-in themes |
-| `desktop/ui/theme.css`, `desktop/ui/theme.js` | The themes (`data-look`: Lights Out, Evergreen and Panes), each with light and dark colors (`data-theme`), and the choices. The registry dashboard shares both files. |
+| `desktop/ui/theme.css`, `desktop/ui/theme.js` | The themes (`data-look`: Lights Out, Lights Out Green, Evergreen and Panes), each with light and dark colors (`data-theme`), and the choices. The registry dashboard shares both files. |
 | `desktop/ui/panes.css`, `desktop/ui/keys.js` | The layout of Panes, and its keyboard shortcuts. `keyed` in `dom.js` gives a button its key. |
 | `desktop/ui/nav.js` | The list of sections, with its numbers and, in Panes, the containers |
 | `desktop/ui/fonts.rs`, `desktop/ui/fonts/` | The fonts of the themes, unchanged from npm. Both pages serve them. |
