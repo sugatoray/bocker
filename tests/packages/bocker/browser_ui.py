@@ -262,6 +262,15 @@ CONTAINER = {
 }
 
 
+def arrive(page, held, count):
+    """Waits for the held requests: the page can show a state before its request gets here."""
+    for _ in range(100):
+        if len(held) >= count:
+            break
+        page.wait_for_timeout(50)
+    assert len(held) == count, len(held)
+
+
 class Answers:
     """Answers the page's requests: JSON, text, (status, JSON), or a function of the route."""
 
@@ -522,14 +531,14 @@ def part_networks(page, api):
 def part_events(page, api):
     # A hidden page holds no connection, and follows again when it shows.
     expect(page.locator("#engine")).to_contain_text("running")
-    assert len(api.held) == 1, len(api.held)
+    arrive(page, api.held, 1)
     hide = "Object.defineProperty(document, 'hidden', {value: %s, configurable: true})"
     page.evaluate(hide % "true")
     with page.expect_event("requestfailed", lambda request: request.url.endswith("/api/events")):
         api.refresh()
     page.evaluate(hide % "false")
-    with page.expect_request("**/api/events"):
-        api.refresh()
+    api.refresh()
+    arrive(page, api.held, 2)
     # When the stream ends, as with the engine, the page looks again.
     api["/api/containers"] = [CONTAINER]
     show(page, "containers")
