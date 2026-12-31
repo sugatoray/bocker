@@ -18,6 +18,13 @@ The [desktop startup design](../design/desktop-vm-startup.md) covers automatic n
 
 PR #113 (on top of #115) gives containers seven default capabilities and subordinate IDs, so nginx, Apache and Redis run without flags. It adds `scripts/youki-setgroups.patch`, so it needs new VM images, and the guest self-test covers it.
 
+## Preparing 0.34.0
+
+The version bump to 0.34.0 is on `claude/project-thread-xgwgkd`, on top of #194. The other pull requests for 0.34.0 stack on it.
+
+- **Changelogs:** write entries under `[0.34.0]`, not `[Unreleased]`. In a companion package that changes, replace the line "No changes specific to this package".
+- **Before the VM image run:** set the date of `[0.34.0]` to the release day in all changelogs (`npm test` compares them), and record the CLI tour again, because it still shows 0.33.1.
+
 ## Terminal newlines, for 0.33.1
 
 `run -it`, `attach` and `compose run` showed each line further to the right, in 0.32.0 and 0.33.0, on every platform. The cause is in youki (WISDOM). The new `scripts/youki-terminal-newlines.patch` fixes it. It ran in the published 0.33.0 x64 VM image under QEMU with only youki swapped, through the CLI, the vsock bridge, Compose and the Docker CLI. It needs new VM images, and an older `youki-<arch>` artifact is refused. The guest self-test covers it. Nothing ran on a Mac or on Windows.
