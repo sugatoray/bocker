@@ -48,14 +48,15 @@ echo 0 > /proc/sys/net/ipv4/ip_unprivileged_port_start
 
 # Kernel arguments: bocker.data=DEVICE picks the data disk (default
 # /dev/vda), bocker.share=TAG:PATH mounts a virtiofs share at PATH, and
-# bocker.selftest=1 runs the self-test and powers off.
+# bocker.selftest=PART runs that part of the self-test (1 is all of it) and
+# powers off.
 data=/dev/vda
 : > /run/bocker-guest/shares
 for argument in $(cat /proc/cmdline); do
     case "$argument" in
     bocker.data=*) data=${argument#bocker.data=} ;;
     bocker.share=*) echo "${argument#bocker.share=}" >> /run/bocker-guest/shares ;;
-    bocker.selftest=1) touch /run/bocker-guest/selftest ;;
+    bocker.selftest=*) echo "${argument#bocker.selftest=}" > /run/bocker-guest/selftest ;;
     esac
 done
 

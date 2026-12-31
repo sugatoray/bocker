@@ -16,12 +16,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The VM images contain `musl` 1.2.5-r14 instead of 1.2.5-r13. Alpine Linux no longer offers the old version, so the images could not be built with it.
+- `Bocker VM image release` boots the arm64 image in two parallel jobs that share the self-test's checks, and the second arm64 boot only checks that the data survived. The checks added in 0.33.0 had made that boot test the longest step, at almost 13 minutes.
 
 ### Fixed
 
 - Output in interactive containers no longer moves right with each line. This affected `run -it`, `start -ai`, `attach`, `compose run` and `docker run -it` on macOS, Windows and Linux. As with Docker, the output and logs of a container with a terminal (`-t`) now end each line with `\r\n`. On macOS and Windows, the fix needs the new VM image.
 - Programs that turn off newline conversion in a terminal opened with `exec -it` now get their output unchanged.
 - On macOS, many quick connections to a published port could stop the Bocker VM from answering until it was restarted. Published ports and commands now share one lasting connection to the VM, so a burst no longer overloads vfkit. This needs the new VM image: after the update, run `bocker machine stop`. The next command starts the new VM.
+- On a slow or busy machine, `bocker run` with `--network` could fail with "process … is not in the network namespace of container …". Bocker now gives a container up to five seconds to run its program, and accepts one that is slow to exit. On macOS and Windows, the fix needs the new VM image.
 - On macOS, the port forwarder ends when its VM is gone, even if another program now has the VM's process ID.
 - Ctrl+C on `bocker compose up` and other commands started through npm waits until Bocker has finished stopping. Before, the prompt came back while containers were still stopping.
 - The README banners of the VM image packages (`@bocker/vm-*`) no longer set `BOCKER_VM_IMAGE_SOURCE_TYPE=npm`. Since 0.33.0, Bocker uses an installed VM image package by itself.

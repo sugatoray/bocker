@@ -690,9 +690,10 @@ The named-pipe server (`src/bridge/npipe.rs`) has a unit test that runs only on 
 1. Install QEMU: `apt-get install qemu-system-x86 qemu-system-arm`.
 2. Run `scripts/build-linux.sh`. Do this again after any Rust change, because the images come from `native/`.
 3. Run `scripts/fetch-buildkit.sh x64` and `arm64`. The image takes `buildkitd`, `buildctl`, `rootlesskit` and their licences from `native/buildkit-linux-<arch>/`.
-4. Run the test with `BOCKER_VM_IMAGE_BUILD="x64 arm64"`. It boots each image twice under QEMU.
+4. Run the test with `BOCKER_VM_IMAGE_BUILD="x64 arm64"`. It boots each image twice under QEMU, with the same data disk. The second boot repeats every check on x64. On arm64 it only checks that the data survived, because arm64 is always emulated on the x64 runners.
 
-- Without KVM, each boot takes about a minute on x86-64 and two on arm64.
+- An emulated arm64 boot with every check takes about seven minutes. About one minute of this is the boot itself.
+- To run one part of the self-test, set `BOCKER_VM_IMAGE_CHECKS` to `containers` or `services`. The release workflow runs the two arm64 parts in parallel jobs. Add a new check to the part that takes less time, and add its line to `CHECKS` in the test.
 - To use an existing `dist/guest` again, set `BOCKER_VM_IMAGE_OUT_PATH`.
 
 **The guest self-test:**
@@ -1079,7 +1080,7 @@ VM images are GitHub release assets under the tag `bocker-v<version>`. `bocker m
 1. Run the `Bocker VM image release` workflow by hand (Actions, Run workflow). GitHub offers it after it is on the default branch. The workflow does this:
    - It runs `scripts/build-linux.sh`, `scripts/fetch-buildkit.sh` and `scripts/build-guest.sh` for both architectures, each in its own job.
    - It uploads the youki of each architecture as an artifact, for `Bocker npm publish`.
-   - It boots both images with `test_guest_image.py`, also in one job each.
+   - It boots both images with `test_guest_image.py`: x64 in one job, arm64 in two that share the checks.
    - While the images boot, another job runs `scripts/guest-release.py list`, `fetch` and `assemble`.
    - It uploads the assets as an artifact.
    - Its summary shows the run ID to copy for `Bocker npm publish`, the inputs of the run and the VM image pins.
@@ -1283,6 +1284,7 @@ These tables list each `BOCKER_*` variable that the code reads, by the part that
 |---|---|
 | `BOCKER_CLIENT_BINARY` | Run the machine suite with a client-only binary on the host side |
 | `BOCKER_VM_IMAGE_BUILD` | `test_guest_image.py`: build and boot real images (`"x64 arm64"`) |
+| `BOCKER_VM_IMAGE_CHECKS` | `test_guest_image.py`: the part of the guest self-test to run (`all`, `containers` or `services`; default `all`) |
 | `BOCKER_WRITE_CLI_SCHEMA` | Rewrite the committed `src/cli.json` |
 | `BOCKER_TEST_DOCKER` | The `docker` CLI the Engine API tests use |
 | `BOCKER_TEST_FREEZER` | `snapshot.sh`: also run the cgroup freezer checks |

@@ -38,6 +38,9 @@ use crate::containers::users;
 
 /// How long a process that is not in its member's namespace has to show as exited.
 const EXIT_GRACE: Duration = Duration::from_millis(250);
+/// How long a workload may take to run its program after the runtime says that
+/// it started. This takes milliseconds, but an emulated CPU can need 300.
+const START_GRACE: Duration = Duration::from_secs(5);
 const DEFAULT_IDLE: Duration = Duration::from_secs(60);
 
 /// How an error about an unknown container ends; clients match on it.
@@ -213,13 +216,43 @@ fn in_same_namespace(namespace: &File, pid: i32) -> Result<bool> {
     Ok(theirs.dev() == ours.dev() && theirs.ino() == ours.ino())
 }
 
-/// Whether process `pid` is gone, or a zombie that its parent hasn't reaped.
-fn exited(pid: i32) -> bool {
-    fs::read_to_string(format!("/proc/{pid}/stat")).map_or(true, |stat| {
-        // The command name before the state can hold any character.
-        stat.rsplit_once(") ")
-            .is_some_and(|(_, rest)| rest.starts_with(['Z', 'X']))
-    })
+/// Kernel flags of a process (`linux/sched.h`): it has begun to exit, and it
+/// has not run a program since its fork.
+const PF_EXITING: u32 = 0x4;
+const PF_FORKNOEXEC: u32 = 0x40;
+
+/// Where a process stands, from the text of `/proc/PID/stat`.
+#[derive(Debug, PartialEq)]
+enum Stage {
+    /// Still the runtime's own code, which is hidden from the holder.
+    Starting,
+    Running,
+    /// Gone, a zombie that its parent hasn't reaped, or about to be one. An
+    /// exiting process gives up its namespaces before it shows as a zombie.
+    Exited,
+}
+
+fn stage(pid: i32) -> Stage {
+    fs::read_to_string(format!("/proc/{pid}/stat")).map_or(Stage::Exited, |stat| stage_in(&stat))
+}
+
+fn stage_in(stat: &str) -> Stage {
+    // The command name before the state can hold any character.
+    let mut fields = stat
+        .rsplit_once(") ")
+        .map_or("", |(_, rest)| rest)
+        .split(' ');
+    let state = fields.next();
+    // The flags are the sixth field after the state.
+    let flags = fields.nth(5).and_then(|flags| flags.parse().ok());
+    let flags: u32 = flags.unwrap_or_default();
+    if matches!(state, Some("Z" | "X")) || flags & PF_EXITING != 0 {
+        Stage::Exited
+    } else if flags & PF_FORKNOEXEC != 0 {
+        Stage::Starting
+    } else {
+        Stage::Running
+    }
 }
 
 /// A file descriptor that becomes readable when process `pid` exits.
@@ -568,18 +601,25 @@ impl Holder {
     fn started(&mut self, container: &str, pid: i32) -> Result<Value> {
         ensure!(pid > 0, "invalid process ID {pid}");
         let member = self.member(container)?;
-        // A process gives up its namespaces a moment before it shows as
-        // exited, so look again before refusing one.
-        let deadline = Instant::now() + EXIT_GRACE;
+        let began = Instant::now();
+        let mut deadline = began + EXIT_GRACE;
         loop {
+            let stage = stage(pid);
             // The workload already exited, so the member is done.
-            if exited(pid) {
+            if stage == Stage::Exited {
                 return self.detach(container);
             }
             let found = in_same_namespace(&member.namespace, pid);
             if matches!(found, Ok(true)) {
                 break;
             }
+            // The runtime calls a container started a moment before its
+            // process runs the program, and hides that process until then.
+            if stage == Stage::Starting && began.elapsed() < START_GRACE {
+                deadline = Instant::now() + EXIT_GRACE;
+            }
+            // The process can change between the two looks, so look again
+            // before refusing one.
             if Instant::now() >= deadline {
                 found?;
                 bail!("process {pid} is not in the network namespace of container {container}");
@@ -1180,6 +1220,18 @@ mod tests {
         let mut missing = Command::new("/nonexistent/bocker-holder");
         missing.stdin(Stdio::piped()).stdout(Stdio::piped());
         assert!(spawn_detached(&mut missing).is_err());
+    }
+
+    #[test]
+    fn the_stage_of_a_process_comes_from_its_state_and_flags() {
+        let stage =
+            |state, flags| stage_in(&format!("7 (a) S (b) {state} 1 7 7 0 -1 {flags} 90 0 0 0"));
+        assert_eq!(stage("S", 0x40_0100), Stage::Running);
+        // youki's process, before it runs the container's program.
+        assert_eq!(stage("R", 0x40_0140), Stage::Starting);
+        for (state, flags) in [("S", 0x40_0104), ("D", 0x44), ("Z", 0)] {
+            assert_eq!(stage(state, flags), Stage::Exited, "{state} {flags:#x}");
+        }
     }
 
     #[test]

@@ -1,16 +1,28 @@
 #!/bin/sh
-# Run with bocker.selftest=1 on the kernel command line. Checks that the guest
-# can run rootless containers, prints one line per check to the console and
-# powers off. The QEMU boot test reads these lines.
+# Run with bocker.selftest=PART on the kernel command line. Checks that the
+# guest can run rootless containers, prints one line per check to the console
+# and powers off. The QEMU boot test reads these lines. PART is:
+#   1 or all    every check
+#   containers  one container at a time: users, limits, mounts, the bridge
+#   services    ports, networks, Compose, health checks, restarts, BuildKit
+#   data        only the first checks below, which every part makes
 [ -e /run/bocker-guest/selftest ] || exit 0
 exec > /dev/console 2>&1
 say() { echo "bocker-selftest: $*"; }
 status=ok
 fail() { say "FAILED: $*"; status=failed; }
+part=$(cat /run/bocker-guest/selftest)
+case "$part" in
+1 | all | data | containers | services) ;;
+*) fail "unknown part: $part" ;;
+esac
+wants() { case "$part" in 1 | all | "$1") ;; *) return 1 ;; esac; }
 
 echo $$ > /sys/fs/cgroup/bocker/selftest/cgroup.procs
 say "data disk $(cat /run/bocker-guest/data)"
 as_bocker() { su -s /bin/sh bocker -c "PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin; export PATH; cd; $1"; }
+# Bocker's sockets in a folder of their own, beside the guest's in /run/bocker.
+api='XDG_RUNTIME_DIR=/tmp/bocker-api; export XDG_RUNTIME_DIR; mkdir -p $XDG_RUNTIME_DIR;'
 
 version=$(as_bocker 'bocker --version') || fail "bocker --version"
 say "${version}"
@@ -27,124 +39,142 @@ else
 fi
 said=$(as_bocker 'bocker run --rm selftest:local /bin/busybox echo hello-from-the-guest') || fail "run"
 say "container says ${said}"
-# With --init, Bocker's own binary is PID 1 and returns the workload's status.
-said=$(as_bocker 'bocker run --rm --init selftest:local /bin/busybox sh -c "/bin/busybox cat /proc/1/comm; exit 7"')
-say "init is ${said}, exit status $?"
-# A container's terminal ends each line with "\r\n". Without the "\r", the
-# output of an interactive shell moves right with each line on a raw terminal.
-said=$(as_bocker 'bocker run --rm -t selftest:local /bin/busybox echo line' | od -An -c | tr -s ' ')
-say "terminal line is${said}"
-# Read the limit from outside: Bocker's container cgroups sit beside its own.
-as_bocker 'bocker run -d --name limited -m 64m selftest:local /bin/busybox sleep 600 >/dev/null' || fail "run -d"
-limit=$(cat /sys/fs/cgroup/bocker/*/memory.max 2>/dev/null | grep -v max | head -n 1)
-[ -n "$limit" ] || fail "memory limit"
-say "memory limit ${limit}"
-as_bocker 'bocker rm -f limited >/dev/null' || fail "rm -f"
 
-# Servers can listen on port 80 as any user, but not without the capability.
-# /proc/net/tcp shows the listener, so this needs no network.
-port80='/bin/busybox nc -l -p 80 & /bin/busybox sleep 2; if /bin/busybox cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | /bin/busybox grep -q ":0050 "; then echo listening; else echo refused; fi'
-for flags in '' '--user 1000' '--network host' '--cap-drop NET_BIND_SERVICE'; do
-    said=$(as_bocker "bocker run --rm $flags selftest:local /bin/busybox sh -c '$port80' 2>/dev/null") || fail "port 80 $flags"
-    say "port 80 ${flags:-by default}: ${said}"
-done
+if wants containers; then
+    # With --init, Bocker's own binary is PID 1 and returns the workload's status.
+    said=$(as_bocker 'bocker run --rm --init selftest:local /bin/busybox sh -c "/bin/busybox cat /proc/1/comm; exit 7"')
+    say "init is ${said}, exit status $?"
+    # A container's terminal ends each line with "\r\n". Without the "\r", the
+    # output of an interactive shell moves right with each line on a raw terminal.
+    said=$(as_bocker 'bocker run --rm -t selftest:local /bin/busybox echo line' | od -An -c | tr -s ' ')
+    say "terminal line is${said}"
+    # Read the limit from outside: Bocker's container cgroups sit beside its own.
+    as_bocker 'bocker run -d --name limited -m 64m selftest:local /bin/busybox sleep 600 >/dev/null' || fail "run -d"
+    limit=$(cat /sys/fs/cgroup/bocker/*/memory.max 2>/dev/null | grep -v max | head -n 1)
+    [ -n "$limit" ] || fail "memory limit"
+    say "memory limit ${limit}"
+    as_bocker 'bocker rm -f limited >/dev/null' || fail "rm -f"
 
-# Many images start as root, hand a folder to another user, write to it and
-# switch to that user with its groups, as nginx and Redis do. The folder is
-# closed to Bocker's own user, and `rm` must delete it all the same.
-cat > /tmp/switch.sh <<'SCRIPT'
+    # Servers can listen on port 80 as any user, but not without the capability.
+    # /proc/net/tcp shows the listener, so this needs no network.
+    port80='/bin/busybox nc -l -p 80 & /bin/busybox sleep 2; if /bin/busybox cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | /bin/busybox grep -q ":0050 "; then echo listening; else echo refused; fi'
+    for flags in '' '--user 1000' '--network host' '--cap-drop NET_BIND_SERVICE'; do
+        said=$(as_bocker "bocker run --rm $flags selftest:local /bin/busybox sh -c '$port80' 2>/dev/null") || fail "port 80 $flags"
+        say "port 80 ${flags:-by default}: ${said}"
+    done
+
+    # Many images start as root, hand a folder to another user, write to it and
+    # switch to that user with its groups, as nginx and Redis do. The folder is
+    # closed to Bocker's own user, and `rm` must delete it all the same.
+    cat > /tmp/switch.sh <<'SCRIPT'
 /bin/busybox mkdir -p /etc /data
 echo 'app:x:101:102::/:/bin/sh' > /etc/passwd
 printf 'app:x:102:\nlogs:x:103:app\n' > /etc/group
 /bin/busybox chown 101:102 /data && /bin/busybox chmod 700 /data && echo kept > /data/file
 /bin/busybox su app -c '/bin/busybox id -u; /bin/busybox id -G; /bin/busybox cat /data/file'
 SCRIPT
-chmod 644 /tmp/switch.sh
-said=$(as_bocker 'bocker run --name switch -v /tmp/switch.sh:/switch.sh:ro selftest:local /bin/busybox sh /switch.sh' 2>&1 | tr '\n' ' ')
-say "switched user: ${said}"
-said=$(as_bocker 'bocker run --rm --group-add 33 selftest:local /bin/busybox id -G' 2>&1)
-say "added group: ${said}"
-as_bocker 'bocker rm switch >/dev/null' && say "removed another user's files" || fail "rm of another user's files"
+    chmod 644 /tmp/switch.sh
+    said=$(as_bocker 'bocker run --name switch -v /tmp/switch.sh:/switch.sh:ro selftest:local /bin/busybox sh /switch.sh' 2>&1 | tr '\n' ' ')
+    say "switched user: ${said}"
+    said=$(as_bocker 'bocker run --rm --group-add 33 selftest:local /bin/busybox id -G' 2>&1)
+    say "added group: ${said}"
+    as_bocker 'bocker rm switch >/dev/null' && say "removed another user's files" || fail "rm of another user's files"
 
-# The command bridge over vsock loopback (CID 1), the way the host reaches
-# the agent over virtio vsock.
-as_bocker 'bocker guest-agent --listen vsock:1025 >/dev/null 2>&1 &'
-bridged=
-for attempt in 1 2 3 4 5 6 7 8 9 10; do
-    bridged=$(as_bocker 'BOCKER_HOST=vsock://1:1025 bocker --version' 2>/dev/null) && break
-    sleep 1
-done
-say "bridge over vsock says ${bridged}"
-as_bocker 'BOCKER_HOST=vsock://1:1025 bocker inspect no-such-container >/dev/null 2>&1'
-say "bridge exit status $?"
-
-# The Engine API that init keeps on vsock port 2375, reached the way the
-# host's bocker system service --forward reaches it: it asks for /version
-# over vsock before it serves.
-api='XDG_RUNTIME_DIR=/tmp/bocker-api; export XDG_RUNTIME_DIR; mkdir -p $XDG_RUNTIME_DIR;'
-engine=
-for attempt in 1 2 3 4 5 6 7 8 9 10; do
-    engine=$(as_bocker "$api timeout 5 bocker system service -H unix:///tmp/bocker-api/api.sock --forward vsock://1:2375 2>&1" | grep -o 'forwarded to .*') && break
-    sleep 1
-done
-say "engine api ${engine}"
-
-# The same Engine API on the guest's own socket, where the host's forwarder
-# points Docker socket mounts, and a container that mounts it sees a socket.
-socket=
-for attempt in 1 2 3 4 5; do
-    socket=$(as_bocker "$api timeout 5 bocker system service -H unix:///tmp/bocker-api/socket.sock --forward unix:///run/bocker/docker.sock 2>&1" | grep -o 'forwarded to .*') && break
-    sleep 1
-done
-say "engine socket ${socket}"
-as_bocker 'bocker run --rm -v /run/bocker/docker.sock:/docker.sock selftest:local /bin/busybox test -S /docker.sock' \
-    && say "socket mount is a socket" || fail "socket mount"
-
-# A symlink to /proc must not let a mount cover the container's /proc. Bocker
-# checks the image's files when it creates a container, so youki must refuse a
-# symlink that a volume brings, or that a container leaves for its next start.
-as_bocker 'mkdir -p ~/planted && echo planted > ~/planted/marker'
-look='if /bin/busybox test -e /proc/marker; then echo replaced; else echo intact; fi'
-# Say that the start in $2 was refused because of /proc.
-refused() {
-    case "$2" in
-    *replaced* | *intact*) fail "$1: /proc is ${2##* }" ;;
-    *"not type proc"*) say "$1 refused" ;;
-    *) fail "$1: $2" ;;
-    esac
-}
-as_bocker 'bocker run --rm -v links:/v selftest:local /bin/busybox sh -c "/bin/busybox ln -sfn /proc /v/link; /bin/busybox mkdir -p /v/folder"' || fail "links volume"
-said=$(as_bocker "bocker run --rm -v links:/v -v ~/planted:/v/folder selftest:local /bin/busybox sh -c '$look'" 2>&1)
-say "mount on a volume's folder leaves /proc ${said}"
-said=$(as_bocker "bocker run --rm -v links:/v -v ~/planted:/v/link selftest:local /bin/busybox sh -c '$look'" 2>&1)
-refused "mount on a volume's symlink to /proc" "$said"
-as_bocker 'bocker rm -f swap >/dev/null 2>&1'
-as_bocker "bocker run --name swap -v ~/planted:/srv/data selftest:local /bin/busybox sh -c 'PATH=/bin; if busybox test -e /swapped; then $look; else busybox mv /srv /old && busybox mkdir /srv && busybox ln -s /proc /srv/data && busybox touch /swapped; fi'" || fail "swap"
-said=$(as_bocker 'bocker start -a swap' 2>&1)
-refused "mount on a symlink to /proc after a restart" "$said"
-as_bocker 'bocker rm -f swap >/dev/null' || fail "rm swap"
-
-# Published ports, with the ID mappings that --user and the network holder
-# need, and in Compose. The server answers each connection with one line.
-as_bocker 'bocker network inspect selftest >/dev/null 2>&1 || bocker network create selftest >/dev/null' || fail "network create"
-answer() {
-    said=
+    # The command bridge over vsock loopback (CID 1), the way the host reaches
+    # the agent over virtio vsock.
+    as_bocker 'bocker guest-agent --listen vsock:1025 >/dev/null 2>&1 &'
+    bridged=
     for attempt in 1 2 3 4 5 6 7 8 9 10; do
-        said=$(timeout 5 nc 127.0.0.1 "$1" < /dev/null 2>/dev/null) && [ -n "$said" ] && break
+        bridged=$(as_bocker 'BOCKER_HOST=vsock://1:1025 bocker --version' 2>/dev/null) && break
         sleep 1
     done
-    echo "$said"
-}
-publish() {
-    as_bocker "bocker run -d --name published $2 selftest:local /bin/busybox nc -lk -p 8080 -e /bin/busybox echo hello-from-a-port >/dev/null" \
-        || { fail "$1"; as_bocker 'bocker logs published' | head -n 5; }
-    say "$1 says $(answer 18080)"
-    as_bocker 'bocker rm -f published >/dev/null'
-}
-publish "published port" "-p 18080:8080"
-publish "published port with --user" "-p 18080:8080 --user 1000:1000"
-publish "published port on a named network" "-p 18080:8080 --network selftest"
-as_bocker 'mkdir -p ~/compose-test && cat > ~/compose-test/compose.yaml' <<'YAML'
+    say "bridge over vsock says ${bridged}"
+    as_bocker 'BOCKER_HOST=vsock://1:1025 bocker inspect no-such-container >/dev/null 2>&1'
+    say "bridge exit status $?"
+
+    # The Engine API that init keeps on vsock port 2375, reached the way the
+    # host's bocker system service --forward reaches it: it asks for /version
+    # over vsock before it serves.
+    engine=
+    for attempt in 1 2 3 4 5 6 7 8 9 10; do
+        engine=$(as_bocker "$api timeout 5 bocker system service -H unix:///tmp/bocker-api/api.sock --forward vsock://1:2375 2>&1" | grep -o 'forwarded to .*') && break
+        sleep 1
+    done
+    say "engine api ${engine}"
+
+    # The same Engine API on the guest's own socket, where the host's forwarder
+    # points Docker socket mounts, and a container that mounts it sees a socket.
+    socket=
+    for attempt in 1 2 3 4 5; do
+        socket=$(as_bocker "$api timeout 5 bocker system service -H unix:///tmp/bocker-api/socket.sock --forward unix:///run/bocker/docker.sock 2>&1" | grep -o 'forwarded to .*') && break
+        sleep 1
+    done
+    say "engine socket ${socket}"
+    as_bocker 'bocker run --rm -v /run/bocker/docker.sock:/docker.sock selftest:local /bin/busybox test -S /docker.sock' \
+        && say "socket mount is a socket" || fail "socket mount"
+
+    # Docker tools under WSL: wsl.exe runs wsl-relay for each connection, here
+    # with one request on standard input. Its first byte says the service
+    # answers; the rest is the Engine API's reply.
+    relayed=$(printf 'GET /version HTTP/1.1\r\nHost: docker\r\nConnection: close\r\n\r\n' \
+        | timeout 30 /usr/local/lib/bocker-guest/wsl-relay 2375 'C:\=/mnt/c' | tail -c +2 | head -n 1 | tr -d '\r')
+    say "wsl relay says ${relayed}"
+
+    # A symlink to /proc must not let a mount cover the container's /proc. Bocker
+    # checks the image's files when it creates a container, so youki must refuse a
+    # symlink that a volume brings, or that a container leaves for its next start.
+    as_bocker 'mkdir -p ~/planted && echo planted > ~/planted/marker'
+    look='if /bin/busybox test -e /proc/marker; then echo replaced; else echo intact; fi'
+    # Say that the start in $2 was refused because of /proc.
+    refused() {
+        case "$2" in
+        *replaced* | *intact*) fail "$1: /proc is ${2##* }" ;;
+        *"not type proc"*) say "$1 refused" ;;
+        *) fail "$1: $2" ;;
+        esac
+    }
+    as_bocker 'bocker run --rm -v links:/v selftest:local /bin/busybox sh -c "/bin/busybox ln -sfn /proc /v/link; /bin/busybox mkdir -p /v/folder"' || fail "links volume"
+    said=$(as_bocker "bocker run --rm -v links:/v -v ~/planted:/v/folder selftest:local /bin/busybox sh -c '$look'" 2>&1)
+    say "mount on a volume's folder leaves /proc ${said}"
+    said=$(as_bocker "bocker run --rm -v links:/v -v ~/planted:/v/link selftest:local /bin/busybox sh -c '$look'" 2>&1)
+    refused "mount on a volume's symlink to /proc" "$said"
+    as_bocker 'bocker rm -f swap >/dev/null 2>&1'
+    as_bocker "bocker run --name swap -v ~/planted:/srv/data selftest:local /bin/busybox sh -c 'PATH=/bin; if busybox test -e /swapped; then $look; else busybox mv /srv /old && busybox mkdir /srv && busybox ln -s /proc /srv/data && busybox touch /swapped; fi'" || fail "swap"
+    said=$(as_bocker 'bocker start -a swap' 2>&1)
+    refused "mount on a symlink to /proc after a restart" "$said"
+    as_bocker 'bocker rm -f swap >/dev/null' || fail "rm swap"
+
+    # The kill and the end of the run save the container's state together.
+    removed=0
+    for attempt in 1 2 3 4 5 6 7 8 9 10; do
+        as_bocker 'bocker run -d --name doomed selftest:local /bin/busybox sleep 600 >/dev/null && bocker rm -f doomed >/dev/null' \
+            && removed=$((removed + 1))
+    done
+    say "running containers removed: ${removed} of 10"
+fi
+
+if wants services; then
+    # Published ports, with the ID mappings that --user and the network holder
+    # need, and in Compose. The server answers each connection with one line.
+    as_bocker 'bocker network inspect selftest >/dev/null 2>&1 || bocker network create selftest >/dev/null' || fail "network create"
+    answer() {
+        said=
+        for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            said=$(timeout 5 nc 127.0.0.1 "$1" < /dev/null 2>/dev/null) && [ -n "$said" ] && break
+            sleep 1
+        done
+        echo "$said"
+    }
+    publish() {
+        as_bocker "bocker run -d --name published $2 selftest:local /bin/busybox nc -lk -p 8080 -e /bin/busybox echo hello-from-a-port >/dev/null" \
+            || { fail "$1"; as_bocker 'bocker logs published' | head -n 5; }
+        say "$1 says $(answer 18080)"
+        as_bocker 'bocker rm -f published >/dev/null'
+    }
+    publish "published port" "-p 18080:8080"
+    publish "published port with --user" "-p 18080:8080 --user 1000:1000"
+    publish "published port on a named network" "-p 18080:8080 --network selftest"
+    as_bocker 'mkdir -p ~/compose-test && cat > ~/compose-test/compose.yaml' <<'YAML'
 services:
   web:
     image: selftest:local
@@ -155,110 +185,97 @@ services:
     command: [/bin/busybox, sh, -c, "for i in 1 2 3 4 5; do /bin/busybox nc web 8080 < /dev/null && break; /bin/busybox sleep 1; done; /bin/busybox sleep 600"]
     depends_on: [web]
 YAML
-as_bocker 'cd ~/compose-test && bocker compose up -d >/dev/null' || fail "compose up"
-say "compose port says $(answer 18081)"
-said=
-for attempt in 1 2 3 4 5 6 7 8 9 10; do
-    said=$(as_bocker 'cd ~/compose-test && bocker compose logs client' | grep -o 'hello-from-a-port') && break
-    sleep 1
-done
-say "compose service reached by name says ${said}"
-as_bocker 'cd ~/compose-test && bocker compose down >/dev/null' || fail "compose down"
+    as_bocker 'cd ~/compose-test && bocker compose up -d >/dev/null' || fail "compose up"
+    say "compose port says $(answer 18081)"
+    said=
+    for attempt in 1 2 3 4 5 6 7 8 9 10; do
+        said=$(as_bocker 'cd ~/compose-test && bocker compose logs client' | grep -o 'hello-from-a-port') && break
+        sleep 1
+    done
+    say "compose service reached by name says ${said}"
+    as_bocker 'cd ~/compose-test && bocker compose down >/dev/null' || fail "compose down"
 
-# A container without a network reaches its own servers, for health checks.
-said=$(as_bocker "bocker run --rm selftest:local /bin/busybox sh -c 'echo hello-from-loopback | /bin/busybox nc -l -s 127.0.0.1 -p 8080 & /bin/busybox sleep 1; /bin/busybox nc 127.0.0.1 8080 </dev/null'" 2>&1)
-say "own loopback says ${said}"
+    # A container without a network reaches its own servers, for health checks.
+    said=$(as_bocker "bocker run --rm selftest:local /bin/busybox sh -c 'echo hello-from-loopback | /bin/busybox nc -l -s 127.0.0.1 -p 8080 & /bin/busybox sleep 1; /bin/busybox nc 127.0.0.1 8080 </dev/null'" 2>&1)
+    say "own loopback says ${said}"
 
-# Commands and health checks in a container that runs as another user, whose
-# processes belong to a subordinate ID outside it.
-as_bocker "bocker run -d --name other --user 1000:1000 --health-cmd '/bin/busybox true' --health-interval 1s selftest:local /bin/busybox sleep 600 >/dev/null" || fail "run --user"
-said=$(as_bocker 'bocker exec other /bin/busybox id -u' 2>&1) || fail "exec with --user: ${said}"
-say "exec with --user runs as ${said}"
-health=
-for attempt in 1 2 3 4 5 6 7 8 9 10; do
-    health=$(as_bocker 'bocker ps --filter name=other' | grep -o '(healthy)') && break
-    sleep 1
-done
-say "health check with --user says ${health}"
-as_bocker 'bocker rm -f other >/dev/null' || fail "rm other"
+    # Commands and health checks in a container that runs as another user, whose
+    # processes belong to a subordinate ID outside it.
+    as_bocker "bocker run -d --name other --user 1000:1000 --health-cmd '/bin/busybox true' --health-interval 1s selftest:local /bin/busybox sleep 600 >/dev/null" || fail "run --user"
+    said=$(as_bocker 'bocker exec other /bin/busybox id -u' 2>&1) || fail "exec with --user: ${said}"
+    say "exec with --user runs as ${said}"
+    health=
+    for attempt in 1 2 3 4 5 6 7 8 9 10; do
+        health=$(as_bocker 'bocker ps --filter name=other' | grep -o '(healthy)') && break
+        sleep 1
+    done
+    say "health check with --user says ${health}"
+    as_bocker 'bocker rm -f other >/dev/null' || fail "rm other"
 
-# Workloads that end before their start is done: the restart policy still
-# applies, and the network holder doesn't mistake them for strangers.
-as_bocker 'bocker run -d --name flaky --restart on-failure:2 selftest:local /bin/busybox sh -c "echo tick; exit 3" >/dev/null' || fail "run --restart"
-ticks=0
-for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
-    ticks=$(as_bocker 'bocker logs flaky' | grep -c tick)
-    [ "$ticks" -ge 3 ] && break
-    sleep 1
-done
-say "restart policy ran a quick exit ${ticks} times"
-as_bocker 'bocker rm -f flaky >/dev/null' || fail "rm flaky"
-short=0
-for attempt in 1 2 3 4 5 6 7 8 9 10; do
-    as_bocker 'bocker run --rm --network selftest selftest:local /bin/busybox true' && short=$((short + 1))
-done
-say "short runs on a named network: ${short} of 10"
-# The kill and the end of the run save the container's state together.
-removed=0
-for attempt in 1 2 3 4 5 6 7 8 9 10; do
-    as_bocker 'bocker run -d --name doomed selftest:local /bin/busybox sleep 600 >/dev/null && bocker rm -f doomed >/dev/null' \
-        && removed=$((removed + 1))
-done
-say "running containers removed: ${removed} of 10"
+    # Workloads that end before their start is done: the restart policy still
+    # applies, and the network holder doesn't mistake them for strangers.
+    as_bocker 'bocker run -d --name flaky --restart on-failure:2 selftest:local /bin/busybox sh -c "echo tick; exit 3" >/dev/null' || fail "run --restart"
+    ticks=0
+    for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+        ticks=$(as_bocker 'bocker logs flaky' | grep -c tick)
+        [ "$ticks" -ge 3 ] && break
+        sleep 1
+    done
+    say "restart policy ran a quick exit ${ticks} times"
+    as_bocker 'bocker rm -f flaky >/dev/null' || fail "rm flaky"
+    short=0
+    for attempt in 1 2 3 4 5 6 7 8 9 10; do
+        as_bocker 'bocker run --rm --network selftest selftest:local /bin/busybox true' && short=$((short + 1))
+    done
+    say "short runs on a named network: ${short} of 10"
 
-# Docker tools under WSL: wsl.exe runs wsl-relay for each connection, here
-# with one request on standard input. Its first byte says the service
-# answers; the rest is the Engine API's reply.
-relayed=$(printf 'GET /version HTTP/1.1\r\nHost: docker\r\nConnection: close\r\n\r\n' \
-    | timeout 30 /usr/local/lib/bocker-guest/wsl-relay 2375 'C:\=/mnt/c' | tail -c +2 | head -n 1 | tr -d '\r')
-say "wsl relay says ${relayed}"
+    # BuildKit, as docker build uses it: bocker buildkit start runs buildkitd
+    # rootless under RootlessKit with Bocker's youki as its OCI runtime, builds an image with a
+    # RUN step from a local context, and Bocker loads and runs the result.
+    as_bocker 'mkdir -p ~/buildkit-test && (cd / && tar -cf - bin/busybox lib/ld-musl-*.so.1) | tar -C ~/buildkit-test -xf -'
+    as_bocker 'printf "FROM scratch\nCOPY . /\nRUN [\"/bin/busybox\", \"sh\", \"-c\", \"echo hello-from-buildkit > /said\"]\n" > ~/buildkit-test/Dockerfile'
+    bk='XDG_RUNTIME_DIR=/tmp/bocker-run; export XDG_RUNTIME_DIR; mkdir -p $XDG_RUNTIME_DIR;'
+    bklog=/home/bocker/.local/share/bocker/buildkit/buildkitd.log
+    if started=$(as_bocker "$bk bocker buildkit start" 2>&1); then
+        say "$started"
+        as_bocker "$bk bocker buildkit info" | grep -q 'buildkitd is running' || fail "bocker buildkit info"
+    else
+        fail "bocker buildkit start"; echo "$started"
+    fi
+    if as_bocker 'cd ~/buildkit-test && buildctl --addr unix:///tmp/bocker-run/bocker/buildkitd.sock build --progress plain --frontend dockerfile.v0 --local context=. --local dockerfile=. --output type=docker,name=buildkit-test:1,dest=$HOME/buildkit-test.tar > /tmp/buildctl.log 2>&1'; then
+        said=$(as_bocker 'bocker load -i ~/buildkit-test.tar >/dev/null && bocker run --rm buildkit-test:1 /bin/busybox cat /said')
+        say "buildkit image says ${said}"
+        out=$(as_bocker 'cd ~/buildkit-test && buildctl --addr unix:///tmp/bocker-run/bocker/buildkitd.sock build --frontend dockerfile.v0 --local context=. --local dockerfile=. --output type=local,dest=$HOME/buildkit-out >/dev/null 2>&1 && cat ~/buildkit-out/said')
+        say "buildkit says ${out}"
+    else
+        fail "buildctl build"
+        tail -n 30 /tmp/buildctl.log
+        tail -n 10 $bklog
+    fi
 
-# BuildKit, as docker build uses it: bocker buildkit start runs buildkitd
-# rootless under RootlessKit with Bocker's youki as its OCI runtime, builds an image with a
-# RUN step from a local context, and Bocker loads and runs the result.
-as_bocker 'mkdir -p ~/buildkit-test && (cd / && tar -cf - bin/busybox lib/ld-musl-*.so.1) | tar -C ~/buildkit-test -xf -'
-as_bocker 'printf "FROM scratch\nCOPY . /\nRUN [\"/bin/busybox\", \"sh\", \"-c\", \"echo hello-from-buildkit > /said\"]\n" > ~/buildkit-test/Dockerfile'
-bk='XDG_RUNTIME_DIR=/tmp/bocker-run; export XDG_RUNTIME_DIR; mkdir -p $XDG_RUNTIME_DIR;'
-bklog=/home/bocker/.local/share/bocker/buildkit/buildkitd.log
-if started=$(as_bocker "$bk bocker buildkit start" 2>&1); then
-    say "$started"
-    as_bocker "$bk bocker buildkit info" | grep -q 'buildkitd is running' || fail "bocker buildkit info"
-else
-    fail "bocker buildkit start"; echo "$started"
+    as_bocker "$bk bocker buildkit stop" | grep -q 'Stopped BuildKit' || fail "bocker buildkit stop"
+
+    # BuildKit through the VM, as the host's docker build reaches it: init keeps
+    # bocker buildkit serve on vsock port 2376, and a forwarder (the host's
+    # bocker buildkit serve --forward) relays a socket to it. The first build
+    # starts buildkitd behind port 2376.
+    fwd=/tmp/bocker-api/buildkit.sock
+    as_bocker "$api bocker buildkit serve -H unix://$fwd --forward vsock://1:2376 > /tmp/buildkit-forward.log 2>&1 &"
+    forwarded=
+    for attempt in 1 2 3 4 5 6 7 8 9 10; do
+        forwarded=$(grep -o 'forwarded to .*' /tmp/buildkit-forward.log 2>/dev/null) && break
+        sleep 1
+    done
+    say "buildkit ${forwarded}"
+    if out=$(as_bocker "cd ~/buildkit-test && buildctl --addr unix://$fwd build --frontend dockerfile.v0 --local context=. --local dockerfile=. --output type=local,dest=\$HOME/buildkit-vsock >/tmp/buildctl-vsock.log 2>&1 && cat ~/buildkit-vsock/said"); then
+        say "buildkit through vsock says ${out}"
+    else
+        fail "buildctl build through vsock"
+        tail -n 30 /tmp/buildctl-vsock.log
+        cat /tmp/buildkit-forward.log
+    fi
+    pkill -f "buildkit serve -H unix://$fwd"
 fi
-if as_bocker 'cd ~/buildkit-test && buildctl --addr unix:///tmp/bocker-run/bocker/buildkitd.sock build --progress plain --frontend dockerfile.v0 --local context=. --local dockerfile=. --output type=docker,name=buildkit-test:1,dest=$HOME/buildkit-test.tar > /tmp/buildctl.log 2>&1'; then
-    said=$(as_bocker 'bocker load -i ~/buildkit-test.tar >/dev/null && bocker run --rm buildkit-test:1 /bin/busybox cat /said')
-    say "buildkit image says ${said}"
-    out=$(as_bocker 'cd ~/buildkit-test && buildctl --addr unix:///tmp/bocker-run/bocker/buildkitd.sock build --frontend dockerfile.v0 --local context=. --local dockerfile=. --output type=local,dest=$HOME/buildkit-out >/dev/null 2>&1 && cat ~/buildkit-out/said')
-    say "buildkit says ${out}"
-else
-    fail "buildctl build"
-    tail -n 30 /tmp/buildctl.log
-    tail -n 10 $bklog
-fi
-
-as_bocker "$bk bocker buildkit stop" | grep -q 'Stopped BuildKit' || fail "bocker buildkit stop"
-
-# BuildKit through the VM, as the host's docker build reaches it: init keeps
-# bocker buildkit serve on vsock port 2376, and a forwarder (the host's
-# bocker buildkit serve --forward) relays a socket to it. The first build
-# starts buildkitd behind port 2376.
-fwd=/tmp/bocker-api/buildkit.sock
-as_bocker "$api bocker buildkit serve -H unix://$fwd --forward vsock://1:2376 > /tmp/buildkit-forward.log 2>&1 &"
-forwarded=
-for attempt in 1 2 3 4 5 6 7 8 9 10; do
-    forwarded=$(grep -o 'forwarded to .*' /tmp/buildkit-forward.log 2>/dev/null) && break
-    sleep 1
-done
-say "buildkit ${forwarded}"
-if out=$(as_bocker "cd ~/buildkit-test && buildctl --addr unix://$fwd build --frontend dockerfile.v0 --local context=. --local dockerfile=. --output type=local,dest=\$HOME/buildkit-vsock >/tmp/buildctl-vsock.log 2>&1 && cat ~/buildkit-vsock/said"); then
-    say "buildkit through vsock says ${out}"
-else
-    fail "buildctl build through vsock"
-    tail -n 30 /tmp/buildctl-vsock.log
-    cat /tmp/buildkit-forward.log
-fi
-pkill -f "buildkit serve -H unix://$fwd"
 
 say "$status"
 sync

@@ -540,11 +540,18 @@ class TestWorkflow:
 
     def test_builds_and_boots_each_architecture_in_its_own_job(self):
         jobs = yaml.safe_load(WORKFLOW.read_text())['jobs']
-        for name in ['build', 'boot']:
-            assert jobs[name]['strategy']['matrix'] == {'arch': ['x64', 'arm64']}
+        assert jobs['build']['strategy']['matrix'] == {'arch': ['x64', 'arm64']}
+        # The emulated arm64 boot is the slowest step of a release, so two jobs
+        # share its checks. Together they must run every part.
+        parts = {}
+        for entry in jobs['boot']['strategy']['matrix']['include']:
+            parts.setdefault(entry['arch'], []).append(entry['checks'])
+        selftest = (PACKAGE / 'guest/selftest').read_text()
+        assert parts == {'x64': ['all'], 'arm64': re.findall(r'^if wants (\w+); then$', selftest, re.M)}
         assert jobs['boot']['needs'] == 'build'
         boot = [step for step in jobs['boot']['steps'] if 'test_guest_image.py' in step.get('run', '')]
         assert [step['env']['BOCKER_VM_IMAGE_BUILD'] for step in boot] == ['${{ matrix.arch }}']
+        assert [step['env']['BOCKER_VM_IMAGE_CHECKS'] for step in boot] == ['${{ matrix.checks }}']
         # The sources and licences are collected while the images boot.
         assert jobs['assemble']['needs'] == 'build'
 

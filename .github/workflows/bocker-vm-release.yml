@@ -29,8 +29,8 @@ env:
 jobs:
   # Each architecture is built and booted in its own jobs. The assets are
   # assembled while the images boot, so they can exist in a run whose boot
-  # tests fail: the draft release waits for both, and bocker-npm-publish.yml
-  # takes only a run that succeeded as a whole.
+  # tests fail: the draft release waits for all of them, and
+  # bocker-npm-publish.yml takes only a run that succeeded as a whole.
   build:
     name: Build the ${{ matrix.arch }} VM image
     runs-on: ubuntu-24.04
@@ -86,14 +86,19 @@ jobs:
           retention-days: 14
 
   boot:
-    name: Boot the ${{ matrix.arch }} VM image
+    name: Boot the ${{ matrix.arch }} VM image (${{ matrix.checks }})
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
-      fail-fast: false # show the result of both
+      fail-fast: false # show the result of each
       matrix:
-        arch: [x64, arm64]
+        # x64 boots with KVM and takes a minute. arm64 is emulated and takes
+        # several times as long, so two jobs share the parts of guest/selftest.
+        include:
+          - { arch: x64, checks: all }
+          - { arch: arm64, checks: containers }
+          - { arch: arm64, checks: services }
     defaults:
       run:
         working-directory: ${{ env.PACKAGE }}
@@ -118,6 +123,7 @@ jobs:
       - name: Boot the image and run its self-test
         env:
           BOCKER_VM_IMAGE_BUILD: ${{ matrix.arch }}
+          BOCKER_VM_IMAGE_CHECKS: ${{ matrix.checks }}
           BOCKER_VM_IMAGE_OUT_PATH: ${{ github.workspace }}/${{ env.PACKAGE }}/dist/guest
         run: uv run --locked pytest --durations=5 ../../../tests/packages/bocker/test_guest_image.py
 
