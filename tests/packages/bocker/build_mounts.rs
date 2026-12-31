@@ -334,6 +334,48 @@ fn run_steps_on_the_host_network_get_its_resolver() {
     assert!(!files.keys().any(|name| name.contains("resolv.conf")));
 }
 
+/// Files as Git and editors on Windows write them.
+#[test]
+fn windows_line_endings_build_the_same_image() {
+    let f = Fixture::new();
+    let context = f.path("app");
+    fs::create_dir(&context).unwrap();
+    fs::write(context.join("keep.txt"), "keep").unwrap();
+    fs::write(context.join("secret.txt"), "secret").unwrap();
+    let dockerfile = "# A comment\n\
+        FROM tools:1\n\
+        COPY . /app/\n\
+        ENV WORD=hello\n\
+        RUN echo one > /out; \\\n  # inside the command\n  echo $WORD >> /out\n\
+        HEALTHCHECK --interval=5s --retries=3 \\\n  CMD wget -q http://127.0.0.1/\n\
+        CMD [\"/bin/sh\", \\\n  \"-c\", \"exit\"]\n";
+    let app = context.to_str().unwrap();
+    let build = |tag: &str, start: &str, end: &str| {
+        for (name, text) in [
+            ("Dockerfile", dockerfile),
+            (".dockerignore", "secret.txt\n.dockerignore\nDockerfile\n"),
+        ] {
+            let text = format!("{start}{}", text.replace('\n', end));
+            fs::write(context.join(name), text).unwrap();
+        }
+        f.ok(&["build", "--no-cache", "-t", tag, app]);
+        let inspected: Value = serde_json::from_str(&f.ok(&["image", "inspect", tag])).unwrap();
+        (f.layer(tag), inspected[0]["Config"].clone())
+    };
+
+    let unix = build("unix:1", "", "\n");
+    assert_eq!(unix.0["out"], b"one\nhello\n");
+    assert!(unix.0.contains_key("app/keep.txt"));
+    assert!(!unix.0.contains_key("app/secret.txt"));
+    assert_eq!(
+        unix.1["Healthcheck"]["Test"][1],
+        "wget -q http://127.0.0.1/"
+    );
+    assert_eq!(build("windows:1", "", "\r\n"), unix);
+    // Some editors, and PowerShell 5.1, also start a UTF-8 file with a mark.
+    assert_eq!(build("marked:1", "\u{feff}", "\r\n"), unix);
+}
+
 #[test]
 fn run_options_are_checked() {
     let f = Fixture::new();

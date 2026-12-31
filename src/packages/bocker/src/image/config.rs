@@ -11,6 +11,8 @@ pub fn instructions(source: &str) -> Result<Vec<(usize, String, String)>> {
     let mut result = Vec::new();
     let mut pending = String::new();
     let mut start = 0;
+    // Windows editors can start a UTF-8 file with a byte order mark.
+    let source = source.strip_prefix('\u{feff}').unwrap_or(source);
     for (number, line) in source.lines().enumerate() {
         let line = line.trim();
         if line.starts_with('#') || line.is_empty() {
