@@ -22,7 +22,7 @@ Bocker runs rootless Linux containers through the bundled Rust OCI runtime, on L
 
 ### npm release
 
-Version 0.32.0 is on npm, for the main package and its 13 companion packages.
+Version 0.33.0 is on npm, for the main package and its 13 companion packages.
 
 | Packages | Names |
 | --- | --- |
@@ -34,6 +34,7 @@ Version 0.32.0 is on npm, for the main package and its 13 companion packages.
 - Each package has a provenance attestation, which links it to the GitHub build.
 - A release has the same version for all 14 packages.
 - The GitHub release has the VM images, their checksums and their sources.
+- From 0.33.1, every package has its own `CHANGELOG.md`.
 
 ### Package licences and metadata
 
@@ -57,7 +58,7 @@ What was tested:
 
 | Package | Status |
 | --- | --- |
-| macOS | Built in CI. The unit tests run on Apple Silicon, and are only compiled for Intel. The maintainer test-ran it on a Devin cloud machine, and it ran fine. A user acceptance test (UAT) remains. |
+| macOS | Built in CI. The unit tests run on Apple Silicon, and are only compiled for Intel. The user acceptance test (UAT) of 0.33.0 on a Mac found three bugs, which 0.33.1 fixes. The test of 0.33.1 remains. |
 | Windows x64 | Built and unit-tested in CI. Windows Server 2022 imported the WSL2 distribution and ran containers. The maintainer test-ran it on a Devin cloud machine, and it ran fine. A user acceptance test (UAT) remains. |
 | Windows on Arm | Cross-built and packed in CI. It has run on no Arm Windows machine yet. |
 
@@ -73,6 +74,7 @@ On macOS and Windows, ordinary `bocker` commands run in the Bocker VM without se
 
 - On macOS, published TCP and UDP ports open on the Mac at the same address and port. This includes everything that the VM listens on, at loopback or every address.
 - The ports close when the VM stops listening.
+- From 0.33.1, the ports and the commands share one connection to the VM, so many quick connections do not overload vfkit. This needs the VM image of 0.33.1.
 - `machine status` lists them.
 
 ### Command bridge to a Linux guest
@@ -485,6 +487,7 @@ Image commands accept Docker Hub aliases, names without `:latest`, full image ID
 
 - `create` prepares a container that you start later. `run` starts a new container in the foreground or detached.
 - Foreground runs support stdin, a TTY, exit codes, and automatic cleanup with `--rm`.
+- With a TTY (`-t`), lines of output and logs end with `\r\n`, as in Docker (from 0.33.1).
 - Each container has its own writable root filesystem.
 - Options include a name, environment overrides, an entrypoint override, a working directory, and read-only or read-write directory binds.
 - The host UID and GID of the caller map to container root. Other container users map through subordinate ID ranges.
