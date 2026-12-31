@@ -666,7 +666,19 @@ fn guest_environment(
 /// and exits 0 within `timeout`. A socket that accepts and then drops the
 /// connection, as vfkit's does before the guest is up, doesn't answer.
 pub fn answers(address: &Address, timeout: std::time::Duration) -> bool {
-    within(address, timeout, converse)
+    status(address, "--version", timeout) == Some(0)
+}
+
+/// Whether the guest's Bocker has `command`, or nothing when it doesn't say
+/// so within `timeout`. The guest can be older than this program: a running
+/// VM keeps its Bocker when this one is updated.
+pub fn has_command(address: &Address, command: &str, timeout: std::time::Duration) -> Option<bool> {
+    // An unknown command is a usage error, also with `--help`.
+    match status(address, &format!("{command} --help"), timeout)? {
+        0 => Some(true),
+        2 => Some(false),
+        _ => None,
+    }
 }
 
 /// Asks the guest agent at `address` to stop the containers and power the VM
@@ -674,20 +686,23 @@ pub fn answers(address: &Address, timeout: std::time::Duration) -> bool {
 #[cfg(unix)]
 pub fn power_off(address: &Address, timeout: std::time::Duration) -> bool {
     within(address, timeout, |connection| {
-        Frame::PowerOff.write_to(&mut connection.writer).is_ok()
-            && matches!(
-                Frame::read_from(&mut connection.reader),
-                Ok(Some(Frame::Connected))
-            )
+        Frame::PowerOff.write_to(&mut connection.writer).ok()?;
+        matches!(
+            Frame::read_from(&mut connection.reader),
+            Ok(Some(Frame::Connected))
+        )
+        .then_some(())
     })
+    .is_some()
 }
 
-/// What `talk` says about a connection to `address`, or false after `timeout`.
-fn within(
+/// What `talk` says about a connection to `address`, or nothing after
+/// `timeout`.
+fn within<T: Send + 'static>(
     address: &Address,
     timeout: std::time::Duration,
-    talk: fn(&mut Connection) -> bool,
-) -> bool {
+    talk: impl FnOnce(&mut Connection) -> Option<T> + Send + 'static,
+) -> Option<T> {
     // Include opening the socket in the deadline: a full accept queue
     // can block connect before the agent receives a request.
     let address = address.clone();
@@ -696,32 +711,34 @@ fn within(
         let _ = tx.send(
             address
                 .open()
-                .is_ok_and(|mut connection| talk(&mut connection)),
+                .ok()
+                .and_then(|mut connection| talk(&mut connection)),
         );
     });
-    rx.recv_timeout(timeout).unwrap_or(false)
+    rx.recv_timeout(timeout).ok().flatten()
 }
 
-fn converse(connection: &mut Connection) -> bool {
+/// The exit status of `bocker ARGS` in the guest, its output unread.
+fn status(address: &Address, args: &str, timeout: std::time::Duration) -> Option<i32> {
+    let argv = args.split(' ').map(str::to_owned).collect();
+    within(address, timeout, |connection| converse(connection, argv))
+}
+
+fn converse(connection: &mut Connection, argv: Vec<String>) -> Option<i32> {
     let hello = Hello {
         version: protocol::VERSION,
-        argv: vec!["--version".to_owned()],
+        argv,
         cwd: None,
         env: BTreeMap::new(),
         tty: None,
     };
-    if Frame::Hello(hello)
-        .write_to(&mut connection.writer)
-        .is_err()
-        || Frame::StdinEof.write_to(&mut connection.writer).is_err()
-        || connection.writer.flush().is_err()
-    {
-        return false;
-    }
+    Frame::Hello(hello).write_to(&mut connection.writer).ok()?;
+    Frame::StdinEof.write_to(&mut connection.writer).ok()?;
+    connection.writer.flush().ok()?;
     loop {
         match Frame::read_from(&mut connection.reader) {
-            Ok(Some(Frame::Exit(status))) => return status == 0,
-            Ok(Some(Frame::Error(_))) | Ok(None) | Err(_) => return false,
+            Ok(Some(Frame::Exit(status))) => return Some(status),
+            Ok(Some(Frame::Error(_))) | Ok(None) | Err(_) => return None,
             Ok(Some(_)) => {}
         }
     }

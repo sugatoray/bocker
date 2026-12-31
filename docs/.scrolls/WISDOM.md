@@ -306,3 +306,4 @@ Best practices worth reusing.
 - To find where a folder really is, resolve links and `..` first, then compare with the home folder. `/home` and `/` contain it too.
 - xterm.js puts its styles into `<style>` elements and style attributes, which a strict Content Security Policy refuses, also when they are empty. `desktop/ui/shell.js` sends them through `adoptedStyleSheets` instead, so the policy needs no `unsafe-inline`. xterm.js also gives its own element the class `terminal`: don't use that name.
 - `npx biome` runs an unrelated npm package that exits 0 and checks nothing. Use `make fmt` and `make biome`.
+- The VM can be older than the client: an update of the npm packages leaves a running macOS VM as it is, and a WSL distribution until `machine rm`. Before the client uses a guest command that is new, ask with `bridge::client::has_command`, and test it with a stand-in guest that lacks the command (`older_bocker` in `machine.rs`).

@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `bocker build` copies files that are mostly empty space, such as disk images of virtual machines. Before, `COPY` failed on Linux with `unsupported layer entry`, and a `RUN` step that left such a file could give an image that lacked other files. As with Docker, these files take their full size in the image. On macOS and Windows, this needs the new VM image.
+- **VM shell** in `bocker ui` explains how to update a Bocker VM that is older than 0.35.0, instead of showing an error about `internal-shell`.
 
 ## [0.35.0] - 2026-12-31
 

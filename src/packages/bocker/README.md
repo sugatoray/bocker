@@ -340,7 +340,7 @@ The page is at `http://127.0.0.1:7070`, and only on this computer. Press Ctrl+C 
 - **From another program:** `--json` prints one line, such as `{"reused":false,"url":"http://127.0.0.1:7070/#…"}`, and doesn't open the browser. `reused` says that a `bocker ui` that already runs serves the page. With `--exit-with-stdin`, the interface ends when its standard input closes.
 - **Your folders:** a container that you run from the page gets none of them, unless you add them in the Run dialog. Bocker asks again before it shares your whole home folder.
 
-- **VM shell:** it runs as the VM's user `bocker`, not as root. It can read and change your home folder (on Windows, your drives), so it asks first. It ends when you close the page. A command that you put in the background can go on until the VM stops.
+- **VM shell:** it runs as the VM's user `bocker`, not as root. It can read and change your home folder (on Windows, your drives), so it asks first. It ends when you close the page. A command that you put in the background can go on until the VM stops. After you update Bocker, a VM from before 0.35.0 has no shell until you update the VM too; the page says how.
 - **Light or dark:** the page follows your system. The button at the top switches it, and the gear has **Light**, **Dark** and **Same as the system**. Each browser remembers its own choice.
 - **Terminal colors:** choose a theme above the terminal or in the settings, or select **Customize…** to make your own.
 

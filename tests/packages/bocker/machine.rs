@@ -2248,6 +2248,56 @@ fn the_browser_interface_opens_a_shell_in_the_wsl_distribution() {
     wait_until_gone(pid);
 }
 
+/// A guest from before 0.35.0, whose Bocker has no `internal-shell`.
+fn older_bocker(directory: &Path) -> PathBuf {
+    let script = directory.join("older-bocker");
+    let text = format!(
+        r#"#!/bin/sh
+case "$1" in
+guest-agent)
+    shift
+    exec '{BOCKER}' guest-agent --exec "$0" "$@" ;;
+internal-shell)
+    echo "error: unrecognized subcommand 'internal-shell'" >&2
+    exit 2 ;;
+esac
+exec '{BOCKER}' "$@"
+"#
+    );
+    fs::write(&script, text).unwrap();
+    fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    script
+}
+
+/// An update of Bocker leaves a running VM as it is, so the page says how to
+/// update that too, before it asks anything.
+#[test]
+fn the_browser_interface_says_when_the_vm_is_too_old_for_a_shell() {
+    let vfkit = Vfkit::new();
+    let wsl = Wsl::new();
+    let args = ["ui", "--no-open", "--port", "0"];
+    for (mut command, directory, fix) in [
+        (vfkit.bare(&args), vfkit.temp.path(), "bocker machine stop"),
+        // Its stop keeps the old distribution.
+        (wsl.bare(&args), wsl.temp.path(), "bocker machine rm"),
+    ] {
+        command.env("STANDIN_BOCKER", older_bocker(directory));
+        let ui = Ui::start(command);
+        assert_eq!(ui.ask("POST", "/api/machine/start", "{}").0, 200);
+        for body in [
+            r#"{"rows":30,"cols":100}"#,
+            r#"{"rows":30,"cols":100,"shareHome":true}"#,
+        ] {
+            let (status, answer) = ui.ask("POST", "/api/shell", body);
+            assert_eq!(status, 409, "{answer}");
+            assert!(answer["confirm"].is_null(), "{answer}");
+            let message = answer["message"].as_str().unwrap();
+            assert!(message.contains("older Bocker"), "{message}");
+            assert!(message.contains(fix), "{message}");
+        }
+    }
+}
+
 #[test]
 fn the_browser_interface_needs_a_vm_or_an_address() {
     let home = tempfile::tempdir().unwrap();

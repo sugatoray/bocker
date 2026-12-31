@@ -27,6 +27,7 @@ they are listed under **Changed** or **Removed** with a note.
 ### Fixed
 
 - `bocker build` copies files that are mostly empty space, such as disk images of virtual machines. Before, `COPY` failed on Linux with `unsupported layer entry`, and a `RUN` step that left such a file could give an image that lacked other files. As with Docker, these files take their full size in the image. On macOS and Windows, this needs the new VM image.
+- **VM shell** in `bocker ui` says how to update the VM when that still runs a Bocker from before 0.35.0. Before, the terminal showed `unrecognized subcommand 'internal-shell'`. An update of Bocker doesn't restart a VM that runs. This needs no new VM image.
 
 ## [0.35.0] - 2026-12-31
 

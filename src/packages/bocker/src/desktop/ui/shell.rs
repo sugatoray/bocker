@@ -13,13 +13,18 @@ use std::sync::{Arc, Mutex};
 use serde_json::{Value, json};
 
 use super::server::{Reply, secret};
-use super::upstream::{Link, Stop, Upstream};
+use super::upstream::{self, Link, Stop, Upstream};
+use crate::bridge::client;
 use crate::bridge::protocol::{Frame, Hello, Size, VERSION};
 use crate::machine::Driver;
 
 /// Each one keeps a connection of the browser, which opens only six to one
 /// address for all its tabs.
 const MAX_SHELLS: usize = 3;
+/// What runs the shell in the guest, whose Bocker has it since 0.35.0.
+const COMMAND: &str = "internal-shell";
+/// How long the guest may take to say whether it has that.
+const ANSWER: std::time::Duration = std::time::Duration::from_secs(5);
 /// SIGHUP, as when a terminal closes.
 const HANG_UP: u8 = 1;
 
@@ -83,7 +88,11 @@ impl Shells {
         body: &Value,
     ) -> Result<Reply, Reply> {
         let size = size(body)?;
-        let connect = upstream.agent()?;
+        let agent = upstream.agent()?;
+        // Without an answer, opening the shell says what is wrong.
+        if client::has_command(&agent, COMMAND, ANSWER) == Some(false) {
+            return Err(Reply::error(409, too_old(driver)));
+        }
         if body["shareHome"] != true {
             return Err(Reply::json(
                 409,
@@ -97,7 +106,7 @@ impl Shells {
             reader,
             writer,
             stop,
-        } = connect().map_err(|error| failed(&error))?;
+        } = upstream::open(&agent).map_err(|error| failed(&error))?;
         let shell = Arc::new(Shell {
             writer: Mutex::new(writer),
             stop,
@@ -124,7 +133,7 @@ impl Shells {
         shell
             .send(&Frame::Hello(Hello {
                 version: VERSION,
-                argv: vec!["internal-shell".into()],
+                argv: vec![COMMAND.into()],
                 cwd: None,
                 env: BTreeMap::from([("TERM".into(), "xterm-256color".into())]),
                 tty: Some(size),
@@ -151,6 +160,19 @@ fn size(body: &Value) -> Result<Size, Reply> {
         rows: side("rows")?,
         cols: side("cols")?,
     })
+}
+
+/// An update of Bocker leaves the VM that runs, or the WSL distribution, as
+/// it is.
+fn too_old(driver: Driver) -> &'static str {
+    match driver {
+        Driver::Vfkit => {
+            "The Bocker VM still runs an older Bocker, from before your last update, which has no shell. To update the VM, stop it and start it again: use the Dashboard, or run `bocker machine stop` and then `bocker machine start`. This stops your running containers. Containers, images and volumes stay."
+        }
+        Driver::Wsl => {
+            "The Bocker VM still has an older Bocker, from before your last update, which has no shell. Only a new VM has the current one: `bocker machine rm --force` and then `bocker machine start` make it. This deletes all containers, images and volumes in the VM, so save what you need first."
+        }
+    }
 }
 
 /// What the user says yes to.
