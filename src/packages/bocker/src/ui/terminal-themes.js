@@ -17,6 +17,8 @@ const NORMAL = NAMES.map((name) => [name, title(name)]);
 const BRIGHT = NAMES.map((name) => [`bright${title(name)}`, `Bright ${name}`]);
 
 let settings = null;
+// Every picker on the page: the shell has one, and the settings another.
+const pickers = new Set();
 
 const chosen = () => settings.themes.find((theme) => theme.name === settings.theme);
 
@@ -131,7 +133,7 @@ function customize(api) {
       group('Main colors', MAIN),
       group('Colors that programs use', NORMAL),
       group('Bright colors', BRIGHT),
-      node('div', { className: 'pair' }, sizeLabel, node('label', {}, 'Cursor', cursorStyle)),
+      node('div', { className: 'pair' }, sizeLabel, node('label', {}, 'Cursor shape', cursorStyle)),
       node(
         'p',
         { className: 'muted' },
@@ -155,7 +157,7 @@ function customize(api) {
 }
 
 // The quick picks. `apply` runs when the look may have changed.
-export function picker(api, apply) {
+export function picker(api, apply = () => {}) {
   const error = problem();
   const picks = node('div', { className: 'themes', role: 'group', 'aria-label': 'Terminal theme' });
 
@@ -183,10 +185,13 @@ export function picker(api, apply) {
     error.textContent = settings.error ? `${settings.error}. The terminal uses the default look until then.` : '';
   }
 
-  function update() {
+  const redraw = () => {
     draw();
     apply();
-  }
+  };
+  const update = () => {
+    for (const one of pickers) one();
+  };
 
   async function change(action) {
     try {
@@ -199,8 +204,15 @@ export function picker(api, apply) {
 
   // The user may have edited the file, so look again on coming back.
   const again = () => change(() => api.get('/api/terminal'));
+  pickers.add(redraw);
   window.addEventListener('focus', again);
   if (settings) draw();
   again();
-  return { element: node('div', {}, picks, error), leave: () => window.removeEventListener('focus', again) };
+  return {
+    element: node('div', {}, picks, error),
+    leave() {
+      pickers.delete(redraw);
+      window.removeEventListener('focus', again);
+    },
+  };
 }

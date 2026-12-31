@@ -30,6 +30,8 @@ const MAX_CONNECTIONS: usize = 64;
 /// need no key.
 const FILES: &[(&str, &str, &str)] = &[
     ("/", HTML, include_str!("index.html")),
+    ("/theme.css", CSS, include_str!("theme.css")),
+    ("/theme.js", JS, include_str!("theme.js")),
     ("/app.js", JS, include_str!("app.js")),
     ("/app.css", CSS, include_str!("app.css")),
     ("/dom.js", JS, include_str!("dom.js")),
@@ -41,6 +43,7 @@ const FILES: &[(&str, &str, &str)] = &[
     ("/images.js", JS, include_str!("images.js")),
     ("/storage.js", JS, include_str!("storage.js")),
     ("/engine.js", JS, include_str!("engine.js")),
+    ("/settings.js", JS, include_str!("settings.js")),
     ("/shell.js", JS, include_str!("shell.js")),
     (
         "/terminal-themes.js",

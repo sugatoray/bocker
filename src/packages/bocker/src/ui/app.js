@@ -24,6 +24,7 @@ import * as engine from './engine.js';
 import * as explore from './explore.js';
 import * as images from './images.js';
 import * as registry from './registry.js';
+import { settings } from './settings.js';
 import * as shell from './shell.js';
 import { networks, volumes } from './storage.js';
 
@@ -286,6 +287,10 @@ document.addEventListener('visibilitychange', () => {
   } else {
     refresh();
   }
+});
+
+document.querySelector('#settings').addEventListener('click', () => {
+  settings(api, Boolean(key && machine && machine.state !== 'none'));
 });
 
 async function start() {

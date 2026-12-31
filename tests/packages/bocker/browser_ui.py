@@ -186,8 +186,10 @@ def walk_shell(page, store, screenshots):
     assert json.loads(file.read_text()) == {"theme": "Solarized light"}
 
     # A theme of the user's own, from the dialog.
+    readable(page, screenshots, "shell")
     button("Customize…").click()
     dialog = page.get_by_role("dialog", name="Your own theme")
+    readable(page, screenshots, "theme")
     dialog.get_by_label("Name").fill("Nord")
     dialog.get_by_label("Background").fill("#102030")
     dialog.get_by_label("Green", exact=True).fill("#00ff7f")
@@ -217,6 +219,16 @@ def walk_shell(page, store, screenshots):
     expect(button("Bocker")).to_have_attribute("aria-pressed", "true")
     expect(button("Mine")).to_have_count(0)
     assert json.loads(file.read_text()) == {"fontSize": 17, "cursorStyle": "block"}
+
+    # The settings have the terminal's themes too, and the open one follows.
+    page.get_by_role("button", name="Settings").click()
+    settings = page.get_by_role("dialog", name="Settings")
+    settings.get_by_role("button", name="Dracula").click()
+    expect(settings.get_by_role("button", name="Dracula")).to_have_attribute("aria-pressed", "true")
+    readable(page, screenshots, "settings")
+    settings.get_by_role("button", name="Done").click()
+    expect(button("Dracula")).to_have_attribute("aria-pressed", "true")
+    assert background() == "rgb(40, 42, 54)", background()
 
     # The page reads the file again when the user comes back to it.
     again = lambda: page.evaluate("dispatchEvent(new Event('focus'))")
@@ -290,6 +302,88 @@ def walk_shell(page, store, screenshots):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
+# The text on the page that has too little contrast (WCAG AA) with what is
+# behind it, and the boxes that are still white in the dark theme.
+UNREADABLE = """() => {
+  const channels = (text) => (text.match(/[\\d.]+/g) ?? []).map(Number);
+  const luminance = (colour) => {
+    const [r, g, b] = colour.map((c) => (c / 255 <= .04045 ? c / 255 / 12.92 : ((c / 255 + .055) / 1.055) ** 2.4));
+    return .2126 * r + .7152 * g + .0722 * b;
+  };
+  const behind = (element) => {
+    for (let item = element; item; item = item.parentElement) {
+      const [r, g, b, a = 1] = channels(getComputedStyle(item).backgroundColor);
+      if (a === 1) return [r, g, b];
+    }
+    return [255, 255, 255];
+  };
+  const open = [...document.querySelectorAll('dialog[open]')].pop() ?? document.body;
+  const problems = [];
+  for (const element of open.querySelectorAll('*')) {
+    if (!element.checkVisibility() || element.closest('.vm-shell, [aria-hidden], :disabled, noscript')) continue;
+    const value = element.matches('input, textarea, select');
+    if (!value && ![...element.childNodes].some((child) => child.nodeType === 3 && child.data.trim())) continue;
+    const [light, dark] = [channels(getComputedStyle(element).color).slice(0, 3), behind(element)]
+      .map(luminance).sort((a, b) => b - a);
+    const ratio = (light + .05) / (dark + .05);
+    if (ratio < 4.5) problems.push(`${element.tagName}.${element.className} "${element.textContent.slice(0, 30)}" ${ratio.toFixed(1)}`);
+    if (document.documentElement.dataset.theme === 'dark' && luminance(behind(element)) > .85)
+      problems.push(`${element.tagName}.${element.className} "${element.textContent.slice(0, 30)}" is on white`);
+  }
+  return problems;
+}"""
+
+
+def readable(page, screenshots, name):
+    """Checks what the page shows now in both themes, and leaves it light."""
+    for theme in ("dark", "light"):
+        page.emulate_media(color_scheme=theme)
+        expect(page.locator("html")).to_have_attribute("data-theme", theme)
+        problems = page.evaluate(UNREADABLE)
+        assert not problems, f"{name}, {theme}: {problems}"
+        if screenshots and theme == "dark":
+            page.screenshot(path=screenshots / f"dark-{name}.png")
+
+
+def check_theme(page):
+    """Light, dark and system: the switch in the top bar, and the settings."""
+    html = page.locator("html")
+    top = page.get_by_role("banner")
+    settings = page.get_by_role("dialog", name="Settings")
+    choice = lambda name: settings.get_by_role("radio", name=name, exact=True)
+    background = lambda: page.evaluate("getComputedStyle(document.documentElement).backgroundColor")
+
+    # It follows the system until the user chooses.
+    page.emulate_media(color_scheme="light")
+    expect(html).to_have_attribute("data-theme", "light")
+    light = background()
+    page.emulate_media(color_scheme="dark")
+    expect(html).to_have_attribute("data-theme", "dark")
+    assert background() != light, light
+
+    # One press switches it, and the choice outlasts the page.
+    top.get_by_role("button", name="Switch to the light theme").click()
+    expect(html).to_have_attribute("data-theme", "light")
+    page.reload()
+    expect(top.get_by_role("button", name="Switch to the dark theme")).to_be_visible()
+    assert background() == light
+
+    # The gear is the last thing at the top right, and has all three.
+    gear = top.get_by_role("button", name="Settings")
+    box = gear.bounding_box()
+    assert box["x"] + box["width"] > page.viewport_size["width"] - 40 and box["y"] < 40, box
+    gear.click()
+    expect(choice("Light")).to_be_checked()
+    choice("Dark").check()
+    expect(html).to_have_attribute("data-theme", "dark")
+    choice("Same as the system").check()
+    page.emulate_media(color_scheme="light")
+    expect(html).to_have_attribute("data-theme", "light")
+    settings.get_by_role("button", name="Done").click()
+    expect(settings).to_have_count(0)
+    expect(gear).to_be_focused()
+
+
 def walk(page, address, bocker, user, screenshots):
     shot = lambda name: page.screenshot(path=screenshots / f"{name}.png") if screenshots else None
     base = address.split("#")[0]
@@ -307,6 +401,8 @@ def walk(page, address, bocker, user, screenshots):
     assert page.url == f"{base}#dashboard", page.url
     page.reload()
     expect(heading("The engine is running")).to_be_visible()
+    check_theme(page)
+    readable(page, screenshots, "engine-running")
     go("Containers")
     expect(heading("No containers yet")).to_be_visible()
 
@@ -327,6 +423,7 @@ def walk(page, address, bocker, user, screenshots):
     expect(folder).to_have_value(str(user / "projects"))
     dialog.get_by_label("Folder 1 in the container").fill("/data")
     shot("run")
+    readable(page, screenshots, "run")
     # The whole home folder needs a yes of its own.
     folder.fill(str(user))
     dialog.get_by_role("button", name="Run", exact=True).click()
@@ -343,9 +440,16 @@ def walk(page, address, bocker, user, screenshots):
     go("Containers")
     expect(page.get_by_text("1 running, 0 stopped")).to_be_visible()
     shot("containers")
+    readable(page, screenshots, "containers")
+    for name in ("Images", "Volumes", "Networks", "Engine"):
+        go(name)
+        expect(heading(name)).to_be_visible()
+        expect(page.get_by_role("main").locator("table, dl").first).to_be_visible()
+        readable(page, screenshots, name.lower())
     go("Dashboard")
     expect(page.get_by_role("link", name="1 of 1 container running")).to_be_visible()
     shot("dashboard")
+    readable(page, screenshots, "dashboard")
     page.get_by_role("main").get_by_role("link", name="web", exact=True).click()
     expect(page.get_by_role("log")).to_contain_text("ready")
     go("Containers")
@@ -363,10 +467,12 @@ def walk(page, address, bocker, user, screenshots):
     expect(log).to_contain_text(MARKUP)
     assert log.inner_text().startswith("ready\n"), log.inner_text()
     shot("log")
+    readable(page, screenshots, "log")
     page.get_by_role("tab", name="Details").click()
     expect(page.get_by_text(f"GREETING={MARKUP}")).to_be_visible()
     expect(page.get_by_text(f"{user / 'projects'} → /data (read only)")).to_be_visible()
     shot("details")
+    readable(page, screenshots, "details")
     button("Delete web").click()
     dialog.get_by_role("button", name="Delete", exact=True).click()
     expect(heading("No containers yet")).to_be_visible()
@@ -428,16 +534,19 @@ def walk(page, address, bocker, user, screenshots):
     button("Start the VM").click()
     expect(page.get_by_role("alert")).to_have_text("no space left")
     shot("stopped")
+    readable(page, screenshots, "stopped")
     held = []
     page.route("**/api/machine/start", held.append)
     button("Start the VM").click()
     expect(heading("The Bocker VM is starting")).to_be_visible()
     expect(button("Starting…")).to_be_disabled()
     shot("starting")
+    readable(page, screenshots, "starting")
     switch("running")(held[0])
     expect(heading("The Bocker VM is running")).to_be_visible()
     expect(page.get_by_text("It keeps running, with your containers, when you close this page")).to_be_visible()
     shot("running")
+    readable(page, screenshots, "running")
     button("Stop the VM").click()
     dialog.get_by_role("button", name="Cancel").click()
     expect(heading("The Bocker VM is running")).to_be_visible()

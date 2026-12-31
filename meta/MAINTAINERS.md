@@ -1011,6 +1011,8 @@ npx playwright install chromium
 | `ui/platform.js` | Opening links and choosing folders, which a desktop app would do in its own way |
 | `ui/shell.rs`, `ui/shell.js` | The shell in the VM. `bocker internal-shell` is its other end, in the guest. |
 | `ui/terminal.rs`, `ui/terminal-themes.js`, `ui/terminal-themes.json` | The terminal's look: the user's `terminal.json`, the picker, and the built-in themes |
+| `ui/theme.css`, `ui/theme.js` | The colors of the light and dark themes, and the choice between them. The registry dashboard shares both files. |
+| `ui/settings.js` | The dialog behind the gear |
 | `ui/xterm/` | xterm.js, unchanged from npm |
 | `ui/dialog.js`, `ui/dialogs.js` | The parts of a dialog; Run, Pull and confirmations |
 
@@ -1026,6 +1028,7 @@ Rules:
 - Never pass on a field that the page sends without a check. Add a test in `tests/packages/bocker/ui.rs` that tries to misuse a new action.
 - Links that leave the page get `target="_blank"`. Only `ui/platform.js` opens windows or picks folders.
 - Don't rename or remove the fields that `--json` prints.
+- Take colors from `ui/theme.css`, and check a new screen with `readable` in `browser_ui.py`. It fails on text with too little contrast in either theme.
 - Keep the key out of addresses, cookies and command lines.
 
 To update xterm.js, copy these files from the new `@xterm/xterm` and `@xterm/addon-fit` packages: `lib/xterm.mjs`, `css/xterm.css`, `LICENSE` and `lib/addon-fit.mjs`. Change the versions in `THIRD_PARTY.md`, and run `make test-ui`. It fails if the new version writes styles in a way that the page's security policy refuses. `ui/shell.js` redirects the ways that version 6 uses.

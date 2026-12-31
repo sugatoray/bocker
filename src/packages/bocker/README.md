@@ -339,7 +339,8 @@ The page is at `http://127.0.0.1:7070`, and only on this computer. Press Ctrl+C 
 - **Your folders:** a container that you run from the page gets none of them, unless you add them in the Run dialog. Bocker asks again before it shares your whole home folder.
 
 - **VM shell:** it runs as the VM's user `bocker`, not as root. It can read and change your home folder (on Windows, your drives), so it asks first. It ends when you close the page. A command that you put in the background can go on until the VM stops.
-- **Terminal colors:** choose a theme above the terminal, or select **Customize…** to make your own.
+- **Light or dark:** the page follows your system. The button at the top switches it, and the gear has **Light**, **Dark** and **Same as the system**. Each browser remembers its own choice.
+- **Terminal colors:** choose a theme above the terminal or in the settings, or select **Customize…** to make your own.
 
 You can also write your themes in a file, `terminal.json` in Bocker's data folder. That is `$BOCKER_HOME`, or else `~/.local/share/bocker` on macOS and `%LOCALAPPDATA%\bocker` on Windows. To use another file, put its path in `BOCKER_UI_TERMINAL_PATH`. The page reads the file again when you come back to it.
 
