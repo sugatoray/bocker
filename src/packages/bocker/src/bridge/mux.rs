@@ -23,6 +23,7 @@ use std::time::{Duration, Instant};
 
 use super::client::Address;
 use super::protocol::Frame;
+use super::splice::Incoming;
 
 /// Unread bytes each side may send on a stream.
 const WINDOW: usize = 256 * 1024;
@@ -189,7 +190,7 @@ impl Mux {
             if room == 0 {
                 break;
             }
-            let read = match (&stream.local).read(&mut buffer[..room]) {
+            let read = match Incoming(&stream.local).read(&mut buffer[..room]) {
                 Ok(0) => break,
                 Ok(read) => read,
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
@@ -366,7 +367,7 @@ impl Link {
             _ => return Err(io::Error::other("the guest agent didn't answer")),
         }
         connection.set_read_timeout(None)?;
-        let reader = io::BufReader::new(connection.try_clone()?);
+        let reader = io::BufReader::new(Incoming(connection.try_clone()?));
         let mux = Mux::new(connection);
         let running = mux.clone();
         thread::Builder::new().spawn(move || running.run(reader, None))?;
@@ -445,9 +446,9 @@ mod tests {
         (temp, Arc::new(Link::new(agent)), accepted, muxes)
     }
 
-    fn echo(mut stream: UnixStream) {
+    fn echo(stream: UnixStream) {
         let mut writer = stream.try_clone().unwrap();
-        let _ = super::super::client::pump(&mut stream, &mut writer);
+        let _ = super::super::client::pump(&mut Incoming(stream), &mut writer);
         let _ = writer.shutdown(Shutdown::Write);
     }
 

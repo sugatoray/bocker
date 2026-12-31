@@ -20,6 +20,10 @@ they are listed under **Changed** or **Removed** with a note.
 
 ## [Unreleased]
 
+### Fixed
+
+- On macOS, a connection that ends at the wrong moment no longer stays open in the background. It happened to about one in 2,000 connections in a stress test: a thread and a socket of the port forwarder stayed in use, or a Docker client of `bocker system service` could wait for the end of a stream. This needs no new VM image.
+
 ## [0.34.0] - 2026-12-31
 
 ### Changed
