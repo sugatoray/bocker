@@ -40,6 +40,13 @@ fi
 said=$(as_bocker 'bocker run --rm selftest:local /bin/busybox echo hello-from-the-guest') || fail "run"
 say "container says ${said}"
 
+# A container left running at the end of the last boot, which writes this file
+# when it gets its stop signal. A power cut would lose it.
+if [ "$(cat /run/bocker-guest/data)" = reused ]; then
+    said=$(as_bocker 'bocker run --rm -v stopping:/data selftest:local /bin/busybox cat /data/said' 2>&1)
+    say "at the last power-off, a container ${said}"
+fi
+
 if wants containers; then
     # With --init, Bocker's own binary is PID 1 and returns the workload's status.
     said=$(as_bocker 'bocker run --rm --init selftest:local /bin/busybox sh -c "/bin/busybox cat /proc/1/comm; exit 7"')
@@ -277,6 +284,10 @@ YAML
     pkill -f "buildkit serve -H unix://$fwd"
 fi
 
+# Leave a container running, and ask for the power-off as the guest agent does.
+as_bocker 'bocker rm -f stopping >/dev/null 2>&1; bocker run --rm -v stopping:/data selftest:local /bin/busybox rm -f /data/said'
+as_bocker 'bocker run -d --name stopping -v stopping:/data selftest:local /bin/busybox sh -c "trap \"echo stopped cleanly > /data/said; exit 0\" TERM; while :; do /bin/busybox sleep 0.2; done" >/dev/null' || fail "a container to stop"
 say "$status"
-sync
+as_bocker 'echo off > /run/bocker-guest/power' && exec sleep 60
+say "FAILED: power-off"
 poweroff -f

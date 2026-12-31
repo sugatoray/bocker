@@ -630,7 +630,9 @@ fn machine_on_linux_needs_no_driver() {
 
 /// A stand-in for vfkit: records its arguments, serves the agent socket from
 /// its `virtio-vsock,port=1024` device with a real `bocker guest-agent`, and
-/// answers `POST /vm/state` on its `--restful-uri` socket.
+/// answers `POST /vm/state` on its `--restful-uri` socket. Its guest powers off
+/// when the agent asks it to, and ignores vfkit's `Stop` (a power button), as
+/// the VM image does.
 const STAND_IN_VFKIT: &str = r#"#!/usr/bin/env python3
 import json, os, signal, socket, subprocess, sys
 args = sys.argv[1:]
@@ -746,7 +748,14 @@ if not os.environ.get('STANDIN_NO_AGENT'):
     env = {k: v for k, v in os.environ.items() if not k.startswith('BOCKER_')}
     env['BOCKER_HOME'] = os.environ['STANDIN_GUEST_HOME']
     guest = os.environ['STANDIN_GUEST_HOME'] + '-'
-    agent = subprocess.Popen([os.environ['STANDIN_BOCKER'], 'guest-agent', '--listen', 'unix:' + guest + 'agent', '--service', '2375=unix://' + guest + 'engine'], env=env, stdin=subprocess.DEVNULL, preexec_fn=agent_guest)
+    # STANDIN_NO_POWER: a VM image whose agent can't power the guest off.
+    power = []
+    if not os.environ.get('STANDIN_NO_POWER'):
+        power = ['--power', guest + 'power']
+        if os.path.exists(power[1]):
+            os.unlink(power[1])
+        os.mkfifo(power[1])
+    agent = subprocess.Popen([os.environ['STANDIN_BOCKER'], 'guest-agent', '--listen', 'unix:' + guest + 'agent', '--service', '2375=unix://' + guest + 'engine', *power], env=env, stdin=subprocess.DEVNULL, preexec_fn=agent_guest)
     engine = subprocess.Popen([os.environ['STANDIN_BOCKER'], 'system', 'service', '--host', 'unix://' + guest + 'engine'], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, preexec_fn=guest_network)
     proxy(agent_socket, guest + 'agent')
     proxy(engine_socket, guest + 'engine')
@@ -756,6 +765,17 @@ def finish(*_):
             child.kill()
     sys.exit(0)
 signal.signal(signal.SIGTERM, finish)
+def wait_for_power_off():
+    with open(power[1]) as fifo:
+        fifo.readline()
+    with open(os.environ['STANDIN_LOG'], 'a') as log:
+        log.write(json.dumps(['state', 'guest powered off']) + '\n')
+    # STANDIN_HANGS: a guest that is asked, but never gets there.
+    if not os.environ.get('STANDIN_HANGS'):
+        os.kill(os.getpid(), signal.SIGTERM)
+if agent and power:
+    import threading
+    threading.Thread(target=wait_for_power_off, daemon=True).start()
 def become_another_program(*_):
     # The PID lives on, but not as vfkit: all its sockets close.
     for child in (agent, engine):
@@ -789,7 +809,9 @@ while True:
             log.write(json.dumps(['state', state]) + '\n')
         connection.sendall(b'HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
         connection.close()
-        finish()
+        if state == 'HardStop':
+            finish()
+        continue
     reply = json.dumps({'state': 'VirtualMachineStateRunning'}).encode()
     connection.sendall(b'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n' % len(reply) + reply)
     connection.close()
@@ -891,6 +913,16 @@ impl Vfkit {
             .collect()
     }
 
+    /// How the VM was stopped: the requests to vfkit, and the guest's own
+    /// power-off.
+    fn states(&self) -> Vec<String> {
+        self.log()
+            .into_iter()
+            .filter(|line| line.first().map(String::as_str) == Some("state"))
+            .map(|line| line[1].clone())
+            .collect()
+    }
+
     /// The port forwarder's PID, from `ports.pid`.
     fn forwarder(&self) -> Option<i32> {
         fs::read_to_string(self.machine_dir().join("ports.pid"))
@@ -911,6 +943,7 @@ impl Drop for Vfkit {
             .args(["machine", "stop"])
             .env("BOCKER_HOME", self.home())
             .env("BOCKER_MACHINE_DRIVER", "vfkit")
+            .env("BOCKER_MACHINE_STOP_TIMEOUT", "1")
             .output();
         for pid in [self.pid(), self.forwarder()].into_iter().flatten() {
             let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
@@ -1072,10 +1105,8 @@ fn vfkit_start_boots_the_guest_and_the_agent_answers() {
     let stop = vm.run(&["stop"]);
     assert!(stop.status.success(), "{}", text(&stop.stderr));
     assert!(text(&stop.stdout).contains("Bocker VM stopped"));
-    assert!(
-        vm.log()
-            .contains(&vec!["state".to_string(), "Stop".to_string()])
-    );
+    assert_eq!(vm.states(), ["guest powered off"]);
+    assert_eq!(text(&stop.stderr), "");
     wait_gone(pid);
     assert!(text(&vm.run(&["status"]).stdout).contains("State: stopped"));
     let stopped_again = vm.run(&["stop"]);
@@ -1107,6 +1138,66 @@ fn vfkit_start_boots_the_guest_and_the_agent_answers() {
     // The downloaded VM image stays for the next machine.
     assert!(images.join("initramfs.gz").exists());
     assert!(text(&vm.run(&["status"]).stdout).contains("State: not created"));
+}
+
+/// Starts a VM with `setting`, and stops it with a wait of one second.
+fn forced_stop(setting: &str) -> Vec<String> {
+    let vm = Vfkit::new();
+    let start = vm.command(&["start"]).env(setting, "1").output().unwrap();
+    assert!(start.status.success(), "{}", text(&start.stderr));
+    let pid = vm.pid().expect("vfkit.pid");
+    let stop = vm
+        .command(&["stop"])
+        .env("BOCKER_MACHINE_STOP_TIMEOUT", "1")
+        .output()
+        .unwrap();
+    assert!(stop.status.success(), "{}", text(&stop.stderr));
+    assert!(text(&stop.stdout).contains("Bocker VM stopped"));
+    assert_eq!(
+        text(&stop.stderr),
+        "bocker: the Bocker VM didn't shut down within 1s, so its power was cut. Containers had no chance to stop cleanly, and their last writes may be lost.\n"
+    );
+    wait_gone(pid);
+    vm.states()
+}
+
+#[test]
+fn vfkit_stop_says_when_it_cuts_the_power() {
+    assert_eq!(
+        forced_stop("STANDIN_HANGS"),
+        ["guest powered off", "HardStop"]
+    );
+}
+
+#[test]
+fn vfkit_stop_presses_the_power_button_of_an_older_image() {
+    assert_eq!(forced_stop("STANDIN_NO_POWER"), ["Stop", "HardStop"]);
+}
+
+#[test]
+fn vfkit_stop_reaches_the_guest_when_the_agent_socket_is_dead() {
+    // vfkit can stop accepting connections for good. The forwarder's
+    // connection still reaches the guest then.
+    let vm = Vfkit::new();
+    let start = vm
+        .command(&["start"])
+        .env("STANDIN_ACCEPTS", "12")
+        .output()
+        .unwrap();
+    assert!(start.status.success(), "{}", text(&start.stderr));
+    let relay = vm.machine_dir().join("relay.sock");
+    for _ in 0..100 {
+        if relay.exists() {
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(50));
+    }
+    for _ in 0..12 {
+        drop(std::os::unix::net::UnixStream::connect(vm.machine_dir().join("agent.sock")).unwrap());
+    }
+    let stop = vm.run(&["stop"]);
+    assert!(stop.status.success(), "{}", text(&stop.stderr));
+    assert_eq!(vm.states(), ["guest powered off"]);
 }
 
 #[test]

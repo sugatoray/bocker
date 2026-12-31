@@ -127,6 +127,8 @@ struct Agent {
     program: PathBuf,
     /// Where each service of the guest listens, by its vsock port.
     services: BTreeMap<u32, Address>,
+    /// The named pipe through which root in the guest is asked to power it off.
+    power: Option<PathBuf>,
     /// Commands from an unshared client directory run here.
     empty: tempfile::TempDir,
 }
@@ -140,7 +142,7 @@ fn service(spec: &str) -> Result<(u32, Address)> {
         })
 }
 
-fn agent(exec: Option<PathBuf>, services: &[String]) -> Result<Agent> {
+fn agent(exec: Option<PathBuf>, services: &[String], power: Option<PathBuf>) -> Result<Agent> {
     let services = services
         .iter()
         .map(|spec| service(spec))
@@ -157,6 +159,7 @@ fn agent(exec: Option<PathBuf>, services: &[String]) -> Result<Agent> {
         open_files: None,
         program,
         services,
+        power,
         empty,
     })
 }
@@ -176,9 +179,14 @@ fn sends_something(stream: &UnixStream, timeout_ms: i32) -> bool {
 }
 
 /// Serves until the listener fails.
-pub fn serve(listen: &str, exec: Option<PathBuf>, services: &[String]) -> Result<i32> {
+pub fn serve(
+    listen: &str,
+    exec: Option<PathBuf>,
+    services: &[String],
+    power: Option<PathBuf>,
+) -> Result<i32> {
     let listener = Listener::bind(listen)?;
-    let mut agent = agent(exec, services)?;
+    let mut agent = agent(exec, services, power)?;
     agent.open_files = raise_open_files();
     let agent = Arc::new(agent);
     loop {
@@ -277,7 +285,7 @@ pub fn serve_stdio(exec: Option<PathBuf>) -> Result<i32> {
         libc::dup2(null.as_raw_fd(), 0);
         libc::dup2(null.as_raw_fd(), 1);
     }
-    let agent = agent(exec, &[])?;
+    let agent = agent(exec, &[], None)?;
     let writer: Writer = Arc::new(Mutex::new(Box::new(output)));
     if let Err(error) = agent.handle(input, &writer, false) {
         let _ = write_frame(&writer, &Frame::Error(format!("{error:#}")));
@@ -450,6 +458,17 @@ fn parse_sockets(table: &str, state: &str) -> Vec<std::net::SocketAddr> {
         .collect()
 }
 
+/// The agent isn't root, so the guest's `power` script waits at the other end
+/// of this pipe. Without a reader, opening it fails at once.
+fn request_power_off(pipe: &Path) -> io::Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut pipe = File::options()
+        .write(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(pipe)?;
+    pipe.write_all(b"off\n")
+}
+
 impl Agent {
     fn handle<R: Read + Send + 'static>(
         &self,
@@ -542,6 +561,17 @@ impl Agent {
                     .with_context(|| format!("reach UDP {target} in the Bocker VM"))?;
                 write_frame(writer, &Frame::Connected)?;
                 return Ok(Handled::Datagrams(udp, reader));
+            }
+            Some(Frame::PowerOff) => {
+                let power = self
+                    .power
+                    .as_ref()
+                    .context("this guest agent can't power the Bocker VM off")?;
+                request_power_off(power).with_context(|| {
+                    format!("ask for the power-off through {}", power.display())
+                })?;
+                write_frame(writer, &Frame::Connected)?;
+                return Ok(Handled::Done);
             }
             Some(Frame::Mux) => {
                 if !can_dial {

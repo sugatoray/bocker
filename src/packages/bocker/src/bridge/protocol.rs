@@ -12,6 +12,8 @@
 //! as one `Datagram` frame both ways, until the client sends `End`. The macOS
 //! port forwarder and sockets use them.
 //!
+//! `PowerOff`, answered by `Connected` (or `Error`), shuts the guest down.
+//!
 //! `Mux`, answered by `Connected`, makes one connection carry many: see
 //! `mux.rs`.
 //!
@@ -93,6 +95,8 @@ pub enum Frame {
     StreamStop(u32),
     /// This side has read so many bytes of the stream.
     Credit(u32, u32),
+    /// Stop the containers and power the guest off (answered by `Connected`).
+    PowerOff,
 }
 
 const HELLO: u8 = 1;
@@ -120,6 +124,7 @@ const STREAM_DATA: u8 = 22;
 const STREAM_END: u8 = 23;
 const STREAM_STOP: u8 = 24;
 const CREDIT: u8 = 25;
+const POWER_OFF: u8 = 26;
 
 fn invalid(message: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message.into())
@@ -162,6 +167,7 @@ impl Frame {
             Frame::StreamEnd(id) => (STREAM_END, id.to_be_bytes().to_vec()),
             Frame::StreamStop(id) => (STREAM_STOP, id.to_be_bytes().to_vec()),
             Frame::Credit(id, bytes) => (CREDIT, [id.to_be_bytes(), bytes.to_be_bytes()].concat()),
+            Frame::PowerOff => (POWER_OFF, Vec::new()),
         };
         let mut frame = Vec::with_capacity(5 + payload.len());
         frame.push(kind);
@@ -297,6 +303,10 @@ impl Frame {
                 fixed(8)?;
                 Frame::Credit(number(0)?, number(4)?)
             }
+            POWER_OFF => {
+                fixed(0)?;
+                Frame::PowerOff
+            }
             LISTENING => Frame::Listening(
                 serde_json::from_slice(&payload).map_err(|e| invalid(format!("listening: {e}")))?,
             ),
@@ -362,6 +372,7 @@ mod tests {
         round_trip(Frame::StreamEnd(7));
         round_trip(Frame::StreamStop(7));
         round_trip(Frame::Credit(7, 65536));
+        round_trip(Frame::PowerOff);
     }
 
     #[test]

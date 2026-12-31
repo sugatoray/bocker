@@ -129,6 +129,9 @@ enum Action {
         /// Where a service of the guest listens: PORT=ADDRESS, repeatable
         #[arg(long, value_name = "PORT=ADDRESS")]
         service: Vec<String>,
+        /// The named pipe that takes a request to power the guest off
+        #[arg(long, value_name = "PIPE", conflicts_with = "stdio")]
+        power: Option<PathBuf>,
         /// Run this program instead of bocker (for tests)
         #[arg(long, hide = true)]
         exec: Option<PathBuf>,
@@ -567,10 +570,13 @@ fn run(action: Action) -> Result<i32> {
             listen,
             stdio,
             service,
+            power,
             exec,
         } => {
             return match listen {
-                Some(listen) if !*stdio => bridge::agent::serve(listen, exec.clone(), service),
+                Some(listen) if !*stdio => {
+                    bridge::agent::serve(listen, exec.clone(), service, power.clone())
+                }
                 _ => bridge::agent::serve_stdio(exec.clone()),
             };
         }

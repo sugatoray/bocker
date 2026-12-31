@@ -6,7 +6,9 @@ This file lists what changed in `@bocker/vm-darwin-arm64` itself. This package a
 
 ## [0.34.0] - 2026-12-31
 
-No changes specific to this package. The `bocker` program in the image is updated to this version.
+### Fixed
+
+- The guest shuts down when `bocker machine stop` of 0.34.0 asks its agent. It stops the containers, unmounts the data disk and powers off.
 
 ## [0.33.1] - 2026-12-30
 

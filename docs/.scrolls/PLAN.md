@@ -8,6 +8,8 @@ Marks: `[x]` is done, `[u]` is UAT pending (built, and waiting only for a user a
 
 - [u] [Start without shell exports](../design/desktop-vm-startup.md), reuse the macOS forwarder, verify agent readiness and support automatic npm selection and forced image refresh on both desktop platforms.
 - [ ] Warn when the `bocker` WSL distribution comes from another Bocker version, and update it without losing images and volumes. Now only `machine rm` replaces it.
+- [u] Shut the macOS VM down cleanly and in seconds with `machine stop`, instead of cutting its power after 30 seconds.
+- [ ] Stop the containers before `machine stop` terminates the WSL distribution on Windows.
 - [ ] Say so when `machine stop` waits for a start or a download that another command is doing.
 - [ ] Refuse, or support, a macOS data folder with characters outside ASCII: vfkit percent-encodes them in its socket paths, so the VM can't start.
 - [x] Remove `BOCKER_VM_IMAGE_SOURCE_TYPE=npm` from the banners of the VM image packages; it isn't needed since 0.33.0.

@@ -636,6 +636,28 @@ fn guest_environment(
 /// and exits 0 within `timeout`. A socket that accepts and then drops the
 /// connection, as vfkit's does before the guest is up, doesn't answer.
 pub fn answers(address: &Address, timeout: std::time::Duration) -> bool {
+    within(address, timeout, converse)
+}
+
+/// Asks the guest agent at `address` to stop the containers and power the VM
+/// off, and says whether it will. An older agent refuses.
+#[cfg(unix)]
+pub fn power_off(address: &Address, timeout: std::time::Duration) -> bool {
+    within(address, timeout, |connection| {
+        Frame::PowerOff.write_to(&mut connection.writer).is_ok()
+            && matches!(
+                Frame::read_from(&mut connection.reader),
+                Ok(Some(Frame::Connected))
+            )
+    })
+}
+
+/// What `talk` says about a connection to `address`, or false after `timeout`.
+fn within(
+    address: &Address,
+    timeout: std::time::Duration,
+    talk: fn(&mut Connection) -> bool,
+) -> bool {
     // Include opening the socket in the deadline: a full accept queue
     // can block connect before the agent receives a request.
     let address = address.clone();
@@ -644,7 +666,7 @@ pub fn answers(address: &Address, timeout: std::time::Duration) -> bool {
         let _ = tx.send(
             address
                 .open()
-                .is_ok_and(|mut connection| converse(&mut connection)),
+                .is_ok_and(|mut connection| talk(&mut connection)),
         );
     });
     rx.recv_timeout(timeout).unwrap_or(false)

@@ -83,6 +83,11 @@ while IFS=: read -r tag path; do
     mount -t virtiofs "$tag" "$path" || echo "bocker-guest: could not mount share $tag at $path" > /dev/console
 done < /run/bocker-guest/shares
 
+# The agent, which isn't root, asks for a power-off through this pipe (see
+# power).
+mkfifo -m 620 /run/bocker-guest/power
+chown root:bocker /run/bocker-guest/power
+
 # Rootless youki puts each container in a sibling of the caller's cgroup, so
 # the bocker user owns /sys/fs/cgroup/bocker and Bocker runs in a leaf below.
 echo "+cpu +cpuset +io +memory +pids" > /sys/fs/cgroup/cgroup.subtree_control

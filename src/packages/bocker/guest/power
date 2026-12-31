@@ -1,0 +1,8 @@
+#!/bin/sh
+# Power the VM off when bocker machine stop asks for it: the guest agent writes
+# a line to this pipe. busybox init runs the shutdown script, then ends what is
+# left. It restarts this script when it exits.
+read -r _ < /run/bocker-guest/power || exit 0
+poweroff
+# Until then, init must not start this again.
+exec sleep 2147483647

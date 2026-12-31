@@ -171,15 +171,21 @@ fn wait_gone(pid: i32, timeout: Duration) -> bool {
     true
 }
 
-/// Stops vfkit: `state` first, then a hard stop, then SIGKILL.
-fn halt(directory: &Path, pid: i32, state: &str, timeout: Duration) {
-    if request_state(directory, state).is_ok() && wait_gone(pid, timeout) {
-        return;
-    }
-    if state != "HardStop"
-        && request_state(directory, "HardStop").is_ok()
-        && wait_gone(pid, Duration::from_secs(5))
-    {
+/// Asks the guest to shut down and waits until vfkit has ended with it. The
+/// guest agent does it. The power button that vfkit's `Stop` presses is for a
+/// VM that has none that can, but the VM image doesn't listen to it: its arm64
+/// kernel has no driver for the button.
+fn shut_down(directory: &Path, pid: i32, timeout: Duration) -> bool {
+    let answer = Duration::from_secs(5);
+    // vfkit's socket can be dead while the forwarder's connection lives.
+    let asked = relay(directory).is_some_and(|relay| client::power_off(&relay, answer))
+        || client::power_off(&agent(directory), answer);
+    (asked || request_state(directory, "Stop").is_ok()) && wait_gone(pid, timeout)
+}
+
+/// Cuts the VM's power: a hard stop, then SIGKILL.
+fn cut_power(directory: &Path, pid: i32) {
+    if request_state(directory, "HardStop").is_ok() && wait_gone(pid, Duration::from_secs(5)) {
         return;
     }
     unsafe { libc::kill(pid, libc::SIGKILL) };
@@ -385,7 +391,7 @@ fn boot(directory: &Path, settings: &Settings) -> Result<()> {
             return super::ports::ensure(&directory);
         }
         if Instant::now() >= deadline {
-            halt(&directory, pid, "HardStop", Duration::from_secs(5));
+            cut_power(&directory, pid);
             let _ = child.try_wait();
             clean_up(&directory);
             bail!(
@@ -406,12 +412,14 @@ pub fn stop() -> Result<()> {
         println!("Bocker VM is not running");
         return Ok(());
     };
-    halt(
-        &directory,
-        pid,
-        "Stop",
-        seconds("BOCKER_MACHINE_STOP_TIMEOUT", 30),
-    );
+    let timeout = seconds("BOCKER_MACHINE_STOP_TIMEOUT", 30);
+    if !shut_down(&directory, pid, timeout) {
+        cut_power(&directory, pid);
+        eprintln!(
+            "bocker: the Bocker VM didn't shut down within {}s, so its power was cut. Containers had no chance to stop cleanly, and their last writes may be lost.",
+            timeout.as_secs()
+        );
+    }
     clean_up(&directory);
     println!("Bocker VM stopped");
     Ok(())
