@@ -141,6 +141,9 @@ enum Action {
         #[arg(long, hide = true)]
         exec: Option<PathBuf>,
     },
+    /// The shell that `bocker ui` shows (runs in the Bocker VM)
+    #[command(hide = true)]
+    InternalShell,
     #[command(hide = true)]
     InternalLoopback,
     #[command(hide = true)]
@@ -612,6 +615,15 @@ fn run(action: Action) -> Result<i32> {
         Action::InternalRemoveTree { path } => {
             return containers::cleanup::serve(path).map(|()| 0);
         }
+        Action::InternalShell => {
+            let home = std::env::var_os("HOME").context("set HOME")?;
+            return Err(std::os::unix::process::CommandExt::exec(
+                std::process::Command::new("/bin/sh")
+                    .arg("-l")
+                    .current_dir(home),
+            ))
+            .context("run /bin/sh");
+        }
         Action::InternalRelay { service } => return crate::engine_api::wsl_relay::run(*service),
         Action::InternalPortProxy { bundle } => {
             return containers::ports::proxy(bundle).map(|()| 0);
@@ -643,6 +655,7 @@ fn run(action: Action) -> Result<i32> {
         | Action::Ui(_)
         | Action::System { .. }
         | Action::Version(_)
+        | Action::InternalShell
         | Action::InternalLoopback
         | Action::InternalPortForwarder { .. }
         | Action::InternalRemoveTree { .. }

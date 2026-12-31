@@ -6,6 +6,7 @@
 //   api.get(path)                 the JSON answer, or an Error with its message
 //   api.post(path, body)          the same, for a change
 //   api.stream(path, options, f)  calls f with each line of a long answer
+//   api.open(path, body, signal)  the Response of a change that streams bytes
 //   api.registry(path, options)   the Response of the local registry
 //   api.changed(f)                calls f when containers may have changed;
 //                                 returns a function that ends that
@@ -20,9 +21,11 @@ import * as engine from './engine.js';
 import * as explore from './explore.js';
 import * as images from './images.js';
 import * as registry from './registry.js';
+import * as shell from './shell.js';
 import { networks, volumes } from './storage.js';
 
-// Sections with `local` need the engine; the others work without it.
+// Sections with `local` need the engine; the others work without it. Those with `vm`
+// are for macOS and Windows, where the engine is in a VM.
 const SECTIONS = [
   { group: 'This computer', id: 'containers', title: 'Containers', mount: containers.mount, local: true },
   { group: 'This computer', id: 'images', title: 'Images', mount: images.mount, local: true },
@@ -31,6 +34,7 @@ const SECTIONS = [
   { group: 'Registry', id: 'explore', title: 'Explore', mount: explore.mount },
   { group: 'Registry', id: 'registry', title: 'My registry', mount: registry.mount },
   { group: 'System', id: 'engine', title: 'Engine', mount: engine.mount, local: true },
+  { group: 'System', id: 'shell', title: 'VM shell', mount: shell.mount, local: true, vm: true },
 ];
 const KEY = 'bocker-key';
 // How often to look again even without an event: times such as "Up 2 minutes".
@@ -103,6 +107,11 @@ const api = {
       for (const text of lines) line(text);
     }
     if (rest) line(rest);
+  },
+  async open(path, body, signal) {
+    const response = await request(path, { ...change(body), signal });
+    if (!response.ok) throw await refusal(response);
+    return response;
   },
   registry: (path, options) => request(`/api/registry/${path.replace(/^\//, '')}`, options),
   changed(listener) {
@@ -180,7 +189,7 @@ function stopped() {
 function draw(again = false) {
   if (!key || !machine) return;
   const [id, ...rest] = location.hash.slice(1).split('/');
-  const section = SECTIONS.find((item) => item.id === id) ?? SECTIONS[0];
+  const section = offered().find((item) => item.id === id) ?? SECTIONS[0];
   const blocked = section.local && !ready();
   const now = blocked ? `stopped ${machine.state} ${busy}` : `${section.id}/${rest.join('/')}`;
   for (const link of nav.querySelectorAll('a')) {
@@ -197,10 +206,12 @@ function draw(again = false) {
   else leave = section.mount(main, api, decodeURIComponent(rest.join('/')));
 }
 
+const offered = () => SECTIONS.filter((section) => !section.vm || (machine && machine.state !== 'none'));
+
 function drawNav() {
   const groups = Object.groupBy
-    ? Object.groupBy(SECTIONS, (section) => section.group)
-    : SECTIONS.reduce((all, section) => {
+    ? Object.groupBy(offered(), (section) => section.group)
+    : offered().reduce((all, section) => {
         all[section.group] = [...(all[section.group] ?? []), section];
         return all;
       }, {});
@@ -226,7 +237,9 @@ async function refresh() {
   refreshing = (async () => {
     try {
       const answer = await api.get('/api/machine');
+      const first = !machine;
       machine = answer;
+      if (first) drawNav();
       describe();
       draw();
       if (ready()) {

@@ -11,6 +11,8 @@ use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 
 use super::api;
+use super::shell::Shells;
+use super::terminal::Terminal;
 use super::upstream::Upstream;
 use crate::bridge::http::{self, Request};
 
@@ -36,6 +38,20 @@ const FILES: &[(&str, &str, &str)] = &[
     ("/images.js", JS, include_str!("images.js")),
     ("/storage.js", JS, include_str!("storage.js")),
     ("/engine.js", JS, include_str!("engine.js")),
+    ("/shell.js", JS, include_str!("shell.js")),
+    (
+        "/terminal-themes.js",
+        JS,
+        include_str!("terminal-themes.js"),
+    ),
+    // The terminal, unchanged from npm: see THIRD_PARTY.md.
+    ("/xterm/xterm.mjs", JS, include_str!("xterm/xterm.mjs")),
+    ("/xterm/xterm.css", CSS, include_str!("xterm/xterm.css")),
+    (
+        "/xterm/addon-fit.mjs",
+        JS,
+        include_str!("xterm/addon-fit.mjs"),
+    ),
     ("/explore.js", JS, include_str!("../hub/ui/explore.js")),
     ("/explore.css", CSS, include_str!("../hub/ui/explore.css")),
     ("/registry.js", JS, include_str!("../hub/ui/registry.js")),
@@ -52,7 +68,7 @@ pub struct Session {
     codes: Mutex<Vec<(String, Instant)>>,
 }
 
-fn secret() -> Result<String> {
+pub fn secret() -> Result<String> {
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).map_err(|error| anyhow::anyhow!("make a key: {error}"))?;
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
@@ -109,6 +125,7 @@ pub enum Reply {
     },
     Stream {
         content_type: &'static str,
+        headers: Vec<(&'static str, String)>,
         body: Box<dyn Read + Send>,
         /// Ends `body`, from another thread, when the page has gone.
         stop: Arc<dyn Fn() + Send + Sync>,
@@ -136,11 +153,13 @@ pub struct Server {
     port: u16,
     session: Session,
     upstream: Upstream,
+    shells: Arc<Shells>,
+    terminal: Terminal,
     open: AtomicUsize,
 }
 
 impl Server {
-    pub fn new(port: u16, session: Session, upstream: Upstream) -> Self {
+    pub fn new(port: u16, session: Session, upstream: Upstream, terminal: Terminal) -> Self {
         let host = format!("127.0.0.1:{port}");
         Self {
             origin: format!("http://{host}"),
@@ -148,6 +167,8 @@ impl Server {
             port,
             session,
             upstream,
+            shells: Arc::default(),
+            terminal,
             open: AtomicUsize::new(0),
         }
     }
@@ -265,6 +286,11 @@ impl Server {
                 Ok(code) => Reply::json(200, &json!({ "code": code })),
                 Err(error) => Reply::error(500, format!("{error:#}")),
             },
+            ("GET", "/api/terminal") => self.terminal.get(),
+            ("POST", "/api/terminal") => self.terminal.change(&request.body),
+            ("POST", _) if path.starts_with("/api/shell") => {
+                self.shells.answer(&self.upstream, path, &request.body)
+            }
             _ if path.starts_with("/api/") => api::answer(&self.upstream, request, path, query),
             ("GET", _) => match FILES.iter().find(|(name, ..)| *name == path) {
                 Some((_, content_type, text)) => Reply::Whole {
@@ -307,11 +333,13 @@ fn send(mut connection: &TcpStream, reply: Reply) -> std::io::Result<()> {
         }
         Reply::Stream {
             content_type,
+            headers: more,
             mut body,
             stop,
         } => {
             headers.push(("Content-Type", content_type.into()));
             headers.push(("Transfer-Encoding", "chunked".into()));
+            headers.extend(more);
             http::write_head(&mut connection, 200, &headers)?;
             // The page sends nothing more, so the end of its side means it
             // closed. The source can be quiet for hours, so tell it.
@@ -323,6 +351,9 @@ fn send(mut connection: &TcpStream, reply: Reply) -> std::io::Result<()> {
             });
             let mut out = http::Chunked(connection);
             let copied = crate::bridge::client::pump(&mut body, &mut out);
+            // What the source holds, such as a shell's place, is free before the
+            // page sees the end.
+            drop(body);
             let finished = copied.and_then(|_| out.finish());
             let _ = connection.shutdown(Shutdown::Both);
             let _ = watcher.join();

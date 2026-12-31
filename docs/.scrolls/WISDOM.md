@@ -300,3 +300,4 @@ Best practices worth reusing.
 - A `--mount` value splits at commas, so a folder or target with a comma can name another folder. Refuse commas before you build one from user input.
 - An HTTP answer that streams for hours needs to notice that its client has gone while it has nothing to write. The Engine API polls for `POLLHUP` on each flush; the browser interface reads the client's side in a thread.
 - To find where a folder really is, resolve links and `..` first, then compare with the home folder. `/home` and `/` contain it too.
+- xterm.js puts its styles into `<style>` elements and style attributes, which a strict Content Security Policy refuses, also when they are empty. `ui/shell.js` sends them through `adoptedStyleSheets` instead, so the policy needs no `unsafe-inline`. xterm.js also gives its own element the class `terminal`: don't use that name.

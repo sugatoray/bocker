@@ -196,6 +196,7 @@ fn streamed(
     }
     Ok(Reply::Stream {
         content_type,
+        headers: Vec::new(),
         body: wrap(source.body),
         stop: source.stop,
     })

@@ -199,3 +199,19 @@ legend { padding: 0 5px; font-size: .85rem; font-weight: 600; }
   main { padding: 14px 16px 40px; }
   .head input { width: 100%; }
 }
+
+/* The VM shell. */
+.vm-shell { overflow: hidden; height: calc(100vh - 300px); min-height: 260px; margin-top: 16px; border-radius: 10px; padding: 12px; background: var(--dark); }
+.vm-shell:focus-within { outline: 2px solid #347a4b; outline-offset: 2px; }
+.vm-shell textarea:focus-visible { outline: none; }
+.themes { display: flex; flex-wrap: wrap; gap: 8px; }
+.themes .button { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; }
+.themes [aria-pressed="true"] { border-color: var(--green-dark); box-shadow: 0 0 0 1px var(--green-dark); font-weight: 650; }
+.swatch { display: inline-flex; gap: 3px; border: 1px solid #9aa89c; border-radius: 5px; padding: 5px; }
+.swatch i { width: 6px; height: 6px; border-radius: 50%; }
+.theme-preview { position: sticky; top: 0; z-index: 1; }
+.theme-sample { overflow-x: auto; border: 1px solid var(--line); border-radius: 9px; padding: 12px 14px; font-size: .8rem; }
+fieldset > .theme-colors { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); align-items: end; }
+.theme-colors label { font-weight: 400; }
+input[type="color"] { height: 40px; padding: 4px; }
+dialog select { width: 100%; min-height: 40px; border: 1px solid #c3d0c2; border-radius: 7px; padding: 8px 11px; background: #fff; color: inherit; font-weight: 400; }

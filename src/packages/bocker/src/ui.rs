@@ -18,6 +18,8 @@ use serde::{Deserialize, Serialize};
 mod api;
 mod folders;
 mod server;
+mod shell;
+mod terminal;
 mod upstream;
 
 use server::{Server, Session};
@@ -102,7 +104,8 @@ pub fn run(options: &Options) -> Result<i32> {
     }
     let code = session.code()?;
     announce(&home, port, &code, options.no_open)?;
-    Server::new(port, session, upstream).run(&listener);
+    let terminal = terminal::Terminal::new(&home)?;
+    Server::new(port, session, upstream, terminal).run(&listener);
     drop(lock);
     Ok(0)
 }

@@ -50,6 +50,14 @@ case "$command" in
     done ;;
 esac
 """
+# Enough of wsl.exe for a running VM, whose agent runs commands on the host.
+WSL = """#!/bin/sh
+case "$*" in
+  --list*) echo bocker ;;
+  *wsl-agent) unset BOCKER_MACHINE_DRIVER; cd "$HOME"; exec BINARY guest-agent --stdio ;;
+  *) exit 1 ;;
+esac
+"""
 # What a hostile image could print, or put in its settings.
 MARKUP = "<img src=x onerror='window.hacked=1'>"
 COMMAND = ["/bin/sh", "-c", f'printf "\\033[32mready\\033[0m\\n"; echo "{MARKUP}"']
@@ -101,6 +109,184 @@ def check(source, chromium, screenshots):
             finally:
                 server.kill()
                 bocker("rm", "--force", "web") if (root / "store/containers/web").exists() else None
+
+
+def check_shell(source, chromium, screenshots):
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory).resolve()
+        (root / "projects").mkdir()
+        wsl = root / "wsl"
+        wsl.write_text(WSL.replace("BINARY", str(source)))
+        wsl.chmod(0o700)
+        env = {**os.environ, "BOCKER_HOME": str(root / "store"), "HOME": str(root)}
+        env |= {"BOCKER_MACHINE_DRIVER": "wsl", "BOCKER_WSL_PATH": str(wsl)}
+        env.pop("BOCKER_HOST", None)
+        command = [source, "ui", "--no-open", "--port", "0"]
+        with subprocess.Popen(command, env=env, text=True, stdout=subprocess.PIPE) as server:
+            try:
+                address = re.search(r"http://\S+", server.stdout.readline())[0]
+                with sync_playwright() as playwright:
+                    browser = playwright.chromium.launch(executable_path=chromium)
+                    page = browser.new_page(viewport={"width": 1280, "height": 860}, device_scale_factor=2)
+                    problems = []
+                    page.on("pageerror", lambda error: problems.append(str(error)))
+                    page.on("console", lambda line: problems.append(line.text) if "Security" in line.text else None)
+                    page.goto(address)
+                    walk_shell(page, root / "store", screenshots)
+                    assert not problems, problems
+                    browser.close()
+            finally:
+                server.kill()
+
+
+def walk_shell(page, store, screenshots):
+    go = lambda name: page.get_by_role("navigation").get_by_role("link", name=name).click()
+    button = lambda name: page.get_by_role("button", name=name, exact=True)
+    question = page.get_by_role("dialog", name="Open a shell in the VM?")
+    rows = page.locator(".xterm-rows")
+
+    def enter(text):
+        page.keyboard.type(text)
+        page.keyboard.press("Enter")
+
+    # The shell reaches the user's files, so it asks first.
+    go("VM shell")
+    button("Open a shell").click()
+    expect(question.get_by_text("Commands in the shell can")).to_be_visible()
+    if screenshots:
+        page.screenshot(path=screenshots / "shell-question.png")
+    question.get_by_role("button", name="Cancel").click()
+    expect(button("Open a shell")).to_be_enabled()
+    expect(rows).to_have_count(0)
+    button("Open a shell").click()
+    question.get_by_role("button", name="Open the shell").click()
+    expect(rows).to_be_visible()
+
+    # Typed keys arrive in order, and the answer comes back with its colours.
+    enter("PS1='bocker:~$ '; clear")
+    enter("echo $((40 + 2)) the quick brown fox jumps over the lazy dog")
+    expect(rows).to_contain_text("42 the quick brown fox jumps over the lazy dog")
+    enter(r"printf '\033[38;2;255;80;0mora\033[0m\033[32mgreen\033[0m\n'; ls")
+    colour = lambda text: rows.get_by_text(text, exact=True).evaluate("item => getComputedStyle(item).color")
+    expect(rows.get_by_text("green", exact=True)).to_be_visible()
+    assert colour("ora") == "rgb(255, 80, 0)", colour("ora")
+    assert colour("green") != "rgb(246, 255, 242)", colour("green")
+    expect(rows).to_contain_text("projects")
+    if screenshots:
+        page.screenshot(path=screenshots / "shell.png")
+
+    # A quick pick changes the open terminal and goes into the user's file.
+    file = store / "terminal.json"
+    background = lambda: page.locator(".vm-shell").evaluate("item => getComputedStyle(item).backgroundColor")
+    button("Solarized light").click()
+    expect(button("Solarized light")).to_have_attribute("aria-pressed", "true")
+    assert background() == "rgb(253, 246, 227)", background()
+    assert colour("green") == "rgb(133, 153, 0)", colour("green")
+    assert json.loads(file.read_text()) == {"theme": "Solarized light"}
+
+    # A theme of the user's own, from the dialog.
+    button("Customize…").click()
+    dialog = page.get_by_role("dialog", name="Your own theme")
+    dialog.get_by_label("Name").fill("Nord")
+    dialog.get_by_label("Background").fill("#102030")
+    dialog.get_by_label("Green", exact=True).fill("#00ff7f")
+    dialog.get_by_label("Font size").fill("17")
+    if screenshots:
+        page.screenshot(path=screenshots / "theme.png")
+    dialog.get_by_role("button", name="Save and use").click()
+    expect(dialog.get_by_role("alert")).to_contain_text("built-in theme")
+    dialog.get_by_label("Name").fill("Mine")
+    dialog.get_by_role("button", name="Save and use").click()
+    expect(button("Mine")).to_have_attribute("aria-pressed", "true")
+    assert (background(), colour("green")) == ("rgb(16, 32, 48)", "rgb(0, 255, 127)")
+    saved = json.loads(file.read_text())
+    assert (saved["fontSize"], saved["themes"]["Mine"]["background"]) == (17, "#102030"), saved
+    if screenshots:
+        page.screenshot(path=screenshots / "shell-own-theme.png")
+
+    # Cancel changes nothing, and Delete goes back to the first theme.
+    button("Customize…").click()
+    dialog.get_by_label("Red", exact=True).fill("#123456")
+    dialog.get_by_role("combobox").select_option("Bar")
+    dialog.get_by_role("button", name="Cancel").click()
+    assert json.loads(file.read_text()) == saved
+    button("Customize…").click()
+    expect(dialog.get_by_label("Red", exact=True)).to_have_value(saved["themes"]["Mine"]["red"])
+    dialog.get_by_role("button", name="Delete this theme").click()
+    expect(button("Bocker")).to_have_attribute("aria-pressed", "true")
+    expect(button("Mine")).to_have_count(0)
+    assert json.loads(file.read_text()) == {"fontSize": 17, "cursorStyle": "block"}
+
+    # The page reads the file again when the user comes back to it.
+    again = lambda: page.evaluate("dispatchEvent(new Event('focus'))")
+    file.write_text('{"theme": "Night", "themes": {"Night": {"extends": "Nord", "background": "#000000"}}}')
+    again()
+    expect(button("Night")).to_have_attribute("aria-pressed", "true")
+    assert background() == "rgb(0, 0, 0)", background()
+    file.write_text('{"theme": ')
+    again()
+    expect(page.get_by_text("terminal.json has a mistake")).to_be_visible()
+    button("Nord").click()
+    expect(page.get_by_text("terminal.json has a mistake")).to_be_visible()
+    assert file.read_text() == '{"theme": ', "a file with a mistake stays as it is"
+    file.unlink()
+    again()
+    expect(button("Bocker")).to_have_attribute("aria-pressed", "true")
+    expect(page.get_by_text("has a mistake")).to_have_count(0)
+    page.locator(".vm-shell textarea").focus()
+
+    # A long paste arrives whole, and so does fast output.
+    enter("cat > pasted")
+    page.locator(".vm-shell textarea").evaluate("""(item) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', `${'x'.repeat(99)}\\n`.repeat(400));
+      item.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true }));
+    }""")
+    page.keyboard.press("Control+d")
+    enter("clear; echo $(wc -c < pasted) by''tes; rm pasted")
+    expect(rows).to_contain_text("40000 bytes", timeout=15000)
+    enter("seq 30000; echo do''ne")
+    expect(rows).to_contain_text("30000done", timeout=15000)
+
+    # The browser asks before it closes a page with an open shell.
+    questions = []
+
+    def stay(question):
+        questions.append(question.type)
+        question.dismiss()
+
+    page.on("dialog", stay)
+    page.evaluate("setTimeout(() => location.reload())")
+    page.wait_for_timeout(300)
+    enter("clear; echo st''ayed")
+    expect(rows).to_contain_text("stayed")
+    assert questions == ["beforeunload"], questions
+    page.remove_listener("dialog", stay)
+
+    # It follows the size of the window, and stays while the user looks at
+    # another section.
+    page.set_viewport_size({"width": 800, "height": 700})
+    enter("clear; [ $(stty size | cut -d ' ' -f 2) -lt 80 ] && echo nar''row")
+    expect(rows).to_contain_text("narrow")
+    go("Explore")
+    expect(rows).to_have_count(0)
+    go("VM shell")
+    expect(rows).to_contain_text("narrow")
+    enter("echo st''ill here")
+    expect(rows).to_contain_text("still here")
+    # The keyboard isn't trapped in the terminal.
+    page.keyboard.press("Shift+Tab")
+    expect(button("Customize…")).to_be_focused()
+
+    # Another one asks no more.
+    button("End the shell").click()
+    expect(page.get_by_text("The shell has ended.")).to_be_visible()
+    button("Open a shell").click()
+    expect(button("End the shell")).to_be_visible()
+    enter("exit")
+    expect(page.get_by_text("The shell has ended.")).to_be_visible()
+    page.set_viewport_size({"width": 390, "height": 844})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
 def walk(page, address, bocker, user, screenshots):
@@ -206,6 +392,8 @@ def walk(page, address, bocker, user, screenshots):
     expect(page.get_by_text("Docker Hub is away")).to_be_visible()
     go("Engine")
     expect(page.get_by_text("directly on this computer")).to_be_visible()
+    # This computer has no VM to open a shell in.
+    expect(page.get_by_role("link", name="VM shell")).to_have_count(0)
 
     # The VM's screens, with stand-in answers.
     machine = {"state": "stopped", "cpus": 4, "memory": 4096, "disk": 64, "ports": ["127.0.0.1:8080"]}
@@ -565,7 +753,47 @@ def part_session(page, api, again):
     expect(page.get_by_role("navigation")).to_be_visible()
 
 
-PARTS = [part_containers, part_log, part_run, part_folders, part_images, part_networks, part_events, part_session]
+def part_shell(page, api):
+    api["/api/machine"] = {"state": "running"}
+    api["/api/terminal"] = (500, {"message": "no themes"})
+    page.reload()
+    page.get_by_role("navigation").get_by_role("link", name="VM shell").click()
+    expect(page.get_by_text("no themes")).to_be_visible()
+    colors = {"background": "#000000", "foreground": "#ffffff"}
+    themes = [{"name": "Bocker", "builtIn": True, "colors": colors}]
+    api["/api/terminal"] = {"theme": "Bocker", "themes": themes, "path": "/t.json", "error": None}
+
+    # A refusal says why, and the user can try again.
+    api["/api/shell"] = (429, {"message": "3 shells are open already."})
+    start = page.get_by_role("button", name="Open a shell")
+    start.click()
+    expect(page.get_by_text("3 shells are open already.")).to_be_visible()
+    expect(start).to_be_enabled()
+    # The first yes lasts until the page closes.
+    api["/api/shell"] = (409, {"message": "It reaches your files.", "confirm": "home"})
+    start.click()
+    expect(page.get_by_role("dialog").get_by_text("It reaches your files.")).to_be_visible()
+    api["/api/shell"] = lambda route: route.fulfill(body="hello\n", headers={"X-Bocker-Shell": "s1"})
+    page.get_by_role("dialog").get_by_role("button", name="Open the shell").click()
+    expect(page.get_by_text("The shell has ended.")).to_be_visible()
+    expect(page.locator(".xterm-rows")).to_contain_text("hello")
+    with page.expect_response("**/api/shell"):
+        start.click()
+    expect(start).to_be_enabled()
+    asked = [body["shareHome"] for body in api.posted("/api/shell")]
+    assert asked == [False, False, True, True], asked
+    # A server that still says no isn't asked for ever.
+    api["/api/shell"] = (409, {"message": "It reaches your files.", "confirm": "home"})
+    start.click()
+    expect(page.get_by_role("alert").get_by_text("It reaches your files.")).to_be_visible()
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    # Nothing is typed into a shell that has ended.
+    page.locator(".vm-shell textarea").focus()
+    page.keyboard.type("x")
+    assert not api.posted("/api/shell/input")
+
+
+PARTS = [part_containers, part_log, part_run, part_folders, part_images, part_networks, part_events, part_shell, part_session]
 
 
 def check_parts(source, chromium, parts=PARTS, prepare=lambda page: None):
@@ -625,5 +853,6 @@ if __name__ == "__main__":
         options.screenshots.mkdir(parents=True, exist_ok=True)
     chromium = shutil.which(options.chromium) or options.chromium
     check(options.binary.resolve(), chromium, options.screenshots)
+    check_shell(options.binary.resolve(), chromium, options.screenshots)
     check_parts(options.binary.resolve(), chromium)
     print("the browser interface works")

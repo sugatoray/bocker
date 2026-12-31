@@ -183,6 +183,13 @@ pub fn service(port: u32) -> Result<Option<Address>> {
     Ok(running()?.then(|| relayed(port)))
 }
 
+/// The agent, or nothing while the distribution isn't running.
+pub fn running_agent() -> Result<Option<Address>> {
+    Ok(running()?.then(|| Address::Wsl {
+        distro: DISTRO.to_owned(),
+    }))
+}
+
 /// Each Windows drive, where WSL mounts it.
 pub fn shares() -> Option<String> {
     drive_shares(&present_drives())

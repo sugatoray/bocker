@@ -29,6 +29,32 @@ Youki is statically linked with Alpine's libseccomp 2.6.2-r0 build (LGPL-2.1). T
 
 Bocker uses the Rust crates [`gtmpl`](https://crates.io/crates/gtmpl) and [`gtmpl_value`](https://crates.io/crates/gtmpl_value) to render Go templates. Both are distributed under the MIT license; their licence texts are with the other crates' in [`licenses/bocker/`](licenses/bocker/README.md).
 
+## Browser interface
+
+`bocker ui` shows its VM shell with [xterm.js](https://github.com/xtermjs/xterm.js): `@xterm/xterm` 6.0.0 and `@xterm/addon-fit` 0.11.0, unchanged from npm. The licence is MIT:
+
+> Copyright (c) 2017-2019, The xterm.js authors (https://github.com/xtermjs/xterm.js)
+> Copyright (c) 2014-2016, SourceLair Private Company (https://www.sourcelair.com)
+> Copyright (c) 2012-2013, Christopher Jeffrey (https://github.com/chjj/)
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy
+> of this software and associated documentation files (the "Software"), to deal
+> in the Software without restriction, including without limitation the rights
+> to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+> copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in
+> all copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+> IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+> FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+> AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+> LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+> THE SOFTWARE.
+
 ## Local registry
 
 The registry uses `tiny_http_dh`, a maintained fork of `tiny_http`, for HTTP and HTTPS, Rustls for TLS, and `argon2` for password hashing. Their sources are [`tiny_http_dh`](https://crates.io/crates/tiny_http_dh), [`rustls`](https://crates.io/crates/rustls) and [`argon2`](https://crates.io/crates/argon2), and their licence texts are in [`licenses/bocker/`](licenses/bocker/README.md).

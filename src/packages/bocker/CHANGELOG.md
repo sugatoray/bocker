@@ -25,6 +25,7 @@ they are listed under **Changed** or **Removed** with a note.
 - `bocker ui` opens a browser interface for your containers, images, volumes and networks, at `http://127.0.0.1:7070`. You can run, start, stop and delete containers, follow their logs, pull images, search Docker Hub, see and delete the images in your local registry, and on macOS and Windows start and stop the Bocker VM.
   - The page works only for you: every request needs a key that only the opened page has. Other computers, users and websites are refused.
   - A container that you run from the page gets none of your folders unless you pick them. Sharing your whole home folder needs a separate confirmation.
+  - On macOS and Windows, **VM shell** opens a shell inside the Bocker VM, as its user `bocker`. It can reach your home folder or Windows drives, so it asks first. Choose its colors from seven themes, or make your own on the page or in `terminal.json`.
   - `--port` or `BOCKER_UI_PORT` changes the port. `--no-open` prints the address instead of opening the browser.
 
 ### Fixed

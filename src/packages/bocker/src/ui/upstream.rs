@@ -25,13 +25,13 @@ pub enum Upstream {
     Machine(Driver),
 }
 
-type Stop = Arc<dyn Fn() + Send + Sync>;
+pub type Stop = Arc<dyn Fn() + Send + Sync>;
 
-/// One connection to the Engine API.
-struct Link {
-    reader: Box<dyn Read + Send>,
-    writer: Box<dyn Write + Send>,
-    stop: Stop,
+/// One connection into the VM, or to the Engine API.
+pub struct Link {
+    pub reader: Box<dyn Read + Send>,
+    pub writer: Box<dyn Write + Send>,
+    pub stop: Stop,
 }
 
 /// An answer whose body is still arriving.
@@ -70,6 +70,16 @@ impl Upstream {
             Self::Machine(driver) => Some(*driver),
             _ => None,
         }
+    }
+
+    /// How to reach the agent that runs commands in the VM, while it runs.
+    pub fn agent(&self) -> Result<impl FnOnce() -> std::io::Result<Link>, Reply> {
+        let address = match self.machine().map(machine::agent) {
+            Some(Ok(Some(address))) => address,
+            Some(Err(error)) => return Err(unavailable(format!("{error:#}"))),
+            _ => return Err(unavailable("The Bocker VM is stopped")),
+        };
+        Ok(move || open(&address))
     }
 
     /// Opens a connection. It never starts the VM: the page asks for this
@@ -170,9 +180,12 @@ impl<R> Drop for Held<R> {
     }
 }
 
-#[cfg(unix)]
 fn open(address: &Address) -> std::io::Result<Link> {
-    link(address.connect()?)
+    #[cfg(unix)]
+    if !matches!(address, Address::Wsl { .. }) {
+        return link(address.connect()?);
+    }
+    through_child(address)
 }
 
 #[cfg(unix)]
@@ -189,8 +202,7 @@ fn link(stream: std::os::unix::net::UnixStream) -> std::io::Result<Link> {
 
 /// Windows reaches the guest through a wsl.exe for each connection, which
 /// ends with it.
-#[cfg(not(unix))]
-fn open(address: &Address) -> std::io::Result<Link> {
+fn through_child(address: &Address) -> std::io::Result<Link> {
     let (reader, writer, child) = address.open()?.into_parts();
     let child = std::sync::Mutex::new(child);
     Ok(Link {

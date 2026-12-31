@@ -31,12 +31,13 @@ The two sections meet often: you find an image in Explore, pull it, and run it f
 | Images | List, pull with progress, run, delete | Build from a folder |
 | Volumes and networks | List, delete | Create |
 | Engine | VM state, start, stop, resources, forwarded ports | Change resources |
+| VM shell (macOS and Windows) | Added after the core: commands inside the VM itself | |
 
 The split follows what Bocker already has:
 
 - The Engine API lists and changes all of these. It streams logs and pull progress, and it reports events, so the page can update itself.
 - It has no route for CPU and memory, although `bocker stats` measures them. It has none for copying files.
-- It can run a terminal, but a browser needs a WebSocket bridge to reach it.
+- It can run a terminal in a container, but the browser interface has no way to it yet. The shell in the VM shows one way.
 
 ## How the page reaches the VM on a Mac
 
@@ -70,6 +71,30 @@ Anyone who can control Bocker can start a container that reads and changes your 
 - To share your whole home folder, or a folder that contains it, you must confirm it first.
 - The server applies both rules too, so a request that skips the dialog gets the same answer.
 
+### Shell inside the VM
+
+**Decision, 31 December 2026:** the maintainer asked for a shell that runs commands inside the VM. It is separate from a terminal in a container, which still comes later.
+
+**It gets around the folder rule.** The VM shares your whole home folder (on Windows, your drives), and the shell sees all of it. The fixed list of actions doesn't limit it either. So the shell asks you first, as Run does before it shares the whole home folder. The server refuses a shell without that yes. The page asks once, until you reload it.
+
+A container that you run from the page still gets only the folders that you pick. A container that you start with a command in the shell can get any folder.
+
+| Question | Answer |
+| --- | --- |
+| Who can open it? | Only the opened page. The shell uses ordinary requests, so each key press passes the checks for the key, the address and the origin. |
+| Why no WebSocket? | A browser can't send the key in a header with one, so it would need a second access check. |
+| Which user is it? | `bocker`, the VM's user that runs your containers. It isn't root. |
+| What if the tab closes, or `bocker ui` ends? | The shell gets the signal that a closed terminal sends, and ends with the command that it runs. A command that you put in the background can go on until the VM stops. |
+| Does it start the VM? | No. It says that the VM is stopped. |
+| How many? | Three at once, because a browser opens only six connections to one address. |
+| What about Linux? | There is no VM, so there is no VM shell. |
+
+The guest's agent starts the shell, as it starts each `bocker` command. The VM image needs the same Bocker version, and each release already has its own image.
+
+The terminal on the page is [xterm.js](https://xtermjs.org), packed into the program. It loads nothing from the internet, and the page's rule against scripts and styles from elsewhere stays as it is.
+
+**Its colors** come from a built-in theme or from the user's own. The page keeps the choice in `terminal.json` in Bocker's data folder, so it lasts after the browser closes, and you can edit or share the file. The server checks each value. It never writes over a file that has a mistake.
+
 ### What this cannot stop
 
 A harmful program or browser extension that runs under your own account can get past these protections. Such a program can already read your files and run `bocker` without the app.
@@ -81,4 +106,5 @@ A harmful program or browser extension that runs under your own account can get 
 3. Actions: run (with the folder rule), start, stop, delete, pull, and VM start and stop.
 4. Explore and My registry, which can be built alongside steps 2 and 3.
 5. A test on a Mac before release.
-6. CPU and memory, then the terminal. The terminal comes last because it needs more security work.
+6. The shell inside the VM.
+7. CPU and memory, then a terminal in a container.
