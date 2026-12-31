@@ -5,7 +5,9 @@ The fast tests need no network. Set BOCKER_VM_IMAGE_BUILD=x64 (or arm64, or
 it under QEMU. That needs native/linux-<arch>/ from scripts/build-linux.sh,
 network access to dl-cdn.alpinelinux.org, and qemu-system-x86_64 or
 qemu-system-aarch64. BOCKER_VM_IMAGE_OUT_PATH reuses an earlier build's output
-directory instead of building again.
+directory instead of building again. BOCKER_VM_IMAGE_CHECKS=containers or
+services runs only that part of the guest's self-test, so that CI can split the
+slow arm64 boot into two jobs.
 """
 
 import gzip
@@ -31,6 +33,64 @@ BOOT = PACKAGE / 'scripts/boot-guest-qemu.sh'
 GUEST = PACKAGE / 'guest'
 VERSION = json.loads((PACKAGE / 'package.json').read_text())['version']
 REQUESTED = os.environ.get('BOCKER_VM_IMAGE_BUILD', '').split()
+# The part of the self-test to run: all, or one key of CHECKS.
+PART = os.environ.get('BOCKER_VM_IMAGE_CHECKS') or 'all'
+
+# What each part of guest/selftest says when its checks pass.
+CHECKS = {
+    'containers': [
+        'init is docker-init, exit status 7',
+        # Interactive shells need the carriage return on a raw terminal.
+        r'terminal line is l i n e \r \n',
+        'memory limit 67108864',
+        # Any container user can listen on port 80, unless it is dropped.
+        'port 80 by default: listening',
+        'port 80 --user 1000: listening',
+        'port 80 --network host: listening',
+        'port 80 --cap-drop NET_BIND_SERVICE: refused',
+        # Container root can hand files to another user and become it.
+        'switched user: 101 102 103 kept',
+        'added group: 0 33',
+        "removed another user's files",
+        f'bridge over vsock says bocker {VERSION}',
+        'bridge exit status 1',
+        # The Engine API that init keeps on vsock port 2375, reached the way
+        # the host's forwarder reaches it.
+        f'engine api forwarded to vsock://1:2375 (Bocker {VERSION}, API 1.47)',
+        # The guest's own socket answers too, and a container sees it at a
+        # Docker socket mount.
+        f'engine socket forwarded to unix:///run/bocker/docker.sock (Bocker {VERSION}, API 1.47)',
+        'socket mount is a socket',
+        # The relay wsl.exe runs for Docker tools under WSL, run here.
+        'wsl relay says HTTP/1.1 200 OK',
+        # A symlink to /proc never lets a mount cover the container's /proc.
+        "mount on a volume's folder leaves /proc intact",
+        "mount on a volume's symlink to /proc refused",
+        'mount on a symlink to /proc after a restart refused',
+        'running containers removed: 10 of 10',
+    ],
+    # Published ports, networks, Compose, restarts and builds on the real youki.
+    'services': [
+        'published port says hello-from-a-port',
+        'published port with --user says hello-from-a-port',
+        'published port on a named network says hello-from-a-port',
+        'compose port says hello-from-a-port',
+        'compose service reached by name says hello-from-a-port',
+        'own loopback says hello-from-loopback',
+        'exec with --user runs as 1000',
+        'health check with --user says (healthy)',
+        'restart policy ran a quick exit 3 times',
+        'short runs on a named network: 10 of 10',
+        # BuildKit builds with Bocker's youki on cgroup v2, and Bocker runs
+        # the result.
+        'buildkit says hello-from-buildkit',
+        'buildkit image says hello-from-buildkit',
+        # BuildKit on vsock port 2376, reached the way the host's buildkit
+        # serve --forward reaches it, builds a RUN step.
+        'buildkit forwarded to vsock://1:2376',
+        'buildkit through vsock says hello-from-buildkit',
+    ],
+}
 
 
 def run(*args, **kwargs):
@@ -96,6 +156,15 @@ class TestGuestFiles:
             result = run('sh', '-n', GUEST / name)
             assert result.returncode == 0, f'{name}: {result.stderr}'
             assert os.access(GUEST / name, os.X_OK), f'{name} is not executable'
+
+    def test_selftest_has_the_parts_that_the_boot_test_expects(self):
+        # init passes on the value of bocker.selftest=. "all" and "data" are
+        # every part and none, after the checks that each boot makes.
+        assert 'bocker.selftest=*)' in (GUEST / 'init').read_text()
+        script = (GUEST / 'selftest').read_text()
+        assert re.findall(r'^if wants (\w+); then$', script, re.M) == list(CHECKS)
+        assert f'1 | all | data | {" | ".join(CHECKS)})' in script
+        assert PART in ['all', *CHECKS]
 
     def test_build_takes_buildkit_from_the_fetched_binaries(self):
         script = BUILD.read_text()
@@ -383,75 +452,28 @@ class TestBuiltImage:
         return result.stdout + result.stderr
 
     def check_boot(self, arch):
+        wanted = CHECKS if PART == 'all' else {PART: CHECKS[PART]}
         with tempfile.TemporaryDirectory() as tmp:
             disk = Path(tmp) / 'data.img'
             with open(disk, 'wb') as f:
                 f.truncate(2 << 30)
-            first = self.boot(arch, disk, 'bocker.selftest=1')
+            first = self.boot(arch, disk, f'bocker.selftest={PART}')
             assert 'bocker-guest: ready' in first, first[-6000:]
-            assert 'bocker-selftest: data disk formatted' in first, first[-6000:]
-            assert f'bocker-selftest: bocker {VERSION}' in first, first[-6000:]
-            assert 'bocker-selftest: image imported' in first, first[-6000:]
-            assert 'bocker-selftest: container says hello-from-the-guest' in first, first[-6000:]
-            assert 'bocker-selftest: init is docker-init, exit status 7' in first, first[-6000:]
-            # Interactive shells need the carriage return on a raw terminal.
-            assert r'bocker-selftest: terminal line is l i n e \r \n' in first, first[-6000:]
-            assert 'bocker-selftest: memory limit 67108864' in first, first[-6000:]
-            # Any container user can listen on port 80, unless it is dropped.
-            for flags in ['by default', '--user 1000', '--network host']:
-                assert f'bocker-selftest: port 80 {flags}: listening' in first, first[-6000:]
-            assert 'bocker-selftest: port 80 --cap-drop NET_BIND_SERVICE: refused' in first, first[-6000:]
-            # Container root can hand files to another user and become it.
-            assert 'bocker-selftest: switched user: 101 102 103 kept' in first, first[-6000:]
-            assert 'bocker-selftest: added group: 0 33' in first, first[-6000:]
-            assert "bocker-selftest: removed another user's files" in first, first[-6000:]
-            assert f'bocker-selftest: bridge over vsock says bocker {VERSION}' in first, first[-6000:]
-            assert 'bocker-selftest: bridge exit status 1' in first, first[-6000:]
-            # The Engine API that init keeps on vsock port 2375, reached the
-            # way the host's forwarder reaches it.
-            assert f'bocker-selftest: engine api forwarded to vsock://1:2375 (Bocker {VERSION}, API 1.47)' in first, (
-                first[-6000:]
-            )
-            # The guest's own socket answers too, and a container sees it at
-            # a Docker socket mount.
-            assert (
-                f'bocker-selftest: engine socket forwarded to unix:///run/bocker/docker.sock (Bocker {VERSION}, API 1.47)'
-                in first
-            ), first[-6000:]
-            assert 'bocker-selftest: socket mount is a socket' in first, first[-6000:]
-            # A symlink to /proc never lets a mount cover the container's /proc.
-            assert "bocker-selftest: mount on a volume's folder leaves /proc intact" in first, first[-6000:]
-            assert "bocker-selftest: mount on a volume's symlink to /proc refused" in first, first[-6000:]
-            assert 'bocker-selftest: mount on a symlink to /proc after a restart refused' in first, first[-6000:]
-            # Published ports, networks, Compose and restarts on the real youki.
-            for port in (
-                'published port',
-                'published port with --user',
-                'published port on a named network',
-                'compose port',
-                'compose service reached by name',
-            ):
-                assert f'bocker-selftest: {port} says hello-from-a-port' in first, first[-6000:]
-            assert 'bocker-selftest: exec with --user runs as 1000' in first, first[-6000:]
-            assert 'bocker-selftest: health check with --user says (healthy)' in first, first[-6000:]
-            assert 'bocker-selftest: own loopback says hello-from-loopback' in first, first[-6000:]
-            assert 'bocker-selftest: restart policy ran a quick exit 3 times' in first, first[-6000:]
-            assert 'bocker-selftest: short runs on a named network: 10 of 10' in first, first[-6000:]
-            assert 'bocker-selftest: running containers removed: 10 of 10' in first, first[-6000:]
-            # The relay wsl.exe runs for Docker tools under WSL, run here.
-            assert 'bocker-selftest: wsl relay says HTTP/1.1 200 OK' in first, first[-6000:]
-            # BuildKit builds with Bocker's youki on cgroup v2, and Bocker runs
-            # the result.
-            assert 'bocker-selftest: buildkit says hello-from-buildkit' in first, first[-6000:]
-            assert 'bocker-selftest: buildkit image says hello-from-buildkit' in first, first[-6000:]
-            # BuildKit on vsock port 2376, reached the way the host's
-            # buildkit serve --forward reaches it, builds a RUN step.
-            assert 'bocker-selftest: buildkit forwarded to vsock://1:2376' in first, first[-6000:]
-            assert 'bocker-selftest: buildkit through vsock says hello-from-buildkit' in first, first[-6000:]
-            assert 'bocker-selftest: ok' in first, first[-6000:]
-            second = self.boot(arch, disk, 'bocker.selftest=1')
-            assert 'bocker-selftest: image reused' in second, second[-6000:]
-            assert 'bocker-selftest: ok' in second, second[-6000:]
+            for line in [
+                'data disk formatted',
+                f'bocker {VERSION}',
+                'image imported',
+                'container says hello-from-the-guest',
+                *(line for lines in wanted.values() for line in lines),
+                'ok',
+            ]:
+                assert f'bocker-selftest: {line}' in first, first[-6000:]
+            # The second boot finds the data of the first. x64 repeats every
+            # check on it, which takes seconds with KVM. arm64 is always
+            # emulated on the x64 runners, so there it checks only the data.
+            second = self.boot(arch, disk, f'bocker.selftest={PART if arch == "x64" else "data"}')
+            for line in ['data disk reused', 'image reused', 'container says hello-from-the-guest', 'ok']:
+                assert f'bocker-selftest: {line}' in second, second[-6000:]
 
     def test_x64_contents(self):
         self.check_contents('x64')

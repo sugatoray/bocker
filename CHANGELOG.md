@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The VM images contain `musl` 1.2.5-r14 instead of 1.2.5-r13. Alpine Linux no longer offers the old version, so the images could not be built with it.
+- `Bocker VM image release` boots the arm64 image in two parallel jobs that share the self-test's checks, and the second arm64 boot only checks that the data survived. The checks added in 0.33.0 had made that boot test the longest step, at almost 13 minutes.
 
 ### Fixed
 
