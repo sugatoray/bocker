@@ -118,6 +118,8 @@ Marks: `[x]` is done, `[u]` is UAT pending (built, and waiting only for a user a
 - [ ] Read files of other container users in `export`, `diff`, `commit` and `cp`, in a user namespace as `rm` does.
 - [x] Keep hard links in the images of `bocker build` (`snapshot` and `append_file` in `src/builder.rs`), and in `COPY` from the context and from stages. Tests: `builds_store_hard_links_once` (features) and `replayed_steps_leave_the_same_files` (build_mounts); also run with the real youki in the VM image.
 - [ ] Let `RUN` steps of `bocker build` change file owners and switch users, and record the owners in the layer.
+- [ ] Let `COPY --from` of `bocker build` name an image, as `RUN --mount=from=` does.
+- [ ] Remove the container when Ctrl+C ends `run --rm` without `-t`: it stays as `Exited`. Seen with the native program in a terminal; not tried through the npm launcher.
 - [ ] Drop the caller's own group from processes of other users (`--user`, `exec -u`).
 - [ ] Find out why the first command over the vsock bridge sometimes exits with 125 in the VM self-test on a busy machine.
 - [ ] Match Docker output formats, aliases, exit codes, global flags, client configuration, system maintenance, and diagnostics across implemented commands.

@@ -1,0 +1,11 @@
+# A shell with a copy of your folder in it, as the user "workspace".
+#
+#   bocker build -f dockerfiles/Dockerfile.workspace -t workspace-example PATH/TO/FOLDER
+#   bocker run -it --rm workspace-example
+FROM alpine:3.22
+RUN adduser -D -H workspace
+WORKDIR /home/workspace
+COPY . .
+# Bocker does not keep file owners from the image, so "COPY --chown" and "USER"
+# would leave files that "workspace" can't change. Set the owner at the start.
+CMD ["sh", "-c", "chown -R workspace:workspace . && exec su workspace"]

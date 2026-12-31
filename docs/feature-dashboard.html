@@ -761,6 +761,18 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Engine & platforms",
+      "title": "COPY --from an image",
+      "status": "Remaining",
+      "detail": "Let `COPY --from` of `bocker build` name an image, as `RUN --mount=from=` does."
+    },
+    {
+      "area": "Engine & platforms",
+      "title": "Clean up run --rm after Ctrl+C without a terminal",
+      "status": "Remaining",
+      "detail": "Remove the container when Ctrl+C ends `run --rm` without `-t`: it stays as `Exited`. Seen with the native program in a terminal; not tried through the npm launcher."
+    },
+    {
+      "area": "Engine & platforms",
       "title": "Drop the caller's group for other users",
       "status": "Remaining",
       "detail": "Drop the caller's own group from processes of other users (`--user`, `exec -u`)."
@@ -1416,7 +1428,7 @@ footer a{color:var(--blue)}
     "Cgroup v1 hosts aren't supported: rootless youki can't run containers there or serve as BuildKit's worker. Bocker only says so.",
     "Stats estimates usage without a dedicated cgroup and reports zero for shared or unreadable network namespaces.",
     "Container copy uses the stored root filesystem. Live mounts and extended archive metadata need additional support.",
-    "`bocker build` doesn't use BuildKit and gives one flattened layer. Its layer cache has no `--cache-from` or `--cache-to`, Compose reads no `no_cache`, and `COPY --from` runs again when anything in the source stage changed. Cache mounts ignore `uid`/`gid`.",
+    "`bocker build` doesn't use BuildKit and gives one flattened layer. Its layer cache has no `--cache-from` or `--cache-to`, Compose reads no `no_cache`, and `COPY --from` runs again when anything in the source stage changed. `COPY --from` takes only a stage, not an image (`RUN --mount=from=` takes both). Cache mounts ignore `uid`/`gid`.",
     "The event log can show a container's `stop` before its `die`, when both happen within a moment.",
     "Compose supports a subset of service configuration. It has no scaling, `events` or `watch`, no `extends` or `include`, no `up --wait` or `--no-deps`, and refuses `env_file` with `format: raw` and `depends_on` with `restart: true`. It ignores `COMPOSE_ENV_FILES`. A failed `up` removes the dependency that failed, and its logs. A Windows path in `COMPOSE_FILE` inside a `.env` file isn't translated for the VM. While `up` waits for a dependency, `down` on the same project waits too.",
     "Outbound access from user-defined networks covers TCP and UDP and needs `nft` with `tproxy` on the host; no ICMP (`ping`), and no UDP broadcast or multicast. Only the `bridge` driver exists, without `-o` options or IPv6. The embedded resolver ignores IPv6 `--dns` servers.",

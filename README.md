@@ -57,6 +57,8 @@ bocker build -t hello:local .
 bocker run --rm hello:local
 ```
 
+For Python, Node.js, Rust, a website and a workspace shell, see the [example Dockerfiles](dockerfiles/README.md).
+
 ## Package guides
 
 Start with the launcher guide for CLI examples, configuration and troubleshooting. Each link below opens the corresponding package README.

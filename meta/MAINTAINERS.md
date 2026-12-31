@@ -12,6 +12,7 @@ Write the guides in `meta/` in simple language, with lists in place of long para
 | [`src/platform-packages/`](../src/platform-packages/) | The thirteen [companion packages](#companion-packages) |
 | [`pyproject.toml`](../pyproject.toml), [`uv.lock`](../uv.lock) | The [Python tools](#python-tools), managed by uv |
 | [`tests/`](../tests/) | All tests, in folders that mirror [what they test](#test-folders) |
+| [`dockerfiles/`](../dockerfiles/README.md) | Example Dockerfiles and their sample apps. No test builds them, so build and run an example after you change it. |
 | [`scripts/`](../scripts/) | Scripts for the whole repository |
 | [`skills/maint/`](../skills/maint/) | This repository's own [maintenance skills](#agent-skills) |
 | [`.agents/skills/`](../.agents/skills/) | Skills for Codex, with links for Claude Code in `.claude/skills/` |
