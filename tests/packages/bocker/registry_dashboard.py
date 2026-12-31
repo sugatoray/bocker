@@ -9,6 +9,56 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
+from themes import show_theme
+
+
+def check_themes(page):
+    """The gear holds the choice, and the button switches at once."""
+    root = page.locator("html")
+    page.emulate_media(color_scheme="dark")
+    expect(root).to_have_attribute("data-theme", "dark")
+    page.emulate_media(color_scheme="light")
+    expect(root).to_have_attribute("data-theme", "light")
+
+    page.get_by_role("button", name="Switch to the dark theme").click()
+    expect(root).to_have_attribute("data-theme", "dark")
+    page.reload()  # Before the sign-in: the page forgets that on a reload.
+    expect(root).to_have_attribute("data-theme", "dark")
+
+    # Another open tab follows.
+    tab = page.context.new_page()
+    tab.emulate_media(color_scheme="light")
+    tab.goto(page.url)
+    expect(tab.locator("html")).to_have_attribute("data-theme", "dark")
+    page.evaluate("document.addEventListener('bocker-theme', (event) => { window.changed = event.detail; })")
+    tab.get_by_role("button", name="Switch to the light theme").click()
+    expect(root).to_have_attribute("data-theme", "light")
+    assert page.evaluate("window.changed") == "light"
+    tab.get_by_role("button", name="Switch to the dark theme").click()
+    expect(root).to_have_attribute("data-theme", "dark")
+    tab.close()
+
+    page.get_by_role("button", name="Settings", exact=True).click()
+    settings = page.get_by_role("dialog", name="Settings")
+    expect(settings.get_by_label("Dark", exact=True)).to_be_checked()
+    settings.get_by_label("Light", exact=True).check()
+    expect(root).to_have_attribute("data-theme", "light")
+    settings.get_by_label("Same as the system").check()
+    page.emulate_media(color_scheme="dark")
+    expect(root).to_have_attribute("data-theme", "dark")
+    page.emulate_media(color_scheme="light")
+    settings.get_by_role("button", name="Done").click()
+    expect(settings).to_be_hidden()
+
+
+def check_contrast(page, screenshot):
+    """Text is readable in both themes (WCAG AA)."""
+    for theme in ("dark", "light"):
+        show_theme(page, theme)
+        if screenshot:
+            path = Path(screenshot)
+            page.screenshot(path=path.with_stem(f"{path.stem}-{theme}"), full_page=True)
+
 
 def smoke(binary, chromium, screenshot):
     with tempfile.TemporaryDirectory() as directory:
@@ -59,6 +109,9 @@ def smoke(binary, chromium, screenshot):
                     page = browser_context.new_page()
                     page.goto(url)
                     expect(page.get_by_role("heading", name="Bocker Registry")).to_be_visible()
+                    check_themes(page)
+                    check_contrast(page, None)
+
                     def sign_in(username):
                         page.get_by_label("Username").fill(username)
                         page.get_by_label("Password").fill("browser-fixture-password")
@@ -83,8 +136,7 @@ def smoke(binary, chromium, screenshot):
                     expect(page.get_by_text("No matching repositories")).to_be_visible()
                     search.fill("dashboard")
                     expect(page.get_by_role("button", name="team/dashboard")).to_be_visible()
-                    if screenshot:
-                        page.screenshot(path=screenshot, full_page=True)
+                    check_contrast(page, screenshot)
                     page.set_viewport_size({"width": 390, "height": 844})
                     expect(page.get_by_role("heading", name="team/dashboard")).to_be_visible()
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

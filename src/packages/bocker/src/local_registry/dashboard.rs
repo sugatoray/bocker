@@ -13,6 +13,9 @@ use crate::image::reference::{valid_tag, validate_digest};
 const HTML: &str = include_str!("ui/index.html");
 const STYLES: &str = include_str!("ui/registry.css");
 const SCRIPT: &str = include_str!("ui/registry.js");
+// The browser interface (`bocker ui`) has the same themes.
+const THEME_STYLES: &str = include_str!("../ui/theme.css");
+const THEME_SCRIPT: &str = include_str!("../ui/theme.js");
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -39,6 +42,8 @@ pub fn route(
         "/" => Ok(asset(HTML, "text/html; charset=utf-8")),
         "/registry.css" => Ok(asset(STYLES, "text/css; charset=utf-8")),
         "/registry.js" => Ok(asset(SCRIPT, "text/javascript; charset=utf-8")),
+        "/theme.css" => Ok(asset(THEME_STYLES, "text/css; charset=utf-8")),
+        "/theme.js" => Ok(asset(THEME_SCRIPT, "text/javascript; charset=utf-8")),
         "/api/repositories" => {
             let access = authorize(request, data, false, require_grants)?;
             let index = data.index()?;

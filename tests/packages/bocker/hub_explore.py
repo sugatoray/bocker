@@ -12,17 +12,21 @@ from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
+from themes import show_theme
+
 SOURCE = Path(__file__).resolve().parents[3] / "src/packages/bocker/src"
 FILES = {
     "/explore.js": (SOURCE / "hub/ui/explore.js", "text/javascript"),
     "/markdown.js": (SOURCE / "hub/ui/markdown.js", "text/javascript"),
     "/explore.css": (SOURCE / "hub/ui/explore.css", "text/css"),
+    "/theme.css": (SOURCE / "ui/theme.css", "text/css"),
+    "/theme.js": (SOURCE / "ui/theme.js", "text/javascript"),
     "/page.css": (SOURCE / "local_registry/ui/registry.css", "text/css"),
 }
 PAGE = """<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width"><title>Explore</title>
-<link rel="stylesheet" href="/page.css"><link rel="stylesheet" href="/explore.css">
-<main></main><script type="module" src="/frame.js"></script></html>"""
+<link rel="stylesheet" href="/theme.css"><link rel="stylesheet" href="/page.css"><link rel="stylesheet" href="/explore.css">
+<script src="/theme.js"></script><main></main><script type="module" src="/frame.js"></script></html>"""
 FRAME = """import { mount } from '/explore.js';
 window.pulled = [];
 const api = {
@@ -228,6 +232,8 @@ def check(page, url, screenshot):
     cards = page.locator(".explore-results > li")
     expect(cards).to_have_count(2)
     expect(cards.first).to_contain_text("13.7B pulls")
+    for theme in ("dark", "light"):
+        show_theme(page, theme)
     page.get_by_role("button", name="Show more").click()
     expect(cards).to_have_count(3)
     page.get_by_label("Official images only").check()
@@ -258,14 +264,20 @@ def check(page, url, screenshot):
 
     page.get_by_role("button", name="Show more").click()
     page.get_by_role("button", name="Select 18").click()
+    expect(page.locator("tr[data-selected]")).to_have_count(1)
+    for theme in ("dark", "light"):
+        show_theme(page, theme)
     page.get_by_role("button", name="Pull", exact=True).click()
     assert page.evaluate("window.pulled") == ["postgres:18"]
     page.get_by_role("searchbox", name="Find a tag").fill("alpine")
     page.get_by_role("button", name="Find", exact=True).click()
     expect(page.locator(".explore tbody tr")).to_have_count(1)
     expect(page.get_by_text("bocker pull postgres:18")).to_be_visible()  # Finding a tag keeps the choice.
-    if screenshot:
-        page.screenshot(path=screenshot, full_page=True)
+    for theme in ("dark", "light"):
+        show_theme(page, theme)
+        if screenshot:
+            path = Path(screenshot)
+            page.screenshot(path=path.with_stem(f"{path.stem}-{theme}"), full_page=True)
 
     for width in (1200, 390):
         page.set_viewport_size({"width": width, "height": 800})
