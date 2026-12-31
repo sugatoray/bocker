@@ -126,6 +126,7 @@ The script changes nothing if a place that it expects is missing. `tests/package
 
 - [`tests/packages/bocker/`](../tests/packages/bocker/) holds the tests for `src/packages/bocker/`, its `scripts/` included. The Linux runtime checks are shell scripts in the same folder.
 - [`tests/scripts/`](../tests/scripts/) holds the tests for the top-level [`scripts/`](../scripts/). Each Python script has one test file with the same name and the prefix `test_`. For example, `tests/scripts/test_check_cloud_env.py` tests `scripts/check_cloud_env.py`. To run them, use `uv run pytest tests/scripts`.
+- [`scripts/uat_mac.sh`](../scripts/uat_mac.sh) runs the Mac part of the [acceptance test](UAT.md). CI can't run it, because its Macs can't start the VM, so `tests/scripts/test_uat_mac.py` only checks how it judges the output of each step. Change the script, its test and the guide together.
 - Put nothing else at the top of `tests/`.
 - Cargo finds the Rust integration tests through explicit targets in the package manifest.
 

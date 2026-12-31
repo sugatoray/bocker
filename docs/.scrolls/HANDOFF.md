@@ -34,6 +34,7 @@ Everything for 0.34.0 is on `master`, up to #231. The changelogs have the date 3
 - **The VM image run** comes after the last release pull request is merged. Use the same `master` commit for the VM image run and the npm run.
 - **Merge nothing else into `master` until 0.34.0 is live on npm.** #189 (`sha2`) and the browser interface change files of the VM images, and #190 changes the actions of the release workflows.
 - **For 0.35.0:** the browser interface (#221 to #226), and `scripts/uat_mac.sh` (#230), which can already test 0.34.0.
+- **Acceptance test on a Mac:** `scripts/uat_mac.sh` runs steps 3 to 20 and step 24 of `meta/UAT.md`. It has never run from start to end. The first run is the acceptance test of 0.34.0.
 
 ## Fast and clean `machine stop`, for 0.34.0
 
