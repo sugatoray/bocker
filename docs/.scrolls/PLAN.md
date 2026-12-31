@@ -18,7 +18,7 @@ Marks: `[x]` is done, `[u]` is UAT pending (built, and waiting only for a user a
 - [x] Release Bocker 0.31.0: the VM images and all 14 npm packages, with provenance.
 - [x] Release Bocker 0.32.0: the VM images and all 14 npm packages, with provenance.
 - [x] Release Bocker 0.33.0: the VM images and all 14 npm packages, with provenance.
-- [ ] Release Bocker 0.33.1 with the fixes from the Mac acceptance test. Test the staged packages on a Mac and on Windows before anything is approved.
+- [x] Release Bocker 0.33.1 with the fixes from the Mac acceptance test: the VM images and all 14 npm packages, with provenance. The packages were approved with no recorded Mac or Windows test; that test is the UAT ticket below.
 - [x] List the npm packages in the notes of each draft release, and show the run ID, the inputs and the release links in the summaries of both release workflows ([#98](https://github.com/sugatoray/bocker/pull/98)).
 
 - [x] Check networks on the real youki: named networks, name lookup, isolation, connect, published ports and Compose ran in the VM image under QEMU in December 2026, and the guest self-test covers the main cases. Left from the list in `docs/design/networks-b2.md`: the case without `newuidmap` (`setgroups` denied) and members after `kill -9` of the holder.
