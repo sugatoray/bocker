@@ -1,6 +1,6 @@
 // The images on this computer.
 
-import { ago, button, heading, live, node, size, table } from './dom.js';
+import { ago, button, heading, keyed, live, node, size, table } from './dom.js';
 
 const NONE = '<none>:<none>';
 
@@ -11,7 +11,10 @@ export function mount(element, api) {
     heading(
       'Images',
       note,
-      button('Pull an image', 'primary', () => api.pull()),
+      keyed(
+        'p',
+        button('Pull an image', 'primary', () => api.pull()),
+      ),
     ),
     rows,
   );
@@ -35,8 +38,11 @@ export function mount(element, api) {
       node(
         'div',
         { className: 'actions' },
-        button('Run', 'secondary', () => api.run(reference), `Run ${name}`),
-        button('Delete', 'danger', remove, `Delete ${name}`),
+        keyed(
+          'r',
+          button('Run', 'secondary', () => api.run(reference), `Run ${name}`),
+        ),
+        keyed('d', button('Delete', 'danger', remove, `Delete ${name}`)),
       ),
     ];
   }

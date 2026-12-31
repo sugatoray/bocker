@@ -2,7 +2,7 @@
   {
     "id": "lightsout",
     "name": "Lights Out",
-    "blurb": "Pure black, zinc greys and one blue.",
+    "blurb": "Pure black, zinc greys and one blue, as the Lights Out theme of bocker ui.",
     "swatch": [
       "#1d9bf0",
       "#e7e9ea",
@@ -18,6 +18,48 @@
       "glowB": "120,86,255",
       "darkInkA": "#0f6cbd",
       "darkInkB": "#a626a4"
+    }
+  },
+  {
+    "id": "evergreen",
+    "name": "Evergreen",
+    "blurb": "Forest green and lime, as the Evergreen theme of bocker ui.",
+    "swatch": [
+      "#c9f375",
+      "#235735",
+      "#15251d"
+    ],
+    "banner": {
+      "bg": "#15251d",
+      "a": "#c9f375",
+      "b": "#b4dd8a",
+      "term": "#0a110d",
+      "line": "#304239",
+      "glowA": "201,243,117",
+      "glowB": "180,221,138",
+      "darkInkA": "#235735",
+      "darkInkB": "#3f6a2e"
+    }
+  },
+  {
+    "id": "panes",
+    "name": "Panes",
+    "blurb": "A terminal dashboard: blocks, frames and yellow, as the Panes theme of bocker ui.",
+    "swatch": [
+      "#ffe14d",
+      "#6fe3b4",
+      "#06262b"
+    ],
+    "banner": {
+      "bg": "#06262b",
+      "a": "#ffe14d",
+      "b": "#6fe3b4",
+      "term": "#06262b",
+      "line": "#33666b",
+      "glowA": "255,225,77",
+      "glowB": "111,227,180",
+      "darkInkA": "#0a6b62",
+      "darkInkB": "#0b3238"
     }
   },
   {

@@ -341,7 +341,9 @@ The page is at `http://127.0.0.1:7070`, and only on this computer. Press Ctrl+C 
 - **Your folders:** a container that you run from the page gets none of them, unless you add them in the Run dialog. Bocker asks again before it shares your whole home folder.
 
 - **VM shell:** it runs as the VM's user `bocker`, not as root. It can read and change your home folder (on Windows, your drives), so it asks first. It ends when you close the page. A command that you put in the background can go on until the VM stops. After you update Bocker, a VM from before 0.35.0 has no shell until you update the VM too; the page says how.
-- **Light or dark:** the page follows your system. The button at the top switches it, and the gear has **Light**, **Dark** and **Same as the system**. Each browser remembers its own choice.
+- **Theme:** the gear has **Lights Out** (the default), **Evergreen** and **Panes**. Each browser remembers its own choice.
+- **Light or dark:** each theme has both, and follows your system. The button at the top switches it, and the gear has **Light**, **Dark** and **Same as the system**.
+- **Keyboard shortcuts:** the Panes theme has them. The bar at the bottom lists those that work now, such as `j` and `k` to choose a row, `s` to stop or start its container and `l` for its log. Press `?` for all of them.
 - **Terminal colors:** choose a theme above the terminal or in the settings, or select **Customize…** to make your own.
 
 You can also write your themes in a file, `terminal.json` in Bocker's data folder. That is `$BOCKER_HOME`, or else `~/.local/share/bocker` on macOS and `%LOCALAPPDATA%\bocker` on Windows. To use another file, put its path in `BOCKER_UI_TERMINAL_PATH`. The page reads the file again when you come back to it.
@@ -389,7 +391,7 @@ printf '%s\n' "$REGISTRY_PASSWORD" | bocker registry user add alice --password-s
 bocker registry serve
 ```
 
-Open `http://127.0.0.1:5000` and sign in with that account. The dashboard lets you search repositories, select or delete tags, view platform, size, labels, and digests, and copy pull commands. It follows the light or dark theme of your system. The button at the top right switches it, and the gear beside it has the setting.
+Open `http://127.0.0.1:5000` and sign in with that account. The dashboard lets you search repositories, select or delete tags, view platform, size, labels, and digests, and copy pull commands. It has the same themes as `bocker ui`, and light or dark follows your system. The button at the top right switches light and dark, and the gear beside it has the settings.
 
 Set `BOCKER_REGISTRY_PORT` from the shell to change the port. The explicit `--port` flag takes precedence.
 

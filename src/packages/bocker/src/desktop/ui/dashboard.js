@@ -2,7 +2,7 @@
 // what is on this computer. Its words and its button also serve the other
 // sections, which need a running VM.
 
-import { button, live, node } from './dom.js';
+import { button, keyed, live, nameOf, node } from './dom.js';
 
 // By the engine's state. `none` is this computer itself, without a VM.
 const STATES = {
@@ -51,7 +51,7 @@ export function powerButton(api) {
     starting: ['Starting…', 'primary'],
     stopping: ['Stopping…', 'danger'],
   }[state] ?? ['Start the VM', 'primary', () => api.vm.start()];
-  const control = button(label, `${kind} button-large`, action);
+  const control = keyed('x', button(label, `${kind} button-large`, action));
   control.disabled = !action;
   return [node('p', { className: 'error', role: 'alert' }, failure), control];
 }
@@ -67,7 +67,7 @@ function tile(section, count, label) {
 
 function overview([containers, images, volumes, networks]) {
   const running = containers.filter((container) => container.State === 'running');
-  const names = running.map((container) => (container.Names?.[0] ?? container.Id.slice(0, 12)).replace(/^\//, ''));
+  const names = running.map(nameOf);
   return [
     node(
       'div',
@@ -106,6 +106,7 @@ export function mount(element, api) {
   const card = node(
     'section',
     { className: 'panel vm', 'aria-labelledby': 'vm-title' },
+    ...(state === 'none' ? [] : [node('p', { className: 'vm-strip', 'aria-hidden': 'true' }, 'bocker machine')]),
     node('div', {}, node('h2', { id: 'vm-title' }, title(state)), text(state), failure),
     control,
   );

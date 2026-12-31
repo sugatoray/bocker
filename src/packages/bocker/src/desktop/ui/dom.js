@@ -18,6 +18,15 @@ export function button(text, kind, action, label) {
   return element;
 }
 
+// The key that presses `element` in Panes (keys.js), and what it does there.
+export function keyed(key, element, does = '') {
+  element.dataset.key = key;
+  if (does) element.dataset.does = does;
+  return element;
+}
+
+export const nameOf = (container) => (container.Names?.[0] ?? container.Id.slice(0, 12)).replace(/^\//, '');
+
 // Rows are lists of cells: text or elements. The first is the row's header.
 export function table(headings, rows) {
   const cell = (content, index) => (index ? node('td', {}, content) : node('th', { scope: 'row' }, content));

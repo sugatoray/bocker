@@ -1,9 +1,8 @@
 // The containers of this computer: the list, and one container's log and
 // details.
 
-import { ago, button, facts, heading, live, node, table } from './dom.js';
+import { ago, button, facts, heading, keyed, live, nameOf, node, table } from './dom.js';
 
-const nameOf = (container) => (container.Names?.[0] ?? container.Id.slice(0, 12)).replace(/^\//, '');
 const on = (state) => state === 'running' || state === 'paused';
 
 function address(ip) {
@@ -52,7 +51,10 @@ function actions(api, id, name, state, failed, gone = () => {}) {
     gone();
   };
   const verb = running ? 'Stop' : 'Start';
-  return [button(verb, 'secondary', act, `${verb} ${name}`), button('Delete', 'danger', remove, `Delete ${name}`)];
+  return [
+    keyed('s', button(verb, 'secondary', act, `${verb} ${name}`)),
+    keyed('d', button('Delete', 'danger', remove, `Delete ${name}`)),
+  ];
 }
 
 function list(element, api) {
@@ -70,7 +72,10 @@ function list(element, api) {
       'Containers',
       note,
       filter,
-      button('Run a container', 'primary', () => api.run()),
+      keyed(
+        'n',
+        button('Run a container', 'primary', () => api.run()),
+      ),
     ),
     error,
     rows,
@@ -104,7 +109,11 @@ function list(element, api) {
             node(
               'div',
               {},
-              node('a', { className: 'link', href: `#containers/${encodeURIComponent(name)}` }, name),
+              keyed(
+                'l',
+                node('a', { className: 'link', href: `#containers/${encodeURIComponent(name)}` }, name),
+                'log',
+              ),
               node('small', {}, node('code', {}, container.Image)),
             ),
             container.Labels?.['com.docker.compose.project'] ?? '',
