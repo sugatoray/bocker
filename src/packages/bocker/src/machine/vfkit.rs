@@ -174,13 +174,21 @@ fn wait_gone(pid: i32, timeout: Duration) -> bool {
 /// Asks the guest to shut down and waits until vfkit has ended with it. The
 /// guest agent does it. The power button that vfkit's `Stop` presses is for a
 /// VM that has none that can, but the VM image doesn't listen to it: its arm64
-/// kernel has no driver for the button.
-fn shut_down(directory: &Path, pid: i32, timeout: Duration) -> bool {
+/// kernel has no driver for the button. The error is how long it waited.
+fn shut_down(directory: &Path, pid: i32, timeout: Duration) -> std::result::Result<(), Duration> {
     let answer = Duration::from_secs(5);
     // vfkit's socket can be dead while the forwarder's connection lives.
     let asked = relay(directory).is_some_and(|relay| client::power_off(&relay, answer))
-        || client::power_off(&agent(directory), answer);
-    (asked || request_state(directory, "Stop").is_ok()) && wait_gone(pid, timeout)
+        || client::power_off(&agent(directory), answer)
+        || request_state(directory, "Stop").is_ok();
+    // No answer isn't a refusal: the guest can be gone before its answer
+    // arrives, and then nothing else answers either while vfkit ends.
+    let wait = if asked { timeout } else { timeout.min(answer) };
+    if wait_gone(pid, wait) {
+        Ok(())
+    } else {
+        Err(wait)
+    }
 }
 
 /// Cuts the VM's power: a hard stop, then SIGKILL.
@@ -413,11 +421,11 @@ pub fn stop() -> Result<()> {
         return Ok(());
     };
     let timeout = seconds("BOCKER_MACHINE_STOP_TIMEOUT", 30);
-    if !shut_down(&directory, pid, timeout) {
+    if let Err(waited) = shut_down(&directory, pid, timeout) {
         cut_power(&directory, pid);
         eprintln!(
             "bocker: the Bocker VM didn't shut down within {}s, so its power was cut. Containers had no chance to stop cleanly, and their last writes may be lost.",
-            timeout.as_secs()
+            waited.as_secs()
         );
     }
     clean_up(&directory);

@@ -683,6 +683,7 @@ def agent_guest():
                 s.sendto(b'echo:' + data, peer)
         finally:
             os._exit(0)
+leaving = False
 def proxy(path, guest):
     # As vfkit 0.6.4 does in connect mode: bytes both ways, but neither
     # side's end of input is passed on. Both sockets close once both
@@ -696,10 +697,17 @@ def proxy(path, guest):
     # the process and the socket stay. vfkit's accept loop ends like that
     # after one error, for good.
     left = int(os.environ.get('STANDIN_ACCEPTS', '-1'))
+    # STANDIN_LOSES_REPLY: the VM is gone before its answer to a power-off
+    # (a PowerOff frame, also inside the shared connection) gets out.
+    loses = os.environ.get('STANDIN_LOSES_REPLY')
     def copy(source, target):
+        global leaving
         try:
             while data := source.recv(65536):
-                target.sendall(data)
+                if loses and b'\x1a\0\0\0\0' in data:
+                    leaving = True
+                if not leaving or target.getpeername() == guest:
+                    target.sendall(data)
         except OSError:
             pass
     def serve(client):
@@ -1172,6 +1180,21 @@ fn vfkit_stop_says_when_it_cuts_the_power() {
 #[test]
 fn vfkit_stop_presses_the_power_button_of_an_older_image() {
     assert_eq!(forced_stop("STANDIN_NO_POWER"), ["Stop", "HardStop"]);
+}
+
+#[test]
+fn vfkit_stop_believes_a_guest_that_leaves_without_an_answer() {
+    let vm = Vfkit::new();
+    let start = vm
+        .command(&["start"])
+        .env("STANDIN_LOSES_REPLY", "1")
+        .output()
+        .unwrap();
+    assert!(start.status.success(), "{}", text(&start.stderr));
+    let stop = vm.run(&["stop"]);
+    assert!(stop.status.success(), "{}", text(&stop.stderr));
+    assert_eq!(text(&stop.stderr), "");
+    assert_eq!(vm.states(), ["guest powered off"]);
 }
 
 #[test]
