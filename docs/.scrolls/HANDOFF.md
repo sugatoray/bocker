@@ -29,6 +29,10 @@ The version bump to 0.34.0 is on `claude/project-thread-xgwgkd`, on top of #194.
 
 On a Mac, 0.33.1's `machine stop` took 30 seconds and then cut the VM's power. The VM ignored vfkit's `Stop`. Now the guest agent takes a `PowerOff` frame, and `guest/power` and `guest/shutdown` stop the containers, unmount the disk and power off. It needs new VM images. Checked under QEMU with the published 0.33.1 x64 image plus this branch's CLI and guest scripts: an idle VM stopped in about 3 seconds, and one with a container that ignores its stop signal in 16. Not run on a Mac. WSL's `machine stop` still uses `wsl --terminate`, which doesn't stop containers first.
 
+## Missing build context, for 0.34.0
+
+`bocker build` without a context now adds a tip to clap's error: what `<CONTEXT>` is, and to add `.` for the current folder. `explain` in `src/cli.rs` does this, so later tips for usage errors can go there. On a Mac and on Windows the guest writes the error, so it needs new VM images.
+
 ## Terminal newlines, for 0.33.1
 
 `run -it`, `attach` and `compose run` showed each line further to the right, in 0.32.0 and 0.33.0, on every platform. The cause is in youki (WISDOM). The new `scripts/youki-terminal-newlines.patch` fixes it. It ran in the published 0.33.0 x64 VM image under QEMU with only youki swapped, through the CLI, the vsock bridge, Compose and the Docker CLI. It needs new VM images, and an older `youki-<arch>` artifact is refused. The guest self-test covers it. Nothing ran on a Mac or on Windows.
