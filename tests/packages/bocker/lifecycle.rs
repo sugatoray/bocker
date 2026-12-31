@@ -37,6 +37,25 @@ case "$command" in
       : > "$root/$1/polled"
       /bin/sleep 0.4
     fi
+    # NAME.removed says when another process removes the container, to force
+    # the timing of a `--rm` that runs at the same moment.
+    removed=$(/bin/cat "$root/../$1.removed" 2>/dev/null || true)
+    case "$removed" in
+      while-running)
+        /bin/cat "$root/$1/state"
+        /bin/rm -rf "$root/$1"
+        /bin/mv "$root/../containers/$1" "$root/../removed-$1"
+        exit 0 ;;
+      before-read|during-read)
+        if /bin/grep -q stopped "$root/$1/state" 2>/dev/null; then
+          /bin/rm "$root/$1/state"
+          if [ "$removed" = before-read ]; then
+            /bin/rm -rf "$root/$1"
+          else
+            { /bin/sleep 0.2; /bin/rm -rf "$root/$1"; } >/dev/null 2>&1 &
+          fi
+        fi ;;
+    esac
     /bin/cat "$root/$1/state" ;;
   pause|resume)
     echo "$command $1" >> "$trace"
@@ -50,7 +69,14 @@ case "$command" in
     printf 'kill %s %s\n' "$1" "$2" >> "$trace"
     # NAME.stubborn makes a container end only when it is killed.
     if [ -f "$root/../$1.stubborn" ] && [ "$2" != KILL ]; then exit 0; fi
-    printf '{"status":"stopped"}\n' > "$root/$1/state" ;;
+    printf '{"status":"stopped"}\n' > "$root/$1/state"
+    case "$(/bin/cat "$root/../$1.removed" 2>/dev/null || true)" in
+      after-signal) /bin/rm -rf "$root/$1" ;;
+      before-signal)
+        /bin/rm -rf "$root/$1"
+        echo "container $1 does not exist" >&2
+        exit 1 ;;
+    esac ;;
   run)
     detach=false
     next_pid=false
@@ -1864,6 +1890,60 @@ fn foreground_tty_run_rm_removes_the_container_after_a_detached_exit() {
         thread::sleep(Duration::from_millis(20));
     }
     assert!(!bundle.exists(), "container was not removed after exiting");
+}
+
+/// Runs `command` on a running container that another process removes at the
+/// given moment.
+fn while_removed(command: &str, moment: &str) -> (Output, Duration) {
+    let f = Fixture::new();
+    fs::write(f.home().join("going.hold"), "").unwrap();
+    f.ok(&["run", "-d", "--name", "going", "fixture"]);
+    fs::write(f.home().join("going.removed"), moment).unwrap();
+    let start = Instant::now();
+    let output = f.run(&[command, "going"]);
+    (output, start.elapsed())
+}
+
+#[test]
+fn stop_and_kill_succeed_when_the_container_is_removed_meanwhile() {
+    let moments = [
+        "before-signal",
+        "after-signal",
+        "before-read",
+        "during-read",
+    ];
+    let mut failures = Vec::new();
+    for command in ["stop", "kill"] {
+        for moment in moments {
+            let (output, took) = while_removed(command, moment);
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            // A stop that misses the removal waits for its 10 seconds.
+            if !output.status.success() || !stderr.is_empty() || took > Duration::from_secs(5) {
+                failures.push(format!("{command}, {moment}, {took:?}: {stderr}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn kill_says_a_container_removed_before_the_signal_is_not_running() {
+    let (output, _) = while_removed("kill", "while-running");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(
+        stderr.contains("container going is not running"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn commands_skip_a_container_removed_while_they_list_them() {
+    let f = Fixture::new();
+    f.create("kept", false);
+    // Listed in the folder, but gone when its record is read.
+    std::os::unix::fs::symlink("missing", f.home().join("containers/going")).unwrap();
+    f.ok(&["stop", "kept"]);
 }
 
 fn eventually(what: &str, mut check: impl FnMut() -> bool) {

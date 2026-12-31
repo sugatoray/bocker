@@ -29,6 +29,10 @@ The version bump to 0.34.0 is on `claude/project-thread-xgwgkd`, on top of #194.
 
 On a Mac, 0.33.1's `machine stop` took 30 seconds and then cut the VM's power. The VM ignored vfkit's `Stop`. Now the guest agent takes a `PowerOff` frame, and `guest/power` and `guest/shutdown` stop the containers, unmount the disk and power off. It needs new VM images. Checked under QEMU with the published 0.33.1 x64 image plus this branch's CLI and guest scripts: an idle VM stopped in about 3 seconds, and one with a container that ignores its stop signal in 16. Not run on a Mac. WSL's `machine stop` still uses `wsl --terminate`, which doesn't stop containers first.
 
+## `stop` and `kill` during a removal, for 0.34.0
+
+`stop` and `kill` failed, or waited until their timeout and then failed, when the monitor removed a `--rm` container at the same moment. `Store::state` now looks again while the runtime state disappears, and `has_ended` counts a missing state as ended. Listing containers skips one that is removed meanwhile. The tests force each moment with `NAME.removed` in the stand-in runtime of `lifecycle.rs`. `bocker restart` of a `--rm` container still fails, because the container is gone after the stop. On a Mac and on Windows this needs new VM images.
+
 ## Missing build context, for 0.34.0
 
 `bocker build` without a context now adds a tip to clap's error: what `<CONTEXT>` is, and to add `.` for the current folder. `explain` in `src/cli.rs` does this, so later tips for usage errors can go there. On a Mac and on Windows the guest writes the error, so it needs new VM images.
