@@ -4,6 +4,10 @@ This file lists what changed in `@bocker/darwin-arm64` itself. This package alwa
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-31
+
+No changes specific to this package. The `bocker` program is updated to this version.
+
 ## [0.33.1] - 2026-12-30
 
 ### Fixed

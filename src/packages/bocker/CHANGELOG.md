@@ -20,6 +20,8 @@ they are listed under **Changed** or **Removed** with a note.
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-31
+
 ### Changed
 
 - `images`, `image ls`, `history`, `top` and `compose ps` align their columns with spaces, as `ps` does. Before, a tab separated the columns, so long names pushed them out of line. **Scripts that split this output at tabs need a change:** use `--quiet` or `--format` with `images` and `history`, and split at spaces for the others.
