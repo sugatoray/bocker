@@ -27,7 +27,7 @@ The two sections meet often: you find an image in Explore, pull it, and run it f
 
 | Screen | First version | Later |
 | --- | --- | --- |
-| Containers | List, filter, run, start, stop, delete, live logs, details | CPU and memory, terminal, browsing files |
+| Containers | List, filter, run (with chosen folders), start, stop, delete, live logs, details | CPU and memory, terminal, browsing files |
 | Images | List, pull with progress, run, delete | Build from a folder |
 | Volumes and networks | List, delete | Create |
 | Engine | VM state, start, stop, resources, forwarded ports | Change resources |
@@ -58,14 +58,27 @@ Anyone who can control Bocker can start a container that reads and changes your 
 | A website points its own name at your computer | Refuse any host name other than the app's own address |
 | A page from one of your containers steals the key | Keep the key in the app's own tab and send it in a header, never in a cookie, because browsers share cookies between ports |
 | A container name or log line contains code | Show it as text only, and allow scripts only from the app |
+| A container started from the page reads your files | Share no folder unless you pick one, and ask before sharing your whole home folder |
 
 `bocker ui` opens the browser already signed in. It passes a one-time code through a private file that only you can read, so the key never appears in the address bar or the process list. The server offers the page a fixed list of actions, not the whole Engine API.
+
+### Folders
+
+**Decision, 31 December 2026:** the maintainer added this rule to the first version.
+
+- A container that you run from the page gets none of your folders, unless you pick them in the Run dialog.
+- To share your whole home folder, or a folder that contains it, you must confirm it first.
+- The server applies both rules too, so a request that skips the dialog gets the same answer.
+
+### What this cannot stop
+
+A harmful program or browser extension that runs under your own account can get past these protections. Such a program can already read your files and run `bocker` without the app.
 
 ## Order of work
 
 1. The `bocker ui` command, the server and its protections, each with a test that tries the attack.
 2. The read-only screens, live updates and logs.
-3. Actions: run, start, stop, delete, pull, and VM start and stop.
+3. Actions: run (with the folder rule), start, stop, delete, pull, and VM start and stop.
 4. Explore and My registry, which can be built alongside steps 2 and 3.
 5. A test on a Mac before release.
-6. CPU and memory, then the terminal.
+6. CPU and memory, then the terminal. The terminal comes last because it needs more security work.
