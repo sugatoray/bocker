@@ -1,40 +1,8 @@
-// The dialogs every section can open: a question, Run, Pull, and the folder
-// picker in Run.
+// The dialogs every section can open: a question, Run and Pull.
 
+import { field, open, problem } from './dialog.js';
 import { button, node } from './dom.js';
-
-let last = 0;
-
-// Opens a dialog with a form. `close` resolves the promise it returns with.
-export function open(title, build) {
-  return new Promise((resolve) => {
-    last += 1;
-    const id = `dialog-${last}`;
-    const form = node('form', {}, node('h2', { id }, title));
-    const dialog = node('dialog', { 'aria-labelledby': id }, form);
-    let result;
-    const close = (value) => {
-      result = value;
-      dialog.close();
-    };
-    dialog.addEventListener('close', () => {
-      dialog.remove();
-      resolve(result);
-    });
-    build(form, close, dialog);
-    document.body.append(dialog);
-    dialog.showModal();
-  });
-}
-
-export function field(label, properties, tag = 'input') {
-  const input = node(tag, { autocomplete: 'off', spellcheck: false, ...properties });
-  return [node('label', {}, label, input), input];
-}
-
-export function problem() {
-  return node('p', { className: 'error', role: 'alert' });
-}
+import { chooseFolder } from './platform.js';
 
 // Asks before something that can't be undone. `action` does it, and an error
 // stays in the dialog.
@@ -134,63 +102,12 @@ export function words(text) {
   return found;
 }
 
-function pickFolder(api, start) {
-  return open('Choose a folder', (form, close) => {
-    const here = node('code', {});
-    const list = node('ul', { className: 'picker' });
-    const error = problem();
-    const choose = node('button', { className: 'button button-primary' }, 'Choose this folder');
-    let current = '';
-    const entry = (text, path) => {
-      const item = node('button', { type: 'button' }, text);
-      item.addEventListener('click', () => show(path));
-      return node('li', {}, item);
-    };
-    async function show(path) {
-      error.textContent = '';
-      try {
-        const answer = await api.get(`/api/folders?${new URLSearchParams({ path })}`);
-        current = answer.path;
-        here.textContent = current;
-        const separator = current.includes('\\') ? '\\' : '/';
-        const base = current.endsWith(separator) ? current : current + separator;
-        list.replaceChildren(
-          ...(answer.parent ? [entry('↑ Up one folder', answer.parent)] : []),
-          ...answer.folders.map((name) => entry(name, base + name)),
-        );
-        list.scrollTop = 0;
-        list.querySelector('button')?.focus();
-      } catch (failure) {
-        error.textContent = failure.message;
-        // A path typed by hand can be wrong: start from the home folder.
-        if (!current && path) show('');
-      }
-    }
-    form.append(
-      node('p', {}, here),
-      list,
-      error,
-      node(
-        'div',
-        { className: 'dialog-actions' },
-        button('Cancel', 'secondary', () => close()),
-        choose,
-      ),
-    );
-    form.addEventListener('submit', (event) => {
-      event.preventDefault();
-      if (current) close(current);
-    });
-    show(start);
-  });
-}
-
 function folderFields(api, count) {
   const [hostLabel, host] = field(`Folder ${count} on this computer`, { required: true });
   const [targetLabel, target] = field(`Folder ${count} in the container`, { required: true, placeholder: '/data' });
   const readOnly = node('input', { type: 'checkbox', checked: true });
   const choose = button('Choose…', 'secondary', async () => {
-    const picked = await pickFolder(api, host.value);
+    const picked = await chooseFolder(api, host.value);
     if (picked) host.value = picked;
   });
   const remove = button('Remove', 'secondary', () => row.remove(), `Remove folder ${count}`);

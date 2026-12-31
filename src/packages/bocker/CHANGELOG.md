@@ -26,6 +26,9 @@ they are listed under **Changed** or **Removed** with a note.
   - The page works only for you: every request needs a key that only the opened page has. Other computers, users and websites are refused.
   - A container that you run from the page gets none of your folders unless you pick them. Sharing your whole home folder needs a separate confirmation.
   - On macOS and Windows, **VM shell** opens a shell inside the Bocker VM, as its user `bocker`. It can reach your home folder or Windows drives, so it asks first. Choose its colors from seven themes, or make your own on the page or in `terminal.json`.
+  - It opens on a dashboard that shows whether the Bocker VM runs, with a button to start or stop it. Closing the page leaves the VM running.
+  - `--json` prints the address for another program, and `--exit-with-stdin` ends the interface with that program.
+  - It has a light and a dark theme, and follows your system until you choose. Switch with the button at the top, or in the settings behind the gear.
   - `--port` or `BOCKER_UI_PORT` changes the port. `--no-open` prints the address instead of opening the browser.
 
 ### Fixed

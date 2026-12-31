@@ -1712,6 +1712,14 @@
           "long": "no-open"
         },
         {
+          "id": "json",
+          "long": "json"
+        },
+        {
+          "id": "exit_with_stdin",
+          "long": "exit-with-stdin"
+        },
+        {
           "id": "forward",
           "long": "forward",
           "value": true

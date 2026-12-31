@@ -1,0 +1,89 @@
+/* The colours of every Bocker page: `bocker ui` and the dashboard of
+   `bocker registry serve`. theme.js sets data-theme to the theme on show. */
+:root {
+  color-scheme: light;
+  color: var(--text);
+  background: var(--page);
+  --page: #f3f6f1;
+  --text: #17241c;
+  --muted: #526257;
+  --panel: #fff;
+  --line: #dae3d9;
+  --rule: #e6ece4;
+  /* Text boxes and lists. */
+  --field: #fff;
+  --field-line: #c3d0c2;
+  --placeholder: #67786b;
+  /* Rows, links and buttons. */
+  --raised: #f6f9f4;
+  --hover: #e9f2e3;
+  --selected: #e7f2dc;
+  --selected-line: #c3d9b2;
+  --danger: #952b23;
+  --danger-line: #e4beb9;
+  --danger-hover: #fff2ef;
+  --focus: #347a4b;
+  /* The brand green, and the text on it. Both themes use the same. */
+  --green: #c9f375;
+  --green-hover: #b9e563;
+  --dark: #15251d;
+  /* Green text and icons on the page. */
+  --green-dark: #235735;
+  --icon: #567d5d;
+  /* The top bar, commands and logs are dark in both themes. */
+  --console: #15251d;
+  --console-line: #304239;
+  --console-hover: #2c3d32;
+  --console-control: #485c4f;
+  --console-text: #e8f6e6;
+  --console-muted: #c7d9cb;
+  --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #101a14;
+  --text: #e3ede4;
+  --muted: #a2b5a7;
+  --panel: #18251d;
+  --line: #2f4236;
+  --rule: #26362c;
+  --field: #111c15;
+  --field-line: #46604f;
+  --placeholder: #8fa396;
+  --raised: #203027;
+  --hover: #26392d;
+  --selected: #2b4330;
+  --selected-line: #4f7352;
+  --danger: #ff9d92;
+  --danger-line: #7a433d;
+  --danger-hover: #3a2220;
+  --focus: #c9f375;
+  --green-dark: #b4dd8a;
+  --icon: #8db594;
+  --console: #0a110d;
+  --console-line: #2f4236;
+}
+
+/* The buttons for the theme and the settings, in the top bar. */
+.icon-button {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--console-control);
+  border-radius: 8px;
+  padding: 0;
+  background: transparent;
+  color: var(--console-text);
+}
+.icon-button:hover { background: var(--console-hover); }
+.icon-button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+/* The button shows the theme that it switches to. */
+:root:not([data-theme="dark"]) .theme-sun, [data-theme="dark"] .theme-moon { display: none; }
+
+.theme-choice { display: grid; gap: 4px; margin: 0; border: 0; padding: 0; }
+.theme-choice legend { margin-bottom: 6px; padding: 0; font-size: .85rem; font-weight: 650; }
+.theme-choice label { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: .92rem; font-weight: 400; }
+.theme-choice input { width: 18px; min-height: 18px; margin: 0; padding: 0; accent-color: var(--green-dark); }

@@ -33,6 +33,12 @@ pub struct Options {
     /// Print the address instead of opening the browser
     #[arg(long)]
     no_open: bool,
+    /// Print one line of JSON for a program instead, and don't open the browser
+    #[arg(long)]
+    json: bool,
+    /// Stop when standard input closes, as it does when the program that started this ends
+    #[arg(long)]
+    exit_with_stdin: bool,
     /// Show the containers of the Engine API at unix:///PATH instead
     #[arg(long, value_name = "ADDRESS")]
     forward: Option<String>,
@@ -81,7 +87,7 @@ pub fn run(options: &Options) -> Result<i32> {
     {
         let code = server::another_code(record.port, &record.key)
             .context("ask the running bocker ui for a new page")?;
-        return announce(&home, record.port, &code, options.no_open).map(|()| 0);
+        return announce(&home, record.port, &code, options, true).map(|()| 0);
     }
     let listener = match TcpListener::bind((Ipv4Addr::LOCALHOST, options.port)) {
         Ok(listener) => listener,
@@ -103,7 +109,15 @@ pub fn run(options: &Options) -> Result<i32> {
         write_private(&home, RECORD, &serde_json::to_vec(&record)?)?;
     }
     let code = session.code()?;
-    announce(&home, port, &code, options.no_open)?;
+    announce(&home, port, &code, options, false)?;
+    if options.exit_with_stdin {
+        std::thread::spawn(|| {
+            let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+            // The VM and its containers go on; an open shell ends with its
+            // connection.
+            std::process::exit(0);
+        });
+    }
     let terminal = terminal::Terminal::new(&home)?;
     Server::new(port, session, upstream, terminal).run(&listener);
     drop(lock);
@@ -113,15 +127,26 @@ pub fn run(options: &Options) -> Result<i32> {
 /// Prints the page's address and opens it. The address has a one-time code,
 /// so the browser gets it from a private file: other users can read a
 /// command line.
-fn announce(home: &Path, port: u16, code: &str, no_open: bool) -> Result<()> {
+///
+/// `reused` says that another `bocker ui` serves the page and this one ends.
+fn announce(home: &Path, port: u16, code: &str, options: &Options, reused: bool) -> Result<()> {
     let address = format!("http://127.0.0.1:{port}/#{code}");
     let mut out = std::io::stdout();
+    if options.json {
+        // Programs read this line: add fields, but don't change these.
+        writeln!(
+            out,
+            "{}",
+            serde_json::json!({ "url": address, "reused": reused })
+        )?;
+        return Ok(out.flush()?);
+    }
     writeln!(
         out,
         "bocker: the browser interface is at {address}\nbocker: this address works once, for five minutes; run `bocker ui` again for another"
     )?;
     out.flush()?;
-    if no_open {
+    if options.no_open {
         return Ok(());
     }
     let page = format!(

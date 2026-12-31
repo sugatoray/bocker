@@ -1,4 +1,5 @@
-"""Browser check of `bocker ui`. Pass the Bocker binary and a Chromium executable.
+"""Browser check of `bocker ui`. Pass the Bocker binary and a Chromium executable,
+or --webkit for the engine of Safari, which Playwright installs.
 
 It runs the real server with a stand-in for the container runtime, as a user
 other than root. The Bocker VM's screens get stand-in answers, since only
@@ -63,7 +64,7 @@ MARKUP = "<img src=x onerror='window.hacked=1'>"
 COMMAND = ["/bin/sh", "-c", f'printf "\\033[32mready\\033[0m\\n"; echo "{MARKUP}"']
 
 
-def check(source, chromium, screenshots):
+def check(source, launch, screenshots):
     # Bocker runs youki from its own folder.
     with tempfile.TemporaryDirectory(dir=source.parent) as tools, tempfile.TemporaryDirectory() as directory:
         binary = Path(tools) / "bocker"
@@ -97,7 +98,7 @@ def check(source, chromium, screenshots):
             try:
                 address = re.search(r"http://\S+", server.stdout.readline())[0]
                 with sync_playwright() as playwright:
-                    browser = playwright.chromium.launch(executable_path=chromium)
+                    browser = launch(playwright)
                     page = browser.new_page(viewport={"width": 1280, "height": 860}, device_scale_factor=2)
                     problems = []
                     page.on("pageerror", lambda error: problems.append(str(error)))
@@ -111,7 +112,7 @@ def check(source, chromium, screenshots):
                 bocker("rm", "--force", "web") if (root / "store/containers/web").exists() else None
 
 
-def check_shell(source, chromium, screenshots):
+def check_shell(source, launch, screenshots):
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory).resolve()
         (root / "projects").mkdir()
@@ -126,7 +127,7 @@ def check_shell(source, chromium, screenshots):
             try:
                 address = re.search(r"http://\S+", server.stdout.readline())[0]
                 with sync_playwright() as playwright:
-                    browser = playwright.chromium.launch(executable_path=chromium)
+                    browser = launch(playwright)
                     page = browser.new_page(viewport={"width": 1280, "height": 860}, device_scale_factor=2)
                     problems = []
                     page.on("pageerror", lambda error: problems.append(str(error)))
@@ -185,8 +186,10 @@ def walk_shell(page, store, screenshots):
     assert json.loads(file.read_text()) == {"theme": "Solarized light"}
 
     # A theme of the user's own, from the dialog.
+    readable(page, screenshots, "shell")
     button("Customize…").click()
     dialog = page.get_by_role("dialog", name="Your own theme")
+    readable(page, screenshots, "theme")
     dialog.get_by_label("Name").fill("Nord")
     dialog.get_by_label("Background").fill("#102030")
     dialog.get_by_label("Green", exact=True).fill("#00ff7f")
@@ -216,6 +219,16 @@ def walk_shell(page, store, screenshots):
     expect(button("Bocker")).to_have_attribute("aria-pressed", "true")
     expect(button("Mine")).to_have_count(0)
     assert json.loads(file.read_text()) == {"fontSize": 17, "cursorStyle": "block"}
+
+    # The settings have the terminal's themes too, and the open one follows.
+    page.get_by_role("button", name="Settings").click()
+    settings = page.get_by_role("dialog", name="Settings")
+    settings.get_by_role("button", name="Dracula").click()
+    expect(settings.get_by_role("button", name="Dracula")).to_have_attribute("aria-pressed", "true")
+    readable(page, screenshots, "settings")
+    settings.get_by_role("button", name="Done").click()
+    expect(button("Dracula")).to_have_attribute("aria-pressed", "true")
+    assert background() == "rgb(40, 42, 54)", background()
 
     # The page reads the file again when the user comes back to it.
     again = lambda: page.evaluate("dispatchEvent(new Event('focus'))")
@@ -289,6 +302,88 @@ def walk_shell(page, store, screenshots):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
+# The text on the page that has too little contrast (WCAG AA) with what is
+# behind it, and the boxes that are still white in the dark theme.
+UNREADABLE = """() => {
+  const channels = (text) => (text.match(/[\\d.]+/g) ?? []).map(Number);
+  const luminance = (colour) => {
+    const [r, g, b] = colour.map((c) => (c / 255 <= .04045 ? c / 255 / 12.92 : ((c / 255 + .055) / 1.055) ** 2.4));
+    return .2126 * r + .7152 * g + .0722 * b;
+  };
+  const behind = (element) => {
+    for (let item = element; item; item = item.parentElement) {
+      const [r, g, b, a = 1] = channels(getComputedStyle(item).backgroundColor);
+      if (a === 1) return [r, g, b];
+    }
+    return [255, 255, 255];
+  };
+  const open = [...document.querySelectorAll('dialog[open]')].pop() ?? document.body;
+  const problems = [];
+  for (const element of open.querySelectorAll('*')) {
+    if (!element.checkVisibility() || element.closest('.vm-shell, [aria-hidden], :disabled, noscript')) continue;
+    const value = element.matches('input, textarea, select');
+    if (!value && ![...element.childNodes].some((child) => child.nodeType === 3 && child.data.trim())) continue;
+    const [light, dark] = [channels(getComputedStyle(element).color).slice(0, 3), behind(element)]
+      .map(luminance).sort((a, b) => b - a);
+    const ratio = (light + .05) / (dark + .05);
+    if (ratio < 4.5) problems.push(`${element.tagName}.${element.className} "${element.textContent.slice(0, 30)}" ${ratio.toFixed(1)}`);
+    if (document.documentElement.dataset.theme === 'dark' && luminance(behind(element)) > .85)
+      problems.push(`${element.tagName}.${element.className} "${element.textContent.slice(0, 30)}" is on white`);
+  }
+  return problems;
+}"""
+
+
+def readable(page, screenshots, name):
+    """Checks what the page shows now in both themes, and leaves it light."""
+    for theme in ("dark", "light"):
+        page.emulate_media(color_scheme=theme)
+        expect(page.locator("html")).to_have_attribute("data-theme", theme)
+        problems = page.evaluate(UNREADABLE)
+        assert not problems, f"{name}, {theme}: {problems}"
+        if screenshots and theme == "dark":
+            page.screenshot(path=screenshots / f"dark-{name}.png")
+
+
+def check_theme(page):
+    """Light, dark and system: the switch in the top bar, and the settings."""
+    html = page.locator("html")
+    top = page.get_by_role("banner")
+    settings = page.get_by_role("dialog", name="Settings")
+    choice = lambda name: settings.get_by_role("radio", name=name, exact=True)
+    background = lambda: page.evaluate("getComputedStyle(document.documentElement).backgroundColor")
+
+    # It follows the system until the user chooses.
+    page.emulate_media(color_scheme="light")
+    expect(html).to_have_attribute("data-theme", "light")
+    light = background()
+    page.emulate_media(color_scheme="dark")
+    expect(html).to_have_attribute("data-theme", "dark")
+    assert background() != light, light
+
+    # One press switches it, and the choice outlasts the page.
+    top.get_by_role("button", name="Switch to the light theme").click()
+    expect(html).to_have_attribute("data-theme", "light")
+    page.reload()
+    expect(top.get_by_role("button", name="Switch to the dark theme")).to_be_visible()
+    assert background() == light
+
+    # The gear is the last thing at the top right, and has all three.
+    gear = top.get_by_role("button", name="Settings")
+    box = gear.bounding_box()
+    assert box["x"] + box["width"] > page.viewport_size["width"] - 40 and box["y"] < 40, box
+    gear.click()
+    expect(choice("Light")).to_be_checked()
+    choice("Dark").check()
+    expect(html).to_have_attribute("data-theme", "dark")
+    choice("Same as the system").check()
+    page.emulate_media(color_scheme="light")
+    expect(html).to_have_attribute("data-theme", "light")
+    settings.get_by_role("button", name="Done").click()
+    expect(settings).to_have_count(0)
+    expect(gear).to_be_focused()
+
+
 def walk(page, address, bocker, user, screenshots):
     shot = lambda name: page.screenshot(path=screenshots / f"{name}.png") if screenshots else None
     base = address.split("#")[0]
@@ -298,10 +393,17 @@ def walk(page, address, bocker, user, screenshots):
     dialog = page.get_by_role("dialog")
 
     page.goto(address)
-    expect(heading("No containers yet")).to_be_visible()
+    # It opens on the dashboard. This computer has no VM to start or stop.
+    expect(heading("The engine is running")).to_be_visible()
+    expect(page.get_by_role("link", name="0 of 0 containers running")).to_be_visible()
+    expect(page.get_by_role("main").get_by_role("button")).to_have_count(0)
     # The code is gone from the address, and a reload stays signed in.
-    assert page.url == f"{base}#containers", page.url
+    assert page.url == f"{base}#dashboard", page.url
     page.reload()
+    expect(heading("The engine is running")).to_be_visible()
+    check_theme(page)
+    readable(page, screenshots, "engine-running")
+    go("Containers")
     expect(heading("No containers yet")).to_be_visible()
 
     # Run, with a folder chosen from the picker.
@@ -321,6 +423,7 @@ def walk(page, address, bocker, user, screenshots):
     expect(folder).to_have_value(str(user / "projects"))
     dialog.get_by_label("Folder 1 in the container").fill("/data")
     shot("run")
+    readable(page, screenshots, "run")
     # The whole home folder needs a yes of its own.
     folder.fill(str(user))
     dialog.get_by_role("button", name="Run", exact=True).click()
@@ -337,6 +440,19 @@ def walk(page, address, bocker, user, screenshots):
     go("Containers")
     expect(page.get_by_text("1 running, 0 stopped")).to_be_visible()
     shot("containers")
+    readable(page, screenshots, "containers")
+    for name in ("Images", "Volumes", "Networks", "Engine"):
+        go(name)
+        expect(heading(name)).to_be_visible()
+        expect(page.get_by_role("main").locator("table, dl").first).to_be_visible()
+        readable(page, screenshots, name.lower())
+    go("Dashboard")
+    expect(page.get_by_role("link", name="1 of 1 container running")).to_be_visible()
+    shot("dashboard")
+    readable(page, screenshots, "dashboard")
+    page.get_by_role("main").get_by_role("link", name="web", exact=True).click()
+    expect(page.get_by_role("log")).to_contain_text("ready")
+    go("Containers")
     bocker("stop", "--time", "0", "web")
     expect(page.get_by_text("0 running, 1 stopped")).to_be_visible()
     button("Start web").click()
@@ -351,10 +467,12 @@ def walk(page, address, bocker, user, screenshots):
     expect(log).to_contain_text(MARKUP)
     assert log.inner_text().startswith("ready\n"), log.inner_text()
     shot("log")
+    readable(page, screenshots, "log")
     page.get_by_role("tab", name="Details").click()
     expect(page.get_by_text(f"GREETING={MARKUP}")).to_be_visible()
     expect(page.get_by_text(f"{user / 'projects'} → /data (read only)")).to_be_visible()
     shot("details")
+    readable(page, screenshots, "details")
     button("Delete web").click()
     dialog.get_by_role("button", name="Delete", exact=True).click()
     expect(heading("No containers yet")).to_be_visible()
@@ -406,14 +524,37 @@ def walk(page, address, bocker, user, screenshots):
 
         return answer
 
-    page.route("**/api/machine/start", switch("running"))
+    page.route("**/api/machine/start", lambda route: route.fulfill(status=500, json={"message": "no space left"}))
     page.route("**/api/machine/stop", switch("stopped"))
     page.reload()
+    # A section that needs the VM says why it is empty.
     expect(heading("The Bocker VM is stopped")).to_be_visible()
-    shot("stopped")
+    go("Dashboard")
+    expect(heading("The Bocker VM is stopped")).to_be_visible()
     button("Start the VM").click()
+    expect(page.get_by_role("alert")).to_have_text("no space left")
+    shot("stopped")
+    readable(page, screenshots, "stopped")
+    held = []
+    page.route("**/api/machine/start", held.append)
+    button("Start the VM").click()
+    expect(heading("The Bocker VM is starting")).to_be_visible()
+    expect(button("Starting…")).to_be_disabled()
+    shot("starting")
+    readable(page, screenshots, "starting")
+    arrive(page, held, 1)
+    switch("running")(held[0])
+    expect(heading("The Bocker VM is running")).to_be_visible()
+    expect(page.get_by_text("It keeps running, with your containers, when you close this page")).to_be_visible()
+    shot("running")
+    readable(page, screenshots, "running")
+    button("Stop the VM").click()
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(heading("The Bocker VM is running")).to_be_visible()
+    go("Engine")
     expect(page.get_by_text("4096 MiB")).to_be_visible()
     shot("engine")
+    go("Dashboard")
     button("Stop the VM").click()
     dialog.get_by_role("button", name="Stop the VM").click()
     expect(heading("The Bocker VM is stopped")).to_be_visible()
@@ -422,7 +563,7 @@ def walk(page, address, bocker, user, screenshots):
     page.unroute_all()
     page.set_viewport_size({"width": 390, "height": 844})
     page.reload()
-    for name in ("Containers", "Images", "Networks", "Engine"):
+    for name in ("Dashboard", "Containers", "Images", "Networks", "Engine"):
         go(name)
         expect(heading(name)).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), name
@@ -525,6 +666,7 @@ def part_containers(page, api):
     with page.expect_popup() as popup:
         table.get_by_role("link", name="8080").click()
     expect(popup.value.get_by_text("the shop")).to_be_visible()
+    assert len(page.context.pages) == 2, "the link opened twice"
     assert popup.value.evaluate("opener") is None
     popup.value.close()
 
@@ -746,11 +888,72 @@ def part_session(page, api, again):
     expect(page.get_by_role("heading", name="Open Bocker from your terminal")).to_be_visible()
     expect(page.get_by_text("This page's key is old.")).to_be_visible()
     expect(page.get_by_role("navigation")).to_have_count(0)
+    # The theme needs no key, and the terminal's look does.
+    page.get_by_role("button", name="Settings").click()
+    settings = page.get_by_role("dialog", name="Settings")
+    settings.get_by_role("radio", name="Dark").check()
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+    expect(settings.get_by_role("group", name="Terminal theme")).to_have_count(0)
+    settings.get_by_role("button", name="Done").click()
     # Its address works in this same tab.
     api["/api/machine"] = {"state": "none"}
     page.goto(again())
     expect(page.locator("#engine")).to_contain_text("running")
     expect(page.get_by_role("navigation")).to_be_visible()
+
+
+def part_dashboard(page, api):
+    machine = {"state": "not created"}
+    api["/api/machine"] = machine
+    page.reload()
+    heading = lambda name: page.get_by_role("heading", name=name, exact=True)
+    button = lambda name: page.get_by_role("button", name=name, exact=True)
+    alert = page.get_by_role("main").get_by_role("alert")
+    # The first start is a download, so the page says so and asks for nothing
+    # that needs the VM.
+    expect(page.get_by_text("The first start downloads it")).to_be_visible()
+    expect(page.locator(".tile")).to_have_count(0)
+    api["/api/machine/start"] = (500, {"message": "no space left"})
+    button("Start the VM").click()
+    expect(alert).to_have_text("no space left")
+
+    # The next try takes the message away, and shows what the VM holds.
+    held = []
+    api["/api/machine/start"] = held.append
+    button("Start the VM").click()
+    expect(button("Starting…")).to_be_disabled()
+    expect(alert).to_have_count(0)
+    # A refresh in the meantime doesn't bring the button back.
+    api.refresh()
+    expect(button("Starting…")).to_be_disabled()
+    stopped = {**CONTAINER, "Id": "b2" * 32, "Names": ["/old"], "State": "exited"}
+    api["/api/containers"] = [CONTAINER, stopped]
+    api["/api/images"] = [{"Id": "c3"}]
+    api["/api/volumes"] = {"Volumes": None}
+    machine["state"] = "running"
+    arrive(page, held, 1)
+    held[0].fulfill(json=machine)
+    for text in ("1 of 2 containers running", "1 image", "0 volumes", "0 networks"):
+        expect(page.get_by_role("link", name=text, exact=True)).to_be_visible()
+    running = page.locator(".running")
+    expect(running.get_by_role("link")).to_have_text(["shop-web-1"])
+    expect(running).to_contain_text("Up 2 minutes")
+
+    # A stop that fails leaves the VM as it is.
+    api["/api/machine/stop"] = held.append
+    button("Stop the VM").click()
+    page.get_by_role("dialog").get_by_role("button", name="Stop the VM").click()
+    expect(heading("The Bocker VM is stopping")).to_be_visible()
+    expect(button("Stopping…")).to_be_disabled()
+    arrive(page, held, 2)
+    held[1].fulfill(status=500, json={"message": "it doesn't answer"})
+    expect(heading("The Bocker VM is running")).to_be_visible()
+    expect(alert).to_have_text("it doesn't answer")
+    # The page follows a stop from the terminal.
+    machine["state"] = "stopped"
+    api.refresh()
+    expect(heading("The Bocker VM is stopped")).to_be_visible()
+    expect(page.locator("#engine")).to_have_text("The Bocker VM is stopped")
 
 
 def part_shell(page, api):
@@ -793,10 +996,10 @@ def part_shell(page, api):
     assert not api.posted("/api/shell/input")
 
 
-PARTS = [part_containers, part_log, part_run, part_folders, part_images, part_networks, part_events, part_shell, part_session]
+PARTS = [part_dashboard, part_containers, part_log, part_run, part_folders, part_images, part_networks, part_events, part_shell, part_session]
 
 
-def check_parts(source, chromium, parts=PARTS, prepare=lambda page: None):
+def check_parts(source, launch, parts=PARTS, prepare=lambda page: None):
     with tempfile.TemporaryDirectory() as directory, sync_playwright() as playwright:
         env = {**os.environ, "BOCKER_HOME": f"{directory}/store", "HOME": directory}
         for name in ("BOCKER_HOST", "BOCKER_MACHINE_DRIVER"):
@@ -819,7 +1022,7 @@ def check_parts(source, chromium, parts=PARTS, prepare=lambda page: None):
                     with start(port) as another:
                         return read(another)
 
-                browser = playwright.chromium.launch(executable_path=chromium)
+                browser = launch(playwright)
                 for part in parts:
                     page = browser.new_page()
                     prepare(page)
@@ -846,13 +1049,21 @@ def check_parts(source, chromium, parts=PARTS, prepare=lambda page: None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
-    parser.add_argument("chromium")
+    parser.add_argument("chromium", nargs="?")
+    parser.add_argument("--webkit", action="store_true", help="use WebKit instead of Chromium")
     parser.add_argument("--screenshots", type=Path, help="keep pictures of the screens in this folder")
     options = parser.parse_args()
     if options.screenshots:
         options.screenshots.mkdir(parents=True, exist_ok=True)
-    chromium = shutil.which(options.chromium) or options.chromium
-    check(options.binary.resolve(), chromium, options.screenshots)
-    check_shell(options.binary.resolve(), chromium, options.screenshots)
-    check_parts(options.binary.resolve(), chromium)
+    if options.webkit == bool(options.chromium):
+        parser.error("pass a Chromium executable or --webkit")
+
+    def launch(playwright):
+        if options.webkit:
+            return playwright.webkit.launch()
+        return playwright.chromium.launch(executable_path=shutil.which(options.chromium) or options.chromium)
+
+    check(options.binary.resolve(), launch, options.screenshots)
+    check_shell(options.binary.resolve(), launch, options.screenshots)
+    check_parts(options.binary.resolve(), launch)
     print("the browser interface works")
