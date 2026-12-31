@@ -17,6 +17,7 @@ Write the guides in `meta/` in simple language, with lists in place of long para
 | [`.agents/skills/`](../.agents/skills/) | Skills for Codex, with links for Claude Code in `.claude/skills/` |
 | [Bocker Scrolls](../docs/.scrolls/STARTER.md) | The handoff, gap notes and backlog, and how to update them |
 | [`SECURITY.md`](../SECURITY.md) | How to report a vulnerability. Every npm package has a [copy](#security-policy). |
+| [`.dockerignore`](../.dockerignore) | The files that a build from the top folder does not copy into the image. Add new kinds of secret files here. |
 | [`CONTRIBUTING.md`](../CONTRIBUTING.md) | Where users report bugs and gaps. See [Contributing guide](#contributing-guide). |
 | [Bocker changelog](../CHANGELOG.md) | User-facing changes. Record each one here. |
 

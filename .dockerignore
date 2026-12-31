@@ -1,0 +1,33 @@
+# Version control
+**/.git
+
+# Secrets
+**/.env
+**/.env.*
+!**/.env.example
+**/*.pem
+**/*.key
+
+# Dependencies
+**/node_modules
+**/.venv
+**/venv
+
+# Build output and caches
+**/target
+**/dist
+**/coverage
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.ruff_cache
+
+# Logs and temporary files
+**/*.log
+**/tmp
+**/.trash
+
+# Editor and system files
+**/.idea
+**/.vscode
+**/.DS_Store
