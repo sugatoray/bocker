@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bocker Hub mockup</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Inter:wght@400;650;750&display=swap">
+<style>
+body{margin:0;background:#f3f6f1}
+a{color:#235735}a:hover{color:#15251d}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #347a4b;outline-offset:2px}
+.t{border-collapse:separate;border-spacing:0;overflow:clip;width:100%;min-width:620px}
+.t tbody tr:last-child td,.t tbody tr:last-child th{border-bottom:0}
+</style>
+</head>
+<body>
+<script type="text/x-mockup">
+<div style="min-height:100vh;background:#f3f6f1;color:#17241c;font:16px/1.5 Inter,system-ui,sans-serif">
+<header style="background:#15251d;color:#f6fff2;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;min-height:72px;box-sizing:border-box;padding:12px 24px">
+<div style="display:flex;align-items:center;gap:12px">
+<svg width="35" height="35" viewBox="0 0 35 35" aria-hidden="true"><rect width="35" height="35" rx="9" fill="#c9f375"></rect><path d="M9 11.5h17M9 17.5h13M9 23.5h9" stroke="#15251d" stroke-width="3"></path></svg>
+<span style="font-size:19px;font-weight:750;letter-spacing:-.03em">Bocker</span>
+</div>
+<span style="font-size:14px;color:#c7d9cb">Engine running</span>
+</header>
+<div style="display:flex;flex-wrap:wrap;align-items:flex-start">
+<nav aria-label="Sections" style="flex:1 1 200px;max-width:100%;box-sizing:border-box;padding:12px 14px 24px">
+<div style="padding:14px 12px 4px;font-size:13px;font-weight:650;color:#526257">Local</div><span style="display:flex;align-items:center;min-height:44px;padding:0 12px;border-radius:8px;color:#526257;font-size:15px">Containers</span><span style="display:flex;align-items:center;min-height:44px;padding:0 12px;border-radius:8px;color:#526257;font-size:15px">Images</span><span style="display:flex;align-items:center;min-height:44px;padding:0 12px;border-radius:8px;color:#526257;font-size:15px">Volumes</span><span style="display:flex;align-items:center;min-height:44px;padding:0 12px;border-radius:8px;color:#526257;font-size:15px">Networks</span>
+<div style="padding:14px 12px 4px;font-size:13px;font-weight:650;color:#526257">Registry</div><button onClick="{{goE}}" aria-current="{{curE}}" style="display:flex;align-items:center;width:100%;min-height:44px;padding:0 12px;border:0;border-radius:8px;text-align:left;cursor:pointer;color:#17241c;font:{{wtE}} 15px Inter,system-ui,sans-serif;background:{{bgE}}">Explore</button><button onClick="{{goM}}" aria-current="{{curM}}" style="display:flex;align-items:center;width:100%;min-height:44px;padding:0 12px;border:0;border-radius:8px;text-align:left;cursor:pointer;color:#17241c;font:{{wtM}} 15px Inter,system-ui,sans-serif;background:{{bgM}}">My registry</button>
+<div style="height:14px"></div><span style="display:flex;align-items:center;min-height:44px;padding:0 12px;border-radius:8px;color:#526257;font-size:15px">Engine</span>
+</nav>
+<main style="flex:999 1 560px;min-width:0;box-sizing:border-box;padding:28px 28px 64px;max-width:1160px">
+
+<sc-if value="{{isExplore}}" hint-placeholder-val="{{true}}">
+<h1 style="margin:0 0 18px;font-size:32px;line-height:1.1;letter-spacing:-.04em">Explore images</h1>
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:20px">
+<input id="q" type="search" aria-label="Search Docker Hub" placeholder="Search Docker Hub" value="{{q}}" onInput="{{setQ}}" style="min-height:44px;box-sizing:border-box;border:1px solid #cbd8ca;border-radius:8px;padding:8px 12px;background:#fff;color:#17241c;font:16px Inter,system-ui,sans-serif;flex:1 1 280px;min-width:0">
+<label style="display:flex;align-items:center;gap:8px;min-height:44px;font-size:15px;cursor:pointer"><input id="off" type="checkbox" checked="{{official}}" onChange="{{setOff}}" style="width:20px;height:20px;accent-color:#235735">Official images only</label>
+</div>
+<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:14px">
+<sc-for list="{{results}}" as="r" hint-placeholder-count="6">
+<button onClick="{{r.open}}" style="background:#fff;border:1px solid #dae3d9;border-radius:13px;padding:20px;text-align:left;cursor:pointer;color:inherit;font:inherit;display:flex;flex-direction:column;gap:8px">
+<span style="font-size:19px;font-weight:750;letter-spacing:-.02em;overflow-wrap:anywhere">{{r.name}}</span>
+<span style="font-size:14px;color:{{r.byColor}};font-weight:650">{{r.by}}</span>
+<span style="font-size:15px;color:#526257;flex:1">{{r.desc}}</span>
+<span style="display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;margin-top:6px"><span>{{r.pulls}} pulls</span><span>{{r.stars}} stars</span><sc-if value="{{r.have}}" hint-placeholder-val="{{false}}"><span style="font-weight:650;color:#235735">On this computer</span></sc-if></span>
+</button>
+</sc-for>
+</div>
+<sc-if value="{{none}}" hint-placeholder-val="{{false}}"><p style="background:#fff;border:1px solid #dae3d9;border-radius:13px;padding:24px;margin:0">No image here matches “{{q}}”. This mockup holds 8 repositories. The real page would search all of Docker Hub.</p></sc-if>
+</sc-if>
+
+<sc-if value="{{isRepo}}" hint-placeholder-val="{{false}}">
+<button onClick="{{goE}}" style="border:0;background:none;padding:0;min-height:44px;color:#235735;font:650 15px Inter,system-ui,sans-serif;cursor:pointer">← Back to Explore</button>
+<section style="background:#fff;border:1px solid #dae3d9;border-radius:13px;padding:26px;margin-top:6px">
+<div style="display:flex;flex-wrap:wrap;gap:20px;justify-content:space-between;align-items:flex-end">
+<div style="flex:1 1 300px;min-width:0">
+<h1 style="margin:0;font-size:34px;line-height:1.1;letter-spacing:-.04em;overflow-wrap:anywhere">{{repo.name}}</h1>
+<div style="margin-top:6px;font-size:15px;font-weight:650;color:{{repo.byColor}}">{{repo.by}}</div>
+<div style="display:flex;flex-wrap:wrap;gap:4px 18px;margin-top:10px;font-size:15px;color:#526257"><span>{{repo.pulls}} pulls</span><span>{{repo.stars}} stars</span><span>Updated {{repo.updated}}</span></div>
+</div>
+<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
+<label style="font-size:14px;font-weight:650">Tag<br><select id="tag" value="{{tag}}" onChange="{{setTag}}" style="min-height:44px;box-sizing:border-box;border:1px solid #cbd8ca;border-radius:8px;padding:8px 12px;background:#fff;color:#17241c;font:16px Inter,system-ui,sans-serif;margin-top:4px;max-width:240px"><sc-for list="{{tags}}" as="t" hint-placeholder-count="3"><option value="{{t.name}}">{{t.name}}</option></sc-for></select></label>
+<button onClick="{{pull}}" disabled="{{busy}}" style="min-height:44px;border:1px solid #c9f375;border-radius:8px;padding:8px 18px;background:#c9f375;color:#15251d;font:650 14px Inter,system-ui,sans-serif;cursor:pointer;white-space:nowrap">{{pullLabel}}</button>
+</div>
+</div>
+<div style="margin-top:20px"><div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;background:#15251d;color:#e8f6e6;border-radius:9px;padding:10px 10px 10px 16px"><code style="font-family:'IBM Plex Mono',ui-monospace,monospace;font-size:14px;flex:1 1 220px;min-width:0;overflow-wrap:anywhere">{{pullCmd}}</code><button onClick="{{copyPull}}" style="min-height:44px;border:1px solid #485c4f;border-radius:8px;padding:0 14px;background:transparent;color:#f6fff2;font:650 14px Inter,system-ui,sans-serif;cursor:pointer">{{copyLabel}}</button></div></div>
+<div role="status" style="font-size:15px;margin-top:12px;min-height:23px">{{pullNote}}</div>
+</section>
+<div style="display:flex;gap:6px;margin:20px 0 14px">
+<button onClick="{{tabO}}" aria-pressed="{{isO}}" style="min-height:44px;border:0;border-radius:8px;padding:0 18px;cursor:pointer;color:#17241c;font:650 15px Inter,system-ui,sans-serif;background:{{bgO}}">Overview</button>
+<button onClick="{{tabT}}" aria-pressed="{{isT}}" style="min-height:44px;border:0;border-radius:8px;padding:0 18px;cursor:pointer;color:#17241c;font:650 15px Inter,system-ui,sans-serif;background:{{bgT}}">Tags</button>
+</div>
+<sc-if value="{{isO}}" hint-placeholder-val="{{true}}">
+<section style="background:#fff;border:1px solid #dae3d9;border-radius:13px;padding:26px">
+<p style="margin:0 0 14px;font-size:18px;font-weight:650;max-width:68ch">{{repo.desc}}</p>
+<sc-for list="{{repo.about}}" as="p" hint-placeholder-count="1"><p style="margin:0 0 14px;max-width:70ch">{{p}}</p></sc-for>
+<sc-if value="{{hasRun}}" hint-placeholder-val="{{true}}">
+<h2 style="font-size:18px;margin:22px 0 10px">Start a container</h2>
+<div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;background:#15251d;color:#e8f6e6;border-radius:9px;padding:10px 10px 10px 16px"><code style="font-family:'IBM Plex Mono',ui-monospace,monospace;font-size:14px;flex:1 1 220px;min-width:0;overflow-wrap:anywhere">{{runCmd}}</code><button onClick="{{copyRun}}" style="min-height:44px;border:1px solid #485c4f;border-radius:8px;padding:0 14px;background:transparent;color:#f6fff2;font:650 14px Inter,system-ui,sans-serif;cursor:pointer">{{copyRunLabel}}</button></div>
+</sc-if>
+</section>
+</sc-if>
+<sc-if value="{{isT}}" hint-placeholder-val="{{false}}">
+<div style="background:#fff;border:1px solid #dae3d9;border-radius:13px;overflow-x:auto">
+<table class="t"><thead><tr><th scope="col" style="text-align:left;padding:11px 16px;font-size:13px;font-weight:650;color:#526257;border-bottom:1px solid #dae3d9;background:#f8faf6;width:32%">Tag</th><th scope="col" style="text-align:left;padding:11px 16px;font-size:13px;font-weight:650;color:#526257;border-bottom:1px solid #dae3d9;background:#f8faf6;width:20%">Download size</th><th scope="col" style="text-align:left;padding:11px 16px;font-size:13px;font-weight:650;color:#526257;border-bottom:1px solid #dae3d9;background:#f8faf6;width:16%">Platforms</th><th scope="col" style="text-align:left;padding:11px 16px;font-size:13px;font-weight:650;color:#526257;border-bottom:1px solid #dae3d9;background:#f8faf6;width:18%">Pushed</th><th scope="col" style="text-align:left;padding:11px 16px;font-size:13px;font-weight:650;color:#526257;border-bottom:1px solid #dae3d9;background:#f8faf6;width:14%"><br></th></tr></thead>
+<tbody><sc-for list="{{tags}}" as="t" hint-placeholder-count="6"><tr>
+<th scope="row" style="padding:12px 16px;border-bottom:1px solid #edf0eb;font-size:14px;vertical-align:middle;text-align:left;font-family:'IBM Plex Mono',ui-monospace,monospace;font-weight:600;overflow-wrap:anywhere">{{t.name}}</th><td style="padding:12px 16px;border-bottom:1px solid #edf0eb;font-size:14px;vertical-align:middle">{{t.size}} MB <span style="color:#526257">{{t.arch}}</span></td><td style="padding:12px 16px;border-bottom:1px solid #edf0eb;font-size:14px;vertical-align:middle">{{t.plats}}</td><td style="padding:12px 16px;border-bottom:1px solid #edf0eb;font-size:14px;vertical-align:middle">{{t.date}}</td><td style="padding:12px 16px;border-bottom:1px solid #edf0eb;font-size:14px;vertical-align:middle"><button onClick="{{t.pick}}" style="min-height:44px;border:1px solid #cbd8ca;border-radius:8px;padding:8px 16px;background:#fff;color:#235735;font:650 14px Inter,system-ui,sans-serif;cursor:pointer;white-space:nowrap">Select</button></td>
+</tr></sc-for></tbody></table>
+</div>
+</sc-if>
+</sc-if>
+
+<sc-if value="{{isMine}}" hint-placeholder-val="{{false}}">
+<div style="display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center;margin-bottom:18px">
+<div><h1 style="margin:0;font-size:32px;line-height:1.1;letter-spacing:-.04em">My registry</h1><div style="margin-top:6px;font-size:15px;color:#526257">127.0.0.1:5000, signed in as alice</div></div>
+<input id="mq" type="search" aria-label="Search my registry" placeholder="Search my registry" value="{{mq}}" onInput="{{setMq}}" style="min-height:44px;box-sizing:border-box;border:1px solid #cbd8ca;border-radius:8px;padding:8px 12px;background:#fff;color:#17241c;font:16px Inter,system-ui,sans-serif;flex:0 1 280px;min-width:0">
+</div>
+<div style="display:flex;flex-direction:column;gap:14px">
+<sc-for list="{{mine}}" as="m" hint-placeholder-count="3">
+<section style="background:#fff;border:1px solid #dae3d9;border-radius:13px;overflow-x:auto">
+<h2 style="margin:0;padding:18px 16px 12px;font-size:19px;letter-spacing:-.02em">{{m.name}}</h2>
+<table class="t"><thead><tr><th scope="col" style="text-align:left;padding:11px 16px;font-size:13px;font-weight:650;color:#526257;border-bottom:1px solid #dae3d9;background:#f8faf6;border-top:1px solid #dae3d9;width:22%">Tag</th><th scope="col" style="text-align:left;padding:11px 16px;font-size:13px;font-weight:650;color:#526257;border-bottom:1px solid #dae3d9;background:#f8faf6;border-top:1px solid #dae3d9;width:16%">Layer size</th><th scope="col" style="text-align:left;padding:11px 16px;font-size:13px;font-weight:650;color:#526257;border-bottom:1px solid #dae3d9;background:#f8faf6;border-top:1px solid #dae3d9;width:22%">Platforms</th><th scope="col" style="text-align:left;padding:11px 16px;font-size:13px;font-weight:650;color:#526257;border-bottom:1px solid #dae3d9;background:#f8faf6;border-top:1px solid #dae3d9;width:14%">Pushed</th><th scope="col" style="text-align:left;padding:11px 16px;font-size:13px;font-weight:650;color:#526257;border-bottom:1px solid #dae3d9;background:#f8faf6;border-top:1px solid #dae3d9;width:26%"><br></th></tr></thead>
+<tbody><sc-for list="{{m.tags}}" as="t" hint-placeholder-count="2"><tr>
+<th scope="row" style="padding:12px 16px;border-bottom:1px solid #edf0eb;font-size:14px;vertical-align:middle;text-align:left;font-family:'IBM Plex Mono',ui-monospace,monospace;font-weight:600">{{t.name}}</th><td style="padding:12px 16px;border-bottom:1px solid #edf0eb;font-size:14px;vertical-align:middle">{{t.size}}</td><td style="padding:12px 16px;border-bottom:1px solid #edf0eb;font-size:14px;vertical-align:middle">{{t.plat}}</td><td style="padding:12px 16px;border-bottom:1px solid #edf0eb;font-size:14px;vertical-align:middle">{{t.date}}</td><td style="padding:12px 16px;border-bottom:1px solid #edf0eb;font-size:14px;vertical-align:middle"><div style="display:flex;gap:8px;justify-content:flex-end"><button onClick="{{t.copy}}" style="min-height:44px;border:1px solid #cbd8ca;border-radius:8px;padding:8px 16px;background:#fff;color:#235735;font:650 14px Inter,system-ui,sans-serif;cursor:pointer;white-space:nowrap">{{t.copyLabel}}</button><button onClick="{{t.del}}" style="min-height:44px;border:1px solid #cbd8ca;border-radius:8px;padding:8px 16px;background:#fff;color:#235735;font:650 14px Inter,system-ui,sans-serif;cursor:pointer;white-space:nowrap;color:#952b23;border-color:#e4beb9">{{t.delLabel}}</button></div></td>
+</tr></sc-for></tbody></table>
+</section>
+</sc-for>
+</div>
+<sc-if value="{{noMine}}" hint-placeholder-val="{{false}}"><p style="background:#fff;border:1px solid #dae3d9;border-radius:13px;padding:24px;margin:0">No repository matches.</p></sc-if>
+<h2 style="font-size:18px;margin:26px 0 10px">Push an image here</h2>
+<div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;background:#15251d;color:#e8f6e6;border-radius:9px;padding:10px 10px 10px 16px"><code style="font-family:'IBM Plex Mono',ui-monospace,monospace;font-size:14px;flex:1 1 220px;min-width:0;overflow-wrap:anywhere">bocker push --insecure-registry 127.0.0.1:5000/team/my-app:1.0</code><button onClick="{{copyPush}}" style="min-height:44px;border:1px solid #485c4f;border-radius:8px;padding:0 14px;background:transparent;color:#f6fff2;font:650 14px Inter,system-ui,sans-serif;cursor:pointer">{{copyPushLabel}}</button></div>
+</sc-if>
+
+<p style="margin:28px 0 0;font-size:14px;color:#526257">Mockup. Explore shows real Docker Hub data from 31 December 2026. My registry holds sample images, and nothing is pulled or deleted.</p>
+</main>
+</div>
+</div>
+</script>
+<script src="mockup.js"></script>
+<script>
+const DATA = [{"name": "nginx", "official": true, "by": "Docker Official Image", "desc": "Official build of Nginx.", "stars": "21.4K", "pulls": "13.8B", "updated": "2026-12-24", "about": ["Nginx (pronounced \"engine-x\") is an open source reverse proxy server for HTTP, HTTPS, SMTP, POP3, and IMAP protocols, as well as a load balancer, HTTP cache, and a web server (origin server). The nginx project started with a strong focus on high concurrency, high performance and low memory usage. It is licensed under the 2-clause BSD-like license and it runs on Linux, BSD variants, Mac OS X, Solaris, AIX, HP-UX, as well as on other nix flavors. It also has a proof of concept port for Microsoft Windows."], "run": "docker run --name some-nginx -v /some/content:/usr/share/nginx/html:ro -d nginx", "tags": [["latest", "2026-12-19", 62.3, "daaea3103dcf", 8, "arm64"], ["stable-trixie-perl", "2026-12-24", 74.1, "970d91cffc74", 8, "arm64"], ["stable-perl", "2026-12-24", 74.1, "970d91cffc74", 8, "arm64"], ["1.30.9-trixie-perl", "2026-12-24", 74.1, "970d91cffc74", 8, "arm64"], ["1.30.9-perl", "2026-12-24", 74.1, "970d91cffc74", 8, "arm64"], ["1.30-trixie-perl", "2026-12-24", 74.1, "970d91cffc74", 8, "arm64"], ["1.30-perl", "2026-12-24", 74.1, "970d91cffc74", 8, "arm64"], ["stable-trixie", "2026-12-21", 62.0, "61141230219b", 8, "arm64"], ["stable", "2026-12-21", 62.0, "61141230219b", 8, "arm64"], ["1.30.9-trixie", "2026-12-21", 62.0, "61141230219b", 8, "arm64"], ["1.30.9", "2026-12-21", 62.0, "61141230219b", 8, "arm64"], ["1.30-trixie", "2026-12-21", 62.0, "61141230219b", 8, "arm64"]]}, {"name": "postgres", "official": true, "by": "Docker Official Image", "desc": "The PostgreSQL object-relational database system provides reliability and data integrity.", "stars": "15.1K", "pulls": "13.7B", "updated": "2026-12-26", "about": ["PostgreSQL, often simply \"Postgres\", is an object-relational database management system (ORDBMS) with an emphasis on extensibility and standards-compliance. As a database server, its primary function is to store data, securely and supporting best practices, and retrieve it later, as requested by other software applications, be it those on the same computer or those running on another computer across a network (including the Internet). It can handle workloads ranging from small single-machine applications to large Internet-facing applications with many concurrent users. Recent versions also provide replication of the database itself for security and scalability.", "PostgreSQL implements the majority of the SQL:2011 standard, is ACID-compliant and transactional (including most DDL statements) avoiding locking issues using multiversion concurrency control (MVCC), provides immunity to dirty reads and full serializability; handles complex SQL queries using many indexing methods that are not available in other databases; has updateable views and materialized views, triggers, foreign keys; supports functions and stored procedures, and other expandability, and has a large number of extensions written by third parties. In addition to the possibility of working with the major proprietary and open source databases, PostgreSQL supports migration from them, by its extensive standard SQL support and available migration tools. And if proprietary extensions had been used, by its extensibility that can emulate many through some built-in and third-party open source compatibility extensions, such as for Oracle."], "run": "docker run --name some-postgres -e POSTGRES_PASSWORD=mysecretpassword -d postgres", "tags": [["latest", "2026-12-22", 168.5, "d6722b8662a9", 8, "arm64"], ["15.20-trixie", "2026-12-26", 162.8, "e352ba0d724f", 8, "arm64"], ["15.20", "2026-12-26", 162.8, "e352ba0d724f", 8, "arm64"], ["15-trixie", "2026-12-26", 162.8, "e352ba0d724f", 8, "arm64"], ["15", "2026-12-26", 162.8, "e352ba0d724f", 8, "arm64"], ["18.7-trixie", "2026-12-26", 167.1, "3f8da32bcff2", 8, "arm64"], ["18.7", "2026-12-26", 167.1, "3f8da32bcff2", 8, "arm64"], ["18-trixie", "2026-12-26", 167.1, "3f8da32bcff2", 8, "arm64"], ["18", "2026-12-26", 167.1, "3f8da32bcff2", 8, "arm64"], ["16.16-trixie", "2026-12-22", 164.8, "3adddbb16897", 8, "arm64"], ["16.16", "2026-12-22", 164.8, "3adddbb16897", 8, "arm64"], ["16-trixie", "2026-12-22", 164.8, "3adddbb16897", 8, "arm64"]]}, {"name": "redis", "official": true, "by": "Docker Official Image", "desc": "Redis is the world’s fastest data platform for caching, vector search, and NoSQL databases.", "stars": "13.7K", "pulls": "12.1B", "updated": "2026-12-26", "about": ["Redis is the world’s fastest data platform. It provides cloud and on-prem solutions for caching, vector search, and NoSQL databases that seamlessly fit into any tech stack&mdash;making it simple for digital customers to build, scale, and deploy the fast apps our world runs on."], "run": "docker run --name some-redis -d redis", "tags": [["latest", "2026-12-23", 58.5, "8614ffea002b", 8, "arm64"], ["8.8.6-trixie", "2026-12-26", 54.5, "1019029324ba", 8, "arm64"], ["8.8.6", "2026-12-26", 54.5, "1019029324ba", 8, "arm64"], ["8.8-trixie", "2026-12-26", 54.5, "1019029324ba", 8, "arm64"], ["8.8", "2026-12-26", 54.5, "1019029324ba", 8, "arm64"], ["8.6.10-trixie", "2026-12-26", 53.8, "fbb4656613f7", 8, "arm64"], ["8.6.10", "2026-12-26", 53.8, "fbb4656613f7", 8, "arm64"], ["8.6-trixie", "2026-12-26", 53.8, "fbb4656613f7", 8, "arm64"], ["8.6", "2026-12-26", 53.8, "fbb4656613f7", 8, "arm64"], ["8.4.10-trixie", "2026-12-26", 53.3, "bc38236ab1c5", 8, "arm64"], ["8.4.10", "2026-12-26", 53.3, "bc38236ab1c5", 8, "arm64"], ["8.4-trixie", "2026-12-26", 53.3, "bc38236ab1c5", 8, "arm64"]]}, {"name": "node", "official": true, "by": "Docker Official Image", "desc": "Node.js is a JavaScript-based platform for server-side and networking applications.", "stars": "14.2K", "pulls": "7.9B", "updated": "2026-12-24", "about": ["Node.js is a software platform for scalable server-side and networking applications. Node.js applications are written in JavaScript and can be run within the Node.js runtime on Mac OS X, Windows, and Linux without changes.", "Node.js applications are designed to maximize throughput and efficiency, using non-blocking I/O and asynchronous events. Node.js applications run single-threaded, although Node.js uses multiple threads for file and network events. Node.js is commonly used for real-time applications due to its asynchronous nature."], "run": "", "tags": [["latest", "2026-12-19", 435.9, "8a34798af6f1", 4, "arm64"], ["27.0.0-alpha.0.5.0-trixie-slim", "2026-12-24", 89.1, "8fd5a8293d29", 4, "arm64"], ["27.0.0-alpha.0.5.0-trixie", "2026-12-24", 437.4, "e5a79363edac", 4, "arm64"], ["27.0.0-alpha.0.5.0-bookworm-slim", "2026-12-24", 87.0, "1cd63563b2fc", 3, "arm64"], ["27.0.0-alpha.0.5.0-bookworm", "2026-12-24", 407.1, "28d79c5577eb", 3, "arm64"], ["27.0.0-alpha.0.5.0-alpine3.25", "2026-12-24", 70.7, "18cc05925422", 2, "arm64"], ["27.0.0-alpha.0.5.0-alpine3.24", "2026-12-24", 70.6, "cba5830c186b", 2, "arm64"], ["trixie", "2026-12-19", 435.9, "8a34798af6f1", 4, "arm64"], ["lts-trixie", "2026-12-19", 435.9, "8a34798af6f1", 4, "arm64"], ["lts-lithium", "2026-12-19", 435.9, "8a34798af6f1", 4, "arm64"], ["lts-bookworm", "2026-12-19", 405.6, "4fb79dae6c43", 3, "arm64"], ["lts", "2026-12-19", 435.9, "8a34798af6f1", 4, "arm64"]]}, {"name": "python", "official": true, "by": "Docker Official Image", "desc": "Python is an interpreted, interactive, object-oriented, open-source programming language.", "stars": "10.6K", "pulls": "10.1B", "updated": "2026-12-23", "about": ["Python is an interpreted, interactive, object-oriented, open-source programming language. It incorporates modules, exceptions, dynamic typing, very high level dynamic data types, and classes. Python combines remarkable power with very clear syntax. It has interfaces to many system calls and libraries, as well as to various window systems, and is extensible in C or C++. It is also usable as an extension language for applications that need a programmable interface. Finally, Python is portable: it runs on many Unix variants, on the Mac, and on Windows 2000 and later."], "run": "docker run -it --rm --name my-running-app my-python-app", "tags": [["latest", "2026-12-19", 408.6, "2eecb7bbfdea", 8, "arm64"], ["3.12.16-slim", "2026-12-23", 43.6, "94f81d83e0b4", 8, "arm64"], ["3.12-slim-trixie", "2026-12-23", 43.6, "94f81d83e0b4", 8, "arm64"], ["3.12-slim", "2026-12-23", 43.6, "94f81d83e0b4", 8, "arm64"], ["3.11.18-slim-trixie", "2026-12-23", 45.9, "9c504e2d8eba", 8, "arm64"], ["3.11.18-slim", "2026-12-23", 45.9, "9c504e2d8eba", 8, "arm64"], ["3.11-slim-trixie", "2026-12-23", 45.9, "9c504e2d8eba", 8, "arm64"], ["3.11-slim", "2026-12-23", 45.9, "9c504e2d8eba", 8, "arm64"], ["3.13.18-slim-trixie", "2026-12-23", 43.4, "fef1bf0551bb", 8, "arm64"], ["3.13.18-slim", "2026-12-23", 43.4, "fef1bf0551bb", 8, "arm64"], ["3.13-slim-trixie", "2026-12-23", 43.4, "fef1bf0551bb", 8, "arm64"], ["3.13-slim", "2026-12-23", 43.4, "fef1bf0551bb", 8, "arm64"]]}, {"name": "alpine", "official": true, "by": "Docker Official Image", "desc": "A minimal Docker image based on Alpine Linux with a complete package index and only 5 MB in size!", "stars": "11.6K", "pulls": "12.8B", "updated": "2026-12-16", "about": ["Alpine Linux is a Linux distribution built around musl libc and BusyBox. The image is only 5 MB in size and has access to a package repository that is much more complete than other BusyBox based images. This makes Alpine Linux a great image base for utilities and even production applications. Read more about Alpine Linux here and you can see how their mantra fits in right at home with Docker images."], "run": "", "tags": [["latest", "2026-12-16", 4.2, "b5ac4df5e996", 8, "arm64"], ["3.25.1", "2026-12-16", 4.2, "b5ac4df5e996", 8, "arm64"], ["3.25", "2026-12-16", 4.2, "b5ac4df5e996", 8, "arm64"], ["3", "2026-12-16", 4.2, "b5ac4df5e996", 8, "arm64"], ["3.25.0", "2026-12-04", 4.2, "ca854714302d", 8, "arm64"], ["edge", "2026-11-30", 4.2, "4ca4adddc783", 8, "arm64"], ["20261128", "2026-11-30", 4.2, "4ca4adddc783", 8, "arm64"], ["3.24.4", "2026-11-08", 4.2, "1829893486be", 8, "arm64"], ["3.24", "2026-11-08", 4.2, "1829893486be", 8, "arm64"], ["3.23.8", "2026-11-08", 4.2, "5dda816445fa", 8, "arm64"], ["3.23", "2026-11-08", 4.2, "5dda816445fa", 8, "arm64"], ["3.22.8", "2026-11-08", 4.1, "e233f2058b06", 8, "arm64"]]}, {"name": "cimg/postgres", "official": false, "by": "cimg", "desc": "No description on Docker Hub.", "stars": "9", "pulls": "920.9M", "updated": "2026-11-20", "about": [], "run": "", "tags": [["19.0-postgis", "2026-11-20", 977.2, "ac4c9c36dc5a", 2, "arm64"], ["19.0", "2026-11-20", 587.2, "d761141e2193", 2, "arm64"], ["14.25-postgis", "2026-11-13", 832.9, "613e1b325ae1", 2, "arm64"], ["14.25", "2026-11-13", 507.0, "dd68093fcb1e", 2, "arm64"], ["15.20-postgis", "2026-11-13", 834.0, "7fa07b3bdb1b", 2, "arm64"], ["15.20", "2026-11-13", 508.0, "9e37f6a3299c", 2, "arm64"], ["16.16-postgis", "2026-11-13", 835.3, "2002d02489da", 2, "arm64"], ["16.16", "2026-11-13", 509.0, "99daf0fe4c7e", 2, "arm64"], ["17.12-postgis", "2026-11-13", 833.2, "8bee89b6c2b6", 2, "arm64"], ["17.12", "2026-11-13", 506.6, "b5e00d58ba9b", 2, "arm64"], ["18.7-postgis", "2026-11-13", 834.2, "21f12fd764c6", 2, "arm64"], ["18.7", "2026-11-13", 507.7, "c9ab039de38f", 2, "arm64"]]}, {"name": "kasmweb/postgres", "official": false, "by": "kasmweb", "desc": "Postgres image maintained by Kasm Technologies that includes pg_audit and other modifications.", "stars": "6", "pulls": "1.8M", "updated": "2026-12-30", "about": [], "run": "", "tags": [["aarch64-1.19.0-rolling", "2026-12-30", 116.4, "cbf0282679e5", 1, "arm64"], ["x86_64-1.19.0-rolling", "2026-12-30", 118.6, "bcd9c7258b18", 1, "amd64"], ["1.19.0-rolling", "2026-12-30", 116.4, "2c6db7e13f37", 2, "arm64"], ["1.19.0-rolling-2026-12-29", "2026-12-29", 116.4, "7b0351af7678", 2, "arm64"], ["aarch64-1.19.0-rolling-2026-12-29", "2026-12-29", 116.4, "7b0351af7678", 1, "arm64"], ["x86_64-1.19.0-rolling-2026-12-29", "2026-12-29", 118.6, "b3093f559106", 1, "amd64"], ["x86_64-1.18.1-rolling", "2026-12-29", 121.2, "44ef36e24167", 1, "amd64"], ["aarch64-1.18.1-rolling", "2026-12-29", 117.2, "3a8af1164520", 1, "arm64"], ["1.18.1-rolling", "2026-12-29", 117.2, "e8a483aec228", 2, "arm64"], ["1.19.0-rolling-2026-12-21", "2026-12-21", 116.4, "b32fdb9aa00b", 2, "arm64"], ["aarch64-1.19.0-rolling-2026-12-21", "2026-12-21", 116.4, "b32fdb9aa00b", 1, "arm64"], ["x86_64-1.19.0-rolling-2026-12-21", "2026-12-21", 118.6, "b5e8bbb07da2", 1, "amd64"]]}];
+const day = (s) => new Date(s + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+const MINE = [
+  { name: 'team/my-app', tags: [['1.1', '48.2 MB', 'arm64, amd64', '2026-12-30'], ['1.0', '47.9 MB', 'arm64, amd64', '2026-12-18']] },
+  { name: 'team/api', tags: [['dev', '91.6 MB', 'arm64', '2026-12-29']] },
+  { name: 'tools/backup', tags: [['latest', '12.4 MB', 'arm64', '2026-12-11']] },
+];
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    this.state = { view: 'explore', q: '', official: false, repo: 'postgres', tag: 'latest', tab: 'o', pulled: { 'alpine:latest': true }, pulling: null, copied: '', mq: '', gone: {}, ask: '' };
+  }
+  componentWillUnmount() { clearTimeout(this.pt); clearTimeout(this.ct); }
+  copy(id, text) {
+    const done = () => { this.setState({ copied: id }); clearTimeout(this.ct); this.ct = setTimeout(() => this.setState({ copied: '' }), 1600); };
+    try { navigator.clipboard.writeText(text).then(done, () => {}); } catch (e) {}
+  }
+  renderVals() {
+    const s = this.state;
+    const deco = (r) => ({ ...r, updated: day(r.updated), byColor: r.official ? '#235735' : '#526257', have: Object.keys(s.pulled).some((k) => k.startsWith(r.name + ':')) });
+    const q = s.q.trim().toLowerCase();
+    const results = DATA.filter((r) => (!s.official || r.official) && (r.name + ' ' + r.desc).toLowerCase().includes(q))
+      .map((r) => ({ ...deco(r), open: () => this.setState({ view: 'repo', repo: r.name, tag: r.tags[0][0], tab: 'o' }) }));
+    const raw = DATA.find((r) => r.name === s.repo);
+    const tags = raw.tags.map((t) => ({ name: t[0], date: day(t[1]), size: t[2], plats: t[4], arch: t[5], pick: () => this.setState({ tag: t[0] }) }));
+    const ref = s.repo + ':' + s.tag;
+    const cur = tags.find((t) => t.name === s.tag);
+    const has = !!s.pulled[ref];
+    const busy = s.pulling !== null;
+    const mq = s.mq.trim().toLowerCase();
+    const mine = MINE.filter((m) => m.name.includes(mq)).map((m) => ({ name: m.name, tags: m.tags.filter((t) => !s.gone[m.name + ':' + t[0]]).map((t) => {
+      const id = m.name + ':' + t[0];
+      return { name: t[0], size: t[1], plat: t[2], date: day(t[3]), copyLabel: s.copied === id ? 'Copied' : 'Copy pull',
+        copy: () => this.copy(id, 'bocker pull --insecure-registry 127.0.0.1:5000/' + id),
+        delLabel: s.ask === id ? 'Confirm delete' : 'Delete',
+        del: () => s.ask === id ? this.setState({ gone: { ...s.gone, [id]: true }, ask: '' }) : this.setState({ ask: id }) };
+    }) })).filter((m) => m.tags.length);
+    const E = s.view !== 'mine';
+    const pullCmd = 'bocker pull ' + ref;
+    const runCmd = raw.run.replace(/^docker/, 'bocker');
+    return {
+      goE: () => this.setState({ view: 'explore' }), goM: () => this.setState({ view: 'mine' }),
+      bgE: E ? '#dcebcd' : 'transparent', bgM: E ? 'transparent' : '#dcebcd', wtE: E ? 650 : 400, wtM: E ? 400 : 650, curE: E ? 'page' : 'false', curM: E ? 'false' : 'page',
+      isExplore: s.view === 'explore', isRepo: s.view === 'repo', isMine: s.view === 'mine',
+      q: s.q, setQ: (e) => this.setState({ q: e.target.value }), official: s.official, setOff: (e) => this.setState({ official: e.target.checked }),
+      results, none: !results.length, repo: deco(raw), tags, tag: s.tag, setTag: (e) => this.setState({ tag: e.target.value }),
+      busy, pullLabel: busy ? 'Pulling…' : has ? 'Pull again' : 'Pull',
+      pull: () => { this.setState({ pulling: ref }); this.pt = setTimeout(() => this.setState((p) => ({ pulling: null, pulled: { ...p.pulled, [ref]: true } })), 1400); },
+      pullNote: busy ? 'Pulling ' + s.pulling + '…' : has ? ref + ' is on this computer.' : cur.size + ' MB to download for ' + cur.arch + '.',
+      pullCmd, copyPull: () => this.copy('p', pullCmd), copyLabel: s.copied === 'p' ? 'Copied' : 'Copy',
+      hasRun: !!runCmd, runCmd, copyRun: () => this.copy('r', runCmd), copyRunLabel: s.copied === 'r' ? 'Copied' : 'Copy',
+      isO: s.tab === 'o', isT: s.tab === 't', tabO: () => this.setState({ tab: 'o' }), tabT: () => this.setState({ tab: 't' }), bgO: s.tab === 'o' ? '#dcebcd' : 'transparent', bgT: s.tab === 't' ? '#dcebcd' : 'transparent',
+      mq: s.mq, setMq: (e) => this.setState({ mq: e.target.value }), mine, noMine: !mine.length,
+      copyPush: () => this.copy('u', 'bocker push --insecure-registry 127.0.0.1:5000/team/my-app:1.0'), copyPushLabel: s.copied === 'u' ? 'Copied' : 'Copy',
+    };
+  }
+}
+start(Component);
+</script>
+</body>
+</html>

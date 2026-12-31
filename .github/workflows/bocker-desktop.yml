@@ -146,6 +146,12 @@ jobs:
       - name: Registry dashboard in a browser
         if: ${{ !cancelled() }} # one failed suite doesn't hide this result
         run: make test-dashboard
+      - name: Browser interface in a browser
+        if: ${{ !cancelled() }}
+        run: make test-ui
+      - name: Explore section in a browser
+        if: ${{ !cancelled() }}
+        run: make test-explore
 
   # One job per Windows package, beside the Linux tests, so the Windows job
   # can start as soon as the packages are built.

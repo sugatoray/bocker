@@ -30,8 +30,8 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
-use super::http::{read_body, read_request};
 use crate::bridge::client::Address;
+use crate::bridge::http::{read_body, read_request};
 use crate::bridge::paths::{Shares, rewrite_volume};
 
 /// Turns a request body into the one the guest gets, or a refusal.

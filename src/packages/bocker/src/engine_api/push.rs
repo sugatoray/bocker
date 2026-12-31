@@ -8,11 +8,11 @@ use anyhow::Result;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::http::Request;
 use super::pull::{bar, client_credentials, loopback, short};
 use super::read::store;
 use super::write::{bad, parse_body};
 use super::{ApiError, Outcome, Query, Reply, percent_decode};
+use crate::bridge::http::Request;
 use crate::registry::auth::Credentials;
 use crate::registry::{LoginRefused, PushEvent, push_image_with, try_login};
 

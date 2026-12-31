@@ -336,22 +336,23 @@ impl Tail {
 /// Reads the log under `root` the way Docker serves events: with `since` or
 /// `until`, the history in that window first; then, unless `until` has
 /// passed, new events as they are written, until `until`. Calls `emit` for
-/// each matching event and stops when it fails.
+/// each matching event, and with none each time it waits for more, and stops
+/// when that fails.
 pub fn read(
     root: &Path,
     window: &Window,
-    mut emit: impl FnMut(&Event) -> Result<()>,
+    mut emit: impl FnMut(Option<&Event>) -> Result<()>,
 ) -> Result<()> {
     let since = window.since.map(nanos);
     let until = window.until.map(nanos);
-    let pass = |line: &[u8], emit: &mut dyn FnMut(&Event) -> Result<()>| -> Result<()> {
+    let pass = |line: &[u8], emit: &mut dyn FnMut(Option<&Event>) -> Result<()>| -> Result<()> {
         let Ok(event) = serde_json::from_slice::<Event>(line) else {
             return Ok(());
         };
         let after = since.is_none_or(|since| event.time_nano >= since);
         let before = until.is_none_or(|until| event.time_nano <= until);
         if after && before && event.matches(&window.filters) {
-            emit(&event)?;
+            emit(Some(&event))?;
         }
         Ok(())
     };
@@ -378,6 +379,7 @@ pub fn read(
             tail = Tail::open(root.join(LOG), false)?;
             continue;
         }
+        emit(None)?;
         thread::sleep(POLL);
     }
 }
@@ -524,6 +526,9 @@ pub fn print(store: &Store, options: &Options) -> Result<()> {
     let json = options.format.as_deref() == Some("json");
     let stdout = std::io::stdout();
     read(&store.root, &window, |event| {
+        let Some(event) = event else {
+            return Ok(());
+        };
         let mut out = stdout.lock();
         if json {
             serde_json::to_writer(&mut out, event)?;
@@ -564,7 +569,7 @@ mod tests {
         };
         let mut actions = Vec::new();
         read(root, &window, |e| {
-            actions.push(e.action.clone());
+            actions.extend(e.map(|event| event.action.clone()));
             Ok(())
         })
         .unwrap();
@@ -752,7 +757,7 @@ mod tests {
         };
         let mut seen = Vec::new();
         read(root.path(), &window, |e| {
-            seen.push(e.action.clone());
+            seen.extend(e.map(|event| event.action.clone()));
             Ok(())
         })
         .unwrap();

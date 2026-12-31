@@ -724,6 +724,36 @@ footer a{color:var(--blue)}
       "detail": "Check the remaining entries of `meta/DOCKER_DEVIATION.md` against the code. A partial check in December 2026 found four stale ones."
     },
     {
+      "area": "Engine and platform compatibility",
+      "title": "Add a browser interface like Docker Desktop's (bocker ui): containers, images, volumes, networks, logs and the Bocker VM. **Left:** a check on a Mac and on Windows with WSL2.",
+      "status": "UAT pending",
+      "detail": "Add a browser interface like Docker Desktop's (`bocker ui`): containers, images, volumes, networks, logs and the Bocker VM. **Left:** a check on a Mac and on Windows with WSL2."
+    },
+    {
+      "area": "Engine and platform compatibility",
+      "title": "Browser interface: CPU and memory of containers. The Engine API needs /containers/{id}/stats first.",
+      "status": "Remaining",
+      "detail": "Browser interface: CPU and memory of containers. The Engine API needs `/containers/{id}/stats` first."
+    },
+    {
+      "area": "Engine and platform compatibility",
+      "title": "Browser interface: a terminal in a container, after more security work. It needs a WebSocket bridge to exec.",
+      "status": "Remaining",
+      "detail": "Browser interface: a terminal in a container, after more security work. It needs a WebSocket bridge to `exec`."
+    },
+    {
+      "area": "Engine and platform compatibility",
+      "title": "Browser interface: create volumes and networks, build an image, browse files, and change the VM's resources.",
+      "status": "Remaining",
+      "detail": "Browser interface: create volumes and networks, build an image, browse files, and change the VM's resources."
+    },
+    {
+      "area": "Registry",
+      "title": "Docker Hub section in the browser interface",
+      "status": "WIP",
+      "detail": "Add a Docker Hub section to the browser interface: search, image pages, tags and pull, beside the images of the local registry."
+    },
+    {
       "area": "Engine & platforms",
       "title": "Version, info, system df and system prune",
       "status": "Implemented",
@@ -974,7 +1004,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "Client for macOS and Windows",
-        "detail": "On macOS and Windows, `bocker` is a client build without the Linux engine. `docs/design/desktop-platforms.md` has the design.\n\n- These run on the host: `machine`, `system service`, `buildkit serve`, help and `--version`. Every other command runs in the Bocker VM.\n- The client rewrites host paths with the grammar of the full CLI (`src/cli.json`).\n- It passes the terminal, Ctrl+C and resizes of the Windows console.\n- The macOS packages bundle vfkit v0.6.4 (pinned by SHA-256).\n- `system service` and `buildkit serve` forward Docker tools to the VM:\n  - On macOS, through Unix sockets.\n  - On Windows, through the named pipes `bocker_engine` and `bocker_buildkit`. `wsl.exe` relays each connection to the guest, which maps Windows paths.\n\nWhat was tested:\n\n| Package | Status |\n| --- | --- |\n| macOS | Built in CI. The unit tests run on Apple Silicon, and are only compiled for Intel. The user acceptance test (UAT) of 0.33.0 on a Mac found three bugs, which 0.33.1 fixes. On a Mac with Apple Silicon, 0.33.1 passed the UAT, except for following a window resize, which 0.34.0 fixes. A restart of the Mac, sleep, a day of use and an upgrade of an existing VM remain untested. |\n| Windows x64 | Built and unit-tested in CI. Windows Server 2022 imported the WSL2 distribution and ran containers. The maintainer test-ran it on a Devin cloud machine, and it ran fine. A user acceptance test (UAT) remains. |\n| Windows on Arm | Cross-built and packed in CI. It has run on no Arm Windows machine yet. |"
+        "detail": "On macOS and Windows, `bocker` is a client build without the Linux engine. `docs/design/desktop-platforms.md` has the design.\n\n- These run on the host: `machine`, `ui`, `system service`, `buildkit serve`, help and `--version`. Every other command runs in the Bocker VM.\n- The client rewrites host paths with the grammar of the full CLI (`src/cli.json`).\n- It passes the terminal, Ctrl+C and resizes of the Windows console.\n- The macOS packages bundle vfkit v0.6.4 (pinned by SHA-256).\n- `system service` and `buildkit serve` forward Docker tools to the VM:\n  - On macOS, through Unix sockets.\n  - On Windows, through the named pipes `bocker_engine` and `bocker_buildkit`. `wsl.exe` relays each connection to the guest, which maps Windows paths.\n\nWhat was tested:\n\n| Package | Status |\n| --- | --- |\n| macOS | Built in CI. The unit tests run on Apple Silicon, and are only compiled for Intel. The user acceptance test (UAT) of 0.33.0 on a Mac found three bugs, which 0.33.1 fixes. On a Mac with Apple Silicon, 0.33.1 passed the UAT, except for following a window resize, which 0.34.0 fixes. A restart of the Mac, sleep, a day of use and an upgrade of an existing VM remain untested. |\n| Windows x64 | Built and unit-tested in CI. Windows Server 2022 imported the WSL2 distribution and ran containers. The maintainer test-ran it on a Devin cloud machine, and it ran fine. A user acceptance test (UAT) remains. |\n| Windows on Arm | Cross-built and packed in CI. It has run on no Arm Windows machine yet. |"
       },
       {
         "title": "Automatic use of the Bocker VM",
@@ -1131,6 +1161,10 @@ footer a{color:var(--blue)}
       {
         "title": "Image names",
         "detail": "Image commands accept Docker Hub aliases, names without `:latest`, full image IDs, and unique short IDs. You can still use existing tags. An ambiguous prefix gives an error."
+      },
+      {
+        "title": "Browser interface",
+        "detail": "`bocker ui` serves a page on `127.0.0.1` and opens it in the browser. The proposal is in [`notes/bocker-ui/`](notes/bocker-ui/PROPOSAL.md).\n\n- **Containers:** list, filter, run, start, stop, delete, live log and details.\n- **Images:** list, pull with progress, run and delete. **Volumes and networks:** list and delete.\n- **Explore:** search Docker Hub, read about an image, choose a tag and pull it.\n- **Engine:** on macOS and Windows, the state, resources and forwarded ports of the Bocker VM, with start and stop. The page never starts the VM by itself.\n- The page updates itself from the events of the Engine API.\n- Every request needs a key, the app's own address and, for changes, its own origin. The page has a fixed list of actions.\n- A container gets no folder unless the user picks one. The whole home folder needs a separate confirmation. The server enforces both.\n- The default port is `7070`. Change it with `BOCKER_UI_PORT` or `--port`. `--forward unix:///PATH` shows another Engine API.\n- Left for later: CPU and memory, a terminal, browsing files, and the local registry in the same page."
       },
       {
         "title": "Local registry",
@@ -1416,6 +1450,7 @@ footer a{color:var(--blue)}
     "End-to-end acceptance of the 0.33.1 client with matching VM images remains open on macOS and Windows. The test of 0.33.0 on a Mac found three bugs, which 0.33.1 fixes (#184, #185, #186); a Mac with Apple silicon confirmed them. There, 0.33.1 passed steps 4 to 20 of `meta/UAT.md`, except the window resize in step 8 (#228 fixes it for 0.34.0). A restart of the Mac, sleep, a day of use, an upgrade of an existing VM, and Windows remain untested. Native checks covered image selection on both platforms and macOS forwarder reuse with a stand-in guest. No record says that these runs covered Docker tools under WSL or the Windows console, so both stay listed: the Windows console code (raw input, Ctrl+C, resizing) hasn't been used interactively. The Windows on Arm package has run on no Arm Windows machine (CI only cross-builds and packs it). The 0.32.0 Alpine run on Apple silicon required a temporary vfkit override.",
     "Non-root container users rely on subordinate ID ranges, `newuidmap` and `newgidmap`. The guest self-test checks runs, ports, `exec` and health checks as such a user. Root filesystem files stay owned by the invoking user, so other container users see them as root-owned.",
     "Bocker reads Docker credential helpers and plaintext config entries, but `login` and `logout` change only its own store. Docker identity tokens are unsupported.",
+    "The browser interface (`bocker ui`) shows no CPU or memory use, terminal, container files or build, and creates no volumes or networks. It ran in a browser on Linux only. The VM part ran against stand-ins for vfkit and wsl.exe, not on a Mac or on Windows. Its relay to the local registry takes plain HTTP only.",
     "`pull --platform` selects one platform per tag. `create` and `run --platform` work only for platforms the host runs, and search results from a registry catalog have no descriptions or stars.",
     "`manifest push` publishes lists only when every entry is in the list's own repository, because Bocker does not mount blobs across repositories. `manifest inspect` has no `--verbose` output.",
     "OCI archive loading selects one platform. Keeping and re-exporting a whole multi-platform index under one reference remains open.",

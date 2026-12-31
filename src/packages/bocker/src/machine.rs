@@ -495,7 +495,7 @@ pub fn forward(driver: Driver, port: u32) -> Result<crate::bridge::client::Addre
 
 /// Creates `directory` and any missing parents for the current user only, so
 /// the Bocker data folder it may make is as private as the store needs.
-fn create_private(directory: &Path) -> std::io::Result<()> {
+pub fn create_private(directory: &Path) -> std::io::Result<()> {
     let mut builder = fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]
@@ -617,6 +617,37 @@ pub fn stop(driver: Driver) -> Result<()> {
         Driver::Wsl => wsl::stop(),
         #[cfg(not(unix))]
         Driver::Vfkit => bail!("the vfkit driver runs only on macOS"),
+    }
+}
+
+/// The machine as it is now, which looking at it doesn't change.
+pub struct Status {
+    /// `not created`, `stopped`, `starting` or `running`.
+    pub state: &'static str,
+    /// Under vfkit; WSL shares its own among all distributions.
+    pub settings: Option<Settings>,
+    /// Guest ports this computer forwards.
+    pub ports: Vec<String>,
+}
+
+pub fn current(driver: Driver) -> Result<Status> {
+    match driver {
+        #[cfg(unix)]
+        Driver::Vfkit => vfkit::current(),
+        Driver::Wsl => wsl::current(),
+        #[cfg(not(unix))]
+        Driver::Vfkit => bail!("the vfkit driver runs only on macOS"),
+    }
+}
+
+/// The guest's service on `port` if the machine runs, without starting it.
+pub fn service(driver: Driver, port: u32) -> Result<Option<crate::bridge::client::Address>> {
+    match driver {
+        #[cfg(unix)]
+        Driver::Vfkit => vfkit::service(port),
+        Driver::Wsl => wsl::service(port),
+        #[cfg(not(unix))]
+        Driver::Vfkit => bail!("the vfkit driver runs only on macOS (not port {port})"),
     }
 }
 

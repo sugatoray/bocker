@@ -1700,6 +1700,30 @@
       ]
     },
     {
+      "name": "ui",
+      "options": [
+        {
+          "id": "port",
+          "long": "port",
+          "value": true
+        },
+        {
+          "id": "no_open",
+          "long": "no-open"
+        },
+        {
+          "id": "forward",
+          "long": "forward",
+          "value": true
+        },
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ]
+    },
+    {
       "name": "guest-agent",
       "options": [
         {
@@ -5115,6 +5139,9 @@
               "name": "rm"
             }
           ]
+        },
+        {
+          "name": "ui"
         },
         {
           "name": "guest-agent"

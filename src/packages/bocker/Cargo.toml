@@ -70,6 +70,10 @@ path = "../../../tests/packages/bocker/service_activation.rs"
 name = "machine"
 path = "../../../tests/packages/bocker/machine.rs"
 
+[[test]]
+name = "ui"
+path = "../../../tests/packages/bocker/ui.rs"
+
 [dependencies]
 anyhow = "1"
 base64 = "0.23.1"

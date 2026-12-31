@@ -47,6 +47,16 @@ On a Mac, 0.33.1's `machine stop` took 30 seconds and then cut the VM's power. T
 
 `bocker build` without a context now adds a tip to clap's error: what `<CONTEXT>` is, and to add `.` for the current folder. `explain` in `src/cli.rs` does this, so later tips for usage errors can go there. On a Mac and on Windows the guest writes the error, so it needs new VM images.
 
+## Browser interface
+
+The browser tests wait for Playwright to hold each events request. At the end of each check they abort the outstanding streams before removing the handlers. A 350 ms delay in the events request reproduced the original timing failure.
+
+Branch `claude/project-thread-sn7z55`, on top of #220, the last pull request for 0.34.0. The user has not decided whether it is part of 0.34.0, so its changelog entries are under `[Unreleased]`. The user approved the core on 31 December 2026, and added the folder rule. [The proposal](../../meta/notes/bocker-ui/PROPOSAL.md) has the design and the threats; `meta/MAINTAINERS.md` (Browser interface) has the code and how to add a section.
+
+- **Built:** `bocker ui` in both builds, with its protections, all core screens, folder sharing, the VM's state, start and stop, and the Explore section from branch `claude/project-thread-4zgng6`.
+- **Checked:** 15 attack and action tests (`ui.rs`), the VM part against stand-in vfkit and wsl.exe (`machine.rs`), and the whole page in Chromium (`make test-ui`), all on Linux.
+- **Left:** a check on a Mac and on Windows with WSL2. My registry comes from the other branch, through `/api/registry/`, which passes the registry's own sign-in on. Then CPU and memory, and the terminal last.
+
 ## Terminal newlines, for 0.33.1
 
 `run -it`, `attach` and `compose run` showed each line further to the right, in 0.32.0 and 0.33.0, on every platform. The cause is in youki (WISDOM). The new `scripts/youki-terminal-newlines.patch` fixes it. It ran in the published 0.33.0 x64 VM image under QEMU with only youki swapped, through the CLI, the vsock bridge, Compose and the Docker CLI. It needs new VM images, and an older `youki-<arch>` artifact is refused. The guest self-test covers it. Nothing ran on a Mac or on Windows.

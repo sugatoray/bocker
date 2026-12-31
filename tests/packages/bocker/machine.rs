@@ -1948,6 +1948,148 @@ fn system_service_forwards_to_the_vfkit_vm_by_default() {
     assert_eq!(vm.launches().len(), 1);
 }
 
+/// `bocker ui` from the client-only build, signed in.
+struct Ui {
+    child: std::process::Child,
+    port: u16,
+    key: String,
+}
+
+impl Ui {
+    fn start(mut command: Command) -> Self {
+        let mut child = command
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut line = String::new();
+        std::io::BufRead::read_line(
+            &mut std::io::BufReader::new(child.stdout.as_mut().unwrap()),
+            &mut line,
+        )
+        .unwrap();
+        let (_, address) = line.trim().split_once("127.0.0.1:").expect(&line);
+        let (port, code) = address.split_once("/#").unwrap();
+        let mut ui = Self {
+            child,
+            port: port.parse().unwrap(),
+            key: String::new(),
+        };
+        let (status, session) = ui.ask("POST", "/api/session", &format!("{{\"code\":\"{code}\"}}"));
+        assert_eq!(status, 200, "{session}");
+        ui.key = session["key"].as_str().unwrap().to_owned();
+        ui
+    }
+
+    fn ask(&self, method: &str, path: &str, body: &str) -> (u16, serde_json::Value) {
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        let (port, key) = (self.port, &self.key);
+        write!(
+            stream,
+            "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nX-Bocker-Key: {key}\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+        let mut reply = String::new();
+        std::io::Read::read_to_string(&mut stream, &mut reply).unwrap();
+        let (head, body) = reply.split_once("\r\n\r\n").expect(&reply);
+        let status = head.split(' ').nth(1).unwrap().parse().unwrap();
+        (status, serde_json::from_str(body).expect(body))
+    }
+}
+
+impl Drop for Ui {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// The page looks at the VM again and again. Only the user starts it.
+#[test]
+fn the_browser_interface_starts_the_vfkit_vm_only_when_asked() {
+    let vm = Vfkit::new();
+    let ui = Ui::start(vm.bare(&["ui", "--no-open", "--port", "0"]));
+    assert_eq!(ui.ask("GET", "/api/machine", "").1["state"], "not created");
+    let (status, answer) = ui.ask("GET", "/api/containers", "");
+    assert_eq!(status, 503);
+    assert_eq!(answer["message"], "The Bocker VM is stopped");
+    assert!(vm.launches().is_empty());
+
+    let (status, started) = ui.ask("POST", "/api/machine/start", "{}");
+    assert_eq!(
+        (status, &started["state"]),
+        (200, &"running".into()),
+        "{started}"
+    );
+    assert_eq!(started["disk"], 64);
+    assert_eq!(vm.launches().len(), 1);
+    assert_eq!(
+        ui.ask("GET", "/api/containers", ""),
+        (200, serde_json::json!([]))
+    );
+
+    let (status, stopped) = ui.ask("POST", "/api/machine/stop", "{}");
+    assert_eq!(
+        (status, &stopped["state"]),
+        (200, &"stopped".into()),
+        "{stopped}"
+    );
+    assert_eq!(ui.ask("GET", "/api/containers", "").0, 503);
+    assert_eq!(vm.launches().len(), 1);
+}
+
+#[test]
+fn the_browser_interface_says_why_the_vfkit_vm_did_not_start() {
+    let vm = Vfkit::new();
+    let mut command = vm.bare(&["ui", "--no-open", "--port", "0"]);
+    command.env("BOCKER_VFKIT_PATH", vm.temp.path().join("missing"));
+    let ui = Ui::start(command);
+    let (status, answer) = ui.ask("POST", "/api/machine/start", "{}");
+    assert_eq!(status, 500);
+    let message = answer["message"].as_str().unwrap();
+    assert!(message.contains("missing"), "{message}");
+    assert!(!message.starts_with("bocker:"), "{message}");
+}
+
+#[test]
+fn the_browser_interface_imports_the_wsl_distribution_only_when_asked() {
+    let vm = Wsl::new();
+    let ui = Ui::start(vm.bare(&["ui", "--no-open", "--port", "0"]));
+    assert_eq!(ui.ask("GET", "/api/machine", "").1["state"], "not created");
+    assert_eq!(ui.ask("GET", "/api/containers", "").0, 503);
+    assert_eq!(vm.count("--import"), 0);
+    let (status, started) = ui.ask("POST", "/api/machine/start", "{}");
+    assert_eq!(
+        (status, &started["state"]),
+        (200, &"running".into()),
+        "{started}"
+    );
+    assert_eq!(vm.count("--import"), 1);
+}
+
+#[test]
+fn the_browser_interface_needs_a_vm_or_an_address() {
+    let home = tempfile::tempdir().unwrap();
+    let ui = |args: &[&str], host: Option<&str>| {
+        let mut command = Command::new(client_bocker());
+        command
+            .args(args)
+            .env("BOCKER_HOME", home.path())
+            .env_remove("BOCKER_MACHINE_DRIVER")
+            .env_remove("BOCKER_HOST")
+            .envs(host.map(|host| ("BOCKER_HOST", host)));
+        let output = command.output().unwrap();
+        assert_eq!(output.status.code(), Some(125));
+        text(&output.stderr)
+    };
+    // The full build has an engine of its own.
+    if client_bocker() != BOCKER {
+        assert!(ui(&["ui"], None).contains("no Bocker VM here"));
+    }
+    assert!(ui(&["ui"], Some("unix:///x")).contains("doesn't use BOCKER_HOST"));
+    assert!(ui(&["ui", "--forward", "tcp://x:1"], None).contains("unix:///PATH"));
+}
+
 #[test]
 fn wsl_commands_import_the_distribution_and_run_in_it() {
     let vm = Wsl::new();

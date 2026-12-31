@@ -1,0 +1,629 @@
+"""Browser check of `bocker ui`. Pass the Bocker binary and a Chromium executable.
+
+It runs the real server with a stand-in for the container runtime, as a user
+other than root. The Bocker VM's screens get stand-in answers, since only
+macOS and Windows have the VM.
+"""
+
+import argparse
+import io
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tarfile
+import tempfile
+import time
+from urllib.parse import parse_qs, urlsplit
+
+from playwright.sync_api import expect, sync_playwright
+
+# Enough of youki to start, stop and delete containers. The command runs on
+# the host until the container is killed.
+RUNTIME = """#!/bin/sh
+set -eu
+RUN_PROCESS='import json, os, sys
+p = json.load(open(sys.argv[1]))["process"]
+os.execve("/bin/sh", p["args"], {"PATH": "/usr/bin:/bin"})'
+root=$2
+shift 2
+command=$1
+shift
+case "$command" in
+  state) /bin/cat "$root/$1/state" ;;
+  kill) printf '{"status":"stopped"}\\n' > "$root/$1/state" ;;
+  delete) /bin/rm -rf "$root/$1" ;;
+  run)
+    pid_file= bundle= previous=
+    for name in "$@"; do
+      case "$previous" in --pid-file) pid_file=$name ;; --bundle) bundle=$name ;; esac
+      previous=$name
+    done
+    /bin/mkdir -p "$root/$name"
+    printf '{"status":"running"}\\n' > "$root/$name/state"
+    if [ -n "$pid_file" ]; then printf '%s\\n' "$$" > "$pid_file"; fi
+    /usr/bin/python3 -c "$RUN_PROCESS" "$bundle/config.json" || true
+    while [ -f "$root/$name/state" ] && [ "$(/bin/cat "$root/$name/state")" != '{"status":"stopped"}' ]; do
+      /bin/sleep 0.05
+    done ;;
+esac
+"""
+# What a hostile image could print, or put in its settings.
+MARKUP = "<img src=x onerror='window.hacked=1'>"
+COMMAND = ["/bin/sh", "-c", f'printf "\\033[32mready\\033[0m\\n"; echo "{MARKUP}"']
+
+
+def check(source, chromium, screenshots):
+    # Bocker runs youki from its own folder.
+    with tempfile.TemporaryDirectory(dir=source.parent) as tools, tempfile.TemporaryDirectory() as directory:
+        binary = Path(tools) / "bocker"
+        os.link(source, binary)
+        runtime = Path(tools) / "youki"
+        runtime.write_text(RUNTIME)
+        runtime.chmod(0o700)
+        root = Path(directory).resolve()
+        user = root / "user"
+        (user / "projects" / "site").mkdir(parents=True)
+        env = {**os.environ, "BOCKER_HOME": str(root / "store"), "HOME": str(user)}
+        for name in ("BOCKER_HOST", "BOCKER_MACHINE_DRIVER"):
+            env.pop(name, None)
+
+        def bocker(*arguments):
+            run = subprocess.run(
+                [binary, *arguments], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30
+            )
+            assert run.returncode == 0, run.stderr
+
+        archive = root / "rootfs.tar"
+        with tarfile.open(archive, "w") as tar:
+            tar.addfile(tarfile.TarInfo("empty"), io.BytesIO())
+        changes = [f"CMD {json.dumps(COMMAND)}", "EXPOSE 8080", f'ENV GREETING="{MARKUP}"']
+        bocker("import", *(part for change in changes for part in ("--change", change)), str(archive), "local/web:v1")
+        bocker("volume", "create", "data")
+        bocker("network", "create", "shop")
+        with subprocess.Popen(
+            [binary, "ui", "--no-open", "--port", "0"], env=env, text=True, stdout=subprocess.PIPE
+        ) as server:
+            try:
+                address = re.search(r"http://\S+", server.stdout.readline())[0]
+                with sync_playwright() as playwright:
+                    browser = playwright.chromium.launch(executable_path=chromium)
+                    page = browser.new_page(viewport={"width": 1280, "height": 860}, device_scale_factor=2)
+                    problems = []
+                    page.on("pageerror", lambda error: problems.append(str(error)))
+                    page.on("console", lambda line: problems.append(line.text) if "Security" in line.text else None)
+                    walk(page, address, bocker, user, screenshots)
+                    assert not problems, problems
+                    assert page.evaluate("window.hacked") is None
+                    browser.close()
+            finally:
+                server.kill()
+                bocker("rm", "--force", "web") if (root / "store/containers/web").exists() else None
+
+
+def walk(page, address, bocker, user, screenshots):
+    shot = lambda name: page.screenshot(path=screenshots / f"{name}.png") if screenshots else None
+    base = address.split("#")[0]
+    go = lambda name: page.get_by_role("navigation").get_by_role("link", name=name).click()
+    heading = lambda name: page.get_by_role("heading", name=name, exact=True)
+    button = lambda name: page.get_by_role("button", name=name, exact=True)
+    dialog = page.get_by_role("dialog")
+
+    page.goto(address)
+    expect(heading("No containers yet")).to_be_visible()
+    # The code is gone from the address, and a reload stays signed in.
+    assert page.url == f"{base}#containers", page.url
+    page.reload()
+    expect(heading("No containers yet")).to_be_visible()
+
+    # Run, with a folder chosen from the picker.
+    go("Images")
+    button("Run local/web:v1").click()
+    expect(dialog.get_by_label("Port in the container")).to_have_value("8080")
+    expect(dialog.get_by_text("gets none of your folders")).to_be_visible()
+    dialog.get_by_label("Name (optional)").fill("web")
+    dialog.get_by_role("button", name="Add a folder").click()
+    dialog.get_by_role("button", name="Choose…").click()
+    picker = page.get_by_role("dialog", name="Choose a folder")
+    picker.get_by_role("button", name="projects").click()
+    expect(picker.get_by_role("button", name="site")).to_be_visible()
+    shot("folders")
+    picker.get_by_role("button", name="Choose this folder").click()
+    folder = dialog.get_by_label("Folder 1 on this computer")
+    expect(folder).to_have_value(str(user / "projects"))
+    dialog.get_by_label("Folder 1 in the container").fill("/data")
+    shot("run")
+    # The whole home folder needs a yes of its own.
+    folder.fill(str(user))
+    dialog.get_by_role("button", name="Run", exact=True).click()
+    question = page.get_by_role("dialog", name="Share your whole home folder?")
+    expect(question).to_be_visible()
+    shot("home-folder")
+    question.get_by_role("button", name="Cancel").click()
+    expect(dialog.get_by_role("button", name="Run", exact=True)).to_be_enabled()
+    folder.fill(str(user / "projects"))
+    dialog.get_by_role("button", name="Run", exact=True).click()
+    expect(dialog).to_have_count(0)
+
+    # The list follows changes made elsewhere.
+    go("Containers")
+    expect(page.get_by_text("1 running, 0 stopped")).to_be_visible()
+    shot("containers")
+    bocker("stop", "--time", "0", "web")
+    expect(page.get_by_text("0 running, 1 stopped")).to_be_visible()
+    button("Start web").click()
+    expect(page.get_by_text("1 running, 0 stopped")).to_be_visible()
+    page.get_by_label("Filter containers").fill("nothing")
+    expect(page.get_by_text("No container matches this filter.")).to_be_visible()
+    page.get_by_label("Filter containers").fill("WEB")
+
+    # The log and the details show markup as text.
+    page.get_by_role("main").get_by_role("link", name="web", exact=True).click()
+    log = page.get_by_role("log")
+    expect(log).to_contain_text(MARKUP)
+    assert log.inner_text().startswith("ready\n"), log.inner_text()
+    shot("log")
+    page.get_by_role("tab", name="Details").click()
+    expect(page.get_by_text(f"GREETING={MARKUP}")).to_be_visible()
+    expect(page.get_by_text(f"{user / 'projects'} → /data (read only)")).to_be_visible()
+    shot("details")
+    button("Delete web").click()
+    dialog.get_by_role("button", name="Delete", exact=True).click()
+    expect(heading("No containers yet")).to_be_visible()
+
+    # Volumes, networks and images.
+    go("Volumes")
+    button("Delete data").click()
+    dialog.get_by_role("button", name="Delete", exact=True).click()
+    expect(page.get_by_text("No volumes yet")).to_be_visible()
+    go("Networks")
+    button("Delete shop").click()
+    dialog.get_by_role("button", name="Delete", exact=True).click()
+    expect(button("Delete shop")).to_have_count(0)
+    lines = [
+        {"status": "Downloading", "id": "0123456789ab", "progressDetail": {}, "progress": "[=>  ] 1MB/2MB"},
+        {"status": "Pull complete", "id": "0123456789ab", "progressDetail": {}},
+        {"status": "Status: Downloaded newer image for nginx:alpine"},
+    ]
+    page.route("**/api/images/pull", lambda route: route.fulfill(body="".join(json.dumps(x) + "\n" for x in lines)))
+    go("Images")
+    button("Pull an image").click()
+    dialog.get_by_label("Image").fill("nginx:alpine")
+    dialog.get_by_role("button", name="Pull", exact=True).click()
+    expect(dialog.get_by_label("Progress")).to_have_text(
+        "0123456789ab: Pull complete Status: Downloaded newer image for nginx:alpine"
+    )
+    dialog.get_by_role("button", name="Close").click()
+    button("Delete local/web:v1").click()
+    dialog.get_by_role("button", name="Delete", exact=True).click()
+    expect(heading("No images yet")).to_be_visible()
+
+    # Explore finds an image, and its Pull opens this page's dialog.
+    page.route("**/api/hub/**", lambda route: route.fulfill(status=502, json={"message": "Docker Hub is away"}))
+    go("Explore")
+    expect(page.get_by_text("Docker Hub is away")).to_be_visible()
+    go("Engine")
+    expect(page.get_by_text("directly on this computer")).to_be_visible()
+
+    # The VM's screens, with stand-in answers.
+    machine = {"state": "stopped", "cpus": 4, "memory": 4096, "disk": 64, "ports": ["127.0.0.1:8080"]}
+    page.route("**/api/machine", lambda route: route.fulfill(json=machine))
+
+    def switch(state):
+        def answer(route):
+            machine["state"] = state
+            route.fulfill(json=machine)
+
+        return answer
+
+    page.route("**/api/machine/start", switch("running"))
+    page.route("**/api/machine/stop", switch("stopped"))
+    page.reload()
+    expect(heading("The Bocker VM is stopped")).to_be_visible()
+    shot("stopped")
+    button("Start the VM").click()
+    expect(page.get_by_text("4096 MiB")).to_be_visible()
+    shot("engine")
+    button("Stop the VM").click()
+    dialog.get_by_role("button", name="Stop the VM").click()
+    expect(heading("The Bocker VM is stopped")).to_be_visible()
+
+    # A phone's width, and a page without a key.
+    page.unroute_all()
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.reload()
+    for name in ("Containers", "Images", "Networks", "Engine"):
+        go(name)
+        expect(heading(name)).to_be_visible()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), name
+    page.evaluate("sessionStorage.clear()")
+    # The address was used: its code gives no key again.
+    page.goto(address)
+    expect(heading("Open Bocker from your terminal")).to_be_visible()
+
+
+# Screens that the walk above doesn't reach, with stand-in answers.
+CONTAINER = {
+    "Id": "a1" * 32,
+    "Names": ["/shop-web-1"],
+    "Image": "shop:v1",
+    "State": "running",
+    "Status": "Up 2 minutes",
+    "Labels": {"com.docker.compose.project": "shop"},
+    "Ports": [
+        {"IP": "0.0.0.0", "PrivatePort": 80, "PublicPort": 8080, "Type": "tcp"},
+        {"IP": "::", "PrivatePort": 80, "PublicPort": 8080, "Type": "tcp"},
+        {"IP": "192.168.1.5", "PrivatePort": 90, "PublicPort": 9000, "Type": "tcp"},
+        {"IP": "0.0.0.0", "PrivatePort": 53, "PublicPort": 5353, "Type": "udp"},
+        {"PrivatePort": 7, "Type": "tcp"},
+    ],
+}
+
+
+def arrive(page, held, count):
+    """Waits for the held requests: the page can show a state before its request gets here."""
+    for _ in range(100):
+        if len(held) >= count:
+            break
+        page.wait_for_timeout(50)
+    assert len(held) == count, len(held)
+
+
+class Answers:
+    """Answers the page's requests: JSON, text, (status, JSON), or a function of the route."""
+
+    def __init__(self, page):
+        self.page = page
+        self.sent = []
+        self.held = []
+        self.answers = {
+            "/api/session": lambda route: route.continue_(),
+            "/api/machine": {"state": "none"},
+            "/api/events": self.held.append,
+            "/api/info": {"ServerVersion": "1", "NCPU": 2, "MemTotal": 2_000_000_000, "OperatingSystem": "Linux"},
+            "/api/containers": [],
+            "/api/images": [],
+            "/api/volumes": {"Volumes": []},
+            "/api/networks": [],
+        }
+        page.route("**/api/**", self.answer)
+
+    def __setitem__(self, path, answer):
+        self.answers[path] = answer
+
+    def answer(self, route):
+        path = urlsplit(route.request.url).path
+        if route.request.method == "POST":
+            self.sent.append((path, route.request.post_data_json))
+        answer = self.answers.get(path, (404, {"message": f"no stand-in for {path}"}))
+        if callable(answer):
+            answer(route)
+        elif isinstance(answer, str):
+            route.fulfill(body=answer)
+        elif isinstance(answer, tuple):
+            route.fulfill(status=answer[0], json=answer[1])
+        else:
+            route.fulfill(json=answer)
+
+    def posted(self, path):
+        return [body for sent, body in self.sent if sent == path]
+
+    def refresh(self):
+        """What the page does when the user comes back to its tab."""
+        self.page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+
+
+def show(page, section):
+    page.evaluate("location.hash = '#engine'")
+    expect(page.get_by_role("heading", name="Engine", exact=True)).to_be_visible()
+    page.evaluate(f"location.hash = '#{section}'")
+
+
+def part_containers(page, api):
+    api["/api/containers"] = [CONTAINER]
+    show(page, "containers")
+    table = page.get_by_role("table")
+    expect(table.get_by_role("cell", name="shop", exact=True)).to_be_visible()
+
+    # Published TCP ports open the container's own page, without a way back
+    # into this one.
+    expect(table.get_by_role("link", name="8080")).to_have_count(1)
+    expect(table.get_by_role("link", name="9000")).to_have_attribute("href", "http://192.168.1.5:9000/")
+    expect(table.get_by_text("5353/udp")).to_be_visible()
+    expect(table.get_by_role("link", name="5353")).to_have_count(0)
+    page.context.route("http://127.0.0.1:8080/", lambda route: route.fulfill(body="the shop"))
+    with page.expect_popup() as popup:
+        table.get_by_role("link", name="8080").click()
+    expect(popup.value.get_by_text("the shop")).to_be_visible()
+    assert popup.value.evaluate("opener") is None
+    popup.value.close()
+
+    # A refused action says why, and the row stays usable.
+    api["/api/containers/stop"] = (500, {"message": "it doesn't end"})
+    page.get_by_role("button", name="Stop shop-web-1").click()
+    expect(page.get_by_role("alert")).to_have_text("it doesn't end")
+    assert api.posted("/api/containers/stop") == [{"id": CONTAINER["Id"]}]
+
+    # A refresh leaves the keyboard where it was.
+    remove = page.get_by_role("button", name="Delete shop-web-1")
+    expect(page.get_by_role("button", name="Stop shop-web-1")).to_be_enabled()
+    remove.focus()
+    api["/api/containers"] = [{**CONTAINER, "Status": "Up 3 minutes"}]
+    api.refresh()
+    expect(table.get_by_text("Up 3 minutes")).to_be_visible()
+    expect(remove).to_be_focused()
+    remove.click()
+    expect(page.get_by_role("dialog").get_by_text("It is running, and will be stopped first.")).to_be_visible()
+    page.get_by_role("button", name="Cancel").click()
+    assert not api.posted("/api/containers/remove")
+
+
+def part_log(page, api):
+    state = {"Status": "exited", "ExitCode": 3, "StartedAt": "1"}
+    api["/api/container"] = {"Id": CONTAINER["Id"], "Name": "/shop-web-1", "State": state}
+    api["/api/logs"] = "\x1b[1;31mred\x1b[0m\r\n10%\r100%\n\x1b]0;title\x07end\n"
+    show(page, "containers/shop-web-1")
+    log = page.get_by_role("log")
+    expect(log).to_contain_text("end")
+    text = log.evaluate("item => item.textContent")
+    assert text == "red\n100%\nend\n", repr(text)
+    expect(page.get_by_text("This is the end of its log.")).to_be_visible()
+    expect(page.get_by_text("Stopped (exit code 3)")).to_be_visible()
+    # A container that started again has a new log.
+    api["/api/logs"] = "second run\n"
+    state |= {"Status": "running", "StartedAt": "2"}
+    api.refresh()
+    expect(log).to_have_text("second run")
+    api["/api/container"] = (404, {"message": "No such container: shop-web-1"})
+    api.refresh()
+    expect(page.get_by_text("No such container")).to_be_visible()
+
+
+def part_run(page, api):
+    api["/api/image"] = {"Config": {"ExposedPorts": {"53/udp": {}}}}
+    replies = []
+
+    def reply(route):
+        status, body = replies.pop(0)
+        route.fulfill(status=status, json=body)
+
+    api["/api/containers/run"] = reply
+    show(page, "containers")
+    page.get_by_role("button", name="Run a container").click()
+    dialog = page.get_by_role("dialog", name="Run a container")
+    run = dialog.get_by_role("button", name="Run", exact=True)
+    with page.expect_response("**/api/image?*"):
+        dialog.get_by_label("Image").fill("shop:v2")
+        dialog.get_by_label("Name (optional)").fill("shop")
+    # Only a TCP port is a suggestion.
+    expect(dialog.get_by_label("Port in the container")).to_have_value("")
+    dialog.get_by_label("Port on this computer").fill("8080")
+    dialog.get_by_label("Port in the container").fill("80")
+    dialog.get_by_label("Variables").fill("A=1\n\nB=two words\n")
+    dialog.get_by_role("button", name="Add a folder").click()
+    dialog.get_by_role("button", name="Remove folder 1").click()
+    dialog.get_by_label("Command").fill("echo 'oops")
+    run.click()
+    expect(dialog.get_by_role("alert")).to_contain_text("without its pair")
+    assert not api.posted("/api/containers/run")
+
+    # An image that isn't here is pulled first, and the home folder needs a yes.
+    dialog.get_by_label("Command").fill("""sh -c "echo 'a b'  c" x\\ y ''""")
+    api["/api/images/pull"] = json.dumps({"status": "Pulling"}) + "\n"
+    replies += [
+        (404, {"message": "no such image"}),
+        (409, {"message": "It holds your whole home folder.", "confirm": "home"}),
+        (500, {"message": "port is taken"}),
+    ]
+    run.click()
+    question = page.get_by_role("dialog", name="Share your whole home folder?")
+    expect(question.get_by_text("It holds your whole home folder.")).to_be_visible()
+    assert api.posted("/api/images/pull") == [{"image": "shop:v2"}]
+    question.get_by_role("button", name="Share it").click()
+    expect(dialog.get_by_role("alert")).to_have_text("port is taken")
+    sent = api.posted("/api/containers/run")
+    assert [body.get("shareHome", False) for body in sent] == [False, False, True], sent
+    assert sent[0] == {
+        "image": "shop:v2",
+        "name": "shop",
+        "hostPort": 8080,
+        "containerPort": 80,
+        "env": ["A=1", "B=two words"],
+        "command": ["sh", "-c", "echo 'a b'  c", "x y", ""],
+        "folders": [],
+    }, sent[0]
+    replies.append((200, {"Id": "b2"}))
+    run.click()
+    expect(dialog).to_have_count(0)
+
+
+def part_folders(page, api):
+    folders = {
+        "": {"path": "/home/u", "parent": "/home", "folders": ["work"]},
+        "/home": {"path": "/home", "parent": "/", "folders": ["u"]},
+        "/home/u": {"path": "/home/u", "parent": "/home", "folders": ["work"]},
+        r"C:\Users": {"path": r"C:\Users", "parent": "C:\\", "folders": ["me"]},
+        r"C:\Users\me": {"path": r"C:\Users\me", "parent": r"C:\Users", "folders": []},
+    }
+
+    def answer(route):
+        [path] = parse_qs(urlsplit(route.request.url).query, keep_blank_values=True)["path"]
+        found = folders.get(path)
+        route.fulfill(status=200 if found else 404, json=found or {"message": f"Can't open {path}"})
+
+    api["/api/folders"] = answer
+    show(page, "containers")
+    page.get_by_role("button", name="Run a container").click()
+    dialog = page.get_by_role("dialog", name="Run a container")
+    dialog.get_by_role("button", name="Add a folder").click()
+    folder = dialog.get_by_label("Folder 1 on this computer")
+    picker = page.get_by_role("dialog", name="Choose a folder")
+    pick = lambda name: picker.get_by_role("button", name=name, exact=True)
+    # A path that isn't there starts from the home folder.
+    folder.fill("/nowhere")
+    dialog.get_by_role("button", name="Choose…").click()
+    expect(picker.get_by_text("/home/u", exact=True)).to_be_visible()
+    pick("↑ Up one folder").click()
+    pick("u").click()
+    # One that can't be opened keeps the last one.
+    pick("work").click()
+    expect(picker.get_by_role("alert")).to_have_text("Can't open /home/u/work")
+    pick("Choose this folder").click()
+    expect(folder).to_have_value("/home/u")
+    # Windows separates folders in its own way.
+    folder.fill(r"C:\Users")
+    dialog.get_by_role("button", name="Choose…").click()
+    pick("me").click()
+    expect(picker.get_by_text(r"C:\Users\me", exact=True)).to_be_visible()
+    pick("Cancel").click()
+    expect(folder).to_have_value(r"C:\Users")
+    dialog.get_by_role("button", name="Cancel").click()
+
+
+def part_images(page, api):
+    created = time.time() - 2 * 86400
+    image = {"Id": f"sha256:{'c3' * 32}", "Size": 1_500_000, "Created": created}
+    untagged = {"Id": f"sha256:{'d4' * 32}", "Size": 0, "Created": created, "RepoTags": ["<none>:<none>"]}
+    api["/api/images"] = [{**image, "RepoTags": ["shop:v1", "shop:latest"]}, untagged]
+    show(page, "images")
+    row = lambda name: page.get_by_role("row").filter(has_text=name)
+    expect(row("shop:v1")).to_contain_text("1.5 MB")
+    expect(row("shop:v1")).to_contain_text("2 days ago")
+    expect(row("shop:latest")).to_be_visible()
+    expect(row("Untagged")).to_contain_text("d4d4d4d4d4d4")
+
+    # An untagged image goes by its ID, and a refusal stays in the dialog.
+    api["/api/images/remove"] = (409, {"message": "a container uses it"})
+    page.get_by_role("button", name="Delete d4d4d4d4d4d4").click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name="Delete").click()
+    expect(dialog.get_by_role("alert")).to_have_text("a container uses it")
+    assert api.posted("/api/images/remove") == [{"id": untagged["Id"]}]
+    dialog.get_by_role("button", name="Cancel").click()
+
+    # A pull that fails says why, and can be tried again.
+    api["/api/images/pull"] = '{"status":"Pulling"}\n{"error":"manifest unknown"}\n'
+    page.get_by_role("button", name="Pull an image").click()
+    dialog.get_by_label("Image").fill(" shop:v9 ")
+    pull = dialog.get_by_role("button", name="Pull", exact=True)
+    pull.click()
+    expect(dialog.get_by_role("alert")).to_have_text("manifest unknown")
+    expect(pull).to_be_enabled()
+    assert api.posted("/api/images/pull") == [{"image": "shop:v9"}]
+    dialog.get_by_role("button", name="Cancel").click()
+
+
+def part_networks(page, api):
+    subnet = {"Config": [{"Subnet": "10.89.0.0/24"}]}
+    api["/api/networks"] = [
+        {"Name": "bridge", "Driver": "bridge", "IPAM": subnet},
+        {"Name": "shop", "Driver": "bridge"},
+    ]
+    show(page, "networks")
+    expect(page.get_by_role("cell", name="10.89.0.0/24")).to_be_visible()
+    expect(page.get_by_role("button", name="Delete shop")).to_be_visible()
+    # Bocker makes this one itself.
+    expect(page.get_by_role("button", name="Delete bridge")).to_have_count(0)
+
+
+def part_events(page, api):
+    # A hidden page holds no connection, and follows again when it shows.
+    expect(page.locator("#engine")).to_contain_text("running")
+    arrive(page, api.held, 1)
+    hide = "Object.defineProperty(document, 'hidden', {value: %s, configurable: true})"
+    page.evaluate(hide % "true")
+    with page.expect_event("requestfailed", lambda request: request.url.endswith("/api/events")):
+        api.refresh()
+    page.evaluate(hide % "false")
+    api.refresh()
+    arrive(page, api.held, 2)
+    # When the stream ends, as with the engine, the page looks again.
+    api["/api/containers"] = [CONTAINER]
+    show(page, "containers")
+    expect(page.get_by_text("Up 2 minutes")).to_be_visible()
+    api["/api/containers"] = []
+    api.held.pop().fulfill(body='{"Type":"container"}\n')
+    expect(page.get_by_text("No containers yet")).to_be_visible(timeout=3000)
+
+
+def part_session(page, api, again):
+    api["/api/machine"] = lambda route: route.abort()
+    api.refresh()
+    expect(page.locator("#engine")).to_contain_text("interface has stopped")
+    # Another `bocker ui` has another key.
+    api["/api/machine"] = (401, {"message": "This page's key is old."})
+    api.refresh()
+    expect(page.get_by_role("heading", name="Open Bocker from your terminal")).to_be_visible()
+    expect(page.get_by_text("This page's key is old.")).to_be_visible()
+    expect(page.get_by_role("navigation")).to_have_count(0)
+    # Its address works in this same tab.
+    api["/api/machine"] = {"state": "none"}
+    page.goto(again())
+    expect(page.locator("#engine")).to_contain_text("running")
+    expect(page.get_by_role("navigation")).to_be_visible()
+
+
+PARTS = [part_containers, part_log, part_run, part_folders, part_images, part_networks, part_events, part_session]
+
+
+def check_parts(source, chromium, parts=PARTS, prepare=lambda page: None):
+    with tempfile.TemporaryDirectory() as directory, sync_playwright() as playwright:
+        env = {**os.environ, "BOCKER_HOME": f"{directory}/store", "HOME": directory}
+        for name in ("BOCKER_HOST", "BOCKER_MACHINE_DRIVER"):
+            env.pop(name, None)
+
+        def start(port):
+            command = [source, "ui", "--no-open", "--port", port]
+            return subprocess.Popen(command, env=env, text=True, stdout=subprocess.PIPE)
+
+        def read(process):
+            return re.search(r"http://\S+", process.stdout.readline())[0]
+
+        with start("0") as server:
+            try:
+                address = read(server)
+                port = str(urlsplit(address).port)
+
+                # Another address for the same server, as a second command gives.
+                def again():
+                    with start(port) as another:
+                        return read(another)
+
+                browser = playwright.chromium.launch(executable_path=chromium)
+                for part in parts:
+                    page = browser.new_page()
+                    prepare(page)
+                    problems = []
+                    page.on("pageerror", lambda error: problems.append(str(error)))
+                    api = Answers(page)
+                    page.goto(address)
+                    expect(page.get_by_role("navigation")).to_be_visible()
+                    if part is part_session:
+                        part(page, api, again)
+                    else:
+                        part(page, api)
+                    assert not problems, problems
+                    for stream in api.held:
+                        stream.abort()
+                    page.unroute_all(behavior="ignoreErrors")
+                    page.close()
+                    address = again()
+                browser.close()
+            finally:
+                server.kill()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("chromium")
+    parser.add_argument("--screenshots", type=Path, help="keep pictures of the screens in this folder")
+    options = parser.parse_args()
+    if options.screenshots:
+        options.screenshots.mkdir(parents=True, exist_ok=True)
+    chromium = shutil.which(options.chromium) or options.chromium
+    check(options.binary.resolve(), chromium, options.screenshots)
+    check_parts(options.binary.resolve(), chromium)
+    print("the browser interface works")

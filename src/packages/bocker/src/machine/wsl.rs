@@ -168,10 +168,19 @@ pub fn ensure() -> Result<super::Target> {
 /// the guest's relay through wsl.exe, so no socket crosses the WSL boundary.
 pub fn forward(port: u32) -> Result<Address> {
     ensure()?;
-    Ok(Address::WslService {
+    Ok(relayed(port))
+}
+
+fn relayed(port: u32) -> Address {
+    Address::WslService {
         distro: DISTRO.to_owned(),
         port,
-    })
+    }
+}
+
+/// `forward`, or nothing while the distribution isn't running.
+pub fn service(port: u32) -> Result<Option<Address>> {
+    Ok(running()?.then(|| relayed(port)))
 }
 
 /// Each Windows drive, where WSL mounts it.
@@ -216,7 +225,7 @@ pub fn stop() -> Result<()> {
     Ok(())
 }
 
-pub fn status() -> Result<()> {
+pub fn current() -> Result<super::Status> {
     let state = if !exists()? {
         "not created"
     } else if running()? {
@@ -224,6 +233,15 @@ pub fn status() -> Result<()> {
     } else {
         "stopped"
     };
+    Ok(super::Status {
+        state,
+        settings: None,
+        ports: Vec::new(),
+    })
+}
+
+pub fn status() -> Result<()> {
+    let state = current()?.state;
     println!("State: {state}\nDriver: wsl\nDistribution: {DISTRO}\nAgent: wsl://{DISTRO}");
     Ok(())
 }

@@ -252,10 +252,20 @@ pub fn shares() -> Result<String> {
 /// agent, starting the VM first if it isn't running.
 pub fn forward(port: u32) -> Result<Address> {
     ensure()?;
-    let Address::Unix(agent) = route(&home()?) else {
+    Ok(through_agent(&home()?, port))
+}
+
+fn through_agent(directory: &Path, port: u32) -> Address {
+    let Address::Unix(agent) = route(directory) else {
         unreachable!("vfkit's agent has a Unix socket");
     };
-    Ok(Address::AgentService { agent, port })
+    Address::AgentService { agent, port }
+}
+
+/// `forward`, or nothing while the VM isn't running.
+pub fn service(port: u32) -> Result<Option<Address>> {
+    let directory = home()?;
+    Ok(running_pid(&directory).map(|_| through_agent(&directory, port)))
 }
 
 // A working Engine API may still be serving containers while the agent
@@ -433,16 +443,33 @@ pub fn stop() -> Result<()> {
     Ok(())
 }
 
-pub fn status() -> Result<()> {
+pub fn current() -> Result<super::Status> {
     let directory = home()?;
-    let Some(settings) = Settings::load(&directory)? else {
-        println!("State: not created\nDriver: vfkit");
-        return Ok(());
-    };
+    let settings = Settings::load(&directory)?;
     let state = match running_pid(&directory) {
+        _ if settings.is_none() => "not created",
         Some(_) if client::answers(&route(&directory), Duration::from_secs(5)) => "running",
         Some(_) => "starting",
         None => "stopped",
+    };
+    let ports = super::ports::forwarded(&directory);
+    Ok(super::Status {
+        state,
+        settings,
+        ports: ports.iter().map(ToString::to_string).collect(),
+    })
+}
+
+pub fn status() -> Result<()> {
+    let directory = home()?;
+    let super::Status {
+        state,
+        settings,
+        ports,
+    } = current()?;
+    let Some(settings) = settings else {
+        println!("State: not created\nDriver: vfkit");
+        return Ok(());
     };
     println!(
         "State: {state}\nDriver: vfkit\nCPUs: {}\nMemory: {} MiB\nDisk: {} GiB\nAgent: {}\nEngine API: unix://{}\nBuildKit: unix://{}",
@@ -453,10 +480,6 @@ pub fn status() -> Result<()> {
         directory.join("docker.sock").display(),
         directory.join("buildkit.sock").display(),
     );
-    let ports: Vec<String> = super::ports::forwarded(&directory)
-        .iter()
-        .map(ToString::to_string)
-        .collect();
     if !ports.is_empty() {
         println!("Forwarded ports: {}", ports.join(", "));
     }

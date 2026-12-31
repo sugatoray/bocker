@@ -276,6 +276,7 @@ Best practices worth reusing.
 - **Compare against the real client, not memory.** `docker compose config` needs no daemon, and `docker` can run against `bocker system service`, so the same input through both programs shows each difference in one diff. Expectations written from memory were wrong several times.
 - **Give each parallel subagent its own notes file and worktree.** `SCROLLS.md` has the rule. Overlapping full test runs push the load far above the core count and make timing tests fail, so agree on who runs them.
 - A browser check in CI uses the Chrome of the GitHub runner image, passed as `executable_path`, so nothing downloads a browser. Microsoft archived its Playwright action, and Playwright advises against caching browsers.
+- The engine line can say “running” before Playwright handles `/api/events`. Wait for the route callback before using a held request. Abort outstanding routes before removing the handlers so Playwright can finish their tasks.
 - A `run` step without `shell: bash` has no `pipefail`, so `check | tee "$GITHUB_STEP_SUMMARY"` is green when the check fails.
 - Text from other projects (release notes, advisories) goes into an issue only inside code spans, so that it can't mention people, link back or add markup.
 - **Checks in `guest/selftest` cost far more on arm64.** It is emulated on CI, where a container start takes four to eight seconds, so a loop of ten adds about a minute to each release. Prefix the console output with the time to see what each check costs, and keep the `containers` and `services` parts about equal: the longer one sets the length of the release.
@@ -295,3 +296,7 @@ Best practices worth reusing.
 - busybox init runs the `::shutdown:` lines before it ends the processes. A plain `umount -a -r` there makes the disk read-only while containers still write, so `guest/shutdown` stops them first.
 - A PID file outlives a crash or a reboot, and its PID can belong to any process then. Prove whose it is (vfkit's control socket answers, or the command line names this VM's folder) before you trust or signal it.
 - macOS's `yes` changes its own arguments, so `ps` shows another command line. For a process that a test must recognise by its arguments, use a script for `/bin/bash` that stops itself.
+- **`localhost` protects nothing by itself.** Websites, other users and a container's own page can all send requests to a port. Check the Host (a website can point its name at 127.0.0.1), the Origin, and a key in a header. Try each attack with raw requests in a test, because a browser won't send most of them.
+- A `--mount` value splits at commas, so a folder or target with a comma can name another folder. Refuse commas before you build one from user input.
+- An HTTP answer that streams for hours needs to notice that its client has gone while it has nothing to write. The Engine API polls for `POLLHUP` on each flush; the browser interface reads the client's side in a thread.
+- To find where a folder really is, resolve links and `..` first, then compare with the home folder. `/home` and `/` contain it too.

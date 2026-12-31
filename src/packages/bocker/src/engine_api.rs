@@ -14,6 +14,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 
+use crate::bridge::http;
 use crate::store::Store;
 
 pub(crate) mod service_units;
@@ -23,7 +24,6 @@ mod events;
 pub(crate) use events::parse_timestamp;
 mod exec;
 pub(crate) mod forward;
-mod http;
 mod images;
 pub(crate) mod inspect;
 mod pull;
@@ -472,7 +472,32 @@ fn common_headers(content_type: &str) -> Vec<(&'static str, String)> {
     ]
 }
 
-fn handle(connection: UnixStream, root: &Path) {
+/// The client, for a body that streams until the client leaves. A log or the
+/// events can be quiet for hours, so each flush looks for its end.
+struct Watched<'a>(&'a mut UnixStream);
+
+impl Write for Watched<'_> {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        self.0.write(data)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        let mut poll = libc::pollfd {
+            fd: std::os::fd::AsRawFd::as_raw_fd(self.0),
+            events: 0,
+            revents: 0,
+        };
+        if unsafe { libc::poll(&mut poll, 1, 0) } > 0
+            && poll.revents & (libc::POLLHUP | libc::POLLERR) != 0
+        {
+            return Err(std::io::ErrorKind::BrokenPipe.into());
+        }
+        self.0.flush()
+    }
+}
+
+/// Answers one Engine API request on `connection`.
+pub(crate) fn handle(connection: UnixStream, root: &Path) {
     let Ok(mut writer) = connection.try_clone() else {
         return;
     };
@@ -526,7 +551,7 @@ fn handle(connection: UnixStream, root: &Path) {
             headers.push(("Transfer-Encoding", "chunked".to_owned()));
             headers.push(("Connection", "close".to_owned()));
             if http::write_head(&mut writer, 200, &headers).is_ok() {
-                let mut chunked = http::Chunked(&mut writer);
+                let mut chunked = http::Chunked(Watched(&mut writer));
                 if write(&mut chunked).is_ok() {
                     let _ = chunked.finish();
                 }

@@ -17,6 +17,7 @@ mod desktop;
 mod engine_api;
 #[cfg(engine)]
 mod events;
+mod hub;
 #[cfg(engine)]
 mod image;
 #[cfg(engine)]
@@ -30,6 +31,7 @@ mod registry;
 mod store;
 #[cfg(engine)]
 mod system;
+mod ui;
 #[cfg(engine)]
 mod volumes;
 
@@ -56,7 +58,7 @@ pub(crate) fn cli_command() -> clap::Command {
 
 /// Whether a command runs where Bocker's containers are (the guest), rather
 /// than in this process: everything but the agent, `machine`, help and
-/// version, and the host-side services that forward to the guest.
+/// version, the browser interface, and the host-side services that forward to the guest.
 pub(crate) fn routed(args: &[String]) -> bool {
     let pair = |a: &str, b: &str| args.get(..2) == Some(&[a.to_string(), b.to_string()][..]);
     !args.is_empty()
@@ -64,6 +66,7 @@ pub(crate) fn routed(args: &[String]) -> bool {
             args[0].as_str(),
             "guest-agent"
                 | "machine"
+                | "ui"
                 | "internal-port-forwarder"
                 | "help"
                 | "--help"
@@ -174,6 +177,7 @@ mod tests {
                 "desktop",
                 "engine_api",
                 "events",
+                "hub",
                 "image",
                 "machine",
                 "main",
@@ -181,6 +185,7 @@ mod tests {
                 "registry",
                 "store",
                 "system",
+                "ui",
                 "volumes",
             ])
         );
@@ -194,12 +199,14 @@ mod tests {
                 "containers",
                 "engine_api",
                 "events",
+                "hub",
                 "image",
                 "local_registry",
                 "machine",
                 "networks",
                 "registry",
                 "system",
+                "ui",
             ])
         );
         for folder in &folders {
