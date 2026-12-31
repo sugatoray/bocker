@@ -376,12 +376,17 @@ mod terminal {
         }
     }
 
-    /// Forwards SIGHUP, SIGINT, SIGQUIT and SIGTERM to the guest command,
-    /// and terminal size changes (SIGWINCH). They arrive in one thread;
-    /// every other thread blocks them.
-    pub fn forward_signals(writer: Arc<Mutex<Box<dyn Write + Send>>>) {
+    extern "C" fn ignore(_: i32) {}
+
+    /// Blocks the signals that `forward_signals` passes on, in this thread
+    /// and those it starts, so that they wait for its `sigwait`.
+    fn block_signals() -> libc::sigset_t {
         let mut signals: libc::sigset_t = unsafe { std::mem::zeroed() };
         unsafe {
+            // macOS drops a signal whose action is to ignore it, even while
+            // it is blocked. That is SIGWINCH's default, so give it a handler.
+            let handler = ignore as *const () as libc::sighandler_t;
+            libc::signal(libc::SIGWINCH, handler);
             libc::sigemptyset(&mut signals);
             for number in [
                 libc::SIGHUP,
@@ -394,6 +399,14 @@ mod terminal {
             }
             libc::pthread_sigmask(libc::SIG_BLOCK, &signals, std::ptr::null_mut());
         }
+        signals
+    }
+
+    /// Forwards SIGHUP, SIGINT, SIGQUIT and SIGTERM to the guest command,
+    /// and terminal size changes (SIGWINCH). They arrive in one thread;
+    /// every other thread blocks them.
+    pub fn forward_signals(writer: Arc<Mutex<Box<dyn Write + Send>>>) {
+        let signals = block_signals();
         thread::spawn(move || {
             loop {
                 let mut number = 0;
@@ -413,6 +426,23 @@ mod terminal {
                 }
             }
         });
+    }
+
+    #[cfg(test)]
+    mod tests {
+        #[test]
+        fn a_window_change_waits_for_the_forwarding_thread() {
+            // In a thread of its own, because the signals stay blocked there.
+            std::thread::spawn(|| unsafe {
+                super::block_signals();
+                assert_eq!(libc::raise(libc::SIGWINCH), 0);
+                let mut pending: libc::sigset_t = std::mem::zeroed();
+                libc::sigpending(&mut pending);
+                assert_eq!(libc::sigismember(&pending, libc::SIGWINCH), 1);
+            })
+            .join()
+            .unwrap();
+        }
     }
 }
 
