@@ -341,8 +341,11 @@
 
   /* The mark of Lights Out Green stays light with dark ink too. */
   :root[data-skin="lightsout-green"] #banner .mark { background: linear-gradient(135deg, #c9f375, #e7e9ea); }
-  /* On a light page, brighter greens for the mark and the name: they are big enough to read.
-     The name fades into the ink of its other letters, as it does on a dark page. */
+  /* On a light page, both Lights Out themes have brighter colors for the mark and the
+     name: they are big enough to read. The name fades into the ink of its other
+     letters, as it does on a dark page. */
+  :root[data-skin="lightsout"] #banner.ink-dark .mark { background: linear-gradient(135deg, #6cc4fb, #1d9bf0); }
+  :root[data-skin="lightsout"] #banner.ink-dark .grad { background-image: linear-gradient(90deg, #0f86e0 40%, var(--fg)); }
   :root[data-skin="lightsout-green"] #banner.ink-dark .mark { background: linear-gradient(135deg, #c9f375, #a5ea2e); }
   :root[data-skin="lightsout-green"] #banner.ink-dark .grad { background-image: linear-gradient(90deg, #4a9e00 40%, var(--fg)); }
 
@@ -534,7 +537,7 @@
 
 <script>
 (() => {
-  const STORE_KEY = 'bocker-win32-x64:53fdaaba00f2';
+  const STORE_KEY = 'bocker-win32-x64:711304f81df5';
   const banner = document.getElementById('banner');
   const scaler = document.getElementById('scaler');
   const stage = document.getElementById('stage');
