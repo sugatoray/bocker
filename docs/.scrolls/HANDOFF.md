@@ -47,6 +47,14 @@ On a Mac, 0.33.1's `machine stop` took 30 seconds and then cut the VM's power. T
 
 `bocker build` without a context now adds a tip to clap's error: what `<CONTEXT>` is, and to add `.` for the current folder. `explain` in `src/cli.rs` does this, so later tips for usage errors can go there. On a Mac and on Windows the guest writes the error, so it needs new VM images.
 
+## Browser interface: Explore, for after 0.34.0
+
+Branch `claude/project-thread-4zgng6`. The user wants one local browser app with a Docker Desktop-like part and a Docker Hub-like part, and chose Docker Hub plus their own registry as the first scope of the second part. Another thread owns the page frame, its server, the launch command and the Host, Origin and token checks (planned branch: `claude/project-thread-sn7z55`).
+
+- **Built:** `src/hub.rs` answers `/api/hub/search`, `/repository` and `/tags` from Docker Hub without credentials, also in the client build. `src/hub/ui/` holds the Explore section: `mount(element, api)` returns a function that cleans up. `make test-explore` checks it in a browser with a stand-in Docker Hub.
+- **Nothing calls it yet.** Remove `#[allow(dead_code)]` on `mod hub` when the page server does, serve the three files of `src/hub/ui/`, and add `make test-explore` to CI.
+- **Left:** My registry in the same app, which must keep the registry's own accounts, and a check on a Mac.
+
 ## Terminal newlines, for 0.33.1
 
 `run -it`, `attach` and `compose run` showed each line further to the right, in 0.32.0 and 0.33.0, on every platform. The cause is in youki (WISDOM). The new `scripts/youki-terminal-newlines.patch` fixes it. It ran in the published 0.33.0 x64 VM image under QEMU with only youki swapped, through the CLI, the vsock bridge, Compose and the Docker CLI. It needs new VM images, and an older `youki-<arch>` artifact is refused. The guest self-test covers it. Nothing ran on a Mac or on Windows.

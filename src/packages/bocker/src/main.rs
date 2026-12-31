@@ -17,6 +17,9 @@ mod desktop;
 mod engine_api;
 #[cfg(engine)]
 mod events;
+// The browser interface will call this; nothing does yet.
+#[allow(dead_code)]
+mod hub;
 #[cfg(engine)]
 mod image;
 #[cfg(engine)]
@@ -174,6 +177,7 @@ mod tests {
                 "desktop",
                 "engine_api",
                 "events",
+                "hub",
                 "image",
                 "machine",
                 "main",
@@ -194,6 +198,7 @@ mod tests {
                 "containers",
                 "engine_api",
                 "events",
+                "hub",
                 "image",
                 "local_registry",
                 "machine",

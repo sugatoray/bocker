@@ -308,6 +308,7 @@ The [`Makefile`](../Makefile) holds the formatters and linters. The **Bocker lin
 | `make test-python` | Runs the [Python tests](#python-tools) with pytest |
 | `make test-rust` | On Linux, runs the Rust unit tests and all integration suites. Run it as a regular user, not as root. |
 | `make test-dashboard` | Checks the registry dashboard in a browser that you have. Name another one with `CHROME=/path/to/chrome`. |
+| `make test-explore` | Checks the Explore section of the browser interface, with a stand-in Docker Hub. It uses the same browser setting. |
 
 - `make deny` fails on a crate with a licence that `deny.toml` does not allow, and on a new advisory. Each ignored advisory in that file has a reason.
 - Biome runs through `npx` at a pinned version. It does not need `npm install`.

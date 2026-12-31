@@ -112,6 +112,7 @@ Marks: `[x]` is done, `[u]` is UAT pending (built, and waiting only for a user a
 
 ## Engine and platform compatibility
 
+- [~] Add a Docker Hub section to the browser interface: search, image pages, tags and pull, beside the images of the local registry.
 - [x] Add `version`, `info`, `system df` and `system prune`, on the Engine API's documents (`src/system.rs`).
 - [x] Add `--init` to `run` and `create`, with Bocker's own binary as the init (`src/containers/init.rs`).
 - [x] Print Docker's `inspect` layout for containers, images, networks and volumes, with `--type` and `--size`.
