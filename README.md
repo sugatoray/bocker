@@ -1,5 +1,8 @@
 ![Bocker: run Linux containers without installing Docker or Podman](src/packages/bocker/docs/banner/banner_2x.png)
 
+[![Bocker VM Image Release][#svg-workflow-bocker-vm-release]][#path-workflow-bocker-vm-release]
+[![Bocker NPM Publish][#svg-workflow-bocker-npm-publish]][#path-workflow-bocker-npm-publish]
+
 # Bocker
 
 **Run Linux containers without installing Docker or Podman.** Bocker is a Rust CLI distributed through [npm](https://www.npmjs.com/package/@sugatoray-ai/bocker). It runs rootless on Linux and manages a Linux VM on macOS and Windows.
@@ -112,3 +115,11 @@ The runtime checks use a Docker archive of `alpine:3.22` as a fixture and a Linu
 [#npm-bocker-vm-win32-x64]: https://www.npmjs.com/package/@bocker/vm-win32-x64
 [#npm-bocker-win32-arm64]: https://www.npmjs.com/package/@bocker/win32-arm64
 [#npm-bocker-vm-win32-arm64]: https://www.npmjs.com/package/@bocker/vm-win32-arm64
+
+<!--- bocker-vm-release.yml --->
+[#svg-workflow-bocker-vm-release]: https://github.com/sugatoray/bocker/actions/workflows/bocker-vm-release.yml/badge.svg
+[#path-workflow-bocker-vm-release]: https://github.com/sugatoray/bocker/actions/workflows/bocker-vm-release.yml
+
+<!--- bocker-npm-publish.yml --->
+[#svg-workflow-bocker-npm-publish]: https://github.com/sugatoray/bocker/actions/workflows/bocker-npm-publish.yml/badge.svg
+[#path-workflow-bocker-npm-publish]: https://github.com/sugatoray/bocker/actions/workflows/bocker-npm-publish.yml
