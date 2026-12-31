@@ -62,7 +62,7 @@ fn agent_service(path: &str, port: u32) -> io::Result<UnixStream> {
     }
     agent.set_read_timeout(None)?;
     let (near, far) = UnixStream::pair()?;
-    let reader = agent.try_clone()?;
+    let reader = super::splice::Incoming(agent.try_clone()?);
     thread::spawn(move || super::splice::framed(reader, agent, far));
     Ok(near)
 }

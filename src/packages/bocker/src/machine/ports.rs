@@ -35,6 +35,7 @@ use anyhow::{Context, Result, bail};
 
 use crate::bridge::mux::Link;
 use crate::bridge::protocol::Frame;
+use crate::bridge::splice;
 
 /// How often the forwarder asks the guest what listens.
 const POLL: Duration = Duration::from_millis(500);
@@ -276,7 +277,8 @@ fn relay(agent: &Link, address: SocketAddr, tcp: std::net::TcpStream) -> Result<
         Some(Frame::Error(message)) => bail!("{message}"),
         _ => bail!("the guest agent didn't connect"),
     }
-    crate::bridge::splice::framed(unix.try_clone()?, unix, tcp);
+    let reader = splice::Incoming(unix.try_clone()?);
+    splice::framed(reader, unix, tcp);
     Ok(())
 }
 
