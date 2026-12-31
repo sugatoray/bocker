@@ -1,7 +1,7 @@
 {
   "help": {
-    "version": "0.33.1",
-    "date": "2026-12-30",
+    "version": "0.34.0",
+    "date": "2026-12-31",
     "text": {
       "": "Build and run Linux container images with Bocker\n\n\u001b[1m\u001b[4mUsage:\u001b[0m \u001b[1mbocker\u001b[0m <COMMAND>\n\n\u001b[1m\u001b[4mCommands:\u001b[0m\n  \u001b[1mpull\u001b[0m       Pull a compatible image from an OCI registry\n  \u001b[1mpush\u001b[0m       Push a tagged local image to an OCI registry\n  \u001b[1msearch\u001b[0m     Search Docker Hub or a registry for repositories\n  \u001b[1mlogin\u001b[0m      Log in to an OCI registry\n  \u001b[1mmanifest\u001b[0m   Create, annotate and push multi-platform manifest lists\n  \u001b[1mregistry\u001b[0m   Serve and manage a local container registry\n  \u001b[1mlogout\u001b[0m     Remove saved credentials for an OCI registry\n  \u001b[1mbuild\u001b[0m      Build an image from a Dockerfile and a local context\n  \u001b[1mcompose\u001b[0m    Manage a Compose project\n  \u001b[1mbuilder\u001b[0m    Manage the build cache\n  \u001b[1mbuildkit\u001b[0m   Find and manage rootless BuildKit for docker build\n  \u001b[1mport\u001b[0m       Show the published ports for a running container\n  \u001b[1mevents\u001b[0m     Show events from the store: containers, images, networks and volumes\n  \u001b[1msystem\u001b[0m     Manage Bocker as a service\n  \u001b[1mversion\u001b[0m    Show the versions of the Bocker client and engine\n  \u001b[1minfo\u001b[0m       Show the engine's settings and what the store holds\n  \u001b[1mmachine\u001b[0m    Manage the Linux VM that Bocker on macOS and Windows runs containers in\n  \u001b[1mload\u001b[0m       Load a Docker archive or OCI image layout from a file or stdin\n  \u001b[1msave\u001b[0m       Export local images as a Docker or OCI archive\n  \u001b[1mimport\u001b[0m     Create an image from a root filesystem archive\n  \u001b[1mhistory\u001b[0m    Show the recorded history of an image\n  \u001b[1mimages\u001b[0m     List imported images\n  \u001b[1mnetwork\u001b[0m    Manage networks\n  \u001b[1mvolume\u001b[0m     Manage volumes\n  \u001b[1mimage\u001b[0m      Manage images\n  \u001b[1mtag\u001b[0m        Create a local tag that refers to an existing image\n  \u001b[1mrmi\u001b[0m        Remove one or more local images or tags\n  \u001b[1mcreate\u001b[0m     Create a container without starting it\n  \u001b[1mupdate\u001b[0m     Change container resource limits and restart policies\n  \u001b[1mcp\u001b[0m         Copy files between a container and the local filesystem\n  \u001b[1mtop\u001b[0m        List a container's processes\n  \u001b[1mstats\u001b[0m      Display container resource usage\n  \u001b[1mattach\u001b[0m     Connect to a detached container\n  \u001b[1mrename\u001b[0m     Change a container name without restarting it\n  \u001b[1mpause\u001b[0m      Freeze all processes in one or more running containers\n  \u001b[1munpause\u001b[0m    Resume processes in one or more paused containers\n  \u001b[1mcommit\u001b[0m     Create an image from a container's changes\n  \u001b[1mdiff\u001b[0m       Inspect changes to a container's filesystem\n  \u001b[1mexport\u001b[0m     Export a container's filesystem as a tar archive\n  \u001b[1mcontainer\u001b[0m  Manage containers\n  \u001b[1mrun\u001b[0m        Create and start a container\n  \u001b[1mworkspace\u001b[0m  Run with the current directory mounted at /workspace\n  \u001b[1mstart\u001b[0m      Start existing containers\n  \u001b[1mstop\u001b[0m       Send a stop signal and wait before forcing shutdown\n  \u001b[1mrestart\u001b[0m    Stop and start one or more containers\n  \u001b[1mrm\u001b[0m         Remove containers\n  \u001b[1mkill\u001b[0m       Send a signal to one or more running containers\n  \u001b[1mwait\u001b[0m       Wait for containers and print their exit codes\n  \u001b[1mps\u001b[0m         List containers\n  \u001b[1minspect\u001b[0m    Show details of containers, images, networks and volumes\n  \u001b[1mexec\u001b[0m       Execute a command in a running container\n  \u001b[1mlogs\u001b[0m       Read stdout and stderr captured from a detached container\n  \u001b[1mhelp\u001b[0m       Print this message or the help of the given subcommand(s)\n\n\u001b[1m\u001b[4mOptions:\u001b[0m\n  \u001b[1m-h\u001b[0m, \u001b[1m--help\u001b[0m     Print help\n  \u001b[1m-V\u001b[0m, \u001b[1m--version\u001b[0m  Print version\n",
       "pull": "Pull a compatible image from an OCI registry\n\n\u001b[1m\u001b[4mUsage:\u001b[0m \u001b[1mbocker pull\u001b[0m [OPTIONS] <IMAGE>\n\n\u001b[1m\u001b[4mArguments:\u001b[0m\n  <IMAGE>  \n\n\u001b[1m\u001b[4mOptions:\u001b[0m\n      \u001b[1m--insecure-registry\u001b[0m    \n      \u001b[1m--platform\u001b[0m <PLATFORM>  Select OS/ARCH[/VARIANT] from a multi-platform image\n  \u001b[1m-h\u001b[0m, \u001b[1m--help\u001b[0m                 Print help\n",
@@ -138,8 +138,8 @@
     }
   },
   "sessions": {
-    "version": "0.33.1",
-    "date": "2026-12-30",
+    "version": "0.34.0",
+    "date": "2026-12-31",
     "list": [
       {
         "id": "help",
@@ -178,12 +178,12 @@
           },
           {
             "command": "bocker images",
-            "output": "REFERENCE      IMAGE ID\nalpine:3.22    sha256:812e99317af7009fea987b5ad913e63f8494c2d6e596b59b6ac8b8f91f7766e8\nhello:latest   sha256:d5822e3dbc0919c04542d722ea53104326a4c3365a6dd20b83aa36fae75bd91f\nnginx:alpine   sha256:1ee6c31b82039c826580f846927c8a7150b5a7f828225f033abbef92b2e9c10a\nredis:alpine   sha256:0b68d5fc1c2e9a1dcea0d03f96ee079e5fc6ba1fe3b4e10cd3b8ce52e044d629\n",
+            "output": "REFERENCE      IMAGE ID\nalpine:3.22    sha256:812e99317af7009fea987b5ad913e63f8494c2d6e596b59b6ac8b8f91f7766e8\nhello:latest   sha256:6ffac1d13bea0debcf6f2294dbcd1eb9a5914e174b0656ab428a9e9848c14c38\nnginx:alpine   sha256:1ee6c31b82039c826580f846927c8a7150b5a7f828225f033abbef92b2e9c10a\nredis:alpine   sha256:0b68d5fc1c2e9a1dcea0d03f96ee079e5fc6ba1fe3b4e10cd3b8ce52e044d629\n",
             "exit": 0
           },
           {
             "command": "bocker history hello",
-            "output": "IMAGE          CREATED                  CREATED BY                                      SIZE      COMMENT\nd5822e3dbc09   Less than a second ago   Bocker filesystem snapshot                      8.3MB\n<missing>      Less than a second ago   CMD [\"cat\", \"/hello.txt\"]                       0B\n<missing>      Less than a second ago   RUN echo \"hello from bocker\" > /hello.txt       0B\n<missing>      7 weeks ago              CMD [\"/bin/sh\"]                                 0B        buildkit.dockerfile.v0\n<missing>      7 weeks ago              ADD alpine-minirootfs-3.22.8-x86_64.tar.gz /…   0B        buildkit.dockerfile.v0\n",
+            "output": "IMAGE          CREATED                  CREATED BY                                      SIZE      COMMENT\n6ffac1d13bea   Less than a second ago   Bocker filesystem snapshot                      8.3MB\n<missing>      Less than a second ago   CMD [\"cat\", \"/hello.txt\"]                       0B\n<missing>      Less than a second ago   RUN echo \"hello from bocker\" > /hello.txt       0B\n<missing>      7 weeks ago              CMD [\"/bin/sh\"]                                 0B        buildkit.dockerfile.v0\n<missing>      7 weeks ago              ADD alpine-minirootfs-3.22.8-x86_64.tar.gz /…   0B        buildkit.dockerfile.v0\n",
             "exit": 0
           },
           {
@@ -209,12 +209,12 @@
           },
           {
             "command": "bocker ps",
-            "output": "CONTAINER ID   IMAGE          COMMAND                  CREATED         STATUS         PORTS                    NAMES\n5e102c88f531   nginx:alpine   \"/docker-entrypoint.…\"   2 seconds ago   Up 2 seconds   127.0.0.1:8080->80/tcp   web\n",
+            "output": "CONTAINER ID   IMAGE          COMMAND                  CREATED         STATUS         PORTS                    NAMES\n3d7701f1acfb   nginx:alpine   \"/docker-entrypoint.…\"   2 seconds ago   Up 2 seconds   127.0.0.1:8080->80/tcp   web\n",
             "exit": 0
           },
           {
             "command": "curl -sI localhost:8080",
-            "output": "HTTP/1.1 200 OK\r\nServer: nginx/1.31.11\r\nDate: Wed, 30 Dec 2026 22:25:42 GMT\r\nContent-Type: text/html\r\nContent-Length: 896\r\nLast-Modified: Wed, 02 Dec 2026 18:21:47 GMT\r\nConnection: keep-alive\r\nETag: \"6b1061bb-380\"\r\nAccept-Ranges: bytes\r\n\r\n",
+            "output": "HTTP/1.1 200 OK\r\nServer: nginx/1.31.11\r\nDate: Thu, 31 Dec 2026 09:37:28 GMT\r\nContent-Type: text/html\r\nContent-Length: 896\r\nLast-Modified: Wed, 02 Dec 2026 18:21:47 GMT\r\nConnection: keep-alive\r\nETag: \"6b1061bb-380\"\r\nAccept-Ranges: bytes\r\n\r\n",
             "exit": 0
           },
           {
@@ -224,7 +224,7 @@
           },
           {
             "command": "bocker logs web",
-            "output": "/docker-entrypoint.sh: /docker-entrypoint.d/ is not empty, will attempt to perform configuration\n/docker-entrypoint.sh: Looking for shell scripts in /docker-entrypoint.d/\n[13 more lines]\n2026/12/30 22:25:40 [notice] 1#1: start worker process 18\n2026/12/30 22:25:40 [notice] 1#1: start worker process 19\n2026/12/30 22:25:40 [notice] 1#1: start worker process 20\n127.0.0.1 - - [30/Dec/2026:22:25:42 +0000] \"HEAD / HTTP/1.1\" 200 0 \"-\" \"curl/8.5.0\" \"-\"\n",
+            "output": "/docker-entrypoint.sh: /docker-entrypoint.d/ is not empty, will attempt to perform configuration\n/docker-entrypoint.sh: Looking for shell scripts in /docker-entrypoint.d/\n[13 more lines]\n2026/12/31 09:37:26 [notice] 1#1: start worker process 18\n2026/12/31 09:37:26 [notice] 1#1: start worker process 19\n2026/12/31 09:37:26 [notice] 1#1: start worker process 20\n127.0.0.1 - - [31/Dec/2026:09:37:28 +0000] \"HEAD / HTTP/1.1\" 200 0 \"-\" \"curl/8.5.0\" \"-\"\n",
             "exit": 0
           },
           {
@@ -234,12 +234,12 @@
           },
           {
             "command": "bocker top web",
-            "output": "UID       PID       PPID      C         STIME     TTY       TIME       CMD\n30033     19439     19432     0         22:25     ?         00:00:00   nginx: master process nginx -g daemon off;\n100100    19455     19439     0         22:25     ?         00:00:00   nginx: worker process\n100100    19456     19439     0         22:25     ?         00:00:00   nginx: worker process\n100100    19457     19439     0         22:25     ?         00:00:00   nginx: worker process\n100100    19458     19439     0         22:25     ?         00:00:00   nginx: worker process\n",
+            "output": "UID       PID       PPID      C         STIME     TTY       TIME       CMD\n30033     7806      7799      0         09:37     ?         00:00:00   nginx: master process nginx -g daemon off;\n100100    7822      7806      0         09:37     ?         00:00:00   nginx: worker process\n100100    7823      7806      0         09:37     ?         00:00:00   nginx: worker process\n100100    7824      7806      0         09:37     ?         00:00:00   nginx: worker process\n100100    7825      7806      0         09:37     ?         00:00:00   nginx: worker process\n",
             "exit": 0
           },
           {
             "command": "bocker stats --no-stream web",
-            "output": "CONTAINER ID   NAME   CPU %   MEM USAGE / LIMIT      MEM %   NET I/O   BLOCK I/O     PIDS\n5e102c88f531   web    0.00%   17.656MiB / 15.71GiB   0.11%   0B / 0B   0B / 24.6kB   5\n",
+            "output": "CONTAINER ID   NAME   CPU %   MEM USAGE / LIMIT      MEM %   NET I/O   BLOCK I/O     PIDS\n3d7701f1acfb   web    0.00%   18.137MiB / 15.71GiB   0.11%   0B / 0B   0B / 24.6kB   5\n",
             "exit": 0
           },
           {
@@ -249,7 +249,7 @@
           },
           {
             "command": "bocker ps -a",
-            "output": "CONTAINER ID   IMAGE          COMMAND                  CREATED         STATUS                              PORTS     NAMES\n5e102c88f531   nginx:alpine   \"/docker-entrypoint.…\"   2 seconds ago   Exited (0) Less than a second ago             web\n",
+            "output": "CONTAINER ID   IMAGE          COMMAND                  CREATED         STATUS                              PORTS     NAMES\n3d7701f1acfb   nginx:alpine   \"/docker-entrypoint.…\"   2 seconds ago   Exited (0) Less than a second ago             web\n",
             "exit": 0
           },
           {
@@ -275,7 +275,7 @@
           },
           {
             "command": "curl -sI localhost:8081",
-            "output": "HTTP/1.1 200 OK\r\nServer: nginx/1.31.11\r\nDate: Wed, 30 Dec 2026 22:25:46 GMT\r\nContent-Type: text/html\r\nContent-Length: 896\r\nLast-Modified: Wed, 02 Dec 2026 18:21:47 GMT\r\nConnection: keep-alive\r\nETag: \"6b1061bb-380\"\r\nAccept-Ranges: bytes\r\n\r\n",
+            "output": "HTTP/1.1 200 OK\r\nServer: nginx/1.31.11\r\nDate: Thu, 31 Dec 2026 09:37:32 GMT\r\nContent-Type: text/html\r\nContent-Length: 896\r\nLast-Modified: Wed, 02 Dec 2026 18:21:47 GMT\r\nConnection: keep-alive\r\nETag: \"6b1061bb-380\"\r\nAccept-Ranges: bytes\r\n\r\n",
             "exit": 0
           },
           {
@@ -285,12 +285,12 @@
           },
           {
             "command": "bocker compose logs web",
-            "output": "==> web <==\n/docker-entrypoint.sh: /docker-entrypoint.d/ is not empty, will attempt to perform configuration\n[14 more lines]\n2026/12/30 22:25:44 [notice] 1#1: start worker process 18\n2026/12/30 22:25:44 [notice] 1#1: start worker process 19\n2026/12/30 22:25:44 [notice] 1#1: start worker process 20\n127.0.0.1 - - [30/Dec/2026:22:25:46 +0000] \"HEAD / HTTP/1.1\" 200 0 \"-\" \"curl/8.5.0\" \"-\"\n",
+            "output": "==> web <==\n/docker-entrypoint.sh: /docker-entrypoint.d/ is not empty, will attempt to perform configuration\n[14 more lines]\n2026/12/31 09:37:30 [notice] 1#1: start worker process 18\n2026/12/31 09:37:30 [notice] 1#1: start worker process 19\n2026/12/31 09:37:30 [notice] 1#1: start worker process 20\n127.0.0.1 - - [31/Dec/2026:09:37:32 +0000] \"HEAD / HTTP/1.1\" 200 0 \"-\" \"curl/8.5.0\" \"-\"\n",
             "exit": 0
           },
           {
             "command": "bocker network ls",
-            "output": "NETWORK ID     NAME          DRIVER   SCOPE\nd874f6317a01   app_default   bridge   local\n3326bf6e1f43   host          host     local\nae0e6604422f   none          null     local\n",
+            "output": "NETWORK ID     NAME          DRIVER   SCOPE\n7654801bb749   app_default   bridge   local\n3326bf6e1f43   host          host     local\nae0e6604422f   none          null     local\n",
             "exit": 0
           },
           {
@@ -306,12 +306,12 @@
         "entries": [
           {
             "command": "bocker version",
-            "output": "Client: Bocker 0.33.1\n Version:           0.33.1\n OS/Arch:           linux/amd64\n\nServer: Bocker 0.33.1\n Engine:\n  Version:          0.33.1\n  API version:      1.47 (minimum version 1.24)\n  OS/Arch:          linux/amd64\n  Experimental:     false\n",
+            "output": "Client: Bocker 0.34.0\n Version:           0.34.0\n OS/Arch:           linux/amd64\n\nServer: Bocker 0.34.0\n Engine:\n  Version:          0.34.0\n  API version:      1.47 (minimum version 1.24)\n  OS/Arch:          linux/amd64\n  Experimental:     false\n",
             "exit": 0
           },
           {
             "command": "bocker info",
-            "output": "Client: Bocker 0.33.1\n Version:    0.33.1\n Debug Mode: false\n\nServer:\n Containers: 0\n  Running: 0\n  Paused: 0\n  Stopped: 0\n Images: 4\n Server Version: 0.33.1\n Storage Driver: bocker\n Logging Driver: json-file\n Cgroup Driver: cgroupfs\n Cgroup Version: 2\n Plugins:\n  Volume: local\n  Network: bridge host none\n  Log: json-file\n Swarm: inactive\n Runtimes: youki\n Default Runtime: youki\n Init Binary: docker-init\n Security Options:\n  seccomp\n   Profile: builtin\n  rootless\n  cgroupns\n Kernel Version: 6.18.44-fc-v5796\n Operating System: Ubuntu 24.04.5 LTS\n OSType: linux\n Architecture: x86_64\n CPUs: 4\n Total Memory: 15.71GiB\n Name: my-computer\n ID: bbde01f3bc82cb6e9dbadba126412098a2fa130e7cc72acf69b699627b79f38b\n Docker Root Dir: /home/me/.local/share/bocker\n Debug Mode: false\n Experimental: false\n Live Restore Enabled: true\n\n",
+            "output": "Client: Bocker 0.34.0\n Version:    0.34.0\n Debug Mode: false\n\nServer:\n Containers: 0\n  Running: 0\n  Paused: 0\n  Stopped: 0\n Images: 4\n Server Version: 0.34.0\n Storage Driver: bocker\n Logging Driver: json-file\n Cgroup Driver: cgroupfs\n Cgroup Version: 2\n Plugins:\n  Volume: local\n  Network: bridge host none\n  Log: json-file\n Swarm: inactive\n Runtimes: youki\n Default Runtime: youki\n Init Binary: docker-init\n Security Options:\n  seccomp\n   Profile: builtin\n  rootless\n  cgroupns\n Kernel Version: 6.18.44-fc-v5796\n Operating System: Ubuntu 24.04.5 LTS\n OSType: linux\n Architecture: x86_64\n CPUs: 4\n Total Memory: 15.71GiB\n Name: my-computer\n ID: 2e1892e643420a9599cc643ca3155ef8ff57b787c8418722132c7ea7ef9dab29\n Docker Root Dir: /home/me/.local/share/bocker\n Debug Mode: false\n Experimental: false\n Live Restore Enabled: true\n\n",
             "exit": 0
           },
           {

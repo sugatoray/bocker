@@ -6,7 +6,10 @@ This file lists what changed in `@bocker/darwin-x64` itself. This package always
 
 ## [0.34.0] - 2026-12-31
 
-No changes specific to this package. The `bocker` program is updated to this version.
+### Fixed
+
+- `bocker machine stop` asks the VM to shut down, instead of cutting its power after 30 seconds. It says so if it still has to cut the power. This needs the 0.34.0 VM image.
+- Interactive containers follow the size of the terminal window.
 
 ## [0.33.1] - 2026-12-30
 
