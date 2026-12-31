@@ -18,6 +18,8 @@ let deleting = false;
 element('endpoint').textContent = machine;
 element('push-example').textContent = `bocker push${registryOption} ${machine}/my-image:latest`;
 
+element('open-settings').addEventListener('click', () => element('settings').showModal());
+
 function message(id, text) {
   const target = element(id);
   target.textContent = text;

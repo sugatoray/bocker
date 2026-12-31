@@ -387,7 +387,7 @@ printf '%s\n' "$REGISTRY_PASSWORD" | bocker registry user add alice --password-s
 bocker registry serve
 ```
 
-Open `http://127.0.0.1:5000` and sign in with that account. The dashboard lets you search repositories, select or delete tags, view platform, size, labels, and digests, and copy pull commands.
+Open `http://127.0.0.1:5000` and sign in with that account. The dashboard lets you search repositories, select or delete tags, view platform, size, labels, and digests, and copy pull commands. It follows the light or dark theme of your system. The button at the top right switches it, and the gear beside it has the setting.
 
 Set `BOCKER_REGISTRY_PORT` from the shell to change the port. The explicit `--port` flag takes precedence.
 

@@ -480,6 +480,7 @@ Image commands accept Docker Hub aliases, names without `:latest`, full image ID
 ### Registry dashboard
 
 - Signed-in users can search repositories, select and delete tags, see platform and image metadata, and copy pull commands.
+- **Light, dark or system theme:** the same button and gear as in the browser interface.
 - OCI clients can delete a tag through the Distribution API.
 
 ### Registry access

@@ -42,7 +42,7 @@
 .explore table { width: 100%; min-width: 560px; border-collapse: collapse; font-size: .9rem; }
 .explore th, .explore td { border-bottom: 1px solid var(--line); padding: 10px 12px; text-align: start; vertical-align: top; }
 .explore tbody th { font-family: var(--mono); }
-.explore tr[data-selected] { background: #e7f2dc; }
+.explore tr[data-selected] { background: var(--selected); }
 .explore td ul { display: flex; flex-wrap: wrap; gap: 2px 14px; padding: 0; list-style: none; }
 .explore td:last-child { text-align: end; }
 .explore tbody th { min-width: 130px; }
@@ -50,6 +50,6 @@
 .explore-readme > * { max-width: 75ch; }
 .explore-readme :is(h3, h4, h5, h6) { margin-top: 24px; }
 .explore-readme :is(p, ul, ol, pre) { margin-top: 12px; }
-.explore-readme pre { overflow-x: auto; border-radius: 9px; padding: 14px; background: var(--dark); color: #e8f6e6; }
+.explore-readme pre { overflow-x: auto; border-radius: 9px; padding: 14px; background: var(--console); color: var(--console-text); }
 .explore-readme pre code { overflow-wrap: normal; }
 .explore-readme a { color: var(--green-dark); }

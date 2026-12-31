@@ -364,7 +364,7 @@ One workflow runs by itself: the weekly [check for updates of the bundled progra
 
 - On Linux: the client build, the machine suite, and all npm package tests (`npm ci` and `npm test` from the repository root).
 - On Linux also: the [Python tests](#python-tools) (`make test-python`).
-- On Linux, in the job **Linux (engine suites)**: all Rust unit tests and integration suites (`make test-rust`), then four checks in a browser: the [registry dashboard](#registries-and-oci-archives) (`make test-dashboard`), the [browser interface](#browser-interface) (`make test-ui`, and `make test-ui-webkit` in WebKit), and its Explore (`make test-explore`) and My registry (`make test-registry`) sections.
+- On Linux, in the job **Linux (engine suites)**: all Rust unit tests and integration suites (`make test-rust`), then four checks in a browser: the [registry dashboard](#registries-and-oci-archives) (`make test-dashboard`), the [browser interface](#browser-interface) (`make test-ui`, and `make test-ui-webkit` in WebKit) and its Explore (`make test-explore`) and My registry (`make test-registry`) sections.
 - On macOS (arm64 and Intel) and Windows: unit tests, and installs of the packed tarballs. The Intel unit tests are only compiled, because Rosetta on the runner can give wrong results.
 - On all four runners: the platform package tests under Node.js 22.
 
@@ -1029,7 +1029,8 @@ Rules:
 - Links that leave the page get `target="_blank"`. Only `ui/platform.js` opens windows or picks folders.
 - Don't rename or remove the fields that `--json` prints.
 - Write the test first. `walk` and `walk_shell` in `browser_ui.py` use the real server. For a state that is hard to bring about, add a function to `PARTS`, which gives the page stand-in answers.
-- Take colors from `ui/theme.css`, and check a new screen with `readable` in `browser_ui.py`. It fails on text with too little contrast in either theme.
+- Take colors from `ui/theme.css`, and check a new screen with `readable` in `browser_ui.py`. It fails on text with too little contrast in either theme. The tests of the registry pages use `show_theme` in `themes.py` for the same.
+- For a test of code that exists already, break the code and see the test fail.
 - Keep the key out of addresses, cookies and command lines.
 
 To update xterm.js, copy these files from the new `@xterm/xterm` and `@xterm/addon-fit` packages: `lib/xterm.mjs`, `css/xterm.css`, `LICENSE` and `lib/addon-fit.mjs`. Change the versions in `THIRD_PARTY.md`, and run `make test-ui`. It fails if the new version writes styles in a way that the page's security policy refuses. `ui/shell.js` redirects the ways that version 6 uses.
