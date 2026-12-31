@@ -20,8 +20,16 @@ they are listed under **Changed** or **Removed** with a note.
 
 ## [Unreleased]
 
+### Added
+
+- `bocker ui` opens a browser interface for your containers, images, volumes and networks, at `http://127.0.0.1:7070`. You can run, start, stop and delete containers, follow their logs, pull images, search Docker Hub, and on macOS and Windows start and stop the Bocker VM.
+  - The page works only for you: every request needs a key that only the opened page has. Other computers, users and websites are refused.
+  - A container that you run from the page gets none of your folders unless you pick them. Sharing your whole home folder needs a separate confirmation.
+  - `--port` or `BOCKER_UI_PORT` changes the port. `--no-open` prints the address instead of opening the browser.
+
 ### Fixed
 
+- `bocker system service` ends a log or event stream when its client closes the connection. Before, a stream with no new output kept a thread until the next line.
 - On macOS, a connection that ends at the wrong moment no longer stays open in the background. It happened to about one in 2,000 connections in a stress test: a thread and a socket of the port forwarder stayed in use, or a Docker client of `bocker system service` could wait for the end of a stream. This needs no new VM image.
 
 ## [0.34.0] - 2026-12-31

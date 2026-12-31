@@ -616,8 +616,9 @@ Docker does not have these, so they cannot conflict. Scripts written for Docker 
   - `BOCKER_MACHINE_DRIVER`, `BOCKER_MACHINE_START_TIMEOUT` and `BOCKER_MACHINE_STOP_TIMEOUT`.
   - `BOCKER_VM_IMAGE_SOURCE_TYPE`, `BOCKER_VM_IMAGE_URL` and `BOCKER_VM_IMAGE_SHA256`.
   - `BOCKER_VFKIT_PATH` and `BOCKER_WSL_PATH`.
+- **`ui`,** the browser interface. Docker has it in Docker Desktop, not in its CLI.
 - **`registry serve` and `registry gc`,** with the dashboard.
-- **Other variables:** `BOCKER_HOME`, `BOCKER_INIT_BINARY_PATH`, `BOCKER_PUBLISH_ADDRESS`, `BOCKER_REGISTRY_PORT`, `BOCKER_SUBUID_PATH` and `BOCKER_SUBGID_PATH`.
+- **Other variables:** `BOCKER_HOME`, `BOCKER_INIT_BINARY_PATH`, `BOCKER_PUBLISH_ADDRESS`, `BOCKER_REGISTRY_PORT`, `BOCKER_SUBUID_PATH`, `BOCKER_SUBGID_PATH` and `BOCKER_UI_PORT`.
 
 ## Keeping this file current
 

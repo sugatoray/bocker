@@ -47,13 +47,13 @@ On a Mac, 0.33.1's `machine stop` took 30 seconds and then cut the VM's power. T
 
 `bocker build` without a context now adds a tip to clap's error: what `<CONTEXT>` is, and to add `.` for the current folder. `explain` in `src/cli.rs` does this, so later tips for usage errors can go there. On a Mac and on Windows the guest writes the error, so it needs new VM images.
 
-## Browser interface: Explore, for after 0.34.0
+## Browser interface
 
-Branch `claude/project-thread-4zgng6`. The user wants one local browser app with a Docker Desktop-like part and a Docker Hub-like part, and chose Docker Hub plus their own registry as the first scope of the second part. Another thread owns the page frame, its server, the launch command and the Host, Origin and token checks (planned branch: `claude/project-thread-sn7z55`).
+Branch `claude/project-thread-sn7z55`, on top of #220, the last pull request for 0.34.0. The user has not decided whether it is part of 0.34.0, so its changelog entries are under `[Unreleased]`. The user approved the core on 31 December 2026, and added the folder rule. [The proposal](../../meta/notes/bocker-ui/PROPOSAL.md) has the design and the threats; `meta/MAINTAINERS.md` (Browser interface) has the code and how to add a section.
 
-- **Built:** `src/hub.rs` answers `/api/hub/search`, `/repository` and `/tags` from Docker Hub without credentials, also in the client build. `src/hub/ui/` holds the Explore section: `mount(element, api)` returns a function that cleans up. `make test-explore` checks it in a browser with a stand-in Docker Hub.
-- **Nothing calls it yet.** Remove `#[allow(dead_code)]` on `mod hub` when the page server does, serve the three files of `src/hub/ui/`, and add `make test-explore` to CI.
-- **Left:** My registry in the same app, which must keep the registry's own accounts, and a check on a Mac.
+- **Built:** `bocker ui` in both builds, with its protections, all core screens, folder sharing, the VM's state, start and stop, and the Explore section from branch `claude/project-thread-4zgng6`.
+- **Checked:** 15 attack and action tests (`ui.rs`), the VM part against stand-in vfkit and wsl.exe (`machine.rs`), and the whole page in Chromium (`make test-ui`), all on Linux.
+- **Left:** a check on a Mac and on Windows with WSL2. My registry comes from the other branch, through `/api/registry/`, which passes the registry's own sign-in on. Then CPU and memory, and the terminal last.
 
 ## Terminal newlines, for 0.33.1
 

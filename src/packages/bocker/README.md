@@ -317,6 +317,26 @@ bocker manifest push --purge registry.example.org/team/app:1.0
 
 `manifest create` reads each manifest and its image config from the registry and records the platform. Use `--amend` to add entries to an existing list. `manifest inspect` prints a local list as an image index, or the registry's manifest when no local list exists. `manifest push` prints the published digest; it publishes a Docker manifest list when every entry is a Docker manifest, and an OCI index otherwise. Every entry must be in the list's own repository. Use `--insecure` for a plain HTTP registry on loopback.
 
+## Use the browser interface
+
+```sh
+bocker ui
+```
+
+Your browser opens a page with your containers, images, volumes and networks. From there you can:
+
+- Run, start, stop and delete containers, and follow their logs.
+- Pull and delete images, and search Docker Hub.
+- On macOS and Windows, see, start and stop the Bocker VM.
+
+The page is at `http://127.0.0.1:7070`, and only on this computer. Press Ctrl+C in the terminal to stop it. Your containers keep running.
+
+- **Another port:** use `--port 7171`, or set `BOCKER_UI_PORT`.
+- **No browser on this machine:** `--no-open` prints the address instead. It works once, within five minutes. Run `bocker ui` again for another.
+- **Your folders:** a container that you run from the page gets none of them, unless you add them in the Run dialog. Bocker asks again before it shares your whole home folder.
+
+Other websites, other users of the computer and pages from your containers can't use the interface, because each page gets a key of its own. A harmful program or browser extension that runs under your own account can still do what you can do.
+
 ## Run a local registry
 
 Create a registry account and start the server in the foreground:

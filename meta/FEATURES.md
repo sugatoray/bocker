@@ -46,7 +46,7 @@ Version 0.33.1 is on npm, for the main package and its 13 companion packages.
 
 On macOS and Windows, `bocker` is a client build without the Linux engine. `docs/design/desktop-platforms.md` has the design.
 
-- These run on the host: `machine`, `system service`, `buildkit serve`, help and `--version`. Every other command runs in the Bocker VM.
+- These run on the host: `machine`, `ui`, `system service`, `buildkit serve`, help and `--version`. Every other command runs in the Bocker VM.
 - The client rewrites host paths with the grammar of the full CLI (`src/cli.json`).
 - It passes the terminal, Ctrl+C and resizes of the Windows console.
 - The macOS packages bundle vfkit v0.6.4 (pinned by SHA-256).
@@ -449,6 +449,20 @@ Other requests do not change. Without `BOCKER_SHARES`, other paths do not change
 ### Image names
 
 Image commands accept Docker Hub aliases, names without `:latest`, full image IDs, and unique short IDs. You can still use existing tags. An ambiguous prefix gives an error.
+
+### Browser interface
+
+`bocker ui` serves a page on `127.0.0.1` and opens it in the browser. The proposal is in [`notes/bocker-ui/`](notes/bocker-ui/PROPOSAL.md).
+
+- **Containers:** list, filter, run, start, stop, delete, live log and details.
+- **Images:** list, pull with progress, run and delete. **Volumes and networks:** list and delete.
+- **Explore:** search Docker Hub, read about an image, choose a tag and pull it.
+- **Engine:** on macOS and Windows, the state, resources and forwarded ports of the Bocker VM, with start and stop. The page never starts the VM by itself.
+- The page updates itself from the events of the Engine API.
+- Every request needs a key, the app's own address and, for changes, its own origin. The page has a fixed list of actions.
+- A container gets no folder unless the user picks one. The whole home folder needs a separate confirmation. The server enforces both.
+- The default port is `7070`. Change it with `BOCKER_UI_PORT` or `--port`. `--forward unix:///PATH` shows another Engine API.
+- Left for later: CPU and memory, a terminal, browsing files, and the local registry in the same page.
 
 ### Local registry
 

@@ -33,4 +33,5 @@ Docker references: [CLI](https://docs.docker.com/reference/cli/docker/), [Compos
 - Image commands resolve Docker Hub aliases and unique ID prefixes, including tags stored by earlier Bocker versions.
 - `load` verifies native OCI image archives and selects a platform. `save --format oci` preserves the image config digest in an OCI layout.
 - `login` and `logout` manage registry credentials. `push` publishes a single-platform OCI manifest after its blobs are available in the target repository.
+- `ui` opens a browser interface for containers, images, volumes, networks and the Bocker VM, as Docker Desktop has. It listens on loopback only and needs a key for every request.
 - `registry serve` runs an OCI registry and browser dashboard. It defaults to loopback, supports HTTPS for network sharing, and reads `BOCKER_REGISTRY_PORT`. The dashboard and Distribution API enforce per-repository grants and support authenticated tag deletion. `registry gc` reclaims unreferenced storage with the server stopped and offers a dry run.

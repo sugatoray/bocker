@@ -569,7 +569,7 @@ mod tests {
         };
         let mut actions = Vec::new();
         read(root, &window, |e| {
-            actions.push(e.action.clone());
+            actions.extend(e.map(|event| event.action.clone()));
             Ok(())
         })
         .unwrap();
@@ -757,7 +757,7 @@ mod tests {
         };
         let mut seen = Vec::new();
         read(root.path(), &window, |e| {
-            seen.push(e.action.clone());
+            seen.extend(e.map(|event| event.action.clone()));
             Ok(())
         })
         .unwrap();

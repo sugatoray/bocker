@@ -295,3 +295,7 @@ Best practices worth reusing.
 - busybox init runs the `::shutdown:` lines before it ends the processes. A plain `umount -a -r` there makes the disk read-only while containers still write, so `guest/shutdown` stops them first.
 - A PID file outlives a crash or a reboot, and its PID can belong to any process then. Prove whose it is (vfkit's control socket answers, or the command line names this VM's folder) before you trust or signal it.
 - macOS's `yes` changes its own arguments, so `ps` shows another command line. For a process that a test must recognise by its arguments, use a script for `/bin/bash` that stops itself.
+- **`localhost` protects nothing by itself.** Websites, other users and a container's own page can all send requests to a port. Check the Host (a website can point its name at 127.0.0.1), the Origin, and a key in a header. Try each attack with raw requests in a test, because a browser won't send most of them.
+- A `--mount` value splits at commas, so a folder or target with a comma can name another folder. Refuse commas before you build one from user input.
+- An HTTP answer that streams for hours needs to notice that its client has gone while it has nothing to write. The Engine API polls for `POLLHUP` on each flush; the browser interface reads the client's side in a thread.
+- To find where a folder really is, resolve links and `..` first, then compare with the home folder. `/home` and `/` contain it too.

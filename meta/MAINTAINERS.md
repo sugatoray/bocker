@@ -37,7 +37,9 @@ All paths in this section are in `src/packages/bocker/`.
   - The reader that `GET /events` and `bocker events` share.
   - The CLI command.
 - **`src/system.rs` and `src/system/`** are `version`, `info`, `system df` and `system prune`.
-- **`src/bridge/`** is the command bridge: `bocker guest-agent` and the `BOCKER_HOST` client. `mux.rs` carries many agent connections over one, for the macOS port forwarder.
+- **`src/ui.rs` and `src/ui/`** are the browser interface (`bocker ui`), in both builds. See [Browser interface](#browser-interface).
+- **`src/hub.rs` and `src/hub/`** are its Docker Hub part: the requests to Docker Hub, and the Explore section.
+- **`src/bridge/`** is the command bridge: `bocker guest-agent` and the `BOCKER_HOST` client. `mux.rs` carries many agent connections over one, for the macOS port forwarder. `http.rs` is the HTTP reader and writer that the Engine API and the browser interface share.
 - **`src/cli.json`** is the grammar of the full CLI. The client uses it to rewrite paths. After you change an option or command:
   1. Run `BOCKER_WRITE_CLI_SCHEMA=1 cargo test --locked --bin bocker the_committed_cli_schema_is_current`.
   2. Commit the file. The test fails while the file is stale.
@@ -308,6 +310,7 @@ The [`Makefile`](../Makefile) holds the formatters and linters. The **Bocker lin
 | `make test-python` | Runs the [Python tests](#python-tools) with pytest |
 | `make test-rust` | On Linux, runs the Rust unit tests and all integration suites. Run it as a regular user, not as root. |
 | `make test-dashboard` | Checks the registry dashboard in a browser that you have. Name another one with `CHROME=/path/to/chrome`. |
+| `make test-ui` | Checks the browser interface in a browser, with a stand-in for the container runtime. Run it as a regular user. It uses the same browser setting. |
 | `make test-explore` | Checks the Explore section of the browser interface, with a stand-in Docker Hub. It uses the same browser setting. |
 
 - `make deny` fails on a crate with a licence that `deny.toml` does not allow, and on a new advisory. Each ignored advisory in that file has a reason.
@@ -359,7 +362,7 @@ One workflow runs by itself: the weekly [check for updates of the bundled progra
 
 - On Linux: the client build, the machine suite, and all npm package tests (`npm ci` and `npm test` from the repository root).
 - On Linux also: the [Python tests](#python-tools) (`make test-python`).
-- On Linux, in the job **Linux (engine suites)**: all Rust unit tests and integration suites (`make test-rust`), then the [registry dashboard check](#registries-and-oci-archives) in a browser (`make test-dashboard`).
+- On Linux, in the job **Linux (engine suites)**: all Rust unit tests and integration suites (`make test-rust`), then three checks in a browser: the [registry dashboard](#registries-and-oci-archives) (`make test-dashboard`), the [browser interface](#browser-interface) (`make test-ui`) and its Explore section (`make test-explore`).
 - On macOS (arm64 and Intel) and Windows: unit tests, and installs of the packed tarballs. The Intel unit tests are only compiled, because Rosetta on the runner can give wrong results.
 - On all four runners: the platform package tests under Node.js 22.
 
@@ -990,6 +993,34 @@ npx playwright install chromium
 - `npm run banner:check` and `npm test` fail while a page or PNG is out of date, or a companion package has no banner. The Linux job of `bocker-desktop.yml` runs `npm test`, so the same mistakes fail in CI.
 - Do not edit the generated HTML pages by hand. Their in-browser editor is only for trying out words and exporting PNGs. See the [banner guide](../src/packages/bocker/docs/banner/README.md).
 
+## Browser interface
+
+`bocker ui` runs on the user's computer, also on macOS and Windows. It asks the Engine API in the Bocker VM. [The proposal](notes/bocker-ui/PROPOSAL.md) has the threats that it protects against.
+
+| File in `src/packages/bocker/src/` | What it does |
+| --- | --- |
+| `ui.rs` | The command: the port, the one-time code and opening the browser |
+| `ui/server.rs` | The checks that every request passes, the key, and the list of the page's files |
+| `ui/api.rs` | The fixed list of actions. It writes each Engine API request itself. |
+| `ui/folders.rs` | The rule for the folders that a container can get |
+| `ui/upstream.rs` | The connection to the Engine API. It never starts the VM. |
+| `ui/app.js` | The page's frame, and `api`, which each section gets |
+| `ui/dialogs.js` | Run, Pull, the folder picker and confirmations |
+
+To add a section:
+
+1. Write a module with `mount(element, api, rest)` that returns a function which cleans up.
+2. Add its files to `FILES` in `ui/server.rs`, and its styles to `ui/index.html`.
+3. Add it to `SECTIONS` in `ui/app.js`.
+
+Rules:
+
+- Show names, labels and log lines with `textContent`, never as HTML.
+- Never pass on a field that the page sends without a check. Add a test in `tests/packages/bocker/ui.rs` that tries to misuse a new action.
+- Keep the key out of addresses, cookies and command lines.
+
+`tests/packages/bocker/ui.rs` tries the attacks with raw requests. `machine.rs` tests the VM part with stand-ins. `make test-ui` checks the page in a browser. To keep pictures of the screens, add `--screenshots FOLDER` to its command.
+
 ## CLI tour
 
 [`cli-tour.html`](../src/packages/bocker/docs/cli-tour/cli-tour.html) is a single page that shows real output of the CLI: recorded terminal sessions, and the help of every command. Open the file in a browser. Do not edit it by hand.
@@ -1243,6 +1274,7 @@ These tables list each `BOCKER_*` variable that the code reads, by the part that
 | `BOCKER_VM_DOCKER_SOCKET`, `BOCKER_VM_BUILDKIT_SOCKET` | The guest's Engine API and BuildKit sockets, for the forwarder and WSL relay |
 | `BOCKER_PUBLISH_ADDRESS` | Default listen address for `-p` without an IP, `-P` and Compose `ports` (default loopback) |
 | `BOCKER_REGISTRY_PORT` | Port for `registry serve`; `--port` takes precedence |
+| `BOCKER_UI_PORT` | Port for `bocker ui`; `--port` takes precedence |
 | `BOCKER_HOST_GATEWAY_IP` | The address `host-gateway` stands for |
 | `BOCKER_DNS_UPSTREAM` | Upstream DNS resolvers, `IP:PORT`, comma-separated |
 | `BOCKER_NETWORK_HOLDER_IDLE_MS` | Idle timeout of the network holder process |

@@ -2,7 +2,7 @@
 
 One browser app, opened with a new command, `bocker ui`, at an address such as `http://127.0.0.1:7070`. It has a section for this computer (containers, images, volumes, networks and the VM) and a section for registries. Bocker's existing Docker Engine API does most of the work.
 
-**Decision, 31 December 2026:** the maintainer approved this proposal with the core first. The column "First version" below is that core. The app is for a release after 0.34.0.
+**Decision, 31 December 2026:** the maintainer approved this proposal with the core first. The column "First version" below is that core. The app is for a release after 0.34.0. The core is built: [MAINTAINERS.md](../../MAINTAINERS.md#browser-interface) describes the code.
 
 ## Mockups
 
