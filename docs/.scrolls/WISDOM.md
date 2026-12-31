@@ -220,6 +220,7 @@ Best practices worth reusing.
 - Rust's runtime installs its own SIGSEGV and SIGBUS handlers to report stack overflows. Do not expect those bits to be clear in a process's caught-signal mask.
 - Capture a test client's output in files when it can leave a child process running. An orphaned child that holds the pipes blocks `wait_with_output` forever.
 - Resize a workload terminal by opening `/proc/PID/fd/0` with `O_NOCTTY` and applying `TIOCSWINSZ`. The bundled runtime keeps the PTY master in its relay, but the rootless workload runs as the invoking user, so its terminal is reachable without a control channel.
+- **macOS drops a signal whose action is to ignore it, even while it is blocked, so `sigwait` never sees it.** SIGWINCH is ignored by default. On Linux the blocked signal stays pending, so the resize test passed there while the Mac client never resized. Install an empty handler (not `SIG_IGN`) before blocking it.
 - The Docker attach client exits with status 1 after reading its escape sequence. Test the workload status separately. Wait for terminal echo before sending control keys in a pseudoterminal test.
 - A rename changes only the display name. Address the runtime, monitor and filesystem with the immutable bundle key. Pin automatic cleanup to the original ID before a name can be reused.
 - Some Linux kernels omit `/proc/PID/task/TID/children`. When PID namespace links cannot identify members, build the process tree from the parent IDs in stat. A process name may contain closing parentheses.
