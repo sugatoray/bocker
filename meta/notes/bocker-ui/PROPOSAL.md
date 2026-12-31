@@ -127,7 +127,7 @@ A desktop app made with [Tauri](https://tauri.app) can show the same interface i
 | --- | --- |
 | `bocker ui --json` prints the address as one line of JSON | The app reads it without parsing a sentence. The address has a one-time code, so the app must not log it. |
 | `bocker ui --exit-with-stdin` stops when its standard input closes | The server ends with the app, also when the app crashes. The VM goes on. |
-| `ui/platform.js` holds the steps that a browser does in its own way: opening links and choosing folders | The app replaces one file to use the computer's own folder dialog. |
+| `desktop/ui/platform.js` holds the steps that a browser does in its own way: opening links and choosing folders | The app replaces one file to use the computer's own folder dialog. |
 | `make test-ui-webkit` checks the page in WebKit | On a Mac, Tauri uses WebKit, the engine of Safari. |
 
 ### Deferred

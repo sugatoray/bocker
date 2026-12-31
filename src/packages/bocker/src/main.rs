@@ -13,6 +13,7 @@ mod client;
 mod compose;
 #[cfg(engine)]
 mod containers;
+mod desktop;
 #[cfg(engine)]
 mod engine_api;
 #[cfg(engine)]
@@ -31,7 +32,6 @@ mod registry;
 mod store;
 #[cfg(engine)]
 mod system;
-mod ui;
 #[cfg(engine)]
 mod volumes;
 
@@ -175,6 +175,7 @@ mod tests {
                 "client",
                 "compose",
                 "containers",
+                "desktop",
                 "engine_api",
                 "events",
                 "hub",
@@ -185,7 +186,6 @@ mod tests {
                 "registry",
                 "store",
                 "system",
-                "ui",
                 "volumes",
             ])
         );
@@ -197,6 +197,7 @@ mod tests {
                 "buildkit",
                 "compose",
                 "containers",
+                "desktop",
                 "engine_api",
                 "events",
                 "hub",
@@ -206,7 +207,6 @@ mod tests {
                 "networks",
                 "registry",
                 "system",
-                "ui",
             ])
         );
         for folder in &folders {

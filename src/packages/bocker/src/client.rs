@@ -64,7 +64,7 @@ enum Action {
         command: BuildkitAction,
     },
     /// Open the browser interface for the containers in the Bocker VM
-    Ui(crate::ui::Options),
+    Ui(crate::desktop::ui::Options),
     #[cfg(unix)]
     #[command(hide = true)]
     InternalPortForwarder { directory: std::path::PathBuf },
@@ -138,7 +138,7 @@ pub(crate) fn main() -> ! {
             "BuildKit",
             "buildkitd.sock",
         ),
-        Some(Action::Ui(options)) => crate::ui::run(&options),
+        Some(Action::Ui(options)) => crate::desktop::ui::run(&options),
         #[cfg(unix)]
         Some(Action::InternalPortForwarder { directory }) => machine::ports::run(directory),
     };

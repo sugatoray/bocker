@@ -19,8 +19,8 @@ FILES = {
     "/explore.js": (SOURCE / "hub/ui/explore.js", "text/javascript"),
     "/markdown.js": (SOURCE / "hub/ui/markdown.js", "text/javascript"),
     "/explore.css": (SOURCE / "hub/ui/explore.css", "text/css"),
-    "/theme.css": (SOURCE / "ui/theme.css", "text/css"),
-    "/theme.js": (SOURCE / "ui/theme.js", "text/javascript"),
+    "/theme.css": (SOURCE / "desktop/ui/theme.css", "text/css"),
+    "/theme.js": (SOURCE / "desktop/ui/theme.js", "text/javascript"),
     "/page.css": (SOURCE / "local_registry/ui/registry.css", "text/css"),
 }
 PAGE = """<!doctype html><html lang="en"><meta charset="utf-8">

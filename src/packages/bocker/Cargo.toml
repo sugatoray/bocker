@@ -71,8 +71,8 @@ name = "machine"
 path = "../../../tests/packages/bocker/machine.rs"
 
 [[test]]
-name = "ui"
-path = "../../../tests/packages/bocker/ui.rs"
+name = "desktop_ui"
+path = "../../../tests/packages/bocker/desktop_ui.rs"
 
 [dependencies]
 anyhow = "1"

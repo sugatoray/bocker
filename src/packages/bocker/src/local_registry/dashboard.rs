@@ -14,8 +14,8 @@ const HTML: &str = include_str!("ui/index.html");
 const STYLES: &str = include_str!("ui/registry.css");
 const SCRIPT: &str = include_str!("ui/registry.js");
 // The browser interface (`bocker ui`) has the same themes.
-const THEME_STYLES: &str = include_str!("../ui/theme.css");
-const THEME_SCRIPT: &str = include_str!("../ui/theme.js");
+const THEME_STYLES: &str = include_str!("../desktop/ui/theme.css");
+const THEME_SCRIPT: &str = include_str!("../desktop/ui/theme.js");
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]

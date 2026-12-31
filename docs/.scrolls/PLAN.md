@@ -113,11 +113,11 @@ Marks: `[x]` is done, `[u]` is UAT pending (built, and waiting only for a user a
 ## Engine and platform compatibility
 
 - [u] Add a browser interface like Docker Desktop's (`bocker ui`): containers, images, volumes, networks, logs and the Bocker VM. **Left:** a check on a Mac and on Windows with WSL2.
-- [u] Browser interface: a dashboard as the opening view, and the preparations for a desktop app (`--json`, `--exit-with-stdin`, `ui/platform.js`, `make test-ui-webkit`). **Left:** a check on a Mac, and the first run of the WebKit check in CI.
+- [u] Browser interface: a dashboard as the opening view, and the preparations for a desktop app (`--json`, `--exit-with-stdin`, `desktop/ui/platform.js`, `make test-ui-webkit`). **Left:** a check on a Mac, and the first run of the WebKit check in CI.
 - [ ] Deferred: a desktop app with Tauri, and Apple signing, which needs a paid account. See `meta/notes/bocker-ui/PROPOSAL.md` (Future Plan - Deferred).
 - [ ] Browser interface: CPU and memory of containers. The Engine API needs `/containers/{id}/stats` first.
 - [u] Browser interface: a shell inside the VM on macOS and Windows. **Left:** a check on a Mac and on Windows with WSL2, with a VM image of the same build.
-- [ ] Browser interface: a terminal in a container. Reuse `ui/shell.rs` and `ui/shell.js`, with the Engine API's `exec` as the other end.
+- [ ] Browser interface: a terminal in a container. Reuse `desktop/ui/shell.rs` and `desktop/ui/shell.js`, with the Engine API's `exec` as the other end.
 - [ ] Browser interface: create volumes and networks, build an image, browse files, and change the VM's resources.
 - [u] Add a Docker Hub section to the browser interface: search, image pages, tags and pull, beside the images of the local registry.
 - [x] Add `version`, `info`, `system df` and `system prune`, on the Engine API's documents (`src/system.rs`).

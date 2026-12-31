@@ -54,11 +54,12 @@ The browser tests wait for Playwright to hold each events request. At the end of
 Branch `claude/project-thread-sn7z55`, on top of #220, the last pull request for 0.34.0. The user has not decided whether it is part of 0.34.0, so its changelog entries are under `[Unreleased]`. The user approved the core on 31 December 2026, and added the folder rule. [The proposal](../../meta/notes/bocker-ui/PROPOSAL.md) has the design and the threats; `meta/MAINTAINERS.md` (Browser interface) has the code and how to add a section.
 
 - **Built:** `bocker ui` in both builds, with its protections, all core screens, folder sharing, the VM's state, start and stop, and the Explore section from branch `claude/project-thread-4zgng6`.
-- **Checked:** 15 attack and action tests (`ui.rs`), the VM part against stand-in vfkit and wsl.exe (`machine.rs`), and the whole page in Chromium (`make test-ui`), all on Linux.
+- **Checked:** 15 attack and action tests (`desktop_ui.rs`), the VM part against stand-in vfkit and wsl.exe (`machine.rs`), and the whole page in Chromium (`make test-ui`), all on Linux.
 - **VM shell,** on a branch of its own on top: a shell inside the VM, which the user asked for on 31 December 2026. The proposal has its security design. The VM image must come from the same build, because the guest's Bocker runs it. Its themes are in `terminal.json`, which the user or the page edits.
 - **Dashboard and app preparations,** on a branch on top of the shell. `make test-ui-webkit` has never run: this environment can't download WebKit.
-- **Light and dark themes,** and settings behind a gear, are on the dashboard branch. `ui/theme.css` and `ui/theme.js` are shared with the registry dashboard.
-- **Tests:** the user asked for red and green TDD, and for tests of all screens (31 December 2026). `PARTS` in `browser_ui.py` covers the rarer states.
+- **Light and dark themes,** and settings behind a gear, are on the dashboard branch. `desktop/ui/theme.css` and `desktop/ui/theme.js` are shared with the registry dashboard.
+- **Tests:** the user asked for red and green TDD, and for tests of all screens (31 December 2026). `PARTS` in `desktop_ui.py` covers the rarer states.
+- **Folders:** branch `claude/project-thread-7dvw6x`, last in the stack, on the themes branch. It moves `src/ui.rs` and `src/ui/` to `src/desktop/`, and renames the client from `src/desktop.rs` to `src/client.rs`. Nothing else changes. A change made on a lower branch in `src/ui/` must reach `src/desktop/ui/` when it is merged.
 - **Left:** a check on a Mac and on Windows with WSL2. Then CPU and memory, and a terminal in a container.
 
 ## Browser interface: Explore and My registry, for after 0.34.0
@@ -69,7 +70,7 @@ Branch `claude/project-thread-4zgng6`, pull request #221, on top of `claude/proj
 - **My registry:** `src/hub/ui/registry.js` shows the repositories, tags and image details of `bocker registry serve`, and deletes tags. It uses the registry's own accounts and browser API through `/api/registry/`. The sign-in stays in the page's memory. `make test-registry` checks it with a real registry, not as root.
 - **Tests:** the browser tests also cover late, empty and failed answers, the Markdown of image descriptions, the clipboard, many tags at once, and an account that stops working. Each was checked by breaking the code.
 - **Left:** a check on a Mac with the real VM. The page finds the registry only on the port in `BOCKER_REGISTRY_PORT` (default 5000), not one from `registry serve --port`, and only over HTTP.
-- **Themes:** branch `claude/project-thread-4zgng6-themes`, on #221 and the dashboard branch (#224). `ui/theme.css` and `ui/theme.js` serve `bocker ui` and the dashboard of `bocker registry serve`. The browser tests check the contrast of all text in both themes (`tests/packages/bocker/themes.py`).
+- **Themes:** branch `claude/project-thread-4zgng6-themes`, on #221 and the dashboard branch (#224). `desktop/ui/theme.css` and `desktop/ui/theme.js` serve `bocker ui` and the dashboard of `bocker registry serve`. The browser tests check the contrast of all text in both themes (`tests/packages/bocker/themes.py`).
 
 ## Terminal newlines, for 0.33.1
 

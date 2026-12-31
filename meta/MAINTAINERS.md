@@ -37,7 +37,7 @@ All paths in this section are in `src/packages/bocker/`.
   - The reader that `GET /events` and `bocker events` share.
   - The CLI command.
 - **`src/system.rs` and `src/system/`** are `version`, `info`, `system df` and `system prune`.
-- **`src/ui.rs` and `src/ui/`** are the browser interface (`bocker ui`), in both builds. See [Browser interface](#browser-interface).
+- **`src/desktop.rs` and `src/desktop/`** are the browser interface (`bocker ui`), in both builds. The code is in `src/desktop/ui.rs` and `src/desktop/ui/`. See [Browser interface](#browser-interface). The macOS and Windows client is not here, but in `src/client.rs`.
 - **`src/hub.rs` and `src/hub/`** are its Docker Hub part: the requests to Docker Hub, and the Explore section. The My registry section is here too.
 - **`src/bridge/`** is the command bridge: `bocker guest-agent` and the `BOCKER_HOST` client. `mux.rs` carries many agent connections over one, for the macOS port forwarder. `http.rs` is the HTTP reader and writer that the Engine API and the browser interface share.
 - **`src/cli.json`** is the grammar of the full CLI. The client uses it to rewrite paths. After you change an option or command:
@@ -1001,41 +1001,43 @@ npx playwright install chromium
 
 | File in `src/packages/bocker/src/` | What it does |
 | --- | --- |
-| `ui.rs` | The command: the port, the one-time code and opening the browser |
-| `ui/server.rs` | The checks that every request passes, the key, and the list of the page's files |
-| `ui/api.rs` | The fixed list of actions. It writes each Engine API request itself. |
-| `ui/folders.rs` | The rule for the folders that a container can get |
-| `ui/upstream.rs` | The connection to the Engine API. It never starts the VM. |
-| `ui/app.js` | The page's frame, and `api`, which each section gets |
-| `ui/dashboard.js` | The opening view, and the words and the button for the VM's state |
-| `ui/platform.js` | Opening links and choosing folders, which a desktop app would do in its own way |
-| `ui/shell.rs`, `ui/shell.js` | The shell in the VM. `bocker internal-shell` is its other end, in the guest. |
-| `ui/terminal.rs`, `ui/terminal-themes.js`, `ui/terminal-themes.json` | The terminal's look: the user's `terminal.json`, the picker, and the built-in themes |
-| `ui/theme.css`, `ui/theme.js` | The colors of the light and dark themes, and the choice between them. The registry dashboard shares both files. |
-| `ui/settings.js` | The dialog behind the gear |
-| `ui/xterm/` | xterm.js, unchanged from npm |
-| `ui/dialog.js`, `ui/dialogs.js` | The parts of a dialog; Run, Pull and confirmations |
+| `desktop/ui.rs` | The command: the port, the one-time code and opening the browser |
+| `desktop/ui/server.rs` | The checks that every request passes, the key, and the list of the page's files |
+| `desktop/ui/api.rs` | The fixed list of actions. It writes each Engine API request itself. |
+| `desktop/ui/folders.rs` | The rule for the folders that a container can get |
+| `desktop/ui/upstream.rs` | The connection to the Engine API. It never starts the VM. |
+| `desktop/ui/app.js` | The page's frame, and `api`, which each section gets |
+| `desktop/ui/dashboard.js` | The opening view, and the words and the button for the VM's state |
+| `desktop/ui/platform.js` | Opening links and choosing folders, which a desktop app would do in its own way |
+| `desktop/ui/shell.rs`, `desktop/ui/shell.js` | The shell in the VM. `bocker internal-shell` is its other end, in the guest. |
+| `desktop/ui/terminal.rs`, `desktop/ui/terminal-themes.js`, `desktop/ui/terminal-themes.json` | The terminal's look: the user's `terminal.json`, the picker, and the built-in themes |
+| `desktop/ui/theme.css`, `desktop/ui/theme.js` | The colors of the light and dark themes, and the choice between them. The registry dashboard shares both files. |
+| `desktop/ui/settings.js` | The dialog behind the gear |
+| `desktop/ui/xterm/` | xterm.js, unchanged from npm |
+| `desktop/ui/dialog.js`, `desktop/ui/dialogs.js` | The parts of a dialog; Run, Pull and confirmations |
+
+The Docker Hub-like sections (Explore and My registry) have their files in `hub/ui/`. The tests have the same names: `desktop_ui.rs`, `desktop_ui.py` and `hub_*.py`.
 
 To add a section:
 
 1. Write a module with `mount(element, api, rest)` that returns a function which cleans up.
-2. Add its files to `FILES` in `ui/server.rs`, and its styles to `ui/index.html`.
-3. Add it to `SECTIONS` in `ui/app.js`.
+2. Add its files to `FILES` in `desktop/ui/server.rs`, and its styles to `desktop/ui/index.html`.
+3. Add it to `SECTIONS` in `desktop/ui/app.js`.
 
 Rules:
 
 - Show names, labels and log lines with `textContent`, never as HTML.
-- Never pass on a field that the page sends without a check. Add a test in `tests/packages/bocker/ui.rs` that tries to misuse a new action.
-- Links that leave the page get `target="_blank"`. Only `ui/platform.js` opens windows or picks folders.
+- Never pass on a field that the page sends without a check. Add a test in `tests/packages/bocker/desktop_ui.rs` that tries to misuse a new action.
+- Links that leave the page get `target="_blank"`. Only `desktop/ui/platform.js` opens windows or picks folders.
 - Don't rename or remove the fields that `--json` prints.
-- Write the test first. `walk` and `walk_shell` in `browser_ui.py` use the real server. For a state that is hard to bring about, add a function to `PARTS`, which gives the page stand-in answers.
-- Take colors from `ui/theme.css`, and check a new screen with `readable` in `browser_ui.py`. It fails on text with too little contrast in either theme. The tests of the registry pages use `show_theme` in `themes.py` for the same.
+- Write the test first. `walk` and `walk_shell` in `desktop_ui.py` use the real server. For a state that is hard to bring about, add a function to `PARTS`, which gives the page stand-in answers.
+- Take colors from `desktop/ui/theme.css`, and check a new screen with `readable` in `desktop_ui.py`. It fails on text with too little contrast in either theme. The tests of the registry pages use `show_theme` in `themes.py` for the same.
 - For a test of code that exists already, break the code and see the test fail.
 - Keep the key out of addresses, cookies and command lines.
 
-To update xterm.js, copy these files from the new `@xterm/xterm` and `@xterm/addon-fit` packages: `lib/xterm.mjs`, `css/xterm.css`, `LICENSE` and `lib/addon-fit.mjs`. Change the versions in `THIRD_PARTY.md`, and run `make test-ui`. It fails if the new version writes styles in a way that the page's security policy refuses. `ui/shell.js` redirects the ways that version 6 uses.
+To update xterm.js, copy these files from the new `@xterm/xterm` and `@xterm/addon-fit` packages: `lib/xterm.mjs`, `css/xterm.css`, `LICENSE` and `lib/addon-fit.mjs`. Change the versions in `THIRD_PARTY.md`, and run `make test-ui`. It fails if the new version writes styles in a way that the page's security policy refuses. `desktop/ui/shell.js` redirects the ways that version 6 uses.
 
-`tests/packages/bocker/ui.rs` tries the attacks with raw requests. `machine.rs` tests the VM part and the shell with stand-ins. `make test-ui` checks the page in a browser. To keep pictures of the screens, add `--screenshots FOLDER` to its command.
+`tests/packages/bocker/desktop_ui.rs` tries the attacks with raw requests. `machine.rs` tests the VM part and the shell with stand-ins. `make test-ui` checks the page in a browser. To keep pictures of the screens, add `--screenshots FOLDER` to its command.
 
 ## CLI tour
 
