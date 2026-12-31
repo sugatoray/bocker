@@ -2,9 +2,9 @@
 
 ## Current state
 
-**31 December 2026 (UTC), 0.33.1 is live** on npm and [GitHub](https://github.com/sugatoray/bocker/releases/tag/bocker-v0.33.1), from commit `a2520a3`. The live packages match the files that the npm run built, and the macOS and Windows clients expect the published VM images. **Left:** the test on a Mac and on Windows ([`meta/UAT.md`](../../meta/UAT.md)). No result is recorded, and a problem now needs a 0.33.2.
+**31 December 2026 (UTC), 0.33.1 is live** on npm and [GitHub](https://github.com/sugatoray/bocker/releases/tag/bocker-v0.33.1), from commit `a2520a3`. The live packages match the files that the npm run built, and the macOS and Windows clients expect the published VM images. The Mac part of the [acceptance test](../../meta/UAT.md) passed steps 4 to 20, except the window resize in step 8 (Apple M3 Max, macOS 15.6.1, Node.js 26.15.1, a fresh install with a new VM). #228 fixes the resize for 0.34.0, and a test build of 0.33.1 with that fix followed the window on the same Mac. **Left:** steps 21 to 23 (a restart of the Mac, sleep, a day of use), an upgrade of an existing VM, an Intel Mac, and all of Windows.
 
-- **Three fixes from the Mac test of 0.33.0:** line endings in `run -it` (#184), the VM that stopped answering after many quick connections (#185), and the early prompt after Ctrl+C (#186). No Mac has confirmed any of them.
+- **Three fixes from the Mac test of 0.33.0:** line endings in `run -it` (#184), the VM that stopped answering after many quick connections (#185), and the early prompt after Ctrl+C (#186). The Mac test confirmed all three.
 - **#191** gives each `@bocker/*` package its own changelog, and **#193** adds the CLI tour.
 - **#205** pins `musl` 1.2.5-r14, because Alpine removed r13 and the first VM image run failed. **#206** splits the arm64 boot test into two jobs that share the checks of `guest/selftest`, through the kernel argument `bocker.selftest=PART`. It also fixes the network holder, which refused containers that were slow to start.
 
