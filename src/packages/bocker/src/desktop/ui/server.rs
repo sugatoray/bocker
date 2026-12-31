@@ -58,11 +58,19 @@ const FILES: &[(&str, &str, &str)] = &[
         JS,
         include_str!("xterm/addon-fit.mjs"),
     ),
-    ("/explore.js", JS, include_str!("../hub/ui/explore.js")),
-    ("/explore.css", CSS, include_str!("../hub/ui/explore.css")),
-    ("/registry.js", JS, include_str!("../hub/ui/registry.js")),
-    ("/registry.css", CSS, include_str!("../hub/ui/registry.css")),
-    ("/markdown.js", JS, include_str!("../hub/ui/markdown.js")),
+    ("/explore.js", JS, include_str!("../../hub/ui/explore.js")),
+    (
+        "/explore.css",
+        CSS,
+        include_str!("../../hub/ui/explore.css"),
+    ),
+    ("/registry.js", JS, include_str!("../../hub/ui/registry.js")),
+    (
+        "/registry.css",
+        CSS,
+        include_str!("../../hub/ui/registry.css"),
+    ),
+    ("/markdown.js", JS, include_str!("../../hub/ui/markdown.js")),
 ];
 const HTML: &str = "text/html; charset=utf-8";
 const JS: &str = "text/javascript; charset=utf-8";

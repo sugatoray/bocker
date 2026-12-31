@@ -1,6 +1,6 @@
 //! `bocker ui`: the browser interface's server. The attacks its design lists
 //! (`meta/notes/bocker-ui/PROPOSAL.md`) are tried here with raw requests; the
-//! page itself is checked in a browser by `browser_ui.py`.
+//! page itself is checked in a browser by `desktop_ui.py`.
 
 use std::{
     fs,
