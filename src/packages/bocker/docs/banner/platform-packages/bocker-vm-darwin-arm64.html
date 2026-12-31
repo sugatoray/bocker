@@ -8,12 +8,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" crossorigin="anonymous"
-      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;500;700;800&family=Public+Sans:wght@400;500;600&display=swap">
+      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700;800&family=Public+Sans:wght@400;500;600&display=swap">
 <script src="https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.js"></script>
 <script>
   // Theme (gear menu): ?export&skin=<id> for scripted exports, else the one saved in this browser, else config.yaml's.
   (function () {
-    var IDS = ["lightsout","paper","phosphor","grimoire","signal","frost","dusk","blueprint","matcha","rose"], q = new URLSearchParams(location.search), s = null;
+    var IDS = ["lightsout","evergreen","panes","paper","phosphor","grimoire","signal","frost","dusk","blueprint","matcha","rose"], q = new URLSearchParams(location.search), s = null;
     if (q.has('export')) s = q.get('skin');
     else { try { s = localStorage.getItem('bocker-banner-skin'); } catch (e) {} }
     if (IDS.indexOf(s) >= 0) document.documentElement.setAttribute('data-skin', s);
@@ -254,6 +254,20 @@
   :root[data-skin="lightsout"] #banner .term-body .p, :root[data-skin="lightsout"] #banner .install .dollar { color: #1d9bf0; }
   :root[data-skin="lightsout"] #banner .term-body .cursor { background: #1d9bf0; }
   :root[data-skin="lightsout"] #banner .mark { box-shadow: 0 10px 30px rgba(29,155,240, .25); }
+  :root[data-skin="evergreen"] #banner { --bg: #15251d; --term-bg: #0a110d; --term-line: #304239; }
+  :root[data-skin="evergreen"] #banner:not(.ink-dark) { --teal: #c9f375; --violet: #b4dd8a; }
+  :root[data-skin="evergreen"] #banner.ink-dark { --teal: #235735; --violet: #3f6a2e; }
+  :root[data-skin="evergreen"] #banner .bg-glow { background: radial-gradient(620px 420px at 8% 0%, rgba(201,243,117, .22), transparent 70%), radial-gradient(560px 460px at 100% 100%, rgba(180,221,138, .20), transparent 70%); }
+  :root[data-skin="evergreen"] #banner .term-body .p, :root[data-skin="evergreen"] #banner .install .dollar { color: #c9f375; }
+  :root[data-skin="evergreen"] #banner .term-body .cursor { background: #c9f375; }
+  :root[data-skin="evergreen"] #banner .mark { box-shadow: 0 10px 30px rgba(201,243,117, .25); }
+  :root[data-skin="panes"] #banner { --bg: #06262b; --term-bg: #06262b; --term-line: #33666b; }
+  :root[data-skin="panes"] #banner:not(.ink-dark) { --teal: #ffe14d; --violet: #6fe3b4; }
+  :root[data-skin="panes"] #banner.ink-dark { --teal: #0a6b62; --violet: #0b3238; }
+  :root[data-skin="panes"] #banner .bg-glow { background: radial-gradient(620px 420px at 8% 0%, rgba(255,225,77, .22), transparent 70%), radial-gradient(560px 460px at 100% 100%, rgba(111,227,180, .20), transparent 70%); }
+  :root[data-skin="panes"] #banner .term-body .p, :root[data-skin="panes"] #banner .install .dollar { color: #ffe14d; }
+  :root[data-skin="panes"] #banner .term-body .cursor { background: #ffe14d; }
+  :root[data-skin="panes"] #banner .mark { box-shadow: 0 10px 30px rgba(255,225,77, .25); }
   :root[data-skin="paper"] #banner { --bg: #17120e; --term-bg: #100c09; --term-line: #342a20; }
   :root[data-skin="paper"] #banner:not(.ink-dark) { --teal: #f0915f; --violet: #e8c27a; }
   :root[data-skin="paper"] #banner.ink-dark { --teal: #a8401b; --violet: #8a3a6b; }
@@ -318,6 +332,31 @@
   :root[data-skin="rose"] #banner .term-body .cursor { background: #ebbcba; }
   :root[data-skin="rose"] #banner .mark { box-shadow: 0 10px 30px rgba(235,188,186, .25); }
 
+  /* Evergreen and Panes also have the type, the mark and the shapes that the
+     themes of `bocker ui` have (src/desktop/ui/theme.css). */
+  :root[data-skin="evergreen"] #banner { font-family: Inter, system-ui, sans-serif; }
+  :root[data-skin="evergreen"] #banner :is(.name, .tagline) { font-family: Inter, system-ui, sans-serif; letter-spacing: -.045em; }
+  :root[data-skin="evergreen"] #banner .name { text-transform: capitalize; }
+  :root[data-skin="evergreen"] #banner .name .grad { background: none; color: inherit; -webkit-text-fill-color: currentColor; }
+  :root[data-skin="evergreen"] #banner :is(.install, .term-bar .t, .term-body, .package) { font-family: "IBM Plex Mono", monospace; }
+  :root[data-skin="evergreen"] #banner :is(.badge, .pill, .label, .url, .social-signature) { font-family: Inter, system-ui, sans-serif; }
+  :root[data-skin="evergreen"] #banner .mark { background: #c9f375; box-shadow: none; }
+  :root[data-skin="evergreen"] #banner .mark span { width: 42px; height: 38px; overflow: hidden; color: transparent; transform: none; background: linear-gradient(#15251d, #15251d) 0 0 / 42px 8px no-repeat, linear-gradient(#15251d, #15251d) 0 15px / 32px 8px no-repeat, linear-gradient(#15251d, #15251d) 0 30px / 22px 8px no-repeat; }
+  :root[data-skin="evergreen"] #banner .bg-glow { background: linear-gradient(#c9f375, #c9f375) 100% 0 / 400px 500px no-repeat; }
+  :root[data-skin="evergreen"] #banner .bg-grid { display: none; }
+  :root[data-skin="panes"] #banner, :root[data-skin="panes"] #banner :is(.tagline, .badge, .install, .terminal, .term-body, .pill, .label, .url, .social-signature, .package) { font-family: "IBM Plex Mono", monospace; }
+  :root[data-skin="panes"] #banner .tagline { font-size: 34px; font-weight: 600; letter-spacing: -.02em; }
+  :root[data-skin="panes"] #banner :is(.badge, .pill, .install, .terminal) { border-width: 1.5px; border-radius: 4px; box-shadow: none; }
+  :root[data-skin="panes"] #banner :is(.bg-glow, .bg-grid, .mark, .term-bar i) { display: none; }
+  :root[data-skin="panes"] #banner .name { height: 112px; width: 464px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 145 35'%3E%3Cpath fill='%23ffe14d' d='M0 0h4v4h-4zM0 5h4v4h-4zM0 10h4v4h-4zM5 10h4v4h-4zM10 10h4v4h-4zM0 15h4v4h-4zM15 15h4v4h-4zM0 20h4v4h-4zM15 20h4v4h-4zM0 25h4v4h-4zM15 25h4v4h-4zM0 30h4v4h-4zM5 30h4v4h-4zM10 30h4v4h-4zM30 10h4v4h-4zM35 10h4v4h-4zM25 15h4v4h-4zM40 15h4v4h-4zM25 20h4v4h-4zM40 20h4v4h-4zM25 25h4v4h-4zM40 25h4v4h-4zM30 30h4v4h-4zM35 30h4v4h-4z'/%3E%3Cpath fill='%23dcf2ee' d='M55 10h4v4h-4zM60 10h4v4h-4zM65 10h4v4h-4zM50 15h4v4h-4zM50 20h4v4h-4zM50 25h4v4h-4zM55 30h4v4h-4zM60 30h4v4h-4zM65 30h4v4h-4zM75 0h4v4h-4zM75 5h4v4h-4zM75 10h4v4h-4zM90 10h4v4h-4zM75 15h4v4h-4zM85 15h4v4h-4zM75 20h4v4h-4zM80 20h4v4h-4zM75 25h4v4h-4zM85 25h4v4h-4zM75 30h4v4h-4zM90 30h4v4h-4zM105 10h4v4h-4zM110 10h4v4h-4zM100 15h4v4h-4zM115 15h4v4h-4zM100 20h4v4h-4zM105 20h4v4h-4zM110 20h4v4h-4zM115 20h4v4h-4zM100 25h4v4h-4zM105 30h4v4h-4zM110 30h4v4h-4zM115 30h4v4h-4zM125 10h4v4h-4zM135 10h4v4h-4zM140 10h4v4h-4zM125 15h4v4h-4zM130 15h4v4h-4zM125 20h4v4h-4zM125 25h4v4h-4zM125 30h4v4h-4z'/%3E%3C/svg%3E") 0 0 / contain no-repeat; color: transparent; }
+  :root[data-skin="panes"] #banner.ink-dark .name { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 145 35'%3E%3Cpath fill='%230a6b62' d='M0 0h4v4h-4zM0 5h4v4h-4zM0 10h4v4h-4zM5 10h4v4h-4zM10 10h4v4h-4zM0 15h4v4h-4zM15 15h4v4h-4zM0 20h4v4h-4zM15 20h4v4h-4zM0 25h4v4h-4zM15 25h4v4h-4zM0 30h4v4h-4zM5 30h4v4h-4zM10 30h4v4h-4zM30 10h4v4h-4zM35 10h4v4h-4zM25 15h4v4h-4zM40 15h4v4h-4zM25 20h4v4h-4zM40 20h4v4h-4zM25 25h4v4h-4zM40 25h4v4h-4zM30 30h4v4h-4zM35 30h4v4h-4z'/%3E%3Cpath fill='%230b3238' d='M55 10h4v4h-4zM60 10h4v4h-4zM65 10h4v4h-4zM50 15h4v4h-4zM50 20h4v4h-4zM50 25h4v4h-4zM55 30h4v4h-4zM60 30h4v4h-4zM65 30h4v4h-4zM75 0h4v4h-4zM75 5h4v4h-4zM75 10h4v4h-4zM90 10h4v4h-4zM75 15h4v4h-4zM85 15h4v4h-4zM75 20h4v4h-4zM80 20h4v4h-4zM75 25h4v4h-4zM85 25h4v4h-4zM75 30h4v4h-4zM90 30h4v4h-4zM105 10h4v4h-4zM110 10h4v4h-4zM100 15h4v4h-4zM115 15h4v4h-4zM100 20h4v4h-4zM105 20h4v4h-4zM110 20h4v4h-4zM115 20h4v4h-4zM100 25h4v4h-4zM105 30h4v4h-4zM110 30h4v4h-4zM115 30h4v4h-4zM125 10h4v4h-4zM135 10h4v4h-4zM140 10h4v4h-4zM125 15h4v4h-4zM130 15h4v4h-4zM125 20h4v4h-4zM125 25h4v4h-4zM125 30h4v4h-4z'/%3E%3C/svg%3E"); }
+  :root[data-skin="panes"] #banner .name .grad { background: none; -webkit-text-fill-color: transparent; }
+  :root[data-skin="panes"] #banner .name:has(+ .package) { height: 84px; width: 348px; }
+  :root[data-skin="panes"] #banner .terminal { position: relative; overflow: visible; }
+  :root[data-skin="panes"] #banner .term-bar { position: absolute; top: -12px; left: 14px; border: 0; padding: 0 8px; background: var(--term-bg); }
+  :root[data-skin="panes"] #banner .term-bar .t { margin: 0; color: #dcf2ee; font: 600 16px/24px "IBM Plex Mono", monospace; }
+  :root[data-skin="panes"] #banner .pill::before { border-radius: 0; }
+
   /* Edit mode affordances (stripped on export) */
   #banner.editing [data-edit] { outline: 1.5px dashed rgba(92, 198, 207, .7); outline-offset: 4px; border-radius: 4px; cursor: text; }
   #banner.editing [data-edit]:focus { outline: 2px solid #5cc6cf; }
@@ -350,7 +389,9 @@
   <div class="skin-wrap">
     <button class="btn ghost skin-btn" id="skinBtn" aria-haspopup="menu" aria-controls="skinMenu" aria-expanded="false" title="Colour theme (docs/banner/themes.json)"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg> Theme</button>
     <div class="skin-menu" id="skinMenu" role="menu" aria-label="Themes" hidden>
-      <button class="skin-item" type="button" role="menuitemradio" data-skin="lightsout" aria-checked="true"><span class="sw" aria-hidden="true"><i style="background:#1d9bf0"></i><i style="background:#e7e9ea"></i><i style="background:#000000"></i></span><span class="nm">Lights Out</span><span class="ck" aria-hidden="true">✓</span><span class="ds">Pure black, zinc greys and one blue.</span></button>
+      <button class="skin-item" type="button" role="menuitemradio" data-skin="lightsout" aria-checked="true"><span class="sw" aria-hidden="true"><i style="background:#1d9bf0"></i><i style="background:#e7e9ea"></i><i style="background:#000000"></i></span><span class="nm">Lights Out</span><span class="ck" aria-hidden="true">✓</span><span class="ds">Pure black, zinc greys and one blue, as the Lights Out theme of bocker ui.</span></button>
+      <button class="skin-item" type="button" role="menuitemradio" data-skin="evergreen" aria-checked="false"><span class="sw" aria-hidden="true"><i style="background:#c9f375"></i><i style="background:#235735"></i><i style="background:#15251d"></i></span><span class="nm">Evergreen</span><span class="ck" aria-hidden="true">✓</span><span class="ds">Forest green and lime, as the Evergreen theme of bocker ui.</span></button>
+      <button class="skin-item" type="button" role="menuitemradio" data-skin="panes" aria-checked="false"><span class="sw" aria-hidden="true"><i style="background:#ffe14d"></i><i style="background:#6fe3b4"></i><i style="background:#06262b"></i></span><span class="nm">Panes</span><span class="ck" aria-hidden="true">✓</span><span class="ds">A terminal dashboard: blocks, frames and yellow, as the Panes theme of bocker ui.</span></button>
       <button class="skin-item" type="button" role="menuitemradio" data-skin="paper" aria-checked="false"><span class="sw" aria-hidden="true"><i style="background:#a8401b"></i><i style="background:#e8c27a"></i><i style="background:#17130f"></i></span><span class="nm">Ink &amp; Paper</span><span class="ck" aria-hidden="true">✓</span><span class="ds">Warm, editorial: cream paper, ink text, rust accent.</span></button>
       <button class="skin-item" type="button" role="menuitemradio" data-skin="phosphor" aria-checked="false"><span class="sw" aria-hidden="true"><i style="background:#1a6f2e"></i><i style="background:#6be38a"></i><i style="background:#0a0f0b"></i></span><span class="nm">Phosphor</span><span class="ck" aria-hidden="true">✓</span><span class="ds">A terminal at night: green phosphor on near-black, mono headings.</span></button>
       <button class="skin-item" type="button" role="menuitemradio" data-skin="grimoire" aria-checked="false"><span class="sw" aria-hidden="true"><i style="background:#5b2bc4"></i><i style="background:#ff8fcf"></i><i style="background:#110e1c"></i></span><span class="nm">Grimoire</span><span class="ck" aria-hidden="true">✓</span><span class="ds">Deep indigo, violet and rose.</span></button>
@@ -404,7 +445,7 @@
   <button class="btn ghost" id="saveHtmlBtn" title="Download this page with your edits baked in">Save HTML</button>
   <button class="btn ghost" id="resetBtn" title="Discard saved edits">Reset</button>
 </div>
-<p class="hint">Click <b>Edit</b>, then click any outlined text to change it. Click <b>Save</b> to keep your edits in this browser; <b>Save HTML</b> downloads a copy with them built in. In the features row, press <kbd>Enter</kbd> inside a pill to add one; empty a pill to remove it. <b>Theme</b> previews the 10 colour themes (the one in <kbd>config.yaml</kbd> is the default and what <kbd>npm run banner:png</kbd> renders). Ink: light text is for dark pages and dark text for light ones; a transparent PNG is exported in either, named <kbd>-light-ink</kbd> or <kbd>-dark-ink</kbd>.</p>
+<p class="hint">Click <b>Edit</b>, then click any outlined text to change it. Click <b>Save</b> to keep your edits in this browser; <b>Save HTML</b> downloads a copy with them built in. In the features row, press <kbd>Enter</kbd> inside a pill to add one; empty a pill to remove it. <b>Theme</b> previews the 12 colour themes (the one in <kbd>config.yaml</kbd> is the default and what <kbd>npm run banner:png</kbd> renders). Ink: light text is for dark pages and dark text for light ones; a transparent PNG is exported in either, named <kbd>-light-ink</kbd> or <kbd>-dark-ink</kbd>.</p>
 
 <div class="stage" id="stage">
   <div class="scaler" id="scaler">
@@ -477,7 +518,7 @@
 
 <script>
 (() => {
-  const STORE_KEY = 'bocker-vm-darwin-arm64:4db22eda0d54';
+  const STORE_KEY = 'bocker-vm-darwin-arm64:cda5a167aeb9';
   const banner = document.getElementById('banner');
   const scaler = document.getElementById('scaler');
   const stage = document.getElementById('stage');

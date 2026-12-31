@@ -977,7 +977,7 @@ In Claude Code or Codex, [`/update-banners`](../skills/maint/update-banners/SKIL
 | The launcher's text | [`config.yaml`](../src/packages/bocker/docs/banner/config.yaml) |
 | The 13 companion packages' text | [`platform-packages.yaml`](../src/packages/bocker/docs/banner/platform-packages.yaml), where similar packages share a group |
 | The layout of every banner | [`banner-template.html`](../src/packages/bocker/docs/banner/banner-template.html) |
-| The colours of every banner | `theme` in `config.yaml`, an id from [`themes.json`](../src/packages/bocker/docs/banner/themes.json) |
+| The colours of every banner | `theme` in `config.yaml`, an id from [`themes.json`](../src/packages/bocker/docs/banner/themes.json). Lights Out, Evergreen and Panes match the themes of `bocker ui`, and the last two also have their own type and shapes in the template. |
 
 The build needs network access for Google Fonts. Do this setup once on each machine:
 
@@ -1012,7 +1012,10 @@ npx playwright install chromium
 | `desktop/ui/platform.js` | Opening links and choosing folders, which a desktop app would do in its own way |
 | `desktop/ui/shell.rs`, `desktop/ui/shell.js` | The shell in the VM. `bocker internal-shell` is its other end, in the guest. |
 | `desktop/ui/terminal.rs`, `desktop/ui/terminal-themes.js`, `desktop/ui/terminal-themes.json` | The terminal's look: the user's `terminal.json`, the picker, and the built-in themes |
-| `desktop/ui/theme.css`, `desktop/ui/theme.js` | The colors of the light and dark themes, and the choice between them. The registry dashboard shares both files. |
+| `desktop/ui/theme.css`, `desktop/ui/theme.js` | The themes (`data-look`: Lights Out, Evergreen and Panes), each with light and dark colors (`data-theme`), and the choices. The registry dashboard shares both files. |
+| `desktop/ui/panes.css`, `desktop/ui/keys.js` | The layout of Panes, and its keyboard shortcuts. `keyed` in `dom.js` gives a button its key. |
+| `desktop/ui/nav.js` | The list of sections, with its numbers and, in Panes, the containers |
+| `desktop/ui/fonts.rs`, `desktop/ui/fonts/` | The fonts of the themes, unchanged from npm. Both pages serve them. |
 | `desktop/ui/settings.js` | The dialog behind the gear |
 | `desktop/ui/xterm/` | xterm.js, unchanged from npm |
 | `desktop/ui/dialog.js`, `desktop/ui/dialogs.js` | The parts of a dialog; Run, Pull and confirmations |
@@ -1032,11 +1035,14 @@ Rules:
 - Links that leave the page get `target="_blank"`. Only `desktop/ui/platform.js` opens windows or picks folders.
 - Don't rename or remove the fields that `--json` prints.
 - Write the test first. `walk` and `walk_shell` in `desktop_ui.py` use the real server. For a state that is hard to bring about, add a function to `PARTS`, which gives the page stand-in answers.
-- Take colors from `desktop/ui/theme.css`, and check a new screen with `readable` in `desktop_ui.py`. It fails on text with too little contrast in either theme. The tests of the registry pages use `show_theme` in `themes.py` for the same.
+- Take colors from `desktop/ui/theme.css`, and check a new screen with `readable` in `desktop_ui.py`. It fails on text with too little contrast in any theme, light or dark. The tests of the registry pages use `show_theme` in `themes.py` for the same.
+- To add or change a theme, edit its colors in `desktop/ui/theme.css`, the list in `theme.js`, `settings.js` and `local_registry/ui/index.html`, and `LOOKS` in `themes.py`. Give the banners the same one in `themes.json`.
 - For a test of code that exists already, break the code and see the test fail.
 - Keep the key out of addresses, cookies and command lines.
 
 To update xterm.js, copy these files from the new `@xterm/xterm` and `@xterm/addon-fit` packages: `lib/xterm.mjs`, `css/xterm.css`, `LICENSE` and `lib/addon-fit.mjs`. Change the versions in `THIRD_PARTY.md`, and run `make test-ui`. It fails if the new version writes styles in a way that the page's security policy refuses. `desktop/ui/shell.js` redirects the ways that version 6 uses.
+
+To update a font, copy its Latin `.woff2` file from the `@fontsource` or `@fontsource-variable` package that `THIRD_PARTY.md` names, and change the version there.
 
 `tests/packages/bocker/desktop_ui.rs` tries the attacks with raw requests. `machine.rs` tests the VM part and the shell with stand-ins. `make test-ui` checks the page in a browser. To keep pictures of the screens, add `--screenshots FOLDER` to its command.
 

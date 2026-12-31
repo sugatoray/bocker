@@ -23,22 +23,39 @@ import { node } from './dom.js';
 import * as engine from './engine.js';
 import * as explore from './explore.js';
 import * as images from './images.js';
+import './keys.js';
+import * as list from './nav.js';
 import * as registry from './registry.js';
 import { settings } from './settings.js';
 import * as shell from './shell.js';
 import { networks, volumes } from './storage.js';
 
 // Sections with `local` need the engine; the others work without it. Those with `vm`
-// are for macOS and Windows, where the engine is in a VM.
+// are for macOS and Windows, where the engine is in a VM. `command` does the
+// same in a terminal, which Panes shows.
 const SECTIONS = [
-  { group: 'Overview', id: 'dashboard', title: 'Dashboard', mount: dashboard.mount },
-  { group: 'This computer', id: 'containers', title: 'Containers', mount: containers.mount, local: true },
-  { group: 'This computer', id: 'images', title: 'Images', mount: images.mount, local: true },
-  { group: 'This computer', id: 'volumes', title: 'Volumes', mount: volumes, local: true },
-  { group: 'This computer', id: 'networks', title: 'Networks', mount: networks, local: true },
-  { group: 'Registry', id: 'explore', title: 'Explore', mount: explore.mount },
+  { group: 'Overview', id: 'dashboard', title: 'Dashboard', mount: dashboard.mount, command: 'bocker ps' },
+  {
+    group: 'This computer',
+    id: 'containers',
+    title: 'Containers',
+    mount: containers.mount,
+    local: true,
+    command: 'bocker ps --all',
+  },
+  { group: 'This computer', id: 'images', title: 'Images', mount: images.mount, local: true, command: 'bocker images' },
+  { group: 'This computer', id: 'volumes', title: 'Volumes', mount: volumes, local: true, command: 'bocker volume ls' },
+  {
+    group: 'This computer',
+    id: 'networks',
+    title: 'Networks',
+    mount: networks,
+    local: true,
+    command: 'bocker network ls',
+  },
+  { group: 'Registry', id: 'explore', title: 'Explore', mount: explore.mount, command: 'bocker search nginx' },
   { group: 'Registry', id: 'registry', title: 'My registry', mount: registry.mount },
-  { group: 'System', id: 'engine', title: 'Engine', mount: engine.mount, local: true },
+  { group: 'System', id: 'engine', title: 'Engine', mount: engine.mount, local: true, command: 'bocker info' },
   { group: 'System', id: 'shell', title: 'VM shell', mount: shell.mount, local: true, vm: true },
 ];
 const KEY = 'bocker-key';
@@ -47,6 +64,7 @@ const POLL = 10_000;
 
 const main = document.querySelector('#main');
 const nav = document.querySelector('#nav');
+const aside = document.querySelector('#command');
 const engineLine = document.querySelector('#engine');
 
 let key = null;
@@ -144,6 +162,7 @@ function closed(message) {
   leave();
   leave = () => {};
   nav.hidden = true;
+  aside.hidden = true;
   engineLine.textContent = '';
   main.replaceChildren(
     node(
@@ -193,15 +212,13 @@ function draw() {
   // The dashboard and the notice about a stopped VM follow the VM.
   const vm = blocked || section.mount === dashboard.mount ? `${api.vm.state} ${api.vm.failure}` : '';
   const now = `${section.id}/${rest.join('/')} ${vm}`;
-  for (const link of nav.querySelectorAll('a')) {
-    if (link.hash === `#${section.id}`) link.setAttribute('aria-current', 'page');
-    else link.removeAttribute('aria-current');
-  }
+  list.mark();
   if (now === shown) return;
   shown = now;
   leave();
   leave = () => {};
   main.replaceChildren();
+  drawCommand(section, blocked, decodeURIComponent(rest.join('/')));
   document.title = `${section.title} · Bocker`;
   if (blocked) main.append(stopped());
   else leave = section.mount(main, api, decodeURIComponent(rest.join('/')));
@@ -209,20 +226,13 @@ function draw() {
 
 const offered = () => SECTIONS.filter((section) => !section.vm || (machine && machine.state !== 'none'));
 
-function drawNav() {
-  const groups = Object.groupBy
-    ? Object.groupBy(offered(), (section) => section.group)
-    : offered().reduce((all, section) => {
-        all[section.group] = [...(all[section.group] ?? []), section];
-        return all;
-      }, {});
-  nav.replaceChildren(
-    ...Object.entries(groups).flatMap(([group, sections]) => [
-      node('h2', {}, group),
-      ...sections.map((section) => node('a', { href: `#${section.id}` }, node('span', {}, section.title))),
-    ]),
-  );
-  nav.hidden = false;
+// The command that does what the page does.
+function drawCommand(section, blocked, name) {
+  let command = section.command;
+  if (section.mount === containers.mount && /^[\w.-]+$/.test(name)) command = `bocker logs --follow ${name}`;
+  if (!ready()) command = blocked || section.mount === dashboard.mount ? 'bocker machine start' : command;
+  aside.hidden = !command;
+  aside.querySelector('pre').textContent = command ?? '';
 }
 
 function describe() {
@@ -239,11 +249,12 @@ async function refresh() {
       const answer = await api.get('/api/machine');
       const first = !machine;
       machine = answer;
-      if (first) drawNav();
+      if (first) list.draw(offered());
       describe();
       draw();
       if (ready()) {
         for (const listener of [...listeners]) listener();
+        list.count(api);
         follow();
       }
     } catch (error) {
@@ -308,7 +319,7 @@ async function start() {
   }
   key = sessionStorage.getItem(KEY);
   if (!key) return closed();
-  drawNav();
+  list.draw(offered());
   await refresh();
   setInterval(() => {
     if (!document.hidden) refresh();

@@ -22,10 +22,13 @@ they are listed under **Changed** or **Removed** with a note.
 
 ### Added
 
+- `bocker ui` and the registry dashboard have three themes to choose from: **Lights Out**, now the default, in the black and blue of the banners, **Evergreen**, the look that they had, and **Panes**, after terminal dashboards. Each has light and dark colors. In `bocker ui`, Panes also has keyboard shortcuts, and shows the command that does the same in a terminal.
+- The list of sections in `bocker ui` shows how many containers, images, volumes and networks there are.
 - `bocker build` warns before a `COPY` or `ADD` reads 1 GB or more from the build context. The warning gives the size and names the largest part, which you can list in `.dockerignore` if the image doesn't need it. On macOS and Windows, this needs the new VM image.
 
 ### Fixed
 
+- The mark of a stopped or paused container in `bocker ui` has its color again.
 - `bocker build` copies files that are mostly empty space, such as disk images of virtual machines. Before, `COPY` failed on Linux with `unsupported layer entry`, and a `RUN` step that left such a file could give an image that lacked other files. As with Docker, these files take their full size in the image. On macOS and Windows, this needs the new VM image.
 - **VM shell** in `bocker ui` says how to update the VM when that still runs a Bocker from before 0.35.0. Before, the terminal showed `unrecognized subcommand 'internal-shell'`. An update of Bocker doesn't restart a VM that runs. This needs no new VM image.
 

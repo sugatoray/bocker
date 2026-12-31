@@ -5,25 +5,29 @@ import { open } from './dialog.js';
 import { node } from './dom.js';
 import { picker } from './terminal-themes.js';
 
-const THEMES = [
+const LOOKS = [
+  ['lightsout', 'Lights Out'],
+  ['evergreen', 'Evergreen'],
+  ['panes', 'Panes, with keyboard shortcuts'],
+];
+const COLORS = [
   ['light', 'Light'],
   ['dark', 'Dark'],
   ['system', 'Same as the system'],
 ];
 
+const choice = (legend, name, options) =>
+  node(
+    'fieldset',
+    { className: 'theme-choice' },
+    node('legend', {}, legend),
+    ...options.map(([value, text]) => node('label', {}, node('input', { type: 'radio', name, value }), text)),
+  );
+
 export function settings(api, terminal) {
   const closed = open('Settings', (form, _close, dialog) => {
     form.method = 'dialog';
-    form.append(
-      node(
-        'fieldset',
-        { className: 'theme-choice' },
-        node('legend', {}, 'Theme'),
-        ...THEMES.map(([value, text]) =>
-          node('label', {}, node('input', { type: 'radio', name: 'theme', value }), text),
-        ),
-      ),
-    );
+    form.append(choice('Theme', 'look', LOOKS), choice('Colors', 'theme', COLORS));
     if (terminal) {
       const look = picker(api);
       form.append(node('h3', {}, 'Terminal'), look.element);
