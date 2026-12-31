@@ -542,6 +542,7 @@ def walk(page, address, bocker, user, screenshots):
     expect(button("Starting…")).to_be_disabled()
     shot("starting")
     readable(page, screenshots, "starting")
+    arrive(page, held, 1)
     switch("running")(held[0])
     expect(heading("The Bocker VM is running")).to_be_visible()
     expect(page.get_by_text("It keeps running, with your containers, when you close this page")).to_be_visible()
@@ -930,6 +931,7 @@ def part_dashboard(page, api):
     api["/api/images"] = [{"Id": "c3"}]
     api["/api/volumes"] = {"Volumes": None}
     machine["state"] = "running"
+    arrive(page, held, 1)
     held[0].fulfill(json=machine)
     for text in ("1 of 2 containers running", "1 image", "0 volumes", "0 networks"):
         expect(page.get_by_role("link", name=text, exact=True)).to_be_visible()
@@ -943,6 +945,7 @@ def part_dashboard(page, api):
     page.get_by_role("dialog").get_by_role("button", name="Stop the VM").click()
     expect(heading("The Bocker VM is stopping")).to_be_visible()
     expect(button("Stopping…")).to_be_disabled()
+    arrive(page, held, 2)
     held[1].fulfill(status=500, json={"message": "it doesn't answer"})
     expect(heading("The Bocker VM is running")).to_be_visible()
     expect(alert).to_have_text("it doesn't answer")
