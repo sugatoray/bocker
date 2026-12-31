@@ -406,6 +406,8 @@ fn registry(request: &Request, path: &str, query: &str) -> Reply {
             headers: RETURNED
                 .iter()
                 .filter_map(|name| Some((*name, answer.header(name)?.to_owned())))
+                // The page shows it in commands such as `bocker pull`.
+                .chain([("X-Bocker-Registry", format!("127.0.0.1:{port}"))])
                 .collect(),
             body,
         },

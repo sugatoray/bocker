@@ -116,7 +116,7 @@ Marks: `[x]` is done, `[u]` is UAT pending (built, and waiting only for a user a
 - [ ] Browser interface: CPU and memory of containers. The Engine API needs `/containers/{id}/stats` first.
 - [ ] Browser interface: a terminal in a container, after more security work. It needs a WebSocket bridge to `exec`.
 - [ ] Browser interface: create volumes and networks, build an image, browse files, and change the VM's resources.
-- [~] Add a Docker Hub section to the browser interface: search, image pages, tags and pull, beside the images of the local registry.
+- [u] Add a Docker Hub section to the browser interface: search, image pages, tags and pull, beside the images of the local registry.
 - [x] Add `version`, `info`, `system df` and `system prune`, on the Engine API's documents (`src/system.rs`).
 - [x] Add `--init` to `run` and `create`, with Bocker's own binary as the init (`src/containers/init.rs`).
 - [x] Print Docker's `inspect` layout for containers, images, networks and volumes, with `--type` and `--size`.

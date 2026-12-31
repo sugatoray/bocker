@@ -38,6 +38,8 @@ const FILES: &[(&str, &str, &str)] = &[
     ("/engine.js", JS, include_str!("engine.js")),
     ("/explore.js", JS, include_str!("../hub/ui/explore.js")),
     ("/explore.css", CSS, include_str!("../hub/ui/explore.css")),
+    ("/registry.js", JS, include_str!("../hub/ui/registry.js")),
+    ("/registry.css", CSS, include_str!("../hub/ui/registry.css")),
     ("/markdown.js", JS, include_str!("../hub/ui/markdown.js")),
 ];
 const HTML: &str = "text/html; charset=utf-8";

@@ -55,7 +55,15 @@ Branch `claude/project-thread-sn7z55`, on top of #220, the last pull request for
 
 - **Built:** `bocker ui` in both builds, with its protections, all core screens, folder sharing, the VM's state, start and stop, and the Explore section from branch `claude/project-thread-4zgng6`.
 - **Checked:** 15 attack and action tests (`ui.rs`), the VM part against stand-in vfkit and wsl.exe (`machine.rs`), and the whole page in Chromium (`make test-ui`), all on Linux.
-- **Left:** a check on a Mac and on Windows with WSL2. My registry comes from the other branch, through `/api/registry/`, which passes the registry's own sign-in on. Then CPU and memory, and the terminal last.
+- **Left:** a check on a Mac and on Windows with WSL2. Then CPU and memory, and the terminal last.
+
+## Browser interface: Explore and My registry, for after 0.34.0
+
+Branch `claude/project-thread-4zgng6`, pull request #221, on top of `claude/project-thread-sn7z55`, pull request #222, which holds the page frame and server of `bocker ui`. The user chose Docker Hub plus their own registry as the first scope.
+
+- **Explore:** `src/hub.rs` answers `/api/hub/search`, `/repository` and `/tags` from Docker Hub without credentials, also in the client build. `src/hub/ui/explore.js` shows them, and `make test-explore` checks it with a stand-in Docker Hub.
+- **My registry:** `src/hub/ui/registry.js` shows the repositories, tags and image details of `bocker registry serve`, and deletes tags. It uses the registry's own accounts and browser API through `/api/registry/`. The sign-in stays in the page's memory. `make test-registry` checks it with a real registry, not as root.
+- **Left:** a check on a Mac with the real VM. The page finds the registry only on the port in `BOCKER_REGISTRY_PORT` (default 5000), not one from `registry serve --port`, and only over HTTP.
 
 ## Terminal newlines, for 0.33.1
 

@@ -38,7 +38,7 @@ All paths in this section are in `src/packages/bocker/`.
   - The CLI command.
 - **`src/system.rs` and `src/system/`** are `version`, `info`, `system df` and `system prune`.
 - **`src/ui.rs` and `src/ui/`** are the browser interface (`bocker ui`), in both builds. See [Browser interface](#browser-interface).
-- **`src/hub.rs` and `src/hub/`** are its Docker Hub part: the requests to Docker Hub, and the Explore section.
+- **`src/hub.rs` and `src/hub/`** are its Docker Hub part: the requests to Docker Hub, and the Explore section. The My registry section is here too.
 - **`src/bridge/`** is the command bridge: `bocker guest-agent` and the `BOCKER_HOST` client. `mux.rs` carries many agent connections over one, for the macOS port forwarder. `http.rs` is the HTTP reader and writer that the Engine API and the browser interface share.
 - **`src/cli.json`** is the grammar of the full CLI. The client uses it to rewrite paths. After you change an option or command:
   1. Run `BOCKER_WRITE_CLI_SCHEMA=1 cargo test --locked --bin bocker the_committed_cli_schema_is_current`.
@@ -312,6 +312,7 @@ The [`Makefile`](../Makefile) holds the formatters and linters. The **Bocker lin
 | `make test-dashboard` | Checks the registry dashboard in a browser that you have. Name another one with `CHROME=/path/to/chrome`. |
 | `make test-ui` | Checks the browser interface in a browser, with a stand-in for the container runtime. Run it as a regular user. It uses the same browser setting. |
 | `make test-explore` | Checks the Explore section of the browser interface, with a stand-in Docker Hub. It uses the same browser setting. |
+| `make test-registry` | Checks the My registry section in a browser, with a real local registry. Do not run it as root. It uses the same browser setting. |
 
 - `make deny` fails on a crate with a licence that `deny.toml` does not allow, and on a new advisory. Each ignored advisory in that file has a reason.
 - Biome runs through `npx` at a pinned version. It does not need `npm install`.
@@ -362,7 +363,7 @@ One workflow runs by itself: the weekly [check for updates of the bundled progra
 
 - On Linux: the client build, the machine suite, and all npm package tests (`npm ci` and `npm test` from the repository root).
 - On Linux also: the [Python tests](#python-tools) (`make test-python`).
-- On Linux, in the job **Linux (engine suites)**: all Rust unit tests and integration suites (`make test-rust`), then three checks in a browser: the [registry dashboard](#registries-and-oci-archives) (`make test-dashboard`), the [browser interface](#browser-interface) (`make test-ui`) and its Explore section (`make test-explore`).
+- On Linux, in the job **Linux (engine suites)**: all Rust unit tests and integration suites (`make test-rust`), then four checks in a browser: the [registry dashboard](#registries-and-oci-archives) (`make test-dashboard`), the [browser interface](#browser-interface) (`make test-ui`), and its Explore (`make test-explore`) and My registry (`make test-registry`) sections.
 - On macOS (arm64 and Intel) and Windows: unit tests, and installs of the packed tarballs. The Intel unit tests are only compiled, because Rosetta on the runner can give wrong results.
 - On all four runners: the platform package tests under Node.js 22.
 
