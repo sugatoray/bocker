@@ -2067,6 +2067,173 @@ fn the_browser_interface_imports_the_wsl_distribution_only_when_asked() {
     assert_eq!(vm.count("--import"), 1);
 }
 
+/// A shell in the VM: what it writes arrives on a stream that stays open.
+struct Shell {
+    stream: std::net::TcpStream,
+    id: String,
+    seen: String,
+}
+
+impl Shell {
+    fn open(ui: &Ui) -> Self {
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", ui.port)).unwrap();
+        stream
+            .set_read_timeout(Some(std::time::Duration::from_secs(20)))
+            .unwrap();
+        let body = r#"{"rows":30,"cols":100,"shareHome":true}"#;
+        let (port, key) = (ui.port, &ui.key);
+        write!(
+            stream,
+            "POST /api/shell HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nX-Bocker-Key: {key}\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+        let mut shell = Self {
+            stream,
+            id: String::new(),
+            seen: String::new(),
+        };
+        shell.wait("\r\n\r\n");
+        assert!(shell.seen.starts_with("HTTP/1.1 200"), "{}", shell.seen);
+        let (_, id) = shell.seen.split_once("X-Bocker-Shell: ").unwrap();
+        shell.id = id.lines().next().unwrap().to_owned();
+        shell
+    }
+
+    /// Reads until `text` appears, and returns what follows it so far.
+    fn wait(&mut self, text: &str) -> String {
+        let mut buffer = [0; 4096];
+        loop {
+            if let Some((_, rest)) = self.seen.split_once(text) {
+                return rest.to_owned();
+            }
+            let read = std::io::Read::read(&mut self.stream, &mut buffer).unwrap();
+            assert_ne!(read, 0, "ended before {text:?}: {}", self.seen);
+            self.seen += &text_lossy(&buffer[..read]);
+        }
+    }
+
+    fn write(&self, ui: &Ui, text: &str) {
+        let body = serde_json::json!({ "id": self.id, "data": text }).to_string();
+        let (status, answer) = ui.ask("POST", "/api/shell/input", &body);
+        assert_eq!(status, 200, "{answer}");
+    }
+
+    /// The shell's own process ID.
+    fn pid(&mut self, ui: &Ui) -> u32 {
+        self.write(ui, "echo pid=$$.\n");
+        loop {
+            // The echoed command line has `$$`, the answer a number.
+            let found = self.seen.split("pid=").skip(1).find_map(|rest| {
+                let (number, _) = rest.split_once('.')?;
+                number.parse().ok()
+            });
+            if let Some(pid) = found {
+                return pid;
+            }
+            let mut buffer = [0; 4096];
+            let read = std::io::Read::read(&mut self.stream, &mut buffer).unwrap();
+            assert_ne!(read, 0, "{}", self.seen);
+            self.seen += &text_lossy(&buffer[..read]);
+        }
+    }
+}
+
+fn text_lossy(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+fn wait_until_gone(pid: u32) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    // A finished process that its parent hasn't collected yet is gone too.
+    while fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| !stat.contains(") Z ")) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "process {pid} still runs"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn the_browser_interface_opens_a_shell_in_the_vfkit_vm() {
+    let vm = Vfkit::new();
+    let ui = Ui::start(vm.bare(&["ui", "--no-open", "--port", "0"]));
+    // It doesn't start the VM by itself.
+    let (status, answer) = ui.ask("POST", "/api/shell", r#"{"rows":30,"cols":100}"#);
+    assert_eq!((status, vm.launches().len()), (503, 0), "{answer}");
+    assert_eq!(ui.ask("POST", "/api/machine/start", "{}").0, 200);
+
+    // The shell reaches the home folder, so it needs the same yes.
+    let (status, answer) = ui.ask("POST", "/api/shell", r#"{"rows":30,"cols":100}"#);
+    assert_eq!((status, &answer["confirm"]), (409, &"home".into()));
+    for size in [
+        r#""rows":0,"cols":9"#,
+        r#""rows":9"#,
+        r#""rows":9,"cols":99999"#,
+    ] {
+        let body = format!("{{{size},\"shareHome\":true}}");
+        assert_eq!(ui.ask("POST", "/api/shell", &body).0, 400, "{size}");
+    }
+
+    let mut shell = Shell::open(&ui);
+    shell.write(
+        &ui,
+        "stty size; echo \"$TERM $((40+2))\"; [ \"$PWD\" = \"$HOME\" ] && echo at-ho''me\n",
+    );
+    shell.wait("30 100");
+    shell.wait("xterm-256color 42");
+    shell.wait("at-home");
+    let size = format!(r#"{{"id":"{}","rows":40,"cols":120}}"#, shell.id);
+    assert_eq!(ui.ask("POST", "/api/shell/size", &size).0, 200);
+    shell.write(&ui, "stty size\n");
+    shell.wait("40 120");
+
+    // Only its own ID reaches it.
+    let (status, _) = ui.ask("POST", "/api/shell/input", r#"{"id":"x","data":"exit\n"}"#);
+    assert_eq!(status, 404);
+
+    // Closing the page ends the shell and what it runs.
+    let pid = shell.pid(&ui);
+    shell.write(&ui, "sleep 1234 && echo\n");
+    drop(shell);
+    wait_until_gone(pid);
+
+    // So does the end of `bocker ui`.
+    let mut shell = Shell::open(&ui);
+    let pid = shell.pid(&ui);
+    drop(ui);
+    wait_until_gone(pid);
+}
+
+#[test]
+fn the_browser_interface_limits_the_shells_and_ends_their_streams() {
+    let vm = Vfkit::new();
+    let ui = Ui::start(vm.bare(&["ui", "--no-open", "--port", "0"]));
+    assert_eq!(ui.ask("POST", "/api/machine/start", "{}").0, 200);
+    let mut shells: Vec<_> = (0..3).map(|_| Shell::open(&ui)).collect();
+    let body = r#"{"rows":30,"cols":100,"shareHome":true}"#;
+    let (status, answer) = ui.ask("POST", "/api/shell", body);
+    assert_eq!(status, 429, "{answer}");
+    let mut last = shells.pop().unwrap();
+    last.write(&ui, "exit\n");
+    let mut rest = Vec::new();
+    std::io::Read::read_to_end(&mut last.stream, &mut rest).unwrap();
+    assert!(rest.ends_with(b"0\r\n\r\n"), "{}", text_lossy(&rest));
+    Shell::open(&ui);
+}
+
+#[test]
+fn the_browser_interface_opens_a_shell_in_the_wsl_distribution() {
+    let vm = Wsl::new();
+    let ui = Ui::start(vm.bare(&["ui", "--no-open", "--port", "0"]));
+    assert_eq!(ui.ask("POST", "/api/machine/start", "{}").0, 200);
+    let mut shell = Shell::open(&ui);
+    let pid = shell.pid(&ui);
+    drop(shell);
+    wait_until_gone(pid);
+}
+
 #[test]
 fn the_browser_interface_needs_a_vm_or_an_address() {
     let home = tempfile::tempdir().unwrap();

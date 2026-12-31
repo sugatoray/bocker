@@ -50,6 +50,14 @@ case "$command" in
     done ;;
 esac
 """
+# Enough of wsl.exe for a running VM, whose agent runs commands on the host.
+WSL = """#!/bin/sh
+case "$*" in
+  --list*) echo bocker ;;
+  *wsl-agent) unset BOCKER_MACHINE_DRIVER; cd "$HOME"; exec BINARY guest-agent --stdio ;;
+  *) exit 1 ;;
+esac
+"""
 # What a hostile image could print, or put in its settings.
 MARKUP = "<img src=x onerror='window.hacked=1'>"
 COMMAND = ["/bin/sh", "-c", f'printf "\\033[32mready\\033[0m\\n"; echo "{MARKUP}"']
@@ -101,6 +109,96 @@ def check(source, chromium, screenshots):
             finally:
                 server.kill()
                 bocker("rm", "--force", "web") if (root / "store/containers/web").exists() else None
+
+
+def check_shell(source, chromium, screenshots):
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory).resolve()
+        (root / "projects").mkdir()
+        wsl = root / "wsl"
+        wsl.write_text(WSL.replace("BINARY", str(source)))
+        wsl.chmod(0o700)
+        env = {**os.environ, "BOCKER_HOME": str(root / "store"), "HOME": str(root)}
+        env |= {"BOCKER_MACHINE_DRIVER": "wsl", "BOCKER_WSL_PATH": str(wsl)}
+        env.pop("BOCKER_HOST", None)
+        command = [source, "ui", "--no-open", "--port", "0"]
+        with subprocess.Popen(command, env=env, text=True, stdout=subprocess.PIPE) as server:
+            try:
+                address = re.search(r"http://\S+", server.stdout.readline())[0]
+                with sync_playwright() as playwright:
+                    browser = playwright.chromium.launch(executable_path=chromium)
+                    page = browser.new_page(viewport={"width": 1280, "height": 860}, device_scale_factor=2)
+                    problems = []
+                    page.on("pageerror", lambda error: problems.append(str(error)))
+                    page.on("console", lambda line: problems.append(line.text) if "Security" in line.text else None)
+                    page.goto(address)
+                    walk_shell(page, screenshots)
+                    assert not problems, problems
+                    browser.close()
+            finally:
+                server.kill()
+
+
+def walk_shell(page, screenshots):
+    go = lambda name: page.get_by_role("navigation").get_by_role("link", name=name).click()
+    button = lambda name: page.get_by_role("button", name=name, exact=True)
+    question = page.get_by_role("dialog", name="Open a shell in the VM?")
+    rows = page.locator(".xterm-rows")
+
+    def enter(text):
+        page.keyboard.type(text)
+        page.keyboard.press("Enter")
+
+    # The shell reaches the user's files, so it asks first.
+    go("VM shell")
+    button("Open a shell").click()
+    expect(question.get_by_text("Commands in the shell can")).to_be_visible()
+    if screenshots:
+        page.screenshot(path=screenshots / "shell-question.png")
+    question.get_by_role("button", name="Cancel").click()
+    expect(button("Open a shell")).to_be_enabled()
+    expect(rows).to_have_count(0)
+    button("Open a shell").click()
+    question.get_by_role("button", name="Open the shell").click()
+    expect(rows).to_be_visible()
+
+    # Typed keys arrive in order, and the answer comes back with its colours.
+    enter("PS1='bocker:~$ '; clear")
+    enter("echo $((40 + 2)) the quick brown fox jumps over the lazy dog")
+    expect(rows).to_contain_text("42 the quick brown fox jumps over the lazy dog")
+    enter(r"printf '\033[38;2;255;80;0mora\033[0m\033[32mgreen\033[0m\n'; ls")
+    colour = lambda text: rows.get_by_text(text, exact=True).evaluate("item => getComputedStyle(item).color")
+    expect(rows.get_by_text("green", exact=True)).to_be_visible()
+    assert colour("ora") == "rgb(255, 80, 0)", colour("ora")
+    assert colour("green") != "rgb(246, 255, 242)", colour("green")
+    expect(rows).to_contain_text("projects")
+    if screenshots:
+        page.screenshot(path=screenshots / "shell.png")
+
+    # It follows the size of the window, and stays while the user looks at
+    # another section.
+    page.set_viewport_size({"width": 800, "height": 700})
+    enter("clear; [ $(stty size | cut -d ' ' -f 2) -lt 80 ] && echo nar''row")
+    expect(rows).to_contain_text("narrow")
+    go("Explore")
+    expect(rows).to_have_count(0)
+    go("VM shell")
+    expect(rows).to_contain_text("narrow")
+    enter("echo st''ill here")
+    expect(rows).to_contain_text("still here")
+    # The keyboard isn't trapped in the terminal.
+    page.keyboard.press("Shift+Tab")
+    expect(button("End the shell")).to_be_focused()
+
+    # Another one asks no more.
+    button("End the shell").click()
+    expect(page.get_by_text("The shell has ended.")).to_be_visible()
+    button("Open a shell").click()
+    expect(button("End the shell")).to_be_visible()
+    enter("exit")
+    expect(page.get_by_text("The shell has ended.")).to_be_visible()
+    page.set_viewport_size({"width": 390, "height": 844})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
 def walk(page, address, bocker, user, screenshots):
@@ -206,6 +304,8 @@ def walk(page, address, bocker, user, screenshots):
     expect(page.get_by_text("Docker Hub is away")).to_be_visible()
     go("Engine")
     expect(page.get_by_text("directly on this computer")).to_be_visible()
+    # This computer has no VM to open a shell in.
+    expect(page.get_by_role("link", name="VM shell")).to_have_count(0)
 
     # The VM's screens, with stand-in answers.
     machine = {"state": "stopped", "cpus": 4, "memory": 4096, "disk": 64, "ports": ["127.0.0.1:8080"]}
@@ -625,5 +725,6 @@ if __name__ == "__main__":
         options.screenshots.mkdir(parents=True, exist_ok=True)
     chromium = shutil.which(options.chromium) or options.chromium
     check(options.binary.resolve(), chromium, options.screenshots)
+    check_shell(options.binary.resolve(), chromium, options.screenshots)
     check_parts(options.binary.resolve(), chromium)
     print("the browser interface works")

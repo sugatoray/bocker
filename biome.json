@@ -10,6 +10,7 @@
       "scripts/sync-package-keywords.cjs",
       "src/packages/bocker/**/*.{js,cjs,mjs}",
       "tests/packages/bocker/**/*.{js,cjs,mjs}",
+      "!**/ui/xterm",
       "!**/target",
       "!**/dist",
       "!**/node_modules"

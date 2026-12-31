@@ -328,7 +328,7 @@ Your browser opens a page with your containers, images, volumes and networks. Fr
 - Run, start, stop and delete containers, and follow their logs.
 - Pull and delete images, and search Docker Hub.
 - See the images in your [local registry](#run-a-local-registry), and delete tags.
-- On macOS and Windows, see, start and stop the Bocker VM.
+- On macOS and Windows, see, start and stop the Bocker VM, and open a shell inside it.
 
 The page is at `http://127.0.0.1:7070`, and only on this computer. Press Ctrl+C in the terminal to stop it. Your containers keep running.
 
@@ -336,6 +336,8 @@ The page is at `http://127.0.0.1:7070`, and only on this computer. Press Ctrl+C 
 - **Your registry:** the page looks on port 5000. If `bocker registry serve` uses another port, set `BOCKER_REGISTRY_PORT` for both commands. A registry that uses HTTPS doesn't show yet.
 - **No browser on this machine:** `--no-open` prints the address instead. It works once, within five minutes. Run `bocker ui` again for another.
 - **Your folders:** a container that you run from the page gets none of them, unless you add them in the Run dialog. Bocker asks again before it shares your whole home folder.
+
+- **VM shell:** it runs as the VM's user `bocker`, not as root. It can read and change your home folder (on Windows, your drives), so it asks first. It ends when you close the page. A command that you put in the background can go on until the VM stops.
 
 Other websites, other users of the computer and pages from your containers can't use the interface, because each page gets a key of its own. A harmful program or browser extension that runs under your own account can still do what you can do.
 

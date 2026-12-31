@@ -1,0 +1,180 @@
+// A shell inside the Bocker VM. It stays open while the user looks at other
+// sections, and ends when the page closes.
+
+import { button, heading, node } from './dom.js';
+import { FitAddon } from './xterm/addon-fit.mjs';
+import { Terminal } from './xterm/xterm.mjs';
+
+// xterm.js writes its colours and sizes into <style> elements and style
+// attributes, which the page's security policy refuses. These go through the
+// browser's style objects instead, so the policy can stay strict.
+const create = document.createElement.bind(document);
+document.createElement = (tag, options) => {
+  // Even an empty <style> is refused, so something inert takes its place.
+  const element = create(tag === 'style' ? 'template' : tag, options);
+  if (tag === 'style') {
+    const sheet = new CSSStyleSheet();
+    document.adoptedStyleSheets.push(sheet);
+    Object.defineProperty(element, 'textContent', { set: (text) => sheet.replaceSync(text) });
+    element.remove = () => {
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter((other) => other !== sheet);
+      Element.prototype.remove.call(element);
+    };
+  } else if (tag === 'span') {
+    element.setAttribute = (name, value) => {
+      if (name === 'style') element.style.cssText = value;
+      else Element.prototype.setAttribute.call(element, name, value);
+    };
+  }
+  return element;
+};
+
+const COLOURS = {
+  background: '#15251d',
+  foreground: '#f6fff2',
+  cursor: '#c9f375',
+  cursorAccent: '#15251d',
+  selectionBackground: '#46614f',
+};
+
+let agreed = false;
+let current = null;
+
+// Reloading or closing the page ends the shell, and Ctrl+W is a common key
+// in one.
+window.addEventListener('beforeunload', (event) => {
+  if (current?.running) event.preventDefault();
+});
+
+async function connect(api) {
+  const terminal = new Terminal({
+    cursorBlink: !matchMedia('(prefers-reduced-motion: reduce)').matches,
+    fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--mono'),
+    fontSize: 14,
+    theme: COLOURS,
+  });
+  const fit = new FitAddon();
+  terminal.loadAddon(fit);
+  // Shift+Tab leaves the terminal, so the keyboard isn't trapped in it.
+  terminal.attachCustomKeyEventHandler((event) => !(event.key === 'Tab' && event.shiftKey));
+  const stop = new AbortController();
+  const shell = { terminal, fit, running: true, element: node('div', { className: 'vm-shell' }), stop };
+
+  const open = async () => {
+    try {
+      const size = { rows: terminal.rows, cols: terminal.cols };
+      return await api.open('/api/shell', { ...size, shareHome: agreed }, stop.signal);
+    } catch (failure) {
+      if (failure.body?.confirm !== 'home' || agreed) throw failure;
+      agreed = Boolean(await api.ask('Open a shell in the VM?', failure.message, 'Open the shell', async () => {}));
+      return agreed ? open() : null;
+    }
+  };
+  const response = await open();
+  if (!response) return null;
+  const id = response.headers.get('X-Bocker-Shell');
+
+  // One request at a time keeps the keys in order.
+  let typed = '';
+  let sending = false;
+  const send = async () => {
+    if (sending) return;
+    sending = true;
+    try {
+      while (typed) {
+        const data = typed.slice(0, 16384);
+        typed = typed.slice(16384);
+        await api.post('/api/shell/input', { id, data });
+      }
+    } catch {
+      typed = '';
+    }
+    sending = false;
+  };
+  terminal.onData((data) => {
+    if (!shell.running) return;
+    typed += data;
+    send();
+  });
+  terminal.onResize(({ rows, cols }) => {
+    if (shell.running) api.post('/api/shell/size', { id, rows, cols }).catch(() => {});
+  });
+
+  shell.done = (async () => {
+    const reader = response.body.getReader();
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        // Wait for the terminal, so fast output can't fill the memory.
+        await new Promise((resolve) => terminal.write(value, resolve));
+      }
+    } catch {
+      // The VM or `bocker ui` stopped, or the user ended the shell.
+    }
+    shell.running = false;
+    terminal.options.disableStdin = true;
+    terminal.options.cursorBlink = false;
+  })();
+  return shell;
+}
+
+export function mount(element, api) {
+  let left = false;
+  const error = node('p', { className: 'error', role: 'alert' });
+  const place = node('div', {});
+  const note = node('p', { className: 'muted' });
+  const start = button('Open a shell', 'primary', () => begin());
+  const end = button('End the shell', 'secondary', () => current?.stop.abort());
+  element.append(heading('VM shell', note, start, end), error, place);
+
+  const resize = new ResizeObserver(() => {
+    if (current?.element.isConnected && current.terminal.element) current.fit.fit();
+  });
+
+  function draw() {
+    if (left) return;
+    const running = Boolean(current?.running);
+    start.hidden = running;
+    end.hidden = !running;
+    note.textContent = running
+      ? 'You are the user bocker in the Linux VM, not root. The shell ends when you close this page. Shift+Tab leaves the terminal.'
+      : current
+        ? 'The shell has ended.'
+        : 'Run commands inside the Linux VM that runs your containers.';
+    if (current && !current.element.isConnected) {
+      place.replaceChildren(current.element);
+      resize.observe(current.element);
+      if (!current.terminal.element) current.terminal.open(current.element);
+      if (running) {
+        current.fit.fit();
+        current.terminal.focus();
+      }
+    }
+  }
+
+  async function begin() {
+    start.disabled = true;
+    error.textContent = '';
+    try {
+      const shell = await connect(api);
+      if (shell) {
+        current?.terminal.dispose();
+        current = shell;
+        place.replaceChildren();
+        shell.done.then(draw);
+      }
+    } catch (failure) {
+      error.textContent = failure.message;
+    }
+    start.disabled = false;
+    draw();
+  }
+
+  draw();
+  if (current?.running) current.done.then(draw);
+  return () => {
+    left = true;
+    resize.disconnect();
+  };
+}

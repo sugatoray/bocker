@@ -1006,6 +1006,8 @@ npx playwright install chromium
 | `ui/folders.rs` | The rule for the folders that a container can get |
 | `ui/upstream.rs` | The connection to the Engine API. It never starts the VM. |
 | `ui/app.js` | The page's frame, and `api`, which each section gets |
+| `ui/shell.rs`, `ui/shell.js` | The shell in the VM. `bocker internal-shell` is its other end, in the guest. |
+| `ui/xterm/` | xterm.js, unchanged from npm |
 | `ui/dialogs.js` | Run, Pull, the folder picker and confirmations |
 
 To add a section:
@@ -1020,7 +1022,9 @@ Rules:
 - Never pass on a field that the page sends without a check. Add a test in `tests/packages/bocker/ui.rs` that tries to misuse a new action.
 - Keep the key out of addresses, cookies and command lines.
 
-`tests/packages/bocker/ui.rs` tries the attacks with raw requests. `machine.rs` tests the VM part with stand-ins. `make test-ui` checks the page in a browser. To keep pictures of the screens, add `--screenshots FOLDER` to its command.
+To update xterm.js, copy these files from the new `@xterm/xterm` and `@xterm/addon-fit` packages: `lib/xterm.mjs`, `css/xterm.css`, `LICENSE` and `lib/addon-fit.mjs`. Change the versions in `THIRD_PARTY.md`, and run `make test-ui`. It fails if the new version writes styles in a way that the page's security policy refuses. `ui/shell.js` redirects the ways that version 6 uses.
+
+`tests/packages/bocker/ui.rs` tries the attacks with raw requests. `machine.rs` tests the VM part and the shell with stand-ins. `make test-ui` checks the page in a browser. To keep pictures of the screens, add `--screenshots FOLDER` to its command.
 
 ## CLI tour
 

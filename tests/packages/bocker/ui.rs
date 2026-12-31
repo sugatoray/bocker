@@ -903,6 +903,8 @@ fn offers_only_its_own_actions() {
     // On Linux there is no VM to manage.
     assert_eq!(page.get("/api/machine").json()["state"], "none");
     assert_eq!(page.post("/api/machine/stop", json!({})).status, 404);
+    let shell = json!({ "rows": 30, "cols": 100, "shareHome": true });
+    assert_eq!(page.post("/api/shell", shell).status, 404);
 }
 
 /// The form's fields reach the container as they are, or not at all.

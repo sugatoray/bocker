@@ -212,7 +212,7 @@ fn base_url() -> String {
     }
 }
 
-fn agent(url: &str) -> Agent {
+fn http_agent(url: &str) -> Agent {
     let mut config = Agent::config_builder()
         .http_status_as_error(false)
         .timeout_connect(Some(Duration::from_secs(20)))
@@ -233,7 +233,7 @@ fn agent(url: &str) -> Agent {
 }
 
 fn get(url: &str) -> Result<impl Read + 'static> {
-    let response = agent(url)
+    let response = http_agent(url)
         .get(url)
         .call()
         .with_context(|| format!("download {url}"))?;
@@ -648,6 +648,17 @@ pub fn service(driver: Driver, port: u32) -> Result<Option<crate::bridge::client
         Driver::Wsl => wsl::service(port),
         #[cfg(not(unix))]
         Driver::Vfkit => bail!("the vfkit driver runs only on macOS (not port {port})"),
+    }
+}
+
+/// The guest's agent, which runs commands there, if the machine runs.
+pub fn agent(driver: Driver) -> Result<Option<crate::bridge::client::Address>> {
+    match driver {
+        #[cfg(unix)]
+        Driver::Vfkit => vfkit::running_agent(),
+        Driver::Wsl => wsl::running_agent(),
+        #[cfg(not(unix))]
+        Driver::Vfkit => bail!("the vfkit driver runs only on macOS"),
     }
 }
 

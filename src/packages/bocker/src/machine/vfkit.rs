@@ -268,6 +268,12 @@ pub fn service(port: u32) -> Result<Option<Address>> {
     Ok(running_pid(&directory).map(|_| through_agent(&directory, port)))
 }
 
+/// The agent, or nothing while the VM isn't running.
+pub fn running_agent() -> Result<Option<Address>> {
+    let directory = home()?;
+    Ok(running_pid(&directory).map(|_| route(&directory)))
+}
+
 // A working Engine API may still be serving containers while the agent
 // is down. Leave recovery of an existing VM to the user.
 // A VM that started a moment ago may still be booting (Ctrl+C on the first

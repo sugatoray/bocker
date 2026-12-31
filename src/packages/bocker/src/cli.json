@@ -1758,6 +1758,16 @@
       ]
     },
     {
+      "name": "internal-shell",
+      "options": [
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ]
+    },
+    {
       "name": "internal-loopback",
       "options": [
         {
@@ -5145,6 +5155,9 @@
         },
         {
           "name": "guest-agent"
+        },
+        {
+          "name": "internal-shell"
         },
         {
           "name": "internal-loopback"

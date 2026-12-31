@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 mod api;
 mod folders;
 mod server;
+mod shell;
 mod upstream;
 
 use server::{Server, Session};

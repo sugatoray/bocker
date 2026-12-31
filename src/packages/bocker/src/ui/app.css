@@ -199,3 +199,8 @@ legend { padding: 0 5px; font-size: .85rem; font-weight: 600; }
   main { padding: 14px 16px 40px; }
   .head input { width: 100%; }
 }
+
+/* The VM shell. */
+.vm-shell { overflow: hidden; height: calc(100vh - 230px); min-height: 260px; margin-top: 16px; border-radius: 10px; padding: 12px; background: var(--dark); }
+.vm-shell:focus-within { outline: 2px solid #347a4b; outline-offset: 2px; }
+.vm-shell textarea:focus-visible { outline: none; }
