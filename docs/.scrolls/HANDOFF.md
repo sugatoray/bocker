@@ -29,7 +29,7 @@ On the user's Mac, the VM shell of 0.35.0 showed `unrecognized subcommand 'inter
 
 ## Themes
 
-The user picked three of five [mockups](https://claude.ai/artifact/SRdcEuSAYvTotwaEUGoA6S) as themes of `bocker ui`, the registry dashboard and the banners: Lights Out (the default), Evergreen (the old look) and Panes. Then they asked for a fourth, Lights Out Green: Lights Out with the lime green of Evergreen. The README images stay in Lights Out. Panes adds keyboard shortcuts, the containers beside every section and the command for a terminal. For 0.36.0, on top of [#284](https://github.com/sugatoray/bocker/pull/284). The browser checks passed in Chromium on Linux. WebKit and a Mac are not checked.
+The user picked three of five [mockups](https://claude.ai/artifact/SRdcEuSAYvTotwaEUGoA6S) as themes of `bocker ui`, the registry dashboard and the banners: Lights Out (the default), Evergreen (the old look) and Panes. Then they asked for a fourth, Lights Out Green: Lights Out with the lime green of Evergreen. All four have the logo `[_]`, bright with dark ink: the user turned down a dark logo with white ink for light pages. The README images stay in Lights Out. Panes adds keyboard shortcuts, the containers beside every section and the command for a terminal. For 0.36.0, on top of [#284](https://github.com/sugatoray/bocker/pull/284). The browser checks passed in Chromium on Linux. WebKit and a Mac are not checked.
 
 ## Other open work
 

@@ -339,6 +339,7 @@ UNREADABLE = """() => {
 
 def readable(page, screenshots, name):
     """Checks what the page shows now in every theme, and leaves it light, in Lights Out."""
+    page.mouse.move(0, 0)  # A button under the pointer has its hover color.
     for theme in ("dark", "light"):
         page.emulate_media(color_scheme=theme)
         expect(page.locator("html")).to_have_attribute("data-theme", theme)

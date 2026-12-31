@@ -461,7 +461,7 @@ Image commands accept Docker Hub aliases, names without `:latest`, full image ID
 - **My registry:** the repositories, tags and image details of the local registry, with the registry's own sign-in. Delete a tag, or copy a pull command. HTTP only, on `BOCKER_REGISTRY_PORT`.
 - **Engine:** on macOS and Windows, the state, resources and forwarded ports of the Bocker VM, with start and stop. The page never starts the VM by itself.
 - **VM shell:** on macOS and Windows, a shell inside the VM as its user `bocker`. It asks first, because it reaches the home folder or the Windows drives. Closing the page ends it. Seven terminal themes, and the user's own from a dialog or `terminal.json` (`BOCKER_UI_TERMINAL_PATH`), with the font and the cursor.
-- **Themes:** Lights Out (the default), Lights Out Green, Evergreen and Panes, in the settings behind the gear. Each has light and dark colors, with a switch at the top of the page, or follows the system. The banners have the same four.
+- **Themes:** Lights Out (the default), Lights Out Green, Evergreen and Panes, in the settings behind the gear. All show the logo `[_]`. Each has light and dark colors, with a switch at the top of the page, or follows the system. The banners have the same four.
 - **Panes:** the list of containers stays beside every section, a frame shows the command that does the same in a terminal, and keyboard shortcuts work on the chosen row.
 - The page updates itself from the events of the Engine API.
 - Every request needs a key, the app's own address and, for changes, its own origin. The page has a fixed list of actions.
