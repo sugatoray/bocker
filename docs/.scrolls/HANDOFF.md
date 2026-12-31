@@ -86,6 +86,7 @@ Each of the 13 `@bocker/*` packages has its own `CHANGELOG.md`, and `bump-versio
 ## CI and other open work
 
 - **What CI runs on Linux, once asked:** all npm package tests, the Python tests, every Rust suite and the registry dashboard check.
+- **`.dockerignore`** at the root applies only to builds from the top folder. Nothing in the repository builds from there yet. It leaves out `target` and `dist`, so an image that needs a built binary must build from another folder or change the file.
 - **Known leak in a test:** `detach_keys_end_attach_without_a_terminal` (engine_api) leaves its container and monitor running. It is harmless in CI; PLAN has a ticket.
 - **Deviation register:** entries for `ps`, `inspect`, `rmi` and Compose were checked against the code and Docker CLI 29.10.2 in this session. Most others were not.
 - `bocker-ci-label.yml` deletes the skipped runs that other labels cause, so they don't hide a `run-ci` run (WISDOM). The `stop-ci` label or a `/stop-ci` comment cancels a PR's CI through the concurrency groups of desktop and lint.
