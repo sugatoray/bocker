@@ -181,10 +181,10 @@ bocker system df
 bocker inspect --format '{{.State.Status}}' web
 ```
 
-**19. Stop and start.** Expect no `vfkit` and no `internal-port-forwarder` after the stop. After the start, expect the containers in the list.
+**19. Stop and start.** Expect the stop to take a few seconds, or about 10 more if a container ignores its stop signal, with no message that the power was cut. Expect no `vfkit` and no `internal-port-forwarder` after the stop. After the start, expect the containers in the list.
 
 ```sh
-bocker machine stop
+time bocker machine stop
 pgrep -fl 'vfkit|internal-port-forwarder'
 bocker machine start
 bocker ps -a

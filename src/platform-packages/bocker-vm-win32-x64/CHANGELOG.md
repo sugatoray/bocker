@@ -6,7 +6,9 @@ This file lists what changed in `@bocker/vm-win32-x64` itself. This package alwa
 
 ## [0.34.0] - 2026-12-31
 
-No changes specific to this package. The `bocker` program in the image is updated to this version.
+### Changed
+
+- The image contains the scripts that shut the macOS VM down. WSL doesn't run them.
 
 ## [0.33.1] - 2026-12-30
 

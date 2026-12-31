@@ -1,0 +1,36 @@
+#!/bin/sh
+# busybox init runs this before it powers the VM off. Containers get their
+# stop signal and their stop timeout first, while the disk still takes writes.
+# bocker machine stop cuts the power after 30 seconds, so give up on them
+# earlier. Then end everything of Bocker's, so that the disk can be unmounted.
+export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+say() { echo "bocker-guest: $*" > /dev/console; }
+as_bocker() { timeout "$1" su -s /bin/sh bocker -c "PATH=$PATH; export PATH; cd; $2"; }
+
+running=$(as_bocker 5 'bocker ps --quiet' 2>/dev/null | wc -l)
+if [ "$running" -gt 0 ]; then
+    say "stopping $running containers"
+    # Each on its own, because they stop one after the other otherwise.
+    as_bocker 20 'for id in $(bocker ps --quiet); do bocker stop "$id" >/dev/null & done; wait' 2>/dev/console \
+        || say "some containers did not stop in time"
+fi
+
+cgroup=/sys/fs/cgroup/bocker
+busy() { grep -q "populated 1" $cgroup/cgroup.events; }
+for signal in TERM KILL; do
+    find $cgroup -name cgroup.procs -exec cat {} + 2>/dev/null | xargs -r kill -$signal 2>/dev/null
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        busy || break 2
+        sleep 0.1
+    done
+done
+
+sync
+umount /home/bocker
+if umount /var/lib/bocker; then
+    say "disk unmounted"
+else
+    say "the disk is busy"
+    mount -o remount,ro /var/lib/bocker
+fi
+umount -a -r 2>/dev/null

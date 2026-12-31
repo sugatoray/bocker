@@ -1717,6 +1717,11 @@
           "value": true
         },
         {
+          "id": "power",
+          "long": "power",
+          "value": true
+        },
+        {
           "id": "exec",
           "long": "exec",
           "value": true

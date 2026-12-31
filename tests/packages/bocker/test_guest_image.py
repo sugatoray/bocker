@@ -152,7 +152,7 @@ class TestScriptArguments:
 
 class TestGuestFiles:
     def test_init_scripts_parse(self):
-        for name in ['init', 'selftest', 'agent', 'engine', 'buildkit']:
+        for name in ['init', 'selftest', 'agent', 'engine', 'buildkit', 'power', 'shutdown']:
             result = run('sh', '-n', GUEST / name)
             assert result.returncode == 0, f'{name}: {result.stderr}'
             assert os.access(GUEST / name, os.X_OK), f'{name} is not executable'
@@ -213,6 +213,18 @@ class TestGuestFiles:
         assert '::respawn:/usr/local/lib/bocker-guest/engine' in inittab
         assert '::respawn:/usr/local/lib/bocker-guest/buildkit' in inittab
         assert 'for leaf in agent engine buildkit selftest' in init
+
+    def test_the_agent_can_power_the_guest_off(self):
+        # Virtualization.framework's power button does nothing in the guest.
+        inittab = (GUEST / 'inittab').read_text()
+        assert '::respawn:/usr/local/lib/bocker-guest/power' in inittab
+        assert '::shutdown:/usr/local/lib/bocker-guest/shutdown' in inittab
+        assert '--power /run/bocker-guest/power' in (GUEST / 'agent').read_text()
+        assert 'mkfifo -m 620 /run/bocker-guest/power' in (GUEST / 'init').read_text()
+        assert '"$guest/power" "$guest/shutdown"' in BUILD.read_text()
+        # Containers stop before the disk goes.
+        shutdown = (GUEST / 'shutdown').read_text()
+        assert 0 < shutdown.index('bocker stop') < shutdown.index('umount /var/lib/bocker')
 
     def test_guest_serves_buildkit_on_vsock(self):
         buildkit = (GUEST / 'buildkit').read_text()
@@ -429,6 +441,8 @@ class TestBuiltImage:
             'usr/local/lib/bocker-guest/agent',
             'usr/local/lib/bocker-guest/engine',
             'usr/local/lib/bocker-guest/buildkit',
+            'usr/local/lib/bocker-guest/power',
+            'usr/local/lib/bocker-guest/shutdown',
             'home/bocker',
             'usr/local/bin/buildkitd',
             'usr/local/bin/buildctl',
@@ -468,11 +482,20 @@ class TestBuiltImage:
                 'ok',
             ]:
                 assert f'bocker-selftest: {line}' in first, first[-6000:]
+            # The container left running gets its stop signal before that.
+            for line in ['stopping 1 containers', 'disk unmounted']:
+                assert f'bocker-guest: {line}' in first, first[-6000:]
             # The second boot finds the data of the first. x64 repeats every
             # check on it, which takes seconds with KVM. arm64 is always
             # emulated on the x64 runners, so there it checks only the data.
             second = self.boot(arch, disk, f'bocker.selftest={PART if arch == "x64" else "data"}')
-            for line in ['data disk reused', 'image reused', 'container says hello-from-the-guest', 'ok']:
+            for line in [
+                'data disk reused',
+                'image reused',
+                'container says hello-from-the-guest',
+                'at the last power-off, a container stopped cleanly',
+                'ok',
+            ]:
                 assert f'bocker-selftest: {line}' in second, second[-6000:]
 
     def test_x64_contents(self):

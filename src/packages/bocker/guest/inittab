@@ -5,6 +5,6 @@
 ::respawn:/usr/local/lib/bocker-guest/agent
 ::respawn:/usr/local/lib/bocker-guest/engine
 ::respawn:/usr/local/lib/bocker-guest/buildkit
+::respawn:/usr/local/lib/bocker-guest/power
 ::ctrlaltdel:/sbin/poweroff
-::shutdown:/bin/sync
-::shutdown:/bin/umount -a -r
+::shutdown:/usr/local/lib/bocker-guest/shutdown
