@@ -7,12 +7,12 @@ mod builder;
 mod buildkit;
 #[cfg(engine)]
 mod cli;
+#[cfg(not(engine))]
+mod client;
 #[cfg(engine)]
 mod compose;
 #[cfg(engine)]
 mod containers;
-#[cfg(not(engine))]
-mod desktop;
 #[cfg(engine)]
 mod engine_api;
 #[cfg(engine)]
@@ -121,7 +121,7 @@ fn main() {
     #[cfg(engine)]
     cli::main();
     #[cfg(not(engine))]
-    desktop::main();
+    client::main();
 }
 
 #[cfg(test)]
@@ -143,7 +143,7 @@ mod tests {
         }
     }
 
-    // Each top-level module is an entry point (main, cli, desktop), a module
+    // Each top-level module is an entry point (main, cli, client), a module
     // nearly everything uses, or the root of a folder of the same name that
     // holds its helpers.
     #[test]
@@ -172,9 +172,9 @@ mod tests {
                 "builder",
                 "buildkit",
                 "cli",
+                "client",
                 "compose",
                 "containers",
-                "desktop",
                 "engine_api",
                 "events",
                 "hub",

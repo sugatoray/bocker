@@ -29,7 +29,7 @@ All paths in this section are in `src/packages/bocker/`.
 
 - **`src/main.rs`** sends commands to the Bocker VM when necessary. Then it hands over to one of two command lines:
   - `src/cli.rs`: the full CLI, built with `cfg(engine)`.
-  - `src/desktop.rs`: the macOS and Windows client.
+  - `src/client.rs`: the macOS and Windows client.
 - **`build.rs`** sets `cfg(engine)` only for Linux targets with the default `engine` feature. The optional dependencies of that feature are Linux-only.
 - **`src/engine_api.rs` and `src/engine_api/`** are the Docker Engine API server (`bocker system service`).
 - **`src/events.rs`** is the event log of the store. It has:
