@@ -461,7 +461,8 @@ Image commands accept Docker Hub aliases, names without `:latest`, full image ID
 - **My registry:** the repositories, tags and image details of the local registry, with the registry's own sign-in. Delete a tag, or copy a pull command. HTTP only, on `BOCKER_REGISTRY_PORT`.
 - **Engine:** on macOS and Windows, the state, resources and forwarded ports of the Bocker VM, with start and stop. The page never starts the VM by itself.
 - **VM shell:** on macOS and Windows, a shell inside the VM as its user `bocker`. It asks first, because it reaches the home folder or the Windows drives. Closing the page ends it. Seven terminal themes, and the user's own from a dialog or `terminal.json` (`BOCKER_UI_TERMINAL_PATH`), with the font and the cursor.
-- **Light, dark or system theme:** a switch at the top of the page, and the settings behind the gear.
+- **Themes:** Lights Out (the default), Evergreen and Panes, in the settings behind the gear. Each has light and dark colors, with a switch at the top of the page, or follows the system. The banners have the same three.
+- **Panes:** the list of containers stays beside every section, a frame shows the command that does the same in a terminal, and keyboard shortcuts work on the chosen row.
 - The page updates itself from the events of the Engine API.
 - Every request needs a key, the app's own address and, for changes, its own origin. The page has a fixed list of actions.
 - A container gets no folder unless the user picks one. The whole home folder needs a separate confirmation. The server enforces both.
@@ -480,7 +481,7 @@ Image commands accept Docker Hub aliases, names without `:latest`, full image ID
 ### Registry dashboard
 
 - Signed-in users can search repositories, select and delete tags, see platform and image metadata, and copy pull commands.
-- **Light, dark or system theme:** the same button and gear as in the browser interface.
+- **Themes:** the same three, with the same button and gear as in the browser interface.
 - OCI clients can delete a tag through the Distribution API.
 
 ### Registry access

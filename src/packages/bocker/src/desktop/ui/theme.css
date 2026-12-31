@@ -1,46 +1,175 @@
-/* The colours of every Bocker page: `bocker ui` and the dashboard of
-   `bocker registry serve`. theme.js sets data-theme to the theme on show. */
+/* The three themes of every Bocker page, `bocker ui` and the dashboard of
+   `bocker registry serve`: Lights Out (the default), Evergreen and Panes.
+   theme.js sets data-look to the theme, and data-theme to light or dark. The
+   first block has what the themes share, and the light Lights Out. Each theme
+   also sets every color below for light and for dark. The banners have the
+   same three: see docs/banner/themes.json. */
+@font-face { font-family: "Bricolage Grotesque"; font-weight: 200 800; src: url("/fonts/bricolage-grotesque.woff2") format("woff2"); }
+@font-face { font-family: "Public Sans"; font-weight: 100 900; src: url("/fonts/public-sans.woff2") format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 100 800; src: url("/fonts/jetbrains-mono.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 400; src: url("/fonts/ibm-plex-mono-400.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 600; src: url("/fonts/ibm-plex-mono-600.woff2") format("woff2"); }
+
 :root {
   color-scheme: light;
   color: var(--text);
   background: var(--page);
+  font-family: var(--font);
+
+  /* Shapes and type. */
+  --font: "Public Sans", system-ui, sans-serif;
+  --font-heading: "Bricolage Grotesque", var(--font);
+  --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+  /* Small labels: the headings of lists and tables. */
+  --font-label: var(--mono);
+  --radius: 16px;
+  --radius-control: 11px;
+  --border: 1px;
+
+  /* The page, its text, its panels and their lines. */
+  --page: #fff;
+  --text: #0f1419;
+  --muted: #536471;
+  --panel: #f7f9fa;
+  --line: #d5dde2;
+  --rule: #e3e9ed;
+  /* Text boxes and lists. */
+  --field: #fff;
+  --field-line: #a9b7c0;
+  --placeholder: #5f6f7a;
+  /* Rows, links and buttons. */
+  --raised: #fff;
+  --hover: #eaf1f6;
+  --selected: #e3f1fd;
+  --selected-line: #b9dcf8;
+  /* The section on show, in the list of sections. */
+  --current: #e3f1fd;
+  --current-line: transparent;
+  --current-text: #0b5cab;
+  --danger: #b42318;
+  --danger-line: #dc9a93;
+  --danger-hover: #fff1ef;
+  --focus: #0f6cbd;
+  /* The brand color, and the text on it. */
+  --accent: #0f6cbd;
+  --accent-hover: #0b5aa0;
+  --on-accent: #fff;
+  /* The brand color for text and icons on the page. */
+  --link: #0f6cbd;
+  --icon: #536471;
+  /* The top bar. */
+  --bar: transparent;
+  --bar-text: #0f1419;
+  --bar-muted: #536471;
+  --bar-line: #d5dde2;
+  --bar-control: #d5dde2;
+  --bar-hover: #eaf1f6;
+  --bar-on: #2c7a2c;
+  /* Commands and logs. */
+  --console: #0a0a0b;
+  --console-text: #e7e9ea;
+  /* The state of the VM and of containers. */
+  --on: #2c7a2c;
+  --on-line: #b5d3b5;
+  --on-panel: #f7f9fa;
+  --wait: #a06a00;
+  --wait-line: #e2c98d;
+  --wait-panel: #fdf7e8;
+  --off: #7a8a95;
+}
+
+:root[data-look="lightsout"] { background: radial-gradient(620px 420px at 0% 0%, rgb(29 155 240 / .12), transparent 70%) no-repeat var(--page); }
+:root[data-look="lightsout"][data-theme="dark"] {
+  color-scheme: dark;
+  --page: #000;
+  --text: #e7e9ea;
+  --muted: #93a6a9;
+  --panel: #0a0a0b;
+  --line: #2f3336;
+  --rule: #202326;
+  --field: #000;
+  --field-line: #4a5157;
+  --placeholder: #7f8d93;
+  --raised: #16181c;
+  --hover: #16181c;
+  --selected: #0c2436;
+  --selected-line: #17405f;
+  --current: #0c2436;
+  --current-text: #4db3f7;
+  --danger: #ff8a7a;
+  --danger-line: #7d4038;
+  --danger-hover: #2a1412;
+  --focus: #4db3f7;
+  --accent: #1d9bf0;
+  --accent-hover: #4db3f7;
+  --on-accent: #071a1d;
+  --link: #4db3f7;
+  --icon: #93a6a9;
+  --bar-text: #e7e9ea;
+  --bar-muted: #93a6a9;
+  --bar-line: #2f3336;
+  --bar-control: #2f3336;
+  --bar-hover: #16181c;
+  --bar-on: #9fd88a;
+  --on: #9fd88a;
+  --on-line: #2f3336;
+  --on-panel: #0a0a0b;
+  --wait: #e0b04c;
+  --wait-line: #5c4a20;
+  --wait-panel: #17130a;
+  --off: #7a8a90;
+}
+
+:root[data-look="evergreen"] {
+  --font: Inter, system-ui, sans-serif;
+  --font-heading: var(--font);
+  --font-label: var(--font);
+  --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  --radius: 13px;
+  --radius-control: 8px;
   --page: #f3f6f1;
   --text: #17241c;
   --muted: #526257;
   --panel: #fff;
   --line: #dae3d9;
   --rule: #e6ece4;
-  /* Text boxes and lists. */
   --field: #fff;
   --field-line: #c3d0c2;
   --placeholder: #67786b;
-  /* Rows, links and buttons. */
   --raised: #f6f9f4;
   --hover: #e9f2e3;
   --selected: #e7f2dc;
   --selected-line: #c3d9b2;
+  --current: var(--selected);
+  --current-line: var(--selected-line);
+  --current-text: var(--text);
   --danger: #952b23;
   --danger-line: #e4beb9;
   --danger-hover: #fff2ef;
   --focus: #347a4b;
-  /* The brand green, and the text on it. Both themes use the same. */
-  --green: #c9f375;
-  --green-hover: #b9e563;
-  --dark: #15251d;
-  /* Green text and icons on the page. */
-  --green-dark: #235735;
+  /* The brand green is the same in light and dark. */
+  --accent: #c9f375;
+  --accent-hover: #b9e563;
+  --on-accent: #15251d;
+  --link: #235735;
   --icon: #567d5d;
-  /* The top bar, commands and logs are dark in both themes. */
+  /* The top bar, commands and logs are dark in light too. */
+  --bar: var(--console);
+  --bar-text: #e8f6e6;
+  --bar-muted: #c7d9cb;
+  --bar-line: #304239;
+  --bar-control: #485c4f;
+  --bar-hover: #2c3d32;
+  --bar-on: #c9f375;
   --console: #15251d;
-  --console-line: #304239;
-  --console-hover: #2c3d32;
-  --console-control: #485c4f;
   --console-text: #e8f6e6;
-  --console-muted: #c7d9cb;
-  --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  --on: #3f8f54;
+  --on-line: #a9cf9f;
+  --on-panel: #edf7e6;
+  --wait: #b07d12;
+  --off: #8a998d;
 }
-
-:root[data-theme="dark"] {
+:root[data-look="evergreen"][data-theme="dark"] {
   color-scheme: dark;
   --page: #101a14;
   --text: #e3ede4;
@@ -59,11 +188,118 @@
   --danger-line: #7a433d;
   --danger-hover: #3a2220;
   --focus: #c9f375;
-  --green-dark: #b4dd8a;
+  --link: #b4dd8a;
   --icon: #8db594;
+  --bar-line: #2f4236;
   --console: #0a110d;
-  --console-line: #2f4236;
+  --on: #6cc583;
+  --on-line: #3f6b48;
+  --on-panel: #1b3022;
+  --wait: #e0b04c;
+  --wait-line: #6d5a2c;
+  --wait-panel: #2d2716;
 }
+
+:root[data-look="panes"] {
+  --font: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  --font-heading: var(--font);
+  --font-label: var(--font);
+  --mono: var(--font);
+  --radius: 4px;
+  --radius-control: 4px;
+  --border: 1.5px;
+  --page: #eef6f4;
+  --text: #0b3238;
+  --muted: #47696d;
+  --panel: #eef6f4;
+  --line: #8fb1b1;
+  --rule: #c5d8d6;
+  --field: #fff;
+  --field-line: #6f9494;
+  --placeholder: #55767a;
+  --raised: #eef6f4;
+  --hover: #dcebe8;
+  --selected: #d3e6e2;
+  --selected-line: #8fb1b1;
+  --current: var(--accent);
+  --current-text: var(--on-accent);
+  --danger: #a8301d;
+  --danger-line: var(--line);
+  --danger-hover: #f7e4df;
+  --focus: #0a6b62;
+  --accent: #0b3238;
+  --accent-hover: #16474e;
+  --on-accent: #ffe14d;
+  --link: #0a6b62;
+  --icon: #47696d;
+  --bar-text: var(--text);
+  --bar-muted: var(--muted);
+  --bar-line: var(--line);
+  --bar-control: var(--line);
+  --bar-hover: var(--hover);
+  --bar-on: var(--on);
+  --console: var(--page);
+  --console-text: var(--text);
+  --on: #0a6b45;
+  --on-line: var(--line);
+  --on-panel: var(--page);
+  --wait: #7a5200;
+  --wait-line: #7a5200;
+  --wait-panel: var(--page);
+  --off: #6f9494;
+}
+:root[data-look="panes"][data-theme="dark"] {
+  color-scheme: dark;
+  --page: #06262b;
+  --text: #dcf2ee;
+  --muted: #8fb8b8;
+  --panel: #06262b;
+  --line: #33666b;
+  --rule: #1b484d;
+  --field: #041d21;
+  --field-line: #4a8387;
+  --placeholder: #8fb8b8;
+  --raised: #06262b;
+  --hover: #113d43;
+  --selected: #123f45;
+  --selected-line: #33666b;
+  --danger: #ff9c8a;
+  --danger-hover: #362b2f;
+  --focus: #ffe14d;
+  --accent: #ffe14d;
+  --accent-hover: #fff09a;
+  --on-accent: #06262b;
+  --link: #ffe14d;
+  --icon: #8fb8b8;
+  --on: #6fe3b4;
+  --wait: #ffe14d;
+  --wait-line: #ffe14d;
+  --off: #6f9da0;
+}
+
+/* The brand, in each theme: three bars and a name, the mark [_] of the
+   banners, or blocks. */
+.brand { display: flex; align-items: center; gap: 12px; color: var(--bar-text); }
+.brand-icon { flex: none; display: grid; align-content: center; justify-content: center; gap: 3px; width: 36px; height: 36px; border-radius: 9px; }
+.brand-pixels { display: none; }
+.brand-name { font-size: 1.15rem; font-weight: 700; letter-spacing: -.035em; }
+[data-look="evergreen"] .brand-icon { background: var(--accent); }
+[data-look="evergreen"] .brand-icon span { width: 17px; height: 3px; border-radius: 1px; background: var(--on-accent); }
+[data-look="evergreen"] .brand-icon span:nth-child(2) { width: 13px; }
+[data-look="evergreen"] .brand-icon span:nth-child(3) { width: 9px; }
+[data-look="lightsout"] .brand-icon { background: linear-gradient(135deg, #1d9bf0, #e7e9ea); color: #071a1d; font: 800 1rem/1 var(--mono); letter-spacing: -.05em; }
+[data-look="lightsout"] .brand-icon::before { content: "[_]"; }
+[data-look="lightsout"] .brand-icon span { display: none; }
+[data-look="lightsout"] .brand-name { font: 800 1.6rem/1 var(--mono); letter-spacing: -.05em; text-transform: lowercase; }
+[data-look="lightsout"] .brand-word span { color: var(--link); }
+[data-look="panes"] .brand-icon { display: none; }
+[data-look="panes"] .brand-pixels { display: block; flex: none; width: 145px; height: 35px; fill: currentColor; }
+[data-look="panes"] .brand-pixels path:first-child { fill: var(--link); }
+[data-look="panes"] .brand-name { font-weight: 600; letter-spacing: 0; text-transform: lowercase; }
+/* The blocks show this word already. */
+[data-look="panes"] .brand-word { position: absolute; overflow: hidden; width: 1px; height: 1px; clip-path: inset(50%); }
+
+h1, h2, h3 { font-family: var(--font-heading); }
 
 /* The buttons for the theme and the settings, in the top bar. */
 .icon-button {
@@ -72,13 +308,13 @@
   place-items: center;
   width: 40px;
   height: 40px;
-  border: 1px solid var(--console-control);
-  border-radius: 8px;
+  border: var(--border) solid var(--bar-control);
+  border-radius: var(--radius-control);
   padding: 0;
   background: transparent;
-  color: var(--console-text);
+  color: var(--bar-text);
 }
-.icon-button:hover { background: var(--console-hover); }
+.icon-button:hover { background: var(--bar-hover); }
 .icon-button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 /* The button shows the theme that it switches to. */
 :root:not([data-theme="dark"]) .theme-sun, [data-theme="dark"] .theme-moon { display: none; }
@@ -86,4 +322,4 @@
 .theme-choice { display: grid; gap: 4px; margin: 0; border: 0; padding: 0; }
 .theme-choice legend { margin-bottom: 6px; padding: 0; font-size: .85rem; font-weight: 650; }
 .theme-choice label { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: .92rem; font-weight: 400; }
-.theme-choice input { width: 18px; min-height: 18px; margin: 0; padding: 0; accent-color: var(--green-dark); }
+.theme-choice input { width: 18px; min-height: 18px; margin: 0; padding: 0; accent-color: var(--link); }

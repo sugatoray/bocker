@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
-from themes import show_theme
+from themes import check_look_in_tabs, check_looks, show_theme
 
 
 def check_themes(page):
@@ -20,7 +20,7 @@ def check_themes(page):
     page.emulate_media(color_scheme="light")
     expect(root).to_have_attribute("data-theme", "light")
 
-    page.get_by_role("button", name="Switch to the dark theme").click()
+    page.get_by_role("button", name="Switch to dark colors").click()
     expect(root).to_have_attribute("data-theme", "dark")
     page.reload()  # Before the sign-in: the page forgets that on a reload.
     expect(root).to_have_attribute("data-theme", "dark")
@@ -31,10 +31,10 @@ def check_themes(page):
     tab.goto(page.url)
     expect(tab.locator("html")).to_have_attribute("data-theme", "dark")
     page.evaluate("document.addEventListener('bocker-theme', (event) => { window.changed = event.detail; })")
-    tab.get_by_role("button", name="Switch to the light theme").click()
+    tab.get_by_role("button", name="Switch to light colors").click()
     expect(root).to_have_attribute("data-theme", "light")
     assert page.evaluate("window.changed") == "light"
-    tab.get_by_role("button", name="Switch to the dark theme").click()
+    tab.get_by_role("button", name="Switch to dark colors").click()
     expect(root).to_have_attribute("data-theme", "dark")
     tab.close()
 
@@ -49,6 +49,8 @@ def check_themes(page):
     page.emulate_media(color_scheme="light")
     settings.get_by_role("button", name="Done").click()
     expect(settings).to_be_hidden()
+    check_looks(page)
+    check_look_in_tabs(page)
 
 
 def check_contrast(page, screenshot):

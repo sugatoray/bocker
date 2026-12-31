@@ -1,7 +1,7 @@
 // The engine: the Bocker VM on macOS and Windows, this computer on Linux.
 
 import { stopVm } from './dashboard.js';
-import { button, facts, heading, live, node, size } from './dom.js';
+import { button, facts, heading, keyed, live, node, size } from './dom.js';
 
 export function mount(element, api) {
   const error = node('p', { className: 'error', role: 'alert' });
@@ -20,7 +20,18 @@ export function mount(element, api) {
         vm ? 'The Linux VM that runs your containers.' : 'Bocker runs your containers directly on this computer.',
       );
       return [
-        heading('Engine', note, ...(vm ? [button('Stop the VM', 'danger', () => stopVm(api))] : [])),
+        heading(
+          'Engine',
+          note,
+          ...(vm
+            ? [
+                keyed(
+                  'x',
+                  button('Stop the VM', 'danger', () => stopVm(api)),
+                ),
+              ]
+            : []),
+        ),
         facts([
           ['Version', `Bocker ${info.ServerVersion}`],
           ['Processors', `${machine.cpus ?? info.NCPU}`],

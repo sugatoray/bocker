@@ -11,6 +11,7 @@ use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 
 use super::api;
+use super::fonts;
 use super::shell::Shells;
 use super::terminal::Terminal;
 use super::upstream::Upstream;
@@ -34,6 +35,9 @@ const FILES: &[(&str, &str, &str)] = &[
     ("/theme.js", JS, include_str!("theme.js")),
     ("/app.js", JS, include_str!("app.js")),
     ("/app.css", CSS, include_str!("app.css")),
+    ("/panes.css", CSS, include_str!("panes.css")),
+    ("/nav.js", JS, include_str!("nav.js")),
+    ("/keys.js", JS, include_str!("keys.js")),
     ("/dom.js", JS, include_str!("dom.js")),
     ("/dashboard.js", JS, include_str!("dashboard.js")),
     ("/platform.js", JS, include_str!("platform.js")),
@@ -313,7 +317,15 @@ impl Server {
                     headers: Vec::new(),
                     body: text.as_bytes().to_vec(),
                 },
-                None => Reply::error(404, "there is no such page"),
+                None => match fonts::find(path) {
+                    Some(font) => Reply::Whole {
+                        status: 200,
+                        content_type: fonts::TYPE.into(),
+                        headers: Vec::new(),
+                        body: font.to_vec(),
+                    },
+                    None => Reply::error(404, "there is no such page"),
+                },
             },
             _ => Reply::error(404, "there is no such page"),
         }

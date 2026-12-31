@@ -21,6 +21,8 @@ from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
+from themes import LOOKS, SHOW_LOOK, check_looks
+
 # Enough of youki to start, stop and delete containers. The command runs on
 # the host until the container is killed.
 RUNTIME = """#!/bin/sh
@@ -335,14 +337,16 @@ UNREADABLE = """() => {
 
 
 def readable(page, screenshots, name):
-    """Checks what the page shows now in both themes, and leaves it light."""
+    """Checks what the page shows now in every theme, and leaves it light, in Lights Out."""
     for theme in ("dark", "light"):
         page.emulate_media(color_scheme=theme)
         expect(page.locator("html")).to_have_attribute("data-theme", theme)
-        problems = page.evaluate(UNREADABLE)
-        assert not problems, f"{name}, {theme}: {problems}"
-        if screenshots and theme == "dark":
-            page.screenshot(path=screenshots / f"dark-{name}.png")
+        for look in reversed(LOOKS):
+            page.evaluate(SHOW_LOOK, look)
+            problems = page.evaluate(UNREADABLE)
+            assert not problems, f"{name}, {look}, {theme}: {problems}"
+            if screenshots:
+                page.screenshot(path=screenshots / f"{look}-{theme}-{name}.png")
 
 
 def check_theme(page):
@@ -362,10 +366,10 @@ def check_theme(page):
     assert background() != light, light
 
     # One press switches it, and the choice outlasts the page.
-    top.get_by_role("button", name="Switch to the light theme").click()
+    top.get_by_role("button", name="Switch to light colors").click()
     expect(html).to_have_attribute("data-theme", "light")
     page.reload()
-    expect(top.get_by_role("button", name="Switch to the dark theme")).to_be_visible()
+    expect(top.get_by_role("button", name="Switch to dark colors")).to_be_visible()
     assert background() == light
 
     # The gear is the last thing at the top right, and has all three.
@@ -382,6 +386,7 @@ def check_theme(page):
     settings.get_by_role("button", name="Done").click()
     expect(settings).to_have_count(0)
     expect(gear).to_be_focused()
+    check_looks(page)
 
 
 def walk(page, address, bocker, user, screenshots):
@@ -996,7 +1001,94 @@ def part_shell(page, api):
     assert not api.posted("/api/shell/input")
 
 
-PARTS = [part_dashboard, part_containers, part_log, part_run, part_folders, part_images, part_networks, part_events, part_shell, part_session]
+def part_panes(page, api):
+    """Panes: the containers beside every section, the command, and the keyboard shortcuts."""
+    stopped = {**CONTAINER, "Id": "b2" * 32, "Names": ["/old"], "State": "exited", "Status": "Exited (0)"}
+    api["/api/containers"] = [CONTAINER, stopped]
+    api["/api/container"] = {"Id": CONTAINER["Id"], "Name": "/shop-web-1", "State": {"Status": "running"}}
+    api["/api/logs"] = "hello\n"
+    api["/api/containers/start"] = {}
+    api["/api/images"] = [{"Id": f"sha256:{'c3' * 32}", "Size": 1, "Created": 1, "RepoTags": ["shop:v1"]}]
+    api["/api/image"] = {"Config": {}}
+    show(page, "containers")
+    api.refresh()
+    nav = page.get_by_role("navigation")
+    keys = page.locator("#keys")
+    command = page.locator("#command")
+    dialog = page.get_by_role("dialog")
+    row = lambda name: page.get_by_role("row").filter(has_text=name)
+    press = page.keyboard.press
+    expect(nav.get_by_role("link", name="Containers")).to_have_text("Containers2")
+
+    # The other themes have no shortcuts.
+    expect(row("shop-web-1")).to_be_visible()
+    press("n")
+    press("4")
+    expect(dialog).to_have_count(0)
+    expect(keys).to_be_hidden()
+    expect(command).to_be_hidden()
+    expect(nav.get_by_role("link", name="shop-web-1")).to_have_count(0)
+    page.evaluate("localStorage.setItem('bocker-look', 'panes')")
+    page.reload()
+
+    # A key acts on the row that has the focus, and only then.
+    expect(row("shop-web-1")).to_be_visible()
+    expect(command).to_contain_text("bocker ps --all")
+    expect(keys).to_contain_text("run a container")
+    expect(keys).not_to_contain_text("delete")
+    press("d")
+    expect(dialog).to_have_count(0)
+    press("j")
+    expect(keys).to_contain_text("s stop")
+    press("ArrowDown")
+    expect(row("old").get_by_role("link", name="old")).to_be_focused()
+    expect(keys).to_contain_text("s start")
+    press("s")
+    expect(row("old").get_by_role("button", name="Start old")).to_be_enabled()
+    assert api.posted("/api/containers/start") == [{"id": stopped["Id"]}]
+    press("k")
+    press("d")
+    expect(dialog).to_contain_text("Delete shop-web-1?")
+    # A dialog takes no shortcuts, and neither does typing.
+    press("4")
+    expect(dialog).to_have_count(1)
+    press("Escape")
+    press("/")
+    page.keyboard.type("old4")
+    expect(page.get_by_label("Filter containers")).to_have_value("old4")
+    page.get_by_label("Filter containers").fill("")
+    page.get_by_label("Filter containers").blur()
+
+    # A container's log, and the way to it from the list of sections.
+    press("j")
+    press("l")
+    expect(page.get_by_role("log")).to_contain_text("hello")
+    expect(command).to_contain_text("bocker logs --follow shop-web-1")
+    expect(nav.get_by_role("link", name="shop-web-1")).to_have_attribute("aria-current", "page")
+    press("3")
+    expect(page.get_by_role("heading", name="Images", exact=True)).to_be_visible()
+    press("j")
+    press("r")
+    expect(dialog.get_by_label("Image")).to_have_value("shop:v1")
+    dialog.get_by_role("button", name="Cancel").click()
+    press("Control+p")
+    expect(dialog).to_have_count(0)
+    theme = page.locator("html").get_attribute("data-theme")
+    press("t")
+    expect(page.locator("html")).not_to_have_attribute("data-theme", theme)
+    press("?")
+    expect(dialog).to_contain_text("open a container's log")
+    dialog.get_by_role("button", name="Done").click()
+
+    # A name that a shell would read as more than a name gets no command of its own.
+    page.evaluate("location.hash = '#containers/a%3Bb'")
+    expect(command).to_contain_text("bocker ps --all")
+    page.set_viewport_size({"width": 390, "height": 844})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    expect(keys).to_be_hidden()
+
+
+PARTS = [part_dashboard, part_containers, part_log, part_run, part_folders, part_images, part_networks, part_events, part_panes, part_shell, part_session]
 
 
 def check_parts(source, launch, parts=PARTS, prepare=lambda page: None):

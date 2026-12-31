@@ -9,10 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `bocker ui` and the registry dashboard have three themes to choose from: **Lights Out**, now the default, in the black and blue of the banners, **Evergreen**, the look that they had, and **Panes**, after terminal dashboards. Each has light and dark colors. In `bocker ui`, Panes also has keyboard shortcuts, and shows the command that does the same in a terminal.
+- The list of sections in `bocker ui` shows how many containers, images, volumes and networks there are.
 - `bocker build` warns before a `COPY` or `ADD` reads 1 GB or more from the build context. The warning gives the size and names the largest part, which you can list in `.dockerignore` if the image doesn't need it. On macOS and Windows, this needs the new VM image.
 
 ### Fixed
 
+- The mark of a stopped or paused container in `bocker ui` has its color again.
 - `bocker build` copies files that are mostly empty space, such as disk images of virtual machines. Before, `COPY` failed on Linux with `unsupported layer entry`, and a `RUN` step that left such a file could give an image that lacked other files. As with Docker, these files take their full size in the image. On macOS and Windows, this needs the new VM image.
 - **VM shell** in `bocker ui` explains how to update a Bocker VM that is older than 0.35.0, instead of showing an error about `internal-shell`.
 

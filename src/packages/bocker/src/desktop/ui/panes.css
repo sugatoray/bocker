@@ -1,0 +1,96 @@
+/* The layout of the Panes theme, after terminal dashboards: every part is a
+   frame with its title in the border, and a bar at the bottom lists the keys.
+   Its colors are in theme.css. The parts that only Panes has come first. */
+.command, .keys { display: none; }
+kbd { color: var(--link); font: 600 1em var(--mono); }
+.all-keys { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 18px; }
+
+[data-look="panes"] body { font-size: .94rem; }
+[data-look="panes"] :is(h1, h2, h3, strong, legend) { font-weight: 600; letter-spacing: 0; }
+[data-look="panes"] :is(.button:not(.themes .button), .nav-section, nav h2, .tabs button, .command h2, .table thead, main > div > h2, main > h1, main > .head h1) { text-transform: lowercase; }
+[data-look="panes"] .topbar { border: 0; min-height: 64px; padding-bottom: 0; }
+[data-look="panes"] .button-secondary { color: var(--text); }
+[data-look="panes"] main a:not(.tile) { color: var(--text); text-decoration-color: var(--link); text-underline-offset: 3px; }
+[data-look="panes"] .state[data-state="running"] { color: var(--on); }
+/* The row that the keys act on. */
+[data-look="panes"] .table tbody tr:focus-within > * { background: var(--accent); color: var(--on-accent); }
+[data-look="panes"] .table tr:focus-within :is(a, small, .state) { color: inherit; }
+[data-look="panes"] .table tr:focus-within a { text-decoration-color: currentColor; }
+[data-look="panes"] .table tr:focus-within a:focus-visible { outline-color: currentColor; }
+[data-look="panes"] .table tr:focus-within .state::before { border-color: currentColor; }
+[data-look="panes"] .table tr:focus-within .state[data-state="running"]::before { background: currentColor; }
+[data-look="panes"] .table tr:focus-within .button:focus-visible { outline-color: var(--on-accent); }
+[data-look="panes"] .table { border-width: 0; }
+[data-look="panes"] .table :is(th, td) { padding: 9px 12px; }
+[data-look="panes"] .notice, [data-look="panes"] main > .facts, [data-look="panes"] .logs { border: 0; padding: 4px 0; }
+[data-look="panes"] .logs { height: max(300px, calc(100vh - 450px)); padding: 4px 2px; }
+[data-look="panes"] .vm-shell { height: calc(100vh - 400px); }
+
+/* The frames. */
+[data-look="panes"] main, [data-look="panes"] .command { position: relative; border: var(--border) solid var(--line); border-radius: var(--radius); }
+[data-look="panes"] main { min-height: 200px; margin: 14px 24px 0 0; padding: 26px 22px 24px; }
+[data-look="panes"] :is(main h1, .command h2) {
+  position: absolute;
+  top: -.8em;
+  left: 14px;
+  overflow: hidden;
+  max-width: calc(100% - 28px);
+  padding: 0 8px;
+  background: var(--page);
+  font-size: 1.05rem;
+  line-height: 1.6;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-look="panes"] .command { display: block; grid-column: -2; margin: 28px 24px 0 0; padding: 20px 22px 16px; }
+[data-look="panes"] .command[hidden] { display: none; }
+[data-look="panes"] .command pre { white-space: pre-wrap; }
+[data-look="panes"] .command pre::before { color: var(--link); content: "$ "; }
+[data-look="panes"] .vm { margin-top: 4px; padding: 18px 20px; }
+[data-look="panes"] .vm h2 { font-size: 1.15rem; }
+[data-look="panes"] .vm[data-state="running"] h2 { color: var(--on); }
+[data-look="panes"] .tile strong { font-size: 1.5rem; }
+[data-look="panes"] .tile:hover { border-color: var(--link); }
+
+@media (min-width: 761px) {
+  [data-look="panes"] .frame { grid-template: auto 1fr / 320px minmax(0, 1fr); gap: 0 24px; padding-bottom: 68px; }
+  [data-look="panes"] nav { grid-row: 1 / span 2; gap: 28px; padding: 14px 0 0 24px; counter-reset: section; }
+  [data-look="panes"] .nav-group { position: relative; display: grid; border: var(--border) solid var(--line); border-radius: var(--radius); padding: 14px 0 8px; }
+  [data-look="panes"] .nav-group:has([aria-current]) { border-color: var(--link); }
+  [data-look="panes"] .nav-group h2 { position: absolute; top: -.8em; left: 14px; padding: 0 8px; background: var(--page); color: var(--text); font-size: 1rem; font-weight: 600; }
+  [data-look="panes"] nav a { justify-content: start; gap: 10px; min-height: 36px; border: 0; border-radius: 0; padding: 4px 18px; }
+  [data-look="panes"] nav a > span:first-child { overflow: hidden; margin-right: auto; text-overflow: ellipsis; white-space: nowrap; }
+  [data-look="panes"] nav a:focus-visible { outline-offset: -4px; }
+  [data-look="panes"] nav a[aria-current="page"]:focus-visible { outline-color: currentColor; }
+  [data-look="panes"] .button[data-key]::before { color: var(--link); content: attr(data-key) " " / ""; }
+  [data-look="panes"] .button-primary[data-key]::before { color: inherit; }
+  /* The number is the key that opens the section. */
+  [data-look="panes"] .nav-section { counter-increment: section; }
+  [data-look="panes"] .nav-section::before { color: var(--link); font-weight: 600; content: counter(section) / ""; }
+  [data-look="panes"] .nav-section[aria-current="page"]::before { color: inherit; }
+  [data-look="panes"] .nav-containers a { min-height: 32px; padding-left: 38px; }
+  [data-look="panes"] .nav-containers small { color: var(--muted); font-size: .85rem; }
+  [data-look="panes"] .nav-containers small[data-state="running"] { color: var(--on); }
+  [data-look="panes"] .nav-containers [aria-current] small { color: inherit; }
+  /* A container on show: its line is the chosen one, not its section. */
+  [data-look="panes"] .nav-section[aria-current]:has(+ .nav-containers [aria-current]) { background: none; color: inherit; }
+  [data-look="panes"] .nav-section[aria-current]:has(+ .nav-containers [aria-current])::before { color: var(--link); }
+  [data-look="panes"] .keys {
+    position: fixed;
+    inset: auto 0 0;
+    display: flex;
+    gap: 4px 28px;
+    overflow: hidden;
+    min-height: 44px;
+    align-items: center;
+    border-top: var(--border) solid var(--line);
+    padding: 8px 24px;
+    background: var(--page);
+    white-space: nowrap;
+  }
+}
+@media (max-width: 760px) {
+  [data-look="panes"] .nav-containers { display: none; }
+  [data-look="panes"] main { margin: 16px 12px 0; padding: 26px 14px 20px; }
+  [data-look="panes"] .command { margin: 28px 12px 24px; }
+}
