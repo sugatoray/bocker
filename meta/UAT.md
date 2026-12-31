@@ -37,7 +37,16 @@ gh run download $VM_RUN -R sugatoray/bocker -n bocker-vm-npm -D pkgs
 
 ## Part 1: Mac
 
-Use a new terminal window. No `BOCKER_*` variable must be set: `env | grep BOCKER` prints nothing.
+**With the script.** [`scripts/uat_mac.sh`](../scripts/uat_mac.sh) does steps 3 to 20 and step 24, and prints `PASS` or `FAIL` for each one. It installs Bocker in `.trash/tmp/` and uses a VM of its own, so you don't need steps 1 and 2, and your own VM stays as it is. Ports 18081 to 18084, 8000, 3000 and 8080 must be free. Run it in a real terminal window from the top folder of this repository, because the last steps ask you to type and to resize the window:
+
+```sh
+bash scripts/uat_mac.sh 0.34.0 ~/bocker-uat/pkgs   # the packages from above
+bash scripts/uat_mac.sh 0.34.0                     # after the release, from npm
+```
+
+Then do steps 21 to 23 by hand.
+
+**By hand.** Use a new terminal window. No `BOCKER_*` variable must be set: `env | grep BOCKER` prints nothing.
 
 | Step | Do this | Expected result |
 | --- | --- | --- |
@@ -464,7 +473,14 @@ wsl -d bocker -u root -- /bin/busybox sh -c 'ls -la /run/bocker; tail -n 50 /run
 
 ## Clean up
 
-On both systems, run `bocker machine rm --force`. Then delete the folder `bocker-uat`.
+**After a test by hand,** on both systems: run `bocker machine rm --force`. Then delete the folder `bocker-uat`.
+
+**After a test with the script:** don't run `bocker machine rm`, because it deletes your own VM. The script has stopped its VM. In the top folder of this repository, delete the test's folder and the link to its VM, and then the folder `bocker-uat` if you downloaded the packages:
+
+```sh
+rm -rf .trash/tmp/uat-0.34.0
+rm /tmp/bocker-uat-0.34.0
+```
 
 ## Report
 
