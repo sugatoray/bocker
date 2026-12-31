@@ -596,6 +596,7 @@ def check_parts(source, chromium, parts=PARTS, prepare=lambda page: None):
                     else:
                         part(page, api)
                     assert not problems, problems
+                    page.unroute_all(behavior="ignoreErrors")
                     page.close()
                     address = again()
                 browser.close()
