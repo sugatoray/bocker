@@ -7,7 +7,10 @@ use std::{
 };
 
 use anyhow::{Context, Result, ensure};
-use clap::{Parser, Subcommand};
+use clap::{
+    Parser, Subcommand,
+    error::{ContextKind, ContextValue, ErrorKind},
+};
 use containers::{Create, Workspace};
 use store::Store;
 
@@ -968,8 +971,27 @@ fn run(action: Action) -> Result<i32> {
     Ok(0)
 }
 
+/// Adds a tip to the error of a `bocker build` without a build context,
+/// because the name `<CONTEXT>` alone doesn't say what is missing.
+fn explain(mut error: clap::Error) -> clap::Error {
+    let no_context = error.kind() == ErrorKind::MissingRequiredArgument
+        && matches!(
+            error.get(ContextKind::InvalidArg),
+            Some(ContextValue::Strings(missing)) if missing.iter().any(|arg| arg == "<CONTEXT>")
+        );
+    if no_context {
+        let tip = "<CONTEXT> is the folder with the files for the build; \
+                   to use the current folder, add '.' to the end of the command";
+        error.insert(
+            ContextKind::Suggested,
+            ContextValue::StyledStrs(vec![tip.into()]),
+        );
+    }
+    error
+}
+
 pub(crate) fn main() -> ! {
-    let cli = Cli::parse();
+    let cli = Cli::try_parse().unwrap_or_else(|error| explain(error).exit());
     let result = (|| {
         ensure!(
             matches!(cli.command, Action::InternalLoopback) || unsafe { libc::geteuid() } != 0,
@@ -982,6 +1004,47 @@ pub(crate) fn main() -> ! {
         Err(error) => {
             eprintln!("bocker: {error:#}");
             std::process::exit(125);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse_error(args: &[&str]) -> String {
+        match Cli::try_parse_from(args) {
+            Ok(_) => panic!("{args:?} was accepted"),
+            Err(error) => explain(error).to_string(),
+        }
+    }
+
+    #[test]
+    fn a_build_without_a_context_suggests_the_current_folder() {
+        for args in [
+            &["bocker", "build"][..],
+            &["bocker", "build", "-t", "app", "-f", "docker/Dockerfile"],
+        ] {
+            let message = parse_error(args);
+            assert!(message.contains("<CONTEXT>"), "{message}");
+            assert!(
+                message.contains(
+                    "tip: <CONTEXT> is the folder with the files for the build; \
+                     to use the current folder, add '.' to the end of the command"
+                ),
+                "{message}"
+            );
+        }
+    }
+
+    #[test]
+    fn other_usage_errors_have_no_build_tip() {
+        for args in [
+            &["bocker", "run"][..],
+            &["bocker", "build", "--no-such-option", "."],
+        ] {
+            let message = parse_error(args);
+            assert!(!message.contains("current folder"), "{message}");
         }
     }
 }
