@@ -1,9 +1,12 @@
 """Checks of the themes that the browser tests share."""
 
+import re
+
 from playwright.sync_api import expect
 
 # The first is the default.
-LOOKS = ("lightsout", "evergreen", "panes")
+LOOKS = ("lightsout", "lightsout-green", "evergreen", "panes")
+SHOW_BOTH = "([look, theme]) => { Object.assign(document.documentElement.dataset, { look, theme }); }"
 SHOW_LOOK = "look => { document.documentElement.dataset.look = look; }"
 
 # The contrast of each visible text with the background behind it.
@@ -44,13 +47,16 @@ def check_looks(page):
     """The settings switch between the looks, and the choice outlasts the page."""
     root = page.locator("html")
     settings = page.get_by_role("dialog", name="Settings")
-    choice = lambda name: settings.get_by_role("radio", name=name)
+    choice = lambda name: settings.get_by_role("radio", name=re.compile(f"^{name}(,|$)"))
     # Its own font arrives from the server, with the page's strict policy.
-    fonts = {"lightsout": "Public Sans", "evergreen": "IBM Plex Mono", "panes": "IBM Plex Mono"}
+    fonts = {"lightsout": "Public Sans", "lightsout-green": "Public Sans", "evergreen": "IBM Plex Mono", "panes": "IBM Plex Mono"}
+
+    token = lambda name: page.evaluate(f"getComputedStyle(document.documentElement).getPropertyValue('{name}')")
 
     expect(root).to_have_attribute("data-look", "lightsout")
     seen = set()
-    for name, look in (("Evergreen", "evergreen"), ("Panes", "panes"), ("Lights Out", "lightsout")):
+    names = ("Lights Out", "Lights Out Green", "Evergreen", "Panes")
+    for name, look in reversed(list(zip(names, LOOKS, strict=True))):
         page.get_by_role("button", name="Settings", exact=True).click()
         choice(name).check()
         expect(root).to_have_attribute("data-look", look)
@@ -59,11 +65,18 @@ def check_looks(page):
         expect(root).to_have_attribute("data-look", look)
         loaded = page.evaluate("font => document.fonts.load(`16px '${font}'`).then((found) => found.length)", fonts[look])
         assert loaded, fonts[look]
-        seen.add(page.evaluate("getComputedStyle(document.documentElement).backgroundColor"))
+        seen.add(tuple(token(name) for name in ("--page", "--accent")))
         page.get_by_role("button", name="Settings", exact=True).click()
         expect(choice(name)).to_be_checked()
         settings.get_by_role("button", name="Done").click()
-    assert len(seen) == 3, seen
+    assert len(seen) == len(LOOKS), seen
+
+    # Lights Out Green has no blue left, in light or in dark.
+    before = root.get_attribute("data-theme")
+    for theme in ("light", "dark"):
+        page.evaluate(SHOW_BOTH, ["lightsout-green", theme])
+        assert token("--accent") == token("--brand") == "#c9f375", theme
+    page.evaluate(SHOW_BOTH, ["lightsout", before])
 
 
 def check_look_in_tabs(page):

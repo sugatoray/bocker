@@ -21,6 +21,27 @@
     }
   },
   {
+    "id": "lightsout-green",
+    "name": "Lights Out Green",
+    "blurb": "Lights Out with the lime green of Evergreen, as in bocker ui.",
+    "swatch": [
+      "#c9f375",
+      "#e7e9ea",
+      "#000000"
+    ],
+    "banner": {
+      "bg": "#000000",
+      "a": "#c9f375",
+      "b": "#e7e9ea",
+      "term": "#0a0a0b",
+      "line": "#2f3336",
+      "glowA": "201,243,117",
+      "glowB": "108,197,131",
+      "darkInkA": "#235735",
+      "darkInkB": "#3f6a2e"
+    }
+  },
+  {
     "id": "evergreen",
     "name": "Evergreen",
     "blurb": "Forest green and lime, as the Evergreen theme of bocker ui.",

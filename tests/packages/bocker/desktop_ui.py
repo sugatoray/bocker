@@ -1067,6 +1067,7 @@ def part_panes(page, api):
     expect(nav.get_by_role("link", name="shop-web-1")).to_have_attribute("aria-current", "page")
     press("3")
     expect(page.get_by_role("heading", name="Images", exact=True)).to_be_visible()
+    expect(row("shop:v1")).to_be_visible()
     press("j")
     press("r")
     expect(dialog.get_by_label("Image")).to_have_value("shop:v1")

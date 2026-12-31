@@ -249,6 +249,9 @@
 
 {{ skins_css }}
 
+  /* The mark of Lights Out Green stays light with dark ink too. */
+  :root[data-skin="lightsout-green"] #banner .mark { background: linear-gradient(135deg, #c9f375, #e7e9ea); }
+
   /* Evergreen and Panes also have the type, the mark and the shapes that the
      themes of `bocker ui` have (src/desktop/ui/theme.css). */
   :root[data-skin="evergreen"] #banner { font-family: Inter, system-ui, sans-serif; }
