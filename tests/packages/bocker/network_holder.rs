@@ -345,6 +345,111 @@ fn a_started_member_is_detached_when_its_workload_exits() {
     assert!(links(home, B).is_null());
 }
 
+/// The first child of process `pid`, once it has one.
+fn child_of(pid: u32) -> i32 {
+    let children = format!("/proc/{pid}/task/{pid}/children");
+    let mut child = None;
+    wait_until(Duration::from_secs(5), || {
+        child = std::fs::read_to_string(&children)
+            .ok()
+            .and_then(|pids| pids.split_whitespace().next()?.parse().ok());
+        child.is_some()
+    });
+    child.unwrap_or_else(|| panic!("process {pid} has no child"))
+}
+
+/// A workload can take long to exit, for example on an emulated CPU. It has
+/// no namespaces then, and doesn't show as exited yet.
+#[test]
+fn a_member_is_detached_when_its_workload_is_slow_to_exit() {
+    let root = tempfile::tempdir().unwrap();
+    let home = &root.path().join("store");
+    let _cleanup = Cleanup(home.clone());
+    let a = attach(home, A, vec![endpoint(NET1, "172.30.0.2")]);
+    let outer = Server(
+        enter(&a)
+            .args(["unshare", "--pid", "--fork", "sleep", "60"])
+            .spawn()
+            .unwrap(),
+    );
+    let workload = child_of(outer.0.id());
+    // The first process of a PID namespace exits only after every other one
+    // there is reaped, and a stopped parent outside doesn't reap its child.
+    let parent = Server(
+        enter(&a)
+            .args(["nsenter", "--preserve-credentials"])
+            .arg(format!("--pid=/proc/{workload}/ns/pid"))
+            .args(["sleep", "60"])
+            .spawn()
+            .unwrap(),
+    );
+    child_of(parent.0.id());
+    let signal = |pid: i32, signal| assert_eq!(unsafe { libc::kill(pid, signal) }, 0);
+    signal(parent.0.id() as i32, libc::SIGSTOP);
+    signal(workload, libc::SIGKILL);
+    let namespace = format!("/proc/{workload}/ns/net");
+    assert!(wait_until(Duration::from_secs(5), || {
+        std::fs::metadata(&namespace).is_err()
+    }));
+    assert!(alive(workload.into()), "the workload is still exiting");
+
+    let reply = request(
+        home,
+        json!({"op": "started", "container": A, "pid": workload}),
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert!(links(home, A).is_null());
+}
+
+/// Joins a member's namespaces and forks, as youki does. The child stays hidden
+/// from the holder until it runs its program, here after a second.
+const SLOW_START: &str = "import ctypes,os,sys,time
+libc=ctypes.CDLL(None, use_errno=True)
+files=[os.open(path, os.O_RDONLY) for path in sys.argv[1:]]
+for file in files:
+    if libc.setns(file, 0): raise OSError(ctypes.get_errno(), 'setns')
+PR_SET_DUMPABLE=4
+libc.prctl(PR_SET_DUMPABLE, 0, 0, 0, 0)
+child=os.fork()
+if child == 0:
+    time.sleep(1)
+    os.execvp('sleep', ['sleep', '60'])
+print(child, flush=True)
+os.waitpid(child, 0)";
+
+#[test]
+fn a_workload_that_is_slow_to_start_is_accepted() {
+    let root = tempfile::tempdir().unwrap();
+    let home = &root.path().join("store");
+    let _cleanup = Cleanup(home.clone());
+    let a = attach(home, A, vec![endpoint(NET1, "172.30.0.2")]);
+    let mut parent = Server(
+        Command::new("python3")
+            .args(["-c", SLOW_START])
+            .arg(a["userns_path"].as_str().unwrap())
+            .arg(a["netns_path"].as_str().unwrap())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let mut line = String::new();
+    BufReader::new(parent.0.stdout.as_mut().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let workload: i32 = line.trim().parse().unwrap();
+
+    let reply = request(
+        home,
+        json!({"op": "started", "container": A, "pid": workload}),
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert_eq!(links(home, A), json!(["vbaaaaaaaaaa0"]));
+
+    // The holder watches the workload from then on.
+    assert_eq!(unsafe { libc::kill(workload, libc::SIGKILL) }, 0);
+    assert!(wait_until(Duration::from_secs(5), || links(home, A).is_null()));
+}
+
 #[test]
 fn running_members_are_connected_and_disconnected_in_place() {
     let root = tempfile::tempdir().unwrap();
