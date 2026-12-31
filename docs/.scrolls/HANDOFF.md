@@ -63,6 +63,7 @@ Branch `claude/project-thread-4zgng6`, pull request #221, on top of `claude/proj
 
 - **Explore:** `src/hub.rs` answers `/api/hub/search`, `/repository` and `/tags` from Docker Hub without credentials, also in the client build. `src/hub/ui/explore.js` shows them, and `make test-explore` checks it with a stand-in Docker Hub.
 - **My registry:** `src/hub/ui/registry.js` shows the repositories, tags and image details of `bocker registry serve`, and deletes tags. It uses the registry's own accounts and browser API through `/api/registry/`. The sign-in stays in the page's memory. `make test-registry` checks it with a real registry, not as root.
+- **Tests:** the browser tests also cover late, empty and failed answers, the Markdown of image descriptions, the clipboard, many tags at once, and an account that stops working. Each was checked by breaking the code.
 - **Left:** a check on a Mac with the real VM. The page finds the registry only on the port in `BOCKER_REGISTRY_PORT` (default 5000), not one from `registry serve --port`, and only over HTTP.
 
 ## Terminal newlines, for 0.33.1

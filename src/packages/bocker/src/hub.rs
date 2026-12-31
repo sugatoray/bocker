@@ -482,6 +482,44 @@ mod tests {
     }
 
     #[test]
+    fn answers_are_limited() {
+        let (_, body, _) = ask(
+            "/api/hub/search",
+            "q=a",
+            "200 OK",
+            r#"{"num_pages":5000,"results":[]}"#,
+        );
+        assert_eq!(body["pages"], MAX_PAGE);
+        // JSON may end in spaces, so only the limit refuses this one.
+        let long = format!(
+            "{{\"count\":0,\"results\":[]}}{}",
+            " ".repeat(MAX_RESPONSE as usize)
+        );
+        let (status, _, _) = ask("/api/hub/tags", "name=redis", "200 OK", &long);
+        assert_eq!(status, 502);
+        let filter = "a".repeat(MAX_QUERY + 1);
+        let query = format!("name=redis&filter={filter}");
+        assert_eq!(refused("/api/hub/tags", &query), 400);
+    }
+
+    #[test]
+    fn tags_may_lack_details() {
+        let (status, body, _) = ask(
+            "/api/hub/tags",
+            "name=redis",
+            "200 OK",
+            r#"{"count":1,"next":null,"results":[{"name":"old","images":[
+                {"os":"","architecture":"amd64"},{"os":"windows","architecture":"amd64"}]}]}"#,
+        );
+        assert_eq!(status, 200);
+        assert_eq!(body["more"], false);
+        assert_eq!(
+            body["tags"][0]["platforms"],
+            json!([{"platform": "windows/amd64", "digest": null, "size": 0}])
+        );
+    }
+
+    #[test]
     fn other_paths_belong_to_someone_else() {
         for path in ["/", "/api/hub", "/api/hub/", "/api/hub/search/x"] {
             assert!(route(path, "").is_none(), "{path}");
