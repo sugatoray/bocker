@@ -15,6 +15,8 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import time
+from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -242,6 +244,365 @@ def walk(page, address, bocker, user, screenshots):
     expect(heading("Open Bocker from your terminal")).to_be_visible()
 
 
+# Screens that the walk above doesn't reach, with stand-in answers.
+CONTAINER = {
+    "Id": "a1" * 32,
+    "Names": ["/shop-web-1"],
+    "Image": "shop:v1",
+    "State": "running",
+    "Status": "Up 2 minutes",
+    "Labels": {"com.docker.compose.project": "shop"},
+    "Ports": [
+        {"IP": "0.0.0.0", "PrivatePort": 80, "PublicPort": 8080, "Type": "tcp"},
+        {"IP": "::", "PrivatePort": 80, "PublicPort": 8080, "Type": "tcp"},
+        {"IP": "192.168.1.5", "PrivatePort": 90, "PublicPort": 9000, "Type": "tcp"},
+        {"IP": "0.0.0.0", "PrivatePort": 53, "PublicPort": 5353, "Type": "udp"},
+        {"PrivatePort": 7, "Type": "tcp"},
+    ],
+}
+
+
+class Answers:
+    """Answers the page's requests: JSON, text, (status, JSON), or a function of the route."""
+
+    def __init__(self, page):
+        self.page = page
+        self.sent = []
+        self.held = []
+        self.answers = {
+            "/api/session": lambda route: route.continue_(),
+            "/api/machine": {"state": "none"},
+            "/api/events": self.held.append,
+            "/api/info": {"ServerVersion": "1", "NCPU": 2, "MemTotal": 2_000_000_000, "OperatingSystem": "Linux"},
+            "/api/containers": [],
+            "/api/images": [],
+            "/api/volumes": {"Volumes": []},
+            "/api/networks": [],
+        }
+        page.route("**/api/**", self.answer)
+
+    def __setitem__(self, path, answer):
+        self.answers[path] = answer
+
+    def answer(self, route):
+        path = urlsplit(route.request.url).path
+        if route.request.method == "POST":
+            self.sent.append((path, route.request.post_data_json))
+        answer = self.answers.get(path, (404, {"message": f"no stand-in for {path}"}))
+        if callable(answer):
+            answer(route)
+        elif isinstance(answer, str):
+            route.fulfill(body=answer)
+        elif isinstance(answer, tuple):
+            route.fulfill(status=answer[0], json=answer[1])
+        else:
+            route.fulfill(json=answer)
+
+    def posted(self, path):
+        return [body for sent, body in self.sent if sent == path]
+
+    def refresh(self):
+        """What the page does when the user comes back to its tab."""
+        self.page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+
+
+def show(page, section):
+    page.evaluate("location.hash = '#engine'")
+    expect(page.get_by_role("heading", name="Engine", exact=True)).to_be_visible()
+    page.evaluate(f"location.hash = '#{section}'")
+
+
+def part_containers(page, api):
+    api["/api/containers"] = [CONTAINER]
+    show(page, "containers")
+    table = page.get_by_role("table")
+    expect(table.get_by_role("cell", name="shop", exact=True)).to_be_visible()
+
+    # Published TCP ports open the container's own page, without a way back
+    # into this one.
+    expect(table.get_by_role("link", name="8080")).to_have_count(1)
+    expect(table.get_by_role("link", name="9000")).to_have_attribute("href", "http://192.168.1.5:9000/")
+    expect(table.get_by_text("5353/udp")).to_be_visible()
+    expect(table.get_by_role("link", name="5353")).to_have_count(0)
+    page.context.route("http://127.0.0.1:8080/", lambda route: route.fulfill(body="the shop"))
+    with page.expect_popup() as popup:
+        table.get_by_role("link", name="8080").click()
+    expect(popup.value.get_by_text("the shop")).to_be_visible()
+    assert popup.value.evaluate("opener") is None
+    popup.value.close()
+
+    # A refused action says why, and the row stays usable.
+    api["/api/containers/stop"] = (500, {"message": "it doesn't end"})
+    page.get_by_role("button", name="Stop shop-web-1").click()
+    expect(page.get_by_role("alert")).to_have_text("it doesn't end")
+    assert api.posted("/api/containers/stop") == [{"id": CONTAINER["Id"]}]
+
+    # A refresh leaves the keyboard where it was.
+    remove = page.get_by_role("button", name="Delete shop-web-1")
+    expect(page.get_by_role("button", name="Stop shop-web-1")).to_be_enabled()
+    remove.focus()
+    api["/api/containers"] = [{**CONTAINER, "Status": "Up 3 minutes"}]
+    api.refresh()
+    expect(table.get_by_text("Up 3 minutes")).to_be_visible()
+    expect(remove).to_be_focused()
+    remove.click()
+    expect(page.get_by_role("dialog").get_by_text("It is running, and will be stopped first.")).to_be_visible()
+    page.get_by_role("button", name="Cancel").click()
+    assert not api.posted("/api/containers/remove")
+
+
+def part_log(page, api):
+    state = {"Status": "exited", "ExitCode": 3, "StartedAt": "1"}
+    api["/api/container"] = {"Id": CONTAINER["Id"], "Name": "/shop-web-1", "State": state}
+    api["/api/logs"] = "\x1b[1;31mred\x1b[0m\r\n10%\r100%\n\x1b]0;title\x07end\n"
+    show(page, "containers/shop-web-1")
+    log = page.get_by_role("log")
+    expect(log).to_contain_text("end")
+    text = log.evaluate("item => item.textContent")
+    assert text == "red\n100%\nend\n", repr(text)
+    expect(page.get_by_text("This is the end of its log.")).to_be_visible()
+    expect(page.get_by_text("Stopped (exit code 3)")).to_be_visible()
+    # A container that started again has a new log.
+    api["/api/logs"] = "second run\n"
+    state |= {"Status": "running", "StartedAt": "2"}
+    api.refresh()
+    expect(log).to_have_text("second run")
+    api["/api/container"] = (404, {"message": "No such container: shop-web-1"})
+    api.refresh()
+    expect(page.get_by_text("No such container")).to_be_visible()
+
+
+def part_run(page, api):
+    api["/api/image"] = {"Config": {"ExposedPorts": {"53/udp": {}}}}
+    replies = []
+
+    def reply(route):
+        status, body = replies.pop(0)
+        route.fulfill(status=status, json=body)
+
+    api["/api/containers/run"] = reply
+    show(page, "containers")
+    page.get_by_role("button", name="Run a container").click()
+    dialog = page.get_by_role("dialog", name="Run a container")
+    run = dialog.get_by_role("button", name="Run", exact=True)
+    with page.expect_response("**/api/image?*"):
+        dialog.get_by_label("Image").fill("shop:v2")
+        dialog.get_by_label("Name (optional)").fill("shop")
+    # Only a TCP port is a suggestion.
+    expect(dialog.get_by_label("Port in the container")).to_have_value("")
+    dialog.get_by_label("Port on this computer").fill("8080")
+    dialog.get_by_label("Port in the container").fill("80")
+    dialog.get_by_label("Variables").fill("A=1\n\nB=two words\n")
+    dialog.get_by_role("button", name="Add a folder").click()
+    dialog.get_by_role("button", name="Remove folder 1").click()
+    dialog.get_by_label("Command").fill("echo 'oops")
+    run.click()
+    expect(dialog.get_by_role("alert")).to_contain_text("without its pair")
+    assert not api.posted("/api/containers/run")
+
+    # An image that isn't here is pulled first, and the home folder needs a yes.
+    dialog.get_by_label("Command").fill("""sh -c "echo 'a b'  c" x\\ y ''""")
+    api["/api/images/pull"] = json.dumps({"status": "Pulling"}) + "\n"
+    replies += [
+        (404, {"message": "no such image"}),
+        (409, {"message": "It holds your whole home folder.", "confirm": "home"}),
+        (500, {"message": "port is taken"}),
+    ]
+    run.click()
+    question = page.get_by_role("dialog", name="Share your whole home folder?")
+    expect(question.get_by_text("It holds your whole home folder.")).to_be_visible()
+    assert api.posted("/api/images/pull") == [{"image": "shop:v2"}]
+    question.get_by_role("button", name="Share it").click()
+    expect(dialog.get_by_role("alert")).to_have_text("port is taken")
+    sent = api.posted("/api/containers/run")
+    assert [body.get("shareHome", False) for body in sent] == [False, False, True], sent
+    assert sent[0] == {
+        "image": "shop:v2",
+        "name": "shop",
+        "hostPort": 8080,
+        "containerPort": 80,
+        "env": ["A=1", "B=two words"],
+        "command": ["sh", "-c", "echo 'a b'  c", "x y", ""],
+        "folders": [],
+    }, sent[0]
+    replies.append((200, {"Id": "b2"}))
+    run.click()
+    expect(dialog).to_have_count(0)
+
+
+def part_folders(page, api):
+    folders = {
+        "": {"path": "/home/u", "parent": "/home", "folders": ["work"]},
+        "/home": {"path": "/home", "parent": "/", "folders": ["u"]},
+        "/home/u": {"path": "/home/u", "parent": "/home", "folders": ["work"]},
+        r"C:\Users": {"path": r"C:\Users", "parent": "C:\\", "folders": ["me"]},
+        r"C:\Users\me": {"path": r"C:\Users\me", "parent": r"C:\Users", "folders": []},
+    }
+
+    def answer(route):
+        [path] = parse_qs(urlsplit(route.request.url).query, keep_blank_values=True)["path"]
+        found = folders.get(path)
+        route.fulfill(status=200 if found else 404, json=found or {"message": f"Can't open {path}"})
+
+    api["/api/folders"] = answer
+    show(page, "containers")
+    page.get_by_role("button", name="Run a container").click()
+    dialog = page.get_by_role("dialog", name="Run a container")
+    dialog.get_by_role("button", name="Add a folder").click()
+    folder = dialog.get_by_label("Folder 1 on this computer")
+    picker = page.get_by_role("dialog", name="Choose a folder")
+    pick = lambda name: picker.get_by_role("button", name=name, exact=True)
+    # A path that isn't there starts from the home folder.
+    folder.fill("/nowhere")
+    dialog.get_by_role("button", name="Choose…").click()
+    expect(picker.get_by_text("/home/u", exact=True)).to_be_visible()
+    pick("↑ Up one folder").click()
+    pick("u").click()
+    # One that can't be opened keeps the last one.
+    pick("work").click()
+    expect(picker.get_by_role("alert")).to_have_text("Can't open /home/u/work")
+    pick("Choose this folder").click()
+    expect(folder).to_have_value("/home/u")
+    # Windows separates folders in its own way.
+    folder.fill(r"C:\Users")
+    dialog.get_by_role("button", name="Choose…").click()
+    pick("me").click()
+    expect(picker.get_by_text(r"C:\Users\me", exact=True)).to_be_visible()
+    pick("Cancel").click()
+    expect(folder).to_have_value(r"C:\Users")
+    dialog.get_by_role("button", name="Cancel").click()
+
+
+def part_images(page, api):
+    created = time.time() - 2 * 86400
+    image = {"Id": f"sha256:{'c3' * 32}", "Size": 1_500_000, "Created": created}
+    untagged = {"Id": f"sha256:{'d4' * 32}", "Size": 0, "Created": created, "RepoTags": ["<none>:<none>"]}
+    api["/api/images"] = [{**image, "RepoTags": ["shop:v1", "shop:latest"]}, untagged]
+    show(page, "images")
+    row = lambda name: page.get_by_role("row").filter(has_text=name)
+    expect(row("shop:v1")).to_contain_text("1.5 MB")
+    expect(row("shop:v1")).to_contain_text("2 days ago")
+    expect(row("shop:latest")).to_be_visible()
+    expect(row("Untagged")).to_contain_text("d4d4d4d4d4d4")
+
+    # An untagged image goes by its ID, and a refusal stays in the dialog.
+    api["/api/images/remove"] = (409, {"message": "a container uses it"})
+    page.get_by_role("button", name="Delete d4d4d4d4d4d4").click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name="Delete").click()
+    expect(dialog.get_by_role("alert")).to_have_text("a container uses it")
+    assert api.posted("/api/images/remove") == [{"id": untagged["Id"]}]
+    dialog.get_by_role("button", name="Cancel").click()
+
+    # A pull that fails says why, and can be tried again.
+    api["/api/images/pull"] = '{"status":"Pulling"}\n{"error":"manifest unknown"}\n'
+    page.get_by_role("button", name="Pull an image").click()
+    dialog.get_by_label("Image").fill(" shop:v9 ")
+    pull = dialog.get_by_role("button", name="Pull", exact=True)
+    pull.click()
+    expect(dialog.get_by_role("alert")).to_have_text("manifest unknown")
+    expect(pull).to_be_enabled()
+    assert api.posted("/api/images/pull") == [{"image": "shop:v9"}]
+    dialog.get_by_role("button", name="Cancel").click()
+
+
+def part_networks(page, api):
+    subnet = {"Config": [{"Subnet": "10.89.0.0/24"}]}
+    api["/api/networks"] = [
+        {"Name": "bridge", "Driver": "bridge", "IPAM": subnet},
+        {"Name": "shop", "Driver": "bridge"},
+    ]
+    show(page, "networks")
+    expect(page.get_by_role("cell", name="10.89.0.0/24")).to_be_visible()
+    expect(page.get_by_role("button", name="Delete shop")).to_be_visible()
+    # Bocker makes this one itself.
+    expect(page.get_by_role("button", name="Delete bridge")).to_have_count(0)
+
+
+def part_events(page, api):
+    # A hidden page holds no connection, and follows again when it shows.
+    expect(page.locator("#engine")).to_contain_text("running")
+    assert len(api.held) == 1, len(api.held)
+    hide = "Object.defineProperty(document, 'hidden', {value: %s, configurable: true})"
+    page.evaluate(hide % "true")
+    with page.expect_event("requestfailed", lambda request: request.url.endswith("/api/events")):
+        api.refresh()
+    page.evaluate(hide % "false")
+    with page.expect_request("**/api/events"):
+        api.refresh()
+    # When the stream ends, as with the engine, the page looks again.
+    api["/api/containers"] = [CONTAINER]
+    show(page, "containers")
+    expect(page.get_by_text("Up 2 minutes")).to_be_visible()
+    api["/api/containers"] = []
+    api.held[-1].fulfill(body='{"Type":"container"}\n')
+    expect(page.get_by_text("No containers yet")).to_be_visible(timeout=3000)
+
+
+def part_session(page, api, again):
+    api["/api/machine"] = lambda route: route.abort()
+    api.refresh()
+    expect(page.locator("#engine")).to_contain_text("interface has stopped")
+    # Another `bocker ui` has another key.
+    api["/api/machine"] = (401, {"message": "This page's key is old."})
+    api.refresh()
+    expect(page.get_by_role("heading", name="Open Bocker from your terminal")).to_be_visible()
+    expect(page.get_by_text("This page's key is old.")).to_be_visible()
+    expect(page.get_by_role("navigation")).to_have_count(0)
+    # Its address works in this same tab.
+    api["/api/machine"] = {"state": "none"}
+    page.goto(again())
+    expect(page.locator("#engine")).to_contain_text("running")
+    expect(page.get_by_role("navigation")).to_be_visible()
+
+
+PARTS = [part_containers, part_log, part_run, part_folders, part_images, part_networks, part_events, part_session]
+
+
+def check_parts(source, chromium, parts=PARTS, prepare=lambda page: None):
+    with tempfile.TemporaryDirectory() as directory, sync_playwright() as playwright:
+        env = {**os.environ, "BOCKER_HOME": f"{directory}/store", "HOME": directory}
+        for name in ("BOCKER_HOST", "BOCKER_MACHINE_DRIVER"):
+            env.pop(name, None)
+
+        def start(port):
+            command = [source, "ui", "--no-open", "--port", port]
+            return subprocess.Popen(command, env=env, text=True, stdout=subprocess.PIPE)
+
+        def read(process):
+            return re.search(r"http://\S+", process.stdout.readline())[0]
+
+        with start("0") as server:
+            try:
+                address = read(server)
+                port = str(urlsplit(address).port)
+
+                # Another address for the same server, as a second command gives.
+                def again():
+                    with start(port) as another:
+                        return read(another)
+
+                browser = playwright.chromium.launch(executable_path=chromium)
+                for part in parts:
+                    page = browser.new_page()
+                    prepare(page)
+                    problems = []
+                    page.on("pageerror", lambda error: problems.append(str(error)))
+                    api = Answers(page)
+                    page.goto(address)
+                    expect(page.get_by_role("navigation")).to_be_visible()
+                    if part is part_session:
+                        part(page, api, again)
+                    else:
+                        part(page, api)
+                    assert not problems, problems
+                    page.close()
+                    address = again()
+                browser.close()
+            finally:
+                server.kill()
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
@@ -250,5 +611,7 @@ if __name__ == "__main__":
     options = parser.parse_args()
     if options.screenshots:
         options.screenshots.mkdir(parents=True, exist_ok=True)
-    check(options.binary.resolve(), shutil.which(options.chromium) or options.chromium, options.screenshots)
+    chromium = shutil.which(options.chromium) or options.chromium
+    check(options.binary.resolve(), chromium, options.screenshots)
+    check_parts(options.binary.resolve(), chromium)
     print("the browser interface works")

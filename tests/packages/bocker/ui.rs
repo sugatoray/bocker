@@ -95,6 +95,10 @@ impl Ui {
     }
 
     fn start_with(env: &[(&str, &str)]) -> Self {
+        Self::launch(&[], env)
+    }
+
+    fn launch(args: &[&str], env: &[(&str, &str)]) -> Self {
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path().join("store");
         fs::create_dir_all(temp.path().join("user/site/css")).unwrap();
@@ -108,6 +112,7 @@ impl Ui {
         fs::set_permissions(bin.join("youki"), fs::Permissions::from_mode(0o700)).unwrap();
         let mut child = Self::command(&bin, &home)
             .args(["ui", "--no-open", "--port", "0"])
+            .args(args)
             .envs(env.iter().copied())
             .stdout(Stdio::piped())
             .spawn()
@@ -891,6 +896,169 @@ fn offers_only_its_own_actions() {
     // On Linux there is no VM to manage.
     assert_eq!(page.get("/api/machine").json()["state"], "none");
     assert_eq!(page.post("/api/machine/stop", json!({})).status, 404);
+}
+
+/// The form's fields reach the container as they are, or not at all.
+#[test]
+fn checks_every_field_of_the_run_form() {
+    let ui = Ui::start();
+    ui.image("local/web:v1");
+    let page = ui.page();
+    for (field, value, why) in [
+        ("image", json!("--privileged"), "name of an image"),
+        ("image", json!(null), "name of an image"),
+        ("name", json!("a/b"), "name or ID"),
+        ("env", json!(["NOVALUE"]), "NAME=VALUE"),
+        ("env", json!(["=x"]), "NAME=VALUE"),
+        ("env", json!("A=1"), "list"),
+        ("command", json!(["sh", 1]), "list"),
+        ("folders", json!("/"), "list"),
+        ("hostPort", json!(65536), "65535"),
+        ("containerPort", json!("80"), "65535"),
+    ] {
+        let mut form = json!({ "image": "local/web:v1" });
+        form[field] = value.clone();
+        let refused = page.post("/api/containers/run", form);
+        assert_eq!(refused.status, 400, "{field} {value}: {}", refused.text());
+        assert!(refused.text().contains(why), "{field}: {}", refused.text());
+    }
+    assert_eq!(page.get("/api/containers").json(), json!([]));
+
+    let run = page.post(
+        "/api/containers/run",
+        json!({
+            "image": "local/web:v1", "name": " web ", "command": ["/bin/sh", "-c", "echo 'a  b'"],
+        }),
+    );
+    assert_eq!(run.status, 200, "{}", run.text());
+    let details = page.get("/api/container?id=web").json();
+    assert_eq!(
+        details["Config"]["Cmd"],
+        json!(["/bin/sh", "-c", "echo 'a  b'"])
+    );
+}
+
+#[test]
+fn lists_folders_for_the_picker() {
+    let ui = Ui::start();
+    let page = ui.page();
+    let user = ui.temp.path().join("user").canonicalize().unwrap();
+    for name in [".hidden", "Beta", "alpha"] {
+        fs::create_dir(user.join(name)).unwrap();
+    }
+    fs::write(user.join("file"), "").unwrap();
+    let listed = page.get("/api/folders").json();
+    assert_eq!(listed["folders"], json!(["alpha", "Beta", "site"]));
+    assert_eq!(page.get("/api/folders?path=site").status, 400);
+    let missing = page.get("/api/folders?path=/nowhere");
+    assert_eq!(missing.status, 404, "{}", missing.text());
+    assert!(missing.text().contains("/nowhere"), "{}", missing.text());
+    assert_eq!(
+        page.get("/api/folders?path=/").json()["parent"],
+        json!(null)
+    );
+}
+
+/// `--forward` shows another Engine API, which may answer in ways that
+/// Bocker's own doesn't.
+#[test]
+fn shows_another_engine_and_survives_its_answers() {
+    let folder = tempfile::tempdir().unwrap();
+    let socket = folder.path().join("engine.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    let (sender, created) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut head = String::new();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            while !head.ends_with("\r\n\r\n") && reader.read_line(&mut head).unwrap() > 0 {}
+            let (_, rest) = head.split_once("Content-Length: ").unwrap();
+            let mut sent = vec![0; rest.lines().next().unwrap().parse().unwrap()];
+            reader.read_exact(&mut sent).unwrap();
+            let (status, kind, body) = match head.split(' ').nth(1).unwrap() {
+                "/containers/json?all=1" => ("200 OK", "application/json", r#"[{"Id":"far"}]"#),
+                // The output of a terminal has no frames.
+                path if path.starts_with("/containers/a/logs") => (
+                    "200 OK",
+                    "application/vnd.docker.raw-stream",
+                    "plain output\n",
+                ),
+                "/volumes" => ("200 OK", "text/html", "<script>1</script>"),
+                "/containers/create?name=web" => {
+                    sender.send(sent).unwrap();
+                    ("201 Created", "application/json", r#"{"Id":"b2"}"#)
+                }
+                "/containers/b2/start" => ("204 No Content", "text/plain", ""),
+                "/containers/a/stop" => ("304 Not Modified", "text/plain", ""),
+                _ => ("500 Internal Server Error", "text/plain", "oops"),
+            };
+            let length = body.len();
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {length}\r\n\r\n{body}"
+            );
+        }
+    });
+    let ui = Ui::launch(&["--forward", &format!("unix://{}", socket.display())], &[]);
+    let page = ui.page();
+    assert_eq!(page.get("/api/containers").json()[0]["Id"], "far");
+    assert_eq!(page.get("/api/logs?id=a").text(), "plain output\n");
+    // Stopped already, which is what the user wanted.
+    let stopped = page.post("/api/containers/stop", json!({ "id": "a" }));
+    assert_eq!((stopped.status, stopped.json()), (200, json!({})));
+    // A port is for this computer only.
+    let form = json!({ "image": "a", "name": "web", "hostPort": 8081, "containerPort": 80 });
+    let run = page.post("/api/containers/run", form);
+    assert_eq!((run.status, run.json()), (200, json!({ "Id": "b2" })));
+    let container: Value = serde_json::from_slice(&created.recv().unwrap()).unwrap();
+    assert_eq!(
+        container["HostConfig"]["PortBindings"],
+        json!({ "80/tcp": [{ "HostIp": "127.0.0.1", "HostPort": "8081" }] })
+    );
+    // Only JSON passes, never a page.
+    let odd = page.get("/api/volumes");
+    assert_eq!(odd.status, 502, "{}", odd.text());
+    assert!(!odd.text().contains("script"), "{}", odd.text());
+    let failed = page.get("/api/networks");
+    assert_eq!(failed.status, 500);
+    assert!(failed.json()["message"].as_str().unwrap().contains("500"));
+    // It has no VM that this command could stop.
+    assert_eq!(page.get("/api/machine").json()["state"], "none");
+    fs::remove_file(&socket).unwrap();
+    let gone = page.get("/api/containers");
+    assert_eq!(gone.status, 503, "{}", gone.text());
+}
+
+/// Idle connections can't use up the computer, and a place comes free when
+/// one closes.
+#[test]
+fn limits_its_connections() {
+    let ui = Ui::start();
+    let page = ui.page();
+    let headers = page.headers();
+    let headers: Vec<_> = headers.iter().map(|(n, v)| (*n, v.as_str())).collect();
+    let mut idle: Vec<_> = (0..64)
+        .map(|_| TcpStream::connect(("127.0.0.1", ui.port)).unwrap())
+        .collect();
+    let asks = || {
+        let mut answer = Vec::new();
+        let mut stream = TcpStream::connect(("127.0.0.1", ui.port)).unwrap();
+        let request = format!(
+            "GET / HTTP/1.1\r\n{}: {}\r\n\r\n",
+            headers[0].0, headers[0].1
+        );
+        let _ = stream.write_all(request.as_bytes());
+        let _ = stream.read_to_end(&mut answer);
+        answer.starts_with(b"HTTP/1.1 200")
+    };
+    assert!(!asks());
+    idle.clear();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !asks() {
+        assert!(Instant::now() < deadline, "no place came free");
+        thread::sleep(Duration::from_millis(20));
+    }
 }
 
 /// Pulls from a registry that isn't there: the failure reaches the page.
