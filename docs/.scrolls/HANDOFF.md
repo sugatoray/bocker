@@ -2,16 +2,13 @@
 
 ## Current state
 
-**30 December 2026, 0.33.1 is ready to build.** 0.33.0 is live on npm and GitHub since 29 December. Its acceptance test on a Mac found three bugs. All of 0.33.1 is on `master` now:
+**31 December 2026 (UTC), 0.33.1 is live** on npm and [GitHub](https://github.com/sugatoray/bocker/releases/tag/bocker-v0.33.1), from commit `a2520a3`. The live packages match the files that the npm run built, and the macOS and Windows clients expect the published VM images. **Left:** the test on a Mac and on Windows ([`meta/UAT.md`](../../meta/UAT.md)). No result is recorded, and a problem now needs a 0.33.2.
 
-- **The three fixes:** line endings in `run -it` (#184), the VM that stopped answering after many quick connections (#185), and the early prompt after Ctrl+C (#186). #184 and #185 need new VM images, and no Mac has confirmed any of them.
-- **#187** moves the CLI and all 14 npm packages to 0.33.1. The publishing guide says how to test the staged packages before anything is approved.
-- **#191** updates the banners of the VM image packages, explains the changelog format, and gives each `@bocker/*` package its own changelog.
-- **#193** adds the CLI tour.
+- **Three fixes from the Mac test of 0.33.0:** line endings in `run -it` (#184), the VM that stopped answering after many quick connections (#185), and the early prompt after Ctrl+C (#186). No Mac has confirmed any of them.
+- **#191** gives each `@bocker/*` package its own changelog, and **#193** adds the CLI tour.
+- **#205** pins `musl` 1.2.5-r14, because Alpine removed r13 and the first VM image run failed. **#206** splits the arm64 boot test into two jobs that share the checks of `guest/selftest`, through the kernel argument `bocker.selftest=PART`. It also fixes the network holder, which refused containers that were slow to start.
 
-#195 brings the feature dashboard and these notes up to date. CI passed on the whole stack up to #195 on Linux, macOS and Windows, before this note was added. The first VM image run (31 December, UTC) failed because Alpine replaced the pinned `musl` 1.2.5-r13 with r14; the lock files now pin r14. It made no images and no draft release. The next VM image run waits for that fix and for faster boot tests in the same workflow. The faster boot tests are on branch `claude/project-thread-iy9q27`: two arm64 jobs share the checks of `guest/selftest`, through the kernel argument `bocker.selftest=PART`. The same branch fixes the network holder, which refused containers that were slow to start (1 of 10 short networked runs on arm64 in CI). Nobody has started the npm run.
-
-**Not before 0.33.1 is on npm:** #194 (table columns and option help) and #189 (`sha2` 0.11) change what goes into the VM images, so the npm run would refuse the images. #190 changes the actions of the release workflows.
+**No longer waiting for the release:** #194 (table columns and option help), #189 (`sha2` 0.11) and #190 (actions of the release workflows).
 
 Keep npm tarballs off GitHub releases to avoid storing the VM images twice.
 
