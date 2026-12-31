@@ -327,11 +327,13 @@ Your browser opens a page with your containers, images, volumes and networks. Fr
 
 - Run, start, stop and delete containers, and follow their logs.
 - Pull and delete images, and search Docker Hub.
+- See the images in your [local registry](#run-a-local-registry), and delete tags.
 - On macOS and Windows, see, start and stop the Bocker VM.
 
 The page is at `http://127.0.0.1:7070`, and only on this computer. Press Ctrl+C in the terminal to stop it. Your containers keep running.
 
 - **Another port:** use `--port 7171`, or set `BOCKER_UI_PORT`.
+- **Your registry:** the page looks on port 5000. If `bocker registry serve` uses another port, set `BOCKER_REGISTRY_PORT` for both commands. A registry that uses HTTPS doesn't show yet.
 - **No browser on this machine:** `--no-open` prints the address instead. It works once, within five minutes. Run `bocker ui` again for another.
 - **Your folders:** a container that you run from the page gets none of them, unless you add them in the Run dialog. Bocker asks again before it shares your whole home folder.
 

@@ -845,6 +845,13 @@ fn relays_the_local_registry_and_nothing_else() {
             answer.head
         );
     }
+    assert!(
+        answer
+            .head
+            .contains(&format!("X-Bocker-Registry: 127.0.0.1:{port}")),
+        "{}",
+        answer.head
+    );
     let head = served.join().unwrap();
     assert!(
         head.starts_with("GET /v2/_catalog?n=5 HTTP/1.1\r\n"),

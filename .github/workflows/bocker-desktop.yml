@@ -152,6 +152,9 @@ jobs:
       - name: Explore section in a browser
         if: ${{ !cancelled() }}
         run: make test-explore
+      - name: My registry section in a browser
+        if: ${{ !cancelled() }}
+        run: make test-registry
 
   # One job per Windows package, beside the Linux tests, so the Windows job
   # can start as soon as the packages are built.

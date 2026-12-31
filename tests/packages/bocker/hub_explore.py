@@ -49,6 +49,25 @@ $ docker run <b>postgres</b>
 ```
 """
 
+SLOW = threading.Event()  # Set to let the search for "slow" answer.
+# Descriptions, and all that the page may make of them.
+MARKDOWN = [
+    ("# One\n###### Six #", "<h3>One</h3><h6>Six</h6>"),
+    ("a\nb\n\n> c", "<p>a b</p><p>c</p>"),
+    ("- a\n  more\n* **b**\n1. c\n2) d", "<ul><li>a more</li><li><strong>b</strong></li></ul><ol><li>c</li><li>d</li></ol>"),
+    ("`<b>` and ``a ` b``", "<p><code>&lt;b&gt;</code> and <code>a ` b</code></p>"),
+    ("~~~\n# x\n~~~\nafter", "<pre><code># x</code></pre><p>after</p>"),
+    ("```\nno end", "<pre><code>no end</code></pre>"),
+    ("a <!-- hidden\nlines --> b", "<p>a  b</p>"),
+    ("![badge](https://example.com/x.svg) text", "<p> text</p>"),
+    ("[http](http://x.test) [data](data:text/html,x) [here](#top) [up](//x.test)", "<p>http data here up</p>"),
+    ("<javascript:alert(1)> <i>x</i>", "<p>&lt;javascript:alert(1)&gt; &lt;i&gt;x&lt;/i&gt;</p>"),
+    (
+        "<https://example.com/a>",
+        '<p><a href="https://example.com/a" target="_blank" rel="noopener noreferrer">https://example.com/a</a></p>',
+    ),
+]
+
 
 def image(name, official):
     return {"name": name, "description": f"About {name}", "stars": 15072, "pulls": 13677203284, "official": official}
@@ -66,8 +85,26 @@ def answer(path, query):
             return 429, {"message": "try again later"}
         if query["q"] == "nothing":
             return 200, {"pages": 0, "results": []}
+        if query["q"] == "community":
+            return 200, {"pages": 1, "results": [image("cimg/postgres", False)]}
+        if query["q"] == "slow":
+            SLOW.wait(10)
+            return 200, {"pages": 1, "results": [image("slow/answer", False)]}
+        if query["q"] == "odd":
+            return 200, {"pages": 1, "results": [image("odd/gone", False), image("odd/empty", False)]}
         names = [("postgres", True), ("cimg/postgres", False)] if page == "1" else [("other/postgres", False)]
         return 200, {"pages": 2, "results": [image(*entry) for entry in names]}
+    if query.get("name") == "odd/gone":
+        return 404, {"message": "no public repository with this name"}
+    if query.get("name") == "odd/empty":
+        if path == "/api/hub/repository":
+            return 200, {**image("odd/empty", False), "readme": "", "updated": None}
+        if query["filter"] == "limited":
+            return 429, {"message": "try again later"}
+        if query["filter"]:
+            entry = {**tag("bare"), "updated": None, "platforms": [{"platform": "linux/amd64", "size": 0}]}
+            return 200, {"count": 1, "more": False, "tags": [entry]}
+        return 200, {"count": 0, "more": False, "tags": []}
     if path == "/api/hub/repository":
         return 200, {**image(query["name"], "/" not in query["name"]), "readme": README, "updated": None}
     if path == "/api/hub/tags":
@@ -103,6 +140,85 @@ class Server(BaseHTTPRequestHandler):
 
     def log_message(self, *arguments):
         pass
+
+
+def check_markdown(page, url):
+    page.goto(url)
+    for source, expected in MARKDOWN:
+        html = page.evaluate(
+            """async (source) => {
+              const { markdown } = await import('/markdown.js');
+              const box = document.createElement('div');
+              box.append(markdown(source));
+              return box.innerHTML;
+            }""",
+            source,
+        )
+        assert html == expected, f"{source!r} became {html!r}"
+
+
+def check_answers(page, url):
+    """Empty, late, failed and incomplete answers."""
+    asked = []
+    page.on("request", lambda request: asked.append(request.url) if "/api/" in request.url else None)
+    page.goto(url)
+    status = page.get_by_role("status")
+    cards = page.locator(".explore-results > li")
+    search = page.get_by_role("searchbox", name="Search Docker Hub")
+    expect(cards).to_have_count(2)
+    expect(cards.nth(1)).to_contain_text("By cimg")
+
+    def look_for(term):
+        search.fill(term)
+        search.press("Enter")
+
+    count = len(asked)
+    look_for("   ")
+    assert len(asked) == count, "a blank search asks nothing"
+
+    # A late answer doesn't replace a newer one.
+    look_for("slow")
+    expect(status).to_have_text("Asking Docker Hub…")
+    look_for("community")
+    expect(cards).to_have_count(1)
+    with page.expect_response(lambda response: "q=slow" in response.url):
+        SLOW.set()
+    page.wait_for_timeout(100)
+    expect(cards.first).to_contain_text("cimg/postgres")
+
+    page.get_by_label("Official images only").check()
+    expect(cards).to_have_count(0)
+    expect(status).to_have_text("No official images in these results.")
+
+    # An image that can't be read, and the way back to the same results.
+    page.get_by_label("Official images only").uncheck()
+    look_for("odd")
+    page.get_by_role("button", name="odd/gone").click()
+    expect(status).to_have_text("no public repository with this name")
+    count = len(asked)
+    back = page.get_by_role("button", name="Back to Explore")
+    expect(back).to_be_focused()
+    back.click()
+    expect(cards).to_have_count(2)
+    expect(search).to_have_value("odd")
+    assert len(asked) == count, "going back asks nothing"
+
+    # An image without an overview or tags can't be pulled.
+    page.get_by_role("button", name="odd/empty").click()
+    expect(page.get_by_text("This image has no overview on Docker Hub.")).to_be_visible()
+    expect(status).to_have_text("No tags found.")
+    pull = page.get_by_role("button", name="Pull", exact=True)
+    expect(pull).to_be_disabled()
+    find = page.get_by_role("searchbox", name="Find a tag")
+    find.fill("limited")
+    find.press("Enter")
+    expect(status).to_have_text("try again later")
+    find.fill("bare")
+    find.press("Enter")
+    row = page.locator(".explore tbody tr")
+    expect(row).to_contain_text("amd64 (Unknown)Unknown")
+    expect(page.get_by_text("bocker pull odd/empty:bare")).to_be_visible()
+    expect(pull).to_be_enabled()
 
 
 def check(page, url, screenshot):
@@ -147,6 +263,7 @@ def check(page, url, screenshot):
     page.get_by_role("searchbox", name="Find a tag").fill("alpine")
     page.get_by_role("button", name="Find", exact=True).click()
     expect(page.locator(".explore tbody tr")).to_have_count(1)
+    expect(page.get_by_text("bocker pull postgres:18")).to_be_visible()  # Finding a tag keeps the choice.
     if screenshot:
         page.screenshot(path=screenshot, full_page=True)
 
@@ -176,6 +293,8 @@ if __name__ == "__main__":
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=options.chromium)
         try:
+            check_markdown(browser.new_page(), f"http://127.0.0.1:{server.server_port}/")
+            check_answers(browser.new_page(), f"http://127.0.0.1:{server.server_port}/")
             check(browser.new_page(), f"http://127.0.0.1:{server.server_port}/", options.screenshot)
         finally:
             browser.close()

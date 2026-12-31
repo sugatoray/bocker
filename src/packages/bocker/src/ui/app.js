@@ -19,6 +19,7 @@ import { button, node } from './dom.js';
 import * as engine from './engine.js';
 import * as explore from './explore.js';
 import * as images from './images.js';
+import * as registry from './registry.js';
 import { networks, volumes } from './storage.js';
 
 // Sections with `local` need the engine; the others work without it.
@@ -28,6 +29,7 @@ const SECTIONS = [
   { group: 'This computer', id: 'volumes', title: 'Volumes', mount: volumes, local: true },
   { group: 'This computer', id: 'networks', title: 'Networks', mount: networks, local: true },
   { group: 'Registry', id: 'explore', title: 'Explore', mount: explore.mount },
+  { group: 'Registry', id: 'registry', title: 'My registry', mount: registry.mount },
   { group: 'System', id: 'engine', title: 'Engine', mount: engine.mount, local: true },
 ];
 const KEY = 'bocker-key';

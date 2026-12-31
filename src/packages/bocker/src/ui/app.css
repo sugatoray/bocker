@@ -107,6 +107,19 @@ h1 { font-size: 1.75rem; line-height: 1.2; letter-spacing: -.04em; overflow-wrap
 .link { border: 0; padding: 0; background: none; color: inherit; font-weight: 600; text-align: start; overflow-wrap: anywhere; }
 a.link { text-decoration-color: #a9bda8; text-underline-offset: 3px; }
 
+.pull {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+  border-radius: 9px;
+  padding: 10px 11px 10px 14px;
+  background: var(--dark);
+  color: #e8f6e6;
+}
+.pull code { flex: 1 1 200px; min-width: 0; }
 .scroll { overflow-x: auto; }
 .table { width: 100%; min-width: 680px; border: 1px solid var(--line); border-radius: 13px; border-spacing: 0; background: #fff; }
 .table th, .table td { border-bottom: 1px solid #e6ece4; padding: 12px 14px; font-weight: 400; text-align: start; vertical-align: middle; overflow-wrap: anywhere; }

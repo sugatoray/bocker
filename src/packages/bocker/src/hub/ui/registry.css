@@ -1,0 +1,5 @@
+/* My registry. Most of it uses the page's own styles. */
+main > section h2, main > div > h2 { margin-top: 28px; font-size: 1.15rem; letter-spacing: -.02em; overflow-wrap: anywhere; }
+main > div > .facts { margin-top: 12px; }
+form.notice { max-width: 460px; }
+form.notice label { width: 100%; }
