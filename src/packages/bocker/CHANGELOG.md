@@ -20,6 +20,8 @@ they are listed under **Changed** or **Removed** with a note.
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-31
+
 ### Added
 
 - `bocker ui` opens a browser interface for your containers, images, volumes and networks, at `http://127.0.0.1:7070`. You can run, start, stop and delete containers, follow their logs, pull images, search Docker Hub, see and delete the images in your local registry, and on macOS and Windows start and stop the Bocker VM.

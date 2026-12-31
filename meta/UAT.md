@@ -6,7 +6,7 @@ This guide tests a Bocker release on a real Mac and on a real Windows computer. 
 - Each part takes about 30 minutes, without the downloads.
 - Write the result of each step in the [report](#report). If a step fails, continue with the next one.
 - Build the VM images after all pull requests of the release are merged. Older images fail some steps.
-- The commands use version 0.34.0. Change it for a later release.
+- The commands use version 0.35.0. Change it for a later release.
 
 > **Caution:** step 2 of each part deletes the Bocker VM on that computer, with its images, containers and volumes. Save what you want to keep first, with `bocker save -o FILE IMAGE`.
 
@@ -40,11 +40,11 @@ gh run download $VM_RUN -R sugatoray/bocker -n bocker-vm-npm -D pkgs
 **With the script.** [`scripts/uat_mac.sh`](../scripts/uat_mac.sh) does steps 3 to 20 and step 24, and prints `PASS` or `FAIL` for each one. It installs Bocker in `.trash/tmp/` and uses a VM of its own, so you don't need steps 1 and 2, and your own VM stays as it is. Ports 18081 to 18084, 8000, 3000 and 8080 must be free. Run it in a real terminal window from the top folder of this repository, because the last steps ask you to type and to resize the window:
 
 ```sh
-bash scripts/uat_mac.sh 0.34.0 ~/bocker-uat/pkgs   # the packages from above
-bash scripts/uat_mac.sh 0.34.0                     # after the release, from npm
+bash scripts/uat_mac.sh 0.35.0 ~/bocker-uat/pkgs   # the packages from above
+bash scripts/uat_mac.sh 0.35.0                     # after the release, from npm
 ```
 
-Then do steps 21 to 23 by hand.
+Steps 21 to 23, 25 and 26 require the manual setup below. The script stops its isolated VM when it finishes.
 
 **By hand.** Use a new terminal window. No `BOCKER_*` variable must be set: `env | grep BOCKER` prints nothing.
 
@@ -52,8 +52,8 @@ Then do steps 21 to 23 by hand.
 | --- | --- | --- |
 | 1 | `sw_vers; uname -m; node --version` | Write them in the report. |
 | 2 | `bocker machine rm --force` (only if Bocker is installed) | `Bocker VM removed` |
-| 3 | `npm install --global ./pkgs/sugatoray-ai-bocker-0.34.0.tgz ./pkgs/bocker-darwin-arm64-0.34.0.tgz ./pkgs/bocker-vm-darwin-arm64-0.34.0.tgz` | No error |
-| 4 | `bocker --version; bocker --help` | `bocker 0.34.0`. The help lists `run`, `ps` and `compose`, and does not start the VM. |
+| 3 | `npm install --global ./pkgs/sugatoray-ai-bocker-0.35.0.tgz ./pkgs/bocker-darwin-arm64-0.35.0.tgz ./pkgs/bocker-vm-darwin-arm64-0.35.0.tgz` | No error |
+| 4 | `bocker --version; bocker --help` | `bocker 0.35.0`. The help lists `run`, `ps` and `compose`, and does not start the VM. |
 | 5 | `time bocker run --rm busybox:1.37 echo hello` | `Starting the Bocker VM...`, then `hello`. Write down the time. |
 | 6 | `bocker machine status` | `State: running` |
 
@@ -255,6 +255,8 @@ done
 bocker ps -a
 ```
 
+**26. Browser interface in 0.35.0.** Run `bocker ui` with the test VM running. Check that the browser opens on the dashboard and that Images lists the same images as `bocker images` in a second terminal. Open **VM shell**, accept the prompt and run `uname -s`. Expect `Linux`. Type `exit`, stop and start the test VM from the dashboard, then close the page. Check that `bocker ps` still works. End `bocker ui` with Ctrl+C.
+
 ### If the VM stops answering
 
 Do this **before** `bocker machine stop`, because the stop removes the evidence. It writes `bocker-outage.txt`.
@@ -280,8 +282,8 @@ Use PowerShell in Windows Terminal. No `BOCKER_*` variable must be set: `Get-Chi
 | --- | --- | --- |
 | 1 | `winver; wsl --version; node --version` | Write them in the report. If WSL is missing, run `wsl --install --no-distribution` as an administrator, and restart. |
 | 2 | `bocker machine rm --force` (only if Bocker is installed) | The distribution is removed. An older one stays in use without this step. |
-| 3 | `npm install --global (Get-Item pkgs\sugatoray-ai-bocker-0.34.0.tgz, pkgs\bocker-win32-x64-0.34.0.tgz, pkgs\bocker-vm-win32-x64-0.34.0.tgz).FullName` | No error |
-| 4 | `bocker --version; bocker --help` | `bocker 0.34.0`. The help lists `run`, `ps` and `compose`. `wsl --list` does not show `bocker` yet. |
+| 3 | `npm install --global (Get-Item pkgs\sugatoray-ai-bocker-0.35.0.tgz, pkgs\bocker-win32-x64-0.35.0.tgz, pkgs\bocker-vm-win32-x64-0.35.0.tgz).FullName` | No error |
+| 4 | `bocker --version; bocker --help` | `bocker 0.35.0`. The help lists `run`, `ps` and `compose`. `wsl --list` does not show `bocker` yet. |
 | 5 | `Measure-Command { bocker run --rm busybox:1.37 echo hello \| Out-Default }` | `Starting the Bocker VM...`, then `hello`. Write down the time. |
 | 6 | `bocker machine status; wsl --list --verbose` | The machine runs. `bocker` has version 2. |
 
@@ -463,6 +465,8 @@ bocker images
 bocker ps -a
 ```
 
+**23. Browser interface in 0.35.0.** Repeat step 26 of the Mac part in Windows Terminal with the WSL2 test VM.
+
 **If a step fails,** add the output of these commands to the report:
 
 ```powershell
@@ -478,8 +482,8 @@ wsl -d bocker -u root -- /bin/busybox sh -c 'ls -la /run/bocker; tail -n 50 /run
 **After a test with the script:** don't run `bocker machine rm`, because it deletes your own VM. The script has stopped its VM. In the top folder of this repository, delete the test's folder and the link to its VM, and then the folder `bocker-uat` if you downloaded the packages:
 
 ```sh
-rm -rf .trash/tmp/uat-0.34.0
-rm /tmp/bocker-uat-0.34.0
+rm -rf .trash/tmp/uat-0.35.0
+rm /tmp/bocker-uat-0.35.0
 ```
 
 ## Report

@@ -22,7 +22,8 @@ Marks: `[x]` is done, `[u]` is UAT pending (built, and waiting only for a user a
 - [x] Release Bocker 0.33.0: the VM images and all 14 npm packages, with provenance.
 - [x] Release Bocker 0.33.1 with the fixes from the Mac acceptance test: the VM images and all 14 npm packages, with provenance. The packages were approved with no recorded Mac or Windows test; that test is the UAT ticket below.
 - [x] List the npm packages in the notes of each draft release, and show the run ID, the inputs and the release links in the summaries of both release workflows ([#98](https://github.com/sugatoray/bocker/pull/98)).
-- [ ] Release Bocker 0.34.0: the VM images and all 14 npm packages. Everything for it is merged, up to #231. Left: the VM image run, the npm run and the acceptance test. The browser interface (#221 to #226) and `scripts/uat_mac.sh` (#230) are for 0.35.0.
+- [x] Release Bocker 0.34.0 with VM images and all 14 npm packages.
+- [ ] Release Bocker 0.35.0 with the browser interface (#221 to #226) and Mac acceptance script (#230). Build matching VM images and packages from the same commit, then test on Apple silicon and Windows with WSL2 before publication.
 
 - [x] Check networks on the real youki: named networks, name lookup, isolation, connect, published ports and Compose ran in the VM image under QEMU in December 2026, and the guest self-test covers the main cases. Left from the list in `docs/design/networks-b2.md`: the case without `newuidmap` (`setgroups` denied) and members after `kill -9` of the holder.
 
@@ -113,7 +114,7 @@ Marks: `[x]` is done, `[u]` is UAT pending (built, and waiting only for a user a
 ## Engine and platform compatibility
 
 - [u] Add a browser interface like Docker Desktop's (`bocker ui`): containers, images, volumes, networks, logs and the Bocker VM. **Left:** a check on a Mac and on Windows with WSL2.
-- [u] Browser interface: a dashboard as the opening view, and the preparations for a desktop app (`--json`, `--exit-with-stdin`, `desktop/ui/platform.js`, `make test-ui-webkit`). **Left:** a check on a Mac, and the first run of the WebKit check in CI.
+- [u] Browser interface: a dashboard as the opening view, and the preparations for a desktop app (`--json`, `--exit-with-stdin`, `desktop/ui/platform.js`, `make test-ui-webkit`). **Left:** a check on a Mac. Chromium and WebKit passed in Linux CI.
 - [ ] Deferred: a desktop app with Tauri, and Apple signing, which needs a paid account. See `meta/notes/bocker-ui/PROPOSAL.md` (Future Plan - Deferred).
 - [ ] Browser interface: CPU and memory of containers. The Engine API needs `/containers/{id}/stats` first.
 - [u] Browser interface: a shell inside the VM on macOS and Windows. **Left:** a check on a Mac and on Windows with WSL2, with a VM image of the same build.

@@ -256,10 +256,16 @@ footer a{color:var(--blue)}
       "detail": "List the npm packages in the notes of each draft release, and show the run ID, the inputs and the release links in the summaries of both release workflows ([#98](https://github.com/sugatoray/bocker/pull/98))."
     },
     {
-      "area": "Engine & platforms",
-      "title": "Bocker 0.34.0 VM and npm release",
+      "area": "User to-do",
+      "title": "Release Bocker 0.34.0 with VM images and all 14 npm packages.",
+      "status": "Implemented",
+      "detail": "Release Bocker 0.34.0 with VM images and all 14 npm packages."
+    },
+    {
+      "area": "User to-do",
+      "title": "Release Bocker 0.35.0 with the browser interface (#221 to #226) and Mac acceptance script (#230). Build matching VM images and packages from the same commit, then test on Apple silicon and Windows with WSL2 before publication.",
       "status": "Remaining",
-      "detail": "Release Bocker 0.34.0: the VM images and all 14 npm packages. Everything for it is merged, up to #231. Left: the VM image run, the npm run and the acceptance test. The browser interface (#221 to #226) and `scripts/uat_mac.sh` (#230) are for 0.35.0."
+      "detail": "Release Bocker 0.35.0 with the browser interface (#221 to #226) and Mac acceptance script (#230). Build matching VM images and packages from the same commit, then test on Apple silicon and Windows with WSL2 before publication."
     },
     {
       "area": "Networking & storage",
@@ -731,9 +737,9 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Engine and platform compatibility",
-      "title": "Browser interface: a dashboard as the opening view, and the preparations for a desktop app (--json, --exit-with-stdin, desktop/ui/platform.js, make test-ui-webkit). **Left:** a check on a Mac, and the first run of the WebKit check in CI.",
+      "title": "Browser interface: a dashboard as the opening view, and the preparations for a desktop app (--json, --exit-with-stdin, desktop/ui/platform.js, make test-ui-webkit). **Left:** a check on a Mac. Chromium and WebKit passed in Linux CI.",
       "status": "UAT pending",
-      "detail": "Browser interface: a dashboard as the opening view, and the preparations for a desktop app (`--json`, `--exit-with-stdin`, `desktop/ui/platform.js`, `make test-ui-webkit`). **Left:** a check on a Mac, and the first run of the WebKit check in CI."
+      "detail": "Browser interface: a dashboard as the opening view, and the preparations for a desktop app (`--json`, `--exit-with-stdin`, `desktop/ui/platform.js`, `make test-ui-webkit`). **Left:** a check on a Mac. Chromium and WebKit passed in Linux CI."
     },
     {
       "area": "Engine and platform compatibility",
@@ -1014,7 +1020,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "npm release",
-        "detail": "Version 0.33.1 is on npm, for the main package and its 13 companion packages.\n\n| Packages | Names |\n| --- | --- |\n| Main | `@sugatoray-ai/bocker` |\n| Native binaries | `@bocker/linux-*`, `@bocker/darwin-*` and `@bocker/win32-*`, for x64 and arm64 |\n| VM images | `@bocker/vm-darwin-*` and `@bocker/vm-win32-*`, for x64 and arm64 |\n| BuildKit | `@bocker/buildkit`, `@bocker/buildkit-linux-x64` and `@bocker/buildkit-linux-arm64` |\n\n- Each package has a provenance attestation, which links it to the GitHub build.\n- A release has the same version for all 14 packages.\n- The GitHub release has the VM images, their checksums and their sources.\n- From 0.33.1, every package has its own `CHANGELOG.md`."
+        "detail": "Version 0.34.0 is on npm, for the main package and its 13 companion packages.\n\n| Packages | Names |\n| --- | --- |\n| Main | `@sugatoray-ai/bocker` |\n| Native binaries | `@bocker/linux-*`, `@bocker/darwin-*` and `@bocker/win32-*`, for x64 and arm64 |\n| VM images | `@bocker/vm-darwin-*` and `@bocker/vm-win32-*`, for x64 and arm64 |\n| BuildKit | `@bocker/buildkit`, `@bocker/buildkit-linux-x64` and `@bocker/buildkit-linux-arm64` |\n\n- Each package has a provenance attestation, which links it to the GitHub build.\n- A release has the same version for all 14 packages.\n- The GitHub release has the VM images, their checksums and their sources.\n- From 0.33.1, every package has its own `CHANGELOG.md`."
       },
       {
         "title": "Package licences and metadata",
@@ -1468,7 +1474,7 @@ footer a{color:var(--blue)}
     "End-to-end acceptance of the 0.33.1 client with matching VM images remains open on macOS and Windows. The test of 0.33.0 on a Mac found three bugs, which 0.33.1 fixes (#184, #185, #186); a Mac with Apple silicon confirmed them. There, 0.33.1 passed steps 4 to 20 of `meta/UAT.md`, except the window resize in step 8 (#228 fixes it for 0.34.0). A restart of the Mac, sleep, a day of use, an upgrade of an existing VM, and Windows remain untested. Native checks covered image selection on both platforms and macOS forwarder reuse with a stand-in guest. No record says that these runs covered Docker tools under WSL or the Windows console, so both stay listed: the Windows console code (raw input, Ctrl+C, resizing) hasn't been used interactively. The Windows on Arm package has run on no Arm Windows machine (CI only cross-builds and packs it). The 0.32.0 Alpine run on Apple silicon required a temporary vfkit override.",
     "Non-root container users rely on subordinate ID ranges, `newuidmap` and `newgidmap`. The guest self-test checks runs, ports, `exec` and health checks as such a user. Root filesystem files stay owned by the invoking user, so other container users see them as root-owned.",
     "Bocker reads Docker credential helpers and plaintext config entries, but `login` and `logout` change only its own store. Docker identity tokens are unsupported.",
-    "The browser interface (`bocker ui`) shows no CPU or memory use, terminal in a container, container files or build, and creates no volumes or networks. It ran in Chromium on Linux only: the WebKit check hasn't run yet. The VM part ran against stand-ins for vfkit and wsl.exe, not on a Mac or on Windows. Its relay to the local registry takes plain HTTP only.",
+    "The browser interface (`bocker ui`) shows no CPU or memory use, terminal in a container, container files or build, and creates no volumes or networks. The browser checks passed in Chromium and WebKit on Linux. The VM part ran against stand-ins for vfkit and wsl.exe, not on a Mac or on Windows. Its relay to the local registry takes plain HTTP only.",
     "`pull --platform` selects one platform per tag. `create` and `run --platform` work only for platforms the host runs, and search results from a registry catalog have no descriptions or stars.",
     "`manifest push` publishes lists only when every entry is in the list's own repository, because Bocker does not mount blobs across repositories. `manifest inspect` has no `--verbose` output.",
     "OCI archive loading selects one platform. Keeping and re-exporting a whole multi-platform index under one reference remains open.",

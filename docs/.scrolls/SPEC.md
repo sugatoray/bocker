@@ -6,7 +6,7 @@ What Bocker does, feature by feature. Add a section per feature when it ships â€
 
 `CHANGELOG.md` tracks notable changes to Bocker in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format with [Semantic Versioning](https://semver.org/) version numbers. Keep an `[Unreleased]` section at the top and add a dated section (`## [x.y.z] - YYYY-MM-DD`) for each release.
 
-## Bocker 0.34.0
+## Bocker 0.35.0
 
 The [feature dashboard](../feature-dashboard.html) works offline and provides a searchable checklist, area filters, feature inventory, known limitations and CSV export. Each inventory entry opens to show the details of one feature. The checklist has four statuses: Implemented, UAT pending (built, waiting for a user acceptance test), WIP and Remaining. The completion percentage counts only implemented tasks, each equally.
 

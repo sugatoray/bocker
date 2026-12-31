@@ -2,7 +2,9 @@
 
 ## Current state
 
-**31 December 2026 (UTC), 0.33.1 is live** on npm and [GitHub](https://github.com/sugatoray/bocker/releases/tag/bocker-v0.33.1), from commit `a2520a3`. The live packages match the files that the npm run built, and the macOS and Windows clients expect the published VM images. The Mac part of the [acceptance test](../../meta/UAT.md) passed steps 4 to 20, except the window resize in step 8 (Apple M3 Max, macOS 15.6.1, Node.js 26.15.1, a fresh install with a new VM). #228 fixes the resize for 0.34.0, and a test build of 0.33.1 with that fix followed the window on the same Mac. **Left:** steps 21 to 23 (a restart of the Mac, sleep, a day of use), an upgrade of an existing VM, an Intel Mac, and all of Windows.
+**31 December 2026 (UTC).** All 14 packages are live on npm at 0.34.0. The [0.34.0 VM images](https://github.com/sugatoray/bocker/releases/tag/bocker-v0.34.0) are on GitHub. The next version is 0.35.0.
+
+### Previously in 0.33.1
 
 - **Three fixes from the Mac test of 0.33.0:** line endings in `run -it` (#184), the VM that stopped answering after many quick connections (#185), and the early prompt after Ctrl+C (#186). The Mac test confirmed all three.
 - **#191** gives each `@bocker/*` package its own changelog, and **#193** adds the CLI tour.
@@ -16,9 +18,11 @@ The [desktop startup design](../design/desktop-vm-startup.md) covers automatic n
 
 PR #113 (on top of #115) gives containers seven default capabilities and subordinate IDs, so nginx, Apache and Redis run without flags. It adds `scripts/youki-setgroups.patch`, so it needs new VM images, and the guest self-test covers it.
 
-## Releasing 0.34.0
+## Preparing 0.35.0
 
-Everything for 0.34.0 is on `master`, up to #231. The changelogs have the date 31 December 2026, and the CLI tour shows 0.34.0.
+Stack #269 adds the browser interface (#221 to #226) and the Mac acceptance script (#230). The release branch sets the CLI and all 14 npm packages to 0.35.0. Build the VM images and the npm packages from the same final commit on `master`. The acceptance test still needs both sets of artifacts.
+
+## Released in 0.34.0
 
 | PR | What it does | New VM images |
 | --- | --- | --- |
@@ -30,11 +34,6 @@ Everything for 0.34.0 is on `master`, up to #231. The changelogs have the date 3
 | #220 | Five example Dockerfiles; host names in `build --network host`; Dockerfiles with a byte order mark | Yes |
 | #228 | Window resizes on a Mac | No, it is in the Mac client |
 | #231 | `stop` and `kill` of a container that is being removed | Yes |
-
-- **The VM image run** comes after the last release pull request is merged. Use the same `master` commit for the VM image run and the npm run.
-- **Merge nothing else into `master` until 0.34.0 is live on npm.** #189 (`sha2`) and the browser interface change files of the VM images, and #190 changes the actions of the release workflows.
-- **For 0.35.0:** the browser interface (#221 to #226), and `scripts/uat_mac.sh` (#230), which can already test 0.34.0.
-- **Acceptance test on a Mac:** `scripts/uat_mac.sh` runs steps 3 to 20 and step 24 of `meta/UAT.md`. It has never run from start to end. The first run is the acceptance test of 0.34.0.
 
 ## Fast and clean `machine stop`, for 0.34.0
 
@@ -52,12 +51,12 @@ On a Mac, 0.33.1's `machine stop` took 30 seconds and then cut the VM's power. T
 
 The browser tests wait for Playwright to hold each events request. At the end of each check they abort the outstanding streams before removing the handlers. A 350 ms delay in the events request reproduced the original timing failure.
 
-Branch `claude/project-thread-sn7z55`, on top of #220, the last pull request for 0.34.0. The user has not decided whether it is part of 0.34.0, so its changelog entries are under `[Unreleased]`. The user approved the core on 31 December 2026, and added the folder rule. [The proposal](../../meta/notes/bocker-ui/PROPOSAL.md) has the design and the threats; `meta/MAINTAINERS.md` (Browser interface) has the code and how to add a section.
+The browser interface is in the 0.35.0 changelog. The user approved the core on 31 December 2026, and added the folder rule. [The proposal](../../meta/notes/bocker-ui/PROPOSAL.md) has the design and the threats; `meta/MAINTAINERS.md` (Browser interface) has the code and how to add a section.
 
 - **Built:** `bocker ui` in both builds, with its protections, all core screens, folder sharing, the VM's state, start and stop, and the Explore section from branch `claude/project-thread-4zgng6`.
 - **Checked:** 15 attack and action tests (`desktop_ui.rs`), the VM part against stand-in vfkit and wsl.exe (`machine.rs`), and the whole page in Chromium (`make test-ui`), all on Linux.
 - **VM shell,** on a branch of its own on top: a shell inside the VM, which the user asked for on 31 December 2026. The proposal has its security design. The VM image must come from the same build, because the guest's Bocker runs it. Its themes are in `terminal.json`, which the user or the page edits.
-- **Dashboard and app preparations,** on a branch on top of the shell. `make test-ui-webkit` has never run: this environment can't download WebKit.
+- The dashboard and VM shell passed the browser tests in Chromium and WebKit on Linux with stand-in VM responses.
 - **Light and dark themes,** and settings behind a gear, are on the dashboard branch. `desktop/ui/theme.css` and `desktop/ui/theme.js` are shared with the registry dashboard.
 - **Tests:** the user asked for red and green TDD, and for tests of all screens (31 December 2026). `PARTS` in `desktop_ui.py` covers the rarer states.
 - **Folders:** branch `claude/project-thread-7dvw6x`, last in the stack, on the themes branch. It moves `src/ui.rs` and `src/ui/` to `src/desktop/`, and renames the client from `src/desktop.rs` to `src/client.rs`. Nothing else changes. A change made on a lower branch in `src/ui/` must reach `src/desktop/ui/` when it is merged.
@@ -110,10 +109,10 @@ PR #164, on top of #162, adds `SECURITY.md` to the root and to all 14 npm packag
 
 ## Next steps
 
-1. Do the [acceptance test](../../meta/UAT.md) with matching 0.34.0 packages on Apple silicon and Windows with WSL2, after these steps.
+1. Do the [acceptance test](../../meta/UAT.md) with matching 0.35.0 packages on Apple silicon and Windows with WSL2, after these steps.
    - Build fresh VM images from the final revision before acceptance testing; the first arm64 check is a rehearsal run.
    - Start in a clean shell with no wrapper or host override. Run a container, check a bind mount and published ports, repeat commands concurrently and verify stop and restart. Expect one macOS forwarder per VM.
-2. The order for 0.34.0, from the [publishing guide](../../meta/PUBLISH.md): the VM image run with a draft release, the npm run with `mode=stage`, the acceptance test with the files of those two runs, then the GitHub release, the 13 `@bocker/*` packages, and the launcher last. Check that both runs use the same commit, and that all 14 packages have a `CHANGELOG.md`. The user controls CI, merge and publication.
+2. The order for 0.35.0, from the [publishing guide](../../meta/PUBLISH.md): the VM image run with a draft release, the npm run with `mode=stage`, the acceptance test with the files of those two runs, then the GitHub release, the 13 `@bocker/*` packages, and the launcher last. Check that both runs use the same commit, and that all 14 packages have a `CHANGELOG.md`. The user controls CI, merge and publication.
    - When it is live, change the published version in `meta/FEATURES.md`, tick the release in PLAN, and refresh the dashboard.
 3. After 0.34.0, move to youki 0.9.0 around 21 January 2027, and to RootlessKit 3.x (PLAN has both).
 4. Lock the actions of the workflows with `gh actions-lock` (PLAN). The user runs the tool. GitHub shows "No lockfile was found" until then; that is only a suggestion.
@@ -121,7 +120,7 @@ PR #164, on top of #162, adds `SECURITY.md` to the root and to all 14 npm packag
 
 ## Dependabot
 
-`.github/dependabot.yml` (#166) is on `master`. It opened #189 and #190, which wait until 0.34.0 is live (see Releasing 0.34.0). A Dependabot change of `Cargo.toml`, `Cargo.lock` or `uv.lock` must not land between a VM image run and its npm run.
+`.github/dependabot.yml` (#166) is on `master`. A Dependabot change of `Cargo.toml`, `Cargo.lock` or `uv.lock` must not land between a VM image run and its npm run.
 
 ## Changelogs of the companion packages
 
