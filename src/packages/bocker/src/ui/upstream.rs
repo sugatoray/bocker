@@ -179,7 +179,7 @@ fn open(address: &Address) -> std::io::Result<Link> {
 fn link(stream: std::os::unix::net::UnixStream) -> std::io::Result<Link> {
     let closer = stream.try_clone()?;
     Ok(Link {
-        reader: Box::new(stream.try_clone()?),
+        reader: Box::new(crate::bridge::splice::Incoming(stream.try_clone()?)),
         writer: Box::new(stream),
         stop: Arc::new(move || {
             let _ = closer.shutdown(std::net::Shutdown::Both);
@@ -203,4 +203,39 @@ fn open(address: &Address) -> std::io::Result<Link> {
             }
         }),
     })
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+    use std::sync::mpsc::channel;
+    use std::time::{Duration, Instant};
+
+    /// With a plain read, a busy Mac loses some ends (see `splice::Incoming`),
+    /// and the page waits for good.
+    #[test]
+    fn a_link_hears_an_end_that_comes_as_its_reader_starts() {
+        let until = Instant::now() + Duration::from_secs(2);
+        let workers: Vec<_> = (0..12)
+            .map(|_| {
+                std::thread::spawn(move || {
+                    let mut lost = 0;
+                    while Instant::now() < until {
+                        let (near, far) = std::os::unix::net::UnixStream::pair().unwrap();
+                        let mut link = link(far).unwrap();
+                        let (tell, told) = channel();
+                        std::thread::spawn(move || {
+                            let read = link.reader.read(&mut [0]);
+                            let _ = tell.send(read.unwrap());
+                        });
+                        near.shutdown(std::net::Shutdown::Write).unwrap();
+                        lost += u32::from(told.recv_timeout(Duration::from_secs(5)) != Ok(0));
+                    }
+                    lost
+                })
+            })
+            .collect();
+        let lost: u32 = workers.into_iter().map(|w| w.join().unwrap()).sum();
+        assert_eq!(lost, 0, "readers that never heard the end");
+    }
 }
