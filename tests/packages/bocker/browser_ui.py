@@ -665,6 +665,7 @@ def part_containers(page, api):
     with page.expect_popup() as popup:
         table.get_by_role("link", name="8080").click()
     expect(popup.value.get_by_text("the shop")).to_be_visible()
+    assert len(page.context.pages) == 2, "the link opened twice"
     assert popup.value.evaluate("opener") is None
     popup.value.close()
 
@@ -886,11 +887,70 @@ def part_session(page, api, again):
     expect(page.get_by_role("heading", name="Open Bocker from your terminal")).to_be_visible()
     expect(page.get_by_text("This page's key is old.")).to_be_visible()
     expect(page.get_by_role("navigation")).to_have_count(0)
+    # The theme needs no key, and the terminal's look does.
+    page.get_by_role("button", name="Settings").click()
+    settings = page.get_by_role("dialog", name="Settings")
+    settings.get_by_role("radio", name="Dark").check()
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+    expect(settings.get_by_role("group", name="Terminal theme")).to_have_count(0)
+    settings.get_by_role("button", name="Done").click()
     # Its address works in this same tab.
     api["/api/machine"] = {"state": "none"}
     page.goto(again())
     expect(page.locator("#engine")).to_contain_text("running")
     expect(page.get_by_role("navigation")).to_be_visible()
+
+
+def part_dashboard(page, api):
+    machine = {"state": "not created"}
+    api["/api/machine"] = machine
+    page.reload()
+    heading = lambda name: page.get_by_role("heading", name=name, exact=True)
+    button = lambda name: page.get_by_role("button", name=name, exact=True)
+    alert = page.get_by_role("main").get_by_role("alert")
+    # The first start is a download, so the page says so and asks for nothing
+    # that needs the VM.
+    expect(page.get_by_text("The first start downloads it")).to_be_visible()
+    expect(page.locator(".tile")).to_have_count(0)
+    api["/api/machine/start"] = (500, {"message": "no space left"})
+    button("Start the VM").click()
+    expect(alert).to_have_text("no space left")
+
+    # The next try takes the message away, and shows what the VM holds.
+    held = []
+    api["/api/machine/start"] = held.append
+    button("Start the VM").click()
+    expect(button("Starting…")).to_be_disabled()
+    expect(alert).to_have_count(0)
+    # A refresh in the meantime doesn't bring the button back.
+    api.refresh()
+    expect(button("Starting…")).to_be_disabled()
+    stopped = {**CONTAINER, "Id": "b2" * 32, "Names": ["/old"], "State": "exited"}
+    api["/api/containers"] = [CONTAINER, stopped]
+    api["/api/images"] = [{"Id": "c3"}]
+    api["/api/volumes"] = {"Volumes": None}
+    machine["state"] = "running"
+    held[0].fulfill(json=machine)
+    for text in ("1 of 2 containers running", "1 image", "0 volumes", "0 networks"):
+        expect(page.get_by_role("link", name=text, exact=True)).to_be_visible()
+    running = page.locator(".running")
+    expect(running.get_by_role("link")).to_have_text(["shop-web-1"])
+    expect(running).to_contain_text("Up 2 minutes")
+
+    # A stop that fails leaves the VM as it is.
+    api["/api/machine/stop"] = held.append
+    button("Stop the VM").click()
+    page.get_by_role("dialog").get_by_role("button", name="Stop the VM").click()
+    expect(heading("The Bocker VM is stopping")).to_be_visible()
+    expect(button("Stopping…")).to_be_disabled()
+    held[1].fulfill(status=500, json={"message": "it doesn't answer"})
+    expect(heading("The Bocker VM is running")).to_be_visible()
+    expect(alert).to_have_text("it doesn't answer")
+    # The page follows a stop from the terminal.
+    machine["state"] = "stopped"
+    api.refresh()
+    expect(heading("The Bocker VM is stopped")).to_be_visible()
+    expect(page.locator("#engine")).to_have_text("The Bocker VM is stopped")
 
 
 def part_shell(page, api):
@@ -933,7 +993,7 @@ def part_shell(page, api):
     assert not api.posted("/api/shell/input")
 
 
-PARTS = [part_containers, part_log, part_run, part_folders, part_images, part_networks, part_events, part_shell, part_session]
+PARTS = [part_dashboard, part_containers, part_log, part_run, part_folders, part_images, part_networks, part_events, part_shell, part_session]
 
 
 def check_parts(source, launch, parts=PARTS, prepare=lambda page: None):

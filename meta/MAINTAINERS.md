@@ -1028,6 +1028,7 @@ Rules:
 - Never pass on a field that the page sends without a check. Add a test in `tests/packages/bocker/ui.rs` that tries to misuse a new action.
 - Links that leave the page get `target="_blank"`. Only `ui/platform.js` opens windows or picks folders.
 - Don't rename or remove the fields that `--json` prints.
+- Write the test first. `walk` and `walk_shell` in `browser_ui.py` use the real server. For a state that is hard to bring about, add a function to `PARTS`, which gives the page stand-in answers.
 - Take colors from `ui/theme.css`, and check a new screen with `readable` in `browser_ui.py`. It fails on text with too little contrast in either theme.
 - Keep the key out of addresses, cookies and command lines.
 
