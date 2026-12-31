@@ -127,6 +127,7 @@ Marks: `[x]` is done, `[u]` is UAT pending (built, and waiting only for a user a
 - [x] Print Docker's `inspect` layout for containers, images, networks and volumes, with `--type` and `--size`.
 - [ ] Read files of other container users in `export`, `diff`, `commit` and `cp`, in a user namespace as `rm` does.
 - [x] Keep hard links in the images of `bocker build` (`snapshot` and `append_file` in `src/builder.rs`), and in `COPY` from the context and from stages. Tests: `builds_store_hard_links_once` (features) and `replayed_steps_leave_the_same_files` (build_mounts); also run with the real youki in the VM image.
+- [x] Copy files with holes in `bocker build` (`snapshot` and `Copy::run` in `src/builder.rs`), and warn before a `COPY` or `ADD` of 1 GB or more from the context (`Copy::size_warning`). For 0.36.0. Tests: `builds_copy_files_with_holes` and `builds_warn_about_a_very_large_context_first` (features), and `a_snapshot_holds_files_with_holes_in_full` (unit).
 - [ ] Let `RUN` steps of `bocker build` change file owners and switch users, and record the owners in the layer.
 - [ ] Let `COPY --from` of `bocker build` name an image, as `RUN --mount=from=` does.
 - [ ] Remove the container when Ctrl+C ends `run --rm` without `-t`: it stays as `Exited`. Seen with the native program in a terminal; not tried through the npm launcher.
