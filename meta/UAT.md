@@ -204,6 +204,32 @@ bocker images
 
 **23. Long run.** Leave the VM running for a day of normal use. Then do steps 9 to 11 again. The cause of an earlier outage is not confirmed, so this step matters.
 
+**24. Example Dockerfiles.** You can do this step before the long run. It builds and runs the five [examples](../dockerfiles/README.md). Ports 8000, 3000 and 8080 must be free. Expect these results:
+
+- The five builds succeed.
+- The workspace prints `workspace`, and then `ok`.
+- The Rust program prints `Hello, Ferris, from Rust in Bocker!`.
+- The three servers answer with `Hello from Python in Bocker!`, `Hello from Node.js in Bocker!` and `<h1>Hello from nginx in Bocker!</h1>`.
+- `bocker ps` shows `(healthy)` for `ex-web`.
+
+```sh
+gh repo clone sugatoray/bocker src -- --depth 1 && cd src
+bocker build -f dockerfiles/Dockerfile.workspace -t workspace-example dockerfiles
+bocker build -f dockerfiles/Dockerfile.python --network host -t python-example dockerfiles/python
+bocker build -f dockerfiles/Dockerfile.node --network host -t node-example dockerfiles/node
+bocker build -f dockerfiles/Dockerfile.rust -t rust-example dockerfiles/rust
+bocker build -f dockerfiles/Dockerfile.web -t web-example dockerfiles/web
+echo 'id -un; touch new && echo ok' | bocker run -i --rm workspace-example
+bocker run --rm rust-example Ferris
+bocker run -d --name ex-python -p 8000:8000 python-example
+bocker run -d --name ex-node -p 3000:3000 node-example
+bocker run -d --name ex-web -p 8080:80 web-example
+sleep 10
+for port in 8000 3000 8080; do curl -s "http://127.0.0.1:$port/" | grep Hello; done
+bocker ps
+bocker rm -f ex-python ex-node ex-web; cd ..
+```
+
 ### If the VM stops answering
 
 Do this **before** `bocker machine stop`, because the stop removes the evidence. It writes `bocker-outage.txt`.
@@ -369,6 +395,36 @@ bocker ps -a
 **19. WSL shutdown.** Run `wsl --shutdown`, then `bocker images`. Expect the list.
 
 **20. Idle.** Start `bocker run -d --name idle busybox:1.37 sleep 3600`. Do nothing with WSL for 10 minutes, then run `bocker ps`. Write down if `idle` still runs. WSL can stop an idle distribution, and this is a known limit.
+
+**21. Example Dockerfiles.** Expect the same as in step 24 of the Mac part. The `git` command prints nothing, because the examples keep Linux line endings.
+
+```powershell
+gh repo clone sugatoray/bocker src -- --depth 1 --config core.autocrlf=true; cd src
+git ls-files --eol dockerfiles | Select-String 'w/crlf'
+bocker build -f dockerfiles/Dockerfile.workspace -t workspace-example dockerfiles
+bocker build -f dockerfiles/Dockerfile.python --network host -t python-example dockerfiles/python
+bocker build -f dockerfiles/Dockerfile.node --network host -t node-example dockerfiles/node
+bocker build -f dockerfiles/Dockerfile.rust -t rust-example dockerfiles/rust
+bocker build -f dockerfiles/Dockerfile.web -t web-example dockerfiles/web
+'id -un; touch new && echo ok' | bocker run -i --rm workspace-example
+bocker run --rm rust-example Ferris
+bocker run -d --name ex-python -p 8000:8000 python-example
+bocker run -d --name ex-node -p 3000:3000 node-example
+bocker run -d --name ex-web -p 8080:80 web-example
+Start-Sleep 10
+8000, 3000, 8080 | ForEach-Object { curl.exe -s "http://127.0.0.1:$_/" | Select-String Hello }
+bocker ps
+bocker rm -f ex-python ex-node ex-web
+```
+
+Then build one example from a file with Windows line endings and a byte order mark. Expect `Built crlf-example:latest`.
+
+```powershell
+$text = (Get-Content -Raw dockerfiles\Dockerfile.web) -replace "`r?`n", "`r`n"
+[IO.File]::WriteAllText("$PWD\Dockerfile.crlf", $text, [Text.UTF8Encoding]::new($true))
+bocker build -f Dockerfile.crlf -t crlf-example dockerfiles/web
+cd ..
+```
 
 **If a step fails,** add the output of these commands to the report:
 

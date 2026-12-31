@@ -13,6 +13,7 @@ Write the guides in `meta/` in simple language, with lists in place of long para
 | [`pyproject.toml`](../pyproject.toml), [`uv.lock`](../uv.lock) | The [Python tools](#python-tools), managed by uv |
 | [`tests/`](../tests/) | All tests, in folders that mirror [what they test](#test-folders) |
 | [`dockerfiles/`](../dockerfiles/README.md) | Example Dockerfiles and their sample apps. No test builds them, so build and run an example after you change it. |
+| [`.gitattributes`](../.gitattributes) | Keeps Linux line endings (LF) in `dockerfiles/` when Git on Windows checks the files out |
 | [`scripts/`](../scripts/) | Scripts for the whole repository |
 | [`skills/maint/`](../skills/maint/) | This repository's own [maintenance skills](#agent-skills) |
 | [`.agents/skills/`](../.agents/skills/) | Skills for Codex, with links for Claude Code in `.claude/skills/` |
