@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use super::api;
 use super::shell::Shells;
+use super::terminal::Terminal;
 use super::upstream::Upstream;
 use crate::bridge::http::{self, Request};
 
@@ -38,6 +39,11 @@ const FILES: &[(&str, &str, &str)] = &[
     ("/storage.js", JS, include_str!("storage.js")),
     ("/engine.js", JS, include_str!("engine.js")),
     ("/shell.js", JS, include_str!("shell.js")),
+    (
+        "/terminal-themes.js",
+        JS,
+        include_str!("terminal-themes.js"),
+    ),
     // The terminal, unchanged from npm: see THIRD_PARTY.md.
     ("/xterm/xterm.mjs", JS, include_str!("xterm/xterm.mjs")),
     ("/xterm/xterm.css", CSS, include_str!("xterm/xterm.css")),
@@ -148,11 +154,12 @@ pub struct Server {
     session: Session,
     upstream: Upstream,
     shells: Arc<Shells>,
+    terminal: Terminal,
     open: AtomicUsize,
 }
 
 impl Server {
-    pub fn new(port: u16, session: Session, upstream: Upstream) -> Self {
+    pub fn new(port: u16, session: Session, upstream: Upstream, terminal: Terminal) -> Self {
         let host = format!("127.0.0.1:{port}");
         Self {
             origin: format!("http://{host}"),
@@ -161,6 +168,7 @@ impl Server {
             session,
             upstream,
             shells: Arc::default(),
+            terminal,
             open: AtomicUsize::new(0),
         }
     }
@@ -278,6 +286,8 @@ impl Server {
                 Ok(code) => Reply::json(200, &json!({ "code": code })),
                 Err(error) => Reply::error(500, format!("{error:#}")),
             },
+            ("GET", "/api/terminal") => self.terminal.get(),
+            ("POST", "/api/terminal") => self.terminal.change(&request.body),
             ("POST", _) if path.starts_with("/api/shell") => {
                 self.shells.answer(&self.upstream, path, &request.body)
             }

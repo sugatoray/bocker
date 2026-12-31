@@ -338,6 +338,41 @@ The page is at `http://127.0.0.1:7070`, and only on this computer. Press Ctrl+C 
 - **Your folders:** a container that you run from the page gets none of them, unless you add them in the Run dialog. Bocker asks again before it shares your whole home folder.
 
 - **VM shell:** it runs as the VM's user `bocker`, not as root. It can read and change your home folder (on Windows, your drives), so it asks first. It ends when you close the page. A command that you put in the background can go on until the VM stops.
+- **Terminal colors:** choose a theme above the terminal, or select **Customize…** to make your own.
+
+You can also write your themes in a file, `terminal.json` in Bocker's data folder. That is `$BOCKER_HOME`, or else `~/.local/share/bocker` on macOS and `%LOCALAPPDATA%\bocker` on Windows. To use another file, put its path in `BOCKER_UI_TERMINAL_PATH`. The page reads the file again when you come back to it.
+
+```json
+{
+  "theme": "Night",
+  "fontSize": 15,
+  "fontFamily": "JetBrains Mono, monospace",
+  "cursorStyle": "bar",
+  "cursorBlink": false,
+  "themes": {
+    "Night": {
+      "extends": "Nord",
+      "background": "#101418",
+      "brightBlue": "#7cc7ff"
+    }
+  }
+}
+```
+
+All settings are optional.
+
+| Setting | Values |
+| --- | --- |
+| `theme` | One of your themes, or a built-in one: `Bocker`, `Dracula`, `High contrast`, `Light`, `Nord`, `Solarized dark`, `Solarized light` |
+| `fontSize` | 8 to 40 |
+| `fontFamily` | Fonts that your computer has, in order of preference |
+| `cursorStyle` | `block`, `bar` or `underline` |
+| `cursorBlink` | `true` or `false` |
+| `themes` | Your themes, by name. Colors have the form `#rrggbb`. |
+
+A theme can set `background`, `foreground`, `cursor`, `cursorAccent`, `selectionBackground`, `selectionForeground`, and the colors that programs use: `black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `white`, and the same with `bright` in front, such as `brightRed`. Colors that you leave out come from the built-in theme that `extends` names, or from `Bocker`.
+
+If the file has a mistake, the page says where, uses the default look, and doesn't change the file.
 
 Other websites, other users of the computer and pages from your containers can't use the interface, because each page gets a key of its own. A harmful program or browser extension that runs under your own account can still do what you can do.
 

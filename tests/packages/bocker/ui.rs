@@ -907,6 +907,58 @@ fn offers_only_its_own_actions() {
     assert_eq!(page.post("/api/shell", shell).status, 404);
 }
 
+/// The terminal's look is a file that the user edits, and the page changes.
+#[test]
+fn keeps_the_terminal_settings_in_a_file() {
+    let folder = tempfile::tempdir().unwrap();
+    let (real, link) = (folder.path().join("real.json"), folder.path().join("link"));
+    fs::write(
+        &real,
+        r##"{"fontSize": 16, "themes": {"Mine": {"red": "#ff0000"}}}"##,
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let ui = Ui::start_with(&[("BOCKER_UI_TERMINAL_PATH", link.to_str().unwrap())]);
+    let page = ui.page();
+    let read = || serde_json::from_slice::<Value>(&fs::read(&real).unwrap()).unwrap();
+
+    let answer = page.get("/api/terminal").json();
+    assert_eq!(answer["theme"], "Bocker");
+    assert_eq!(answer["path"], link.to_str().unwrap());
+
+    // A change keeps the rest of the file, and a link stays a link.
+    let changed = page.post("/api/terminal", json!({ "theme": "Mine" }));
+    assert_eq!(changed.json()["theme"], "Mine", "{}", changed.text());
+    assert_eq!(read()["fontSize"], 16);
+    assert_eq!(read()["themes"]["Mine"]["red"], "#ff0000");
+    assert!(link.is_symlink());
+
+    // A bad change leaves the file alone.
+    let before = fs::read(&real).unwrap();
+    for bad in [
+        json!({ "theme": "None" }),
+        json!({ "path": "/x" }),
+        json!([]),
+    ] {
+        assert_eq!(page.post("/api/terminal", bad.clone()).status, 400, "{bad}");
+    }
+    assert_eq!(fs::read(&real).unwrap(), before);
+
+    // Null deletes, and a file with a mistake is never written over.
+    let gone = json!({ "theme": null, "themes": { "Mine": null } });
+    assert_eq!(page.post("/api/terminal", gone).status, 200);
+    assert_eq!(read(), json!({ "fontSize": 16 }));
+    fs::write(&real, "{ oops").unwrap();
+    let answer = page.get("/api/terminal").json();
+    assert!(answer["error"].as_str().unwrap().contains("mistake"));
+    assert_eq!(
+        page.post("/api/terminal", json!({ "theme": "Nord" }))
+            .status,
+        409
+    );
+    assert_eq!(fs::read(&real).unwrap(), b"{ oops");
+}
+
 /// The form's fields reach the container as they are, or not at all.
 #[test]
 fn checks_every_field_of_the_run_form() {

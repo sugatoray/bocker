@@ -6,7 +6,7 @@ import { button, node } from './dom.js';
 let last = 0;
 
 // Opens a dialog with a form. `close` resolves the promise it returns with.
-function open(title, build) {
+export function open(title, build) {
   return new Promise((resolve) => {
     last += 1;
     const id = `dialog-${last}`;
@@ -27,12 +27,12 @@ function open(title, build) {
   });
 }
 
-function field(label, properties, tag = 'input') {
+export function field(label, properties, tag = 'input') {
   const input = node(tag, { autocomplete: 'off', spellcheck: false, ...properties });
   return [node('label', {}, label, input), input];
 }
 
-function problem() {
+export function problem() {
   return node('p', { className: 'error', role: 'alert' });
 }
 

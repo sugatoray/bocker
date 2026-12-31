@@ -1007,6 +1007,7 @@ npx playwright install chromium
 | `ui/upstream.rs` | The connection to the Engine API. It never starts the VM. |
 | `ui/app.js` | The page's frame, and `api`, which each section gets |
 | `ui/shell.rs`, `ui/shell.js` | The shell in the VM. `bocker internal-shell` is its other end, in the guest. |
+| `ui/terminal.rs`, `ui/terminal-themes.js`, `ui/terminal-themes.json` | The terminal's look: the user's `terminal.json`, the picker, and the built-in themes |
 | `ui/xterm/` | xterm.js, unchanged from npm |
 | `ui/dialogs.js` | Run, Pull, the folder picker and confirmations |
 
@@ -1280,6 +1281,7 @@ These tables list each `BOCKER_*` variable that the code reads, by the part that
 | `BOCKER_PUBLISH_ADDRESS` | Default listen address for `-p` without an IP, `-P` and Compose `ports` (default loopback) |
 | `BOCKER_REGISTRY_PORT` | Port for `registry serve`; `--port` takes precedence |
 | `BOCKER_UI_PORT` | Port for `bocker ui`; `--port` takes precedence |
+| `BOCKER_UI_TERMINAL_PATH` | File with the terminal's themes, instead of `terminal.json` in the data folder |
 | `BOCKER_HOST_GATEWAY_IP` | The address `host-gateway` stands for |
 | `BOCKER_DNS_UPSTREAM` | Upstream DNS resolvers, `IP:PORT`, comma-separated |
 | `BOCKER_NETWORK_HOLDER_IDLE_MS` | Idle timeout of the network holder process |

@@ -132,14 +132,14 @@ def check_shell(source, chromium, screenshots):
                     page.on("pageerror", lambda error: problems.append(str(error)))
                     page.on("console", lambda line: problems.append(line.text) if "Security" in line.text else None)
                     page.goto(address)
-                    walk_shell(page, screenshots)
+                    walk_shell(page, root / "store", screenshots)
                     assert not problems, problems
                     browser.close()
             finally:
                 server.kill()
 
 
-def walk_shell(page, screenshots):
+def walk_shell(page, store, screenshots):
     go = lambda name: page.get_by_role("navigation").get_by_role("link", name=name).click()
     button = lambda name: page.get_by_role("button", name=name, exact=True)
     question = page.get_by_role("dialog", name="Open a shell in the VM?")
@@ -175,6 +175,53 @@ def walk_shell(page, screenshots):
     if screenshots:
         page.screenshot(path=screenshots / "shell.png")
 
+    # A quick pick changes the open terminal and goes into the user's file.
+    file = store / "terminal.json"
+    background = lambda: page.locator(".vm-shell").evaluate("item => getComputedStyle(item).backgroundColor")
+    button("Solarized light").click()
+    expect(button("Solarized light")).to_have_attribute("aria-pressed", "true")
+    assert background() == "rgb(253, 246, 227)", background()
+    assert colour("green") == "rgb(133, 153, 0)", colour("green")
+    assert json.loads(file.read_text()) == {"theme": "Solarized light"}
+
+    # A theme of the user's own, from the dialog.
+    button("Customize…").click()
+    dialog = page.get_by_role("dialog", name="Your own theme")
+    dialog.get_by_label("Name").fill("Nord")
+    dialog.get_by_label("Background").fill("#102030")
+    dialog.get_by_label("Green", exact=True).fill("#00ff7f")
+    dialog.get_by_label("Font size").fill("17")
+    if screenshots:
+        page.screenshot(path=screenshots / "theme.png")
+    dialog.get_by_role("button", name="Save and use").click()
+    expect(dialog.get_by_role("alert")).to_contain_text("built-in theme")
+    dialog.get_by_label("Name").fill("Mine")
+    dialog.get_by_role("button", name="Save and use").click()
+    expect(button("Mine")).to_have_attribute("aria-pressed", "true")
+    assert (background(), colour("green")) == ("rgb(16, 32, 48)", "rgb(0, 255, 127)")
+    saved = json.loads(file.read_text())
+    assert (saved["fontSize"], saved["themes"]["Mine"]["background"]) == (17, "#102030"), saved
+    if screenshots:
+        page.screenshot(path=screenshots / "shell-own-theme.png")
+
+    # The page reads the file again when the user comes back to it.
+    again = lambda: page.evaluate("dispatchEvent(new Event('focus'))")
+    file.write_text('{"theme": "Night", "themes": {"Night": {"extends": "Nord", "background": "#000000"}}}')
+    again()
+    expect(button("Night")).to_have_attribute("aria-pressed", "true")
+    assert background() == "rgb(0, 0, 0)", background()
+    file.write_text('{"theme": ')
+    again()
+    expect(page.get_by_text("terminal.json has a mistake")).to_be_visible()
+    button("Nord").click()
+    expect(page.get_by_text("terminal.json has a mistake")).to_be_visible()
+    assert file.read_text() == '{"theme": ', "a file with a mistake stays as it is"
+    file.unlink()
+    again()
+    expect(button("Bocker")).to_have_attribute("aria-pressed", "true")
+    expect(page.get_by_text("has a mistake")).to_have_count(0)
+    page.locator(".vm-shell textarea").focus()
+
     # It follows the size of the window, and stays while the user looks at
     # another section.
     page.set_viewport_size({"width": 800, "height": 700})
@@ -188,7 +235,7 @@ def walk_shell(page, screenshots):
     expect(rows).to_contain_text("still here")
     # The keyboard isn't trapped in the terminal.
     page.keyboard.press("Shift+Tab")
-    expect(button("End the shell")).to_be_focused()
+    expect(button("Customize…")).to_be_focused()
 
     # Another one asks no more.
     button("End the shell").click()

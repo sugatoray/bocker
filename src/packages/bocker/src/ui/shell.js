@@ -2,6 +2,7 @@
 // sections, and ends when the page closes.
 
 import { button, heading, node } from './dom.js';
+import * as themes from './terminal-themes.js';
 import { FitAddon } from './xterm/addon-fit.mjs';
 import { Terminal } from './xterm/xterm.mjs';
 
@@ -29,14 +30,6 @@ document.createElement = (tag, options) => {
   return element;
 };
 
-const COLOURS = {
-  background: '#15251d',
-  foreground: '#f6fff2',
-  cursor: '#c9f375',
-  cursorAccent: '#15251d',
-  selectionBackground: '#46614f',
-};
-
 let agreed = false;
 let current = null;
 
@@ -47,12 +40,8 @@ window.addEventListener('beforeunload', (event) => {
 });
 
 async function connect(api) {
-  const terminal = new Terminal({
-    cursorBlink: !matchMedia('(prefers-reduced-motion: reduce)').matches,
-    fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--mono'),
-    fontSize: 14,
-    theme: COLOURS,
-  });
+  await themes.load(api);
+  const terminal = new Terminal(themes.options());
   const fit = new FitAddon();
   terminal.loadAddon(fit);
   // Shift+Tab leaves the terminal, so the keyboard isn't trapped in it.
@@ -126,7 +115,18 @@ export function mount(element, api) {
   const note = node('p', { className: 'muted' });
   const start = button('Open a shell', 'primary', () => begin());
   const end = button('End the shell', 'secondary', () => current?.stop.abort());
-  element.append(heading('VM shell', note, start, end), error, place);
+
+  // Gives the terminal the look that the user chose, while it runs.
+  function dress() {
+    if (!current) return;
+    const { terminal, fit, running } = current;
+    Object.assign(terminal.options, themes.options());
+    if (!running) terminal.options.cursorBlink = false;
+    current.element.style.background = terminal.options.theme.background;
+    if (terminal.element && current.element.isConnected) fit.fit();
+  }
+  const picker = themes.picker(api, dress);
+  element.append(heading('VM shell', note, start, end), error, picker.element, place);
 
   const resize = new ResizeObserver(() => {
     if (current?.element.isConnected && current.terminal.element) current.fit.fit();
@@ -162,6 +162,7 @@ export function mount(element, api) {
         current?.terminal.dispose();
         current = shell;
         place.replaceChildren();
+        dress();
         shell.done.then(draw);
       }
     } catch (failure) {
@@ -175,6 +176,7 @@ export function mount(element, api) {
   if (current?.running) current.done.then(draw);
   return () => {
     left = true;
+    picker.leave();
     resize.disconnect();
   };
 }

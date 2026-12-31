@@ -93,6 +93,8 @@ The guest's agent starts the shell, as it starts each `bocker` command. The VM i
 
 The terminal on the page is [xterm.js](https://xtermjs.org), packed into the program. It loads nothing from the internet, and the page's rule against scripts and styles from elsewhere stays as it is.
 
+**Its colors** come from a built-in theme or from the user's own. The page keeps the choice in `terminal.json` in Bocker's data folder, so it lasts after the browser closes, and you can edit or share the file. The server checks each value. It never writes over a file that has a mistake.
+
 ### What this cannot stop
 
 A harmful program or browser extension that runs under your own account can get past these protections. Such a program can already read your files and run `bocker` without the app.

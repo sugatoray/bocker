@@ -55,7 +55,7 @@ Branch `claude/project-thread-sn7z55`, on top of #220, the last pull request for
 
 - **Built:** `bocker ui` in both builds, with its protections, all core screens, folder sharing, the VM's state, start and stop, and the Explore section from branch `claude/project-thread-4zgng6`.
 - **Checked:** 15 attack and action tests (`ui.rs`), the VM part against stand-in vfkit and wsl.exe (`machine.rs`), and the whole page in Chromium (`make test-ui`), all on Linux.
-- **VM shell,** on a branch of its own on top: a shell inside the VM, which the user asked for on 31 December 2026. The proposal has its security design. The VM image must come from the same build, because the guest's Bocker runs it.
+- **VM shell,** on a branch of its own on top: a shell inside the VM, which the user asked for on 31 December 2026. The proposal has its security design. The VM image must come from the same build, because the guest's Bocker runs it. Its themes are in `terminal.json`, which the user or the page edits.
 - **Left:** a check on a Mac and on Windows with WSL2. Then CPU and memory, and a terminal in a container.
 
 ## Browser interface: Explore and My registry, for after 0.34.0
