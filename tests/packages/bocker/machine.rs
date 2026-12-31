@@ -2216,11 +2216,18 @@ fn the_browser_interface_limits_the_shells_and_ends_their_streams() {
     let (status, answer) = ui.ask("POST", "/api/shell", body);
     assert_eq!(status, 429, "{answer}");
     let mut last = shells.pop().unwrap();
-    last.write(&ui, "exit\n");
-    let mut rest = Vec::new();
-    std::io::Read::read_to_end(&mut last.stream, &mut rest).unwrap();
-    assert!(rest.ends_with(b"0\r\n\r\n"), "{}", text_lossy(&rest));
-    let mut last = Shell::open(&ui);
+    // The place of a shell is free as soon as its page sees the end.
+    for _ in 0..40 {
+        last.write(&ui, "exit\n");
+        let mut rest = Vec::new();
+        let mut buffer = [0; 4096];
+        while !rest.ends_with(b"0\r\n\r\n") {
+            let read = std::io::Read::read(&mut last.stream, &mut buffer).unwrap();
+            assert_ne!(read, 0, "{}", text_lossy(&rest));
+            rest.extend_from_slice(&buffer[..read]);
+        }
+        last = Shell::open(&ui);
+    }
 
     // Stopping the VM ends the ones that are open, and leaves the page.
     assert_eq!(ui.ask("POST", "/api/machine/stop", "{}").0, 200);

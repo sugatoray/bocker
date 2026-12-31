@@ -351,6 +351,9 @@ fn send(mut connection: &TcpStream, reply: Reply) -> std::io::Result<()> {
             });
             let mut out = http::Chunked(connection);
             let copied = crate::bridge::client::pump(&mut body, &mut out);
+            // What the source holds, such as a shell's place, is free before the
+            // page sees the end.
+            drop(body);
             let finished = copied.and_then(|_| out.finish());
             let _ = connection.shutdown(Shutdown::Both);
             let _ = watcher.join();
