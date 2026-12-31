@@ -9,7 +9,7 @@
 - **#191** updates the banners of the VM image packages, explains the changelog format, and gives each `@bocker/*` package its own changelog.
 - **#193** adds the CLI tour.
 
-#195 brings the feature dashboard and these notes up to date. CI passed on the whole stack up to #195 on Linux, macOS and Windows, before this note was added. Nobody has started the VM image run or the npm run of 0.33.1.
+#195 brings the feature dashboard and these notes up to date. CI passed on the whole stack up to #195 on Linux, macOS and Windows, before this note was added. The first VM image run (31 December, UTC) failed because Alpine replaced the pinned `musl` 1.2.5-r13 with r14; the lock files now pin r14. It made no images and no draft release. The next VM image run waits for that fix and for faster boot tests in the same workflow. Nobody has started the npm run.
 
 **Not before 0.33.1 is on npm:** #194 (table columns and option help) and #189 (`sha2` 0.11) change what goes into the VM images, so the npm run would refuse the images. #190 changes the actions of the release workflows.
 

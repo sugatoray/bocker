@@ -26,6 +26,10 @@ they are listed under **Changed** or **Removed** with a note.
 
 - Each of the 13 `@bocker/*` packages includes its own `CHANGELOG.md`, with every version since 0.30.0. It lists what changed in that package, and links to Bocker's changelog for the rest.
 
+### Changed
+
+- The VM images contain `musl` 1.2.5-r14 instead of 1.2.5-r13. Alpine Linux no longer offers the old version, so the images could not be built with it.
+
 ### Fixed
 
 - Output in interactive containers no longer moves right with each line. This affected `run -it`, `start -ai`, `attach`, `compose run` and `docker run -it` on macOS, Windows and Linux. As with Docker, the output and logs of a container with a terminal (`-t`) now end each line with `\r\n`. On macOS and Windows, the fix needs the new VM image.

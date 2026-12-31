@@ -9,6 +9,7 @@ This file lists what changed in `@bocker/vm-darwin-x64` itself. This package alw
 ### Changed
 
 - The README banner no longer sets `BOCKER_VM_IMAGE_SOURCE_TYPE=npm`, which isn't needed since 0.33.0.
+- The image contains Alpine's `musl` 1.2.5-r14 instead of 1.2.5-r13.
 
 ### Fixed
 
