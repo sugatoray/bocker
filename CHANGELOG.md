@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-31
+
+### Added
+
+- `bocker ui` opens a local dashboard in your browser. Manage containers, images, volumes and networks, follow logs, search Docker Hub and browse your local registry. On macOS and Windows you can also start or stop the Bocker VM and open a shell in it.
+- The browser interface and the registry dashboard have light and dark themes.
+- [The Mac acceptance test](meta/UAT.md) includes a script for the installation, container and VM checks.
+
+### Fixed
+
+- `bocker system service` releases idle log and event streams when the client disconnects.
+
 ## [0.34.0] - 2026-12-31
 
 ### Added

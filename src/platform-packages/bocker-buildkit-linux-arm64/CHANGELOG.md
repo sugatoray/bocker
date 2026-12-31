@@ -4,6 +4,10 @@ This file lists what changed in `@bocker/buildkit-linux-arm64` itself. This pack
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-31
+
+No changes specific to this package.
+
 ## [0.34.0] - 2026-12-31
 
 No changes specific to this package.
