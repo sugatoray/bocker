@@ -13,6 +13,8 @@ import tempfile
 
 from playwright.sync_api import expect, sync_playwright
 
+from themes import show_theme
+
 PASSWORD = "browser-fixture-password"
 # A label comes from whoever built the image.
 ACCENTS = "pässwörd-für-tests"
@@ -153,8 +155,10 @@ def check(binary, chromium, screenshots):
                 dialog = page.get_by_role("dialog")
 
                 def shot(name):
-                    if screenshots:
-                        page.screenshot(path=screenshots / f"registry-{name}.png")
+                    for theme in ("dark", "light"):
+                        show_theme(page, theme)
+                        if screenshots:
+                            page.screenshot(path=screenshots / f"registry-{name}-{theme}.png")
 
                 def go(name):
                     page.get_by_role("navigation").get_by_role("link", name=name).click()

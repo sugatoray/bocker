@@ -60,6 +60,104 @@ def check_contrast(page, screenshot):
             page.screenshot(path=path.with_stem(f"{path.stem}-{theme}"), full_page=True)
 
 
+def check_answers(page, host, sign_in):
+    """What a small registry seldom shows, with answers of a stand-in."""
+    images, catalog = "**/api/image?*", "**/api/repositories"
+    button = lambda name: page.get_by_role("button", name=name, exact=True)
+    tag = page.get_by_label("Tag", exact=True)
+
+    def answer(status, body):
+        return lambda route: route.fulfill(status=status, json=body)
+
+    def tags(*names):
+        return [{"name": name, "digest": "sha256:0", "updated": "2026-12-31T00:00:00Z"} for name in names]
+
+    def layers(platform, size):
+        return {"platform": platform, "imageId": f"sha256:{size}", "size": size, "layers": 2, "labels": {}}
+
+    button("Sign out").click()
+    page.get_by_label("Username").fill("builder")
+    page.get_by_label("Password").fill("wrong")
+    button("Sign in").click()
+    expect(page.get_by_role("alert")).to_have_text("The registry did not accept those credentials.")
+
+    page.route(catalog, answer(200, {"repositories": []}))
+    sign_in("builder")
+    expect(page.get_by_text(f"bocker push --insecure-registry {host}/my-image:latest", exact=True)).to_be_visible()
+    expect(page.get_by_text("No repositories", exact=True)).to_be_visible()
+    page.unroute(catalog)
+
+    # `latest` comes first, and a refresh keeps the user's choice.
+    page.route(catalog, answer(200, {"repositories": [
+        {"name": "a/one", "tags": tags("alpha", "latest")}, {"name": "b/two", "tags": tags("only")},
+    ]}))
+    platforms = [layers("linux/amd64", 512), layers("linux/arm64", 3 * 1024**2)]
+    page.route(images, answer(200, {"digest": "sha256:0", "canDelete": True, "variants": platforms}))
+    button("Refresh repositories").click()
+    expect(tag).to_have_value("latest")
+    expect(page.get_by_text("512 B", exact=True)).to_be_visible()
+    page.get_by_label("Platform variant").select_option("linux/arm64")
+    expect(page.get_by_text("3 MiB", exact=True)).to_be_visible()
+    expect(page.get_by_text(f"sha256:{3 * 1024**2}", exact=True)).to_be_visible()
+    tag.select_option("alpha")
+    expect(page.get_by_text(f"bocker pull --insecure-registry {host}/a/one:alpha")).to_be_visible()
+    with page.expect_response(images):  # The page reads the image again after the list.
+        button("Refresh repositories").click()
+    expect(tag).to_have_value("alpha")
+
+    # A tag that changed under the page isn't deleted.
+    page.unroute(images)
+    sent = []
+
+    def conflict(route):
+        sent.append(route.request.headers.get("if-match"))
+        answer(412, {})(route)
+
+    page.route(images, lambda route: conflict(route) if route.request.method == "DELETE"
+               else answer(200, {"digest": "sha256:0", "canDelete": True, "variants": platforms})(route))
+    button("Delete tag").click()
+    page.get_by_role("dialog", name="Delete tag?").get_by_role("button", name="Delete tag").click()
+    expect(page.get_by_text("This tag changed. Refresh the registry")).to_be_visible()
+    assert sent == ['"sha256:0"'], sent
+    page.unroute(images)
+
+    # A late answer doesn't replace the image that the user chose after it.
+    waiting = []
+    page.route(images, waiting.append)
+    tag.select_option("latest")
+    page.get_by_role("button", name="b/two").click()
+    page.wait_for_timeout(100)
+    late, newest = waiting
+    newest.fulfill(json={"digest": "sha256:new", "canDelete": False, "variants": [layers("linux/amd64", 1)]})
+    expect(page.get_by_text("sha256:new", exact=True)).to_be_visible()
+    late.fulfill(json={"digest": "sha256:late", "canDelete": True, "variants": platforms})
+    page.wait_for_timeout(100)
+    expect(page.get_by_text("sha256:new", exact=True)).to_be_visible()
+    expect(button("Delete tag")).to_be_hidden()
+    page.unroute(images)
+
+    # Failures leave the page usable.
+    page.route(images, answer(403, {}))
+    page.get_by_role("button", name="a/one").click()
+    expect(page.get_by_text("does not have permission for this repository action")).to_be_visible()
+    page.unroute(catalog)
+    page.route(catalog, answer(500, {}))
+    button("Refresh repositories").click()
+    expect(page.get_by_text("The registry returned HTTP 500.")).to_be_visible()
+    page.evaluate("() => { navigator.clipboard.writeText = () => Promise.reject(new Error('denied')); }")
+    button("Copy pull command").click()
+    expect(page.get_by_text("Clipboard unavailable. Select the command to copy it.")).to_be_visible()
+    page.evaluate("() => { delete navigator.clipboard.writeText; }")
+
+    # Signing out leaves nothing on the page.
+    page.get_by_role("searchbox", name="Search repositories").fill("one")
+    button("Sign out").click()
+    expect(page.get_by_label("Password")).to_have_value("")
+    expect(page.locator("#repositories li")).to_have_count(0)
+    page.unroute(images)
+    page.unroute(catalog)
+
+
 def smoke(binary, chromium, screenshot):
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
@@ -120,7 +218,7 @@ def smoke(binary, chromium, screenshot):
                     sign_in("reader")
                     expect(page.get_by_text(digest, exact=True)).to_be_visible()
                     expect(page.get_by_role("button", name="Delete tag")).to_be_hidden()
-                    page.get_by_role("button", name="Sign out").click()
+                    check_answers(page, host, sign_in)
                     sign_in("builder")
                     expect(page.get_by_role("heading", name="team/dashboard")).to_be_visible()
                     expect(page.get_by_label("Tag", exact=True)).to_have_value("v1")

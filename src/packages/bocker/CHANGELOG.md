@@ -28,7 +28,7 @@ they are listed under **Changed** or **Removed** with a note.
   - On macOS and Windows, **VM shell** opens a shell inside the Bocker VM, as its user `bocker`. It can reach your home folder or Windows drives, so it asks first. Choose its colors from seven themes, or make your own on the page or in `terminal.json`.
   - It opens on a dashboard that shows whether the Bocker VM runs, with a button to start or stop it. Closing the page leaves the VM running.
   - `--json` prints the address for another program, and `--exit-with-stdin` ends the interface with that program.
-  - It has a light and a dark theme, and follows your system until you choose. Switch with the button at the top, or in the settings behind the gear.
+  - It has a light and a dark theme, and follows your system until you choose. Switch with the button at the top, or in the settings behind the gear. The dashboard of `bocker registry serve` has the same.
   - `--port` or `BOCKER_UI_PORT` changes the port. `--no-open` prints the address instead of opening the browser.
 
 ### Fixed
