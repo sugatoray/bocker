@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bocker desktop interface mockup</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+a{color:#235735}a:hover{color:#15251d}
+.bk button{font:600 13px Inter,system-ui,sans-serif;min-height:36px;border-radius:8px;padding:6px 12px;border:1px solid #dae3d9;background:#f6f9f4;color:#235735;cursor:pointer;white-space:nowrap}
+.bk button:hover{background:#e9f2e3}
+.bk button.go{background:#c9f375;border-color:#c9f375;color:#15251d}.bk button.go:hover{background:#b9e563}
+.bk button.no{background:#fff;color:#952b23;border-color:#e4beb9}.bk button.no:hover{background:#fff2ef}
+.bk button.nav{display:flex;justify-content:space-between;align-items:center;width:100%;min-height:44px;background:transparent;border-color:transparent;color:#17241c;font-weight:500;font-size:14px;text-align:left}
+.bk button.nav:hover{background:#f0f5ee}
+.bk button.nav[aria-current=page]{background:#dcebcd;border-color:#c3d9b2;font-weight:650}
+.bk button.name{padding:0;min-height:24px;border:0;background:none;font-size:14px;color:#17241c;text-decoration:underline;text-decoration-color:#a9bda8;text-underline-offset:3px}
+.bk button.tab{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;min-height:44px}
+.bk button.tab[aria-selected=true]{border-color:#235735;color:#15251d}
+.bk input{font:14px Inter,system-ui,sans-serif;min-height:40px;padding:8px 11px;border:1px solid #c3d0c2;border-radius:7px;background:#fff;color:#17241c;width:100%;box-sizing:border-box}
+.bk :focus-visible{outline:2px solid #347a4b;outline-offset:2px}
+.bk code{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:12.5px}
+.bk .t{border-collapse:separate;border-spacing:0;overflow:clip;width:100%;min-width:760px;background:#fff;border:1px solid #dae3d9;border-radius:13px;font-size:14px}
+.bk .t th,.bk .t td{text-align:left;padding:12px 14px;border-bottom:1px solid #e6ece4;vertical-align:middle;font-weight:400}
+.bk .t thead th{font-size:13px;font-weight:600;color:#526257;background:#fbfcfa}
+.bk .t tbody tr:last-child>*{border-bottom:0}
+</style>
+</head>
+<body>
+<script type="text/x-mockup">
+<div class="bk" style="min-height: 800px; background: #f3f6f1; color: #17241c; font-family: Inter, system-ui, sans-serif; font-size: 14px; line-height: 1.5; position: relative">
+<header style="background: #15251d; color: #f6fff2; min-height: 72px; box-sizing: border-box; padding: 12px 24px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
+<div style="display: flex; align-items: center; gap: 12px">
+<svg width="35" height="35" viewBox="0 0 35 35" aria-hidden="true"><rect width="35" height="35" rx="9" fill="#c9f375"></rect><path d="M9 11h17M9 17.5h13M9 24h9" stroke="#15251d" stroke-width="3"></path></svg>
+<strong style="font-size: 18px; letter-spacing: -0.02em">Bocker</strong>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; font-size: 13px; color: #c7d9cb">
+<span style="width: 9px; height: 9px; border-radius: 50%; background: {{engineDot}}"></span>
+<span>{{engineText}}</span>
+</div>
+</header>
+<div style="display: flex; flex-wrap: wrap; align-items: stretch">
+<nav aria-label="Main" style="flex: 1 1 220px; max-width: 100%; box-sizing: border-box; padding: 20px 14px; display: flex; flex-direction: column; gap: 4px">
+<div style="padding: 0 12px 4px; color: #526257; font-size: 13px">This computer</div>
+<sc-for list="{{local}}" as="n" hint-placeholder-count="4"><button class="nav" aria-current="{{n.cur}}" onClick="{{n.go}}"><span>{{n.label}}</span><code style="color: #526257">{{n.count}}</code></button></sc-for>
+<div style="padding: 16px 12px 4px; color: #526257; font-size: 13px">Registry</div>
+<sc-for list="{{hub}}" as="n" hint-placeholder-count="2"><button class="nav" aria-current="{{n.cur}}" onClick="{{n.go}}"><span>{{n.label}}</span></button></sc-for>
+<div style="padding: 16px 12px 4px; color: #526257; font-size: 13px">System</div>
+<button class="nav" aria-current="{{engineCur}}" onClick="{{goEngine}}"><span>Engine</span></button>
+<p style="margin: 20px 12px 0; color: #526257; font-size: 13px">Mockup with sample data</p>
+</nav>
+<main style="flex: 999 1 640px; min-width: 0; box-sizing: border-box; padding: 28px 28px 48px 14px">
+
+<sc-if value="{{is.off}}" hint-placeholder-val="{{ false }}">
+<section style="background: #fff; border: 1px solid #dae3d9; border-radius: 13px; padding: 40px; display: flex; flex-direction: column; align-items: flex-start; gap: 14px">
+<h1 style="margin: 0; font-size: 30px; letter-spacing: -0.04em; line-height: 1.15">The Bocker VM is stopped</h1>
+<p style="margin: 0; max-width: 560px; color: #526257">Your containers, images and volumes are safe on its disk. Start the VM to see and use them.</p>
+<button class="go" onClick="{{startVm}}">Start the VM</button>
+<code style="color: #526257">bocker machine start</code>
+</section>
+</sc-if>
+
+<sc-if value="{{is.containers}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 18px">
+<div><h1 style="margin: 0; font-size: 28px; letter-spacing: -0.04em; line-height: 1.2">Containers</h1><p style="margin: 2px 0 0; color: #526257">{{summary}}</p></div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center"><div style="width: 230px"><input type="search" aria-label="Filter containers" placeholder="Filter by name or image" value="{{query}}" onChange="{{setQuery}}"></div><button class="go" onClick="{{openRun}}">Run a container</button></div>
+</div>
+<div style="overflow-x: auto">
+<table class="t">
+<thead><tr><th scope="col" style="width: 26%">Name</th><th scope="col" style="width: 11%">Project</th><th scope="col" style="width: 19%">Status</th><th scope="col" style="width: 13%">Port</th><th scope="col" style="width: 15%">CPU / memory</th><th scope="col" style="width: 16%">Actions</th></tr></thead>
+<tbody>
+<sc-for list="{{rows}}" as="c" hint-placeholder-count="5"><tr><th scope="row"><button class="name" onClick="{{c.open}}">{{c.name}}</button><div><code style="color: #526257">{{c.image}}</code></div></th><td>{{c.project}}</td><td><span style="display: inline-flex; gap: 8px; align-items: center"><span style="width: 9px; height: 9px; box-sizing: border-box; border-radius: 50%; border: 2px solid {{c.ring}}; background: {{c.dot}}"></span>{{c.status}}</span></td><td><code>{{c.port}}</code></td><td>{{c.use}}</td><td><div style="display: flex; gap: 6px"><button onClick="{{c.toggle}}" aria-label="{{c.toggleLabel}}">{{c.verb}}</button><button class="no" onClick="{{c.del}}" aria-label="{{c.delLabel}}">Delete</button></div></td></tr></sc-for>
+</tbody>
+</table>
+</div>
+<sc-if value="{{noRows}}" hint-placeholder-val="{{ false }}"><p style="color: #526257">No container matches this filter.</p></sc-if>
+</sc-if>
+
+<sc-if value="{{is.detail}}" hint-placeholder-val="{{ false }}">
+<button onClick="{{goContainers}}">Back to containers</button>
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin: 16px 0 8px">
+<div><h1 style="margin: 0; font-size: 28px; letter-spacing: -0.04em; line-height: 1.2">{{sel.name}}</h1><p style="margin: 2px 0 0; color: #526257"><code>{{sel.image}}</code> · {{sel.status}}</p></div>
+<div style="display: flex; gap: 8px"><button onClick="{{sel.toggle}}">{{sel.verb}}</button><button class="no" onClick="{{sel.del}}">Delete</button></div>
+</div>
+<div role="tablist" aria-label="Container views" style="display: flex; gap: 4px; border-bottom: 1px solid #dae3d9; margin-bottom: 16px">
+<sc-for list="{{tabs}}" as="t" hint-placeholder-count="3"><button class="tab" role="tab" aria-selected="{{t.on}}" onClick="{{t.pick}}">{{t.label}}</button></sc-for>
+</div>
+<sc-if value="{{is.logs}}" hint-placeholder-val="{{ true }}"><div style="background: #15251d; color: #e8f6e6; border-radius: 13px; padding: 20px; min-height: 340px; overflow-x: auto"><sc-for list="{{logs}}" as="l" hint-placeholder-count="8"><div style="white-space: pre; line-height: 1.8"><code><span style="color: #9db5a3">{{l.at}}</span>  {{l.text}}</code></div></sc-for></div></sc-if>
+<sc-if value="{{is.terminal}}" hint-placeholder-val="{{ false }}"><div style="background: #15251d; color: #e8f6e6; border-radius: 13px; padding: 20px; min-height: 340px; line-height: 1.8"><code>/ # uname -sm<br>Linux aarch64<br>/ # <span style="background: #c9f375; color: #15251d">&nbsp;</span></code></div></sc-if>
+<sc-if value="{{is.info}}" hint-placeholder-val="{{ false }}"><dl style="margin: 0; background: #fff; border: 1px solid #dae3d9; border-radius: 13px; padding: 20px; display: grid; grid-template-columns: minmax(90px, 160px) minmax(0, 1fr); gap: 12px"><dt style="color: #526257">Image</dt><dd style="margin: 0"><code>{{sel.image}}</code></dd><dt style="color: #526257">Project</dt><dd style="margin: 0">{{sel.project}}</dd><dt style="color: #526257">Published port</dt><dd style="margin: 0"><code>{{sel.port}}</code></dd><dt style="color: #526257">CPU / memory</dt><dd style="margin: 0">{{sel.use}}</dd></dl></sc-if>
+</sc-if>
+
+<sc-if value="{{is.list}}" hint-placeholder-val="{{ false }}">
+<div style="margin-bottom: 18px"><h1 style="margin: 0; font-size: 28px; letter-spacing: -0.04em; line-height: 1.2">{{list.title}}</h1><p style="margin: 2px 0 0; color: #526257">{{list.note}}</p></div>
+<div style="overflow-x: auto"><table class="t">
+<thead><tr><th scope="col" style="width: 32%">Name</th><th scope="col" style="width: 20%">{{list.h1}}</th><th scope="col" style="width: 24%">{{list.h2}}</th><th scope="col" style="width: 24%">Actions</th></tr></thead>
+<tbody><sc-for list="{{list.rows}}" as="r" hint-placeholder-count="4"><tr><th scope="row"><code style="font-size: 13.5px">{{r.name}}</code></th><td>{{r.a}}</td><td>{{r.b}}</td><td><div style="display: flex; gap: 6px"><sc-if value="{{r.canRun}}" hint-placeholder-val="{{ false }}"><button onClick="{{r.run}}">Run</button></sc-if><button class="no" onClick="{{r.del}}" aria-label="{{r.delLabel}}">Delete</button></div></td></tr></sc-for></tbody>
+</table></div>
+</sc-if>
+
+<sc-if value="{{is.hub}}" hint-placeholder-val="{{ false }}">
+<section style="background: #fff; border: 1px solid #dae3d9; border-radius: 13px; padding: 40px"><h1 style="margin: 0 0 8px; font-size: 28px; letter-spacing: -0.04em">{{hubTitle}}</h1><p style="margin: 0; max-width: 560px; color: #526257">This section is drawn in the <a href="hub-mockup.html">Bocker Hub mockup</a>. It shares this sidebar and look.</p></section>
+</sc-if>
+
+<sc-if value="{{is.engine}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 18px"><div><h1 style="margin: 0; font-size: 28px; letter-spacing: -0.04em; line-height: 1.2">Engine</h1><p style="margin: 2px 0 0; color: #526257">The Linux VM that runs your containers on this Mac.</p></div><button class="no" onClick="{{stopVm}}">Stop the VM</button></div>
+<dl style="margin: 0; background: #fff; border: 1px solid #dae3d9; border-radius: 13px; padding: 24px; display: grid; grid-template-columns: minmax(90px, 160px) minmax(0, 1fr); gap: 14px"><dt style="color: #526257">Processors</dt><dd style="margin: 0">4</dd><dt style="color: #526257">Memory</dt><dd style="margin: 0">4096 MiB</dd><dt style="color: #526257">Disk</dt><dd style="margin: 0">64 GiB</dd><dt style="color: #526257">Forwarded ports</dt><dd style="margin: 0"><code>8080, 3000</code></dd></dl>
+</sc-if>
+</main>
+</div>
+
+<sc-if value="{{runOpen}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 0; background: rgba(21, 37, 29, 0.55); display: flex; align-items: flex-start; justify-content: center; padding: 110px 16px 16px">
+<form role="dialog" aria-modal="true" aria-label="Run a container" onSubmit="{{doRun}}" style="background: #fff; border-radius: 13px; padding: 26px; width: 100%; max-width: 440px; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px">
+<h2 style="margin: 0; font-size: 22px; letter-spacing: -0.03em">Run a container</h2>
+<label style="font-weight: 600; font-size: 13px; display: grid; gap: 5px">Image<input required value="{{form.image}}" onChange="{{setImage}}"></label>
+<label style="font-weight: 600; font-size: 13px; display: grid; gap: 5px">Container name<input required value="{{form.name}}" onChange="{{setName}}"></label>
+<label style="font-weight: 600; font-size: 13px; display: grid; gap: 5px">Port on this Mac<input inputmode="numeric" value="{{form.port}}" onChange="{{setPort}}"></label>
+<div style="background: #15251d; color: #e8f6e6; border-radius: 9px; padding: 10px 14px; overflow-wrap: anywhere"><code>{{command}}</code></div>
+<div style="display: flex; justify-content: flex-end; gap: 8px"><button type="button" onClick="{{close}}">Cancel</button><button class="go" type="submit">Run</button></div>
+</form>
+</div>
+</sc-if>
+<sc-if value="{{confirmOpen}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 0; background: rgba(21, 37, 29, 0.55); display: flex; align-items: flex-start; justify-content: center; padding: 160px 16px 16px">
+<div role="alertdialog" aria-modal="true" aria-label="Confirm delete" style="background: #fff; border-radius: 13px; padding: 26px; width: 100%; max-width: 400px; box-sizing: border-box">
+<h2 style="margin: 0; font-size: 20px; letter-spacing: -0.03em">Delete {{victim}}?</h2>
+<p style="margin: 8px 0 20px; color: #526257">This can't be undone.</p>
+<div style="display: flex; justify-content: flex-end; gap: 8px"><button onClick="{{close}}">Cancel</button><button class="no" onClick="{{doDelete}}">Delete</button></div>
+</div>
+</div>
+</sc-if>
+</div>
+</script>
+<script src="mockup.js"></script>
+<script>
+class Component extends DCLogic {
+constructor(props) {
+super(props);
+const s = props.start;
+this.state = {
+page: s === 'logs' ? 'detail' : 'containers', on: s !== 'stopped', sel: 'shop-api-1', tab: 'logs', query: '', run: false, victim: null,
+form: { image: 'nginx:1.27-alpine', name: 'site', port: '8081' },
+containers: [
+{ name: 'shop-web-1', image: 'nginx:1.27-alpine', project: 'shop', up: true, port: '8080:80', use: '0.1% / 9 MiB' },
+{ name: 'shop-api-1', image: 'shop-api:dev', project: 'shop', up: true, port: '3000:3000', use: '2.4% / 118 MiB' },
+{ name: 'shop-db-1', image: 'postgres:17-alpine', project: 'shop', up: true, port: '', use: '0.6% / 41 MiB' },
+{ name: 'cache', image: 'redis:7-alpine', project: '', up: true, port: '6379:6379', use: '0.3% / 7 MiB' },
+{ name: 'scratch', image: 'busybox:1.37', project: '', up: false, port: '', use: '' }],
+images: [['nginx:1.27-alpine', '48 MB', '2 weeks ago'], ['shop-api:dev', '186 MB', '20 minutes ago'], ['postgres:17-alpine', '274 MB', '3 weeks ago'], ['redis:7-alpine', '41 MB', '1 month ago'], ['busybox:1.37', '4 MB', '2 months ago']],
+volumes: [['shop_db-data', '62 MB', 'shop-db-1'], ['npm-cache', '310 MB', 'Not in use']],
+networks: [['shop_default', 'bridge', '3 containers']]
+};
+}
+renderVals() {
+const s = this.state, set = (x) => this.setState(x), go = (page) => () => set({ page });
+const run = (image) => () => set({ run: true, form: { image, name: image.split(/[:/]/)[0] + '-1', port: '8081' } });
+const wrap = (c) => ({ ...c, status: c.up ? 'Running' : 'Stopped', ring: c.up ? '#2f7d46' : '#7b8a7f', dot: c.up ? '#2f7d46' : 'transparent', use: c.up ? c.use : 'None', project: c.project || 'None', port: c.port || 'None', verb: c.up ? 'Stop' : 'Start', toggleLabel: (c.up ? 'Stop ' : 'Start ') + c.name, delLabel: 'Delete ' + c.name,
+open: () => set({ page: 'detail', sel: c.name, tab: 'logs' }), del: () => set({ victim: ['containers', c.name] }),
+toggle: () => set({ containers: s.containers.map((x) => x.name === c.name ? { ...x, up: !x.up, use: x.use || '0.1% / 2 MiB' } : x) }) });
+const rows = s.containers.map(wrap), q = s.query.toLowerCase(), shown = rows.filter((c) => (c.name + c.image).toLowerCase().includes(q));
+const sel = rows.find((c) => c.name === s.sel) || rows[0] || {};
+const nav = (id, label) => ({ label, count: s.on && s[id] ? String(s[id].length) : '', cur: s.page === id || (id === 'containers' && s.page === 'detail') ? 'page' : 'false', go: go(id) });
+const at = (id) => s.on && s.page === id, meta = { images: ['Images', 'Stored in the Bocker VM and ready to run.', 'Size', 'Created'], volumes: ['Volumes', 'Data that stays when a container is deleted.', 'Size', 'Used by'], networks: ['Networks', 'Private networks that connect containers.', 'Driver', 'Connected'] }[s.page];
+const list = meta ? { title: meta[0], note: meta[1], h1: meta[2], h2: meta[3], rows: s[s.page].map(([name, a, b]) => ({ name, a, b, canRun: s.page === 'images', run: run(name), del: () => set({ victim: [s.page, name] }), delLabel: 'Delete ' + name })) } : { rows: [] };
+const detail = at('detail'), hub = s.page === 'explore' || s.page === 'registry', f = s.form, edit = (k) => (e) => set({ form: { ...f, [k]: e.target.value } });
+const text = { 'shop-api-1': ['listening on :3000', 'connected to postgres at shop-db-1:5432', 'GET /health 200 2ms', 'GET /products 200 14ms', 'POST /cart 201 9ms', 'GET /products/42 200 6ms', 'GET /products/999 404 3ms', 'GET /health 200 1ms'] }[sel.name] || ['container started', 'ready to accept connections'];
+return {
+engineDot: s.on ? '#c9f375' : '#e8a59d', engineText: s.on ? 'VM running' : 'VM stopped',
+local: [nav('containers', 'Containers'), nav('images', 'Images'), nav('volumes', 'Volumes'), nav('networks', 'Networks')], hub: [nav('explore', 'Explore'), nav('registry', 'My registry')],
+engineCur: s.page === 'engine' ? 'page' : 'false', goEngine: go('engine'), goContainers: go('containers'),
+is: { off: !s.on && !hub, containers: at('containers'), detail, logs: detail && s.tab === 'logs', terminal: detail && s.tab === 'terminal', info: detail && s.tab === 'info', list: s.on && !!meta, hub, engine: at('engine') },
+hubTitle: s.page === 'explore' ? 'Explore' : 'My registry', rows: shown, noRows: !shown.length, summary: rows.filter((c) => c.up).length + ' running, ' + rows.filter((c) => !c.up).length + ' stopped', query: s.query, setQuery: (e) => set({ query: e.target.value }),
+sel, list, tabs: [['logs', 'Logs'], ['terminal', 'Terminal'], ['info', 'Details']].map(([id, label]) => ({ label, on: s.tab === id ? 'true' : 'false', pick: () => set({ tab: id }) })),
+logs: text.map((t, i) => ({ text: t, at: '09:41:' + String(10 + i * 4) })),
+startVm: () => set({ on: true, page: 'containers' }), stopVm: () => set({ on: false }),
+runOpen: s.run, openRun: run('nginx:1.27-alpine'), form: f, setImage: edit('image'), setName: edit('name'), setPort: edit('port'), command: 'bocker run -d --name ' + f.name + (f.port ? ' -p 127.0.0.1:' + f.port + ':80' : '') + ' ' + f.image,
+doRun: (e) => { e.preventDefault(); set({ run: false, page: 'containers', query: '', containers: [{ name: f.name, image: f.image, project: '', up: true, port: f.port ? f.port + ':80' : '', use: '0.1% / 6 MiB' }, ...s.containers.filter((c) => c.name !== f.name)] }); },
+close: () => set({ run: false, victim: null }), confirmOpen: !!s.victim, victim: s.victim ? s.victim[1] : '',
+doDelete: () => { const [k, n] = s.victim; set({ victim: null, page: k, [k]: s[k].filter((x) => (x.name || x[0]) !== n) }); }
+};
+}
+}
+start(Component);
+</script>
+</body>
+</html>
