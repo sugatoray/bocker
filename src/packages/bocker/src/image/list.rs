@@ -13,6 +13,7 @@ use gtmpl::{Context as TemplateContext, Value};
 use serde::Serialize;
 
 use crate::{
+    containers::listing::write_table,
     events::format::{parse_template, write_template},
     image::reference::{Reference, id_prefix, repository_name},
     image::{Label, age_text, created, layer_size, size_text},
@@ -350,16 +351,12 @@ pub fn list(store: &Store, options: Options) -> Result<()> {
     let mut output = io::stdout().lock();
     if !options.quiet && options.format.is_none() && !options.digests {
         drop(lock);
-        writeln!(output, "REFERENCE\tIMAGE ID")?;
-        for entry in entries {
-            writeln!(
-                output,
-                "{}\t{}",
-                entry.reference.unwrap_or("<none>"),
-                entry.image.id
-            )?;
-        }
-        return Ok(());
+        let rows = entries.iter().map(|entry| {
+            let reference = entry.reference.unwrap_or("<none>");
+            vec![reference.to_owned(), entry.image.id.clone()]
+        });
+        let headings = vec!["REFERENCE".to_owned(), "IMAGE ID".to_owned()];
+        return write_table(&mut output, std::iter::once(headings).chain(rows));
     }
     entries.sort_by_key(|entry| Reverse(entry.created));
     if options.quiet {

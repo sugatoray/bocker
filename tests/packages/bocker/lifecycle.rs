@@ -950,6 +950,29 @@ fn container_prune_handles_a_missing_base_without_inventing_a_size() {
     assert!(!f.home().join("containers/legacy").exists());
 }
 
+/// Checks that every row of a table starts a cell under each heading, and that
+/// no tabs are left to a terminal's tab stops.
+fn assert_aligned(table: &str, headings: &[&str]) {
+    assert!(!table.contains('\t'), "{table}");
+    let mut lines = table.lines();
+    let header = lines.next().unwrap();
+    for heading in headings {
+        let at = header
+            .find(heading)
+            .unwrap_or_else(|| panic!("no {heading}: {table}"));
+        for row in lines.clone().map(|row| row.chars().collect::<Vec<_>>()) {
+            // An empty last cell ends the row early.
+            if let Some(first) = row.get(at) {
+                assert!(*first != ' ', "{heading} is empty or shifted: {table}");
+                assert!(
+                    at == 0 || row[at - 1] == ' ',
+                    "{heading} is shifted: {table}"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn top_lists_only_workload_processes_with_selected_columns_and_aliases() {
     let f = Fixture::new();
@@ -986,6 +1009,7 @@ fn top_lists_only_workload_processes_with_selected_columns_and_aliases() {
         String::from_utf8_lossy(&output.stderr)
     );
     let table = String::from_utf8(output.stdout).unwrap();
+    assert_aligned(&table, &["PID", "PPID", "COMMAND"]);
     let lines: Vec<Vec<_>> = table
         .lines()
         .map(|l| l.split_whitespace().collect())
@@ -1009,6 +1033,7 @@ fn top_lists_only_workload_processes_with_selected_columns_and_aliases() {
         ["UID", "PID", "PPID", "C", "STIME", "TTY", "TIME", "CMD"]
     );
     assert!(table.contains("sleep 15"));
+    assert_aligned(&table, &["UID", "PPID", "STIME", "TTY", "CMD"]);
     assert!(!invalid.status.success());
 }
 
@@ -3525,9 +3550,10 @@ fn compose_up_starts_active_and_named_services_and_down_removes_them_all() {
     let names = |text: &str| {
         text.lines()
             .skip(1)
-            .map(|line| line.split('\t').next().unwrap().to_owned())
+            .map(|line| line.split_whitespace().next().unwrap().to_owned())
             .collect::<Vec<_>>()
     };
+    assert_aligned(&compose(&["ps"]), &["NAME", "IMAGE", "STATUS"]);
     assert_eq!(names(&compose(&["ps"])), ["admin", "db", "other", "web"]);
     assert_eq!(compose(&["logs"]), "==> web <==\n");
     assert_eq!(compose(&["logs", "db"]), "==> db <==\n");

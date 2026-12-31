@@ -5,6 +5,8 @@ use gtmpl::{Context as TemplateContext, Func, FuncError, Template, Value, error:
 use serde::Serialize;
 use serde_json::Value as Json;
 
+use crate::containers::listing::write_table;
+
 #[derive(Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct HistoryRow<'a> {
@@ -77,14 +79,18 @@ impl HistoryFormat {
                 }
             }
             Self::Table => {
-                writeln!(output, "IMAGE\tCREATED\tCREATED BY\tSIZE\tCOMMENT")?;
-                for row in rows {
-                    writeln!(
-                        output,
-                        "{}\t{}\t{}\t{}\t{}",
-                        row.id, row.created_since, row.created_by, row.size, row.comment
-                    )?;
-                }
+                let headings = ["IMAGE", "CREATED", "CREATED BY", "SIZE", "COMMENT"];
+                let rows = rows.into_iter().map(|row| {
+                    vec![
+                        row.id.to_owned(),
+                        row.created_since,
+                        row.created_by,
+                        row.size,
+                        row.comment.to_owned(),
+                    ]
+                });
+                let headings = headings.map(str::to_owned).to_vec();
+                write_table(&mut output, std::iter::once(headings).chain(rows))?;
             }
             Self::Template { template, table } => {
                 let header = HistoryRow {

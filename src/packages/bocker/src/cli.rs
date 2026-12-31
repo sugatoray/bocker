@@ -237,8 +237,10 @@ enum Action {
     },
     /// Create and start a container
     Run {
+        /// Remove the container when it exits
         #[arg(long, conflicts_with = "detach")]
         rm: bool,
+        /// Run in the background and print the container's name
         #[arg(short, long)]
         detach: bool,
         /// Mount the container's root filesystem read-only
@@ -251,10 +253,13 @@ enum Action {
     },
     /// Run with the current directory mounted at /workspace
     Workspace {
+        /// Mount the current directory read-only
         #[arg(long)]
         read_only: bool,
+        /// Keep the container after it exits
         #[arg(long)]
         keep: bool,
+        /// Don't give the container a terminal
         #[arg(long, conflicts_with = "tty")]
         no_tty: bool,
         #[command(flatten)]

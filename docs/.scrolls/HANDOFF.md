@@ -47,7 +47,7 @@ The first run of networks, Compose, restarts and `--user` on the real youki, in 
 
 `src/packages/bocker/docs/cli-tour/cli-tour.html` shows recorded sessions and the help of every command. `scripts/create-cli-tour.cjs` builds it (`npm run tour`, `tour:help`, `tour:record`). `npm test` fails if the help lacks a command or option of `src/cli.json`. The first recording is of 0.33.1 (commit 6af92e7), with the youki of 0.33.0. Nothing of it ships in npm or goes into the VM image.
 
-The recording showed two rough edges, not fixed: `images`, `history`, `top` and `compose ps` separate columns with tabs, so they don't line up, and seven options of `run` have no description (`--rm`, `-d`, `--name`, `-t`, `-e`, `-w`, `--entrypoint`).
+The recording showed two rough edges, fixed in a PR on top of it: `images`, `history`, `top` and `compose ps` now align their columns with `listing::write_table`, and a unit test requires help for every option of `run`, `create` and `workspace`. That PR changes Bocker's code, so it must merge after the 0.33.1 VM image and npm runs. Other commands still have options without help, such as `exec -it`, `build -f`, `start -a` and `compose up --build`.
 
 ## Security policy
 

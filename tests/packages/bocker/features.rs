@@ -4021,7 +4021,7 @@ fn rmi_refuses_images_containers_use_and_force_removes_them() {
     );
     assert!(error.contains("image missing is not loaded"), "{error}");
     let tags = output(cli(&home, &["images"]));
-    assert!(tags.contains(&format!("limits:latest\t{id}")), "{tags}");
+    assert!(tags.contains(&format!("limits:latest   {id}")), "{tags}");
     assert!(!tags.contains("copy") && !tags.contains("unused"), "{tags}");
     refused(
         &["image", "rm", short],
@@ -4033,7 +4033,7 @@ fn rmi_refuses_images_containers_use_and_force_removes_them() {
 
     output(cli(&home, &["tag", "limits", "copy:v1"]));
     output(cli(&home, &["image", "rm", "--force", short]));
-    assert_eq!(output(cli(&home, &["images"])), "REFERENCE\tIMAGE ID\n");
+    assert_eq!(output(cli(&home, &["images"])), "REFERENCE   IMAGE ID\n");
     assert!(!home.join("configs").join(&id[7..]).exists());
 
     // As in Docker, force reports a missing image but doesn't fail.

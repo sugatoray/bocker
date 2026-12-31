@@ -27,6 +27,7 @@ use variables::Variables;
 
 use crate::{
     builder::{self, Build},
+    containers::listing::write_table,
     containers::ports::PortSpec,
     containers::{Create, HealthOptions, Resources, RestartPolicy, RuntimeOptions},
     registry,
@@ -1238,16 +1239,13 @@ fn manage(store: &Store, loaded: Loaded, command: Action) -> Result<()> {
             }
         }
         Action::Ps => {
-            println!("NAME\tIMAGE\tSTATUS");
+            let mut rows = vec![["NAME", "IMAGE", "STATUS"].map(str::to_owned).to_vec()];
             for record in store.project_containers(&name)? {
                 let state = store.state(&record.key)?;
-                println!(
-                    "{}\t{}\t{}",
-                    record.name,
-                    record.image,
-                    state["status"].as_str().unwrap_or("unknown")
-                );
+                let status = state["status"].as_str().unwrap_or("unknown").to_owned();
+                rows.push(vec![record.name, record.image, status]);
             }
+            write_table(&mut std::io::stdout().lock(), rows.into_iter())?;
         }
         Action::Logs { services } => {
             project.activate(&services);
