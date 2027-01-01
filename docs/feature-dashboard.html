@@ -371,6 +371,18 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Registry",
+      "title": "Registry logins in the system's credential store",
+      "status": "Implemented",
+      "detail": "Save `bocker login` in the system's credential store (`src/credentials.rs`), also from the VM. For 0.36.0. Tests: `registry_push` and `the_browser_interface_pulls_with_a_login_from_the_hosts_store` (machine)."
+    },
+    {
+      "area": "Registry",
+      "title": "Check saved logins on a Mac and on Windows",
+      "status": "UAT pending",
+      "detail": "Check the keychain on a Mac and the Credential Manager on Windows: [UAT](../../meta/UAT.md) steps 27 and 24."
+    },
+    {
+      "area": "Registry",
       "title": "Registry search and pull platforms",
       "status": "Implemented",
       "detail": "Add registry search and explicit registry pull platform selection."
@@ -1160,7 +1172,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "Login",
-        "detail": "`login --password-stdin` and `logout` manage credentials in the private store of Bocker.\n\n- Without a saved login, authentication challenges use the `credHelpers`, `credsStore` or plaintext `auths` of Docker. These come from `$DOCKER_CONFIG` or `~/.docker`.\n- Identity tokens are not supported.\n- Push and pull support Basic and Bearer challenges. HTTPS is the default. Plain HTTP is optional for loopback registries."
+        "detail": "`login --password-stdin` and `logout` manage logins in the credential store of the system: the macOS keychain, the Windows Credential Manager, or the Secret Service of a Linux desktop.\n\n- Without a store, `login` warns and saves the password as readable text in a private file. `BOCKER_CREDENTIAL_STORE=file` chooses this file.\n- On macOS and Windows, the password stays on the computer, outside the VM.\n- Without a saved login, authentication challenges use the `credHelpers`, `credsStore` or plaintext `auths` of Docker. These come from `$DOCKER_CONFIG` or `~/.docker`.\n- Identity tokens are not supported.\n- Push and pull support Basic and Bearer challenges. HTTPS is the default. Plain HTTP is optional for loopback registries."
       },
       {
         "title": "Push",
@@ -1485,7 +1497,7 @@ footer a{color:var(--blue)}
     "`bocker machine start` (vfkit) refuses a home folder whose path has a space or comma; Docker tools under WSL (named pipes, a `wsl.exe` relay per connection) haven't run with Docker on Windows, and WSL may stop an idle distribution, taking the guest service's in-memory state with it. The `bocker` WSL distribution of an older version stays in use after an update until `machine rm`. A macOS VM that runs during an update keeps its old Bocker until it restarts, and only the VM shell says so. On macOS, tools that dial vfkit's `docker.sock` directly, not `system service`, lose the end of their input. Published ports appear on the Mac up to half a second after the guest listens. vfkit 0.6.4 can still stop accepting connections: Bocker now opens very few, but tools that dial vfkit's own sockets directly are exposed.",
     "Native acceptance of the 0.35.0 client and matching VM images is only partly done. On a Mac with Apple silicon, 0.35.0 passed steps 3 to 20 and 24 of `meta/UAT.md`. Steps 21 to 23 (a restart of the Mac, sleep, a day of use), step 25, step 26 (`bocker ui`), an upgrade of an existing VM and an Intel Mac remain untested. Windows with WSL2 is untested: check console input, Ctrl+C and resizing, and Docker tools through WSL2. The Windows on Arm package still needs a run on Arm hardware.",
     "Non-root container users rely on subordinate ID ranges, `newuidmap` and `newgidmap`. The guest self-test checks runs, ports, `exec` and health checks as such a user. Root filesystem files stay owned by the invoking user, so other container users see them as root-owned.",
-    "Bocker reads Docker credential helpers and plaintext config entries, but `login` and `logout` change only its own store. Docker identity tokens are unsupported.",
+    "Bocker reads Docker credential helpers and plaintext config entries, but `login` and `logout` change only its own logins. Docker identity tokens are unsupported. The credential store on macOS and Windows was not tried on a real machine with a VM. Docker tools on macOS and Windows can't use a login from the store, and neither can the VM shell. Linux needs `secret-tool`; `pass` isn't supported.",
     "`bocker ui` still needs native VM checks on Mac and Windows, including the VM shell. The interface lacks container CPU and memory usage, a terminal inside a container, file browsing, image builds and creation of volumes and networks. My registry supports plain HTTP only.",
     "`pull --platform` selects one platform per tag. `create` and `run --platform` work only for platforms the host runs, and search results from a registry catalog have no descriptions or stars.",
     "`manifest push` publishes lists only when every entry is in the list's own repository, because Bocker does not mount blobs across repositories. `manifest inspect` has no `--verbose` output.",

@@ -35,6 +35,10 @@ The user picked three of five [mockups](https://claude.ai/artifact/SRdcEuSAYvTot
 
 The user found the old sign-in card off. From [mockups](https://claude.ai/artifact/UvV8DqK3k4FKyjoZbxieVj) they chose a centered card, help under the button that opens beside the form, a setting that moves it (corner of the card, top of the page), and a password reset inside the card. All of it is in the stack for 0.36.0, test first. `bocker registry user password` is new, so a VM from before 0.36.0 can't reset a password from the page, which then says how to update the VM. That message has a unit test but was not seen on a Mac. The registry's own dashboard (`bocker registry serve`) still has its older sign-in.
 
+## Logins in the credential store
+
+The user asked where passwords are kept, and chose "Both, keychain first": this, then optional HTTPS on localhost in a PR of its own, stacked on this one. `src/credentials.rs` holds it. It was tried with the real GNOME Keyring on Linux and through the stand-in VM. The macOS and Windows code only type-checks here; its unit test runs on CI. Still to do on a Mac: UAT step 27, and whether the keychain asks again after an update, which is likely because the binary has no Apple developer signature.
+
 ## Other open work
 
 - Keep the native acceptance tickets in [PLAN](PLAN.md) open until the user confirms the results. Windows console input, Docker tools through WSL2 and Windows on Arm still need native checks.

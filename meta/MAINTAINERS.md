@@ -40,6 +40,7 @@ All paths in this section are in `src/packages/bocker/`.
 - **`src/desktop.rs` and `src/desktop/`** are the browser interface (`bocker ui`), in both builds. The code is in `src/desktop/ui.rs` and `src/desktop/ui/`. See [Browser interface](#browser-interface). The macOS and Windows client is not here, but in `src/client.rs`.
 - **`src/hub.rs` and `src/hub/`** are its Docker Hub part: the requests to Docker Hub, and the Explore section. The My registry section is here too.
 - **`src/bridge/`** is the command bridge: `bocker guest-agent` and the `BOCKER_HOST` client. `mux.rs` carries many agent connections over one, for the macOS port forwarder. `http.rs` is the HTTP reader and writer that the Engine API and the browser interface share.
+- **`src/credentials.rs` and `src/credentials/`** save registry logins in the credential store, in both builds. There is one file for each system. In the VM, a command asks over a descriptor that the guest agent gives it (`BOCKER_CREDENTIALS_FD`). The agent passes the question to the client as a `Credentials` frame, and the client answers from the store of its computer.
 - **`src/cli.json`** is the grammar of the full CLI. The client uses it to rewrite paths. After you change an option or command:
   1. Run `BOCKER_WRITE_CLI_SCHEMA=1 cargo test --locked --bin bocker the_committed_cli_schema_is_current`.
   2. Commit the file. The test fails while the file is stale.
@@ -914,6 +915,8 @@ To update Rust, read [Rust version](#rust-version).
 
 - They set `DOCKER_CONFIG` to a directory for each test.
 - They put fixture `docker-credential-*` scripts first on `PATH`, to cover credential helpers and plaintext Docker config entries.
+- They set `BOCKER_CREDENTIAL_STORE=file`, or put a stand-in `secret-tool` first on `PATH`. Do the same in a new test that logs in, or it writes to the keyring of the developer.
+- On macOS and Windows, the unit test `the_systems_store_keeps_replaces_and_forgets_a_login` uses the real store, with an entry that it removes again.
 
 **Manifest list tests** in `local_registry.rs` run against a real `bocker registry serve`:
 
@@ -1303,6 +1306,8 @@ These tables list each `BOCKER_*` variable that the code reads, by the part that
 | `BOCKER_UI_PORT` | Port for `bocker ui`; `--port` takes precedence |
 | `BOCKER_UI_TERMINAL_PATH` | File with the terminal's themes, instead of `terminal.json` in the data folder |
 | `BOCKER_HOST_GATEWAY_IP` | The address `host-gateway` stands for |
+| `BOCKER_CREDENTIAL_STORE` | Where `login` saves passwords: `auto` (the credential store, or the file with a warning) or `file` |
+| `BOCKER_CREDENTIALS_FD` | Internal: the guest agent's connection to the client's credential store |
 | `BOCKER_DNS_UPSTREAM` | Upstream DNS resolvers, `IP:PORT`, comma-separated |
 | `BOCKER_NETWORK_HOLDER_IDLE_MS` | Idle timeout of the network holder process |
 | `BOCKER_UDP_FLOW_IDLE_MS` | Idle timeout of UDP flows |

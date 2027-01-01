@@ -257,6 +257,20 @@ bocker ps -a
 
 **26. Browser interface in 0.35.0.** Run `bocker ui` with the test VM running. Check that the browser opens on the dashboard and that Images lists the same images as `bocker images` in a second terminal. Open **VM shell**, accept the prompt and run `uname -s`. Expect `Linux`. Type `exit`, stop and start the test VM from the dashboard, then close the page. Check that `bocker ps` still works. End `bocker ui` with Ctrl+C.
 
+**27. Logins in the keychain (0.36.0).** Copy an access token of a registry such as `ghcr.io`, for a private image there. Expect these results:
+
+- `login` prints `Login succeeded` without a warning.
+- Keychain Access has an entry `Bocker` with the account `https://ghcr.io`.
+- The pull succeeds, and so does a pull of the same image in `bocker ui`.
+- After `logout`, the entry is gone and the pull fails.
+
+```sh
+pbpaste | bocker login ghcr.io -u USER --password-stdin
+bocker pull ghcr.io/USER/IMAGE
+bocker logout ghcr.io
+bocker pull ghcr.io/USER/IMAGE
+```
+
 ### If the VM stops answering
 
 Do this **before** `bocker machine stop`, because the stop removes the evidence. It writes `bocker-outage.txt`.
@@ -466,6 +480,8 @@ bocker ps -a
 ```
 
 **23. Browser interface in 0.35.0.** Repeat step 26 of the Mac part in Windows Terminal with the WSL2 test VM.
+
+**24. Logins in the Credential Manager (0.36.0).** Repeat step 27 of the Mac part. The entry is `bocker:https://ghcr.io`, under **Windows Credentials**, **Generic Credentials**. Use `Get-Clipboard` in place of `pbpaste`.
 
 **If a step fails,** add the output of these commands to the report:
 

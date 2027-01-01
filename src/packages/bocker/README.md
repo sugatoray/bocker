@@ -298,9 +298,23 @@ bocker pull registry.example.org/team/my-app:1.0
 bocker logout registry.example.org
 ```
 
-Bocker supports Basic authentication and Bearer token challenges. `login` accepts passwords or registry access tokens through stdin. It stores the credential for that registry origin in the owner-only `registry-auth.json` file inside the Bocker data directory. The file contains the credential in plaintext. `logout` removes the saved credential.
+Bocker supports Basic authentication and Bearer token challenges. `login` accepts passwords or registry access tokens through stdin. `logout` removes the saved login.
 
-When Bocker has no saved login for a registry that requests authentication, it reads the Docker client configuration (`$DOCKER_CONFIG/config.json`, or `~/.docker/config.json`). It uses the registry's `credHelpers` entry, then `credsStore`, then plaintext `auths`, and runs helpers as `docker-credential-<name> get`. A helper that reports no credentials leaves the request anonymous. Identity tokens are not supported. `login` and `logout` change only Bocker's own store.
+`login` saves the password in the credential store of your system, as Git does:
+
+| System | Store | Entry |
+| --- | --- | --- |
+| macOS | Keychain | `Bocker`, with the registry's address as the account |
+| Windows | Credential Manager, under **Generic Credentials** | `bocker:` and the registry's address |
+| Linux desktop | Secret Service, such as GNOME Keyring or KWallet, through `secret-tool` (package `libsecret-tools` or `libsecret`) | `Bocker login for` and the registry's address |
+
+- **No store:** on a server or over SSH there may be none. `login` then warns, says why, and saves the password as readable text in the owner-only `registry-auth.json` in the Bocker data directory. `BOCKER_CREDENTIAL_STORE=file` chooses this file without a warning. If a store is there but refuses, such as a locked one, `login` fails and saves nothing.
+- **Logins from before 0.36.0** stay in the file and keep working. Run `bocker login` again to move one to the store.
+- **macOS and Windows:** the password stays outside the Bocker VM. The VM asks for it only while a command of yours needs it. This needs the VM image of 0.36.0 or newer. `bocker machine rm` forgets which logins there were, so log in again after it. The **VM shell** of `bocker ui` can't reach the store.
+- **macOS can ask for your permission** after an update of Bocker, because the keychain sees a changed program. Choose **Always Allow**.
+- As with Git, other programs that run as you may be able to read the store. It protects the password in backups and copies of your files.
+
+When Bocker has no saved login for a registry that requests authentication, it reads the Docker client configuration (`$DOCKER_CONFIG/config.json`, or `~/.docker/config.json`). It uses the registry's `credHelpers` entry, then `credsStore`, then plaintext `auths`, and runs helpers as `docker-credential-<name> get`. A helper that reports no credentials leaves the request anonymous. Identity tokens are not supported. `login` and `logout` change only Bocker's own logins, also in the credential store, and never Docker's.
 
 `push` and `image push` publish a tagged, single-platform OCI image. Bocker keeps the original image ID, skips blobs already in the target repository, and publishes the manifest after all blobs are available. Upload sessions use the same registry origin. Bocker uses HTTPS with system certificate verification by default. Use `--insecure-registry` with `login`, `pull`, or `push` for a plain HTTP registry on loopback.
 

@@ -45,6 +45,8 @@ Marks: `[x]` is done, `[u]` is UAT pending (built, and waiting only for a user a
 - [x] Add registry tag deletion and offline garbage collection with a dry run.
 - [x] Add TLS and repository-scoped authorization for sharing Bocker Registry.
 - [x] Add Docker credential helpers and Docker config import.
+- [x] Save `bocker login` in the system's credential store (`src/credentials.rs`), also from the VM. For 0.36.0. Tests: `registry_push` and `the_browser_interface_pulls_with_a_login_from_the_hosts_store` (machine).
+- [u] Check the keychain on a Mac and the Credential Manager on Windows: [UAT](../../meta/UAT.md) steps 27 and 24.
 - [x] Add registry search and explicit registry pull platform selection.
 - [x] Add multi-platform index management and publishing, and `--platform` for create and run.
 - [ ] Push manifest lists that reference other repositories, and keep whole multi-platform indexes under one local reference.
