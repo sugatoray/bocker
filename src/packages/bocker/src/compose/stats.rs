@@ -58,8 +58,8 @@ fn lines(usages: &[Usage]) -> Vec<Line> {
                 ("CPUPerc", format!("{:.2}%", usage.cpu).into()),
                 ("MemUsage", usage.memory().into()),
                 ("MemPerc", usage.memory_percent().into()),
-                ("NetIO", pair(usage.sample.network).into()),
-                ("BlockIO", pair(usage.sample.disk).into()),
+                ("NetIO", pair(usage.sample.network_bytes()).into()),
+                ("BlockIO", pair(usage.sample.disk_bytes()).into()),
                 ("PIDs", usage.sample.threads.into()),
             ]
         })
@@ -79,9 +79,9 @@ fn sums(usages: &[Usage]) -> Vec<Line> {
                 usages.iter().map(|usage| value(usage)).sum()
             };
             let cpu: f64 = usages.iter().map(|usage| usage.cpu).sum();
-            let network = [0, 1].map(|i| sum(&|usage| usage.sample.network[i]));
-            let disk = [0, 1].map(|i| sum(&|usage| usage.sample.disk[i]));
-            let used = memory(sum(&|usage| usage.sample.memory));
+            let network = [0, 1].map(|i| sum(&|usage| usage.sample.network_bytes()[i]));
+            let disk = [0, 1].map(|i| sum(&|usage| usage.sample.disk_bytes()[i]));
+            let used = memory(sum(&|usage| usage.sample.shown_memory()));
             let processes = sum(&|usage| usage.sample.threads);
             vec![
                 ("Project", project.into()),

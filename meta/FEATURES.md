@@ -207,7 +207,8 @@ These endpoints read the store, with the 404 messages of Docker:
 | Endpoints | Docker commands that work |
 | --- | --- |
 | `/images/json`, `/images/{name}/json` and `/history` | `docker images`, `inspect` and `history` |
-| `/containers/json` (with `all`, `limit` and the filters), `/containers/{id}/json` | `ps` and `inspect` |
+| `/containers/json` (with `all`, `limit`, `size` and the filters), `/containers/{id}/json` | `ps`, `ps -s` and `inspect` |
+| `/containers/{id}/stats` | `stats` |
 | `/networks` and `/networks/{id}` | `network ls`/`inspect` |
 | `/volumes` and `/volumes/{name}` | `volume ls`/`inspect` |
 | `/system/df` | `system df` |
@@ -217,7 +218,8 @@ These endpoints read the store, with the 404 messages of Docker:
   - `until` works for images (also in `bocker images`).
   - `dangling` works for networks.
 - **Container documents** show `Config.Entrypoint` separately from `Config.Cmd`, and show `Config.ExposedPorts`.
-- **`SizeRw`** in `/system/df` counts only the changes of the container itself.
+- **`SizeRw`** counts only the changes of the container itself.
+- **Stats:** one sample each second until the container is removed. A stopped container gives empty samples. With `stream=false`, the answer has two samples, one second apart, or a single one with `one-shot=true`.
 - **`RepoDigests`** lists the digests that a registry gave at `pull` or `push`. You can inspect an image by its digest.
 - **Build cache:** `/system/df` lists cache mounts and cached steps as `BuildCache`, and `POST /build/prune` removes them. Thus `docker system df` and `docker system prune` include the build cache. `docker builder prune` needs `DOCKER_BUILDKIT=0`.
 

@@ -76,8 +76,6 @@ These stay until somebody needs them.
 | `compose up --exit-code-from web` with several containers of `web`, if the first ends at once | Starts them all | Does not start the rest, because it starts one after the other | None |
 | `compose --dry-run` | Two lines for each step, such as `Stopping` and `Stopped` | Only the result | [H5](#3-to-discuss) |
 | `top CONTAINER aux`, `top -o user` | Work | “unsupported” | 40.7 |
-| `docker ps -s` through Bocker's Engine API | Real sizes | No sizes | 40.1 |
-| `docker stats` through Bocker's Engine API | Works | No endpoint | 40.1 |
 | `export`, `diff`, `commit` and `cp` of files that belong to another container user | Work | Can't read them | 40.6 |
 | `cp` with a mounted volume | Reads the volume | Reads the folder below it | 40.9 |
 

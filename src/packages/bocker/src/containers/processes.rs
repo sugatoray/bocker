@@ -21,7 +21,8 @@ pub(super) struct Process {
     name: String,
     args: String,
     pub(super) start: u64,
-    pub(super) cpu: u64,
+    /// Clock ticks in user mode and in the kernel.
+    pub(super) cpu: [u64; 2],
     tty: String,
 }
 
@@ -69,8 +70,12 @@ impl Process {
             args,
             tty,
             start: fields[19].parse()?,
-            cpu: fields[11].parse::<u64>()? + fields[12].parse::<u64>()?,
+            cpu: [fields[11].parse()?, fields[12].parse()?],
         })
+    }
+
+    fn ticks(&self) -> u64 {
+        self.cpu.iter().sum()
     }
 }
 
@@ -225,14 +230,14 @@ impl Store {
         for row in rows {
             let started = row.start as f64 / hz as f64;
             let date = DateTime::<Utc>::from(boot + std::time::Duration::from_secs_f64(started));
-            let seconds = row.cpu / hz as u64;
+            let seconds = row.ticks() / hz as u64;
             let cells = cols
                 .iter()
                 .map(|(key, _)| match *key {
                     "pid" => row.pid.to_string(),
                     "ppid" => row.parent.to_string(),
                     "uid" => row.uid.to_string(),
-                    "c" => ((row.cpu as f64 * 100.0 / hz as f64 / (uptime - started).max(0.01))
+                    "c" => ((row.ticks() as f64 * 100.0 / hz as f64 / (uptime - started).max(0.01))
                         as u64)
                         .to_string(),
                     "stime" => date.format("%H:%M").to_string(),
