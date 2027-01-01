@@ -183,12 +183,12 @@ legend { padding: 0 5px; font-size: .85rem; font-weight: 600; }
 [data-contrast="high"] .tabs button[aria-selected="true"] { border-bottom-width: 4px; }
 @media (min-width: 761px) {
   [data-contrast="high"]:not([data-look="panes"]) .frame { align-items: stretch; min-height: calc(100vh - 73px); }
-  [data-contrast="high"]:not([data-look="panes"]) nav { align-content: start; border-right: 1px solid var(--edge); }
-  [data-contrast="high"]:not([data-look="panes"]) .nav-group + .nav-group h2 { margin-top: 14px; border-top: 1px solid var(--edge-soft); padding-top: 14px; }
+  [data-contrast="high"]:not([data-look="panes"]) nav { align-content: start; border-right: var(--border) solid var(--edge); }
+  [data-contrast="high"]:not([data-look="panes"]) .nav-group + .nav-group h2 { margin-top: 14px; border-top: var(--border) solid var(--edge-soft); padding-top: 14px; }
   [data-contrast="high"]:not([data-look="panes"]) main { padding-left: 28px; }
 }
 @media (max-width: 760px) {
-  [data-contrast="high"] nav { border-bottom: 1px solid var(--edge); }
+  [data-contrast="high"] nav { border-bottom: var(--border) solid var(--edge); }
 }
 
 /* The VM shell. */

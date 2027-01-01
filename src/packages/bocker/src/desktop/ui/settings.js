@@ -37,6 +37,14 @@ const contrast = () =>
       node('span', {}, 'High contrast', node('small', {}, 'A thin line around every part, and stronger text.')),
       node('input', { type: 'checkbox', role: 'switch', name: 'contrast' }),
     ),
+    node(
+      'label',
+      { className: 'amount' },
+      node('span', {}, 'Amount of contrast'),
+      node('small', { 'aria-hidden': 'true' }, 'Softer'),
+      node('input', { type: 'range', name: 'contrast-level', min: 0, max: 100, step: 10 }),
+      node('small', { 'aria-hidden': 'true' }, 'Stronger'),
+    ),
   );
 
 export function settings(api, terminal) {

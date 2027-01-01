@@ -23,7 +23,7 @@ they are listed under **Changed** or **Removed** with a note.
 ### Added
 
 - `bocker ui` and the registry dashboard have five themes to choose from: **Lights Out**, now the default, in the black and blue of the banners, **Lights Out Green**, the same in the lime green of Evergreen, **Lights Out Mint**, the same in a soft mint green, **Evergreen**, the look that they had, and **Panes**, after terminal dashboards. Each has light and dark colors, and the logo and the name keep their shape and their place in all of them. The page fades when you switch, unless your system asks for less motion. In `bocker ui`, Panes also has keyboard shortcuts, and shows the command that does the same in a terminal.
-- **High contrast**, a switch in the settings of `bocker ui` and the registry dashboard, works in every theme. It draws a thin line around every part and makes text stronger. Until you choose, it follows your system.
+- **High contrast**, a switch in the settings of `bocker ui` and the registry dashboard, works in every theme. It draws a thin line around every part and makes text stronger, and a slider makes that softer or stronger. Until you choose, it follows your system.
 - The list of sections in `bocker ui` shows how many containers, images, volumes and networks there are.
 - `bocker build` warns before a `COPY` or `ADD` reads 1 GB or more from the build context. The warning gives the size and names the largest part, which you can list in `.dockerignore` if the image doesn't need it. On macOS and Windows, this needs the new VM image.
 
