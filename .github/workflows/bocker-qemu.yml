@@ -3,11 +3,13 @@
 # a released Bocker VM image, report their sizes, and boot the VM from the
 # assembled package on a Windows runner. GitHub's
 # Windows runners have no Windows Hypervisor Platform, so the boot uses QEMU's
-# software CPU; whpx is only listed. It runs by hand, or with the run-ci label
-# on a pull request that changes what the build reads. Other labels on such a
-# pull request leave a skipped run of this workflow, which bocker-ci-label.yml
-# doesn't delete yet: it lists the workflows by file, and one that has never
-# run on the default branch has no runs to list there.
+# software CPU; whpx is only listed. It is opt-in and never part of run-ci: it
+# runs by hand, or with its own ci::qemu label on a pull request that changes
+# what the build reads, and removes that label when it ends, so that adding it
+# again starts another run. Other labels on such a pull request
+# leave a skipped run of this workflow, which bocker-ci-label.yml doesn't
+# delete yet: it lists the workflows by file, and one that has never run on
+# the default branch has no runs to list there.
 name: Bocker QEMU for Windows
 
 on:
@@ -27,7 +29,7 @@ permissions:
 concurrency:
   group: >-
     bocker-qemu-${{ github.event.pull_request.number || github.ref }}-${{
-      (github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-ci') && 'run' || github.run_id }}
+      (github.event_name == 'workflow_dispatch' || github.event.label.name == 'ci::qemu') && 'run' || github.run_id }}
   cancel-in-progress: true
 
 env:
@@ -39,7 +41,7 @@ env:
 jobs:
   build:
     name: Build QEMU for win32-x64
-    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-ci'
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'ci::qemu'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     defaults:
@@ -148,3 +150,17 @@ jobs:
           name: qemu-win32-x64-console
           path: console.log
           if-no-files-found: ignore
+
+  remove-label:
+    name: Remove the ci::qemu label
+    needs: [build, boot]
+    if: always() && github.event_name == 'pull_request' && needs.build.result != 'skipped'
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --remove-label 'ci::qemu'

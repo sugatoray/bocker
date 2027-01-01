@@ -32,7 +32,7 @@ It is a planned package (`scripts/planned-packages.cjs`): version 0.0.0, a chang
 ## Checks
 
 - **Here (Linux):** the build runs from a clean work folder. A Linux build of the same configuration and device list, reading firmware only from the package's `share/`, booted the 0.36.0 x64 image with the software CPU and passed the whole guest self-test (`bocker-selftest: ok`) in 3 minutes 50 seconds.
-- **Not here:** the Windows program itself never ran, because Wine crashes in the cloud environment even on a hello-world program. `.github/workflows/bocker-qemu.yml` builds the package, reports the sizes, and boots the packaged image on a Windows runner with the software CPU and the self-test. GitHub's runners have no Windows Hypervisor Platform, so `whpx` needs a real Windows 11 machine.
+- **Not here:** the Windows program itself never ran, because Wine crashes in the cloud environment even on a hello-world program. `.github/workflows/bocker-qemu.yml` builds the package, reports the sizes, and boots the packaged image on a Windows runner with the software CPU and the self-test. GitHub's runners have no Windows Hypervisor Platform, so `whpx` needs a real Windows 11 machine. It runs only by hand or with the `ci::qemu` label, never with `run-ci`.
 
 ## What this changes in the study
 
