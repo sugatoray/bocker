@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
-from themes import FAINT_EDGES, LEVELS, LOOKS, SHOW_LEVEL, SHOW_LOOK, check_contrast_switch, check_looks
+from themes import DIMS, FAINT_EDGES, LEVELS, LOOKS, SHOW_DIM, SHOW_LEVEL, SHOW_LOOK, check_brightness, check_contrast_switch, check_looks
 
 # Enough of youki to start, stop and delete containers. The command runs on
 # the host until the container is killed.
@@ -346,16 +346,19 @@ def readable(page, screenshots, name):
         expect(page.locator("html")).to_have_attribute("data-theme", theme)
         for look in reversed(LOOKS):
             page.evaluate(SHOW_LOOK, look)
-            problems = page.evaluate(UNREADABLE)
-            assert not problems, f"{name}, {look}, {theme}: {problems}"
-            # High contrast: text has 7 (WCAG AAA), and every line has 3, unless the user makes it softer.
-            page.evaluate("document.documentElement.dataset.contrast = 'high'")
-            problems = []
-            for level in LEVELS:
-                page.evaluate(SHOW_LEVEL, level)
-                problems += page.evaluate(UNREADABLE, 7 if level else 4.5) + page.evaluate(FAINT_EDGES, not level)
-            page.evaluate("document.documentElement.dataset.contrast = 'normal'")
-            assert not problems, f"{name}, {look}, {theme}, high contrast: {problems}"
+            for dim in DIMS if theme == "light" else (0,):
+                page.evaluate(SHOW_DIM, dim)
+                where = f"{name}, {look}, {theme}, dimmed by {dim}"
+                problems = page.evaluate(UNREADABLE)
+                assert not problems, f"{where}: {problems}"
+                # High contrast: text has 7 (WCAG AAA), and every line has 3, unless the user makes it softer.
+                page.evaluate("document.documentElement.dataset.contrast = 'high'")
+                problems = []
+                for level in LEVELS:
+                    page.evaluate(SHOW_LEVEL, level)
+                    problems += page.evaluate(UNREADABLE, 7 if level else 4.5) + page.evaluate(FAINT_EDGES, not level)
+                page.evaluate("document.documentElement.dataset.contrast = 'normal'")
+                assert not problems, f"{where}, high contrast: {problems}"
             if screenshots:
                 page.screenshot(path=screenshots / f"{look}-{theme}-{name}.png")
 
@@ -398,6 +401,7 @@ def check_theme(page):
     expect(settings).to_have_count(0)
     expect(gear).to_be_focused()
     check_contrast_switch(page)
+    check_brightness(page)
     check_looks(page)
 
 

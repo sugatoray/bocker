@@ -10,6 +10,8 @@
 // - every checkbox with the name `contrast`, which turns high contrast on
 // - every slider with the name `contrast-level`, from 0 to 100, which sets its
 //   amount, and turns it on
+// - every slider with the name `brightness`, from 0 to 100, which dims the light
+//   colors. The dark ones stay as they are.
 // After a page adds such a button later, it calls `bockerTheme.connect()`.
 // `document` gets a `bocker-theme` event when the colors on show change, with
 // `light` or `dark` in `detail`, and a `bocker-look` event with the new look.
@@ -22,6 +24,8 @@
   const CONTRASTS = ['system', 'normal', 'high'];
   // The amount of high contrast. The middle is the default.
   const LEVELS = ['50', '0', '10', '20', '30', '40', '60', '70', '80', '90', '100'];
+  const BRIGHTNESS_KEY = 'bocker-brightness';
+  const BRIGHTNESSES = ['100', '0', '10', '20', '30', '40', '50', '60', '70', '80', '90'];
   const LEVEL_KEY = 'bocker-contrast-level';
   const CHOICES = ['system', 'light', 'dark'];
   const system = window.matchMedia('(prefers-color-scheme: dark)');
@@ -30,6 +34,7 @@
   let look = read(LOOK_KEY, LOOKS);
   let contrast = read(CONTRAST_KEY, CONTRASTS);
   let level = read(LEVEL_KEY, LEVELS);
+  let brightness = read(BRIGHTNESS_KEY, BRIGHTNESSES);
 
   // What the browser saved, or else the first of the values.
   function read(key, values) {
@@ -69,7 +74,10 @@
   function show() {
     set('look', look);
     set('contrast', shownContrast());
-    document.documentElement.style.setProperty('--contrast', level / 100);
+    const root = document.documentElement;
+    root.style.setProperty('--contrast', level / 100);
+    root.style.setProperty('--dim', 1 - brightness / 100);
+    root.toggleAttribute('data-dim', shown() === 'light' && brightness !== '100');
     set('theme', shown());
     connect();
   }
@@ -99,6 +107,7 @@
       option.checked = shownContrast() === 'high';
     }
     for (const slider of document.querySelectorAll('input[name="contrast-level"]')) slider.value = level;
+    for (const slider of document.querySelectorAll('input[name="brightness"]')) slider.value = brightness;
   }
 
   function choose(value) {
@@ -113,19 +122,25 @@
   more.addEventListener('change', show);
   // Another tab changed the theme.
   window.addEventListener('storage', (event) => {
-    if (![KEY, LOOK_KEY, CONTRAST_KEY, LEVEL_KEY, null].includes(event.key)) return;
+    if (![KEY, LOOK_KEY, CONTRAST_KEY, LEVEL_KEY, BRIGHTNESS_KEY, null].includes(event.key)) return;
     choice = read(KEY, CHOICES);
     look = read(LOOK_KEY, LOOKS);
     contrast = read(CONTRAST_KEY, CONTRASTS);
     level = read(LEVEL_KEY, LEVELS);
+    brightness = read(BRIGHTNESS_KEY, BRIGHTNESSES);
     show();
   });
   document.addEventListener('DOMContentLoaded', connect);
   document.addEventListener('click', (event) => {
     if (event.target.closest('[data-theme-toggle]')) choose(shown() === 'dark' ? 'light' : 'dark');
   });
-  // The page follows the slider while it moves, so this has no fade.
+  // The page follows a slider while it moves, so this has no fade.
   document.addEventListener('input', (event) => {
+    if (event.target.matches('input[name="brightness"]')) {
+      brightness = event.target.value;
+      save(BRIGHTNESS_KEY, brightness);
+      show();
+    }
     if (!event.target.matches('input[name="contrast-level"]')) return;
     level = event.target.value;
     contrast = 'high';

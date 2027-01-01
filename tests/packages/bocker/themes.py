@@ -10,6 +10,12 @@ SHOW_BOTH = "([look, theme]) => { Object.assign(document.documentElement.dataset
 # The softest, the usual and the strongest high contrast.
 LEVELS = (0, 1, 0.5)
 SHOW_LEVEL = "level => document.documentElement.style.setProperty('--contrast', level)"
+# How much a light page is dimmed: half, all the way, and not at all.
+DIMS = (0.5, 1, 0)
+SHOW_DIM = """dim => {
+  document.documentElement.style.setProperty('--dim', dim);
+  document.documentElement.toggleAttribute('data-dim', dim > 0);
+}"""
 SHOW_LOOK = "look => { document.documentElement.dataset.look = look; }"
 
 # The contrast of each visible text with the background behind it. The name in
@@ -71,14 +77,17 @@ def show_theme(page, theme):
     expect(page.locator("html")).to_have_attribute("data-theme", theme)
     for look in reversed(LOOKS):  # The page keeps the default.
         page.evaluate(SHOW_LOOK, look)
-        assert page.evaluate(LOW_CONTRAST) == [], (look, theme)
-        # High contrast: text has 7 (WCAG AAA), and every line has 3, unless the user makes it softer.
-        page.evaluate("document.documentElement.dataset.contrast = 'high'")
-        for level in LEVELS:
-            page.evaluate(SHOW_LEVEL, level)
-            assert page.evaluate(LOW_CONTRAST, 7 if level else 4.5) == [], (look, theme, "high contrast", level)
-            assert page.evaluate(FAINT_EDGES, not level) == [], (look, theme, "high contrast", level)
-        page.evaluate("document.documentElement.dataset.contrast = 'normal'")
+        for dim in DIMS if theme == "light" else (0,):
+            page.evaluate(SHOW_DIM, dim)
+            where = (look, theme, "dim", dim)
+            assert page.evaluate(LOW_CONTRAST) == [], where
+            # High contrast: text has 7 (WCAG AAA), and every line has 3, unless the user makes it softer.
+            page.evaluate("document.documentElement.dataset.contrast = 'high'")
+            for level in LEVELS:
+                page.evaluate(SHOW_LEVEL, level)
+                assert page.evaluate(LOW_CONTRAST, 7 if level else 4.5) == [], (*where, "high contrast", level)
+                assert page.evaluate(FAINT_EDGES, not level) == [], (*where, "high contrast", level)
+            page.evaluate("document.documentElement.dataset.contrast = 'normal'")
 
 
 def check_looks(page):
@@ -180,6 +189,42 @@ def check_contrast_switch(page):
     page.evaluate("localStorage.removeItem('bocker-contrast-level'); localStorage.setItem('bocker-contrast', 'normal')")
     page.reload()
     expect(root).to_have_attribute("data-contrast", "normal")
+
+
+def check_brightness(page):
+    """A slider dims the light page only, at once, and is remembered."""
+    root = page.locator("html")
+    settings = page.get_by_role("dialog", name="Settings")
+    slider = settings.get_by_role("slider", name="Brightness of the light page")
+    opened = page.get_by_role("button", name="Settings", exact=True)
+    color = lambda: page.evaluate("getComputedStyle(document.documentElement).backgroundColor")
+    saved = page.evaluate("localStorage.getItem('bocker-theme')")
+    page.evaluate("localStorage.setItem('bocker-theme', 'dark')")
+    page.reload()
+    dark = color()
+    opened.click()
+    expect(slider).to_be_hidden()
+    settings.get_by_role("radio", name="Light", exact=True).check()
+    expect(slider).to_have_value("100")
+    colors = [color()]
+    for key, value in (("ArrowLeft", "90"), ("Home", "0")):
+        slider.press(key)
+        expect(slider).to_have_value(value)
+        expect(root).to_have_attribute("data-theme", "light")
+        colors.append(color())
+    assert len(set(colors)) == 3, colors
+    page.reload()
+    assert color() == colors[-1]
+    opened.click()
+    expect(slider).to_have_value("0")
+    settings.get_by_role("radio", name="Dark", exact=True).check()
+    expect(root).to_have_attribute("data-theme", "dark")
+    assert color() == dark
+    page.evaluate("""saved => {
+      localStorage.removeItem('bocker-brightness');
+      localStorage.setItem('bocker-theme', saved ?? 'system');
+    }""", saved)
+    page.reload()
 
 
 def check_look_in_tabs(page):

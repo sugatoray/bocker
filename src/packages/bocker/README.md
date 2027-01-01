@@ -343,6 +343,7 @@ The page is at `http://127.0.0.1:7070`, and only on this computer. Press Ctrl+C 
 - **VM shell:** it runs as the VM's user `bocker`, not as root. It can read and change your home folder (on Windows, your drives), so it asks first. It ends when you close the page. A command that you put in the background can go on until the VM stops. After you update Bocker, a VM from before 0.35.0 has no shell until you update the VM too; the page says how.
 - **Theme:** the gear has **Lights Out** (the default), **Lights Out Green**, **Lights Out Mint**, **Evergreen** and **Panes**. Each browser remembers its own choice.
 - **High contrast:** a switch behind the gear draws a thin line around every part and makes text stronger, in every theme. A slider sets how much.
+- **Brightness of the light page:** a slider behind the gear dims light mode, and keeps text readable.
 - **Light or dark:** each theme has both, and follows your system. The button at the top switches it, and the gear has **Light**, **Dark** and **Same as the system**.
 - **Keyboard shortcuts:** the Panes theme has them. The bar at the bottom lists those that work now, such as `j` and `k` to choose a row, `s` to stop or start its container and `l` for its log. Press `?` for all of them.
 - **Terminal colors:** choose a theme above the terminal or in the settings, or select **Customize…** to make your own.
