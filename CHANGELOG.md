@@ -109,6 +109,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `bocker run --init` and `bocker create --init` start a small init process in the container. It forwards signals and cleans up finished child processes. The Engine API accepts `HostConfig.Init`.
 - `bocker inspect` also finds images, networks and volumes, and takes `--type` and `--size`. `bocker image inspect` takes several names and `--format`.
 - Every npm package includes `SECURITY.md`, which tells you how to report a vulnerability privately. The READMEs link to a new [contributing guide](https://github.com/sugatoray/bocker/blob/master/CONTRIBUTING.md): report bugs and gaps in [GitHub Discussions](https://github.com/sugatoray/bocker/discussions).
+- The `stop-ci` label or a `/stop-ci` comment on a pull request stops its running CI. Add `run-ci` to start it again.
 
 ### Changed
 
@@ -135,6 +136,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `docker system prune --filter label=…` through the Engine API no longer fails at the build cache, after it has already removed containers.
 - Health check results in the Engine API use Docker's field names, so Docker clients show their exit codes.
 - On macOS and Windows, a host path after `history -H` or `commit --pause` is translated for the VM.
+- Adding another label to a pull request no longer hides its CI run. The run went on, but GitHub showed the skipped run of the other label instead.
+- A `/run-ci` comment from someone without access to the repository no longer cancels the CI run of a pull request.
 
 ### Upgrading
 
