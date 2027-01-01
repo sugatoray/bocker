@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - [`meta/notes/windows-backends/FEASIBILITY_STUDY.md`](meta/notes/windows-backends/FEASIBILITY_STUDY.md) studies running Bocker on Windows without WSL: a VM on the Windows Hypervisor Platform through OpenVMM, a no-admin engine that answers Linux system calls itself (LiteBox, Elfo), QEMU emulation, and a backend that users choose with `BOCKER_MACHINE_DRIVER`. Research only; nothing in Bocker changes yet.
+- [`meta/notes/windows-backends/SANDBOXES_DISTILLED.md`](meta/notes/windows-backends/SANDBOXES_DISTILLED.md) compares the sandboxes that a future `bocker sandbox` could build on, from Simon Willison's posts and from Rust projects, with a recommendation. The source notes are in `meta/notes/windows-backends/sandboxes/`. `meta/MAINTAINERS.md` points to both notes.
 
 ### Fixed
 

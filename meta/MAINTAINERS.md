@@ -1276,6 +1276,20 @@ Formal verification is not implemented, and it is not planned for now. [`notes/f
 
 It also lists the functions that are most worth a proof. Read it before you start any verification work. Update it if the situation changes.
 
+## Windows without WSL (research only)
+
+Bocker on Windows needs WSL2 today. The notes in [`notes/windows-backends/`](notes/windows-backends/) study other ways. Nothing in them is built yet.
+
+- [`notes/windows-backends/FEASIBILITY_STUDY.md`](notes/windows-backends/FEASIBILITY_STUDY.md) is the main note for backends. It covers:
+  - a VM on the Windows Hypervisor Platform through OpenVMM;
+  - a no-admin engine that answers Linux system calls itself (LiteBox, Elfo);
+  - QEMU emulation, and backends that the user chooses with `BOCKER_MACHINE_DRIVER`;
+  - risks and a build plan.
+- [`notes/windows-backends/SANDBOXES_DISTILLED.md`](notes/windows-backends/SANDBOXES_DISTILLED.md) is the main note for sandboxes. It compares every sandbox examined, with a recommendation and a short design for `bocker sandbox`.
+  - The source notes are in [`notes/windows-backends/sandboxes/`](notes/windows-backends/sandboxes/): [`SIMON_WILLISON_SANDBOXES.md`](notes/windows-backends/sandboxes/SIMON_WILLISON_SANDBOXES.md) and [`RUST_SANDBOXES.md`](notes/windows-backends/sandboxes/RUST_SANDBOXES.md). Read them only for the sources and details.
+
+Read the main notes before you start work on a Windows backend or on sandboxes. Update them if the situation changes.
+
 ## Environment variables
 
 These tables list each `BOCKER_*` variable that the code reads, by the part that reads it.
