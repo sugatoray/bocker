@@ -361,6 +361,25 @@
               ]
             },
             {
+              "name": "password",
+              "options": [
+                {
+                  "id": "password_stdin",
+                  "long": "password-stdin"
+                },
+                {
+                  "id": "help",
+                  "long": "help",
+                  "short": "h"
+                }
+              ],
+              "positionals": [
+                {
+                  "id": "username"
+                }
+              ]
+            },
+            {
               "name": "grant",
               "options": [
                 {
@@ -408,6 +427,9 @@
                   "name": "add"
                 },
                 {
+                  "name": "password"
+                },
+                {
                   "name": "grant"
                 },
                 {
@@ -434,6 +456,9 @@
               "subcommands": [
                 {
                   "name": "add"
+                },
+                {
+                  "name": "password"
                 },
                 {
                   "name": "grant"
@@ -5026,6 +5051,9 @@
               "subcommands": [
                 {
                   "name": "add"
+                },
+                {
+                  "name": "password"
                 },
                 {
                   "name": "grant"

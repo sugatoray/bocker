@@ -1021,7 +1021,7 @@ npx playwright install chromium
 | `desktop/ui/xterm/` | xterm.js, unchanged from npm |
 | `desktop/ui/dialog.js`, `desktop/ui/dialogs.js` | The parts of a dialog; Run, Pull and confirmations |
 
-The Docker Hub-like sections (Explore and My registry) have their files in `hub/ui/`. The tests have the same names: `desktop_ui.rs`, `desktop_ui.py` and `hub_*.py`.
+The Docker Hub-like sections (Explore and My registry) have their files in `hub/ui/`. `hub/ui/sign-in.js` has the cards of My registry before its images: signing in, a new password, and a registry that doesn't run. `make test-registry` checks them in every theme. The tests have the same names: `desktop_ui.rs`, `desktop_ui.py` and `hub_*.py`.
 
 To add a section:
 

@@ -195,6 +195,61 @@ fn login(home: &Path, server: &Server) {
     ));
 }
 
+/// A new password takes effect while the registry runs, and keeps the grants.
+/// A mistyped name makes no account.
+#[test]
+fn replaces_the_password_of_an_existing_account_only() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("registry");
+    add_user(&home);
+    ok(cli(
+        &home,
+        &[
+            "registry",
+            "user",
+            "grant",
+            "builder",
+            "team/tool",
+            "--role",
+            "read",
+        ],
+        None,
+    ));
+    let server = Server::start(&home, 0);
+    let status = || {
+        server
+            .request("GET", "/v2/", true, &[], &[])
+            .status()
+            .as_u16()
+    };
+    assert_eq!(status(), 200);
+
+    let change = |name: &str, password: &[u8]| {
+        let args = ["registry", "user", "password", name, "--password-stdin"];
+        cli(&home, &args, Some(password))
+    };
+    let unknown = change("bulider", b"another");
+    assert!(!unknown.status.success());
+    assert!(
+        String::from_utf8_lossy(&unknown.stderr).contains("unknown registry user bulider"),
+        "{unknown:?}"
+    );
+    assert!(!change("builder", b"\n").status.success());
+    assert_eq!(status(), 200);
+
+    let grants = fs::read_to_string(home.join("registry/access.json")).unwrap();
+    ok(change("builder", b"another"));
+    assert_eq!(status(), 401);
+    ok(change("builder", PASSWORD));
+    assert_eq!(status(), 200);
+    assert_eq!(
+        fs::read_to_string(home.join("registry/access.json")).unwrap(),
+        grants
+    );
+    let users = fs::read_to_string(home.join("registry/users.json")).unwrap();
+    assert!(!users.contains("bulider"), "{users}");
+}
+
 #[test]
 fn serves_on_the_shell_port_and_preserves_an_authenticated_image_across_restart() {
     let temp = tempfile::tempdir().unwrap();

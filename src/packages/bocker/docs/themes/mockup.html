@@ -1292,8 +1292,97 @@ main > div > h2 { margin-bottom: 10px; font-size: 1.05rem; }
 /* My registry. Most of it uses the page's own styles. */
 main > section h2, main > div > h2 { margin-top: 28px; font-size: 1.15rem; letter-spacing: -.02em; overflow-wrap: anywhere; }
 main > div > .facts { margin-top: 12px; }
-form.notice { max-width: 460px; }
-form.notice label { width: 100%; }
+
+/* The card before the images: it signs in, sets a new password, or says that the
+   registry doesn't run. The help opens the card to the side, and below the form
+   where that has no room. */
+main:has(.gate) { container-type: inline-size; }
+.gate { position: relative; display: grid; align-content: center; justify-items: center; min-height: calc(100vh - 149px); padding-bottom: 5vh; }
+.gate [hidden] { display: none; }
+.gate-card {
+  --form: 390px;
+  --help: clamp(330px, 100cqw - 392px, 440px);
+  display: grid;
+  grid-template-columns: var(--form) 0px;
+  overflow: hidden;
+  border: var(--border) solid var(--line);
+  border-radius: calc(var(--radius) + 4px);
+  background: var(--panel);
+  transition: grid-template-columns .26s cubic-bezier(.2, .8, .2, 1), column-gap .26s;
+}
+.gate-open .gate-card { grid-template-columns: var(--form) var(--help); }
+.gate-wide { grid-template-columns: min(480px, 100cqw); }
+.gate-main { min-width: 0; padding: 34px 34px 30px; }
+.gate-top { position: relative; }
+.gate-tile { display: grid; place-content: center; width: 52px; height: 52px; margin: 0 auto 18px; border-radius: 15px; background: linear-gradient(135deg, var(--brand), var(--brand-end)); color: #071a1d; }
+[data-contrast="high"] .gate-tile { box-shadow: 0 0 0 var(--border) var(--edge-strong); }
+.gate svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.gate-tile svg { width: 26px; height: 26px; }
+.gate h1 { font-size: 1.55rem; text-align: center; }
+.gate-note { margin: 8px 0 24px; font-size: .92rem; text-align: center; }
+
+.gate form { display: grid; gap: 18px; }
+.gate label { gap: 7px; font-size: .88rem; }
+.gate input { min-height: 46px; padding: 10px 14px; }
+/* One line around the field in use, on its own edge. */
+.gate input:focus-visible { border-color: var(--focus); outline-offset: -2px; }
+.gate-main > .button-primary, .gate form > .button-primary { width: 100%; min-height: 46px; font-size: .95rem; }
+.gate-field { position: relative; }
+.gate-link { justify-self: center; min-height: 28px; border: 0; border-radius: 4px; padding: 2px 4px; background: none; color: var(--link); font-size: .85rem; font-weight: 600; }
+.gate-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.gate-field .gate-link { position: absolute; top: -5px; right: -4px; }
+.gate-field .gate-show { top: auto; right: 10px; bottom: 9px; }
+#registry-new-password { padding-right: 70px; }
+
+.gate-steps { display: grid; gap: 16px; margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.gate-steps li { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 0 12px; counter-increment: step; }
+.gate-steps li::before { grid-row: 1 / span 4; display: grid; place-content: center; width: 26px; height: 26px; border: var(--border) solid var(--line); border-radius: 50%; color: var(--link); font: 600 .8rem var(--mono); content: counter(step); }
+.gate-steps li > * { grid-column: 2; }
+.gate-steps strong { line-height: 26px; }
+.gate-steps p { font-size: .88rem; line-height: 1.55; }
+.gate-steps .pull { margin: 8px 0; }
+.gate-steps .pull span + span { white-space: nowrap; }
+.gate-steps kbd { border: var(--border) solid var(--line); border-radius: 5px; padding: 1px 6px; color: var(--text); font: 600 .82em var(--mono); }
+.gate-wide .gate-steps { margin-bottom: 22px; }
+
+.gate-help { overflow: hidden; height: 0; visibility: hidden; opacity: 0; transition: opacity .2s .06s; }
+.gate-open .gate-help { height: auto; visibility: visible; opacity: 1; }
+.gate-help > div { width: var(--help); height: 100%; border-left: var(--border) solid var(--line); padding: 30px 32px 26px; background: var(--page); }
+.gate-help h2 { margin: 0 0 16px; font-size: 1.2rem; letter-spacing: -.02em; line-height: 30px; }
+
+.gate-ask { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; border: var(--border) solid transparent; border-radius: var(--radius-control); background: none; color: var(--link); font-size: .88rem; font-weight: 600; }
+.gate-ask:is(:hover, [aria-expanded="true"]) { background: var(--hover); }
+[data-contrast="high"] .gate-ask { border-color: var(--edge-strong); }
+.gate-ask-under { width: 100%; margin-top: 12px; }
+.gate-ask-corner { position: absolute; top: -20px; right: -20px; width: 40px; min-height: 40px; border-radius: 50%; padding: 0; color: var(--muted); }
+.gate-ask-corner:is(:hover, [aria-expanded="true"]) { color: var(--link); }
+.gate-ask-corner span { display: none; }
+.gate-ask-beside { position: absolute; top: 0; right: 0; min-height: 40px; border-color: var(--line); padding: 8px 15px; background: var(--raised); }
+/* From the top of the page, the help is a card of its own. */
+.gate[data-help="beside"] { padding-top: 56px; }
+[data-help="beside"] .gate-card { --help: clamp(330px, 100cqw - 410px, 420px); overflow: visible; border: 0; background: none; }
+[data-help="beside"] :is(.gate-main, .gate-help > div) { border: var(--border) solid var(--line); border-radius: calc(var(--radius) + 4px); background: var(--panel); }
+[data-help="beside"].gate-open .gate-card { column-gap: 18px; }
+
+@container (max-width: 721px) {
+  .gate-card, .gate-open .gate-card { grid-template-columns: minmax(0, 1fr); column-gap: 0; width: min(100cqw, 430px); }
+  .gate-wide { width: min(100cqw, 480px); }
+  .gate-help > div { width: 100%; border-left: 0; border-top: var(--border) solid var(--line); }
+  [data-help="beside"].gate-open .gate-card { row-gap: 16px; }
+  .gate-main, .gate-help > div { padding-inline: 26px; }
+}
+@media (max-width: 760px) { .gate { min-height: 0; } }
+@media (prefers-reduced-motion: reduce) { .gate-card, .gate-help { transition: none; } }
+
+/* In Panes the frame of the section is the card. */
+[data-look="panes"] .gate { position: static; min-height: 480px; padding-bottom: 0; }
+[data-look="panes"] .gate-card { overflow: visible; border-color: transparent; background: none; }
+[data-look="panes"] .gate[data-help] .gate-main { border-color: transparent; background: none; }
+[data-look="panes"] .gate-help > div { background: none; }
+[data-look="panes"] .gate :is(h1, .gate-link, .gate-ask) { text-transform: lowercase; }
+[data-look="panes"] .gate-tile { border-radius: 8px; }
+[data-look="panes"] .gate-ask-corner { border-radius: var(--radius-control); }
+[data-look="panes"] .gate-ask-beside { top: 18px; right: 18px; }
 
 /* The layout of the Panes theme, after terminal dashboards: every part is a
    frame with its title in the border, and a bar at the bottom lists the keys.
@@ -1836,7 +1925,7 @@ const TERMINAL_THEMES = {
   ];
   const registry = (path, query, method) => {
     const headers = { 'X-Bocker-Registry': '127.0.0.1:5000' };
-    if (path === 'v2/') return json({}, 401);
+    if (path === 'v2/') return json({}, 401, headers);
     if (path === 'api/repositories') return json({ repositories }, 200, headers);
     if (method === 'DELETE') {
       repositories = repositories
@@ -2072,6 +2161,7 @@ const TERMINAL_THEMES = {
       return json({});
     }
     if (path === 'shell/size') return json({});
+    if (path === 'registry-password') return json({});
     return refuse(`The mockup has no answer for ${path}`);
   };
   window.fetch = async (input, { method = 'GET', body, signal } = {}) => {
@@ -2347,8 +2437,8 @@ const TERMINAL_THEMES = {
   }
   function size(bytes) {
     const units = ["B", "kB", "MB", "GB", "TB"];
-    const step = bytes > 0 ? Math.min(Math.floor(Math.log10(bytes) / 3), units.length - 1) : 0;
-    return `${Number((bytes / 1e3 ** step).toPrecision(3))} ${units[step]}`;
+    const step2 = bytes > 0 ? Math.min(Math.floor(Math.log10(bytes) / 3), units.length - 1) : 0;
+    return `${Number((bytes / 1e3 ** step2).toPrecision(3))} ${units[step2]}`;
   }
   var relative = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
   var STEPS = [
@@ -2414,13 +2504,13 @@ const TERMINAL_THEMES = {
     }
     return [...published.values()].map((port) => {
       if (port.Type !== "tcp") return node("code", {}, `${port.PublicPort}/${port.Type}`);
-      const link3 = node(
+      const link4 = node(
         "a",
         { href: `http://${address(port.IP)}:${port.PublicPort}/`, target: "_blank" },
         `${port.PublicPort}`
       );
-      link3.rel = "noopener noreferrer";
-      return link3;
+      link4.rel = "noopener noreferrer";
+      return link4;
     });
   }
   function actions(api2, id, name, state, failed, gone = () => {
@@ -2592,14 +2682,14 @@ const TERMINAL_THEMES = {
     let leave2 = () => {
     };
     let started = "";
-    let chosen2 = "Log";
+    let chosen3 = "Log";
     const tabs = ["Log", "Details"].map((title3) => {
       const tab = node("button", { type: "button", role: "tab" }, title3);
       tab.addEventListener("click", () => show(title3));
       return tab;
     });
     function show(title3) {
-      chosen2 = title3;
+      chosen3 = title3;
       leave2();
       leave2 = () => {
       };
@@ -2629,7 +2719,7 @@ const TERMINAL_THEMES = {
         const state = container.State.Status;
         if (started !== container.State.StartedAt) {
           started = container.State.StartedAt;
-          show(chosen2);
+          show(chosen3);
         }
         const summary = node(
           "p",
@@ -2780,8 +2870,8 @@ const TERMINAL_THEMES = {
     return new Promise((resolve) => {
       last += 1;
       const id = `dialog-${last}`;
-      const form = node("form", {}, node("h2", { id }, title3));
-      const dialog = node("dialog", { "aria-labelledby": id }, form);
+      const form2 = node("form", {}, node("h2", { id }, title3));
+      const dialog = node("dialog", { "aria-labelledby": id }, form2);
       let result;
       const close = (value) => {
         result = value;
@@ -2791,7 +2881,7 @@ const TERMINAL_THEMES = {
         dialog.remove();
         resolve(result);
       });
-      build(form, close, dialog);
+      build(form2, close, dialog);
       document.body.append(dialog);
       dialog.showModal();
     });
@@ -2809,13 +2899,13 @@ const TERMINAL_THEMES = {
     window.open(url, "_blank", "noopener,noreferrer");
   }
   document.addEventListener("click", (event) => {
-    const link3 = event.target.closest?.('a[target="_blank"]');
-    if (!link3 || event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const link4 = event.target.closest?.('a[target="_blank"]');
+    if (!link4 || event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    openOutside(link3.href);
+    openOutside(link4.href);
   });
   function chooseFolder(api2, start2) {
-    return open("Choose a folder", (form, close) => {
+    return open("Choose a folder", (form2, close) => {
       const here = node("code", {});
       const list2 = node("ul", { className: "picker" });
       const error = problem();
@@ -2845,7 +2935,7 @@ const TERMINAL_THEMES = {
           if (!current2 && path) show("");
         }
       }
-      form.append(
+      form2.append(
         node("p", {}, here),
         list2,
         error,
@@ -2856,7 +2946,7 @@ const TERMINAL_THEMES = {
           choose
         )
       );
-      form.addEventListener("submit", (event) => {
+      form2.addEventListener("submit", (event) => {
         event.preventDefault();
         if (current2) close(current2);
       });
@@ -2866,12 +2956,12 @@ const TERMINAL_THEMES = {
 
   // dialogs.js
   function ask(title3, text2, verb, action) {
-    return open(title3, (form, close) => {
+    return open(title3, (form2, close) => {
       const error = problem();
       const yes = node("button", { className: "button button-danger" }, verb);
       const no2 = button("Cancel", "secondary", () => close(false));
-      form.append(node("p", { className: "muted" }, text2), error, node("div", { className: "dialog-actions" }, no2, yes));
-      form.addEventListener("submit", async (event) => {
+      form2.append(node("p", { className: "muted" }, text2), error, node("div", { className: "dialog-actions" }, no2, yes));
+      form2.addEventListener("submit", async (event) => {
         event.preventDefault();
         yes.disabled = true;
         error.textContent = "";
@@ -2890,27 +2980,27 @@ const TERMINAL_THEMES = {
     let failure;
     await api2.stream("/api/images/pull", { body: { image }, signal }, (line) => {
       if (!line) return;
-      const step = JSON.parse(line);
-      if (step.error) failure = step.error;
-      const key2 = step.progressDetail ? step.id : layers.size;
-      const id = step.progressDetail ? `${step.id}: ` : "";
-      layers.set(key2, `${id}${step.status ?? step.error} ${step.progress ?? ""}`);
+      const step2 = JSON.parse(line);
+      if (step2.error) failure = step2.error;
+      const key2 = step2.progressDetail ? step2.id : layers.size;
+      const id = step2.progressDetail ? `${step2.id}: ` : "";
+      layers.set(key2, `${id}${step2.status ?? step2.error} ${step2.progress ?? ""}`);
       output.textContent = [...layers.values()].join("\n");
       output.scrollTop = output.scrollHeight;
     });
     if (failure) throw new Error(failure);
   }
   function pull(api2, image = "") {
-    return open("Pull an image", (form, close, dialog) => {
+    return open("Pull an image", (form2, close, dialog) => {
       const stop = new AbortController();
       const [label, input] = field("Image", { required: true, value: image, placeholder: "nginx:alpine" });
       const output = node("pre", { className: "progress", tabIndex: 0, "aria-label": "Progress" });
       const error = problem();
       const go2 = node("button", { className: "button button-primary" }, "Pull");
       const leave2 = button("Cancel", "secondary", () => close());
-      form.append(label, output, error, node("div", { className: "dialog-actions" }, leave2, go2));
+      form2.append(label, output, error, node("div", { className: "dialog-actions" }, leave2, go2));
       dialog.addEventListener("close", () => stop.abort());
-      form.addEventListener("submit", async (event) => {
+      form2.addEventListener("submit", async (event) => {
         event.preventDefault();
         go2.disabled = true;
         error.textContent = "";
@@ -2976,7 +3066,7 @@ const TERMINAL_THEMES = {
     return row2;
   }
   function run(api2, image = "") {
-    return open("Run a container", (form, close, dialog) => {
+    return open("Run a container", (form2, close, dialog) => {
       const stop = new AbortController();
       dialog.addEventListener("close", () => stop.abort());
       const [imageLabel, imageInput] = field("Image", { required: true, value: image, placeholder: "nginx:alpine" });
@@ -3001,7 +3091,7 @@ const TERMINAL_THEMES = {
       const output = node("pre", { className: "progress", tabIndex: 0, "aria-label": "Progress" });
       const error = problem();
       const go2 = node("button", { className: "button button-primary" }, "Run");
-      form.append(
+      form2.append(
         imageLabel,
         nameLabel,
         node("div", { className: "pair" }, outsideLabel, insideLabel),
@@ -3059,7 +3149,7 @@ const TERMINAL_THEMES = {
           throw failure;
         }
       }
-      form.addEventListener("submit", async (event) => {
+      form2.addEventListener("submit", async (event) => {
         event.preventDefault();
         error.textContent = "";
         go2.disabled = true;
@@ -3297,14 +3387,14 @@ const TERMINAL_THEMES = {
           status
         );
       }
-      const form = node3(
+      const form2 = node3(
         "form",
         { className: "explore-search" },
         term,
         node3("button", { className: "button button-primary" }, "Search"),
         node3("label", {}, official, "Official images only")
       );
-      form.addEventListener("submit", (event) => {
+      form2.addEventListener("submit", (event) => {
         event.preventDefault();
         if (!term.value.trim()) return;
         search2.term = term.value.trim();
@@ -3316,7 +3406,7 @@ const TERMINAL_THEMES = {
       });
       more.addEventListener("click", () => load2(search2.page + 1));
       more.hidden = true;
-      root2.replaceChildren(node3("h1", {}, "Explore images"), form, status, results, more);
+      root2.replaceChildren(node3("h1", {}, "Explore images"), form2, status, results, more);
       if (ready2) draw4();
       else load2(1);
     }
@@ -3547,9 +3637,9 @@ const TERMINAL_THEMES = {
     bar.replaceChildren(...list2.map(item));
   }
   function help() {
-    open("Keyboard shortcuts", (form) => {
-      form.method = "dialog";
-      form.append(
+    open("Keyboard shortcuts", (form2) => {
+      form2.method = "dialog";
+      form2.append(
         node("p", { className: "muted" }, "These work in the Panes theme. Those for a row need a row that you chose."),
         node(
           "dl",
@@ -3574,11 +3664,11 @@ const TERMINAL_THEMES = {
       );
     });
   }
-  function move(step) {
+  function move(step2) {
     const all = rows();
     if (!all.length) return false;
     const now = all.indexOf(row());
-    const next = now < 0 ? step > 0 ? 0 : all.length - 1 : Math.min(Math.max(now + step, 0), all.length - 1);
+    const next = now < 0 ? step2 > 0 ? 0 : all.length - 1 : Math.min(Math.max(now + step2, 0), all.length - 1);
     const target = all[next].querySelector("a, button:not(:disabled)");
     target?.focus();
     target?.closest("tr").scrollIntoView({ block: "nearest" });
@@ -3738,9 +3828,227 @@ const TERMINAL_THEMES = {
     drawContainers();
   }
 
+  // sign-in.js
+  var PLACES = [
+    ["under", "Under the button"],
+    ["corner", "In the corner of the card"],
+    ["beside", "At the top of the page"]
+  ];
+  var KEY2 = "bocker-help";
+  var ADD = "bocker registry user add NAME --password-stdin";
+  var HELP = "How to add an account";
+  var chosen = PLACES[0][0];
+  try {
+    const saved2 = localStorage.getItem(KEY2);
+    if (PLACES.some(([place]) => place === saved2)) chosen = saved2;
+  } catch {
+  }
+  var helpPlace = () => chosen;
+  function moveHelp(place) {
+    chosen = place;
+    try {
+      localStorage.setItem(KEY2, place);
+    } catch {
+    }
+    document.dispatchEvent(new CustomEvent("bocker-help"));
+  }
+  function command(text2, kind = "primary") {
+    const copy = button("Copy", kind, async () => {
+      try {
+        await navigator.clipboard.writeText(text2);
+        copy.textContent = "Copied";
+      } catch {
+        copy.textContent = "Select the text to copy it";
+      }
+    });
+    const parts2 = text2.split(/(?= --)/).map((part) => node("span", {}, part));
+    return node("div", { className: "pull" }, node("code", {}, ...parts2), copy);
+  }
+  var SHAPES = {
+    registry: "M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01",
+    help: "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18M9.6 9.4a2.5 2.5 0 1 1 3.6 2.3c-.8.4-1.2.9-1.2 1.8M12 16.6h.01"
+  };
+  function icon2(name) {
+    const make = (tag) => document.createElementNS("http://www.w3.org/2000/svg", tag);
+    const svg = make("svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    const path = make("path");
+    path.setAttribute("d", SHAPES[name]);
+    svg.append(path);
+    return svg;
+  }
+  var tile2 = () => node("div", { className: "gate-tile" }, icon2("registry"));
+  var small = (...text2) => node("p", { className: "muted" }, ...text2);
+  var step = (title3, ...rest) => node("li", {}, node("strong", {}, title3), ...rest);
+  function typed() {
+    const key2 = (name) => node("kbd", {}, name);
+    const windows = /win/i.test(navigator.userAgentData?.platform ?? navigator.platform);
+    const end = windows ? [key2("Enter"), ", ", key2("Ctrl"), "+", key2("Z"), " and ", key2("Enter"), "."] : [key2("Enter"), " and ", key2("Ctrl"), "+", key2("D"), "."];
+    return small("Type a password, then press ", ...end);
+  }
+  var addAccount = (when) => step(
+    "Add an account",
+    small(when, ", with your own name for ", node("code", {}, "NAME"), "."),
+    command(ADD, "secondary"),
+    typed()
+  );
+  var stoppedCard = (again) => node(
+    "div",
+    { className: "gate" },
+    node(
+      "section",
+      { className: "gate-card gate-wide" },
+      node(
+        "div",
+        { className: "gate-main" },
+        tile2(),
+        node("h1", {}, "Your registry isn’t running"),
+        node("p", { className: "muted gate-note" }, "It keeps images that you push on this computer."),
+        node(
+          "ol",
+          { className: "gate-steps" },
+          addAccount("Only once, in a terminal"),
+          step(
+            "Start the registry",
+            small("In a terminal that you leave open."),
+            command("bocker registry serve", "secondary")
+          )
+        ),
+        button("Try again", "primary", again)
+      )
+    )
+  );
+  function form(fields, label, act, ...rest) {
+    const error = node("p", { className: "error", role: "alert" });
+    const go2 = node("button", { className: "button button-primary" }, label);
+    const element = node("form", {}, ...fields, error, go2, ...rest);
+    element.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      go2.disabled = true;
+      error.textContent = "";
+      try {
+        await act();
+      } catch (failure) {
+        error.textContent = failure.message;
+      }
+      go2.disabled = false;
+    });
+    return { element, error };
+  }
+  var link3 = (text2, action, properties = {}) => {
+    const element = node(
+      "button",
+      { type: "button", ...properties, className: `gate-link ${properties.className ?? ""}` },
+      text2
+    );
+    element.addEventListener("click", action);
+    return element;
+  };
+  function signInCard({ address: address3, message, enter, reset }) {
+    const input = (id, properties) => node("input", { id, required: true, spellcheck: false, ...properties });
+    const username = input("registry-username", { autocomplete: "username", autocapitalize: "none" });
+    const password = input("registry-password", { type: "password", autocomplete: "current-password" });
+    const fresh = input("registry-new-password", { type: "password", autocomplete: "new-password" });
+    const name = node("label", {}, "Username", username);
+    const title3 = node("h1", {});
+    const note = node("p", { className: "muted gate-note" });
+    const forgot = link3("Forgot it?", () => swap(true), { ariaLabel: "Forgot it? Set a new password" });
+    const show = link3(
+      "Show",
+      () => {
+        const hidden = fresh.type === "password";
+        fresh.type = hidden ? "text" : "password";
+        show.textContent = hidden ? "Hide" : "Show";
+      },
+      { className: "gate-show" }
+    );
+    const signing = form(
+      [name, node("div", { className: "gate-field" }, node("label", {}, "Password", password), forgot)],
+      "Sign in",
+      () => enter(username.value, password.value)
+    );
+    const setting = form(
+      [node("div", { className: "gate-field" }, node("label", {}, "New password", fresh), show)],
+      "Save and sign in",
+      () => reset(username.value, fresh.value),
+      link3("Back to sign in", () => swap(false))
+    );
+    signing.error.textContent = message;
+    const steps = node(
+      "section",
+      { className: "gate-help", id: "registry-help", "aria-label": HELP },
+      node(
+        "div",
+        {},
+        node("h2", {}, "First time here?"),
+        node(
+          "ol",
+          { className: "gate-steps" },
+          addAccount("Run this in a terminal"),
+          step("Sign in", small("Use the name and password that you chose.")),
+          step("Push an image", small("This page then shows you the commands."))
+        )
+      )
+    );
+    const words2 = node("span", {});
+    const help2 = node("button", { type: "button", "aria-controls": steps.id }, icon2("help"), words2);
+    const top = node("div", { className: "gate-top" }, tile2());
+    const inner = node("div", { className: "gate-main" }, top, title3, note, signing.element, setting.element);
+    const card2 = node("div", { className: "gate-card" }, inner, steps);
+    const element = node("div", { className: "gate" }, card2);
+    let open2 = false;
+    function toggle2(now) {
+      open2 = now;
+      element.classList.toggle("gate-open", open2);
+      help2.setAttribute("aria-expanded", open2);
+      words2.textContent = { under: open2 ? "Hide the steps" : HELP, beside: "Help" }[chosen] ?? "";
+      help2.ariaLabel = chosen === "corner" ? HELP : null;
+      help2.title = chosen === "corner" ? HELP : "";
+    }
+    function place() {
+      help2.className = `gate-ask gate-ask-${chosen}`;
+      element.dataset.help = chosen;
+      if (chosen === "under") inner.append(help2);
+      else if (chosen === "corner") top.append(help2);
+      else element.prepend(help2);
+      toggle2(open2);
+    }
+    function swap(setNew) {
+      toggle2(false);
+      help2.hidden = setNew;
+      signing.element.hidden = setNew;
+      setting.element.hidden = !setNew;
+      (setNew ? setting : signing).element.prepend(name);
+      title3.textContent = setNew ? "Set a new password" : "Sign in to your registry";
+      note.textContent = setNew ? "Your images and your access stay as they are." : `${address3}, on this computer`;
+      if (!element.isConnected) return;
+      if (!username.value) username.focus();
+      else (setNew ? fresh : password).focus();
+    }
+    help2.addEventListener("click", () => toggle2(!open2));
+    element.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape") return;
+      if (open2) {
+        toggle2(false);
+        help2.focus();
+      } else if (signing.element.hidden) {
+        swap(false);
+      }
+    });
+    document.addEventListener("bocker-help", function moved() {
+      if (element.isConnected) place();
+      else document.removeEventListener("bocker-help", moved);
+    });
+    swap(false);
+    place();
+    return { element, focus: () => username.focus() };
+  }
+
   // registry.js
   var AT_ONCE = 3;
   var account = null;
+  var address2 = "";
   var WORDS = {
     401: "The registry did not accept this username and password.",
     403: "Your account may not do this in this repository.",
@@ -3758,17 +4066,6 @@ const TERMINAL_THEMES = {
   function basic(username, password) {
     const bytes = new TextEncoder().encode(`${username}:${password}`);
     return `Basic ${btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(""))}`;
-  }
-  function command(text2) {
-    const copy = button("Copy", "primary", async () => {
-      try {
-        await navigator.clipboard.writeText(text2);
-        copy.textContent = "Copied";
-      } catch {
-        copy.textContent = "Select the text to copy it";
-      }
-    });
-    return node("div", { className: "pull" }, node("code", {}, text2), copy);
   }
   function mount6(element, api2, rest) {
     let turn = 0;
@@ -3798,67 +4095,30 @@ const TERMINAL_THEMES = {
     }
     function stopped2() {
       begin();
-      element.replaceChildren(
-        node(
-          "section",
-          { className: "panel notice" },
-          node("h1", {}, "Your registry isn’t running"),
-          node(
-            "p",
-            { className: "muted" },
-            "It keeps images that you push on this computer. Add an account once, then start the registry in a terminal and leave it open."
-          ),
-          node("code", {}, "bocker registry user add NAME --password-stdin"),
-          node("code", {}, "bocker registry serve"),
-          button("Try again", "primary", show)
-        )
-      );
+      element.replaceChildren(stoppedCard(show));
     }
     function signIn(message = "") {
       const current2 = begin();
-      const error = node("p", { className: "error", role: "alert" }, message);
-      const username = node("input", { id: "registry-username", autocomplete: "username", required: true });
-      const password = node("input", {
-        id: "registry-password",
-        type: "password",
-        autocomplete: "current-password",
-        required: true
-      });
-      const go2 = node("button", { className: "button button-primary" }, "Sign in");
-      const form = node(
-        "form",
-        { className: "panel notice" },
-        node("h1", {}, "Sign in to your registry"),
-        node("p", { className: "muted" }, "Use an account that you added with this command."),
-        node("code", {}, "bocker registry user add NAME --password-stdin"),
-        node("label", {}, "Username", username),
-        node("label", {}, "Password", password),
-        error,
-        go2
-      );
-      form.addEventListener("submit", async (event) => {
-        event.preventDefault();
-        go2.disabled = true;
-        error.textContent = "";
-        const authorization = basic(username.value, password.value);
+      const enter = async (username, password) => {
+        const authorization = basic(username, password);
         try {
-          const response = await send(api2, "api/repositories", {}, authorization);
+          await send(api2, "api/repositories", {}, authorization);
           if (!current2()) return;
-          account = {
-            username: username.value,
-            authorization,
-            address: response.headers.get("X-Bocker-Registry")
-          };
+          account = { username, authorization, address: address2 };
           show();
         } catch (failure) {
           if (!current2()) return;
-          if (failure.status === 503) return stopped2();
-          error.textContent = failure.message;
-          go2.disabled = false;
+          if (failure.status !== 503) throw failure;
+          stopped2();
         }
-      });
-      element.replaceChildren(form);
-      username.focus();
+      };
+      const reset = async (username, password) => {
+        await api2.post("/api/registry-password", { username, password });
+        if (current2()) await enter(username, password);
+      };
+      const card2 = signInCard({ address: address2, message, enter, reset });
+      element.replaceChildren(card2.element);
+      card2.focus();
     }
     async function show() {
       const current2 = begin();
@@ -3866,6 +4126,7 @@ const TERMINAL_THEMES = {
         try {
           const response = await api2.registry("v2/");
           if (!current2()) return;
+          address2 = response.headers.get("X-Bocker-Registry") ?? "";
           if (response.status === 503) stopped2();
           else signIn();
         } catch (error) {
@@ -3912,8 +4173,8 @@ const TERMINAL_THEMES = {
         const text2 = filter.value.trim().toLowerCase();
         const rows2 = repositories.filter((item2) => item2.name.toLowerCase().includes(text2)).map((item2) => {
           const newest = Math.max(...item2.tags.map((tag) => new Date(tag.updated)));
-          const link3 = node("a", { className: "link", href: `#registry/${item2.name}` }, item2.name);
-          return [link3, String(item2.tags.length), ago(newest)];
+          const link4 = node("a", { className: "link", href: `#registry/${item2.name}` }, item2.name);
+          return [link4, String(item2.tags.length), ago(newest)];
         });
         list2.replaceChildren(
           rows2.length ? table(["Repository", "Tags", "Last push"], rows2) : node("p", { className: "muted" }, "No repository matches this filter.")
@@ -3935,7 +4196,7 @@ const TERMINAL_THEMES = {
       const tags = [...repository.tags].sort((a, b2) => new Date(b2.updated) - new Date(a.updated));
       const found = /* @__PURE__ */ new Map();
       const list2 = node("div", {});
-      const chosen2 = node("div", {});
+      const chosen3 = node("div", {});
       const problem2 = node("p", { className: "error", role: "alert" });
       let selected = tags[0].name;
       const remove = async (tag, digest) => {
@@ -3960,7 +4221,7 @@ const TERMINAL_THEMES = {
               () => {
                 selected = tag.name;
                 detail();
-                chosen2.querySelector("h2").focus();
+                chosen3.querySelector("h2").focus();
               },
               `Details of ${tag.name}`
             )
@@ -3985,7 +4246,7 @@ const TERMINAL_THEMES = {
         const image = found.get(selected);
         const reference = `${account.address}/${repository.name}:${selected}`;
         const variants = image?.variants ?? [];
-        chosen2.replaceChildren(
+        chosen3.replaceChildren(
           node("h2", { tabIndex: -1 }, `${repository.name}:${selected}`),
           command(`bocker pull --insecure-registry ${reference}`),
           ...image ? [facts([["Manifest digest", node("code", {}, image.digest)]])] : [],
@@ -3999,7 +4260,7 @@ const TERMINAL_THEMES = {
           )
         );
       };
-      element.replaceChildren(back(), heading(repository.name, note(), ...actions3()), problem2, list2, chosen2);
+      element.replaceChildren(back(), heading(repository.name, note(), ...actions3()), problem2, list2, chosen3);
       draw4();
       detail();
       const waiting = [...tags];
@@ -4135,9 +4396,9 @@ const TERMINAL_THEMES = {
   var BRIGHT = NAMES.map((name) => [`bright${title2(name)}`, `Bright ${name}`]);
   var settings = null;
   var pickers = /* @__PURE__ */ new Set();
-  var chosen = () => settings.themes.find((theme) => theme.name === settings.theme);
+  var chosen2 = () => settings.themes.find((theme) => theme.name === settings.theme);
   var colorsOf = (theme) => theme.match ? appColors(theme.match === "dark") : theme.colors;
-  var card = () => !settings || chosen().match === "app" ? {} : cardColors(colorsOf(chosen()));
+  var card = () => !settings || chosen2().match === "app" ? {} : cardColors(colorsOf(chosen2()));
   function options() {
     const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
     return {
@@ -4147,8 +4408,8 @@ const TERMINAL_THEMES = {
       fontSize: settings?.fontSize ?? 14,
       // Programs pick colors without knowing the page, so make faint ones stronger.
       // A theme that the user chose by name keeps its colors.
-      minimumContrastRatio: settings && chosen().match ? least() : 1,
-      theme: settings ? colorsOf(chosen()) : {}
+      minimumContrastRatio: settings && chosen2().match ? least() : 1,
+      theme: settings ? colorsOf(chosen2()) : {}
     };
   }
   async function load(api2) {
@@ -4184,8 +4445,8 @@ const TERMINAL_THEMES = {
     return element;
   }
   function customize(api2) {
-    const from = chosen();
-    return open("Your own theme", (form, close) => {
+    const from = chosen2();
+    return open("Your own theme", (form2, close) => {
       const colors = { ...colorsOf(from) };
       const preview = node("div", { className: "theme-preview" }, sample(colors));
       const group = (name2, entries) => node(
@@ -4240,7 +4501,7 @@ const TERMINAL_THEMES = {
         button("Cancel", "secondary", () => close(false)),
         node("button", { className: "button button-primary" }, "Save and use")
       );
-      form.append(
+      form2.append(
         nameLabel,
         preview,
         group("Main colors", MAIN),
@@ -4256,7 +4517,7 @@ const TERMINAL_THEMES = {
         error,
         actions3
       );
-      form.addEventListener("submit", (event) => {
+      form2.addEventListener("submit", (event) => {
         event.preventDefault();
         const own = name.value.trim();
         save({
@@ -4388,19 +4649,23 @@ const TERMINAL_THEMES = {
     slider("Amount of contrast", "contrast-level", "Softer", "Stronger")
   );
   function settings2(api2, terminal) {
-    const closed2 = open("Settings", (form, _close, dialog) => {
-      form.method = "dialog";
-      form.append(
+    const closed2 = open("Settings", (form2, _close, dialog) => {
+      form2.method = "dialog";
+      form2.append(
         choice("Theme", "look", LOOKS),
         choice("Colors", "theme", COLORS, slider("Brightness of the light page", "brightness", "Dimmer", "Brighter")),
         contrast2()
       );
       if (terminal) {
         const look = picker(api2);
-        form.append(node("h3", {}, "Terminal"), look.element);
+        form2.append(node("h3", {}, "Terminal"), look.element);
         dialog.addEventListener("close", look.leave);
       }
-      form.append(
+      const place = choice("Help on the sign-in page", "help", PLACES);
+      for (const option of place.querySelectorAll("input")) option.checked = option.value === helpPlace();
+      place.addEventListener("change", (event) => moveHelp(event.target.value));
+      form2.append(
+        place,
         node("div", { className: "dialog-actions" }, node("button", { className: "button button-primary" }, "Done"))
       );
     });
@@ -13617,25 +13882,25 @@ ${h2.join(`
     const response = await open2();
     if (!response) return null;
     const id = response.headers.get("X-Bocker-Shell");
-    let typed = "";
+    let typed2 = "";
     let sending = false;
     const send2 = async () => {
       if (sending) return;
       sending = true;
       try {
-        while (typed) {
-          const data = typed.slice(0, 16384);
-          typed = typed.slice(16384);
+        while (typed2) {
+          const data = typed2.slice(0, 16384);
+          typed2 = typed2.slice(16384);
           await api2.post("/api/shell/input", { id, data });
         }
       } catch {
-        typed = "";
+        typed2 = "";
       }
       sending = false;
     };
     terminal.onData((data) => {
       if (!shell.running) return;
-      typed += data;
+      typed2 += data;
       send2();
     });
     terminal.onResize(({ rows: rows2, cols }) => {
@@ -13818,7 +14083,7 @@ ${h2.join(`
     { group: "System", id: "engine", title: "Engine", mount: mount3, local: true, command: "bocker info" },
     { group: "System", id: "shell", title: "VM shell", mount: mount7, local: true, vm: true }
   ];
-  var KEY2 = "bocker-key";
+  var KEY3 = "bocker-key";
   var POLL = 1e4;
   var main2 = document.querySelector("#main");
   var nav3 = document.querySelector("#nav");
@@ -13910,7 +14175,7 @@ ${h2.join(`
   };
   function closed(message) {
     key = null;
-    sessionStorage.removeItem(KEY2);
+    sessionStorage.removeItem(KEY3);
     leave();
     leave = () => {
     };
@@ -14042,12 +14307,12 @@ ${h2.join(`
       history.replaceState(null, "", "/#dashboard");
       const response = await request("/api/session", change({ code }));
       if (!response.ok) {
-        if (!sessionStorage.getItem(KEY2)) return closed((await response.json()).message);
+        if (!sessionStorage.getItem(KEY3)) return closed((await response.json()).message);
       } else {
-        sessionStorage.setItem(KEY2, (await response.json()).key);
+        sessionStorage.setItem(KEY3, (await response.json()).key);
       }
     }
-    key = sessionStorage.getItem(KEY2);
+    key = sessionStorage.getItem(KEY3);
     if (!key) return closed();
     draw2(offered());
     await refresh();

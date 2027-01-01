@@ -65,6 +65,12 @@ pub enum UserAction {
         #[arg(long)]
         password_stdin: bool,
     },
+    /// Replace the password of an existing user
+    Password {
+        username: String,
+        #[arg(long)]
+        password_stdin: bool,
+    },
     /// Grant a role for one repository
     Grant {
         username: String,
@@ -90,7 +96,11 @@ pub fn run(store: &Store, command: Action) -> Result<()> {
             UserAction::Add {
                 username,
                 password_stdin,
-            } => auth::add(store, &root, username, password_stdin),
+            } => auth::set_password(store, &root, username, password_stdin, false),
+            UserAction::Password {
+                username,
+                password_stdin,
+            } => auth::set_password(store, &root, username, password_stdin, true),
             UserAction::Grant {
                 username,
                 repository,

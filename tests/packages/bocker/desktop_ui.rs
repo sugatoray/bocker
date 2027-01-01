@@ -871,6 +871,61 @@ fn relays_the_local_registry_and_nothing_else() {
     );
 }
 
+/// Someone who forgot the password of their registry account sets a new one
+/// from the page, which needs its key as for every action.
+#[test]
+fn sets_a_new_password_for_a_registry_account() {
+    let ui = Ui::start();
+    let page = ui.page();
+    let users = || fs::read_to_string(ui.home.join("registry/users.json")).unwrap();
+    for name in ["sam", "--password-stdin"] {
+        let mut add = Ui::command(&ui.bin, &ui.home)
+            .args(["registry", "user", "add", "--password-stdin", "--", name])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        add.stdin.take().unwrap().write_all(b"old").unwrap();
+        assert!(add.wait().unwrap().success());
+    }
+    let before = users();
+    let change = |body: Value| page.post("/api/registry-password", body);
+
+    let unknown = change(json!({ "username": "sma", "password": "new" }));
+    assert_eq!(unknown.status, 404, "{}", unknown.text());
+    assert_eq!(
+        unknown.json()["message"],
+        "There is no account called “sma” on this computer. Check the name."
+    );
+    for body in [
+        json!({}),
+        json!({ "username": "sam" }),
+        json!({ "username": "sam", "password": "" }),
+        json!({ "username": "", "password": "new" }),
+        json!({ "username": ["sam"], "password": "new" }),
+        json!({ "username": "s\u{0}m", "password": "new" }),
+    ] {
+        let refused = change(body.clone());
+        assert_eq!(refused.status, 400, "{body}: {}", refused.text());
+    }
+    let body = r#"{"username":"sam","password":"new"}"#;
+    let (host, origin) = (format!("127.0.0.1:{}", ui.port), ui.origin());
+    let headers = [("Host", host.as_str()), ("Origin", origin.as_str())];
+    let keyless = ui.send("POST", "/api/registry-password", &headers, body);
+    assert_eq!(keyless.status, 401);
+    assert_eq!(users(), before);
+
+    // A name that looks like an option is a name.
+    for name in ["sam", "--password-stdin"] {
+        let before: Value = serde_json::from_str(&users()).unwrap();
+        let changed = change(json!({ "username": name, "password": "new" }));
+        assert_eq!(changed.status, 200, "{}", changed.text());
+        let after: Value = serde_json::from_str(&users()).unwrap();
+        assert_ne!(after[name], before[name]);
+        assert_eq!(after.as_object().unwrap().len(), 2, "{after}");
+    }
+}
+
 /// Names go to the Engine API as one path segment, and nothing but the
 /// listed actions is there.
 #[test]

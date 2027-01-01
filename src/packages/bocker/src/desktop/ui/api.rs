@@ -13,6 +13,7 @@ use super::folders;
 use super::server::Reply;
 use super::upstream::{Streaming, Upstream, read_whole};
 use crate::bridge::http::{self, Request};
+use crate::machine::Driver;
 
 /// The last lines of a log the page starts with.
 const LOG_LINES: u32 = 1000;
@@ -141,6 +142,7 @@ fn post(upstream: &Upstream, path: &str, body: &Value) -> Answered {
         }
         "/api/machine/start" => machine_action(upstream, "start"),
         "/api/machine/stop" => machine_action(upstream, "stop"),
+        "/api/registry-password" => registry_password(upstream, body),
         _ => Err(none()),
     }
 }
@@ -347,6 +349,60 @@ fn machine_action(upstream: &Upstream, action: &str) -> Answered {
     }
 }
 
+/// Sets a new password for an account of the local registry. It runs the
+/// command, because that is where the registry's data is: on macOS and Windows,
+/// in the VM. The password goes to its standard input, which no other program
+/// can read.
+fn registry_password(upstream: &Upstream, body: &Value) -> Answered {
+    let field = |name: &str| {
+        body[name]
+            .as_str()
+            .filter(|text| !text.is_empty() && !text.contains('\0'))
+            .ok_or_else(|| bad(format!("{name} is missing")))
+    };
+    let (username, password) = (field("username")?, field("password")?);
+    let output = std::env::current_exe().and_then(|bocker| {
+        let mut command = std::process::Command::new(bocker)
+            .args(["registry", "user", "password", "--password-stdin", "--"])
+            .arg(username)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
+            .spawn()?;
+        // A command that refuses the name may end before it reads this.
+        let _ = command
+            .stdin
+            .take()
+            .map(|mut input| input.write_all(format!("{password}\n").as_bytes()));
+        command.wait_with_output()
+    });
+    match output {
+        Ok(output) if output.status.success() => Ok(Reply::json(200, &json!({}))),
+        Ok(output) => {
+            let text = String::from_utf8_lossy(&output.stderr);
+            Err(password_refusal(upstream.machine(), username, text.trim()))
+        }
+        Err(error) => Err(Reply::error(500, format!("run bocker registry: {error}"))),
+    }
+}
+
+/// Why the command set no password, in the words of the page.
+fn password_refusal(machine: Option<Driver>, username: &str, text: &str) -> Reply {
+    if text.contains("unknown registry user") {
+        return Reply::error(
+            404,
+            format!("There is no account called “{username}” on this computer. Check the name."),
+        );
+    }
+    match machine {
+        Some(driver) if text.contains("unrecognized subcommand") => Reply::error(
+            500,
+            super::shell::too_old(driver, "can't set a new password"),
+        ),
+        _ => Reply::error(500, text.strip_prefix("bocker: ").unwrap_or(text)),
+    }
+}
+
 /// Passes a request to the registry that `bocker registry serve` runs here,
 /// with the user's own sign-in to it. The page names the path, never the
 /// address.
@@ -418,6 +474,20 @@ fn registry(request: &Request, path: &str, query: &str) -> Reply {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn says_how_to_update_a_vm_that_cannot_set_a_password() {
+        let said = |machine, text| match password_refusal(machine, "sam", text) {
+            Reply::Whole { body, .. } => String::from_utf8(body).unwrap(),
+            _ => unreachable!(),
+        };
+        let old = "error: unrecognized subcommand 'password'";
+        let answer = said(Some(Driver::Vfkit), old);
+        assert!(answer.contains("older Bocker"), "{answer}");
+        assert!(answer.contains("can't set a new password"), "{answer}");
+        assert!(said(None, old).contains("unrecognized"));
+        assert!(said(None, "bocker: the disk is full").contains("\"the disk is full\""));
+    }
 
     #[test]
     fn unpacks_log_frames() {

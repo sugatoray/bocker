@@ -60,8 +60,11 @@ def check(page):
 
     go("My registry")
     page.get_by_label("Username").fill("me")
-    page.get_by_label("Password").fill("x")
-    button("Sign in").click()
+    button("How to add an account").click()
+    expect(page.get_by_role("heading", name="First time here?")).to_be_visible()
+    page.get_by_role("button", name="Forgot it?").click()
+    page.get_by_label("New password", exact=True).fill("x")
+    button("Save and sign in").click()
     page.get_by_role("link", name="shop/api").click()
     expect(main).to_contain_text("1.4.0")
     go("Explore")

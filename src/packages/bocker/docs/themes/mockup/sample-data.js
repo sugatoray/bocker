@@ -245,7 +245,7 @@
   ];
   const registry = (path, query, method) => {
     const headers = { 'X-Bocker-Registry': '127.0.0.1:5000' };
-    if (path === 'v2/') return json({}, 401);
+    if (path === 'v2/') return json({}, 401, headers);
     if (path === 'api/repositories') return json({ repositories }, 200, headers);
     if (method === 'DELETE') {
       repositories = repositories
@@ -481,6 +481,7 @@
       return json({});
     }
     if (path === 'shell/size') return json({});
+    if (path === 'registry-password') return json({});
     return refuse(`The mockup has no answer for ${path}`);
   };
   window.fetch = async (input, { method = 'GET', body, signal } = {}) => {
