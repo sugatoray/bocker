@@ -358,6 +358,7 @@ fn networks(container: &Container) -> Value {
                 "IPAddress": endpoint.ip_address.to_string(),
                 "IPPrefixLen": endpoint.prefix,
                 "Aliases": endpoint.aliases,
+                "GwPriority": endpoint.gw_priority,
                 "MacAddress": "",
             }),
         );
