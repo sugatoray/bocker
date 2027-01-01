@@ -68,6 +68,7 @@ function help() {
           ['x', 'start or stop the VM'],
           ['/', 'search'],
           [`1-${sections().length}`, 'go to a section'],
+          ['m', 'fold or unfold the menu'],
           ['t', 'switch between light and dark'],
         ].flatMap(([key, text]) => [node('dt', {}, node('kbd', {}, key)), node('dd', {}, text)]),
       ),
@@ -98,6 +99,7 @@ function press(key) {
     return Boolean(search());
   }
   if (key === 't') target = document.querySelector('[data-theme-toggle]');
+  if (key === 'm') target = nav.querySelector('.nav-toggle');
   if (/^[1-9]$/.test(key)) target = sections()[key - 1];
   target?.click();
   return Boolean(target);

@@ -142,11 +142,104 @@ def check_shell(source, launch, screenshots):
                 server.kill()
 
 
+def light(color):
+    """How light a color is, as WCAG measures it."""
+    parts = [float(part) for part in re.findall(r"[\d.]+", color)[:3]]
+    parts = [part if color.startswith("color(") else part / 255 for part in parts]
+    parts = [part / 12.92 if part <= 0.04045 else ((part + 0.055) / 1.055) ** 2.4 for part in parts]
+    return sum(part * share for part, share in zip(parts, (0.2126, 0.7152, 0.0722), strict=True))
+
+
+def contrast(one, other):
+    dark, bright = sorted((light(one), light(other)))
+    return (bright + 0.05) / (dark + 0.05)
+
+
+# The colors of the card around the shell, and of each text in the terminal.
+SHELL_COLORS = """() => {
+  const css = (item, name) => getComputedStyle(item)[name];
+  const card = document.querySelector('.console');
+  const probe = document.body.appendChild(Object.assign(document.createElement('i'), { className: 'panel' }));
+  const panel = css(probe, 'backgroundColor');
+  probe.remove();
+  return {
+    panel,
+    card: css(card, 'backgroundColor'),
+    terminal: [...card.querySelectorAll('.xterm, .xterm *')].map((item) => css(item, 'backgroundColor')),
+    line: css(card.querySelector('.shell-bar'), 'borderBottomColor'),
+    bar: [...card.querySelectorAll('.shell-bar *')].filter((item) => item.checkVisibility()).map((item) => css(item, 'color')),
+    texts: [...card.querySelectorAll('.xterm-rows span')].filter((item) => item.textContent.trim() && !item.matches('.xterm-cursor')).map((item) => css(item, 'color')),
+  };
+}"""
+
+
+def check_shell_look(page, screenshots):
+    """The shell has the colors of the theme on show, and follows each change at once."""
+    menu = page.get_by_role("combobox", name="Terminal theme")
+    settled = lambda: page.evaluate("() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 30))))")
+    codes = "31 32 33 34 35 36 37 90 91 92 93 94 95 96 97 '38;5;227' '38;2;40;40;40'"
+    page.keyboard.type(f"clear; for i in {codes}; do printf \"\\033[${{i}}mc${{i}}\\033[0m \"; done; echo")
+    page.keyboard.press("Enter")
+    expect(page.locator(".xterm-rows")).to_contain_text("c38;2;40;40;40")
+    # It fits the window, with the bar on top.
+    for size in ((1280, 720), (1440, 900)):
+        page.set_viewport_size(dict(zip(("width", "height"), size, strict=True)))
+        settled()
+        box = page.locator(".console").bounding_box()
+        assert page.evaluate("document.documentElement.scrollHeight <= innerHeight"), size
+        assert box["y"] + box["height"] <= size[1], (size, box)
+        assert box["height"] > size[1] * 0.55, (size, box)
+    page.set_viewport_size({"width": 1280, "height": 860})
+    save = "(values) => { for (const [key, value] of Object.entries(values)) localStorage.setItem(key, value); dispatchEvent(new StorageEvent('storage', { key: null })); }"
+    for name in ("Always dark", "Match the app"):
+        menu.select_option(name)
+        always_dark = name.endswith("dark")
+        cards = {}
+        for theme in ("light", "dark"):
+            for look in LOOKS:
+                for brightness, state in (("100", "normal"), ("0", "normal"), ("100", "high"), ("0", "high")):
+                    page.evaluate(save, {"bocker-theme": theme, "bocker-look": look, "bocker-brightness": brightness, "bocker-contrast": state})
+                    settled()
+                    seen = page.evaluate(SHELL_COLORS)
+                    where = (name, theme, look, brightness, state)
+                    least = 7 if state == "high" else 4.5
+                    assert any(abs(light(color) - light(seen["card"])) < 0.005 for color in seen["terminal"] if "rgba" not in color), (where, seen["card"])
+                    faint = [color for color in seen["bar"] + seen["texts"] if contrast(color, seen["card"]) < least - 0.05]
+                    assert len(seen["texts"]) >= 17 and not faint, (where, seen["card"], faint)
+                    if state == "high":
+                        assert contrast(seen["line"], seen["card"]) >= 3, (where, seen)
+                    if always_dark:
+                        assert light(seen["card"]) < 0.03, (where, seen["card"])
+                        cards.setdefault(look, set()).add(seen["card"])
+                    else:
+                        assert seen["card"] == seen["panel"], (where, seen)
+                if screenshots:
+                    page.screenshot(path=screenshots / f"shell-{look}-{theme}{'-always-dark' if always_dark else ''}.png")
+        # Always dark has the dark color of each theme, also on a light page that is dimmed.
+        assert all(len(colors) == 1 for colors in cards.values()), cards
+        assert not always_dark or len(set().union(*cards.values())) == 3, cards
+    # A theme of the user's own starts with colors that are easy to read, also on a dim page.
+    page.evaluate(save, {"bocker-theme": "light", "bocker-look": "lightsout", "bocker-brightness": "0", "bocker-contrast": "normal"})
+    page.get_by_role("button", name="Customize…", exact=True).click()
+    own = page.get_by_role("dialog").locator("input[type=color]").evaluate_all("items => items.map((item) => [item.labels[0].textContent, item.value])")
+    rgb = lambda color: f"rgb({int(color[1:3], 16)}, {int(color[3:5], 16)}, {int(color[5:], 16)})"
+    ground = rgb(dict(own)["Background"])
+    faint = [name for name, color in own if name not in ("Background", "Text under the cursor", "Selection", "Black") and contrast(rgb(color), ground) < 4.5]
+    assert len(own) == 21 and not faint, faint
+    page.get_by_role("button", name="Cancel").click()
+    page.evaluate("localStorage.clear(); dispatchEvent(new StorageEvent('storage', { key: null }))")
+    page.locator(".vm-shell textarea").focus()
+    page.keyboard.type(r"clear; printf '\033[32mgreen\033[0m\n'")
+    page.keyboard.press("Enter")
+    expect(page.locator(".xterm-rows").get_by_text("green", exact=True)).to_be_visible()
+
+
 def walk_shell(page, store, screenshots):
     go = lambda name: page.get_by_role("navigation").get_by_role("link", name=name).click()
     button = lambda name: page.get_by_role("button", name=name, exact=True)
     question = page.get_by_role("dialog", name="Open a shell in the VM?")
     rows = page.locator(".xterm-rows")
+    menu = page.get_by_role("combobox", name="Terminal theme")
 
     def enter(text):
         page.keyboard.type(text)
@@ -172,17 +265,21 @@ def walk_shell(page, store, screenshots):
     enter(r"printf '\033[38;2;255;80;0mora\033[0m\033[32mgreen\033[0m\n'; ls")
     colour = lambda text: rows.get_by_text(text, exact=True).evaluate("item => getComputedStyle(item).color")
     expect(rows.get_by_text("green", exact=True)).to_be_visible()
-    assert colour("ora") == "rgb(255, 80, 0)", colour("ora")
-    assert colour("green") != "rgb(246, 255, 242)", colour("green")
+    # The theme is the app's. A color that is too faint for its background gets stronger.
+    shade = lambda text: light(colour(text))
+    assert shade("ora") < light("rgb(255, 80, 0)"), colour("ora")
+    assert colour("green") == "rgb(44, 122, 44)", colour("green")
     expect(rows).to_contain_text("projects")
     if screenshots:
         page.screenshot(path=screenshots / "shell.png")
 
+    check_shell_look(page, screenshots)
+
     # A quick pick changes the open terminal and goes into the user's file.
     file = store / "terminal.json"
-    background = lambda: page.locator(".vm-shell").evaluate("item => getComputedStyle(item).backgroundColor")
-    button("Solarized light").click()
-    expect(button("Solarized light")).to_have_attribute("aria-pressed", "true")
+    background = lambda: page.locator(".console").evaluate("item => getComputedStyle(item).backgroundColor")
+    menu.select_option("Solarized light")
+    expect(rows.get_by_text("green", exact=True)).to_have_css("color", "rgb(133, 153, 0)")
     assert background() == "rgb(253, 246, 227)", background()
     assert colour("green") == "rgb(133, 153, 0)", colour("green")
     assert json.loads(file.read_text()) == {"theme": "Solarized light"}
@@ -202,7 +299,7 @@ def walk_shell(page, store, screenshots):
     expect(dialog.get_by_role("alert")).to_contain_text("built-in theme")
     dialog.get_by_label("Name").fill("Mine")
     dialog.get_by_role("button", name="Save and use").click()
-    expect(button("Mine")).to_have_attribute("aria-pressed", "true")
+    expect(menu).to_have_value("Mine")
     assert (background(), colour("green")) == ("rgb(16, 32, 48)", "rgb(0, 255, 127)")
     saved = json.loads(file.read_text())
     assert (saved["fontSize"], saved["themes"]["Mine"]["background"]) == (17, "#102030"), saved
@@ -218,8 +315,8 @@ def walk_shell(page, store, screenshots):
     button("Customize…").click()
     expect(dialog.get_by_label("Red", exact=True)).to_have_value(saved["themes"]["Mine"]["red"])
     dialog.get_by_role("button", name="Delete this theme").click()
-    expect(button("Bocker")).to_have_attribute("aria-pressed", "true")
-    expect(button("Mine")).to_have_count(0)
+    expect(menu).to_have_value("Match the app")
+    expect(menu.get_by_role("option", name="Mine")).to_have_count(0)
     assert json.loads(file.read_text()) == {"fontSize": 17, "cursorStyle": "block"}
 
     # The settings have the terminal's themes too, and the open one follows.
@@ -229,24 +326,24 @@ def walk_shell(page, store, screenshots):
     expect(settings.get_by_role("button", name="Dracula")).to_have_attribute("aria-pressed", "true")
     readable(page, screenshots, "settings")
     settings.get_by_role("button", name="Done").click()
-    expect(button("Dracula")).to_have_attribute("aria-pressed", "true")
+    expect(menu).to_have_value("Dracula")
     assert background() == "rgb(40, 42, 54)", background()
 
     # The page reads the file again when the user comes back to it.
     again = lambda: page.evaluate("dispatchEvent(new Event('focus'))")
     file.write_text('{"theme": "Night", "themes": {"Night": {"extends": "Nord", "background": "#000000"}}}')
     again()
-    expect(button("Night")).to_have_attribute("aria-pressed", "true")
+    expect(menu).to_have_value("Night")
     assert background() == "rgb(0, 0, 0)", background()
     file.write_text('{"theme": ')
     again()
     expect(page.get_by_text("terminal.json has a mistake")).to_be_visible()
-    button("Nord").click()
+    menu.select_option("Nord")
     expect(page.get_by_text("terminal.json has a mistake")).to_be_visible()
     assert file.read_text() == '{"theme": ', "a file with a mistake stays as it is"
     file.unlink()
     again()
-    expect(button("Bocker")).to_have_attribute("aria-pressed", "true")
+    expect(menu).to_have_value("Match the app")
     expect(page.get_by_text("has a mistake")).to_have_count(0)
     page.locator(".vm-shell textarea").focus()
 
@@ -291,7 +388,7 @@ def walk_shell(page, store, screenshots):
     expect(rows).to_contain_text("still here")
     # The keyboard isn't trapped in the terminal.
     page.keyboard.press("Shift+Tab")
-    expect(button("Customize…")).to_be_focused()
+    expect(button("End the shell")).to_be_focused()
 
     # Another one asks no more.
     button("End the shell").click()
@@ -331,11 +428,27 @@ UNREADABLE = """(least = 4.5) => {
       .map(luminance).sort((a, b) => b - a);
     const ratio = (light + .05) / (dark + .05);
     if (ratio < (element.closest('.brand-word') ? 3 : least)) problems.push(`${element.tagName}.${element.className} "${element.textContent.slice(0, 30)}" ${ratio.toFixed(1)}`);
-    if (document.documentElement.dataset.theme === 'dark' && luminance(behind(element)) > .85)
+    // The user may choose a light theme for the shell.
+    if (document.documentElement.dataset.theme === 'dark' && !element.closest('.console') && luminance(behind(element)) > .85)
       problems.push(`${element.tagName}.${element.className} "${element.textContent.slice(0, 30)}" is on white`);
   }
   return problems;
 }"""
+
+
+def check_console(page, name):
+    """Logs and commands have the color of a panel, as the shell does."""
+    for theme in ("light", "dark"):
+        for look in LOOKS:
+            page.evaluate("([look, theme]) => Object.assign(document.documentElement.dataset, { look, theme })", [look, theme])
+            log, panel = page.evaluate("""(name) => {
+              const probe = document.body.appendChild(Object.assign(document.createElement('i'), { className: 'panel' }));
+              const found = [document.querySelector(name), probe].map((item) => getComputedStyle(item).backgroundColor);
+              probe.remove();
+              return found;
+            }""", name)
+            assert log == panel, (look, theme, name, log, panel)
+    page.evaluate("Object.assign(document.documentElement.dataset, { look: 'lightsout', theme: 'light' })")
 
 
 def readable(page, screenshots, name):
@@ -354,12 +467,12 @@ def readable(page, screenshots, name):
                     problems = page.evaluate(UNREADABLE)
                     assert not problems, f"{where}, contrast {level}: {problems}"
                 # High contrast: text has 7 (WCAG AAA), and every line has 3, unless the user makes it softer.
-                page.evaluate("document.documentElement.dataset.contrast = 'high'")
+                page.evaluate("document.documentElement.dataset.contrast = 'high'; document.dispatchEvent(new Event('bocker-colors'))")
                 problems = []
                 for level in LEVELS:
                     page.evaluate(SHOW_LEVEL, level)
                     problems += page.evaluate(UNREADABLE, 7 if level else 4.5) + page.evaluate(FAINT_EDGES, not level)
-                page.evaluate("document.documentElement.dataset.contrast = 'normal'")
+                page.evaluate("document.documentElement.dataset.contrast = 'normal'; document.dispatchEvent(new Event('bocker-colors'))")
                 assert not problems, f"{where}, high contrast: {problems}"
             if screenshots:
                 page.screenshot(path=screenshots / f"{look}-{theme}-{name}.png")
@@ -744,6 +857,7 @@ def part_log(page, api):
     expect(log).to_contain_text("end")
     text = log.evaluate("item => item.textContent")
     assert text == "red\n100%\nend\n", repr(text)
+    check_console(page, ".logs")
     expect(page.get_by_text("This is the end of its log.")).to_be_visible()
     expect(page.get_by_text("Stopped (exit code 3)")).to_be_visible()
     # A container that started again has a new log.
@@ -1007,9 +1121,8 @@ def part_shell(page, api):
     page.reload()
     page.get_by_role("navigation").get_by_role("link", name="VM shell").click()
     expect(page.get_by_text("no themes")).to_be_visible()
-    colors = {"background": "#000000", "foreground": "#ffffff"}
-    themes = [{"name": "Bocker", "builtIn": True, "colors": colors}]
-    api["/api/terminal"] = {"theme": "Bocker", "themes": themes, "path": "/t.json", "error": None}
+    themes = [{"name": "Match the app", "builtIn": True, "match": "app"}]
+    api["/api/terminal"] = {"theme": "Match the app", "themes": themes, "path": "/t.json", "error": None}
 
     # A refusal says why, and the user can try again.
     api["/api/shell"] = (429, {"message": "3 shells are open already."})
@@ -1039,6 +1152,67 @@ def part_shell(page, api):
     page.locator(".vm-shell textarea").focus()
     page.keyboard.type("x")
     assert not api.posted("/api/shell/input")
+
+
+def part_menu(page, api):
+    """The list of sections folds to a strip of icons, in every theme, and stays that way."""
+    api["/api/containers"] = [CONTAINER]
+    show(page, "containers")
+    nav = page.get_by_role("navigation")
+    fold = nav.get_by_role("button", name="Fold the menu")
+    unfold = nav.get_by_role("button", name="Unfold the menu")
+    images = nav.get_by_role("link", name="Images")
+    width = lambda item: round(item.bounding_box()["width"])
+    title = lambda: images.evaluate("item => getComputedStyle(item, '::after').opacity")
+    for look in LOOKS:
+        page.evaluate("look => localStorage.setItem('bocker-look', look)", look)
+        page.reload()
+        expect(fold).to_have_attribute("aria-expanded", "true")
+        label = images.get_by_text("Images")
+        before, room = width(nav), width(page.get_by_role("main"))
+        assert width(label) > 30 and images.locator("svg").is_hidden(), look
+        fold.click()
+        expect(unfold).to_have_attribute("aria-expanded", "false")
+        expect(unfold).to_be_focused()
+        page.wait_for_timeout(300)  # It slides.
+        assert width(nav) < 110 and width(page.get_by_role("main")) >= room + before - 110, (look, width(nav))
+        # Each section keeps its name, which shows beside the icon or the number.
+        assert width(label) <= 1 and nav.get_by_role("link").count() >= 8, look
+        assert images.locator("svg").is_visible() == (look != "panes"), look
+        marks = nav.locator(".nav-section").evaluate_all("items => items.map((item) => getComputedStyle(item, '::before').content)")
+        assert look != "panes" or all("counter" in mark for mark in marks), marks
+        page.mouse.move(600, 5)
+        page.wait_for_timeout(200)
+        assert title() == "0", look
+        images.hover()
+        page.wait_for_timeout(200)
+        assert title() == "1", look
+        readable(page, None, "folded menu")
+        # It stays folded, also in another section.
+        page.reload()
+        expect(unfold).to_be_visible()
+        images.click()
+        expect(page.get_by_role("heading", name="Images", exact=True)).to_be_visible()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), look
+        unfold.click()
+        page.wait_for_timeout(300)
+        assert width(nav) == before, look
+    # In Panes it has a key.
+    page.locator("body").press("m")
+    expect(unfold).to_be_visible()
+    # The bar with the keys stays on top of the menu.
+    page.set_viewport_size({"width": 1000, "height": 420})
+    for button in (unfold, fold):
+        on_top = page.evaluate("() => { const box = document.querySelector('#keys').getBoundingClientRect(); return Boolean(document.elementFromPoint(50, box.y + box.height / 2)?.closest('#keys')); }")
+        assert on_top
+        button.click()
+    page.evaluate("localStorage.setItem('bocker-look', 'lightsout')")
+    # A narrow page has the sections in a row, with their names.
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.reload()
+    expect(images).to_be_visible()
+    expect(unfold).to_be_hidden()
+    assert width(images.get_by_text("Images")) > 30
 
 
 def part_panes(page, api):
@@ -1129,7 +1303,7 @@ def part_panes(page, api):
     expect(keys).to_be_hidden()
 
 
-PARTS = [part_dashboard, part_containers, part_log, part_run, part_folders, part_images, part_networks, part_events, part_panes, part_shell, part_session]
+PARTS = [part_dashboard, part_containers, part_log, part_run, part_folders, part_images, part_networks, part_events, part_menu, part_panes, part_shell, part_session]
 
 
 def check_parts(source, launch, parts=PARTS, prepare=lambda page: None):

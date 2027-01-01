@@ -1011,11 +1011,11 @@ npx playwright install chromium
 | `desktop/ui/dashboard.js` | The opening view, and the words and the button for the VM's state |
 | `desktop/ui/platform.js` | Opening links and choosing folders, which a desktop app would do in its own way |
 | `desktop/ui/shell.rs`, `desktop/ui/shell.js` | The shell in the VM. `bocker internal-shell` is its other end, in the guest. |
-| `desktop/ui/terminal.rs`, `desktop/ui/terminal-themes.js`, `desktop/ui/terminal-themes.json` | The terminal's look: the user's `terminal.json`, the picker, and the built-in themes |
+| `desktop/ui/terminal.rs`, `desktop/ui/terminal-themes.js`, `desktop/ui/terminal-themes.json`, `desktop/ui/terminal-colors.js` | The terminal's look: the user's `terminal.json`, the menu and the picker, the built-in themes, and the colors of the two that match the page (`match` in `terminal.rs`) |
 | `../docs/themes/` | [The design of the themes](../src/packages/bocker/docs/themes/DESIGN.md): `DESIGN.md` for what they share, and one `DESIGN_<theme>.md` for each. After you change a color in `theme.css`, run `npm run themes:docs`, which copies the colors into them. `npm test` fails if they differ. `mockup.html` is the interface with sample data in one file, for design ideas. After you change the interface, run `npm run mockup`. See [Try an idea](../src/packages/bocker/docs/themes/DESIGN.md#try-an-idea). |
 | `desktop/ui/theme.css`, `desktop/ui/theme.js` | The themes (`data-look`: Lights Out, Lights Out Green, Lights Out Mint, Evergreen and Panes), each with light and dark colors (`data-theme`), high contrast for all of them (`data-contrast`), the amount of contrast when high contrast is off (`data-tone`), a dimmer light page (`data-dim`, which shares its color mixes with `data-tone`; add a new color token to both lists), and the choices. The registry dashboard shares both files. |
 | `desktop/ui/panes.css`, `desktop/ui/keys.js` | The layout of Panes, and its keyboard shortcuts. `keyed` in `dom.js` gives a button its key. |
-| `desktop/ui/nav.js` | The list of sections, with its numbers and, in Panes, the containers |
+| `desktop/ui/nav.js` | The list of sections, with its numbers, its icons when it is folded (`data-folded`) and, in Panes, the containers. A new section needs an icon in `ICONS` |
 | `desktop/ui/fonts.rs`, `desktop/ui/fonts/` | The fonts of the themes, unchanged from npm. Both pages serve them. |
 | `desktop/ui/settings.js` | The dialog behind the gear |
 | `desktop/ui/xterm/` | xterm.js, unchanged from npm |

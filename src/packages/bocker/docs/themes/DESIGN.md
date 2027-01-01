@@ -63,6 +63,7 @@ Colors are tokens in [`theme.css`](../../src/desktop/ui/theme.css), which sets e
 | `selected`, `current` and their `-line` and `-text` | What the user chose |
 | `brand`, `brand-end`, `wordmark`, `glow` | The logo, and the light behind it |
 | `on`, `wait`, `off`, `danger` | The state of a container, and actions that delete |
+| `console`, `console-text` | Commands, logs and the shell: the same as a panel |
 | `line`, `rule`, `field-line` | Lines around parts, between rows and around fields |
 | `shade`, `brand-shade` | The deep tone that the brand color goes toward on a dimmed page |
 
@@ -100,6 +101,8 @@ Dark mode doesn't change, and hides the slider.
 ## Layout
 
 - The top bar has the logo on the left, and the state of the VM, the light or dark button and the gear on the right.
+- The menu on the left folds to a strip of icons, 76 px wide, or of numbers in Panes. Each name then shows on hover and on focus. The browser remembers it.
+- The VM shell fills the window, so that the page never scrolls behind it.
 - Settings are behind the gear. Their choices are in two columns, so that the dialog fits a laptop screen.
 - What the user presses most has a height of at least 38 px, and choices in a dialog 44 px.
 
@@ -118,6 +121,7 @@ The mark is a rounded square with `[_]` in it: two brackets and a cursor. Its in
 - **The main button** is filled with `accent`. A screen has one.
 - **Secondary buttons** have a thin line and text in `link`.
 - **Buttons that delete** have a thin red line and red text. They are never filled.
+- **The VM shell** is a panel with a slim bar: a dot, a name, one menu for its colors and two quiet buttons. It matches the theme, and `terminal-colors.js` takes its colors from the tokens. Only yellow, blue, magenta and cyan have values of their own there.
 - **States** have a dot and a word, never a color alone.
 
 ## Try an idea
@@ -137,6 +141,6 @@ After every change to the interface, run `npm run mockup`. `npm test` fails whil
 - **Do** add a new color token to every theme, in light and in dark, and to the two lists of the dimmer page in `theme.css`.
 - **Do** write the check first. The browser checks are in [`themes.py`](../../../../../tests/packages/bocker/themes.py).
 - **Do** run `npm run themes:docs` after you change a color.
-- **Don't** put a color outside `theme.css`.
+- **Don't** put a color outside `theme.css`, except for the four of the shell.
 - **Don't** change the shape, size or place of the logo in one theme only.
 - **Don't** use color as the only sign of something.

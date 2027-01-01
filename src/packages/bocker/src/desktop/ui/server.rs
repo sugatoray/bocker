@@ -54,6 +54,11 @@ const FILES: &[(&str, &str, &str)] = &[
         JS,
         include_str!("terminal-themes.js"),
     ),
+    (
+        "/terminal-colors.js",
+        JS,
+        include_str!("terminal-colors.js"),
+    ),
     // The terminal, unchanged from npm: see THIRD_PARTY.md.
     ("/xterm/xterm.mjs", JS, include_str!("xterm/xterm.mjs")),
     ("/xterm/xterm.css", CSS, include_str!("xterm/xterm.css")),

@@ -111,22 +111,34 @@ async function connect(api) {
 export function mount(element, api) {
   let left = false;
   const error = node('p', { className: 'error', role: 'alert' });
-  const place = node('div', {});
   const note = node('p', { className: 'muted' });
   const start = button('Open a shell', 'primary', () => begin());
   const end = button('End the shell', 'secondary', () => current?.stop.abort());
 
-  // Gives the terminal the look that the user chose, while it runs.
+  // Gives the terminal and the card around it the look that the user chose.
+  let worn = [];
   function dress() {
+    for (const name of worn) card.style.removeProperty(name);
+    const colors = themes.card();
+    worn = Object.keys(colors);
+    for (const name of worn) card.style.setProperty(name, colors[name]);
     if (!current) return;
     const { terminal, fit, running } = current;
     Object.assign(terminal.options, themes.options());
     if (!running) terminal.options.cursorBlink = false;
-    current.element.style.background = terminal.options.theme.background;
     if (terminal.element && current.element.isConnected) fit.fit();
   }
-  const picker = themes.picker(api, dress);
-  element.append(heading('VM shell', note, start, end), error, picker.element, place);
+  const menu = themes.menu(api, dress);
+  const bar = node(
+    'div',
+    { className: 'shell-bar' },
+    node('span', { className: 'who' }, 'bocker@vm'),
+    menu.select,
+    menu.customize,
+    end,
+  );
+  const card = node('div', { className: 'console' }, bar);
+  element.append(heading('VM shell', note, start), error, menu.error);
 
   const resize = new ResizeObserver(() => {
     if (current?.element.isConnected && current.terminal.element) current.fit.fit();
@@ -137,13 +149,15 @@ export function mount(element, api) {
     const running = Boolean(current?.running);
     start.hidden = running;
     end.hidden = !running;
+    bar.dataset.state = running ? 'running' : 'ended';
     note.textContent = running
-      ? 'You are the user bocker in the Linux VM, not root. The shell ends when you close this page. Shift+Tab leaves the terminal.'
+      ? 'You are the user bocker, not root. Closing this page ends the shell. Shift+Tab leaves the terminal.'
       : current
         ? 'The shell has ended.'
         : 'Run commands inside the Linux VM that runs your containers.';
     if (current && !current.element.isConnected) {
-      place.replaceChildren(current.element);
+      card.replaceChildren(bar, current.element);
+      if (!card.isConnected) element.append(card);
       resize.observe(current.element);
       if (!current.terminal.element) current.terminal.open(current.element);
       if (running) {
@@ -161,7 +175,7 @@ export function mount(element, api) {
       if (shell) {
         current?.terminal.dispose();
         current = shell;
-        place.replaceChildren();
+        card.replaceChildren(bar);
         dress();
         shell.done.then(draw);
       }
@@ -173,10 +187,11 @@ export function mount(element, api) {
   }
 
   draw();
+  menu.start();
   if (current?.running) current.done.then(draw);
   return () => {
     left = true;
-    picker.leave();
+    menu.leave();
     resize.disconnect();
   };
 }
