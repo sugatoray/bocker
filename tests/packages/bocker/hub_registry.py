@@ -117,6 +117,32 @@ def check_eye(page, button, field):
     expect(field).to_have_value(value)
 
 
+def same_card(page, heights=True):
+    """The card has one size in every theme, with its title inside, on a wide and on a narrow page.
+
+    Its longer texts need more lines in the wider letters of Panes: leave those heights out.
+    """
+    wide = page.viewport_size
+    for size in (wide, {"width": 390, "height": 800}):
+        page.set_viewport_size(size)
+        found = {}
+        for look in LOOKS:
+            page.evaluate("look => { document.documentElement.dataset.look = look; }", look)
+            page.wait_for_timeout(350)
+            card, title = (page.locator(place).bounding_box() for place in (".gate-card", ".gate h1"))
+            parts = page.locator(".gate-main > :visible, .gate-main form > :visible").evaluate_all(
+                """(parts, top) => parts.map((part) => {
+                  const box = part.getBoundingClientRect();
+                  return [Math.round(box.y - top), Math.round(box.height)];
+                })""", card["y"])
+            assert card["x"] < title["x"] and card["y"] < title["y"] < card["y"] + card["height"], (look, card, title)
+            assert card["x"] >= 0 and page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (look, card)
+            found[look] = [round(card["width"]), *([round(card["height"]), parts] if heights else [])]
+        assert len({str(size) for size in found.values()}) == 1, found
+    page.evaluate("document.documentElement.dataset.look = 'lightsout'")
+    page.set_viewport_size(wide)
+
+
 def check_sign_in(page, button, heading, address, screenshots):
     """The card that signs in: its help, where that is, and a new password."""
     username, password = page.get_by_label("Username", exact=True), page.get_by_label("Password", exact=True)
@@ -135,6 +161,7 @@ def check_sign_in(page, button, heading, address, screenshots):
     # One line around the field in use, on its own edge.
     assert page.evaluate("getComputedStyle(document.activeElement).outlineOffset") == "-2px"
     readable(page, screenshots, "sign-in-card")
+    same_card(page)
 
     # The help opens beside the form, which keeps what the user typed. Its
     # button or Escape closes it.
@@ -224,6 +251,7 @@ def check_sign_in(page, button, heading, address, screenshots):
     username.fill("bulider")
     fresh.fill(NEW_PASSWORD)
     check_eye(page, button, fresh)
+    same_card(page)
     button("Save and sign in").click()
     expect(page.get_by_role("alert")).to_have_text("There is no account called “bulider” on this computer. Check the name.")
     username.fill("builder")
@@ -309,6 +337,7 @@ def check(binary, chromium, screenshots):
                 page.goto(url)
                 go("My registry")
                 expect(heading("Your registry isn’t running")).to_be_visible()
+                same_card(page, heights=False)
                 shot("stopped")
                 for line in ("bocker registry user add NAME --password-stdin", "bocker registry serve"):
                     expect(page.get_by_text(line, exact=True)).to_be_visible()
