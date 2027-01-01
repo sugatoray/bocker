@@ -27,6 +27,8 @@ const CHUNK: usize = 32 * 1024;
 const BLOCK: u64 = 1024 * 1024;
 const TIMED: u8 = 1;
 const TIME: usize = 8;
+/// How much of the standard error a sink remembers.
+const ERRORS: usize = 16 * 1024;
 
 fn frame(stream: u8, nanos: u64, payload: &[u8]) -> Vec<u8> {
     let mut frame = Vec::with_capacity(HEADER + TIME + payload.len());
@@ -48,11 +50,21 @@ pub(crate) struct Piece<'a> {
 
 /// Appends whole frames from several threads to one output file.
 #[derive(Clone)]
-pub(crate) struct Sink(Arc<Mutex<File>>);
+pub(crate) struct Sink(Arc<Mutex<Target>>);
+
+struct Target {
+    file: File,
+    /// The start of the standard error, where youki says why a container
+    /// can't start.
+    errors: Vec<u8>,
+}
 
 impl Sink {
     pub(crate) fn new(file: File) -> Self {
-        Self(Arc::new(Mutex::new(file)))
+        Self(Arc::new(Mutex::new(Target {
+            file,
+            errors: Vec::new(),
+        })))
     }
 
     pub(crate) fn write(&self, stream: u8, payload: &[u8]) -> io::Result<()> {
@@ -60,6 +72,12 @@ impl Sink {
             return Ok(());
         }
         self.append(stream, payload)
+    }
+
+    /// The start of what was written to the standard error.
+    pub(crate) fn errors(&self) -> String {
+        let target = self.0.lock().unwrap_or_else(|poison| poison.into_inner());
+        String::from_utf8_lossy(&target.errors).into_owned()
     }
 
     /// Records that a run writes no more to the stream.
@@ -70,11 +88,18 @@ impl Sink {
     fn append(&self, stream: u8, payload: &[u8]) -> io::Result<()> {
         // The time is taken under the lock, so that it never goes back. A
         // single append per frame keeps headers and payloads together.
-        let mut file = self.0.lock().unwrap_or_else(|poison| poison.into_inner());
+        let mut target = self.0.lock().unwrap_or_else(|poison| poison.into_inner());
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default();
-        file.write_all(&frame(stream, now.as_nanos() as u64, payload))
+        if stream == STDERR {
+            let room = ERRORS.saturating_sub(target.errors.len());
+            let start = &payload[..payload.len().min(room)];
+            target.errors.extend_from_slice(start);
+        }
+        target
+            .file
+            .write_all(&frame(stream, now.as_nanos() as u64, payload))
     }
 
     /// Copies a pipe into frames until the writer side closes.

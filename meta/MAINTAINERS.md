@@ -499,7 +499,7 @@ Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that n
 
 ### Suites with a runtime that runs commands
 
-`tests/packages/bocker/stand_in/mod.rs` is a small store for new suites, with a stand-in for youki. It runs a `/bin/sh` command on this computer, so a test can read its output, its environment and its exit status. Other containers run until they are stopped. `command_groups.rs`, `exec.rs`, `container_logs.rs` and `run_options.rs` use it. To use it in a new suite, write `mod stand_in;`.
+`tests/packages/bocker/stand_in/mod.rs` is a small store for new suites, with a stand-in for youki. It runs a `/bin/sh` command on this computer, so a test can read its output, its environment and its exit status. Other containers run until they are stopped. `command_groups.rs`, `exec.rs`, `container_logs.rs`, `run_options.rs` and `exit_statuses.rs` use it. To use it in a new suite, write `mod stand_in;`.
 
 ### Stored output
 
@@ -517,6 +517,14 @@ Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that n
 - It takes the command's terminal from youki's `--console-socket`, keeps it, and passes a copy to the client. When the client is gone, it reads the terminal empty, so that the command does not stop at a full one.
 - `compose exec -d` uses it also. The Engine API keeps its own exec sessions, in `src/engine_api/exec.rs`.
 - A stand-in for youki must write the file of `--pid-file` after `exec --detach`.
+
+### Exit statuses
+
+`src/main.rs` has the rules for both builds: `failure_status` for a command that fails, and `usage_status` for a command line that clap refuses. `tests/packages/bocker/exit_statuses.rs` has the cases, recorded with Docker.
+
+- youki returns 255 when it can't start a program, but a program can return 255 too. `src/containers/failure.rs` reads youki's messages to tell them apart, and finds 126 or 127 in them. When you update youki, check its messages against that file.
+- `run` finds the messages in the container's standard error. `exec` has youki write them to a file with `--log`, so that they never mix with the output of the command. A stand-in for youki must accept `--log FILE --log-format json` before `exec`.
+- Only the commands that call `exit_status` return the status of a `Failure`. For the others, such as `start`, it is an error as any other, with status 1.
 
 ### Node.js suites
 

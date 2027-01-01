@@ -206,6 +206,8 @@ Use `bocker pause app worker` to suspend both containers and `bocker unpause app
 
 Run `bocker container prune --filter label=stage=test --filter until=24h` to remove stopped and never-started test containers created over a day ago. Bocker asks for confirmation unless you pass `-f`. Use `--filter 'label!=keep'` to exclude containers carrying a keep label. Age filters skip legacy containers without creation timestamps. Prune reports full IDs and the size of added and modified regular files compared with the original image. Hard links count once. Allow space for an unpacked base image. A missing base makes the total unknown.
 
+Bocker's exit statuses are those of Docker. `run` and `exec` return the status of your program, 127 if it doesn't exist and 126 if it can't run. 125 means that an option is wrong, or that Bocker itself failed in `run`. Other failures return 1.
+
 Use `bocker wait app` to wait for a container and print its exit code. This works after the container exits as well. For several names, Bocker prints one code per line in argument order. An older stopped container needs a new start before Bocker can report its exit code.
 
 ```sh

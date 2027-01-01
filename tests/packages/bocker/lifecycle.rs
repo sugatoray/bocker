@@ -28,6 +28,8 @@ set -eu
 [ "$1" = "--root" ]
 root=$2
 shift 2
+# The log of the runtime's messages.
+if [ "$1" = "--log" ]; then shift 4; fi
 command=$1
 shift
 trace="$root/../trace"

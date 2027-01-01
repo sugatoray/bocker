@@ -15,6 +15,7 @@ use clap::{
     Parser, Subcommand,
     error::{ContextKind, ContextValue, ErrorKind},
 };
+use containers::identity::NoSuchContainer;
 pub(crate) use run::run_attached;
 use store::Store;
 
@@ -443,17 +444,20 @@ fn run_named_operations(
     names: Vec<String>,
     mut operation: impl FnMut(&str) -> Result<()>,
 ) -> Result<()> {
-    run_batch(names, |name| operation(name).map(|()| name.to_owned()))
+    run_batch(names, |name| {
+        operation(name).map(|()| Some(name.to_owned()))
+    })
 }
 
 fn run_batch<T: std::fmt::Display>(
     names: Vec<String>,
-    mut operation: impl FnMut(&str) -> Result<T>,
+    mut operation: impl FnMut(&str) -> Result<Option<T>>,
 ) -> Result<()> {
     let mut errors = Vec::new();
     for name in names {
         match operation(&name) {
-            Ok(value) => println!("{value}"),
+            Ok(Some(value)) => println!("{value}"),
+            Ok(None) => {}
             Err(error) => errors.push(format!("{name}: {error:#}")),
         }
     }
@@ -641,7 +645,7 @@ fn dispatch(action: Action) -> Result<i32> {
         Action::Create(options)
         | Action::Container {
             command: ContainerAction::Create(options),
-        } => options.execute(&store)?,
+        } => return options.execute(&store),
         Action::Container {
             command: ContainerAction::Prune(options),
         } => store.prune_containers(options)?,
@@ -743,8 +747,12 @@ fn dispatch(action: Action) -> Result<i32> {
         | Action::Container {
             command: ContainerAction::Rm(options),
         } => {
-            run_named_operations(options.names, |name| {
-                store.remove_container(name, options.force, options.volumes)
+            run_batch(options.names, |name| {
+                match store.remove_container(name, options.force, options.volumes) {
+                    // Gone, as asked.
+                    Err(error) if options.force && error.is::<NoSuchContainer>() => Ok(None),
+                    result => result.map(|()| Some(name.to_owned())),
+                }
             })?;
         }
         Action::Kill(KillOptions { signal, names })
@@ -758,18 +766,12 @@ fn dispatch(action: Action) -> Result<i32> {
         | Action::Container {
             command: ContainerAction::Wait(WaitOptions { names }),
         } => {
-            run_batch(names, |name| store.wait_exit(name))?;
+            run_batch(names, |name| store.wait_exit(name).map(Some))?;
         }
         Action::Ps(options)
         | Action::Container {
             command: ContainerAction::Ls(options),
-        } => {
-            // Docker's `ps` fails with status 1, not 125.
-            if let Err(error) = store.ps(&options) {
-                eprintln!("bocker: {error:#}");
-                return Ok(1);
-            }
-        }
+        } => store.ps(&options)?,
         Action::Update(options)
         | Action::Container {
             command: ContainerAction::Update(options),
@@ -817,7 +819,8 @@ fn explain(mut error: clap::Error) -> clap::Error {
 }
 
 pub(crate) fn main() -> ! {
-    let cli = Cli::try_parse().unwrap_or_else(|error| explain(error).exit());
+    let args = crate::arguments();
+    let cli = Cli::try_parse().unwrap_or_else(|error| crate::usage(&explain(error), &args));
     let result = (|| {
         ensure!(
             matches!(cli.command, Action::InternalLoopback) || unsafe { libc::geteuid() } != 0,
@@ -829,7 +832,7 @@ pub(crate) fn main() -> ! {
         Ok(code) => std::process::exit(code),
         Err(error) => {
             eprintln!("bocker: {error:#}");
-            std::process::exit(125);
+            std::process::exit(crate::failure_status(&args));
         }
     }
 }

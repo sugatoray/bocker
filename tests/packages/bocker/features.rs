@@ -5111,7 +5111,7 @@ fn init_binary_comes_from_the_environment_and_must_be_usable() {
     );
 
     let missing = create(&root.path().join("nowhere"), &["--name", "missing"]);
-    assert_eq!(missing.status.code(), Some(125));
+    assert_eq!(missing.status.code(), Some(1));
     assert!(
         stderr(&missing).contains("init binary"),
         "{}",
@@ -5122,7 +5122,7 @@ fn init_binary_comes_from_the_environment_and_must_be_usable() {
     // A mount of the user's at the same place would run as the init.
     let bind = format!("{}:/sbin/docker-init", script.display());
     let clash = create(&script, &["--name", "clash", "-v", &bind]);
-    assert_eq!(clash.status.code(), Some(125));
+    assert_eq!(clash.status.code(), Some(1));
     assert!(
         stderr(&clash).contains("--init") && stderr(&clash).contains("/sbin/docker-init"),
         "{}",

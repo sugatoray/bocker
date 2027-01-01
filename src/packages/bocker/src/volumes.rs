@@ -513,10 +513,10 @@ pub fn run(store: &Store, action: Action) -> Result<i32> {
             let users = store.volume_users()?;
             let mut failed = false;
             for name in names {
-                let result = (|| -> Result<bool> {
+                let result = (|| {
                     if store.volume(&name)?.is_none() {
                         ensure!(force, "no such volume: {name}");
-                        return Ok(false);
+                        return Ok(());
                     }
                     if let Some(ids) = users.get(&name) {
                         let ids: BTreeSet<_> = ids.iter().map(|id| &id[..12]).collect();
@@ -526,11 +526,10 @@ pub fn run(store: &Store, action: Action) -> Result<i32> {
                         );
                     }
                     store.remove_volume_locked(&name)?;
-                    Ok(true)
+                    Ok(())
                 })();
                 match result {
-                    Ok(true) => println!("{name}"),
-                    Ok(false) => {}
+                    Ok(()) => println!("{name}"),
                     Err(error) => {
                         eprintln!("bocker: {error:#}");
                         failed = true;

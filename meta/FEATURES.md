@@ -522,6 +522,24 @@ Image commands accept Docker Hub aliases, names without `:latest`, full image ID
 - `container` has all the forms of Docker, such as `container run`, `container exec` and `container logs`. `image` has them too, such as `image build` and `image load`.
 - Each form takes the same options as its short form, and does the same.
 
+### Exit statuses
+
+Commands return the exit statuses of Docker, so scripts can use them in the same way.
+
+| Status | When |
+| --- | --- |
+| 0 | It worked. Also for help, for a group alone such as `bocker container`, and for `rm -f` of a container that does not exist |
+| 1 | The command failed, an argument is missing, or the command is unknown |
+| 125 | An option is wrong, or Bocker itself failed in `run` or `workspace` |
+| 126 | `run` or `exec` can't run the program, because it is a folder or has no permission to run |
+| 127 | The program of `run` or `exec`, or the directory of `exec -w`, does not exist |
+| 128 + N | Signal N ended the program |
+| Others | The status of the program of `run`, `exec`, `start -a`, `compose run` or `compose exec` |
+
+- `compose` returns 1 for its own failures and for wrong options. `compose exec` also returns 126 and 127.
+- `start` and `exec -d` return 1 for a program that can't start.
+- On macOS and Windows, the client returns the status of the command in the VM. It returns 1 when it can't reach the VM.
+
 ### Container names and IDs
 
 - Container commands accept names, full 64-character IDs and unique prefixes. They reject ambiguous prefixes.

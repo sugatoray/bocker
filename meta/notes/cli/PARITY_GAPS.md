@@ -52,21 +52,15 @@ These are also by design, by the maintainer's answers:
 
 ### Exit status
 
-Bocker uses 125 for almost every failure. Scripts can't tell a missing program from a broken Bocker. All in 37.6.
+37.6 gave Bocker the statuses of Docker. `create` returns 1 for its own failures, and 125 only for wrong options. An earlier version of this page said 125 for both.
 
 | Case | Docker | Bocker |
 | --- | --- | --- |
-| `run` or `exec` of a program that does not exist | 127 | 255 |
-| `run` of a file that is not executable | 126 | 255 |
-| `exec`, `logs`, `stop`, `start`, `rm`, `kill`, `wait`, `cp`, `attach` or `port` with an unknown container | 1 | 125 |
-| `tag`, `save`, `load`, `pull`, `push`, `volume` and `network` failures | 1 | 125 |
-| `build` and `compose` failures | 1 | 125 |
-| An unknown option | 125 (`compose`: 1) | 2 |
-| A missing argument or an unknown command | 1 | 2 |
-| `bocker`, `bocker container` or `bocker image` alone | 0, with the help | 2, with the help |
-| `rm -f` of a container that does not exist | 0 | 125 |
+| `compose up -d` of a service whose program does not exist | 255 | 1 |
+| `ps --filter x`, without a value | 125 | 1 |
+| A missing file for `create --env-file` | 125 | 1 |
 
-`run` and `create` keep 125 for their own failures, as in Docker.
+These stay until somebody needs them.
 
 ### Behavior
 
