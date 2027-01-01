@@ -499,7 +499,7 @@ Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that n
 
 ### Suites with a runtime that runs commands
 
-`tests/packages/bocker/stand_in/mod.rs` is a small store for new suites, with a stand-in for youki. It runs a `/bin/sh` command on this computer, so a test can read its output, its environment and its exit status. Other containers run until they are stopped. `command_groups.rs`, `exec.rs`, `container_logs.rs`, `container_names.rs`, `namespaces.rs`, `run_options.rs`, `exit_statuses.rs`, `label_filters.rs` and `network_options.rs` use it. To use it in a new suite, write `mod stand_in;`. `stand_in/api.rs` starts the Engine API on that store, and reads its answers.
+`tests/packages/bocker/stand_in/mod.rs` is a small store for new suites, with a stand-in for youki. It runs a `/bin/sh` command on this computer, so a test can read its output, its environment and its exit status. Other containers run until they are stopped. `command_groups.rs`, `exec.rs`, `container_logs.rs`, `container_names.rs`, `namespaces.rs`, `run_options.rs`, `exit_statuses.rs`, `label_filters.rs`, `network_options.rs` and `container_cleanup.rs` use it. To use it in a new suite, write `mod stand_in;`. `stand_in/api.rs` starts the Engine API on that store, and reads its answers.
 
 ### Stored output
 
@@ -508,6 +508,15 @@ Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that n
 - Each frame has its stream and its time. Frames from before 0.37.0 have no time, and the reader takes both.
 - A frame with a time and no output is the end of a stream in one run.
 - The monitor writes the file for detached and TTY runs. For other foreground runs, the client does, in `execution/foreground.rs`.
+
+### The end of a container
+
+`record_end` in `src/containers/execution.rs` records the end of every run: it waits for the signals on their way (`signal.lock`), leaves the networks, writes the `stop` event if a stop waits for this end (`stop.lock`), then the `die` event, and writes the `exit-code` file last. This is Docker's order: `kill`, `disconnect`, `unmount`, `stop`, `die`. Code that does something after the end, such as a removal, waits for that file with `await_recorded_end`.
+
+- **Detached and TTY runs:** the monitor records the end, and removes a container with the marker `remove-on-exit`.
+- **Other foreground runs:** the client records it. The runtime is not the client's child, but that of the hidden `bocker internal-keeper`, because only a parent gets the exit status. If the client is gone by then, the keeper records the end and removes the container. It saves no output.
+- A container keeps its folder, its key, when it is renamed. Use `container_at` for a key, and `resolve_container` only for what a user typed.
+- `tests/packages/bocker/container_cleanup.rs` checks this.
 
 ### Shared namespaces
 

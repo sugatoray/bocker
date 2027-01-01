@@ -77,6 +77,14 @@ impl Store {
         );
         Ok(record)
     }
+
+    /// The container whose folder is `key`. That is its first name, which
+    /// another container can have after a rename.
+    pub(crate) fn container_at(&self, key: &str) -> Result<Container> {
+        let records = self.container_records()?;
+        let record = records.into_iter().find(|record| record.key == key);
+        record.ok_or_else(|| NoSuchContainer(key.to_owned()).into())
+    }
 }
 
 impl Store {

@@ -1990,7 +1990,8 @@ fn user_names_resolve_ids_supplementary_groups_home_and_subordinate_mappings() {
     let spec = users.spec("app");
     assert_eq!(
         spec["process"]["user"],
-        json!({"uid": 1000, "gid": 1000, "additionalGids": [29, 44, 50]})
+        // With its own group, as in Docker. An empty list keeps the caller's.
+        json!({"uid": 1000, "gid": 1000, "additionalGids": [29, 44, 50, 1000]})
     );
     assert_eq!(env_value(&spec, "HOME").as_deref(), Some("/home/app"));
     let uid = unsafe { libc::geteuid() };
@@ -2057,7 +2058,7 @@ fn image_users_apply_and_explicit_users_override_them() {
     output(users.run(&["create", "--name", "image-user", "as-app"]));
     assert_eq!(
         users.spec("image-user")["process"]["user"],
-        json!({"uid": 1000, "gid": 1000, "additionalGids": [29]})
+        json!({"uid": 1000, "gid": 1000, "additionalGids": [29, 1000]})
     );
 
     output(users.run(&["create", "--name", "root", "-u", "0", "as-app"]));
@@ -2076,7 +2077,10 @@ fn image_users_apply_and_explicit_users_override_them() {
 
     output(users.run(&["create", "--name", "numeric", "-u", "1234:44", "users"]));
     let spec = users.spec("numeric");
-    assert_eq!(spec["process"]["user"], json!({"uid": 1234, "gid": 44}));
+    assert_eq!(
+        spec["process"]["user"],
+        json!({"uid": 1234, "gid": 44, "additionalGids": [44]})
+    );
     assert_eq!(env_value(&spec, "HOME").as_deref(), Some("/"));
 
     output(users.run(&[
@@ -2090,7 +2094,10 @@ fn image_users_apply_and_explicit_users_override_them() {
         "users",
     ]));
     let spec = users.spec("grouped");
-    assert_eq!(spec["process"]["user"], json!({"uid": 1000, "gid": 44}));
+    assert_eq!(
+        spec["process"]["user"],
+        json!({"uid": 1000, "gid": 44, "additionalGids": [44]})
+    );
     assert_eq!(env_value(&spec, "HOME").as_deref(), Some("/data"));
 }
 

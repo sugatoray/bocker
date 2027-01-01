@@ -562,7 +562,8 @@ Commands return the exit statuses of Docker, so scripts can use them in the same
 - `--annotation KEY[=VALUE]` gives the runtime extra data. `inspect` shows it in `HostConfig.Annotations`.
 - `-q`/`--quiet` hides the line about a pulled image.
 - `run -it` and `exec -it` need a terminal as their input. Otherwise they end with status 1, as in Docker. `-i` or `-t` alone, and `run -dit`, work without one.
-- A foreground run passes signals such as Ctrl+C on to the workload, shows its last output, and returns its exit status. After three SIGINT or SIGTERM it gives up, as in Docker, and the container stays.
+- A foreground run passes signals such as Ctrl+C on to the workload, shows its last output, and returns its exit status. After three SIGINT or SIGTERM it gives up, as in Docker, and the container goes on. This is also so with a TTY and for `attach`.
+- A container goes on when its client is killed or its terminal closes. Bocker still records its exit status, and with `--rm` removes it at its end.
 - With a TTY (`-t`), lines of output and logs end with `\r\n`, as in Docker (from 0.33.1).
 - Each container has its own writable root filesystem.
 - Options include a name, environment overrides, an entrypoint override, a working directory, and read-only or read-write directory binds.
@@ -657,6 +658,7 @@ By default, containers have seven capabilities: `CHOWN`, `DAC_OVERRIDE`, `FOWNER
 
 - `create`, `run` and `exec` accept `-u`/`--user USER[:GROUP]`, by name or numeric ID. `create` and `run` accept repeated `--group-add`.
 - Names resolve through the `/etc/passwd` and `/etc/group` of the image. Bocker reads these without following symbolic links.
+- A user other than root has only its own groups, and not yours. Root keeps your groups, for access to your files.
 - A user without a group gets its supplementary groups. `HOME` follows the passwd entry unless you set it.
 - Without `--user`, the image `USER` applies.
 - Non-root IDs map through the ranges of the calling user in `/etc/subuid` and `/etc/subgid`. They need `newuidmap` and `newgidmap`.

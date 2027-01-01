@@ -550,6 +550,7 @@ pub fn make_spec(
         .unwrap_or_else(|| config["User"].as_str().unwrap_or_default());
     let user = users::resolve(root, user, &options.group_add)?;
     let (uid_mappings, gid_mappings) = users::mappings(&user, !options.runtime.build_step)?;
+    let user = user.without_callers_groups(&gid_mappings);
 
     let mut entrypoint = match &options.entrypoint {
         Some(value) if value.is_empty() => Vec::new(),
@@ -818,15 +819,9 @@ impl Store {
         self.record_event("container", action, &record.id, attributes);
     }
 
-    /// Records an event for the container a key or name refers to, if it
-    /// still exists.
-    pub(crate) fn container_event_for(
-        &self,
-        reference: &str,
-        action: &str,
-        extra: &[(&str, String)],
-    ) {
-        if let Ok(record) = self.resolve_container(reference) {
+    /// Records an event for the container with this key, if it still exists.
+    pub(crate) fn container_event_for(&self, key: &str, action: &str, extra: &[(&str, String)]) {
+        if let Ok(record) = self.container_at(key) {
             self.container_event(&record, action, extra);
         }
     }
@@ -1196,16 +1191,14 @@ impl Store {
         Ok(())
     }
 
-    /// Stops a container and, if it was running, waits briefly for its
-    /// exit to be recorded, then records Docker's `stop` event after `die`.
+    /// Stops a container and, if it was running, records Docker's `stop`
+    /// event after `die`.
     fn stop_recorded(&self, name: &str, signal: &str, grace: Option<Duration>) -> Result<()> {
+        let record = self.container_at(name)?;
         if self.stop_with_signal(name, signal, grace)? {
-            let deadline = Instant::now() + Duration::from_secs(2);
-            while Instant::now() < deadline && matches!(self.current_run(name), Ok(Some((_, None))))
-            {
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            self.container_event_for(name, "stop", &[]);
+            self.await_recorded_end(name);
+            // With `--rm`, the container can be gone.
+            self.container_event(&record, "stop", &[]);
         }
         Ok(())
     }
@@ -1234,6 +1227,7 @@ impl Store {
     }
 
     fn signal(&self, name: &str, signal: &str) -> Result<()> {
+        let record = self.container_at(name);
         let output = self.runtime()?.args(["kill", name, signal]).output()?;
         ensure!(
             output.status.success() || self.has_ended(name)?,
@@ -1241,7 +1235,10 @@ impl Store {
             String::from_utf8_lossy(&output.stderr).trim()
         );
         let number = crate::image::config::signal_number(signal);
-        self.container_event_for(name, "kill", &[("signal", number)]);
+        // The signal can end a container with `--rm`, which is then gone.
+        if let Ok(record) = record {
+            self.container_event(&record, "kill", &[("signal", number)]);
+        }
         Ok(())
     }
 
@@ -1271,6 +1268,7 @@ impl Store {
                 self.wait_stopped(name, Some(Duration::from_secs(3)))?,
                 "container {name} did not stop"
             );
+            self.await_recorded_end(name);
         }
         Ok(())
     }
@@ -1324,6 +1322,8 @@ impl Store {
                 self.wait_stopped(key, Some(Duration::from_secs(3)))?,
                 "container {name} did not stop"
             );
+            // What records the end needs the container's folder.
+            self.await_recorded_end(key);
         }
         self.record_removed_exit(key, &record.id)?;
         self.remove_locked(key, force)?;

@@ -176,6 +176,22 @@ fn start_failure(
     Ok(Failure::of_run(&sink.errors(), program))
 }
 
+/// Writes nothing more to the files that the client gave this process, and
+/// keeps none of them open.
+fn release_output() -> Result<()> {
+    use std::os::fd::AsRawFd;
+    let null = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open("/dev/null")?;
+    for fd in [libc::STDIN_FILENO, libc::STDOUT_FILENO, libc::STDERR_FILENO] {
+        if unsafe { libc::dup2(null.as_raw_fd(), fd) } < 0 {
+            return Err(io::Error::last_os_error().into());
+        }
+    }
+    Ok(())
+}
+
 /// Whether another operation held the container's lock.
 fn is_busy(error: &anyhow::Error) -> bool {
     error.to_string().ends_with(" is busy")
@@ -224,7 +240,7 @@ impl Store {
                 return Err(error);
             }
         };
-        let record = self.resolve_container(name).ok();
+        let record = self.container_at(name).ok();
         if let Some(record) = &record {
             self.record_attached(record, &execution);
             self.container_event(record, "start", &[]);
@@ -254,21 +270,36 @@ impl Store {
         let Some(session) = session else {
             return Ok(Launched::Exited(status));
         };
-        let id = self.resolve_container(name)?.id;
+        let id = self.container_at(name)?.id;
         if self.attach_execution(&id, bundle, &execution, session)? {
-            if client.auto_remove {
-                write_atomic(&bundle.join(REMOVE_ON_EXIT), &id)?;
-                // The monitor removes the container if it exits later; check
-                // for an exit that happened before the marker was written.
-                if execution.join("exit-code").exists() {
-                    self.remove_exited(&id)?;
-                }
-            }
             return Ok(Launched::Detached);
         }
         Ok(Launched::Exited(ExitStatus::from_raw(
             (exit_code(&execution)? & 0xff) << 8,
         )))
+    }
+
+    /// Records the end of a run. The exit status comes last, because others
+    /// wait for it to do what comes after the end.
+    fn record_end(&self, name: &str, execution: &Path, code: i32) -> Result<()> {
+        // The holder also notices by pidfd; this is the fast path.
+        if let Ok(record) = self.container_at(name) {
+            if !record.networks.is_empty() {
+                self.leave_networks(&record.id);
+            }
+            self.record_detached(&record.id, execution);
+            self.container_event(&record, "die", &[("exitCode", code.to_string())]);
+        }
+        write_atomic(&execution.join("exit-code"), &code.to_string())
+    }
+
+    /// Waits until the end of a stopped container is recorded, unless nothing
+    /// is left to record it.
+    pub(super) fn await_recorded_end(&self, key: &str) {
+        let deadline = Instant::now() + OUTPUT_DRAIN_TIMEOUT * 2;
+        while Instant::now() < deadline && matches!(self.current_run(key), Ok(Some((_, None)))) {
+            thread::sleep(Duration::from_millis(20));
+        }
     }
 
     /// Removes a container marked for removal whose workload has exited.
@@ -292,7 +323,7 @@ impl Store {
     }
 
     /// Removes an exited container unless another process already did.
-    fn remove_exited(&self, id: &str) -> Result<()> {
+    pub(crate) fn remove_exited(&self, id: &str) -> Result<()> {
         match self.remove_container(id, false, true) {
             Err(_) if self.resolve_container(id).is_err() => Ok(()),
             result => result,
@@ -354,7 +385,14 @@ impl Store {
             return self.await_launch(name, execution, startup, command.spawn()?);
         }
 
-        let mut command = self.execution_command(name, bundle, execution)?;
+        // The keeper starts the runtime, and outlives this client if need be.
+        let mut command = Command::new(std::env::current_exe()?);
+        command
+            .arg("internal-keeper")
+            .arg(name)
+            .arg(execution.file_name().context("missing execution ID")?)
+            .arg(std::process::id().to_string())
+            .env("BOCKER_HOME", &self.root);
         if !interactive {
             command.stdin(Stdio::null());
         }
@@ -368,7 +406,6 @@ impl Store {
         if tty {
             terminal::watch_window()?;
         }
-        let network = startup.network.clone();
         let sink = streams::Sink::new(streams::create(bundle)?);
         let mut runtime = command
             .stdout(Stdio::piped())
@@ -388,15 +425,8 @@ impl Store {
         {
             eprintln!("bocker: {note}");
         }
-        if let Some(network) = &network {
-            self.leave_networks(network);
-        }
-        if let Ok(record) = self.resolve_container(name) {
-            self.record_detached(&record.id, execution);
-        }
         let code = failure.as_ref().map_or(status_code(status), |f| f.code);
-        write_atomic(&execution.join("exit-code"), &code.to_string())?;
-        self.container_event_for(name, "die", &[("exitCode", code.to_string())]);
+        self.record_end(name, execution, code)?;
         match failure {
             Some(failure) => Err(failure.context("container startup failed").into()),
             None => Ok(status),
@@ -412,6 +442,24 @@ impl Store {
             .arg(execution.join("init.pid"))
             .arg(name);
         Ok(command)
+    }
+
+    /// Runs the runtime of a foreground execution, with the files of the
+    /// client, and returns its exit status. The client does the rest, unless
+    /// it is gone by then: this process then records the end, and removes the
+    /// container if it is marked for that.
+    pub fn keep(&self, name: &str, id: &str, client: u32) -> Result<i32> {
+        let bundle = self.bundle(name)?;
+        let execution = execution_path(&bundle, id)?;
+        let mut runtime = self.execution_command(name, &bundle, &execution)?.spawn()?;
+        release_output()?;
+        let code = status_code(runtime.wait()?);
+        if std::os::unix::process::parent_id() == client {
+            return Ok(code);
+        }
+        self.record_end(name, &execution, code)?;
+        self.finish_removal(name)?;
+        Ok(code)
     }
 
     /// Runs a detached execution. The launcher connects stdout to the
@@ -499,15 +547,7 @@ impl Store {
             // For the client that waits for the launch.
             write_atomic(&execution.join(FAILURE), &failure.to_string())?;
         }
-        // The holder also notices by pidfd; this is the fast path.
-        if let Ok(record) = self.resolve_container(name) {
-            if !record.networks.is_empty() {
-                self.leave_networks(&record.id);
-            }
-            self.record_detached(&record.id, &execution);
-        }
-        write_atomic(&execution.join("exit-code"), &code.to_string())?;
-        self.container_event_for(name, "die", &[("exitCode", code.to_string())]);
+        self.record_end(name, &execution, code)?;
         if let Some(id) = read_text(&bundle.join(REMOVE_ON_EXIT))? {
             match self.remove_exited(id.trim()) {
                 // The start that still holds the lock removes the container.
@@ -643,7 +683,8 @@ impl Store {
                 return Ok(());
             }
             if began.elapsed() >= START_TIMEOUT {
-                let _ = runtime.kill();
+                // The keeper and the runtime have a process group of their own.
+                unsafe { libc::kill(-(runtime.id() as i32), libc::SIGKILL) };
                 let _ = runtime.wait();
                 bail!("container did not start publishing ports");
             }
@@ -894,6 +935,24 @@ mod proxy {
         }
         Ok(())
     }
+    /// As many requests to end as make the client give up, as in Docker.
+    const LAST_REQUEST: usize = 3;
+    /// The requests to end that a client got.
+    #[derive(Default)]
+    pub(super) struct Requests(usize);
+    impl Requests {
+        pub(super) fn count(&mut self, signal: &str) {
+            self.0 += usize::from(matches!(signal, "INT" | "TERM"));
+        }
+        pub(super) fn are_enough(&self) -> bool {
+            self.0 >= LAST_REQUEST
+        }
+        /// Ends the client, and leaves the container to run.
+        pub(super) fn give_up(&self) -> ! {
+            eprintln!("got {} SIGTERM/SIGINTs, forcefully exiting", self.0);
+            std::process::exit(1)
+        }
+    }
     pub(super) fn take() -> impl Iterator<Item = &'static str> {
         let bits = PENDING.swap(0, Ordering::Relaxed);
         SIGNALS
@@ -950,20 +1009,19 @@ impl Store {
             terminal::resize(pid);
         }
         let input = execution.join("stdin");
+        let mut requests = proxy::Requests::default();
         if session.sig_proxy {
             proxy::install()?;
         }
         let (sender, receiver) = std::sync::mpsc::channel();
-        let _raw;
+        let mut raw = None;
         if session.stdin
             && let Some(pipe) = terminal::open_input(&input)?
         {
             let keys = if tty { session.keys } else { Vec::new() };
-            _raw = if tty {
-                terminal::RawInput::enter()?
-            } else {
-                None
-            };
+            if tty {
+                raw = terminal::RawInput::enter()?;
+            }
             thread::spawn(move || {
                 let _ = sender.send(terminal::forward(pipe, &keys));
             });
@@ -981,7 +1039,12 @@ impl Store {
                 break;
             }
             for signal in proxy::take() {
+                requests.count(signal);
                 self.kill(id, signal)?;
+            }
+            if requests.are_enough() {
+                drop(raw);
+                requests.give_up();
             }
             if tty
                 && let Some(pid) = pid
