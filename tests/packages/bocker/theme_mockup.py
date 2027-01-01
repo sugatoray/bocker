@@ -73,6 +73,12 @@ def check(page):
     for look in reversed(LOOKS):
         strip.locator(f"label:has([value={look}])").click()
         expect(root).to_have_attribute("data-look", look)
+    # The amount of contrast leaves the switch alone, as in the real interface.
+    button("Settings").click()
+    dialog.get_by_role("slider", name="Amount of contrast").press("End")
+    expect(dialog.get_by_role("switch", name="High contrast")).not_to_be_checked()
+    expect(root).to_have_attribute("data-contrast", "normal")
+    button("Done").click()
     button("Hide this strip").click()
     expect(strip).to_have_count(0)
 

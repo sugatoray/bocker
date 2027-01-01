@@ -7,14 +7,18 @@ from playwright.sync_api import expect
 # The first is the default.
 LOOKS = ("lightsout", "lightsout-green", "lightsout-mint", "evergreen", "panes")
 SHOW_BOTH = "([look, theme]) => { Object.assign(document.documentElement.dataset, { look, theme }); }"
-# The softest, the usual and the strongest high contrast.
+# The softest, the strongest and the usual amount of contrast.
 LEVELS = (0, 1, 0.5)
-SHOW_LEVEL = "level => document.documentElement.style.setProperty('--contrast', level)"
+SHOW_LEVEL = """level => {
+  document.documentElement.style.setProperty('--contrast', level);
+  document.documentElement.setAttribute('data-tone', '');
+}"""
 # How much a light page is dimmed: half, all the way, and not at all.
 DIMS = (0.5, 1, 0)
 SHOW_DIM = """dim => {
   document.documentElement.style.setProperty('--dim', dim);
   document.documentElement.toggleAttribute('data-dim', dim > 0);
+  document.documentElement.setAttribute('data-tone', '');
 }"""
 # How light the page and the filled controls are, from 0 to 1, close to how the eye sees it.
 LIGHTNESS = """() => {
@@ -105,7 +109,9 @@ def show_theme(page, theme):
         for dim in DIMS if theme == "light" else (0,):
             page.evaluate(SHOW_DIM, dim)
             where = (look, theme, "dim", dim)
-            assert page.evaluate(LOW_CONTRAST) == [], where
+            for level in LEVELS:
+                page.evaluate(SHOW_LEVEL, level)
+                assert page.evaluate(LOW_CONTRAST) == [], (*where, "contrast", level)
             # High contrast: text has 7 (WCAG AAA), and every line has 3, unless the user makes it softer.
             page.evaluate("document.documentElement.dataset.contrast = 'high'")
             for level in LEVELS:
@@ -153,8 +159,8 @@ def check_dimmed_colors(page):
         for name in names:
             assert vivid(dimmed[name]) > vivid(lit[name]) * 0.9, (look, name, "is dull")
             assert max(dimmed[name]) > max(lit[name]) * 0.6, (look, name, "is nearly black")
-    # Lights Out is the look now. Gray text gets darker too, the glow fainter, and the browser's own controls dimmer.
-    muted, button, ground = page.evaluate(COLORS, ["--muted", "--on-accent", "--page"])
+    # Lights Out is the look now. Gray text and links get darker too, the glow fainter, and the browser's own controls dimmer.
+    muted, link, button, ground = page.evaluate(COLORS, ["--muted", "--link", "--on-accent", "--page"])
     assert button == ground
     parts = """() => {
       const choice = document.body.appendChild(Object.assign(document.createElement('input'), { type: 'radio' }));
@@ -170,7 +176,28 @@ def check_dimmed_colors(page):
     page.evaluate(SHOW_DIM, 0)
     assert page.evaluate(parts)[0] != glow
     assert page.evaluate(parts)[1] == "none"
-    assert max(muted) < max(page.evaluate(COLORS, ["--muted"])[0]) * 0.8
+    for dimmed, lit in zip((muted, link), page.evaluate(COLORS, ["--muted", "--link"]), strict=True):
+        assert max(dimmed) < max(lit) * 0.8
+
+
+def check_contrast_amount(page):
+    """With high contrast off, the slider makes gray text and lines stronger, or lines fainter."""
+    names = ["--muted", "--line", "--link", "--page"]
+    far = lambda color, ground: sum(abs(a - b) for a, b in zip(color, ground, strict=True))
+    before = page.locator("html").get_attribute("data-theme")
+    for theme in ("light", "dark"):
+        for look in LOOKS:
+            page.evaluate(SHOW_BOTH, [look, theme])
+            seen = {}
+            for level in LEVELS:
+                page.evaluate(SHOW_LEVEL, level)
+                *colors, ground = page.evaluate(COLORS, names)
+                seen[level] = [far(color, ground) for color in colors]
+            soft, strong, usual = (seen[level] for level in LEVELS)
+            assert all(a > b + 0.05 for a, b in zip(strong, usual, strict=True)), (look, theme, seen)
+            assert soft[1] < usual[1] - 0.05, (look, theme, seen)
+            assert soft[0] >= usual[0] - 0.01, (look, theme, seen)
+    page.evaluate(SHOW_BOTH, [LOOKS[0], before])
 
 
 def check_looks(page):
@@ -266,22 +293,28 @@ def check_contrast_switch(page):
         page.reload()
         expect(root).to_have_attribute("data-contrast", state)
 
-    # The slider sets the amount at once, turns high contrast on, and is remembered.
+    # The slider sets the amount at once, and is remembered. It works with high
+    # contrast off and on, and never moves that switch.
     slider = settings.get_by_role("slider", name="Amount of contrast")
-    edge = lambda: page.evaluate("getComputedStyle(document.querySelector('.topbar')).borderBottomColor")
+    line = lambda: page.evaluate("getComputedStyle(document.querySelector('.topbar')).borderBottomColor")
     thick = lambda: page.evaluate("getComputedStyle(document.querySelector('.topbar')).borderBottomWidth")
-    edges = []
-    for key, value in (("Home", "0"), ("ArrowRight", "10"), ("End", "100")):
-        page.get_by_role("button", name="Settings", exact=True).click()
-        slider.press(key)
-        expect(slider).to_have_value(value)
-        expect(root).to_have_attribute("data-contrast", "high")
-        expect(switch).to_be_checked()
-        edges.append(edge())
-        assert thick() == ("2px" if value == "100" else "1px"), value
+    for state in ("normal", "high"):
+        page.evaluate("state => localStorage.setItem('bocker-contrast', state)", state)
         page.reload()
-        assert edge() == edges[-1]
-    assert len(set(edges)) == 3, edges
+        lines = [line()]
+        for key, value in (("Home", "0"), ("ArrowRight", "10"), ("End", "100")):
+            page.get_by_role("button", name="Settings", exact=True).click()
+            slider.press(key)
+            expect(slider).to_have_value(value)
+            expect(root).to_have_attribute("data-contrast", state)
+            expect(switch).to_be_checked(checked=state == "high")
+            lines.append(line())
+            assert thick() == ("2px" if (state, value) == ("high", "100") else "1px"), (state, value)
+            page.reload()
+            assert line() == lines[-1]
+            expect(root).to_have_attribute("data-contrast", state)
+        assert len(set(lines)) == 4, (state, lines)
+        page.evaluate("localStorage.removeItem('bocker-contrast-level')")
     page.evaluate("localStorage.removeItem('bocker-contrast-level'); localStorage.setItem('bocker-contrast', 'normal')")
     page.reload()
     expect(root).to_have_attribute("data-contrast", "normal")

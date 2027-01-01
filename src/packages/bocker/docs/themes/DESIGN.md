@@ -70,12 +70,14 @@ Colors are tokens in [`theme.css`](../../src/desktop/ui/theme.css), which sets e
 
 | Setting | Text | Buttons and fields | Other lines |
 | --- | --- | --- | --- |
-| Normal | 4.5:1 (WCAG AA) | | |
+| Normal, at every step of the slider | 4.5:1 (WCAG AA) | | |
 | High contrast | 7:1 (WCAG AAA) | 3:1 | 3:1 |
 | High contrast, at its softest | 4.5:1 | 3:1 | Fainter |
 
 - The name in the logo is large and bold, so it needs 3:1.
 - High contrast follows the system until the user chooses. At its strongest, its lines are 2 px.
+- The slider for the amount of contrast works with high contrast off or on, and never moves that switch. The middle is the theme's own look.
+- With high contrast off, the upper half makes gray text, colored text and lines stronger. The lower half makes only lines fainter, because softer text would get hard to read. The logo stays as it is.
 - High contrast never uses color alone. A bar also marks the selected section.
 
 ### The dimmer light page
