@@ -523,8 +523,8 @@ This entry is about `--pid`, `--ipc`, `--userns`, `--cgroup-parent` and `--oom-s
 
 ### `--init`
 
-- **Docker:** runs tini as `/sbin/docker-init`. `--init` also works with Compose.
-- **Bocker:** runs its own binary there. Its messages start with `docker-init:`. Compose `init` is not supported.
+- **Docker:** runs tini as `/sbin/docker-init`. `init: true` does the same in Compose.
+- **Bocker:** runs its own binary there. Its messages start with `docker-init:`. This also applies to `init: true` in Compose.
   - It refuses `--init` if the container has a mount at `/sbin/docker-init`.
   - `HostConfig.Init` is `null` after `--init=false`.
 - **Why:** the static binary of Bocker is already on every host, so it needs no other package.

@@ -9,7 +9,11 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use serde_yaml_ng::Value;
 
-use super::{dependencies::Dependencies, variables::Variables};
+use super::{
+    dependencies::Dependencies,
+    settings::{Deploy, Device, Logging, Pairs, Ulimit},
+    variables::Variables,
+};
 use crate::containers::{HealthOptions, ports::PortSpec};
 
 #[derive(Deserialize, Serialize)]
@@ -25,6 +29,17 @@ pub struct Project {
     pub volumes: BTreeMap<String, Option<LocalVolume>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub networks: BTreeMap<String, Option<ProjectNetwork>>,
+}
+
+impl Project {
+    /// The name of a service's container.
+    pub fn container(&self, service: &str) -> Result<String> {
+        let found = self.services.get(service);
+        let config = found
+            .or_else(|| self.inactive.get(service))
+            .with_context(|| format!("no such service: {service}"))?;
+        Ok(config.name(self.name.as_deref().unwrap_or_default(), service))
+    }
 }
 
 /// A top-level Compose network, created as `<project>_<name>`.
@@ -56,6 +71,13 @@ pub struct ServiceNetwork {
     pub aliases: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ipv4_address: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mac_address: Option<String>,
+    /// Networks with a higher one come first.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub priority: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gw_priority: Option<i64>,
 }
 
 /// A top-level Compose volume, created as `<project>_<name>`. The local
@@ -132,6 +154,78 @@ pub struct Service {
     pub dns_opt: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub extra_hosts: Option<ExtraHosts>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hostname: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub domainname: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stop_signal: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stop_grace_period: Option<String>,
+    #[serde(skip_serializing_if = "Pairs::is_empty")]
+    pub labels: Pairs,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label_file: Option<OneOrMany>,
+    #[serde(skip_serializing_if = "Pairs::is_empty")]
+    pub annotations: Pairs,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub tty: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub stdin_open: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub init: Option<bool>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub expose: Vec<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tmpfs: Option<OneOrMany>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub volumes_from: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub devices: Vec<Device>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mem_reservation: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memswap_limit: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shm_size: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cpu_shares: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cpu_period: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cpu_quota: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cpuset: Option<String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub ulimits: BTreeMap<String, Ulimit>,
+    #[serde(skip_serializing_if = "Pairs::is_empty")]
+    pub sysctls: Pairs,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub umask: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub oom_score_adj: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ipc: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pid: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub uts: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cgroup: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cgroup_parent: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub userns_mode: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub logging: Option<Logging>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mac_address: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub platform: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pull_policy: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deploy: Option<Deploy>,
 }
 
 /// A Compose value written as one string or a list of them.
@@ -201,6 +295,8 @@ pub struct Healthcheck {
     pub retries: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub start_period: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start_interval: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub disable: bool,
 }
@@ -224,6 +320,7 @@ impl Healthcheck {
             health_timeout: self.timeout.clone(),
             health_retries: self.retries,
             health_start_period: self.start_period.clone(),
+            health_start_interval: self.start_interval.clone(),
             ..Default::default()
         }
     }

@@ -1,6 +1,7 @@
 //! What a service becomes: its image, networks, volumes and container.
 
 use std::{
+    cmp::Reverse,
     collections::{BTreeMap, BTreeSet},
     fs,
     path::Path,
@@ -12,13 +13,15 @@ use serde_yaml_ng::Value;
 use super::{
     dependencies::{self, Awaited},
     model::{
-        Arguments, Environment, ExtraHosts, Healthcheck, LocalVolume, OneOrMany, Port, Project,
-        Service, ServiceNetwork, ServiceNetworks, bind_source, scalar, volume_mapping,
+        Arguments, Environment, ExtraHosts, Healthcheck, OneOrMany, Port, Project, Service,
+        ServiceNetwork, ServiceNetworks, bind_source, scalar, volume_mapping,
     },
+    project::Loaded,
     variables::{self, Variables},
 };
 use crate::{
-    containers::{Create, HealthOptions, Resources, RuntimeOptions},
+    containers::{Create, HealthOptions},
+    networks::mac::Mac,
     store::Store,
 };
 
@@ -27,6 +30,8 @@ pub struct Attachment {
     pub network: String,
     pub aliases: Vec<String>,
     pub ip: Option<std::net::Ipv4Addr>,
+    pub mac: Option<Mac>,
+    pub gw_priority: i64,
 }
 
 impl Service {
@@ -53,23 +58,6 @@ impl Service {
         Ok(())
     }
 
-    pub fn runtime_options(&self) -> Result<RuntimeOptions> {
-        Ok(RuntimeOptions {
-            resources: Resources {
-                memory: scalar(&self.mem_limit, "mem_limit")?,
-                cpus: scalar(&self.cpus, "cpus")?,
-                pids_limit: self.pids_limit,
-                ..Default::default()
-            },
-            cap_add: self.cap_add.clone(),
-            cap_drop: self.cap_drop.clone(),
-            privileged: self.privileged,
-            security_opt: self.security_opt.clone(),
-            read_only: self.read_only,
-            ..Default::default()
-        })
-    }
-
     pub fn health_options(&self) -> HealthOptions {
         self.healthcheck
             .as_ref()
@@ -89,13 +77,14 @@ impl Service {
             .unwrap_or_else(|| format!("{project}-{name}-1"))
     }
 
-    /// The networks a service joins, in declaration order. A service with
+    /// The networks a service joins, by priority and then in declaration
+    /// order. A service with
     /// neither `networks` nor `network_mode` joins the project default.
     pub fn attachments(&self, project: &str, name: &str) -> Result<Vec<Attachment>> {
         if self.network_mode.is_some() {
             return Ok(Vec::new());
         }
-        let networks: Vec<(String, ServiceNetwork)> = match &self.networks {
+        let mut networks: Vec<(String, ServiceNetwork)> = match &self.networks {
             None => vec![("default".into(), ServiceNetwork::default())],
             Some(ServiceNetworks::List(names)) => names
                 .iter()
@@ -106,6 +95,13 @@ impl Service {
                 .map(|(n, options)| (n.clone(), options.clone().unwrap_or_default()))
                 .collect(),
         };
+        networks.sort_by_key(|(_, options)| Reverse(options.priority.unwrap_or(0)));
+        // The address of the service itself is for its first network.
+        if let Some((_, first)) = networks.first_mut()
+            && first.mac_address.is_none()
+        {
+            first.mac_address.clone_from(&self.mac_address);
+        }
         networks
             .into_iter()
             .map(|(network, options)| {
@@ -119,6 +115,8 @@ impl Service {
                         .as_deref()
                         .map(crate::networks::parse_ip)
                         .transpose()?,
+                    mac: options.mac_address.map(|mac| mac.parse()).transpose()?,
+                    gw_priority: options.gw_priority.unwrap_or(0),
                 })
             })
             .collect()
@@ -133,14 +131,8 @@ impl Service {
         }
     }
 
-    pub fn create(
-        &self,
-        project: &str,
-        name: &str,
-        directory: &Path,
-        store: &Store,
-        volumes: &BTreeMap<String, Option<LocalVolume>>,
-    ) -> Result<Create> {
+    pub fn create(&self, store: &Store, loaded: &Loaded, name: &str) -> Result<Create> {
+        let project = loaded.name.as_str();
         let mut command = self
             .command
             .as_ref()
@@ -161,9 +153,9 @@ impl Service {
         for mount in &self.volumes {
             let (source, target) = volume_mapping(mount)?;
             let source = if bind_source(source) {
-                directory.join(source).display().to_string()
+                loaded.directory.join(source).display().to_string()
             } else {
-                let options = match volumes.get(source) {
+                let options = match loaded.project.volumes.get(source) {
                     Some(Some(volume)) => volume.options()?,
                     _ => BTreeMap::new(),
                 };
@@ -184,6 +176,7 @@ impl Service {
             }
             (None, None) => "none",
         };
+        let options = self.options(&loaded.project)?;
         Ok(Create {
             name: Some(self.name(project, name)),
             env: self.environment.vars()?,
@@ -195,16 +188,14 @@ impl Service {
                 .map(|p| p.aliases.clone())
                 .unwrap_or_default(),
             ip: primary.as_ref().and_then(|p| p.ip),
+            mac_address: primary.as_ref().map_or(options.mac_address, |p| p.mac),
+            gw_priority: primary.as_ref().map_or(0, |p| p.gw_priority),
             publish: self
                 .ports
                 .iter()
                 .map(Port::publish)
                 .collect::<Result<_>>()?,
             mounts,
-            restart: self.restart.clone(),
-            health: self.health_options(),
-            runtime: self.runtime_options()?,
-            user: self.user.clone(),
             group_add: self
                 .group_add
                 .iter()
@@ -224,7 +215,7 @@ impl Service {
             project: Some(project.to_owned()),
             image: self.image(project, name),
             command,
-            ..Default::default()
+            ..options
         })
     }
 }

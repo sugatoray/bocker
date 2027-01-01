@@ -14,6 +14,7 @@ use serde_yaml_ng::{Mapping, Value, value::TaggedValue};
 use super::{
     extensions,
     interpolate::{self, key_text},
+    settings::merge_logging,
     variables::Variables,
 };
 
@@ -221,12 +222,18 @@ fn merge(base: Value, over: Value, path: &mut Vec<String>) -> Result<Value> {
             return merge_mappings(base, over, path);
         }
         // `unique` settles which entry of each name, path or port stays.
+        // One number, or a soft and a hard one.
+        ["services", _, "ulimits", _] if base.is_mapping() != over.is_mapping() => {
+            return Ok(over);
+        }
         ["services", _, "environment" | "env_file"] => {
             let mut entries = list(base, path)?;
             entries.extend(list(over, path)?);
             return Ok(Value::Sequence(entries));
         }
-        ["networks", _, "labels"] => {
+        ["networks", _, "labels"]
+        | ["services", _, "labels" | "annotations" | "sysctls"]
+        | ["services", _, "deploy", "labels"] => {
             let mut entries = list(base, path)?;
             entries.extend(list(over, path)?);
             let labels = entries.iter().map(|entry| {
@@ -239,12 +246,18 @@ fn merge(base: Value, over: Value, path: &mut Vec<String>) -> Result<Value> {
         [
             "services",
             _,
-            "dns" | "dns_opt" | "dns_search" | "extra_hosts",
+            "dns" | "dns_opt" | "dns_search" | "extra_hosts" | "tmpfs" | "label_file",
         ] => return Ok(append(list(base, path)?, list(over, path)?)),
         _ => {}
     }
-    let keyed = matches!(place[..], ["services", _, "ports" | "volumes"]);
+    let keyed = matches!(place[..], ["services", _, "ports" | "volumes" | "devices"]);
     match (base, over) {
+        (Value::Mapping(mut base), Value::Mapping(over))
+            if matches!(place[..], ["services", _, "logging"]) =>
+        {
+            merge_logging(&mut base, &over);
+            merge_mappings(base, over, path)
+        }
         (Value::Mapping(base), Value::Mapping(over)) => merge_mappings(base, over, path),
         (Value::Sequence(mut base), Value::Sequence(over)) if keyed => {
             base.extend(over);
@@ -328,6 +341,8 @@ fn unique(value: &mut Value, path: &mut Vec<String>) {
             let identity: fn(&Value) -> Option<String> = match place[..] {
                 ["services", _, "ports"] => return unique_ports(items),
                 ["services", _, "volumes"] => mount_target,
+                ["services", _, "devices"] => device_target,
+                ["services", _, "expose"] => |port| Some(key_text(port)),
                 ["services", _, "env_file"] => |file| {
                     let path = file.get("path").unwrap_or(file);
                     path.as_str().map(str::to_owned)
@@ -385,6 +400,18 @@ fn mount_target(mount: &Value) -> Option<String> {
         }
     }
     Some(clean.display().to_string())
+}
+
+/// The path in the container of a `devices` entry.
+fn device_target(device: &Value) -> Option<String> {
+    let Value::String(text) = device else {
+        let target = device.get("target").or_else(|| device.get("source"))?;
+        return Some(target.as_str()?.to_owned());
+    };
+    let mut parts = text.split(':');
+    let host = parts.next()?;
+    let target = parts.next().filter(|target| target.starts_with('/'));
+    Some(target.unwrap_or(host).to_owned())
 }
 
 /// Ranges stay as they are written, unless a port in one is published again.

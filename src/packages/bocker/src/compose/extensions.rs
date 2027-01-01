@@ -65,8 +65,12 @@ fn drop_from_service(service: &mut Mapping) {
     drop_from(service);
     for (field, value) in service.iter_mut() {
         match (field.as_str(), value) {
-            (Some("build" | "healthcheck"), Value::Mapping(options)) => drop_from(options),
-            (Some("networks" | "depends_on" | "env_file"), value) => each(value, drop_from),
+            (Some("build" | "healthcheck" | "logging" | "deploy"), Value::Mapping(options)) => {
+                drop_from(options)
+            }
+            (Some("networks" | "depends_on" | "env_file" | "devices" | "ulimits"), value) => {
+                each(value, drop_from)
+            }
             _ => {}
         }
     }

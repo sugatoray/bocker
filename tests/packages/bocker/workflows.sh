@@ -77,4 +77,40 @@ volume="$BOCKER_HOME/volumes/workflow_work"
 [ "$(cat "$volume/_data/message")" = 'persistent' ]
 project down --volumes
 [ ! -e "$volume" ]
+# The settings that are also options of `run`, and sharing with a service.
+cat > "$temporary/app/compose.yaml" <<'COMPOSE'
+services:
+  side:
+    image: alpine:3.22
+    command: ["sh", "-c", "ps -o args; cat /dev/shm/file"]
+    network_mode: none
+    pid: "service:main"
+    ipc: "service:main"
+    depends_on: {main: {condition: service_healthy}}
+  main:
+    image: alpine:3.22
+    command: ["sh", "-c", "echo shared > /dev/shm/file; umask; hostname; ulimit -n; cat /sys/class/net/eth0/address; exec sleep 300"]
+    hostname: here
+    labels: {kind: test}
+    ipc: shareable
+    umask: 027
+    ulimits: {nofile: 300}
+    tmpfs: /scratch
+    networks: {first: {priority: 2, mac_address: "02:42:ac:11:00:0b"}, second: }
+    healthcheck:
+      test: ["CMD", "test", "-s", "/dev/shm/file"]
+      start_period: 20s
+      start_interval: 200ms
+networks: {first: , second: }
+COMPOSE
+project up -d
+[ "$(run wait workflow-side-1)" = 0 ]
+run logs workflow-side-1 | grep -Fx 'sleep 300'
+run logs workflow-side-1 | grep -Fx shared
+run logs workflow-main-1 > "$temporary/main.log"
+printf '0027\nhere\n300\n02:42:ac:11:00:0b\n' > "$temporary/expected.log"
+cmp "$temporary/expected.log" "$temporary/main.log"
+run exec workflow-main-1 grep -F ' /scratch tmpfs ' /proc/mounts
+[ "$(run ps -q --filter label=kind=test | wc -l)" -eq 1 ]
+project down
 echo 'Bocker build, publish, and Compose workflows passed'

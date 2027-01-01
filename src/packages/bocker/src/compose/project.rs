@@ -188,6 +188,9 @@ pub fn load_project(options: &Compose) -> Result<Loaded> {
     }
     for (name, service) in &mut project.services {
         service
+            .settle(name, &variables, &directory)
+            .with_context(|| format!("service {name}"))?;
+        service
             .depends_on
             .check()
             .with_context(|| format!("service {name}"))?;
@@ -217,8 +220,11 @@ pub fn load_project(options: &Compose) -> Result<Loaded> {
             .validate()
             .with_context(|| format!("service {name}"))?;
         service
-            .runtime_options()?
-            .validate()
+            .runtime_options()
+            .and_then(|options| options.validate())
+            .with_context(|| format!("service {name}"))?;
+        service
+            .pull_policy()
             .with_context(|| format!("service {name}"))?;
         if let Some(user) = &service.user {
             crate::containers::users::validate(user).with_context(|| format!("service {name}"))?;
@@ -240,6 +246,12 @@ pub fn load_project(options: &Compose) -> Result<Loaded> {
     } else {
         project.select(&profiles::requested(&options.profiles, &variables));
         order(&project, &[])?;
+    }
+    for (name, service) in &project.services {
+        service
+            .options(&project)
+            .and_then(|options| options.validate())
+            .with_context(|| format!("service {name}"))?;
     }
     Ok(Loaded {
         directory,

@@ -296,7 +296,7 @@ fn volumes_from(text: &str) -> Result<(&str, bool)> {
     Ok((container, readonly))
 }
 
-pub(super) fn parse_volumes_from(text: &str) -> Result<String> {
+pub(crate) fn parse_volumes_from(text: &str) -> Result<String> {
     volumes_from(text).map(|_| text.to_owned())
 }
 

@@ -189,11 +189,26 @@ pub fn key_text(key: &Value) -> String {
 fn cast(text: String, path: &[String]) -> Result<Value, String> {
     let path: Vec<&str> = path.iter().map(String::as_str).collect();
     match path[..] {
-        ["services", _, "pids_limit"] | ["services", _, "healthcheck", "retries"] => text
+        [
+            "services",
+            _,
+            "pids_limit" | "cpu_shares" | "cpu_period" | "cpu_quota" | "oom_score_adj",
+        ]
+        | ["services", _, "healthcheck", "retries"]
+        | ["services", _, "ulimits", _]
+        | ["services", _, "ulimits", _, "soft" | "hard"]
+        | ["services", _, "networks", _, "priority" | "gw_priority"]
+        | ["services", _, "deploy", "replicas"]
+        | ["services", _, "deploy", "restart_policy", "max_attempts"]
+        | ["services", _, "deploy", "resources", "limits", "pids"] => text
             .parse::<i64>()
             .map(Value::from)
             .map_err(|_| format!("invalid integer: {text}")),
-        ["services", _, "read_only" | "privileged"]
+        [
+            "services",
+            _,
+            "read_only" | "privileged" | "init" | "tty" | "stdin_open",
+        ]
         | ["services", _, "healthcheck", "disable"]
         | ["services", _, "depends_on", _, "required" | "restart"]
         | ["services", _, "env_file", "[]", "required"]

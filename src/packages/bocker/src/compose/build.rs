@@ -59,10 +59,14 @@ pub fn run(store: &Store, loaded: &Loaded) -> Result<()> {
 
 pub fn pull(store: &Store, loaded: &Loaded) -> Result<()> {
     for (service, config) in &loaded.project.services {
+        // As in Docker, these images come from somewhere else.
+        if matches!(config.pull_policy.as_deref(), Some("never" | "build")) {
+            continue;
+        }
         if let Some(image) = &config.image {
             println!(
                 "{service}: Pulled {}",
-                registry::pull(store, image, false, None)?
+                registry::pull(store, image, false, config.platform.as_deref())?
             );
         }
     }

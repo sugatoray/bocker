@@ -33,7 +33,7 @@ fn permissions(text: &str) -> bool {
 }
 
 /// Parses `HOST[:CONTAINER][:PERMISSIONS]`.
-pub(super) fn parse(text: &str) -> Result<Device> {
+pub(crate) fn parse(text: &str) -> Result<Device> {
     let parts: Vec<&str> = text.split(':').collect();
     let (host, container, allowed) = match parts.as_slice() {
         [host] => (*host, *host, "rwm"),

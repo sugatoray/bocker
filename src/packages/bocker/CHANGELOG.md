@@ -20,6 +20,10 @@ they are listed under **Changed** or **Removed** with a note.
 
 ## [Unreleased]
 
+### Added
+
+- Compose services have the settings that are also options of `bocker run`: `labels`, `label_file`, `hostname`, `domainname`, `tmpfs`, `ulimits`, `shm_size`, `logging`, `init`, `devices`, `sysctls`, `volumes_from`, `stop_signal`, `stop_grace_period`, `platform`, `pull_policy`, `mac_address`, `tty`, `stdin_open`, `expose`, `annotations`, `umask`, `oom_score_adj`, `ipc`, `pid`, `uts`, `cgroup`, `cgroup_parent`, `userns_mode`, and more limits for memory and CPU. The limits of `deploy.resources` and `deploy.restart_policy` also work. Before, each of them stopped the whole project with an error. On macOS and Windows, this needs the new VM image.
+
 ## [0.38.0] - 2027-01-02
 
 Most of this release brings `bocker run`, `bocker build` and the image commands closer to Docker. That can change what existing builds and scripts do: read the entries marked **Breaking** first, above all the one on `.dockerignore`.

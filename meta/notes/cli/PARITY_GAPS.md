@@ -86,14 +86,13 @@ These stay until somebody needs them.
 - `config`: all 20 (39.7). `compose --project-directory`, `--progress`, `--ansi`, `--parallel` and `--dry-run` (39.7).
 - `build`: `--build-arg`, `--no-cache`, `--pull`, `-q`, `--with-dependencies` (39.4). `pull`: `-q`, `--policy`, `--ignore-pull-failures` and others (39.5).
 
-**File settings.** Docker's schema has 87 service settings, and Bocker takes 26. An unknown one is an error, so many real files don't start.
+**File settings.** Docker's schema has 94 service settings, and Bocker takes 66. An unknown one is an error, so many real files don't start.
 
 | Settings | Item |
 | --- | --- |
-| `labels`, `label_file`, `hostname`, `domainname`, `tmpfs`, `stop_signal`, `stop_grace_period`, `shm_size`, `ulimits`, `cpuset`, `cpu_shares`, `cpu_quota`, `cpu_period`, `mem_reservation`, `memswap_limit`, `platform`, `pull_policy`, `annotations`, `init`, `deploy.resources` | 39.2 |
-| `sysctls`, `devices`, `ipc`, `pid`, `uts`, `cgroup`, `cgroup_parent`, `userns_mode`, `umask`, `oom_score_adj`, `logging`, `volumes_from`, `healthcheck.start_interval` | 39.2, after 38.1 to 38.3 |
 | The long form of `volumes`; `name`, `external` and `labels` of volumes and networks; `ipam`; `secrets` and `configs` | 39.3 |
 | `build` beyond `context` and `dockerfile`: `args`, `target`, `labels`, `tags`, `secrets`, `ssh`, `no_cache`, `pull`, `network`, `extra_hosts`, `dockerfile_inline` and others | 39.4 |
+| `pull_policy` with `daily`, `weekly`, `refresh` and `every_…`; `pull_refresh_after`; `network_mode: service:NAME`; `links`; `attach`; `use_service_name_alias` and the other rare settings of a network | None yet |
 
 ## 3. To discuss
 
