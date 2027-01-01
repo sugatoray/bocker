@@ -336,6 +336,7 @@ The page is at `http://127.0.0.1:7070`, and only on this computer. Press Ctrl+C 
 
 - **Another port:** use `--port 7171`, or set `BOCKER_UI_PORT`.
 - **Your registry:** the page looks on port 5000. If `bocker registry serve` uses another port, set `BOCKER_REGISTRY_PORT` for both commands. A registry that uses HTTPS doesn't show yet.
+- **Your registry's accounts:** **Forgot it?** on the sign-in card sets a new password, without asking for the old one. So anyone who can use this page can do that, as anyone who can use your terminal can. The gear has **Help on the sign-in page**, which moves the help button.
 - **No browser on this machine:** `--no-open` prints the address instead. It works once, within five minutes. Run `bocker ui` again for another.
 - **From another program:** `--json` prints one line, such as `{"reused":false,"url":"http://127.0.0.1:7070/#…"}`, and doesn't open the browser. `reused` says that a `bocker ui` that already runs serves the page. With `--exit-with-stdin`, the interface ends when its standard input closes.
 - **Your folders:** a container that you run from the page gets none of them, unless you add them in the Run dialog. Bocker asks again before it shares your whole home folder.
@@ -393,6 +394,12 @@ Create a registry account and start the server in the foreground:
 ```sh
 printf '%s\n' "$REGISTRY_PASSWORD" | bocker registry user add alice --password-stdin
 bocker registry serve
+```
+
+If you forget the password, set a new one. The old one stops working at once, and your images and grants stay. `bocker ui` can do it too: go to **My registry** and choose **Forgot it?**
+
+```sh
+printf '%s\n' "$REGISTRY_PASSWORD" | bocker registry user password alice --password-stdin
 ```
 
 Open `http://127.0.0.1:5000` and sign in with that account. The dashboard lets you search repositories, select or delete tags, view platform, size, labels, and digests, and copy pull commands. It has the same themes as `bocker ui`, and light or dark follows your system. The button at the top right switches light and dark, and the gear beside it has the settings.

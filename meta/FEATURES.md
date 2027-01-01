@@ -458,7 +458,7 @@ Image commands accept Docker Hub aliases, names without `:latest`, full image ID
 - **Containers:** list, filter, run, start, stop, delete, live log and details.
 - **Images:** list, pull with progress, run and delete. **Volumes and networks:** list and delete.
 - **Explore:** search Docker Hub, read about an image, choose a tag and pull it.
-- **My registry:** the repositories, tags and image details of the local registry, with the registry's own sign-in. Delete a tag, or copy a pull command. HTTP only, on `BOCKER_REGISTRY_PORT`.
+- **My registry:** the repositories, tags and image details of the local registry, with the registry's own sign-in. Its card shows the registry's address, sets a new password for an account that exists (**Forgot it?**), and opens the steps to add an account beside the form. A setting puts that help under the button (the default), in the corner of the card or at the top of the page. Delete a tag, or copy a pull command. HTTP only, on `BOCKER_REGISTRY_PORT`.
 - **Engine:** on macOS and Windows, the state, resources and forwarded ports of the Bocker VM, with start and stop. The page never starts the VM by itself.
 - **VM shell:** on macOS and Windows, a shell inside the VM as its user `bocker`. It asks first, because it reaches the home folder or the Windows drives. Closing the page ends it. It fills the window, with a bar on top, and matches the theme of the page (`Match the app`, the default), at every contrast and brightness. Colors that programs choose get at least 4.5:1, and 7:1 in high contrast. `Always dark` uses the dark colors of that theme on a light page too. Seven more terminal themes, and the user's own from a dialog or `terminal.json` (`BOCKER_UI_TERMINAL_PATH`), with the font and the cursor.
 - **Themes:** Lights Out (the default), Lights Out Green, Lights Out Mint, Evergreen and Panes, in the settings behind the gear. The logo `[_]` and the name keep their shape in all of them, and the page fades when the theme changes. Each has light and dark colors, with a switch at the top of the page, or follows the system. The banners have the same five.
@@ -479,6 +479,7 @@ Image commands accept Docker Hub aliases, names without `:latest`, full image ID
 `registry serve` starts a persistent loopback registry with a browser dashboard.
 
 - `registry user add --password-stdin` creates a local registry account, with an Argon2id password hash.
+- `registry user password --password-stdin` sets a new password for an existing account, also while the registry runs. Its grants stay.
 - The default port is `5000`. Change it with `BOCKER_REGISTRY_PORT` or `--port`.
 - `registry serve --listen --tls-cert --tls-key` serves the registry and dashboard over HTTPS. Listeners outside loopback require TLS.
 

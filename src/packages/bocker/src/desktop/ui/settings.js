@@ -1,8 +1,10 @@
 // The dialog behind the gear: the theme of the page, and on macOS and Windows
-// that of the terminal. theme.js does what the page's theme needs.
+// that of the terminal. theme.js does what the page's theme needs. Last, where
+// the sign-in of My registry has its help.
 
 import { open } from './dialog.js';
 import { node } from './dom.js';
+import { helpPlace, moveHelp, PLACES } from './sign-in.js';
 import { picker } from './terminal-themes.js';
 
 const LOOKS = [
@@ -64,7 +66,11 @@ export function settings(api, terminal) {
       form.append(node('h3', {}, 'Terminal'), look.element);
       dialog.addEventListener('close', look.leave);
     }
+    const place = choice('Help on the sign-in page', 'help', PLACES);
+    for (const option of place.querySelectorAll('input')) option.checked = option.value === helpPlace();
+    place.addEventListener('change', (event) => moveHelp(event.target.value));
     form.append(
+      place,
       node('div', { className: 'dialog-actions' }, node('button', { className: 'button button-primary' }, 'Done')),
     );
   });
