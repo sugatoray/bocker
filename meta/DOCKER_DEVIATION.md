@@ -275,8 +275,8 @@ What the classic endpoints do:
 
 ### User-defined networks: addresses
 
-- **Docker:** a new address at each start, unless you give `--ip`.
-- **Bocker:** the address that the container gets when it joins the network. It keeps this address across restarts.
+- **Docker:** a new IP address and MAC address at each start, unless you give `--ip` or `--mac-address`.
+- **Bocker:** the addresses that the container gets when it joins the network. It keeps them across restarts.
 - **Why:** this is simpler, and nothing relies on Docker's reallocation.
 - **To get Docker's behavior:** use `network disconnect` and `connect` to get a new address.
 
@@ -429,6 +429,16 @@ Docker listens on all interfaces, but Bocker listens on loopback by default.
   - `bind-propagation`, `volume-subpath` and other keys fail with "unexpected key".
 - **Why:** not implemented.
 - **To get Docker's behavior:** none.
+
+### `--device`
+
+- **Docker:** makes a device node for the container, and limits what it may do with the device to the letters `r`, `w` and `m`.
+- **Bocker:** binds the device of the host, and the container can do with it what you can do.
+  - `rw` and `rwm` are the same, because nobody can make device nodes without root. Fewer letters are refused.
+  - The device keeps its owner, so it shows `nobody` unless it is yours. Access that you have only through a group of the host, such as `render`, can be missing in the container.
+  - CDI names, such as `vendor.com/class=name`, are refused.
+- **Why:** device nodes, and the cgroup rules for them, need root.
+- **To get Docker's behavior:** to limit access, change the permissions of the device on the host.
 
 ### Compose volume with changed `driver_opts`
 

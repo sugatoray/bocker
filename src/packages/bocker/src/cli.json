@@ -3257,6 +3257,11 @@
           "value": true
         },
         {
+          "id": "mac_address",
+          "long": "mac-address",
+          "value": true
+        },
+        {
           "id": "dns",
           "long": "dns",
           "value": true
@@ -3309,6 +3314,21 @@
         {
           "id": "tmpfs",
           "long": "tmpfs",
+          "value": true
+        },
+        {
+          "id": "volumes_from",
+          "long": "volumes-from",
+          "value": true
+        },
+        {
+          "id": "volume_driver",
+          "long": "volume-driver",
+          "value": true
+        },
+        {
+          "id": "devices",
+          "long": "device",
           "value": true
         },
         {
@@ -3953,6 +3973,11 @@
               "value": true
             },
             {
+              "id": "mac_address",
+              "long": "mac-address",
+              "value": true
+            },
+            {
               "id": "dns",
               "long": "dns",
               "value": true
@@ -4005,6 +4030,21 @@
             {
               "id": "tmpfs",
               "long": "tmpfs",
+              "value": true
+            },
+            {
+              "id": "volumes_from",
+              "long": "volumes-from",
+              "value": true
+            },
+            {
+              "id": "volume_driver",
+              "long": "volume-driver",
+              "value": true
+            },
+            {
+              "id": "devices",
+              "long": "device",
               "value": true
             },
             {
@@ -4343,6 +4383,11 @@
               "value": true
             },
             {
+              "id": "mac_address",
+              "long": "mac-address",
+              "value": true
+            },
+            {
               "id": "dns",
               "long": "dns",
               "value": true
@@ -4395,6 +4440,21 @@
             {
               "id": "tmpfs",
               "long": "tmpfs",
+              "value": true
+            },
+            {
+              "id": "volumes_from",
+              "long": "volumes-from",
+              "value": true
+            },
+            {
+              "id": "volume_driver",
+              "long": "volume-driver",
+              "value": true
+            },
+            {
+              "id": "devices",
+              "long": "device",
               "value": true
             },
             {
@@ -5510,6 +5570,11 @@
           "value": true
         },
         {
+          "id": "mac_address",
+          "long": "mac-address",
+          "value": true
+        },
+        {
           "id": "dns",
           "long": "dns",
           "value": true
@@ -5562,6 +5627,21 @@
         {
           "id": "tmpfs",
           "long": "tmpfs",
+          "value": true
+        },
+        {
+          "id": "volumes_from",
+          "long": "volumes-from",
+          "value": true
+        },
+        {
+          "id": "volume_driver",
+          "long": "volume-driver",
+          "value": true
+        },
+        {
+          "id": "devices",
+          "long": "device",
           "value": true
         },
         {
@@ -5879,6 +5959,11 @@
           "value": true
         },
         {
+          "id": "mac_address",
+          "long": "mac-address",
+          "value": true
+        },
+        {
           "id": "dns",
           "long": "dns",
           "value": true
@@ -5931,6 +6016,21 @@
         {
           "id": "tmpfs",
           "long": "tmpfs",
+          "value": true
+        },
+        {
+          "id": "volumes_from",
+          "long": "volumes-from",
+          "value": true
+        },
+        {
+          "id": "volume_driver",
+          "long": "volume-driver",
+          "value": true
+        },
+        {
+          "id": "devices",
+          "long": "device",
           "value": true
         },
         {

@@ -39,7 +39,6 @@ These are also by design, by the maintainer's answers:
 
 | Command | Missing | Item |
 | --- | --- | --- |
-| `run`, `create` | `--device`, `--volumes-from`, `--volume-driver`, `--mac-address` | 38.2 |
 | `run`, `create` | `--log-driver`, `--log-opt`, `-a`/`--attach`, `--health-start-interval` | 38.3 |
 | `build` | `-q`, `--pull`, `--iidfile`, `--add-host`, `--shm-size`, `--ulimit`, `-f -`, and a context from stdin | 38.6 |
 | `pull`, `push` | `-a`, `-q`. `push` also `--platform` | 38.7 |
@@ -69,6 +68,8 @@ These stay until somebody needs them.
 | `COPY --from=IMAGE`, `--exclude`, `--parents` | Work | Errors | 38.5 |
 | `NAME.dockerignore` beside a Dockerfile | Used | Ignored | 38.6 |
 | `images` | IMAGE, ID, DISK USAGE, CONTENT SIZE, EXTRA | REFERENCE and IMAGE ID | 38.7 |
+| `/sys` in a container | The kernel's `sysfs`, read-only | Empty, so `/sys/class/net` and `/sys/fs/cgroup` are missing | None yet |
+| `run --network name=NET,mac-address=MAC,alias=NAME` | Options for one network | Only a network name, with `--mac-address`, `--ip` and `--network-alias` | None yet |
 | `compose ps` | Seven columns, running containers only | NAME, IMAGE and STATUS, stopped ones too | 39.6 |
 | `compose logs` | `a-1  \| text` | `==> a <==` headings | 39.6 |
 | `compose config` | Only what is set | Also `null` and empty settings | 39.7 |

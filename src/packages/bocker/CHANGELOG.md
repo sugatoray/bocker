@@ -29,6 +29,8 @@ they are listed under **Changed** or **Removed** with a note.
 
 - `bocker run` and `bocker create` can share more, as in Docker: `--ipc`, `--pid`, `--uts`, `--cgroupns` and `--userns` take `host`, and `--ipc` and `--pid` also `container:NAME`. `--cgroup-parent` puts the container into a cgroup of yours, `--sysctl` and `--umask` set kernel settings and the permissions of new files, and `--oom-score-adj` makes the kernel end the container sooner when memory is short. On macOS and Windows, this needs the new VM image.
 - `network create` has `--ip-range`, which gives containers addresses from a part of the subnet only, `--aux-address`, which keeps an address from them, and `--ipam-opt`. `network connect --gw-priority` chooses the network that a container uses for outside traffic. Docker tools can set all of them through the Engine API too. On macOS and Windows, this needs the new VM image.
+- `bocker run` and `bocker create` have `--volumes-from`, which takes the volumes and binds of another container, `--device`, which adds a device of your computer, `--mac-address`, and `--volume-driver local`. On macOS and Windows, this needs the new VM image, and `--device` adds devices of the VM.
+- `bocker inspect` and `bocker network inspect` show the MAC address of a container on a user-defined network. The container keeps it across restarts. On macOS and Windows, this needs the new VM image.
 
 ### Fixed
 
@@ -36,6 +38,7 @@ they are listed under **Changed** or **Removed** with a note.
 - Three times Ctrl+C or `SIGTERM` also ends a `bocker run -it`, `start -ai` or `attach` whose container ignores them, as in Docker. The container goes on.
 - `bocker events` shows `kill`, `stop` and `die` of a container in Docker's order, `stop` just before `die`, and no longer loses `die`, `stop` or a network's `disconnect` when the container is removed right after its end. A renamed container keeps its events.
 - A container user other than root no longer has the root group through yours: `bocker run --user 1000:1000 alpine id` shows `groups=1000`, as in Docker. The same goes for `bocker exec -u` and the `USER` of an image. Such a user can therefore no longer read files in a mounted folder that only your group may read.
+- A volume or bind at a folder, and another inside that folder, both work, in any order of the options. Before, the folder could hide the other one. On macOS and Windows, this needs the new VM image.
 
 ## [0.37.0] - 2027-01-01
 

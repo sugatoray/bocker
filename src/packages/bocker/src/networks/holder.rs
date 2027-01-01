@@ -31,7 +31,10 @@ use fs2::FileExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::netlink::{self, Socket};
+use super::{
+    mac::Mac,
+    netlink::{self, Socket},
+};
 
 mod outbound;
 mod resolver;
@@ -66,6 +69,9 @@ pub struct Attachment {
     pub network: String,
     #[serde(default)]
     pub gw_priority: i64,
+    /// None lets the kernel choose.
+    #[serde(default)]
+    pub mac: Option<Mac>,
 }
 
 #[derive(Deserialize)]
@@ -121,6 +127,7 @@ struct Link {
     internal: bool,
     network: String,
     gw_priority: i64,
+    mac: Option<Mac>,
 }
 
 impl Link {
@@ -183,6 +190,7 @@ fn link(container: &str, index: usize, endpoint: &Attachment) -> Result<Link> {
         internal: endpoint.internal,
         network: endpoint.network.clone(),
         gw_priority: endpoint.gw_priority,
+        mac: endpoint.mac,
     })
 }
 
@@ -503,7 +511,12 @@ impl Holder {
     fn add_link(&mut self, member: &mut Member, link: Link) -> Result<()> {
         self.retain_bridge(&link)?;
         let created = (|| {
-            let request = netlink::new_veth(&link.host, &link.peer, member.namespace.as_raw_fd());
+            let request = netlink::new_veth(
+                &link.host,
+                &link.peer,
+                member.namespace.as_raw_fd(),
+                link.mac.map(|mac| mac.0),
+            );
             self.netlink
                 .run(&request, &format!("create link {}", link.host))?;
             let master = netlink::index(&link.bridge)?;
@@ -1217,6 +1230,7 @@ mod tests {
             internal: false,
             network: String::new(),
             gw_priority: 0,
+            mac: None,
         }
     }
 
@@ -1293,6 +1307,7 @@ mod tests {
                     internal: false,
                     network: String::new(),
                     gw_priority: 0,
+                    mac: None,
                 },
                 Link {
                     bridge: "bk-bbbbbbbbbbbb".into(),
@@ -1306,6 +1321,7 @@ mod tests {
                     internal: false,
                     network: String::new(),
                     gw_priority: 0,
+                    mac: None,
                 },
             ]
         );

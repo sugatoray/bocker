@@ -71,6 +71,10 @@ name = "namespaces"
 path = "../../../tests/packages/bocker/namespaces.rs"
 
 [[test]]
+name = "mac_addresses"
+path = "../../../tests/packages/bocker/mac_addresses.rs"
+
+[[test]]
 name = "devices_and_volumes"
 path = "../../../tests/packages/bocker/devices_and_volumes.rs"
 
