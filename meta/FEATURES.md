@@ -155,7 +155,7 @@ The same `machine` commands manage the Bocker VM through WSL2.
 - `--since` shows old events again. It takes a Unix timestamp, an RFC 3339 time or a duration such as `10m`.
 - Without `--until`, the command follows new events.
 - `--filter` takes the keys of Docker: `type`, `event`, `container`, `image`, `network`, `volume` and `label`.
-- `--format` takes `json`, or a Go template with the field names of Docker.
+- `--format` takes `json`, or a Go template with the field names of Docker. An attribute that an event does not have prints `<no value>`.
 - The default line is the same as Docker's: time, type, action, ID and the sorted attributes.
 
 ### Image and container store
@@ -373,7 +373,7 @@ Other requests do not change. Without `BOCKER_SHARES`, other paths do not change
 
 `search` finds repositories through Docker Hub, or through the v1 search API of a registry.
 
-- Options: `--limit`, `--filter stars=N`, `--filter is-official=BOOL`, `--no-trunc` and `--format` with a Go template.
+- Options: `--limit`, `--filter stars=N`, `--filter is-official=BOOL`, `--no-trunc`, and `--format` with `json`, a Go template or `table TEMPLATE`.
 - Some registries have no v1 search, Bocker Registry included. For these, it lists matching names from the repository catalog.
 
 ### Login
@@ -633,6 +633,7 @@ By default, containers have seven capabilities: `CHOWN`, `DAC_OVERRIDE`, `FOWNER
   - It accepts `--label`, and only the `local` driver.
   - If a volume with the same name exists, it returns that volume and does not change it.
 - **`ls`** accepts `-q`, `--filter dangling=|name=|label=|driver=` and `--format table|json|TEMPLATE`.
+- **`inspect`** takes several names, and `-f`/`--format` with `json` or a Go template. See [Inspect objects](#inspect-objects).
 - **`rm`** refuses volumes that a container uses. `-f` accepts missing ones.
 - **`prune`** removes unused anonymous volumes, or every unused volume with `-a`.
   - It asks for confirmation. `-f` skips this.
@@ -712,11 +713,20 @@ A volume can keep its data in a host folder: `volume create --opt type=none --op
 `inspect` takes one or more names, and prints a JSON array in the layout of Docker.
 
 - It looks for a container, then an image, a network and a volume. `--type` limits the search to one of them.
-- `container inspect` and `image inspect` look for one type only.
+- `container inspect`, `image inspect`, `network inspect` and `volume inspect` look for one type only.
 - `-s`/`--size` adds `SizeRw` and `SizeRootFs` to containers.
-- `--format` prints a Go template or compact JSON, for example `{{.Name}} {{.State.Status}}`.
-- For a missing name, it prints the others first. Then it reports `no such object`, with exit status 1.
+- `-f`/`--format` prints a Go template or compact JSON, for example `{{.Name}} {{.State.Status}}`.
+- For a missing name, it prints the others first, or `[]` if there are none. Then it reports the missing name, with exit status 1.
 - The document is the same as in the Engine API.
+
+### Templates
+
+Each `--format` that takes a Go template follows Docker.
+
+- A list prints as `[a b]`, and a map as `map[key:value]` with sorted keys.
+- These functions are available: `json`, `join`, `split`, `lower`, `upper`, `title`, `truncate`, `pad`, and those of Go, such as `index`, `len`, `print` and `printf`.
+- The commands that list something, `history`, `search`, `stats` and `system df` turn `\t` and `\n` in the template into a tab and a line end. As in Docker, `inspect`, `events`, `info` and `version` do not.
+- `table TEMPLATE` adds the headings and aligns the columns.
 
 ### Init process
 
@@ -842,6 +852,7 @@ Containers use an isolated network namespace by default. `--network host` select
 
 - A new network takes the next free subnet from 172.18.0.0/16 through 172.31.0.0/16, and then 192.168.0.0/20 blocks. You can also give a `--subnet` and `--gateway`.
 - `ls` supports `-q`, `--no-trunc`, `--format` and the `name`, `id`, `label`, `driver`, `type` and `dangling` filters.
+- `inspect` takes several names, and `-f`/`--format` with `json` or a Go template. It also accepts `-v`, which adds nothing without a Swarm. See [Inspect objects](#inspect-objects).
 - `host` and `none` are predefined.
 - `rm` and `prune` refuse networks with members.
 

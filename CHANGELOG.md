@@ -12,6 +12,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **CLI reference** in the menu of `bocker ui` opens a page with the help of every command, a search box and recorded terminal sessions, in a new tab. It is part of Bocker, so it also works offline.
 - **Diagnostics** in the menu of `bocker ui` shows a report for when something doesn't work: what `bocker info` prints, and the versions of Bocker, your system and your browser. **Copy report** copies it, ready to paste on GitHub. The name and ID of your computer and your user name in paths are hidden until you show them. The report also works while the Bocker VM is stopped, and the page says when the VM still has an older Bocker than your computer.
 - The version of Bocker stands beside its name at the top of `bocker ui`. Press it to open Diagnostics.
+- `network inspect` and `volume inspect` take `-f`/`--format`, with a Go template or `json`. `network inspect` also accepts `-v`. On macOS and Windows, this needs the new VM image.
+- `bocker search --format json` prints one JSON object for each result. On macOS and Windows, this needs the new VM image.
+
+### Changed
+
+- `network inspect` and `volume inspect` of an unknown name print the others, or `[]`, before the error, and exit with status 1 in place of 125, as Docker does.
+- Tables have the column widths of Docker: at least 10 characters.
+
+### Fixed
+
+- Templates print lists and maps as Docker does: `{{.Config.Cmd}}` gives `[sh -c x]`, not `[String("sh"), String("-c"), String("x")]`. `len` counts the keys of a map, and `printf` knows lists, `%q` and `%%`.
+- `\t` and `\n` in the `--format` of `images`, `history`, `volume ls`, `network ls`, `search` and `stats` are a tab and a line end, also without `table`. An empty `--format` gives the table.
+- `bocker events --format '{{.Actor.Attributes.name}}'` no longer stops at an event without that attribute.
 
 ## [0.36.0] - 2027-01-01
 

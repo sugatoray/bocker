@@ -38,7 +38,6 @@ Some entries in that file give “not implemented” as the reason. Nobody build
 | `image` | `build`, `load` | 37.1 |
 | `exec` | `-d`, `-e`, `--env-file`, `-w`, `--privileged`, `--detach-keys` | 37.2 |
 | `logs` | `-n`/`--tail`, `--since`, `--until`, `-t`, `--details` | 37.3 |
-| `network inspect`, `volume inspect` | `-f`/`--format`. `network inspect` also `-v` | 37.4 |
 | `run`, `create` | `-d` together with `--rm`, `create --rm`, `-h`/`--hostname`, `--domainname`, `--cidfile`, `--annotation`, `-q` | 37.5 |
 | `run`, `create` | `--sysctl`, `--umask`, `--oom-score-adj`, `--ipc`, `--pid`, `--uts`, `--cgroupns`, `--cgroup-parent`, `--userns host` | 38.1 |
 | `run`, `create` | `--device`, `--volumes-from`, `--volume-driver`, `--mac-address` | 38.2 |
@@ -76,9 +75,6 @@ Bocker uses 125 for almost every failure. Scripts can't tell a missing program f
 | What happens | Docker | Bocker | Item |
 | --- | --- | --- | --- |
 | `logs` of a container that ran in the foreground | Shows the output | “only detached containers have stored output” | 37.3 |
-| `inspect -f '{{.Config.Cmd}}'` | `[sh -c x]` | `[String("sh"), String("-c"), String("x")]` | 37.4 |
-| `\t` in the `--format` of `images`, `volume ls`, `network ls`, `search` and `stats` | A tab | The two characters `\t` | 37.4 |
-| `volume inspect` and `network inspect` of an unknown name | `[]` on stdout, then the error | Only the error | 37.4 |
 | `HOSTNAME` in the environment | Set | Missing | 37.5 |
 | `run -it` when stdin is not a terminal | Refused, status 1 | Runs | 37.5 |
 | `COMMAND` in `ps` | `"sh -c 'echo a; …"` | `"sh -c echo a; …"`, without the inner quotes | 37.5 |

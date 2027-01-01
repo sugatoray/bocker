@@ -11,12 +11,12 @@ use std::{
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, Subcommand};
-use gtmpl::{Context as TemplateContext, Value as TemplateValue};
 use serde::{Deserialize, Serialize};
 
 use crate::{
     containers::identity::new_id,
-    events::format::{parse_template, write_template},
+    engine_api::inspect,
+    events::format::RowFormat,
     image::{Label, size_text},
     store::{Store, read_json},
 };
@@ -53,10 +53,7 @@ pub enum Action {
         format: String,
     },
     /// Show volume details as JSON
-    Inspect {
-        #[arg(required = true, value_name = "VOLUME")]
-        names: Vec<String>,
-    },
+    Inspect(inspect::VolumeOptions),
     /// Remove volumes
     #[command(alias = "remove")]
     Rm {
@@ -204,11 +201,6 @@ impl Store {
         };
         volume.mountpoint = root.join("_data");
         Ok(Some(volume))
-    }
-
-    fn existing_volume(&self, name: &str) -> Result<Volume> {
-        self.volume(name)?
-            .with_context(|| format!("no such volume: {name}"))
     }
 
     pub fn volumes(&self) -> Result<Vec<Volume>> {
@@ -420,14 +412,6 @@ fn row(volume: &Volume) -> BTreeMap<&'static str, String> {
     ])
 }
 
-fn context(row: &BTreeMap<&'static str, String>) -> TemplateContext {
-    TemplateContext::from(TemplateValue::Object(
-        row.iter()
-            .map(|(key, value)| ((*key).to_owned(), TemplateValue::from(value.as_str())))
-            .collect(),
-    ))
-}
-
 fn list(store: &Store, quiet: bool, filter: &[String], format: &str) -> Result<()> {
     let filters = ListFilters::parse(filter)?;
     let users = store.volume_users()?;
@@ -445,20 +429,7 @@ fn list(store: &Store, quiet: bool, filter: &[String], format: &str) -> Result<(
         return Ok(());
     }
     let rows: Vec<_> = volumes.iter().map(row).collect();
-    if format == "json" {
-        for row in rows {
-            serde_json::to_writer(&mut out, &row)?;
-            writeln!(out)?;
-        }
-        return Ok(());
-    }
-    let (body, table) = match format {
-        "table" => ("{{.Driver}}\t{{.Name}}", true),
-        _ => format
-            .strip_prefix("table ")
-            .map_or((format, false), |body| (body, true)),
-    };
-    let template = parse_template("volume", body)?;
+    let format = RowFormat::parse("volume", format, "{{.Driver}}\t{{.Name}}")?;
     let header = BTreeMap::from([
         ("Driver", "DRIVER".to_owned()),
         ("Labels", "LABELS".into()),
@@ -466,11 +437,7 @@ fn list(store: &Store, quiet: bool, filter: &[String], format: &str) -> Result<(
         ("Name", "VOLUME NAME".into()),
         ("Scope", "SCOPE".into()),
     ]);
-    let contexts = table
-        .then(|| context(&header))
-        .into_iter()
-        .chain(rows.iter().map(context));
-    write_template(out, &template, table, contexts)
+    format.write(out, &header, &rows)
 }
 
 fn confirm(message: &str) -> Result<bool> {
@@ -517,7 +484,7 @@ fn prune(store: &Store, options: PruneOptions) -> Result<()> {
     Ok(())
 }
 
-pub fn run(store: &Store, action: Action) -> Result<()> {
+pub fn run(store: &Store, action: Action) -> Result<i32> {
     match action {
         Action::Create {
             driver,
@@ -540,13 +507,7 @@ pub fn run(store: &Store, action: Action) -> Result<()> {
             filter,
             format,
         } => list(store, quiet, &filter, &format)?,
-        Action::Inspect { names } => {
-            let volumes = names
-                .iter()
-                .map(|name| store.existing_volume(name))
-                .collect::<Result<Vec<_>>>()?;
-            println!("{}", serde_json::to_string_pretty(&volumes)?);
-        }
+        Action::Inspect(options) => return inspect::volumes(store, &options),
         Action::Rm { force, names } => {
             let _lock = store.lock()?;
             let users = store.volume_users()?;
@@ -580,5 +541,5 @@ pub fn run(store: &Store, action: Action) -> Result<()> {
         }
         Action::Prune(options) => prune(store, options)?,
     }
-    Ok(())
+    Ok(0)
 }

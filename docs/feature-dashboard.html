@@ -204,8 +204,8 @@ footer a{color:var(--blue)}
     {
       "area": "Docker parity 0.37.0",
       "title": "37.4 Templates print lists and tabs as in Docker",
-      "status": "Remaining",
-      "detail": "37.4 (for 0.37.0): templates: lists as `[a b]`, real tabs and line ends everywhere, one shared helper. `-f` for `network inspect` and `volume inspect`, and `[]` for an unknown name."
+      "status": "Implemented",
+      "detail": "37.4 (for 0.37.0): templates: lists as `[a b]`, real tabs and line ends in every list, one shared helper. `-f` for `network inspect` and `volume inspect`, and `[]` for an unknown name."
     },
     {
       "area": "Docker parity 0.37.0",
@@ -1248,7 +1248,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "Events",
-        "detail": "`events` (also `system events`) shows the events of the store, as `docker events` does.\n\n| Object | Events |\n| --- | --- |\n| Container | create, start, die, kill, stop, restart, pause, unpause, rename, update, destroy, exec_create, exec_start and exec_die |\n| Image | tag, untag, delete, import, load and pull |\n| Network | create, connect, disconnect, destroy and prune |\n| Volume | create, mount, unmount, destroy and prune |\n\n- Every CLI command, the Engine API service and the container monitors append to one log in the store. The file is `events.jsonl`, which is rotated at 1 MiB. Thus no event is missed.\n- `--since` shows old events again. It takes a Unix timestamp, an RFC 3339 time or a duration such as `10m`.\n- Without `--until`, the command follows new events.\n- `--filter` takes the keys of Docker: `type`, `event`, `container`, `image`, `network`, `volume` and `label`.\n- `--format` takes `json`, or a Go template with the field names of Docker.\n- The default line is the same as Docker's: time, type, action, ID and the sorted attributes."
+        "detail": "`events` (also `system events`) shows the events of the store, as `docker events` does.\n\n| Object | Events |\n| --- | --- |\n| Container | create, start, die, kill, stop, restart, pause, unpause, rename, update, destroy, exec_create, exec_start and exec_die |\n| Image | tag, untag, delete, import, load and pull |\n| Network | create, connect, disconnect, destroy and prune |\n| Volume | create, mount, unmount, destroy and prune |\n\n- Every CLI command, the Engine API service and the container monitors append to one log in the store. The file is `events.jsonl`, which is rotated at 1 MiB. Thus no event is missed.\n- `--since` shows old events again. It takes a Unix timestamp, an RFC 3339 time or a duration such as `10m`.\n- Without `--until`, the command follows new events.\n- `--filter` takes the keys of Docker: `type`, `event`, `container`, `image`, `network`, `volume` and `label`.\n- `--format` takes `json`, or a Go template with the field names of Docker. An attribute that an event does not have prints `\u003cno value>`.\n- The default line is the same as Docker's: time, type, action, ID and the sorted attributes."
       },
       {
         "title": "Image and container store",
@@ -1324,7 +1324,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "Search",
-        "detail": "`search` finds repositories through Docker Hub, or through the v1 search API of a registry.\n\n- Options: `--limit`, `--filter stars=N`, `--filter is-official=BOOL`, `--no-trunc` and `--format` with a Go template.\n- Some registries have no v1 search, Bocker Registry included. For these, it lists matching names from the repository catalog."
+        "detail": "`search` finds repositories through Docker Hub, or through the v1 search API of a registry.\n\n- Options: `--limit`, `--filter stars=N`, `--filter is-official=BOOL`, `--no-trunc`, and `--format` with `json`, a Go template or `table TEMPLATE`.\n- Some registries have no v1 search, Bocker Registry included. For these, it lists matching names from the repository catalog."
       },
       {
         "title": "Login",
@@ -1442,7 +1442,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "Volumes",
-        "detail": "`volume create`, `volume ls`, `volume inspect`, `volume rm` and `volume prune` manage local volumes. The data is in `volumes/\u003cname>/_data` in the store.\n\n- **`create`** takes a name or generates one.\n  - It accepts `--label`, and only the `local` driver.\n  - If a volume with the same name exists, it returns that volume and does not change it.\n- **`ls`** accepts `-q`, `--filter dangling=|name=|label=|driver=` and `--format table|json|TEMPLATE`.\n- **`rm`** refuses volumes that a container uses. `-f` accepts missing ones.\n- **`prune`** removes unused anonymous volumes, or every unused volume with `-a`.\n  - It asks for confirmation. `-f` skips this.\n  - It accepts `label=` and `label!=` filters."
+        "detail": "`volume create`, `volume ls`, `volume inspect`, `volume rm` and `volume prune` manage local volumes. The data is in `volumes/\u003cname>/_data` in the store.\n\n- **`create`** takes a name or generates one.\n  - It accepts `--label`, and only the `local` driver.\n  - If a volume with the same name exists, it returns that volume and does not change it.\n- **`ls`** accepts `-q`, `--filter dangling=|name=|label=|driver=` and `--format table|json|TEMPLATE`.\n- **`inspect`** takes several names, and `-f`/`--format` with `json` or a Go template. See [Inspect objects](#inspect-objects).\n- **`rm`** refuses volumes that a container uses. `-f` accepts missing ones.\n- **`prune`** removes unused anonymous volumes, or every unused volume with `-a`.\n  - It asks for confirmation. `-f` skips this.\n  - It accepts `label=` and `label!=` filters."
       },
       {
         "title": "Host-folder volumes",
@@ -1458,7 +1458,11 @@ footer a{color:var(--blue)}
       },
       {
         "title": "Inspect objects",
-        "detail": "`inspect` takes one or more names, and prints a JSON array in the layout of Docker.\n\n- It looks for a container, then an image, a network and a volume. `--type` limits the search to one of them.\n- `container inspect` and `image inspect` look for one type only.\n- `-s`/`--size` adds `SizeRw` and `SizeRootFs` to containers.\n- `--format` prints a Go template or compact JSON, for example `{{.Name}} {{.State.Status}}`.\n- For a missing name, it prints the others first. Then it reports `no such object`, with exit status 1.\n- The document is the same as in the Engine API."
+        "detail": "`inspect` takes one or more names, and prints a JSON array in the layout of Docker.\n\n- It looks for a container, then an image, a network and a volume. `--type` limits the search to one of them.\n- `container inspect`, `image inspect`, `network inspect` and `volume inspect` look for one type only.\n- `-s`/`--size` adds `SizeRw` and `SizeRootFs` to containers.\n- `-f`/`--format` prints a Go template or compact JSON, for example `{{.Name}} {{.State.Status}}`.\n- For a missing name, it prints the others first, or `[]` if there are none. Then it reports the missing name, with exit status 1.\n- The document is the same as in the Engine API."
+      },
+      {
+        "title": "Templates",
+        "detail": "Each `--format` that takes a Go template follows Docker.\n\n- A list prints as `[a b]`, and a map as `map[key:value]` with sorted keys.\n- These functions are available: `json`, `join`, `split`, `lower`, `upper`, `title`, `truncate`, `pad`, and those of Go, such as `index`, `len`, `print` and `printf`.\n- The commands that list something, `history`, `search`, `stats` and `system df` turn `\\t` and `\\n` in the template into a tab and a line end. As in Docker, `inspect`, `events`, `info` and `version` do not.\n- `table TEMPLATE` adds the headings and aligns the columns."
       },
       {
         "title": "Init process",
@@ -1536,7 +1540,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "Manage networks",
-        "detail": "`network create`, `ls`, `inspect`, `rm`, `prune`, `connect` and `disconnect` manage user-defined bridge networks. The records are in `networks/`.\n\n- A new network takes the next free subnet from 172.18.0.0/16 through 172.31.0.0/16, and then 192.168.0.0/20 blocks. You can also give a `--subnet` and `--gateway`.\n- `ls` supports `-q`, `--no-trunc`, `--format` and the `name`, `id`, `label`, `driver`, `type` and `dangling` filters.\n- `host` and `none` are predefined.\n- `rm` and `prune` refuse networks with members."
+        "detail": "`network create`, `ls`, `inspect`, `rm`, `prune`, `connect` and `disconnect` manage user-defined bridge networks. The records are in `networks/`.\n\n- A new network takes the next free subnet from 172.18.0.0/16 through 172.31.0.0/16, and then 192.168.0.0/20 blocks. You can also give a `--subnet` and `--gateway`.\n- `ls` supports `-q`, `--no-trunc`, `--format` and the `name`, `id`, `label`, `driver`, `type` and `dangling` filters.\n- `inspect` takes several names, and `-f`/`--format` with `json` or a Go template. It also accepts `-v`, which adds nothing without a Swarm. See [Inspect objects](#inspect-objects).\n- `host` and `none` are predefined.\n- `rm` and `prune` refuse networks with members."
       },
       {
         "title": "Connect containers",
@@ -1682,7 +1686,7 @@ footer a{color:var(--blue)}
     "An npm publish accepts a VM image run from before a change to a VM package's README. npm then gets the older README.",
     "Shared networking on the bundled youki is checked in the VM image only. Not checked there: a host without `newuidmap`, and members after the network holder is killed.",
     "`rmi` prints no `Untagged:` or `Deleted:` lines and accepts `NAME@sha256:…` only for images pulled that way. Such a reference stays when the repository's tag is removed.",
-    "The Engine API ignores `size` in container lists, so `docker ps -s` shows no real sizes. `images`, `volume ls`, `network ls`, `search` and `stats` print `\\t` literally in a `--format` that isn't a table. Templates print a list as `[String(\"a\")]` instead of `[a]`.",
+    "The Engine API ignores `size` in container lists, so `docker ps -s` shows no real sizes.",
     "`inspect` leaves some of Docker's fields empty (`LogPath`, `HostConfig.Mounts`, mount `Mode` and `Driver`), and `--type` has no `plugin` or Swarm types. An unknown nested template field prints `\u003cno value>`. Template `range` over a map has a random order, and `range … else` always runs the `else` part. `ps` shows a container waiting to restart as `Exited` and lists only published ports.",
     "Port publishing forwards TCP and UDP. SCTP is rejected."
   ]

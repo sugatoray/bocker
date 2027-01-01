@@ -2292,6 +2292,17 @@
           "name": "inspect",
           "options": [
             {
+              "id": "format",
+              "long": "format",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "verbose",
+              "long": "verbose",
+              "short": "v"
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
@@ -2502,6 +2513,12 @@
         {
           "name": "inspect",
           "options": [
+            {
+              "id": "format",
+              "long": "format",
+              "short": "f",
+              "value": true
+            },
             {
               "id": "help",
               "long": "help",

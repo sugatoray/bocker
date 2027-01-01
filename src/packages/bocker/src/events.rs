@@ -454,28 +454,6 @@ fn line(event: &Event) -> String {
     text
 }
 
-/// A JSON value as a template value.
-fn template_value(value: &serde_json::Value) -> gtmpl::Value {
-    use serde_json::Value as Json;
-    match value {
-        Json::Null => gtmpl::Value::Nil,
-        Json::Bool(value) => gtmpl::Value::from(*value),
-        Json::Number(number) => match (number.as_u64(), number.as_i64()) {
-            (Some(value), _) => gtmpl::Value::from(value),
-            (_, Some(value)) => gtmpl::Value::from(value),
-            _ => gtmpl::Value::from(number.as_f64().unwrap_or_default()),
-        },
-        Json::String(text) => gtmpl::Value::from(text.as_str()),
-        Json::Array(items) => gtmpl::Value::Array(items.iter().map(template_value).collect()),
-        Json::Object(fields) => gtmpl::Value::Object(
-            fields
-                .iter()
-                .map(|(key, value)| (key.clone(), template_value(value)))
-                .collect(),
-        ),
-    }
-}
-
 /// The event with the field names Docker's templates use.
 fn template_context(event: &Event) -> gtmpl::Context {
     let value = serde_json::json!({
@@ -489,7 +467,7 @@ fn template_context(event: &Event) -> gtmpl::Context {
         "Time": event.time,
         "TimeNano": event.time_nano,
     });
-    gtmpl::Context::from(template_value(&value))
+    format::template_value(&value)
 }
 
 /// Runs `bocker events`.
@@ -534,7 +512,11 @@ pub fn print(store: &Store, options: &Options) -> Result<()> {
             serde_json::to_writer(&mut out, event)?;
             writeln!(out)?;
         } else if let Some(template) = &template {
-            format::write_template(&mut out, template, false, [template_context(event)])?;
+            writeln!(
+                out,
+                "{}",
+                format::render(template, template_context(event))?
+            )?;
         } else {
             writeln!(out, "{}", line(event))?;
         }

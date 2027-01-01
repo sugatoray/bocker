@@ -449,7 +449,7 @@ Both engines need a local Alpine 3.22 image.
 
 ### Features and lifecycle suites
 
-Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that need no runtime. `tests/packages/bocker/lifecycle.rs` uses a disposable fixture as the runtime.
+Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that need no runtime. `templates.rs` tests what `--format` and `-f` print, with the output of real Docker as the expected text. `tests/packages/bocker/lifecycle.rs` uses a disposable fixture as the runtime.
 
 **`lifecycle.rs` covers:**
 
