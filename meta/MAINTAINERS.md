@@ -312,7 +312,7 @@ The [`Makefile`](../Makefile) holds the formatters and linters. The **Bocker lin
 | `make test-rust` | On Linux, runs the Rust unit tests and all integration suites. Run it as a regular user, not as root. |
 | `make test-dashboard` | Checks the registry dashboard in a browser that you have. Name another one with `CHROME=/path/to/chrome`. |
 | `make test-ui` | Checks the browser interface in a browser, with a stand-in for the container runtime. Run it as a regular user. It uses the same browser setting. |
-| `make test-ui-webkit` | The same check in WebKit, the engine of Safari. Playwright downloads WebKit first, and installs system libraries with sudo. |
+| `make test-ui-webkit` | The same check in WebKit, the engine of Safari. Playwright downloads WebKit first, and installs system libraries with sudo. Both checks go on after a failure, and list all failed parts at the end. |
 | `make test-explore` | Checks the Explore section of the browser interface, with a stand-in Docker Hub. It uses the same browser setting. |
 | `make test-registry` | Checks the My registry section in a browser, with a real local registry. Do not run it as root. It uses the same browser setting. |
 

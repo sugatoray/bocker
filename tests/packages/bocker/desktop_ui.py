@@ -7,6 +7,7 @@ macOS and Windows have the VM.
 """
 
 import argparse
+from contextlib import contextmanager
 import io
 import json
 import os
@@ -17,11 +18,30 @@ import subprocess
 import tarfile
 import tempfile
 import time
+import traceback
 from urllib.parse import parse_qs, urlsplit
 
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import Error, expect, sync_playwright
 
 from themes import DIMS, FAINT_EDGES, LEVELS, LOOKS, SHOW_DIM, SHOW_LEVEL, SHOW_LOOK, check_brand, check_brightness, check_contrast_amount, check_contrast_switch, check_looks
+
+# The names of the checks that failed. A full CI run takes long, so the checks that
+# don't need each other all run, and the script fails at the end.
+FAILED = []
+
+
+@contextmanager
+def report(name):
+    try:
+        yield
+    except (AssertionError, Error):
+        FAILED.append(name)
+        print(f"\nFAILED: {name}\n{traceback.format_exc()}", flush=True)
+
+
+def finish():
+    assert not FAILED, f"{len(FAILED)} checks failed: {', '.join(FAILED)}"
+
 
 # Enough of youki to start, stop and delete containers. The command runs on
 # the host until the container is killed.
@@ -273,7 +293,17 @@ def walk_shell(page, store, screenshots):
     if screenshots:
         page.screenshot(path=screenshots / "shell.png")
 
-    check_shell_look(page, screenshots)
+    failed = len(FAILED)
+    with report("check_shell_look"):
+        check_shell_look(page, screenshots)
+    if len(FAILED) > failed:
+        # A reload would end the shell, so only the look goes back.
+        page.keyboard.press("Escape")
+        page.set_viewport_size({"width": 1280, "height": 860})
+        menu.select_option("Match the app")
+        page.evaluate("localStorage.clear(); dispatchEvent(new StorageEvent('storage', { key: null }))")
+        page.locator(".vm-shell textarea").focus()
+        enter(r"clear; printf '\033[32mgreen\033[0m\n'")
 
     # A quick pick changes the open terminal and goes into the user's file.
     file = store / "terminal.json"
@@ -515,12 +545,15 @@ def check_theme(page):
     settings.get_by_role("button", name="Done").click()
     expect(settings).to_have_count(0)
     expect(gear).to_be_focused()
-    check_brand(page)
-    check_contrast_switch(page)
-    check_contrast_amount(page)
-    check_brightness(page)
-    check_looks(page)
-    check_contrast_parts(page)
+    saved = page.evaluate("JSON.stringify(localStorage)")
+    for part in (check_brand, check_contrast_switch, check_contrast_amount, check_brightness, check_looks, check_contrast_parts):
+        failed = len(FAILED)
+        with report(part.__name__):
+            part(page)
+        if len(FAILED) > failed:  # The next one starts from the page as it was.
+            page.emulate_media(color_scheme="light", contrast="no-preference", reduced_motion="no-preference")
+            page.evaluate("saved => { localStorage.clear(); Object.assign(localStorage, JSON.parse(saved)); }", saved)
+            page.reload()
 
 
 def check_contrast_parts(page):
@@ -1338,11 +1371,12 @@ def check_parts(source, launch, parts=PARTS, prepare=lambda page: None):
                     api = Answers(page)
                     page.goto(address)
                     expect(page.get_by_role("navigation")).to_be_visible()
-                    if part is part_session:
-                        part(page, api, again)
-                    else:
-                        part(page, api)
-                    assert not problems, problems
+                    with report(part.__name__):
+                        if part is part_session:
+                            part(page, api, again)
+                        else:
+                            part(page, api)
+                        assert not problems, problems
                     for stream in api.held:
                         stream.abort()
                     page.unroute_all(behavior="ignoreErrors")
@@ -1370,7 +1404,10 @@ if __name__ == "__main__":
             return playwright.webkit.launch()
         return playwright.chromium.launch(executable_path=shutil.which(options.chromium) or options.chromium)
 
-    check(options.binary.resolve(), launch, options.screenshots)
-    check_shell(options.binary.resolve(), launch, options.screenshots)
+    with report("check"):
+        check(options.binary.resolve(), launch, options.screenshots)
+    with report("check_shell"):
+        check_shell(options.binary.resolve(), launch, options.screenshots)
     check_parts(options.binary.resolve(), launch)
+    finish()
     print("the browser interface works")
