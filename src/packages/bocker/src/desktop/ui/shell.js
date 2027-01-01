@@ -140,8 +140,14 @@ export function mount(element, api) {
   const card = node('div', { className: 'console' }, bar);
   element.append(heading('VM shell', note, start), error, menu.error);
 
+  // In the next frame: a fit changes the page, and a change during the
+  // observer's own turn is an error in the browser.
+  let fitting = 0;
   const resize = new ResizeObserver(() => {
-    if (current?.element.isConnected && current.terminal.element) current.fit.fit();
+    cancelAnimationFrame(fitting);
+    fitting = requestAnimationFrame(() => {
+      if (current?.element.isConnected && current.terminal.element) current.fit.fit();
+    });
   });
 
   function draw() {
@@ -193,5 +199,6 @@ export function mount(element, api) {
     left = true;
     menu.leave();
     resize.disconnect();
+    cancelAnimationFrame(fitting);
   };
 }
