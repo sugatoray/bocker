@@ -2013,6 +2013,62 @@ impl Drop for Ui {
     }
 }
 
+/// `BOCKER_HOST` may name this computer's own VM, as `machine status` prints
+/// it. The page then shows that VM, and can still start it.
+#[test]
+fn the_browser_interface_takes_a_bocker_host_that_names_the_vm_here() {
+    let args = ["ui", "--no-open", "--port", "0"];
+    let vfkit = Vfkit::new();
+    let link = vfkit.temp.path().join("link");
+    std::os::unix::fs::symlink(vfkit.home(), &link).unwrap();
+    let socket = |home: &Path, name: &str| format!("unix://{}/machine/{name}", home.display());
+    let start = |mut command: Command, host: &str| {
+        command.env("BOCKER_HOST", host);
+        Ui::start(command)
+    };
+    // Before there is a VM, and then while it runs.
+    let ui = start(vfkit.bare(&args), &socket(&vfkit.home(), "agent.sock"));
+    assert_eq!(ui.ask("GET", "/api/machine", "").1["state"], "not created");
+    assert_eq!(ui.ask("POST", "/api/machine/start", "{}").0, 200);
+    drop(ui);
+    for host in [
+        socket(&vfkit.home(), "agent.sock"),
+        socket(&vfkit.home(), "docker.sock"),
+        socket(&link, "agent.sock"),
+        String::new(),
+    ] {
+        let ui = start(vfkit.bare(&args), &host);
+        assert_eq!(ui.ask("GET", "/api/machine", "").1["state"], "running");
+        assert_eq!(ui.ask("GET", "/api/containers", "").0, 200, "{host}");
+        // A command that the page runs reaches the VM too.
+        let (status, answer) = ui.ask(
+            "POST",
+            "/api/registry-password",
+            r#"{"username":"nobody","password":"long enough"}"#,
+        );
+        assert_eq!(status, 404, "{host}: {answer}");
+    }
+
+    let wsl = Wsl::new();
+    let ui = start(wsl.bare(&args), "wsl://Bocker");
+    assert_eq!(ui.ask("POST", "/api/machine/start", "{}").0, 200);
+    assert_eq!(ui.ask("GET", "/api/containers", "").0, 200);
+}
+
+/// The VM of another data folder has other containers.
+#[test]
+fn the_browser_interface_refuses_a_bocker_host_of_another_vm() {
+    let (vm, other) = (Vfkit::new(), Vfkit::new());
+    let host = format!("unix://{}/machine/agent.sock", other.home().display());
+    let output = vm
+        .bare(&["ui", "--no-open", "--port", "0"])
+        .env("BOCKER_HOST", &host)
+        .output()
+        .unwrap();
+    fails_with(&output, &host);
+    fails_with(&output, "unset BOCKER_HOST");
+}
+
 /// The page looks at the VM again and again. Only the user starts it.
 #[test]
 fn the_browser_interface_starts_the_vfkit_vm_only_when_asked() {
@@ -2407,7 +2463,12 @@ fn the_browser_interface_needs_a_vm_or_an_address() {
     if client_bocker() != BOCKER {
         assert!(ui(&["ui"], None).contains("no Bocker VM here"));
     }
-    assert!(ui(&["ui"], Some("unix:///x")).contains("doesn't use BOCKER_HOST"));
+    for host in ["unix:///x", "vsock://3:1024", "wsl://other", "nonsense"] {
+        let refusal = ui(&["ui"], Some(host));
+        for part in [host, "unset BOCKER_HOST", "--forward unix:///PATH"] {
+            assert!(refusal.contains(part), "{refusal}");
+        }
+    }
     assert!(ui(&["ui", "--forward", "tcp://x:1"], None).contains("unix:///PATH"));
 }
 
