@@ -174,6 +174,22 @@ pub fn is_loopback(url: &Url) -> bool {
     }
 }
 
+/// The system's trusted certificates. For a registry on this computer also the
+/// one that `bocker registry https` made, which the system needn't trust.
+fn root_certs(base: &Url) -> RootCerts {
+    let local = (base.scheme() == "https" && is_loopback(base))
+        .then(crate::local_https::authority)
+        .flatten();
+    let Some(local) = local else {
+        return RootCerts::PlatformVerifier;
+    };
+    let system = rustls_native_certs::load_native_certs().certs;
+    let system = system
+        .iter()
+        .map(|certificate| ureq::tls::Certificate::from_der(certificate).to_owned());
+    system.chain([local]).collect::<Vec<_>>().into()
+}
+
 fn endpoint(host: &str, insecure: bool) -> Result<Url> {
     let registry = match host {
         "docker.io" | "index.docker.io" => "registry-1.docker.io",
@@ -245,11 +261,7 @@ impl Registry {
             .redirect_auth_headers(RedirectAuthHeaders::Never)
             .timeout_connect(Some(Duration::from_secs(20)))
             .timeout_recv_body(Some(Duration::from_secs(900)))
-            .tls_config(
-                TlsConfig::builder()
-                    .root_certs(RootCerts::PlatformVerifier)
-                    .build(),
-            );
+            .tls_config(TlsConfig::builder().root_certs(root_certs(&base)).build());
         if is_loopback(&base) {
             builder = builder.proxy(None);
         }

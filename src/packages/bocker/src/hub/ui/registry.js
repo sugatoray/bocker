@@ -12,6 +12,9 @@ const AT_ONCE = 3;
 let account = null;
 // Where the registry listens, as its last answer said.
 let address = '';
+// Whether it serves over HTTPS, so commands need no --insecure-registry.
+let secure = false;
+const option = () => (secure ? '' : '--insecure-registry ');
 
 const WORDS = {
   401: 'The registry did not accept this username and password.',
@@ -23,6 +26,7 @@ const WORDS = {
 async function send(api, path, options = {}, authorization = account?.authorization) {
   const headers = { ...options.headers, Authorization: authorization };
   const response = await api.registry(path, { ...options, headers });
+  secure = response.headers.get('X-Bocker-Registry-Scheme') === 'https';
   if (response.ok) return response;
   const body = await response.json().catch(() => ({}));
   const message = WORDS[response.status] ?? body.message ?? `The registry answered ${response.status}.`;
@@ -48,7 +52,7 @@ export function mount(element, api, rest) {
     signIn();
   };
   const actions = () => [button('Refresh', 'secondary', show), button('Sign out', 'secondary', signOut)];
-  const note = () => node('p', { className: 'muted' }, `${account.address}, signed in as ${account.username}`);
+  const note = () => node('p', { className: 'muted' }, `${secure ? 'https://' : ''}${account.address}, signed in as ${account.username}`);
 
   function failed(error) {
     if (error.status === 401) {
@@ -128,9 +132,9 @@ export function mount(element, api, rest) {
       'section',
       {},
       node('h2', {}, 'Push an image here'),
-      command(`bocker login --insecure-registry -u ${account.username} --password-stdin ${account.address}`),
+      command(`bocker login ${option()}-u ${account.username} --password-stdin ${account.address}`),
       command(`bocker tag my-app:latest ${account.address}/my-app:latest`),
-      command(`bocker push --insecure-registry ${account.address}/my-app:latest`),
+      command(`bocker push ${option()}${account.address}/my-app:latest`),
     );
     if (!repositories.length) {
       const empty = node(
@@ -230,7 +234,7 @@ export function mount(element, api, rest) {
       const variants = image?.variants ?? [];
       chosen.replaceChildren(
         node('h2', { tabIndex: -1 }, `${repository.name}:${selected}`),
-        command(`bocker pull --insecure-registry ${reference}`),
+        command(`bocker pull ${option()}${reference}`),
         ...(image ? [facts([['Manifest digest', node('code', {}, image.digest)]])] : []),
         ...variants.map((variant) =>
           facts([

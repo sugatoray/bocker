@@ -281,9 +281,9 @@ def check(binary, chromium, screenshots):
             assert run.returncode == 0, run.stderr
             return run.stdout
 
-        def serve():
+        def serve(*options):
             server = subprocess.Popen(
-                [binary, "registry", "serve"], env=homes["registry"], text=True, stdout=subprocess.PIPE
+                [binary, "registry", "serve", *options], env=homes["registry"], text=True, stdout=subprocess.PIPE
             )
             assert address in server.stdout.readline()
             return server
@@ -442,6 +442,15 @@ def check(binary, chromium, screenshots):
                 registry.wait()
                 button("Refresh").click()
                 expect(heading("Your registry isn’t running")).to_be_visible()
+
+                # Over HTTPS, the page says so, and the commands need no option.
+                bocker("registry", "registry", "https", "setup", "--no-trust")
+                registry = serve("--https")
+                button("Try again").click()
+                expect(page.get_by_text(f"https://{address}, signed in as zoë")).to_be_visible()
+                go("My registry")
+                main.get_by_role("link", name="team/app").click()
+                expect(page.get_by_text(f"bocker pull {address}/team/app:v2", exact=True)).to_be_visible()
                 assert not problems, problems
                 assert page.evaluate("window.hacked") is None
                 browser.close()

@@ -63,6 +63,11 @@ enum Action {
         #[command(subcommand)]
         command: BuildkitAction,
     },
+    /// Serve and manage a local container registry
+    Registry {
+        #[command(subcommand)]
+        command: RegistryAction,
+    },
     /// Open the browser interface for the containers in the Bocker VM
     Ui(crate::desktop::ui::Options),
     #[cfg(unix)]
@@ -82,6 +87,16 @@ enum SystemAction {
         /// Relay to the Engine API at unix:///PATH instead of the Bocker VM's
         #[arg(long, value_name = "ADDRESS")]
         forward: Option<String>,
+    },
+}
+
+/// The rest of `bocker registry` runs in the VM.
+#[derive(Subcommand)]
+enum RegistryAction {
+    /// Manage this computer's certificate for a local registry over HTTPS
+    Https {
+        #[command(subcommand)]
+        command: crate::local_https::Action,
     },
 }
 
@@ -138,6 +153,9 @@ pub(crate) fn main() -> ! {
             "BuildKit",
             "buildkitd.sock",
         ),
+        Some(Action::Registry {
+            command: RegistryAction::Https { command },
+        }) => crate::local_https::run(&command).map(|()| 0),
         Some(Action::Ui(options)) => crate::desktop::ui::run(&options),
         #[cfg(unix)]
         Some(Action::InternalPortForwarder { directory }) => machine::ports::run(directory),

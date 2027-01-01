@@ -871,6 +871,65 @@ fn relays_the_local_registry_and_nothing_else() {
     );
 }
 
+/// A registry that serves over HTTPS with the certificate of `bocker registry
+/// https` shows as one over HTTP does.
+#[test]
+fn relays_a_registry_over_https() {
+    let free = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = free.local_addr().unwrap().port().to_string();
+    drop(free);
+    let ui = Ui::start_with(&[("BOCKER_REGISTRY_PORT", &port)]);
+    let page = ui.page();
+    ui.bocker(&["registry", "https", "setup", "--no-trust"]);
+    let ask = |options: &[&str]| {
+        let mut server = Ui::command(&ui.bin, &ui.home)
+            .args(["registry", "serve", "--port", &port])
+            .args(options)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut line = String::new();
+        BufReader::new(server.stdout.take().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        let answer = page.get("/api/registry/v2/");
+        server.kill().unwrap();
+        server.wait().unwrap();
+        answer
+    };
+    for (options, scheme) in [(&["--https"][..], "https"), (&[], "http")] {
+        let answer = ask(options);
+        assert_eq!(answer.status, 401, "{}", answer.text());
+        for header in [
+            format!("X-Bocker-Registry: 127.0.0.1:{port}"),
+            format!("X-Bocker-Registry-Scheme: {scheme}"),
+        ] {
+            assert!(answer.head.contains(&header), "{}", answer.head);
+        }
+    }
+    // A certificate that Bocker didn't make.
+    let files = ui.home.join("registry/https");
+    let other = ui.temp.path().join("other");
+    fs::rename(&files, &other).unwrap();
+    let (certificate, key) = (other.join("cert.pem"), other.join("key.pem"));
+    let own = [
+        "--tls-cert",
+        certificate.to_str().unwrap(),
+        "--tls-key",
+        key.to_str().unwrap(),
+    ];
+    let without = ask(&own);
+    ui.bocker(&["registry", "https", "setup", "--no-trust"]);
+    for answer in [without, ask(&own)] {
+        assert_eq!(answer.status, 502, "{}", answer.text());
+        assert!(
+            answer.text().contains("bocker registry serve --https"),
+            "{}",
+            answer.text()
+        );
+    }
+}
+
 /// Someone who forgot the password of their registry account sets a new one
 /// from the page, which needs its key as for every action.
 #[test]
