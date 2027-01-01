@@ -205,6 +205,7 @@ mod tests {
                 "bridge",
                 "builder",
                 "buildkit",
+                "cli",
                 "compose",
                 "containers",
                 "credentials",
