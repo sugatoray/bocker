@@ -315,3 +315,4 @@ Best practices worth reusing.
 - `tiny_http` waits for a line, so a TLS hello to a plain server can hang. To learn which one listens, send plain HTTP: a TLS server answers with an alert or closes (`speaks_tls` in `desktop/ui/api.rs`).
 - Saved logins are looked up after a challenge, but Docker Hub challenges public pulls too. `registry-logins.json` names the registries with a login, so that other pulls never open a locked keyring.
 - The stand-in VM in `machine.rs` has one network for the agent and the Engine API. They used to have one each, so the API couldn't reach a registry in the guest.
+- Keep a `legend` out of a grid: put the fields in a `div` inside the `fieldset`, and make that the grid. WebKit 27.2 gave the legend a cell of its own after a change on the page, which shifted every choice by one; WebKitGTK 2.52 and Chromium did not. The browser checks refuse a `fieldset` in Settings that is a grid.

@@ -605,7 +605,9 @@ h1, h2, h3 { font-family: var(--font-heading); }
 /* The button shows the theme that it switches to. */
 :root:not([data-theme="dark"]) .theme-sun, [data-theme="dark"] .theme-moon { display: none; }
 
-.theme-choice { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0 12px; margin: 0; border: 0; padding: 0; }
+/* The legend stays outside the grid: WebKit can give it a cell of its own there. */
+.theme-choice { margin: 0; border: 0; padding: 0; }
+.theme-choice > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0 12px; }
 .theme-choice legend { margin-bottom: 6px; padding: 0; font-size: .85rem; font-weight: 650; }
 .theme-choice label { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: .92rem; font-weight: 400; }
 .theme-choice input[type="radio"] { width: 18px; min-height: 18px; margin: 0; padding: 0; accent-color: var(--link); }
@@ -3764,10 +3766,10 @@ const TERMINAL_THEMES = {
     nav2.replaceChildren(
       toggle,
       ...[...groups].map(
-        ([group, members]) => node(
+        ([group2, members]) => node(
           "div",
           { className: "nav-group" },
-          node("h2", {}, group),
+          node("h2", {}, group2),
           ...members.map(
             ({ id, title: title3 }) => node(
               "a",
@@ -4475,7 +4477,7 @@ const TERMINAL_THEMES = {
     return open("Your own theme", (form2, close) => {
       const colors = { ...colorsOf(from) };
       const preview = node("div", { className: "theme-preview" }, sample(colors));
-      const group = (name2, entries) => node(
+      const group2 = (name2, entries) => node(
         "fieldset",
         {},
         node("legend", {}, name2),
@@ -4530,9 +4532,9 @@ const TERMINAL_THEMES = {
       form2.append(
         nameLabel,
         preview,
-        group("Main colors", MAIN),
-        group("Colors that programs use", NORMAL),
-        group("Bright colors", BRIGHT),
+        group2("Main colors", MAIN),
+        group2("Colors that programs use", NORMAL),
+        group2("Bright colors", BRIGHT),
         node("div", { className: "pair" }, sizeLabel, node("label", {}, "Cursor shape", cursorStyle)),
         node(
           "p",
@@ -4647,10 +4649,9 @@ const TERMINAL_THEMES = {
     ["dark", "Dark"],
     ["system", "Same as the system"]
   ];
-  var choice = (legend, name, options2, ...more) => node(
-    "fieldset",
-    { className: "theme-choice" },
-    node("legend", {}, legend),
+  var group = (legend, ...parts2) => node("fieldset", { className: "theme-choice" }, node("legend", {}, legend), node("div", {}, ...parts2));
+  var choice = (legend, name, options2, ...more) => group(
+    legend,
     ...options2.map(([value, text2]) => node("label", {}, node("input", { type: "radio", name, value }), text2)),
     ...more
   );
@@ -4662,10 +4663,8 @@ const TERMINAL_THEMES = {
     node("input", { type: "range", name, min: 0, max: 100, step: 10 }),
     node("small", { "aria-hidden": "true" }, most)
   );
-  var contrast2 = () => node(
-    "fieldset",
-    { className: "theme-choice" },
-    node("legend", {}, "Accessibility"),
+  var contrast2 = () => group(
+    "Accessibility",
     node(
       "label",
       { className: "switch" },
