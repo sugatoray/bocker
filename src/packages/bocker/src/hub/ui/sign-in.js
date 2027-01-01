@@ -53,6 +53,9 @@ export function command(text, kind = 'primary') {
 const SHAPES = {
   registry: 'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01',
   help: 'M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18M9.6 9.4a2.5 2.5 0 1 1 3.6 2.3c-.8.4-1.2.9-1.2 1.8M12 16.6h.01',
+  open: 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12M12 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6',
+  closed:
+    'M2.5 9.5C4.6 12.8 8 14.8 12 14.8s7.4-2 9.5-5.3M12 14.8v3.4M7.3 13.8l-1.5 3M16.7 13.8l1.5 3M3.9 11.4l-1.9 2M20.1 11.4l1.9 2',
 };
 
 function icon(name) {
@@ -146,6 +149,26 @@ const link = (text, action, properties = {}) => {
   return element;
 };
 
+const eyes = new WeakMap();
+
+// Shows or hides the password in a field. The eye is open while it shows.
+function reveal(input, shown) {
+  const eye = eyes.get(input);
+  input.type = shown ? 'text' : 'password';
+  eye.replaceChildren(icon(shown ? 'open' : 'closed'));
+  eye.title = shown ? 'Hide password' : 'Show password';
+  eye.ariaLabel = eye.title;
+}
+
+// The label of a password field, and the eye inside the field.
+function secret(text, input) {
+  const eye = node('button', { type: 'button', className: 'gate-eye' });
+  eyes.set(input, eye);
+  reveal(input, false);
+  eye.addEventListener('click', () => reveal(input, input.type === 'password'));
+  return [node('label', {}, text, input), eye];
+}
+
 /**
  * The card that signs in to the registry at `address`. `enter` and `reset` get
  * a username and a password. `message` says what was wrong before.
@@ -157,27 +180,29 @@ export function signInCard({ address, message, enter, reset }) {
   const fresh = input('registry-new-password', { type: 'password', autocomplete: 'new-password' });
   const name = node('label', {}, 'Username', username);
 
+  // Every password is hidden again when it is sent, and when the card changes.
+  const hide = () => {
+    for (const field of [password, fresh]) reveal(field, false);
+  };
+
   const title = node('h1', {});
   const note = node('p', { className: 'muted gate-note' });
   const forgot = link('Forgot it?', () => swap(true), { ariaLabel: 'Forgot it? Set a new password' });
-  const show = link(
-    'Show',
-    () => {
-      const hidden = fresh.type === 'password';
-      fresh.type = hidden ? 'text' : 'password';
-      show.textContent = hidden ? 'Hide' : 'Show';
-    },
-    { className: 'gate-show' },
-  );
   const signing = form(
-    [name, node('div', { className: 'gate-field' }, node('label', {}, 'Password', password), forgot)],
+    [name, node('div', { className: 'gate-field' }, ...secret('Password', password), forgot)],
     'Sign in',
-    () => enter(username.value, password.value),
+    () => {
+      hide();
+      return enter(username.value, password.value);
+    },
   );
   const setting = form(
-    [node('div', { className: 'gate-field' }, node('label', {}, 'New password', fresh), show)],
+    [node('div', { className: 'gate-field' }, ...secret('New password', fresh))],
     'Save and sign in',
-    () => reset(username.value, fresh.value),
+    () => {
+      hide();
+      return reset(username.value, fresh.value);
+    },
     link('Back to sign in', () => swap(false)),
   );
   signing.error.textContent = message;
@@ -225,6 +250,7 @@ export function signInCard({ address, message, enter, reset }) {
   // Signing in and a new password share the username.
   function swap(setNew) {
     toggle(false);
+    hide();
     help.hidden = setNew;
     signing.element.hidden = setNew;
     setting.element.hidden = !setNew;

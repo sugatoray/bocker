@@ -40,8 +40,9 @@ main:has(.gate) { container-type: inline-size; }
 .gate-link { justify-self: center; min-height: 28px; border: 0; border-radius: 4px; padding: 2px 4px; background: none; color: var(--link); font-size: .85rem; font-weight: 600; }
 .gate-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .gate-field .gate-link { position: absolute; top: -5px; right: -4px; }
-.gate-field .gate-show { top: auto; right: 10px; bottom: 9px; }
-#registry-new-password { padding-right: 70px; }
+.gate-eye { position: absolute; right: 5px; bottom: 5px; display: grid; place-content: center; width: 36px; height: 36px; border: 0; border-radius: var(--radius-control); padding: 0; background: none; color: var(--muted); }
+.gate-eye:hover { background: var(--hover); color: var(--text); }
+.gate-field input { padding-right: 46px; }
 
 .gate-steps { display: grid; gap: 16px; margin: 0; padding: 0; list-style: none; counter-reset: step; }
 .gate-steps li { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 0 12px; counter-increment: step; }
