@@ -58,7 +58,7 @@ What was tested:
 
 | Package | Status |
 | --- | --- |
-| macOS | Built in CI. The unit tests run on Apple Silicon, and are only compiled for Intel. The user acceptance test (UAT) of 0.33.0 on a Mac found three bugs, which 0.33.1 fixes. On a Mac with Apple Silicon, 0.35.0 and 0.36.0 passed the scripted part of the UAT, with following a window resize included. A restart of the Mac, sleep, a day of use, `bocker ui`, logins in the keychain, `registry https`, the changes for Docker parity in 0.37.0 and an upgrade of an existing VM remain untested. |
+| macOS | Built in CI. The unit tests run on Apple Silicon, and are only compiled for Intel. The user acceptance test (UAT) of 0.33.0 on a Mac found three bugs, which 0.33.1 fixes. On a Mac with Apple Silicon, 0.35.0 and 0.36.0 passed the scripted part of the UAT, with following a window resize included. A restart of the Mac, sleep, a day of use, `bocker ui`, logins in the keychain, `registry https`, the changes for Docker parity in 0.37.0 and 0.38.0, and an upgrade of an existing VM remain untested. |
 | Windows x64 | Built and unit-tested in CI. Windows Server 2022 imported the WSL2 distribution and ran containers. The maintainer test-ran it on a Devin cloud machine, and it ran fine. A user acceptance test (UAT) remains. |
 | Windows on Arm | Cross-built and packed in CI. It has run on no Arm Windows machine yet. |
 
