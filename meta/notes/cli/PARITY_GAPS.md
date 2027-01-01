@@ -39,7 +39,6 @@ These are also by design, by the maintainer's answers:
 
 | Command | Missing | Item |
 | --- | --- | --- |
-| `logs` | `-n`/`--tail`, `--since`, `--until`, `-t`, `--details` | 37.3 |
 | `network inspect`, `volume inspect` | `-f`/`--format`. `network inspect` also `-v` | 37.4 |
 | `run`, `create` | `-d` together with `--rm`, `create --rm`, `-h`/`--hostname`, `--domainname`, `--cidfile`, `--annotation`, `-q` | 37.5 |
 | `run`, `create` | `--sysctl`, `--umask`, `--oom-score-adj`, `--ipc`, `--pid`, `--uts`, `--cgroupns`, `--cgroup-parent`, `--userns host` | 38.1 |
@@ -77,7 +76,6 @@ Bocker uses 125 for almost every failure. Scripts can't tell a missing program f
 
 | What happens | Docker | Bocker | Item |
 | --- | --- | --- | --- |
-| `logs` of a container that ran in the foreground | Shows the output | “only detached containers have stored output” | 37.3 |
 | `inspect -f '{{.Config.Cmd}}'` | `[sh -c x]` | `[String("sh"), String("-c"), String("x")]` | 37.4 |
 | `\t` in the `--format` of `images`, `volume ls`, `network ls`, `search` and `stats` | A tab | The two characters `\t` | 37.4 |
 | `volume inspect` and `network inspect` of an unknown name | `[]` on stdout, then the error | Only the error | 37.4 |

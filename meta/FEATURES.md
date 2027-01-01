@@ -237,7 +237,7 @@ Thus `docker run -d`, `create`, `start`, `stop`, `rm`, `rename`, `update`, `wait
 
 These endpoints stream. Thus `docker run` in the foreground, `run -i --rm`, `start -a`, `logs -f`, `exec`, `pull`, `import` and `events` work.
 
-- **Logs:** with `follow` and `tail`.
+- **Logs:** with `follow`, `tail`, `since`, `until`, `timestamps` and `details`.
 - **Attach:** before or after start, with input and `StdinOnce`. Detach keys work on any attached input.
 - **Wait:** `wait` with `next-exit` and `removed`, and `AutoRemove`.
 - **Terminal resize.**
@@ -534,6 +534,7 @@ Image commands accept Docker Hub aliases, names without `:latest`, full image ID
 
 - `create` prepares a container that you start later. `run` starts a new container in the foreground or detached.
 - Foreground runs support stdin, a TTY, exit codes, and automatic cleanup with `--rm`.
+- A foreground run passes signals such as Ctrl+C on to the workload, shows its last output, and returns its exit status. After three SIGINT or SIGTERM it gives up, as in Docker, and the container stays.
 - With a TTY (`-t`), lines of output and logs end with `\r\n`, as in Docker (from 0.33.1).
 - Each container has its own writable root filesystem.
 - Options include a name, environment overrides, an entrypoint override, a working directory, and read-only or read-write directory binds.
@@ -745,10 +746,14 @@ A volume can keep its data in a host folder: `volume create --opt type=none --op
 
 ### Logs
 
-`logs` shows the output of detached containers, on the matching stdout or stderr stream.
+`logs` shows the output of a container, on the matching stdout or stderr stream. Bocker saves it for detached containers, and from 0.37.0 also for those that run in the foreground.
 
-- Use `--follow` to stream new output until the container exits.
-- Output from older releases goes to stdout.
+- `-f`/`--follow` streams new output until the container exits.
+- `-n`/`--tail` shows only the last lines. They count on both streams together, as in Docker.
+- `--since` and `--until` choose lines by their time. They take a Unix timestamp, an RFC 3339 time or a duration, such as `10m`. A time without a zone is in UTC. `--tail` counts first.
+- `-t`/`--timestamps` shows the time of each line, in UTC.
+- `--details` shows a space before each line. Docker has the labels and variables of its log driver there, which Bocker does not have.
+- Output from before 0.37.0 has no time. `-t` shows `0001-01-01T00:00:00.000000000Z` for it, and `--since` and `--until` never hide it.
 
 ### Processes
 

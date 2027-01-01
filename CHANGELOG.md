@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `container` and `image` groups have all of Docker's commands: `container create`, `run`, `exec`, `logs` and `port`, and `image build` and `load`, do the same as their short forms. `bocker -v` prints the version, as in Docker, and `-V` still does too. On macOS and Windows, the new forms need the new VM image.
 - `bocker exec` has the other options of Docker: `-d` runs the command in the background, `-e` and `--env-file` set variables, `-w` sets the directory, `--privileged` gives every capability, and `--detach-keys` changes the keys that leave a terminal. On macOS and Windows, this needs the new VM image.
 - Press Ctrl+P and then Ctrl+Q in `bocker exec -it` to leave the command running, as in Docker. The command also goes on when your terminal closes. Through the Engine API, `docker exec --privileged` works too.
+- `bocker logs` has the other options of Docker: `-n` or `--tail` shows the last lines, `--since` and `--until` choose lines by their time, `-t` shows the time of each line, and `--details` is accepted. `docker logs` takes them through the Engine API too. Output from before this version has no time: `-t` shows the year 1 for it. On macOS and Windows, this needs the new VM image.
+- `bocker logs` also shows the output of containers that ran in the foreground, and prints nothing, without an error, for a container that never ran.
+
+### Changed
+
+- `bocker run` and `bocker start -a` without a terminal pass Ctrl+C and other signals on to the container once, then show its last output and return its exit status, as Docker does. Before, the command ended at once, and a SIGTERM did not reach the container. A container that ignores the signal keeps the command running: press Ctrl+C three times to leave. `--sig-proxy=false` turns this off. Programs in such a container no longer see your terminal as their output, so some print without colors; `-t` gives them one.
 
 ## [0.36.0] - 2027-01-01
 
