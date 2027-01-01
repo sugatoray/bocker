@@ -20,11 +20,13 @@ const COLORS = [
   ['system', 'Same as the system'],
 ];
 
+// The legend stays outside the grid: WebKit can give it a cell of its own there.
+const group = (legend, ...parts) =>
+  node('fieldset', { className: 'theme-choice' }, node('legend', {}, legend), node('div', {}, ...parts));
+
 const choice = (legend, name, options, ...more) =>
-  node(
-    'fieldset',
-    { className: 'theme-choice' },
-    node('legend', {}, legend),
+  group(
+    legend,
     ...options.map(([value, text]) => node('label', {}, node('input', { type: 'radio', name, value }), text)),
     ...more,
   );
@@ -40,10 +42,8 @@ const slider = (text, name, least, most) =>
   );
 
 const contrast = () =>
-  node(
-    'fieldset',
-    { className: 'theme-choice' },
-    node('legend', {}, 'Accessibility'),
+  group(
+    'Accessibility',
     node(
       'label',
       { className: 'switch' },
