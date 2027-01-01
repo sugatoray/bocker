@@ -36,6 +36,8 @@ if not os.environ.get("FAKE_UNSHARED"):
     os.execvp("unshare", ["unshare", "-Urm", "--", sys.executable] + sys.argv)
 bundle = rest[rest.index("--bundle") + 1]
 spec = json.load(open(os.path.join(bundle, "config.json")))
+if os.environ.get("FAKE_SPEC"):
+    json.dump(spec, open(os.environ["FAKE_SPEC"], "w"))
 libc = ctypes.CDLL(None, use_errno=True)
 MS_RDONLY, MS_REMOUNT, MS_BIND, MS_REC, MS_PRIVATE = 1, 32, 4096, 16384, 1 << 18
 

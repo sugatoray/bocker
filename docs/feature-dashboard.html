@@ -196,6 +196,12 @@ footer a{color:var(--blue)}
       "detail": "38.5 (for 0.38.0): `COPY` and `ADD`: `--from=IMAGE`, `--exclude`, `--parents`, `ADD --checksum`."
     },
     {
+      "area": "Docker parity 0.38.0",
+      "title": "38.6 build: quiet, pull, iidfile and stdin",
+      "status": "Implemented",
+      "detail": "38.6 (for 0.38.0): `build -q`, `--pull`, `--iidfile`, `--add-host`, `--shm-size`, `--ulimit`, `-f -`, a Dockerfile or an archive from stdin, and `NAME.dockerignore`."
+    },
+    {
       "area": "Docker parity 0.37.0",
       "title": "37.1 Move options out of cli.rs, and add missing command forms",
       "status": "Implemented",
@@ -260,12 +266,6 @@ footer a{color:var(--blue)}
       "title": "38.3 run: log drivers, attach and health start interval",
       "status": "Implemented",
       "detail": "38.3 (for 0.38.0): `--log-driver json-file`, `local` and `none`, `--log-opt max-size` and `max-file`, `-a`, `--health-start-interval`."
-    },
-    {
-      "area": "Docker parity 0.38.0",
-      "title": "38.6 build: quiet, pull, iidfile and stdin",
-      "status": "Remaining",
-      "detail": "38.6 (for 0.38.0): `build -q`, `--pull`, `--iidfile`, `--add-host`, `--shm-size`, `--ulimit`, `-f -`, a Dockerfile or an archive from stdin, and `NAME.dockerignore`."
     },
     {
       "area": "Docker parity 0.38.0",
@@ -1598,7 +1598,7 @@ footer a{color:var(--blue)}
     "Builds": [
       {
         "title": "Build images",
-        "detail": "`build` builds an image from a local Dockerfile and build context. It tags the image with each `-t`. Without `-t`, it prints the image ID. Bocker pulls missing base images.\n\nSupported instructions: `FROM`, `RUN`, `COPY`, `ADD`, `WORKDIR`, `ENV`, `ARG`, `CMD`, `ENTRYPOINT`, `SHELL`, `USER`, `EXPOSE`, `STOPSIGNAL`, `HEALTHCHECK`, `VOLUME`, `LABEL`, `ONBUILD` and `MAINTAINER`.\n\n- **Stages:** named stages and `--target`.\n- **`COPY --from`** takes the name or number of an earlier stage, or an image. Bocker pulls a missing image.\n- **`ADD`** unpacks local tar archives and downloads URLs. `--checksum=sha256:DIGEST` checks a download.\n- **`COPY`/`ADD`** take `--chown`, `--chmod`, `--link` and `--exclude=PATTERN`. You can use `--exclude` more than once, and `!PATTERN` takes files back.\n- **`COPY --parents`** keeps the folders of each source. A `/./` in a source marks where they start.\n- **Wildcards** in sources: `*`, `?` and `[a-z]`, and `**` with `--parents`. If a wildcard matches nothing, the build goes on with a warning.\n- **Links:** a source that is a link gives what is behind it, except with `--parents`. A link never leads out of the build context or the stage.\n- **`RUN --mount`** takes bind, cache, tmpfs, secret (with `--secret`) and ssh (with `--ssh`).\n- **`RUN --network`** is supported. Build steps use isolated networking by default, and can use the host network explicitly.\n- **`ARG`** works with `--build-arg`.\n- **Heredocs:** `RUN`, `COPY` and `ADD` take one or more, also in `ONBUILD`. `\u003c\u003c-` removes leading tabs. A quoted name keeps variables as they are. A `RUN` heredoc that starts with `#!` runs as a program.\n- **Parser directives:** `# escape=` sets the escape character. `# syntax=` and `# check=` are comments, because Bocker has its own builder.\n- **Variables:** the substitution of Docker, including `#`, `%` and `/`.\n- **`EXPOSE`** ranges become one port each.\n- **Large copies:** the builder warns before a `COPY` or `ADD` reads 1 GB or more from the build context. The warning names the largest part.\n- **Files with holes,** such as disk images, are stored at their full size, as Docker does.\n- **Other:** `--label`, basic `.dockerignore` patterns, and shell and JSON forms where applicable."
+        "detail": "`build` builds an image from a local Dockerfile and build context. It tags the image with each `-t`. Without `-t`, it prints the image ID. Bocker pulls missing base images.\n\nSupported instructions: `FROM`, `RUN`, `COPY`, `ADD`, `WORKDIR`, `ENV`, `ARG`, `CMD`, `ENTRYPOINT`, `SHELL`, `USER`, `EXPOSE`, `STOPSIGNAL`, `HEALTHCHECK`, `VOLUME`, `LABEL`, `ONBUILD` and `MAINTAINER`.\n\n- **Stages:** named stages and `--target`.\n- **`COPY --from`** takes the name or number of an earlier stage, or an image. Bocker pulls a missing image.\n- **`ADD`** unpacks local tar archives and downloads URLs. `--checksum=sha256:DIGEST` checks a download.\n- **`COPY`/`ADD`** take `--chown`, `--chmod`, `--link` and `--exclude=PATTERN`. You can use `--exclude` more than once, and `!PATTERN` takes files back.\n- **`COPY --parents`** keeps the folders of each source. A `/./` in a source marks where they start.\n- **Wildcards** in sources: `*`, `?` and `[a-z]`, and `**` with `--parents`. If a wildcard matches nothing, the build goes on with a warning.\n- **Links:** a source that is a link gives what is behind it, except with `--parents`. A link never leads out of the build context or the stage.\n- **`RUN --mount`** takes bind, cache, tmpfs, secret (with `--secret`) and ssh (with `--ssh`).\n- **`RUN --network`** is supported. Build steps use isolated networking by default, and can use the host network explicitly.\n- **`ARG`** works with `--build-arg`.\n- **Heredocs:** `RUN`, `COPY` and `ADD` take one or more, also in `ONBUILD`. `\u003c\u003c-` removes leading tabs. A quoted name keeps variables as they are. A `RUN` heredoc that starts with `#!` runs as a program.\n- **Parser directives:** `# escape=` sets the escape character. `# syntax=` and `# check=` are comments, because Bocker has its own builder.\n- **Variables:** the substitution of Docker, including `#`, `%` and `/`.\n- **`EXPOSE`** ranges become one port each.\n- **Large copies:** the builder warns before a `COPY` or `ADD` reads 1 GB or more from the build context. The warning names the largest part.\n- **Files with holes,** such as disk images, are stored at their full size, as Docker does.\n- **`.dockerignore`** follows Docker's rules: `*.md` is for the top folder only, `**/*.md` for all folders, and `!` takes files back. `NAME.dockerignore` beside a Dockerfile `NAME` is used in its place. `RUN --mount` doesn't see the files either.\n- **Stdin:** `-f -` reads the Dockerfile. `build -` reads a Dockerfile, or a tar archive of the context, also with gzip or zstd. `-f` then names a file in the archive.\n- **Options for `RUN`:** `--add-host`, `--shm-size` and `--ulimit`. The cache keeps steps with other values apart.\n- **Output:** `-q` prints only the image ID, and the output of a step only if it fails. `--iidfile FILE` writes the image ID. A build that fails leaves no such file.\n- **`--pull`** asks the registry again for each image that the build uses.\n- **Engine API:** `POST /build` takes `extrahosts`, `shmsize`, `ulimits` and `pull`.\n- **Other:** `--label`, and shell and JSON forms where applicable."
       },
       {
         "title": "Build history",

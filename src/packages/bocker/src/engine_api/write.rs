@@ -23,7 +23,7 @@ pub(super) fn conflict(message: impl Into<String>) -> anyhow::Error {
 }
 
 /// Marks any error as a bad parameter, keeping errors that already have a status.
-fn as_bad(error: anyhow::Error) -> anyhow::Error {
+pub(super) fn as_bad(error: anyhow::Error) -> anyhow::Error {
     if error.downcast_ref::<ApiError>().is_some() {
         error
     } else {

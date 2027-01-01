@@ -1,11 +1,11 @@
-//! File patterns as Docker reads them: `*`, `?`, `[a-z]` and `\` in one
-//! name, and `**` for any number of folders.
+//! File patterns as Docker reads them, for `--exclude` and `.dockerignore`:
+//! `*`, `?`, `[a-z]` and `\` in one name, and `**` for any number of folders.
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
 use regex::Regex;
 
-/// The patterns of `--exclude`. A later one wins, and `!` takes files back.
+/// The patterns of `--exclude` or `.dockerignore`. A later one wins, and `!` takes files back.
 /// Each is for a whole path, and for all that is below it.
 #[derive(Default)]
 pub struct Patterns(Vec<Pattern>);
@@ -29,7 +29,8 @@ impl Patterns {
                 excludes || !pattern.is_empty(),
                 "illegal exclusion pattern: \"!\""
             );
-            if pattern.is_empty() {
+            // Nothing is above the folder that the patterns are for.
+            if pattern.is_empty() || leaves(pattern) {
                 continue;
             }
             let absolute = if pattern.starts_with('/') { "/" } else { "" };
@@ -41,6 +42,31 @@ impl Patterns {
             });
         }
         Ok(Self(list))
+    }
+
+    /// Reads a `.dockerignore`. A line that starts with `#` is a comment, and
+    /// a `/` at the start of a pattern makes no difference.
+    pub fn read(content: &[u8]) -> Result<Self> {
+        let content = content.strip_prefix(b"\xef\xbb\xbf").unwrap_or(content);
+        let content = String::from_utf8_lossy(content);
+        let patterns: Vec<_> = content
+            .lines()
+            .filter(|line| !line.starts_with('#'))
+            .map(|line| {
+                let line = line.trim();
+                let (not, pattern) = match line.strip_prefix('!') {
+                    Some(pattern) => ("!", pattern.trim()),
+                    None => ("", line),
+                };
+                let relative = pattern.trim_start_matches('/');
+                format!("{not}{relative}")
+            })
+            .collect();
+        Self::new(patterns.iter().map(String::as_str))
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
     }
 
     pub fn excludes(&self, path: &Path) -> bool {
@@ -63,6 +89,20 @@ impl Patterns {
     pub fn takes_back(&self) -> bool {
         self.0.iter().any(|pattern| !pattern.excludes)
     }
+}
+
+/// Whether a relative path leads out of the folder that it starts in.
+fn leaves(pattern: &str) -> bool {
+    let mut depth = 0i32;
+    !pattern.starts_with('/')
+        && Path::new(pattern).components().any(|component| {
+            match component {
+                Component::Normal(_) => depth += 1,
+                Component::ParentDir => depth -= 1,
+                _ => {}
+            }
+            depth < 0
+        })
 }
 
 /// The path without `.`, `..` and a `/` at the start. It can't leave the
@@ -192,6 +232,46 @@ mod tests {
         }
         assert!(Patterns::new(["a[b"]).is_err());
         assert!(Patterns::new(["!"]).is_err());
+    }
+
+    /// Each from a `docker build` that copies the whole context.
+    #[test]
+    fn reads_ignore_files_as_docker() {
+        let files = [
+            "a.md",
+            "b.txt",
+            "x/c.md",
+            "x/y/e.md",
+            "x/y/f.txt",
+            "#odd",
+            ".hidden",
+        ];
+        for (content, left_out) in [
+            ("*.md\n", "a.md"),
+            ("**/*.md\n", "a.md x/c.md x/y/e.md"),
+            ("*\n!x/y\n", "a.md b.txt x/c.md #odd .hidden"),
+            ("/x/\n", "x/c.md x/y/e.md x/y/f.txt"),
+            ("# c\n #odd\n", "#odd"),
+            ("#odd\n", ""),
+            ("\\#odd\n", "#odd"),
+            ("x\n!x/y/f.txt\n", "x/c.md x/y/e.md"),
+            (" *.md  \r\n", "a.md"),
+            ("\u{feff}*.md\n", "a.md"),
+            ("./x/../a.md\n../b.txt\n", "a.md"),
+            (
+                "*\n! /a.md\n!*.txt",
+                "x/c.md x/y/e.md x/y/f.txt #odd .hidden",
+            ),
+        ] {
+            let patterns = Patterns::read(content.as_bytes()).unwrap();
+            let found: Vec<_> = files
+                .into_iter()
+                .filter(|file| patterns.excludes(Path::new(file)))
+                .collect();
+            assert_eq!(found.join(" "), left_out, "{content:?}");
+        }
+        assert!(Patterns::read(b"!\n").is_err());
+        assert!(Patterns::read(b"a[\n").is_err());
     }
 
     #[test]

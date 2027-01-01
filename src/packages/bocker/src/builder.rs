@@ -22,11 +22,13 @@ use crate::{
     image::config::{add_env, command, timestamp},
     image::layers,
     image::reference::parse_tag,
+    networks::files::{build_hosts, parse_extra_host},
     registry::{self, PullPolicy},
     store::{Store, digest},
 };
 
 pub(crate) mod cache;
+pub(crate) mod context;
 mod copy;
 mod layer_cache;
 pub(crate) mod parser;
@@ -47,8 +49,13 @@ pub struct Build {
     /// Set an image label: KEY=VALUE
     #[arg(long = "label", value_name = "KEY=VALUE")]
     pub labels: Vec<String>,
+    /// Path of the Dockerfile (default: CONTEXT/Dockerfile), or - to read it
+    /// from stdin
     #[arg(short, long)]
     pub file: Option<PathBuf>,
+    /// A Dockerfile that is not in a file.
+    #[arg(skip)]
+    pub dockerfile: Option<String>,
     /// Set a build argument: KEY=VALUE, or KEY to take its value from the
     /// environment
     #[arg(long = "build-arg", value_name = "KEY=VALUE")]
@@ -66,7 +73,73 @@ pub struct Build {
     /// Run every step again instead of using the results of earlier builds
     #[arg(long)]
     pub no_cache: bool,
+    /// Ask the registry for a newer version of every image that the build uses
+    #[arg(long)]
+    pub pull: bool,
+    /// Print only the image ID. The output of a step is shown if it fails
+    #[arg(short, long)]
+    pub quiet: bool,
+    /// Write the image ID to a file
+    #[arg(long, value_name = "FILE")]
+    pub iidfile: Option<PathBuf>,
+    /// Add a host-to-IP mapping to /etc/hosts in RUN steps (IP may be
+    /// host-gateway)
+    #[arg(long = "add-host", value_name = "HOST:IP")]
+    pub add_hosts: Vec<String>,
+    /// Size of /dev/shm in RUN steps
+    #[arg(long, value_name = "BYTES")]
+    pub shm_size: Option<String>,
+    /// Set a resource limit for RUN steps as TYPE=SOFT[:HARD]
+    #[arg(long = "ulimit", value_name = "TYPE=SOFT[:HARD]")]
+    pub ulimits: Vec<String>,
+    /// Folder with the files of the build, or - to read a Dockerfile or a tar
+    /// archive from stdin
     pub context: PathBuf,
+}
+
+impl Build {
+    /// The settings that `RUN` steps get from the options.
+    pub fn step_settings(&self) -> Result<run::Settings> {
+        let settings = run::Settings {
+            network: self.network.clone(),
+            hosts: self
+                .add_hosts
+                .iter()
+                .map(|host| parse_extra_host(host))
+                .collect::<Result<_>>()?,
+            // As in Docker, 0 is the usual size.
+            shm_size: self.shm_size.clone().filter(|size| size != "0"),
+            ulimits: self.ulimits.clone(),
+            quiet: self.quiet,
+        };
+        settings.runtime().validate()?;
+        Ok(settings)
+    }
+}
+
+/// The images that a build uses, which are pulled if they are missing or, with
+/// `--pull`, once in each build.
+struct Images<'a> {
+    store: &'a Store,
+    pull: bool,
+    quiet: bool,
+    pulled: RefCell<BTreeSet<String>>,
+}
+
+impl Images<'_> {
+    fn ensure(&self, image: &str) -> Result<()> {
+        let policy = match self.pull && !self.pulled.borrow().contains(image) {
+            true => PullPolicy::Always,
+            false => PullPolicy::Missing,
+        };
+        let pulled = registry::obtain_image(self.store, image, policy, false, None)
+            .with_context(|| format!("pull {image}"))?;
+        if let Some(name) = pulled.filter(|_| !self.quiet) {
+            eprintln!("Pulled {name}");
+        }
+        self.pulled.borrow_mut().insert(image.to_owned());
+        Ok(())
+    }
 }
 
 struct Stage {
@@ -407,7 +480,7 @@ impl Stages {
 
     /// Opens the image `from`, unless it is a stage. `later` has the names of
     /// the stages that come after this one.
-    fn open(&mut self, store: &Store, from: &str, later: &[String]) -> Result<()> {
+    fn open(&mut self, images: &Images, from: &str, later: &[String]) -> Result<()> {
         if self.get(from).is_some() {
             return Ok(());
         }
@@ -419,13 +492,14 @@ impl Stages {
             !later.iter().any(|name| name.eq_ignore_ascii_case(from)),
             "build stage {from} must come before the stage that uses it"
         );
-        let image = stage(store, from, self)?;
+        let image = stage(images, from, self)?;
         self.images.insert(from.to_owned(), image);
         Ok(())
     }
 }
 
-fn stage(store: &Store, base: &str, previous: &Stages) -> Result<Stage> {
+fn stage(images: &Images, base: &str, previous: &Stages) -> Result<Stage> {
+    let store = images.store;
     let directory = tempfile::Builder::new()
         .prefix("build-")
         .tempdir_in(&store.root)?;
@@ -468,7 +542,7 @@ fn stage(store: &Store, base: &str, previous: &Stages) -> Result<Stage> {
         state = key(&json!(["scratch", platform()]));
         json!({"os":"linux","architecture":platform(),"config": {}})
     } else {
-        registry::ensure_image(store, base, PullPolicy::Missing, false, None, false)?;
+        images.ensure(base)?;
         let _lock = store.lock()?;
         let index = store.index()?;
         let image = index.resolve(base)?;
@@ -656,9 +730,20 @@ fn step(stage: &mut Stage, instruction: &str, args: &str) -> Result<()> {
 
 /// Builds an image and returns its first name, or its ID when untagged.
 pub fn build(store: &Store, options: &Build) -> Result<String> {
+    name(options, build_id(store, options)?)
+}
+
+/// The first name of the image that a build made, or its ID when untagged.
+pub fn name(options: &Build, id: String) -> Result<String> {
+    options.tag.first().map_or(Ok(id), |tag| parse_tag(tag))
+}
+
+/// Builds an image, with messages on stderr, and returns its ID.
+pub fn build_id(store: &Store, options: &Build) -> Result<String> {
     let mut step = String::new();
-    let id = build_with(store, options, &mut |line| {
-        if line == USING_CACHE {
+    build_with(store, options, &mut |line| {
+        if options.quiet {
+        } else if line == USING_CACHE {
             // Without the step's own output, say why there is none.
             eprintln!("Using cache: {step}");
         } else if line.starts_with("[Warning]") {
@@ -666,11 +751,7 @@ pub fn build(store: &Store, options: &Build) -> Result<String> {
         } else {
             step = line.to_owned();
         }
-    })?;
-    match options.tag.first() {
-        Some(tag) => parse_tag(tag),
-        None => Ok(id),
-    }
+    })
 }
 
 /// Builds an image, tags it with every `tag`, and returns its ID. `step`
@@ -681,21 +762,29 @@ pub fn build_with(
     options: &Build,
     step_line: &mut dyn FnMut(&str),
 ) -> Result<String> {
-    match attempt(store, options, !options.no_cache, step_line) {
+    let images = Images {
+        store,
+        pull: options.pull,
+        quiet: options.quiet,
+        pulled: RefCell::default(),
+    };
+    match attempt(&images, options, !options.no_cache, step_line) {
         Err(error) if !options.no_cache && error.is::<CacheDamaged>() => {
             step_line(&format!("[Warning] Building without the cache: {error:#}"));
-            attempt(store, options, false, step_line)
+            attempt(&images, options, false, step_line)
         }
         result => result,
     }
 }
 
 fn attempt(
-    store: &Store,
+    images: &Images,
     options: &Build,
     lookup: bool,
     step_line: &mut dyn FnMut(&str),
 ) -> Result<String> {
+    let store = images.store;
+    let settings = options.step_settings()?;
     let cache = LayerCache::open(&store.root, lookup)?;
     let tags = options
         .tag
@@ -719,8 +808,22 @@ fn attempt(
         .file
         .clone()
         .unwrap_or_else(|| context.join("Dockerfile"));
-    let source = fs::read_to_string(&file).with_context(|| format!("read {}", file.display()))?;
-    let filter = copy::context_filter(&context)?;
+    let (source, filter) = match &options.dockerfile {
+        Some(source) => (source.clone(), context::filter(&context, None)?),
+        None => (
+            fs::read_to_string(&file).with_context(|| format!("read {}", file.display()))?,
+            context::filter(&context, Some(&file))?,
+        ),
+    };
+    ensure!(!source.trim().is_empty(), "the Dockerfile cannot be empty");
+    // A context from stdin or the Engine API is in a folder of the store, which
+    // means nothing to the user.
+    let file = match file.strip_prefix(&context) {
+        Ok(name) if options.dockerfile.is_some() || context.starts_with(&store.root) => {
+            name.to_owned()
+        }
+        _ => file,
+    };
     let build_args = parse_build_args(&options.build_args)?;
     let secrets = run::parse_secrets(&options.secrets)?;
     let ssh = run::parse_ssh(&options.ssh)?;
@@ -857,7 +960,7 @@ fn attempt(
                     "expected FROM image [AS stage]"
                 );
                 alias = words.get(2).map(|name| name.to_string());
-                let mut next = stage(store, words[0], &previous)?;
+                let mut next = stage(images, words[0], &previous)?;
                 // Run the base's triggers now; they do not pass on further.
                 let triggers = match next.config["config"]
                     .as_object_mut()
@@ -909,7 +1012,7 @@ fn attempt(
                     .context("Dockerfile must start with FROM")?;
                 if instruction == "COPY" || instruction == "ADD" {
                     if let Some(from) = copy::from(&instruction, &args)? {
-                        previous.open(store, &from, &names[previous.built.len()..])?;
+                        previous.open(images, &from, &names[previous.built.len()..])?;
                     }
                     let lookup = |name: &str| stage.variable(name, &build_args);
                     let inline = parsed
@@ -944,10 +1047,11 @@ fn attempt(
                 } else if instruction == "RUN" {
                     let run_env = stage.run_env(&build_args);
                     let inputs = run::Inputs {
-                        store,
+                        images,
                         context: &context,
+                        ignore: &filter,
                         previous: &previous,
-                        network: &options.network,
+                        settings: &settings,
                         secrets: &secrets,
                         ssh: &ssh,
                     };

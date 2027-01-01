@@ -12,7 +12,6 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail, ensure};
-use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use serde_json::{Value, json};
 
 use super::{
@@ -113,21 +112,10 @@ fn checksum(text: &str) -> Result<&str> {
     Ok(sum)
 }
 
-pub(super) fn context_filter(context: &Path) -> Result<Gitignore> {
-    let mut filters = GitignoreBuilder::new(context);
-    let ignore = context.join(".dockerignore");
-    if ignore.is_file()
-        && let Some(error) = filters.add(ignore)
-    {
-        return Err(error.into());
-    }
-    Ok(filters.build()?)
-}
-
 /// Follows the links in `path` inside `root`, as a program that runs there
 /// does. Names that don't exist stay as they are. The result is relative to
 /// `root`, and has no links but the last name, unless `last` follows it too.
-fn resolve(root: &Path, path: &Path, last: bool) -> Result<PathBuf> {
+pub(super) fn resolve(root: &Path, path: &Path, last: bool) -> Result<PathBuf> {
     let mut resolved = PathBuf::new();
     let mut pending: Vec<_> = clean(path)
         .iter()
@@ -164,7 +152,7 @@ fn resolve(root: &Path, path: &Path, last: bool) -> Result<PathBuf> {
 }
 
 /// The names in a folder, sorted.
-fn names(directory: &Path) -> Result<Vec<std::ffi::OsString>> {
+pub(super) fn names(directory: &Path) -> Result<Vec<std::ffi::OsString>> {
     let mut names = directory
         .read_dir()
         .with_context(|| format!("read {}", directory.display()))?
@@ -174,7 +162,7 @@ fn names(directory: &Path) -> Result<Vec<std::ffi::OsString>> {
     Ok(names)
 }
 
-fn is_dir(path: &Path) -> bool {
+pub(super) fn is_dir(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_dir())
 }
 
@@ -223,15 +211,15 @@ fn deep_matches(base: &Path, pattern: &Path) -> Result<Vec<PathBuf>> {
 }
 
 /// A file, folder or link to copy.
-struct Entry {
+pub(super) struct Entry {
     /// Where it is on disk.
-    path: PathBuf,
+    pub path: PathBuf,
     /// Where it goes, below the destination. Empty for a folder whose
     /// content is copied.
-    to: PathBuf,
+    pub to: PathBuf,
     /// Its path in the build context or the source stage.
-    relative: PathBuf,
-    metadata: fs::Metadata,
+    pub relative: PathBuf,
+    pub metadata: fs::Metadata,
 }
 
 /// What one source, or one match of a wildcard, gives.
@@ -244,30 +232,32 @@ struct Found {
 }
 
 /// Which files below a source are copied.
-struct Filter<'a> {
-    ignore: Option<&'a Gitignore>,
-    exclude: &'a Patterns,
+pub(super) struct Filter<'a> {
+    pub ignore: Option<&'a Patterns>,
+    pub exclude: &'a Patterns,
 }
 
 impl Filter<'_> {
-    fn ignored(&self, relative: &Path, directory: bool) -> bool {
-        self.ignore.is_some_and(|ignore| {
-            ignore
-                .matched_path_or_any_parents(relative, directory)
-                .is_ignore()
-        })
+    fn ignored(&self, relative: &Path) -> bool {
+        self.ignore.is_some_and(|ignore| ignore.excludes(relative))
+    }
+
+    /// Whether something in an ignored folder can be there.
+    fn ignored_partly(&self) -> bool {
+        self.ignore.is_some_and(Patterns::takes_back)
     }
 
     /// Adds `entry` and all that is in it.
-    fn walk(&self, entry: Entry, entries: &mut Vec<Entry>) -> Result<()> {
+    pub fn walk(&self, entry: Entry, entries: &mut Vec<Entry>) -> Result<()> {
+        let ignored = self.ignored(&entry.relative);
         let excluded = self.exclude.excludes(&entry.to);
         if !entry.metadata.is_dir() {
-            if !excluded {
+            if !excluded && !ignored {
                 entries.push(entry);
             }
             return Ok(());
         }
-        if excluded && !self.exclude.takes_back() {
+        if excluded && !self.exclude.takes_back() || ignored && !self.ignored_partly() {
             return Ok(());
         }
         let position = entries.len();
@@ -278,9 +268,6 @@ impl Filter<'_> {
             let relative = relative.join(&name);
             let path = path.join(&name);
             let metadata = fs::symlink_metadata(&path)?;
-            if self.ignored(&relative, metadata.is_dir()) {
-                continue;
-            }
             let to = to.join(&name);
             let child = Entry {
                 path,
@@ -291,7 +278,7 @@ impl Filter<'_> {
             self.walk(child, entries)?;
         }
         // An excluded folder is there only for what is taken back.
-        if excluded && entries.len() == position + 1 {
+        if (excluded || ignored) && entries.len() == position + 1 {
             entries.pop();
         }
         Ok(())
@@ -390,7 +377,7 @@ impl<'a> Copy<'a> {
         name: &'a str,
         args: &str,
         context: &Path,
-        ignore: &Gitignore,
+        ignore: &Patterns,
         stages: &'a Stages,
         inline: Vec<(String, String)>,
         temp: &Path,
@@ -457,7 +444,7 @@ impl<'a> Copy<'a> {
     }
 
     /// What each source gives in `base`. Nothing for a URL.
-    fn find(&self, base: &Path, ignore: Option<&Gitignore>) -> Result<Vec<Vec<Found>>> {
+    fn find(&self, base: &Path, ignore: Option<&Patterns>) -> Result<Vec<Vec<Found>>> {
         let filter = Filter {
             ignore,
             exclude: &self.exclude,
@@ -509,7 +496,10 @@ impl<'a> Copy<'a> {
             } else {
                 path.file_name().context("invalid source name")?.into()
             };
-            let reason = if filter.ignored(&relative, metadata.is_dir()) {
+            let ignored = filter.ignored(&relative);
+            let reason = if ignored && !(metadata.is_dir() && filter.ignored_partly())
+                || path != relative && filter.ignored(&path)
+            {
                 Some(".dockerignore")
             } else if parents && !self.exclude.takes_back() && self.exclude.excludes(&to) {
                 Some("--exclude")
@@ -544,6 +534,10 @@ impl<'a> Copy<'a> {
                 filter.walk(entry, &mut entries)?;
             } else {
                 entries.push(entry);
+            }
+            if ignored && entries.len() == above {
+                ensure!(wildcard, "it is excluded by .dockerignore");
+                continue;
             }
             found.push(Found {
                 relative,

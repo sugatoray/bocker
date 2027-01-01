@@ -657,11 +657,12 @@ Each Engine API slice in `docs/design/engine-api.md` starts with tests that fail
 
 ### Dockerfile builds
 
-Three suites in `tests/packages/bocker/` build Dockerfiles. Those with `RUN` steps need `unshare` and unprivileged user namespaces.
+Four suites in `tests/packages/bocker/` build Dockerfiles. Those with `RUN` steps need `unshare` and unprivileged user namespaces.
 
 - `build_mounts.rs` tests `RUN --mount`, `RUN --network` and the layer cache.
 - `dockerfile_parser.rs` tests heredocs, parser directives and continued lines. Its expected results come from the real `docker build`.
 - `dockerfile_copy.rs` tests the sources and options of `COPY` and `ADD`. Its expected results come from the real `docker build` too.
+- `build_options.rs` tests the options of `build`, stdin and `.dockerignore`. With `FAKE_SPEC=FILE`, the stand-in youki writes the spec of a step to `FILE`.
 
 All use the fixture in `build_fixture/mod.rs`:
 
@@ -672,7 +673,8 @@ All use the fixture in `build_fixture/mod.rs`:
 - The base image holds `/bin/sh` of the host, and the libraries that `ldd` lists. Thus its Dockerfiles use shell builtins only.
 - `src/builder/parser.rs` reads the Dockerfile. `--change` and `ONBUILD` triggers use it too. `src/builder.rs` runs the instructions.
 - `RUN` is in `src/builder/run.rs`. `COPY` and `ADD` are in `src/builder/copy.rs`.
-- `src/builder/patterns.rs` matches names as Docker does, for `--exclude`.
+- `src/builder/patterns.rs` matches names as Docker does, for `--exclude` and `.dockerignore`.
+- `src/builder/context.rs` reads stdin and `.dockerignore`. `src/cli/build.rs` has what only the command does: `-q`, `--iidfile` and stdin.
 - The layer cache is in `src/builder/layer_cache.rs`. The key of a step must hold all that the step reads. If a step starts to read something new, add it to `Copy::inputs` in `src/builder/copy.rs` or to `cache_inputs` in `run.rs`. Increase `VERSION` when the key or the result of a step changes.
 - Cache mounts are in `src/builder/cache.rs`. Each cache has one directory, one `.json` record and one `.lock`. Never delete the lock files, or two processes can lock different files.
 

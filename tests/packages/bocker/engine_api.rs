@@ -4129,6 +4129,30 @@ fn builds_with_build_arguments() {
     assert_eq!(fs::read_to_string(&out).unwrap(), "cli env  -\n");
 }
 
+/// What `docker build` sends for `--add-host`, `--shm-size`, `--ulimit` and
+/// `--pull`.
+#[test]
+fn builds_check_hosts_limits_and_pull() {
+    let service = Service::start();
+    let context = dockerfile_context("FROM scratch\nLABEL a=b\n");
+    let limits = encode(r#"[{"Name":"nofile","Soft":100,"Hard":200}]"#);
+    let query = format!("/build?extrahosts=a:1.2.3.4&shmsize=1048576&pull=1&ulimits={limits}");
+    let built = service.send_bytes("POST", &query, &context);
+    assert_eq!(built.status, 200, "{}", text(&built.body));
+    assert!(streams(&json_lines(&built.body)).contains("Successfully built"));
+    let limits = encode(r#"[{"Name":"nofile","Soft":300,"Hard":200}]"#);
+    for (query, expected) in [
+        ("extrahosts=a:b", "invalid IP address in add-host"),
+        ("shmsize=x", "invalid shm size"),
+        ("ulimits=x", "invalid ulimits"),
+        (&format!("ulimits={limits}"), "ulimit soft limit"),
+    ] {
+        let refused = service.send_bytes("POST", &format!("/build?{query}"), &context);
+        assert_eq!(refused.status, 400, "{query}");
+        assert!(text(&refused.body).contains(expected), "{query}");
+    }
+}
+
 /// Labels, a target stage and builds without a tag, as in Docker.
 #[test]
 fn builds_with_labels_targets_and_no_tag() {

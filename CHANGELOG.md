@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `bocker build` joins continued lines as Docker does. `foo\` and `bar` on the next line give `foobar`, where Bocker put a space between them, and the spaces at the start of the next line stay. Steps with continued lines run once more, because they are not in the build cache yet.
 - In a Dockerfile, `$1`, `$$`, `$@` and the like are empty, as in Docker. Write `\$` for a dollar sign.
 - New folders that `COPY` and `ADD` make for the destination get the `--chown` and `--chmod` of the instruction, as in Docker. The next build runs all steps once more, because the build cache starts again.
+- **`.dockerignore` follows Docker's rules, not those of `.gitignore`.** A pattern without `**/` is for the top folder only: `*.md` and `.env` no longer leave out `docs/a.md` and `app/.env`. Write `**/*.md` and `**/.env` to leave them out at any depth, above all for files with secrets. `!` takes files back from a folder that is left out, so `*` with `!src` works. `RUN --mount` no longer sees the files that are left out.
 
 ### Added
 
@@ -30,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Dockerfiles can use `# escape=` with a backtick, the `MAINTAINER` instruction, and `CMD` or `ENTRYPOINT` without arguments.
 - `COPY --from` takes an image, such as `COPY --from=alpine:3.22 /etc/alpine-release /`, and pulls it if it is missing. It also takes the number of a stage that has a name. On macOS and Windows, this needs the new VM image.
 - `COPY` and `ADD` take wildcards, such as `COPY *.txt /docs/`, and `--exclude=PATTERN`, which leaves out files. `COPY --parents` keeps the folders of each source, and its wildcards can use `**`. `ADD --checksum=sha256:…` checks a download before it is used. On macOS and Windows, this needs the new VM image.
+- `bocker build` has more of Docker's options: `-q` prints only the image ID, `--pull` gets newer base images, `--iidfile` writes the image ID to a file, and `--add-host`, `--shm-size` and `--ulimit` set up `RUN` steps. `docker build` through Bocker's Engine API takes them too. On macOS and Windows, this needs the new VM image.
+- `bocker build -f - .` reads the Dockerfile from stdin, and `bocker build -` reads a Dockerfile or a tar archive of the build context. On macOS and Windows, this needs the new VM image.
+- A Dockerfile can have an ignore file of its own: `bocker build -f web.Dockerfile .` uses `web.Dockerfile.dockerignore` in place of `.dockerignore`. On macOS and Windows, this needs the new VM image.
 
 ### Fixed
 

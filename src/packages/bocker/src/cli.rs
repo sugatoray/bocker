@@ -1,5 +1,6 @@
 //! The full command line, where Bocker runs containers itself (Linux).
 
+mod build;
 mod exec;
 mod images;
 mod logs;
@@ -95,7 +96,7 @@ enum Action {
         registry: String,
     },
     /// Build an image from a Dockerfile and a local context
-    Build(builder::Build),
+    Build(Box<builder::Build>),
     /// Manage a Compose project
     Compose(compose::Compose),
     /// Manage the build cache
@@ -287,7 +288,7 @@ enum Action {
 #[derive(Subcommand)]
 enum ImageAction {
     /// Build an image from a Dockerfile and a local context
-    Build(builder::Build),
+    Build(Box<builder::Build>),
     /// Load a Docker archive or OCI image layout from a file or stdin
     Load(images::LoadOptions),
     /// List imported images
@@ -618,7 +619,7 @@ fn dispatch(action: Action) -> Result<i32> {
         Action::Build(options)
         | Action::Image {
             command: ImageAction::Build(options),
-        } => println!("Built {}", builder::build(&store, &options)?),
+        } => build::build(&store, *options)?,
         Action::Save(options)
         | Action::Image {
             command: ImageAction::Save(options),
