@@ -119,6 +119,10 @@ name = "build_options"
 path = "../../../tests/packages/bocker/build_options.rs"
 
 [[test]]
+name = "dockerfile_add"
+path = "../../../tests/packages/bocker/dockerfile_add.rs"
+
+[[test]]
 name = "dockerfile_copy"
 path = "../../../tests/packages/bocker/dockerfile_copy.rs"
 

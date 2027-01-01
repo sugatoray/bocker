@@ -1022,8 +1022,14 @@ Supported instructions: `FROM`, `RUN`, `COPY`, `ADD`, `WORKDIR`, `ENV`, `ARG`, `
 
 - **Stages:** named stages and `--target`.
 - **`COPY --from`** takes the name or number of an earlier stage, or an image. Bocker pulls a missing image.
-- **`ADD`** unpacks local tar archives and downloads URLs. `--checksum=sha256:DIGEST` checks a download.
-- **`COPY`/`ADD`** take `--chown`, `--chmod`, `--link` and `--exclude=PATTERN`. You can use `--exclude` more than once, and `!PATTERN` takes files back.
+- **`ADD`** unpacks local tar archives and downloads URLs. `--checksum=sha256:DIGEST` checks a download. `--unpack` unpacks archives from URLs too, and `--unpack=false` none.
+- **`ADD` of a Git repository:** `URL#REF:FOLDER`, where `URL` starts with `git://` or `ssh://`, is `user@host:path`, or is an HTTP(S) address that ends with `.git`.
+  - It fetches one commit and its submodules with the `git` program. The Git settings of the user don't count.
+  - `REF` is a branch, a tag or a whole commit ID. `?ref=`, `branch=`, `tag=`, `subdir=`, `commit=`, `submodules=` and `keep-git-dir=` work too.
+  - `--keep-git-dir` keeps `.git`, without passwords of the URL. `--checksum` takes a commit ID.
+  - SSH needs `--ssh default`, and the host in `~/.ssh/known_hosts`.
+  - The Bocker VM has no `git`, so this works on Linux only.
+- **`COPY`/`ADD`** take `--chown`, `--chmod`, `--link` and `--exclude=PATTERN`. `--chmod` is octal, or has letters, such as `u+x,go-w`. You can use `--exclude` more than once, and `!PATTERN` takes files back.
 - **`COPY --parents`** keeps the folders of each source. A `/./` in a source marks where they start.
 - **Wildcards** in sources: `*`, `?` and `[a-z]`, and `**` with `--parents`. If a wildcard matches nothing, the build goes on with a warning.
 - **Links:** a source that is a link gives what is behind it, except with `--parents`. A link never leads out of the build context or the stage.
