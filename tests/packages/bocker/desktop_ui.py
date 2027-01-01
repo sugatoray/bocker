@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
-from themes import DIMS, FAINT_EDGES, LEVELS, LOOKS, SHOW_DIM, SHOW_LEVEL, SHOW_LOOK, check_brightness, check_contrast_switch, check_looks
+from themes import DIMS, FAINT_EDGES, LEVELS, LOOKS, SHOW_DIM, SHOW_LEVEL, SHOW_LOOK, check_brand, check_brightness, check_contrast_switch, check_looks
 
 # Enough of youki to start, stop and delete containers. The command runs on
 # the host until the container is killed.
@@ -400,9 +400,30 @@ def check_theme(page):
     settings.get_by_role("button", name="Done").click()
     expect(settings).to_have_count(0)
     expect(gear).to_be_focused()
+    check_brand(page)
     check_contrast_switch(page)
     check_brightness(page)
     check_looks(page)
+    check_contrast_parts(page)
+
+
+def check_contrast_parts(page):
+    """High contrast draws the edge of the list of sections, marks the choice with more than color, and outlines the main button."""
+    parts = """() => {
+      const style = (node, part) => getComputedStyle(node, part);
+      const button = document.body.appendChild(Object.assign(document.createElement('button'), { className: 'button button-primary' }));
+      const found = [
+        style(document.querySelector('nav')).borderRightWidth,
+        style(document.querySelector('nav a[aria-current="page"]'), '::after').width,
+        style(button).borderTopColor !== 'rgba(0, 0, 0, 0)',
+      ];
+      button.remove();
+      return found;
+    }"""
+    assert page.evaluate(parts) == ["0px", "auto", False]
+    page.evaluate("document.documentElement.dataset.contrast = 'high'")
+    assert page.evaluate(parts) == ["1px", "3px", True]
+    page.evaluate("document.documentElement.dataset.contrast = 'normal'")
 
 
 def walk(page, address, bocker, user, screenshots):
