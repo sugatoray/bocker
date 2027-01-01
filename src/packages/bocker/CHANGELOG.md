@@ -29,6 +29,10 @@ they are listed under **Changed** or **Removed** with a note.
 - `bocker exec` has the other options of Docker: `-d` runs the command in the background, `-e` and `--env-file` set variables, `-w` sets the directory, `--privileged` gives every capability, and `--detach-keys` changes the keys that leave a terminal. On macOS and Windows, this needs the new VM image.
 - Press Ctrl+P and then Ctrl+Q in `bocker exec -it` to leave the command running, as in Docker. The command also goes on when your terminal closes. Through the Engine API, `docker exec --privileged` works too.
 
+### Fixed
+
+- `bocker ui` starts when `BOCKER_HOST` names the Bocker VM of your computer, for example in `~/.zshrc`. Before, it refused every value. If `BOCKER_HOST` names another Bocker, whose containers the page can't show, the error says which one and what to do.
+
 ## [0.36.0] - 2027-01-01
 
 ### Added
