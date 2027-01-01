@@ -224,17 +224,19 @@ fn merge(base: Value, over: Value, path: &mut Vec<String>) -> Result<Value> {
         }
         // `unique` settles which entry of each name, path or port stays.
         // One number, or a soft and a hard one.
-        ["services", _, "ulimits", _] if base.is_mapping() != over.is_mapping() => {
+        ["services", _, "ulimits", _] | ["services", _, "build", "ulimits", _]
+            if base.is_mapping() != over.is_mapping() =>
+        {
             return Ok(over);
         }
-        ["services", _, "environment" | "env_file"] => {
+        ["services", _, "environment" | "env_file"] | ["services", _, "build", "args" | "ssh"] => {
             let mut entries = list(base, path)?;
             entries.extend(list(over, path)?);
             return Ok(Value::Sequence(entries));
         }
         ["networks" | "volumes" | "secrets" | "configs", _, "labels"]
         | ["services", _, "labels" | "annotations" | "sysctls"]
-        | ["services", _, "deploy", "labels"] => {
+        | ["services", _, "deploy" | "build", "labels"] => {
             let mut entries = list(base, path)?;
             entries.extend(list(over, path)?);
             let labels = entries.iter().map(|entry| {
@@ -248,7 +250,10 @@ fn merge(base: Value, over: Value, path: &mut Vec<String>) -> Result<Value> {
             "services",
             _,
             "dns" | "dns_opt" | "dns_search" | "extra_hosts" | "tmpfs" | "label_file",
-        ] => return Ok(append(list(base, path)?, list(over, path)?)),
+        ]
+        | ["services", _, "build", "extra_hosts"] => {
+            return Ok(append(list(base, path)?, list(over, path)?));
+        }
         _ => {}
     }
     let keyed = matches!(
@@ -380,7 +385,8 @@ fn unique(value: &mut Value, path: &mut Vec<String>) {
                     "environment" | "cap_add" | "cap_drop" | "dns" | "dns_opt" | "dns_search"
                     | "profiles",
                 ]
-                | ["services", _, "networks", _, "aliases"] => |item| {
+                | ["services", _, "networks", _, "aliases"]
+                | ["services", _, "build", "args" | "ssh"] => |item| {
                     let text = item.as_str()?;
                     Some(text.split_once('=').map_or(text, |(key, _)| key).to_owned())
                 },

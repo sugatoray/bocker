@@ -395,6 +395,15 @@ impl Grant {
         mode(value, "file mode").map(Some)
     }
 
+    fn check(&self, kind: Kind, project: &Project) -> Result<()> {
+        let (name, source) = (kind.name(), self.source());
+        project
+            .content(kind, source)
+            .with_context(|| format!("undefined {name} {source:?}"))?;
+        self.mode().with_context(|| format!("{name} {source}"))?;
+        Ok(())
+    }
+
     /// Whether the file is to belong to someone else than root.
     fn has_owner(&self) -> bool {
         let Self::Long(grant) = self else {
@@ -647,11 +656,7 @@ impl Service {
             }
         }
         for (kind, grant) in self.grants() {
-            let (name, source) = (kind.name(), grant.source());
-            project
-                .content(kind, source)
-                .with_context(|| format!("undefined {name} {source:?}"))?;
-            grant.mode().with_context(|| format!("{name} {source}"))?;
+            grant.check(kind, project)?;
         }
         Ok(())
     }
@@ -670,15 +675,9 @@ impl Service {
         }
         for (kind, grant) in self.grants() {
             let source = grant.source();
-            let content = loaded.project.content(kind, source).context("undefined")?;
-            let Some(file) = &content.file else { continue };
-            let path = loaded.path(file)?;
-            ensure!(
-                path.exists(),
-                "the file of {} {source} does not exist: {}",
-                kind.name(),
-                path.display()
-            );
+            let Some(path) = loaded.file(kind, source)? else {
+                continue;
+            };
             if grant.has_owner() || grant.mode()?.is_some() {
                 eprintln!(
                     "bocker: warning: {} {source}: a file of the host keeps its owner and mode",
@@ -695,17 +694,8 @@ impl Service {
         let mut files = Vec::new();
         for (kind, grant) in self.grants() {
             let (name, source) = (kind.name(), grant.source());
-            let given = loaded.project.content(kind, source).context("undefined")?;
-            ensure!(
-                !given.external.set,
-                "{name} {source} is external, and only Swarm keeps {name}s"
-            );
-            let content = match (&given.environment, &given.content) {
-                (Some(variable), _) => loaded.variables.get(variable).with_context(|| {
-                    format!("the variable {variable:?} of {name} {source} is not set")
-                })?,
-                (_, Some(content)) => content.clone(),
-                _ => continue,
+            let Some(content) = loaded.content(kind, source)? else {
+                continue;
             };
             if grant.has_owner() {
                 eprintln!(
@@ -740,7 +730,7 @@ impl Service {
 impl Loaded {
     /// A path of the Compose file, from the project's folder or with `~` from
     /// the user's.
-    fn path(&self, path: &str) -> Result<PathBuf> {
+    pub fn path(&self, path: &str) -> Result<PathBuf> {
         Ok(match path.strip_prefix('~') {
             Some(rest) if rest.is_empty() || rest.starts_with('/') => {
                 let home = self
@@ -753,6 +743,62 @@ impl Loaded {
             _ => self.directory.join(path),
         })
     }
+
+    /// The file of the host that a secret or config is, if it is one.
+    fn file(&self, kind: Kind, source: &str) -> Result<Option<PathBuf>> {
+        let content = self.project.content(kind, source).context("undefined")?;
+        let Some(file) = &content.file else {
+            return Ok(None);
+        };
+        let path = self.path(file)?;
+        ensure!(
+            path.exists(),
+            "the file of {} {source} does not exist: {}",
+            kind.name(),
+            path.display()
+        );
+        Ok(Some(path))
+    }
+
+    /// The content of a secret or config that isn't a file of the host.
+    fn content(&self, kind: Kind, source: &str) -> Result<Option<String>> {
+        let name = kind.name();
+        let given = self.project.content(kind, source).context("undefined")?;
+        ensure!(
+            !given.external.set,
+            "{name} {source} is external, and only Swarm keeps {name}s"
+        );
+        let Some(variable) = &given.environment else {
+            return Ok(given.content.clone());
+        };
+        let value = self.variables.get(variable);
+        value
+            .map(Some)
+            .with_context(|| format!("the variable {variable:?} of {name} {source} is not set"))
+    }
+
+    /// The values of a build's secrets by the ID that `RUN --mount` has.
+    pub fn build_secrets(&self, grants: &[Grant]) -> Result<BTreeMap<String, Vec<u8>>> {
+        let mut secrets = BTreeMap::new();
+        for grant in grants {
+            let source = grant.source();
+            let value = match self.file(Kind::Secret, source)? {
+                Some(path) => {
+                    std::fs::read(&path).with_context(|| format!("read {}", path.display()))?
+                }
+                None => {
+                    let content = self.content(Kind::Secret, source)?;
+                    content.unwrap_or_default().into_bytes()
+                }
+            };
+            let id = match grant {
+                Grant::Short(name) => name,
+                Grant::Long(grant) => grant.target.as_ref().unwrap_or(&grant.source),
+            };
+            secrets.insert(id.clone(), value);
+        }
+        Ok(secrets)
+    }
 }
 
 impl Project {
@@ -761,6 +807,13 @@ impl Project {
             Kind::Secret => self.secrets.get(name),
             Kind::Config => self.configs.get(name),
         }
+    }
+
+    /// Checks the secrets of a build.
+    pub fn check_secrets(&self, grants: &[Grant]) -> Result<()> {
+        grants
+            .iter()
+            .try_for_each(|grant| grant.check(Kind::Secret, self))
     }
 
     /// The name that a network of the file has in the store.

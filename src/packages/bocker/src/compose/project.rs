@@ -203,6 +203,11 @@ pub fn load_project(options: &Compose) -> Result<Loaded> {
         if let Some(user) = &service.user {
             crate::containers::users::validate(user).with_context(|| format!("service {name}"))?;
         }
+        if let Some(build) = &service.build {
+            build
+                .check(name, &project)
+                .with_context(|| format!("build of service {name}"))?;
+        }
         service
             .check_resources(&project)
             .with_context(|| format!("service {name}"))?;

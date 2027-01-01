@@ -69,6 +69,9 @@ pub struct Build {
     /// env=VAR
     #[arg(long = "secret", value_name = "id=ID,src=PATH")]
     pub secrets: Vec<String>,
+    /// Secrets by ID, beside those of `secrets`.
+    #[arg(skip)]
+    pub secret_values: BTreeMap<String, Vec<u8>>,
     /// Give `RUN --mount=type=ssh` an SSH agent: default (SSH_AUTH_SOCK) or
     /// ID=SOCKET
     #[arg(long, value_name = "default|ID=SOCKET")]
@@ -850,7 +853,8 @@ fn attempt(
         _ => file,
     };
     let build_args = parse_build_args(&options.build_args)?;
-    let secrets = run::parse_secrets(&options.secrets)?;
+    let mut secrets = run::parse_secrets(&options.secrets)?;
+    secrets.extend(options.secret_values.clone());
     let ssh = run::parse_ssh(&options.ssh)?;
     // Arguments declared before the first FROM, for FROM lines and for
     // stages that declare them again.

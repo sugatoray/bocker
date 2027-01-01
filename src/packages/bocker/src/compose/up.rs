@@ -9,6 +9,7 @@ use fs2::FileExt;
 
 use super::{
     attached::{self, Interrupted},
+    build,
     model::{Project, order},
     project::Loaded,
     resources::ensure_networks,
@@ -269,7 +270,7 @@ impl Loaded {
             }
         }
         if build || store.index()?.lookup(&image)?.is_none() {
-            config.build(store, &self.directory, &self.name, service)?;
+            self.build(store, service, &build::Options::default())?;
         }
         ensure(PullPolicy::Never)
     }

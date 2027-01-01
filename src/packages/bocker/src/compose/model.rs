@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_yaml_ng::Value;
 
 use super::{
+    build::BuildSpec,
     dependencies::Dependencies,
     resources::{Content, Grant, Mount, ProjectNetwork, ProjectVolume},
     settings::{Deploy, Device, Logging, Pairs, Ulimit},
@@ -301,16 +302,6 @@ impl Healthcheck {
 
 #[derive(Deserialize, Serialize)]
 #[serde(untagged)]
-pub enum BuildSpec {
-    Context(PathBuf),
-    Options {
-        context: PathBuf,
-        dockerfile: Option<PathBuf>,
-    },
-}
-
-#[derive(Deserialize, Serialize)]
-#[serde(untagged)]
 pub enum Arguments {
     Words(Vec<String>),
     String(String),
@@ -339,6 +330,13 @@ impl Default for Environment {
 }
 
 impl Environment {
+    pub fn is_empty(&self) -> bool {
+        match self {
+            Self::Mapping(entries) => entries.is_empty(),
+            Self::List(entries) => entries.is_empty(),
+        }
+    }
+
     /// The variables by name. One without a value takes it from the project's
     /// variables, and stays none if it is unset there too.
     pub fn entries(&self, variables: &Variables) -> Result<BTreeMap<String, Option<String>>> {

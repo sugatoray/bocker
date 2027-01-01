@@ -790,6 +790,33 @@
           "name": "build",
           "options": [
             {
+              "id": "build_args",
+              "long": "build-arg",
+              "value": true
+            },
+            {
+              "id": "no_cache",
+              "long": "no-cache"
+            },
+            {
+              "id": "pull",
+              "long": "pull"
+            },
+            {
+              "id": "quiet",
+              "long": "quiet",
+              "short": "q"
+            },
+            {
+              "id": "ssh",
+              "long": "ssh",
+              "value": true
+            },
+            {
+              "id": "with_dependencies",
+              "long": "with-dependencies"
+            },
+            {
               "id": "file",
               "long": "file",
               "short": "f",
@@ -815,6 +842,11 @@
               "id": "help",
               "long": "help",
               "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "services"
             }
           ]
         },

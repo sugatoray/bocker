@@ -454,6 +454,13 @@ Docker listens on all interfaces, but Bocker listens on loopback by default.
 - **Why:** Bocker does not remove a volume that another container uses.
 - **To get Docker's behavior:** remove the other container first.
 
+### Compose builds
+
+- **Docker:** builds with BuildKit, several services at the same time. It adds the labels `com.docker.compose.project`, `com.docker.compose.service` and `com.docker.compose.version` to an image. `build.network` is the network of the computer if it is not set. A build secret from a variable that is not set is missing in the step.
+- **Bocker:** builds one service after the other, and adds only the labels of the file. The steps have no network, unless `build.network` is `host`. `compose build` stops if the variable of a secret is not set.
+- **Why:** Bocker has its own builder, and its steps have no network by default. An error shows the missing variable before the build starts.
+- **To get Docker's behavior:** set `network: host`.
+
 ### Compose secrets and configs
 
 - **Docker:** gives a secret or config from `environment` or `content` its `uid` and `gid`. It refuses them in a service with `read_only: true`. It ignores `uid`, `gid` and `mode` for a `file` without a message.

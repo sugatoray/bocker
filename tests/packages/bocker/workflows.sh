@@ -181,4 +181,39 @@ run network inspect shared-net > /dev/null
 if run network inspect own-net 2> /dev/null; then exit 1; fi
 run network rm shared-net
 run volume rm theirs
+# The settings of a build.
+mkdir "$temporary/app/image"
+cat > "$temporary/app/image/Dockerfile" <<'DOCKERFILE'
+FROM alpine:3.22 AS wanted
+ARG NAME=nobody
+RUN --mount=type=secret,id=variable --mount=type=secret,id=key \
+    cat /run/secrets/variable /run/secrets/key > /made; \
+    echo "$NAME" >> /made; grep -o '1.2.3.4.*' /etc/hosts >> /made; ulimit -n >> /made; \
+    df -k /dev/shm | tail -n 1 | tr -s ' ' | cut -d ' ' -f 2 >> /made
+CMD ["cat", "/made"]
+FROM wanted
+RUN false
+DOCKERFILE
+cat > "$temporary/app/compose.yaml" <<'COMPOSE'
+services:
+  app:
+    network_mode: none
+    build:
+      context: image
+      target: wanted
+      args: {NAME: }
+      secrets: [variable, {source: file, target: key}]
+      extra_hosts: {somewhere: 1.2.3.4}
+      ulimits: {nofile: 100}
+      shm_size: 2m
+      tags: ["workflow:built"]
+secrets:
+  file: {file: ./key.txt}
+  variable: {environment: APP_TOKEN}
+COMPOSE
+NAME=somebody project build app
+[ "$(project build -q --build-arg NAME=quiet)" = '' ]
+run run --rm --network none workflow:built > "$temporary/app.log"
+printf 'from-variable\nfrom-file\nquiet\n1.2.3.4\tsomewhere\n100\n2048\n' > "$temporary/expected.log"
+diff "$temporary/expected.log" "$temporary/app.log"
 echo 'Bocker build, publish, and Compose workflows passed'
