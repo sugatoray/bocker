@@ -1,5 +1,5 @@
-//! The `resolv.conf` and `hosts` files Bocker gives a container, written
-//! into its bundle at each start and bind-mounted read-only.
+//! The `resolv.conf`, `hosts` and `hostname` files Bocker gives a container, written
+//! into its bundle at each start and bind-mounted, the first two read-only.
 //!
 //! On a user-defined network both are always generated, with the embedded
 //! resolver as the nameserver. Otherwise `--dns`, `--dns-search`,
@@ -7,6 +7,8 @@
 //! image's files unless one of them is given, and a host-network container
 //! gets the host's `resolv.conf` (and its own `hosts` only with
 //! `--add-host`), as in Docker.
+//!
+//! Every container gets its `hostname`, which it can change, as in Docker.
 
 use std::{
     fs,
@@ -26,7 +28,13 @@ pub const RESOLVER: &str = "127.0.0.11";
 /// `--add-host` IP that stands for the host's own address.
 const HOST_GATEWAY: &str = "host-gateway";
 
-const FILES: [(&str, &str); 2] = [("resolv.conf", "/etc/resolv.conf"), ("hosts", "/etc/hosts")];
+/// The files, and where they are in a container. Where the image has none, the
+/// runtime makes an empty one to mount on.
+pub(crate) const FILES: [(&str, &str); 3] = [
+    ("resolv.conf", "/etc/resolv.conf"),
+    ("hosts", "/etc/hosts"),
+    ("hostname", "/etc/hostname"),
+];
 
 /// A container's `--dns`, `--dns-search`, `--dns-option` and `--add-host`
 /// values, as stored in its record.
@@ -246,8 +254,19 @@ pub fn apply(bundle: &Path, record: &Container, spec: &mut Value) -> Result<()> 
         Some(hosts(&hostname, domain.as_deref(), &[]) + &extra_host_lines(settings)?)
     };
 
+    let read_only = spec["root"]["readonly"] == true;
     let mounts = spec["mounts"].as_array_mut().context("spec mounts")?;
-    let contents = [resolv, hosts.map(Content::Generated)];
+    // Don't add a folder to an image without one, or a file to the user's.
+    let named = bundle
+        .join("rootfs/etc")
+        .symlink_metadata()
+        .is_ok_and(|etc| etc.is_dir())
+        && !mounts.iter().any(|mount| mount["destination"] == "/etc");
+    let contents = [
+        resolv,
+        hosts.map(Content::Generated),
+        named.then(|| Content::Generated(format!("{hostname}\n"))),
+    ];
     for (((_, destination), ours), content) in FILES.iter().zip(&sources).zip(contents) {
         let Some(content) = content else {
             continue;
@@ -265,9 +284,14 @@ pub fn apply(bundle: &Path, record: &Container, spec: &mut Value) -> Result<()> 
             }
             Content::Host(path) => path,
         };
+        let access = if *destination == "/etc/hostname" && !read_only {
+            "rw"
+        } else {
+            "ro"
+        };
         mounts.push(json!({
             "destination": destination, "type": "bind", "source": source,
-            "options": ["bind", "ro", "nosuid", "noexec", "nodev"],
+            "options": ["bind", access, "nosuid", "noexec", "nodev"],
         }));
     }
     Ok(())

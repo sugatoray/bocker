@@ -57,6 +57,7 @@ pub use supervision::{HealthOptions, Progress, RestartPolicy};
 mod runtime_options;
 pub use runtime_options::{Resources, RuntimeOptions};
 mod mounts;
+mod names;
 pub(crate) mod users;
 pub use mounts::MountRecord;
 pub(crate) use mounts::copy_tree;
@@ -448,20 +449,17 @@ fn environment(
     home: &str,
     hostname: &str,
 ) -> Result<Environment> {
-    let mut added = BTreeMap::new();
+    let mut added = BTreeMap::from([("HOME", home)]);
     if !options.runtime.build_step {
         added.insert("HOSTNAME", hostname);
     }
     if options.tty {
         added.insert("TERM", "xterm");
     }
-    let mut values = BTreeMap::<String, String>::from([
-        (
-            "PATH".into(),
-            "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin".into(),
-        ),
-        ("HOME".into(), home.into()),
-    ]);
+    let mut values = BTreeMap::<String, String>::from([(
+        "PATH".into(),
+        "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin".into(),
+    )]);
     for variable in string_list(config, "Env")? {
         let (key, value) = variable
             .split_once('=')
@@ -687,14 +685,10 @@ impl Store {
         let temp = crate::image::layers::Staging::from(temp);
         let name = match &options.name {
             Some(name) => name.clone(),
-            None => format!(
-                "container-{}",
-                temp.path()
-                    .file_name()
-                    .unwrap()
-                    .to_string_lossy()
-                    .trim_start_matches(".bocker-")
-            ),
+            None => {
+                let records = self.container_records()?;
+                names::generate(|name| records.iter().any(|record| record.name == name))?
+            }
         };
         self.check_name_available(&name)?;
         let (network_mode, networks) =

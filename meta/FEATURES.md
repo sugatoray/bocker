@@ -553,8 +553,10 @@ Commands return the exit statuses of Docker, so scripts can use them in the same
 - `create` prepares a container that you start later. `run` starts a new container in the foreground or detached.
 - Foreground runs support stdin, a TTY, exit codes, and automatic cleanup with `--rm`.
 - `--rm` also works with `run -d` and with `create`: the container is removed after its run. It does not go with `--restart`.
+- `run -d` and `create` print the full ID. A container without `--name` gets two words as its name, such as `dreamy_saha`.
 - `-h`/`--hostname` and `--domainname` set the names inside the container. Without them, the host name is the container's name. On a named network, `/etc/hosts` has the full name and the part before its first dot. `-h` is not the help here: use `--help`.
-- Containers have the variable `HOSTNAME`, and `TERM=xterm` with `-t`. `-e` and the image win over both, and `inspect` and `commit` leave them out.
+- Containers have the variables `HOSTNAME` and `HOME`, and `TERM=xterm` with `-t`. `-e` and the image win over them, and `inspect` and `commit` leave them out.
+- `/etc/hostname` has the host name, if the image has an `/etc` folder.
 - `--cidfile FILE` writes the full ID to a new file. If the file exists, no container is made.
 - `--annotation KEY[=VALUE]` gives the runtime extra data. `inspect` shows it in `HostConfig.Annotations`.
 - `-q`/`--quiet` hides the line about a pulled image.
