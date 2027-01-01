@@ -3,8 +3,8 @@
 Written on 1 January 2027. It turns group 2 of the [parity gaps](PARITY_GAPS.md) into work. [`PLAN.md`](../../../docs/.scrolls/PLAN.md) holds the status of each item.
 
 - Every item can be built and tested on Linux, without a check by hand on macOS or Windows.
-- Build only what has a number here. The [holdouts](PARITY_GAPS.md#3-to-discuss) (H1 to H11) wait for the maintainer.
-- Leave everything in [`DOCKER_DEVIATION.md`](../../DOCKER_DEVIATION.md) as it is.
+- Build only what has a number here. The open [holdouts](PARITY_GAPS.md#3-to-discuss) (H5, H6, H7 and H10) wait for the maintainer.
+- Leave everything in [`DOCKER_DEVIATION.md`](../../DOCKER_DEVIATION.md) as it is. The only exceptions are the entries that 37.7, 39.2, 39.9 to 39.12 and 40.11 close. The maintainer approved these on 1 January 2027. Each item updates its entry.
 
 Sizes: **S** is up to about 300 changed lines with tests, **M** up to 800, and **L** more.
 
@@ -52,9 +52,10 @@ Sizes: **S** is up to about 300 changed lines with tests, **M** up to 800, and *
 | **37.4** | Templates: lists as `[a b]`, real tabs and line ends in every list (Docker leaves `\t` alone in `inspect`, `events`, `info` and `version`), one shared helper. `-f` for `network inspect` and `volume inspect`, and `[]` for an unknown name. | M | `events/format.rs`, `events.rs`, `networks.rs`, `volumes.rs`, `image/list.rs`, `registry/search.rs`, `containers/stats.rs`, `containers/ps.rs`, `system/usage.rs`, `engine_api/inspect.rs` | This plan | format |
 | **37.5** | `run` and `create`: `-d --rm`, `create --rm`, `-h`/`--hostname`, `--domainname`, `--cidfile`, `--annotation`, `-q`. `HOSTNAME` in the environment, Docker's quotes in `ps`, and the refusal of `-t` without a terminal. | M | `containers.rs`, `containers/requested.rs`, `containers/engine.rs`, `cli/run.rs` | 37.3 | run |
 | **37.6** | Exit statuses as in Docker: 126 and 127, 1 in place of 125 outside `run` and `create`, 125 and 1 for wrong options and arguments, and 0 for `rm -f` of nothing. Check that the VM client passes them on. This can break scripts, so list it under **Changed**. | M | `cli.rs`, `client.rs`, `main.rs`, `containers/execution.rs` | 37.2 to 37.5 | cli |
+| **37.7** | `run -d` and `create` print the full ID, as in Docker, not the name. A container without a name gets one of two words, such as `dreamy_saha`, also through the Engine API. This can break scripts, so list it under **Changed**. | M | `containers.rs`, new `containers/names.rs`, `cli/run.rs` | 37.6 | run |
 
 - **At the same time:** 37.1 and 37.4 now. After 37.1: 37.2 and 37.3.
-- **One at a time:** 37.5 after 37.3, then 37.6.
+- **One at a time:** 37.5 after 37.3, then 37.6, then 37.7.
 
 ## 0.38.0: more of `run`, images and builds
 
@@ -79,16 +80,20 @@ Sizes: **S** is up to about 300 changed lines with tests, **M** up to 800, and *
 | Item | What it does | Size | Files | Needs | Lane |
 | --- | --- | --- | --- | --- | --- |
 | **39.1** | Split `compose.rs` into the file model, the command line and each command, without a change in behavior | M | `compose.rs`, new `compose/model.rs`, `compose/cli.rs` | 38.3 | model |
-| **39.2** | Service settings for everything that `run` can do: `labels`, `hostname`, `tmpfs`, `ulimits`, `logging`, `deploy.resources` and about 30 others | L | `compose/model.rs`, new `compose/settings.rs`, `compose/up.rs` | 39.1 | model |
+| **39.2** | Service settings for everything that `run` can do: `labels`, `hostname`, `tmpfs`, `ulimits`, `logging`, `init`, `deploy.resources` and about 30 others | L | `compose/model.rs`, new `compose/settings.rs`, `compose/up.rs` | 39.1 | model |
 | **39.3** | The long form of `volumes`; `name`, `external` and `labels` of volumes and networks; `ipam`; `secrets` and `configs` from files and variables | L | `compose/model.rs`, new `compose/resources.rs` | 39.2 | model |
 | **39.4** | All `build` settings that `bocker build` has, and the options of `compose build` | M | New `compose/build.rs`, `compose/model.rs` | 39.3, 38.6 | model |
 | **39.5** | `start`, `create`, `kill`, `rm`, `pause`, `unpause`, and the missing options of `up`, `down`, `pull` and `run` | L | New `compose/lifecycle.rs`, `compose/up.rs`, `compose/run.rs` | 39.2 | lifecycle |
 | **39.6** | `ps` and `logs` as in Docker, with their options. `images`, `ls`, `port`, `top`, `stats`, `events`, `version`, `volumes`, `wait` | L | New `compose/ps.rs`, `compose/logs.rs`, `compose/report.rs` | 39.1, 37.3 | reports |
 | **39.7** | `config` prints only what is set, and has Docker's options. `--project-directory`, `--progress`, `--ansi`, `--parallel`, `--dry-run` | M | New `compose/config.rs`, `compose/cli.rs` | 39.1 | reports |
 | **39.8** | `cp`, `export`, `commit`, `attach`, `push` | S | New `compose/files.rs` | 39.1 | files |
+| **39.9** | Compose `extends` and `include`, as in Docker's merge rules | M | `compose/merge.rs`, new `compose/include.rs`, `compose/model.rs` | 39.4 | model |
+| **39.10** | Compose scaling: `up --scale`, `scale`, the settings `scale` and `deploy.replicas`, and `--index` to choose one container. Containers get numbers, as in Docker. | L | `compose/up.rs`, `compose/lifecycle.rs`, `compose/run.rs`, `compose/ps.rs`, `compose/logs.rs`, `compose/files.rs`, new `compose/scale.rs` | 39.5 to 39.9 | lifecycle |
+| **39.11** | `up --wait` and `--wait-timeout` | S | `compose/up.rs`, `compose/dependencies.rs` | 39.10 | lifecycle |
+| **39.12** | `watch` and `up --watch`, with the setting `develop.watch`: `sync`, `rebuild`, `restart` and the actions that combine them | L | New `compose/watch.rs`, `compose/up.rs`, `compose/model.rs` | 39.11 | lifecycle |
 
 - **At the same time, after 39.1:** 39.2, 39.6 and 39.8. After 39.2: 39.3 beside 39.5.
-- **One at a time:** 39.2, 39.3, 39.4. Also 39.6, 39.7.
+- **One at a time:** 39.2, 39.3, 39.4, 39.9. Also 39.6, 39.7. Then, when all of these are done: 39.10, 39.11, 39.12.
 - **`compose/cli.rs`:** each item adds only the line of its command.
 
 ## 0.40.0: the Engine API, the browser interface and the hard parts
@@ -105,9 +110,11 @@ Sizes: **S** is up to about 300 changed lines with tests, **M** up to 800, and *
 | **40.8** | `manifest inspect -v`, `manifest annotate --os-version` and `--os-features`, `commit --no-pause` | S | `image/manifest_list.rs`, `cli/images.rs` | 40.5 | image |
 | **40.9** | `cp` reads and writes the mounts of a running container | L | `containers/files.rs`, `containers/files/` | 40.6 | files |
 | **40.10** | Move to youki 0.9.0 and RootlessKit 3.x. Not before 21 January 2027. Check both in the VM image under QEMU. | L | `scripts/`, `guest/` | None | runtime |
+| **40.11** | Correct owners of image files for users other than root. `RUN` steps can `chown` and switch users, and the layer records the owners. Volumes get the owners at copy-up too. | L | `image/layers.rs`, `builder.rs`, `builder/run.rs`, `volumes.rs`, `containers/cleanup.rs` | 40.5, 40.6 | owners |
 
 - **At the same time:** 40.1, 40.2, 40.5, 40.6, 40.7 and 40.10.
 - **One at a time:** 40.1, 40.3, 40.4. Also 40.5, 40.8. Also 40.6, 40.9.
+- **Last:** 40.11, after 40.5 and 40.6, because it changes how layers are unpacked and uses the user namespace of 40.6.
 
 ## The last item of each version
 

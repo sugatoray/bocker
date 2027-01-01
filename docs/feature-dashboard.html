@@ -220,6 +220,12 @@ footer a{color:var(--blue)}
       "detail": "37.6 (for 0.37.0): exit statuses as in Docker: 126 and 127, 1 in place of 125 outside `run` and `create`, 125 and 1 for wrong options and arguments, and 0 for `rm -f` of nothing. Check that the VM client passes them on. This can break scripts, so list it under **Changed**."
     },
     {
+      "area": "Docker parity 0.37.0",
+      "title": "37.7 run -d prints the ID, and two-word names",
+      "status": "Remaining",
+      "detail": "37.7 (for 0.37.0): `run -d` and `create` print the full ID, as in Docker, not the name. A container without a name gets one of two words, such as `dreamy_saha`, also through the Engine API. This can break scripts, so list it under **Changed**."
+    },
+    {
       "area": "Docker parity 0.38.0",
       "title": "38.1 run: sysctl, umask and namespaces",
       "status": "Remaining",
@@ -289,7 +295,7 @@ footer a{color:var(--blue)}
       "area": "Docker parity 0.39.0",
       "title": "39.2 Compose service settings",
       "status": "Remaining",
-      "detail": "39.2 (for 0.39.0): service settings for everything that `run` can do: `labels`, `hostname`, `tmpfs`, `ulimits`, `logging`, `deploy.resources` and about 30 others."
+      "detail": "39.2 (for 0.39.0): service settings for everything that `run` can do: `labels`, `hostname`, `tmpfs`, `ulimits`, `logging`, `init`, `deploy.resources` and about 30 others."
     },
     {
       "area": "Docker parity 0.39.0",
@@ -326,6 +332,30 @@ footer a{color:var(--blue)}
       "title": "39.8 Compose cp, export, commit, attach and push",
       "status": "Remaining",
       "detail": "39.8 (for 0.39.0): `cp`, `export`, `commit`, `attach`, `push`."
+    },
+    {
+      "area": "Docker parity 0.39.0",
+      "title": "39.9 Compose extends and include",
+      "status": "Remaining",
+      "detail": "39.9 (for 0.39.0): Compose `extends` and `include`, as in Docker's merge rules."
+    },
+    {
+      "area": "Docker parity 0.39.0",
+      "title": "39.10 Compose scaling",
+      "status": "Remaining",
+      "detail": "39.10 (for 0.39.0): Compose scaling: `up --scale`, `scale`, the settings `scale` and `deploy.replicas`, and `--index` to choose one container. Containers get numbers, as in Docker."
+    },
+    {
+      "area": "Docker parity 0.39.0",
+      "title": "39.11 Compose up --wait",
+      "status": "Remaining",
+      "detail": "39.11 (for 0.39.0): `up --wait` and `--wait-timeout`."
+    },
+    {
+      "area": "Docker parity 0.39.0",
+      "title": "39.12 Compose watch",
+      "status": "Remaining",
+      "detail": "39.12 (for 0.39.0): `watch` and `up --watch`, with the setting `develop.watch`: `sync`, `rebuild`, `restart` and the actions that combine them."
     },
     {
       "area": "Docker parity 0.40.0",
@@ -380,6 +410,12 @@ footer a{color:var(--blue)}
       "title": "40.9 cp with live mounts",
       "status": "Remaining",
       "detail": "40.9 (for 0.40.0): `cp` reads and writes the mounts of a running container."
+    },
+    {
+      "area": "Docker parity 0.40.0",
+      "title": "40.11 File owners in images and RUN steps",
+      "status": "Remaining",
+      "detail": "40.11 (for 0.40.0): correct owners of image files for users other than root. `RUN` steps can `chown` and switch users, and the layer records the owners. Volumes get the owners at copy-up too."
     },
     {
       "area": "Engine & platforms",
@@ -610,12 +646,6 @@ footer a{color:var(--blue)}
       "detail": "Add multi-platform index management and publishing, and `--platform` for create and run."
     },
     {
-      "area": "Registry",
-      "title": "Push manifest lists from other repositories",
-      "status": "Remaining",
-      "detail": "Push manifest lists that reference other repositories. Holdout H1."
-    },
-    {
       "area": "Containers",
       "title": "Restart non-TTY containers",
       "status": "Implemented",
@@ -748,12 +778,6 @@ footer a{color:var(--blue)}
       "detail": "Commit a container to a new local image."
     },
     {
-      "area": "Containers",
-      "title": "Checkpoint and restore",
-      "status": "Remaining",
-      "detail": "Add checkpoint and restore workflows. Holdout H9."
-    },
-    {
       "area": "Configuration",
       "title": "Environment files and host overrides",
       "status": "Implemented",
@@ -788,12 +812,6 @@ footer a{color:var(--blue)}
       "title": "Users and groups",
       "status": "Implemented",
       "detail": "Add container users and supplementary groups beyond the single-user mapping."
-    },
-    {
-      "area": "Containers",
-      "title": "Image file owners for non-root users",
-      "status": "Remaining",
-      "detail": "Give non-root container users ownership of their image files by remapping root filesystem ownership inside the user namespace. Holdout H1."
     },
     {
       "area": "Project workflows",
@@ -860,12 +878,6 @@ footer a{color:var(--blue)}
       "title": "Attached Compose up, run, exec, stop and restart",
       "status": "Implemented",
       "detail": "Add attached Compose `up`, one-off `run` and `exec`, `stop`, `restart`, and several Compose files."
-    },
-    {
-      "area": "Builds & Compose",
-      "title": "Compose scaling, watch, extends and include",
-      "status": "Remaining",
-      "detail": "Add Compose scaling, watch, `extends` and `include`. Holdout H1."
     },
     {
       "area": "Project workflows",
@@ -1030,12 +1042,6 @@ footer a{color:var(--blue)}
       "detail": "Copy files with holes in `bocker build` (`snapshot` and `Copy::run` in `src/builder.rs`), and warn before a `COPY` or `ADD` of 1 GB or more from the context (`Copy::size_warning`). For 0.36.0. Tests: `builds_copy_files_with_holes` and `builds_warn_about_a_very_large_context_first` (features), and `a_snapshot_holds_files_with_holes_in_full` (unit)."
     },
     {
-      "area": "Builds & Compose",
-      "title": "File owners and users in RUN steps",
-      "status": "Remaining",
-      "detail": "Let `RUN` steps of `bocker build` change file owners and switch users, and record the owners in the layer. Holdout H1."
-    },
-    {
       "area": "Engine & platforms",
       "title": "Vsock bridge exit code under load",
       "status": "Remaining",
@@ -1044,8 +1050,8 @@ footer a{color:var(--blue)}
     {
       "area": "Engine & platforms",
       "title": "Docker Engine API service",
-      "status": "WIP",
-      "detail": "Serve the Docker Engine API from `bocker system service` on a Unix socket, so the `docker` CLI, Compose v2, SDKs and Testcontainers work with Bocker. Design: [`docs/design/engine-api.md`](../design/engine-api.md), in slices E1 to E6, each starting with failing tests in `tests/packages/bocker/engine_api.rs` that use raw HTTP and the real `docker` CLI. E1 is done: the service, `/_ping`, `/version`, `/info`, version prefixes and errors. E2 is done: read-only images, containers, networks, volumes and `/system/df`. E3 is done: changes without streams (containers, image tag, delete and prune, networks and volumes). E4 is done: logs, attach, streamed `wait` conditions, `AutoRemove`, resize, exec, pull through `images/create` and events, on the service's own HTTP layer. E5 is done: streamed request bodies (16 MiB cap with 413 for the rest), `images/get` and `images/load`, `/auth`, push with Docker's progress, the classic `/build` (`DOCKER_BUILDKIT=0`), `commit`, and `docker compose up -d`, `ps`, `logs` and `down` on a two-service project. E6 so far: the `bocker` Docker context, on-demand start, and the VM socket's first slice (vsock in the guest, `--forward` on the host). Bind-mount paths are rewritten through the shares. The macOS and Windows clients start the forwarder. Left: TLS (holdout H11)."
+      "status": "Implemented",
+      "detail": "Serve the Docker Engine API from `bocker system service` on a Unix socket, so the `docker` CLI, Compose v2, SDKs and Testcontainers work with Bocker. Design: [`docs/design/engine-api.md`](../design/engine-api.md), in slices E1 to E6, each starting with failing tests in `tests/packages/bocker/engine_api.rs` that use raw HTTP and the real `docker` CLI. E1 is done: the service, `/_ping`, `/version`, `/info`, version prefixes and errors. E2 is done: read-only images, containers, networks, volumes and `/system/df`. E3 is done: changes without streams (containers, image tag, delete and prune, networks and volumes). E4 is done: logs, attach, streamed `wait` conditions, `AutoRemove`, resize, exec, pull through `images/create` and events, on the service's own HTTP layer. E5 is done: streamed request bodies (16 MiB cap with 413 for the rest), `images/get` and `images/load`, `/auth`, push with Docker's progress, the classic `/build` (`DOCKER_BUILDKIT=0`), `commit`, and `docker compose up -d`, `ps`, `logs` and `down` on a two-service project. E6 so far: the `bocker` Docker context, on-demand start, and the VM socket's first slice (vsock in the guest, `--forward` on the host). Bind-mount paths are rewritten through the shares. The macOS and Windows clients start the forwarder. TLS stays out by the user's decision."
     },
     {
       "area": "Engine & platforms",
@@ -1082,12 +1088,6 @@ footer a{color:var(--blue)}
       "title": "Special mode bits and read-only directories in layers",
       "status": "Implemented",
       "detail": "Keep setuid, setgid and sticky bits when image layers are unpacked, and unpack and remove files inside read-only directories without root. Test: `images_keep_special_modes_and_files_in_closed_directories` (container_files); also run with the real youki in the VM image."
-    },
-    {
-      "area": "Engine & platforms",
-      "title": "Saved exec sessions",
-      "status": "Remaining",
-      "detail": "Holdout H1: rest of event log slice 3 ([`docs/design/engine-api-events.md`](../design/engine-api-events.md)): exec sessions saved in the container's folder with an exec monitor, and `ExecIDs`. Removes the remaining \"Engine API streams\" deviations except identity tokens."
     },
     {
       "area": "Engine & platforms",
@@ -1134,8 +1134,8 @@ footer a{color:var(--blue)}
     {
       "area": "Engine & platforms",
       "title": "Engine API through the Bocker VM",
-      "status": "WIP",
-      "detail": "Rest of E6. The VM socket (the user approved, Red/Green): done, the guest serves the API on vsock port 2375, `system service --forward` relays the host socket to it, with `BOCKER_SHARES` it rewrites bind-mount paths in create requests and refuses unshared ones, Docker socket mounts reach the guest's own socket (`-H` repeats), `buildkit serve --forward` relays BuildKit to the guest's port 2376, container documents show host paths, and host-folder volumes work (also from `--mount volume-opt=`, Compose `driver_opts` and through the VM). The macOS client forwards to the VM by default (desktop slice 4); under WSL Docker tools go through a relay in the distribution per connection (named pipes on Windows). Ask first: TLS on TCP."
+      "status": "Implemented",
+      "detail": "Rest of E6. The VM socket (the user approved, Red/Green): done, the guest serves the API on vsock port 2375, `system service --forward` relays the host socket to it, with `BOCKER_SHARES` it rewrites bind-mount paths in create requests and refuses unshared ones, Docker socket mounts reach the guest's own socket (`-H` repeats), `buildkit serve --forward` relays BuildKit to the guest's port 2376, container documents show host paths, and host-folder volumes work (also from `--mount volume-opt=`, Compose `driver_opts` and through the VM). The macOS client forwards to the VM by default (desktop slice 4); under WSL Docker tools go through a relay in the distribution per connection (named pipes on Windows). TLS on TCP stays out by the user's decision."
     },
     {
       "area": "Builds & Compose",
@@ -1169,12 +1169,6 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Engine & platforms",
-      "title": "Docker contexts and plugins",
-      "status": "Remaining",
-      "detail": "Add Docker contexts and plugin management. Holdout H8."
-    },
-    {
-      "area": "Engine & platforms",
       "title": "Bocker on macOS and Windows",
       "status": "UAT pending",
       "detail": "Run the [desktop acceptance test](../../meta/UAT.md) with matching 0.36.0 clients and VM images on Apple silicon and Windows with WSL2. Check shared folders, forwarded ports, terminal input, resizing, restart and idle recovery. On the Mac include sleep, a day of use and upgrading an existing VM. The [Mac script](../../scripts/uat_mac.sh) covers steps 3–20 and 24, and passed with 0.35.0 on a Mac with Apple silicon. Left on the Mac: steps 21–23 (restart, sleep, a day of use) and 25–28, and an upgrade of an existing VM. Windows is untested. The [desktop design](../design/desktop-platforms.md) describes the platform packages, guest, command bridge and both VM drivers."
@@ -1184,12 +1178,6 @@ footer a{color:var(--blue)}
       "title": "VM image from npm",
       "status": "Implemented",
       "detail": "Ship opt-in npm VM packages (`@bocker/vm-\u003cplatform>`). Bocker prefers a matching installed package and downloads the image if the package is absent. `BOCKER_VM_IMAGE_SOURCE_TYPE=npm` requires the installed package. `default` and `download` select the configured download source."
-    },
-    {
-      "area": "Engine & platforms",
-      "title": "Swarm and cluster commands",
-      "status": "Remaining",
-      "detail": "Specify Swarm, node, service, stack, secret, and config compatibility and the cluster services they require. Holdout H9."
     }
   ],
   "features": {
