@@ -12,7 +12,11 @@ use anyhow::{Context, Result, bail, ensure};
 use fs2::FileExt;
 use serde_json::Value;
 
-use super::failure::{Failure, RUNTIME_FAILED};
+use super::{
+    Container,
+    failure::{Failure, RUNTIME_FAILED},
+    log_driver::Limits,
+};
 use crate::{
     containers::ports::Relay,
     status_code,
@@ -291,6 +295,7 @@ impl Store {
                 log: Follower::at_end(bundle)?,
                 stdin: true,
                 sig_proxy: client.sig_proxy,
+                shown: client.shown,
             })
         } else {
             None
@@ -317,6 +322,7 @@ impl Store {
             detach || foreground_tty,
             interactive,
             client.sig_proxy,
+            client.shown,
             startup,
         );
         if result.is_err() {
@@ -408,13 +414,11 @@ impl Store {
         detach: bool,
         interactive: bool,
         sig_proxy: bool,
+        shown: Shown,
         startup: Startup,
     ) -> Result<ExitStatus> {
         if detach {
             write_atomic(&execution.join("detached"), "1")?;
-            // The monitor frames the runtime's output itself. Its own stderr
-            // must stay out of the frame file.
-            let output = streams::create(bundle)?;
             let (input, keeper) = detached_input(bundle, execution, interactive)?;
             let mut command = Command::new(std::env::current_exe()?);
             command
@@ -423,7 +427,7 @@ impl Store {
                 .arg(execution.file_name().context("missing execution ID")?)
                 .env("BOCKER_HOME", &self.root)
                 .stdin(input)
-                .stdout(output)
+                .stdout(Stdio::null())
                 .stderr(Stdio::null());
             let keeper_fd = keeper.as_ref().map(std::os::fd::AsRawFd::as_raw_fd);
             if keeper_fd.is_some() {
@@ -475,12 +479,17 @@ impl Store {
         if tty {
             terminal::watch_window()?;
         }
-        let sink = streams::Sink::new(streams::create(bundle)?);
+        let limits = log_limits(bundle)?;
+        let sink = if limits.keep {
+            streams::Sink::open(bundle, limits)?
+        } else {
+            streams::Sink::discard()
+        };
         let mut runtime = command
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()?;
-        let finished = foreground::show(&mut runtime, &sink)?;
+        let finished = foreground::show(&mut runtime, &sink, shown)?;
         if startup.needs_pid() {
             self.await_attached_start(name, execution, startup, &mut runtime)?;
         }
@@ -532,10 +541,9 @@ impl Store {
         Ok(code)
     }
 
-    /// Runs a detached execution. The launcher connects stdout to the
-    /// container's frame file.
+    /// Runs a detached execution, and stores its output.
     pub fn monitor(&self, name: &str, id: &str) -> Result<i32> {
-        use std::os::fd::{AsFd, FromRawFd, OwnedFd};
+        use std::os::fd::FromRawFd;
         if std::env::var_os(KEEPER_ENV).is_some() {
             // Keep the runtime from inheriting the keeper, and let it go when
             // the client closes the input.
@@ -549,8 +557,8 @@ impl Store {
                 drop(keeper);
             });
         }
-        let output: OwnedFd = io::stdout().as_fd().try_clone_to_owned()?;
-        let sink = streams::Sink::new(fs::File::from(output));
+        let bundle = self.bundle(name)?;
+        let sink = streams::Sink::open(&bundle, log_limits(&bundle)?)?;
         let result = self.monitor_runtime(name, id, &sink);
         if let Err(error) = &result {
             let _ = sink.write(streams::STDERR, format!("bocker: {error:#}\n").as_bytes());
@@ -612,6 +620,7 @@ impl Store {
             }
         }
         let failure = start_failure(&bundle, status, sink)?;
+        let _ = sink.finish();
         let code = failure.as_ref().map_or(status_code(status), |f| f.code);
         if let Some(failure) = failure {
             // For the client that waits for the launch.
@@ -797,6 +806,12 @@ impl Store {
     }
 }
 
+/// Makes the file of a container's output.
+pub(super) fn create_output(bundle: &Path) -> Result<()> {
+    streams::create(bundle)?;
+    Ok(())
+}
+
 mod foreground;
 mod streams;
 mod terminal;
@@ -804,6 +819,12 @@ mod terminal;
 pub(crate) use streams::{Follower, Piece, STDERR};
 pub(super) use terminal::{RawInput, client_window, watch_window, window_changed};
 pub(crate) use terminal::{forward_from, keys as detach_keys};
+
+/// How much of a container's output to keep.
+fn log_limits(bundle: &Path) -> Result<Limits> {
+    let record: Container = read_json(&bundle.join("container.json"))?;
+    Ok(record.log_config().limits())
+}
 
 fn terminal_enabled(bundle: &Path) -> Result<bool> {
     let config: serde_json::Value = crate::store::read_json(&bundle.join("config.json"))?;
@@ -1053,6 +1074,7 @@ impl Store {
             keys,
             stdin: !options.no_stdin,
             sig_proxy: options.sig_proxy,
+            shown: Shown::default(),
         };
         self.attach_execution(&record.id, &bundle, &execution, session)
     }
@@ -1096,7 +1118,8 @@ impl Store {
                 let _ = sender.send(terminal::forward(pipe, &keys));
             });
         }
-        let (mut stdout, mut stderr) = (io::stdout().lock(), io::stderr().lock());
+        let mut stdout = or_nowhere(session.shown.stdout, io::stdout());
+        let mut stderr = or_nowhere(session.shown.stderr, io::stderr());
         while read_text(&current)?.as_deref() == Some(run.as_str()) {
             let finished = execution.join("exit-code").exists();
             session.log.drain(&mut stdout, &mut stderr)?;
@@ -1133,6 +1156,31 @@ struct Session {
     keys: Vec<u8>,
     stdin: bool,
     sig_proxy: bool,
+    shown: Shown,
+}
+
+/// The streams of a workload that its client shows.
+#[derive(Clone, Copy)]
+pub struct Shown {
+    pub stdout: bool,
+    pub stderr: bool,
+}
+
+impl Default for Shown {
+    fn default() -> Self {
+        Self {
+            stdout: true,
+            stderr: true,
+        }
+    }
+}
+
+fn or_nowhere(shown: bool, target: impl Write + Send + 'static) -> Box<dyn Write + Send> {
+    if shown {
+        Box::new(target)
+    } else {
+        Box::new(io::sink())
+    }
 }
 
 /// How a foreground client connects to a TTY workload.
@@ -1142,6 +1190,7 @@ pub struct Client {
     pub sig_proxy: bool,
     /// Remove the container when the workload exits, even after a detach.
     pub auto_remove: bool,
+    pub shown: Shown,
 }
 
 impl Default for Client {
@@ -1150,6 +1199,7 @@ impl Default for Client {
             detach_keys: DEFAULT_DETACH_KEYS.to_owned(),
             sig_proxy: true,
             auto_remove: false,
+            shown: Shown::default(),
         }
     }
 }

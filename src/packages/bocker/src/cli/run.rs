@@ -129,6 +129,7 @@ impl CreateOptions {
 
     fn make(mut self, store: &Store) -> Result<i32> {
         self.create.runtime.read_only = self.read_only;
+        self.create.connect();
         let record = self.new.create(store, &self.create, None)?;
         if self.new.rm {
             store.set_remove_on_exit(&record.key, &record.id)?;
@@ -161,6 +162,10 @@ impl RunOptions {
 
     fn start(mut self, store: &Store) -> Result<i32> {
         self.create.runtime.read_only = self.read_only;
+        if self.detach && !self.create.attach.is_empty() {
+            eprintln!("bocker: conflicting options: cannot specify both --attach and --detach");
+            return Ok(1);
+        }
         if self.create.tty
             && self.create.interactive
             && !self.detach
@@ -168,6 +173,11 @@ impl RunOptions {
         {
             return Ok(1);
         }
+        let shown = if self.detach {
+            containers::Shown::default()
+        } else {
+            self.create.connect()
+        };
         let record = self.new.create(store, &self.create, None)?;
         let interactive = self.create.interactive;
         if self.detach {
@@ -181,6 +191,7 @@ impl RunOptions {
             detach_keys: self.client.detach_keys,
             sig_proxy: self.client.sig_proxy,
             auto_remove: self.new.rm,
+            shown,
         };
         run_attached(store, &record.id, interactive, client)
     }
@@ -210,6 +221,7 @@ impl WorkspaceOptions {
         self.create.interactive = true;
         self.create.tty |=
             !self.no_tty && std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+        let shown = self.create.connect();
         let new = NewOptions {
             rm: !self.keep,
             ..Default::default()
@@ -220,6 +232,7 @@ impl WorkspaceOptions {
         let record = new.create(store, &self.create, Some(workspace))?;
         let client = containers::Client {
             auto_remove: new.rm,
+            shown,
             ..Default::default()
         };
         run_attached(store, &record.id, true, client)

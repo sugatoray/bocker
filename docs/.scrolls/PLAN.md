@@ -19,7 +19,7 @@ The [roadmap](../../meta/notes/cli/ROADMAP.md) has the size, files, order and ru
 - [x] 37.8 (for 0.37.0): several `label` filters must all match, in `ps`, `events` and the lists of the Engine API, so that `docker compose exec` finds the right container.
 - [x] 38.1 (for 0.38.0): `--sysctl`, `--umask`, `--oom-score-adj`, `--ipc`, `--pid`, `--uts`, `--cgroupns`, `--cgroup-parent`, `--userns host`. Refuse what the kernel refuses without root, and say why.
 - [x] 38.2 (for 0.38.0): `--device` (as a bind of the host's device), `--volumes-from`, `--volume-driver local`, `--mac-address`.
-- [ ] 38.3 (for 0.38.0): `--log-driver json-file`, `local` and `none`, `--log-opt max-size` and `max-file`, `-a`, `--health-start-interval`.
+- [x] 38.3 (for 0.38.0): `--log-driver json-file`, `local` and `none`, `--log-opt max-size` and `max-file`, `-a`, `--health-start-interval`.
 - [ ] 38.4 (for 0.38.0): Dockerfile parser: heredocs, `# escape=`, `# syntax=` as a comment, `MAINTAINER`.
 - [ ] 38.5 (for 0.38.0): `COPY` and `ADD`: `--from=IMAGE`, `--exclude`, `--parents`, `ADD --checksum`.
 - [ ] 38.6 (for 0.38.0): `build -q`, `--pull`, `--iidfile`, `--add-host`, `--shm-size`, `--ulimit`, `-f -`, a Dockerfile or an archive from stdin, and `NAME.dockerignore`.

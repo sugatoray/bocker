@@ -13,25 +13,35 @@ use std::{
 use anyhow::{Context, Result};
 
 use super::{
-    ATTACH_INTERVAL, OUTPUT_DRAIN_TIMEOUT, proxy, read_pid,
+    ATTACH_INTERVAL, OUTPUT_DRAIN_TIMEOUT, Shown, or_nowhere, proxy, read_pid,
     streams::{STDERR, STDOUT, Sink},
     terminal,
 };
 use crate::store::Store;
 
 /// Shows and stores the runtime's output. Each stream reports its end.
-pub(super) fn show(runtime: &mut Child, sink: &Sink) -> Result<Receiver<()>> {
+pub(super) fn show(runtime: &mut Child, sink: &Sink, shown: Shown) -> Result<Receiver<()>> {
     let (done, finished) = channel();
     let stdout = runtime.stdout.take().context("missing stdout")?;
     let stderr = runtime.stderr.take().context("missing stderr")?;
     let (stdout_sink, stdout_done) = (sink.clone(), done.clone());
     thread::spawn(move || {
-        copy(stdout, io::stdout(), &stdout_sink, STDOUT);
+        copy(
+            stdout,
+            or_nowhere(shown.stdout, io::stdout()),
+            &stdout_sink,
+            STDOUT,
+        );
         let _ = stdout_done.send(());
     });
     let stderr_sink = sink.clone();
     thread::spawn(move || {
-        copy(stderr, io::stderr(), &stderr_sink, STDERR);
+        copy(
+            stderr,
+            or_nowhere(shown.stderr, io::stderr()),
+            &stderr_sink,
+            STDERR,
+        );
         let _ = done.send(());
     });
     Ok(finished)

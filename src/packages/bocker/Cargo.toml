@@ -67,6 +67,10 @@ name = "container_names"
 path = "../../../tests/packages/bocker/container_names.rs"
 
 [[test]]
+name = "log_options"
+path = "../../../tests/packages/bocker/log_options.rs"
+
+[[test]]
 name = "namespaces"
 path = "../../../tests/packages/bocker/namespaces.rs"
 
