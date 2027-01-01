@@ -2,6 +2,8 @@
 
 The baseline is Docker CLI 29.9.2, Compose 2.40.3, and Buildx 0.31.0. The comparison uses local help output for Docker and its command groups, and Bocker 0.36.0's command definitions and tests. A command name in both CLIs does not establish flag, output, exit-code, or API compatibility.
 
+A newer and more exact comparison, with Docker 29.10.2 and Compose 5.8.1, is in [the parity gaps](../meta/notes/cli/PARITY_GAPS.md). It lists each missing option and each difference in behavior. The [roadmap](../meta/notes/cli/ROADMAP.md) says which version gets it.
+
 | Area | Docker CLI coverage | Bocker 0.36.0 baseline and remaining work |
 | --- | --- | --- |
 | Image references | `pull`, `images`, `tag`, `rmi`, `image ls/inspect/rm`, filtering, and multireference operations | Local lookups support Docker Hub aliases and unique short IDs. Image listing supports reference, label, dangling, before, and since filters, and explicit table, JSON, and Go-template output. Registry digests show in `images --digests` and `image inspect`. Batch removal refuses images that containers use, with `--force` as in Docker. Docker's `Untagged`/`Deleted` output and further default output parity remain. |

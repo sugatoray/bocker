@@ -9,6 +9,8 @@ You're picking up work on **Bocker**. Before making changes, read the following 
 5. **`docs/.scrolls/PLAN.md`** — The prioritized backlog / issue board (ordered, ticketed, with status). Read this to see what's already planned as "next" before inventing your own priority order. Update ticket status as you complete work, and re-prioritize if a new request changes priorities.
 6. **`docs/.scrolls/WISDOM.md`** — Constraints, traps, bad patterns, and best practices learned the hard way on this project. Read this LAST, right before you start editing, so it's freshest in mind. It has four sections: **Constraints** (things you must respect/conform to), **Traps** (specific bugs that have bitten this project before — avoid repeating them), **Ditches** (bad patterns/decisions to never take), and **Wisdom** (best practices worth reusing). Update this whenever you discover a new trap, ditch, or piece of wisdom worth preserving — especially right after fixing a nasty bug.
 
+7. **[`meta/notes/cli/`](../../meta/notes/cli/README.md)** — For work on the command line or Docker parity: the gaps in three groups, the roadmap for 0.37.0 to 0.40.0 with the rules for parallel sessions, and how to compare with real Docker. Read it before you take a numbered item (such as 37.3). Update it when an item changes its scope or when the user answers a holdout.
+
 ## When to update each file
 - **SPEC.md**: after shipping a feature (describe what it does, not how you built it).
 - **HANDOFF.md**: at the end of every session, always — overwrite/prune, keep it current and short.

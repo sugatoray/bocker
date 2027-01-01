@@ -164,7 +164,7 @@ footer a{color:var(--blue)}
 </section>
 <aside>
 <section class="panel box next" id="next"><div class="kicker">UAT pending</div>
-<h3>Bocker on macOS and Windows</h3><p>0.35.0 is live on npm. On a Mac with Apple silicon, it passed the scripted part of the acceptance test. A restart of the Mac, sleep, a day of use, the browser interface and an upgrade of an existing VM remain untested there. Windows with WSL2 is untested.</p>
+<h3>Bocker on macOS and Windows</h3><p>0.35.0 is live on npm, and 0.36.0 is merged but not published. On a Mac with Apple silicon, 0.35.0 passed the scripted part of the acceptance test. A restart of the Mac, sleep, a day of use, the browser interface and an upgrade of an existing VM remain untested there. Windows with WSL2 is untested.</p>
 <button class="link" id="see">View what awaits a user test →</button></section>
 <section class="panel box"><div class="row"><h3 id="areaHeading">Checklist by area</h3><button class="link" id="allAreas">All areas</button></div><div id="areas"></div></section>
 <section class="panel box"><h3>Runtime support</h3><p class="muted" style="margin:8px 0">Linux x86-64 and arm64, with cgroup v2 · Node.js 22+<br>macOS and Windows: through the Bocker VM, awaiting a final user test<br>Rootless OCI runtime included</p><code>@sugatoray-ai/bocker</code></section>
@@ -178,6 +178,210 @@ footer a{color:var(--blue)}
   "date": "2027-01-01",
   "items": [
     {
+      "area": "Docker parity",
+      "title": "Compare Docker and plan to 0.40.0",
+      "status": "Implemented",
+      "detail": "Compare Docker's CLI with Bocker's by option and by behavior, and plan 0.37.0 to 0.40.0."
+    },
+    {
+      "area": "Docker parity 0.37.0",
+      "title": "37.1 Move options out of cli.rs, and add missing command forms",
+      "status": "Remaining",
+      "detail": "37.1 (for 0.37.0): move the options of `run`, `create`, `exec`, `logs`, `pull` and `push` from `cli.rs` to files of their own, without a change in behavior. Then add the missing `container` and `image` forms, and `-v`."
+    },
+    {
+      "area": "Docker parity 0.37.0",
+      "title": "37.2 exec: background, variables and working directory",
+      "status": "Remaining",
+      "detail": "37.2 (for 0.37.0): `exec`: `-d`, `-e`, `--env-file`, `-w`, `--privileged`, `--detach-keys`. Compose and the Engine API already have most of it (`ExecSpec`)."
+    },
+    {
+      "area": "Docker parity 0.37.0",
+      "title": "37.3 logs: tail, since, until, times and foreground runs",
+      "status": "Remaining",
+      "detail": "37.3 (for 0.37.0): `logs`: `--tail`, `--since`, `--until`, `-t`, `--details`. Save a time with each piece of output, and still read the old files. Save the output of foreground containers. The Engine API uses the same reader."
+    },
+    {
+      "area": "Docker parity 0.37.0",
+      "title": "37.4 Templates print lists and tabs as in Docker",
+      "status": "Remaining",
+      "detail": "37.4 (for 0.37.0): templates: lists as `[a b]`, real tabs and line ends everywhere, one shared helper. `-f` for `network inspect` and `volume inspect`, and `[]` for an unknown name."
+    },
+    {
+      "area": "Docker parity 0.37.0",
+      "title": "37.5 run: -d --rm, hostname, cidfile and annotations",
+      "status": "Remaining",
+      "detail": "37.5 (for 0.37.0): `run` and `create`: `-d --rm`, `create --rm`, `-h`/`--hostname`, `--domainname`, `--cidfile`, `--annotation`, `-q`. `HOSTNAME` in the environment, Docker's quotes in `ps`, and the refusal of `-t` without a terminal."
+    },
+    {
+      "area": "Docker parity 0.37.0",
+      "title": "37.6 Exit statuses as in Docker",
+      "status": "Remaining",
+      "detail": "37.6 (for 0.37.0): exit statuses as in Docker: 126 and 127, 1 in place of 125 outside `run` and `create`, 125 and 1 for wrong options and arguments, and 0 for `rm -f` of nothing. Check that the VM client passes them on. This can break scripts, so list it under **Changed**."
+    },
+    {
+      "area": "Docker parity 0.38.0",
+      "title": "38.1 run: sysctl, umask and namespaces",
+      "status": "Remaining",
+      "detail": "38.1 (for 0.38.0): `--sysctl`, `--umask`, `--oom-score-adj`, `--ipc`, `--pid`, `--uts`, `--cgroupns`, `--cgroup-parent`, `--userns host`. Refuse what the kernel refuses without root, and say why."
+    },
+    {
+      "area": "Docker parity 0.38.0",
+      "title": "38.2 run: devices, volumes-from and MAC address",
+      "status": "Remaining",
+      "detail": "38.2 (for 0.38.0): `--device` (as a bind of the host's device), `--volumes-from`, `--volume-driver local`, `--mac-address`."
+    },
+    {
+      "area": "Docker parity 0.38.0",
+      "title": "38.3 run: log drivers, attach and health start interval",
+      "status": "Remaining",
+      "detail": "38.3 (for 0.38.0): `--log-driver json-file`, `local` and `none`, `--log-opt max-size` and `max-file`, `-a`, `--health-start-interval`."
+    },
+    {
+      "area": "Docker parity 0.38.0",
+      "title": "38.4 Dockerfile heredocs and escape directive",
+      "status": "Remaining",
+      "detail": "38.4 (for 0.38.0): Dockerfile parser: heredocs, `# escape=`, `# syntax=` as a comment, `MAINTAINER`."
+    },
+    {
+      "area": "Docker parity 0.38.0",
+      "title": "38.5 COPY from an image, exclude and parents",
+      "status": "Remaining",
+      "detail": "38.5 (for 0.38.0): `COPY` and `ADD`: `--from=IMAGE`, `--exclude`, `--parents`, `ADD --checksum`."
+    },
+    {
+      "area": "Docker parity 0.38.0",
+      "title": "38.6 build: quiet, pull, iidfile and stdin",
+      "status": "Remaining",
+      "detail": "38.6 (for 0.38.0): `build -q`, `--pull`, `--iidfile`, `--add-host`, `--shm-size`, `--ulimit`, `-f -`, a Dockerfile or an archive from stdin, and `NAME.dockerignore`."
+    },
+    {
+      "area": "Docker parity 0.38.0",
+      "title": "38.7 pull, push and images options and table",
+      "status": "Remaining",
+      "detail": "38.7 (for 0.38.0): `pull -a` and `-q`, `push -a`, `-q` and `--platform`, `load -q`, `save --platform`, `image inspect --platform`, `images -a`, and Docker 29's table for `images`."
+    },
+    {
+      "area": "Docker parity 0.38.0",
+      "title": "38.8 Network address ranges and gateway priority",
+      "status": "Remaining",
+      "detail": "38.8 (for 0.38.0): `network create --ip-range`, `--aux-address` and `--ipam-opt`, `connect --gw-priority`."
+    },
+    {
+      "area": "Docker parity 0.38.0",
+      "title": "38.9 Reliable Ctrl+C, events and tests",
+      "status": "Remaining",
+      "detail": "38.9 (for 0.38.0): reliability: remove the container at Ctrl+C on `run --rm`, write `die` before `stop`, drop the caller's group for other users, and repair two tests: `detach_keys_end_attach_without_a_terminal` (`engine_api`) leaves a container and its monitor behind, and `events_follow_a_running_containers_networks` (`container_networks`) fails at random."
+    },
+    {
+      "area": "Docker parity 0.38.0",
+      "title": "38.10 Clear messages from machine start and stop",
+      "status": "Remaining",
+      "detail": "38.10 (for 0.38.0): `machine stop` says when it waits for a start or a download. `machine start` refuses a macOS data folder with characters outside ASCII, and says why. Both are testable with the stand-in VM."
+    },
+    {
+      "area": "Docker parity 0.39.0",
+      "title": "39.1 Split the Compose code",
+      "status": "Remaining",
+      "detail": "39.1 (for 0.39.0): split `compose.rs` into the file model, the command line and each command, without a change in behavior."
+    },
+    {
+      "area": "Docker parity 0.39.0",
+      "title": "39.2 Compose service settings",
+      "status": "Remaining",
+      "detail": "39.2 (for 0.39.0): service settings for everything that `run` can do: `labels`, `hostname`, `tmpfs`, `ulimits`, `logging`, `deploy.resources` and about 30 others."
+    },
+    {
+      "area": "Docker parity 0.39.0",
+      "title": "39.3 Compose volumes, networks, secrets and configs",
+      "status": "Remaining",
+      "detail": "39.3 (for 0.39.0): the long form of `volumes`; `name`, `external` and `labels` of volumes and networks; `ipam`; `secrets` and `configs` from files and variables."
+    },
+    {
+      "area": "Docker parity 0.39.0",
+      "title": "39.4 Compose build settings",
+      "status": "Remaining",
+      "detail": "39.4 (for 0.39.0): all `build` settings that `bocker build` has, and the options of `compose build`."
+    },
+    {
+      "area": "Docker parity 0.39.0",
+      "title": "39.5 Compose start, kill, rm, pause and up options",
+      "status": "Remaining",
+      "detail": "39.5 (for 0.39.0): `start`, `create`, `kill`, `rm`, `pause`, `unpause`, and the missing options of `up`, `down`, `pull` and `run`."
+    },
+    {
+      "area": "Docker parity 0.39.0",
+      "title": "39.6 Compose ps, logs and report commands",
+      "status": "Remaining",
+      "detail": "39.6 (for 0.39.0): `ps` and `logs` as in Docker, with their options. `images`, `ls`, `port`, `top`, `stats`, `events`, `version`, `volumes`, `wait`."
+    },
+    {
+      "area": "Docker parity 0.39.0",
+      "title": "39.7 Compose config and global options",
+      "status": "Remaining",
+      "detail": "39.7 (for 0.39.0): `config` prints only what is set, and has Docker's options. `--project-directory`, `--progress`, `--ansi`, `--parallel`, `--dry-run`."
+    },
+    {
+      "area": "Docker parity 0.39.0",
+      "title": "39.8 Compose cp, export, commit, attach and push",
+      "status": "Remaining",
+      "detail": "39.8 (for 0.39.0): `cp`, `export`, `commit`, `attach`, `push`."
+    },
+    {
+      "area": "Docker parity 0.40.0",
+      "title": "40.1 Engine API: stats and sizes",
+      "status": "Remaining",
+      "detail": "40.1 (for 0.40.0): Engine API: `/containers/{id}/stats`, and `size` in the container list, so that `docker stats` and `docker ps -s` work."
+    },
+    {
+      "area": "Docker parity 0.40.0",
+      "title": "40.2 Engine API: more create settings",
+      "status": "Remaining",
+      "detail": "40.2 (for 0.40.0): Engine API: `create` takes the settings that got a `run` option in 0.37.0 and 0.38.0 (`Hostname`, `Devices`, `LogConfig`, `Sysctls` and others)."
+    },
+    {
+      "area": "Docker parity 0.40.0",
+      "title": "40.3 Browser interface: CPU, memory, volumes and networks",
+      "status": "Remaining",
+      "detail": "40.3 (for 0.40.0): browser interface: CPU and memory of containers, and forms to create volumes and networks."
+    },
+    {
+      "area": "Docker parity 0.40.0",
+      "title": "40.4 Browser interface: a terminal in a container",
+      "status": "Remaining",
+      "detail": "40.4 (for 0.40.0): browser interface: a terminal in a container, through the `exec` of the Engine API."
+    },
+    {
+      "area": "Docker parity 0.40.0",
+      "title": "40.5 Keep whole multi-platform images",
+      "status": "Remaining",
+      "detail": "40.5 (for 0.40.0): keep a whole multi-platform index under one name: `images --tree`, `save`, `load` and `push`."
+    },
+    {
+      "area": "Docker parity 0.40.0",
+      "title": "40.6 Read files of other container users",
+      "status": "Remaining",
+      "detail": "40.6 (for 0.40.0): `export`, `diff`, `commit` and `cp` read the files of other container users, in a user namespace, as `rm` does."
+    },
+    {
+      "area": "Docker parity 0.40.0",
+      "title": "40.7 top with more ps options",
+      "status": "Remaining",
+      "detail": "40.7 (for 0.40.0): `top` takes the options of `ps` that Docker's users type: `aux`, `-o user` and others."
+    },
+    {
+      "area": "Docker parity 0.40.0",
+      "title": "40.8 Manifest and commit options",
+      "status": "Remaining",
+      "detail": "40.8 (for 0.40.0): `manifest inspect -v`, `manifest annotate --os-version` and `--os-features`, `commit --no-pause`."
+    },
+    {
+      "area": "Docker parity 0.40.0",
+      "title": "40.9 cp with live mounts",
+      "status": "Remaining",
+      "detail": "40.9 (for 0.40.0): `cp` reads and writes the mounts of a running container."
+    },
+    {
       "area": "Engine & platforms",
       "title": "Desktop VM startup without shell exports",
       "status": "UAT pending",
@@ -190,28 +394,16 @@ footer a{color:var(--blue)}
       "detail": "Warn when the `bocker` WSL distribution comes from another Bocker version, and update it without losing images and volumes. Now only `machine rm` replaces it."
     },
     {
-      "area": "Desktop VM startup",
-      "title": "Shut the macOS VM down cleanly and in seconds with machine stop, instead of cutting its power after 30 seconds.",
+      "area": "Engine & platforms",
+      "title": "Clean, fast machine stop on macOS",
       "status": "UAT pending",
       "detail": "Shut the macOS VM down cleanly and in seconds with `machine stop`, instead of cutting its power after 30 seconds."
     },
     {
-      "area": "Desktop VM startup",
-      "title": "Stop the containers before machine stop terminates the WSL distribution on Windows.",
+      "area": "Engine & platforms",
+      "title": "Stop containers before machine stop on Windows",
       "status": "Remaining",
       "detail": "Stop the containers before `machine stop` terminates the WSL distribution on Windows."
-    },
-    {
-      "area": "Engine & platforms",
-      "title": "Message while machine stop waits",
-      "status": "Remaining",
-      "detail": "Say so when `machine stop` waits for a start or a download that another command is doing."
-    },
-    {
-      "area": "Engine & platforms",
-      "title": "macOS data folders with non-ASCII paths",
-      "status": "Remaining",
-      "detail": "Refuse, or support, a macOS data folder with characters outside ASCII: vfkit percent-encodes them in its socket paths, so the VM can't start."
     },
     {
       "area": "Engine & platforms",
@@ -283,7 +475,7 @@ footer a{color:var(--blue)}
       "area": "User to-do",
       "title": "Release Bocker 0.36.0",
       "status": "Remaining",
-      "detail": "Release Bocker 0.36.0. Merge the stack #280, #282, #284, #286, #289, #291 and then the release pull request. Build the VM images and stage all 14 packages from that final commit on `master`, and run the acceptance test before publishing. The Git hook for formatting ([#293](https://github.com/sugatoray/bocker/pull/293)) is for 0.37.0."
+      "detail": "Release Bocker 0.36.0. The stack and the release pull request are merged (`7ef4319`), and a draft GitHub release exists. npm is still at 0.35.0. Left: the acceptance test, and then the publishing. The Git hook for formatting ([#293](https://github.com/sugatoray/bocker/pull/293)) is for 0.37.0."
     },
     {
       "area": "Networking & storage",
@@ -419,9 +611,9 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Registry",
-      "title": "Cross-repository lists and local indexes",
+      "title": "Push manifest lists from other repositories",
       "status": "Remaining",
-      "detail": "Push manifest lists that reference other repositories, and keep whole multi-platform indexes under one local reference."
+      "detail": "Push manifest lists that reference other repositories. Holdout H1."
     },
     {
       "area": "Containers",
@@ -491,12 +683,6 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Containers",
-      "title": "Full top option compatibility",
-      "status": "Remaining",
-      "detail": "Verify top against Docker on a host with working runtime cgroups and extend ps option compatibility."
-    },
-    {
-      "area": "Containers",
       "title": "Batch start, stop and removal",
       "status": "Implemented",
       "detail": "Start, stop and remove multiple containers with per-target results."
@@ -545,12 +731,6 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Files & snapshots",
-      "title": "Live mount copying and extended metadata",
-      "status": "Remaining",
-      "detail": "Extend container copy to supported live mounts and remaining archive metadata."
-    },
-    {
-      "area": "Files & snapshots",
       "title": "Export container filesystems",
       "status": "Implemented",
       "detail": "Export a container's stored filesystem to a tar archive."
@@ -568,10 +748,10 @@ footer a{color:var(--blue)}
       "detail": "Commit a container to a new local image."
     },
     {
-      "area": "Files & snapshots",
+      "area": "Containers",
       "title": "Checkpoint and restore",
       "status": "Remaining",
-      "detail": "Add checkpoint and restore workflows."
+      "detail": "Add checkpoint and restore workflows. Holdout H9."
     },
     {
       "area": "Configuration",
@@ -610,14 +790,14 @@ footer a{color:var(--blue)}
       "detail": "Add container users and supplementary groups beyond the single-user mapping."
     },
     {
-      "area": "Configuration",
-      "title": "Image file ownership for container users",
+      "area": "Containers",
+      "title": "Image file owners for non-root users",
       "status": "Remaining",
-      "detail": "Give non-root container users ownership of their image files by remapping root filesystem ownership inside the user namespace."
+      "detail": "Give non-root container users ownership of their image files by remapping root filesystem ownership inside the user namespace. Holdout H1."
     },
     {
       "area": "Project workflows",
-      "title": "Centralize npm keywords for all 14 packages and test that the root maintenance package stays private.",
+      "title": "Central npm keywords",
       "status": "Implemented",
       "detail": "Centralize npm keywords for all 14 packages and test that the root maintenance package stays private."
     },
@@ -641,21 +821,15 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Networking & storage",
-      "title": "Named networks, service discovery and DNS",
-      "status": "WIP",
-      "detail": "Add rootless named networks, service discovery, connect/disconnect and network inspection. B1 (network commands, stored config, IPAM, aliases, `--ip`, Compose project networks) is done; B2 (shared namespaces and a resolver) follows the accepted design note [`docs/design/networks-b2.md`](../design/networks-b2.md) in slices B2a to B2d: B2a (the network holder, started as an orphan) is done. B2b is partly done: the privileged refusal, generated `resolv.conf` and `hosts`, the holder's `started`/pidfd detach and in-place `connect`/`disconnect`, and CLI hot-plug for attached containers. B2b, B2c and B2d are done on the planned approach (youki joins the holder's namespaces by path), without the Linux check, which the user can't run yet; see the user to-do above. B3 (outbound TCP through a userspace proxy in the holder, `--internal` with no route and no forwarded names; design [`docs/design/networks-b3.md`](../design/networks-b3.md)) is done. `--dns`, `--dns-search`, `--dns-option` and `--add-host` (Compose too) are done. Outbound UDP (TPROXY relay, design [`docs/design/networks-b3-udp.md`](../design/networks-b3-udp.md)) is done; ICMP (`ping`) is deferred by decision: it needs the host's `ping_group_range` and a raw-socket responder, for mostly diagnostic value. Next: evaluate SCTP and additional drivers against Docker."
+      "title": "Rootless named networks",
+      "status": "Implemented",
+      "detail": "Add rootless named networks, service discovery, connect/disconnect and network inspection. B1 (network commands, stored config, IPAM, aliases, `--ip`, Compose project networks) is done; B2 (shared namespaces and a resolver) follows the accepted design note [`docs/design/networks-b2.md`](../design/networks-b2.md) in slices B2a to B2d: B2a (the network holder, started as an orphan) is done. B2b has the privileged refusal, generated `resolv.conf` and `hosts`, the holder's `started`/pidfd detach and in-place `connect`/`disconnect`, and CLI hot-plug for attached containers. B2b, B2c and B2d are done on the planned approach (youki joins the holder's namespaces by path), and checked with the real youki; see the user to-do above. B3 (outbound TCP through a userspace proxy in the holder, `--internal` with no route and no forwarded names; design [`docs/design/networks-b3.md`](../design/networks-b3.md)) is done. `--dns`, `--dns-search`, `--dns-option` and `--add-host` (Compose too) are done. Outbound UDP (TPROXY relay, design [`docs/design/networks-b3-udp.md`](../design/networks-b3-udp.md)) is done; ICMP (`ping`) is deferred by decision: it needs the host's `ping_group_range` and a raw-socket responder, for mostly diagnostic value. SCTP and other drivers stay out by design, as `meta/DOCKER_DEVIATION.md` says."
     },
     {
       "area": "Containers",
       "title": "Close cheap Docker deviations",
       "status": "Implemented",
       "detail": "Close cheap deviations listed in `meta/DOCKER_DEVIATION.md`: create missing `-v` host directories, recursive bind mounts, multi-name `inspect` returning an array, and Docker's `ps` columns and status text."
-    },
-    {
-      "area": "Builds & Compose",
-      "title": "Dockerfile expansion and Buildx",
-      "status": "Remaining",
-      "detail": "Expand Dockerfile parsing and run semantics, then add remote contexts, build mounts, outputs, multi-platform builds, and Buildx/Bake workflows."
     },
     {
       "area": "Builds & Compose",
@@ -683,15 +857,15 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Project workflows",
-      "title": "Add attached Compose up, one-off run and exec, stop, restart, and several Compose files.",
+      "title": "Attached Compose up, run, exec, stop and restart",
       "status": "Implemented",
       "detail": "Add attached Compose `up`, one-off `run` and `exec`, `stop`, `restart`, and several Compose files."
     },
     {
-      "area": "Project workflows",
-      "title": "Add Compose scaling, events, watch, extends and include.",
+      "area": "Builds & Compose",
+      "title": "Compose scaling, watch, extends and include",
       "status": "Remaining",
-      "detail": "Add Compose scaling, events, watch, `extends` and `include`."
+      "detail": "Add Compose scaling, watch, `extends` and `include`. Holdout H1."
     },
     {
       "area": "Project workflows",
@@ -724,10 +898,10 @@ footer a{color:var(--blue)}
       "detail": "Refuse mounts that a symlink puts on a container's `/proc` (youki fix backported to 0.8.0)."
     },
     {
-      "area": "Project workflows",
-      "title": "Move to youki 0.9.0, about 30 days after its release (look at it around 21 January 2027). Delete scripts/youki-proc-mounts.patch: 0.9.0 has that fix. Keep the state-file, exec-user, setgroups and terminal-newlines patches: 0.9.0 has none of these fixes. The state-file, setgroups and terminal-newlines patches apply as they are, and exec-user applies after the rootless patch. Shorten scripts/youki-rootless.patch: its changes to builder_impl.rs are in 0.9.0, and the one to init_builder.rs moves to cgroup_uses_systemd. libcontainer 0.9.0 passes cargo check with the first three and the rootless patch; nothing has run yet.",
+      "area": "Docker parity 0.40.0",
+      "title": "Move to youki 0.9.0",
       "status": "Remaining",
-      "detail": "Move to youki 0.9.0, about 30 days after its release (look at it around 21 January 2027). Delete `scripts/youki-proc-mounts.patch`: 0.9.0 has that fix. Keep the state-file, exec-user, setgroups and terminal-newlines patches: 0.9.0 has none of these fixes. The state-file, setgroups and terminal-newlines patches apply as they are, and exec-user applies after the rootless patch. Shorten `scripts/youki-rootless.patch`: its changes to `builder_impl.rs` are in 0.9.0, and the one to `init_builder.rs` moves to `cgroup_uses_systemd`. libcontainer 0.9.0 passes `cargo check` with the first three and the rootless patch; nothing has run yet."
+      "detail": "40.10, first half (for 0.40.0): move to youki 0.9.0, about 30 days after its release (look at it around 21 January 2027). Delete `scripts/youki-proc-mounts.patch`: 0.9.0 has that fix. Keep the state-file, exec-user, setgroups and terminal-newlines patches: 0.9.0 has none of these fixes. The state-file, setgroups and terminal-newlines patches apply as they are, and exec-user applies after the rootless patch. Shorten `scripts/youki-rootless.patch`: its changes to `builder_impl.rs` are in 0.9.0, and the one to `init_builder.rs` moves to `cgroup_uses_systemd`. libcontainer 0.9.0 passes `cargo check` with the first three and the rootless patch; nothing has run yet."
     },
     {
       "area": "Project workflows",
@@ -736,10 +910,10 @@ footer a{color:var(--blue)}
       "detail": "Check weekly for new releases and advisories of youki, BuildKit, RootlessKit and vfkit, and for flaws in the crates that youki builds in."
     },
     {
-      "area": "Engine & platforms",
+      "area": "Docker parity 0.40.0",
       "title": "Move to RootlessKit 3.x",
       "status": "Remaining",
-      "detail": "Move RootlessKit from 2.3.6 to 3.x (3.4.0 came out on 2 December 2026). BuildKit v0.35.2 has v3.2.0 in its own rootless images. Bocker uses RootlessKit only with `--net=host`, so most changes, which are in the network and port drivers, don't reach it. It can move together with youki 0.9.0, because both need new VM images."
+      "detail": "40.10, second half (for 0.40.0): move RootlessKit from 2.3.6 to 3.x (3.4.0 came out on 2 December 2026). BuildKit v0.35.2 has v3.2.0 in its own rootless images. Bocker uses RootlessKit only with `--net=host`, so most changes, which are in the network and port drivers, don't reach it. It can move together with youki 0.9.0, because both need new VM images."
     },
     {
       "area": "Project workflows",
@@ -761,7 +935,7 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Project workflows",
-      "title": "Lock the GitHub Actions that the workflows use with gh actions-lock (.github/workflows/actions.lock), after the upstream check has run once. The maintainer runs the tool, because a Cloud session can't reach other projects' API. Then add a check for an outdated lockfile. Dependabot (.github/dependabot.yml) updates the lockfile together with an action. actions/* still use movable tags such as @v6.",
+      "title": "Lock the GitHub Actions",
       "status": "Remaining",
       "detail": "Lock the GitHub Actions that the workflows use with `gh actions-lock` (`.github/workflows/actions.lock`), after the upstream check has run once. The maintainer runs the tool, because a Cloud session can't reach other projects' API. Then add a check for an outdated lockfile. Dependabot (`.github/dependabot.yml`) updates the lockfile together with an action. `actions/*` still use movable tags such as `@v6`."
     },
@@ -778,58 +952,46 @@ footer a{color:var(--blue)}
       "detail": "Verify `bocker ui` on Apple silicon and Windows with WSL2. Follow Mac step 26 and Windows step 23 in [the acceptance guide](../../meta/UAT.md). Compare Images with `bocker images`, stop and start the VM, then close the page and check `bocker ps`."
     },
     {
-      "area": "Engine and platform compatibility",
-      "title": "Browser interface: a dashboard as the opening view, and the preparations for a desktop app (--json, --exit-with-stdin, desktop/ui/platform.js, make test-ui-webkit). **Left:** a check on a Mac. Chromium and WebKit passed in Linux CI.",
+      "area": "Engine & platforms",
+      "title": "Browser interface: dashboard view",
       "status": "UAT pending",
       "detail": "Browser interface: a dashboard as the opening view, and the preparations for a desktop app (`--json`, `--exit-with-stdin`, `desktop/ui/platform.js`, `make test-ui-webkit`). **Left:** a check on a Mac. Chromium and WebKit passed in Linux CI."
     },
     {
-      "area": "Engine and platform compatibility",
+      "area": "Engine & platforms",
       "title": "CLI reference in the browser interface",
       "status": "Implemented",
       "detail": "Browser interface: a link to the CLI tour, as **CLI reference**, compiled in and served at `/cli-tour`. For 0.37.0. Tests: `the_cli_reference_runs_only_its_own_script` (desktop_ui) and `part_reference` (`desktop_ui.py`)."
     },
     {
-      "area": "Engine and platform compatibility",
+      "area": "Engine & platforms",
       "title": "Browser interface: version label and Diagnostics",
       "status": "UAT pending",
       "detail": "Browser interface: the version beside the name, and **Diagnostics** with a report to copy. For 0.37.0. **Left:** a check on a Mac and on Windows, where the system's version comes from `sw_vers` and `ver`. Tests: `diagnostics_say_what_bocker_info_says` and `diagnostics_work_without_an_engine` (desktop_ui), and `part_diagnostics` (`desktop_ui.py`)."
     },
     {
-      "area": "Engine and platform compatibility",
+      "area": "Engine & platforms",
       "title": "Diagnostics: the VM's log",
       "status": "Remaining",
       "detail": "Diagnostics: the last lines of the VM's log in the report, for a VM that doesn't start. They can hold personal details, so show them only on request."
     },
     {
-      "area": "Engine and platform compatibility",
-      "title": "Deferred: a desktop app with Tauri, and Apple signing, which needs a paid account. See meta/notes/bocker-ui/PROPOSAL.md (Future Plan - Deferred).",
+      "area": "Engine & platforms",
+      "title": "Desktop app (deferred)",
       "status": "Remaining",
       "detail": "Deferred: a desktop app with Tauri, and Apple signing, which needs a paid account. See `meta/notes/bocker-ui/PROPOSAL.md` (Future Plan - Deferred)."
     },
     {
-      "area": "Engine and platform compatibility",
-      "title": "Browser interface: CPU and memory of containers. The Engine API needs /containers/{id}/stats first.",
-      "status": "Remaining",
-      "detail": "Browser interface: CPU and memory of containers. The Engine API needs `/containers/{id}/stats` first."
-    },
-    {
-      "area": "Engine and platform compatibility",
-      "title": "Browser interface: a shell inside the VM on macOS and Windows. **Left:** a check on a Mac and on Windows with WSL2, with a VM image of the same build.",
+      "area": "Engine & platforms",
+      "title": "Browser interface: VM shell",
       "status": "UAT pending",
       "detail": "Browser interface: a shell inside the VM on macOS and Windows. **Left:** a check on a Mac and on Windows with WSL2, with a VM image of the same build."
     },
     {
-      "area": "Engine and platform compatibility",
-      "title": "Browser interface: a terminal in a container. Reuse desktop/ui/shell.rs and desktop/ui/shell.js, with the Engine API's exec as the other end.",
+      "area": "Engine & platforms",
+      "title": "Browser interface: builds, files and VM resources",
       "status": "Remaining",
-      "detail": "Browser interface: a terminal in a container. Reuse `desktop/ui/shell.rs` and `desktop/ui/shell.js`, with the Engine API's `exec` as the other end."
-    },
-    {
-      "area": "Engine and platform compatibility",
-      "title": "Browser interface: create volumes and networks, build an image, browse files, and change the VM's resources.",
-      "status": "Remaining",
-      "detail": "Browser interface: create volumes and networks, build an image, browse files, and change the VM's resources."
+      "detail": "Browser interface: build an image, browse files, and change the VM's resources."
     },
     {
       "area": "Registry",
@@ -857,12 +1019,6 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Engine & platforms",
-      "title": "Export and commit files of other users",
-      "status": "Remaining",
-      "detail": "Read files of other container users in `export`, `diff`, `commit` and `cp`, in a user namespace as `rm` does."
-    },
-    {
-      "area": "Engine & platforms",
       "title": "Keep hard links in built images",
       "status": "Implemented",
       "detail": "Keep hard links in the images of `bocker build` (`snapshot` and `append_file` in `src/builder.rs`), and in `COPY` from the context and from stages. Tests: `builds_store_hard_links_once` (features) and `replayed_steps_leave_the_same_files` (build_mounts); also run with the real youki in the VM image."
@@ -874,28 +1030,10 @@ footer a{color:var(--blue)}
       "detail": "Copy files with holes in `bocker build` (`snapshot` and `Copy::run` in `src/builder.rs`), and warn before a `COPY` or `ADD` of 1 GB or more from the context (`Copy::size_warning`). For 0.36.0. Tests: `builds_copy_files_with_holes` and `builds_warn_about_a_very_large_context_first` (features), and `a_snapshot_holds_files_with_holes_in_full` (unit)."
     },
     {
-      "area": "Engine & platforms",
-      "title": "User switching in RUN steps",
+      "area": "Builds & Compose",
+      "title": "File owners and users in RUN steps",
       "status": "Remaining",
-      "detail": "Let `RUN` steps of `bocker build` change file owners and switch users, and record the owners in the layer."
-    },
-    {
-      "area": "Engine & platforms",
-      "title": "COPY --from an image",
-      "status": "Remaining",
-      "detail": "Let `COPY --from` of `bocker build` name an image, as `RUN --mount=from=` does."
-    },
-    {
-      "area": "Engine & platforms",
-      "title": "Clean up run --rm after Ctrl+C without a terminal",
-      "status": "Remaining",
-      "detail": "Remove the container when Ctrl+C ends `run --rm` without `-t`: it stays as `Exited`. Seen with the native program in a terminal; not tried through the npm launcher."
-    },
-    {
-      "area": "Engine & platforms",
-      "title": "Drop the caller's group for other users",
-      "status": "Remaining",
-      "detail": "Drop the caller's own group from processes of other users (`--user`, `exec -u`)."
+      "detail": "Let `RUN` steps of `bocker build` change file owners and switch users, and record the owners in the layer. Holdout H1."
     },
     {
       "area": "Engine & platforms",
@@ -905,15 +1043,9 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Engine & platforms",
-      "title": "CLI output, flags and diagnostics",
-      "status": "Remaining",
-      "detail": "Match Docker output formats, aliases, exit codes, global flags, client configuration, system maintenance, and diagnostics across implemented commands."
-    },
-    {
-      "area": "Engine & platforms",
-      "title": "Docker Engine API server",
+      "title": "Docker Engine API service",
       "status": "WIP",
-      "detail": "Serve the Docker Engine API from `bocker system service` on a Unix socket, so the `docker` CLI, Compose v2, SDKs and Testcontainers work with Bocker. Design: [`docs/design/engine-api.md`](../design/engine-api.md), in slices E1 to E6, each starting with failing tests in `tests/packages/bocker/engine_api.rs` that use raw HTTP and the real `docker` CLI. E1 is done: the service, `/_ping`, `/version`, `/info`, version prefixes and errors. E2 is done: read-only images, containers, networks, volumes and `/system/df`. E3 is done: changes without streams (containers, image tag, delete and prune, networks and volumes). E4 is done: logs, attach, streamed `wait` conditions, `AutoRemove`, resize, exec, pull through `images/create` and events, on the service's own HTTP layer. E5 is done: streamed request bodies (16 MiB cap with 413 for the rest), `images/get` and `images/load`, `/auth`, push with Docker's progress, the classic `/build` (`DOCKER_BUILDKIT=0`), `commit`, and `docker compose up -d`, `ps`, `logs` and `down` on a two-service project. E6 so far: the `bocker` Docker context, on-demand start, and the VM socket's first slice (vsock in the guest, `--forward` on the host). Bind-mount paths are rewritten through the shares. Left: the macOS/Windows clients starting the forwarder (phase 4/5), TLS."
+      "detail": "Serve the Docker Engine API from `bocker system service` on a Unix socket, so the `docker` CLI, Compose v2, SDKs and Testcontainers work with Bocker. Design: [`docs/design/engine-api.md`](../design/engine-api.md), in slices E1 to E6, each starting with failing tests in `tests/packages/bocker/engine_api.rs` that use raw HTTP and the real `docker` CLI. E1 is done: the service, `/_ping`, `/version`, `/info`, version prefixes and errors. E2 is done: read-only images, containers, networks, volumes and `/system/df`. E3 is done: changes without streams (containers, image tag, delete and prune, networks and volumes). E4 is done: logs, attach, streamed `wait` conditions, `AutoRemove`, resize, exec, pull through `images/create` and events, on the service's own HTTP layer. E5 is done: streamed request bodies (16 MiB cap with 413 for the rest), `images/get` and `images/load`, `/auth`, push with Docker's progress, the classic `/build` (`DOCKER_BUILDKIT=0`), `commit`, and `docker compose up -d`, `ps`, `logs` and `down` on a two-service project. E6 so far: the `bocker` Docker context, on-demand start, and the VM socket's first slice (vsock in the guest, `--forward` on the host). Bind-mount paths are rewritten through the shares. The macOS and Windows clients start the forwarder. Left: TLS (holdout H11)."
     },
     {
       "area": "Engine & platforms",
@@ -955,7 +1087,7 @@ footer a{color:var(--blue)}
       "area": "Engine & platforms",
       "title": "Saved exec sessions",
       "status": "Remaining",
-      "detail": "Rest of event log slice 3 ([`docs/design/engine-api-events.md`](../design/engine-api-events.md)): exec sessions saved in the container's folder with an exec monitor, and `ExecIDs`. Removes the remaining \"Engine API streams\" deviations except identity tokens."
+      "detail": "Holdout H1: rest of event log slice 3 ([`docs/design/engine-api-events.md`](../design/engine-api-events.md)): exec sessions saved in the container's folder with an exec monitor, and `ExecIDs`. Removes the remaining \"Engine API streams\" deviations except identity tokens."
     },
     {
       "area": "Engine & platforms",
@@ -1007,27 +1139,15 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Builds & Compose",
-      "title": "Decide whether bocker build uses BuildKit",
+      "title": "BuildKit for bocker build",
       "status": "Remaining",
-      "detail": "Decide whether `bocker build` uses BuildKit too (one layer per step), asking the user first. Large images are copied into Bocker as an archive on each build; sharing BuildKit's content store could avoid it later."
+      "detail": "Holdout H10: decide whether `bocker build` uses BuildKit too (one layer per step), asking the user first. Large images are copied into Bocker as an archive on each build; sharing BuildKit's content store could avoid it later."
     },
     {
       "area": "Engine & platforms",
       "title": "Detect cgroup v1 hosts",
       "status": "Implemented",
       "detail": "Detect cgroup v1 hosts and say plainly that containers and BuildKit builds need cgroup v2. If cgroup v1 support matters later, extend `scripts/youki-rootless.patch` so rootless youki skips cgroups it can't create (as runc does), rather than shipping runc."
-    },
-    {
-      "area": "Engine & platforms",
-      "title": "Sizes in API lists, tabs in format templates",
-      "status": "Remaining",
-      "detail": "Honour `size` in `GET /containers/json`, and turn `\\t` and `\\n` into real characters in every `--format` template, as `ps` does."
-    },
-    {
-      "area": "Engine & platforms",
-      "title": "Order of stop and die events",
-      "status": "Remaining",
-      "detail": "Record a container's `die` event before its exit code, or make `stop` wait for the event. `stop` can log its event first, because it waits for the exit code only. Seen once in `events_record_container_controls` under load, never in 60 repeats."
     },
     {
       "area": "Engine & platforms",
@@ -1042,22 +1162,16 @@ footer a{color:var(--blue)}
       "detail": "Bring the CLI up to the Engine API: `bocker ps --filter` with the same keys as `/containers/json` (shared matching in `src/containers/engine.rs`), registry digests in `bocker images --digests` and `bocker image inspect`, and Docker's in-use check in `bocker rmi` (with `--force`), as `DELETE /images` has."
     },
     {
-      "area": "Engine & platforms",
-      "title": "Test that leaves a container running",
+      "area": "Docker parity 0.38.0",
+      "title": "Reliable network events test",
       "status": "Remaining",
-      "detail": "Stop `detach_keys_end_attach_without_a_terminal` (engine_api) from leaving its container `keep` and monitor running after its store is removed."
-    },
-    {
-      "area": "Networking & storage",
-      "title": "Reliable test of network events",
-      "status": "Remaining",
-      "detail": "Make `events_follow_a_running_containers_networks` (container_networks) reliable. Run alone on a Cloud machine, it failed 6 times out of 10 on `master` in December 2026, because the `disconnect` event of a removed container was not in the log yet or was missing. Find out which. It passed in CI."
+      "detail": "38.9, one of its two tests (for 0.38.0): make `events_follow_a_running_containers_networks` (container_networks) reliable. Run alone on a Cloud machine, it failed 6 times out of 10 on `master` in December 2026, because the `disconnect` event of a removed container was not in the log yet or was missing. Find out which. It passed in CI."
     },
     {
       "area": "Engine & platforms",
       "title": "Docker contexts and plugins",
       "status": "Remaining",
-      "detail": "Add Docker contexts and plugin management."
+      "detail": "Add Docker contexts and plugin management. Holdout H8."
     },
     {
       "area": "Engine & platforms",
@@ -1073,9 +1187,9 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Engine & platforms",
-      "title": "Swarm orchestration and secrets",
+      "title": "Swarm and cluster commands",
       "status": "Remaining",
-      "detail": "Specify Swarm, node, service, stack, secret, and config compatibility and the cluster services they require."
+      "detail": "Specify Swarm, node, service, stack, secret, and config compatibility and the cluster services they require. Holdout H9."
     }
   ],
   "features": {
@@ -1544,6 +1658,7 @@ footer a{color:var(--blue)}
     "Native acceptance of the client and matching VM images is only partly done, and 0.36.0 has had none yet. On a Mac with Apple silicon, 0.35.0 passed steps 3 to 20 and 24 of `meta/UAT.md`. Steps 21 to 23 (a restart of the Mac, sleep, a day of use), step 25, step 26 (`bocker ui`), steps 27 and 28 (the keychain and `registry https`, new in 0.36.0), an upgrade of an existing VM and an Intel Mac remain untested. Windows with WSL2 is untested: check console input, Ctrl+C and resizing, and Docker tools through WSL2. The Windows on Arm package still needs a run on Arm hardware.",
     "Non-root container users rely on subordinate ID ranges, `newuidmap` and `newgidmap`. The guest self-test checks runs, ports, `exec` and health checks as such a user. Root filesystem files stay owned by the invoking user, so other container users see them as root-owned.",
     "Bocker reads Docker credential helpers and plaintext config entries, but `login` and `logout` change only its own logins. Docker identity tokens are unsupported. The credential store on macOS and Windows was not tried on a real machine with a VM. Docker tools on macOS and Windows can't use a login from the store, and neither can the VM shell. Linux needs `secret-tool`; `pass` isn't supported.",
+    "The command line differs from Docker 29.10.2 in options, exit statuses and output that nobody has built yet: [the full list](../../meta/notes/cli/PARITY_GAPS.md#2-not-built-yet). The largest: `logs` has only `--follow`, `exec` has no `-e`, `-w` or `-d`, `run` refuses `-d` with `--rm` and shows the help for `-h`, a missing program gives 255 and most failures 125, `logs` keeps nothing of foreground containers, Dockerfile heredocs fail, and Compose takes 26 of 87 service settings.",
     "`bocker ui` still needs native VM checks on Mac and Windows, including the VM shell. The interface lacks container CPU and memory usage, a terminal inside a container, file browsing, image builds and creation of volumes and networks. My registry shows a registry over HTTP or with `--https`, not one with a certificate of the user's own.",
     "`registry https` was not tried on a real Mac or Windows computer. It doesn't reach the lists of Java, Node.js, Python or containers, and a browser on Linux needs `certutil` and a profile that exists. `bocker ui` itself serves plain HTTP.",
     "`pull --platform` selects one platform per tag. `create` and `run --platform` work only for platforms the host runs, and search results from a registry catalog have no descriptions or stars.",
@@ -1567,7 +1682,7 @@ footer a{color:var(--blue)}
     "An npm publish accepts a VM image run from before a change to a VM package's README. npm then gets the older README.",
     "Shared networking on the bundled youki is checked in the VM image only. Not checked there: a host without `newuidmap`, and members after the network holder is killed.",
     "`rmi` prints no `Untagged:` or `Deleted:` lines and accepts `NAME@sha256:…` only for images pulled that way. Such a reference stays when the repository's tag is removed.",
-    "The Engine API ignores `size` in container lists, so `docker ps -s` shows no real sizes. `images` and `volume ls` print `\\t` literally in a `--format` that isn't a table.",
+    "The Engine API ignores `size` in container lists, so `docker ps -s` shows no real sizes. `images`, `volume ls`, `network ls`, `search` and `stats` print `\\t` literally in a `--format` that isn't a table. Templates print a list as `[String(\"a\")]` instead of `[a]`.",
     "`inspect` leaves some of Docker's fields empty (`LogPath`, `HostConfig.Mounts`, mount `Mode` and `Driver`), and `--type` has no `plugin` or Swarm types. An unknown nested template field prints `\u003cno value>`. Template `range` over a map has a random order, and `range … else` always runs the `else` part. `ps` shows a container waiting to restart as `Exited` and lists only published ports.",
     "Port publishing forwards TCP and UDP. SCTP is rejected."
   ]
@@ -1672,7 +1787,7 @@ $('inventory').onclick=()=>{inventory=true;reset()};
 $('query').oninput=render;
 $('clear').onclick=reset;
 $('allAreas').onclick=()=>{area='';render()};
-$('see').onclick=()=>{area='Engine & platforms';status='UAT pending';$('query').value='';render()};
+$('see').onclick=()=>{area='';status='UAT pending';$('query').value='';render()};
 $('download').onclick=()=>{
   const rows=[['Area','Feature','Status','Details'],...visible.map(x=>[x.area,x.title,x.status,x.detail])];
   const csv=rows.map(row=>row.map(value=>'"'+value.replaceAll('"','""')+'"').join(',')).join('\r\n');

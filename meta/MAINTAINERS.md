@@ -18,6 +18,7 @@ Write the guides in `meta/` in simple language, with lists in place of long para
 | [`.githooks/`](../.githooks/) | The [Git hook](#git-hook) that checks the formatting before each commit |
 | [`skills/maint/`](../skills/maint/) | This repository's own [maintenance skills](#agent-skills) |
 | [`.agents/skills/`](../.agents/skills/) | Skills for Codex, with links for Claude Code in `.claude/skills/` |
+| [`notes/`](notes/) | Longer notes, such as the [cloud environment](notes/envs/cloud-environment.md) and the [command line](#docker-parity-notes) |
 | [Bocker Scrolls](../docs/.scrolls/STARTER.md) | The handoff, gap notes and backlog, and how to update them |
 | [`SECURITY.md`](../SECURITY.md) | How to report a vulnerability. Every npm package has a [copy](#security-policy). |
 | [`.dockerignore`](../.dockerignore) | The files that a build from the top folder does not copy into the image. Add new kinds of secret files here. |
@@ -262,6 +263,16 @@ Each package in `src/platform-packages/` has its own `CHANGELOG.md`, which npm p
 3. Implement the behavior. For a Docker command, match its arguments, stdout, stderr and exit status.
 4. Run the full test suite.
 5. Update the records below in the same change.
+
+### Docker parity notes
+
+[`notes/cli/`](notes/cli/README.md) is the shared plan for the command line, for all sessions that work at the same time.
+
+- [`PARITY_GAPS.md`](notes/cli/PARITY_GAPS.md) sorts each difference from Docker: by design, not built yet, or to discuss. Do not build one of the last group before the maintainer answers.
+- [`ROADMAP.md`](notes/cli/ROADMAP.md) has the items for 0.37.0 to 0.40.0, with their files and order. It also has the rule for each file that two sessions can change, such as the changelogs and `cli.json`.
+- [`COMPARE_WITH_DOCKER.md`](notes/cli/COMPARE_WITH_DOCKER.md) shows how to run real Docker beside Bocker.
+
+Read them before you take an item. When an item changes its scope, update the roadmap in the same change.
 
 ### Records to keep current
 

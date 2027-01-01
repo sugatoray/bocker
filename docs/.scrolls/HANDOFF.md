@@ -2,7 +2,9 @@
 
 ## Current state · 1 January 2027
 
-**0.36.0 is prepared, not released.** The release pull request sits on top of a stack: #280, #282, #284, #286, #289, #291. Merge them in that order, the release last. `master` and npm are at 0.35.0 (commit `89173c7`) until then.
+**0.36.0 is merged, not published.** `master` is at 0.36.0 (commit `7ef4319`), a draft GitHub release exists, and npm is at 0.35.0.
+
+**Docker parity, for 0.37.0 to 0.40.0:** Docker's CLI and Bocker's were compared option by option and by running both. [`meta/notes/cli/`](../../meta/notes/cli/README.md) has the gaps, the [roadmap](../../meta/notes/cli/ROADMAP.md) and 11 holdouts for the user. Separate sessions build the items. 37.1, 37.4, 38.4 and 38.10 can start first. The user asked to see the list before the building starts.
 
 **What 0.36.0 brings:** five themes with high contrast and sliders, a VM shell that matches the page, a menu that folds, a new sign-in for My registry with a password reset, logins in the system's credential store, optional HTTPS on localhost, and `bocker build` with mostly empty files and a warning before large copies.
 
@@ -14,7 +16,7 @@
 
 ## Next steps for the release
 
-1. Merge the stack. If a merge happens on a later day, check the date of `[0.36.0]` in both Bocker changelogs and the 13 of the companion packages. `npm test` compares them.
+1. The stack is merged. If you publish on a later day, check the date of `[0.36.0]` in both Bocker changelogs and the 13 of the companion packages. `npm test` compares them.
 2. Run `Bocker VM image release` and `Bocker npm publish` from the final commit, as [`PUBLISH.md`](../../meta/PUBLISH.md#running-it) says. Many of the changes need the new VM image.
 3. Do the [acceptance test](../../meta/UAT.md), then publish. After that, change “Version 0.35.0 is on npm” in [`FEATURES.md`](../../meta/FEATURES.md), and refresh the dashboard.
 

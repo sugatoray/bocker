@@ -10,5 +10,6 @@
 - [Themes of the browser interface](../src/packages/bocker/docs/themes/DESIGN.md)
 - [Acceptance test on macOS and Windows](../meta/UAT.md)
 - [README banner: editing and rebuilding](../src/packages/bocker/docs/banner/README.md)
+- [Gaps to Docker's CLI, and the roadmap to 0.40.0](../meta/notes/cli/README.md)
 - [Docker CLI comparison and implementation backlog](docker-cli-parity.md)
 - [Bocker Scrolls](.scrolls/STARTER.md)
