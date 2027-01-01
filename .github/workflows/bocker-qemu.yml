@@ -99,6 +99,11 @@ jobs:
           } | tee -a "$GITHUB_STEP_SUMMARY"
           # scripts/platform-packages.cjs: npm refuses uploads near 200 MB.
           [ "$packed" -lt 150000000 ]
+      - uses: actions/upload-artifact@v6
+        with:
+          name: qemu-win32-x64-package
+          path: src/platform-packages/bocker-qemu-win32-x64
+          if-no-files-found: error
       - name: Keep the logs
         if: failure()
         uses: actions/upload-artifact@v6

@@ -19,7 +19,7 @@ The `qemu` backend of [the feasibility study](FEASIBILITY_STUDY.md) (tiers 1 and
 | Firmware | 263,680 |
 | QEMU and firmware, gzipped | 2,952,251 |
 | VM image, x64 (`vmlinuz` and `initramfs.gz`, 0.36.0) | 120,018,785 |
-| QEMU, firmware and VM image, gzipped (about what npm would pack) | 122,663,777 |
+| Whole package as `npm pack` packs it (CI, January 1) | 122,838,973 |
 
 The rough guess of 50 to 150 MB for QEMU alone was far too high: a trimmed, static QEMU is 3 MB to download. The VM image is 97% of the package.
 
