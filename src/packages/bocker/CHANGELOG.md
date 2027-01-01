@@ -20,6 +20,10 @@ they are listed under **Changed** or **Removed** with a note.
 
 ## [Unreleased]
 
+### Fixed
+
+- `bocker ui` starts when `BOCKER_HOST` names the Bocker VM of your computer, for example in `~/.zshrc`. Before, it refused every value. If `BOCKER_HOST` names another Bocker, whose containers the page can't show, the error says which one and what to do.
+
 ## [0.36.0] - 2027-01-01
 
 ### Added

@@ -473,6 +473,7 @@ Image commands accept Docker Hub aliases, names without `:latest`, full image ID
 - Every request needs a key, the app's own address and, for changes, its own origin. The page has a fixed list of actions.
 - A container gets no folder unless the user picks one. The whole home folder needs a separate confirmation. The server enforces both.
 - The default port is `7070`. Change it with `BOCKER_UI_PORT` or `--port`. `--forward unix:///PATH` shows another Engine API.
+- `BOCKER_HOST` can name the Bocker VM of this computer. Any other value exits 125 and says what to do, because the page would list other containers than `bocker ps`.
 - `--json` and `--exit-with-stdin` let another program start it and end it. A desktop app is [deferred](notes/bocker-ui/PROPOSAL.md#future-plan---deferred).
 - Left for later: CPU and memory, a terminal in a container, and browsing files.
 
