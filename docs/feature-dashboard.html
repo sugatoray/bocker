@@ -288,7 +288,7 @@ footer a{color:var(--blue)}
     {
       "area": "Docker parity 0.38.0",
       "title": "38.10 Clear messages from machine start and stop",
-      "status": "Remaining",
+      "status": "Implemented",
       "detail": "38.10 (for 0.38.0): `machine stop` says when it waits for a start or a download. `machine start` refuses a macOS data folder with characters outside ASCII, and says why. Both are testable with the stand-in VM."
     },
     {
@@ -1254,7 +1254,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "VM management on macOS",
-        "detail": "These commands manage the Bocker VM through vfkit:\n\n- `machine start [--cpus N] [--memory MiB] [--disk-size GiB]`. The start waits until the agent answers.\n- `stop`: a graceful stop, and then a forced stop.\n- `status`.\n- `rm [--force]`.\n\nThe VM has a sparse data disk, and the home folder over virtiofs. The vsock ports of the agent, Engine API and BuildKit are Unix sockets on the host."
+        "detail": "These commands manage the Bocker VM through vfkit:\n\n- `machine start [--cpus N] [--memory MiB] [--disk-size GiB]`. The start waits until the agent answers.\n  - It refuses a data folder whose path vfkit can't use for its sockets, such as one with an accented letter, a space or a comma. The error says to set `BOCKER_HOME`.\n- `stop`: a graceful stop, and then a forced stop. It says so when it waits for another command that starts or stops the VM, or downloads its image.\n- `status`.\n- `rm [--force]`.\n\nThe VM has a sparse data disk, and the home folder over virtiofs. The vsock ports of the agent, Engine API and BuildKit are Unix sockets on the host."
       },
       {
         "title": "VM management on Windows",
