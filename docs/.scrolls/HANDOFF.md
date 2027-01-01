@@ -2,34 +2,31 @@
 
 ## Current state · 1 January 2027
 
-**0.36.0 is merged, not published.** `master` is at 0.36.0 (commit `7ef4319`), a draft GitHub release exists, and npm is at 0.35.0.
+**0.36.0 is live** on npm for all 14 packages, with provenance, and on [GitHub](https://github.com/sugatoray/bocker/releases/tag/bocker-v0.36.0) for the VM images, all from commit `7ef4319`. The stack #280, #282, #284, #286, #289, #291 and the release [#294](https://github.com/sugatoray/bocker/pull/294) are merged. A problem in the release now needs a 0.36.1 or 0.37.0.
 
-**Docker parity, for 0.37.0 to 0.40.0:** Docker's CLI and Bocker's were compared option by option and by running both. [`meta/notes/cli/`](../../meta/notes/cli/README.md) has the gaps, the [roadmap](../../meta/notes/cli/ROADMAP.md) and 11 holdouts for the user. Separate sessions build the items. 37.1, 37.4, 38.4 and 38.10 can start first. The user asked to see the list before the building starts.
+**Mac acceptance test:** the [Mac script](../../scripts/uat_mac.sh) passed from start to end with 0.36.0 from npm, after the release, on an Apple M3 Max with macOS 15.6.1 and Node.js 26.15.1. It covered steps 3 to 20 and 24 of the [guide](../../meta/UAT.md) with a new VM, and all 23 results were `PASS`. The first start took 3.2 seconds.
+
+**Docker parity, for 0.37.0 to 0.40.0:** Docker's CLI and Bocker's were compared option by option and by running both. [`meta/notes/cli/`](../../meta/notes/cli/README.md) has the gaps, the [roadmap](../../meta/notes/cli/ROADMAP.md) and the user's answers. Four questions are open (H5, H6, H7, and H10 after 0.38.0). Separate sessions build the items.
 
 **What 0.36.0 brings:** five themes with high contrast and sliders, a VM shell that matches the page, a menu that folds, a new sign-in for My registry with a password reset, logins in the system's credential store, optional HTTPS on localhost, and `bocker build` with mostly empty files and a warning before large copies.
 
-**Not in 0.36.0:** the Git hook that checks the formatting ([#293](https://github.com/sugatoray/bocker/pull/293)). The user moved it to 0.37.0. It sits on top of the release pull request now.
+**For 0.37.0:** the Git hook that checks the formatting ([#293](https://github.com/sugatoray/bocker/pull/293)).
 
-**Also for 0.37.0:** the CLI reference in `bocker ui` (branch `claude/project-thread-wo83ng`, on top of #293). The user chose a new tab with the page's own look. `npm run tour` still builds the page on its own. The page no longer loads Google Fonts. Merge #293 and this one after the release, because this one changes files that go into the VM image. A longer menu made the VM shell page scroll, so the menu is tighter in a window up to 800 px high, and scrolls by itself beside the shell.
+**Also for 0.37.0:** the CLI reference in `bocker ui` (branch `claude/project-thread-wo83ng`, on top of #293). The user chose a new tab with the page's own look. `npm run tour` still builds the page on its own. The page no longer loads Google Fonts. It changes files that go into the VM image. A longer menu made the VM shell page scroll, so the menu is tighter in a window up to 800 px high, and scrolls by itself beside the shell.
 
 **Diagnostics, for 0.37.0:** the version beside the name, and a section with a report to copy, on top of the CLI reference (branch `claude/project-thread-u6jeko`). The user asked for both. Hiding personal details by default, the facts before `bocker info` and the note about an older VM were added as suggestions. In Panes, the tenth section has the key 0. Not checked on a Mac or on Windows.
-
-## Next steps for the release
-
-1. The stack is merged. If you publish on a later day, check the date of `[0.36.0]` in both Bocker changelogs and the 13 of the companion packages. `npm test` compares them.
-2. Run `Bocker VM image release` and `Bocker npm publish` from the final commit, as [`PUBLISH.md`](../../meta/PUBLISH.md#running-it) says. Many of the changes need the new VM image.
-3. Do the [acceptance test](../../meta/UAT.md), then publish. After that, change “Version 0.35.0 is on npm” in [`FEATURES.md`](../../meta/FEATURES.md), and refresh the dashboard.
 
 ## Verification of 0.36.0
 
 - **Release commit on Linux.** The build prints `bocker 0.36.0`. All 704 Rust tests of the engine build passed (one is ignored), run as a regular user in a Cloud session. All 152 npm and 327 Python tests passed; the four that build or boot a VM image were skipped. The browser checks were not run again, because no interface file changed since the CI run on #291.
 - **Banners.** Only the launcher's shows a version, and it was drawn again. All 14 were looked at, and `banner:check` passes.
 - **CLI tour.** Recorded with real containers: the 0.36.0 build, and youki 0.8.0 from `@bocker/linux-x64@0.35.0`, which is the same youki.
-- **Hosted CI.** The full CI passed on #291, before the bump. The user starts CI personally, so don't add `run-ci`.
+- **Hosted CI.** The full CI passed on #294, with the same files as the release commit. The [VM image run](https://github.com/sugatoray/bocker/actions/runs/53109202684) built and booted both images, and the [npm run](https://github.com/sugatoray/bocker/actions/runs/53110980042) staged the 14 packages.
+- **After the release.** All 14 packages are `latest` on npm with provenance. The macOS clients on npm have the checksums of the released VM images. On Linux, a fresh install from npm ran a container. The user starts CI personally, so don't add `run-ci`.
 
 ## Left to test on real computers
 
-1. **Mac:** steps 21 to 23 (a restart of the Mac, sleep, a day of use), step 25, step 26 (`bocker ui`), step 27 (the keychain), step 28 (`registry https`), an upgrade of an existing VM, and an Intel Mac. The [Mac script](../../scripts/uat_mac.sh) passed steps 3 to 20 and 24 with 0.35.0 on an Apple M3 Max. Run it again with 0.36.0.
+1. **Mac:** steps 21 to 23 (a restart of the Mac, sleep, a day of use), step 25, step 26 (`bocker ui`), step 27 (the keychain), step 28 (`registry https`), an upgrade of an existing VM, and an Intel Mac.
 2. **Windows with WSL2:** all steps. The new ones are 24 and 25.
 
 ## VM shell after an update
@@ -56,5 +53,5 @@ The second of the two PRs from "Both, keychain first". `src/local_https/` holds 
 
 - Keep the native acceptance tickets in [PLAN](PLAN.md) open until the user confirms the results. Windows console input, Docker tools through WSL2 and Windows on Arm still need native checks.
 - Check the Linux arm64 build on hardware, rootless BuildKit on a cgroup v2 host and socket activation on a host with user systemd. The `detach_keys_end_attach_without_a_terminal` test can leave a container and monitor behind.
-- Review youki 0.9.0 and RootlessKit 3.x together for a later VM build. The maintainer handles `gh actions-lock`. Decisions remain open on the cargo-deny exceptions, Engine API TLS, saved exec sessions and using BuildKit for `bocker build`.
+- Review youki 0.9.0 and RootlessKit 3.x together for a later VM build. The maintainer handles `gh actions-lock`. Decisions remain open on the cargo-deny exceptions and using BuildKit for `bocker build`.
 - ECR Public rate limits prevented verification of its layer CDN. Regional endpoints for Kubernetes and MCR can vary. Keep the cloud environment and its YAML in sync when adding hosts.

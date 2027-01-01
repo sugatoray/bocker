@@ -154,8 +154,11 @@ def check_shell(source, launch, screenshots):
                     problems = []
                     page.on("pageerror", lambda error: problems.append(str(error)))
                     page.on("console", lambda line: problems.append(line.text) if "Security" in line.text else None)
+                    # Chromium has no "pageerror" for some of these, such as a loop of size changes.
+                    page.add_init_script("window.problems = []; addEventListener('error', (event) => problems.push(event.message))")
                     page.goto(address)
                     walk_shell(page, root / "store", screenshots)
+                    problems += page.evaluate("problems")
                     assert not problems, problems
                     browser.close()
             finally:

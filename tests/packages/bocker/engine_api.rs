@@ -25,6 +25,11 @@ const BOCKER: &str = env!("CARGO_BIN_EXE_bocker");
 /// user and network namespaces first, as youki does, keeping its PID.
 const RUNTIME: &str = r#"#!/bin/sh
 set -eu
+# In one step, so that nobody reads half a file.
+set_state() {
+  printf '{"status":"%s"}\n' "$2" > "$root/$1/state.$$"
+  /bin/mv -f "$root/$1/state.$$" "$root/$1/state"
+}
 # Whether a process (in a spec, or a process file with key ".") runs /bin/sh.
 SHELL_COMMAND='import json, sys
 p = json.load(open(sys.argv[1]))
@@ -34,6 +39,8 @@ sys.exit(0 if p["args"][:1] == ["/bin/sh"] else 1)'
 RUN_PROCESS='import json, os, sys
 p = json.load(open(sys.argv[1]))
 p = p if sys.argv[2] == "." else p["process"]
+if sys.argv[3:]:
+    open(sys.argv[3], "w").write(str(os.getpid()))
 env = dict(e.split("=", 1) for e in p.get("env", []))
 os.path.isdir(p.get("cwd", "")) and os.chdir(p["cwd"])
 os.execve(p["args"][0], p["args"], env)'
@@ -53,11 +60,19 @@ os.execv("/bin/sh", ["/bin/sh"] + sys.argv[2:])'
 [ "$1" = "--root" ]
 root=$2
 shift 2
+# Where the runtime writes its messages.
+log=
+if [ "$1" = "--log" ]; then log=$2; shift 4; fi
 command=$1
 shift
 case "$command" in
   state) /bin/cat "$root/$1/state" ;;
-  kill) printf '{"status":"stopped"}\n' > "$root/$1/state" ;;
+  kill)
+    set_state "$1" stopped
+    # Any signal ends a command on the host, so that nothing outlives its test.
+    if [ -f "$root/$1/workload" ]; then
+      /bin/kill -s KILL "$(/bin/cat "$root/$1/workload")" 2>/dev/null || :
+    fi ;;
   delete) /bin/rm -rf "$root/$1" ;;
   run)
     detach=false
@@ -76,17 +91,17 @@ case "$command" in
       exec /usr/bin/python3 -c "$JOIN" "$bundle/config.json" "$0" --root "$root" run "$@"
     fi
     /bin/mkdir -p "$root/$name"
-    printf '{"status":"running"}\n' > "$root/$name/state"
+    set_state "$name" running
     if [ -n "$pid_file" ]; then printf '%s\n' "$$" > "$pid_file"; fi
     if [ -n "$bundle" ] && /usr/bin/python3 -c "$SHELL_COMMAND" "$bundle/config.json"; then
       set +e
-      /usr/bin/python3 -c "$RUN_PROCESS" "$bundle/config.json" process
+      /usr/bin/python3 -c "$RUN_PROCESS" "$bundle/config.json" process "$root/$name/workload"
       code=$?
-      printf '{"status":"stopped"}\n' > "$root/$name/state"
+      set_state "$name" stopped
       exit $code
     fi
     if [ "$name" = exits ]; then
-      printf '{"status":"stopped"}\n' > "$root/$name/state"
+      set_state "$name" stopped
       exit 37
     fi
     if [ "$detach" = false ]; then
@@ -98,9 +113,14 @@ case "$command" in
     if [ "$1" = "--process" ] && /usr/bin/python3 -c "$SHELL_COMMAND" "$2" .; then
       exec /usr/bin/python3 -c "$RUN_PROCESS" "$2" .
     fi
+    # As youki does for a program that isn't there.
+    if /bin/grep -q '"nosuch"' "$2"; then
+      echo '{"level":"error","msg":"executable not found in $PATH"}' > "$log"
+      exit 255
+    fi
     exit 0 ;;
-  pause) printf '{"status":"paused"}\n' > "$root/$1/state" ;;
-  resume) printf '{"status":"running"}\n' > "$root/$1/state" ;;
+  pause) set_state "$1" paused ;;
+  resume) set_state "$1" running ;;
   update) exit 0 ;;
   *) exit 99 ;;
 esac
@@ -2034,6 +2054,48 @@ fn the_docker_cli_tags_and_removes_images() {
 }
 
 #[test]
+fn networks_take_address_ranges_and_gateway_priorities() {
+    let service = Service::start();
+    service.sample_image();
+    service.run(&["create", "--name", "web", "sample:local", "/hello.txt"]);
+    let config = serde_json::json!({
+        "Subnet": "10.89.0.0/16", "IPRange": "10.89.7.0/24", "Gateway": "10.89.0.1",
+        "AuxiliaryAddresses": {"router": "10.89.7.0"},
+    });
+    service.expect(
+        "POST",
+        "/networks/create",
+        Some(serde_json::json!({
+            "Name": "ranged",
+            "IPAM": {"Driver": "default", "Options": {"a": "b"}, "Config": [config]},
+        })),
+        201,
+    );
+    let ipam = service.get("/networks/ranged")["IPAM"].clone();
+    assert_eq!(ipam["Config"], serde_json::json!([config]));
+    assert_eq!(ipam["Options"], serde_json::json!({"a": "b"}));
+    service.expect(
+        "POST",
+        "/networks/create",
+        Some(serde_json::json!({
+            "Name": "wrong", "IPAM": {"Config": [{"Subnet": "10.90.0.0/16", "IPRange": "bad"}]},
+        })),
+        400,
+    );
+
+    service.expect(
+        "POST",
+        "/networks/ranged/connect",
+        Some(serde_json::json!({"Container": "web", "EndpointConfig": {"GwPriority": 7}})),
+        200,
+    );
+    let endpoint =
+        service.get("/containers/web/json")["NetworkSettings"]["Networks"]["ranged"].clone();
+    assert_eq!(endpoint["GwPriority"], 7, "{endpoint}");
+    assert_eq!(endpoint["IPAddress"], "10.89.7.1", "{endpoint}");
+}
+
+#[test]
 fn creates_connects_and_removes_networks() {
     let service = Service::start();
     service.sample_image();
@@ -2406,7 +2468,7 @@ fn reads_container_logs() {
     service.sample_image();
     service.shell(
         "talk",
-        "echo one; echo two >&2; echo three",
+        "echo one; echo two >&2; sleep 0.1; echo three",
         serde_json::json!({}),
     );
     let never = service.request("GET", "/containers/talk/logs?stdout=1&stderr=1");
@@ -2731,6 +2793,27 @@ fn create_exec(service: &Service, container: &str, config: Value) -> String {
 }
 
 #[test]
+fn an_exec_of_a_missing_program_has_dockers_status() {
+    let service = Service::start();
+    service.sample_image();
+    service.shell("box", "sleep 5", serde_json::json!({}));
+    service.expect("POST", "/containers/box/start", None, 204);
+    for tty in [false, true] {
+        let config = serde_json::json!({"AttachStderr": true, "Tty": tty, "Cmd": ["nosuch"]});
+        let id = create_exec(&service, "box", config);
+        let path = format!("/exec/{id}/start");
+        let (stream, _) = service.hijack("POST", &path, Some(&serde_json::json!({})));
+        let output = read_all(stream);
+        let output = if tty { text(&output) } else { demux(&output).1 };
+        assert_eq!(
+            output,
+            "exec failed: exec: \"nosuch\": executable file not found in $PATH\r\n"
+        );
+        assert_eq!(service.get(&format!("/exec/{id}/json"))["ExitCode"], 127);
+    }
+}
+
+#[test]
 fn runs_commands_in_containers() {
     let service = Service::start();
     service.sample_image();
@@ -2754,6 +2837,7 @@ fn runs_commands_in_containers() {
             "Cmd": ["/bin/sh", "-c", "echo $GREETING from $(pwd); echo bad >&2; exit 5"],
             "Env": ["GREETING=hi"],
             "WorkingDir": "/tmp",
+            "Privileged": true,
         }),
     );
     let before = service.get(&format!("/exec/{id}/json"));
@@ -2761,6 +2845,7 @@ fn runs_commands_in_containers() {
     assert_eq!(before["Running"], false);
     assert_eq!(before["ContainerID"], container.as_str());
     assert_eq!(before["ProcessConfig"]["entrypoint"], "/bin/sh");
+    assert_eq!(before["ProcessConfig"]["privileged"], true);
     let (stream, status) = service.hijack(
         "POST",
         &format!("/exec/{id}/start"),
@@ -3310,10 +3395,10 @@ fn events_record_container_controls() {
     for action in ["kill", "die", "stop", "restart", "update"] {
         position(action);
     }
-    // Docker's order for stop and restart: kill, die, stop, then start, restart.
+    // Docker's order for stop and restart: kill, stop, die, then start, restart.
     assert_eq!(
         &actions[4..9],
-        ["kill", "die", "stop", "start", "restart"],
+        ["kill", "stop", "die", "start", "restart"],
         "{actions:?}"
     );
     let kills: Vec<&Value> = lines.iter().filter(|e| e["Action"] == "kill").collect();
@@ -3682,7 +3767,7 @@ fn detach_keys_end_attach_without_a_terminal() {
     service.sample_image();
     service.shell(
         "keep",
-        "cat",
+        "exec cat",
         serde_json::json!({"OpenStdin": true, "AttachStdin": true}),
     );
     service.expect("POST", "/containers/keep/start", None, 204);
@@ -3717,6 +3802,23 @@ fn detach_keys_end_attach_without_a_terminal() {
     assert_eq!(demux(&read_all(attached)).0, "\x01y\n");
     assert_eq!(service.container_status("keep"), "running");
     service.expect("POST", "/containers/keep/kill", None, 204);
+    // Nothing of it is left: neither the workload nor its monitor.
+    let ended = service.expect("POST", "/containers/keep/wait", None, 200);
+    assert_eq!(ended["StatusCode"], 137);
+    let store = service.home.to_str().unwrap().as_bytes();
+    let left = || {
+        fs::read_dir("/proc")
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.file_name() != *service.child.id().to_string())
+            .filter_map(|entry| fs::read(entry.path().join("environ")).ok())
+            .any(|environment| environment.windows(store.len()).any(|part| part == store))
+    };
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while left() {
+        assert!(Instant::now() < deadline, "the monitor still runs");
+        thread::sleep(Duration::from_millis(20));
+    }
 }
 
 impl Service {
@@ -5206,7 +5308,7 @@ fn system_prune_filters_and_unknown_sizes() {
     );
     for bad in ["nope=1", "bad", "until=soon"] {
         let (code, out, _) = service.outcome(&["system", "prune", "--filter", bad]);
-        assert_eq!((code, out.as_str()), (125, ""), "{bad}");
+        assert_eq!((code, out.as_str()), (1, ""), "{bad}");
     }
     // Cache mounts have no labels, so a label filter keeps them.
     service.run(&[

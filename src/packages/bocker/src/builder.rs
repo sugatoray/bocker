@@ -453,7 +453,7 @@ fn stage(store: &Store, base: &str, previous: &BTreeMap<String, Stage>) -> Resul
         state = key(&json!(["scratch", platform()]));
         json!({"os":"linux","architecture":platform(),"config": {}})
     } else {
-        registry::ensure_image(store, base, PullPolicy::Missing, false, None)?;
+        registry::ensure_image(store, base, PullPolicy::Missing, false, None, false)?;
         let _lock = store.lock()?;
         let index = store.index()?;
         let image = index.resolve(base)?;

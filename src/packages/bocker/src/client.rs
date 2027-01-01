@@ -14,10 +14,14 @@ use crate::machine;
 #[command(
     name = "bocker",
     version,
+    disable_version_flag = true,
     about = "Build and run Linux container images with Bocker",
     after_help = vm_help()
 )]
 struct Cli {
+    /// Print the version
+    #[arg(short = 'v', long, visible_short_alias = 'V', action = clap::ArgAction::Version)]
+    version: (),
     #[command(subcommand)]
     command: Option<Action>,
 }
@@ -120,15 +124,15 @@ const ENGINE_PORT: u32 = 2375;
 const BUILDKIT_PORT: u32 = 2376;
 
 pub(crate) fn main() -> ! {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args = crate::arguments();
     // `crate::main` sends these to the VM when there is one.
     if crate::routed(&args) {
         eprintln!(
             "bocker: this Bocker runs containers in the Bocker VM, which runs only on macOS and Windows; set BOCKER_MACHINE_DRIVER to use one here"
         );
-        std::process::exit(125);
+        std::process::exit(1);
     }
-    let cli = Cli::parse();
+    let cli = Cli::try_parse().unwrap_or_else(|error| crate::usage(&error, &args));
     let result = match cli.command {
         None => {
             use clap::CommandFactory;
@@ -164,7 +168,7 @@ pub(crate) fn main() -> ! {
         Ok(code) => std::process::exit(code),
         Err(error) => {
             eprintln!("bocker: {error:#}");
-            std::process::exit(125);
+            std::process::exit(1);
         }
     }
 }
@@ -331,5 +335,22 @@ fn relay_pipe(client: crate::bridge::npipe::Pipe, connection: crate::bridge::cli
     if let Some(mut child) = child {
         let _ = child.kill();
         let _ = child.wait();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_version_has_a_short_form_in_either_case() {
+        for option in ["--version", "-v", "-V"] {
+            let error = Cli::try_parse_from(["bocker", option]).err().unwrap();
+            assert_eq!(
+                error.kind(),
+                clap::error::ErrorKind::DisplayVersion,
+                "{option}"
+            );
+        }
     }
 }

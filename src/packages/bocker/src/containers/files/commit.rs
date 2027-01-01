@@ -56,7 +56,10 @@ fn process_config(mut config: Value, container: &Container, process: &Value) -> 
         args
     };
     config["Cmd"] = json!(command);
-    config["Env"] = process["env"].clone();
+    config["Env"] = match &container.requested {
+        Some(requested) => requested.env(process),
+        None => process["env"].clone(),
+    };
     config["WorkingDir"] = process["cwd"].clone();
     if let Some(signal) = &container.stop_signal {
         config["StopSignal"] = json!(signal);

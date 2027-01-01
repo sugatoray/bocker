@@ -223,7 +223,7 @@ fn forward_refuses_a_guest_that_does_not_answer() {
         ],
         &[],
     );
-    assert_eq!(output.status.code(), Some(125));
+    assert_eq!(output.status.code(), Some(1));
     let stderr = text(&output.stderr);
     assert!(
         stderr.contains(&format!(
@@ -243,7 +243,7 @@ fn forward_takes_unix_or_vsock_addresses() {
         &["system", "service", "--forward", "tcp://1.2.3.4:2375"],
         &[],
     );
-    assert_eq!(output.status.code(), Some(125));
+    assert_eq!(output.status.code(), Some(1));
     assert!(
         text(&output.stderr).contains(
             "--forward must be unix:///PATH or vsock://CID:PORT, not \"tcp://1.2.3.4:2375\""
@@ -263,7 +263,7 @@ fn with_bocker_host_on_vsock_the_service_forwards_to_the_guest_api() {
         &["system", "service"],
         &[("BOCKER_HOST", "vsock://3:1024")],
     );
-    assert_eq!(output.status.code(), Some(125));
+    assert_eq!(output.status.code(), Some(1));
     let stderr = text(&output.stderr);
     assert!(
         stderr.contains("the Engine API at vsock://3:2375 doesn't answer:"),
@@ -279,7 +279,7 @@ fn with_bocker_host_on_a_unix_socket_the_service_needs_forward() {
         &["system", "service"],
         &[("BOCKER_HOST", "unix:///nowhere/agent.sock")],
     );
-    assert_eq!(output.status.code(), Some(125));
+    assert_eq!(output.status.code(), Some(1));
     assert!(
         text(&output.stderr).contains(
             "BOCKER_HOST names a Unix socket, so name the guest's Engine API with --forward unix:///PATH or vsock://CID:PORT"
@@ -328,7 +328,7 @@ fn the_guest_serves_the_engine_api_on_vsock() {
         "{log}"
     );
     let bad = scene.output(true, &["system", "service", "-H", "vsock://:many"], &[]);
-    assert_eq!(bad.status.code(), Some(125));
+    assert_eq!(bad.status.code(), Some(1));
     assert!(
         text(&bad.stderr)
             .contains("--host must be unix:///PATH or vsock://:PORT, not \"vsock://:many\""),
@@ -549,7 +549,7 @@ fn forward_refuses_malformed_shares() {
         &["system", "service", "--forward", "unix:///nowhere.sock"],
         &[("BOCKER_SHARES", "relative=/guest")],
     );
-    assert_eq!(output.status.code(), Some(125));
+    assert_eq!(output.status.code(), Some(1));
     assert!(
         text(&output.stderr)
             .contains("BOCKER_SHARES entry \"relative=/guest\" must join two absolute paths"),
