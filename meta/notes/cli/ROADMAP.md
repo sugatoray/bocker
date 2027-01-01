@@ -53,6 +53,7 @@ Sizes: **S** is up to about 300 changed lines with tests, **M** up to 800, and *
 | **37.5** | `run` and `create`: `-d --rm`, `create --rm`, `-h`/`--hostname`, `--domainname`, `--cidfile`, `--annotation`, `-q`. `HOSTNAME` in the environment, Docker's quotes in `ps`, and the refusal of `-t` without a terminal. | M | `containers.rs`, `containers/requested.rs`, `containers/engine.rs`, `cli/run.rs` | 37.3 | run |
 | **37.6** | Exit statuses as in Docker: 126 and 127, 1 in place of 125 outside `run`, 125 and 1 for wrong options and arguments, and 0 for `rm -f` of nothing. Check that the VM client passes them on. This can break scripts, so list it under **Changed**. | M | `cli.rs`, `client.rs`, `main.rs`, `containers/execution.rs` | 37.2 to 37.5 | cli |
 | **37.7** | `run -d` and `create` print the full ID, as in Docker, not the name. A container without a name gets one of two words, such as `dreamy_saha`, also through the Engine API. This can break scripts, so list it under **Changed**. | M | `containers.rs`, new `containers/names.rs`, `cli/run.rs` | 37.6 | run |
+| **37.8** | Several `label` filters must all match, in `ps`, `events` and the lists of the Engine API. `docker compose exec` entered the container of another service. Found in the work for 0.40.0. | S | `containers/engine.rs`, `events.rs`, `engine_api/read.rs` | None | api |
 
 - **At the same time:** 37.1 and 37.4 now. After 37.1: 37.2 and 37.3.
 - **One at a time:** 37.5 after 37.3, then 37.6, then 37.7.
