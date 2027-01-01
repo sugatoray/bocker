@@ -1,8 +1,10 @@
 use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
+    net::TcpStream,
     path::{Path, PathBuf},
     process::{Child, Command, Output, Stdio},
+    thread,
     time::Duration,
 };
 
@@ -294,6 +296,49 @@ fn serves_on_the_shell_port_and_preserves_an_authenticated_image_across_restart(
         fs::read(restored.join("containers/restored/rootfs/payload")).unwrap(),
         b"persistent registry test"
     );
+}
+
+/// Docker tries HTTPS first, and falls back to HTTP when the answer starts
+/// with `HTTP/`. Without an answer, it waits for 10 seconds on each try.
+#[test]
+fn http_answers_a_tls_attempt_at_once_and_still_serves_http() {
+    let temp = tempfile::tempdir().unwrap();
+    let server = Server::start(&temp.path().join("registry"), 0);
+    // A client that says nothing must not hold up the others.
+    let silent = TcpStream::connect(server.authority()).unwrap();
+
+    let mut client = TcpStream::connect(server.authority()).unwrap();
+    client
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    // A record with a ClientHello of 512 bytes, without a line end in it.
+    let mut hello = vec![0x16, 3, 1, 2, 0, 1, 0, 1, 0xfc, 3, 3];
+    hello.resize(5 + 512, 0xaa);
+    client.write_all(&hello).unwrap();
+    let mut answer = String::new();
+    client
+        .read_to_string(&mut answer)
+        .expect("an answer and the end of the connection");
+    assert!(
+        answer.starts_with("HTTP/1.1 400 Bad Request\r\n"),
+        "{answer:?}"
+    );
+    assert!(answer.contains("HTTP, not HTTPS"), "{answer:?}");
+
+    // One byte isn't enough to tell, and requests share a connection.
+    let mut client = TcpStream::connect(server.authority()).unwrap();
+    client
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    for close in ["", "Connection: close\r\n"] {
+        client.write_all(b"G").unwrap();
+        thread::sleep(Duration::from_millis(20));
+        write!(client, "ET /v2/ HTTP/1.1\r\nHost: registry\r\n{close}\r\n").unwrap();
+    }
+    let mut answers = String::new();
+    client.read_to_string(&mut answers).unwrap();
+    assert_eq!(answers.matches("HTTP/1.1 401").count(), 2, "{answers}");
+    drop(silent);
 }
 
 #[test]
