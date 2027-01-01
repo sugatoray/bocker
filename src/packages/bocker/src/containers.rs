@@ -56,6 +56,7 @@ pub(crate) use supervision::restarting_by_user;
 pub use supervision::{HealthOptions, Progress, RestartPolicy};
 mod runtime_options;
 pub use runtime_options::{Resources, RuntimeOptions};
+pub(crate) mod devices;
 mod mounts;
 mod names;
 pub(crate) mod namespaces;
@@ -157,6 +158,16 @@ pub struct Create {
     /// Mount a tmpfs at PATH, with optional mount options
     #[arg(long, value_name = "PATH[:OPTIONS]")]
     pub tmpfs: Vec<String>,
+    /// Use the volumes and binds of another container, with :ro to only read them
+    #[arg(long, value_name = "CONTAINER[:MODE]", value_parser = mounts::parse_volumes_from)]
+    pub volumes_from: Vec<String>,
+    /// Driver of the volumes that are made: local
+    #[arg(long, value_name = "DRIVER", value_parser = mounts::parse_driver)]
+    pub volume_driver: Option<String>,
+    /// Add a device of the host, or all in a folder, such as /dev/fuse
+    #[arg(long = "device", value_name = "HOST[:CONTAINER][:PERMISSIONS]",
+        value_parser = devices::parse)]
+    pub devices: Vec<devices::Device>,
     /// Pull the image before starting or creating the container
     #[arg(long, value_enum, default_value_t)]
     pub pull: crate::registry::PullPolicy,
@@ -705,7 +716,9 @@ impl Store {
         self.check_name_available(&name)?;
         let (network_mode, networks) =
             self.container_network(&options.network, &options.network_aliases, options.ip)?;
-        let planned = mounts::plan(options, &image.config["config"])?;
+        let inherited = self.mounts_from(&options.volumes_from)?;
+        let planned = mounts::plan(options, &image.config["config"], inherited)?;
+        let devices = devices::mounts(&options.devices)?;
         if options.init {
             ensure!(
                 !planned.iter().any(|mount| mount.target == init::PATH),
@@ -752,7 +765,7 @@ impl Store {
         spec["mounts"]
             .as_array_mut()
             .context("spec mounts")?
-            .extend(spec_mounts);
+            .extend(spec_mounts.into_iter().chain(devices));
         let record = Container {
             id,
             key,
