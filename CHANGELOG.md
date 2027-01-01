@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- [`meta/notes/windows-backends/FEASIBILITY_STUDY.md`](meta/notes/windows-backends/FEASIBILITY_STUDY.md) studies running Bocker on Windows without WSL: a VM on the Windows Hypervisor Platform through OpenVMM, a no-admin engine that answers Linux system calls itself (LiteBox, Elfo), QEMU emulation, and a backend that users choose with `BOCKER_MACHINE_DRIVER`. Research only; nothing in Bocker changes yet.
+
 ### Fixed
 
 - `bocker ui` starts when `BOCKER_HOST` names the Bocker VM of your computer, for example in `~/.zshrc`. Before, it refused every value. If `BOCKER_HOST` names another Bocker, whose containers the page can't show, the error says which one and what to do.
