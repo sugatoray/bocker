@@ -75,6 +75,7 @@ pub(crate) fn routed(args: &[String]) -> bool {
                 | "-h"
                 | "--version"
                 | "-V"
+                | "-v"
         )
         && !pair("system", "service")
         && !pair("buildkit", "serve")
