@@ -65,6 +65,7 @@ These stay until somebody needs them.
 | `ADD` of a Git repository on macOS and Windows | Works | Needs `git` in the VM image | Not planned: the image stays small |
 | Archives with bzip2 or xz, in `ADD` and `build -` | Unpacked | `ADD` copies the file, and `build -` refuses it | Not planned |
 | `run --network` more than once, and its `ip6=`, `link-local-ip=` and `driver-opt=` settings | One network for each option | One network, and errors that name the setting. Use `network connect` for more networks | None yet |
+| A container on two or more networks in one `create` request of the Engine API, as `docker compose up` sends it for a service with two `networks` | All networks | Only the first, without an error. `docker network connect` adds the others | None yet |
 | `compose ps` | Seven columns, running containers only | NAME, IMAGE and STATUS, stopped ones too | 39.6 |
 | `compose logs` | `a-1  \| text` | `==> a <==` headings | 39.6 |
 | `compose config` | Only what is set | Also `null` and empty settings | 39.7 |

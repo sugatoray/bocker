@@ -55,6 +55,7 @@ they are listed under **Changed** or **Removed** with a note.
 - `ADD` fetches Git repositories, such as `ADD https://github.com/OWNER/REPO.git#v1:docs /docs`, with `--keep-git-dir` and, for a commit ID, `--checksum`. This needs the `git` program. It doesn't work on macOS and Windows yet, because the VM image has no `git`.
 - `ADD --unpack` unpacks an archive from a URL, and `ADD --unpack=false` copies a local one as it is. On macOS and Windows, this needs the new VM image.
 - `docker stats` and `docker ps -s` work through the Engine API, with the real use and sizes of Bocker's containers. On macOS and Windows, this needs the new VM image.
+- Docker tools can set more for a new container through the Engine API: the host name, annotations, kernel settings, devices, log options, a MAC address, the volumes of `-v TARGET` and of `--volumes-from`, and what a container shares with the host or with another one. Before, Bocker ignored these. On macOS and Windows, this needs the new VM image.
 
 ### Changed
 
@@ -86,6 +87,7 @@ they are listed under **Changed** or **Removed** with a note.
 - New folders that `COPY` and `ADD` make for the destination get the `--chown` and `--chmod` of the instruction, as in Docker. The next build runs all steps once more, because the build cache starts again.
 - **`.dockerignore` follows Docker's rules, not those of `.gitignore`.** A pattern without `**/` is for the top folder only: `*.md` and `.env` no longer leave out `docs/a.md` and `app/.env`. Write `**/*.md` and `**/.env` to leave them out at any depth, above all for files with secrets. `!` takes files back from a folder that is left out, so `*` with `!src` works. `RUN --mount` no longer sees the files that are left out.
 - `bocker build` skips the stages that the target doesn't need, as `docker build` does. They don't run and their images aren't pulled, and only the form of their instructions is checked. To build a stage for itself, such as one with tests, use `--target`. If two stages have the same name, `--target` takes the last one. On macOS and Windows, this needs the new VM image.
+- The Engine API refuses a new container with a setting that Bocker can't use, such as `docker run --log-driver syslog`, and says why. Before, it ignored the setting.
 
 ### Fixed
 

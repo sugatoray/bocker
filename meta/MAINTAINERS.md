@@ -499,7 +499,7 @@ Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that n
 
 ### Suites with a runtime that runs commands
 
-`tests/packages/bocker/stand_in/mod.rs` is a small store for new suites, with a stand-in for youki. It runs a `/bin/sh` command on this computer, so a test can read its output, its environment and its exit status. Other containers run until they are stopped. `command_groups.rs`, `exec.rs`, `container_logs.rs`, `container_names.rs`, `container_cleanup.rs`, `namespaces.rs`, `run_options.rs`, `exit_statuses.rs`, `network_options.rs`, `devices_and_volumes.rs`, `mac_addresses.rs`, `log_options.rs`, `container_sys.rs`, `network_long_form.rs` and `api_stats.rs` use it. To use it in a new suite, write `mod stand_in;`.
+`tests/packages/bocker/stand_in/mod.rs` is a small store for new suites, with a stand-in for youki. It runs a `/bin/sh` command on this computer, so a test can read its output, its environment and its exit status. Other containers run until they are stopped. `command_groups.rs`, `exec.rs`, `container_logs.rs`, `container_names.rs`, `container_cleanup.rs`, `namespaces.rs`, `run_options.rs`, `exit_statuses.rs`, `network_options.rs`, `devices_and_volumes.rs`, `mac_addresses.rs`, `log_options.rs`, `container_sys.rs`, `network_long_form.rs`, `api_create.rs` and `api_stats.rs` use it. To use it in a new suite, write `mod stand_in;`.
 
 ### Stored output
 
@@ -574,7 +574,7 @@ Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that n
 
 Each Engine API slice in `docs/design/engine-api.md` starts with tests that fail in this file.
 
-Later endpoints have suites of their own, such as `api_stats.rs`. `stand_in/api.rs` starts the service for them on the small store of `stand_in/mod.rs`, and reads an answer document by document, so that a test can follow a stream.
+Later endpoints have suites of their own, such as `api_create.rs` and `api_stats.rs`. `stand_in/api.rs` starts the service for them on the small store of `stand_in/mod.rs`, and reads an answer document by document, so that a test can follow a stream.
 
 **Where the code is:**
 
@@ -582,6 +582,7 @@ Later endpoints have suites of their own, such as `api_stats.rs`. `stand_in/api.
 | --- | --- |
 | `src/engine_api/read.rs` | Handlers that only read |
 | `src/engine_api/write.rs` | Handlers that change the store |
+| `src/engine_api/create.rs` | The newer settings of `POST /containers/create`, as arguments of `bocker create`. A new `run` option that Docker sends gets its line here. |
 | `src/engine_api/stats.rs` | The samples of `docker stats`. `src/containers/stats.rs` reads the numbers, also for `bocker stats`. |
 | `src/engine_api/http.rs` | The HTTP server: one request per connection, chunked streams and hijacking |
 | `stream.rs` | Streams for logs, attach and wait |
