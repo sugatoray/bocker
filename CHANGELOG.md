@@ -48,6 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Three times Ctrl+C or `SIGTERM` also ends a `bocker run -it`, `start -ai` or `attach` whose container ignores them, as in Docker. The container goes on.
 - `bocker events` always shows the `die` of a container before its `stop`, and no longer loses `die`, `stop` or a network's `disconnect` when the container is removed right after its end. A renamed container keeps its events.
 - A container user other than root no longer has the root group through yours: `bocker run --user 1000:1000 alpine id` shows `groups=1000`, as in Docker. The same goes for `bocker exec -u` and the `USER` of an image. Such a user can therefore no longer read files in a mounted folder that only your group may read.
+- `bocker ui` starts when `BOCKER_HOST` names the Bocker VM of your computer, for example in `~/.zshrc`. Before, it refused every value. If `BOCKER_HOST` names another Bocker, whose containers the page can't show, the error says which one and what to do.
 
 ## [0.36.0] - 2027-01-01
 
