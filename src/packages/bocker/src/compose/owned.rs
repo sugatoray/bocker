@@ -183,7 +183,7 @@ impl Loaded {
         ]
     }
 
-    fn config_hash(&self, service: &str) -> Result<String> {
+    pub fn config_hash(&self, service: &str) -> Result<String> {
         let config = &self.project.services[service];
         // Its maps are sorted, so the order in the file makes no difference.
         let mut settings = serde_json::to_value(config)?;

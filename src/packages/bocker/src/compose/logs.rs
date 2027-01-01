@@ -12,7 +12,7 @@ use std::{
 use anyhow::{Context, Result, ensure};
 use clap::Args;
 
-use super::{members::Member, project::Loaded};
+use super::{cli::Ansi, members::Member, project::Loaded};
 use crate::{
     containers::{
         Container, Progress, STDERR,
@@ -235,7 +235,7 @@ impl Logs {
     }
 
     /// Shows the output of the services' containers.
-    pub fn run(self, store: &Store, loaded: &Loaded) -> Result<()> {
+    pub fn run(self, store: &Store, loaded: &Loaded, ansi: Ansi) -> Result<()> {
         ensure!(
             self.index.is_none() || self.services.len() == 1,
             "--index requires one service to be selected"
@@ -245,8 +245,14 @@ impl Logs {
         let style = Style {
             prefix: !self.no_log_prefix,
             colors: !self.no_color
-                && io::stdout().is_terminal()
-                && std::env::var_os("NO_COLOR").is_none_or(|value| value.is_empty()),
+                && match ansi {
+                    Ansi::Never => false,
+                    Ansi::Always => true,
+                    Ansi::Auto => {
+                        io::stdout().is_terminal()
+                            && std::env::var_os("NO_COLOR").is_none_or(|value| value.is_empty())
+                    }
+                },
             width: AtomicUsize::new(0),
         };
         let mut known = BTreeSet::new();

@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Containers of Compose have Docker's labels for the service, the number, the files and the folder of the project, so Docker tools can sort them through the Engine API. Containers that you made before get them from `compose up --force-recreate`.
 - `bocker compose` has `cp`, `export`, `commit`, `attach` and `push`, as in Docker. They copy files between a service and your computer, save its files as an archive or an image, show its output until it ends, and publish the images that the project builds. On macOS and Windows, this needs the new VM image.
 - Compose files can use `extends`, which takes the settings of a service from the same or another file, and `include`, which adds other Compose files to the project, with their own folder and variables. On macOS and Windows, this needs the new VM image.
+- `compose config` has all options of Docker, such as `--format json`, `--services`, `--images`, `--variables`, `--hash`, `--no-interpolate`, `--resolve-image-digests` and `-o FILE`, and prints only the services that you name. On macOS and Windows, this needs the new VM image.
+- `compose` has `--dry-run`, which says what a command would do and changes nothing, `--project-directory`, `--progress quiet`, which prints no steps, `--ansi never` or `always` for colors, and `--parallel`, which makes no difference. The long form of `ports` works too. On macOS and Windows, this needs the new VM image.
 
 ### Changed
 
@@ -29,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `compose ps` prints the columns of Docker and only the containers that run. Use `-a` for all of them, and `--format json` or `-q` in scripts.
 - `compose logs` prints the name of the container before each line, as Docker does, in place of a `==> web <==` line above the output. All of it goes to standard output. After `logs`, `-f` now follows the output: write `compose -f FILE logs` to choose a file.
 - `bocker attach` returns the exit status of the container when that ends, as Docker does. Before, it returned 0. On macOS and Windows, this needs the new VM image.
+- `compose config` prints the project as Docker does: only what the files set, with short forms written out, full paths, and the names and defaults filled in. Before, it also printed `null` and empty settings. Scripts that read the output may need a change. It doesn't make `compose up` replace containers. On macOS and Windows, this needs the new VM image.
 
 ## [0.38.0] - 2027-01-02
 

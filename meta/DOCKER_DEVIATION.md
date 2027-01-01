@@ -599,6 +599,13 @@ This entry is about `--pid`, `--ipc`, `--userns`, `--cgroup-parent` and `--oom-s
 - **Why:** they are not implemented. The option parser causes the `-f` difference.
 - **To get Docker's behavior:** write the settings to a file, use `--env-file`, and put all `-f` options before the subcommand.
 
+### `compose` output options
+
+- **Docker:** `--progress json` prints each step as JSON, and `--progress tty` draws over the earlier lines. `--parallel` limits how many services Docker works on at the same time. `--ansi` accepts any value.
+- **Bocker:** refuses `--progress json`. `auto`, `tty` and `plain` print a line for each result. `--parallel` makes no difference, because Bocker works on one service after the other. `--ansi` accepts `never`, `always` and `auto`, and colors only `logs`. `--dry-run` prints only the results, and `compose config` lists no models.
+- **Why:** Bocker has no live display of its progress.
+- **To get Docker's behavior:** none.
+
 ### `compose up`, `run`, `exec`, `stop` and `restart`
 
 - **Docker:**

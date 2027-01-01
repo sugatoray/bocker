@@ -11,6 +11,7 @@ use clap::Args;
 use serde_yaml_ng::Value;
 
 use super::{
+    dry_run,
     model::{Arguments, Environment, bind_source, volume_mapping},
     project::Loaded,
     resources::ensure_networks,
@@ -183,6 +184,13 @@ pub fn exec(store: &Store, loaded: &Loaded, options: Exec) -> Result<i32> {
         .transpose()?
         .is_some_and(|state| state["status"] == "running");
     ensure!(running, "service {service:?} is not running");
+    if dry_run() {
+        ensure!(
+            options.detach,
+            "interactive exec is not supported in dry-run mode"
+        );
+        return Ok(0);
+    }
     let spec = ExecSpec {
         args: options.command,
         tty: !options.detach && options.terminal.tty(),
@@ -315,15 +323,25 @@ pub fn run(store: &Store, mut loaded: Loaded, mut options: Run) -> Result<i32> {
         loaded.prepare_image(store, &service, images)?;
         ensure_networks(store, &loaded.project, &loaded.name, &[&service])?;
     }
+    let container = match options.name {
+        Some(name) => name,
+        None => format!("{}-{service}-run-{}", loaded.name, &new_id()?[..12]),
+    };
+    if dry_run() {
+        say(format_args!("Container {container} Created"));
+        ensure!(
+            options.detach,
+            "interactive run is not supported in dry-run mode"
+        );
+        println!("{container}");
+        return Ok(0);
+    }
     if !options.no_deps {
         await_dependencies(store, &loaded.project, &loaded.name, &service, &|| false)?;
     }
 
     let mut create = loaded.create_options(store, &service)?;
-    create.name = Some(match options.name {
-        Some(name) => name,
-        None => format!("{}-{service}-run-{}", loaded.name, &new_id()?[..12]),
-    });
+    create.name = Some(container);
     create.tty = options.terminal.tty();
     create.interactive = options.terminal.interactive;
     create.publish.extend(options.publish);

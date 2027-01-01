@@ -18,6 +18,8 @@ pub struct Variables {
     shell: BTreeMap<String, String>,
     files: BTreeMap<String, String>,
     warned: RefCell<BTreeSet<String>>,
+    /// Leave the variables in the files as they are.
+    pub raw: bool,
 }
 
 impl Variables {
@@ -37,6 +39,13 @@ impl Variables {
             .get(name)
             .or_else(|| self.files.get(name))
             .cloned()
+    }
+
+    /// All variables.
+    pub fn all(&self) -> BTreeMap<String, String> {
+        let mut all = self.files.clone();
+        all.extend(self.shell.clone());
+        all
     }
 
     /// Sets a variable over every other source.

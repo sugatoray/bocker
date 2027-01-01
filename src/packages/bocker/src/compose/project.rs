@@ -9,6 +9,7 @@ use anyhow::{Context, Result, ensure};
 use serde_yaml_ng::Value;
 
 use super::{
+    canonical::clean,
     cli::Compose,
     include::Reader,
     interpolate,
@@ -22,6 +23,8 @@ use crate::containers::RestartPolicy;
 /// A project with its name, the folder its paths start from and the
 /// variables it was read with.
 pub struct Loaded {
+    /// The files as one, with the variables replaced.
+    pub document: Value,
     /// The Compose files. None are known of a project that is only a name.
     pub files: Vec<PathBuf>,
     pub directory: PathBuf,
@@ -32,8 +35,13 @@ pub struct Loaded {
     pub variables: Variables,
 }
 
-/// Finds the Compose files, and reads the variables that apply to them.
-fn locate(options: &Compose) -> Result<(Vec<PathBuf>, Variables)> {
+/// Finds the Compose files and the folder of the project, and reads the
+/// variables that apply to them.
+fn locate(options: &Compose) -> Result<(Vec<PathBuf>, PathBuf, Variables)> {
+    let given = match &options.project_directory {
+        Some(directory) => Some(clean(&std::path::absolute(directory)?)),
+        None => None,
+    };
     let mut variables = Variables::from_shell();
     variables.add_files(&options.env_files)?;
     let defaults = options.env_files.is_empty();
@@ -45,17 +53,27 @@ fn locate(options: &Compose) -> Result<(Vec<PathBuf>, Variables)> {
         files = variables.compose_files()?;
     }
     if files.is_empty() {
-        files = merge::default_files(&std::env::current_dir()?)?;
+        files = match &given {
+            Some(directory) => merge::default_files(directory)?,
+            None => merge::default_files(&std::env::current_dir()?)?,
+        };
     }
     for file in &mut files {
         *file = file
             .canonicalize()
             .with_context(|| format!("open {}", file.display()))?;
     }
+    let directory = match given {
+        Some(directory) => directory,
+        None => {
+            let folder = files[0].parent();
+            folder.context("Compose file has no directory")?.to_owned()
+        }
+    };
     if defaults {
-        variables.add_default(files[0].parent().context("Compose file has no directory")?)?;
+        variables.add_default(&directory)?;
     }
-    Ok((files, variables))
+    Ok((files, directory, variables))
 }
 
 /// The project's name: `-p`, then COMPOSE_PROJECT_NAME, then the last
@@ -161,6 +179,7 @@ pub fn find_project(options: &Compose) -> Result<Loaded> {
         return Err(error);
     };
     Ok(Loaded {
+        document: Value::Null,
         files: Vec::new(),
         directory: PathBuf::new(),
         project: serde_yaml_ng::from_str("services: {}")?,
@@ -170,48 +189,8 @@ pub fn find_project(options: &Compose) -> Result<Loaded> {
     })
 }
 
-pub fn load_project(options: &Compose) -> Result<Loaded> {
-    let (files, mut variables) = locate(options)?;
-    let directory = files[0]
-        .parent()
-        .context("Compose file has no directory")?
-        .to_owned();
-    let mut sources = files
-        .iter()
-        .map(|file| Source::read(file))
-        .collect::<Result<Vec<_>>>()?;
-    let name = project_name(
-        options.project_name.as_deref(),
-        &sources,
-        &directory,
-        &variables,
-    )?;
-    variables.set("COMPOSE_PROJECT_NAME", &name);
-    let mut reader = Reader::default();
-    let mut document = Value::Null;
-    let mut stages = Vec::with_capacity(sources.len());
-    for source in &mut sources {
-        reader.complete(source, &directory, &variables)?;
-        document = source.over(document)?;
-        stages.push((&*source, document.clone()));
-    }
-    let mut project = merged_project(&stages)?;
-    reader.set_scopes(&mut project);
-    project.name = Some(name.clone());
-    ensure!(
-        !project.services.is_empty(),
-        "Compose requires at least one service"
-    );
-    project.settle_resources()?;
-    for (name, service) in &mut project.services {
-        service
-            .settle(name, &variables, &directory)
-            .with_context(|| format!("service {name}"))?;
-        service
-            .depends_on
-            .check()
-            .with_context(|| format!("service {name}"))?;
-    }
+/// Checks that the settings of the services fit together.
+fn check(project: &Project) -> Result<()> {
     for (name, service) in &project.services {
         ensure!(
             service.network_mode.is_none() || service.networks.is_none(),
@@ -224,7 +203,7 @@ pub fn load_project(options: &Compose) -> Result<Loaded> {
             );
         }
         service
-            .attachments(&project, name)
+            .attachments(project, name)
             .with_context(|| format!("service {name}"))?;
         ensure!(
             service.image.is_some() || service.build.is_some(),
@@ -248,31 +227,131 @@ pub fn load_project(options: &Compose) -> Result<Loaded> {
         }
         if let Some(build) = &service.build {
             build
-                .check(name, &project)
+                .check(name, project)
                 .with_context(|| format!("build of service {name}"))?;
         }
         service
-            .check_resources(&project)
+            .check_resources(project)
             .with_context(|| format!("service {name}"))?;
         for port in &service.ports {
             port.publish()
                 .with_context(|| format!("invalid port in service {name}"))?;
         }
     }
+    Ok(())
+}
+
+/// The files of a project as one document.
+struct Read {
+    files: Vec<PathBuf>,
+    document: Value,
+    directory: PathBuf,
+    name: String,
+    variables: Variables,
+    /// None if the variables are still in the document.
+    project: Option<Project>,
+}
+
+fn read(options: &Compose, raw: bool) -> Result<Read> {
+    let (files, directory, mut variables) = locate(options)?;
+    let mut sources = files
+        .iter()
+        .map(|file| Source::read(file))
+        .collect::<Result<Vec<_>>>()?;
+    let name = project_name(
+        options.project_name.as_deref(),
+        &sources,
+        &directory,
+        &variables,
+    )?;
+    variables.set("COMPOSE_PROJECT_NAME", &name);
+    variables.raw = raw;
+    let mut reader = Reader::default();
+    let mut document = Value::Null;
+    let mut stages = Vec::with_capacity(sources.len());
+    for source in &mut sources {
+        reader.complete(source, &directory, &variables)?;
+        document = source.over(document)?;
+        stages.push((&*source, document.clone()));
+    }
+    let project = if raw {
+        None
+    } else {
+        let mut project = merged_project(&stages)?;
+        reader.set_scopes(&mut project);
+        project.name = Some(name.clone());
+        Some(project)
+    };
+    Ok(Read {
+        files,
+        document,
+        directory,
+        name,
+        variables,
+        project,
+    })
+}
+
+/// The project with its variables left in the document, and no services to
+/// work with.
+pub fn read_raw(options: &Compose) -> Result<Loaded> {
+    let read = read(options, true)?;
+    Ok(Loaded {
+        document: read.document,
+        files: read.files,
+        active: BTreeSet::new(),
+        directory: read.directory,
+        project: serde_yaml_ng::from_str("services: {}")?,
+        name: read.name,
+        variables: read.variables,
+    })
+}
+
+pub fn load_project(options: &Compose) -> Result<Loaded> {
+    let Read {
+        files,
+        document,
+        directory,
+        name,
+        variables,
+        project,
+    } = read(options, false)?;
+    let mut project = project.context("the project was not read")?;
+    ensure!(
+        !project.services.is_empty(),
+        "Compose requires at least one service"
+    );
+    project.settle_resources()?;
+    for (name, service) in &mut project.services {
+        service
+            .settle(name, &variables, &directory)
+            .with_context(|| format!("service {name}"))?;
+        service
+            .depends_on
+            .check()
+            .with_context(|| format!("service {name}"))?;
+    }
+    let check = options.command.checks_consistency();
+    if check {
+        self::check(&project)?;
+    }
     project.select(&profiles::requested(&options.profiles, &variables));
     let active = project.services.keys().cloned().collect();
     if options.command.sees_all_services() {
         project.select(&[profiles::ALL.to_owned()]);
-    } else {
+    } else if check {
         order(&project, &[])?;
     }
-    for (name, service) in &project.services {
-        service
-            .options(&project)
-            .and_then(|options| options.validate())
-            .with_context(|| format!("service {name}"))?;
+    if check {
+        for (name, service) in &project.services {
+            service
+                .options(&project)
+                .and_then(|options| options.validate())
+                .with_context(|| format!("service {name}"))?;
+        }
     }
     Ok(Loaded {
+        document,
         files,
         directory,
         project,

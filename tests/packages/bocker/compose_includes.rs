@@ -42,13 +42,12 @@ impl Project {
         serde_yaml_ng::from_str(&text).unwrap()
     }
 
-    /// The settings that a service has.
+    /// The settings of a service, without the network that it has anyway.
     fn service(&self, options: &[&str], name: &str) -> Value {
         let mut service = self.config_of(options)["services"][name].clone();
-        service
-            .as_object_mut()
-            .unwrap()
-            .retain(|_, value| !(value.is_null() || *value == json!([]) || *value == json!({})));
+        if service["networks"] == json!({"default": null}) {
+            service.as_object_mut().unwrap().remove("networks");
+        }
         service
     }
 
@@ -76,12 +75,12 @@ fn a_service_extends_one_of_its_file() {
     assert_eq!(
         service("a"),
         json!({"image": "b", "environment": {"X": "1", "Y": "3"}, "user": "5",
-            "cap_add": ["CHOWN", "KILL"], "ports": ["1:1", "5:5"], "profiles": ["p"]})
+            "cap_add": ["CHOWN", "KILL"], "ports": [{"mode": "ingress", "target": 1, "published": "1", "protocol": "tcp"}, {"mode": "ingress", "target": 5, "published": "5", "protocol": "tcp"}], "profiles": ["p"]})
     );
-    assert_eq!(service("b")["command"], "x");
+    assert_eq!(service("b")["command"], json!(["x"]));
     assert_eq!(
         service("reset"),
-        json!({"image": "b", "user": "5", "cap_add": ["CHOWN"], "command": "x", "ports": ["6:6"]})
+        json!({"image": "b", "user": "5", "cap_add": ["CHOWN"], "command": ["x"], "ports": [{"mode": "ingress", "target": 6, "published": "6", "protocol": "tcp"}]})
     );
     // A later file changes the result, and not what was extended.
     let files = ["-f", "compose.yaml", "-f", "more.yaml", "--profile", "p"];
@@ -129,19 +128,23 @@ services:
     ]);
     let config = project.config_of(&[]);
     assert_eq!(config["services"].as_object().unwrap().len(), 1);
+    let home = format!("{}/h", std::env::var("HOME").unwrap());
     assert_eq!(
         project.service(&[], "web"),
         json!({
             "image": "base",
             "hostname": "rooty",
-            "build": {"context": project.path("sub/deep/ctx"), "dockerfile": null,
-                "ssh": {"a": project.path("sub/s"), "default": ""}},
+            "build": {"context": project.path("sub/deep/ctx"), "dockerfile": "Dockerfile",
+                "ssh": [format!("a={}", project.path("sub/s")), "default"]},
             "environment": {"A": "1", "B": "3", "FROM_ANCHOR": "1", "E": "file", "ROOT": "1"},
-            "label_file": project.path("sub/l.env"),
+            "label_file": [project.path("sub/l.env")],
             "labels": {"L": "1"},
             "volumes": [
-                "./mine:/r", "named:/n", "~/h:/h", format!("{}:/up", project.path("").trim_end_matches('/')),
-                "/abs:/abs",
+                {"type": "bind", "source": project.path("mine"), "target": "/r", "bind": {}},
+                {"type": "volume", "source": "named", "target": "/n", "volume": {}},
+                {"type": "bind", "source": home, "target": "/h", "bind": {}},
+                {"type": "bind", "source": project.path("").trim_end_matches('/'), "target": "/up", "bind": {}},
+                {"type": "bind", "source": "/abs", "target": "/abs", "bind": {}},
                 {"type": "bind", "source": project.path("long"), "target": "/u"},
                 {"type": "volume", "source": "named", "target": "/v"},
             ],
@@ -161,6 +164,7 @@ include:
 services:
   main: {image: \"m$TAG\", network_mode: none, depends_on: [ia]}
   ib: {user: '7'}
+  net: {image: n, networks: [shared]}
   from-included: {extends: ib}
   with-values: {extends: ia, environment: [NOWHERE_SET, X=1]}
 networks: {shared: {internal: true}}
@@ -199,20 +203,23 @@ x-a: 1
     assert_eq!(config["services"]["deep"]["image"], "deep-from-inc");
     assert_eq!(
         config["secrets"],
-        json!({"s": {"file": project.path("inc/sec")}})
+        json!({"s": {"name": "top_s", "file": project.path("inc/sec")}})
     );
     assert_eq!(
         config["networks"]["shared"],
-        json!({"internal": true, "attachable": true})
+        json!({"name": "top_shared", "internal": true, "attachable": true})
     );
     assert_eq!(
         project.service(&[], "ia"),
         json!({
             "image": "from-inc",
             "environment": {"TAG": "from-inc", "NOWHERE_SET": null, "X": "from-inc"},
-            "build": {"context": project.path("inc"), "dockerfile": null},
-            "volumes": [format!("{}:/v", project.path("inc/v")), "data:/data"],
-            "secrets": ["s"],
+            "build": {"context": project.path("inc"), "dockerfile": "Dockerfile"},
+            "volumes": [
+                {"type": "bind", "source": project.path("inc/v"), "target": "/v", "bind": {}},
+                {"type": "volume", "source": "data", "target": "/data", "volume": {}},
+            ],
+            "secrets": [{"source": "s", "target": "/run/secrets/s"}],
         })
     );
     let expected = json!({"image": "b2", "hostname": "b", "user": "7"});
@@ -246,8 +253,10 @@ fn an_include_can_have_its_own_folder_and_variables() {
     ]);
     let service = project.service(&[], "a");
     assert_eq!(service["image"], "1-2-");
-    let volume = format!("{}:/v", project.path("other/v"));
-    assert_eq!(service["volumes"], json!([volume]));
+    assert_eq!(
+        service["volumes"],
+        json!([{"type": "bind", "source": project.path("other/v"), "target": "/v", "bind": {}}])
+    );
 }
 
 #[test]

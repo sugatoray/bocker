@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 use serde_yaml_ng::Value;
 
 use super::{
+    canonical::clean,
+    dry_run,
     interpolate::key_text,
     model::{Project, Service, bind_source},
     project::Loaded,
@@ -761,6 +763,15 @@ impl Loaded {
         })
     }
 
+    /// A path of the Compose file as `compose config` prints it.
+    pub fn full_path(&self, path: &str) -> String {
+        match self.path(path) {
+            _ if path.starts_with('/') => path.to_owned(),
+            Ok(full) => clean(&full).display().to_string(),
+            Err(_) => path.to_owned(),
+        }
+    }
+
     /// The file of the host that a secret or config is, if it is one.
     fn file(&self, kind: Kind, source: &str) -> Result<Option<PathBuf>> {
         let content = self.project.content(kind, source).context("undefined")?;
@@ -994,6 +1005,11 @@ pub fn ensure_networks(
                 store.volume(&full)?.is_some(),
                 "external volume {full:?} not found"
             );
+        } else if dry_run() {
+            let full = project.volume_name(volume);
+            if store.volume(&full)?.is_none() {
+                say(format_args!("Volume {full} Created"));
+            }
         }
     }
     let existing = store.networks()?;
@@ -1007,6 +1023,10 @@ pub fn ensure_networks(
         }
         if let Some(found) = found {
             warn_of_others("network", &full, &found.labels, name);
+            continue;
+        }
+        if dry_run() {
+            say(format_args!("Network {full} Created"));
             continue;
         }
         let mut new = match config {

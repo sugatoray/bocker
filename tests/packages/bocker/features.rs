@@ -756,7 +756,8 @@ fn compose_config_preserves_service_options_and_rejects_cycles() {
         &home,
         &["compose", "-f", file.to_str().unwrap(), "config"],
     ));
-    assert!(result.contains("127.0.0.1:8080:80"));
+    assert!(result.contains("host_ip: 127.0.0.1"));
+    assert!(result.contains("published: '8080'"));
     assert!(result.contains("MODE"));
     fs::write(
         &file,
@@ -768,7 +769,7 @@ fn compose_config_preserves_service_options_and_rejects_cycles() {
             &home,
             &["compose", "-f", file.to_str().unwrap(), "config"]
         ))
-        .contains("data:/data")
+        .contains("source: data")
     );
     fs::write(&file, "services:\n  web: { image: example, depends_on: [db] }\n  db: { image: example, depends_on: [web] }\n").unwrap();
     let error = cli(&home, &["compose", "-f", file.to_str().unwrap(), "config"]);
@@ -1852,7 +1853,7 @@ fn compose_keeps_runtime_limits_and_security_settings_and_validates_them() {
         "services:\n  web:\n    image: example\n    mem_limit: 64m\n    cpus: 0.5\n    pids_limit: 50\n    read_only: true\n    cap_add: [CHOWN]\n    cap_drop: [ALL]\n    privileged: false\n    security_opt: [no-new-privileges:true]\n",
     ));
     for expected in [
-        "mem_limit: 64m",
+        "mem_limit: '67108864'",
         "cpus: 0.5",
         "pids_limit: 50",
         "read_only: true",
@@ -2757,7 +2758,10 @@ fn invalid_publish_ranges_and_protocols_fail_before_creation() {
         &home,
         &["compose", "-f", file.to_str().unwrap(), "config"],
     ));
-    assert!(config.contains("5353:53/udp"), "{config}");
+    assert!(
+        config.contains("published: '5353'") && config.contains("protocol: udp"),
+        "{config}"
+    );
     fs::write(
         &file,
         "services:\n  dns: { image: limits, ports: ['8000-8002:80-81'] }\n",
@@ -4392,16 +4396,33 @@ fn compose_interpolates_values_without_changing_their_types() {
     // The output escapes dollar signs, so it is a valid Compose file again.
     assert_eq!(
         web["command"],
-        "run app colon \"\" alt  set app $$HOME $${LITERAL} $$5"
+        json!([
+            "run",
+            "app",
+            "colon",
+            "",
+            "alt",
+            "set",
+            "app",
+            "$$HOME",
+            "$${LITERAL}",
+            "$$5"
+        ])
     );
     assert_eq!(web["entrypoint"], json!(["app", "50"]));
-    assert_eq!(web["ports"], json!(["8080", "127.0.0.1:8080:80"]));
+    assert_eq!(
+        web["ports"],
+        json!([{"mode": "ingress", "target": 8080, "protocol": "tcp"}, {"mode": "ingress", "host_ip": "127.0.0.1", "target": 80, "published": "8080", "protocol": "tcp"}])
+    );
     assert_eq!(web["pids_limit"], 50);
     assert_eq!(web["read_only"], true);
-    assert_eq!(web["mem_limit"], "64m");
+    assert_eq!(web["mem_limit"], "67108864");
     assert_eq!(web["user"], "1000");
     assert_eq!(web["healthcheck"]["retries"], 4);
-    assert_eq!(web["healthcheck"]["test"], "probe $${PORT}");
+    assert_eq!(
+        web["healthcheck"]["test"],
+        json!(["CMD-SHELL", "probe $${PORT}"])
+    );
     assert_eq!(
         web["environment"],
         json!({"OCTAL": "010", "TRUTH": "true", "$${NAME}": "key", "INJECT": "x\n  evil: [1] # no"})
@@ -4419,7 +4440,7 @@ fn compose_warns_once_about_an_unset_variable_and_locates_bad_ones() {
         "services:\n  web:\n    image: example\n    command: a${GONE}b $GONE\n",
     )]);
     let (config, stderr) = project.config(&[], &[]);
-    assert_eq!(config["services"]["web"]["command"], "ab ");
+    assert_eq!(config["services"]["web"]["command"], json!(["ab"]));
     assert_eq!(
         stderr,
         "bocker: warning: The \"GONE\" variable is not set. Defaulting to a blank string.\n"
@@ -4637,21 +4658,35 @@ services:
     assert_eq!(web["user"], "sub");
     assert_eq!(
         web["build"],
-        json!({"context": "./web", "dockerfile": "Other"})
+        json!({"context": project.dir().join("sub/web"), "dockerfile": "Other"})
     );
-    assert_eq!(web["command"], "serve");
+    assert_eq!(web["command"], json!(["serve"]));
     assert_eq!(
         web["environment"],
         json!({"A": "1", "B": "over", "C": "3", "FROM_FILE": "base"})
     );
-    assert_eq!(web["ports"], json!(["80:80", "81:81"]));
-    assert_eq!(web["volumes"], json!(["data:/data", "./other:/conf"]));
+    assert_eq!(
+        web["ports"],
+        json!([{"mode": "ingress", "target": 80, "published": "80", "protocol": "tcp"}, {"mode": "ingress", "target": 81, "published": "81", "protocol": "tcp"}])
+    );
+    assert_eq!(
+        web["volumes"],
+        json!([
+{"type": "volume", "source": "data", "target": "/data", "volume": {}},
+{"type": "bind", "source": project.dir().join("sub/other"), "target": "/conf", "bind": {}}])
+    );
     assert_eq!(web["depends_on"]["db"]["condition"], "service_healthy");
-    assert_eq!(web["healthcheck"], json!({"test": "over", "retries": 3}));
+    assert_eq!(
+        web["healthcheck"],
+        json!({"test": ["CMD-SHELL", "over"], "retries": 3})
+    );
 
     let (config, _) = project.config(&[&files[..], &["--file=last.yaml"]].concat(), &[]);
     let web = &config["services"]["web"];
-    assert_eq!(web["ports"], json!(["9:9"]));
+    assert_eq!(
+        web["ports"],
+        json!([{"mode": "ingress", "target": 9, "published": "9", "protocol": "tcp"}])
+    );
     assert!(web.get("healthcheck").is_none(), "{web}");
     assert_eq!(config["services"]["extra"]["image"], "extra");
 }

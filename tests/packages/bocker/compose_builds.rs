@@ -198,16 +198,17 @@ fn later_files_change_the_build() {
         .engine
         .ok(&["compose", "-f", "compose.yaml", "-f", "more.yaml", "config"]);
     let config: Value = serde_yaml_ng::from_str(&text).unwrap();
+    let context = project.engine.path("app");
     assert_eq!(
         config["services"]["web"]["build"],
         json!({
-            "context": "app", "dockerfile": null,
+            "context": context, "dockerfile": "Dockerfile",
             "args": {"A": "3", "B": "2", "C": "4"},
             "labels": {"a": "2", "b": ""},
             "tags": ["a", "b", "c"],
-            "secrets": ["token", {"source": "token", "target": "x"}, "file"],
-            "ssh": {"default": "", "a": "/c"},
-            "extra_hosts": ["h:1.1.1.1", "h=2.2.2.2"],
+            "secrets": [{"source": "token"}, {"source": "token", "target": "x"}, {"source": "file"}],
+            "ssh": ["a=/c", "default"],
+            "extra_hosts": ["h=1.1.1.1", "h=2.2.2.2"],
             "ulimits": {"nofile": {"soft": 1, "hard": 2}, "nproc": 5},
         })
     );

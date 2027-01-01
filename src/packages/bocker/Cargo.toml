@@ -71,6 +71,10 @@ name = "compose_commands"
 path = "../../../tests/packages/bocker/compose_commands.rs"
 
 [[test]]
+name = "compose_config"
+path = "../../../tests/packages/bocker/compose_config.rs"
+
+[[test]]
 name = "compose_files"
 path = "../../../tests/packages/bocker/compose_files.rs"
 
@@ -85,6 +89,10 @@ path = "../../../tests/packages/bocker/compose_reports.rs"
 [[test]]
 name = "compose_resources"
 path = "../../../tests/packages/bocker/compose_resources.rs"
+
+[[test]]
+name = "compose_dry_run"
+path = "../../../tests/packages/bocker/compose_dry_run.rs"
 
 [[test]]
 name = "compose_lifecycle"

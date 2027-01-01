@@ -101,8 +101,10 @@ impl Source {
     }
 
     pub fn interpolate(&mut self, variables: &Variables) -> Result<()> {
-        interpolate::tree(&mut self.document, &mut Vec::new(), variables)
-            .with_context(|| self.path.display().to_string())?;
+        if !variables.raw {
+            interpolate::tree(&mut self.document, &mut Vec::new(), variables)
+                .with_context(|| self.path.display().to_string())?;
+        }
         extensions::drop_fields(&mut self.document);
         Ok(())
     }

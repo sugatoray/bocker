@@ -1196,6 +1196,9 @@ With `system service --forward` beside it, `docker build` on the host builds in 
 `compose config`, `build`, `pull`, `create`, `up`, `start`, `run`, `exec`, `pause`, `unpause`, `stop`, `restart`, `kill`, `rm`, `cp`, `export`, `commit`, `attach`, `push`, and `down` manage projects within the supported Compose subset.
 
 - Choose Compose files with `-f` or `COMPOSE_FILE`, and a project name with `-p` or `COMPOSE_PROJECT_NAME`.
+- `config` prints the project as Docker does: what the files set, in the long form, with full paths and defaults. `--format json`, `-q`, `-o`, `--services`, `--images`, `--hash` and the other options of Docker work.
+- `--dry-run` says what a command would do and changes nothing. It asks the registry only whether the images exist. `run`, `exec` and `attach` in the foreground and `wait` don't work with it.
+- `--project-directory` sets the folder for relative paths. `--progress quiet` prints no steps. `--ansi` sets the colors of `logs`.
 - `up` can select services, build or pull images, and replace containers. See [Changed services](#changed-services).
 - `create` makes the containers, and `start` starts them. `up --no-start` does the same as `create`.
 - `stop` stops services in reverse dependency order. `restart` starts them again in dependency order. `-t` sets the seconds before a kill.
@@ -1322,7 +1325,7 @@ Values in a Compose file can use `$NAME` and `${NAME}`. Bocker replaces them bef
 - Values come from the shell first, and then from `.env` in the project folder. `--env-file` replaces `.env`, and you can repeat it.
 - An unset variable becomes blank, with a warning.
 - `env_file` gives variables to the container of a service. `environment` replaces them.
-- `compose config` prints the project after the replacement.
+- `compose config` prints the project after the replacement. `--no-interpolate` keeps the variables, and `--variables` lists them.
 
 ### Shared Compose settings
 

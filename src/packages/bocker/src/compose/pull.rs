@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use anyhow::{Context, Result, bail};
 use clap::{Args, ValueEnum};
 
-use super::{model::order, project::Loaded};
+use super::{dry_run, model::order, project::Loaded, quiet, up::would_pull};
 use crate::{
     registry::{self, PullPolicy},
     store::Store,
@@ -62,17 +62,22 @@ pub fn run(store: &Store, mut loaded: Loaded, options: &Pull) -> Result<()> {
             continue;
         }
         let platform = config.platform.as_deref();
+        let quiet = options.quiet || quiet();
         let pulled = match options.policy {
-            Some(Policy::Missing) => registry::ensure_image(
+            _ if dry_run() => would_pull(
                 store,
                 image,
-                PullPolicy::Missing,
-                false,
+                match options.policy {
+                    Some(Policy::Missing) => PullPolicy::Missing,
+                    _ => PullPolicy::Always,
+                },
                 platform,
-                options.quiet,
             ),
+            Some(Policy::Missing) => {
+                registry::ensure_image(store, image, PullPolicy::Missing, false, platform, quiet)
+            }
             _ => registry::pull(store, image, false, platform).map(|name| {
-                if !options.quiet {
+                if !quiet {
                     println!("{service}: Pulled {name}");
                 }
             }),

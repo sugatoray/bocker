@@ -17,7 +17,7 @@ use regex::Regex;
 use serde_json::json;
 
 use super::{
-    down,
+    down, dry_run,
     members::{LABEL, label},
     owned::active,
     project::Loaded,
@@ -491,6 +491,7 @@ pub struct Wait {
 /// Waits for the containers of the services to end. Returns the status of the
 /// last one.
 pub fn wait(store: &Store, loaded: &Loaded, options: &Wait) -> Result<i32> {
+    ensure!(!dry_run(), "wait is not supported in dry-run mode");
     loaded.check_services(&options.services)?;
     let mut members = loaded.members(store, &options.services)?;
     members.retain(|member| !member.oneoff);

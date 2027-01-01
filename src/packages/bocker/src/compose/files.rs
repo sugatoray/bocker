@@ -6,7 +6,7 @@ use std::{cmp::Reverse, ffi::OsString, path::PathBuf};
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
 
-use super::{members::Member, model::order, project::Loaded, say};
+use super::{dry_run, members::Member, model::order, project::Loaded, say};
 use crate::{
     containers::{
         self, Container,
@@ -171,7 +171,9 @@ pub fn cp(store: &Store, loaded: &Loaded, options: Cp) -> Result<()> {
             (from.clone(), inside())
         };
         say(format_args!("{name} Copying {shown_from} to {shown_to}"));
-        files::copy_between(store, from, to, options.archive, options.follow_link)?;
+        if !dry_run() {
+            files::copy_between(store, from, to, options.archive, options.follow_link)?;
+        }
         say(format_args!("{name} Copied {shown_from} to {shown_to}"));
     }
     Ok(())
@@ -180,6 +182,9 @@ pub fn cp(store: &Store, loaded: &Loaded, options: Cp) -> Result<()> {
 pub fn export(store: &Store, loaded: &Loaded, options: Export) -> Result<()> {
     let container = running(store, loaded, &options.service)?;
     say(format_args!("{container} Exporting"));
+    if dry_run() {
+        return Ok(());
+    }
     files::export(
         store,
         files::Export {
@@ -193,6 +198,10 @@ pub fn export(store: &Store, loaded: &Loaded, options: Export) -> Result<()> {
 pub fn commit(store: &Store, loaded: &Loaded, options: Commit) -> Result<()> {
     let container = running(store, loaded, &options.service)?;
     say(format_args!("{container} Committing"));
+    if dry_run() {
+        say(format_args!("{container} Committed"));
+        return Ok(());
+    }
     let image = files::commit(
         store,
         files::Commit {
@@ -207,6 +216,10 @@ pub fn commit(store: &Store, loaded: &Loaded, options: Commit) -> Result<()> {
 
 /// Returns the exit status of the service's container.
 pub fn attach(store: &Store, loaded: &Loaded, options: Attach) -> Result<i32> {
+    ensure!(
+        !dry_run(),
+        "interactive run is not supported in dry-run mode"
+    );
     crate::cli::attach(
         store,
         containers::Attach {
@@ -237,6 +250,10 @@ pub fn push(store: &Store, mut loaded: Loaded, options: Push) -> Result<()> {
             continue;
         }
         say(format_args!("{image} Pushing"));
+        if dry_run() {
+            say(format_args!("{image} Pushed"));
+            continue;
+        }
         let insecure = options.insecure_registry;
         match registry::push_image_with(store, image, None, insecure, None, &mut |_| {}) {
             Ok(_) => say(format_args!("{image} Pushed")),

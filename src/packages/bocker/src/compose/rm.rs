@@ -9,6 +9,7 @@ use anyhow::Result;
 use clap::Args;
 
 use super::{
+    dry_run,
     lifecycle::{self, Order},
     owned::active,
     project::Loaded,
@@ -53,7 +54,9 @@ pub fn run(store: &Store, loaded: &Loaded, options: &Rm) -> Result<()> {
             if !options.stop {
                 continue;
             }
-            store.stop_or_restart(&container.name, None, None, false)?;
+            if !dry_run() {
+                store.stop_or_restart(&container.name, None, None, false)?;
+            }
             say(format_args!("Container {} Stopped", container.name));
         }
         stopped.push(container.name);
@@ -67,7 +70,9 @@ pub fn run(store: &Store, loaded: &Loaded, options: &Rm) -> Result<()> {
         return Ok(());
     }
     for name in stopped {
-        store.remove_container(&name, false, options.volumes)?;
+        if !dry_run() {
+            store.remove_container(&name, false, options.volumes)?;
+        }
         say(format_args!("Container {name} Removed"));
     }
     Ok(())

@@ -95,6 +95,19 @@ pub fn obtain_image(
     insecure: bool,
     platform: Option<&str>,
 ) -> Result<Option<String>> {
+    needs_pull(store, image, policy, platform)?
+        .then(|| pull(store, image, insecure, platform))
+        .transpose()
+}
+
+/// Whether the policy asks for a pull of the image. Fails if it allows none
+/// and the local image is missing or for another platform.
+pub fn needs_pull(
+    store: &Store,
+    image: &str,
+    policy: PullPolicy,
+    platform: Option<&str>,
+) -> Result<bool> {
     let requested = platform.map(ImagePlatform::parse).transpose()?;
     let index = store.index()?;
     let mismatch = |local: &crate::store::ResolvedImage| -> Result<Option<String>> {
@@ -112,7 +125,7 @@ pub fn obtain_image(
         let local = index.resolve_reference(image)?;
         return match mismatch(&local)? {
             Some(message) => bail!(message),
-            None => Ok(None),
+            None => Ok(false),
         };
     }
     if let Some(local) = index.lookup(image)? {
@@ -121,16 +134,16 @@ pub fn obtain_image(
             // An ID that resolves locally has no remote name to pull from.
             return match mismatch {
                 Some(message) => bail!(message),
-                None => Ok(None),
+                None => Ok(false),
             };
         }
         if mismatch.is_none() && matches!(policy, PullPolicy::Missing) {
-            return Ok(None);
+            return Ok(false);
         }
     } else {
         ensure!(!is_explicit_id(image), "image {image} is not loaded");
     }
-    pull(store, image, insecure, platform).map(Some)
+    Ok(true)
 }
 
 #[derive(Deserialize)]

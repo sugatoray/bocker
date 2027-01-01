@@ -8,10 +8,13 @@ use serde::{Deserialize, Serialize};
 use serde_yaml_ng::Value;
 
 use super::{
+    dry_run,
     interpolate::key_text,
     model::{Environment, ExtraHosts, Project, order, scalar},
     project::Loaded,
+    quiet,
     resources::Grant,
+    say,
     settings::{Pairs, Ulimit, ulimits},
     variables::Variables,
 };
@@ -188,6 +191,14 @@ impl BuildSpec {
         }
     }
 
+    /// The arguments, if the long form is used.
+    pub fn arguments(&self) -> Option<&Environment> {
+        match self {
+            Self::Context(_) => None,
+            Self::Options(settings) => Some(&settings.args),
+        }
+    }
+
     /// Gives the arguments without a value the one of the project's variable.
     pub fn resolve(&mut self, variables: &Variables) -> Result<()> {
         if let Self::Options(settings) = self {
@@ -241,10 +252,19 @@ impl Loaded {
         let Some(spec) = &config.build else {
             return Ok(());
         };
+        if dry_run() {
+            let image = config.image(&self.name, service);
+            say(format_args!("Image {image} Built"));
+            return Ok(());
+        }
         let place = || format!("build of service {service}");
-        let build = self.request(spec, config.image(&self.name, service), options);
+        let quiet = options.quiet || quiet();
+        let mut build = self.request(spec, config.image(&self.name, service), options);
+        if let Ok(build) = &mut build {
+            build.quiet = quiet;
+        }
         let image = builder::build(store, &build.with_context(place)?).with_context(place)?;
-        if !options.quiet {
+        if !quiet {
             println!("Built {image}");
         }
         Ok(())

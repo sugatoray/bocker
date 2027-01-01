@@ -51,7 +51,7 @@ cat > "$temporary/app/compose.yaml" <<'COMPOSE'
 services:
   worker:
     image: alpine:3.22
-    command: ["sh", "-c", "printf persistent > /data/message; exec sleep 300"]
+    command: ["sh", "-c", "printf persistent > /data/message; echo saved; exec sleep 300"]
     volumes: ["work:/data"]
   web:
     image: workflow:web
@@ -64,13 +64,18 @@ volumes:
   work: {}
 COMPOSE
 project() { run compose -p workflow -f "$temporary/app/compose.yaml" "$@"; }
-project config | grep -F '0:8080'
+project config | grep -F "published: '0'"
 project up -d --build web
 project ps | grep -F workflow-worker-1
 project ps | grep -F workflow-web-1
 address=$(run port workflow-web-1 8080)
 [ "$(wget -qO- "http://$address/")" = 'world:built' ]
-project logs web | grep -F web
+project logs worker | grep -F 'worker-1  | saved'
+# What `config` prints is the same project, and a dry run changes nothing.
+project config -o "$temporary/printed.yaml"
+run compose -f "$temporary/printed.yaml" --project-directory "$temporary/app" config | diff "$temporary/printed.yaml" -
+project --dry-run down --volumes 2>&1 | grep -F 'Volume workflow_work Removed'
+project --dry-run up -d web 2>&1 | grep -F 'Container workflow-web-1 Running'
 project down
 [ "$(project ps | wc -l)" -eq 1 ]
 volume="$BOCKER_HOME/volumes/workflow_work"

@@ -34,8 +34,13 @@ fn engine() -> Engine {
 
 #[test]
 fn config_prints_the_project_that_it_read() {
-    let printed = engine().ok(&["compose", "config"]);
-    assert_eq!(printed, include_str!("compose_commands/config.yaml"));
+    let engine = engine();
+    let folder = engine.path("").canonicalize().unwrap();
+    let printed = engine.ok(&["compose", "config"]);
+    assert_eq!(
+        printed.replace(folder.to_str().unwrap(), "/project"),
+        include_str!("compose_commands/config.yaml")
+    );
 }
 
 #[test]
