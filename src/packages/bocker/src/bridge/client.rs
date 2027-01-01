@@ -604,6 +604,7 @@ fn hello(args: Vec<String>, tty: Option<Size>, shares: Option<&str>) -> Result<H
         cwd,
         env,
         tty,
+        credentials: true,
     })
 }
 
@@ -731,6 +732,7 @@ fn converse(connection: &mut Connection, argv: Vec<String>) -> Option<i32> {
         cwd: None,
         env: BTreeMap::new(),
         tty: None,
+        credentials: false,
     };
     Frame::Hello(hello).write_to(&mut connection.writer).ok()?;
     Frame::StdinEof.write_to(&mut connection.writer).ok()?;
@@ -818,6 +820,14 @@ pub fn run(host: &str, args: Vec<String>, shares: Option<&str>) -> i32 {
             }
             Ok(Some(Frame::Stderr(data))) => {
                 let _ = io::stderr().lock().write_all(&data);
+            }
+            Ok(Some(Frame::Credentials(question))) => {
+                // The system may ask the user first, so output goes on.
+                let writer = writer.clone();
+                thread::spawn(move || {
+                    let answer = crate::credentials::answer(&question);
+                    let _ = send(&writer, &Frame::CredentialsAnswer(answer));
+                });
             }
             Ok(Some(Frame::Exit(code))) => return finish(code),
             Ok(Some(Frame::Error(message))) => {

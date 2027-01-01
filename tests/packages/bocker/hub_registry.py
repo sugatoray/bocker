@@ -272,7 +272,7 @@ def check(binary, chromium, screenshots):
         env = {**os.environ, "BOCKER_REGISTRY_PORT": str(port), "HOME": str(root)}
         for name in ("BOCKER_HOST", "BOCKER_MACHINE_DRIVER"):
             env.pop(name, None)
-        homes = {name: {**env, "BOCKER_HOME": str(root / name)} for name in ("registry", "page")}
+        homes = {name: {**env, "BOCKER_HOME": str(root / name), "BOCKER_CREDENTIAL_STORE": "file"} for name in ("registry", "page")}
 
         def bocker(home, *arguments, data=None):
             run = subprocess.run(

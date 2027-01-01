@@ -378,8 +378,10 @@ Other requests do not change. Without `BOCKER_SHARES`, other paths do not change
 
 ### Login
 
-`login --password-stdin` and `logout` manage credentials in the private store of Bocker.
+`login --password-stdin` and `logout` manage logins in the credential store of the system: the macOS keychain, the Windows Credential Manager, or the Secret Service of a Linux desktop.
 
+- Without a store, `login` warns and saves the password as readable text in a private file. `BOCKER_CREDENTIAL_STORE=file` chooses this file.
+- On macOS and Windows, the password stays on the computer, outside the VM.
 - Without a saved login, authentication challenges use the `credHelpers`, `credsStore` or plaintext `auths` of Docker. These come from `$DOCKER_CONFIG` or `~/.docker`.
 - Identity tokens are not supported.
 - Push and pull support Basic and Bearer challenges. HTTPS is the default. Plain HTTP is optional for loopback registries.

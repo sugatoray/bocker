@@ -150,10 +150,12 @@ struct Registry {
     repository: String,
     scope: Option<String>,
     credentials: Option<Credentials>,
-    /// The registry authority to look up in the Docker client configuration
-    /// when Bocker has no saved login. Read only when a registry challenges.
-    docker_lookup: Option<String>,
-    docker_credentials: std::cell::OnceCell<Option<Credentials>>,
+    /// Whether to look for a login elsewhere when `credentials` has none: in
+    /// the credential store (`kept`), then in the Docker client configuration.
+    /// Read only when a registry challenges.
+    look_up: bool,
+    kept: bool,
+    found: std::cell::OnceCell<Option<Credentials>>,
     authorization: Option<HeaderValue>,
 }
 
@@ -213,15 +215,27 @@ impl Registry {
             reference.repository.clone()
         };
         let scope = format!("repository:{repository}:{actions}");
-        let credentials = auth::get(store, &base.origin().ascii_serialization())?;
         let mut registry = Self::connect(base);
         registry.repository = repository;
         registry.scope = Some(scope);
-        registry.docker_lookup = credentials
-            .is_none()
-            .then(|| authority(&registry.base).to_owned());
-        registry.credentials = credentials;
+        registry.use_saved_login(store)?;
         Ok(registry)
+    }
+
+    fn use_saved_login(&mut self, store: &Store) -> Result<()> {
+        self.look_up = true;
+        match auth::find(store, &self.base.origin().ascii_serialization())? {
+            auth::Saved::Nowhere => {}
+            auth::Saved::Text(credentials) => self.credentials = Some(credentials),
+            auth::Saved::Kept => self.kept = true,
+        }
+        Ok(())
+    }
+
+    /// Uses `credentials` in place of any saved login.
+    fn use_credentials(&mut self, credentials: Credentials) {
+        self.credentials = Some(credentials);
+        self.look_up = false;
     }
 
     fn connect(base: Url) -> Self {
@@ -245,8 +259,9 @@ impl Registry {
             repository: String::new(),
             scope: None,
             credentials: None,
-            docker_lookup: None,
-            docker_credentials: std::cell::OnceCell::new(),
+            look_up: false,
+            kept: false,
+            found: std::cell::OnceCell::new(),
             authorization: None,
         }
     }
@@ -257,14 +272,20 @@ impl Registry {
         if self.credentials.is_some() {
             return Ok(self.credentials.as_ref());
         }
-        let Some(authority) = &self.docker_lookup else {
+        if !self.look_up {
             return Ok(None);
-        };
-        if let Some(found) = self.docker_credentials.get() {
+        }
+        if let Some(found) = self.found.get() {
             return Ok(found.as_ref());
         }
-        let found = docker_config::credentials(authority)?;
-        Ok(self.docker_credentials.get_or_init(|| found).as_ref())
+        let mut found = None;
+        if self.kept {
+            found = auth::load(&self.base.origin().ascii_serialization())?;
+        }
+        if found.is_none() {
+            found = docker_config::credentials(authority(&self.base))?;
+        }
+        Ok(self.found.get_or_init(|| found).as_ref())
     }
 
     fn url(&self, path: &str) -> Result<Url> {
@@ -531,10 +552,8 @@ pub fn search(
         Some(host) => endpoint(host, insecure)?,
         None => Url::parse(DOCKER_HUB_INDEX)?,
     };
-    let credentials = auth::get(store, &base.origin().ascii_serialization())?;
     let mut registry = Registry::connect(base.clone());
-    registry.docker_lookup = credentials.is_none().then(|| authority(&base).to_owned());
-    registry.credentials = credentials;
+    registry.use_saved_login(store)?;
     let mut url = base.join("v1/search")?;
     url.query_pairs_mut()
         .append_pair("q", query)
@@ -749,8 +768,7 @@ pub fn push_image_with(
     let reference = Reference::parse(&target)?;
     let mut registry = Registry::new(store, &reference, insecure, "pull,push")?;
     if let Some(credentials) = credentials {
-        registry.credentials = Some(credentials);
-        registry.docker_lookup = None;
+        registry.use_credentials(credentials);
     }
     let mut blobs = BTreeMap::new();
     let (manifest, id) = {
@@ -903,8 +921,7 @@ pub fn pull_image_with(
     let reference = Reference::parse(input)?;
     let mut registry = Registry::new(store, &reference, insecure, "pull")?;
     if let Some(credentials) = credentials {
-        registry.credentials = Some(credentials);
-        registry.docker_lookup = None;
+        registry.use_credentials(credentials);
     }
     let bytes = metadata(registry.get("manifests", &reference.selector)?)?;
     if reference.selector.starts_with("sha256:") {
