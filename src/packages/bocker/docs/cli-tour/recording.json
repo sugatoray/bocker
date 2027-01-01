@@ -1,7 +1,7 @@
 {
   "help": {
-    "version": "0.35.0",
-    "date": "2026-12-31",
+    "version": "0.36.0",
+    "date": "2027-01-01",
     "text": {
       "": "Build and run Linux container images with Bocker\n\n\u001b[1m\u001b[4mUsage:\u001b[0m \u001b[1mbocker\u001b[0m <COMMAND>\n\n\u001b[1m\u001b[4mCommands:\u001b[0m\n  \u001b[1mpull\u001b[0m       Pull a compatible image from an OCI registry\n  \u001b[1mpush\u001b[0m       Push a tagged local image to an OCI registry\n  \u001b[1msearch\u001b[0m     Search Docker Hub or a registry for repositories\n  \u001b[1mlogin\u001b[0m      Log in to an OCI registry\n  \u001b[1mmanifest\u001b[0m   Create, annotate and push multi-platform manifest lists\n  \u001b[1mregistry\u001b[0m   Serve and manage a local container registry\n  \u001b[1mlogout\u001b[0m     Remove saved credentials for an OCI registry\n  \u001b[1mbuild\u001b[0m      Build an image from a Dockerfile and a local context\n  \u001b[1mcompose\u001b[0m    Manage a Compose project\n  \u001b[1mbuilder\u001b[0m    Manage the build cache\n  \u001b[1mbuildkit\u001b[0m   Find and manage rootless BuildKit for docker build\n  \u001b[1mport\u001b[0m       Show the published ports for a running container\n  \u001b[1mevents\u001b[0m     Show events from the store: containers, images, networks and volumes\n  \u001b[1msystem\u001b[0m     Manage Bocker as a service\n  \u001b[1mversion\u001b[0m    Show the versions of the Bocker client and engine\n  \u001b[1minfo\u001b[0m       Show the engine's settings and what the store holds\n  \u001b[1mmachine\u001b[0m    Manage the Linux VM that Bocker on macOS and Windows runs containers in\n  \u001b[1mui\u001b[0m         Open the browser interface for this computer's containers\n  \u001b[1mload\u001b[0m       Load a Docker archive or OCI image layout from a file or stdin\n  \u001b[1msave\u001b[0m       Export local images as a Docker or OCI archive\n  \u001b[1mimport\u001b[0m     Create an image from a root filesystem archive\n  \u001b[1mhistory\u001b[0m    Show the recorded history of an image\n  \u001b[1mimages\u001b[0m     List imported images\n  \u001b[1mnetwork\u001b[0m    Manage networks\n  \u001b[1mvolume\u001b[0m     Manage volumes\n  \u001b[1mimage\u001b[0m      Manage images\n  \u001b[1mtag\u001b[0m        Create a local tag that refers to an existing image\n  \u001b[1mrmi\u001b[0m        Remove one or more local images or tags\n  \u001b[1mcreate\u001b[0m     Create a container without starting it\n  \u001b[1mupdate\u001b[0m     Change container resource limits and restart policies\n  \u001b[1mcp\u001b[0m         Copy files between a container and the local filesystem\n  \u001b[1mtop\u001b[0m        List a container's processes\n  \u001b[1mstats\u001b[0m      Display container resource usage\n  \u001b[1mattach\u001b[0m     Connect to a detached container\n  \u001b[1mrename\u001b[0m     Change a container name without restarting it\n  \u001b[1mpause\u001b[0m      Freeze all processes in one or more running containers\n  \u001b[1munpause\u001b[0m    Resume processes in one or more paused containers\n  \u001b[1mcommit\u001b[0m     Create an image from a container's changes\n  \u001b[1mdiff\u001b[0m       Inspect changes to a container's filesystem\n  \u001b[1mexport\u001b[0m     Export a container's filesystem as a tar archive\n  \u001b[1mcontainer\u001b[0m  Manage containers\n  \u001b[1mrun\u001b[0m        Create and start a container\n  \u001b[1mworkspace\u001b[0m  Run with the current directory mounted at /workspace\n  \u001b[1mstart\u001b[0m      Start existing containers\n  \u001b[1mstop\u001b[0m       Send a stop signal and wait before forcing shutdown\n  \u001b[1mrestart\u001b[0m    Stop and start one or more containers\n  \u001b[1mrm\u001b[0m         Remove containers\n  \u001b[1mkill\u001b[0m       Send a signal to one or more running containers\n  \u001b[1mwait\u001b[0m       Wait for containers and print their exit codes\n  \u001b[1mps\u001b[0m         List containers\n  \u001b[1minspect\u001b[0m    Show details of containers, images, networks and volumes\n  \u001b[1mexec\u001b[0m       Execute a command in a running container\n  \u001b[1mlogs\u001b[0m       Read stdout and stderr captured from a detached container\n  \u001b[1mhelp\u001b[0m       Print this message or the help of the given subcommand(s)\n\n\u001b[1m\u001b[4mOptions:\u001b[0m\n  \u001b[1m-h\u001b[0m, \u001b[1m--help\u001b[0m     Print help\n  \u001b[1m-V\u001b[0m, \u001b[1m--version\u001b[0m  Print version\n",
       "pull": "Pull a compatible image from an OCI registry\n\n\u001b[1m\u001b[4mUsage:\u001b[0m \u001b[1mbocker pull\u001b[0m [OPTIONS] <IMAGE>\n\n\u001b[1m\u001b[4mArguments:\u001b[0m\n  <IMAGE>  \n\n\u001b[1m\u001b[4mOptions:\u001b[0m\n      \u001b[1m--insecure-registry\u001b[0m    \n      \u001b[1m--platform\u001b[0m <PLATFORM>  Select OS/ARCH[/VARIANT] from a multi-platform image\n  \u001b[1m-h\u001b[0m, \u001b[1m--help\u001b[0m                 Print help\n",
@@ -14,11 +14,16 @@
       "manifest annotate": "Set the platform of an entry in a local manifest list\n\n\u001b[1m\u001b[4mUsage:\u001b[0m \u001b[1mbocker manifest annotate\u001b[0m [OPTIONS] <LIST> <MANIFEST>\n\n\u001b[1m\u001b[4mArguments:\u001b[0m\n  <LIST>      \n  <MANIFEST>  \n\n\u001b[1m\u001b[4mOptions:\u001b[0m\n      \u001b[1m--os\u001b[0m <OS>            \n      \u001b[1m--arch\u001b[0m <ARCH>        \n      \u001b[1m--variant\u001b[0m <VARIANT>  \n  \u001b[1m-h\u001b[0m, \u001b[1m--help\u001b[0m               Print help\n",
       "manifest push": "Publish a local manifest list to its registry\n\n\u001b[1m\u001b[4mUsage:\u001b[0m \u001b[1mbocker manifest push\u001b[0m [OPTIONS] <LIST>\n\n\u001b[1m\u001b[4mArguments:\u001b[0m\n  <LIST>  \n\n\u001b[1m\u001b[4mOptions:\u001b[0m\n  \u001b[1m-p\u001b[0m, \u001b[1m--purge\u001b[0m     Remove the local list after publishing it\n      \u001b[1m--insecure\u001b[0m  Allow plain HTTP for a loopback registry\n  \u001b[1m-h\u001b[0m, \u001b[1m--help\u001b[0m      Print help\n",
       "manifest rm": "Delete local manifest lists\n\n\u001b[1m\u001b[4mUsage:\u001b[0m \u001b[1mbocker manifest rm\u001b[0m <LISTS>...\n\n\u001b[1m\u001b[4mArguments:\u001b[0m\n  <LISTS>...  \n\n\u001b[1m\u001b[4mOptions:\u001b[0m\n  \u001b[1m-h\u001b[0m, \u001b[1m--help\u001b[0m  Print help\n",
-      "registry": "Serve and manage a local container registry\n\n\u001b[1m\u001b[4mUsage:\u001b[0m \u001b[1mbocker registry\u001b[0m <COMMAND>\n\n\u001b[1m\u001b[4mCommands:\u001b[0m\n  \u001b[1mserve\u001b[0m  Start the local registry in the foreground\n  \u001b[1mgc\u001b[0m     Reclaim unreferenced registry content while the registry is stopped\n  \u001b[1muser\u001b[0m   Manage local registry accounts\n  \u001b[1mhelp\u001b[0m   Print this message or the help of the given subcommand(s)\n\n\u001b[1m\u001b[4mOptions:\u001b[0m\n  \u001b[1m-h\u001b[0m, \u001b[1m--help\u001b[0m  Print help\n",
-      "registry serve": "Start the local registry in the foreground\n\n\u001b[1m\u001b[4mUsage:\u001b[0m \u001b[1mbocker registry serve\u001b[0m [OPTIONS]\n\n\u001b[1m\u001b[4mOptions:\u001b[0m\n      \u001b[1m--port\u001b[0m <PORT>          Registry port [env: BOCKER_REGISTRY_PORT=] [default: 5000]\n      \u001b[1m--listen\u001b[0m <LISTEN>      IP address to bind. Non-loopback addresses require TLS [default: 127.0.0.1]\n      \u001b[1m--tls-cert\u001b[0m <TLS_CERT>  PEM certificate chain with the server certificate first\n      \u001b[1m--tls-key\u001b[0m <TLS_KEY>    PEM private key for the server certificate\n  \u001b[1m-h\u001b[0m, \u001b[1m--help\u001b[0m                 Print help\n",
+      "registry": "Serve and manage a local container registry\n\n\u001b[1m\u001b[4mUsage:\u001b[0m \u001b[1mbocker registry\u001b[0m <COMMAND>\n\n\u001b[1m\u001b[4mCommands:\u001b[0m\n  \u001b[1mserve\u001b[0m  Start the local registry in the foreground\n  \u001b[1mhttps\u001b[0m  Manage this computer's certificate for a local registry over HTTPS\n  \u001b[1mgc\u001b[0m     Reclaim unreferenced registry content while the registry is stopped\n  \u001b[1muser\u001b[0m   Manage local registry accounts\n  \u001b[1mhelp\u001b[0m   Print this message or the help of the given subcommand(s)\n\n\u001b[1m\u001b[4mOptions:\u001b[0m\n  \u001b[1m-h\u001b[0m, \u001b[1m--help\u001b[0m  Print help\n",
+      "registry serve": "Start the local registry in the foreground\n\n\u001b[1m\u001b[4mUsage:\u001b[0m \u001b[1mbocker registry serve\u001b[0m [OPTIONS]\n\n\u001b[1m\u001b[4mOptions:\u001b[0m\n      \u001b[1m--port\u001b[0m <PORT>          Registry port [env: BOCKER_REGISTRY_PORT=] [default: 5000]\n      \u001b[1m--listen\u001b[0m <LISTEN>      IP address to bind. Non-loopback addresses require TLS [default: 127.0.0.1]\n      \u001b[1m--tls-cert\u001b[0m <TLS_CERT>  PEM certificate chain with the server certificate first\n      \u001b[1m--tls-key\u001b[0m <TLS_KEY>    PEM private key for the server certificate\n      \u001b[1m--https\u001b[0m                Serve over HTTPS, with the certificate of `registry https setup`\n  \u001b[1m-h\u001b[0m, \u001b[1m--help\u001b[0m                 Print help\n",
+      "registry https": "Manage this computer's certificate for a local registry over HTTPS\n\n\u001b[1m\u001b[4mUsage:\u001b[0m \u001b[1mbocker registry https\u001b[0m <COMMAND>\n\n\u001b[1m\u001b[4mCommands:\u001b[0m\n  \u001b[1msetup\u001b[0m   Make a certificate for this computer, and trust it after you agree\n  \u001b[1mstatus\u001b[0m  Show the certificate, and what on this computer trusts it\n  \u001b[1mremove\u001b[0m  Stop trusting the certificate, and delete it\n  \u001b[1mhelp\u001b[0m    Print this message or the help of the given subcommand(s)\n\n\u001b[1m\u001b[4mOptions:\u001b[0m\n  \u001b[1m-h\u001b[0m, \u001b[1m--help\u001b[0m  Print help\n",
+      "registry https setup": "Make a certificate for this computer, and trust it after you agree\n\n\u001b[1m\u001b[4mUsage:\u001b[0m \u001b[1mbocker registry https setup\u001b[0m [OPTIONS]\n\n\u001b[1m\u001b[4mOptions:\u001b[0m\n      \u001b[1m--yes\u001b[0m       Trust the certificate without asking\n      \u001b[1m--no-trust\u001b[0m  Make the certificate, and leave the trusted ones as they are\n  \u001b[1m-h\u001b[0m, \u001b[1m--help\u001b[0m      Print help\n",
+      "registry https status": "Show the certificate, and what on this computer trusts it\n\n\u001b[1m\u001b[4mUsage:\u001b[0m \u001b[1mbocker registry https status\u001b[0m\n\n\u001b[1m\u001b[4mOptions:\u001b[0m\n  \u001b[1m-h\u001b[0m, \u001b[1m--help\u001b[0m  Print help\n",
+      "registry https remove": "Stop trusting the certificate, and delete it\n\n\u001b[1m\u001b[4mUsage:\u001b[0m \u001b[1mbocker registry https remove\u001b[0m\n\n\u001b[1m\u001b[4mOptions:\u001b[0m\n  \u001b[1m-h\u001b[0m, \u001b[1m--help\u001b[0m  Print help\n",
       "registry gc": "Reclaim unreferenced registry content while the registry is stopped\n\n\u001b[1m\u001b[4mUsage:\u001b[0m \u001b[1mbocker registry gc\u001b[0m [OPTIONS]\n\n\u001b[1m\u001b[4mOptions:\u001b[0m\n      \u001b[1m--dry-run\u001b[0m  Report reclaimable blobs and bytes without deleting them\n  \u001b[1m-h\u001b[0m, \u001b[1m--help\u001b[0m     Print help\n",
-      "registry user": "Manage local registry accounts\n\n\u001b[1m\u001b[4mUsage:\u001b[0m \u001b[1mbocker registry user\u001b[0m <COMMAND>\n\n\u001b[1m\u001b[4mCommands:\u001b[0m\n  \u001b[1madd\u001b[0m     Add a user or replace their password\n  \u001b[1mgrant\u001b[0m   Grant a role for one repository\n  \u001b[1mrevoke\u001b[0m  Remove a user's role for one repository\n  \u001b[1mhelp\u001b[0m    Print this message or the help of the given subcommand(s)\n\n\u001b[1m\u001b[4mOptions:\u001b[0m\n  \u001b[1m-h\u001b[0m, \u001b[1m--help\u001b[0m  Print help\n",
+      "registry user": "Manage local registry accounts\n\n\u001b[1m\u001b[4mUsage:\u001b[0m \u001b[1mbocker registry user\u001b[0m <COMMAND>\n\n\u001b[1m\u001b[4mCommands:\u001b[0m\n  \u001b[1madd\u001b[0m       Add a user or replace their password\n  \u001b[1mpassword\u001b[0m  Replace the password of an existing user\n  \u001b[1mgrant\u001b[0m     Grant a role for one repository\n  \u001b[1mrevoke\u001b[0m    Remove a user's role for one repository\n  \u001b[1mhelp\u001b[0m      Print this message or the help of the given subcommand(s)\n\n\u001b[1m\u001b[4mOptions:\u001b[0m\n  \u001b[1m-h\u001b[0m, \u001b[1m--help\u001b[0m  Print help\n",
       "registry user add": "Add a user or replace their password\n\n\u001b[1m\u001b[4mUsage:\u001b[0m \u001b[1mbocker registry user add\u001b[0m [OPTIONS] <USERNAME>\n\n\u001b[1m\u001b[4mArguments:\u001b[0m\n  <USERNAME>  \n\n\u001b[1m\u001b[4mOptions:\u001b[0m\n      \u001b[1m--password-stdin\u001b[0m  \n  \u001b[1m-h\u001b[0m, \u001b[1m--help\u001b[0m            Print help\n",
+      "registry user password": "Replace the password of an existing user\n\n\u001b[1m\u001b[4mUsage:\u001b[0m \u001b[1mbocker registry user password\u001b[0m [OPTIONS] <USERNAME>\n\n\u001b[1m\u001b[4mArguments:\u001b[0m\n  <USERNAME>  \n\n\u001b[1m\u001b[4mOptions:\u001b[0m\n      \u001b[1m--password-stdin\u001b[0m  \n  \u001b[1m-h\u001b[0m, \u001b[1m--help\u001b[0m            Print help\n",
       "registry user grant": "Grant a role for one repository\n\n\u001b[1m\u001b[4mUsage:\u001b[0m \u001b[1mbocker registry user grant\u001b[0m \u001b[1m--role\u001b[0m <ROLE> <USERNAME> <REPOSITORY>\n\n\u001b[1m\u001b[4mArguments:\u001b[0m\n  <USERNAME>\n          \n\n  <REPOSITORY>\n          \n\n\u001b[1m\u001b[4mOptions:\u001b[0m\n      \u001b[1m--role\u001b[0m <ROLE>\n          Possible values:\n          - \u001b[1mread\u001b[0m:  Pull images and view repository metadata\n          - \u001b[1mwrite\u001b[0m: Pull and push images\n          - \u001b[1madmin\u001b[0m: Pull, push, and delete tags\n\n  \u001b[1m-h\u001b[0m, \u001b[1m--help\u001b[0m\n          Print help (see a summary with '-h')\n",
       "registry user revoke": "Remove a user's role for one repository\n\n\u001b[1m\u001b[4mUsage:\u001b[0m \u001b[1mbocker registry user revoke\u001b[0m <USERNAME> <REPOSITORY>\n\n\u001b[1m\u001b[4mArguments:\u001b[0m\n  <USERNAME>    \n  <REPOSITORY>  \n\n\u001b[1m\u001b[4mOptions:\u001b[0m\n  \u001b[1m-h\u001b[0m, \u001b[1m--help\u001b[0m  Print help\n",
       "logout": "Remove saved credentials for an OCI registry\n\n\u001b[1m\u001b[4mUsage:\u001b[0m \u001b[1mbocker logout\u001b[0m [REGISTRY]\n\n\u001b[1m\u001b[4mArguments:\u001b[0m\n  [REGISTRY]  [default: docker.io]\n\n\u001b[1m\u001b[4mOptions:\u001b[0m\n  \u001b[1m-h\u001b[0m, \u001b[1m--help\u001b[0m  Print help\n",
@@ -139,8 +144,8 @@
     }
   },
   "sessions": {
-    "version": "0.35.0",
-    "date": "2026-12-31",
+    "version": "0.36.0",
+    "date": "2027-01-01",
     "list": [
       {
         "id": "help",
@@ -179,12 +184,12 @@
           },
           {
             "command": "bocker images",
-            "output": "REFERENCE      IMAGE ID\nalpine:3.22    sha256:812e99317af7009fea987b5ad913e63f8494c2d6e596b59b6ac8b8f91f7766e8\nhello:latest   sha256:92a431cf0c4571f715d7340ad5690dd228a1e02e7b56203a1c8f741cedeff2e2\nnginx:alpine   sha256:1ee6c31b82039c826580f846927c8a7150b5a7f828225f033abbef92b2e9c10a\nredis:alpine   sha256:0b68d5fc1c2e9a1dcea0d03f96ee079e5fc6ba1fe3b4e10cd3b8ce52e044d629\n",
+            "output": "REFERENCE      IMAGE ID\nalpine:3.22    sha256:812e99317af7009fea987b5ad913e63f8494c2d6e596b59b6ac8b8f91f7766e8\nhello:latest   sha256:e76de28daf0a3aeeecf42f3672218002d12ddd79aff2ea06267291cf868ba57d\nnginx:alpine   sha256:1ee6c31b82039c826580f846927c8a7150b5a7f828225f033abbef92b2e9c10a\nredis:alpine   sha256:0b68d5fc1c2e9a1dcea0d03f96ee079e5fc6ba1fe3b4e10cd3b8ce52e044d629\n",
             "exit": 0
           },
           {
             "command": "bocker history hello",
-            "output": "IMAGE          CREATED        CREATED BY                                      SIZE      COMMENT\n92a431cf0c45   1 second ago   Bocker filesystem snapshot                      8.3MB\n<missing>      1 second ago   CMD [\"cat\", \"/hello.txt\"]                       0B\n<missing>      1 second ago   RUN echo \"hello from bocker\" > /hello.txt       0B\n<missing>      7 weeks ago    CMD [\"/bin/sh\"]                                 0B        buildkit.dockerfile.v0\n<missing>      7 weeks ago    ADD alpine-minirootfs-3.22.8-x86_64.tar.gz /…   0B        buildkit.dockerfile.v0\n",
+            "output": "IMAGE          CREATED                  CREATED BY                                      SIZE      COMMENT\ne76de28daf0a   Less than a second ago   Bocker filesystem snapshot                      8.3MB\n<missing>      Less than a second ago   CMD [\"cat\", \"/hello.txt\"]                       0B\n<missing>      Less than a second ago   RUN echo \"hello from bocker\" > /hello.txt       0B\n<missing>      8 weeks ago              CMD [\"/bin/sh\"]                                 0B        buildkit.dockerfile.v0\n<missing>      8 weeks ago              ADD alpine-minirootfs-3.22.8-x86_64.tar.gz /…   0B        buildkit.dockerfile.v0\n",
             "exit": 0
           },
           {
@@ -210,12 +215,12 @@
           },
           {
             "command": "bocker ps",
-            "output": "CONTAINER ID   IMAGE          COMMAND                  CREATED         STATUS         PORTS                    NAMES\n9aa837abcebf   nginx:alpine   \"/docker-entrypoint.…\"   2 seconds ago   Up 2 seconds   127.0.0.1:8080->80/tcp   web\n",
+            "output": "CONTAINER ID   IMAGE          COMMAND                  CREATED         STATUS         PORTS                    NAMES\n54fc875395fd   nginx:alpine   \"/docker-entrypoint.…\"   2 seconds ago   Up 2 seconds   127.0.0.1:8080->80/tcp   web\n",
             "exit": 0
           },
           {
             "command": "curl -sI localhost:8080",
-            "output": "HTTP/1.1 200 OK\r\nServer: nginx/1.31.11\r\nDate: Thu, 31 Dec 2026 11:44:44 GMT\r\nContent-Type: text/html\r\nContent-Length: 896\r\nLast-Modified: Wed, 02 Dec 2026 18:21:47 GMT\r\nConnection: keep-alive\r\nETag: \"6b1061bb-380\"\r\nAccept-Ranges: bytes\r\n\r\n",
+            "output": "HTTP/1.1 200 OK\r\nServer: nginx/1.31.11\r\nDate: Fri, 01 Jan 2027 05:28:58 GMT\r\nContent-Type: text/html\r\nContent-Length: 896\r\nLast-Modified: Wed, 02 Dec 2026 18:21:47 GMT\r\nConnection: keep-alive\r\nETag: \"6b1061bb-380\"\r\nAccept-Ranges: bytes\r\n\r\n",
             "exit": 0
           },
           {
@@ -225,7 +230,7 @@
           },
           {
             "command": "bocker logs web",
-            "output": "/docker-entrypoint.sh: /docker-entrypoint.d/ is not empty, will attempt to perform configuration\n/docker-entrypoint.sh: Looking for shell scripts in /docker-entrypoint.d/\n[18 more lines]\n2026/12/31 11:44:41 [notice] 1#1: start worker process 32\n2026/12/31 11:44:41 [notice] 1#1: start worker process 33\n2026/12/31 11:44:41 [notice] 1#1: start worker process 34\n127.0.0.1 - - [31/Dec/2026:11:44:44 +0000] \"HEAD / HTTP/1.1\" 200 0 \"-\" \"curl/7.81.0\" \"-\"\n",
+            "output": "/docker-entrypoint.sh: /docker-entrypoint.d/ is not empty, will attempt to perform configuration\n/docker-entrypoint.sh: Looking for shell scripts in /docker-entrypoint.d/\n[13 more lines]\n2027/01/01 05:28:56 [notice] 1#1: start worker process 18\n2027/01/01 05:28:56 [notice] 1#1: start worker process 19\n2027/01/01 05:28:56 [notice] 1#1: start worker process 20\n127.0.0.1 - - [01/Jan/2027:05:28:58 +0000] \"HEAD / HTTP/1.1\" 200 0 \"-\" \"curl/8.5.0\" \"-\"\n",
             "exit": 0
           },
           {
@@ -235,12 +240,12 @@
           },
           {
             "command": "bocker top web",
-            "output": "UID       PID       PPID      C         STIME     TTY       TIME       CMD\n1000      4085337   4085330   0         11:44     ?         00:00:00   nginx: master process nginx -g daemon off;\n100100    4085364   4085337   0         11:44     ?         00:00:00   nginx: worker process\n100100    4085365   4085337   0         11:44     ?         00:00:00   nginx: worker process\n100100    4085366   4085337   0         11:44     ?         00:00:00   nginx: worker process\n100100    4085367   4085337   0         11:44     ?         00:00:00   nginx: worker process\n100100    4085368   4085337   0         11:44     ?         00:00:00   nginx: worker process\n100100    4085369   4085337   0         11:44     ?         00:00:00   nginx: worker process\n100100    4085370   4085337   0         11:44     ?         00:00:00   nginx: worker process\n100100    4085371   4085337   0         11:44     ?         00:00:00   nginx: worker process\n",
+            "output": "UID       PID       PPID      C         STIME     TTY       TIME       CMD\n30033     18835     18828     0         05:28     ?         00:00:00   nginx: master process nginx -g daemon off;\n100100    18851     18835     0         05:28     ?         00:00:00   nginx: worker process\n100100    18852     18835     0         05:28     ?         00:00:00   nginx: worker process\n100100    18853     18835     0         05:28     ?         00:00:00   nginx: worker process\n100100    18854     18835     0         05:28     ?         00:00:00   nginx: worker process\n",
             "exit": 0
           },
           {
             "command": "bocker stats --no-stream web",
-            "output": "CONTAINER ID   NAME   CPU %   MEM USAGE / LIMIT      MEM %   NET I/O   BLOCK I/O     PIDS\n9aa837abcebf   web    0.00%   29.68MiB / 31.336GiB   0.09%   0B / 0B   0B / 8.19kB   9\n",
+            "output": "CONTAINER ID   NAME   CPU %   MEM USAGE / LIMIT      MEM %   NET I/O   BLOCK I/O     PIDS\n54fc875395fd   web    0.00%   17.965MiB / 15.71GiB   0.11%   0B / 0B   0B / 53.2kB   5\n",
             "exit": 0
           },
           {
@@ -250,7 +255,7 @@
           },
           {
             "command": "bocker ps -a",
-            "output": "CONTAINER ID   IMAGE          COMMAND                  CREATED         STATUS                              PORTS     NAMES\n9aa837abcebf   nginx:alpine   \"/docker-entrypoint.…\"   2 seconds ago   Exited (0) Less than a second ago             web\n",
+            "output": "CONTAINER ID   IMAGE          COMMAND                  CREATED         STATUS                              PORTS     NAMES\n54fc875395fd   nginx:alpine   \"/docker-entrypoint.…\"   2 seconds ago   Exited (0) Less than a second ago             web\n",
             "exit": 0
           },
           {
@@ -276,7 +281,7 @@
           },
           {
             "command": "curl -sI localhost:8081",
-            "output": "HTTP/1.1 200 OK\r\nServer: nginx/1.31.11\r\nDate: Thu, 31 Dec 2026 11:44:54 GMT\r\nContent-Type: text/html\r\nContent-Length: 896\r\nLast-Modified: Wed, 02 Dec 2026 18:21:47 GMT\r\nConnection: keep-alive\r\nETag: \"6b1061bb-380\"\r\nAccept-Ranges: bytes\r\n\r\n",
+            "output": "HTTP/1.1 200 OK\r\nServer: nginx/1.31.11\r\nDate: Fri, 01 Jan 2027 05:29:05 GMT\r\nContent-Type: text/html\r\nContent-Length: 896\r\nLast-Modified: Wed, 02 Dec 2026 18:21:47 GMT\r\nConnection: keep-alive\r\nETag: \"6b1061bb-380\"\r\nAccept-Ranges: bytes\r\n\r\n",
             "exit": 0
           },
           {
@@ -286,12 +291,12 @@
           },
           {
             "command": "bocker compose logs web",
-            "output": "==> web <==\n/docker-entrypoint.sh: /docker-entrypoint.d/ is not empty, will attempt to perform configuration\n[19 more lines]\n2026/12/31 11:44:52 [notice] 1#1: start worker process 32\n2026/12/31 11:44:52 [notice] 1#1: start worker process 33\n2026/12/31 11:44:52 [notice] 1#1: start worker process 34\n127.0.0.1 - - [31/Dec/2026:11:44:54 +0000] \"HEAD / HTTP/1.1\" 200 0 \"-\" \"curl/7.81.0\" \"-\"\n",
+            "output": "==> web <==\n/docker-entrypoint.sh: /docker-entrypoint.d/ is not empty, will attempt to perform configuration\n[14 more lines]\n2027/01/01 05:29:03 [notice] 1#1: start worker process 18\n2027/01/01 05:29:03 [notice] 1#1: start worker process 19\n2027/01/01 05:29:03 [notice] 1#1: start worker process 20\n127.0.0.1 - - [01/Jan/2027:05:29:05 +0000] \"HEAD / HTTP/1.1\" 200 0 \"-\" \"curl/8.5.0\" \"-\"\n",
             "exit": 0
           },
           {
             "command": "bocker network ls",
-            "output": "NETWORK ID     NAME          DRIVER   SCOPE\ne1e6db0b2431   app_default   bridge   local\n3326bf6e1f43   host          host     local\nae0e6604422f   none          null     local\n",
+            "output": "NETWORK ID     NAME          DRIVER   SCOPE\n1aabd04f909f   app_default   bridge   local\n3326bf6e1f43   host          host     local\nae0e6604422f   none          null     local\n",
             "exit": 0
           },
           {
@@ -307,12 +312,12 @@
         "entries": [
           {
             "command": "bocker version",
-            "output": "Client: Bocker 0.35.0\n Version:           0.35.0\n OS/Arch:           linux/amd64\n\nServer: Bocker 0.35.0\n Engine:\n  Version:          0.35.0\n  API version:      1.47 (minimum version 1.24)\n  OS/Arch:          linux/amd64\n  Experimental:     false\n",
+            "output": "Client: Bocker 0.36.0\n Version:           0.36.0\n OS/Arch:           linux/amd64\n\nServer: Bocker 0.36.0\n Engine:\n  Version:          0.36.0\n  API version:      1.47 (minimum version 1.24)\n  OS/Arch:          linux/amd64\n  Experimental:     false\n",
             "exit": 0
           },
           {
             "command": "bocker info",
-            "output": "Client: Bocker 0.35.0\n Version:    0.35.0\n Debug Mode: false\n\nServer:\n Containers: 0\n  Running: 0\n  Paused: 0\n  Stopped: 0\n Images: 4\n Server Version: 0.35.0\n Storage Driver: bocker\n Logging Driver: json-file\n Cgroup Driver: cgroupfs\n Cgroup Version: 2\n Plugins:\n  Volume: local\n  Network: bridge host none\n  Log: json-file\n Swarm: inactive\n Runtimes: youki\n Default Runtime: youki\n Init Binary: docker-init\n Security Options:\n  seccomp\n   Profile: builtin\n  rootless\n  cgroupns\n Kernel Version: 6.8.0-1060-aws\n Operating System: Ubuntu 22.04.5 LTS\n OSType: linux\n Architecture: x86_64\n CPUs: 8\n Total Memory: 31.34GiB\n Name: my-computer\n ID: 8e9e4c2c02281d71e3e22b5e55d231b0c5c04a0bae6410a56c0c18cb3db0bf85\n Docker Root Dir: /home/me/.local/share/bocker\n Debug Mode: false\n Experimental: false\n Live Restore Enabled: true\n\n",
+            "output": "Client: Bocker 0.36.0\n Version:    0.36.0\n Debug Mode: false\n\nServer:\n Containers: 0\n  Running: 0\n  Paused: 0\n  Stopped: 0\n Images: 4\n Server Version: 0.36.0\n Storage Driver: bocker\n Logging Driver: json-file\n Cgroup Driver: cgroupfs\n Cgroup Version: 2\n Plugins:\n  Volume: local\n  Network: bridge host none\n  Log: json-file\n Swarm: inactive\n Runtimes: youki\n Default Runtime: youki\n Init Binary: docker-init\n Security Options:\n  seccomp\n   Profile: builtin\n  rootless\n  cgroupns\n Kernel Version: 6.18.44-fc-v5796\n Operating System: Ubuntu 24.04.5 LTS\n OSType: linux\n Architecture: x86_64\n CPUs: 4\n Total Memory: 15.71GiB\n Name: my-computer\n ID: 9792286b1eee4812df126d23485c7b4c8d2011d4c1179af595113351ebcbadae\n Docker Root Dir: /home/me/.local/share/bocker\n Debug Mode: false\n Experimental: false\n Live Restore Enabled: true\n\n",
             "exit": 0
           },
           {

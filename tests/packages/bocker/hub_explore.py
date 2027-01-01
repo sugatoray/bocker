@@ -22,6 +22,7 @@ FILES = {
     "/theme.css": (SOURCE / "desktop/ui/theme.css", "text/css"),
     "/theme.js": (SOURCE / "desktop/ui/theme.js", "text/javascript"),
     "/page.css": (SOURCE / "local_registry/ui/registry.css", "text/css"),
+    **{f"/fonts/{font.name}": (font, "font/woff2") for font in (SOURCE / "desktop/ui/fonts").iterdir()},
 }
 PAGE = """<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width"><title>Explore</title>

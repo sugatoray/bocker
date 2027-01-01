@@ -329,6 +329,21 @@ fn pump(
     })
 }
 
+/// Gives `command` its side of the connection for `credentials::adopt`.
+fn inherit(command: &mut Command, side: &UnixStream) {
+    let fd = side.as_raw_fd();
+    command.env(crate::credentials::CHANNEL, fd.to_string());
+    unsafe {
+        command.pre_exec(move || {
+            if libc::fcntl(fd, libc::F_SETFD, 0) == 0 {
+                Ok(())
+            } else {
+                Err(io::Error::last_os_error())
+            }
+        });
+    }
+}
+
 /// What a connection asked for, once its first request is answered.
 enum Handled<R> {
     Done,
@@ -590,10 +605,30 @@ impl Agent {
         }
         let mut command = self.command(&hello)?;
         let finished = Arc::new(AtomicBool::new(false));
-        let (mut child, input, pumps) = match &hello.tty {
+        let credentials = if hello.credentials {
+            let (near, far) = UnixStream::pair().context("open a connection for credentials")?;
+            inherit(&mut command, &far);
+            Some((near, far))
+        } else {
+            None
+        };
+        let (mut child, mut input, pumps) = match &hello.tty {
             None => self.spawn_with_pipes(&mut command, writer)?,
             Some(size) => self.spawn_with_terminal(command, size, writer)?,
         };
+        if let Some((near, far)) = credentials {
+            // Only the command holds its side now, so the relay ends with it.
+            drop(far);
+            input.credentials = Some(near.try_clone()?);
+            let writer = writer.clone();
+            thread::spawn(move || {
+                while let Ok(Some(question @ Frame::Credentials(_))) = Frame::read_from(&near) {
+                    if write_frame(&writer, &question).is_err() {
+                        return;
+                    }
+                }
+            });
+        }
         let leader = child.id() as i32;
         let input_finished = finished.clone();
         thread::spawn(move || relay_input(reader, input, leader, &input_finished));
@@ -660,6 +695,7 @@ impl Agent {
             Input {
                 stdin,
                 terminal: None,
+                credentials: None,
             },
             pumps,
         ))
@@ -720,6 +756,7 @@ impl Agent {
             Input {
                 stdin: None,
                 terminal: Some(terminal),
+                credentials: None,
             },
             pumps,
         ))
@@ -729,6 +766,8 @@ impl Agent {
 struct Input {
     stdin: Option<Box<dyn Write + Send>>,
     terminal: Option<File>,
+    /// Where the client's answers about registry logins go.
+    credentials: Option<UnixStream>,
 }
 
 fn relay_input(mut reader: impl Read, mut input: Input, leader: i32, finished: &AtomicBool) {
@@ -756,10 +795,18 @@ fn relay_input(mut reader: impl Read, mut input: Input, leader: i32, finished: &
                 }
             }
             Ok(Some(Frame::Signal(number))) => signal_group(leader, number as i32, finished),
+            Ok(Some(answer @ Frame::CredentialsAnswer(_))) => {
+                if let Some(command) = &input.credentials {
+                    let _ = answer.write_to(command);
+                }
+            }
             Ok(Some(_)) => {}
             // The client went away: hang up, as a closed terminal would.
             Ok(None) | Err(_) => {
                 signal_group(leader, libc::SIGHUP, finished);
+                if let Some(command) = &input.credentials {
+                    let _ = command.shutdown(std::net::Shutdown::Both);
+                }
                 return;
             }
         }

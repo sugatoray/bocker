@@ -24,7 +24,9 @@ Marks: `[x]` is done, `[u]` is UAT pending (built, and waiting only for a user a
 - [x] List the npm packages in the notes of each draft release, and show the run ID, the inputs and the release links in the summaries of both release workflows ([#98](https://github.com/sugatoray/bocker/pull/98)).
 - [x] Release Bocker 0.34.0 with VM images and all 14 npm packages.
 - [x] Prepare Bocker 0.35.0 in [#274](https://github.com/sugatoray/bocker/pull/274). Both Linux builds, all 14 package manifests, the banner and the recorded CLI tour use 0.35.0.
-- [ ] Release Bocker 0.35.0. Build VM images and stage all 14 packages from the same final commit on `master`. Complete native acceptance before publishing the GitHub release, the 13 companion packages and finally the launcher.
+- [x] Release Bocker 0.35.0 with VM images and all 14 npm packages, with provenance. The rest of native acceptance is the UAT ticket below.
+- [x] Prepare Bocker 0.36.0: the version, the changelogs, the banner, the CLI tour and the acceptance guide, on top of [#291](https://github.com/sugatoray/bocker/pull/291).
+- [ ] Release Bocker 0.36.0. Merge the stack #280, #282, #284, #286, #289, #291 and then the release pull request. Build the VM images and stage all 14 packages from that final commit on `master`, and run the acceptance test before publishing. The Git hook for formatting ([#293](https://github.com/sugatoray/bocker/pull/293)) is for 0.37.0.
 
 - [x] Check networks on the real youki: named networks, name lookup, isolation, connect, published ports and Compose ran in the VM image under QEMU in December 2026, and the guest self-test covers the main cases. Left from the list in `docs/design/networks-b2.md`: the case without `newuidmap` (`setgroups` denied) and members after `kill -9` of the holder.
 
@@ -45,6 +47,10 @@ Marks: `[x]` is done, `[u]` is UAT pending (built, and waiting only for a user a
 - [x] Add registry tag deletion and offline garbage collection with a dry run.
 - [x] Add TLS and repository-scoped authorization for sharing Bocker Registry.
 - [x] Add Docker credential helpers and Docker config import.
+- [x] Save `bocker login` in the system's credential store (`src/credentials.rs`), also from the VM. For 0.36.0. Tests: `registry_push` and `the_browser_interface_pulls_with_a_login_from_the_hosts_store` (machine).
+- [u] Check the keychain on a Mac and the Credential Manager on Windows: [UAT](../../meta/UAT.md) steps 27 and 24.
+- [x] Optional HTTPS on localhost: `registry https setup`, `status` and `remove`, and `registry serve --https` (`src/local_https/`). For 0.36.0. Tests: `local_https`, `relays_a_registry_over_https` (desktop_ui) and `hub_registry.py`.
+- [u] Check `registry https` on a Mac and on Windows: [UAT](../../meta/UAT.md) steps 28 and 25.
 - [x] Add registry search and explicit registry pull platform selection.
 - [x] Add multi-platform index management and publishing, and `--platform` for create and run.
 - [ ] Push manifest lists that reference other repositories, and keep whole multi-platform indexes under one local reference.
@@ -127,6 +133,7 @@ Marks: `[x]` is done, `[u]` is UAT pending (built, and waiting only for a user a
 - [x] Print Docker's `inspect` layout for containers, images, networks and volumes, with `--type` and `--size`.
 - [ ] Read files of other container users in `export`, `diff`, `commit` and `cp`, in a user namespace as `rm` does.
 - [x] Keep hard links in the images of `bocker build` (`snapshot` and `append_file` in `src/builder.rs`), and in `COPY` from the context and from stages. Tests: `builds_store_hard_links_once` (features) and `replayed_steps_leave_the_same_files` (build_mounts); also run with the real youki in the VM image.
+- [x] Copy files with holes in `bocker build` (`snapshot` and `Copy::run` in `src/builder.rs`), and warn before a `COPY` or `ADD` of 1 GB or more from the context (`Copy::size_warning`). For 0.36.0. Tests: `builds_copy_files_with_holes` and `builds_warn_about_a_very_large_context_first` (features), and `a_snapshot_holds_files_with_holes_in_full` (unit).
 - [ ] Let `RUN` steps of `bocker build` change file owners and switch users, and record the owners in the layer.
 - [ ] Let `COPY --from` of `bocker build` name an image, as `RUN --mount=from=` does.
 - [ ] Remove the container when Ctrl+C ends `run --rm` without `-t`: it stays as `Exited`. Seen with the native program in a terminal; not tried through the npm launcher.
@@ -158,6 +165,6 @@ Marks: `[x]` is done, `[u]` is UAT pending (built, and waiting only for a user a
 - [ ] Stop `detach_keys_end_attach_without_a_terminal` (engine_api) from leaving its container `keep` and monitor running after its store is removed.
 - [ ] Make `events_follow_a_running_containers_networks` (container_networks) reliable. Run alone on a Cloud machine, it failed 6 times out of 10 on `master` in December 2026, because the `disconnect` event of a removed container was not in the log yet or was missing. Find out which. It passed in CI.
 - [ ] Add Docker contexts and plugin management.
-- [u] Run the [desktop acceptance test](../../meta/UAT.md) with matching 0.35.0 clients and VM images on Apple silicon and Windows with WSL2. Check shared folders, forwarded ports, terminal input, resizing, restart and idle recovery. On the Mac include sleep, a day of use and upgrading an existing VM. The [Mac script](../../scripts/uat_mac.sh) covers steps 3–20 and 24. The [desktop design](../design/desktop-platforms.md) describes the platform packages, guest, command bridge and both VM drivers.
+- [u] Run the [desktop acceptance test](../../meta/UAT.md) with matching 0.36.0 clients and VM images on Apple silicon and Windows with WSL2. Check shared folders, forwarded ports, terminal input, resizing, restart and idle recovery. On the Mac include sleep, a day of use and upgrading an existing VM. The [Mac script](../../scripts/uat_mac.sh) covers steps 3–20 and 24, and passed with 0.35.0 on a Mac with Apple silicon. Left on the Mac: steps 21–23 (restart, sleep, a day of use) and 25–28, and an upgrade of an existing VM. Windows is untested. The [desktop design](../design/desktop-platforms.md) describes the platform packages, guest, command bridge and both VM drivers.
 - [x] Ship opt-in npm VM packages (`@bocker/vm-<platform>`). Bocker prefers a matching installed package and downloads the image if the package is absent. `BOCKER_VM_IMAGE_SOURCE_TYPE=npm` requires the installed package. `default` and `download` select the configured download source.
 - [ ] Specify Swarm, node, service, stack, secret, and config compatibility and the cluster services they require.

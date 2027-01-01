@@ -137,6 +137,7 @@ impl Service {
             .args(["system", "service", "--host"])
             .arg(format!("unix://{}", socket.display()))
             .env("BOCKER_HOME", &home)
+            .env("BOCKER_CREDENTIAL_STORE", "file")
             .envs(env.iter().copied())
             .stdin(Stdio::null())
             .spawn()
@@ -163,6 +164,7 @@ impl Service {
         let mut command = Command::new(self.bin.join("bocker"));
         command
             .env("BOCKER_HOME", &self.home)
+            .env("BOCKER_CREDENTIAL_STORE", "file")
             .env("DOCKER_CONFIG", self.temp.path().join("no-docker-config"))
             .env_remove("BOCKER_HOST");
         command
@@ -1446,6 +1448,7 @@ impl Registry {
         let mut add = service
             .bocker()
             .env("BOCKER_HOME", &home)
+            .env("BOCKER_CREDENTIAL_STORE", "file")
             .args(["registry", "user", "add", "builder", "--password-stdin"])
             .stdin(Stdio::piped())
             .spawn()
@@ -1459,6 +1462,7 @@ impl Registry {
         let mut child = service
             .bocker()
             .env("BOCKER_HOME", &home)
+            .env("BOCKER_CREDENTIAL_STORE", "file")
             .env("BOCKER_REGISTRY_PORT", "0")
             .args(["registry", "serve"])
             .stdout(Stdio::piped())

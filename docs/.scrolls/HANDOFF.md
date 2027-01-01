@@ -1,27 +1,54 @@
 # HANDOFF.md — Change of Guard
 
-## Current state · 31 December 2026
+## Current state · 1 January 2027
 
-**0.34.0 is live** on npm for all 14 packages and on [GitHub](https://github.com/sugatoray/bocker/releases/tag/bocker-v0.34.0) for the VM images. **0.35.0 is in preparation** on [#274](https://github.com/sugatoray/bocker/pull/274), the eighth PR in stack #269. The stack is open against `master`.
+**0.36.0 is prepared, not released.** The release pull request sits on top of a stack: #280, #282, #284, #286, #289, #291. Merge them in that order, the release last. `master` and npm are at 0.35.0 (commit `89173c7`) until then.
 
-The stack adds [`bocker ui`](../../src/packages/bocker/README.md#use-the-browser-interface), including the dashboard, Explore, My registry, themes and VM shell. [#230](https://github.com/sugatoray/bocker/pull/230) adds the Mac acceptance script. The release commit [06adcea](https://github.com/sugatoray/bocker/commit/06adceabc4294bbc64ecb28a2e063b98e5a87bff) updates the Rust CLI, 14 npm packages, dependency pins, changelogs, banner, CLI tour and acceptance guide.
+**What 0.36.0 brings:** five themes with high contrast and sliders, a VM shell that matches the page, a menu that folds, a new sign-in for My registry with a password reset, logins in the system's credential store, optional HTTPS on localhost, and `bocker build` with mostly empty files and a warning before large copies.
 
-## Verification
+**Not in 0.36.0:** the Git hook that checks the formatting ([#293](https://github.com/sugatoray/bocker/pull/293)). The user moved it to 0.37.0. It starts from `master` and also changes the maintainer guide, so look for conflicts there after the release is merged.
 
-- **Release commit on Linux.** The engine and client builds both printed `bocker 0.35.0`. Rust unit tests passed in both builds (138 engine, 49 client, one ignored in each). All 142 npm and 206 Python tests passed. Package, banner and tour checks passed. The [CLI tour](../../src/packages/bocker/docs/cli-tour/cli-tour.html) records help and real container sessions with 0.35.0 and youki 0.8.0 from `@bocker/linux-x64@0.34.0`.
-- **Hosted CI.** The [successful run](https://github.com/sugatoray/bocker/actions/runs/52956461184) covered [#230](https://github.com/sugatoray/bocker/pull/230) at `0168d2c`, before the bump. All 11 checks passed, including Chromium and WebKit on Linux. The release PR has no hosted checks yet. Ask before applying `run-ci`.
-- **Two earlier failures.** Playwright could receive the events request after the page showed a running engine. The test now waits for each request and closes outstanding streams during teardown. The [Apple silicon stream cleanup timeout](https://github.com/sugatoray/bocker/actions/runs/52953419008/job/163948403523?pr=230#step:7:327) remains unexplained. The mux test passed 65 Linux stress runs and the hosted rerun with its original five-second limit.
+## Next steps for the release
 
-## Next steps for 0.35.0
+1. Merge the stack. If a merge happens on a later day, check the date of `[0.36.0]` in both Bocker changelogs and the 13 of the companion packages. `npm test` compares them.
+2. Run `Bocker VM image release` and `Bocker npm publish` from the final commit, as [`PUBLISH.md`](../../meta/PUBLISH.md#running-it) says. Many of the changes need the new VM image.
+3. Do the [acceptance test](../../meta/UAT.md), then publish. After that, change “Version 0.35.0 is on npm” in [`FEATURES.md`](../../meta/FEATURES.md), and refresh the dashboard.
 
-1. After the stack merges, run **Bocker VM image release** on `master` with a draft release. Wait for both architectures to pass their boot tests. Keep `master` at the same commit through npm publication.
-2. Use the successful VM run ID for **Bocker npm publish** in `stage` mode. Keep all 14 packages pending approval and the GitHub release in draft during [acceptance testing](../../meta/UAT.md).
-3. Test the matching artifacts on Apple silicon and Windows with WSL2. The [Mac script](../../scripts/uat_mac.sh) covers steps 3–20 and 24 with its own VM. Its end-to-end run is pending. Use the manual setup for the browser checks in Mac step 26 and Windows step 23. Verify the dashboard, image list, VM shell, stop and start, and that closing the page leaves the VM running.
-4. After acceptance and publication approval, follow the [publishing guide](../../meta/PUBLISH.md#running-it). Publish the GitHub release, approve the 13 companion packages, then the launcher. Verify the release assets and npm versions before updating [FEATURES](../../meta/FEATURES.md), [PLAN](PLAN.md) and the [dashboard](../feature-dashboard.html).
+## Verification of 0.36.0
+
+- **Release commit on Linux.** The build prints `bocker 0.36.0`. All 704 Rust tests of the engine build passed (one is ignored), run as a regular user in a Cloud session. All 152 npm and 327 Python tests passed; the four that build or boot a VM image were skipped. The browser checks were not run again, because no interface file changed since the CI run on #291.
+- **Banners.** Only the launcher's shows a version, and it was drawn again. All 14 were looked at, and `banner:check` passes.
+- **CLI tour.** Recorded with real containers: the 0.36.0 build, and youki 0.8.0 from `@bocker/linux-x64@0.35.0`, which is the same youki.
+- **Hosted CI.** The full CI passed on #291, before the bump. The user starts CI personally, so don't add `run-ci`.
+
+## Left to test on real computers
+
+1. **Mac:** steps 21 to 23 (a restart of the Mac, sleep, a day of use), step 25, step 26 (`bocker ui`), step 27 (the keychain), step 28 (`registry https`), an upgrade of an existing VM, and an Intel Mac. The [Mac script](../../scripts/uat_mac.sh) passed steps 3 to 20 and 24 with 0.35.0 on an Apple M3 Max. Run it again with 0.36.0.
+2. **Windows with WSL2:** all steps. The new ones are 24 and 25.
+
+## VM shell after an update
+
+On the user's Mac, the VM shell of 0.35.0 showed `unrecognized subcommand 'internal-shell'`, because the VM still ran an older Bocker. `desktop/ui/shell.rs` now asks the guest first and says how to update the VM ([#284](https://github.com/sugatoray/bocker/pull/284)). The user hasn't confirmed yet that a restart of the VM fixes it there.
+
+## Themes
+
+The user picked three of five [mockups](https://claude.ai/artifact/SRdcEuSAYvTotwaEUGoA6S) as themes of `bocker ui`, the registry dashboard and the banners: Lights Out (the default), Evergreen (the old look) and Panes. Then they asked for a fourth, Lights Out Green: Lights Out with the lime green of Evergreen. A fifth, Lights Out Mint, has a soft mint green. The user wants freedom of choice without a jolt: the logo `[_]` (bright, with dark ink, also on light pages) and the name have the same shape, size and place in every theme, and each theme has one color family for light and dark. The page fades when the user switches. High contrast is a switch for every theme (`data-contrast`); the browser checks hold its text to 7:1 and its lines to 3:1. A slider sets the amount of contrast with high contrast off (`data-tone`) or on. It used to turn high contrast on, which the user reported as a bug, so it must never move that switch. After a design review of the VM shell, the user chose one of three options: the shell matches the page (`Match the app`), with `Always dark` as a second choice. `terminal-colors.js` reads the tokens, and for `Always dark` sets `data-theme` to dark for a moment to read them. The user also asked for a menu that folds (`nav.js`, `data-folded`). Another slider dims the light page (`data-dim`, `--dim`): `:root` keeps the theme's colors as `--lit-*` and `body` mixes them with the text's color, so a new color token must be added to both lists. Filled controls go toward the theme's `--shade` (the logo toward `--brand-shade`), not toward gray, which looks dull; `check_brightness` holds them to the page's own drop in lightness. The look and the reasons for it are in `src/packages/bocker/docs/themes/DESIGN.md` and a `DESIGN_<theme>.md` for each theme. The user builds new designs step by step on `docs/themes/mockup.html` (the real interface with sample data; ideas go in `mockup/ideas.css` and `ideas.js`; `npm run mockup` rebuilds it, which every change to the interface needs). The user asked for Red/Green TDD: the last two sliders were written before their checks, so each theme feature was then taken out once to see its check fail, and the missing checks were added. The README images stay in Lights Out. Panes adds keyboard shortcuts, the containers beside every section and the command for a terminal. A Mac is not checked.
+
+## The sign-in of My registry
+
+The user found the old sign-in card off. From [mockups](https://claude.ai/artifact/UvV8DqK3k4FKyjoZbxieVj) they chose a centered card, help under the button that opens beside the form, a setting that moves it (corner of the card, top of the page), and a password reset inside the card. All of it is in the stack for 0.36.0, test first. `bocker registry user password` is new, so a VM from before 0.36.0 can't reset a password from the page, which then says how to update the VM. That message has a unit test but was not seen on a Mac. The registry's own dashboard (`bocker registry serve`) still has its older sign-in.
+
+## Logins in the credential store
+
+The user asked where passwords are kept, and chose "Both, keychain first": this, then optional HTTPS on localhost in a PR of its own, stacked on this one. `src/credentials.rs` holds it. It was tried with the real GNOME Keyring on Linux and through the stand-in VM. The macOS and Windows code only type-checks here; its unit test runs on CI. Still to do on a Mac: UAT step 27, and whether the keychain asks again after an update, which is likely because the binary has no Apple developer signature.
+
+## HTTPS on localhost
+
+The second of the two PRs from "Both, keychain first". `src/local_https/` holds it. Tried in the cloud container with its real `update-ca-certificates`, NSS databases, curl and Chrome: a warning before `setup`, none after it, and a warning again after `remove`. The commands for `security` and `certutil.exe` ran only as stand-ins. Still to do: UAT step 28 on a Mac and 25 on Windows. Never run `setup` on the user's computer for them.
 
 ## Other open work
 
-- Keep the native acceptance tickets in [PLAN](PLAN.md) open until the user confirms the results. The earlier Apple silicon run covered part of 0.33.1. Windows console input, Docker tools through WSL2 and Windows on Arm still need native checks.
+- Keep the native acceptance tickets in [PLAN](PLAN.md) open until the user confirms the results. Windows console input, Docker tools through WSL2 and Windows on Arm still need native checks.
 - Check the Linux arm64 build on hardware, rootless BuildKit on a cgroup v2 host and socket activation on a host with user systemd. The `detach_keys_end_attach_without_a_terminal` test can leave a container and monitor behind.
 - Review youki 0.9.0 and RootlessKit 3.x together for a later VM build. The maintainer handles `gh actions-lock`. Decisions remain open on the cargo-deny exceptions, Engine API TLS, saved exec sessions and using BuildKit for `bocker build`.
 - ECR Public rate limits prevented verification of its layer CDN. Regional endpoints for Kubernetes and MCR can vary. Keep the cloud environment and its YAML in sync when adding hosts.

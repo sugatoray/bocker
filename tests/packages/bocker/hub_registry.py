@@ -13,11 +13,13 @@ import tempfile
 
 from playwright.sync_api import expect, sync_playwright
 
-from themes import show_theme
+from desktop_ui import readable
+from themes import LOOKS, show_theme, still, until
 
 PASSWORD = "browser-fixture-password"
 # A label comes from whoever built the image.
 ACCENTS = "pässwörd-für-tests"
+NEW_PASSWORD = "a new pässword: with a colon"
 MARKUP = "<img src=x onerror=window.hacked=1>"
 
 
@@ -61,7 +63,8 @@ def check_answers(page, button, heading, main, go, sign_in):
     page.route(images, waiting.append)
     reopen()
     expect(button("Details of t7")).to_be_visible()
-    page.wait_for_timeout(200)
+    until(page, lambda: len(waiting) >= 3)
+    page.wait_for_timeout(200)  # And no fourth.
     assert len(waiting) == 3, len(waiting)
     button("Details of t0").focus()
     waiting[0].fulfill(json={"digest": "sha256:0", "canDelete": True, "variants": platforms})
@@ -95,6 +98,170 @@ def check_answers(page, button, heading, main, go, sign_in):
     expect(main.get_by_role("link", name="team/app")).to_be_visible()
 
 
+def check_eye(page, button, field):
+    """The eye in a password field: closed while the password is hidden, and open while it shows."""
+    eye = page.locator(".gate-eye:visible")
+    shape = lambda: eye.locator("path").get_attribute("d")
+    value = field.input_value()
+    expect(field).to_have_attribute("type", "password")
+    closed = shape()
+    inside, around = eye.bounding_box(), field.bounding_box()
+    assert inside["x"] + inside["width"] <= around["x"] + around["width"], (inside, around)
+    assert around["y"] <= inside["y"] and inside["y"] + inside["height"] <= around["y"] + around["height"], (inside, around)
+    assert min(inside["width"], inside["height"]) >= 32, inside
+    button("Show password").click()
+    expect(field).to_have_attribute("type", "text")
+    assert shape() != closed
+    button("Hide password").press("Enter")
+    expect(field).to_have_attribute("type", "password")
+    assert shape() == closed
+    expect(field).to_have_value(value)
+
+
+def same_card(page, heights=True):
+    """The card has one size in every theme, with its title inside, on a wide and on a narrow page.
+
+    Its longer texts need more lines in the wider letters of Panes: leave those heights out.
+    """
+    wide = page.viewport_size
+    for size in (wide, {"width": 390, "height": 800}):
+        page.set_viewport_size(size)
+        found = {}
+        for look in LOOKS:
+            page.evaluate("look => { document.documentElement.dataset.look = look; }", look)
+            still(page)
+            card, title = (page.locator(place).bounding_box() for place in (".gate-card", ".gate h1"))
+            parts = page.locator(".gate-main > :visible, .gate-main form > :visible").evaluate_all(
+                """(parts, top) => parts.map((part) => {
+                  const box = part.getBoundingClientRect();
+                  return [Math.round(box.y - top), Math.round(box.height)];
+                })""", card["y"])
+            assert card["x"] < title["x"] and card["y"] < title["y"] < card["y"] + card["height"], (look, card, title)
+            assert card["x"] >= 0 and page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (look, card)
+            found[look] = [round(card["width"]), *([round(card["height"]), parts] if heights else [])]
+        assert len({str(size) for size in found.values()}) == 1, found
+    page.evaluate("document.documentElement.dataset.look = 'lightsout'")
+    page.set_viewport_size(wide)
+
+
+def check_sign_in(page, button, heading, address, screenshots):
+    """The card that signs in: its help, where that is, and a new password."""
+    username, password = page.get_by_label("Username", exact=True), page.get_by_label("Password", exact=True)
+    steps = page.get_by_role("region", name="How to add an account")
+    help_button = button("How to add an account")
+    fits = lambda: page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    box = lambda locator: locator.bounding_box()
+
+    # A card in the middle of the page, with the registry's address and one wide button.
+    expect(username).to_be_focused()
+    expect(page.get_by_text(f"{address}, on this computer")).to_be_visible()
+    card, main = page.locator(".gate-card"), box(page.get_by_role("main"))
+    middle = lambda part: part["x"] + part["width"] / 2
+    assert abs(middle(box(card)) - middle(main)) < 12, (box(card), main)
+    assert abs(box(button("Sign in"))["width"] - box(username)["width"]) < 2
+    # One line around the field in use, on its own edge.
+    assert page.evaluate("getComputedStyle(document.activeElement).outlineOffset") == "-2px"
+    readable(page, screenshots, "sign-in-card")
+    same_card(page)
+
+    # The help opens beside the form, which keeps what the user typed. Its
+    # button or Escape closes it.
+    expect(steps).to_be_hidden()
+    expect(help_button).to_have_attribute("aria-expanded", "false")
+    username.fill("builder")
+    before = box(card)
+    help_button.click()
+    expect(steps).to_be_visible()
+    expect(button("Hide the steps")).to_have_attribute("aria-expanded", "true")
+    still(page)
+    assert box(steps)["x"] >= box(username)["x"] + box(username)["width"], (box(steps), box(username))
+    assert abs(box(card)["y"] - before["y"]) < 2 and abs(box(card)["height"] - before["height"]) < 2, (before, box(card))
+    steps.get_by_role("button", name="Copy").click()
+    expect(steps.get_by_role("button", name="Copied")).to_be_visible()
+    assert page.evaluate("navigator.clipboard.readText()") == "bocker registry user add NAME --password-stdin"
+    readable(page, screenshots, "sign-in-help")
+    steps.get_by_role("button", name="Copied").press("Escape")
+    expect(steps).to_be_hidden()
+    expect(help_button).to_be_focused()
+    expect(username).to_have_value("builder")
+
+    # The settings move the help, at once, and the browser remembers it.
+    settings = page.get_by_role("dialog", name="Settings")
+    place = lambda name: settings.get_by_role("group", name="Help on the sign-in page").get_by_role("radio", name=name)
+    form = box(username)
+    for name, label in (("In the corner of the card", "How to add an account"), ("At the top of the page", "Help")):
+        button("Settings").click()
+        place(name).check()
+        button("Done").click()
+        expect(username).to_have_value("builder")
+        opener = button(label)
+        assert box(opener)["y"] < form["y"], (name, box(opener))
+        for look in LOOKS:
+            page.evaluate("look => { document.documentElement.dataset.look = look; }", look)
+            opener.click()
+            expect(steps).to_be_visible()
+            still(page)
+            assert fits(), (name, look)
+            one, two = box(opener), box(page.get_by_role("heading", name="First time here?"))
+            apart = one["y"] + one["height"] <= two["y"] or one["x"] + one["width"] <= two["x"]
+            assert apart, (name, look, one, two)
+            opener.click()
+            expect(steps).to_be_hidden()
+        page.evaluate("document.documentElement.dataset.look = 'lightsout'")
+    assert page.evaluate("localStorage.getItem('bocker-help')") == "beside"
+    button("Settings").click()
+    expect(place("At the top of the page")).to_be_checked()
+    place("Under the button").check()
+    button("Done").click()
+    expect(help_button).to_be_visible()
+
+    # On a phone the steps are below the form.
+    page.set_viewport_size({"width": 390, "height": 844})
+    help_button.click()
+    expect(steps).to_be_visible()
+    still(page)
+    assert fits() and box(steps)["y"] > box(username)["y"] + box(username)["height"]
+    page.keyboard.press("Escape")
+    page.set_viewport_size({"width": 1280, "height": 860})
+
+    # A forgotten password: the same card sets a new one. Escape goes back.
+    forgot = page.get_by_role("button", name="Forgot it?")
+    fresh = page.get_by_label("New password", exact=True)
+    password.fill("a guess")
+    check_eye(page, button, password)
+    # A sign-in hides the password again, also one that fails.
+    button("Show password").click()
+    password.press("Enter")
+    expect(page.get_by_text("did not accept this username and password")).to_be_visible()
+    expect(password).to_have_attribute("type", "password")
+    password.press("Tab")
+    expect(button("Show password")).to_be_focused()
+    page.keyboard.press("Tab")
+    expect(forgot).to_be_focused()
+    forgot.press("Enter")
+    expect(heading("Set a new password")).to_be_visible()
+    expect(username).to_have_value("builder")
+    expect(fresh).to_be_focused()
+    expect(help_button).to_be_hidden()
+    readable(page, screenshots, "new-password")
+    fresh.press("Escape")
+    expect(heading("Sign in to your registry")).to_be_visible()
+    expect(password).to_be_focused()
+    forgot.click()
+
+    # A name that is not there makes no account.
+    username.fill("bulider")
+    fresh.fill(NEW_PASSWORD)
+    check_eye(page, button, fresh)
+    same_card(page)
+    button("Save and sign in").click()
+    expect(page.get_by_role("alert")).to_have_text("There is no account called “bulider” on this computer. Check the name.")
+    username.fill("builder")
+    button("Save and sign in").click()
+    expect(page.get_by_text(f"{address}, signed in as builder")).to_be_visible()
+    button("Sign out").click()
+
+
 def check(binary, chromium, screenshots):
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
@@ -105,7 +272,7 @@ def check(binary, chromium, screenshots):
         env = {**os.environ, "BOCKER_REGISTRY_PORT": str(port), "HOME": str(root)}
         for name in ("BOCKER_HOST", "BOCKER_MACHINE_DRIVER"):
             env.pop(name, None)
-        homes = {name: {**env, "BOCKER_HOME": str(root / name)} for name in ("registry", "page")}
+        homes = {name: {**env, "BOCKER_HOME": str(root / name), "BOCKER_CREDENTIAL_STORE": "file"} for name in ("registry", "page")}
 
         def bocker(home, *arguments, data=None):
             run = subprocess.run(
@@ -114,9 +281,9 @@ def check(binary, chromium, screenshots):
             assert run.returncode == 0, run.stderr
             return run.stdout
 
-        def serve():
+        def serve(*options):
             server = subprocess.Popen(
-                [binary, "registry", "serve"], env=homes["registry"], text=True, stdout=subprocess.PIPE
+                [binary, "registry", "serve", *options], env=homes["registry"], text=True, stdout=subprocess.PIPE
             )
             assert address in server.stdout.readline()
             return server
@@ -136,8 +303,9 @@ def check(binary, chromium, screenshots):
                 bocker("page", "push", "--insecure-registry", f"{address}/{name}")
 
         registry = None
+        # It shares the registry's data folder, as it does for a user.
         page_server = subprocess.Popen(
-            [binary, "ui", "--no-open", "--port", "0"], env=homes["page"], text=True, stdout=subprocess.PIPE
+            [binary, "ui", "--no-open", "--port", "0"], env=homes["registry"], text=True, stdout=subprocess.PIPE
         )
         try:
             url = re.search(r"http://\S+", page_server.stdout.readline())[0]
@@ -165,16 +333,27 @@ def check(binary, chromium, screenshots):
 
                 def sign_in(user, password=PASSWORD):
                     page.get_by_label("Username").fill(user)
-                    page.get_by_label("Password").fill(password)
+                    page.get_by_label("Password", exact=True).fill(password)
                     button("Sign in").click()
 
                 page.goto(url)
                 go("My registry")
                 expect(heading("Your registry isn’t running")).to_be_visible()
+                same_card(page, heights=False)
                 shot("stopped")
+                for line in ("bocker registry user add NAME --password-stdin", "bocker registry serve"):
+                    expect(page.get_by_text(line, exact=True)).to_be_visible()
+                readable(page, screenshots, "registry-stopped")
                 registry = serve()
                 button("Try again").click()
                 shot("sign-in")
+                check_sign_in(page, button, heading, address, screenshots)
+                users = (root / "registry/registry/users.json").read_text()
+                assert "bulider" not in users and "builder" in users, users
+                sign_in("builder", PASSWORD)
+                expect(page.get_by_text("did not accept this username and password")).to_be_visible()
+                # The registry still runs, and another new password is as easy.
+                bocker("registry", "registry", "user", "password", "builder", "--password-stdin", data=f"{PASSWORD}\n")
                 sign_in("builder", "wrong")
                 expect(page.get_by_text("did not accept this username and password")).to_be_visible()
                 sign_in("builder")
@@ -263,6 +442,15 @@ def check(binary, chromium, screenshots):
                 registry.wait()
                 button("Refresh").click()
                 expect(heading("Your registry isn’t running")).to_be_visible()
+
+                # Over HTTPS, the page says so, and the commands need no option.
+                bocker("registry", "registry", "https", "setup", "--no-trust")
+                registry = serve("--https")
+                button("Try again").click()
+                expect(page.get_by_text(f"https://{address}, signed in as zoë")).to_be_visible()
+                go("My registry")
+                main.get_by_role("link", name="team/app").click()
+                expect(page.get_by_text(f"bocker pull {address}/team/app:v2", exact=True)).to_be_visible()
                 assert not problems, problems
                 assert page.evaluate("window.hacked") is None
                 browser.close()

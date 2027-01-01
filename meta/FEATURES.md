@@ -22,7 +22,7 @@ Bocker runs rootless Linux containers through the bundled Rust OCI runtime, on L
 
 ### npm release
 
-Version 0.34.0 is on npm, for the main package and its 13 companion packages.
+Version 0.35.0 is on npm, for the main package and its 13 companion packages.
 
 | Packages | Names |
 | --- | --- |
@@ -58,7 +58,7 @@ What was tested:
 
 | Package | Status |
 | --- | --- |
-| macOS | Built in CI. The unit tests run on Apple Silicon, and are only compiled for Intel. The user acceptance test (UAT) of 0.33.0 on a Mac found three bugs, which 0.33.1 fixes. On a Mac with Apple Silicon, 0.33.1 passed the UAT, except for following a window resize, which 0.34.0 fixes. A restart of the Mac, sleep, a day of use and an upgrade of an existing VM remain untested. |
+| macOS | Built in CI. The unit tests run on Apple Silicon, and are only compiled for Intel. The user acceptance test (UAT) of 0.33.0 on a Mac found three bugs, which 0.33.1 fixes. On a Mac with Apple Silicon, 0.35.0 passed the scripted part of the UAT, with following a window resize included. A restart of the Mac, sleep, a day of use, `bocker ui` and an upgrade of an existing VM remain untested. |
 | Windows x64 | Built and unit-tested in CI. Windows Server 2022 imported the WSL2 distribution and ran containers. The maintainer test-ran it on a Devin cloud machine, and it ran fine. A user acceptance test (UAT) remains. |
 | Windows on Arm | Cross-built and packed in CI. It has run on no Arm Windows machine yet. |
 
@@ -378,8 +378,10 @@ Other requests do not change. Without `BOCKER_SHARES`, other paths do not change
 
 ### Login
 
-`login --password-stdin` and `logout` manage credentials in the private store of Bocker.
+`login --password-stdin` and `logout` manage logins in the credential store of the system: the macOS keychain, the Windows Credential Manager, or the Secret Service of a Linux desktop.
 
+- Without a store, `login` warns and saves the password as readable text in a private file. `BOCKER_CREDENTIAL_STORE=file` chooses this file.
+- On macOS and Windows, the password stays on the computer, outside the VM.
 - Without a saved login, authentication challenges use the `credHelpers`, `credsStore` or plaintext `auths` of Docker. These come from `$DOCKER_CONFIG` or `~/.docker`.
 - Identity tokens are not supported.
 - Push and pull support Basic and Bearer challenges. HTTPS is the default. Plain HTTP is optional for loopback registries.
@@ -458,10 +460,15 @@ Image commands accept Docker Hub aliases, names without `:latest`, full image ID
 - **Containers:** list, filter, run, start, stop, delete, live log and details.
 - **Images:** list, pull with progress, run and delete. **Volumes and networks:** list and delete.
 - **Explore:** search Docker Hub, read about an image, choose a tag and pull it.
-- **My registry:** the repositories, tags and image details of the local registry, with the registry's own sign-in. Delete a tag, or copy a pull command. HTTP only, on `BOCKER_REGISTRY_PORT`.
+- **My registry:** the repositories, tags and image details of the local registry, with the registry's own sign-in. Its card shows the registry's address, sets a new password for an account that exists (**Forgot it?**), has an eye in each password field that shows or hides it, and opens the steps to add an account beside the form. A setting puts that help under the button (the default), in the corner of the card or at the top of the page. Delete a tag, or copy a pull command. It finds the registry on `BOCKER_REGISTRY_PORT`, over HTTP or with [`--https`](#local-https). A registry with a certificate of your own doesn't show.
 - **Engine:** on macOS and Windows, the state, resources and forwarded ports of the Bocker VM, with start and stop. The page never starts the VM by itself.
-- **VM shell:** on macOS and Windows, a shell inside the VM as its user `bocker`. It asks first, because it reaches the home folder or the Windows drives. Closing the page ends it. Seven terminal themes, and the user's own from a dialog or `terminal.json` (`BOCKER_UI_TERMINAL_PATH`), with the font and the cursor.
-- **Light, dark or system theme:** a switch at the top of the page, and the settings behind the gear.
+- **VM shell:** on macOS and Windows, a shell inside the VM as its user `bocker`. It asks first, because it reaches the home folder or the Windows drives. Closing the page ends it. It fills the window, with a bar on top, and matches the theme of the page (`Match the app`, the default), at every contrast and brightness. Colors that programs choose get at least 4.5:1, and 7:1 in high contrast. `Always dark` uses the dark colors of that theme on a light page too. Seven more terminal themes, and the user's own from a dialog or `terminal.json` (`BOCKER_UI_TERMINAL_PATH`), with the font and the cursor.
+- **Themes:** Lights Out (the default), Lights Out Green, Lights Out Mint, Evergreen and Panes, in the settings behind the gear. The logo `[_]` and the name keep their shape in all of them, and the page fades when the theme changes. Each has light and dark colors, with a switch at the top of the page, or follows the system. The banners have the same five.
+- **High contrast:** a switch in the settings, for every theme. It draws a thin line around every part (a contrast of at least 3:1) and gives text at least 7:1 (WCAG AAA). Until the user chooses, it follows the system.
+- **Amount of contrast:** a slider in the settings that works with high contrast off or on, and never moves that switch. With it off, text and lines get stronger, or lines fainter. With it on, its softest step still gives text at least 4.5:1, and buttons and fields 3:1.
+- **Brightness of the light page:** a slider in the settings dims light mode, in every theme. Buttons, highlights, the logo and the glow get darker by about as much as the page, toward a deep tone of their own color, so they stay vivid. At every step text has at least 4.5:1 (7:1 in high contrast). Dark mode stays as it is, and doesn't show the slider.
+- **Folding menu:** a button folds the list of sections to a strip of icons, or of numbers in Panes, with each name on hover or focus. The browser remembers it. A narrow page always shows the names in a row.
+- **Panes:** the list of containers stays beside every section, a frame shows the command that does the same in a terminal, and keyboard shortcuts work on the chosen row.
 - The page updates itself from the events of the Engine API.
 - Every request needs a key, the app's own address and, for changes, its own origin. The page has a fixed list of actions.
 - A container gets no folder unless the user picks one. The whole home folder needs a separate confirmation. The server enforces both.
@@ -474,13 +481,25 @@ Image commands accept Docker Hub aliases, names without `:latest`, full image ID
 `registry serve` starts a persistent loopback registry with a browser dashboard.
 
 - `registry user add --password-stdin` creates a local registry account, with an Argon2id password hash.
+- `registry user password --password-stdin` sets a new password for an existing account, also while the registry runs. Its grants stay.
 - The default port is `5000`. Change it with `BOCKER_REGISTRY_PORT` or `--port`.
 - `registry serve --listen --tls-cert --tls-key` serves the registry and dashboard over HTTPS. Listeners outside loopback require TLS.
+
+### Local HTTPS
+
+`registry https setup` makes a certificate for `localhost`, `127.0.0.1` and `::1`. `registry serve --https` uses it. HTTP stays the default.
+
+- The command asks before it changes the certificates that the computer trusts. `--yes` agrees, and `--no-trust` leaves them as they are.
+- It uses the login keychain on macOS, and the root certificates of the user on Windows. On Linux, it uses the certificates of the system, Chrome and Firefox.
+- `registry https status` shows what trusts the certificate. `registry https remove` undoes everything.
+- Bocker never writes the signing key to disk. The certificate can sign only for these three names.
+- The commands of Bocker and `bocker ui` trust the certificate without the system. Accounts work as on HTTP, without grants.
+- On macOS and Windows, the commands run outside the VM. The VM gets a copy when the registry starts.
 
 ### Registry dashboard
 
 - Signed-in users can search repositories, select and delete tags, see platform and image metadata, and copy pull commands.
-- **Light, dark or system theme:** the same button and gear as in the browser interface.
+- **Themes:** the same five, with the same button and gear as in the browser interface.
 - OCI clients can delete a tag through the Distribution API.
 
 ### Registry access
@@ -906,6 +925,8 @@ Supported instructions: `FROM`, `RUN`, `COPY`, `ADD`, `WORKDIR`, `ENV`, `ARG`, `
 - **`ARG`** works with `--build-arg`.
 - **Variables:** the substitution of Docker, including `#`, `%` and `/`.
 - **`EXPOSE`** ranges become one port each.
+- **Large copies:** the builder warns before a `COPY` or `ADD` reads 1 GB or more from the build context. The warning names the largest part.
+- **Files with holes,** such as disk images, are stored at their full size, as Docker does.
 - **Other:** `--label`, basic `.dockerignore` patterns, and shell and JSON forms where applicable.
 
 ### Build history

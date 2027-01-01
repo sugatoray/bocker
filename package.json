@@ -13,9 +13,12 @@
     "tour:check": "node src/packages/bocker/scripts/create-cli-tour.cjs --check",
     "tour:help": "node src/packages/bocker/scripts/create-cli-tour.cjs --record-help",
     "tour:record": "node src/packages/bocker/scripts/create-cli-tour.cjs --record",
-    "test": "node --test tests/packages/bocker/package_keywords.cjs tests/packages/bocker/platform_packages.cjs tests/packages/bocker/buildkit_packages.cjs tests/packages/bocker/publish_npm.cjs tests/packages/bocker/release_notes.cjs tests/packages/bocker/check_help.cjs tests/packages/bocker/bump_version.cjs tests/packages/bocker/create_banner.cjs tests/packages/bocker/create_cli_tour.cjs"
+    "mockup": "node src/packages/bocker/scripts/create-mockup.cjs",
+    "themes:docs": "node src/packages/bocker/scripts/theme-docs.cjs",
+    "test": "node --test tests/packages/bocker/package_keywords.cjs tests/packages/bocker/platform_packages.cjs tests/packages/bocker/buildkit_packages.cjs tests/packages/bocker/publish_npm.cjs tests/packages/bocker/release_notes.cjs tests/packages/bocker/check_help.cjs tests/packages/bocker/bump_version.cjs tests/packages/bocker/create_banner.cjs tests/packages/bocker/create_cli_tour.cjs tests/packages/bocker/theme_docs.cjs tests/packages/bocker/create_mockup.cjs"
   },
   "devDependencies": {
+    "esbuild": "0.28.2",
     "yaml": "2.8.4"
   }
 }

@@ -4,6 +4,10 @@ This file lists what changed in `@bocker/buildkit-linux-x64` itself. This packag
 
 ## [Unreleased]
 
+## [0.36.0] - 2027-01-01
+
+No changes specific to this package.
+
 ## [0.35.0] - 2026-12-31
 
 No changes specific to this package.

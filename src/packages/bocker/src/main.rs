@@ -13,6 +13,7 @@ mod client;
 mod compose;
 #[cfg(engine)]
 mod containers;
+mod credentials;
 mod desktop;
 #[cfg(engine)]
 mod engine_api;
@@ -21,6 +22,7 @@ mod events;
 mod hub;
 #[cfg(engine)]
 mod image;
+mod local_https;
 #[cfg(engine)]
 mod local_registry;
 mod machine;
@@ -58,7 +60,8 @@ pub(crate) fn cli_command() -> clap::Command {
 
 /// Whether a command runs where Bocker's containers are (the guest), rather
 /// than in this process: everything but the agent, `machine`, help and
-/// version, the browser interface, and the host-side services that forward to the guest.
+/// version, the browser interface, the registry's certificate for this
+/// computer, and the host-side services that forward to the guest.
 pub(crate) fn routed(args: &[String]) -> bool {
     let pair = |a: &str, b: &str| args.get(..2) == Some(&[a.to_string(), b.to_string()][..]);
     !args.is_empty()
@@ -76,12 +79,15 @@ pub(crate) fn routed(args: &[String]) -> bool {
         )
         && !pair("system", "service")
         && !pair("buildkit", "serve")
+        && !local_https::is_local(args)
 }
 
 fn main() {
     // First, because the rest reads a container's environment and arguments.
     #[cfg(engine)]
     containers::init::dispatch();
+    #[cfg(engine)]
+    credentials::adopt();
     // With BOCKER_HOST set, or on macOS and Windows, this process is a
     // client of a Bocker guest.
     let host = std::env::var_os("BOCKER_HOST");
@@ -97,6 +103,10 @@ fn main() {
             .collect();
         match args {
             Some(args) if routed(&args) => {
+                if let Err(error) = local_https::prepare(&args) {
+                    eprintln!("bocker: {error:#}");
+                    std::process::exit(125);
+                }
                 let shares = std::env::var("BOCKER_SHARES").ok();
                 let (host, shares) = match (host, machine) {
                     (Some(host), _) => (host.to_string_lossy().into_owned(), shares),
@@ -175,6 +185,7 @@ mod tests {
                 "client",
                 "compose",
                 "containers",
+                "credentials",
                 "desktop",
                 "engine_api",
                 "events",
@@ -197,11 +208,13 @@ mod tests {
                 "buildkit",
                 "compose",
                 "containers",
+                "credentials",
                 "desktop",
                 "engine_api",
                 "events",
                 "hub",
                 "image",
+                "local_https",
                 "local_registry",
                 "machine",
                 "networks",

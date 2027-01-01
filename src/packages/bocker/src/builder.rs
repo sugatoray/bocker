@@ -20,7 +20,7 @@ use crate::{
     containers::platform,
     image::config::{add_env, command, instructions, timestamp},
     image::layers,
-    image::reference::parse_tag,
+    image::{reference::parse_tag, size_text},
     registry::{self, PullPolicy},
     store::{Store, digest},
 };
@@ -30,6 +30,9 @@ mod layer_cache;
 pub(crate) mod substitution;
 
 mod run;
+
+/// The size of a `COPY` or `ADD` from the build context that gets a warning.
+const LARGE_COPY: u64 = 1_000_000_000;
 
 #[derive(Args, Default)]
 pub struct Build {
@@ -515,6 +518,7 @@ fn append_file<W: Write>(
 fn snapshot(root: &Path, temp: &Path, owners: &Owners) -> Result<tempfile::NamedTempFile> {
     let mut archive = tar::Builder::new(tempfile::NamedTempFile::new_in(temp)?);
     archive.follow_symlinks(false);
+    archive.sparse(false); // `rewrite` and Docker need regular files
     let mut links = Links::new();
     let mut pending = vec![PathBuf::from(".")];
     while let Some(path) = pending.pop() {
@@ -598,6 +602,45 @@ fn context_filter(context: &Path) -> Result<Gitignore> {
         return Err(error.into());
     }
     Ok(filters.build()?)
+}
+
+/// The entries of a directory of the build context that `ignore` keeps, with
+/// their paths in the context.
+fn context_entries(
+    directory: &Path,
+    relative: &Path,
+    ignore: &Gitignore,
+) -> Result<Vec<(PathBuf, PathBuf)>> {
+    let mut kept = Vec::new();
+    for entry in directory.read_dir()? {
+        let entry = entry?;
+        let child = relative.join(entry.file_name());
+        if !ignore
+            .matched_path_or_any_parents(&child, entry.file_type()?.is_dir())
+            .is_ignore()
+        {
+            kept.push((entry.path(), child));
+        }
+    }
+    Ok(kept)
+}
+
+/// The size of what `COPY` reads from `source`. A file with holes, such as a
+/// disk image, counts in full, because the build reads and stores it so.
+fn context_size(source: &Path, relative: &Path, ignore: &Gitignore) -> Result<u64> {
+    let metadata = fs::symlink_metadata(source)?;
+    if !metadata.is_dir() {
+        return Ok(if metadata.is_file() {
+            metadata.len()
+        } else {
+            0
+        });
+    }
+    let mut size = 0u64;
+    for (path, child) in context_entries(source, relative, ignore)? {
+        size = size.saturating_add(context_size(&path, &child, ignore)?);
+    }
+    Ok(size)
 }
 
 fn append_tree(
@@ -816,6 +859,51 @@ impl<'a> Copy<'a> {
         Ok((relative, source, metadata))
     }
 
+    /// A warning if the instruction reads very much from the build context,
+    /// which is often there by accident. It only looks at sizes, so it can
+    /// come before the build reads the files.
+    fn size_warning(&self, args: &str) -> Result<Option<String>> {
+        if self.options.from.is_some() {
+            return Ok(None);
+        }
+        let mut total = 0u64;
+        let mut largest = (0, PathBuf::new());
+        for entry in &self.sources {
+            if self.downloads.contains_key(entry) {
+                continue;
+            }
+            let (relative, source, metadata) = self.source(self.context, entry)?;
+            let parts = if metadata.is_dir() {
+                context_entries(&source, &relative, self.ignore)?
+            } else {
+                vec![(source, relative)]
+            };
+            for (path, relative) in parts {
+                let size = context_size(&path, &relative, self.ignore)?;
+                total = total.saturating_add(size);
+                if size > largest.0 {
+                    largest = (size, relative);
+                }
+            }
+        }
+        let (size, path) = largest;
+        Ok((total >= LARGE_COPY).then(|| {
+            format!(
+                "[Warning] {} {args} reads {} from the build context, {} {} ({}). \
+                 To leave out files that the image doesn't need, list them in .dockerignore.",
+                self.name,
+                size_text(total, true),
+                if size > total / 2 {
+                    "most of it in"
+                } else {
+                    "and the largest part is"
+                },
+                path.display(),
+                size_text(size, true),
+            )
+        }))
+    }
+
     /// What the instruction reads, for the layer cache. `None` for a stage
     /// that isn't cached.
     fn inputs(&self, cwd: &str) -> Result<Option<Value>> {
@@ -872,6 +960,7 @@ impl<'a> Copy<'a> {
         {
             let mut archive = tar::Builder::new(file.as_file());
             archive.follow_symlinks(false);
+            archive.sparse(false); // as in `snapshot`
             for entry in items {
                 if let Some(download) = self.downloads.get(entry) {
                     ensure!(
@@ -1199,6 +1288,9 @@ fn attempt(
                         stage.directory.path(),
                     )?;
                     // The step itself reports what is wrong with its sources.
+                    if let Some(warning) = copy.size_warning(&args).ok().flatten() {
+                        step_line(&warning);
+                    }
                     let inputs = copy.inputs(stage.cwd()).ok().flatten();
                     let description = format!("{instruction} {args}");
                     stage.cached_step(&cache, inputs, &description, step_line, |stage| {
@@ -1368,5 +1460,26 @@ mod tests {
         layer_owners(layer.path(), &mut read).unwrap();
         let expected = ["a", "b", "c"].map(|name| (name.into(), (7, 8)));
         assert_eq!(read, Owners::from(expected));
+    }
+    /// A `RUN` step can leave a file with holes, such as `lastlog`.
+    #[test]
+    fn a_snapshot_holds_files_with_holes_in_full() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("root");
+        fs::create_dir(&root).unwrap();
+        let file = File::create(root.join("lastlog")).unwrap();
+        file.set_len(1 << 20).unwrap();
+        fs::write(root.join("next"), "x").unwrap();
+        let layer = snapshot(&root, temp.path(), &Owners::new()).unwrap();
+        let mut archive = tar::Archive::new(File::open(layer.path()).unwrap());
+        let files: Vec<_> = archive
+            .entries()
+            .unwrap()
+            .map(|entry| entry.unwrap())
+            .filter(|entry| !entry.header().entry_type().is_dir())
+            .map(|entry| (entry.header().entry_type(), entry.size()))
+            .collect();
+        let regular = tar::EntryType::Regular;
+        assert_eq!(files, [(regular, 1 << 20), (regular, 1)]);
     }
 }

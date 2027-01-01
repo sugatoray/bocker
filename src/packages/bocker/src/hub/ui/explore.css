@@ -7,7 +7,7 @@
 .explore-search { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .explore-search input[type="search"] { flex: 1 1 220px; width: auto; min-width: 0; min-height: 44px; }
 .explore-search label { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: .95rem; font-weight: 400; }
-.explore-search input[type="checkbox"] { width: 20px; min-height: 20px; accent-color: var(--green-dark); }
+.explore-search input[type="checkbox"] { width: 20px; min-height: 20px; accent-color: var(--link); }
 .explore .button { min-height: 44px; }
 .explore > .button, .explore-tags > .button { justify-self: start; margin-top: 12px; }
 .explore-status:empty { display: none; }
@@ -19,11 +19,11 @@
   list-style: none;
 }
 .explore-results > li { position: relative; display: flex; flex-direction: column; gap: 7px; }
-.explore-results > li:hover { border-color: var(--green-dark); }
+.explore-results > li:hover { border-color: var(--link); }
 .explore-open { border: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: start; }
 /* The whole card opens the image. */
-.explore-open::after { position: absolute; inset: 0; border-radius: 13px; content: ""; }
-.explore-publisher { color: var(--green-dark); font-size: .88rem; font-weight: 650; }
+.explore-open::after { position: absolute; inset: 0; border-radius: var(--radius); content: ""; }
+.explore-publisher { color: var(--link); font-size: .88rem; font-weight: 650; }
 .explore-description { flex: 1; color: var(--muted); font-size: .94rem; }
 .explore-numbers { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: .88rem; }
 .explore-back {
@@ -32,7 +32,7 @@
   border: 0;
   padding: 0;
   background: none;
-  color: var(--green-dark);
+  color: var(--link);
   font-weight: 650;
 }
 .explore section > p { margin-top: 8px; }
@@ -40,7 +40,7 @@
 .explore-tags > * { min-width: 0; }
 .explore-scroll { overflow-x: auto; }
 .explore table { width: 100%; min-width: 560px; border-collapse: collapse; font-size: .9rem; }
-.explore th, .explore td { border-bottom: 1px solid var(--line); padding: 10px 12px; text-align: start; vertical-align: top; }
+.explore th, .explore td { border-bottom: var(--border) solid var(--line); padding: 10px 12px; text-align: start; vertical-align: top; }
 .explore tbody th { font-family: var(--mono); }
 .explore tr[data-selected] { background: var(--selected); }
 .explore td ul { display: flex; flex-wrap: wrap; gap: 2px 14px; padding: 0; list-style: none; }
@@ -50,6 +50,6 @@
 .explore-readme > * { max-width: 75ch; }
 .explore-readme :is(h3, h4, h5, h6) { margin-top: 24px; }
 .explore-readme :is(p, ul, ol, pre) { margin-top: 12px; }
-.explore-readme pre { overflow-x: auto; border-radius: 9px; padding: 14px; background: var(--console); color: var(--console-text); }
+.explore-readme pre { overflow-x: auto; border-radius: var(--radius-control); padding: 14px; background: var(--console); color: var(--console-text); }
 .explore-readme pre code { overflow-wrap: normal; }
-.explore-readme a { color: var(--green-dark); }
+.explore-readme a { color: var(--link); }

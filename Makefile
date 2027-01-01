@@ -115,6 +115,7 @@ test-dashboard: ## Check the registry dashboard in a browser (CHROME=/path/to/ch
 test-ui: ## Check the browser interface (bocker ui) in a browser, not as root (CHROME=/path/to/chrome)
 	cargo build --locked $(MANIFEST)
 	uv run --locked --group browser tests/packages/bocker/desktop_ui.py $(PACKAGE)/target/debug/bocker "$(CHROME)"
+	uv run --locked --group browser tests/packages/bocker/theme_mockup.py "$(CHROME)"
 
 # Safari and a macOS app's web view use WebKit. Playwright downloads its build
 # of it, and installs the system libraries it needs with sudo.

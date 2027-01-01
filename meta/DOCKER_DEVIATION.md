@@ -113,9 +113,10 @@ How the forwarded socket behaves:
   - `bocker events` prints times in UTC.
   - Exec instances are in the memory of the service, and `ExecIDs` stays null.
   - `X-Registry-Auth` works for a username and password. An identity token is ignored, and saved logins apply.
+  - On macOS and Windows, a request without a login can't use one that `bocker login` saved in the credential store. The service runs in the VM, which can't reach the store.
   - Health checks record no `exec_*` events.
 - **Why:** a health check runs every few seconds, and its events would push all others out of the log. Saved exec sessions are the rest of slice 3 of [`docs/design/engine-api-events.md`](../docs/design/engine-api-events.md). Bocker does not support identity tokens yet.
-- **To get Docker's behavior:** read the health of a container with `bocker inspect`. Log in with a password, or with `bocker login`.
+- **To get Docker's behavior:** read the health of a container with `bocker inspect`. Log in with a password. On Linux, `bocker login` works too.
 
 | Object | Events that Bocker records | Not recorded yet |
 | --- | --- | --- |
@@ -589,7 +590,7 @@ Docker listens on all interfaces, but Bocker listens on loopback by default.
 ### `login` and `logout`
 
 - **Docker:** write to the config or credential helper of Docker.
-- **Bocker:** write only to the store of Bocker. The helpers and plaintext entries of Docker are read, but not written.
+- **Bocker:** write to the credential store of the system, in entries of Bocker. Without a store, write to a file of Bocker, with a warning. The helpers and plaintext entries of Docker are read, but not written.
 - **Why:** this avoids a change to the credentials of another tool.
 - **To get Docker's behavior:** log in with `docker login`, to share credentials with both.
 
@@ -617,7 +618,7 @@ Docker does not have these, so they cannot conflict. Scripts written for Docker 
   - `BOCKER_VM_IMAGE_SOURCE_TYPE`, `BOCKER_VM_IMAGE_URL` and `BOCKER_VM_IMAGE_SHA256`.
   - `BOCKER_VFKIT_PATH` and `BOCKER_WSL_PATH`.
 - **`ui`,** the browser interface. Docker has it in Docker Desktop, not in its CLI.
-- **`registry serve` and `registry gc`,** with the dashboard.
+- **`registry serve`, `registry https` and `registry gc`,** with the dashboard.
 - **Other variables:** `BOCKER_HOME`, `BOCKER_INIT_BINARY_PATH`, `BOCKER_PUBLISH_ADDRESS`, `BOCKER_REGISTRY_PORT`, `BOCKER_SUBUID_PATH`, `BOCKER_SUBGID_PATH`, `BOCKER_UI_PORT` and `BOCKER_UI_TERMINAL_PATH`.
 
 ## Keeping this file current

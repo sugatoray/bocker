@@ -3,12 +3,18 @@
 // sign-in stays in this page's memory, and goes only to the registry.
 
 import { ago, button, facts, heading, node, size, table } from './dom.js';
+import { command, signInCard, stoppedCard } from './sign-in.js';
 
 // How many tags to read at once, so other requests still get a connection.
 const AT_ONCE = 3;
 
 // The account, kept while the page is open so other sections can be visited.
 let account = null;
+// Where the registry listens, as its last answer said.
+let address = '';
+// Whether it serves over HTTPS, so commands need no --insecure-registry.
+let secure = false;
+const option = () => (secure ? '' : '--insecure-registry ');
 
 const WORDS = {
   401: 'The registry did not accept this username and password.',
@@ -20,6 +26,7 @@ const WORDS = {
 async function send(api, path, options = {}, authorization = account?.authorization) {
   const headers = { ...options.headers, Authorization: authorization };
   const response = await api.registry(path, { ...options, headers });
+  secure = response.headers.get('X-Bocker-Registry-Scheme') === 'https';
   if (response.ok) return response;
   const body = await response.json().catch(() => ({}));
   const message = WORDS[response.status] ?? body.message ?? `The registry answered ${response.status}.`;
@@ -29,18 +36,6 @@ async function send(api, path, options = {}, authorization = account?.authorizat
 function basic(username, password) {
   const bytes = new TextEncoder().encode(`${username}:${password}`);
   return `Basic ${btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''))}`;
-}
-
-function command(text) {
-  const copy = button('Copy', 'primary', async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      copy.textContent = 'Copied';
-    } catch {
-      copy.textContent = 'Select the text to copy it';
-    }
-  });
-  return node('div', { className: 'pull' }, node('code', {}, text), copy);
 }
 
 export function mount(element, api, rest) {
@@ -57,7 +52,12 @@ export function mount(element, api, rest) {
     signIn();
   };
   const actions = () => [button('Refresh', 'secondary', show), button('Sign out', 'secondary', signOut)];
-  const note = () => node('p', { className: 'muted' }, `${account.address}, signed in as ${account.username}`);
+  const note = () =>
+    node(
+      'p',
+      { className: 'muted' },
+      `${secure ? 'https://' : ''}${account.address}, signed in as ${account.username}`,
+    );
 
   function failed(error) {
     if (error.status === 401) {
@@ -75,68 +75,31 @@ export function mount(element, api, rest) {
 
   function stopped() {
     begin();
-    element.replaceChildren(
-      node(
-        'section',
-        { className: 'panel notice' },
-        node('h1', {}, 'Your registry isn’t running'),
-        node(
-          'p',
-          { className: 'muted' },
-          'It keeps images that you push on this computer. Add an account once, then start the registry in a terminal and leave it open.',
-        ),
-        node('code', {}, 'bocker registry user add NAME --password-stdin'),
-        node('code', {}, 'bocker registry serve'),
-        button('Try again', 'primary', show),
-      ),
-    );
+    element.replaceChildren(stoppedCard(show));
   }
 
   function signIn(message = '') {
     const current = begin();
-    const error = node('p', { className: 'error', role: 'alert' }, message);
-    const username = node('input', { id: 'registry-username', autocomplete: 'username', required: true });
-    const password = node('input', {
-      id: 'registry-password',
-      type: 'password',
-      autocomplete: 'current-password',
-      required: true,
-    });
-    const go = node('button', { className: 'button button-primary' }, 'Sign in');
-    const form = node(
-      'form',
-      { className: 'panel notice' },
-      node('h1', {}, 'Sign in to your registry'),
-      node('p', { className: 'muted' }, 'Use an account that you added with this command.'),
-      node('code', {}, 'bocker registry user add NAME --password-stdin'),
-      node('label', {}, 'Username', username),
-      node('label', {}, 'Password', password),
-      error,
-      go,
-    );
-    form.addEventListener('submit', async (event) => {
-      event.preventDefault();
-      go.disabled = true;
-      error.textContent = '';
-      const authorization = basic(username.value, password.value);
+    const enter = async (username, password) => {
+      const authorization = basic(username, password);
       try {
-        const response = await send(api, 'api/repositories', {}, authorization);
+        await send(api, 'api/repositories', {}, authorization);
         if (!current()) return;
-        account = {
-          username: username.value,
-          authorization,
-          address: response.headers.get('X-Bocker-Registry'),
-        };
+        account = { username, authorization, address };
         show();
       } catch (failure) {
         if (!current()) return;
-        if (failure.status === 503) return stopped();
-        error.textContent = failure.message;
-        go.disabled = false;
+        if (failure.status !== 503) throw failure;
+        stopped();
       }
-    });
-    element.replaceChildren(form);
-    username.focus();
+    };
+    const reset = async (username, password) => {
+      await api.post('/api/registry-password', { username, password });
+      if (current()) await enter(username, password);
+    };
+    const card = signInCard({ address, message, enter, reset });
+    element.replaceChildren(card.element);
+    card.focus();
   }
 
   async function show() {
@@ -146,6 +109,7 @@ export function mount(element, api, rest) {
       try {
         const response = await api.registry('v2/');
         if (!current()) return;
+        address = response.headers.get('X-Bocker-Registry') ?? '';
         if (response.status === 503) stopped();
         else signIn();
       } catch (error) {
@@ -173,9 +137,9 @@ export function mount(element, api, rest) {
       'section',
       {},
       node('h2', {}, 'Push an image here'),
-      command(`bocker login --insecure-registry -u ${account.username} --password-stdin ${account.address}`),
+      command(`bocker login ${option()}-u ${account.username} --password-stdin ${account.address}`),
       command(`bocker tag my-app:latest ${account.address}/my-app:latest`),
-      command(`bocker push --insecure-registry ${account.address}/my-app:latest`),
+      command(`bocker push ${option()}${account.address}/my-app:latest`),
     );
     if (!repositories.length) {
       const empty = node(
@@ -275,7 +239,7 @@ export function mount(element, api, rest) {
       const variants = image?.variants ?? [];
       chosen.replaceChildren(
         node('h2', { tabIndex: -1 }, `${repository.name}:${selected}`),
-        command(`bocker pull --insecure-registry ${reference}`),
+        command(`bocker pull ${option()}${reference}`),
         ...(image ? [facts([['Manifest digest', node('code', {}, image.digest)]])] : []),
         ...variants.map((variant) =>
           facts([

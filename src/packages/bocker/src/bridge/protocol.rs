@@ -14,6 +14,10 @@
 //!
 //! `PowerOff`, answered by `Connected` (or `Error`), shuts the guest down.
 //!
+//! While a command runs, the agent can pass on its questions about registry
+//! logins (`Credentials`), which the client answers (`CredentialsAnswer`) from
+//! its computer's credential store. The client's `Hello` says that it does.
+//!
 //! `Mux`, answered by `Connected`, makes one connection carry many: see
 //! `mux.rs`.
 //!
@@ -49,6 +53,9 @@ pub struct Hello {
     pub env: BTreeMap<String, String>,
     /// The client's terminal size, when the command should get a terminal.
     pub tty: Option<Size>,
+    /// Whether the client answers `Credentials`. An older one doesn't say.
+    #[serde(default)]
+    pub credentials: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -97,6 +104,10 @@ pub enum Frame {
     Credit(u32, u32),
     /// Stop the containers and power the guest off (answered by `Connected`).
     PowerOff,
+    /// A command's request to the client's credential store, as JSON.
+    Credentials(Vec<u8>),
+    /// The client's answer to `Credentials`, as JSON.
+    CredentialsAnswer(Vec<u8>),
 }
 
 const HELLO: u8 = 1;
@@ -125,6 +136,8 @@ const STREAM_END: u8 = 23;
 const STREAM_STOP: u8 = 24;
 const CREDIT: u8 = 25;
 const POWER_OFF: u8 = 26;
+const CREDENTIALS: u8 = 27;
+const CREDENTIALS_ANSWER: u8 = 28;
 
 fn invalid(message: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message.into())
@@ -168,6 +181,8 @@ impl Frame {
             Frame::StreamStop(id) => (STREAM_STOP, id.to_be_bytes().to_vec()),
             Frame::Credit(id, bytes) => (CREDIT, [id.to_be_bytes(), bytes.to_be_bytes()].concat()),
             Frame::PowerOff => (POWER_OFF, Vec::new()),
+            Frame::Credentials(data) => (CREDENTIALS, data.clone()),
+            Frame::CredentialsAnswer(data) => (CREDENTIALS_ANSWER, data.clone()),
         };
         let mut frame = Vec::with_capacity(5 + payload.len());
         frame.push(kind);
@@ -307,6 +322,8 @@ impl Frame {
                 fixed(0)?;
                 Frame::PowerOff
             }
+            CREDENTIALS => Frame::Credentials(payload),
+            CREDENTIALS_ANSWER => Frame::CredentialsAnswer(payload),
             LISTENING => Frame::Listening(
                 serde_json::from_slice(&payload).map_err(|e| invalid(format!("listening: {e}")))?,
             ),
@@ -337,6 +354,7 @@ mod tests {
             cwd: Some("/Users/me/project".into()),
             env: BTreeMap::from([("TERM".into(), "xterm".into())]),
             tty: Some(Size { rows: 24, cols: 80 }),
+            credentials: true,
         }));
         round_trip(Frame::Stdin(b"input".to_vec()));
         round_trip(Frame::StdinEof);
@@ -373,6 +391,15 @@ mod tests {
         round_trip(Frame::StreamStop(7));
         round_trip(Frame::Credit(7, 65536));
         round_trip(Frame::PowerOff);
+        round_trip(Frame::Credentials(b"{}".to_vec()));
+        round_trip(Frame::CredentialsAnswer(b"{}".to_vec()));
+    }
+
+    /// The agent must not send frames that an older client doesn't know.
+    #[test]
+    fn an_older_client_answers_no_credentials() {
+        let hello = r#"{"version":1,"argv":[],"cwd":null,"env":{},"tty":null}"#;
+        assert!(!serde_json::from_str::<Hello>(hello).unwrap().credentials);
     }
 
     #[test]

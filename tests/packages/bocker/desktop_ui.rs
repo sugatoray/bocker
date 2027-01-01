@@ -871,6 +871,120 @@ fn relays_the_local_registry_and_nothing_else() {
     );
 }
 
+/// A registry that serves over HTTPS with the certificate of `bocker registry
+/// https` shows as one over HTTP does.
+#[test]
+fn relays_a_registry_over_https() {
+    let free = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = free.local_addr().unwrap().port().to_string();
+    drop(free);
+    let ui = Ui::start_with(&[("BOCKER_REGISTRY_PORT", &port)]);
+    let page = ui.page();
+    ui.bocker(&["registry", "https", "setup", "--no-trust"]);
+    let ask = |options: &[&str]| {
+        let mut server = Ui::command(&ui.bin, &ui.home)
+            .args(["registry", "serve", "--port", &port])
+            .args(options)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut line = String::new();
+        BufReader::new(server.stdout.take().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        let answer = page.get("/api/registry/v2/");
+        server.kill().unwrap();
+        server.wait().unwrap();
+        answer
+    };
+    for (options, scheme) in [(&["--https"][..], "https"), (&[], "http")] {
+        let answer = ask(options);
+        assert_eq!(answer.status, 401, "{}", answer.text());
+        for header in [
+            format!("X-Bocker-Registry: 127.0.0.1:{port}"),
+            format!("X-Bocker-Registry-Scheme: {scheme}"),
+        ] {
+            assert!(answer.head.contains(&header), "{}", answer.head);
+        }
+    }
+    // A certificate that Bocker didn't make.
+    let files = ui.home.join("registry/https");
+    let other = ui.temp.path().join("other");
+    fs::rename(&files, &other).unwrap();
+    let (certificate, key) = (other.join("cert.pem"), other.join("key.pem"));
+    let own = [
+        "--tls-cert",
+        certificate.to_str().unwrap(),
+        "--tls-key",
+        key.to_str().unwrap(),
+    ];
+    let without = ask(&own);
+    ui.bocker(&["registry", "https", "setup", "--no-trust"]);
+    for answer in [without, ask(&own)] {
+        assert_eq!(answer.status, 502, "{}", answer.text());
+        assert!(
+            answer.text().contains("bocker registry serve --https"),
+            "{}",
+            answer.text()
+        );
+    }
+}
+
+/// Someone who forgot the password of their registry account sets a new one
+/// from the page, which needs its key as for every action.
+#[test]
+fn sets_a_new_password_for_a_registry_account() {
+    let ui = Ui::start();
+    let page = ui.page();
+    let users = || fs::read_to_string(ui.home.join("registry/users.json")).unwrap();
+    for name in ["sam", "--password-stdin"] {
+        let mut add = Ui::command(&ui.bin, &ui.home)
+            .args(["registry", "user", "add", "--password-stdin", "--", name])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        add.stdin.take().unwrap().write_all(b"old").unwrap();
+        assert!(add.wait().unwrap().success());
+    }
+    let before = users();
+    let change = |body: Value| page.post("/api/registry-password", body);
+
+    let unknown = change(json!({ "username": "sma", "password": "new" }));
+    assert_eq!(unknown.status, 404, "{}", unknown.text());
+    assert_eq!(
+        unknown.json()["message"],
+        "There is no account called “sma” on this computer. Check the name."
+    );
+    for body in [
+        json!({}),
+        json!({ "username": "sam" }),
+        json!({ "username": "sam", "password": "" }),
+        json!({ "username": "", "password": "new" }),
+        json!({ "username": ["sam"], "password": "new" }),
+        json!({ "username": "s\u{0}m", "password": "new" }),
+    ] {
+        let refused = change(body.clone());
+        assert_eq!(refused.status, 400, "{body}: {}", refused.text());
+    }
+    let body = r#"{"username":"sam","password":"new"}"#;
+    let (host, origin) = (format!("127.0.0.1:{}", ui.port), ui.origin());
+    let headers = [("Host", host.as_str()), ("Origin", origin.as_str())];
+    let keyless = ui.send("POST", "/api/registry-password", &headers, body);
+    assert_eq!(keyless.status, 401);
+    assert_eq!(users(), before);
+
+    // A name that looks like an option is a name.
+    for name in ["sam", "--password-stdin"] {
+        let before: Value = serde_json::from_str(&users()).unwrap();
+        let changed = change(json!({ "username": name, "password": "new" }));
+        assert_eq!(changed.status, 200, "{}", changed.text());
+        let after: Value = serde_json::from_str(&users()).unwrap();
+        assert_ne!(after[name], before[name]);
+        assert_eq!(after.as_object().unwrap().len(), 2, "{after}");
+    }
+}
+
 /// Names go to the Engine API as one path segment, and nothing but the
 /// listed actions is there.
 #[test]
@@ -923,7 +1037,7 @@ fn keeps_the_terminal_settings_in_a_file() {
     let read = || serde_json::from_slice::<Value>(&fs::read(&real).unwrap()).unwrap();
 
     let answer = page.get("/api/terminal").json();
-    assert_eq!(answer["theme"], "Bocker");
+    assert_eq!(answer["theme"], "Match the app");
     assert_eq!(answer["path"], link.to_str().unwrap());
 
     // A change keeps the rest of the file, and a link stays a link.

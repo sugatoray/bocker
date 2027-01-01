@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" crossorigin="anonymous"
-      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;500;700;800&family=Public+Sans:wght@400;500;600&display=swap">
+      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=IBM+Plex+Mono:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700;800&family=Public+Sans:wght@400;500;600&display=swap">
 <script src="https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.js"></script>
 <script>
   // Theme (gear menu): ?export&skin=<id> for scripted exports, else the one saved in this browser, else config.yaml's.
@@ -248,6 +248,36 @@
   #banner .pill { font-size: 15px; padding: 8px 13px 8px 11px; }
 
 {{ skins_css }}
+
+  /* The mark and the name have the same shape in every theme, so that switching
+     feels smooth. Only their colors change, and the corners of the mark in Panes.
+     On a light page, the name fades into the ink of its other letters, as it
+     fades into white on a dark page. */
+  #banner .mark { background: linear-gradient(135deg, var(--mark, var(--teal)), var(--mark-end, var(--violet))); }
+  :root:is([data-skin^="lightsout"], [data-skin="evergreen"], [data-skin="panes"]) #banner.ink-dark .name .grad { background-image: linear-gradient(90deg, var(--bright) 40%, var(--fg)); }
+  :root[data-skin="lightsout"] #banner.ink-dark { --mark: #6cc4fb; --mark-end: #1d9bf0; --bright: #0f86e0; }
+  :root[data-skin="lightsout-green"] #banner.ink-dark { --mark: #c9f375; --mark-end: #a5ea2e; --bright: #4a9e00; }
+  :root[data-skin="lightsout-mint"] #banner { --mark: #6fe3d0; --mark-end: #3ccfb8; --bright: #0a8577; }
+  :root[data-skin="evergreen"] #banner { --mark: #c9f375; --mark-end: #b4dd8a; --bright: #347a4b; }
+  :root[data-skin="evergreen"] #banner .grad { --violet: #e8f0ef; }
+  :root[data-skin="panes"] #banner { --mark-end: #f5edc0; --bright: #c48600; }
+  :root[data-skin="panes"] #banner.ink-dark { --mark: #ffe14d; --mark-end: #ffc61a; }
+  :root[data-skin="panes"] #banner .grad { --violet: #dcf2ee; }
+  :root[data-skin="panes"] #banner .mark { border-radius: 14px; }
+  :root:is([data-skin="evergreen"], [data-skin="panes"]) #banner .mark { box-shadow: none; }
+
+  /* Evergreen and Panes also have the backgrounds and the shapes that the
+     themes of `bocker ui` have (src/desktop/ui/theme.css). */
+  :root[data-skin="evergreen"] #banner .bg-glow { background: linear-gradient(#c9f375, #c9f375) 100% 0 / 400px 500px no-repeat; }
+  :root[data-skin="evergreen"] #banner .bg-grid { display: none; }
+  :root[data-skin="panes"] #banner, :root[data-skin="panes"] #banner :is(.tagline, .badge, .install, .terminal, .term-body, .pill, .label, .url, .social-signature, .package) { font-family: "IBM Plex Mono", monospace; }
+  :root[data-skin="panes"] #banner .tagline { font-size: 34px; font-weight: 600; line-height: 1.25; letter-spacing: -.02em; }
+  :root[data-skin="panes"] #banner :is(.badge, .pill, .install, .terminal) { border-width: 1.5px; border-radius: 8px; box-shadow: none; }
+  :root[data-skin="panes"] #banner :is(.bg-glow, .bg-grid, .term-bar i) { display: none; }
+  :root[data-skin="panes"] #banner .terminal { position: relative; overflow: visible; }
+  :root[data-skin="panes"] #banner .term-bar { position: absolute; top: -12px; left: 14px; border: 0; padding: 0 8px; background: var(--term-bg); }
+  :root[data-skin="panes"] #banner .term-bar .t { margin: 0; color: #dcf2ee; font: 600 16px/24px "IBM Plex Mono", monospace; }
+  :root[data-skin="panes"] #banner .pill::before { border-radius: 0; }
 
   /* Edit mode affordances (stripped on export) */
   #banner.editing [data-edit] { outline: 1.5px dashed rgba(92, 198, 207, .7); outline-offset: 4px; border-radius: 4px; cursor: text; }

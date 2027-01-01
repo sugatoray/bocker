@@ -32,7 +32,7 @@ bocker run --rm alpine echo hello
 For a local install, pass the launcher and matching native tarball together. This example uses Linux x64 and a Docker image archive.
 
 ```sh
-npm install --global ./bocker-linux-x64-0.35.0.tgz ./sugatoray-ai-bocker-0.35.0.tgz
+npm install --global ./bocker-linux-x64-0.36.0.tgz ./sugatoray-ai-bocker-0.36.0.tgz
 bocker load -i image.tar
 bocker images
 bocker run --rm my-image:tag
@@ -69,7 +69,7 @@ bocker ps
 If you have local tarballs, replace the npm install command above with this one.
 
 ```sh
-npm install --global ./sugatoray-ai-bocker-0.35.0.tgz ./bocker-darwin-arm64-0.35.0.tgz ./bocker-vm-darwin-arm64-0.35.0.tgz
+npm install --global ./sugatoray-ai-bocker-0.36.0.tgz ./bocker-darwin-arm64-0.36.0.tgz ./bocker-vm-darwin-arm64-0.36.0.tgz
 ```
 
 On Windows x64, use PowerShell.
@@ -284,6 +284,8 @@ The builder supports `FROM`, `ARG`, `RUN`, `COPY`, `ADD`, `WORKDIR`, `ENV`, `CMD
 
 The builder keeps the changes that each `RUN`, `COPY`, `ADD` and `WORKDIR` step made, and uses them again while the step and everything before it stay the same. It compares the contents and permissions of files, not their times. `Using cache: Step ...` marks each step it skipped. `--no-cache` runs every step again; use it when a `RUN` step fetches something that changed elsewhere. `RUN` depends on `ENV`, `USER`, `WORKDIR`, `SHELL` and declared build arguments, but not on `LABEL` or `CMD`, on secrets, or on what a cache mount holds. Past 10 GB, the changes used least recently go first.
 
+If a `COPY` or `ADD` reads 1 GB or more from the build context, the builder warns before it starts and names the largest part. List what the image doesn't need, such as `.git`, `node_modules` or disk images, in `.dockerignore`. Files that are mostly empty space, such as disk images, count and are stored at their full size.
+
 `RUN --mount=type=cache` keeps its caches under `BOCKER_HOME/build-cache` between builds, beside the cached steps. `bocker builder prune` removes the steps, and the caches no build is using; add `-f` to skip the question and `--filter until=24h` or `--filter id=ID` to choose.
 
 ## Log in and push images
@@ -296,9 +298,23 @@ bocker pull registry.example.org/team/my-app:1.0
 bocker logout registry.example.org
 ```
 
-Bocker supports Basic authentication and Bearer token challenges. `login` accepts passwords or registry access tokens through stdin. It stores the credential for that registry origin in the owner-only `registry-auth.json` file inside the Bocker data directory. The file contains the credential in plaintext. `logout` removes the saved credential.
+Bocker supports Basic authentication and Bearer token challenges. `login` accepts passwords or registry access tokens through stdin. `logout` removes the saved login.
 
-When Bocker has no saved login for a registry that requests authentication, it reads the Docker client configuration (`$DOCKER_CONFIG/config.json`, or `~/.docker/config.json`). It uses the registry's `credHelpers` entry, then `credsStore`, then plaintext `auths`, and runs helpers as `docker-credential-<name> get`. A helper that reports no credentials leaves the request anonymous. Identity tokens are not supported. `login` and `logout` change only Bocker's own store.
+`login` saves the password in the credential store of your system, as Git does:
+
+| System | Store | Entry |
+| --- | --- | --- |
+| macOS | Keychain | `Bocker`, with the registry's address as the account |
+| Windows | Credential Manager, under **Generic Credentials** | `bocker:` and the registry's address |
+| Linux desktop | Secret Service, such as GNOME Keyring or KWallet, through `secret-tool` (package `libsecret-tools` or `libsecret`) | `Bocker login for` and the registry's address |
+
+- **No store:** on a server or over SSH there may be none. `login` then warns, says why, and saves the password as readable text in the owner-only `registry-auth.json` in the Bocker data directory. `BOCKER_CREDENTIAL_STORE=file` chooses this file without a warning. If a store is there but refuses, such as a locked one, `login` fails and saves nothing.
+- **Logins from before 0.36.0** stay in the file and keep working. Run `bocker login` again to move one to the store.
+- **macOS and Windows:** the password stays outside the Bocker VM. The VM asks for it only while a command of yours needs it. This needs the VM image of 0.36.0 or newer. `bocker machine rm` forgets which logins there were, so log in again after it. The **VM shell** of `bocker ui` can't reach the store.
+- **macOS can ask for your permission** after an update of Bocker, because the keychain sees a changed program. Choose **Always Allow**.
+- As with Git, other programs that run as you may be able to read the store. It protects the password in backups and copies of your files.
+
+When Bocker has no saved login for a registry that requests authentication, it reads the Docker client configuration (`$DOCKER_CONFIG/config.json`, or `~/.docker/config.json`). It uses the registry's `credHelpers` entry, then `credsStore`, then plaintext `auths`, and runs helpers as `docker-credential-<name> get`. A helper that reports no credentials leaves the request anonymous. Identity tokens are not supported. `login` and `logout` change only Bocker's own logins, also in the credential store, and never Docker's.
 
 `push` and `image push` publish a tagged, single-platform OCI image. Bocker keeps the original image ID, skips blobs already in the target repository, and publishes the manifest after all blobs are available. Upload sessions use the same registry origin. Bocker uses HTTPS with system certificate verification by default. Use `--insecure-registry` with `login`, `pull`, or `push` for a plain HTTP registry on loopback.
 
@@ -333,14 +349,21 @@ Your browser opens a dashboard. On macOS and Windows, it shows whether the Bocke
 The page is at `http://127.0.0.1:7070`, and only on this computer. Press Ctrl+C in the terminal to stop it. The Bocker VM and your containers keep running, also when you close the page.
 
 - **Another port:** use `--port 7171`, or set `BOCKER_UI_PORT`.
-- **Your registry:** the page looks on port 5000. If `bocker registry serve` uses another port, set `BOCKER_REGISTRY_PORT` for both commands. A registry that uses HTTPS doesn't show yet.
+- **Your registry:** the page looks on port 5000. If `bocker registry serve` uses another port, set `BOCKER_REGISTRY_PORT` for both commands. It can use HTTP, or [HTTPS with `--https`](#use-https-on-this-computer). One with a certificate of your own doesn't show.
+- **Your registry's accounts:** **Forgot it?** on the sign-in card sets a new password, without asking for the old one. So anyone who can use this page can do that, as anyone who can use your terminal can. The gear has **Help on the sign-in page**, which moves the help button.
 - **No browser on this machine:** `--no-open` prints the address instead. It works once, within five minutes. Run `bocker ui` again for another.
 - **From another program:** `--json` prints one line, such as `{"reused":false,"url":"http://127.0.0.1:7070/#…"}`, and doesn't open the browser. `reused` says that a `bocker ui` that already runs serves the page. With `--exit-with-stdin`, the interface ends when its standard input closes.
 - **Your folders:** a container that you run from the page gets none of them, unless you add them in the Run dialog. Bocker asks again before it shares your whole home folder.
 
-- **VM shell:** it runs as the VM's user `bocker`, not as root. It can read and change your home folder (on Windows, your drives), so it asks first. It ends when you close the page. A command that you put in the background can go on until the VM stops.
-- **Light or dark:** the page follows your system. The button at the top switches it, and the gear has **Light**, **Dark** and **Same as the system**. Each browser remembers its own choice.
-- **Terminal colors:** choose a theme above the terminal or in the settings, or select **Customize…** to make your own.
+- **VM shell:** it runs as the VM's user `bocker`, not as root. It can read and change your home folder (on Windows, your drives), so it asks first. It ends when you close the page. A command that you put in the background can go on until the VM stops. After you update Bocker, a VM from before 0.35.0 has no shell until you update the VM too; the page says how.
+- **Theme:** the gear has **Lights Out** (the default), **Lights Out Green**, **Lights Out Mint**, **Evergreen** and **Panes**. Each browser remembers its own choice.
+- **High contrast:** a switch behind the gear draws a thin line around every part and makes text stronger, in every theme.
+- **Amount of contrast:** a slider makes text and lines stronger, or lines fainter. It works with high contrast off or on.
+- **Brightness of the light page:** a slider behind the gear dims light mode, and keeps text readable.
+- **Light or dark:** each theme has both, and follows your system. The button at the top switches it, and the gear has **Light**, **Dark** and **Same as the system**.
+- **Keyboard shortcuts:** the Panes theme has them. The bar at the bottom lists those that work now, such as `j` and `k` to choose a row, `s` to stop or start its container and `l` for its log. Press `?` for all of them.
+- **Terminal colors:** the VM shell matches the theme of the page. To change that, use the menu above the terminal or the settings: **Always dark** has the dark colors of your theme on a light page too. Or select **Customize…** to make your own.
+- **Menu:** the button at the top of the list of sections folds it to a strip of icons, and unfolds it.
 
 You can also write your themes in a file, `terminal.json` in Bocker's data folder. That is `$BOCKER_HOME`, or else `~/.local/share/bocker` on macOS and `%LOCALAPPDATA%\bocker` on Windows. To use another file, put its path in `BOCKER_UI_TERMINAL_PATH`. The page reads the file again when you come back to it.
 
@@ -365,7 +388,7 @@ All settings are optional.
 
 | Setting | Values |
 | --- | --- |
-| `theme` | One of your themes, or a built-in one: `Bocker`, `Dracula`, `High contrast`, `Light`, `Nord`, `Solarized dark`, `Solarized light` |
+| `theme` | One of your themes, or a built-in one: `Match the app` (the default), `Always dark`, `Bocker`, `Dracula`, `High contrast`, `Light`, `Nord`, `Solarized dark`, `Solarized light` |
 | `fontSize` | 8 to 40 |
 | `fontFamily` | Fonts that your computer has, in order of preference |
 | `cursorStyle` | `block`, `bar` or `underline` |
@@ -387,7 +410,13 @@ printf '%s\n' "$REGISTRY_PASSWORD" | bocker registry user add alice --password-s
 bocker registry serve
 ```
 
-Open `http://127.0.0.1:5000` and sign in with that account. The dashboard lets you search repositories, select or delete tags, view platform, size, labels, and digests, and copy pull commands. It follows the light or dark theme of your system. The button at the top right switches it, and the gear beside it has the setting.
+If you forget the password, set a new one. The old one stops working at once, and your images and grants stay. `bocker ui` can do it too: go to **My registry** and choose **Forgot it?**
+
+```sh
+printf '%s\n' "$REGISTRY_PASSWORD" | bocker registry user password alice --password-stdin
+```
+
+Open `http://127.0.0.1:5000` and sign in with that account. The dashboard lets you search repositories, select or delete tags, view platform, size, labels, and digests, and copy pull commands. It has the same themes as `bocker ui`, and light or dark follows your system. The button at the top right switches light and dark, and the gear beside it has the settings.
 
 Set `BOCKER_REGISTRY_PORT` from the shell to change the port. The explicit `--port` flag takes precedence.
 
@@ -406,6 +435,39 @@ printf '%s\n' "$REGISTRY_PASSWORD" | bocker login "$registry" --username alice -
 bocker tag my-app:local "$image"
 bocker push --insecure-registry "$image"
 ```
+
+### Use HTTPS on this computer
+
+The registry uses HTTP unless you ask for HTTPS. Only programs on this computer can reach it, so HTTP doesn't send your password over a network. HTTPS helps with tools that refuse HTTP.
+
+```sh
+bocker registry https setup
+bocker registry serve --https
+```
+
+`setup` makes a certificate for `localhost`, `127.0.0.1` and `::1`. It is valid for 820 days. Then it lists where it can add the certificate, and asks you first:
+
+| System | Where | It asks for |
+| --- | --- | --- |
+| macOS | Your login keychain, for websites only | Your password |
+| Windows | Your own trusted root certificates | A yes |
+| Linux | The system's certificates, and those of Chrome, Chromium and Firefox | Your password, through `sudo` |
+
+Open `https://127.0.0.1:5000`. Bocker's own commands trust the certificate also if you say no, and need no `--insecure-registry`:
+
+```sh
+bocker pull 127.0.0.1:5000/team/my-app:dev
+```
+
+- **See what trusts it:** `bocker registry https status`. It also shows the file `ca.pem`.
+- **Undo it all:** `bocker registry https remove` stops trusting the certificate and deletes it. On macOS and Windows, it starts the Bocker VM to delete the copy there.
+- **When it expires:** run `setup` again. It makes a new one and removes the old one.
+- **In a script:** `--yes` agrees without a question. `--no-trust` only makes the certificate.
+- **Browsers on Linux** have their own lists. Bocker needs `certutil` for them, from the package `libnss3-tools` or `nss-tools`. A browser that you never opened has no list yet, so open it once and run `setup` again.
+- **Containers** have their own list too, and don't trust the certificate. They also can't reach the registry on your computer's `127.0.0.1`. To share the registry with them, see the next section.
+- **Node.js, Python and Java** often use a list of their own. Give them `ca.pem`, for example with `NODE_EXTRA_CA_CERTS`.
+
+**Is this safe?** A tool that makes trusted certificates usually keeps a signing key on your disk, and whoever steals it can pose as any website to you. Bocker uses a new signing key once and never writes it to disk. The certificate that you trust is also limited to the three names above. The key that stays is the registry's own, in `BOCKER_HOME/registry/https`, readable only by you. On macOS and Windows, the VM gets a copy when the registry starts.
 
 ### Share a registry over HTTPS
 

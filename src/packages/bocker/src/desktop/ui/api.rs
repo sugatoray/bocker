@@ -13,6 +13,7 @@ use super::folders;
 use super::server::Reply;
 use super::upstream::{Streaming, Upstream, read_whole};
 use crate::bridge::http::{self, Request};
+use crate::machine::Driver;
 
 /// The last lines of a log the page starts with.
 const LOG_LINES: u32 = 1000;
@@ -132,15 +133,13 @@ fn post(upstream: &Upstream, path: &str, body: &Value) -> Answered {
         "/api/volumes/remove" => act("DELETE", format!("/volumes/{}", name(id)?)),
         "/api/networks/remove" => act("DELETE", format!("/networks/{}", name(id)?)),
         "/api/images/pull" => {
-            let source = upstream.stream(
-                "POST",
-                &pull_path(image(body["image"].as_str())?),
-                &Value::Null,
-            )?;
+            let image = image(body["image"].as_str())?;
+            let source = upstream.pull(image, &pull_path(image))?;
             streamed(source, "application/x-ndjson", |body| body)
         }
         "/api/machine/start" => machine_action(upstream, "start"),
         "/api/machine/stop" => machine_action(upstream, "stop"),
+        "/api/registry-password" => registry_password(upstream, body),
         _ => Err(none()),
     }
 }
@@ -347,6 +346,60 @@ fn machine_action(upstream: &Upstream, action: &str) -> Answered {
     }
 }
 
+/// Sets a new password for an account of the local registry. It runs the
+/// command, because that is where the registry's data is: on macOS and Windows,
+/// in the VM. The password goes to its standard input, which no other program
+/// can read.
+fn registry_password(upstream: &Upstream, body: &Value) -> Answered {
+    let field = |name: &str| {
+        body[name]
+            .as_str()
+            .filter(|text| !text.is_empty() && !text.contains('\0'))
+            .ok_or_else(|| bad(format!("{name} is missing")))
+    };
+    let (username, password) = (field("username")?, field("password")?);
+    let output = std::env::current_exe().and_then(|bocker| {
+        let mut command = std::process::Command::new(bocker)
+            .args(["registry", "user", "password", "--password-stdin", "--"])
+            .arg(username)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
+            .spawn()?;
+        // A command that refuses the name may end before it reads this.
+        let _ = command
+            .stdin
+            .take()
+            .map(|mut input| input.write_all(format!("{password}\n").as_bytes()));
+        command.wait_with_output()
+    });
+    match output {
+        Ok(output) if output.status.success() => Ok(Reply::json(200, &json!({}))),
+        Ok(output) => {
+            let text = String::from_utf8_lossy(&output.stderr);
+            Err(password_refusal(upstream.machine(), username, text.trim()))
+        }
+        Err(error) => Err(Reply::error(500, format!("run bocker registry: {error}"))),
+    }
+}
+
+/// Why the command set no password, in the words of the page.
+fn password_refusal(machine: Option<Driver>, username: &str, text: &str) -> Reply {
+    if text.contains("unknown registry user") {
+        return Reply::error(
+            404,
+            format!("There is no account called “{username}” on this computer. Check the name."),
+        );
+    }
+    match machine {
+        Some(driver) if text.contains("unrecognized subcommand") => Reply::error(
+            500,
+            super::shell::too_old(driver, "can't set a new password"),
+        ),
+        _ => Reply::error(500, text.strip_prefix("bocker: ").unwrap_or(text)),
+    }
+}
+
 /// Passes a request to the registry that `bocker registry serve` runs here,
 /// with the user's own sign-in to it. The page names the path, never the
 /// address.
@@ -363,61 +416,170 @@ fn registry(request: &Request, path: &str, query: &str) -> Reply {
         .ok()
         .and_then(|port| port.parse::<u16>().ok())
         .unwrap_or(5000);
-    let Ok(connection) = TcpStream::connect((Ipv4Addr::LOCALHOST, port)) else {
+    let connect = || {
+        let connection = TcpStream::connect((Ipv4Addr::LOCALHOST, port))?;
+        connection.set_read_timeout(Some(Duration::from_secs(60)))?;
+        std::io::Result::Ok(connection)
+    };
+    let Ok(connection) = connect() else {
         return Reply::error(
             503,
             "The local registry isn't running. Start it with `bocker registry serve`.",
         );
     };
-    let mut head = format!("{} /{path}", request.method);
+    let mut target = format!("/{path}");
     if !query.is_empty() {
-        head += &format!("?{query}");
+        target += &format!("?{query}");
     }
-    head += &format!(
-        " HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\nContent-Length: {}\r\n",
-        request.body.len()
-    );
-    for name in SENT {
-        if let Some(value) = request.header(name) {
-            head += &format!("{name}: {value}\r\n");
-        }
-    }
-    head += "\r\n";
-    let ask = || -> std::io::Result<(http::Answer, http::Body<BufReader<TcpStream>>)> {
-        connection.set_read_timeout(Some(Duration::from_secs(60)))?;
-        (&connection).write_all(head.as_bytes())?;
-        (&connection).write_all(&request.body)?;
-        let mut reader = BufReader::new(connection.try_clone()?);
-        let answer = http::read_answer(&mut reader)?;
-        let body = answer.body(reader)?;
-        Ok((answer, body))
+    let sent = SENT
+        .iter()
+        .filter_map(|name| Some((*name, request.header(name)?)));
+    // Without a certificate from Bocker there is none to trust, so there is
+    // no need to look.
+    let authority = crate::local_https::authority();
+    let secure = authority.is_some() && connect().is_ok_and(speaks_tls);
+    let answered = match authority.filter(|_| secure) {
+        Some(authority) => over_tls(authority, port, request, &target, sent),
+        None => over_http(connection, port, request, &target, sent),
     };
-    let (answer, body) = match ask() {
+    let (status, header, body): Relayed = match answered {
         Ok(answer) => answer,
         Err(error) => {
-            return Reply::error(502, format!("The local registry gave no answer: {error}"));
+            return Reply::error(
+                502,
+                format!(
+                    "The local registry gave no answer ({error}). If it uses HTTPS with a certificate of your own, start it with `bocker registry serve --https` instead."
+                ),
+            );
         }
     };
     match read_whole(body) {
         Err(refusal) => refusal,
         Ok(body) => Reply::Whole {
-            status: answer.status,
+            status,
             // Never a page: one here would have this interface's rights.
             content_type: "application/json".into(),
             headers: RETURNED
                 .iter()
-                .filter_map(|name| Some((*name, answer.header(name)?.to_owned())))
-                // The page shows it in commands such as `bocker pull`.
-                .chain([("X-Bocker-Registry", format!("127.0.0.1:{port}"))])
+                .filter_map(|name| Some((*name, header(name)?)))
+                // The page shows them in commands such as `bocker pull`.
+                .chain([
+                    ("X-Bocker-Registry", format!("127.0.0.1:{port}")),
+                    (
+                        "X-Bocker-Registry-Scheme",
+                        if secure { "https" } else { "http" }.to_owned(),
+                    ),
+                ])
                 .collect(),
             body,
         },
     }
 }
 
+/// A status, a way to read the headers, and the body.
+type Relayed = (
+    u16,
+    Box<dyn Fn(&str) -> Option<String>>,
+    Box<dyn Read + Send>,
+);
+
+fn over_http<'a>(
+    connection: TcpStream,
+    port: u16,
+    request: &Request,
+    target: &str,
+    sent: impl Iterator<Item = (&'a str, &'a str)>,
+) -> anyhow::Result<Relayed> {
+    let mut head = format!(
+        "{} {target} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\nContent-Length: {}\r\n",
+        request.method,
+        request.body.len()
+    );
+    for (name, value) in sent {
+        head += &format!("{name}: {value}\r\n");
+    }
+    head += "\r\n";
+    (&connection).write_all(head.as_bytes())?;
+    (&connection).write_all(&request.body)?;
+    let mut reader = BufReader::new(connection);
+    let answer = http::read_answer(&mut reader)?;
+    let body = answer.body(reader)?;
+    Ok((
+        answer.status,
+        Box::new(move |name| answer.header(name).map(str::to_owned)),
+        Box::new(body),
+    ))
+}
+
+/// Trusts the certificate that Bocker made for this computer, and no other.
+fn over_tls<'a>(
+    authority: ureq::tls::Certificate<'static>,
+    port: u16,
+    request: &Request,
+    target: &str,
+    sent: impl Iterator<Item = (&'a str, &'a str)>,
+) -> anyhow::Result<Relayed> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .https_only(true)
+        .max_redirects(0)
+        .max_redirects_will_error(false)
+        .proxy(None)
+        .timeout_recv_response(Some(Duration::from_secs(60)))
+        .tls_config(
+            ureq::tls::TlsConfig::builder()
+                .root_certs(vec![authority].into())
+                .build(),
+        )
+        .build()
+        .into();
+    let mut builder = ureq::http::Request::builder()
+        .method(request.method.as_str())
+        .uri(format!("https://127.0.0.1:{port}{target}"));
+    for (name, value) in sent {
+        builder = builder.header(name, value);
+    }
+    // An empty body is none, which GET needs here.
+    let (head, body) = if request.body.is_empty() {
+        agent.run(builder.body(())?)?.into_parts()
+    } else {
+        agent.run(builder.body(&request.body[..])?)?.into_parts()
+    };
+    Ok((
+        head.status.as_u16(),
+        Box::new(move |name| Some(head.headers.get(name)?.to_str().ok()?.to_owned())),
+        Box::new(body.into_reader()),
+    ))
+}
+
+/// Whether a server wants TLS: it answers plain HTTP with anything but HTTP.
+/// A server for plain HTTP could wait for good for the rest of a TLS hello, so
+/// this asks the other way around, without the user's sign-in.
+fn speaks_tls(mut connection: TcpStream) -> bool {
+    let mut first = [0; 5];
+    let _ = connection
+        .write_all(b"HEAD /v2/ HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+        .and_then(|()| connection.read_exact(&mut first));
+    &first != b"HTTP/"
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn says_how_to_update_a_vm_that_cannot_set_a_password() {
+        let said = |machine, text| match password_refusal(machine, "sam", text) {
+            Reply::Whole { body, .. } => String::from_utf8(body).unwrap(),
+            _ => unreachable!(),
+        };
+        let old = "error: unrecognized subcommand 'password'";
+        let answer = said(Some(Driver::Vfkit), old);
+        assert!(answer.contains("older Bocker"), "{answer}");
+        assert!(answer.contains("can't set a new password"), "{answer}");
+        assert!(said(None, old).contains("unrecognized"));
+        assert!(said(None, "bocker: the disk is full").contains("\"the disk is full\""));
+    }
 
     #[test]
     fn unpacks_log_frames() {

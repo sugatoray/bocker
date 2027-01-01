@@ -15,7 +15,10 @@ use serde_json::{Value, json};
 use super::server::Reply;
 
 const PRESETS: &str = include_str!("terminal-themes.json");
-const DEFAULT: &str = "Bocker";
+/// The themes that take their colours from the page, which `match` tells apart.
+const MATCH: [(&str, &str); 2] = [("Match the app", "app"), ("Always dark", "dark")];
+/// Gives the colours that a user's theme leaves out.
+const BASE: &str = "Bocker";
 const NAME: &str = "terminal.json";
 
 /// `#rrggbb`, the form that a browser's colour picker reads and gives.
@@ -134,6 +137,10 @@ struct Settings {
     themes: BTreeMap<String, Theme>,
 }
 
+fn built_in(name: &str, presets: &Value) -> bool {
+    presets.get(name).is_some() || MATCH.iter().any(|(own, _)| *own == name)
+}
+
 impl Settings {
     fn parse(text: &str, presets: &Value) -> Result<Self> {
         // Windows editors may start a file with a byte order mark.
@@ -150,40 +157,44 @@ impl Settings {
                 "a theme's name has 1 to 40 characters"
             );
             ensure!(
-                presets.get(name).is_none(),
+                !built_in(name, presets),
                 "{name:?} is a built-in theme; choose another name"
             );
             if let Some(base) = &theme.extends {
                 ensure!(
                     presets.get(base).is_some(),
-                    "the theme {name:?} extends {base:?}, which isn't a built-in theme"
+                    "the theme {name:?} extends {base:?}, which isn't a built-in theme with colors of its own"
                 );
             }
         }
         if let Some(name) = &settings.theme {
             ensure!(
-                presets.get(name).is_some() || settings.themes.contains_key(name),
+                built_in(name, presets) || settings.themes.contains_key(name),
                 "there is no theme {name:?}"
             );
         }
         Ok(settings)
     }
 
-    /// What the page needs: every theme with all its colours.
+    /// What the page needs: every theme, with all its colours unless it
+    /// takes those of the page.
     fn answer(&self, presets: &Value) -> Result<Value> {
-        let mut themes = Vec::new();
+        let mut themes: Vec<Value> = MATCH
+            .iter()
+            .map(|(name, kind)| json!({ "name": name, "builtIn": true, "match": kind }))
+            .collect();
         for (name, colours) in presets.as_object().context("the built-in themes")? {
             themes.push(json!({ "name": name, "builtIn": true, "colors": colours }));
         }
         for (name, theme) in &self.themes {
-            let mut colours = presets[theme.extends.as_deref().unwrap_or(DEFAULT)].clone();
+            let mut colours = presets[theme.extends.as_deref().unwrap_or(BASE)].clone();
             let mut own = serde_json::to_value(theme)?;
             own.as_object_mut().map(|own| own.remove("extends"));
             merge(&mut colours, own);
             themes.push(json!({ "name": name, "builtIn": false, "colors": colours }));
         }
         let mut answer = serde_json::to_value(self)?;
-        answer["theme"] = json!(self.theme.as_deref().unwrap_or(DEFAULT));
+        answer["theme"] = json!(self.theme.as_deref().unwrap_or(MATCH[0].0));
         answer["themes"] = json!(themes);
         Ok(answer)
     }
@@ -309,7 +320,52 @@ mod tests {
             let count = serde_json::to_value(theme).unwrap();
             assert_eq!(count.as_object().unwrap().len(), 21, "{name}");
         }
-        assert!(presets.get(DEFAULT).is_some());
+        assert!(presets.get(BASE).is_some());
+    }
+
+    #[test]
+    fn the_first_themes_take_their_colors_from_the_page() {
+        let answer = Settings::default().answer(&presets()).unwrap();
+        assert_eq!(answer["theme"], "Match the app");
+        let first = json!({ "name": "Match the app", "builtIn": true, "match": "app" });
+        assert_eq!(answer["themes"][0], first);
+        assert_eq!(answer["themes"][1]["name"], "Always dark");
+        assert_eq!(answer["themes"][1]["match"], "dark");
+        let text = r#"{"theme":"Always dark"}"#;
+        let settings = Settings::parse(text, &presets()).unwrap();
+        assert_eq!(
+            settings.answer(&presets()).unwrap()["theme"],
+            answer["themes"][1]["name"]
+        );
+    }
+
+    /// WCAG AA asks for a contrast of 4.5 between text and its background.
+    #[test]
+    fn the_bocker_theme_is_easy_to_read() {
+        let light = |color: &Value| {
+            let number = u32::from_str_radix(&color.as_str().unwrap()[1..], 16).unwrap();
+            [(16, 0.2126), (8, 0.7152), (0, 0.0722)]
+                .iter()
+                .map(|(shift, share)| {
+                    let part = f64::from(number >> shift & 255) / 255.0;
+                    let even = if part <= 0.04045 {
+                        part / 12.92
+                    } else {
+                        ((part + 0.055) / 1.055).powf(2.4)
+                    };
+                    even * share
+                })
+                .sum::<f64>()
+        };
+        let presets = presets();
+        let theme = presets[BASE].as_object().unwrap();
+        for (name, color) in theme {
+            if name.contains("ackground") || name == "cursorAccent" || name == "black" {
+                continue;
+            }
+            let ratio = (light(color) + 0.05) / (light(&theme["background"]) + 0.05);
+            assert!(ratio >= 4.5, "{name}: {ratio:.1}");
+        }
     }
 
     #[test]
@@ -340,6 +396,8 @@ mod tests {
             (r#"{"fontFamily":"x;} * { color: red"}"#, "font names"),
             (r#"{"cursorStyle":"round"}"#, "underline"),
             (r#"{"themes":{"Nord":{}}}"#, "built-in"),
+            (r#"{"themes":{"Match the app":{}}}"#, "built-in"),
+            (r#"{"themes":{"A":{"extends":"Match the app"}}}"#, "extends"),
             (r#"{"themes":{"A":{"extends":"B"}}}"#, "extends"),
             (r#"{"themes":{"A":{"red":"red"}}}"#, "#1e90ff"),
         ] {

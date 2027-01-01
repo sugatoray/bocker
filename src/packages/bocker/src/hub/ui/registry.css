@@ -1,5 +1,95 @@
 /* My registry. Most of it uses the page's own styles. */
 main > section h2, main > div > h2 { margin-top: 28px; font-size: 1.15rem; letter-spacing: -.02em; overflow-wrap: anywhere; }
 main > div > .facts { margin-top: 12px; }
-form.notice { max-width: 460px; }
-form.notice label { width: 100%; }
+
+/* The card before the images: it signs in, sets a new password, or says that the
+   registry doesn't run. The help opens the card to the side, and below the form
+   where that has no room. */
+main:has(.gate) { container-type: inline-size; }
+.gate { position: relative; display: grid; align-content: center; justify-items: center; min-height: calc(100vh - 149px); padding-bottom: 5vh; }
+.gate [hidden] { display: none; }
+.gate-card {
+  --form: 390px;
+  --help: clamp(330px, 100cqw - 392px, 440px);
+  display: grid;
+  grid-template-columns: var(--form) 0px;
+  overflow: hidden;
+  border: var(--border) solid var(--line);
+  border-radius: calc(var(--radius) + 4px);
+  background: var(--panel);
+  transition: grid-template-columns .26s cubic-bezier(.2, .8, .2, 1), column-gap .26s;
+}
+.gate-open .gate-card { grid-template-columns: var(--form) var(--help); }
+.gate-wide { grid-template-columns: min(480px, 100cqw); }
+.gate-main { min-width: 0; padding: 34px 34px 30px; }
+.gate-top { position: relative; }
+.gate-tile { display: grid; place-content: center; width: 52px; height: 52px; margin: 0 auto 18px; border-radius: 15px; background: linear-gradient(135deg, var(--brand), var(--brand-end)); color: #071a1d; }
+[data-contrast="high"] .gate-tile { box-shadow: 0 0 0 var(--border) var(--edge-strong); }
+.gate svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.gate-tile svg { width: 26px; height: 26px; }
+.gate h1 { font-size: 1.55rem; text-align: center; }
+.gate-note { margin: 8px 0 24px; font-size: .92rem; text-align: center; }
+
+.gate form { display: grid; gap: 18px; }
+.gate label { gap: 7px; font-size: .88rem; }
+.gate input { min-height: 46px; padding: 10px 14px; }
+/* One line around the field in use, on its own edge. */
+.gate input:focus-visible { border-color: var(--focus); outline-offset: -2px; }
+.gate-main > .button-primary, .gate form > .button-primary { width: 100%; min-height: 46px; font-size: .95rem; }
+.gate-field { position: relative; }
+.gate-link { justify-self: center; min-height: 28px; border: 0; border-radius: 4px; padding: 2px 4px; background: none; color: var(--link); font-size: .85rem; font-weight: 600; }
+.gate-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.gate-field .gate-link { position: absolute; top: -5px; right: -4px; }
+.gate-eye { position: absolute; right: 5px; bottom: 5px; display: grid; place-content: center; width: 36px; height: 36px; border: 0; border-radius: var(--radius-control); padding: 0; background: none; color: var(--muted); }
+.gate-eye:hover { background: var(--hover); color: var(--text); }
+.gate-field input { padding-right: 46px; }
+
+.gate-steps { display: grid; gap: 16px; margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.gate-steps li { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 0 12px; counter-increment: step; }
+.gate-steps li::before { grid-row: 1 / span 4; display: grid; place-content: center; width: 26px; height: 26px; border: var(--border) solid var(--line); border-radius: 50%; color: var(--link); font: 600 .8rem var(--mono); content: counter(step); }
+.gate-steps li > * { grid-column: 2; }
+.gate-steps strong { line-height: 26px; }
+.gate-steps p { font-size: .88rem; line-height: 1.55; }
+.gate-steps .pull { margin: 8px 0; }
+.gate-steps .pull span + span { white-space: nowrap; }
+.gate-steps kbd { border: var(--border) solid var(--line); border-radius: 5px; padding: 1px 6px; color: var(--text); font: 600 .82em var(--mono); }
+.gate-wide .gate-steps { margin-bottom: 22px; }
+
+.gate-help { overflow: hidden; height: 0; visibility: hidden; opacity: 0; transition: opacity .2s .06s; }
+.gate-open .gate-help { height: auto; visibility: visible; opacity: 1; }
+.gate-help > div { width: var(--help); height: 100%; border-left: var(--border) solid var(--line); padding: 30px 32px 26px; background: var(--page); }
+.gate-help h2 { margin: 0 0 16px; font-size: 1.2rem; letter-spacing: -.02em; line-height: 30px; }
+
+.gate-ask { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; border: var(--border) solid transparent; border-radius: var(--radius-control); background: none; color: var(--link); font-size: .88rem; font-weight: 600; }
+.gate-ask:is(:hover, [aria-expanded="true"]) { background: var(--hover); }
+[data-contrast="high"] .gate-ask { border-color: var(--edge-strong); }
+.gate-ask-under { width: 100%; margin-top: 12px; }
+.gate-ask-corner { position: absolute; top: -20px; right: -20px; width: 40px; min-height: 40px; border-radius: 50%; padding: 0; color: var(--muted); }
+.gate-ask-corner:is(:hover, [aria-expanded="true"]) { color: var(--link); }
+.gate-ask-corner span { display: none; }
+.gate-ask-beside { position: absolute; top: 0; right: 0; min-height: 40px; border-color: var(--line); padding: 8px 15px; background: var(--raised); }
+/* From the top of the page, the help is a card of its own. */
+.gate[data-help="beside"] { padding-top: 56px; }
+[data-help="beside"] .gate-card { --help: clamp(330px, 100cqw - 410px, 420px); overflow: visible; border: 0; background: none; }
+[data-help="beside"] :is(.gate-main, .gate-help > div) { border: var(--border) solid var(--line); border-radius: calc(var(--radius) + 4px); background: var(--panel); }
+[data-help="beside"].gate-open .gate-card { column-gap: 18px; }
+
+@container (max-width: 721px) {
+  .gate-card, .gate-open .gate-card { grid-template-columns: minmax(0, 1fr); column-gap: 0; width: min(100cqw, 430px); }
+  .gate-wide { width: min(100cqw, 480px); }
+  .gate-help > div { width: 100%; border-left: 0; border-top: var(--border) solid var(--line); }
+  [data-help="beside"].gate-open .gate-card { row-gap: 16px; }
+  .gate-main, .gate-help > div { padding-inline: 26px; }
+}
+@media (max-width: 760px) { .gate { min-height: 0; } }
+@media (prefers-reduced-motion: reduce) { .gate-card, .gate-help { transition: none; } }
+
+/* In Panes the card is the frame, so the section has none, and the title stays in
+   the card. It has the size and the lines of the other themes. */
+[data-look="panes"] main:has(.gate) { border: 0; padding-inline: 0; }
+@media (max-width: 760px) { [data-look="panes"] main:has(.gate) { margin-inline: 16px; } }
+[data-look="panes"] .gate { min-height: 480px; padding-bottom: 0; }
+[data-look="panes"] main .gate h1 { position: static; max-width: none; padding: 0; background: none; font-size: 1.2rem; line-height: 1.86rem; }
+[data-look="panes"] .gate :is(h1, .gate-link, .gate-ask) { text-transform: lowercase; }
+[data-look="panes"] .gate-tile { border-radius: 8px; }
+[data-look="panes"] .gate-ask-corner { border-radius: var(--radius-control); }

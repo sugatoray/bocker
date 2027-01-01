@@ -395,6 +395,94 @@ fn layer_entries(
     entries
 }
 
+/// Disk images are mostly holes. The layer holds them in full, as Docker's
+/// do: Docker refuses the sparse entries of GNU tar.
+#[test]
+fn builds_copy_files_with_holes() {
+    use std::os::unix::fs::FileExt;
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    let context = root.path().join("context");
+    fs::create_dir(&context).unwrap();
+    const SIZE: u64 = 4 << 20;
+    let empty = fs::File::create(context.join("empty.img")).unwrap();
+    empty.set_len(SIZE).unwrap();
+    let disk = fs::File::create(context.join("disk.img")).unwrap();
+    disk.set_len(SIZE).unwrap();
+    disk.write_all_at(b"data", SIZE / 2).unwrap();
+    fs::write(
+        context.join("Dockerfile"),
+        "FROM scratch AS one\nCOPY . /disks/\nFROM scratch\nCOPY --from=one /disks /disks\n",
+    )
+    .unwrap();
+    let result = cli(
+        &home,
+        &["build", "-t", "disks:1", context.to_str().unwrap()],
+    );
+    let stderr = String::from_utf8_lossy(&result.stderr).into_owned();
+    assert!(!stderr.contains("[Warning]"), "{stderr}");
+    output(result);
+
+    let saved = root.path().join("saved.tar");
+    output(cli(
+        &home,
+        &["save", "-o", saved.to_str().unwrap(), "disks:1"],
+    ));
+    let mut kinds = Vec::new();
+    for entry in tar::Archive::new(fs::File::open(&saved).unwrap())
+        .entries()
+        .unwrap()
+    {
+        let mut bytes = Vec::new();
+        entry.unwrap().read_to_end(&mut bytes).unwrap();
+        for file in tar::Archive::new(bytes.as_slice()).entries().unwrap() {
+            let Ok(file) = file else { break }; // not a layer
+            if file.path().unwrap().extension().is_some_and(|e| e == "img") {
+                kinds.push((file.header().entry_type(), file.size()));
+            }
+        }
+    }
+    assert_eq!(kinds, [(tar::EntryType::Regular, SIZE); 2]);
+
+    output(cli(&home, &["create", "--name", "check", "disks:1", "/x"]));
+    let disks = home.join("containers/check/rootfs/disks");
+    for name in ["empty.img", "disk.img"] {
+        let copy = fs::read(disks.join(name)).unwrap();
+        assert!(copy == fs::read(context.join(name)).unwrap(), "{name}");
+    }
+}
+
+/// The warning comes before the build reads the files, which can take hours.
+#[test]
+fn builds_warn_about_a_very_large_context_first() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("store");
+    let context = root.path().join("context");
+    fs::create_dir_all(context.join("vm")).unwrap();
+    let disk = fs::File::create(context.join("vm/disk.img")).unwrap();
+    disk.set_len(64 << 30).unwrap();
+    fs::write(context.join("Dockerfile"), "FROM scratch\nCOPY . /all/\n").unwrap();
+    // Ends the build at the first file, before the disk.
+    fs::write(context.join("a"), "").unwrap();
+    fs::set_permissions(context.join("a"), fs::Permissions::from_mode(0o000)).unwrap();
+    let build = || {
+        let result = cli(&home, &["build", context.to_str().unwrap()]);
+        assert!(!result.status.success());
+        String::from_utf8(result.stderr).unwrap()
+    };
+    let stderr = build();
+    assert!(
+        stderr.starts_with(
+            "[Warning] COPY . /all/ reads 68.7GB from the build context, most of it in vm (68.7GB)."
+        ),
+        "{stderr}"
+    );
+    fs::write(context.join(".dockerignore"), "vm\n").unwrap();
+    let stderr = build();
+    assert!(!stderr.contains("[Warning]"), "{stderr}");
+}
+
 #[test]
 fn builds_store_hard_links_once() {
     // BusyBox has one program with 400 names. A copy for each name turned an

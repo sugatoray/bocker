@@ -3,6 +3,7 @@
 
 import { field, open, problem } from './dialog.js';
 import { button, node } from './dom.js';
+import { appColors, cardColors, least } from './terminal-colors.js';
 
 const MAIN = [
   ['background', 'Background'],
@@ -17,10 +18,16 @@ const NORMAL = NAMES.map((name) => [name, title(name)]);
 const BRIGHT = NAMES.map((name) => [`bright${title(name)}`, `Bright ${name}`]);
 
 let settings = null;
-// Every picker on the page: the shell has one, and the settings another.
+// Every picker on the page: the shell has a menu, and the settings have buttons.
 const pickers = new Set();
 
 const chosen = () => settings.themes.find((theme) => theme.name === settings.theme);
+
+// Two themes have no colors of their own: they match the page, or its dark colors.
+const colorsOf = (theme) => (theme.match ? appColors(theme.match === 'dark') : theme.colors);
+
+// The tokens for the card around the terminal. One that matches the page needs none.
+export const card = () => (!settings || chosen().match === 'app' ? {} : cardColors(colorsOf(chosen())));
 
 // The options of xterm.js for the settings.
 export function options() {
@@ -30,7 +37,10 @@ export function options() {
     cursorStyle: settings?.cursorStyle ?? 'block',
     fontFamily: settings?.fontFamily ?? getComputedStyle(document.documentElement).getPropertyValue('--mono'),
     fontSize: settings?.fontSize ?? 14,
-    theme: settings ? chosen().colors : {},
+    // Programs pick colors without knowing the page, so make faint ones stronger.
+    // A theme that the user chose by name keeps its colors.
+    minimumContrastRatio: settings && chosen().match ? least() : 1,
+    theme: settings ? colorsOf(chosen()) : {},
   };
 }
 
@@ -72,7 +82,7 @@ function sample(colors) {
 function customize(api) {
   const from = chosen();
   return open('Your own theme', (form, close) => {
-    const colors = { ...from.colors };
+    const colors = { ...colorsOf(from) };
     const preview = node('div', { className: 'theme-preview' }, sample(colors));
     const group = (name, entries) =>
       node(
@@ -95,7 +105,7 @@ function customize(api) {
     const [nameLabel, name] = field('Name', {
       required: true,
       maxLength: 40,
-      value: from.builtIn ? `My ${from.name}` : from.name,
+      value: from.match ? 'My theme' : from.builtIn ? `My ${from.name}` : from.name,
     });
     const [sizeLabel, fontSize] = field('Font size', {
       type: 'number',
@@ -156,39 +166,17 @@ function customize(api) {
   });
 }
 
-// The quick picks. `apply` runs when the look may have changed.
-export function picker(api, apply = () => {}) {
+// Shows the settings with `draw`, and changes them. `draw` runs again when they
+// or the colors of the page may have changed.
+function follow(api, draw) {
   const error = problem();
-  const picks = node('div', { className: 'themes', role: 'group', 'aria-label': 'Terminal theme' });
 
-  function draw() {
-    const focused = picks.contains(document.activeElement);
-    picks.replaceChildren(
-      ...settings.themes.map(({ name, colors }) => {
-        const dots = ['foreground', 'red', 'green', 'blue'].map((colour) => {
-          const dot = node('i', {});
-          dot.style.background = colors[colour];
-          return dot;
-        });
-        const swatch = node('span', { className: 'swatch', 'aria-hidden': 'true' }, ...dots);
-        swatch.style.background = colors.background;
-        const pick = button('', 'secondary', () => change(() => api.post('/api/terminal', { theme: name })));
-        pick.append(swatch, name);
-        pick.setAttribute('aria-pressed', String(name === settings.theme));
-        return pick;
-      }),
-      button('Customize…', 'secondary', async () => {
-        if (await customize(api)) update();
-      }),
-    );
-    if (focused) picks.querySelector('[aria-pressed="true"]').focus();
+  function redraw() {
+    if (!settings) return;
+    draw();
     error.textContent = settings.error ? `${settings.error}. The terminal uses the default look until then.` : '';
   }
 
-  const redraw = () => {
-    draw();
-    apply();
-  };
   const update = () => {
     for (const one of pickers) one();
   };
@@ -198,6 +186,7 @@ export function picker(api, apply = () => {}) {
       settings = await action();
       update();
     } catch (failure) {
+      redraw();
       error.textContent = failure.message;
     }
   }
@@ -206,13 +195,63 @@ export function picker(api, apply = () => {}) {
   const again = () => change(() => api.get('/api/terminal'));
   pickers.add(redraw);
   window.addEventListener('focus', again);
-  if (settings) draw();
-  again();
+  document.addEventListener('bocker-colors', redraw);
   return {
-    element: node('div', {}, picks, error),
+    error,
+    start() {
+      redraw();
+      again();
+    },
+    choose: (theme) => change(() => api.post('/api/terminal', { theme })),
+    async customize() {
+      if (await customize(api)) update();
+    },
     leave() {
       pickers.delete(redraw);
       window.removeEventListener('focus', again);
+      document.removeEventListener('bocker-colors', redraw);
     },
   };
+}
+
+// The small menu in the bar of the shell. `apply` gives the terminal its look.
+export function menu(api, apply) {
+  const select = node('select', { ariaLabel: 'Terminal theme' });
+  const { error, start, choose, leave, ...more } = follow(api, () => {
+    const names = settings.themes.map(({ name }) => name);
+    if (names.join('\n') !== [...select.options].map(({ value }) => value).join('\n'))
+      select.replaceChildren(...names.map((name) => node('option', { value: name }, name)));
+    select.value = settings.theme;
+    apply();
+  });
+  select.addEventListener('change', () => choose(select.value));
+  return { select, customize: button('Customize…', 'secondary', more.customize), error, start, leave };
+}
+
+// The themes as buttons, for the settings.
+export function picker(api) {
+  const picks = node('div', { className: 'themes', role: 'group', 'aria-label': 'Terminal theme' });
+  const { error, start, choose, leave, ...more } = follow(api, () => {
+    const focused = picks.contains(document.activeElement);
+    picks.replaceChildren(
+      ...settings.themes.map((theme) => {
+        const colors = colorsOf(theme);
+        const dots = ['foreground', 'red', 'green', 'blue'].map((colour) => {
+          const dot = node('i', {});
+          dot.style.background = colors[colour];
+          return dot;
+        });
+        const swatch = node('span', { className: 'swatch', 'aria-hidden': 'true' }, ...dots);
+        swatch.style.background = colors.background;
+        const pick = button('', 'secondary', () => choose(theme.name));
+        pick.append(swatch, theme.name);
+        pick.setAttribute('aria-pressed', String(theme.name === settings.theme));
+        return pick;
+      }),
+      button('Customize…', 'secondary', more.customize),
+    );
+    if (focused) picks.querySelector('[aria-pressed="true"]').focus();
+  });
+  start();
+  return { element: node('div', {}, picks, error), leave };
 }
