@@ -113,4 +113,72 @@ cmp "$temporary/expected.log" "$temporary/main.log"
 run exec workflow-main-1 grep -F ' /scratch tmpfs ' /proc/mounts
 [ "$(run ps -q --filter label=kind=test | wc -l)" -eq 1 ]
 project down
+# Volumes, networks, secrets and configs of their own.
+mkdir "$temporary/app/site"
+echo page > "$temporary/app/site/index"
+echo from-file > "$temporary/app/key.txt"
+run volume create theirs
+run network create --subnet 10.98.0.0/24 shared-net
+cat > "$temporary/app/compose.yaml" <<'COMPOSE'
+services:
+  app:
+    image: alpine:3.22
+    read_only: true
+    command:
+      - sh
+      - -c
+      - |
+        cat /run/secrets/file /run/secrets/variable /etc/app/app.conf /site/index
+        stat -c '%a %u' /run/secrets/variable /run/secrets/closed
+        touch /site/new 2>/dev/null || echo read-only
+        grep -c ' /scratch tmpfs .*size=1024k' /proc/mounts
+        ip -4 -o addr show | grep -o '10\.9[78]\.[0-9.]*/' | sort
+    networks: {own: {ipv4_address: 10.97.0.9}, shared: {ipv4_address: 10.98.0.9}}
+    volumes:
+      - {type: bind, source: ./site, target: /site, read_only: true}
+      - {type: volume, source: theirs, target: /theirs}
+      - {type: volume, source: named, target: /named}
+      - {type: tmpfs, target: /scratch, tmpfs: {size: 1m}}
+    secrets:
+      - file
+      - variable
+      - {source: variable, target: closed, mode: 0400}
+    configs: [{source: text, target: /etc/app/app.conf}]
+volumes:
+  theirs: {external: true}
+  named: {name: chosen, labels: {kind: test}}
+networks:
+  own: {name: own-net, ipam: {config: [{subnet: 10.97.0.0/24, gateway: 10.97.0.5}]}}
+  shared: {external: true, name: shared-net}
+secrets:
+  file: {file: ./key.txt}
+  variable: {environment: APP_TOKEN}
+configs:
+  text: {content: "for ${APP_NAME:-nobody}\n"}
+COMPOSE
+export APP_TOKEN='from-variable
+'
+project up -d
+[ "$(run wait workflow-app-1)" = 0 ]
+run logs workflow-app-1 > "$temporary/app.log"
+cat > "$temporary/expected.log" <<'OUTPUT'
+from-file
+from-variable
+for nobody
+page
+444 0
+400 0
+read-only
+1
+10.97.0.9/
+10.98.0.9/
+OUTPUT
+diff "$temporary/expected.log" "$temporary/app.log"
+[ "$(run volume ls -q --filter label=kind=test)" = chosen ]
+project down --volumes
+[ "$(run volume ls -q)" = theirs ]
+run network inspect shared-net > /dev/null
+if run network inspect own-net 2> /dev/null; then exit 1; fi
+run network rm shared-net
+run volume rm theirs
 echo 'Bocker build, publish, and Compose workflows passed'

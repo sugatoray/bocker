@@ -11,6 +11,7 @@ use serde_yaml_ng::Value;
 
 use super::{
     dependencies::Dependencies,
+    resources::{Content, Grant, Mount, ProjectNetwork, ProjectVolume},
     settings::{Deploy, Device, Logging, Pairs, Ulimit},
     variables::Variables,
 };
@@ -26,9 +27,13 @@ pub struct Project {
     #[serde(skip)]
     pub inactive: BTreeMap<String, Service>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub volumes: BTreeMap<String, Option<LocalVolume>>,
+    pub volumes: BTreeMap<String, Option<ProjectVolume>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub networks: BTreeMap<String, Option<ProjectNetwork>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub secrets: BTreeMap<String, Content>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub configs: BTreeMap<String, Content>,
 }
 
 impl Project {
@@ -40,20 +45,6 @@ impl Project {
             .with_context(|| format!("no such service: {service}"))?;
         Ok(config.name(self.name.as_deref().unwrap_or_default(), service))
     }
-}
-
-/// A top-level Compose network, created as `<project>_<name>`.
-#[derive(Default, Deserialize, Serialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct ProjectNetwork {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub driver: Option<String>,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub internal: bool,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub attachable: bool,
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub labels: BTreeMap<String, String>,
 }
 
 /// A service's networks, in list or map form.
@@ -80,28 +71,6 @@ pub struct ServiceNetwork {
     pub gw_priority: Option<i64>,
 }
 
-/// A top-level Compose volume, created as `<project>_<name>`. The local
-/// driver's options make a host-folder volume (`type: none`, `o: bind`,
-/// `device: /PATH`), as `volume create -o` does.
-#[derive(Default, Deserialize, Serialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct LocalVolume {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub driver: Option<String>,
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub driver_opts: BTreeMap<String, String>,
-}
-
-impl LocalVolume {
-    /// Checked driver options, empty for a plain volume.
-    pub fn options(&self) -> Result<BTreeMap<String, String>> {
-        if let Some(driver) = &self.driver {
-            ensure!(driver == "local", "unsupported volume driver {driver:?}");
-        }
-        crate::volumes::local_options(self.driver_opts.clone())
-    }
-}
-
 #[derive(Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Service {
@@ -114,7 +83,11 @@ pub struct Service {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub env_file: Option<EnvFiles>,
     pub ports: Vec<Port>,
-    pub volumes: Vec<String>,
+    pub volumes: Vec<Mount>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub secrets: Vec<Grant>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub configs: Vec<Grant>,
     pub depends_on: Dependencies,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub profiles: Vec<String>,
@@ -527,5 +500,5 @@ pub fn volume_mapping(mount: &str) -> Result<(&str, &str)> {
 }
 
 pub fn bind_source(source: &str) -> bool {
-    source.starts_with('.') || source.starts_with('/')
+    source.starts_with(['.', '/']) || source == "~" || source.starts_with("~/")
 }

@@ -1,7 +1,7 @@
 use std::{
     ffi::{OsStr, OsString},
     fs, io,
-    os::unix::ffi::OsStrExt,
+    os::unix::{ffi::OsStrExt, fs::PermissionsExt},
     path::{Path, PathBuf},
 };
 
@@ -81,6 +81,49 @@ fn container_scope(store: &Store, name: &str) -> Result<Scope> {
     let bundle = store.bundle(name)?;
     ensure!(bundle.is_dir(), "container {name} does not exist");
     Scope::container(&bundle.join("rootfs"))
+}
+
+/// Writes a file into a container that hasn't started, with the folders above
+/// it. Below a mount it goes where that comes from.
+pub(crate) fn put_file(
+    store: &Store,
+    container: &str,
+    target: &str,
+    content: &[u8],
+    mode: u32,
+) -> Result<()> {
+    let _guard = store.lock()?;
+    let record = store.resolve_container(container)?;
+    let mount = record
+        .mounts
+        .iter()
+        .filter(|mount| Path::new(target).starts_with(&mount.destination))
+        .max_by_key(|mount| mount.destination.len());
+    let (root, below) = match mount {
+        Some(mount) => {
+            ensure!(
+                mount.rw && mount.kind != "tmpfs",
+                "cannot write {target}: {} is a read-only mount or a tmpfs",
+                mount.destination
+            );
+            (PathBuf::from(&mount.source), mount.destination.as_str())
+        }
+        None => (store.bundle(&record.key)?.join("rootfs"), "/"),
+    };
+    let relative = layers::safe_relative(Path::new(target).strip_prefix(below)?)?;
+    ensure!(
+        !relative.as_os_str().is_empty(),
+        "cannot write {target}: something is mounted there"
+    );
+    let path = layers::safe_parent(&root, &relative, true)?;
+    // Never through a link.
+    if let Ok(entry) = fs::symlink_metadata(&path) {
+        ensure!(!entry.is_dir(), "cannot write {target}: it is a folder");
+        fs::remove_file(&path)?;
+    }
+    fs::write(&path, content).with_context(|| format!("write {target}"))?;
+    fs::set_permissions(&path, fs::Permissions::from_mode(mode))?;
+    Ok(())
 }
 
 pub fn export(store: &Store, options: Export) -> Result<()> {

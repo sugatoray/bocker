@@ -1272,7 +1272,7 @@ A service with `profiles` starts only when one of its profiles is on.
 | --- | --- |
 | Image | Images or local builds, `platform`, `pull_policy`, commands, entrypoints and working directories |
 | Environment and order | `environment`, `env_file`, `depends_on` and `profiles` |
-| Storage | Directory binds, local named volumes, `tmpfs`, `volumes_from` and `devices` |
+| Storage | Directory binds, local named volumes, `secrets`, `configs`, `tmpfs`, `volumes_from` and `devices` |
 | Ports | TCP and UDP ports and ranges, and `expose` |
 | Supervision | `restart` policies, `healthcheck` settings, `init`, `stop_signal` and `stop_grace_period` |
 | Limits | `mem_limit`, `mem_reservation`, `memswap_limit`, `cpus`, `cpu_shares`, `cpu_quota`, `cpu_period`, `cpuset`, `pids_limit`, `shm_size`, `ulimits`, and the limits of `deploy.resources` |
@@ -1290,9 +1290,14 @@ A service with `profiles` starts only when one of its profiles is on.
 
 ### Compose volumes
 
-Named volumes are store volumes with the name `<project>_<volume>`. Thus `volume ls` shows them.
+Named volumes are store volumes with the name `<project>_<volume>`, or with their own `name`. Thus `volume ls` shows them.
 
-- They have the labels `com.docker.compose.project` and `com.docker.compose.volume`.
+- **In a service:** `volumes` takes `SOURCE:TARGET[:MODE]`, only a target for an anonymous volume, and the long form with `type: bind`, `volume` or `tmpfs`.
+  - The long form has `read_only`, `bind.create_host_path`, `bind.recursive`, `volume.nocopy`, `tmpfs.size` and `tmpfs.mode`.
+  - `~` is the home folder. With the Bocker VM, it is the home folder of the computer.
+- **`external: true`** uses a volume that exists. `up` stops if it does not, and `down --volumes` keeps it.
+- `up` warns about a volume or network that exists but is not from the project. `down` keeps it.
+- They have the labels `com.docker.compose.project` and `com.docker.compose.volume`, and their own `labels`.
 - Data from the earlier `volumes/<project>/<volume>` layout moves into the volume at the next `compose up`.
 - **Host folders:** the `driver_opts` `type: none`, `o: bind` and `device: /PATH` make a volume a host folder, with `driver: local` or no driver.
   - Other drivers and options are refused at load.
@@ -1303,7 +1308,22 @@ Named volumes are store volumes with the name `<project>_<volume>`. Thus `volume
 
 Services join a `<project>_default` network, unless they set `networks` or `network_mode`.
 
-- Declared networks become `<project>_<network>`, with the labels `com.docker.compose.project` and `com.docker.compose.network`.
+- Declared networks become `<project>_<network>`, or have their own `name`, with the labels `com.docker.compose.project` and `com.docker.compose.network`.
 - They accept `driver: bridge`, `internal`, `attachable` and `labels`.
+- `ipam` has `options`, and one `config` with `subnet`, `ip_range`, `gateway` and `aux_addresses`.
+- `external: true` uses a network that exists. `up` stops if it does not, and `down` keeps it.
 - Services list networks, or map them to `aliases`, `ipv4_address`, `mac_address`, `priority` and `gw_priority`. `mac_address` of the service is for its first network. The service name is always an alias.
 - `compose down` removes the networks of the project.
+
+### Compose secrets and configs
+
+A top-level secret has its value from a `file` or a variable (`environment`). A config can also have it as `content`. Services get them as files:
+
+| | Default path | With a relative `target` |
+| --- | --- | --- |
+| `secrets: [NAME]` | `/run/secrets/NAME` | In `/run/secrets` |
+| `configs: [NAME]` | `/NAME` | In `/` |
+
+- A `file` is a read-only bind mount. It keeps its owner and mode.
+- Other values are written into the new container, with the `mode` of the service or 0444. The file belongs to root in the container. Bocker warns about another `uid` or `gid`.
+- `external` ones are only for Swarm, and stop `up`.

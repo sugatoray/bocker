@@ -14,6 +14,7 @@ use serde_yaml_ng::{Mapping, Value, value::TaggedValue};
 use super::{
     extensions,
     interpolate::{self, key_text},
+    resources::grant_target,
     settings::merge_logging,
     variables::Variables,
 };
@@ -231,7 +232,7 @@ fn merge(base: Value, over: Value, path: &mut Vec<String>) -> Result<Value> {
             entries.extend(list(over, path)?);
             return Ok(Value::Sequence(entries));
         }
-        ["networks", _, "labels"]
+        ["networks" | "volumes" | "secrets" | "configs", _, "labels"]
         | ["services", _, "labels" | "annotations" | "sysctls"]
         | ["services", _, "deploy", "labels"] => {
             let mut entries = list(base, path)?;
@@ -250,7 +251,14 @@ fn merge(base: Value, over: Value, path: &mut Vec<String>) -> Result<Value> {
         ] => return Ok(append(list(base, path)?, list(over, path)?)),
         _ => {}
     }
-    let keyed = matches!(place[..], ["services", _, "ports" | "volumes" | "devices"]);
+    let keyed = matches!(
+        place[..],
+        [
+            "services",
+            _,
+            "ports" | "volumes" | "devices" | "secrets" | "configs"
+        ]
+    );
     match (base, over) {
         (Value::Mapping(mut base), Value::Mapping(over))
             if matches!(place[..], ["services", _, "logging"]) =>
@@ -259,6 +267,11 @@ fn merge(base: Value, over: Value, path: &mut Vec<String>) -> Result<Value> {
             merge_mappings(base, over, path)
         }
         (Value::Mapping(base), Value::Mapping(over)) => merge_mappings(base, over, path),
+        (Value::Sequence(base), Value::Sequence(over))
+            if matches!(place[..], ["networks", _, "ipam", "config"]) =>
+        {
+            merge_subnets(base, over, path)
+        }
         (Value::Sequence(mut base), Value::Sequence(over)) if keyed => {
             base.extend(over);
             Ok(Value::Sequence(base))
@@ -267,6 +280,18 @@ fn merge(base: Value, over: Value, path: &mut Vec<String>) -> Result<Value> {
         (Value::Mapping(_) | Value::Sequence(_), _) => cannot_override(path),
         (_, over) => Ok(over),
     }
+}
+
+/// The entries of `ipam.config`, of which those with the same subnet are one.
+fn merge_subnets(mut base: Vec<Value>, over: Vec<Value>, path: &mut Vec<String>) -> Result<Value> {
+    for item in over {
+        let subnet = item.get("subnet");
+        match base.iter_mut().find(|entry| entry.get("subnet") == subnet) {
+            Some(entry) => *entry = merge(mem::take(entry), item, path)?,
+            None => base.push(item),
+        }
+    }
+    Ok(Value::Sequence(base))
 }
 
 fn cannot_override<T>(path: &[String]) -> Result<T> {
@@ -342,6 +367,8 @@ fn unique(value: &mut Value, path: &mut Vec<String>) {
                 ["services", _, "ports"] => return unique_ports(items),
                 ["services", _, "volumes"] => mount_target,
                 ["services", _, "devices"] => device_target,
+                ["services", _, "secrets"] => |grant| granted(false, grant),
+                ["services", _, "configs"] => |grant| granted(true, grant),
                 ["services", _, "expose"] => |port| Some(key_text(port)),
                 ["services", _, "env_file"] => |file| {
                     let path = file.get("path").unwrap_or(file);
@@ -400,6 +427,13 @@ fn mount_target(mount: &Value) -> Option<String> {
         }
     }
     Some(clean.display().to_string())
+}
+
+/// The path in the container of a secret or config.
+fn granted(config: bool, grant: &Value) -> Option<String> {
+    let source = grant.get("source").unwrap_or(grant).as_str()?;
+    let target = grant.get("target").and_then(Value::as_str);
+    Some(grant_target(config, source, target))
 }
 
 /// The path in the container of a `devices` entry.

@@ -19,11 +19,11 @@ use std::thread;
 
 use anyhow::{Context, Result, bail};
 
-use super::client::{Address, CLIENT_VERSION, TERMINAL_INPUT, forwarded};
+use super::client::{Address, CLIENT_HOME, CLIENT_VERSION, TERMINAL_INPUT, forwarded};
 use super::protocol::{Frame, Hello, Size, VERSION};
 
 /// The only `BOCKER_` variables that a client can send.
-const FROM_CLIENT: [&str; 2] = [CLIENT_VERSION, TERMINAL_INPUT];
+const FROM_CLIENT: [&str; 3] = [CLIENT_HOME, CLIENT_VERSION, TERMINAL_INPUT];
 
 /// Where frames to the client go; each frame is flushed as a whole.
 type Writer = Arc<Mutex<Box<dyn Write + Send>>>;

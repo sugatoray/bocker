@@ -33,7 +33,7 @@ The [roadmap](../../meta/notes/cli/ROADMAP.md) has the size, files, order and ru
 - [x] 38.14 (for 0.38.0): `/sys` in a container, and the long form of `--network`, such as `name=NET,alias=NAME,mac-address=MAC`.
 - [x] 39.1 (for 0.39.0): split `compose.rs` into the file model, the command line and each command, without a change in behavior.
 - [x] 39.2 (for 0.39.0): service settings for everything that `run` can do: `labels`, `hostname`, `tmpfs`, `ulimits`, `logging`, `init`, `deploy.resources` and about 30 others.
-- [ ] 39.3 (for 0.39.0): the long form of `volumes`; `name`, `external` and `labels` of volumes and networks; `ipam`; `secrets` and `configs` from files and variables.
+- [x] 39.3 (for 0.39.0): the long form of `volumes`; `name`, `external` and `labels` of volumes and networks; `ipam`; `secrets` and `configs` from files and variables.
 - [ ] 39.4 (for 0.39.0): all `build` settings that `bocker build` has, and the options of `compose build`.
 - [ ] 39.5 (for 0.39.0): `start`, `create`, `kill`, `rm`, `pause`, `unpause`, and the missing options of `up`, `down`, `pull` and `run`.
 - [ ] 39.6 (for 0.39.0): `ps` and `logs` as in Docker, with their options. `images`, `ls`, `port`, `top`, `stats`, `events`, `version`, `volumes`, `wait`.

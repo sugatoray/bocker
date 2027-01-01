@@ -11,7 +11,8 @@ use super::{
     attached::{self, Interrupted},
     model::{Project, order},
     project::Loaded,
-    service::{await_dependencies, ensure_networks},
+    resources::ensure_networks,
+    service::await_dependencies,
 };
 use crate::{
     containers::Create,
@@ -283,7 +284,7 @@ impl Loaded {
     pub fn create(&self, store: &Store, service: &str, options: &Create) -> Result<String> {
         let container = store.create(options, None)?;
         let joined = self.project.services[service]
-            .attachments(&self.name, service)?
+            .attachments(&self.project, service)?
             .into_iter()
             .skip(1)
             .try_for_each(|extra| {
@@ -295,7 +296,8 @@ impl Loaded {
                     gw_priority: extra.gw_priority,
                 };
                 store.connect_network(&extra.network, &container, joining)
-            });
+            })
+            .and_then(|()| self.project.services[service].add_files(store, self, &container));
         if joined.is_err() {
             let _ = store.remove(&container);
         }

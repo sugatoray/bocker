@@ -262,8 +262,8 @@ fn bytes(text: &str) -> Option<f64> {
 }
 
 /// A mode of the file, which like a Go number is octal only with a zero in
-/// front.
-fn umask(value: &Value) -> Result<u32> {
+/// front. `name` is what messages call it.
+pub fn mode(value: &Value, name: &str) -> Result<u32> {
     let text = key_text(value);
     let octal = text
         .strip_prefix("0o")
@@ -273,7 +273,7 @@ fn umask(value: &Value) -> Result<u32> {
         None => text.parse(),
     }
     .ok()
-    .with_context(|| format!("invalid umask {text:?}"))
+    .with_context(|| format!("invalid {name} {text:?}"))
 }
 
 /// Seconds, without the fraction, as in Docker.
@@ -384,7 +384,11 @@ impl Service {
                 .iter()
                 .map(|text| runtime_options::sysctl(text))
                 .collect::<Result<_>>()?,
-            umask: self.umask.as_ref().map(umask).transpose()?,
+            umask: self
+                .umask
+                .as_ref()
+                .map(|value| mode(value, "umask"))
+                .transpose()?,
             oom_score_adj: self.oom_score_adj,
             read_only: self.read_only,
             build_step: false,
