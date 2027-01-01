@@ -4,6 +4,10 @@ This file lists what changed in `@bocker/vm-darwin-x64` itself. This package alw
 
 ## [Unreleased]
 
+## [0.36.0] - 2027-01-01
+
+No changes specific to this package. The `bocker` program in the image is updated to this version.
+
 ## [0.35.0] - 2026-12-31
 
 No changes specific to this package. The `bocker` program in the image is updated to this version.

@@ -4,6 +4,10 @@ This file lists what changed in `@bocker/darwin-x64` itself. This package always
 
 ## [Unreleased]
 
+## [0.36.0] - 2027-01-01
+
+No changes specific to this package. The `bocker` program is updated to this version.
+
 ## [0.35.0] - 2026-12-31
 
 No changes specific to this package. The `bocker` program is updated to this version.
