@@ -14,7 +14,7 @@ use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 
 use super::{
-    Stage, container_path, layer_cache::hash_tree, parser::Instruction, stage as open_stage,
+    Stage, Stages, container_path, layer_cache::hash_tree, parser::Instruction, stage as open_stage,
 };
 use crate::{
     containers::{Create, RuntimeOptions, copy_tree, make_spec},
@@ -27,7 +27,7 @@ use crate::{
 pub(super) struct Inputs<'a> {
     pub store: &'a Store,
     pub context: &'a Path,
-    pub previous: &'a BTreeMap<String, Stage>,
+    pub previous: &'a Stages,
     /// The build's network: `none` or `host`.
     pub network: &'a str,
     pub secrets: &'a BTreeMap<String, Vec<u8>>,

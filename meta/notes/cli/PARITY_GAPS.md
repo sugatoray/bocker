@@ -63,7 +63,9 @@ These stay until somebody needs them.
 
 | What happens | Docker | Bocker | Item |
 | --- | --- | --- | --- |
-| `COPY --from=IMAGE`, `--exclude`, `--parents` | Work | Errors | 38.5 |
+| `COPY --chmod=u+x,go-r` | Works | Only octal modes | Not planned yet |
+| `COPY --from` a stage that comes later | Works | “must come before the stage that uses it” | Not planned yet |
+| `ADD` of a Git repository, `--unpack`, `--keep-git-dir` | Work | Errors | Not planned yet |
 | `NAME.dockerignore` beside a Dockerfile | Used | Ignored | 38.6 |
 | `images` | IMAGE, ID, DISK USAGE, CONTENT SIZE, EXTRA | REFERENCE and IMAGE ID | 38.7 |
 | `run --network` more than once, and its `ip6=`, `link-local-ip=` and `driver-opt=` settings | One network for each option | One network, and errors that name the setting. Use `network connect` for more networks | None yet |

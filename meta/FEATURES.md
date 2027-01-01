@@ -1020,9 +1020,13 @@ Where the settings go:
 
 Supported instructions: `FROM`, `RUN`, `COPY`, `ADD`, `WORKDIR`, `ENV`, `ARG`, `CMD`, `ENTRYPOINT`, `SHELL`, `USER`, `EXPOSE`, `STOPSIGNAL`, `HEALTHCHECK`, `VOLUME`, `LABEL`, `ONBUILD` and `MAINTAINER`.
 
-- **Stages:** named stages, `--target` and `COPY --from`.
-- **`ADD`** unpacks local tar archives and downloads URLs.
-- **`COPY`/`ADD`** take `--chown`, `--chmod` and `--link`.
+- **Stages:** named stages and `--target`.
+- **`COPY --from`** takes the name or number of an earlier stage, or an image. Bocker pulls a missing image.
+- **`ADD`** unpacks local tar archives and downloads URLs. `--checksum=sha256:DIGEST` checks a download.
+- **`COPY`/`ADD`** take `--chown`, `--chmod`, `--link` and `--exclude=PATTERN`. You can use `--exclude` more than once, and `!PATTERN` takes files back.
+- **`COPY --parents`** keeps the folders of each source. A `/./` in a source marks where they start.
+- **Wildcards** in sources: `*`, `?` and `[a-z]`, and `**` with `--parents`. If a wildcard matches nothing, the build goes on with a warning.
+- **Links:** a source that is a link gives what is behind it, except with `--parents`. A link never leads out of the build context or the stage.
 - **`RUN --mount`** takes bind, cache, tmpfs, secret (with `--secret`) and ssh (with `--ssh`).
 - **`RUN --network`** is supported. Build steps use isolated networking by default, and can use the host network explicitly.
 - **`ARG`** works with `--build-arg`.

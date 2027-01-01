@@ -269,7 +269,7 @@ fn heredocs(name: &str, args: &str) -> Result<Vec<Heredoc>> {
 
 /// The shell words of `text`, with their quotes. A quote that is not closed
 /// ends them.
-fn words(text: &str) -> Vec<Range<usize>> {
+pub fn words(text: &str) -> Vec<Range<usize>> {
     let mut words = Vec::new();
     let mut start = None;
     let mut quote = None;
