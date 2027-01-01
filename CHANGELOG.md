@@ -10,10 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - A container sees only its own cgroup in `/proc/self/cgroup`, as in Docker. `--cgroupns host` shows the whole path. On macOS and Windows, this needs the new VM image.
+- A container on several networks uses the one with the highest `--gw-priority` for outside traffic, and of equal ones the first by name, as in Docker. Before, it was always the network from `--network`. This matters only to programs that read the default route, because every network that isn't `--internal` reaches the same hosts.
 
 ### Added
 
 - `bocker run` and `bocker create` can share more, as in Docker: `--ipc`, `--pid`, `--uts`, `--cgroupns` and `--userns` take `host`, and `--ipc` and `--pid` also `container:NAME`. `--cgroup-parent` puts the container into a cgroup of yours, `--sysctl` and `--umask` set kernel settings and the permissions of new files, and `--oom-score-adj` makes the kernel end the container sooner when memory is short. On macOS and Windows, this needs the new VM image.
+- `network create` has `--ip-range`, which gives containers addresses from a part of the subnet only, `--aux-address`, which keeps an address from them, and `--ipam-opt`. `network connect --gw-priority` chooses the network that a container uses for outside traffic. Docker tools can set all of them through the Engine API too. On macOS and Windows, this needs the new VM image.
 
 ## [0.37.0] - 2027-01-01
 

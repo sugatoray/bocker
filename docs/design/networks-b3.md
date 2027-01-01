@@ -40,7 +40,7 @@ Out of scope: UDP other than DNS (added later, see [`networks-b3-udp.md`](networ
    - otherwise it sends the connection to the host-side thread.
 
    This guard is the real boundary. The `subnets` exclusion in the rule only saves a round trip, and it keeps same-bridge traffic out of the proxy if a host has `br_netfilter` loaded.
-4. **Routes.** As in Docker, an internal network gives no default route. The default route goes through the first of the container's networks that is not internal. A container whose networks are all internal has no default route, so outside addresses fail at once with "Network is unreachable". `disconnect` hands the route to the first remaining network with a way out.
+4. **Routes.** As in Docker, an internal network gives no default route. The default route goes through one of the container's networks that is not internal: the one with the highest gateway priority, then the first by name. A container whose networks are all internal has no default route, so outside addresses fail at once with "Network is unreachable". `disconnect` hands the route to the next one by the same rule.
 5. **DNS.** The resolver at `127.0.0.11` still answers names on the container's networks. For a member with only internal networks it answers other names with SERVFAIL instead of forwarding them, since a forwarded query would be a way out. Docker 26 and later also stops forwarding for internal networks.
 
 IP forwarding in N0 stays off, so the bridges stay isolated from each other. Nothing is routed between them.

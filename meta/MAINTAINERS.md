@@ -499,7 +499,7 @@ Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that n
 
 ### Suites with a runtime that runs commands
 
-`tests/packages/bocker/stand_in/mod.rs` is a small store for new suites, with a stand-in for youki. It runs a `/bin/sh` command on this computer, so a test can read its output, its environment and its exit status. Other containers run until they are stopped. `command_groups.rs`, `exec.rs`, `container_logs.rs`, `container_names.rs`, `namespaces.rs`, `run_options.rs`, `exit_statuses.rs` and `label_filters.rs` use it. To use it in a new suite, write `mod stand_in;`. `stand_in/api.rs` starts the Engine API on that store, and reads its answers.
+`tests/packages/bocker/stand_in/mod.rs` is a small store for new suites, with a stand-in for youki. It runs a `/bin/sh` command on this computer, so a test can read its output, its environment and its exit status. Other containers run until they are stopped. `command_groups.rs`, `exec.rs`, `container_logs.rs`, `container_names.rs`, `namespaces.rs`, `run_options.rs`, `exit_statuses.rs`, `label_filters.rs` and `network_options.rs` use it. To use it in a new suite, write `mod stand_in;`. `stand_in/api.rs` starts the Engine API on that store, and reads its answers.
 
 ### Stored output
 
@@ -919,6 +919,7 @@ To update Rust, read [Rust version](#rust-version).
 **Network records:**
 
 - Records are in `networks/<name>.json`. They change only under the store lock.
+- `src/networks/ipam.rs` chooses the subnet, the gateway and the addresses of containers. `tests/packages/bocker/network_options.rs` has its cases, recorded with Docker.
 - Membership is computed from container records. Thus a removed container leaves no stale endpoint.
 - Until shared namespaces exist, the `config.json` of a member keeps its own network namespace. Assert that. Change the assertion when the shared-namespace slice lands.
 
@@ -930,6 +931,7 @@ To update Rust, read [Rust version](#rust-version).
 - The `Cleanup` guard of each test kills its holder, so a failed test leaves no process. To check, run `pgrep -fa internal-network-holder`.
 - It covers `started`: a member is detached when its workload exits, which a pidfd watches.
 - It covers the in-place `connect` and `disconnect` requests, with a `python3` server as the workload.
+- It covers the default route: `choose_route` in `src/networks/holder.rs` has the rule for `--gw-priority`.
 - `src/networks/` has unit tests for these parts:
   - Netlink message layouts and link plans.
   - The generated `resolv.conf` and `hosts` text.

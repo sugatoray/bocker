@@ -2042,6 +2042,48 @@ fn the_docker_cli_tags_and_removes_images() {
 }
 
 #[test]
+fn networks_take_address_ranges_and_gateway_priorities() {
+    let service = Service::start();
+    service.sample_image();
+    service.run(&["create", "--name", "web", "sample:local", "/hello.txt"]);
+    let config = serde_json::json!({
+        "Subnet": "10.89.0.0/16", "IPRange": "10.89.7.0/24", "Gateway": "10.89.0.1",
+        "AuxiliaryAddresses": {"router": "10.89.7.0"},
+    });
+    service.expect(
+        "POST",
+        "/networks/create",
+        Some(serde_json::json!({
+            "Name": "ranged",
+            "IPAM": {"Driver": "default", "Options": {"a": "b"}, "Config": [config]},
+        })),
+        201,
+    );
+    let ipam = service.get("/networks/ranged")["IPAM"].clone();
+    assert_eq!(ipam["Config"], serde_json::json!([config]));
+    assert_eq!(ipam["Options"], serde_json::json!({"a": "b"}));
+    service.expect(
+        "POST",
+        "/networks/create",
+        Some(serde_json::json!({
+            "Name": "wrong", "IPAM": {"Config": [{"Subnet": "10.90.0.0/16", "IPRange": "bad"}]},
+        })),
+        400,
+    );
+
+    service.expect(
+        "POST",
+        "/networks/ranged/connect",
+        Some(serde_json::json!({"Container": "web", "EndpointConfig": {"GwPriority": 7}})),
+        200,
+    );
+    let endpoint =
+        service.get("/containers/web/json")["NetworkSettings"]["Networks"]["ranged"].clone();
+    assert_eq!(endpoint["GwPriority"], 7, "{endpoint}");
+    assert_eq!(endpoint["IPAddress"], "10.89.7.1", "{endpoint}");
+}
+
+#[test]
 fn creates_connects_and_removes_networks() {
     let service = Service::start();
     service.sample_image();
