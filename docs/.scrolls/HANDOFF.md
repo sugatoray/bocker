@@ -23,6 +23,10 @@ The stack adds [`bocker ui`](../../src/packages/bocker/README.md#use-the-browser
 
 `bocker build` copies files with holes, and warns before it reads 1 GB or more from the context. Merge this only after 0.35.0 is live: `master` must stay at the release commit until then. It is not checked on a Mac.
 
+## VM shell after an update
+
+On the user's Mac, the VM shell of 0.35.0 showed `unrecognized subcommand 'internal-shell'`, because the VM still ran an older Bocker. The published 0.35.0 VM image has the command. `desktop/ui/shell.rs` now asks the guest first and says how to update the VM. For 0.36.0, in [#284](https://github.com/sugatoray/bocker/pull/284). The user hasn't confirmed yet that a restart of the VM fixes it there.
+
 ## Other open work
 
 - Keep the native acceptance tickets in [PLAN](PLAN.md) open until the user confirms the results. Windows console input, Docker tools through WSL2 and Windows on Arm still need native checks.

@@ -73,13 +73,12 @@ impl Upstream {
     }
 
     /// How to reach the agent that runs commands in the VM, while it runs.
-    pub fn agent(&self) -> Result<impl FnOnce() -> std::io::Result<Link>, Reply> {
-        let address = match self.machine().map(machine::agent) {
-            Some(Ok(Some(address))) => address,
-            Some(Err(error)) => return Err(unavailable(format!("{error:#}"))),
-            _ => return Err(unavailable("The Bocker VM is stopped")),
-        };
-        Ok(move || open(&address))
+    pub fn agent(&self) -> Result<Address, Reply> {
+        match self.machine().map(machine::agent) {
+            Some(Ok(Some(address))) => Ok(address),
+            Some(Err(error)) => Err(unavailable(format!("{error:#}"))),
+            _ => Err(unavailable("The Bocker VM is stopped")),
+        }
     }
 
     /// Opens a connection. It never starts the VM: the page asks for this
@@ -180,7 +179,7 @@ impl<R> Drop for Held<R> {
     }
 }
 
-fn open(address: &Address) -> std::io::Result<Link> {
+pub fn open(address: &Address) -> std::io::Result<Link> {
     #[cfg(unix)]
     if !matches!(address, Address::Wsl { .. }) {
         return link(address.connect()?);
