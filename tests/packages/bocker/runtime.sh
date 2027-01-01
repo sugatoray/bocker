@@ -83,5 +83,11 @@ run rm joins shares
 test "$(run run --rm --uts host alpine:3.22 hostname)" = "$(cat /proc/sys/kernel/hostname)"
 run run --rm --pid host --ipc host alpine:3.22 test -d "/proc/$$"
 test "$(run run --rm --sysctl net.core.somaxconn=99 alpine:3.22 cat /proc/sys/net/core/somaxconn)" = 99
+# A device of the host, and the volumes of another container.
+run run --rm --device /dev/null:/dev/more/null alpine:3.22 sh -c 'test -c /dev/more/null && echo lost > /dev/more/null'
+run run --name gives -v /data alpine:3.22 sh -c 'echo given > /data/file'
+test "$(run run --rm --volumes-from gives alpine:3.22 cat /data/file)" = given
+run run --rm --volumes-from gives:ro alpine:3.22 sh -c '! touch /data/file 2>/dev/null'
+run rm -v gives
 run image rm alpine:3.22
 test "$(run images | wc -l)" -eq 1
