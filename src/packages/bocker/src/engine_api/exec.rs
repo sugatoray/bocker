@@ -122,7 +122,7 @@ fn create(root: &Path, reference: &str, body: &[u8]) -> Result<Reply> {
         user: text("User"),
         env: strings(&body["Env"]),
         workdir: text("WorkingDir"),
-        detach: false,
+        privileged: flag("Privileged"),
     };
     let id = crate::containers::identity::new_id()?;
     store.exec_event(&container.key, &id, ExecEvent::Create(&spec.args));
@@ -160,7 +160,7 @@ fn inspect(id: &str) -> Result<Reply> {
                 "tty": exec.spec.tty,
                 "entrypoint": exec.spec.args[0],
                 "arguments": exec.spec.args[1..],
-                "privileged": false,
+                "privileged": exec.spec.privileged,
                 "user": exec.spec.user.clone().unwrap_or_default(),
             },
             "OpenStdin": exec.stdin,

@@ -1988,6 +1988,31 @@
       ]
     },
     {
+      "name": "internal-exec",
+      "options": [
+        {
+          "id": "terminal",
+          "long": "terminal"
+        },
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "container"
+        },
+        {
+          "id": "id"
+        },
+        {
+          "id": "process"
+        }
+      ]
+    },
+    {
       "name": "internal-monitor",
       "options": [
         {
@@ -4282,9 +4307,34 @@
           "name": "exec",
           "options": [
             {
+              "id": "detach",
+              "long": "detach",
+              "short": "d"
+            },
+            {
+              "id": "detach_keys",
+              "long": "detach-keys",
+              "value": true
+            },
+            {
+              "id": "env",
+              "long": "env",
+              "short": "e",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
               "id": "interactive",
               "long": "interactive",
               "short": "i"
+            },
+            {
+              "id": "privileged",
+              "long": "privileged"
             },
             {
               "id": "tty",
@@ -4295,6 +4345,12 @@
               "id": "user",
               "long": "user",
               "short": "u",
+              "value": true
+            },
+            {
+              "id": "workdir",
+              "long": "workdir",
+              "short": "w",
               "value": true
             },
             {
@@ -5865,9 +5921,34 @@
       "name": "exec",
       "options": [
         {
+          "id": "detach",
+          "long": "detach",
+          "short": "d"
+        },
+        {
+          "id": "detach_keys",
+          "long": "detach-keys",
+          "value": true
+        },
+        {
+          "id": "env",
+          "long": "env",
+          "short": "e",
+          "value": true
+        },
+        {
+          "id": "env_files",
+          "long": "env-file",
+          "value": true
+        },
+        {
           "id": "interactive",
           "long": "interactive",
           "short": "i"
+        },
+        {
+          "id": "privileged",
+          "long": "privileged"
         },
         {
           "id": "tty",
@@ -5878,6 +5959,12 @@
           "id": "user",
           "long": "user",
           "short": "u",
+          "value": true
+        },
+        {
+          "id": "workdir",
+          "long": "workdir",
+          "short": "w",
           "value": true
         },
         {
@@ -6143,6 +6230,9 @@
         },
         {
           "name": "internal-relay"
+        },
+        {
+          "name": "internal-exec"
         },
         {
           "name": "internal-monitor"

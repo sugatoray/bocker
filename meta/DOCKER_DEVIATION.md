@@ -269,6 +269,7 @@ What the classic endpoints do:
 - **Bocker:** every container on a user-defined network runs in one user namespace for each store. A helper process, the network holder, owns it.
   - The ID mapping of the holder is fixed when it starts. The holder stops 60 seconds after the last networked container. Only then does a change to `/etc/subuid` or `/etc/subgid` apply.
   - Without `newuidmap` and `newgidmap`, only container root is mapped. A networked container with another user is refused at start.
+  - `exec --privileged` is refused in such a container, because the command could reach the other members. So are a privileged container, and one with `CAP_SYS_ADMIN` or `CAP_NET_ADMIN`.
 - **Why:** a rootless process can join a network namespace only with the user namespace that owns it.
 - **To get Docker's behavior:** install the `uidmap` package for non-root container users.
 

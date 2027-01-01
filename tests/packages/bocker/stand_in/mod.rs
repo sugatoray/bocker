@@ -23,6 +23,25 @@ p = p.get("process", p)
 env = dict(e.split("=", 1) for e in p.get("env", []))
 os.path.isdir(p.get("cwd", "")) and os.chdir(p["cwd"])
 os.execve(p["args"][0], p["args"], env)'
+# As youki does: says what is wrong, or leaves the process running.
+RUN_DETACHED='import json, os, pty, socket, sys
+p = json.load(open(sys.argv[1]))
+if not os.path.exists(p["args"][0]):
+    sys.exit("ERROR youki: executable not found in $PATH")
+if p["terminal"]:
+    master, slave = pty.openpty()
+    with socket.socket(socket.AF_UNIX) as console:
+        console.connect(sys.argv[3])
+        socket.send_fds(console, [b"/dev/ptmx"], [master])
+pid = os.fork()
+if pid:
+    open(sys.argv[2], "w").write(str(pid))
+    sys.exit(0)
+if p["terminal"]:
+    os.close(master)
+    os.login_tty(slave)
+os.chdir(p["cwd"] if os.path.isdir(p["cwd"]) else "/")
+os.execve(p["args"][0], p["args"], dict(e.split("=", 1) for e in p["env"]))'
 [ "$1" = "--root" ]
 root=$2
 shift 2
@@ -54,14 +73,12 @@ case "$command" in
       /bin/sleep 0.02
     done ;;
   exec)
-    # exec --process FILE [--detach] NAME
+    # exec --process FILE [--detach --pid-file FILE [--console-socket FILE]] NAME
     process=$2
     for name in "$@"; do :; done
     /bin/cp "$process" "$root/$name/exec.json"
-    printf '%s ' "$@" > "$root/$name/exec.args"
     if [ "$3" = "--detach" ]; then
-      /usr/bin/python3 -c "$RUN_PROCESS" "$root/$name/exec.json" &
-      exit 0
+      exec /usr/bin/python3 -c "$RUN_DETACHED" "$root/$name/exec.json" "$5" "${7:-}"
     fi
     exec /usr/bin/python3 -c "$RUN_PROCESS" "$process" ;;
   *) exit 99 ;;

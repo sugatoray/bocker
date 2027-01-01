@@ -623,6 +623,7 @@ mod streams;
 mod terminal;
 
 pub(crate) use streams::Follower;
+pub(super) use terminal::{RawInput, client_window, watch_window, window_changed};
 pub(crate) use terminal::{forward_from, keys as detach_keys};
 
 fn terminal_enabled(bundle: &Path) -> Result<bool> {
