@@ -206,6 +206,32 @@ fn an_attached_start_also_removes_a_container_made_with_rm() {
     removed(&engine, "made");
 }
 
+/// The kernel doesn't end the other processes in a PID namespace of the host.
+#[test]
+fn processes_in_a_shared_namespace_end_when_the_client_is_gone() {
+    let engine = Engine::new();
+    let workload = Workload::new(&engine, "shared");
+    let root = engine.path("cgroups");
+    let folder = root.join("up/shared");
+    let script = format!(": > {}/cgroup.procs; {}", folder.display(), workload.script);
+    fs::create_dir(&root).unwrap();
+    let options = ["--pid=host", "--cgroup-parent", "/up"];
+    let mut child = engine
+        .command(&run(&options, "shared", &script))
+        .env("BOCKER_CGROUP_ROOT_PATH", &root)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    eventually("the workload runs", || folder.join("cgroup.procs").exists());
+    child.kill().unwrap();
+    child.wait().unwrap();
+    workload.end();
+    engine.ok(&["wait", "shared"]);
+    let ended = fs::read_to_string(folder.join("cgroup.kill"));
+    assert_eq!(ended.unwrap(), "1");
+}
+
 /// As in Docker, `stop` comes just before `die`, also when a process that
 /// keeps the output open delays the end.
 #[test]

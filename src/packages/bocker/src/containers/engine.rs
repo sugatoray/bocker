@@ -358,6 +358,7 @@ fn networks(container: &Container) -> Value {
                 "IPAddress": endpoint.ip_address.to_string(),
                 "IPPrefixLen": endpoint.prefix,
                 "Aliases": endpoint.aliases,
+                "GwPriority": endpoint.gw_priority,
                 "MacAddress": "",
             }),
         );
@@ -707,7 +708,7 @@ impl Store {
             "GraphDriver": { "Name": "bocker", "Data": null },
             "Mounts": container.mounts,
             "Config": {
-                "Hostname": config["hostname"],
+                "Hostname": requested.hostname(&config),
                 "Domainname": config["domainname"].as_str().unwrap_or_default(),
                 "User": user,
                 "AttachStdin": false,

@@ -523,6 +523,7 @@ impl Store {
         let mut runtime = self.execution_command(name, &bundle, &execution)?.spawn()?;
         release_output()?;
         let code = status_code(runtime.wait()?);
+        super::namespaces::end_processes(&bundle);
         if std::os::unix::process::parent_id() == client {
             return Ok(code);
         }
@@ -596,6 +597,7 @@ impl Store {
             })
         };
         let status = runtime.wait();
+        super::namespaces::end_processes(&bundle);
         drop(stop_health);
         let _ = health.join();
         let status = status?;

@@ -499,7 +499,7 @@ Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that n
 
 ### Suites with a runtime that runs commands
 
-`tests/packages/bocker/stand_in/mod.rs` is a small store for new suites, with a stand-in for youki. It runs a `/bin/sh` command on this computer, so a test can read its output, its environment and its exit status. Other containers run until they are stopped. `command_groups.rs`, `exec.rs`, `container_logs.rs`, `run_options.rs`, `exit_statuses.rs` and `container_cleanup.rs` use it. To use it in a new suite, write `mod stand_in;`.
+`tests/packages/bocker/stand_in/mod.rs` is a small store for new suites, with a stand-in for youki. It runs a `/bin/sh` command on this computer, so a test can read its output, its environment and its exit status. Other containers run until they are stopped. `command_groups.rs`, `exec.rs`, `container_logs.rs`, `container_names.rs`, `container_cleanup.rs`, `namespaces.rs`, `run_options.rs`, `exit_statuses.rs` and `network_options.rs` use it. To use it in a new suite, write `mod stand_in;`.
 
 ### Stored output
 
@@ -517,6 +517,14 @@ Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that n
 - **Other foreground runs:** the client records it. The runtime is not the client's child, but that of the hidden `bocker internal-keeper`, because only a parent gets the exit status. If the client is gone by then, the keeper records the end and removes the container. It saves no output.
 - A container keeps its folder, its key, when it is renamed. Use `container_at` for a key, and `resolve_container` only for what a user typed.
 - `tests/packages/bocker/container_cleanup.rs` checks this.
+
+### Shared namespaces
+
+`src/containers/namespaces.rs` has the options that share something with the host or another container.
+
+- `start` writes the path of the other container's namespace into the spec, so it is right after each restart of that container.
+- `/dev/shm` is a mount, not a part of the IPC namespace. The hidden `bocker internal-share-memory` is a hook of the runtime that takes it from the other container.
+- In a shared PID namespace, the kernel does not end the other processes with the first. Bocker does it with `cgroup.kill`. It writes only to a cgroup whose last part is the folder name of the container, and never to one that Bocker is in.
 
 ### Commands with a keeper
 
@@ -920,6 +928,7 @@ To update Rust, read [Rust version](#rust-version).
 **Network records:**
 
 - Records are in `networks/<name>.json`. They change only under the store lock.
+- `src/networks/ipam.rs` chooses the subnet, the gateway and the addresses of containers. `tests/packages/bocker/network_options.rs` has its cases, recorded with Docker.
 - Membership is computed from container records. Thus a removed container leaves no stale endpoint.
 - Until shared namespaces exist, the `config.json` of a member keeps its own network namespace. Assert that. Change the assertion when the shared-namespace slice lands.
 
@@ -931,6 +940,7 @@ To update Rust, read [Rust version](#rust-version).
 - The `Cleanup` guard of each test kills its holder, so a failed test leaves no process. To check, run `pgrep -fa internal-network-holder`.
 - It covers `started`: a member is detached when its workload exits, which a pidfd watches.
 - It covers the in-place `connect` and `disconnect` requests, with a `python3` server as the workload.
+- It covers the default route: `choose_route` in `src/networks/holder.rs` has the rule for `--gw-priority`.
 - `src/networks/` has unit tests for these parts:
   - Netlink message layouts and link plans.
   - The generated `resolv.conf` and `hosts` text.

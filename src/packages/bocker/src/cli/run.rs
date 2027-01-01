@@ -133,14 +133,14 @@ impl CreateOptions {
         if self.new.rm {
             store.set_remove_on_exit(&record.key, &record.id)?;
         }
-        println!("{}", record.name);
+        println!("{}", record.id);
         Ok(0)
     }
 }
 
 #[derive(Args)]
 pub struct RunOptions {
-    /// Run in the background and print the container's name
+    /// Run in the background and print the container's ID
     #[arg(short, long)]
     detach: bool,
     /// Mount the container's root filesystem read-only
@@ -173,7 +173,7 @@ impl RunOptions {
         if self.detach {
             let status = store.start_detached(&record, interactive, self.new.rm)?;
             if status.success() {
-                println!("{}", record.name);
+                println!("{}", record.id);
             }
             return Ok(status_code(status));
         }

@@ -23,6 +23,7 @@ const NLMSG_ERROR: u16 = 2;
 
 const NLM_F_REQUEST: u16 = 0x1;
 const NLM_F_ACK: u16 = 0x4;
+const NLM_F_REPLACE: u16 = 0x100;
 const NLM_F_EXCL: u16 = 0x200;
 const NLM_F_CREATE: u16 = 0x400;
 
@@ -169,6 +170,7 @@ pub fn add_address(index: u32, address: Ipv4Addr, prefix: u8) -> Request {
     }
 }
 
+/// Sets the default route, in place of the one that is there.
 pub fn default_route(gateway: Ipv4Addr, index: u32) -> Request {
     // struct rtmsg: family, dst_len, src_len, tos, table, protocol, scope, type, flags.
     let mut body = vec![AF_INET, 0, 0, 0, RT_TABLE_MAIN, RTPROT_BOOT, 0, RTN_UNICAST];
@@ -177,7 +179,7 @@ pub fn default_route(gateway: Ipv4Addr, index: u32) -> Request {
     attribute(&mut body, RTA_OIF, &index.to_ne_bytes());
     Request {
         kind: RTM_NEWROUTE,
-        flags: NLM_F_CREATE | NLM_F_EXCL,
+        flags: NLM_F_CREATE | NLM_F_REPLACE,
         body,
     }
 }

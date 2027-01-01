@@ -34,10 +34,16 @@ they are listed under **Changed** or **Removed** with a note.
 - Containers have the variable `HOSTNAME`, and `TERM=xterm` with `-t`, as in Docker. Your own value for them wins.
 - `network inspect` and `volume inspect` take `-f`/`--format`, with a Go template or `json`. `network inspect` also accepts `-v`. On macOS and Windows, this needs the new VM image.
 - `bocker search --format json` prints one JSON object for each result. On macOS and Windows, this needs the new VM image.
+- `bocker run` and `bocker create` can share more, as in Docker: `--ipc`, `--pid`, `--uts`, `--cgroupns` and `--userns` take `host`, and `--ipc` and `--pid` also `container:NAME`. `--cgroup-parent` puts the container into a cgroup of yours, `--sysctl` and `--umask` set kernel settings and the permissions of new files, and `--oom-score-adj` makes the kernel end the container sooner when memory is short. On macOS and Windows, this needs the new VM image.
+- `network create` has `--ip-range`, which gives containers addresses from a part of the subnet only, `--aux-address`, which keeps an address from them, and `--ipam-opt`. `network connect --gw-priority` chooses the network that a container uses for outside traffic. Docker tools can set all of them through the Engine API too. On macOS and Windows, this needs the new VM image.
 
 ### Changed
 
 - `bocker run` and `bocker start -a` without a terminal pass Ctrl+C and other signals on to the container once, then show its last output and return its exit status, as Docker does. Before, the command ended at once, and a SIGTERM did not reach the container. A container that ignores the signal keeps the command running: press Ctrl+C three times to leave. `--sig-proxy=false` turns this off. Programs in such a container no longer see your terminal as their output, so some print without colors; `-t` gives them one.
+- `bocker run -d` and `bocker create` print the full ID of the container, as Docker does, not its name. Scripts that use the output as an argument still work. Scripts that compare it with a name need `bocker ps` or `bocker inspect`. On macOS and Windows, this needs the new VM image.
+- A container without `--name` gets two words, such as `dreamy_saha`, in place of `container-A9n7gt`.
+- `bocker inspect` and `bocker commit` leave out a `HOME` that nobody set, as Docker does.
+- `/etc/hostname` in a container has its host name, if the image has an `/etc` folder. `bocker diff` and `bocker commit` no longer list the empty files that the runtime makes for it, `/etc/hosts` and `/etc/resolv.conf`.
 - `-h` after `bocker run`, `bocker create` and `bocker workspace` is the host name, as in Docker. Use `--help` for the help.
 - `bocker run -it` and `bocker exec -it` stop with an error and status 1 when their input is not a terminal, as in Docker, for example in a script or a CI job. Leave out `-t` there.
 - `bocker ps` puts single quotes around an argument with spaces, as Docker does: `"sh -c 'echo a; …"`.
@@ -50,6 +56,8 @@ they are listed under **Changed** or **Removed** with a note.
   - `rm -f` of a container that doesn't exist returns 0 and prints nothing. `volume rm -f` prints the name also when there is no such volume.
   - On macOS and Windows, this needs the new VM image.
 - Tables have the column widths of Docker: at least 10 characters.
+- A container sees only its own cgroup in `/proc/self/cgroup`, as in Docker. `--cgroupns host` shows the whole path. On macOS and Windows, this needs the new VM image.
+- A container on several networks uses the one with the highest `--gw-priority` for outside traffic, and of equal ones the first by name, as in Docker. Before, it was always the network from `--network`. This matters only to programs that read the default route, because every network that isn't `--internal` reaches the same hosts.
 
 ### Fixed
 
