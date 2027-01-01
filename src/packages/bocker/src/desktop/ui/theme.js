@@ -1,11 +1,13 @@
 // The theme of every Bocker page, which has two parts:
 // - the look: Lights Out (the default), Lights Out Green, Lights Out Mint, Evergreen or Panes
 // - its colors: light, dark, or those of the system
+// - its contrast: normal, high, or that of the system until the user chooses
 // A page loads this in its head without `defer`, so that it never shows in
 // another theme first. It connects:
 // - every button with `data-theme-toggle`, which switches light and dark
 // - the radio buttons with the name `look`, and those with the name `theme`:
 //   `light`, `dark` and `system`
+// - every checkbox with the name `contrast`, which turns high contrast on
 // After a page adds such a button later, it calls `bockerTheme.connect()`.
 // `document` gets a `bocker-theme` event when the colors on show change, with
 // `light` or `dark` in `detail`, and a `bocker-look` event with the new look.
@@ -14,10 +16,14 @@
   const LOOK_KEY = 'bocker-look';
   // The first is the default. theme.css has the colors of each.
   const LOOKS = ['lightsout', 'lightsout-green', 'lightsout-mint', 'evergreen', 'panes'];
+  const CONTRAST_KEY = 'bocker-contrast';
+  const CONTRASTS = ['system', 'normal', 'high'];
   const CHOICES = ['system', 'light', 'dark'];
   const system = window.matchMedia('(prefers-color-scheme: dark)');
   let choice = read(KEY, CHOICES);
+  const more = window.matchMedia('(prefers-contrast: more)');
   let look = read(LOOK_KEY, LOOKS);
+  let contrast = read(CONTRAST_KEY, CONTRASTS);
 
   // What the browser saved, or else the first of the values.
   function read(key, values) {
@@ -42,6 +48,11 @@
     return system.matches ? 'dark' : 'light';
   }
 
+  function shownContrast() {
+    if (contrast !== 'system') return contrast;
+    return more.matches ? 'high' : 'normal';
+  }
+
   function set(name, value) {
     const { dataset } = document.documentElement;
     if (dataset[name] === value) return;
@@ -51,6 +62,7 @@
 
   function show() {
     set('look', look);
+    set('contrast', shownContrast());
     set('theme', shown());
     connect();
   }
@@ -76,6 +88,9 @@
     for (const option of document.querySelectorAll('input[name="look"]')) {
       option.checked = option.value === look;
     }
+    for (const option of document.querySelectorAll('input[name="contrast"]')) {
+      option.checked = shownContrast() === 'high';
+    }
   }
 
   function choose(value) {
@@ -87,11 +102,13 @@
   window.bockerTheme = { connect, shown };
   show();
   system.addEventListener('change', show);
+  more.addEventListener('change', show);
   // Another tab changed the theme.
   window.addEventListener('storage', (event) => {
-    if (![KEY, LOOK_KEY, null].includes(event.key)) return;
+    if (![KEY, LOOK_KEY, CONTRAST_KEY, null].includes(event.key)) return;
     choice = read(KEY, CHOICES);
     look = read(LOOK_KEY, LOOKS);
+    contrast = read(CONTRAST_KEY, CONTRASTS);
     show();
   });
   document.addEventListener('DOMContentLoaded', connect);
@@ -100,6 +117,11 @@
   });
   document.addEventListener('change', (event) => {
     if (event.target.matches('input[name="theme"]')) choose(event.target.value);
+    if (event.target.matches('input[name="contrast"]')) {
+      contrast = event.target.checked ? 'high' : 'normal';
+      save(CONTRAST_KEY, contrast);
+      fade();
+    }
     if (event.target.matches('input[name="look"]')) {
       look = event.target.value;
       save(LOOK_KEY, look);

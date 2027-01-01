@@ -26,10 +26,23 @@ const choice = (legend, name, options) =>
     ...options.map(([value, text]) => node('label', {}, node('input', { type: 'radio', name, value }), text)),
   );
 
+const contrast = () =>
+  node(
+    'fieldset',
+    { className: 'theme-choice' },
+    node('legend', {}, 'Accessibility'),
+    node(
+      'label',
+      { className: 'switch' },
+      node('span', {}, 'High contrast', node('small', {}, 'A thin line around every part, and stronger text.')),
+      node('input', { type: 'checkbox', role: 'switch', name: 'contrast' }),
+    ),
+  );
+
 export function settings(api, terminal) {
   const closed = open('Settings', (form, _close, dialog) => {
     form.method = 'dialog';
-    form.append(choice('Theme', 'look', LOOKS), choice('Colors', 'theme', COLORS));
+    form.append(choice('Theme', 'look', LOOKS), choice('Colors', 'theme', COLORS), contrast());
     if (terminal) {
       const look = picker(api);
       form.append(node('h3', {}, 'Terminal'), look.element);
