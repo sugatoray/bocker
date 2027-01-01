@@ -2261,6 +2261,21 @@
               "value": true
             },
             {
+              "id": "ip_range",
+              "long": "ip-range",
+              "value": true
+            },
+            {
+              "id": "aux_addresses",
+              "long": "aux-address",
+              "value": true
+            },
+            {
+              "id": "ipam_options",
+              "long": "ipam-opt",
+              "value": true
+            },
+            {
               "id": "internal",
               "long": "internal"
             },
@@ -2393,6 +2408,11 @@
             {
               "id": "ip",
               "long": "ip",
+              "value": true
+            },
+            {
+              "id": "gw_priority",
+              "long": "gw-priority",
               "value": true
             },
             {

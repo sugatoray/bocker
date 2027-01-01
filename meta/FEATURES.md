@@ -893,6 +893,9 @@ Containers use an isolated network namespace by default. `--network host` select
 `network create`, `ls`, `inspect`, `rm`, `prune`, `connect` and `disconnect` manage user-defined bridge networks. The records are in `networks/`.
 
 - A new network takes the next free subnet from 172.18.0.0/16 through 172.31.0.0/16, and then 192.168.0.0/20 blocks. You can also give a `--subnet` and `--gateway`.
+- `--ip-range` gives containers addresses from a part of the subnet only. Without `--gateway`, the gateway is the first address of the range. `--ip` can still choose an address outside it.
+- `--aux-address NAME=IP` keeps an address of the subnet from containers, for example for a router. Repeat it for more.
+- `--ipam-opt KEY=VALUE` is shown by `inspect`, and changes nothing else.
 - `ls` supports `-q`, `--no-trunc`, `--format` and the `name`, `id`, `label`, `driver`, `type` and `dangling` filters.
 - `inspect` takes several names, and `-f`/`--format` with `json` or a Go template. It also accepts `-v`, which adds nothing without a Swarm. See [Inspect objects](#inspect-objects).
 - `host` and `none` are predefined.
@@ -903,7 +906,8 @@ Containers use an isolated network namespace by default. `--network host` select
 `create` and `run` accept `--network NAME` (alias `--net`), `--network-alias` and `--ip`.
 
 - Each member gets the next free address, or the `--ip` address on a network with a configured subnet.
-- `network connect` adds more networks, with `--alias` and `--ip`.
+- `network connect` adds more networks, with `--alias`, `--ip` and `--gw-priority`.
+- The default route goes through the network with the highest `--gw-priority`, which is 0 unless you set it and can be negative. Of equal ones, the first by name wins. An `--internal` network never has the route. `inspect` shows the priority as `GwPriority`.
 - `network connect` and `disconnect` change the networks of a running container in place.
 - If you disconnect the primary network, the container is on `none`.
 - Members of a network reach each other. Members of different networks do not.
