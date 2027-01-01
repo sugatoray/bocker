@@ -8,12 +8,14 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use clap::Args;
+use serde_yaml_ng::Value;
 
 use super::{
-    Arguments, Environment, Loaded, Value, await_dependencies, bind_source, ensure_networks,
+    model::{Arguments, Environment, bind_source, volume_mapping},
+    project::Loaded,
+    service::{await_dependencies, ensure_networks},
     up::{Hooks, Start, lock_project, selection},
     variables::Variables,
-    volume_mapping,
 };
 use crate::{
     containers::{Client, ExecSpec, exit_status, identity::new_id},

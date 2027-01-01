@@ -1,6 +1,6 @@
 //! Compose profiles: which services a command sees.
 
-use super::{Project, variables::Variables};
+use super::{model::Project, variables::Variables};
 
 /// Turns on every service.
 pub const ALL: &str = "*";

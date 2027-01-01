@@ -8,9 +8,10 @@ use clap::Args;
 use fs2::FileExt;
 
 use super::{
-    Loaded, Project,
     attached::{self, Interrupted},
-    await_dependencies, ensure_networks, order,
+    model::{Project, order},
+    project::Loaded,
+    service::{await_dependencies, ensure_networks},
 };
 use crate::{containers::Create, networks::Joining, registry, store::Store};
 
