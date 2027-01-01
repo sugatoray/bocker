@@ -155,6 +155,10 @@ name = "api_create"
 path = "../../../tests/packages/bocker/api_create.rs"
 
 [[test]]
+name = "label_filters"
+path = "../../../tests/packages/bocker/label_filters.rs"
+
+[[test]]
 name = "api_stats"
 path = "../../../tests/packages/bocker/api_stats.rs"
 

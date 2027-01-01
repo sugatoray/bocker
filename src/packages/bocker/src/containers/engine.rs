@@ -206,9 +206,12 @@ impl<'a> ContainerFilter<'a> {
         let name = format!("/{}", container.name);
         self.any("id", |value| container.id.starts_with(value))
             && self.any("status", |value| value == facts.state)
-            && self.any("label", |value| match value.split_once('=') {
-                Some((key, value)) => container.labels.get(key).is_some_and(|v| v == value),
-                None => container.labels.contains_key(value),
+            && self.filters.get("label").is_none_or(|labels| {
+                // A container needs all of them, and only one of other keys.
+                labels.iter().all(|label| match label.split_once('=') {
+                    Some((key, value)) => container.labels.get(key).is_some_and(|v| v == value),
+                    None => container.labels.contains_key(label),
+                })
             })
             && (self.names.is_empty()
                 || self

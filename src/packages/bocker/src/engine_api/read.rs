@@ -56,6 +56,12 @@ fn any(filters: &BTreeMap<String, Vec<String>>, key: &str, accepts: impl Fn(&str
         .is_none_or(|values| values.iter().any(|value| accepts(value)))
 }
 
+/// Whether an object has all the labels of the filters, as in Docker.
+fn has_labels(filters: &BTreeMap<String, Vec<String>>, labels: &Value) -> bool {
+    let mut wanted = filters.get("label").into_iter().flatten();
+    wanted.all(|label| label_matches(labels, label))
+}
+
 /// `label=key` or `label=key=value` against a label map.
 fn label_matches(labels: &Value, filter: &str) -> bool {
     match filter.split_once('=') {
@@ -392,7 +398,7 @@ pub(super) fn networks(root: &Path, query: &Query) -> Result<Value> {
             && any(&filters, "id", |v| network.id.starts_with(v))
             && any(&filters, "driver", |v| network.driver == v)
             && any(&filters, "scope", |v| network.scope == v)
-            && any(&filters, "label", |v| label_matches(&value["Labels"], v))
+            && has_labels(&filters, &value["Labels"])
             && any(&filters, "type", |v| {
                 (v == "builtin" && builtin) || (v == "custom" && !builtin)
             })
@@ -430,7 +436,7 @@ pub(super) fn volumes(root: &Path, query: &Query) -> Result<Value> {
         let value = serde_json::to_value(&volume)?;
         if any(&filters, "name", |v| volume.name.contains(v))
             && any(&filters, "driver", |v| volume.driver == v)
-            && any(&filters, "label", |v| label_matches(&value["Labels"], v))
+            && has_labels(&filters, &value["Labels"])
             && any(&filters, "dangling", |v| match v {
                 "true" | "1" => !used,
                 "false" | "0" => used,

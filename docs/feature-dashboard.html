@@ -442,6 +442,12 @@ footer a{color:var(--blue)}
       "detail": "40.11 (for 0.40.0): correct owners of image files for users other than root. `RUN` steps can `chown` and switch users, and the layer records the owners. Volumes get the owners at copy-up too."
     },
     {
+      "area": "Docker parity, 0.37.0 to 0.40.0",
+      "title": "40.12 (for 0.40.0): several label filters must all match, in ps, events and the lists of the Engine API, so that docker compose exec finds the right container.",
+      "status": "Implemented",
+      "detail": "40.12 (for 0.40.0): several `label` filters must all match, in `ps`, `events` and the lists of the Engine API, so that `docker compose exec` finds the right container."
+    },
+    {
       "area": "Engine & platforms",
       "title": "Desktop VM startup without shell exports",
       "status": "UAT pending",
@@ -1482,7 +1488,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "List containers",
-        "detail": "`ps` and `container ls` list running and paused containers. `container list` and `container ps` do the same.\n\n- The columns are the same as Docker's: CONTAINER ID, IMAGE, COMMAND, CREATED, STATUS, PORTS, NAMES.\n- The status is text such as `Up 5 minutes (healthy)`, `Up 2 hours (Paused)`, `Exited (0) 3 minutes ago` or `Created`.\n- The newest container is first.\n- `-a` includes other states, `-q` prints only IDs, and `--no-trunc` shows full IDs and commands.\n- `-n`/`--last` and `-l`/`--latest` show the last created containers, in all states. `-s`/`--size` adds the size of the writable files.\n- `--filter KEY=VALUE` has the same keys as the Engine API, such as `name`, `label`, `status`, `ancestor`, `health`, `network` and `volume`. Values of one key are alternatives, and all keys must match.\n- `--format` takes `table`, `json`, a Go template or `table TEMPLATE`.\n- Each start records its start time. The exit time is the time when the exit code was recorded."
+        "detail": "`ps` and `container ls` list running and paused containers. `container list` and `container ps` do the same.\n\n- The columns are the same as Docker's: CONTAINER ID, IMAGE, COMMAND, CREATED, STATUS, PORTS, NAMES.\n- The status is text such as `Up 5 minutes (healthy)`, `Up 2 hours (Paused)`, `Exited (0) 3 minutes ago` or `Created`.\n- The newest container is first.\n- `-a` includes other states, `-q` prints only IDs, and `--no-trunc` shows full IDs and commands.\n- `-n`/`--last` and `-l`/`--latest` show the last created containers, in all states. `-s`/`--size` adds the size of the writable files.\n- `--filter KEY=VALUE` has the same keys as the Engine API, such as `name`, `label`, `status`, `ancestor`, `health`, `network` and `volume`. Values of one key are alternatives, and all keys must match. Of several `label` filters, all must match, as in Docker.\n- `--format` takes `table`, `json`, a Go template or `table TEMPLATE`.\n- Each start records its start time. The exit time is the time when the exit code was recorded."
       },
       {
         "title": "Inspect objects",

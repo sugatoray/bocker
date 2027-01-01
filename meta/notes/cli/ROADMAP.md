@@ -115,6 +115,7 @@ Sizes: **S** is up to about 300 changed lines with tests, **M** up to 800, and *
 | **40.9** | `cp` reads and writes the mounts of a running container | L | `containers/files.rs`, `containers/files/` | 40.6 | files |
 | **40.10** | Move to youki 0.9.0 and RootlessKit 3.x. Not before 21 January 2027. Check both in the VM image under QEMU. | L | `scripts/`, `guest/` | None | runtime |
 | **40.11** | Correct owners of image files for users other than root. `RUN` steps can `chown` and switch users, and the layer records the owners. Volumes get the owners at copy-up too. | L | `image/layers.rs`, `builder.rs`, `builder/run.rs`, `volumes.rs`, `containers/cleanup.rs` | 40.5, 40.6 | owners |
+| **40.12** | Several `label` filters must all match, in `ps`, `events` and the lists of the Engine API. `docker compose exec` entered the container of another service. Found in 40.13. | S | `containers/engine.rs`, `events.rs`, `engine_api/read.rs` | None | api |
 
 - **At the same time:** 40.1, 40.2, 40.5, 40.6, 40.7 and 40.10.
 - **One at a time:** 40.1, 40.3, 40.4. Also 40.5, 40.8. Also 40.6, 40.9.

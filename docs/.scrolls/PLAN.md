@@ -52,6 +52,7 @@ The [roadmap](../../meta/notes/cli/ROADMAP.md) has the size, files, order and ru
 - [ ] 40.8 (for 0.40.0): `manifest inspect -v`, `manifest annotate --os-version` and `--os-features`, `commit --no-pause`.
 - [ ] 40.9 (for 0.40.0): `cp` reads and writes the mounts of a running container.
 - [ ] 40.11 (for 0.40.0): correct owners of image files for users other than root. `RUN` steps can `chown` and switch users, and the layer records the owners. Volumes get the owners at copy-up too.
+- [x] 40.12 (for 0.40.0): several `label` filters must all match, in `ps`, `events` and the lists of the Engine API, so that `docker compose exec` finds the right container.
 
 ## Desktop VM startup
 

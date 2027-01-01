@@ -94,6 +94,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `COPY --chmod=644` of a folder no longer fails.
 - `ADD --chmod` no longer changes the files that it unpacks from an archive, as in Docker.
 - A build no longer fails when a file or folder is closed to its owner, for example after `RUN chmod 000 /file` or `COPY --chmod=000`. On macOS and Windows, this needs the new VM image.
+- With several `label` filters, `bocker ps`, `bocker events` and the lists of the Engine API show only what has all the labels, as Docker does. Before, one label was enough, so `docker compose exec` could run a command in the container of another service. On macOS and Windows, this needs the new VM image.
 
 ## [0.36.0] - 2027-01-01
 
