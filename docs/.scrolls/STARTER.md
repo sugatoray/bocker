@@ -24,6 +24,7 @@ Subagents keep temporary notes in `.trash/subagents/s-<subagent-id>/notes.md` an
 ## Development strategy
 
 - Always use Red/Green TDD while developing or fixing code. _This is also mentioned inside **WISDOM.md**_.
+- In a new clone, run `make hooks` once, so that each commit checks its formatting. Run `make lint` before you push.
 
 ## Quick orientation
 The Rust CLI and npm tooling live in `src/packages/bocker/`. Integration and runtime tests live in `tests/packages/bocker/`. Start with the package README for Linux requirements and test commands.
