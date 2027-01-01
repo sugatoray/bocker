@@ -8,6 +8,8 @@
 
 **Not in 0.36.0:** the Git hook that checks the formatting ([#293](https://github.com/sugatoray/bocker/pull/293)). The user moved it to 0.37.0. It starts from `master` and also changes the maintainer guide, so look for conflicts there after the release is merged.
 
+**Also for 0.37.0:** the CLI reference in `bocker ui` (branch `claude/project-thread-wo83ng`, on top of the release pull request). The user chose a new tab with the page's own look. `npm run tour` still builds the page on its own. The page no longer loads Google Fonts. Merge it after the release, because it changes files that go into the VM image.
+
 ## Next steps for the release
 
 1. Merge the stack. If a merge happens on a later day, check the date of `[0.36.0]` in both Bocker changelogs and the 13 of the companion packages. `npm test` compares them.

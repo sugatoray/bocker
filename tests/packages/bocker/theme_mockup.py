@@ -33,6 +33,11 @@ def check(page):
         expect(main).to_contain_text(text)
         expect(main).not_to_contain_text("no answer")
 
+    with page.context.expect_page() as opened:
+        go("CLI reference")
+    expect(opened.value.get_by_role("heading", level=1)).to_contain_text("bocker")
+    opened.value.close()
+
     button("Open a shell").click()
     rows = page.locator(".xterm-rows")
     expect(rows).to_contain_text("type help")

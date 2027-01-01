@@ -59,12 +59,14 @@ nav { position: relative; }
 nav svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .nav-toggle svg { width: 18px; height: 18px; }
 nav a svg { display: none; }
+/* A link that leaves the page has an arrow instead of a number. */
+nav a .nav-arrow { display: block; width: 16px; height: 16px; color: var(--muted); }
 @media (min-width: 761px) {
   .frame { transition: grid-template-columns .2s ease; }
   [data-folded] nav { z-index: 1; }
   [data-folded] .frame { grid-template-columns: 76px minmax(0, 1fr); }
   [data-folded] .nav-toggle { position: static; justify-self: center; margin-bottom: 6px; width: 48px; height: 44px; }
-  [data-folded] nav h2, [data-folded] nav a > span:first-child { position: absolute; overflow: hidden; width: 1px; height: 1px; margin: 0; border: 0; padding: 0; clip-path: inset(50%); white-space: nowrap; }
+  [data-folded] nav h2, [data-folded] nav a > span:first-child, [data-folded] nav a .nav-arrow { position: absolute; overflow: hidden; width: 1px; height: 1px; margin: 0; border: 0; padding: 0; clip-path: inset(50%); white-space: nowrap; }
   [data-folded]:not([data-look="panes"]) .nav-group + .nav-group .nav-section:first-of-type { margin-top: 17px; }
   [data-folded]:not([data-look="panes"]) .nav-group + .nav-group .nav-section:first-of-type::before { position: absolute; top: -11px; right: 8px; left: 8px; border-top: 1px solid var(--line); content: ""; }
   [data-folded] nav .count { display: none; }
@@ -72,7 +74,15 @@ nav a svg { display: none; }
   [data-folded] nav a svg { display: block; }
   /* The name of a section, beside its icon. */
   [data-folded] .nav-section::after { position: absolute; left: calc(100% + 8px); border-radius: 8px; padding: 6px 11px; background: var(--text); color: var(--page); font-size: .85rem; font-weight: 600; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .12s; content: attr(data-title) / ""; }
+  [data-folded] .nav-outside::after { content: attr(data-title) " ↗" / ""; }
   [data-folded] .nav-section:is(:hover, :focus-visible)::after { opacity: 1; }
+}
+/* A short window has room for the whole menu. */
+@media (min-width: 761px) and (max-height: 800px) {
+  :root:not([data-look="panes"]) nav { gap: 2px; padding-block: 14px; }
+  :root:not([data-look="panes"]) nav a { min-height: 38px; }
+  .nav-toggle { top: 8px; }
+  .nav-group + .nav-group h2 { padding-top: 10px; }
 }
 @media (max-width: 760px) { .nav-toggle { display: none; } }
 @media (prefers-reduced-motion: reduce) { .frame { transition: none; } }
@@ -241,6 +251,8 @@ legend { padding: 0 5px; font-size: .85rem; font-weight: 600; }
   body:has(.console) .topbar { flex: none; }
   body:has(.console) .frame { flex: 1; align-items: stretch; min-height: 0; }
   body:has(.console) nav { align-content: start; }
+  /* Beside the shell the menu scrolls by itself. Folded, it is short, and its names reach over the page. */
+  :root:not([data-folded]) body:has(.console) nav { overflow-y: auto; }
   main:has(.console) { display: flex; flex-direction: column; min-height: 0; padding-bottom: 28px; }
   main .console { flex: 1; height: auto; min-height: 0; }
 }
