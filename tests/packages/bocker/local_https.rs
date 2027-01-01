@@ -99,6 +99,7 @@ impl Computer {
             .env("PATH", self.path("bin"))
             .env("LOG", self.path("log"))
             .env("DOCKER_CONFIG", self.path("no-docker-config"))
+            .env("BOCKER_CREDENTIAL_STORE", "file")
             .env_remove("XDG_DATA_HOME")
             .env_remove("XDG_CONFIG_HOME")
             .env_remove("BOCKER_HOST")

@@ -40,6 +40,7 @@ All paths in this section are in `src/packages/bocker/`.
 - **`src/desktop.rs` and `src/desktop/`** are the browser interface (`bocker ui`), in both builds. The code is in `src/desktop/ui.rs` and `src/desktop/ui/`. See [Browser interface](#browser-interface). The macOS and Windows client is not here, but in `src/client.rs`.
 - **`src/hub.rs` and `src/hub/`** are its Docker Hub part: the requests to Docker Hub, and the Explore section. The My registry section is here too.
 - **`src/bridge/`** is the command bridge: `bocker guest-agent` and the `BOCKER_HOST` client. `mux.rs` carries many agent connections over one, for the macOS port forwarder. `http.rs` is the HTTP reader and writer that the Engine API and the browser interface share.
+- **`src/local_https/`** makes the certificate of `bocker registry https`, in both builds: `certificate.rs` has the files, and `trust.rs` has the lists of trusted certificates. It runs outside the VM, and sends the guest a copy through the hidden `registry https internal-install`.
 - **`src/credentials.rs` and `src/credentials/`** save registry logins in the credential store, in both builds. There is one file for each system. In the VM, a command asks over a descriptor that the guest agent gives it (`BOCKER_CREDENTIALS_FD`). The agent passes the question to the client as a `Credentials` frame, and the client answers from the store of its computer.
 - **`src/cli.json`** is the grammar of the full CLI. The client uses it to rewrite paths. After you change an option or command:
   1. Run `BOCKER_WRITE_CLI_SCHEMA=1 cargo test --locked --bin bocker the_committed_cli_schema_is_current`.
@@ -931,6 +932,12 @@ To update Rust, read [Rust version](#rust-version).
 - HTTPS, with disposable certificates from the OpenSSL CLI.
 - Repository grants, which the OCI API and dashboard must respect.
 
+**Local HTTPS tests** are in `local_https.rs`. No test may change the certificates that the computer trusts:
+
+- They set `BOCKER_TEST_TRUST_ROOT` and `HOME` to temporary folders, and put stand-ins for `sudo`, `certutil` and `update-ca-certificates` on `PATH`. Do the same in a new test that runs `registry https setup --yes`.
+- The unit tests for macOS and Windows use a stand-in for `security` and `certutil.exe`.
+- The unit test `the_system_accepts_it_for_this_computer_only` asks the verifier of the system, for that one test. On macOS and Windows, it runs with the full CI.
+
 **The registry dashboard:** run `make test-dashboard`. It runs `tests/packages/bocker/registry_dashboard.py` with Python Playwright and Chromium. It verifies the browser workflow, with read-only access and tag deletion included. See the [package test commands](../src/packages/bocker/README.md#build-and-test).
 
 **Interoperability checks:**
@@ -1356,6 +1363,7 @@ These tables list each `BOCKER_*` variable that the code reads, by the part that
 | `BOCKER_WRITE_CLI_SCHEMA` | Rewrite the committed `src/cli.json` |
 | `BOCKER_TEST_DOCKER` | The `docker` CLI the Engine API tests use |
 | `BOCKER_TEST_FREEZER` | `snapshot.sh`: also run the cgroup freezer checks |
+| `BOCKER_TEST_TRUST_ROOT` | A folder in place of `/`, for the system's certificates on Linux that `registry https` changes |
 | `BOCKER_TEST_PTS` | Pass a pseudo-terminal path to a lifecycle test's workload |
 
 The search also finds names that are not variables:
