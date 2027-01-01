@@ -16,6 +16,20 @@ SHOW_DIM = """dim => {
   document.documentElement.style.setProperty('--dim', dim);
   document.documentElement.toggleAttribute('data-dim', dim > 0);
 }"""
+# How light the page and the filled controls are, from 0 to 1, close to how the eye sees it.
+LIGHTNESS = """() => {
+  const probe = document.body.appendChild(document.createElement('i'));
+  const found = ['--page', '--accent', '--brand', '--brand-end', '--selected', '--current'].map((name) => {
+    probe.style.color = `var(${name})`;
+    const color = getComputedStyle(probe).color;
+    const [r, g, b] = color.match(/[\\d.]+/g).slice(0, 3)
+      .map((part) => (color.startsWith('color(') ? Number(part) : part / 255))
+      .map((part) => (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4));
+    return Math.cbrt(r * 0.2126 + g * 0.7152 + b * 0.0722);
+  });
+  probe.remove();
+  return found;
+}"""
 SHOW_LOOK = "look => { document.documentElement.dataset.look = look; }"
 
 # The contrast of each visible text with the background behind it. The name in
@@ -215,6 +229,13 @@ def check_brightness(page):
     assert len(set(colors)) == 3, colors
     page.reload()
     assert color() == colors[-1]
+    # In every look, what has the brand color gets darker by about as much as the page.
+    for look in reversed(LOOKS):
+        page.evaluate(SHOW_LOOK, look)
+        lit, half, dimmed = [page.evaluate(SHOW_DIM, dim) or page.evaluate(LIGHTNESS) for dim in (0, 0.5, 1)]
+        for dim, now in ((0.5, half), (1, dimmed)):
+            least, *others = [after / before for before, after in zip(lit, now, strict=True)]
+            assert all(abs(other - least) < 0.07 for other in others), (look, dim, least, others)
     opened.click()
     expect(slider).to_have_value("0")
     settings.get_by_role("radio", name="Dark", exact=True).check()
