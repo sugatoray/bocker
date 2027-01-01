@@ -634,7 +634,8 @@ fn copy_options_set_owners_and_modes_in_the_layer() {
     assert_eq!(at("tree/a").1, 1234);
     assert_eq!(at("tree/sub").0, 1234);
     assert_eq!(at("tree/sub/b").1, 1234);
-    assert_eq!(at("unpacked/inner/file.txt"), (1000, 1000, 0o700));
+    // As in Docker, `--chmod` is not for the files of an archive.
+    assert_eq!(at("unpacked/inner/file.txt"), (1000, 1000, 0o644));
     assert_eq!(at("linked.txt").0, 0);
     assert_eq!(at("exec.txt"), (0, 0, 0o755));
 

@@ -448,7 +448,7 @@ fn add_checks_a_download() {
         ),
         (
             format!("ADD --checksum=sha256:{wrong} top.txt /x"),
-            "checksum requires HTTP(S) sources".into(),
+            "checksum requires HTTP(S) or Git sources".into(),
         ),
         (
             format!("ADD --checksum=sha256:{sum} {url} {url} /x/"),

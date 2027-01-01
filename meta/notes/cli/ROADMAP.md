@@ -70,9 +70,10 @@ Sizes: **S** is up to about 300 changed lines with tests, **M** up to 800, and *
 | **38.8** | `network create --ip-range`, `--aux-address` and `--ipam-opt`, `connect --gw-priority` | M | `networks.rs`, `networks/wiring.rs`, `networks/holder.rs` | 37.4, 37.6 | network |
 | **38.9** | Reliability: remove the container at Ctrl+C on `run --rm`, write `die` before `stop`, drop the caller's group for other users, and repair two tests: `detach_keys_end_attach_without_a_terminal` (`engine_api`) leaves a container and its monitor behind, and `events_follow_a_running_containers_networks` (`container_networks`) fails at random | M | `containers/execution.rs`, `containers/cleanup.rs`, `containers/users.rs`, `events.rs` | 37.6 | events |
 | **38.10** | `machine stop` says when it waits for a start or a download. `machine start` refuses a macOS data folder with characters outside ASCII, and says why. Both are testable with the stand-in VM. | S | `machine.rs`, `machine/vfkit.rs` | This plan | machine |
+| **38.11** | What 38.5 left out: `--chmod` with letters, `ADD` of Git repositories with `--keep-git-dir`, and `ADD --unpack`. `COPY --from` a later stage stays an error, because Docker refuses it too. | M | New `builder/git.rs` and `builder/mode.rs`, `builder/copy.rs` | 38.6 | build |
 
 - **At the same time:** 38.4 and 38.10 now, because no 0.37.0 item touches their files. After 37.6: 38.1, 38.7, 38.8 and 38.9, beside the build lane.
-- **One at a time:** 38.1, 38.2, 38.3. Also 38.4, 38.5, 38.6.
+- **One at a time:** 38.1, 38.2, 38.3. Also 38.4, 38.5, 38.6, 38.11.
 
 ## 0.39.0: Compose
 
