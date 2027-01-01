@@ -378,7 +378,7 @@ impl Store {
         if startup.needs_pid() {
             self.await_attached_start(name, execution, startup, &mut runtime)?;
         }
-        let status = self.wait_foreground(name, execution, runtime, finished, tty)?;
+        let status = self.wait_foreground(name, execution, runtime, finished, tty, bundle)?;
         let failure = start_failure(bundle, status, &sink)?;
         // Without a PID, the runtime failed before it started the workload.
         if !status.success()
@@ -479,6 +479,7 @@ impl Store {
             })
         };
         let status = runtime.wait();
+        super::namespaces::end_processes(&bundle);
         drop(stop_health);
         let _ = health.join();
         let status = status?;

@@ -238,7 +238,10 @@ pub fn apply(bundle: &Path, record: &Container, spec: &mut Value) -> Result<()> 
             .flatten()
             .map(Content::Host)
     };
-    let hostname = spec["hostname"].as_str().unwrap_or_default().to_owned();
+    let hostname = match &record.requested {
+        Some(requested) => requested.hostname(spec),
+        None => spec["hostname"].as_str().unwrap_or_default().to_owned(),
+    };
     let domain = spec["domainname"].as_str().map(str::to_owned);
     let hosts = if !addresses.is_empty() {
         Some(hosts(&hostname, domain.as_deref(), &addresses) + &extra_host_lines(settings)?)

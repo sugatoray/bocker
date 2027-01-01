@@ -152,6 +152,9 @@ enum Action {
     InternalShell,
     #[command(hide = true)]
     InternalLoopback,
+    /// Shares the `/dev/shm` of a container, as a hook of the runtime
+    #[command(hide = true)]
+    InternalShareMemory { pid: i64, bundle: PathBuf },
     #[command(hide = true)]
     InternalPortProxy { bundle: PathBuf },
     /// Deletes a folder as root of a user namespace, for `rm`
@@ -506,6 +509,9 @@ fn dispatch(action: Action) -> Result<i32> {
         }
         Action::Version(options) => return system::version(options),
         Action::InternalLoopback => return containers::ports::loopback_up().map(|()| 0),
+        Action::InternalShareMemory { pid, bundle } => {
+            return containers::namespaces::share_memory(*pid, bundle).map(|()| 0);
+        }
         Action::InternalRemoveTree { path } => {
             return containers::cleanup::serve(path).map(|()| 0);
         }
@@ -551,6 +557,7 @@ fn dispatch(action: Action) -> Result<i32> {
         | Action::Version(_)
         | Action::InternalShell
         | Action::InternalLoopback
+        | Action::InternalShareMemory { .. }
         | Action::InternalPortForwarder { .. }
         | Action::InternalRemoveTree { .. }
         | Action::InternalRelay { .. }
@@ -823,7 +830,10 @@ pub(crate) fn main() -> ! {
     let cli = Cli::try_parse().unwrap_or_else(|error| crate::usage(&explain(error), &args));
     let result = (|| {
         ensure!(
-            matches!(cli.command, Action::InternalLoopback) || unsafe { libc::geteuid() } != 0,
+            matches!(
+                cli.command,
+                Action::InternalLoopback | Action::InternalShareMemory { .. }
+            ) || unsafe { libc::geteuid() } != 0,
             "run Bocker as a regular, non-root user"
         );
         dispatch(cli.command)
