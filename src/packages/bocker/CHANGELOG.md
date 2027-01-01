@@ -34,6 +34,8 @@ they are listed under **Changed** or **Removed** with a note.
 - Containers have the variable `HOSTNAME`, and `TERM=xterm` with `-t`, as in Docker. Your own value for them wins.
 - `network inspect` and `volume inspect` take `-f`/`--format`, with a Go template or `json`. `network inspect` also accepts `-v`. On macOS and Windows, this needs the new VM image.
 - `bocker search --format json` prints one JSON object for each result. On macOS and Windows, this needs the new VM image.
+- `bocker pull` and `bocker push` take `-a`/`--all-tags` for every tag of a repository, and `-q`/`--quiet`, which prints only the name of the image. On macOS and Windows, this needs the new VM image.
+- `bocker push`, `bocker save` and `bocker image inspect` take `--platform`, and refuse an image for another platform. `save` takes several, separated by commas. `bocker load` accepts `-q`. On macOS and Windows, this needs the new VM image.
 
 ### Changed
 
@@ -50,6 +52,9 @@ they are listed under **Changed** or **Removed** with a note.
   - `rm -f` of a container that doesn't exist returns 0 and prints nothing. `volume rm -f` prints the name also when there is no such volume.
   - On macOS and Windows, this needs the new VM image.
 - Tables have the column widths of Docker: at least 10 characters.
+- `bocker images` prints the table of Docker 29: IMAGE, ID, DISK USAGE, CONTENT SIZE and EXTRA, where `U` marks an image that a container uses. It fits your terminal and has colors there, unless you set `NO_COLOR`. IDs have 12 characters. `--no-trunc`, `--digests` and `--format table` print the table with REPOSITORY and TAG. On macOS and Windows, this needs the new VM image.
+- `bocker images` leaves out untagged images, also with `-q` and `--format`, as Docker does. Use `-a` to show them, or `--filter dangling=true` to show only them. A script that removes untagged images through `bocker images -q` needs one of the two.
+- `bocker load` prints `Loaded image ID:` before the ID of an image without a tag, as Docker does.
 
 ### Fixed
 

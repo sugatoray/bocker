@@ -22,7 +22,7 @@ The [roadmap](../../meta/notes/cli/ROADMAP.md) has the size, files, order and ru
 - [ ] 38.4 (for 0.38.0): Dockerfile parser: heredocs, `# escape=`, `# syntax=` as a comment, `MAINTAINER`.
 - [ ] 38.5 (for 0.38.0): `COPY` and `ADD`: `--from=IMAGE`, `--exclude`, `--parents`, `ADD --checksum`.
 - [ ] 38.6 (for 0.38.0): `build -q`, `--pull`, `--iidfile`, `--add-host`, `--shm-size`, `--ulimit`, `-f -`, a Dockerfile or an archive from stdin, and `NAME.dockerignore`.
-- [ ] 38.7 (for 0.38.0): `pull -a` and `-q`, `push -a`, `-q` and `--platform`, `load -q`, `save --platform`, `image inspect --platform`, `images -a`, and Docker 29's table for `images`.
+- [x] 38.7 (for 0.38.0): `pull -a` and `-q`, `push -a`, `-q` and `--platform`, `load -q`, `save --platform`, `image inspect --platform`, `images -a`, and Docker 29's table for `images`.
 - [ ] 38.8 (for 0.38.0): `network create --ip-range`, `--aux-address` and `--ipam-opt`, `connect --gw-priority`.
 - [ ] 38.9 (for 0.38.0): reliability: remove the container at Ctrl+C on `run --rm`, write `die` before `stop`, drop the caller's group for other users, and repair two tests: `detach_keys_end_attach_without_a_terminal` (`engine_api`) leaves a container and its monitor behind, and `events_follow_a_running_containers_networks` (`container_networks`) fails at random.
 - [ ] 38.10 (for 0.38.0): `machine stop` says when it waits for a start or a download. `machine start` refuses a macOS data folder with characters outside ASCII, and says why. Both are testable with the stand-in VM.

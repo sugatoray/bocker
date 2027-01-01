@@ -112,7 +112,7 @@ bocker image ls --filter 'reference=team/*:dev' --format 'table {{.Repository}}\
 bocker images --filter dangling=true --quiet --no-trunc
 ```
 
-Use `--filter` with `reference`, `label`, `dangling`, `before`, or `since`. `--format json` emits one JSON object per row. The plain listing keeps Bocker's reference-and-ID table. Use `--format table` for separate repository, tag, creation age, and size columns.
+Use `--filter` with `reference`, `label`, `dangling`, `before`, or `since`. `--format json` emits one JSON object per row. The plain listing has the columns of Docker 29, where `U` under EXTRA marks an image that a container uses. Use `--format table` for separate repository, tag, creation age, and size columns. Untagged images show only with `-a` or `--filter dangling=true`.
 
 Pass several tags or IDs to `bocker image rm` or `bocker rmi` to remove them in one call. If any reference fails, the command exits with an error and still applies valid removals. Remaining images retain any layers they share with the removed images. An image that a container uses is kept: add `--force` to remove it when the container is stopped, or stop the container first when it is running. An image ID with several tags also needs `--force`.
 
@@ -279,6 +279,8 @@ bocker build --build-arg VERSION=1.2 --target runtime -t my-app:1.2 -t my-app:la
 ```
 
 Pulls support public and private OCI and Docker V2 registries, Linux platform selection, and SHA-256 digest verification. For private images, log in before pulling. Use `bocker pull --platform linux/arm64 alpine` to select another platform from a multi-platform image. `create` and `run` accept the same `--platform` option: a local image for another platform counts as missing and is replaced by a pull, and `--pull=never` fails instead. The host must still be able to run the platform, because Bocker bundles no emulation.
+
+`bocker pull -a REPOSITORY` and `bocker push -a REPOSITORY` take every tag of a repository, and `-q` prints only the name of the image. `push`, `save` and `image inspect` also accept `--platform`, and fail if the local image is for another platform.
 
 `bocker search alpine` searches Docker Hub; `bocker search registry.example.org/team` searches another registry. Use `--limit`, `--filter stars=N`, `--filter is-official=true`, `--no-trunc` and `--format`. Registries without Docker's v1 search API, including Bocker Registry, are searched by matching repository names in their catalog.
 

@@ -578,6 +578,21 @@ Docker listens on all interfaces, but Bocker listens on loopback by default.
 - **Why:** the image stays simple, and the cache is separate from it.
 - **To get Docker's behavior:** none.
 
+### Sizes in `images`
+
+- **Docker:** DISK USAGE is the compressed content and the unpacked files together. CONTENT SIZE is the compressed content.
+- **Bocker:** DISK USAGE is the unpacked files alone, as in SIZE and `system df`. CONTENT SIZE is the files of the image in the store: its layers, as they were pulled or built, and its config.
+  - For an image that Bocker built, CONTENT SIZE can be larger than DISK USAGE, because its layer is not compressed.
+- **Why:** Bocker stores the compressed layers only. Each container unpacks its own copy.
+- **To get Docker's behavior:** add the two numbers.
+
+### One platform for each image
+
+- **Docker:** keeps the whole multi-platform index of an image. `push --platform`, `save --platform` and `image inspect --platform` choose from it, and `push --platform` prints a note about the rest of the index.
+- **Bocker:** keeps one platform for each tag. These options refuse an image for another platform, and print no note. `load --platform` takes one platform, not a list.
+- **Why:** the store has one image for each tag.
+- **To get Docker's behavior:** none. Use `pull --platform` first to get another platform.
+
 ### `rmi`
 
 - **Docker:** prints `Untagged:` and `Deleted:` lines. `--no-prune` keeps untagged parents. `-f TAG` removes the last tag of an image that a running container uses, and keeps the image without a tag.

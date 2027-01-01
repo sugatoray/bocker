@@ -43,10 +43,9 @@ These are also by design, by the maintainer's answers:
 | `run`, `create` | `--device`, `--volumes-from`, `--volume-driver`, `--mac-address` | 38.2 |
 | `run`, `create` | `--log-driver`, `--log-opt`, `-a`/`--attach`, `--health-start-interval` | 38.3 |
 | `build` | `-q`, `--pull`, `--iidfile`, `--add-host`, `--shm-size`, `--ulimit`, `-f -`, and a context from stdin | 38.6 |
-| `pull`, `push` | `-a`, `-q`. `push` also `--platform` | 38.7 |
-| `load`, `save`, `image inspect`, `images` | `load -q`, `save --platform`, `image inspect --platform`, `images -a` | 38.7 |
 | `network create`, `network connect` | `create --ip-range`, `--aux-address` and `--ipam-opt`. `connect --gw-priority` | 38.8 |
 | `compose` | 20 commands and most options: see [Compose](#compose) | 39.x |
+| `load` | Several platforms in `--platform`, which need the whole index of an image | 40.5 |
 | `images --tree` | The whole command option | 40.5 |
 | `manifest`, `commit` | `manifest inspect -v`, `manifest annotate --os-version` and `--os-features`, `commit --no-pause` | 40.8 |
 
@@ -74,7 +73,6 @@ These stay until somebody needs them.
 | `# escape=` directive, `MAINTAINER` | Work | Errors | 38.4 |
 | `COPY --from=IMAGE`, `--exclude`, `--parents` | Work | Errors | 38.5 |
 | `NAME.dockerignore` beside a Dockerfile | Used | Ignored | 38.6 |
-| `images` | IMAGE, ID, DISK USAGE, CONTENT SIZE, EXTRA | REFERENCE and IMAGE ID | 38.7 |
 | Ctrl+C on `run --rm` without `-t` | Stops and removes the container | The container stays | 38.9 |
 | `stop` and `die` events | `die` first | Sometimes `stop` first | 38.9 |
 | `compose ps` | Seven columns, running containers only | NAME, IMAGE and STATUS, stopped ones too | 39.6 |

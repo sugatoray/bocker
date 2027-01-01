@@ -580,7 +580,7 @@ fn dispatch(action: Action) -> Result<i32> {
         Action::Push(options)
         | Action::Image {
             command: ImageAction::Push(options),
-        } => images::push(&store, options)?,
+        } => registry::push(&store, &options)?,
         Action::Login(options) => {
             let registry = registry::login(&store, options)?;
             println!("Login succeeded for {registry}");

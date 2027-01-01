@@ -17,6 +17,11 @@
       "name": "pull",
       "options": [
         {
+          "id": "all_tags",
+          "long": "all-tags",
+          "short": "a"
+        },
+        {
           "id": "insecure_registry",
           "long": "insecure-registry"
         },
@@ -24,6 +29,11 @@
           "id": "platform",
           "long": "platform",
           "value": true
+        },
+        {
+          "id": "quiet",
+          "long": "quiet",
+          "short": "q"
         },
         {
           "id": "help",
@@ -41,8 +51,23 @@
       "name": "push",
       "options": [
         {
+          "id": "all_tags",
+          "long": "all-tags",
+          "short": "a"
+        },
+        {
           "id": "insecure_registry",
           "long": "insecure-registry"
+        },
+        {
+          "id": "platform",
+          "long": "platform",
+          "value": true
+        },
+        {
+          "id": "quiet",
+          "long": "quiet",
+          "short": "q"
         },
         {
           "id": "help",
@@ -2075,6 +2100,11 @@
           "value": true
         },
         {
+          "id": "quiet",
+          "long": "quiet",
+          "short": "q"
+        },
+        {
           "id": "help",
           "long": "help",
           "short": "h"
@@ -2093,6 +2123,11 @@
         {
           "id": "format",
           "long": "format",
+          "value": true
+        },
+        {
+          "id": "platform",
+          "long": "platform",
           "value": true
         },
         {
@@ -2184,6 +2219,11 @@
     {
       "name": "images",
       "options": [
+        {
+          "id": "all",
+          "long": "all",
+          "short": "a"
+        },
         {
           "id": "filter",
           "long": "filter",
@@ -2715,6 +2755,11 @@
               "value": true
             },
             {
+              "id": "quiet",
+              "long": "quiet",
+              "short": "q"
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
@@ -2727,6 +2772,11 @@
             "list"
           ],
           "options": [
+            {
+              "id": "all",
+              "long": "all",
+              "short": "a"
+            },
             {
               "id": "filter",
               "long": "filter",
@@ -2767,6 +2817,11 @@
           "name": "pull",
           "options": [
             {
+              "id": "all_tags",
+              "long": "all-tags",
+              "short": "a"
+            },
+            {
               "id": "insecure_registry",
               "long": "insecure-registry"
             },
@@ -2774,6 +2829,11 @@
               "id": "platform",
               "long": "platform",
               "value": true
+            },
+            {
+              "id": "quiet",
+              "long": "quiet",
+              "short": "q"
             },
             {
               "id": "help",
@@ -2791,8 +2851,23 @@
           "name": "push",
           "options": [
             {
+              "id": "all_tags",
+              "long": "all-tags",
+              "short": "a"
+            },
+            {
               "id": "insecure_registry",
               "long": "insecure-registry"
+            },
+            {
+              "id": "platform",
+              "long": "platform",
+              "value": true
+            },
+            {
+              "id": "quiet",
+              "long": "quiet",
+              "short": "q"
             },
             {
               "id": "help",
@@ -2818,6 +2893,11 @@
             {
               "id": "format",
               "long": "format",
+              "value": true
+            },
+            {
+              "id": "platform",
+              "long": "platform",
               "value": true
             },
             {
@@ -2931,6 +3011,11 @@
               "id": "format",
               "long": "format",
               "short": "f",
+              "value": true
+            },
+            {
+              "id": "platform",
+              "long": "platform",
               "value": true
             },
             {
