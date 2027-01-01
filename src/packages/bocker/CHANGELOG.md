@@ -27,15 +27,20 @@ they are listed under **Changed** or **Removed** with a note.
 - The version of Bocker stands beside its name at the top of `bocker ui`. Press it to open Diagnostics.
 - **Heredocs in Dockerfiles:** `RUN <<EOF` runs several lines as one script, and `COPY <<EOF /file` writes a file that is in the Dockerfile itself. They work as in Docker: several in one instruction, `<<-EOF` without leading tabs, `<<"EOF"` without variables, and a script that starts with `#!`. On macOS and Windows, this needs the new VM image.
 - Dockerfiles can use `# escape=` with a backtick, the `MAINTAINER` instruction, and `CMD` or `ENTRYPOINT` without arguments.
+- `COPY --from` takes an image, such as `COPY --from=alpine:3.22 /etc/alpine-release /`, and pulls it if it is missing. It also takes the number of a stage that has a name. On macOS and Windows, this needs the new VM image.
+- `COPY` and `ADD` take wildcards, such as `COPY *.txt /docs/`, and `--exclude=PATTERN`, which leaves out files. `COPY --parents` keeps the folders of each source, and its wildcards can use `**`. `ADD --checksum=sha256:…` checks a download before it is used. On macOS and Windows, this needs the new VM image.
 
 ### Changed
 
 - `bocker build` joins continued lines as Docker does. `foo\` and `bar` on the next line give `foobar`, where Bocker put a space between them, and the spaces at the start of the next line stay. Steps with continued lines run once more, because they are not in the build cache yet.
 - In a Dockerfile, `$1`, `$$`, `$@` and the like are empty, as in Docker. Write `\$` for a dollar sign.
+- New folders that `COPY` and `ADD` make for the destination get the `--chown` and `--chmod` of the instruction, as in Docker. The next build runs all steps once more, because the build cache starts again.
 
 ### Fixed
 
 - `bocker build` finds an unknown instruction before it runs anything, and takes `RUN [ -e /file ] && command` as a shell command.
+- `COPY` reads through links: `COPY --from=STAGE /lib/file` works when `/lib` is a link, a source that is a link gives the file or folder behind it, and a destination that is a link to a folder stays a link.
+- `COPY --chmod=644` of a folder no longer fails.
 
 ## [0.36.0] - 2027-01-01
 

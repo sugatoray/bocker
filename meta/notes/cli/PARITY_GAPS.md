@@ -82,7 +82,9 @@ Bocker uses 125 for almost every failure. Scripts can't tell a missing program f
 | `HOSTNAME` in the environment | Set | Missing | 37.5 |
 | `run -it` when stdin is not a terminal | Refused, status 1 | Runs | 37.5 |
 | `COMMAND` in `ps` | `"sh -c 'echo a; …"` | `"sh -c echo a; …"`, without the inner quotes | 37.5 |
-| `COPY --from=IMAGE`, `--exclude`, `--parents` | Work | Errors | 38.5 |
+| `COPY --chmod=u+x,go-r` | Works | Only octal modes | Not planned yet |
+| `COPY --from` a stage that comes later | Works | “must come before the stage that uses it” | Not planned yet |
+| `ADD` of a Git repository, `--unpack`, `--keep-git-dir` | Work | Errors | Not planned yet |
 | `NAME.dockerignore` beside a Dockerfile | Used | Ignored | 38.6 |
 | `images` | IMAGE, ID, DISK USAGE, CONTENT SIZE, EXTRA | REFERENCE and IMAGE ID | 38.7 |
 | Ctrl+C on `run --rm` without `-t` | Stops and removes the container | The container stays | 38.9 |

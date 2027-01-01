@@ -9,32 +9,31 @@ use std::{
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
-use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use serde_json::{Value, json};
 
 use crate::{
     builder::{
-        layer_cache::{LayerCache, Manifest, State, hash_tree, key},
+        copy::Copy,
+        layer_cache::{LayerCache, Manifest, State, key},
         parser::{Heredoc, Instruction},
         substitution::{Words, expand_args},
     },
     containers::platform,
     image::config::{add_env, command, timestamp},
     image::layers,
-    image::{reference::parse_tag, size_text},
+    image::reference::parse_tag,
     registry::{self, PullPolicy},
     store::{Store, digest},
 };
 
 pub(crate) mod cache;
+mod copy;
 mod layer_cache;
 pub(crate) mod parser;
+mod patterns;
 pub(crate) mod substitution;
 
 mod run;
-
-/// The size of a `COPY` or `ADD` from the build context that gets a warning.
-const LARGE_COPY: u64 = 1_000_000_000;
 
 #[derive(Args, Default)]
 pub struct Build {
@@ -170,42 +169,6 @@ fn chown_ids(root: &Path, spec: &str) -> Result<(u64, u64)> {
     Ok((user.uid.into(), gid.into()))
 }
 
-/// Options before the sources of `COPY` and `ADD`.
-#[derive(Default)]
-struct CopyOptions {
-    from: Option<String>,
-    chown: Option<String>,
-    chmod: Option<u32>,
-}
-
-/// Splits `--flag[=value]` words off the front of `COPY`/`ADD` arguments.
-fn copy_options<'a>(name: &str, mut args: &'a str) -> Result<(CopyOptions, &'a str)> {
-    let mut options = CopyOptions::default();
-    while args.starts_with("--") {
-        let (flag, rest) = args.split_once(char::is_whitespace).unwrap_or((args, ""));
-        let (key, value) = flag
-            .split_once('=')
-            .map_or((flag, None), |(key, value)| (key, Some(value)));
-        match (key, value) {
-            ("--from", Some(stage)) if name == "COPY" => options.from = Some(stage.to_owned()),
-            ("--chown", Some(owner)) if !owner.is_empty() => options.chown = Some(owner.to_owned()),
-            ("--chmod", Some(mode)) => {
-                options.chmod = Some(
-                    u32::from_str_radix(mode, 8)
-                        .ok()
-                        .filter(|mode| *mode <= 0o7777)
-                        .with_context(|| format!("invalid --chmod value {mode:?}: use octal"))?,
-                )
-            }
-            // Bocker publishes one flattened layer, so --link changes nothing.
-            ("--link", None | Some("true" | "false")) => {}
-            _ => bail!("unsupported {name} option {flag}"),
-        }
-        args = rest.trim_start();
-    }
-    Ok((options, args))
-}
-
 /// Build arguments Docker passes to `RUN` without an `ARG` instruction.
 const PROXY_ARGS: [&str; 10] = [
     "HTTP_PROXY",
@@ -256,12 +219,18 @@ fn declared_args(text: &str) -> Result<Vec<(String, Option<String>)>> {
         .collect()
 }
 
+/// The JSON form of arguments. Anything else, such as `[a-z].txt /x/`, is
+/// for the shell form.
+fn json_words(args: &str) -> Option<Vec<String>> {
+    serde_json::from_str(args).ok()
+}
+
 /// How an instruction's arguments are read after substitution, or `None`
 /// when Docker doesn't substitute in it.
 fn substitution(instruction: &str, args: &str) -> Option<Words> {
     match instruction {
         "ENV" | "LABEL" | "ARG" => Some(Words::Shell),
-        "COPY" | "ADD" | "VOLUME" if args.starts_with('[') => Some(Words::Json),
+        "COPY" | "ADD" | "VOLUME" if json_words(args).is_some() => Some(Words::Json),
         "COPY" | "ADD" => Some(Words::Shell),
         "FROM" | "WORKDIR" | "USER" | "EXPOSE" | "VOLUME" | "STOPSIGNAL" => Some(Words::Raw),
         _ => None,
@@ -410,7 +379,53 @@ impl Stage {
     }
 }
 
-fn stage(store: &Store, base: &str, previous: &BTreeMap<String, Stage>) -> Result<Stage> {
+/// The stages of a build that are complete, and the images that `--from`
+/// took files from.
+#[derive(Default)]
+struct Stages {
+    /// In the order of the Dockerfile, with the name after `AS`.
+    built: Vec<(Option<String>, Stage)>,
+    images: BTreeMap<String, Stage>,
+}
+
+impl Stages {
+    fn named(&self, name: &str) -> Option<&Stage> {
+        let same = |alias: &str| alias.eq_ignore_ascii_case(name);
+        self.built
+            .iter()
+            .rev()
+            .find(|(alias, _)| alias.as_deref().is_some_and(same))
+            .map(|(_, stage)| stage)
+    }
+
+    /// The stage or image of a `--from`: a name, a number or an image.
+    fn get(&self, from: &str) -> Option<&Stage> {
+        self.named(from)
+            .or_else(|| Some(&self.built.get(from.parse::<usize>().ok()?)?.1))
+            .or_else(|| self.images.get(from))
+    }
+
+    /// Opens the image `from`, unless it is a stage. `later` has the names of
+    /// the stages that come after this one.
+    fn open(&mut self, store: &Store, from: &str, later: &[String]) -> Result<()> {
+        if self.get(from).is_some() {
+            return Ok(());
+        }
+        ensure!(
+            !from.chars().all(|c| c.is_ascii_digit()),
+            "invalid stage index {from}"
+        );
+        ensure!(
+            !later.iter().any(|name| name.eq_ignore_ascii_case(from)),
+            "build stage {from} must come before the stage that uses it"
+        );
+        let image = stage(store, from, self)?;
+        self.images.insert(from.to_owned(), image);
+        Ok(())
+    }
+}
+
+fn stage(store: &Store, base: &str, previous: &Stages) -> Result<Stage> {
     let directory = tempfile::Builder::new()
         .prefix("build-")
         .tempdir_in(&store.root)?;
@@ -428,7 +443,7 @@ fn stage(store: &Store, base: &str, previous: &BTreeMap<String, Stage>) -> Resul
         files.layers.push(Layer { path, cached });
         Ok(())
     };
-    if let Some(base) = previous.get(base) {
+    if let Some(base) = previous.named(base) {
         if base.state.is_some() {
             for layer in &base.files.borrow().layers {
                 add(&layer.path, layer.cached)?;
@@ -595,454 +610,6 @@ fn container_path(cwd: &str, path: &str) -> Result<PathBuf> {
     layers::safe_relative(joined.strip_prefix("/")?)
 }
 
-fn context_filter(context: &Path) -> Result<Gitignore> {
-    let mut filters = GitignoreBuilder::new(context);
-    let ignore = context.join(".dockerignore");
-    if ignore.is_file()
-        && let Some(error) = filters.add(ignore)
-    {
-        return Err(error.into());
-    }
-    Ok(filters.build()?)
-}
-
-/// The entries of a directory of the build context that `ignore` keeps, with
-/// their paths in the context.
-fn context_entries(
-    directory: &Path,
-    relative: &Path,
-    ignore: &Gitignore,
-) -> Result<Vec<(PathBuf, PathBuf)>> {
-    let mut kept = Vec::new();
-    for entry in directory.read_dir()? {
-        let entry = entry?;
-        let child = relative.join(entry.file_name());
-        if !ignore
-            .matched_path_or_any_parents(&child, entry.file_type()?.is_dir())
-            .is_ignore()
-        {
-            kept.push((entry.path(), child));
-        }
-    }
-    Ok(kept)
-}
-
-/// The size of what `COPY` reads from `source`. A file with holes, such as a
-/// disk image, counts in full, because the build reads and stores it so.
-fn context_size(source: &Path, relative: &Path, ignore: &Gitignore) -> Result<u64> {
-    let metadata = fs::symlink_metadata(source)?;
-    if !metadata.is_dir() {
-        return Ok(if metadata.is_file() {
-            metadata.len()
-        } else {
-            0
-        });
-    }
-    let mut size = 0u64;
-    for (path, child) in context_entries(source, relative, ignore)? {
-        size = size.saturating_add(context_size(&path, &child, ignore)?);
-    }
-    Ok(size)
-}
-
-fn append_tree(
-    archive: &mut tar::Builder<&File>,
-    source: &Path,
-    target: &Path,
-    relative: &Path,
-    ignore: Option<&Gitignore>,
-    links: &mut Links,
-) -> Result<()> {
-    let metadata = fs::symlink_metadata(source)?;
-    if metadata.is_dir() {
-        if !target.as_os_str().is_empty() {
-            archive.append_dir(target, source)?;
-        }
-        let mut entries = source.read_dir()?.collect::<std::io::Result<Vec<_>>>()?;
-        entries.sort_by_key(|entry| entry.file_name());
-        for entry in entries {
-            let child = relative.join(entry.file_name());
-            if ignore.is_some_and(|rules| {
-                rules
-                    .matched_path_or_any_parents(
-                        &child,
-                        entry.file_type().is_ok_and(|kind| kind.is_dir()),
-                    )
-                    .is_ignore()
-            }) {
-                continue;
-            }
-            append_tree(
-                archive,
-                &entry.path(),
-                &target.join(entry.file_name()),
-                &child,
-                ignore,
-                links,
-            )?;
-        }
-    } else {
-        ensure!(
-            metadata.is_file() || metadata.is_symlink(),
-            "unsupported COPY source {}",
-            source.display()
-        );
-        ensure!(!target.as_os_str().is_empty(), "cannot copy a file over /");
-        append_file(archive, source, &metadata, target, links)?;
-    }
-    Ok(())
-}
-
-/// Whether `path` is a tar archive, compressed or not, which `ADD` unpacks.
-fn is_archive(path: &Path) -> Result<bool> {
-    let input = layers::decoded(File::open(path)?)?;
-    let mut archive = tar::Archive::new(input);
-    Ok(matches!(archive.entries()?.next(), Some(Ok(_))))
-}
-
-/// Adds the entries of the archive at `source` under `destination`.
-fn unpack_into(archive: &mut tar::Builder<&File>, source: &Path, destination: &Path) -> Result<()> {
-    let mut input = tar::Archive::new(layers::decoded(File::open(source)?)?);
-    for entry in input.entries()? {
-        let mut entry = entry?;
-        let path = layers::safe_relative(&entry.path()?)?;
-        if path.as_os_str().is_empty() {
-            continue;
-        }
-        let target = destination.join(&path);
-        let mut header = entry.header().clone();
-        match header.entry_type() {
-            tar::EntryType::Symlink => {
-                let link = entry.link_name()?.context("symlink without a target")?;
-                archive.append_link(&mut header, &target, link)?;
-            }
-            tar::EntryType::Link => {
-                let link = entry.link_name()?.context("hard link without a target")?;
-                let link = destination.join(layers::safe_relative(&link)?);
-                archive.append_link(&mut header, &target, link)?;
-            }
-            _ => archive.append_data(&mut header, &target, &mut entry)?,
-        }
-    }
-    Ok(())
-}
-
-/// A file `ADD` downloaded, dated by `Last-Modified`, as Docker does.
-struct Download {
-    file: tempfile::NamedTempFile,
-    modified: u64,
-}
-
-fn is_url(source: &str) -> bool {
-    source.starts_with("http://") || source.starts_with("https://")
-}
-
-fn download(url: &str, temp: &Path) -> Result<Download> {
-    let parsed = url::Url::parse(url).with_context(|| format!("invalid ADD URL {url}"))?;
-    let response = crate::image::http_get(&parsed).with_context(|| format!("download {url}"))?;
-    let modified = response
-        .headers()
-        .get("last-modified")
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| chrono::DateTime::parse_from_rfc2822(value).ok())
-        .map_or(0, |time| time.timestamp().max(0) as u64);
-    let mut file = tempfile::NamedTempFile::new_in(temp)?;
-    std::io::copy(&mut response.into_body().into_reader(), &mut file)?;
-    Ok(Download { file, modified })
-}
-
-/// Adds the file downloaded from `url`, mode 0600. Remote archives are not
-/// unpacked.
-fn add_url(
-    archive: &mut tar::Builder<&File>,
-    url: &str,
-    download: &Download,
-    destination: &Path,
-    directory: bool,
-) -> Result<()> {
-    let target = if directory {
-        let parsed = url::Url::parse(url)?;
-        let name = parsed
-            .path_segments()
-            .and_then(|mut segments| segments.next_back())
-            .filter(|name| !name.is_empty())
-            .with_context(|| format!("cannot determine a file name from {url}"))?;
-        destination.join(layers::safe_relative(Path::new(name))?)
-    } else {
-        destination.to_owned()
-    };
-    let mut header = tar::Header::new_gnu();
-    header.set_size(download.file.as_file().metadata()?.len());
-    header.set_mode(0o600);
-    header.set_mtime(download.modified);
-    header.set_entry_type(tar::EntryType::Regular);
-    archive.append_data(&mut header, &target, File::open(download.file.path())?)?;
-    Ok(())
-}
-
-/// A `COPY` or `ADD` instruction, with what it reads.
-struct Copy<'a> {
-    name: &'a str,
-    options: CopyOptions,
-    sources: Vec<String>,
-    destination: String,
-    context: &'a Path,
-    ignore: &'a Gitignore,
-    previous: &'a BTreeMap<String, Stage>,
-    downloads: BTreeMap<String, Download>,
-    /// Files from heredocs, with their names.
-    inline: Vec<(String, String)>,
-}
-
-impl<'a> Copy<'a> {
-    /// Reads the instruction, and downloads what `ADD` takes from URLs: the
-    /// cache can't tell otherwise whether it changed.
-    fn new(
-        name: &'a str,
-        args: &str,
-        context: &'a Path,
-        ignore: &'a Gitignore,
-        previous: &'a BTreeMap<String, Stage>,
-        inline: Vec<(String, String)>,
-        temp: &Path,
-    ) -> Result<Self> {
-        let (options, args) = copy_options(name, args)?;
-        let mut sources: Vec<String> = if args.starts_with('[') {
-            serde_json::from_str(args)?
-        } else {
-            shell_words::split(args)?
-        };
-        ensure!(
-            sources.len() + inline.len() >= 2 && !sources.is_empty(),
-            "{name} needs a source and destination"
-        );
-        let destination = sources.pop().unwrap();
-        let mut downloads = BTreeMap::new();
-        if name == "ADD" {
-            for url in sources.iter().filter(|source| is_url(source)) {
-                downloads.insert(url.clone(), download(url, temp)?);
-            }
-        }
-        Ok(Self {
-            name,
-            options,
-            sources,
-            destination,
-            context,
-            ignore,
-            previous,
-            downloads,
-            inline,
-        })
-    }
-
-    /// The stage of `--from`.
-    fn stage(&self) -> Result<Option<&Stage>> {
-        self.options
-            .from
-            .as_ref()
-            .map(|from| {
-                self.previous
-                    .get(from)
-                    .with_context(|| format!("unknown build stage {from}"))
-            })
-            .transpose()
-    }
-
-    /// A source's path in `base` and on disk, and its metadata.
-    fn source(&self, base: &Path, entry: &str) -> Result<(PathBuf, PathBuf, fs::Metadata)> {
-        let name = self.name;
-        let relative = layers::safe_relative(Path::new(entry.trim_start_matches('/')))?;
-        let source = layers::safe_parent(base, &relative, false)?;
-        let metadata =
-            fs::symlink_metadata(&source).with_context(|| format!("{name} source {entry}"))?;
-        if self.options.from.is_none() {
-            ensure!(
-                !self
-                    .ignore
-                    .matched_path_or_any_parents(&relative, metadata.is_dir())
-                    .is_ignore(),
-                "{name} source {entry} is excluded by .dockerignore"
-            );
-        }
-        Ok((relative, source, metadata))
-    }
-
-    /// A warning if the instruction reads very much from the build context,
-    /// which is often there by accident. It only looks at sizes, so it can
-    /// come before the build reads the files.
-    fn size_warning(&self, args: &str) -> Result<Option<String>> {
-        if self.options.from.is_some() {
-            return Ok(None);
-        }
-        let mut total = 0u64;
-        let mut largest = (0, PathBuf::new());
-        for entry in &self.sources {
-            if self.downloads.contains_key(entry) {
-                continue;
-            }
-            let (relative, source, metadata) = self.source(self.context, entry)?;
-            let parts = if metadata.is_dir() {
-                context_entries(&source, &relative, self.ignore)?
-            } else {
-                vec![(source, relative)]
-            };
-            for (path, relative) in parts {
-                let size = context_size(&path, &relative, self.ignore)?;
-                total = total.saturating_add(size);
-                if size > largest.0 {
-                    largest = (size, relative);
-                }
-            }
-        }
-        let (size, path) = largest;
-        Ok((total >= LARGE_COPY).then(|| {
-            format!(
-                "[Warning] {} {args} reads {} from the build context, {} {} ({}). \
-                 To leave out files that the image doesn't need, list them in .dockerignore.",
-                self.name,
-                size_text(total, true),
-                if size > total / 2 {
-                    "most of it in"
-                } else {
-                    "and the largest part is"
-                },
-                path.display(),
-                size_text(size, true),
-            )
-        }))
-    }
-
-    /// What the instruction reads, for the layer cache. `None` for a stage
-    /// that isn't cached.
-    fn inputs(&self, cwd: &str) -> Result<Option<Value>> {
-        let mut read = Vec::new();
-        if let Some(stage) = self.stage()? {
-            let Some(state) = &stage.state else {
-                return Ok(None);
-            };
-            read.push(state.clone());
-        } else {
-            for entry in &self.sources {
-                read.push(match self.downloads.get(entry) {
-                    Some(download) => digest(File::open(download.file.path())?)?,
-                    None => {
-                        let (relative, source, _) = self.source(self.context, entry)?;
-                        hash_tree(&source, &relative, Some(self.ignore))?
-                    }
-                });
-            }
-        }
-        Ok(Some(json!([
-            self.name,
-            self.options.from.is_some(),
-            self.options.chown,
-            self.options.chmod,
-            self.sources,
-            self.destination,
-            cwd,
-            read,
-            self.inline,
-        ])))
-    }
-
-    fn run(&self, stage: &mut Stage) -> Result<()> {
-        let name = self.name;
-        let add = name == "ADD";
-        let from = self.stage()?;
-        let base = match from {
-            Some(from) => from.root()?,
-            None => self.context.to_owned(),
-        };
-        let root = stage.root()?;
-        let owner = match &self.options.chown {
-            Some(spec) => chown_ids(&root, spec)?,
-            None => (0, 0),
-        };
-        let items = &self.sources;
-        let dest = &self.destination;
-        let relative = container_path(stage.cwd(), dest)?;
-        let directory = dest.ends_with('/')
-            || dest == "."
-            || fs::symlink_metadata(layers::safe_parent(&root, &relative, false)?)
-                .is_ok_and(|entry| entry.is_dir());
-        ensure!(
-            items.len() + self.inline.len() == 1 || directory,
-            "{name} with multiple sources requires a directory destination"
-        );
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)?
-            .as_secs();
-        let file = tempfile::NamedTempFile::new_in(stage.directory.path())?;
-        {
-            let mut archive = tar::Builder::new(file.as_file());
-            archive.follow_symlinks(false);
-            archive.sparse(false); // as in `snapshot`
-            for entry in items {
-                if let Some(download) = self.downloads.get(entry) {
-                    add_url(&mut archive, entry, download, &relative, directory)?;
-                    continue;
-                }
-                let (rel, source, meta) = self.source(&base, entry)?;
-                if add && meta.is_file() && is_archive(&source)? {
-                    unpack_into(&mut archive, &source, &relative)?;
-                    continue;
-                }
-                let target = if directory && !meta.is_dir() {
-                    relative.join(rel.file_name().context("invalid source name")?)
-                } else {
-                    relative.clone()
-                };
-                append_tree(
-                    &mut archive,
-                    &source,
-                    &target,
-                    &rel,
-                    from.is_none().then_some(self.ignore),
-                    // Per source: the next one may replace files of this one.
-                    &mut Links::new(),
-                )?;
-            }
-            for (file, content) in &self.inline {
-                let target = if directory {
-                    relative.join(layers::safe_relative(Path::new(file))?)
-                } else {
-                    relative.clone()
-                };
-                ensure!(!target.as_os_str().is_empty(), "cannot copy a file over /");
-                let mut header = tar::Header::new_gnu();
-                header.set_size(content.len() as u64);
-                header.set_mode(0o644);
-                header.set_mtime(now);
-                header.set_entry_type(tar::EntryType::Regular);
-                archive.append_data(&mut header, &target, content.as_bytes())?;
-            }
-            archive.finish()?;
-        }
-        // Apply --chmod, and record the owner of every copied path.
-        let mut copied = Vec::new();
-        let file = rewrite(file.path(), stage.directory.path(), |path, header| {
-            if let Some(mode) = self.options.chmod
-                && !header.entry_type().is_symlink()
-            {
-                header.set_mode(mode);
-            }
-            copied.push(layer_path(path));
-            Ok(())
-        })?;
-        layers::apply(file.path(), &root)?;
-        let owners = &mut stage.files.get_mut().owners;
-        for path in copied {
-            if owner == (0, 0) {
-                owners.remove(&path);
-            } else {
-                owners.insert(path, owner);
-            }
-        }
-        Ok(())
-    }
-}
-
 /// Makes `WORKDIR`'s directory, unless the image has it.
 fn make_directory(root: &Path, directory: &Path) -> Result<()> {
     let relative = directory.strip_prefix("/")?;
@@ -1153,7 +720,7 @@ fn attempt(
         .clone()
         .unwrap_or_else(|| context.join("Dockerfile"));
     let source = fs::read_to_string(&file).with_context(|| format!("read {}", file.display()))?;
-    let filter = context_filter(&context)?;
+    let filter = copy::context_filter(&context)?;
     let build_args = parse_build_args(&options.build_args)?;
     let secrets = run::parse_secrets(&options.secrets)?;
     let ssh = run::parse_ssh(&options.ssh)?;
@@ -1162,13 +729,24 @@ fn attempt(
     let mut globals: BTreeMap<String, Option<String>> = BTreeMap::new();
     let mut consumed = BTreeSet::new();
     let mut current: Option<Stage> = None;
-    let mut previous = BTreeMap::new();
-    let mut number = 0;
+    let mut previous = Stages::default();
     let mut alias = None;
     let parser::Dockerfile {
         escape,
         instructions: mut parsed,
     } = parser::parse(&source)?;
+    // The name of each stage, to tell a stage that comes later from an image.
+    let names: Vec<String> = parsed
+        .iter()
+        .filter(|instruction| instruction.name == "FROM")
+        .map(|from| {
+            from.args
+                .split_whitespace()
+                .nth(2)
+                .unwrap_or_default()
+                .into()
+        })
+        .collect();
     if let Some(target) = options.target.as_deref().filter(|t| !t.is_empty()) {
         // Keep the instructions up to the end of the target stage.
         let mut found = false;
@@ -1212,6 +790,21 @@ fn attempt(
             );
         }
         let execute = || -> Result<Vec<String>> {
+            // The options of `COPY` and `ADD` are shell words, also before a
+            // JSON array.
+            let flags = match instruction.as_str() {
+                "COPY" | "ADD" => copy::flags_end(&args),
+                _ => 0,
+            };
+            let (flags, args) = args.split_at(flags);
+            let args = args.trim_start().to_owned();
+            let flags = match current.as_ref() {
+                Some(stage) if !flags.is_empty() => {
+                    let lookup = |name: &str| stage.variable(name, &build_args);
+                    expand_args(flags, &lookup, Words::Shell, escape)? + " "
+                }
+                _ => String::new(),
+            };
             let args = match substitution(&instruction, &args) {
                 Some(words) if instruction == "FROM" || current.is_none() => {
                     let lookup = |name: &str| globals.get(name).cloned().flatten();
@@ -1224,8 +817,9 @@ fn attempt(
                     let lookup = |name: &str| stage.variable(name, &build_args);
                     expand_args(&args, &lookup, words, escape)?
                 }
-                None => args.clone(),
+                None => args,
             };
+            let args = flags + &args;
             if instruction == "ARG" {
                 for (name, default) in declared_args(&args)? {
                     consumed.insert(name.clone());
@@ -1255,11 +849,7 @@ fn attempt(
             }
             if instruction == "FROM" {
                 if let Some(stage) = current.take() {
-                    if let Some(alias) = alias.take() {
-                        previous.insert(alias, stage);
-                    } else {
-                        previous.insert((number - 1).to_string(), stage);
-                    }
+                    previous.built.push((alias.take(), stage));
                 }
                 let words = args.split_whitespace().collect::<Vec<_>>();
                 ensure!(
@@ -1280,7 +870,6 @@ fn attempt(
                     _ => Vec::new(),
                 };
                 current = Some(next);
-                number += 1;
                 return Ok(triggers);
             } else if instruction == "ONBUILD" {
                 let stage = current
@@ -1319,6 +908,9 @@ fn attempt(
                     .as_mut()
                     .context("Dockerfile must start with FROM")?;
                 if instruction == "COPY" || instruction == "ADD" {
+                    if let Some(from) = copy::from(&instruction, &args)? {
+                        previous.open(store, &from, &names[previous.built.len()..])?;
+                    }
                     let lookup = |name: &str| stage.variable(name, &build_args);
                     let inline = parsed
                         .heredocs
@@ -1341,8 +933,7 @@ fn attempt(
                         inline,
                         stage.directory.path(),
                     )?;
-                    // The step itself reports what is wrong with its sources.
-                    if let Some(warning) = copy.size_warning(&args).ok().flatten() {
+                    for warning in copy.warnings(&args) {
                         step_line(&warning);
                     }
                     let inputs = copy.inputs(stage.cwd()).ok().flatten();
