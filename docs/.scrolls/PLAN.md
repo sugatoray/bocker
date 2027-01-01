@@ -6,7 +6,7 @@ Marks: `[x]` is done, `[u]` is UAT pending (built, and waiting only for a user a
 
 ## Docker parity, 0.37.0 to 0.40.0
 
-The [roadmap](../../meta/notes/cli/ROADMAP.md) has the size, files, order and rules of each item. The [parity gaps](../../meta/notes/cli/PARITY_GAPS.md) have the reason for each, and the holdouts (H1 to H11) that wait for the user. Build none of those before the user answers.
+The [roadmap](../../meta/notes/cli/ROADMAP.md) has the size, files, order and rules of each item. The [parity gaps](../../meta/notes/cli/PARITY_GAPS.md) have the reason for each, and the holdouts (H1 to H12) that wait for the user. Build none of those before the user answers.
 
 - [x] Compare Docker's CLI with Bocker's by option and by behavior, and plan 0.37.0 to 0.40.0.
 - [x] 37.1 (for 0.37.0): move the options of `run`, `create`, `exec`, `logs`, `pull` and `push` from `cli.rs` to files of their own, without a change in behavior. Then add the missing `container` and `image` forms, and `-v`.

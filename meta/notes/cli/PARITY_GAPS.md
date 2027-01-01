@@ -78,7 +78,7 @@ Bocker uses 125 for almost every failure. Scripts can't tell a missing program f
 | `HOSTNAME` in the environment | Set | Missing | 37.5 |
 | `run -it` when stdin is not a terminal | Refused, status 1 | Runs | 37.5 |
 | `COMMAND` in `ps` | `"sh -c 'echo a; …"` | `"sh -c echo a; …"`, without the inner quotes | 37.5 |
-| A `RUN` step that reads a file closed to its owner, after `RUN chmod 000` | Works | “Permission denied”. The step has only the capability `NET_BIND_SERVICE`, not `DAC_OVERRIDE` | To discuss: it is a security default |
+| A `RUN` step that reads a file closed to its owner, after `RUN chmod 000` | Works | “Permission denied”. The step has only the capability `NET_BIND_SERVICE`, not `DAC_OVERRIDE` | [H12](#3-to-discuss) |
 | `ADD` of a Git repository on macOS and Windows | Works | Needs `git` in the VM image | Not planned: the image stays small |
 | Archives with bzip2 or xz, in `ADD` and `build -` | Unpacked | `ADD` copies the file, and `build -` refuses it | Not planned |
 | `images` | IMAGE, ID, DISK USAGE, CONTENT SIZE, EXTRA | REFERENCE and IMAGE ID | 38.7 |
@@ -131,6 +131,7 @@ Nobody builds these before the maintainer answers. “Done” means that the pre
 | H9 | No Swarm commands, `checkpoint`, `compose publish`, `compose bridge`, or Compose `models`, `provider` and `gpus` | Are these out for good? | Yes |
 | H10 | `bocker build` uses its own builder. `buildx`, `bake`, `--output`, `--cache-from`, `--cache-to` and builds for many platforms need BuildKit. | Should `bocker build` use BuildKit when it is installed? | Decide after 0.38.0 |
 | H11 | The Engine API has no TLS on TCP | Is the private socket enough? | Yes |
+| H12 | A `RUN` step has only the capability `NET_BIND_SERVICE`, so it can't read a file that is closed to its owner. Docker's steps can, and so can `bocker run`. | Give `RUN` steps `DAC_OVERRIDE` too? | Yes: `bocker run` has it already, and in a step it only opens files of the user who builds |
 
 **The entries of H1:**
 

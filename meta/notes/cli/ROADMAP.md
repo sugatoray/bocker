@@ -3,7 +3,7 @@
 Written on 1 January 2027. It turns group 2 of the [parity gaps](PARITY_GAPS.md) into work. [`PLAN.md`](../../../docs/.scrolls/PLAN.md) holds the status of each item.
 
 - Every item can be built and tested on Linux, without a check by hand on macOS or Windows.
-- Build only what has a number here. The [holdouts](PARITY_GAPS.md#3-to-discuss) (H1 to H11) wait for the maintainer.
+- Build only what has a number here. The [holdouts](PARITY_GAPS.md#3-to-discuss) (H1 to H12) wait for the maintainer.
 - Leave everything in [`DOCKER_DEVIATION.md`](../../DOCKER_DEVIATION.md) as it is.
 
 Sizes: **S** is up to about 300 changed lines with tests, **M** up to 800, and **L** more.
