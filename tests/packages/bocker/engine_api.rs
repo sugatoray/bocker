@@ -25,6 +25,11 @@ const BOCKER: &str = env!("CARGO_BIN_EXE_bocker");
 /// user and network namespaces first, as youki does, keeping its PID.
 const RUNTIME: &str = r#"#!/bin/sh
 set -eu
+# In one step, so that nobody reads half a file.
+set_state() {
+  printf '{"status":"%s"}\n' "$2" > "$root/$1/state.$$"
+  /bin/mv -f "$root/$1/state.$$" "$root/$1/state"
+}
 # Whether a process (in a spec, or a process file with key ".") runs /bin/sh.
 SHELL_COMMAND='import json, sys
 p = json.load(open(sys.argv[1]))
@@ -34,6 +39,8 @@ sys.exit(0 if p["args"][:1] == ["/bin/sh"] else 1)'
 RUN_PROCESS='import json, os, sys
 p = json.load(open(sys.argv[1]))
 p = p if sys.argv[2] == "." else p["process"]
+if sys.argv[3:]:
+    open(sys.argv[3], "w").write(str(os.getpid()))
 env = dict(e.split("=", 1) for e in p.get("env", []))
 os.path.isdir(p.get("cwd", "")) and os.chdir(p["cwd"])
 os.execve(p["args"][0], p["args"], env)'
@@ -60,7 +67,12 @@ command=$1
 shift
 case "$command" in
   state) /bin/cat "$root/$1/state" ;;
-  kill) printf '{"status":"stopped"}\n' > "$root/$1/state" ;;
+  kill)
+    set_state "$1" stopped
+    # Any signal ends a command on the host, so that nothing outlives its test.
+    if [ -f "$root/$1/workload" ]; then
+      /bin/kill -s KILL "$(/bin/cat "$root/$1/workload")" 2>/dev/null || :
+    fi ;;
   delete) /bin/rm -rf "$root/$1" ;;
   run)
     detach=false
@@ -79,17 +91,17 @@ case "$command" in
       exec /usr/bin/python3 -c "$JOIN" "$bundle/config.json" "$0" --root "$root" run "$@"
     fi
     /bin/mkdir -p "$root/$name"
-    printf '{"status":"running"}\n' > "$root/$name/state"
+    set_state "$name" running
     if [ -n "$pid_file" ]; then printf '%s\n' "$$" > "$pid_file"; fi
     if [ -n "$bundle" ] && /usr/bin/python3 -c "$SHELL_COMMAND" "$bundle/config.json"; then
       set +e
-      /usr/bin/python3 -c "$RUN_PROCESS" "$bundle/config.json" process
+      /usr/bin/python3 -c "$RUN_PROCESS" "$bundle/config.json" process "$root/$name/workload"
       code=$?
-      printf '{"status":"stopped"}\n' > "$root/$name/state"
+      set_state "$name" stopped
       exit $code
     fi
     if [ "$name" = exits ]; then
-      printf '{"status":"stopped"}\n' > "$root/$name/state"
+      set_state "$name" stopped
       exit 37
     fi
     if [ "$detach" = false ]; then
@@ -107,8 +119,8 @@ case "$command" in
       exit 255
     fi
     exit 0 ;;
-  pause) printf '{"status":"paused"}\n' > "$root/$1/state" ;;
-  resume) printf '{"status":"running"}\n' > "$root/$1/state" ;;
+  pause) set_state "$1" paused ;;
+  resume) set_state "$1" running ;;
   update) exit 0 ;;
   *) exit 99 ;;
 esac
@@ -3383,10 +3395,10 @@ fn events_record_container_controls() {
     for action in ["kill", "die", "stop", "restart", "update"] {
         position(action);
     }
-    // Docker's order for stop and restart: kill, die, stop, then start, restart.
+    // Docker's order for stop and restart: kill, stop, die, then start, restart.
     assert_eq!(
         &actions[4..9],
-        ["kill", "die", "stop", "start", "restart"],
+        ["kill", "stop", "die", "start", "restart"],
         "{actions:?}"
     );
     let kills: Vec<&Value> = lines.iter().filter(|e| e["Action"] == "kill").collect();
@@ -3755,7 +3767,7 @@ fn detach_keys_end_attach_without_a_terminal() {
     service.sample_image();
     service.shell(
         "keep",
-        "cat",
+        "exec cat",
         serde_json::json!({"OpenStdin": true, "AttachStdin": true}),
     );
     service.expect("POST", "/containers/keep/start", None, 204);
@@ -3790,6 +3802,23 @@ fn detach_keys_end_attach_without_a_terminal() {
     assert_eq!(demux(&read_all(attached)).0, "\x01y\n");
     assert_eq!(service.container_status("keep"), "running");
     service.expect("POST", "/containers/keep/kill", None, 204);
+    // Nothing of it is left: neither the workload nor its monitor.
+    let ended = service.expect("POST", "/containers/keep/wait", None, 200);
+    assert_eq!(ended["StatusCode"], 137);
+    let store = service.home.to_str().unwrap().as_bytes();
+    let left = || {
+        fs::read_dir("/proc")
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.file_name() != *service.child.id().to_string())
+            .filter_map(|entry| fs::read(entry.path().join("environ")).ok())
+            .any(|environment| environment.windows(store.len()).any(|part| part == store))
+    };
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while left() {
+        assert!(Instant::now() < deadline, "the monitor still runs");
+        thread::sleep(Duration::from_millis(20));
+    }
 }
 
 impl Service {

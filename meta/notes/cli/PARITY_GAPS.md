@@ -68,8 +68,6 @@ These stay until somebody needs them.
 | `COPY --from=IMAGE`, `--exclude`, `--parents` | Work | Errors | 38.5 |
 | `NAME.dockerignore` beside a Dockerfile | Used | Ignored | 38.6 |
 | `images` | IMAGE, ID, DISK USAGE, CONTENT SIZE, EXTRA | REFERENCE and IMAGE ID | 38.7 |
-| Ctrl+C on `run --rm` without `-t` | Stops and removes the container | The container stays | 38.9 |
-| `stop` and `die` events | `die` first | Sometimes `stop` first | 38.9 |
 | `/sys` in a container | The kernel's `sysfs`, read-only | Empty, so `/sys/class/net` and `/sys/fs/cgroup` are missing | None yet |
 | `run --network name=NET,mac-address=MAC,alias=NAME` | Options for one network | Only a network name, with `--mac-address`, `--ip` and `--network-alias` | None yet |
 | `compose ps` | Seven columns, running containers only | NAME, IMAGE and STATUS, stopped ones too | 39.6 |

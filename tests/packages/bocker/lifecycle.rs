@@ -25,6 +25,11 @@ impl Fixture {
             &runtime,
             r#"#!/bin/sh
 set -eu
+# In one step, so that nobody reads half a file.
+set_state() {
+  printf '{"status":"%s"}\n' "$2" > "$root/$1/state.$$"
+  /bin/mv -f "$root/$1/state.$$" "$root/$1/state"
+}
 [ "$1" = "--root" ]
 root=$2
 shift 2
@@ -63,7 +68,7 @@ case "$command" in
     echo "$command $1" >> "$trace"
     status=paused
     if [ "$command" = resume ]; then status=running; fi
-    echo "{\"status\":\"$status\"}" > "$root/$1/state" ;;
+    set_state "$1" "$status" ;;
   delete)
     printf 'delete %s\n' "$1" >> "$trace"
     /bin/rm -rf "$root/$1" ;;
@@ -71,7 +76,7 @@ case "$command" in
     printf 'kill %s %s\n' "$1" "$2" >> "$trace"
     # NAME.stubborn makes a container end only when it is killed.
     if [ -f "$root/../$1.stubborn" ] && [ "$2" != KILL ]; then exit 0; fi
-    printf '{"status":"stopped"}\n' > "$root/$1/state"
+    set_state "$1" stopped
     case "$(/bin/cat "$root/../$1.removed" 2>/dev/null || true)" in
       after-signal) /bin/rm -rf "$root/$1" ;;
       before-signal)
@@ -96,14 +101,14 @@ case "$command" in
     # Fails as youki does when it can't set up the container's cgroup.
     if [ "$name" = "refused" ]; then echo 'failed to create cgroup' >&2; exit 1; fi
     /bin/mkdir -p "$root/$name"
-    printf '{"status":"running"}\n' > "$root/$name/state"
+    set_state "$name" running
     if [ "$name" = quick ]; then
       for i in 1 2 3 4 5 6 7 8 9 10; do
         if [ -f "$root/$name/polled" ]; then break; fi
         /bin/sleep 0.05
       done
       printf '%s' "$$" > "$pid_file"
-      echo '{"status":"stopped"}' > "$root/$name/state"
+      set_state "$name" stopped
       exit 23
     fi
     if [ "$name" = "resizer" ]; then
@@ -134,18 +139,18 @@ print(paths.get("user") or "", paths.get("network") or "")' "$bundle/config.json
       echo out-before
       echo err-before >&2
       if IFS= read -r answer; then echo "out:$answer"; echo "err:$answer" >&2; fi
-      printf '{"status":"stopped"}\n' > "$root/$name/state"
+      set_state "$name" stopped
       exit 0
     fi
     if [ "$name" = "echoer" ]; then
       echo previous
       if IFS= read -r answer; then echo "received $answer"; fi
-      printf '{"status":"stopped"}\n' > "$root/$name/state"
+      set_state "$name" stopped
       exit 0
     fi
     if [ "$name" = "exits" ] && [ "$detach" = false ]; then
       /bin/sleep 0.15
-      printf '{"status":"stopped"}\n' > "$root/$name/state"
+      set_state "$name" stopped
       exit 37
     fi
     # NAME.output is what a container prints first.
@@ -154,7 +159,7 @@ print(paths.get("user") or "", paths.get("network") or "")' "$bundle/config.json
     # that status, NAME.hold keeps it running until it is stopped.
     if [ -f "$root/../$name.run-exit" ]; then
       /bin/sleep 0.15
-      printf '{"status":"stopped"}\n' > "$root/$name/state"
+      set_state "$name" stopped
       exit "$(/bin/cat "$root/../$name.run-exit")"
     fi
     if { [ "$name" = "attached" ] || [ -f "$root/../$name.hold" ]; } && [ "$detach" = false ]; then

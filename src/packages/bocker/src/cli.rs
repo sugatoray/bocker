@@ -180,6 +180,13 @@ enum Action {
     },
     #[command(hide = true)]
     InternalMonitor { name: String, execution: String },
+    /// Runs the runtime for a foreground client, and outlives that client
+    #[command(hide = true)]
+    InternalKeeper {
+        name: String,
+        execution: String,
+        client: u32,
+    },
     #[command(hide = true)]
     InternalNetworkHolder {
         #[arg(long)]
@@ -565,6 +572,11 @@ fn dispatch(action: Action) -> Result<i32> {
             unreachable!()
         }
         Action::InternalMonitor { name, execution } => return store.monitor(&name, &execution),
+        Action::InternalKeeper {
+            name,
+            execution,
+            client,
+        } => return store.keep(&name, &execution, client),
         Action::InternalExec {
             terminal,
             container,
