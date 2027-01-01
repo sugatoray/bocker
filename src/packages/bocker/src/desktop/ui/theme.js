@@ -1,5 +1,5 @@
 // The theme of every Bocker page, which has two parts:
-// - the look: Lights Out (the default), Lights Out Green, Evergreen or Panes
+// - the look: Lights Out (the default), Lights Out Green, Lights Out Mint, Evergreen or Panes
 // - its colors: light, dark, or those of the system
 // A page loads this in its head without `defer`, so that it never shows in
 // another theme first. It connects:
@@ -13,7 +13,7 @@
   const KEY = 'bocker-theme';
   const LOOK_KEY = 'bocker-look';
   // The first is the default. theme.css has the colors of each.
-  const LOOKS = ['lightsout', 'lightsout-green', 'evergreen', 'panes'];
+  const LOOKS = ['lightsout', 'lightsout-green', 'lightsout-mint', 'evergreen', 'panes'];
   const CHOICES = ['system', 'light', 'dark'];
   const system = window.matchMedia('(prefers-color-scheme: dark)');
   let choice = read(KEY, CHOICES);
@@ -55,6 +55,15 @@
     connect();
   }
 
+  // Shows the user's choice with a short fade (theme.css has its length). A change
+  // from elsewhere has none: this tab may be in the background then.
+  function fade() {
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (calm || !document.startViewTransition) return show();
+    // A second change ends the fade of the first, which is no error.
+    document.startViewTransition(show).ready.catch(() => {});
+  }
+
   function connect() {
     const label = `Switch to ${shown() === 'dark' ? 'light' : 'dark'} colors`;
     for (const button of document.querySelectorAll('[data-theme-toggle]')) {
@@ -72,7 +81,7 @@
   function choose(value) {
     choice = value;
     save(KEY, value);
-    show();
+    fade();
   }
 
   window.bockerTheme = { connect, shown };
@@ -94,7 +103,7 @@
     if (event.target.matches('input[name="look"]')) {
       look = event.target.value;
       save(LOOK_KEY, look);
-      show();
+      fade();
     }
   });
 })();

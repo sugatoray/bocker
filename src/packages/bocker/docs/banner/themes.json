@@ -42,6 +42,27 @@
     }
   },
   {
+    "id": "lightsout-mint",
+    "name": "Lights Out Mint",
+    "blurb": "Lights Out with a soft mint green, as in bocker ui.",
+    "swatch": [
+      "#3ccfb8",
+      "#e7e9ea",
+      "#000000"
+    ],
+    "banner": {
+      "bg": "#000000",
+      "a": "#6fe3d0",
+      "b": "#e7e9ea",
+      "term": "#0a0a0b",
+      "line": "#2f3336",
+      "glowA": "60,207,184",
+      "glowB": "77,150,190",
+      "darkInkA": "#0a6b62",
+      "darkInkB": "#0a8577"
+    }
+  },
+  {
     "id": "evergreen",
     "name": "Evergreen",
     "blurb": "Forest green and lime, as the Evergreen theme of bocker ui.",
@@ -65,7 +86,7 @@
   {
     "id": "panes",
     "name": "Panes",
-    "blurb": "A terminal dashboard: blocks, frames and yellow, as the Panes theme of bocker ui.",
+    "blurb": "A terminal dashboard: frames and yellow, as the Panes theme of bocker ui.",
     "swatch": [
       "#ffe14d",
       "#6fe3b4",
@@ -79,8 +100,8 @@
       "line": "#33666b",
       "glowA": "255,225,77",
       "glowB": "111,227,180",
-      "darkInkA": "#0a6b62",
-      "darkInkB": "#0b3238"
+      "darkInkA": "#875a00",
+      "darkInkB": "#b87d00"
     }
   },
   {

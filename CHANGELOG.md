@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `bocker ui` and the registry dashboard have four themes to choose from: **Lights Out**, now the default, in the black and blue of the banners, **Lights Out Green**, the same in the lime green of Evergreen, **Evergreen**, the look that they had, and **Panes**, after terminal dashboards. Each has light and dark colors, and the logo `[_]` of the banners. In `bocker ui`, Panes also has keyboard shortcuts, and shows the command that does the same in a terminal.
+- `bocker ui` and the registry dashboard have five themes to choose from: **Lights Out**, now the default, in the black and blue of the banners, **Lights Out Green**, the same in the lime green of Evergreen, **Lights Out Mint**, the same in a soft mint green, **Evergreen**, the look that they had, and **Panes**, after terminal dashboards. Each has light and dark colors, and the logo and the name keep their shape and their place in all of them. The page fades when you switch, unless your system asks for less motion. In `bocker ui`, Panes also has keyboard shortcuts, and shows the command that does the same in a terminal.
 - The list of sections in `bocker ui` shows how many containers, images, volumes and networks there are.
 - `bocker build` warns before a `COPY` or `ADD` reads 1 GB or more from the build context. The warning gives the size and names the largest part, which you can list in `.dockerignore` if the image doesn't need it. On macOS and Windows, this needs the new VM image.
 

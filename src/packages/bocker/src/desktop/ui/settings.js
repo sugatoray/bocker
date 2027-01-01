@@ -8,6 +8,7 @@ import { picker } from './terminal-themes.js';
 const LOOKS = [
   ['lightsout', 'Lights Out'],
   ['lightsout-green', 'Lights Out Green'],
+  ['lightsout-mint', 'Lights Out Mint'],
   ['evergreen', 'Evergreen'],
   ['panes', 'Panes, with keyboard shortcuts'],
 ];

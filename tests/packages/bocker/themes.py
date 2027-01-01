@@ -5,7 +5,7 @@ import re
 from playwright.sync_api import expect
 
 # The first is the default.
-LOOKS = ("lightsout", "lightsout-green", "evergreen", "panes")
+LOOKS = ("lightsout", "lightsout-green", "lightsout-mint", "evergreen", "panes")
 SHOW_BOTH = "([look, theme]) => { Object.assign(document.documentElement.dataset, { look, theme }); }"
 SHOW_LOOK = "look => { document.documentElement.dataset.look = look; }"
 
@@ -50,13 +50,14 @@ def check_looks(page):
     settings = page.get_by_role("dialog", name="Settings")
     choice = lambda name: settings.get_by_role("radio", name=re.compile(f"^{name}(,|$)"))
     # Its own font arrives from the server, with the page's strict policy.
-    fonts = {"lightsout": "Public Sans", "lightsout-green": "Public Sans", "evergreen": "IBM Plex Mono", "panes": "IBM Plex Mono"}
+    fonts = {"lightsout": "Public Sans", "lightsout-green": "Public Sans", "lightsout-mint": "Public Sans", "evergreen": "Public Sans", "panes": "IBM Plex Mono"}
 
     token = lambda name: page.evaluate(f"getComputedStyle(document.documentElement).getPropertyValue('{name}')")
 
     expect(root).to_have_attribute("data-look", "lightsout")
     seen = set()
-    names = ("Lights Out", "Lights Out Green", "Evergreen", "Panes")
+    brands = set()
+    names = ("Lights Out", "Lights Out Green", "Lights Out Mint", "Evergreen", "Panes")
     for name, look in reversed(list(zip(names, LOOKS, strict=True))):
         page.get_by_role("button", name="Settings", exact=True).click()
         choice(name).check()
@@ -70,13 +71,40 @@ def check_looks(page):
         page.get_by_role("button", name="Settings", exact=True).click()
         expect(choice(name)).to_be_checked()
         settings.get_by_role("button", name="Done").click()
+        brands.add(str([page.locator(part).first.bounding_box() for part in (".brand-icon", ".brand-word")]))
     assert len(seen) == len(LOOKS), seen
+    # Only the colors of the brand change: it keeps its place, its size and its letters.
+    assert len(brands) == 1, brands
 
-    # Lights Out Green has no blue left, in light or in dark.
+    # The page fades to the next theme, unless the system asks for less motion.
+    saved = page.evaluate("localStorage.getItem('bocker-theme')")
+    page.evaluate("""() => {
+      window.fades = 0;
+      const start = document.startViewTransition.bind(document);
+      document.startViewTransition = (change) => { window.fades += 1; return start(change); };
+    }""")
+    toggle = page.locator("[data-theme-toggle]")
+    before = root.get_attribute("data-theme")
+    after = "light" if before == "dark" else "dark"
+    toggle.click()
+    expect(root).to_have_attribute("data-theme", after)
+    assert page.evaluate("window.fades") == 1
+    page.emulate_media(reduced_motion="reduce")
+    toggle.click()
+    expect(root).to_have_attribute("data-theme", before)
+    assert page.evaluate("window.fades") == 1
+    page.emulate_media(reduced_motion="no-preference")
+    # The button saved a choice: put the one from before back.
+    page.evaluate("saved => localStorage.setItem('bocker-theme', saved ?? 'system')", saved)
+    page.reload()
+    expect(root).to_have_attribute("data-theme", before)
+
+    # The green ones have no blue left, in light or in dark.
     before = root.get_attribute("data-theme")
     for theme in ("light", "dark"):
-        page.evaluate(SHOW_BOTH, ["lightsout-green", theme])
-        assert token("--accent") == token("--brand") == "#c9f375", theme
+        for look, green in (("lightsout-green", "#c9f375"), ("lightsout-mint", "#6fe3d0")):
+            page.evaluate(SHOW_BOTH, [look, theme])
+            assert token("--accent") == token("--brand") == green, (look, theme)
     page.evaluate(SHOW_BOTH, ["lightsout", before])
 
 
