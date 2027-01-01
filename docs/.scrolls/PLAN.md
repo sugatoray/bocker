@@ -25,8 +25,8 @@ Marks: `[x]` is done, `[u]` is UAT pending (built, and waiting only for a user a
 - [x] Release Bocker 0.34.0 with VM images and all 14 npm packages.
 - [x] Prepare Bocker 0.35.0 in [#274](https://github.com/sugatoray/bocker/pull/274). Both Linux builds, all 14 package manifests, the banner and the recorded CLI tour use 0.35.0.
 - [x] Release Bocker 0.35.0 with VM images and all 14 npm packages, with provenance. The rest of native acceptance is the UAT ticket below.
-- [x] Prepare Bocker 0.36.0: the version, the changelogs, the banner, the CLI tour and the acceptance guide, on top of [#291](https://github.com/sugatoray/bocker/pull/291).
-- [ ] Release Bocker 0.36.0. Merge the stack #280, #282, #284, #286, #289, #291 and then the release pull request. Build the VM images and stage all 14 packages from that final commit on `master`, and run the acceptance test before publishing. The Git hook for formatting ([#293](https://github.com/sugatoray/bocker/pull/293)) is for 0.37.0.
+- [x] Prepare Bocker 0.36.0: the version, the changelogs, the banner, the CLI tour and the acceptance guide, in [#294](https://github.com/sugatoray/bocker/pull/294).
+- [x] Release Bocker 0.36.0 with VM images and all 14 npm packages, with provenance. No result of the acceptance test was recorded before the release; that test is the UAT ticket below.
 
 - [x] Check networks on the real youki: named networks, name lookup, isolation, connect, published ports and Compose ran in the VM image under QEMU in December 2026, and the guest self-test covers the main cases. Left from the list in `docs/design/networks-b2.md`: the case without `newuidmap` (`setgroups` denied) and members after `kill -9` of the holder.
 

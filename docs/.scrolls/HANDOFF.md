@@ -2,24 +2,21 @@
 
 ## Current state · 1 January 2027
 
-**0.36.0 is prepared, not released.** The release pull request sits on top of a stack: #280, #282, #284, #286, #289, #291. Merge them in that order, the release last. `master` and npm are at 0.35.0 (commit `89173c7`) until then.
+**0.36.0 is live** on npm for all 14 packages, with provenance, and on [GitHub](https://github.com/sugatoray/bocker/releases/tag/bocker-v0.36.0) for the VM images, all from commit `7ef4319`. The stack #280, #282, #284, #286, #289, #291 and the release [#294](https://github.com/sugatoray/bocker/pull/294) are merged. A problem in the release now needs a 0.36.1 or 0.37.0.
+
+**The acceptance test has no recorded result for 0.36.0.** The user hasn't said if it was run. Ask before you write one down.
 
 **What 0.36.0 brings:** five themes with high contrast and sliders, a VM shell that matches the page, a menu that folds, a new sign-in for My registry with a password reset, logins in the system's credential store, optional HTTPS on localhost, and `bocker build` with mostly empty files and a warning before large copies.
 
-**Not in 0.36.0:** the Git hook that checks the formatting ([#293](https://github.com/sugatoray/bocker/pull/293)). The user moved it to 0.37.0. It starts from `master` and also changes the maintainer guide, so look for conflicts there after the release is merged.
-
-## Next steps for the release
-
-1. Merge the stack. If a merge happens on a later day, check the date of `[0.36.0]` in both Bocker changelogs and the 13 of the companion packages. `npm test` compares them.
-2. Run `Bocker VM image release` and `Bocker npm publish` from the final commit, as [`PUBLISH.md`](../../meta/PUBLISH.md#running-it) says. Many of the changes need the new VM image.
-3. Do the [acceptance test](../../meta/UAT.md), then publish. After that, change “Version 0.35.0 is on npm” in [`FEATURES.md`](../../meta/FEATURES.md), and refresh the dashboard.
+**For 0.37.0:** the Git hook that checks the formatting ([#293](https://github.com/sugatoray/bocker/pull/293)).
 
 ## Verification of 0.36.0
 
 - **Release commit on Linux.** The build prints `bocker 0.36.0`. All 704 Rust tests of the engine build passed (one is ignored), run as a regular user in a Cloud session. All 152 npm and 327 Python tests passed; the four that build or boot a VM image were skipped. The browser checks were not run again, because no interface file changed since the CI run on #291.
 - **Banners.** Only the launcher's shows a version, and it was drawn again. All 14 were looked at, and `banner:check` passes.
 - **CLI tour.** Recorded with real containers: the 0.36.0 build, and youki 0.8.0 from `@bocker/linux-x64@0.35.0`, which is the same youki.
-- **Hosted CI.** The full CI passed on #291, before the bump. The user starts CI personally, so don't add `run-ci`.
+- **Hosted CI.** The full CI passed on #294, with the same files as the release commit. The [VM image run](https://github.com/sugatoray/bocker/actions/runs/53109202684) built and booted both images, and the [npm run](https://github.com/sugatoray/bocker/actions/runs/53110980042) staged the 14 packages.
+- **After the release.** All 14 packages are `latest` on npm with provenance. The macOS clients on npm have the checksums of the released VM images. On Linux, a fresh install from npm ran a container. The user starts CI personally, so don't add `run-ci`.
 
 ## Left to test on real computers
 
