@@ -13,10 +13,27 @@ The set to build with now, chosen on January 1, 2027. It can grow or change late
 | # | Pick | Role | When it runs |
 | --- | --- | --- | --- |
 | 1 | **microsandbox** | The main sandbox: a microVM per sandbox, installed from npm | The Windows Hypervisor Platform is on, or on macOS and Linux |
-| 2 | **Quicksand's approach (QEMU)** | The fallback: the same VM on QEMU, with WHPX when available and a software CPU otherwise | The hypervisor is off; slow but fully isolated |
+| 2 | **Quicksand's approach (QEMU)** | The fallback: the same VM on Bocker's own QEMU npm package, with WHPX when available and a software CPU otherwise (see the decision below) | The hypervisor is off; slow but fully isolated |
 | 3 | **Seatbelt (macOS) and Bubblewrap (Linux)** | A light process sandbox, quick to wire up | On macOS and Linux, for trusted work that needs speed more than VM isolation |
 | 4 | **smolvm** | The backup microVM | If microsandbox stalls or stops fitting |
 | 5 | **OpenVMM** | Parked: a later sandbox layer of Bocker's own | When Bocker needs full control |
+
+## Decision: Bocker ships its own QEMU for the fallback
+
+Decided on January 1, 2027: for the no-admin fallback, Bocker ships its own trimmed QEMU as an npm package, together with a pre-packaged VM image. It models the design on Quicksand but does not depend on it, so that a firewall can't stop the fallback.
+
+What Quicksand reaches, from its packages `quick-sandbox` 0.17 and `quicksand-core` 0.18 (checked in its source):
+
+- **At install, all from PyPI:** `quicksand-qemu` (44 MB), `quicksand-kernel`, `quicksand-net` (4.6 MB) and `quicksand-alpine` (6.6 MB) are ordinary wheels. Nothing comes from GitHub during `pip install`.
+- **At run time, an image that isn't installed as a package** is looked up on pypi.org, then on Quicksand's index at `microsoft.github.io/quicksand/simple/`, a GitHub Pages index of GitHub Releases. `QUICKSAND_PYPI_INDEX_URL` can point it at a company mirror.
+- **Container images** (OCI references) come from Docker Hub by default, or from registries such as GHCR.
+- **If the QEMU wheel is missing,** `quicksand_core/qemu/installer.py` downloads the Windows QEMU installer from `qemu.weilnetz.de`.
+
+Each of these can fail behind a corporate firewall. Bocker avoids them:
+
+- The QEMU backend package carries a trimmed `qemu-system-x86_64` (WHPX and software CPU; 8.5 MB, 3.0 MB gzipped; cross-compiled, not yet run on Windows).
+- The VM image comes in its own npm package, as `@bocker/vm-win32-x64` already does, so the first start needs no download.
+- QEMU ships as a separate program, with its source offered, because it is GPL-2.0.
 
 ## Every sandbox, for Bocker
 
