@@ -482,7 +482,7 @@ Docker listens on all interfaces, but Bocker listens on loopback by default.
   - `LogPath`, `ResolvConfPath` and `HostsPath` are empty.
   - `--mount` entries are only in `Mounts`, not in `HostConfig.Mounts`. `Mounts` has no `Mode`, `Driver` or `Propagation`.
   - `PortBindings` shows the listen address that Bocker chose, and the ports of `-P`. `NetworkSettings.Ports` leaves out ports that are not published.
-  - `Hostname` is the name of the container.
+  - `Hostname` is the name of the container, unless `--hostname` sets it. In Docker it is the start of the ID.
   - Containers from an earlier Bocker do not show options such as `Binds` and `CapAdd`.
   - In a template, an unknown field below the top level prints `<no value>`. In Docker it is an error. An empty list or map that Docker shows as `null` is `[]` or `{}`.
   - A template that prints a whole object, such as `{{.State}}`, shows `map[Status:running …]` with the names of the fields. Docker shows only the values: `{running …}`.

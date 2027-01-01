@@ -60,7 +60,10 @@ impl ExecOptions {
             store.exec_detached(&self.name, &spec)?;
             return Ok(0);
         }
-        if self.tty && self.interactive && containers::client_has_terminal() {
+        if self.tty && self.interactive {
+            if !containers::has_terminal_input() {
+                return Ok(1);
+            }
             return Ok(match store.exec_session(&self.name, &spec, keys)? {
                 ExecSession::Exited(code) => code,
                 ExecSession::Detached => {

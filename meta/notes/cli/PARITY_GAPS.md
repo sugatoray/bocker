@@ -39,7 +39,6 @@ These are also by design, by the maintainer's answers:
 
 | Command | Missing | Item |
 | --- | --- | --- |
-| `run`, `create` | `-d` together with `--rm`, `create --rm`, `-h`/`--hostname`, `--domainname`, `--cidfile`, `--annotation`, `-q` | 37.5 |
 | `run`, `create` | `--sysctl`, `--umask`, `--oom-score-adj`, `--ipc`, `--pid`, `--uts`, `--cgroupns`, `--cgroup-parent`, `--userns host` | 38.1 |
 | `run`, `create` | `--device`, `--volumes-from`, `--volume-driver`, `--mac-address` | 38.2 |
 | `run`, `create` | `--log-driver`, `--log-opt`, `-a`/`--attach`, `--health-start-interval` | 38.3 |
@@ -50,8 +49,6 @@ These are also by design, by the maintainer's answers:
 | `compose` | 20 commands and most options: see [Compose](#compose) | 39.x |
 | `images --tree` | The whole command option | 40.5 |
 | `manifest`, `commit` | `manifest inspect -v`, `manifest annotate --os-version` and `--os-features`, `commit --no-pause` | 40.8 |
-
-`run -h` shows Bocker's help. In Docker it sets the hostname, so a script with `run -h web IMAGE` gets help text and exit status 0.
 
 ### Exit status
 
@@ -77,9 +74,8 @@ Bocker uses 125 for almost every failure. Scripts can't tell a missing program f
 | --- | --- | --- | --- |
 | `run -d` and `create` print | The ID | The name | 37.7 |
 | The name of a container without `--name` | `dreamy_saha` | `container-A9n7gt` | 37.7 |
-| `HOSTNAME` in the environment | Set | Missing | 37.5 |
-| `run -it` when stdin is not a terminal | Refused, status 1 | Runs | 37.5 |
-| `COMMAND` in `ps` | `"sh -c 'echo a; …"` | `"sh -c echo a; …"`, without the inner quotes | 37.5 |
+| `HOME` in `inspect`, when nobody set it | Left out | Shown | None yet |
+| `/etc/hostname` | The host name | The file of the image | None yet |
 | Dockerfile heredocs (`COPY <<EOF`, `RUN <<EOF`) | Work | “HELLO requires at least one argument” | 38.4 |
 | `# escape=` directive, `MAINTAINER` | Work | Errors | 38.4 |
 | `COPY --from=IMAGE`, `--exclude`, `--parents` | Work | Errors | 38.5 |

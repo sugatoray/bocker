@@ -30,7 +30,7 @@ pub mod cleanup;
 pub(crate) mod engine;
 mod exec;
 pub(crate) use exec::{
-    ExecEvent, ExecSpec, Session as ExecSession, client_has_terminal, variables as exec_variables,
+    ExecEvent, ExecSpec, Session as ExecSession, has_terminal_input, variables as exec_variables,
 };
 mod execution;
 pub(crate) mod listing;
@@ -59,10 +59,25 @@ pub use mounts::MountRecord;
 pub(crate) use mounts::copy_tree;
 
 #[derive(Args, Default)]
+#[command(disable_help_flag = true)]
 pub struct Create {
+    // `-h` is the host name, as in Docker.
+    /// Print help
+    #[arg(long, action = clap::ArgAction::Help)]
+    pub help: Option<bool>,
     /// Name the container
     #[arg(long)]
     pub name: Option<String>,
+    /// Host name inside the container (its name, if not set)
+    #[arg(short = 'h', long, value_name = "NAME", value_parser = parse_hostname,
+        allow_hyphen_values = true)]
+    pub hostname: Option<String>,
+    /// Domain name inside the container
+    #[arg(long, value_name = "NAME", value_parser = parse_hostname)]
+    pub domainname: Option<String>,
+    /// Add an annotation, which the runtime gets
+    #[arg(long = "annotation", value_name = "KEY[=VALUE]")]
+    pub annotations: Vec<String>,
     /// Give the container a terminal
     #[arg(short, long)]
     pub tty: bool,
@@ -270,7 +285,20 @@ impl Create {
             users::validate(user)?;
         }
         self.dns_settings()?;
+        self.annotations()?;
         self.runtime.validate()
+    }
+
+    /// The annotations by key. The last one of a key counts.
+    fn annotations(&self) -> Result<BTreeMap<String, String>> {
+        self.annotations
+            .iter()
+            .map(|text| {
+                let (key, value) = text.split_once('=').unwrap_or((text, ""));
+                ensure!(!key.is_empty(), "an annotation needs a key");
+                Ok((key.to_owned(), value.to_owned()))
+            })
+            .collect()
     }
 
     /// The DNS options and `--add-host` entries, normalized for the record.
@@ -293,6 +321,13 @@ impl Create {
             .as_deref()
             .is_some_and(|policy| !matches!(policy, "" | "no"))
     }
+}
+
+/// A host or domain name. The kernel takes 64 bytes, and any of them.
+fn parse_hostname(text: &str) -> Result<String> {
+    ensure!(text.len() <= 64, "{text:?} is too long (maximum 64 bytes)");
+    ensure!(!text.contains('\0'), "{text:?} has a zero byte");
+    Ok(text.to_owned())
 }
 
 fn validate_name(name: &str) -> Result<()> {
@@ -397,7 +432,26 @@ fn labels(config: &Value, options: &Create) -> Result<BTreeMap<String, String>> 
     Ok(labels)
 }
 
-fn environment(config: &Value, options: &Create, home: &str) -> Result<Vec<String>> {
+/// The container's variables, and those that Docker adds without showing them
+/// in `inspect`.
+struct Environment {
+    given: Vec<String>,
+    added: Vec<String>,
+}
+
+fn environment(
+    config: &Value,
+    options: &Create,
+    home: &str,
+    hostname: &str,
+) -> Result<Environment> {
+    let mut added = BTreeMap::new();
+    if !options.runtime.build_step {
+        added.insert("HOSTNAME", hostname);
+    }
+    if options.tty {
+        added.insert("TERM", "xterm");
+    }
     let mut values = BTreeMap::<String, String>::from([
         (
             "PATH".into(),
@@ -410,6 +464,7 @@ fn environment(config: &Value, options: &Create, home: &str) -> Result<Vec<Strin
             .split_once('=')
             .context("image environment must use KEY=VALUE")?;
         ensure!(!key.is_empty(), "empty environment variable name");
+        added.remove(key);
         values.insert(key.into(), value.into());
     }
     let mut apply = |variable: &str, from_file: bool| -> Result<()> {
@@ -421,14 +476,17 @@ fn environment(config: &Value, options: &Create, home: &str) -> Result<Vec<Strin
             "invalid environment variable"
         );
         if let Some(value) = value {
+            added.remove(key);
             values.insert(key.into(), value.into());
         } else {
             match std::env::var(key) {
                 Ok(value) => {
+                    added.remove(key);
                     values.insert(key.into(), value);
                 }
                 Err(std::env::VarError::NotPresent) => {
                     if !from_file {
+                        added.remove(key);
                         values.remove(key);
                     }
                 }
@@ -443,10 +501,16 @@ fn environment(config: &Value, options: &Create, home: &str) -> Result<Vec<Strin
     for variable in &options.env {
         apply(variable, false)?;
     }
-    Ok(values
-        .into_iter()
-        .map(|(key, value)| format!("{key}={value}"))
-        .collect())
+    Ok(Environment {
+        given: values
+            .into_iter()
+            .map(|(key, value)| format!("{key}={value}"))
+            .collect(),
+        added: added
+            .into_iter()
+            .map(|(key, value)| format!("{key}={value}"))
+            .collect(),
+    })
 }
 
 fn string_list(config: &Value, field: &str) -> Result<Vec<String>> {
@@ -456,13 +520,14 @@ fn string_list(config: &Value, field: &str) -> Result<Vec<String>> {
     serde_json::from_value(config[field].clone()).with_context(|| format!("invalid image {field}"))
 }
 
+/// The runtime spec, and the variables in it that nobody asked for.
 pub fn make_spec(
     options: &Create,
     config: &Value,
     name: &str,
     root: &Path,
     workspace: Option<Workspace>,
-) -> Result<Value> {
+) -> Result<(Value, Vec<String>)> {
     ensure!(
         config["os"] == "linux" && config["architecture"] == platform(),
         "this host can run only linux/{} images",
@@ -534,14 +599,18 @@ pub fn make_spec(
     if options.network != "host" {
         namespaces.push(json!({"type": "network"}));
     }
+    let hostname = options.hostname.as_deref().filter(|name| !name.is_empty());
+    let hostname = hostname.unwrap_or(name);
+    let environment = environment(config, options, &user.home, hostname)?;
+    let env = [environment.given, environment.added.clone()].concat();
     let mut spec = json!({
         "ociVersion": "1.1.0",
-        "hostname": name,
+        "hostname": hostname,
         "root": {"path": "rootfs", "readonly": false},
         "mounts": mounts,
         "process": {
             "terminal": options.tty, "user": user.process(), "args": entrypoint,
-            "env": environment(config, options, &user.home)?, "cwd": cwd, "noNewPrivileges": true,
+            "env": env, "cwd": cwd, "noNewPrivileges": true,
             "capabilities": {"bounding": [], "permitted": [], "effective": [], "inheritable": [], "ambient": []}
         },
         "linux": {
@@ -562,8 +631,19 @@ pub fn make_spec(
             }
         }
     });
+    if let Some(domain) = options
+        .domainname
+        .as_deref()
+        .filter(|name| !name.is_empty())
+    {
+        spec["domainname"] = json!(domain);
+    }
+    let annotations = options.annotations()?;
+    if !annotations.is_empty() {
+        spec["annotations"] = json!(annotations);
+    }
     options.runtime.apply(&mut spec)?;
-    Ok(spec)
+    Ok((spec, environment.added))
 }
 
 /// Options for `update`.
@@ -637,9 +717,10 @@ impl Store {
         let root = temp.path().join("rootfs");
         fs::create_dir(&root)?;
         self.apply_image_layers(image, &root)?;
-        let requested =
+        let mut requested =
             requested::Requested::new(options, &image.config["config"], workspace.as_ref())?;
-        let mut spec = make_spec(options, &image.config, &name, &root, workspace)?;
+        let (mut spec, added) = make_spec(options, &image.config, &name, &root, workspace)?;
+        requested.added_env = added;
         if !networks.is_empty() {
             crate::networks::check_shareable(&spec, &network_mode)?;
         }
@@ -800,6 +881,24 @@ impl Store {
 
     pub fn start(&self, name: &str, detach: bool, interactive: bool) -> Result<ExitStatus> {
         Ok(self.start_with(name, detach, interactive, None)?.status())
+    }
+
+    /// Starts a new container in the background, and with `auto_remove` has it
+    /// removed after its end, or now if it does not start.
+    pub(crate) fn start_detached(
+        &self,
+        record: &Container,
+        interactive: bool,
+        auto_remove: bool,
+    ) -> Result<ExitStatus> {
+        if auto_remove {
+            self.set_remove_on_exit(&record.key, &record.id)?;
+        }
+        let started = self.start(&record.id, true, interactive);
+        if auto_remove && !started.as_ref().is_ok_and(ExitStatus::success) {
+            let _ = self.remove_container(&record.id, false, true);
+        }
+        started
     }
 
     /// Starts a container in the foreground with client options for an

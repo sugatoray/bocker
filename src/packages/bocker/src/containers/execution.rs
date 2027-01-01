@@ -15,6 +15,8 @@ use crate::{containers::ports::Relay, status_code, store::Store};
 pub(super) const POLL_INTERVAL: Duration = Duration::from_millis(50);
 const START_TIMEOUT: Duration = Duration::from_secs(15);
 const OUTPUT_DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
+/// How long a start waits for the monitor to remove the container.
+const REMOVAL_TIMEOUT: Duration = Duration::from_secs(5);
 // Interactive echo travels through the output file, so poll it often.
 const ATTACH_INTERVAL: Duration = Duration::from_millis(10);
 pub const DEFAULT_DETACH_KEYS: &str = "ctrl-p,ctrl-q";
@@ -151,6 +153,11 @@ impl Startup {
     }
 }
 
+/// Whether another operation held the container's lock.
+fn is_busy(error: &anyhow::Error) -> bool {
+    error.to_string().ends_with(" is busy")
+}
+
 fn read_pid(execution: &Path) -> Result<Option<i32>> {
     Ok(read_text(&execution.join("init.pid"))?
         .and_then(|value| value.trim().parse().ok())
@@ -249,7 +256,14 @@ impl Store {
         if let Some(id) = read_text(&bundle.join(REMOVE_ON_EXIT))?
             && let Ok(Some((_, Some(_)))) = self.current_run(key)
         {
-            self.remove_exited(id.trim())?;
+            let began = Instant::now();
+            // The monitor may be removing it at this moment.
+            while let Err(error) = self.remove_exited(id.trim()) {
+                if !is_busy(&error) || began.elapsed() >= REMOVAL_TIMEOUT {
+                    return Err(error);
+                }
+                thread::sleep(POLL_INTERVAL);
+            }
         }
         Ok(())
     }
@@ -467,7 +481,11 @@ impl Store {
         write_atomic(&execution.join("exit-code"), &code.to_string())?;
         self.container_event_for(name, "die", &[("exitCode", code.to_string())]);
         if let Some(id) = read_text(&bundle.join(REMOVE_ON_EXIT))? {
-            self.remove_exited(id.trim())?;
+            match self.remove_exited(id.trim()) {
+                // The start that still holds the lock removes the container.
+                Err(error) if is_busy(&error) => {}
+                result => result?,
+            }
         } else if bundle.is_dir() {
             self.restart_after_exit(name, &bundle, id, code, began.elapsed())?;
         }
@@ -481,6 +499,10 @@ impl Store {
         let mut execution = None;
         let mut stopped_at = None;
         loop {
+            // A `--rm` container may be gone before its exit code is seen.
+            if let Some(code) = self.removed_exit(&record.id) {
+                return Ok(code);
+            }
             ensure!(bundle.is_dir(), "container {name} does not exist");
             if execution.is_none()
                 && let Some(id) = read_text(&bundle.join("current-execution"))?

@@ -34,6 +34,9 @@ pub struct Requested {
     /// `--cpus`, which the spec stores as a quota.
     #[serde(skip_serializing_if = "Option::is_none")]
     nano_cpus: Option<i64>,
+    /// Variables in the spec that are not the caller's or the image's.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(super) added_env: Vec<String>,
 }
 
 fn capability(name: &str) -> String {
@@ -125,6 +128,7 @@ impl Requested {
                 .collect(),
             volumes,
             nano_cpus: nano_cpus(&runtime.resources),
+            added_env: Vec::new(),
         })
     }
 
@@ -157,8 +161,20 @@ impl Requested {
             host["CpuQuota"] = json!(0);
             host["CpuPeriod"] = json!(0);
         }
+        if !spec["annotations"].is_null() {
+            host["Annotations"] = spec["annotations"].clone();
+        }
         host["ShmSize"] = json!(shm_size(spec));
         host["Ulimits"] = ulimits(spec);
+    }
+
+    /// The variables of the spec's process without those that were added.
+    pub(super) fn env(&self, process: &Value) -> Value {
+        let mut env = process["env"].clone();
+        if let Some(env) = env.as_array_mut() {
+            env.retain(|variable| !self.added_env.iter().any(|added| variable == added));
+        }
+        env
     }
 
     pub(super) fn user(&self) -> Option<&str> {

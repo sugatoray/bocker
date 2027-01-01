@@ -293,14 +293,7 @@ pub fn run(store: &Store, mut loaded: Loaded, mut options: Run) -> Result<i32> {
     let container = loaded.create(store, &service, &create)?;
     let record = store.resolve_container(&container)?;
     if options.detach {
-        if options.rm {
-            store.set_remove_on_exit(&record.key, &record.id)?;
-        }
-        let started = store.start(&record.id, true, create.interactive);
-        if options.rm && !started.as_ref().is_ok_and(|status| status.success()) {
-            let _ = store.remove_container(&record.id, false, true);
-        }
-        let status = started?;
+        let status = store.start_detached(&record, create.interactive, options.rm)?;
         if status.success() {
             println!("{container}");
         }

@@ -578,9 +578,19 @@ fn receive(socket: &UnixStream) -> io::Result<Option<(u8, Option<OwnedFd>)>> {
     Ok(Some((byte, fd)))
 }
 
-/// Whether a client can connect its own terminal to a command.
-pub(crate) fn client_has_terminal() -> bool {
-    io::stdin().is_terminal()
+/// Whether a client can connect its own terminal to a command. If not, says so
+/// as Docker does. The caller then ends with status 1.
+pub(crate) fn has_terminal_input() -> bool {
+    // A client in front of the Bocker VM sends no terminal when its output
+    // goes to a file or a pipe, which is fine.
+    let available = io::stdin().is_terminal()
+        || std::env::var_os(crate::bridge::client::TERMINAL_INPUT).is_some();
+    if !available {
+        eprintln!(
+            "bocker: cannot attach stdin to a TTY-enabled container because stdin is not a terminal"
+        );
+    }
+    available
 }
 
 #[cfg(test)]

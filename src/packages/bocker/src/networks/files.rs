@@ -169,15 +169,23 @@ fn direct_resolv_conf(host: &str, settings: &DnsSettings) -> String {
     text
 }
 
-/// Localhost, then the container's hostname on each of its addresses.
-fn hosts(hostname: &str, addresses: &[Ipv4Addr]) -> String {
+/// Localhost, then the container's names on each of its addresses: the full
+/// one, and the part before its first dot.
+fn hosts(hostname: &str, domain: Option<&str>, addresses: &[Ipv4Addr]) -> String {
     let mut text = String::from(
         "127.0.0.1\tlocalhost\n::1\tlocalhost ip6-localhost ip6-loopback\n\
          fe00::0\tip6-localnet\nff00::0\tip6-mcastprefix\nff02::1\tip6-allnodes\n\
          ff02::2\tip6-allrouters\n",
     );
+    let mut names = hostname.to_owned();
+    if let Some(domain) = domain {
+        names.push_str(&format!(".{domain}"));
+    }
+    if let Some((short, _)) = names.split_once('.') {
+        names = format!("{names} {short}");
+    }
     for address in addresses {
-        text.push_str(&format!("{address}\t{hostname}\n"));
+        text.push_str(&format!("{address}\t{names}\n"));
     }
     text
 }
@@ -223,8 +231,9 @@ pub fn apply(bundle: &Path, record: &Container, spec: &mut Value) -> Result<()> 
             .map(Content::Host)
     };
     let hostname = spec["hostname"].as_str().unwrap_or_default().to_owned();
+    let domain = spec["domainname"].as_str().map(str::to_owned);
     let hosts = if !addresses.is_empty() {
-        Some(hosts(&hostname, &addresses) + &extra_host_lines(settings)?)
+        Some(hosts(&hostname, domain.as_deref(), &addresses) + &extra_host_lines(settings)?)
     } else if settings.extra_hosts.is_empty() {
         None
     } else if host_network {
@@ -234,7 +243,7 @@ pub fn apply(bundle: &Path, record: &Container, spec: &mut Value) -> Result<()> 
         }
         Some(text + &extra_host_lines(settings)?)
     } else {
-        Some(hosts(&hostname, &[]) + &extra_host_lines(settings)?)
+        Some(hosts(&hostname, domain.as_deref(), &[]) + &extra_host_lines(settings)?)
     };
 
     let mounts = spec["mounts"].as_array_mut().context("spec mounts")?;
@@ -284,10 +293,18 @@ mod tests {
     fn hosts_lists_the_hostname_on_each_address() {
         let text = hosts(
             "web",
+            None,
             &[Ipv4Addr::new(10, 40, 0, 2), Ipv4Addr::new(10, 41, 0, 2)],
         );
         assert!(text.starts_with("127.0.0.1\tlocalhost\n"));
         assert!(text.ends_with("10.40.0.2\tweb\n10.41.0.2\tweb\n"));
+        let line = |hostname, domain| {
+            let text = hosts(hostname, domain, &[Ipv4Addr::new(10, 40, 0, 2)]);
+            text.lines().last().unwrap().to_owned()
+        };
+        assert_eq!(line("web", Some("ex.com")), "10.40.0.2\tweb.ex.com web");
+        assert_eq!(line("a.b", Some("c.d")), "10.40.0.2\ta.b.c.d a");
+        assert_eq!(line("web.ex.com", None), "10.40.0.2\tweb.ex.com web");
     }
 
     #[test]
