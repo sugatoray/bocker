@@ -39,6 +39,8 @@ IN_THE_IMAGE = [
     f'{PACKAGE}/THIRD_PARTY.md',
     f'{PACKAGE}/scripts/platform-packages.cjs',
     f'{PACKAGE}/bin/platform.cjs',
+    # Bocker is compiled with it.
+    f'{PACKAGE}/docs/cli-tour/cli-tour.html',
     'src/platform-packages/bocker-vm-win32-x64/package.json',
     # The versions of Rust, and of Zig and cargo-zigbuild.
     'rust-toolchain.toml',

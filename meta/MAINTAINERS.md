@@ -37,7 +37,7 @@ All paths in this section are in `src/packages/bocker/`.
   - `Store::record_event`.
   - The reader that `GET /events` and `bocker events` share.
   - The CLI command.
-- **`src/system.rs` and `src/system/`** are `version`, `info`, `system df` and `system prune`.
+- **`src/system.rs` and `src/system/`** are `version`, `info`, `system df` and `system prune`. `src/system/info.rs` has the text of `info`, and is in both builds, because the browser interface shows it too.
 - **`src/desktop.rs` and `src/desktop/`** are the browser interface (`bocker ui`), in both builds. The code is in `src/desktop/ui.rs` and `src/desktop/ui/`. See [Browser interface](#browser-interface). The macOS and Windows client is not here, but in `src/client.rs`.
 - **`src/hub.rs` and `src/hub/`** are its Docker Hub part: the requests to Docker Hub, and the Explore section. The My registry section is here too.
 - **`src/bridge/`** is the command bridge: `bocker guest-agent` and the `BOCKER_HOST` client. `mux.rs` carries many agent connections over one, for the macOS port forwarder. `http.rs` is the HTTP reader and writer that the Engine API and the browser interface share.
@@ -122,7 +122,7 @@ These values come from `src/packages/bocker/package.json` and `scripts/buildkit.
    - The [changelogs of the companion packages](#changelogs-of-the-companion-packages): each gets an entry for the new version.
 2. Add the entries of the two Bocker changelogs by hand, check those of the companion packages, and change the version in the [acceptance test](UAT.md).
 3. Rebuild the [banner](#banners), because it shows the version.
-4. Record the [CLI tour](#cli-tour) again with the new build. No test fails if you forget it.
+4. Record the [CLI tour](#cli-tour) again with the new build. No test fails if you forget it, and users see the old version in `bocker ui`.
 
 The script changes nothing if a place that it expects is missing. `tests/packages/bocker/bump_version.cjs` tests it.
 
@@ -1042,9 +1042,10 @@ npx playwright install chromium
 | `../docs/themes/` | [The design of the themes](../src/packages/bocker/docs/themes/DESIGN.md): `DESIGN.md` for what they share, and one `DESIGN_<theme>.md` for each. After you change a color in `theme.css`, run `npm run themes:docs`, which copies the colors into them. `npm test` fails if they differ. `mockup.html` is the interface with sample data in one file, for design ideas. After you change the interface, run `npm run mockup`. See [Try an idea](../src/packages/bocker/docs/themes/DESIGN.md#try-an-idea). |
 | `desktop/ui/theme.css`, `desktop/ui/theme.js` | The themes (`data-look`: Lights Out, Lights Out Green, Lights Out Mint, Evergreen and Panes), each with light and dark colors (`data-theme`), high contrast for all of them (`data-contrast`), the amount of contrast when high contrast is off (`data-tone`), a dimmer light page (`data-dim`, which shares its color mixes with `data-tone`; add a new color token to both lists), and the choices. The registry dashboard shares both files. |
 | `desktop/ui/panes.css`, `desktop/ui/keys.js` | The layout of Panes, and its keyboard shortcuts. `keyed` in `dom.js` gives a button its key. |
-| `desktop/ui/nav.js` | The list of sections, with its numbers, its icons when it is folded (`data-folded`) and, in Panes, the containers. A new section needs an icon in `ICONS` |
+| `desktop/ui/nav.js` | The list of sections, with its numbers, its icons when it is folded (`data-folded`) and, in Panes, the containers. A new section needs an icon in `ICONS`. The link to the [CLI reference](#cli-tour) is not a section, so it has no number in Panes |
 | `desktop/ui/fonts.rs`, `desktop/ui/fonts/` | The fonts of the themes, unchanged from npm. Both pages serve them. |
 | `desktop/ui/settings.js` | The dialog behind the gear |
+| `desktop/ui/diagnostics.rs`, `desktop/ui/diagnostics.js` | The Diagnostics section. The server gives the facts and the text of `bocker info`. The page hides the personal details (`hidden`). If you add a fact that can have a name or a path, add it there too, and to `part_diagnostics` in `desktop_ui.py` |
 | `desktop/ui/xterm/` | xterm.js, unchanged from npm |
 | `desktop/ui/dialog.js`, `desktop/ui/dialogs.js` | The parts of a dialog; Run, Pull and confirmations |
 
@@ -1076,7 +1077,7 @@ To update a font, copy its Latin `.woff2` file from the `@fontsource` or `@fonts
 
 ## CLI tour
 
-[`cli-tour.html`](../src/packages/bocker/docs/cli-tour/cli-tour.html) is a single page that shows real output of the CLI: recorded terminal sessions, and the help of every command. Open the file in a browser. Do not edit it by hand.
+[`cli-tour.html`](../src/packages/bocker/docs/cli-tour/cli-tour.html) is a single page that shows real output of the CLI: recorded terminal sessions, and the help of every command. Open the file in a browser, or choose **CLI reference** in `bocker ui`. Do not edit it by hand.
 
 | To change | Edit or run |
 | --- | --- |
@@ -1089,6 +1090,11 @@ To update a font, copy its Latin `.woff2` file from the `@fontsource` or `@fonts
 - `npm run tour:check` and `npm test` fail in these cases:
   - The page does not match the recording or the template.
   - The recorded help lacks a command or option of `src/cli.json`.
+- Bocker is compiled with the page (`include_str!` in `desktop/ui/server.rs`), and serves it at `/cli-tour`. Thus:
+  - Build Bocker again to see a new page in `bocker ui`.
+  - The page is in `files` of `package.json`, because the npm package must build.
+  - The page is one of the files that go into the VM image. Record it before you start the VM image release, not after.
+- The security policy of `/cli-tour` permits only the `<style>` and the `<script>` of the page, by their hashes. The server calculates the hashes. Do not add a second `<style>` or `<script>`, a `style` attribute, or a file from another website.
 - A version bump does not make the page fail. The page shows the versions that it was recorded with. To show a new version, record again.
 - See the [CLI tour guide](../src/packages/bocker/docs/cli-tour/README.md).
 

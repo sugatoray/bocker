@@ -64,6 +64,7 @@
     "Cargo.lock",
     "build.rs",
     "src",
+    "docs/cli-tour/cli-tour.html",
     "scripts/check-package.cjs"
   ],
   "scripts": {

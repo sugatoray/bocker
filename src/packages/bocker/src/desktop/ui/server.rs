@@ -4,11 +4,13 @@
 use std::io::{BufReader, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, ensure};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use super::api;
 use super::fonts;
@@ -83,9 +85,38 @@ const FILES: &[(&str, &str, &str)] = &[
     ("/sign-in.js", JS, include_str!("../../hub/ui/sign-in.js")),
     ("/markdown.js", JS, include_str!("../../hub/ui/markdown.js")),
 ];
+/// The CLI reference, one page that `npm run tour` builds on its own. It opens
+/// in a new tab, and has its style and its script inside.
+const REFERENCE: &str = include_str!("../../../docs/cli-tour/cli-tour.html");
 const HTML: &str = "text/html; charset=utf-8";
 const JS: &str = "text/javascript; charset=utf-8";
 const CSS: &str = "text/css; charset=utf-8";
+
+const POLICY_HEADER: &str = "Content-Security-Policy";
+/// What a page may load and run: only Bocker's own files.
+const POLICY: &str = "default-src 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'";
+
+/// The CLI reference runs the style and the script that it was built with, by
+/// their hashes, and can send no requests to the rest of the interface.
+static REFERENCE_POLICY: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "default-src 'none'; script-src '{}'; style-src '{}'; font-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'",
+        hash_of("script"),
+        hash_of("style"),
+    )
+});
+
+/// The hash of the text in `<tag>` of the CLI reference, as a policy names it.
+fn hash_of(tag: &str) -> String {
+    let (start, end) = (format!("<{tag}>"), format!("</{tag}>"));
+    let text = REFERENCE
+        .split_once(&start)
+        .and_then(|(_, rest)| rest.split_once(&end))
+        .map_or("", |(text, _)| text);
+    // A browser reads the line endings of a Windows checkout as plain ones.
+    let text = text.replace("\r\n", "\n");
+    format!("sha256-{}", STANDARD.encode(Sha256::digest(text)))
+}
 
 /// The key every request needs, and the codes that a new page trades for it.
 pub struct Session {
@@ -317,6 +348,12 @@ impl Server {
                 self.shells.answer(&self.upstream, path, &request.body)
             }
             _ if path.starts_with("/api/") => api::answer(&self.upstream, request, path, query),
+            ("GET", "/cli-tour") => Reply::Whole {
+                status: 200,
+                content_type: HTML.into(),
+                headers: vec![(POLICY_HEADER, REFERENCE_POLICY.clone())],
+                body: REFERENCE.as_bytes().to_vec(),
+            },
             ("GET", _) => match FILES.iter().find(|(name, ..)| *name == path) {
                 Some((_, content_type, text)) => Reply::Whole {
                     status: 200,
@@ -340,17 +377,18 @@ impl Server {
 }
 
 fn send(mut connection: &TcpStream, reply: Reply) -> std::io::Result<()> {
-    let mut headers = vec![
-        (
-            "Content-Security-Policy",
-            "default-src 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'".to_owned(),
-        ),
+    let mut headers: Vec<(&str, String)> = vec![
         ("X-Content-Type-Options", "nosniff".into()),
         ("Referrer-Policy", "no-referrer".into()),
         ("Cross-Origin-Resource-Policy", "same-origin".into()),
         ("Cache-Control", "no-store".into()),
         ("Connection", "close".into()),
     ];
+    // Two policies would both count, so a page with its own gets only that.
+    let (Reply::Whole { headers: own, .. } | Reply::Stream { headers: own, .. }) = &reply;
+    if !own.iter().any(|(name, _)| *name == POLICY_HEADER) {
+        headers.push((POLICY_HEADER, POLICY.into()));
+    }
     match reply {
         Reply::Whole {
             status,

@@ -22,6 +22,8 @@ const ICONS = {
   engine: 'M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4',
   shell: 'M3 5h18v14H3zM7 9l3 3-3 3M13 15h4',
   diagnostics: 'M3 12h4l3-8 4 16 3-8h4',
+  reference: 'M4 5c3-1.5 6-1.5 8 0v14c-2-1.5-5-1.5-8 0zM20 5c-3-1.5-6-1.5-8 0v14c2-1.5 5-1.5 8 0z',
+  outside: 'M8 7h9v9M17 7L7 17',
   menu: 'M3 5h18v14H3zM9 5v14',
 };
 
@@ -36,6 +38,29 @@ function icon(name) {
 }
 
 const toggle = node('button', { type: 'button', className: 'nav-toggle' }, icon('menu'));
+
+// The CLI reference is a page of its own, which opens in a new tab. So it is no
+// section: Panes gives it no number, and the numbers of the keyboard skip it.
+function reference() {
+  const title = 'CLI reference';
+  const arrow = icon('outside');
+  arrow.classList.add('nav-arrow');
+  arrow.removeAttribute('aria-hidden');
+  arrow.setAttribute('role', 'img');
+  arrow.setAttribute('aria-label', 'opens in a new tab');
+  return node(
+    'div',
+    { className: 'nav-group' },
+    node('h2', {}, 'Help'),
+    node(
+      'a',
+      { className: 'nav-section nav-outside', href: '/cli-tour', target: '_blank', 'data-title': title },
+      node('span', {}, title),
+      icon('reference'),
+      arrow,
+    ),
+  );
+}
 
 function fold(folded) {
   root.toggleAttribute('data-folded', folded);
@@ -86,13 +111,14 @@ export function draw(sections) {
         ),
       ),
     ),
+    reference(),
   );
   nav.hidden = false;
 }
 
 export function mark() {
   const [id] = location.hash.slice(1).split('/');
-  for (const item of nav.querySelectorAll('a')) {
+  for (const item of nav.querySelectorAll('a:not(.nav-outside)')) {
     if (item.hash === `#${id}` || item.hash === location.hash) item.setAttribute('aria-current', 'page');
     else item.removeAttribute('aria-current');
   }

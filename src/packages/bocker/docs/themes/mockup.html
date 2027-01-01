@@ -727,12 +727,14 @@ nav { position: relative; }
 nav svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .nav-toggle svg { width: 18px; height: 18px; }
 nav a svg { display: none; }
+/* A link that leaves the page has an arrow instead of a number. */
+nav a .nav-arrow { display: block; width: 16px; height: 16px; color: var(--muted); }
 @media (min-width: 761px) {
   .frame { transition: grid-template-columns .2s ease; }
   [data-folded] nav { z-index: 1; }
   [data-folded] .frame { grid-template-columns: 76px minmax(0, 1fr); }
   [data-folded] .nav-toggle { position: static; justify-self: center; margin-bottom: 6px; width: 48px; height: 44px; }
-  [data-folded] nav h2, [data-folded] nav a > span:first-child { position: absolute; overflow: hidden; width: 1px; height: 1px; margin: 0; border: 0; padding: 0; clip-path: inset(50%); white-space: nowrap; }
+  [data-folded] nav h2, [data-folded] nav a > span:first-child, [data-folded] nav a .nav-arrow { position: absolute; overflow: hidden; width: 1px; height: 1px; margin: 0; border: 0; padding: 0; clip-path: inset(50%); white-space: nowrap; }
   [data-folded]:not([data-look="panes"]) .nav-group + .nav-group .nav-section:first-of-type { margin-top: 17px; }
   [data-folded]:not([data-look="panes"]) .nav-group + .nav-group .nav-section:first-of-type::before { position: absolute; top: -11px; right: 8px; left: 8px; border-top: 1px solid var(--line); content: ""; }
   [data-folded] nav .count { display: none; }
@@ -740,7 +742,15 @@ nav a svg { display: none; }
   [data-folded] nav a svg { display: block; }
   /* The name of a section, beside its icon. */
   [data-folded] .nav-section::after { position: absolute; left: calc(100% + 8px); border-radius: 8px; padding: 6px 11px; background: var(--text); color: var(--page); font-size: .85rem; font-weight: 600; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .12s; content: attr(data-title) / ""; }
+  [data-folded] .nav-outside::after { content: attr(data-title) " ↗" / ""; }
   [data-folded] .nav-section:is(:hover, :focus-visible)::after { opacity: 1; }
+}
+/* A short window has room for the whole menu. */
+@media (min-width: 761px) and (max-height: 800px) {
+  :root:not([data-look="panes"]) nav { gap: 2px; padding-block: 14px; }
+  :root:not([data-look="panes"]) nav a { min-height: 38px; }
+  .nav-toggle { top: 8px; }
+  .nav-group + .nav-group h2 { padding-top: 10px; }
 }
 @media (max-width: 760px) { .nav-toggle { display: none; } }
 @media (prefers-reduced-motion: reduce) { .frame { transition: none; } }
@@ -917,6 +927,8 @@ legend { padding: 0 5px; font-size: .85rem; font-weight: 600; }
   body:has(.console) .topbar { flex: none; }
   body:has(.console) .frame { flex: 1; align-items: stretch; min-height: 0; }
   body:has(.console) nav { align-content: start; }
+  /* Beside the shell the menu scrolls by itself. Folded, it is short, and its names reach over the page. */
+  :root:not([data-folded]) body:has(.console) nav { overflow-y: auto; }
   main:has(.console) { display: flex; flex-direction: column; min-height: 0; padding-bottom: 28px; }
   main .console { flex: 1; height: auto; min-height: 0; }
 }
@@ -1476,7 +1488,8 @@ kbd { color: var(--link); font: 600 1em var(--mono); }
   [data-look="panes"] .button-primary[data-key]::before { color: inherit; }
   /* The number is the key that opens the section. */
   [data-look="panes"] .nav-section { counter-increment: section; }
-  [data-look="panes"] .nav-section::before { color: var(--link); font-weight: 600; content: counter(section, section-key) / ""; }
+  [data-look="panes"] .nav-outside { counter-increment: none; padding-left: 38px; }
+  [data-look="panes"] .nav-section:not(.nav-outside)::before { color: var(--link); font-weight: 600; content: counter(section, section-key) / ""; }
   [data-look="panes"] .nav-section[aria-current="page"]::before { color: inherit; }
   /* The button sits in the border of the first frame, as the titles do. */
   [data-look="panes"] .nav-toggle { z-index: 1; top: 2px; right: 12px; width: 32px; height: 24px; border: 0; border-radius: 0; background: var(--page); }
@@ -1487,8 +1500,8 @@ kbd { color: var(--link); font: 600 1em var(--mono); }
   [data-look="panes"][data-folded] .nav-group { padding: 6px 0; }
   [data-look="panes"][data-folded] .nav-section { justify-content: center; margin: 0; padding: 4px 0; }
   [data-look="panes"][data-folded] .nav-group .nav-section:first-of-type { margin: 0; }
-  [data-look="panes"][data-folded] .nav-group .nav-section::before { position: static; border: 0; content: counter(section, section-key) / ""; }
-  [data-look="panes"][data-folded] .nav-section svg, [data-look="panes"][data-folded] .nav-containers { display: none; }
+  [data-look="panes"][data-folded] .nav-group .nav-section:not(.nav-outside)::before { position: static; border: 0; content: counter(section, section-key) / ""; }
+  [data-look="panes"][data-folded] .nav-section:not(.nav-outside) svg, [data-look="panes"][data-folded] .nav-containers { display: none; }
   [data-look="panes"] .nav-containers a { min-height: 32px; padding-left: 38px; }
   [data-look="panes"] .nav-containers small { color: var(--muted); font-size: .85rem; }
   [data-look="panes"] .nav-containers small[data-state="running"] { color: var(--on); }
@@ -3771,14 +3784,14 @@ ${report.textContent}
     function row2(image, tag) {
       const id = image.Id.replace(/^sha256:/, "").slice(0, 12);
       const name = tag ?? id;
-      const reference = tag ?? image.Id;
+      const reference2 = tag ?? image.Id;
       const remove = async () => {
         const text2 = "You can pull it again later. An image that a container uses can't be deleted.";
         const done = await api2.ask(
           `Delete ${name}?`,
           text2,
           "Delete",
-          () => api2.post("/api/images/remove", { id: reference })
+          () => api2.post("/api/images/remove", { id: reference2 })
         );
         if (done) api2.refresh();
       };
@@ -3791,7 +3804,7 @@ ${report.textContent}
           { className: "actions" },
           keyed(
             "r",
-            button("Run", "secondary", () => api2.run(reference), `Run ${name}`)
+            button("Run", "secondary", () => api2.run(reference2), `Run ${name}`)
           ),
           keyed("d", button("Delete", "danger", remove, `Delete ${name}`))
         )
@@ -3830,7 +3843,7 @@ ${report.textContent}
   var usable = (item2) => !item2.disabled && item2.checkVisibility();
   var rows = () => [...main.querySelectorAll(".table tbody tr")];
   var row = () => document.activeElement?.closest?.(".table tbody tr");
-  var sections = () => [...nav.querySelectorAll(".nav-section")];
+  var sections = () => [...nav.querySelectorAll(".nav-section:not(.nav-outside)")];
   var numbers2 = () => sections().length > 9 ? "1-9 0" : `1-${sections().length}`;
   var search = () => main.querySelector('input[type="search"]');
   function actions2() {
@@ -3948,6 +3961,8 @@ ${report.textContent}
     engine: "M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4",
     shell: "M3 5h18v14H3zM7 9l3 3-3 3M13 15h4",
     diagnostics: "M3 12h4l3-8 4 16 3-8h4",
+    reference: "M4 5c3-1.5 6-1.5 8 0v14c-2-1.5-5-1.5-8 0zM20 5c-3-1.5-6-1.5-8 0v14c2-1.5 5-1.5 8 0z",
+    outside: "M8 7h9v9M17 7L7 17",
     menu: "M3 5h18v14H3zM9 5v14"
   };
   function icon(name) {
@@ -3960,6 +3975,26 @@ ${report.textContent}
     return svg;
   }
   var toggle = node("button", { type: "button", className: "nav-toggle" }, icon("menu"));
+  function reference() {
+    const title3 = "CLI reference";
+    const arrow = icon("outside");
+    arrow.classList.add("nav-arrow");
+    arrow.removeAttribute("aria-hidden");
+    arrow.setAttribute("role", "img");
+    arrow.setAttribute("aria-label", "opens in a new tab");
+    return node(
+      "div",
+      { className: "nav-group" },
+      node("h2", {}, "Help"),
+      node(
+        "a",
+        { className: "nav-section nav-outside", href: "../cli-tour/cli-tour.html", target: "_blank", "data-title": title3 },
+        node("span", {}, title3),
+        icon("reference"),
+        arrow
+      )
+    );
+  }
   function fold(folded) {
     root.toggleAttribute("data-folded", folded);
     const label = folded ? "Unfold the menu" : "Fold the menu";
@@ -4003,13 +4038,14 @@ ${report.textContent}
             )
           )
         )
-      )
+      ),
+      reference()
     );
     nav2.hidden = false;
   }
   function mark() {
     const [id] = location.hash.slice(1).split("/");
-    for (const item2 of nav2.querySelectorAll("a")) {
+    for (const item2 of nav2.querySelectorAll("a:not(.nav-outside)")) {
       if (item2.hash === `#${id}` || item2.hash === location.hash) item2.setAttribute("aria-current", "page");
       else item2.removeAttribute("aria-current");
     }
@@ -4496,11 +4532,11 @@ ${report.textContent}
       };
       const detail = () => {
         const image = found.get(selected);
-        const reference = `${account.address}/${repository.name}:${selected}`;
+        const reference2 = `${account.address}/${repository.name}:${selected}`;
         const variants = image?.variants ?? [];
         chosen3.replaceChildren(
           node("h2", { tabIndex: -1 }, `${repository.name}:${selected}`),
-          command(`bocker pull ${option()}${reference}`),
+          command(`bocker pull ${option()}${reference2}`),
           ...image ? [facts([["Manifest digest", node("code", {}, image.digest)]])] : [],
           ...variants.map(
             (variant) => facts([

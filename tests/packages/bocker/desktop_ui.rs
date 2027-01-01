@@ -337,6 +337,55 @@ fn the_page_is_public_but_every_action_needs_the_key() {
 }
 
 #[test]
+fn the_cli_reference_runs_only_its_own_script() {
+    let ui = Ui::start();
+    let host = format!("127.0.0.1:{}", ui.port);
+    let policies = |path: &str| -> Vec<String> {
+        let page = ui.send("GET", path, &[("Host", &host)], "");
+        assert_eq!(page.status, 200, "{path}");
+        page.head
+            .lines()
+            .filter_map(|line| line.strip_prefix("Content-Security-Policy: "))
+            .map(str::to_owned)
+            .collect()
+    };
+    let page = ui.send("GET", "/cli-tour", &[("Host", &host)], "");
+    assert_eq!(page.status, 200);
+    assert!(
+        page.head.contains("Content-Type: text/html"),
+        "{}",
+        page.head
+    );
+    // The committed page, which `npm run tour` builds.
+    let committed = concat!(env!("CARGO_MANIFEST_DIR"), "/docs/cli-tour/cli-tour.html");
+    assert_eq!(page.text(), fs::read_to_string(committed).unwrap());
+
+    // Two policies would both count, and the strict one would stop the page.
+    let [policy] = &policies("/cli-tour")[..] else {
+        panic!("not one policy: {}", page.head);
+    };
+    for rule in [
+        "default-src 'none'",
+        "script-src 'sha256-",
+        "style-src 'sha256-",
+        "font-src 'self'",
+        "frame-ancestors 'none'",
+        "base-uri 'none'",
+    ] {
+        assert!(policy.contains(rule), "{rule} not in {policy}");
+    }
+    assert!(!policy.contains("unsafe"), "{policy}");
+    assert_eq!(policy.matches("sha256-").count(), 2, "{policy}");
+    // No other page gets to run a script of this kind.
+    for path in ["/", "/app.js"] {
+        let [policy] = &policies(path)[..] else {
+            panic!("not one policy for {path}");
+        };
+        assert!(!policy.contains("sha256-"), "{path}: {policy}");
+    }
+}
+
+#[test]
 fn other_websites_are_refused_even_with_the_key() {
     let ui = Ui::start();
     let page = ui.page();

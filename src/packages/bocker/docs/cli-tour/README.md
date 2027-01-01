@@ -1,6 +1,11 @@
 # Bocker CLI tour
 
-[`cli-tour.html`](cli-tour.html) shows what the Bocker command line prints: recorded terminal sessions, and the help of every command with a search box. It is one file, so download it and open it in a browser. Offline, it uses your system's fonts. Nothing here ships in the npm packages.
+[`cli-tour.html`](cli-tour.html) shows what the Bocker command line prints: recorded terminal sessions, and the help of every command with a search box. It is one file, and there are two ways to open it:
+
+- Run `bocker ui` and choose **CLI reference** in the menu. Bocker is compiled with the page and serves it at `/cli-tour`.
+- Download the file and open it in a browser. It then uses your system's fonts. From a clone of the repository, it has those of `bocker ui`.
+
+The npm package has `cli-tour.html`, so that Bocker can be built from it, and none of the other files here.
 
 | File | What it is |
 | --- | --- |
@@ -19,6 +24,8 @@ Run these at the repository root, after `npm ci`. `BOCKER` is the program to rec
 | `npm run tour:help -- BOCKER` | Record the help of every command, then rebuild the page. |
 | `npm run tour:record -- BOCKER` | Record the help and the sessions, then rebuild the page. |
 | `npm run tour:check` | Report an out-of-date page, or a command or option that the help lacks, without writing files. |
+
+The page is inside the program, so `bocker ui` shows a new one after the next build. Keep its one `<style>` and one `<script>` without attributes: `bocker ui` allows exactly these two, by their hashes, and nothing from another website.
 
 `tour:record` needs a Linux host that can run Bocker containers, network access, and free ports 8080 and 8081. It works in a temporary store and removes it afterwards, so it never touches your containers. If a command ends with another status than `sessions.yaml` expects, it stops and writes nothing.
 

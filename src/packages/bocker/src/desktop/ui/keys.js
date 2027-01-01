@@ -12,7 +12,7 @@ const bar = document.querySelector('#keys');
 const usable = (item) => !item.disabled && item.checkVisibility();
 const rows = () => [...main.querySelectorAll('.table tbody tr')];
 const row = () => document.activeElement?.closest?.('.table tbody tr');
-const sections = () => [...nav.querySelectorAll('.nav-section')];
+const sections = () => [...nav.querySelectorAll('.nav-section:not(.nav-outside)')];
 // The tenth section has the key 0, as on a keyboard.
 const numbers = () => (sections().length > 9 ? '1-9 0' : `1-${sections().length}`);
 const search = () => main.querySelector('input[type="search"]');

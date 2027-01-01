@@ -345,6 +345,8 @@ Your browser opens a dashboard. On macOS and Windows, it shows whether the Bocke
 - Pull and delete images, and search Docker Hub.
 - See the images in your [local registry](#run-a-local-registry), and delete tags.
 - On macOS and Windows, see, start and stop the Bocker VM, and open a shell inside it.
+- Look up a command: **CLI reference** opens the help of every command in a new tab, with a search box.
+- Ask for help: **Diagnostics** has a report to copy, with what `bocker info` says and the versions of Bocker, your system and your browser. Your computer's name and your user name are hidden in it.
 
 The page is at `http://127.0.0.1:7070`, and only on this computer. Press Ctrl+C in the terminal to stop it. The Bocker VM and your containers keep running, also when you close the page.
 

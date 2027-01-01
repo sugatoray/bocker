@@ -20,6 +20,12 @@ they are listed under **Changed** or **Removed** with a note.
 
 ## [Unreleased]
 
+### Added
+
+- **CLI reference** in the menu of `bocker ui` opens a page with the help of every command, a search box and recorded terminal sessions, in a new tab. It is part of Bocker, so it also works offline.
+- **Diagnostics** in the menu of `bocker ui` shows a report for when something doesn't work: what `bocker info` prints, and the versions of Bocker, your system and your browser. **Copy report** copies it, ready to paste on GitHub. The name and ID of your computer and your user name in paths are hidden until you show them. The report also works while the Bocker VM is stopped, and the page says when the VM still has an older Bocker than your computer.
+- The version of Bocker stands beside its name at the top of `bocker ui`. Press it to open Diagnostics.
+
 ## [0.36.0] - 2027-01-01
 
 ### Added
