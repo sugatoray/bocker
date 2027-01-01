@@ -61,15 +61,18 @@ pub enum PullPolicy {
 
 /// Makes `image` available locally according to `policy`. With `platform`
 /// (`OS/ARCH[/VARIANT]`), a local image for another platform counts as
-/// missing, so the requested platform is pulled in its place.
+/// missing, so the requested platform is pulled in its place. With `quiet`, a
+/// pull isn't reported.
 pub fn ensure_image(
     store: &Store,
     image: &str,
     policy: PullPolicy,
     insecure: bool,
     platform: Option<&str>,
+    quiet: bool,
 ) -> Result<()> {
-    if let Some(name) = obtain_image(store, image, policy, insecure, platform)? {
+    let pulled = obtain_image(store, image, policy, insecure, platform)?;
+    if let Some(name) = pulled.filter(|_| !quiet) {
         eprintln!("Pulled {name}");
     }
     Ok(())

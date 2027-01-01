@@ -497,7 +497,7 @@ pub(super) fn run(
         .unwrap_or_default();
     image_env.extend(env.iter().map(|entry| json!(entry)));
     config["config"]["Env"] = json!(image_env);
-    let mut spec = make_spec(&options, &config, &name, &root, None)?;
+    let (mut spec, _) = make_spec(&options, &config, &name, &root, None)?;
     spec["mounts"]
         .as_array_mut()
         .context("spec without mounts")?

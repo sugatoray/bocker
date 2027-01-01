@@ -23,7 +23,7 @@ use super::stream::{MULTIPLEXED, RAW, emit, find_container};
 use super::write::{bad, conflict, parse_body, strings};
 use super::{ApiError, Outcome, Query, Reply};
 use crate::bridge::http::Request;
-use crate::containers::{ExecEvent, ExecSpec};
+use crate::containers::{ExecEvent, ExecFiles, ExecSpec};
 use crate::store::Store;
 
 struct Exec {
@@ -122,7 +122,7 @@ fn create(root: &Path, reference: &str, body: &[u8]) -> Result<Reply> {
         user: text("User"),
         env: strings(&body["Env"]),
         workdir: text("WorkingDir"),
-        detach: false,
+        privileged: flag("Privileged"),
     };
     let id = crate::containers::identity::new_id()?;
     store.exec_event(&container.key, &id, ExecEvent::Create(&spec.args));
@@ -160,7 +160,7 @@ fn inspect(id: &str) -> Result<Reply> {
                 "tty": exec.spec.tty,
                 "entrypoint": exec.spec.args[0],
                 "arguments": exec.spec.args[1..],
-                "privileged": false,
+                "privileged": exec.spec.privileged,
                 "user": exec.spec.user.clone().unwrap_or_default(),
             },
             "OpenStdin": exec.stdin,
@@ -243,11 +243,11 @@ fn start(root: &Path, id: &str, body: &[u8]) -> Result<Outcome> {
     let store = store(root);
     let (key, spec, [stdin, stdout, stderr]) = claim(&store, id)?;
     store.exec_event(&key, id, ExecEvent::Start(&spec.args));
-    let launch = |configure: &dyn Fn(&mut Command) -> Result<()>| -> Result<(Child, tempfile::NamedTempFile)> {
-        let (mut command, process) = store.exec_command(&key, &spec)?;
+    let launch = |configure: &dyn Fn(&mut Command) -> Result<()>| -> Result<(Child, ExecFiles)> {
+        let (mut command, files) = store.exec_command(&key, &spec)?;
         configure(&mut command)?;
         let child = command.spawn().context("start the runtime")?;
-        Ok((child, process))
+        Ok((child, files))
     };
     if body["Detach"].as_bool() == Some(true) {
         let launched = launch(&|command| {
@@ -257,7 +257,7 @@ fn start(root: &Path, id: &str, body: &[u8]) -> Result<Outcome> {
                 .stderr(Stdio::null());
             Ok(())
         });
-        let (mut child, process) = match launched {
+        let (mut child, files) = match launched {
             Ok(launched) => launched,
             Err(error) => {
                 finish(id, 126);
@@ -267,8 +267,8 @@ fn start(root: &Path, id: &str, body: &[u8]) -> Result<Outcome> {
         set_pid(id, child.id(), None);
         let id = id.to_owned();
         thread::spawn(move || {
-            let _process = process;
             let code = child.wait().map(crate::status_code).unwrap_or(126);
+            let code = files.failure(code).map_or(code, |failure| failure.code);
             store.exec_event(&key, &id, ExecEvent::Die(code));
             finish(&id, code);
         });
@@ -281,7 +281,7 @@ fn start(root: &Path, id: &str, body: &[u8]) -> Result<Outcome> {
     let tty = spec.tty;
     let launched = if tty {
         terminal().and_then(|(master, slave)| {
-            let (child, process) = launch(&|command| {
+            let (child, files) = launch(&|command| {
                 command
                     .stdin(Stdio::from(slave.try_clone()?))
                     .stdout(Stdio::from(slave.try_clone()?))
@@ -298,7 +298,7 @@ fn start(root: &Path, id: &str, body: &[u8]) -> Result<Outcome> {
                 Ok(())
             })?;
             drop(slave);
-            Ok((child, process, Some(Arc::new(File::from(master)))))
+            Ok((child, files, Some(Arc::new(File::from(master)))))
         })
     } else {
         launch(&|command| {
@@ -315,9 +315,9 @@ fn start(root: &Path, id: &str, body: &[u8]) -> Result<Outcome> {
                 .stderr(pipe(stderr));
             Ok(())
         })
-        .map(|(child, process)| (child, process, None))
+        .map(|(child, files)| (child, files, None))
     };
-    let (mut child, process, terminal) = match launched {
+    let (mut child, files, terminal) = match launched {
         Ok(launched) => launched,
         Err(error) => {
             finish(id, 126);
@@ -329,7 +329,6 @@ fn start(root: &Path, id: &str, body: &[u8]) -> Result<Outcome> {
     Ok(Outcome::Hijack {
         content_type: if tty { RAW } else { MULTIPLEXED },
         run: Box::new(move |mut input, socket| {
-            let _process = process;
             let writer = Arc::new(Mutex::new(socket.try_clone()));
             let mut pumps = Vec::new();
             let mut pump = |source: Box<dyn Read + Send>, stream: u8| {
@@ -367,6 +366,12 @@ fn start(root: &Path, id: &str, body: &[u8]) -> Result<Outcome> {
             let code = child.wait().map(crate::status_code).unwrap_or(126);
             for pump in pumps {
                 let _ = pump.join();
+            }
+            let failure = files.failure(code);
+            let code = failure.as_ref().map_or(code, |failure| failure.code);
+            if let Some(failure) = failure {
+                let message = io::Cursor::new(format!("exec failed: {failure}\r\n"));
+                copy_out(Box::new(message), &writer, tty, 2);
             }
             store.exec_event(&key, &id, ExecEvent::Die(code));
             finish(&id, code);

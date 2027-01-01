@@ -93,6 +93,35 @@ fn reply_ok(reply: Value) -> Result<Value> {
     Ok(reply)
 }
 
+/// Gives `spec` the user namespace at `path`, which must map its IDs.
+pub(crate) fn share_user_namespace(
+    bundle: &Path,
+    spec: &mut Value,
+    path: &str,
+    missing: &str,
+) -> Result<()> {
+    let own = json!({
+        "uidMappings": spec["linux"]["uidMappings"],
+        "gidMappings": spec["linux"]["gidMappings"],
+    });
+    let process = Path::new(path).parent().and_then(Path::parent);
+    let process = process.context("bad namespace path")?;
+    for (file, key) in [("uid_map", "uidMappings"), ("gid_map", "gidMappings")] {
+        let map = fs::read_to_string(process.join(file))?;
+        ensure!(covers(&map, &own[key]), "{missing}");
+    }
+    fs::write(bundle.join(SAVED_MAPPINGS), own.to_string())?;
+    let linux = spec["linux"].as_object_mut().context("spec linux")?;
+    linux.remove("uidMappings");
+    linux.remove("gidMappings");
+    for namespace in linux["namespaces"].as_array_mut().context("namespaces")? {
+        if namespace["type"] == "user" {
+            namespace["path"] = json!(path);
+        }
+    }
+    Ok(())
+}
+
 impl Store {
     /// What the holder needs for each of `record`'s networks, in interface
     /// order.
@@ -104,7 +133,7 @@ impl Store {
                     &record.name,
                     &record.id,
                     endpoint,
-                    network.internal,
+                    &network,
                 ))
             })
             .collect()

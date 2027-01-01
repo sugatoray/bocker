@@ -1,115 +1,143 @@
 use std::io::Write;
 
 use anyhow::{Context, Result, anyhow};
-use gtmpl::{Context as TemplateContext, Func, FuncError, Template, Value, error::ExecError};
+use gtmpl::{
+    Context as TemplateContext, Func, FuncError, Template, Value, error::ExecError, funcs,
+};
 use serde::Serialize;
 use serde_json::Value as Json;
 
-use crate::containers::listing::write_table;
-
-#[derive(Serialize)]
-#[serde(rename_all = "PascalCase")]
-pub struct HistoryRow<'a> {
-    pub comment: &'a str,
-    pub created_at: String,
-    pub created_by: String,
-    pub created_since: String,
-    #[serde(rename = "ID")]
-    pub id: &'a str,
-    pub size: String,
+/// The `--format` of a command that lists rows: a table, one JSON object for
+/// each row, or the text of a Go template for each row.
+pub(crate) struct RowFormat {
+    /// None for JSON.
+    template: Option<Template>,
+    table: bool,
 }
 
-impl HistoryRow<'_> {
-    fn context(&self) -> TemplateContext {
-        TemplateContext::from(Value::Object(
-            [
-                ("Comment".into(), Value::from(self.comment)),
-                ("CreatedAt".into(), Value::from(self.created_at.as_str())),
-                ("CreatedBy".into(), Value::from(self.created_by.as_str())),
-                (
-                    "CreatedSince".into(),
-                    Value::from(self.created_since.as_str()),
-                ),
-                ("ID".into(), Value::from(self.id)),
-                ("Size".into(), Value::from(self.size.as_str())),
-            ]
-            .into_iter()
-            .collect(),
-        ))
-    }
-}
-
-pub enum HistoryFormat {
-    Quiet,
-    Table,
-    Json,
-    Template { template: Template, table: bool },
-}
-
-impl HistoryFormat {
-    pub fn parse(format: &str, quiet: bool) -> Result<Self> {
-        if quiet {
-            return Ok(Self::Quiet);
-        }
-        match format {
-            "table" => Ok(Self::Table),
-            "json" => Ok(Self::Json),
-            _ => {
-                let table_body = format.strip_prefix("table ");
-                let template = parse_template("history", table_body.unwrap_or(format))?;
-                Ok(Self::Template {
-                    template,
-                    table: table_body.is_some(),
-                })
-            }
-        }
+impl RowFormat {
+    /// `columns` is the template of the default table.
+    pub(crate) fn parse(name: &str, format: &str, columns: &str) -> Result<Self> {
+        Self::parse_with(name, format, columns, &[])
     }
 
-    pub fn write(self, mut output: impl Write, rows: Vec<HistoryRow<'_>>) -> Result<()> {
-        match self {
-            Self::Quiet => {
-                for row in rows {
-                    writeln!(output, "{}", row.id)?;
-                }
-            }
-            Self::Json => {
-                for row in rows {
-                    serde_json::to_writer(&mut output, &row)?;
-                    writeln!(output)?;
-                }
-            }
-            Self::Table => {
-                let headings = ["IMAGE", "CREATED", "CREATED BY", "SIZE", "COMMENT"];
-                let rows = rows.into_iter().map(|row| {
-                    vec![
-                        row.id.to_owned(),
-                        row.created_since,
-                        row.created_by,
-                        row.size,
-                        row.comment.to_owned(),
-                    ]
+    /// Parses a format whose template can also call `functions`.
+    pub(crate) fn parse_with(
+        name: &str,
+        format: &str,
+        columns: &str,
+        functions: &[(&str, Func)],
+    ) -> Result<Self> {
+        let (body, table) = match format {
+            "json" => {
+                return Ok(Self {
+                    template: None,
+                    table: false,
                 });
-                let headings = headings.map(str::to_owned).to_vec();
-                write_table(&mut output, std::iter::once(headings).chain(rows))?;
             }
-            Self::Template { template, table } => {
-                let header = HistoryRow {
-                    comment: "COMMENT",
-                    created_at: "CREATED AT".into(),
-                    created_by: "CREATED BY".into(),
-                    created_since: "CREATED".into(),
-                    id: "IMAGE",
-                    size: "SIZE".into(),
-                };
-                let contexts = table
-                    .then(|| header.context())
-                    .into_iter()
-                    .chain(rows.iter().map(HistoryRow::context));
-                write_template(output, &template, table, contexts)?;
+            "" | "table" => (columns, true),
+            _ => match format.strip_prefix("table") {
+                Some(body) => (body, true),
+                None => (format, false),
+            },
+        };
+        let body = unescaped(body.trim_matches(' '));
+        Ok(Self {
+            template: Some(parse_template_with(name, &body, functions)?),
+            table,
+        })
+    }
+
+    pub(crate) fn is_json(&self) -> bool {
+        self.template.is_none()
+    }
+
+    /// Writes the rows. Templates use the names of the JSON fields, and
+    /// `header` has the heading of each.
+    pub(crate) fn write<R: Serialize>(
+        &self,
+        mut out: impl Write,
+        header: &R,
+        rows: &[R],
+    ) -> Result<()> {
+        if self.is_json() {
+            for row in rows {
+                serde_json::to_writer(&mut out, row)?;
+                writeln!(out)?;
             }
+            return Ok(());
         }
+        let context = |row: &R| Ok(template_value(&serde_json::to_value(row)?));
+        let rows: Vec<_> = rows.iter().map(context).collect::<Result<_>>()?;
+        self.write_contexts(out, context(header)?, rows)
+    }
+
+    /// Writes the text of a template, or a table, for rows that are already
+    /// template data.
+    pub(crate) fn write_contexts(
+        &self,
+        mut out: impl Write,
+        header: TemplateContext,
+        rows: impl IntoIterator<Item = TemplateContext>,
+    ) -> Result<()> {
+        let Some(template) = &self.template else {
+            return Ok(());
+        };
+        // Render every row before printing one, so that a template that fails
+        // leaves no partial output.
+        let header = self.table.then_some(header);
+        let mut text = String::new();
+        for context in header.into_iter().chain(rows) {
+            text.push_str(&render(template, context)?);
+            text.push('\n');
+        }
+        if self.table {
+            text = aligned(&text);
+        }
+        out.write_all(text.as_bytes())?;
         Ok(())
     }
+}
+
+/// The two escapes that Docker's lists replace before they read a template,
+/// because most shells pass them on literally.
+pub(crate) fn unescaped(format: &str) -> String {
+    format.replace("\\t", "\t").replace("\\n", "\n")
+}
+
+/// Aligns text with tabs as the tabwriter of Docker's lists does: a column is
+/// at least 10 characters wide, 3 of them padding, and ends at a line that
+/// does not have it.
+fn aligned(text: &str) -> String {
+    let lines: Vec<Vec<&str>> = text
+        .lines()
+        .map(|line| line.split('\t').collect())
+        .collect();
+    let mut widths: Vec<Vec<usize>> = lines
+        .iter()
+        .map(|cells| {
+            let width = |cell: &&str| (cell.chars().count() + 3).max(10);
+            cells[..cells.len() - 1].iter().map(width).collect()
+        })
+        .collect();
+    let columns = widths.iter().map(Vec::len).max().unwrap_or(0);
+    for column in 0..columns {
+        for block in widths.chunk_by_mut(|a, b| (a.len() > column) == (b.len() > column)) {
+            let widest = block.iter().filter_map(|line| line.get(column)).max();
+            if let Some(&widest) = widest {
+                block.iter_mut().for_each(|line| line[column] = widest);
+            }
+        }
+    }
+    let mut out = String::new();
+    for (cells, widths) in lines.iter().zip(&widths) {
+        for (cell, width) in cells.iter().zip(widths) {
+            out.push_str(&format!("{cell:<width$}"));
+        }
+        out.push_str(cells[cells.len() - 1]);
+        out.push('\n');
+    }
+    out
 }
 
 /// Starts the names of fields meant for template functions; `json` leaves
@@ -137,9 +165,15 @@ pub(crate) fn parse_template_with(
         ("join", join),
         ("truncate", truncate),
         ("pad", pad),
+        // The engine prints lists and maps in the way of Rust.
+        ("print", print),
+        ("len", len),
+        ("println", println),
+        ("printf", printf),
+        (PRINTED, printed),
     ]);
     template
-        .parse(body)
+        .parse(printing_calls(body))
         .with_context(|| format!("parse {name} template"))?;
     Ok(template)
 }
@@ -160,7 +194,7 @@ pub(crate) fn render(template: &Template, context: TemplateContext) -> Result<St
 pub(crate) fn template_value(document: &Json) -> TemplateContext {
     fn value(json: &Json) -> Value {
         match json {
-            Json::Null => Value::NoValue,
+            Json::Null => Value::Nil,
             Json::Bool(value) => Value::from(*value),
             Json::String(text) => Value::from(text.as_str()),
             Json::Number(number) => match (number.as_u64(), number.as_i64()) {
@@ -183,54 +217,202 @@ pub(crate) fn template_value(document: &Json) -> TemplateContext {
     })
 }
 
-pub(crate) fn write_template(
-    mut output: impl Write,
-    template: &Template,
-    table: bool,
-    contexts: impl IntoIterator<Item = TemplateContext>,
-) -> Result<()> {
-    // Finish rendering before printing any rows so invalid templates produce no partial output.
-    let rendered: Vec<_> = contexts
-        .into_iter()
-        .map(|context| render(template, context))
-        .collect::<Result<_>>()?;
-    if table {
-        write_columns(output, &rendered)?;
-    } else {
-        for line in rendered {
-            writeln!(output, "{line}")?;
+/// The function that turns the value of an action into text.
+const PRINTED: &str = "goText";
+
+/// The words that start an action without a value to print.
+const CONTROL: [&str; 10] = [
+    "block", "break", "continue", "define", "else", "end", "if", "range", "template", "with",
+];
+
+/// Ends each action that prints a value with a call of `PRINTED`.
+fn printing_calls(body: &str) -> String {
+    let mut out = String::new();
+    let mut rest = body;
+    while let Some(start) = rest.find("{{") {
+        let (text, action) = rest.split_at(start);
+        out.push_str(text);
+        rest = action;
+        let Some(end) = action_end(action) else {
+            break;
+        };
+        let inside = &action[2..end];
+        let pipeline = inside.strip_suffix(" -").unwrap_or(inside);
+        out.push_str(&action[..2 + pipeline.len()]);
+        if prints(pipeline.strip_prefix("- ").unwrap_or(pipeline).trim()) {
+            out.push_str(&format!(" | {PRINTED}"));
         }
+        out.push_str(&action[2 + pipeline.len()..end + 2]);
+        rest = &action[end + 2..];
     }
-    Ok(())
+    out.push_str(rest);
+    out
 }
 
-fn write_columns(mut output: impl Write, rows: &[String]) -> Result<()> {
-    let table: Vec<_> = rows
-        .iter()
-        .map(|line| line.replace("\\t", "\t").replace("\\n", "\n"))
-        .collect();
-    let mut widths = Vec::new();
-    for line in table.iter().flat_map(|row| row.split('\n')) {
-        for (column, field) in line.split('\t').enumerate() {
-            let width = field.chars().count();
-            if column == widths.len() {
-                widths.push(width);
-            } else {
-                widths[column] = widths[column].max(width);
+/// Where the `}}` of an action is, which quotes and comments can contain.
+fn action_end(action: &str) -> Option<usize> {
+    let start = action.strip_prefix("{{- ").map_or(2, |_| 4);
+    if action[start..].starts_with("/*") {
+        let comment = start + action[start..].find("*/")?;
+        return Some(comment + action[comment..].find("}}")?);
+    }
+    let mut quote = None;
+    let mut escaped = false;
+    for (at, c) in action.char_indices().skip(2) {
+        match quote {
+            Some(_) if escaped => escaped = false,
+            Some(open) => {
+                escaped = c == '\\' && open != '`';
+                if c == open {
+                    quote = None;
+                }
             }
+            None if matches!(c, '"' | '`' | '\'') => quote = Some(c),
+            None if action[at..].starts_with("}}") => return Some(at),
+            None => {}
         }
     }
-    for line in table.iter().flat_map(|row| row.split('\n')) {
-        let mut fields = line.split('\t').enumerate().peekable();
-        while let Some((column, field)) = fields.next() {
-            if fields.peek().is_some() {
-                write!(output, "{:<width$}", field, width = widths[column] + 3)?;
-            } else {
-                writeln!(output, "{field}")?;
+    None
+}
+
+fn prints(pipeline: &str) -> bool {
+    let word = |text: &str| {
+        text.find(|c: char| !c.is_alphanumeric() && c != '_')
+            .unwrap_or(text.len())
+    };
+    if pipeline.is_empty() || pipeline.starts_with("/*") {
+        return false;
+    }
+    match pipeline.strip_prefix('$') {
+        // `$name := value` prints nothing.
+        Some(variable) => !variable[word(variable)..].trim_start().starts_with(":="),
+        None => !CONTROL.contains(&&pipeline[..word(pipeline)]),
+    }
+}
+
+/// A value as Go prints it.
+fn go_text(value: &Value) -> String {
+    go_text_with(value, &|text| text.to_owned())
+}
+
+fn go_text_with(value: &Value, string: &dyn Fn(&str) -> String) -> String {
+    let text = |value| go_text_with(value, string);
+    match value {
+        Value::NoValue | Value::Nil => "<nil>".into(),
+        Value::String(value) => string(value),
+        Value::Array(items) => {
+            let items: Vec<_> = items.iter().map(text).collect();
+            format!("[{}]", items.join(" "))
+        }
+        Value::Object(fields) | Value::Map(fields) => {
+            let mut fields: Vec<_> = fields
+                .iter()
+                .filter(|(name, _)| !name.starts_with(PRIVATE))
+                .collect();
+            fields.sort_by_key(|(name, _)| *name);
+            let fields: Vec<_> = fields
+                .into_iter()
+                .map(|(name, value)| format!("{}:{}", string(name), text(value)))
+                .collect();
+            format!("map[{}]", fields.join(" "))
+        }
+        other => other.to_string(),
+    }
+}
+
+fn printed(args: &[Value]) -> Result<Value, FuncError> {
+    let [value] = args else {
+        return Err(FuncError::ExactlyXArgs(PRINTED.into(), 1));
+    };
+    Ok(match value {
+        // Only a missing map key has no value.
+        Value::NoValue => Value::from(value.to_string()),
+        _ => Value::from(go_text(value)),
+    })
+}
+
+fn print(args: &[Value]) -> Result<Value, FuncError> {
+    let mut text = String::new();
+    let mut after_string = true;
+    for value in args {
+        let string = matches!(value, Value::String(_));
+        if !string && !after_string {
+            text.push(' ');
+        }
+        text.push_str(&go_text(value));
+        after_string = string;
+    }
+    Ok(Value::from(text))
+}
+
+/// The engine's `len`, which does not count the keys of a map.
+fn len(args: &[Value]) -> Result<Value, FuncError> {
+    match args {
+        [Value::Map(fields)] => Ok(Value::from(fields.len())),
+        _ => funcs::len(args),
+    }
+}
+
+fn println(args: &[Value]) -> Result<Value, FuncError> {
+    let words: Vec<_> = args.iter().map(go_text).collect();
+    Ok(Value::from(format!("{}\n", words.join(" "))))
+}
+
+/// The engine's `printf`, with what it does not have: lists, maps and nil for
+/// `%v` and `%s`, quotes for `%q`, and one `%` for `%%`.
+fn printf(args: &[Value]) -> Result<Value, FuncError> {
+    let Some((Value::String(format), values)) = args.split_first() else {
+        return funcs::printf(args);
+    };
+    let mut values = values.to_vec();
+    let mut verbs = String::new();
+    let mut next = 0;
+    let mut chars = format.chars();
+    while let Some(c) = chars.next() {
+        verbs.push(c);
+        if c != '%' {
+            continue;
+        }
+        for c in chars.by_ref() {
+            match c {
+                '%' => {
+                    verbs.pop();
+                    verbs.push_str("%s");
+                    values.insert(next.min(values.len()), Value::from("%"));
+                    next += 1;
+                }
+                // These choose the value themselves.
+                '[' | '*' => return funcs::printf(args),
+                _ if !c.is_ascii_alphabetic() => {
+                    verbs.push(c);
+                    continue;
+                }
+                _ => {
+                    let value = values.get_mut(next);
+                    next += 1;
+                    let text = match (c, value.as_deref()) {
+                        ('q', Some(Value::Number(_) | Value::Bool(_))) | (_, None) => None,
+                        ('q', Some(value)) => {
+                            Some(go_text_with(value, &|text| format!("{text:?}")))
+                        }
+                        ('v' | 's', Some(Value::Number(_) | Value::Bool(_))) => None,
+                        ('v' | 's', Some(value)) => Some(go_text(value)),
+                        _ => None,
+                    };
+                    match (text, value) {
+                        (Some(text), Some(value)) => {
+                            *value = Value::from(text);
+                            verbs.push('s');
+                        }
+                        _ => verbs.push(c),
+                    }
+                }
             }
+            break;
         }
     }
-    Ok(())
+    values.insert(0, Value::from(verbs));
+    funcs::printf(&values)
 }
 
 fn json_value(value: &Value) -> Result<Json, FuncError> {
