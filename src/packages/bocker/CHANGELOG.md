@@ -25,6 +25,8 @@ they are listed under **Changed** or **Removed** with a note.
 - A container sees only its own cgroup in `/proc/self/cgroup`, as in Docker. `--cgroupns host` shows the whole path. On macOS and Windows, this needs the new VM image.
 - A container on several networks uses the one with the highest `--gw-priority` for outside traffic, and of equal ones the first by name, as in Docker. Before, it was always the network from `--network`. This matters only to programs that read the default route, because every network that isn't `--internal` reaches the same hosts.
 - During `--health-start-period`, health checks run every 5 seconds until the first success, as in Docker, and not at `--health-interval`. On macOS and Windows, this needs the new VM image.
+- `bocker build` joins continued lines as Docker does. `foo\` and `bar` on the next line give `foobar`, where Bocker put a space between them, and the spaces at the start of the next line stay. Steps with continued lines run once more, because they are not in the build cache yet.
+- In a Dockerfile, `$1`, `$$`, `$@` and the like are empty, as in Docker. Write `\$` for a dollar sign.
 
 ### Added
 
@@ -36,6 +38,8 @@ they are listed under **Changed** or **Removed** with a note.
 - `bocker run -a stdout` shows only some of the streams of a container, and `--health-start-interval` sets how often a health check runs during the start period. On macOS and Windows, this needs the new VM image.
 - `bocker run` and `bocker create` take the settings of a network with its name, as in Docker: `--network name=app,alias=db,ip=10.30.0.9,mac-address=02:42:ac:11:00:0b,gw-priority=1`. On macOS and Windows, this needs the new VM image.
 - Containers have `/sys`, as in Docker: programs find their network devices in `/sys/class/net` and their limits in `/sys/fs/cgroup`. It is read-only, except with `--privileged`. Containers that you made before keep an empty `/sys`. On macOS and Windows, this needs the new VM image.
+- **Heredocs in Dockerfiles:** `RUN <<EOF` runs several lines as one script, and `COPY <<EOF /file` writes a file that is in the Dockerfile itself. They work as in Docker: several in one instruction, `<<-EOF` without leading tabs, `<<"EOF"` without variables, and a script that starts with `#!`. On macOS and Windows, this needs the new VM image.
+- Dockerfiles can use `# escape=` with a backtick, the `MAINTAINER` instruction, and `CMD` or `ENTRYPOINT` without arguments.
 
 ### Fixed
 
@@ -44,6 +48,7 @@ they are listed under **Changed** or **Removed** with a note.
 - `bocker events` shows `kill`, `stop` and `die` of a container in Docker's order, `stop` just before `die`, and no longer loses `die`, `stop` or a network's `disconnect` when the container is removed right after its end. A renamed container keeps its events.
 - A container user other than root no longer has the root group through yours: `bocker run --user 1000:1000 alpine id` shows `groups=1000`, as in Docker. The same goes for `bocker exec -u` and the `USER` of an image. Such a user can therefore no longer read files in a mounted folder that only your group may read.
 - A volume or bind at a folder, and another inside that folder, both work, in any order of the options. Before, the folder could hide the other one. On macOS and Windows, this needs the new VM image.
+- `bocker build` finds an unknown instruction before it runs anything, and takes `RUN [ -e /file ] && command` as a shell command.
 
 ## [0.37.0] - 2027-01-01
 
