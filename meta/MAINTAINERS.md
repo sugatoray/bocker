@@ -121,6 +121,7 @@ These values come from `src/packages/bocker/package.json` and `scripts/buildkit.
    - The [changelogs of the companion packages](#changelogs-of-the-companion-packages): each gets an entry for the new version.
 2. Add the entries of the two Bocker changelogs by hand, check those of the companion packages, and change the version in the [acceptance test](UAT.md).
 3. Rebuild the [banner](#banners), because it shows the version.
+4. Record the [CLI tour](#cli-tour) again with the new build. No test fails if you forget it.
 
 The script changes nothing if a place that it expects is missing. `tests/packages/bocker/bump_version.cjs` tests it.
 

@@ -20,6 +20,8 @@ they are listed under **Changed** or **Removed** with a note.
 
 ## [Unreleased]
 
+## [0.36.0] - 2027-01-01
+
 ### Added
 
 - `bocker ui` and the registry dashboard have five themes to choose from: **Lights Out**, now the default, in the black and blue of the banners, **Lights Out Green**, the same in the lime green of Evergreen, **Lights Out Mint**, the same in a soft mint green, **Evergreen**, the look that they had, and **Panes**, after terminal dashboards. Each has light and dark colors, and the logo and the name keep their shape and their place in all of them. The page fades when you switch, unless your system asks for less motion. In `bocker ui`, Panes also has keyboard shortcuts, and shows the command that does the same in a terminal.
