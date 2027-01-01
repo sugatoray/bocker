@@ -62,6 +62,7 @@ they are listed under **Changed** or **Removed** with a note.
 - `\t` and `\n` in the `--format` of `images`, `history`, `volume ls`, `network ls`, `search` and `stats` are a tab and a line end, also without `table`. An empty `--format` gives the table.
 - `bocker events --format '{{.Actor.Attributes.name}}'` no longer stops at an event without that attribute.
 - `bocker ps` no longer fails when a container is removed at the same moment, and `bocker wait` gives the exit status of a `--rm` container that is already gone.
+- `docker push` and `docker pull` with `bocker registry serve` over HTTP no longer wait 10 seconds on each try. Docker tries HTTPS first, and the registry now answers at once that it uses HTTP.
 
 ## [0.36.0] - 2027-01-01
 

@@ -286,6 +286,12 @@ footer a{color:var(--blue)}
       "detail": "38.10 (for 0.38.0): `machine stop` says when it waits for a start or a download. `machine start` refuses a macOS data folder with characters outside ASCII, and says why. Both are testable with the stand-in VM."
     },
     {
+      "area": "Docker parity, 0.37.0 to 0.40.0",
+      "title": "38.13 No wait for Docker on the HTTP registry",
+      "status": "Implemented",
+      "detail": "38.13 (for 0.38.0): `registry serve` over HTTP answers a TLS attempt at once, so that `docker push` and `pull` fall back to HTTP without waiting 10 seconds."
+    },
+    {
       "area": "Docker parity 0.39.0",
       "title": "39.1 Split the Compose code",
       "status": "Remaining",
@@ -1360,7 +1366,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "Local registry",
-        "detail": "`registry serve` starts a persistent loopback registry with a browser dashboard.\n\n- `registry user add --password-stdin` creates a local registry account, with an Argon2id password hash.\n- `registry user password --password-stdin` sets a new password for an existing account, also while the registry runs. Its grants stay.\n- The default port is `5000`. Change it with `BOCKER_REGISTRY_PORT` or `--port`.\n- `registry serve --listen --tls-cert --tls-key` serves the registry and dashboard over HTTPS. Listeners outside loopback require TLS."
+        "detail": "`registry serve` starts a persistent loopback registry with a browser dashboard.\n\n- `registry user add --password-stdin` creates a local registry account, with an Argon2id password hash.\n- `registry user password --password-stdin` sets a new password for an existing account, also while the registry runs. Its grants stay.\n- The default port is `5000`. Change it with `BOCKER_REGISTRY_PORT` or `--port`.\n- Over HTTP, it answers an HTTPS attempt at once with an HTTP error. So Docker, which tries HTTPS first, falls back without waiting.\n- `registry serve --listen --tls-cert --tls-key` serves the registry and dashboard over HTTPS. Listeners outside loopback require TLS."
       },
       {
         "title": "Local HTTPS",

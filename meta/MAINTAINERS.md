@@ -976,6 +976,8 @@ To update Rust, read [Rust version](#rust-version).
 - They set `BOCKER_CREDENTIAL_STORE=file`, or put a stand-in `secret-tool` first on `PATH`. Do the same in a new test that logs in, or it writes to the keyring of the developer.
 - On macOS and Windows, the unit test `the_systems_store_keeps_replaces_and_forgets_a_login` uses the real store, with an entry that it removes again.
 
+**The registry over HTTP** has its own listener, `local_registry/front.rs`, in front of tiny_http. It looks at the first byte of each connection, refuses TLS with an answer that starts with `HTTP/`, and passes the rest to tiny_http over an abstract Unix socket. `http_answers_a_tls_attempt_at_once_and_still_serves_http` tests it. To check it with Docker, time a `docker push` to `bocker registry serve`: it must not wait 10 seconds.
+
 **Manifest list tests** in `local_registry.rs` run against a real `bocker registry serve`:
 
 1. They import one image for each platform from a generated tar.

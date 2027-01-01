@@ -497,6 +497,7 @@ Image commands accept Docker Hub aliases, names without `:latest`, full image ID
 - `registry user add --password-stdin` creates a local registry account, with an Argon2id password hash.
 - `registry user password --password-stdin` sets a new password for an existing account, also while the registry runs. Its grants stay.
 - The default port is `5000`. Change it with `BOCKER_REGISTRY_PORT` or `--port`.
+- Over HTTP, it answers an HTTPS attempt at once with an HTTP error. So Docker, which tries HTTPS first, falls back without waiting.
 - `registry serve --listen --tls-cert --tls-key` serves the registry and dashboard over HTTPS. Listeners outside loopback require TLS.
 
 ### Local HTTPS

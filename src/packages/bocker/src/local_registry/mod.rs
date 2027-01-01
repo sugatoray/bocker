@@ -1,6 +1,7 @@
 mod auth;
 mod dashboard;
 mod data;
+mod front;
 
 use std::{
     fs::{self, DirBuilder},
@@ -178,16 +179,19 @@ fn serve(
     require_grants: bool,
 ) -> Result<()> {
     let scheme = if tls.is_some() { "https" } else { "http" };
-    let server = match tls {
-        Some(tls) => Server::https(address, tls),
-        None => Server::http(address),
+    let (server, bound) = match tls {
+        Some(tls) => Server::https(address, tls)
+            .map_err(anyhow::Error::from_boxed)
+            .and_then(|server| {
+                let bound = server.server_addr().to_ip();
+                Ok((server, bound.context("missing registry socket address")?))
+            }),
+        None => front::listen(address).and_then(|(bound, http)| {
+            let server = Server::from_listener(http, None).map_err(anyhow::Error::from_boxed)?;
+            Ok((server, bound))
+        }),
     }
-    .map_err(anyhow::Error::from_boxed)
     .with_context(|| format!("listen on {scheme}://{address}"))?;
-    let bound = server
-        .server_addr()
-        .to_ip()
-        .context("missing registry socket address")?;
     println!("Bocker Registry listening at {scheme}://{bound}");
     io::stdout().flush()?;
     thread::scope(|scope| {
