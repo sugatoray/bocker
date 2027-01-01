@@ -416,56 +416,151 @@ fn registry(request: &Request, path: &str, query: &str) -> Reply {
         .ok()
         .and_then(|port| port.parse::<u16>().ok())
         .unwrap_or(5000);
-    let Ok(connection) = TcpStream::connect((Ipv4Addr::LOCALHOST, port)) else {
+    let connect = || {
+        let connection = TcpStream::connect((Ipv4Addr::LOCALHOST, port))?;
+        connection.set_read_timeout(Some(Duration::from_secs(60)))?;
+        std::io::Result::Ok(connection)
+    };
+    let Ok(connection) = connect() else {
         return Reply::error(
             503,
             "The local registry isn't running. Start it with `bocker registry serve`.",
         );
     };
-    let mut head = format!("{} /{path}", request.method);
+    let mut target = format!("/{path}");
     if !query.is_empty() {
-        head += &format!("?{query}");
+        target += &format!("?{query}");
     }
-    head += &format!(
-        " HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\nContent-Length: {}\r\n",
-        request.body.len()
-    );
-    for name in SENT {
-        if let Some(value) = request.header(name) {
-            head += &format!("{name}: {value}\r\n");
-        }
-    }
-    head += "\r\n";
-    let ask = || -> std::io::Result<(http::Answer, http::Body<BufReader<TcpStream>>)> {
-        connection.set_read_timeout(Some(Duration::from_secs(60)))?;
-        (&connection).write_all(head.as_bytes())?;
-        (&connection).write_all(&request.body)?;
-        let mut reader = BufReader::new(connection.try_clone()?);
-        let answer = http::read_answer(&mut reader)?;
-        let body = answer.body(reader)?;
-        Ok((answer, body))
+    let sent = SENT
+        .iter()
+        .filter_map(|name| Some((*name, request.header(name)?)));
+    // Without a certificate from Bocker there is none to trust, so there is
+    // no need to look.
+    let authority = crate::local_https::authority();
+    let secure = authority.is_some() && connect().is_ok_and(speaks_tls);
+    let answered = match authority.filter(|_| secure) {
+        Some(authority) => over_tls(authority, port, request, &target, sent),
+        None => over_http(connection, port, request, &target, sent),
     };
-    let (answer, body) = match ask() {
+    let (status, header, body): Relayed = match answered {
         Ok(answer) => answer,
         Err(error) => {
-            return Reply::error(502, format!("The local registry gave no answer: {error}"));
+            return Reply::error(
+                502,
+                format!(
+                    "The local registry gave no answer ({error}). If it uses HTTPS with a certificate of your own, start it with `bocker registry serve --https` instead."
+                ),
+            );
         }
     };
     match read_whole(body) {
         Err(refusal) => refusal,
         Ok(body) => Reply::Whole {
-            status: answer.status,
+            status,
             // Never a page: one here would have this interface's rights.
             content_type: "application/json".into(),
             headers: RETURNED
                 .iter()
-                .filter_map(|name| Some((*name, answer.header(name)?.to_owned())))
-                // The page shows it in commands such as `bocker pull`.
-                .chain([("X-Bocker-Registry", format!("127.0.0.1:{port}"))])
+                .filter_map(|name| Some((*name, header(name)?)))
+                // The page shows them in commands such as `bocker pull`.
+                .chain([
+                    ("X-Bocker-Registry", format!("127.0.0.1:{port}")),
+                    (
+                        "X-Bocker-Registry-Scheme",
+                        if secure { "https" } else { "http" }.to_owned(),
+                    ),
+                ])
                 .collect(),
             body,
         },
     }
+}
+
+/// A status, a way to read the headers, and the body.
+type Relayed = (
+    u16,
+    Box<dyn Fn(&str) -> Option<String>>,
+    Box<dyn Read + Send>,
+);
+
+fn over_http<'a>(
+    connection: TcpStream,
+    port: u16,
+    request: &Request,
+    target: &str,
+    sent: impl Iterator<Item = (&'a str, &'a str)>,
+) -> anyhow::Result<Relayed> {
+    let mut head = format!(
+        "{} {target} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\nContent-Length: {}\r\n",
+        request.method,
+        request.body.len()
+    );
+    for (name, value) in sent {
+        head += &format!("{name}: {value}\r\n");
+    }
+    head += "\r\n";
+    (&connection).write_all(head.as_bytes())?;
+    (&connection).write_all(&request.body)?;
+    let mut reader = BufReader::new(connection);
+    let answer = http::read_answer(&mut reader)?;
+    let body = answer.body(reader)?;
+    Ok((
+        answer.status,
+        Box::new(move |name| answer.header(name).map(str::to_owned)),
+        Box::new(body),
+    ))
+}
+
+/// Trusts the certificate that Bocker made for this computer, and no other.
+fn over_tls<'a>(
+    authority: ureq::tls::Certificate<'static>,
+    port: u16,
+    request: &Request,
+    target: &str,
+    sent: impl Iterator<Item = (&'a str, &'a str)>,
+) -> anyhow::Result<Relayed> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .https_only(true)
+        .max_redirects(0)
+        .max_redirects_will_error(false)
+        .proxy(None)
+        .timeout_recv_response(Some(Duration::from_secs(60)))
+        .tls_config(
+            ureq::tls::TlsConfig::builder()
+                .root_certs(vec![authority].into())
+                .build(),
+        )
+        .build()
+        .into();
+    let mut builder = ureq::http::Request::builder()
+        .method(request.method.as_str())
+        .uri(format!("https://127.0.0.1:{port}{target}"));
+    for (name, value) in sent {
+        builder = builder.header(name, value);
+    }
+    // An empty body is none, which GET needs here.
+    let (head, body) = if request.body.is_empty() {
+        agent.run(builder.body(())?)?.into_parts()
+    } else {
+        agent.run(builder.body(&request.body[..])?)?.into_parts()
+    };
+    Ok((
+        head.status.as_u16(),
+        Box::new(move |name| Some(head.headers.get(name)?.to_str().ok()?.to_owned())),
+        Box::new(body.into_reader()),
+    ))
+}
+
+/// Whether a server wants TLS: it answers plain HTTP with anything but HTTP.
+/// A server for plain HTTP could wait for good for the rest of a TLS hello, so
+/// this asks the other way around, without the user's sign-in.
+fn speaks_tls(mut connection: TcpStream) -> bool {
+    let mut first = [0; 5];
+    let _ = connection
+        .write_all(b"HEAD /v2/ HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+        .and_then(|()| connection.read_exact(&mut first));
+    &first != b"HTTP/"
 }
 
 #[cfg(test)]

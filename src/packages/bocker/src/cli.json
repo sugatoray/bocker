@@ -311,9 +311,106 @@
               "value": true
             },
             {
+              "id": "https",
+              "long": "https"
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
+            }
+          ]
+        },
+        {
+          "name": "https",
+          "options": [
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "subcommands": [
+            {
+              "name": "setup",
+              "options": [
+                {
+                  "id": "yes",
+                  "long": "yes"
+                },
+                {
+                  "id": "no_trust",
+                  "long": "no-trust"
+                },
+                {
+                  "id": "help",
+                  "long": "help",
+                  "short": "h"
+                }
+              ]
+            },
+            {
+              "name": "status",
+              "options": [
+                {
+                  "id": "help",
+                  "long": "help",
+                  "short": "h"
+                }
+              ]
+            },
+            {
+              "name": "remove",
+              "options": [
+                {
+                  "id": "help",
+                  "long": "help",
+                  "short": "h"
+                }
+              ]
+            },
+            {
+              "name": "internal-install",
+              "options": [
+                {
+                  "id": "help",
+                  "long": "help",
+                  "short": "h"
+                }
+              ]
+            },
+            {
+              "name": "internal-remove",
+              "options": [
+                {
+                  "id": "help",
+                  "long": "help",
+                  "short": "h"
+                }
+              ]
+            },
+            {
+              "name": "help",
+              "subcommands": [
+                {
+                  "name": "setup"
+                },
+                {
+                  "name": "status"
+                },
+                {
+                  "name": "remove"
+                },
+                {
+                  "name": "internal-install"
+                },
+                {
+                  "name": "internal-remove"
+                },
+                {
+                  "name": "help"
+                }
+              ]
             }
           ]
         },
@@ -447,6 +544,26 @@
           "subcommands": [
             {
               "name": "serve"
+            },
+            {
+              "name": "https",
+              "subcommands": [
+                {
+                  "name": "setup"
+                },
+                {
+                  "name": "status"
+                },
+                {
+                  "name": "remove"
+                },
+                {
+                  "name": "internal-install"
+                },
+                {
+                  "name": "internal-remove"
+                }
+              ]
             },
             {
               "name": "gc"
@@ -5042,6 +5159,26 @@
           "subcommands": [
             {
               "name": "serve"
+            },
+            {
+              "name": "https",
+              "subcommands": [
+                {
+                  "name": "setup"
+                },
+                {
+                  "name": "status"
+                },
+                {
+                  "name": "remove"
+                },
+                {
+                  "name": "internal-install"
+                },
+                {
+                  "name": "internal-remove"
+                }
+              ]
             },
             {
               "name": "gc"

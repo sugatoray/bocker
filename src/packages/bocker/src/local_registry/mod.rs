@@ -18,6 +18,7 @@ use tiny_http::{Header, Method, Request, Response, ResponseBox, Server, SslConfi
 
 use crate::{
     image::reference::{valid_repository, valid_tag, validate_digest},
+    local_https,
     store::Store,
 };
 use auth::{Access, Role};
@@ -43,6 +44,14 @@ pub enum Action {
         /// PEM private key for the server certificate
         #[arg(long, requires = "tls_cert")]
         tls_key: Option<PathBuf>,
+        /// Serve over HTTPS, with the certificate of `registry https setup`
+        #[arg(long, conflicts_with = "tls_cert")]
+        https: bool,
+    },
+    /// Manage this computer's certificate for a local registry over HTTPS
+    Https {
+        #[command(subcommand)]
+        command: local_https::Action,
     },
     /// Reclaim unreferenced registry content while the registry is stopped
     Gc {
@@ -92,6 +101,7 @@ pub fn run(store: &Store, command: Action) -> Result<()> {
         .mode(0o700)
         .create(&root)?;
     match command {
+        Action::Https { command } => local_https::run(&command),
         Action::User { command } => match command {
             UserAction::Add {
                 username,
@@ -116,7 +126,12 @@ pub fn run(store: &Store, command: Action) -> Result<()> {
             listen,
             tls_cert,
             tls_key,
+            https,
         } => {
+            ensure!(
+                !https || listen.is_loopback(),
+                "--https is for this computer only; to share the registry, use --tls-cert and --tls-key"
+            );
             let tls = match tls_cert.zip(tls_key) {
                 Some((cert, key)) => Some(SslConfig {
                     certificate: fs::read(&cert)
@@ -124,13 +139,27 @@ pub fn run(store: &Store, command: Action) -> Result<()> {
                     private_key: fs::read(&key)
                         .with_context(|| format!("read TLS private key {}", key.display()))?,
                 }),
+                None if https => {
+                    let local = local_https::load()?;
+                    Some(SslConfig {
+                        certificate: local.certificate.into_bytes(),
+                        private_key: local.key.into_bytes(),
+                    })
+                }
                 None => None,
             };
             ensure!(
                 listen.is_loopback() || tls.is_some(),
                 "TLS is required for non-loopback listeners"
             );
-            serve(Data::open(root)?, SocketAddr::new(listen, port), tls)
+            // With --https nobody else can connect, as over HTTP.
+            let require_grants = tls.is_some() && !https;
+            serve(
+                Data::open(root)?,
+                SocketAddr::new(listen, port),
+                tls,
+                require_grants,
+            )
         }
         Action::Gc { dry_run } => {
             let data = Data::open(root).context("open the registry for garbage collection")?;
@@ -142,9 +171,13 @@ pub fn run(store: &Store, command: Action) -> Result<()> {
     }
 }
 
-fn serve(data: Data, address: SocketAddr, tls: Option<SslConfig>) -> Result<()> {
-    let require_grants = tls.is_some();
-    let scheme = if require_grants { "https" } else { "http" };
+fn serve(
+    data: Data,
+    address: SocketAddr,
+    tls: Option<SslConfig>,
+    require_grants: bool,
+) -> Result<()> {
+    let scheme = if tls.is_some() { "https" } else { "http" };
     let server = match tls {
         Some(tls) => Server::https(address, tls),
         None => Server::http(address),

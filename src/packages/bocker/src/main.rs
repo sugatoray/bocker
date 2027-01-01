@@ -22,6 +22,7 @@ mod events;
 mod hub;
 #[cfg(engine)]
 mod image;
+mod local_https;
 #[cfg(engine)]
 mod local_registry;
 mod machine;
@@ -59,7 +60,8 @@ pub(crate) fn cli_command() -> clap::Command {
 
 /// Whether a command runs where Bocker's containers are (the guest), rather
 /// than in this process: everything but the agent, `machine`, help and
-/// version, the browser interface, and the host-side services that forward to the guest.
+/// version, the browser interface, the registry's certificate for this
+/// computer, and the host-side services that forward to the guest.
 pub(crate) fn routed(args: &[String]) -> bool {
     let pair = |a: &str, b: &str| args.get(..2) == Some(&[a.to_string(), b.to_string()][..]);
     !args.is_empty()
@@ -77,6 +79,7 @@ pub(crate) fn routed(args: &[String]) -> bool {
         )
         && !pair("system", "service")
         && !pair("buildkit", "serve")
+        && !local_https::is_local(args)
 }
 
 fn main() {
@@ -100,6 +103,10 @@ fn main() {
             .collect();
         match args {
             Some(args) if routed(&args) => {
+                if let Err(error) = local_https::prepare(&args) {
+                    eprintln!("bocker: {error:#}");
+                    std::process::exit(125);
+                }
                 let shares = std::env::var("BOCKER_SHARES").ok();
                 let (host, shares) = match (host, machine) {
                     (Some(host), _) => (host.to_string_lossy().into_owned(), shares),
@@ -207,6 +214,7 @@ mod tests {
                 "events",
                 "hub",
                 "image",
+                "local_https",
                 "local_registry",
                 "machine",
                 "networks",
