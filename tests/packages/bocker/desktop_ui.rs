@@ -923,7 +923,7 @@ fn keeps_the_terminal_settings_in_a_file() {
     let read = || serde_json::from_slice::<Value>(&fs::read(&real).unwrap()).unwrap();
 
     let answer = page.get("/api/terminal").json();
-    assert_eq!(answer["theme"], "Bocker");
+    assert_eq!(answer["theme"], "Match the app");
     assert_eq!(answer["path"], link.to_str().unwrap());
 
     // A change keeps the rest of the file, and a link stays a link.

@@ -42,8 +42,8 @@ colors:
     shade: "#4f9a00"
     brand-shade: "#4f9a00"
     wordmark: "#347a4b"
-    console: "#15251d"
-    console-text: "#e8f6e6"
+    console: "#fff"
+    console-text: "#17241c"
     on: "#3f8f54"
     on-line: "#a9cf9f"
     on-panel: "#edf7e6"
@@ -89,8 +89,8 @@ colors:
     shade: "#4f9a00"
     brand-shade: "#4f9a00"
     wordmark: "#c9f375"
-    console: "#0a110d"
-    console-text: "#e8f6e6"
+    console: "#18251d"
+    console-text: "#e3ede4"
     on: "#6cc583"
     on-line: "#3f6b48"
     on-panel: "#1b3022"
@@ -205,7 +205,7 @@ Headings use Bricolage Grotesque, text uses Public Sans, and small labels, comma
 
 ## Elevation & Depth
 
-There are no shadows and no glow. Depth comes from the color of the surfaces: white panels on a sage page, or lighter green panels on a dark green one. Commands and logs stay dark on the light page too.
+There are no shadows and no glow. Depth comes from the color of the surfaces: white panels on a sage page, or lighter green panels on a dark green one. Commands, logs and the shell are panels too.
 
 ## Shapes
 
@@ -218,6 +218,6 @@ The main button is filled lime with dark ink. The selected section has a pale gr
 ## Do's and Don'ts
 
 - **Do** tint every neutral with green.
-- **Do** keep commands and logs on a dark forest background.
+- **Do** give commands, logs and the shell the color of a panel.
 - **Don't** use a pure gray or a pure black.
 - **Don't** add a glow. It belongs to the Lights Out themes.
