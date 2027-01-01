@@ -9,7 +9,7 @@ use std::{
     io::{BufRead, BufReader, Write},
     net::TcpListener,
     path::{Path, PathBuf},
-    process::{Command, Output},
+    process::{Command, Output, Stdio},
     sync::{Arc, Mutex},
     thread,
 };
@@ -683,6 +683,15 @@ def agent_guest():
                 s.sendto(b'echo:' + data, peer)
         finally:
             os._exit(0)
+def engine_guest():
+    # The network that the agent made: the VM has only one.
+    import ctypes
+    libc = ctypes.CDLL(None, use_errno=True)
+    spaces = [os.open(f'/proc/{agent.pid}/ns/{kind}', os.O_RDONLY) for kind in ('user', 'net')]
+    for space in spaces:
+        if libc.setns(space, 0) != 0:
+            raise OSError(ctypes.get_errno(), 'join the network of the guest')
+        os.close(space)
 leaving = False
 def proxy(path, guest):
     # As vfkit 0.6.4 does in connect mode: bytes both ways, but neither
@@ -764,7 +773,7 @@ if not os.environ.get('STANDIN_NO_AGENT'):
             os.unlink(power[1])
         os.mkfifo(power[1])
     agent = subprocess.Popen([os.environ['STANDIN_BOCKER'], 'guest-agent', '--listen', 'unix:' + guest + 'agent', '--service', '2375=unix://' + guest + 'engine', *power], env=env, stdin=subprocess.DEVNULL, preexec_fn=agent_guest)
-    engine = subprocess.Popen([os.environ['STANDIN_BOCKER'], 'system', 'service', '--host', 'unix://' + guest + 'engine'], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, preexec_fn=guest_network)
+    engine = subprocess.Popen([os.environ['STANDIN_BOCKER'], 'system', 'service', '--host', 'unix://' + guest + 'engine'], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, preexec_fn=engine_guest)
     proxy(agent_socket, guest + 'agent')
     proxy(engine_socket, guest + 'engine')
 def finish(*_):
@@ -2036,6 +2045,87 @@ fn the_browser_interface_starts_the_vfkit_vm_only_when_asked() {
     );
     assert_eq!(ui.ask("GET", "/api/containers", "").0, 503);
     assert_eq!(vm.launches().len(), 1);
+}
+
+/// The VM's Engine API can't reach the credential store of this computer, so
+/// the interface gives it the login that a pull needs.
+#[test]
+fn the_browser_interface_pulls_with_a_login_from_the_hosts_store() {
+    let vm = Vfkit::new();
+    let bin = vm.temp.path().join("bin");
+    fs::create_dir(&bin).unwrap();
+    let tool = bin.join("secret-tool");
+    fs::write(
+        &tool,
+        format!(
+            r#"#!/bin/sh
+if [ "$BOCKER_HOME" = "$STANDIN_GUEST_HOME" ]; then
+    echo 'secret-tool: Cannot autolaunch D-Bus' >&2
+    exit 1
+fi
+case "$1" in
+store) cat > '{0}/secret' ;;
+lookup) [ -f '{0}/secret' ] && cat '{0}/secret' ;;
+esac
+"#,
+            bin.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&tool, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+    let here = |args: &[&str]| {
+        let mut command = vm.bare(args);
+        let path = std::env::var("PATH").unwrap();
+        command
+            .env("PATH", format!("{}:{path}", bin.display()))
+            .env("DOCKER_CONFIG", vm.temp.path().join("docker"))
+            .env_remove("BOCKER_CREDENTIAL_STORE");
+        command
+    };
+    let typed = |args: &[&str]| {
+        let mut child = here(args).stdin(Stdio::piped()).spawn().unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(b"passphrase")
+            .unwrap();
+        assert!(child.wait().unwrap().success(), "{args:?}");
+    };
+    // The local registry, in the guest, wants a login and has no images.
+    typed(&["registry", "user", "add", "me", "--password-stdin"]);
+    let port = free_port().to_string();
+    let mut registry = here(&["registry", "serve", "--port", &port])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    std::io::BufRead::read_line(
+        &mut std::io::BufReader::new(registry.stdout.as_mut().unwrap()),
+        &mut line,
+    )
+    .unwrap();
+    assert!(line.contains("listening"), "{line:?}");
+
+    let ui = Ui::start(here(&["ui", "--no-open", "--port", "0"]));
+    let address = format!("127.0.0.1:{port}");
+    let image = format!("{{\"image\":\"{address}/team/app\"}}");
+    let pull = || ui.ask("POST", "/api/images/pull", &image);
+    let before = pull();
+    typed(&[
+        "login",
+        "--insecure-registry",
+        "-u",
+        "me",
+        "--password-stdin",
+        &address,
+    ]);
+    let after = pull();
+    let _ = Command::new("kill")
+        .args(["-TERM", &registry.id().to_string()])
+        .status();
+    let _ = registry.wait();
+    assert_eq!((before.0, after.0), (401, 404), "{} {}", before.1, after.1);
 }
 
 #[test]

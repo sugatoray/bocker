@@ -13,6 +13,7 @@ mod client;
 mod compose;
 #[cfg(engine)]
 mod containers;
+mod credentials;
 mod desktop;
 #[cfg(engine)]
 mod engine_api;
@@ -82,6 +83,8 @@ fn main() {
     // First, because the rest reads a container's environment and arguments.
     #[cfg(engine)]
     containers::init::dispatch();
+    #[cfg(engine)]
+    credentials::adopt();
     // With BOCKER_HOST set, or on macOS and Windows, this process is a
     // client of a Bocker guest.
     let host = std::env::var_os("BOCKER_HOST");
@@ -175,6 +178,7 @@ mod tests {
                 "client",
                 "compose",
                 "containers",
+                "credentials",
                 "desktop",
                 "engine_api",
                 "events",
@@ -197,6 +201,7 @@ mod tests {
                 "buildkit",
                 "compose",
                 "containers",
+                "credentials",
                 "desktop",
                 "engine_api",
                 "events",

@@ -133,11 +133,8 @@ fn post(upstream: &Upstream, path: &str, body: &Value) -> Answered {
         "/api/volumes/remove" => act("DELETE", format!("/volumes/{}", name(id)?)),
         "/api/networks/remove" => act("DELETE", format!("/networks/{}", name(id)?)),
         "/api/images/pull" => {
-            let source = upstream.stream(
-                "POST",
-                &pull_path(image(body["image"].as_str())?),
-                &Value::Null,
-            )?;
+            let image = image(body["image"].as_str())?;
+            let source = upstream.pull(image, &pull_path(image))?;
             streamed(source, "application/x-ndjson", |body| body)
         }
         "/api/machine/start" => machine_action(upstream, "start"),

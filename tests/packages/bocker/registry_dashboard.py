@@ -173,7 +173,7 @@ def smoke(binary, chromium, screenshot):
         def bocker(home, *arguments, data=None):
             return subprocess.run(
                 [binary, *arguments],
-                env={**os.environ, "BOCKER_HOME": str(home)},
+                env={**os.environ, "BOCKER_HOME": str(home), "BOCKER_CREDENTIAL_STORE": "file"},
                 input=data,
                 text=True,
                 capture_output=True,

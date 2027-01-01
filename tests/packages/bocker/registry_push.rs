@@ -40,7 +40,22 @@ fn sibling(home: &Path, suffix: &str) -> std::path::PathBuf {
     home.with_file_name(format!("{name}-{suffix}"))
 }
 
+/// Runs Bocker with logins saved in its own file, so a test never touches the
+/// developer's keyring.
 fn cli(home: &Path, args: &[&str], input: Option<&[u8]>) -> Output {
+    run(
+        bocker(home, args).env("BOCKER_CREDENTIAL_STORE", "file"),
+        input,
+    )
+}
+
+/// Runs Bocker with the credential store of this computer, for which a test
+/// installs a stand-in with `write_secret_tool`.
+fn with_store(home: &Path, args: &[&str], input: Option<&[u8]>) -> Output {
+    run(&mut bocker(home, args), input)
+}
+
+fn bocker(home: &Path, args: &[&str]) -> Command {
     let mut process = Command::new(env!("CARGO_BIN_EXE_bocker"));
     let path = format!(
         "{}:{}",
@@ -51,7 +66,14 @@ fn cli(home: &Path, args: &[&str], input: Option<&[u8]>) -> Output {
         .env("BOCKER_HOME", home)
         .env("DOCKER_CONFIG", docker_config(home))
         .env("PATH", path)
-        .args(args)
+        .env_remove("BOCKER_CREDENTIAL_STORE")
+        .env_remove("BOCKER_HOST")
+        .args(args);
+    process
+}
+
+fn run(process: &mut Command, input: Option<&[u8]>) -> Output {
+    process
         .stdin(if input.is_some() {
             Stdio::piped()
         } else {
@@ -61,7 +83,8 @@ fn cli(home: &Path, args: &[&str], input: Option<&[u8]>) -> Output {
         .stderr(Stdio::piped());
     let mut child = process.spawn().unwrap();
     if let Some(input) = input {
-        child.stdin.take().unwrap().write_all(input).unwrap();
+        // A command that reads no input can be gone already.
+        let _ = child.stdin.take().unwrap().write_all(input);
     }
     child.wait_with_output().unwrap()
 }
@@ -328,19 +351,25 @@ impl Registry {
         format!("{}/team/demo:dev", self.endpoint)
     }
 
+    fn login_args(&self) -> [&str; 6] {
+        [
+            "login",
+            "--insecure-registry",
+            "--username",
+            USER,
+            "--password-stdin",
+            &self.endpoint,
+        ]
+    }
+
     fn login(&self, home: &Path, password: &str) -> Output {
-        cli(
-            home,
-            &[
-                "login",
-                "--insecure-registry",
-                "--username",
-                USER,
-                "--password-stdin",
-                &self.endpoint,
-            ],
-            Some(format!("{password}\n").as_bytes()),
-        )
+        let input = format!("{password}\n");
+        cli(home, &self.login_args(), Some(input.as_bytes()))
+    }
+
+    fn login_with_store(&self, home: &Path) -> Output {
+        let input = format!("{PASSWORD}\n");
+        with_store(home, &self.login_args(), Some(input.as_bytes()))
     }
 }
 
@@ -647,4 +676,274 @@ fn anonymous_registries_never_run_a_credential_helper() {
     assert!(!result.status.success());
     assert_eq!(helper_log(&home, "fixture"), "");
     drop(registry);
+}
+
+/// Installs a stand-in for `secret-tool`, which reaches the Secret Service of
+/// a Linux desktop. It keeps each secret in a file under `<bin>/secrets`, and
+/// logs its arguments. `before` runs first, and can refuse.
+fn write_secret_tool(home: &Path, before: &str) {
+    let bin = helper_bin(home);
+    fs::create_dir_all(bin.join("secrets")).unwrap();
+    let path = bin.join("secret-tool");
+    fs::write(
+        &path,
+        format!(
+            r#"#!/bin/sh
+bin='{}'
+printf '%s\n' "$*" >> "$bin/secret-tool.log"
+{before}
+for last; do :; done
+file="$bin/secrets/$(printf %s "$last" | tr -c 'a-z0-9\n' _)"
+case "$1" in
+store) cat > "$file" ;;
+lookup) [ -f "$file" ] && cat "$file" ;;
+clear) [ -f "$file" ] && rm "$file" ;;
+*) exit 2 ;;
+esac
+"#,
+            bin.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+const NO_SERVICE: &str =
+    "echo 'secret-tool: Cannot autolaunch D-Bus without X11 $DISPLAY' >&2; exit 1";
+
+/// What the stand-in store keeps.
+fn secrets(home: &Path) -> Vec<String> {
+    fs::read_dir(helper_bin(home).join("secrets"))
+        .unwrap()
+        .map(|entry| fs::read_to_string(entry.unwrap().path()).unwrap())
+        .collect()
+}
+
+/// Every file directly in Bocker's data folder, as one text.
+fn saved_text(home: &Path) -> String {
+    fs::read_dir(home)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.is_file())
+        .map(|path| String::from_utf8_lossy(&fs::read(path).unwrap()).into_owned())
+        .collect()
+}
+
+fn stderr(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+#[test]
+fn login_keeps_the_password_in_the_credential_store() {
+    let registry = Registry::new(Auth::Basic);
+    let root = tempfile::tempdir().unwrap();
+    let (clean, tagged) = published(&registry, root.path());
+    write_secret_tool(&clean, "");
+    // An older login, saved as text, goes away with the new one.
+    ok(registry.login(&clean, PASSWORD));
+    assert!(saved_text(&clean).contains(PASSWORD));
+
+    let login = registry.login_with_store(&clean);
+    assert_eq!(stderr(&login), "");
+    ok(login);
+    assert!(!saved_text(&clean).contains(PASSWORD));
+    assert!(secrets(&clean)[0].contains(PASSWORD));
+    // Other users can read a program's arguments.
+    assert!(!helper_log(&clean, "secret-tool").contains(PASSWORD));
+
+    let pull = ["pull", "--insecure-registry", &tagged];
+    ok(with_store(&clean, &pull, None));
+    ok(with_store(&clean, &["logout", &registry.endpoint], None));
+    assert!(secrets(&clean).is_empty());
+    let logged_out = with_store(&clean, &pull, None);
+    assert!(stderr(&logged_out).contains("run bocker login"));
+}
+
+#[test]
+fn login_leaves_dockers_own_login_alone() {
+    let registry = Registry::new(Auth::Basic);
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home");
+    write_secret_tool(&home, "");
+    write_helper(&home, "fixture", FOUND);
+    write_docker_config(&home, serde_json::json!({"credsStore": "fixture"}));
+    let config = fs::read(docker_config(&home).join("config.json")).unwrap();
+    ok(registry.login_with_store(&home));
+    ok(with_store(&home, &["logout", &registry.endpoint], None));
+    assert_eq!(helper_log(&home, "fixture"), "");
+    assert_eq!(
+        fs::read(docker_config(&home).join("config.json")).unwrap(),
+        config
+    );
+    // The entry carries Bocker's name, not only the registry's address.
+    for line in helper_log(&home, "secret-tool").lines() {
+        assert!(line.contains("service bocker registry http"), "{line}");
+    }
+}
+
+#[test]
+fn login_warns_before_it_saves_readable_text() {
+    let registry = Registry::new(Auth::Basic);
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home");
+    let file = home.join("registry-auth.json");
+    write_secret_tool(&home, NO_SERVICE);
+    let login = registry.login_with_store(&home);
+    let warning = stderr(&login);
+    ok(login);
+    for part in [
+        "warning",
+        "readable text",
+        file.to_str().unwrap(),
+        "Cannot autolaunch D-Bus",
+        "BOCKER_CREDENTIAL_STORE=file",
+    ] {
+        assert!(warning.contains(part), "{part}: {warning}");
+    }
+    assert!(!warning.contains(PASSWORD));
+    assert!(fs::read_to_string(&file).unwrap().contains(PASSWORD));
+
+    // No program to reach a store at all.
+    let input = format!("{PASSWORD}\n");
+    let bare = run(
+        bocker(&home, &registry.login_args()).env("PATH", root.path().join("empty")),
+        Some(input.as_bytes()),
+    );
+    assert!(stderr(&bare).contains("secret-tool"), "{}", stderr(&bare));
+    ok(bare);
+
+    // Who asks for the file gets no warning.
+    let chosen = registry.login(&home, PASSWORD);
+    assert_eq!(stderr(&chosen), "");
+    ok(chosen);
+
+    let unknown = run(
+        bocker(&home, &registry.login_args()).env("BOCKER_CREDENTIAL_STORE", "vault"),
+        Some(input.as_bytes()),
+    );
+    assert!(!unknown.status.success());
+    assert!(stderr(&unknown).contains("must be auto or file"));
+}
+
+#[test]
+fn a_store_that_refuses_never_leads_to_readable_text() {
+    let registry = Registry::new(Auth::Basic);
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home");
+    write_secret_tool(
+        &home,
+        "echo 'secret-tool: Cannot create an item in a locked collection' >&2; exit 1",
+    );
+    let login = registry.login_with_store(&home);
+    assert!(!login.status.success());
+    let message = stderr(&login);
+    assert!(message.contains("locked collection"), "{message}");
+    assert!(
+        message.contains("BOCKER_CREDENTIAL_STORE=file"),
+        "{message}"
+    );
+    assert!(!saved_text(&home).contains(PASSWORD));
+}
+
+/// Pulls of public images also meet a challenge (Docker Hub's), and must not
+/// ask the user to unlock a store that has nothing for them.
+#[test]
+fn only_a_saved_login_opens_the_credential_store() {
+    let registry = Registry::new(Auth::Basic);
+    let root = tempfile::tempdir().unwrap();
+    let (clean, tagged) = published(&registry, root.path());
+    write_secret_tool(&clean, "");
+    let pull = ["pull", "--insecure-registry", &tagged];
+    assert!(!with_store(&clean, &pull, None).status.success());
+    assert_eq!(helper_log(&clean, "secret-tool"), "");
+
+    // A saved login that can't be reached gives way to Docker's.
+    ok(registry.login_with_store(&clean));
+    write_secret_tool(&clean, NO_SERVICE);
+    write_helper(&clean, "fixture", FOUND);
+    write_docker_config(&clean, serde_json::json!({"credsStore": "fixture"}));
+    let pulled = with_store(&clean, &pull, None);
+    let warning = stderr(&pulled);
+    ok(pulled);
+    assert!(warning.contains("Cannot autolaunch D-Bus"), "{warning}");
+
+    // And logout doesn't claim to have removed it.
+    let logout = with_store(&clean, &["logout", &registry.endpoint], None);
+    assert!(!logout.status.success());
+    assert!(!secrets(&clean).is_empty());
+}
+
+/// A program that ends with the test.
+struct Ended(std::process::Child);
+
+impl Drop for Ended {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// On macOS and Windows the commands run in a VM, and the credential store is
+/// outside it.
+#[test]
+fn through_the_vm_the_password_stays_in_the_hosts_store() {
+    let registry = Registry::new(Auth::Basic);
+    let root = tempfile::tempdir().unwrap();
+    let (_, tagged) = published(&registry, root.path());
+    let (host, guest) = (root.path().join("host"), root.path().join("guest"));
+    write_secret_tool(&host, "");
+    write_secret_tool(&guest, NO_SERVICE);
+    let socket = root.path().join("agent.sock");
+    let _agent = Ended(
+        bocker(
+            &guest,
+            &[
+                "guest-agent",
+                "--listen",
+                &format!("unix:{}", socket.display()),
+            ],
+        )
+        .stdin(Stdio::null())
+        .spawn()
+        .unwrap(),
+    );
+    for _ in 0..500 {
+        if socket.exists() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    let client = |args: &[&str], store: &str| {
+        run(
+            bocker(&host, args)
+                .env("BOCKER_HOST", format!("unix://{}", socket.display()))
+                .env("BOCKER_CREDENTIAL_STORE", store)
+                .env_remove("BOCKER_SHARES"),
+            Some(format!("{PASSWORD}\n").as_bytes()),
+        )
+    };
+    let login = client(&registry.login_args(), "");
+    assert_eq!(stderr(&login), "");
+    ok(login);
+    assert!(secrets(&host)[0].contains(PASSWORD));
+    assert!(!saved_text(&guest).contains(PASSWORD));
+    let pull = ["pull", "--insecure-registry", &tagged];
+    ok(client(&pull, ""));
+    ok(client(&["logout", &registry.endpoint], ""));
+    assert!(secrets(&host).is_empty());
+    assert!(!client(&pull, "").status.success());
+    assert_eq!(helper_log(&guest, "secret-tool"), "");
+
+    // The setting of the host counts, and a missing store there.
+    ok(client(&registry.login_args(), "file"));
+    assert!(saved_text(&guest).contains(PASSWORD));
+    ok(client(&["logout", &registry.endpoint], ""));
+    write_secret_tool(&host, NO_SERVICE);
+    let login = client(&registry.login_args(), "");
+    assert!(
+        stderr(&login).contains("in the Bocker VM"),
+        "{}",
+        stderr(&login)
+    );
+    ok(login);
 }

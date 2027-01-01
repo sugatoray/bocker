@@ -106,6 +106,30 @@ impl Upstream {
 
     /// Sends one request and reads the head of the answer.
     pub fn stream(&self, method: &str, path: &str, body: &Value) -> Result<Streaming, Reply> {
+        self.stream_with(method, path, "", body)
+    }
+
+    /// Pulls `image`. The VM's Engine API can't reach the credential store of
+    /// this computer, so a login saved there goes with the request.
+    pub fn pull(&self, image: &str, path: &str) -> Result<Streaming, Reply> {
+        let login = match self {
+            Self::Machine(_) => crate::credentials::engine_header(image),
+            _ => None,
+        };
+        let header = login.map_or(String::new(), |login| {
+            format!("X-Registry-Auth: {login}\r\n")
+        });
+        self.stream_with("POST", path, &header, &Value::Null)
+    }
+
+    /// `headers` are whole lines.
+    fn stream_with(
+        &self,
+        method: &str,
+        path: &str,
+        headers: &str,
+        body: &Value,
+    ) -> Result<Streaming, Reply> {
         let mut link = self.connect()?;
         let body = if body.is_null() {
             Vec::new()
@@ -113,7 +137,7 @@ impl Upstream {
             body.to_string().into_bytes()
         };
         let mut request = format!(
-            "{method} {path} HTTP/1.1\r\nHost: docker\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+            "{method} {path} HTTP/1.1\r\nHost: docker\r\nConnection: close\r\nContent-Type: application/json\r\n{headers}Content-Length: {}\r\n\r\n",
             body.len()
         )
         .into_bytes();

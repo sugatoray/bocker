@@ -24,6 +24,7 @@ fn command(home: &Path) -> Command {
     // Keep the developer's Docker credentials out of authentication checks.
     process
         .env("BOCKER_HOME", home)
+        .env("BOCKER_CREDENTIAL_STORE", "file")
         .env("DOCKER_CONFIG", home.join("no-docker-config"));
     process
 }

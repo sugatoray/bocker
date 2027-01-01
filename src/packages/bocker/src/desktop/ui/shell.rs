@@ -137,6 +137,7 @@ impl Shells {
                 cwd: None,
                 env: BTreeMap::from([("TERM".into(), "xterm-256color".into())]),
                 tty: Some(size),
+                credentials: false,
             }))
             .map_err(|error| failed(&error))?;
         Ok(Reply::Stream {
