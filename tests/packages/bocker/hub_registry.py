@@ -97,6 +97,26 @@ def check_answers(page, button, heading, main, go, sign_in):
     expect(main.get_by_role("link", name="team/app")).to_be_visible()
 
 
+def check_eye(page, button, field):
+    """The eye in a password field: closed while the password is hidden, and open while it shows."""
+    eye = page.locator(".gate-eye:visible")
+    shape = lambda: eye.locator("path").get_attribute("d")
+    value = field.input_value()
+    expect(field).to_have_attribute("type", "password")
+    closed = shape()
+    inside, around = eye.bounding_box(), field.bounding_box()
+    assert inside["x"] + inside["width"] <= around["x"] + around["width"], (inside, around)
+    assert around["y"] <= inside["y"] and inside["y"] + inside["height"] <= around["y"] + around["height"], (inside, around)
+    assert min(inside["width"], inside["height"]) >= 32, inside
+    button("Show password").click()
+    expect(field).to_have_attribute("type", "text")
+    assert shape() != closed
+    button("Hide password").press("Enter")
+    expect(field).to_have_attribute("type", "password")
+    assert shape() == closed
+    expect(field).to_have_value(value)
+
+
 def check_sign_in(page, button, heading, address, screenshots):
     """The card that signs in: its help, where that is, and a new password."""
     username, password = page.get_by_label("Username", exact=True), page.get_by_label("Password", exact=True)
@@ -179,7 +199,15 @@ def check_sign_in(page, button, heading, address, screenshots):
     forgot = page.get_by_role("button", name="Forgot it?")
     fresh = page.get_by_label("New password", exact=True)
     password.fill("a guess")
+    check_eye(page, button, password)
+    # A sign-in hides the password again, also one that fails.
+    button("Show password").click()
+    password.press("Enter")
+    expect(page.get_by_text("did not accept this username and password")).to_be_visible()
+    expect(password).to_have_attribute("type", "password")
     password.press("Tab")
+    expect(button("Show password")).to_be_focused()
+    page.keyboard.press("Tab")
     expect(forgot).to_be_focused()
     forgot.press("Enter")
     expect(heading("Set a new password")).to_be_visible()
@@ -195,10 +223,7 @@ def check_sign_in(page, button, heading, address, screenshots):
     # A name that is not there makes no account.
     username.fill("bulider")
     fresh.fill(NEW_PASSWORD)
-    button("Show").click()
-    expect(fresh).to_have_attribute("type", "text")
-    button("Hide").click()
-    expect(fresh).to_have_attribute("type", "password")
+    check_eye(page, button, fresh)
     button("Save and sign in").click()
     expect(page.get_by_role("alert")).to_have_text("There is no account called “bulider” on this computer. Check the name.")
     username.fill("builder")
