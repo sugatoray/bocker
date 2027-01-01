@@ -12,6 +12,7 @@
 @font-face { font-family: "IBM Plex Mono"; font-weight: 600; src: url("/fonts/ibm-plex-mono-600.woff2") format("woff2"); }
 
 :root {
+  --contrast: .5;
   color-scheme: light;
   color: var(--text);
   background: var(--page);
@@ -364,11 +365,18 @@
    contrast of 7 (WCAG AAA). The lines are a mix of the theme's own text and
    page, so that they keep its tint. Each has a contrast of at least 3:
    --edge-soft between rows, --edge around a part, and --edge-strong around what
-   the user can press or fill in. */
+   the user can press or fill in.
+   theme.js sets --contrast from the slider: .5 is the default, and has the
+   contrasts above. 0 is the softest: text then has at least 4.5, what the user
+   can press or fill in still has 3, and the other lines are fainter. 1 is the
+   strongest. --up is 0 until
+   the middle, and then goes to 1: there the lines also get thicker. */
 :root[data-contrast="high"][data-look][data-theme] {
-  --edge-soft: color-mix(in srgb, var(--text) 54%, var(--page));
-  --edge: color-mix(in srgb, var(--text) 62%, var(--page));
-  --edge-strong: color-mix(in srgb, var(--text) 80%, var(--page));
+  --up: max(0, var(--contrast) * 2 - 1);
+  --edge-soft: color-mix(in srgb, var(--text) calc(30% + 48% * var(--contrast) + 10% * var(--up)), var(--page));
+  --edge: color-mix(in srgb, var(--text) calc(38% + 48% * var(--contrast) + 14% * var(--up)), var(--page));
+  --edge-strong: color-mix(in srgb, var(--text) calc(55% + 50% * var(--contrast) - 5% * var(--up)), var(--page));
+  --border: calc(1px + 1px * var(--up));
   --glow: transparent;
   --line: var(--edge);
   --rule: var(--edge-soft);
@@ -381,7 +389,7 @@
   --bar-line: var(--edge);
   --bar-control: var(--edge-strong);
   --bar-muted: var(--muted);
-  --muted: color-mix(in srgb, var(--text) 84%, var(--page));
+  --muted: color-mix(in srgb, var(--text) calc(76% + 16% * var(--contrast) + 8% * var(--up)), var(--page));
   --placeholder: var(--muted);
   --icon: var(--muted);
   --off: var(--muted);
@@ -405,11 +413,11 @@
 :root[data-contrast="high"][data-look="panes"][data-theme="dark"] { --link: #ffe14d; --current-text: var(--on-accent); }
 
 [data-contrast="high"] :focus-visible { outline-width: 3px; }
-[data-contrast="high"] .brand-icon { box-shadow: 0 0 0 1px var(--edge-strong); }
+[data-contrast="high"] .brand-icon { box-shadow: 0 0 0 var(--border) var(--edge-strong); }
 [data-contrast="high"] .button-primary { border-color: var(--edge-strong); }
 [data-contrast="high"] .button-secondary { border-color: var(--edge-strong); }
 [data-contrast="high"] .button:disabled { border-style: dashed; opacity: 1; background: none; color: var(--muted); }
-[data-contrast="high"] :is(.pull, .logs, .progress, .vm-shell, .theme-sample) { border: 1px solid var(--edge); }
+[data-contrast="high"] :is(.pull, .logs, .progress, .vm-shell, .theme-sample) { border: var(--border) solid var(--edge); }
 [data-contrast="high"] .table thead :is(th, td) { border-bottom-color: var(--edge-strong); }
 [data-contrast="high"] :is(.repo-button, nav a):hover { border-color: var(--edge-strong); }
 [data-contrast="high"] dialog { border-color: var(--edge-strong); }
@@ -417,7 +425,7 @@
 [data-contrast="high"] :is(.repo-button, nav a) { position: relative; }
 [data-contrast="high"]:not([data-look="panes"]) :is(.repo-button[aria-pressed="true"], nav a[aria-current="page"])::after { position: absolute; top: 25%; bottom: 25%; left: 4px; width: 3px; border-radius: 2px; background: currentColor; content: ""; }
 [data-contrast="high"]:not([data-look="panes"]) .repo-button[aria-pressed="true"]::after { left: 2px; }
-[data-contrast="high"][data-look="panes"] nav a[aria-current="page"] { box-shadow: 0 0 0 1px var(--edge-strong); }
+[data-contrast="high"][data-look="panes"] nav a[aria-current="page"] { box-shadow: 0 0 0 var(--border) var(--edge-strong); }
 
 /* The brand, as in the banners: the mark [_] and a name. A theme changes only
    its colors and the corners of the mark, so that switching feels smooth. */
@@ -454,10 +462,11 @@ h1, h2, h3 { font-family: var(--font-heading); }
 /* The button shows the theme that it switches to. */
 :root:not([data-theme="dark"]) .theme-sun, [data-theme="dark"] .theme-moon { display: none; }
 
-.theme-choice { display: grid; gap: 4px; margin: 0; border: 0; padding: 0; }
+.theme-choice { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0 12px; margin: 0; border: 0; padding: 0; }
 .theme-choice legend { margin-bottom: 6px; padding: 0; font-size: .85rem; font-weight: 650; }
 .theme-choice label { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: .92rem; font-weight: 400; }
 .theme-choice input[type="radio"] { width: 18px; min-height: 18px; margin: 0; padding: 0; accent-color: var(--link); }
+.theme-choice :is(.switch, .amount) { grid-column: 1 / -1; }
 .theme-choice .switch { justify-content: space-between; gap: 18px; padding: 6px 0; }
 .switch small { display: block; color: var(--muted); font-size: .84rem; }
 .switch input[role="switch"] {
@@ -476,9 +485,30 @@ h1, h2, h3 { font-family: var(--font-heading); }
 .switch input[role="switch"]::before { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--muted); transition: translate .15s; content: ""; }
 .switch input[role="switch"]:checked { border-color: var(--link); background: var(--link); }
 .switch input[role="switch"]:checked::before { translate: 20px; background: var(--panel); }
+.theme-choice .amount { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 14px; padding-bottom: 6px; }
+.amount > span { grid-column: 1 / -1; }
+.amount small { color: var(--muted); font-size: .84rem; }
+.amount input[type="range"] {
+  --track: linear-gradient(90deg, var(--link) calc(var(--contrast) * 100%), var(--field) 0);
+  appearance: none;
+  width: 100%;
+  height: 28px;
+  min-height: 28px;
+  margin: 0;
+  border: 0;
+  border-radius: 14px;
+  padding: 0;
+  background: none;
+  cursor: pointer;
+}
+.amount input::-webkit-slider-runnable-track { height: 8px; border: 1px solid var(--field-line); border-radius: 4px; background: var(--track); }
+.amount input::-moz-range-track { height: 6px; border: 1px solid var(--field-line); border-radius: 4px; background: var(--track); }
+.amount input::-webkit-slider-thumb { appearance: none; width: 22px; height: 22px; margin-top: -8px; border: 2px solid var(--link); border-radius: 50%; background: var(--panel); }
+.amount input::-moz-range-thumb { box-sizing: border-box; width: 22px; height: 22px; border: 2px solid var(--link); border-radius: 50%; background: var(--panel); }
 @media (prefers-reduced-motion: reduce) { .switch input[role="switch"]::before { transition: none; } }
 /* Windows has contrast themes of its own, with only a few colors. */
 @media (forced-colors: active) {
+  .amount input[type="range"] { appearance: auto; }
   .brand-word span { background: none; -webkit-text-fill-color: currentColor; }
   .switch input[role="switch"]::before { background: ButtonText; }
   .switch input[role="switch"]:checked { background: Highlight; }

@@ -7,6 +7,9 @@ from playwright.sync_api import expect
 # The first is the default.
 LOOKS = ("lightsout", "lightsout-green", "lightsout-mint", "evergreen", "panes")
 SHOW_BOTH = "([look, theme]) => { Object.assign(document.documentElement.dataset, { look, theme }); }"
+# The softest, the usual and the strongest high contrast.
+LEVELS = (0, 1, 0.5)
+SHOW_LEVEL = "level => document.documentElement.style.setProperty('--contrast', level)"
 SHOW_LOOK = "look => { document.documentElement.dataset.look = look; }"
 
 # The contrast of each visible text with the background behind it. The name in
@@ -36,8 +39,9 @@ LOW_CONTRAST = """(text = 4.5) => {
 }"""
 
 
-# The lines of high contrast that are too faint against what is beside them.
-FAINT_EDGES = """() => {
+# The lines of high contrast that are too faint against what is beside them. When
+# the user makes it softer, only what they can press or fill in needs its line.
+FAINT_EDGES = """(softer) => {
   const probe = document.body.appendChild(document.createElement('i'));
   const light = (name) => {
     probe.style.color = `var(${name})`;
@@ -49,6 +53,7 @@ FAINT_EDGES = """() => {
   };
   const faint = [];
   for (const line of ['--line', '--rule', '--field-line', '--bar-line', '--bar-control', '--current-line', '--danger-line', '--on-line', '--wait-line', '--focus', '--on', '--off', '--wait']) {
+    if (softer && ['--line', '--rule', '--bar-line'].includes(line)) continue;
     for (const ground of ['--page', '--panel', '--field']) {
       const [a, b] = [light(line), light(ground)];
       const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
@@ -67,10 +72,12 @@ def show_theme(page, theme):
     for look in reversed(LOOKS):  # The page keeps the default.
         page.evaluate(SHOW_LOOK, look)
         assert page.evaluate(LOW_CONTRAST) == [], (look, theme)
-        # High contrast: text has 7 (WCAG AAA), and every line has 3.
+        # High contrast: text has 7 (WCAG AAA), and every line has 3, unless the user makes it softer.
         page.evaluate("document.documentElement.dataset.contrast = 'high'")
-        assert page.evaluate(LOW_CONTRAST, 7) == [], (look, theme, "high contrast")
-        assert page.evaluate(FAINT_EDGES) == [], (look, theme, "high contrast")
+        for level in LEVELS:
+            page.evaluate(SHOW_LEVEL, level)
+            assert page.evaluate(LOW_CONTRAST, 7 if level else 4.5) == [], (look, theme, "high contrast", level)
+            assert page.evaluate(FAINT_EDGES, not level) == [], (look, theme, "high contrast", level)
         page.evaluate("document.documentElement.dataset.contrast = 'normal'")
 
 
@@ -155,6 +162,24 @@ def check_contrast_switch(page):
         settings.get_by_role("button", name="Done").click()
         page.reload()
         expect(root).to_have_attribute("data-contrast", state)
+
+    # The slider sets the amount at once, turns high contrast on, and is remembered.
+    slider = settings.get_by_role("slider", name="Amount of contrast")
+    edge = lambda: page.evaluate("getComputedStyle(document.querySelector('.topbar')).borderBottomColor")
+    edges = []
+    for key, value in (("Home", "0"), ("ArrowRight", "10"), ("End", "100")):
+        page.get_by_role("button", name="Settings", exact=True).click()
+        slider.press(key)
+        expect(slider).to_have_value(value)
+        expect(root).to_have_attribute("data-contrast", "high")
+        expect(switch).to_be_checked()
+        edges.append(edge())
+        page.reload()
+        assert edge() == edges[-1]
+    assert len(set(edges)) == 3, edges
+    page.evaluate("localStorage.removeItem('bocker-contrast-level'); localStorage.setItem('bocker-contrast', 'normal')")
+    page.reload()
+    expect(root).to_have_attribute("data-contrast", "normal")
 
 
 def check_look_in_tabs(page):
