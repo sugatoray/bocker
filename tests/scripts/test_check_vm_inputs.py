@@ -67,7 +67,7 @@ NOT_IN_THE_IMAGE = [
 OUTSIDE = {
     '.gitignore', 'CHANGELOG.md', 'LICENSE', 'README.md', 'SECURITY.md', 'bin/bocker.cjs', 'deny.toml', 'docs', 'package.json',
     'scripts/boot-guest-qemu.sh', 'scripts/build-desktop.sh', 'scripts/bump-version.cjs', 'scripts/check-package.cjs',
-    'scripts/check-help.cjs', 'scripts/create-banner.cjs', 'scripts/create-cli-tour.cjs', 'scripts/fetch-vfkit.sh', 'scripts/publish-npm.cjs',
+    'scripts/check-help.cjs', 'scripts/create-banner.cjs', 'scripts/create-cli-tour.cjs', 'scripts/create-mockup.cjs', 'scripts/theme-docs.cjs', 'scripts/fetch-vfkit.sh', 'scripts/publish-npm.cjs',
     'scripts/release-notes.cjs', 'scripts/stage-buildkit-package.cjs', 'scripts/stage-platform-package.cjs', 'scripts/sync-platform-packages.cjs',
     'scripts/vfkit.pins',
 }  # fmt: skip
