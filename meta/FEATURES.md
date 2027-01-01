@@ -925,7 +925,7 @@ Where the settings go:
 
 Supported instructions: `FROM`, `RUN`, `COPY`, `ADD`, `WORKDIR`, `ENV`, `ARG`, `CMD`, `ENTRYPOINT`, `SHELL`, `USER`, `EXPOSE`, `STOPSIGNAL`, `HEALTHCHECK`, `VOLUME`, `LABEL`, `ONBUILD` and `MAINTAINER`.
 
-- **Stages:** named stages and `--target`.
+- **Stages:** named stages and `--target`. The build runs only the target and the stages that it needs. In the others, it checks the form of the instructions.
 - **`COPY --from`** takes the name or number of an earlier stage, or an image. Bocker pulls a missing image.
 - **`ADD`** unpacks local tar archives and downloads URLs. `--checksum=sha256:DIGEST` checks a download. `--unpack` unpacks archives from URLs too, and `--unpack=false` none.
 - **`ADD` of a Git repository:** `URL#REF:FOLDER`, where `URL` starts with `git://` or `ssh://`, is `user@host:path`, or is an HTTP(S) address that ends with `.git`.

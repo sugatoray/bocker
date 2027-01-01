@@ -78,10 +78,9 @@ Bocker uses 125 for almost every failure. Scripts can't tell a missing program f
 | `HOSTNAME` in the environment | Set | Missing | 37.5 |
 | `run -it` when stdin is not a terminal | Refused, status 1 | Runs | 37.5 |
 | `COMMAND` in `ps` | `"sh -c 'echo a; …"` | `"sh -c echo a; …"`, without the inner quotes | 37.5 |
-| Stages that the target doesn't need | Skipped | Built | Not planned yet |
-| A file that its owner can't read, after `RUN chmod 000` or `COPY --chmod=000` | Works | “Permission denied” | Not planned yet |
-| `ADD` of a Git repository on macOS and Windows | Works | Needs `git` in the VM image | Not planned yet |
-| Archives with bzip2 or xz, in `ADD` and `build -` | Unpacked | `ADD` copies the file, and `build -` refuses it | Not planned yet |
+| A `RUN` step that reads a file closed to its owner, after `RUN chmod 000` | Works | “Permission denied”. The step has only the capability `NET_BIND_SERVICE`, not `DAC_OVERRIDE` | To discuss: it is a security default |
+| `ADD` of a Git repository on macOS and Windows | Works | Needs `git` in the VM image | Not planned: the image stays small |
+| Archives with bzip2 or xz, in `ADD` and `build -` | Unpacked | `ADD` copies the file, and `build -` refuses it | Not planned |
 | `images` | IMAGE, ID, DISK USAGE, CONTENT SIZE, EXTRA | REFERENCE and IMAGE ID | 38.7 |
 | Ctrl+C on `run --rm` without `-t` | Stops and removes the container | The container stays | 38.9 |
 | `stop` and `die` events | `die` first | Sometimes `stop` first | 38.9 |

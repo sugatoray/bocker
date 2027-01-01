@@ -67,6 +67,10 @@ name = "dockerfile_add"
 path = "../../../tests/packages/bocker/dockerfile_add.rs"
 
 [[test]]
+name = "dockerfile_stages"
+path = "../../../tests/packages/bocker/dockerfile_stages.rs"
+
+[[test]]
 name = "dockerfile_copy"
 path = "../../../tests/packages/bocker/dockerfile_copy.rs"
 
