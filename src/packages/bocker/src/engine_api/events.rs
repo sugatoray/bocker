@@ -33,7 +33,7 @@ pub(crate) fn parse_timestamp(text: &str) -> Option<SystemTime> {
     Some(UNIX_EPOCH + Duration::new(seconds, nanos))
 }
 
-fn timestamp(query: &Query, key: &str) -> Result<Option<SystemTime>> {
+pub(super) fn timestamp(query: &Query, key: &str) -> Result<Option<SystemTime>> {
     let Some(text) = query.get(key).filter(|t| !t.is_empty()) else {
         return Ok(None);
     };

@@ -4373,9 +4373,34 @@
           "name": "logs",
           "options": [
             {
+              "id": "details",
+              "long": "details"
+            },
+            {
               "id": "follow",
               "long": "follow",
               "short": "f"
+            },
+            {
+              "id": "since",
+              "long": "since",
+              "value": true
+            },
+            {
+              "id": "tail",
+              "long": "tail",
+              "short": "n",
+              "value": true
+            },
+            {
+              "id": "timestamps",
+              "long": "timestamps",
+              "short": "t"
+            },
+            {
+              "id": "until",
+              "long": "until",
+              "value": true
             },
             {
               "id": "help",
@@ -5987,9 +6012,34 @@
       "name": "logs",
       "options": [
         {
+          "id": "details",
+          "long": "details"
+        },
+        {
           "id": "follow",
           "long": "follow",
           "short": "f"
+        },
+        {
+          "id": "since",
+          "long": "since",
+          "value": true
+        },
+        {
+          "id": "tail",
+          "long": "tail",
+          "short": "n",
+          "value": true
+        },
+        {
+          "id": "timestamps",
+          "long": "timestamps",
+          "short": "t"
+        },
+        {
+          "id": "until",
+          "long": "until",
+          "value": true
         },
         {
           "id": "help",

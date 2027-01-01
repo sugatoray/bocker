@@ -460,6 +460,20 @@ Docker listens on all interfaces, but Bocker listens on loopback by default.
 - **Why:** foreground runs without a TTY have no monitor.
 - **To get Docker's behavior:** run with `-d`.
 
+### The end of a foreground client
+
+- **Docker:** the container runs on when the client is killed or nobody reads its output, and the daemon saves the output.
+- **Bocker:** the container runs on, but without a TTY it finds its output closed, and nothing more is saved. Many programs then end.
+- **Why:** there is no daemon, so the client saves the output.
+- **To get Docker's behavior:** run with `-d`, and follow with `logs -f`.
+
+### `logs -f --until`
+
+- **Docker:** ends at the first line after the time, so it waits for as long as the container is silent.
+- **Bocker:** ends at the time.
+- **Why:** it is what the option says, and `events --until` does the same.
+- **To get Docker's behavior:** none.
+
 ### `inspect` layout
 
 - **Docker:** fills every field of the layout, and `--type` also takes `plugin` and the Swarm types.
