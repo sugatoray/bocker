@@ -22,6 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `bocker run` and `bocker start -a` without a terminal pass Ctrl+C and other signals on to the container once, then show its last output and return its exit status, as Docker does. Before, the command ended at once, and a SIGTERM did not reach the container. A container that ignores the signal keeps the command running: press Ctrl+C three times to leave. `--sig-proxy=false` turns this off. Programs in such a container no longer see your terminal as their output, so some print without colors; `-t` gives them one.
 
+### Fixed
+
+- `bocker ui` starts when `BOCKER_HOST` names the Bocker VM of your computer, for example in `~/.zshrc`. Before, it refused every value. If `BOCKER_HOST` names another Bocker, whose containers the page can't show, the error says which one and what to do.
+
 ## [0.36.0] - 2027-01-01
 
 ### Added
