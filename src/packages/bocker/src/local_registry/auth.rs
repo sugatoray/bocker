@@ -54,7 +54,15 @@ impl Access {
     }
 }
 
-pub fn add(store: &Store, root: &Path, username: String, password_stdin: bool) -> Result<()> {
+/// Saves a password from standard input. `existing` refuses a name without an
+/// account, so that a mistyped one makes none.
+pub fn set_password(
+    store: &Store,
+    root: &Path,
+    username: String,
+    password_stdin: bool,
+    existing: bool,
+) -> Result<()> {
     ensure!(password_stdin, "supply the password with --password-stdin");
     ensure!(
         !username.trim().is_empty()
@@ -77,6 +85,10 @@ pub fn add(store: &Store, root: &Path, username: String, password_stdin: bool) -
     let _lock = store.lock()?;
     let path = root.join("users.json");
     let mut users: Users = load_json(&path).context("read registry users")?;
+    ensure!(
+        !existing || users.contains_key(&username),
+        "unknown registry user {username}"
+    );
     users.insert(username.clone(), hash.to_string());
     save_json(&path, &users)?;
     println!("Registry user {username} saved");

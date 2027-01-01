@@ -458,10 +458,15 @@ Image commands accept Docker Hub aliases, names without `:latest`, full image ID
 - **Containers:** list, filter, run, start, stop, delete, live log and details.
 - **Images:** list, pull with progress, run and delete. **Volumes and networks:** list and delete.
 - **Explore:** search Docker Hub, read about an image, choose a tag and pull it.
-- **My registry:** the repositories, tags and image details of the local registry, with the registry's own sign-in. Delete a tag, or copy a pull command. HTTP only, on `BOCKER_REGISTRY_PORT`.
+- **My registry:** the repositories, tags and image details of the local registry, with the registry's own sign-in. Its card shows the registry's address, sets a new password for an account that exists (**Forgot it?**), has an eye in each password field that shows or hides it, and opens the steps to add an account beside the form. A setting puts that help under the button (the default), in the corner of the card or at the top of the page. Delete a tag, or copy a pull command. HTTP only, on `BOCKER_REGISTRY_PORT`.
 - **Engine:** on macOS and Windows, the state, resources and forwarded ports of the Bocker VM, with start and stop. The page never starts the VM by itself.
-- **VM shell:** on macOS and Windows, a shell inside the VM as its user `bocker`. It asks first, because it reaches the home folder or the Windows drives. Closing the page ends it. Seven terminal themes, and the user's own from a dialog or `terminal.json` (`BOCKER_UI_TERMINAL_PATH`), with the font and the cursor.
-- **Light, dark or system theme:** a switch at the top of the page, and the settings behind the gear.
+- **VM shell:** on macOS and Windows, a shell inside the VM as its user `bocker`. It asks first, because it reaches the home folder or the Windows drives. Closing the page ends it. It fills the window, with a bar on top, and matches the theme of the page (`Match the app`, the default), at every contrast and brightness. Colors that programs choose get at least 4.5:1, and 7:1 in high contrast. `Always dark` uses the dark colors of that theme on a light page too. Seven more terminal themes, and the user's own from a dialog or `terminal.json` (`BOCKER_UI_TERMINAL_PATH`), with the font and the cursor.
+- **Themes:** Lights Out (the default), Lights Out Green, Lights Out Mint, Evergreen and Panes, in the settings behind the gear. The logo `[_]` and the name keep their shape in all of them, and the page fades when the theme changes. Each has light and dark colors, with a switch at the top of the page, or follows the system. The banners have the same five.
+- **High contrast:** a switch in the settings, for every theme. It draws a thin line around every part (a contrast of at least 3:1) and gives text at least 7:1 (WCAG AAA). Until the user chooses, it follows the system.
+- **Amount of contrast:** a slider in the settings that works with high contrast off or on, and never moves that switch. With it off, text and lines get stronger, or lines fainter. With it on, its softest step still gives text at least 4.5:1, and buttons and fields 3:1.
+- **Brightness of the light page:** a slider in the settings dims light mode, in every theme. Buttons, highlights, the logo and the glow get darker by about as much as the page, toward a deep tone of their own color, so they stay vivid. At every step text has at least 4.5:1 (7:1 in high contrast). Dark mode stays as it is, and doesn't show the slider.
+- **Folding menu:** a button folds the list of sections to a strip of icons, or of numbers in Panes, with each name on hover or focus. The browser remembers it. A narrow page always shows the names in a row.
+- **Panes:** the list of containers stays beside every section, a frame shows the command that does the same in a terminal, and keyboard shortcuts work on the chosen row.
 - The page updates itself from the events of the Engine API.
 - Every request needs a key, the app's own address and, for changes, its own origin. The page has a fixed list of actions.
 - A container gets no folder unless the user picks one. The whole home folder needs a separate confirmation. The server enforces both.
@@ -474,13 +479,14 @@ Image commands accept Docker Hub aliases, names without `:latest`, full image ID
 `registry serve` starts a persistent loopback registry with a browser dashboard.
 
 - `registry user add --password-stdin` creates a local registry account, with an Argon2id password hash.
+- `registry user password --password-stdin` sets a new password for an existing account, also while the registry runs. Its grants stay.
 - The default port is `5000`. Change it with `BOCKER_REGISTRY_PORT` or `--port`.
 - `registry serve --listen --tls-cert --tls-key` serves the registry and dashboard over HTTPS. Listeners outside loopback require TLS.
 
 ### Registry dashboard
 
 - Signed-in users can search repositories, select and delete tags, see platform and image metadata, and copy pull commands.
-- **Light, dark or system theme:** the same button and gear as in the browser interface.
+- **Themes:** the same five, with the same button and gear as in the browser interface.
 - OCI clients can delete a tag through the Distribution API.
 
 ### Registry access

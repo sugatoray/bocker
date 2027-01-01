@@ -91,7 +91,7 @@ impl Shells {
         let agent = upstream.agent()?;
         // Without an answer, opening the shell says what is wrong.
         if client::has_command(&agent, COMMAND, ANSWER) == Some(false) {
-            return Err(Reply::error(409, too_old(driver)));
+            return Err(Reply::error(409, too_old(driver, "has no shell")));
         }
         if body["shareHome"] != true {
             return Err(Reply::json(
@@ -163,14 +163,18 @@ fn size(body: &Value) -> Result<Size, Reply> {
 }
 
 /// An update of Bocker leaves the VM that runs, or the WSL distribution, as
-/// it is.
-fn too_old(driver: Driver) -> &'static str {
+/// it is. `lack` says what the older Bocker can't do.
+pub fn too_old(driver: Driver, lack: &str) -> String {
     match driver {
         Driver::Vfkit => {
-            "The Bocker VM still runs an older Bocker, from before your last update, which has no shell. To update the VM, stop it and start it again: use the Dashboard, or run `bocker machine stop` and then `bocker machine start`. This stops your running containers. Containers, images and volumes stay."
+            format!(
+                "The Bocker VM still runs an older Bocker, from before your last update, which {lack}. To update the VM, stop it and start it again: use the Dashboard, or run `bocker machine stop` and then `bocker machine start`. This stops your running containers. Containers, images and volumes stay."
+            )
         }
         Driver::Wsl => {
-            "The Bocker VM still has an older Bocker, from before your last update, which has no shell. Only a new VM has the current one: `bocker machine rm --force` and then `bocker machine start` make it. This deletes all containers, images and volumes in the VM, so save what you need first."
+            format!(
+                "The Bocker VM still has an older Bocker, from before your last update, which {lack}. Only a new VM has the current one: `bocker machine rm --force` and then `bocker machine start` make it. This deletes all containers, images and volumes in the VM, so save what you need first."
+            )
         }
     }
 }

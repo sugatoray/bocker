@@ -9,10 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `bocker ui` and the registry dashboard have five themes to choose from: **Lights Out**, now the default, in the black and blue of the banners, **Lights Out Green**, the same in the lime green of Evergreen, **Lights Out Mint**, the same in a soft mint green, **Evergreen**, the look that they had, and **Panes**, after terminal dashboards. Each has light and dark colors, and the logo and the name keep their shape and their place in all of them. The page fades when you switch, unless your system asks for less motion. In `bocker ui`, Panes also has keyboard shortcuts, and shows the command that does the same in a terminal.
+- **High contrast**, a switch in the settings of `bocker ui` and the registry dashboard, works in every theme. It draws a thin line around every part and makes text stronger. Until you choose, it follows your system. A slider for the amount of contrast works with it off or on.
+- **VM shell matches the app:** it has the colors of your theme, light or dark, and fills the window. Its menu also offers **Always dark**, the other terminal themes and your own. Logs and commands now have the same background as the other panels. If you never chose a terminal theme, yours changes from `Bocker` to `Match the app`. The reds and blues of `Bocker` are easier to read.
+- **A menu that folds:** in `bocker ui`, a button turns the list of sections into a strip of icons, and your browser remembers it. In Panes, the key is `m`.
+- **Brightness of the light page**, a slider in the settings of `bocker ui` and the registry dashboard, makes light mode less bright in every theme. Buttons, highlights and the logo settle with the page and keep their color, and text and lines stay readable.
+- **A new sign-in for My registry** in `bocker ui`: one calm card, with the address of your registry. If you forgot your password, **Forgot it?** sets a new one there. An eye in the password fields shows or hides what you type. **How to add an account** opens the steps beside the form, and a setting moves that button to the corner of the card or the top of the page. The page for a registry that isn't running has the same look.
+- `bocker registry user password NAME --password-stdin` sets a new password for an account that exists. A mistyped name gives an error, where `user add` makes another account. On macOS and Windows, this needs the new VM image.
+- The list of sections in `bocker ui` shows how many containers, images, volumes and networks there are.
 - `bocker build` warns before a `COPY` or `ADD` reads 1 GB or more from the build context. The warning gives the size and names the largest part, which you can list in `.dockerignore` if the image doesn't need it. On macOS and Windows, this needs the new VM image.
 
 ### Fixed
 
+- The mark of a stopped or paused container in `bocker ui` has its color again.
 - `bocker build` copies files that are mostly empty space, such as disk images of virtual machines. Before, `COPY` failed on Linux with `unsupported layer entry`, and a `RUN` step that left such a file could give an image that lacked other files. As with Docker, these files take their full size in the image. On macOS and Windows, this needs the new VM image.
 - **VM shell** in `bocker ui` explains how to update a Bocker VM that is older than 0.35.0, instead of showing an error about `internal-shell`.
 

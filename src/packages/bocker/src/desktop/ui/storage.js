@@ -1,6 +1,6 @@
 // Volumes and networks: two lists of the same shape.
 
-import { ago, button, heading, live, node, table } from './dom.js';
+import { ago, button, heading, keyed, live, node, table } from './dom.js';
 
 // Networks that Bocker makes itself.
 const BUILT_IN = ['bridge', 'host', 'none'];
@@ -25,7 +25,7 @@ function mount(element, api, { title, empty, columns, load, cells, path, warning
           return [
             node('code', {}, item.Name),
             ...cells(item),
-            item.fixed ? '' : button('Delete', 'danger', remove, `Delete ${item.Name}`),
+            item.fixed ? '' : keyed('d', button('Delete', 'danger', remove, `Delete ${item.Name}`)),
           ];
         }),
       ),

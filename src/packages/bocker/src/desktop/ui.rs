@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 
 mod api;
 mod folders;
+pub(crate) mod fonts;
 mod server;
 mod shell;
 mod terminal;

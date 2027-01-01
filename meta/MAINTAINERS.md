@@ -312,7 +312,7 @@ The [`Makefile`](../Makefile) holds the formatters and linters. The **Bocker lin
 | `make test-rust` | On Linux, runs the Rust unit tests and all integration suites. Run it as a regular user, not as root. |
 | `make test-dashboard` | Checks the registry dashboard in a browser that you have. Name another one with `CHROME=/path/to/chrome`. |
 | `make test-ui` | Checks the browser interface in a browser, with a stand-in for the container runtime. Run it as a regular user. It uses the same browser setting. |
-| `make test-ui-webkit` | The same check in WebKit, the engine of Safari. Playwright downloads WebKit first, and installs system libraries with sudo. |
+| `make test-ui-webkit` | The same check in WebKit, the engine of Safari. Playwright downloads WebKit first, and installs system libraries with sudo. Both checks go on after a failure, and list all failed parts at the end. |
 | `make test-explore` | Checks the Explore section of the browser interface, with a stand-in Docker Hub. It uses the same browser setting. |
 | `make test-registry` | Checks the My registry section in a browser, with a real local registry. Do not run it as root. It uses the same browser setting. |
 
@@ -977,7 +977,7 @@ In Claude Code or Codex, [`/update-banners`](../skills/maint/update-banners/SKIL
 | The launcher's text | [`config.yaml`](../src/packages/bocker/docs/banner/config.yaml) |
 | The 13 companion packages' text | [`platform-packages.yaml`](../src/packages/bocker/docs/banner/platform-packages.yaml), where similar packages share a group |
 | The layout of every banner | [`banner-template.html`](../src/packages/bocker/docs/banner/banner-template.html) |
-| The colours of every banner | `theme` in `config.yaml`, an id from [`themes.json`](../src/packages/bocker/docs/banner/themes.json) |
+| The colours of every banner | `theme` in `config.yaml`, an id from [`themes.json`](../src/packages/bocker/docs/banner/themes.json). Lights Out, Lights Out Green, Lights Out Mint, Evergreen and Panes match the themes of `bocker ui`, and the last two also have their own backgrounds and shapes in the template. The mark and the name keep the same shape in all five. |
 
 The build needs network access for Google Fonts. Do this setup once on each machine:
 
@@ -1011,13 +1011,17 @@ npx playwright install chromium
 | `desktop/ui/dashboard.js` | The opening view, and the words and the button for the VM's state |
 | `desktop/ui/platform.js` | Opening links and choosing folders, which a desktop app would do in its own way |
 | `desktop/ui/shell.rs`, `desktop/ui/shell.js` | The shell in the VM. `bocker internal-shell` is its other end, in the guest. |
-| `desktop/ui/terminal.rs`, `desktop/ui/terminal-themes.js`, `desktop/ui/terminal-themes.json` | The terminal's look: the user's `terminal.json`, the picker, and the built-in themes |
-| `desktop/ui/theme.css`, `desktop/ui/theme.js` | The colors of the light and dark themes, and the choice between them. The registry dashboard shares both files. |
+| `desktop/ui/terminal.rs`, `desktop/ui/terminal-themes.js`, `desktop/ui/terminal-themes.json`, `desktop/ui/terminal-colors.js` | The terminal's look: the user's `terminal.json`, the menu and the picker, the built-in themes, and the colors of the two that match the page (`match` in `terminal.rs`) |
+| `../docs/themes/` | [The design of the themes](../src/packages/bocker/docs/themes/DESIGN.md): `DESIGN.md` for what they share, and one `DESIGN_<theme>.md` for each. After you change a color in `theme.css`, run `npm run themes:docs`, which copies the colors into them. `npm test` fails if they differ. `mockup.html` is the interface with sample data in one file, for design ideas. After you change the interface, run `npm run mockup`. See [Try an idea](../src/packages/bocker/docs/themes/DESIGN.md#try-an-idea). |
+| `desktop/ui/theme.css`, `desktop/ui/theme.js` | The themes (`data-look`: Lights Out, Lights Out Green, Lights Out Mint, Evergreen and Panes), each with light and dark colors (`data-theme`), high contrast for all of them (`data-contrast`), the amount of contrast when high contrast is off (`data-tone`), a dimmer light page (`data-dim`, which shares its color mixes with `data-tone`; add a new color token to both lists), and the choices. The registry dashboard shares both files. |
+| `desktop/ui/panes.css`, `desktop/ui/keys.js` | The layout of Panes, and its keyboard shortcuts. `keyed` in `dom.js` gives a button its key. |
+| `desktop/ui/nav.js` | The list of sections, with its numbers, its icons when it is folded (`data-folded`) and, in Panes, the containers. A new section needs an icon in `ICONS` |
+| `desktop/ui/fonts.rs`, `desktop/ui/fonts/` | The fonts of the themes, unchanged from npm. Both pages serve them. |
 | `desktop/ui/settings.js` | The dialog behind the gear |
 | `desktop/ui/xterm/` | xterm.js, unchanged from npm |
 | `desktop/ui/dialog.js`, `desktop/ui/dialogs.js` | The parts of a dialog; Run, Pull and confirmations |
 
-The Docker Hub-like sections (Explore and My registry) have their files in `hub/ui/`. The tests have the same names: `desktop_ui.rs`, `desktop_ui.py` and `hub_*.py`.
+The Docker Hub-like sections (Explore and My registry) have their files in `hub/ui/`. `hub/ui/sign-in.js` has the cards of My registry before its images: signing in, a new password, and a registry that doesn't run. `make test-registry` checks them in every theme. The tests have the same names: `desktop_ui.rs`, `desktop_ui.py` and `hub_*.py`.
 
 To add a section:
 
@@ -1032,11 +1036,14 @@ Rules:
 - Links that leave the page get `target="_blank"`. Only `desktop/ui/platform.js` opens windows or picks folders.
 - Don't rename or remove the fields that `--json` prints.
 - Write the test first. `walk` and `walk_shell` in `desktop_ui.py` use the real server. For a state that is hard to bring about, add a function to `PARTS`, which gives the page stand-in answers.
-- Take colors from `desktop/ui/theme.css`, and check a new screen with `readable` in `desktop_ui.py`. It fails on text with too little contrast in either theme. The tests of the registry pages use `show_theme` in `themes.py` for the same.
+- Take colors from `desktop/ui/theme.css`, and check a new screen with `readable` in `desktop_ui.py`. It fails on text with too little contrast in any theme, light or dark. The tests of the registry pages use `show_theme` in `themes.py` for the same.
+- To add or change a theme, edit its colors in `desktop/ui/theme.css`, the list in `theme.js`, `settings.js` and `local_registry/ui/index.html`, and `LOOKS` in `themes.py`. Give the banners the same one in `themes.json`.
 - For a test of code that exists already, break the code and see the test fail.
 - Keep the key out of addresses, cookies and command lines.
 
 To update xterm.js, copy these files from the new `@xterm/xterm` and `@xterm/addon-fit` packages: `lib/xterm.mjs`, `css/xterm.css`, `LICENSE` and `lib/addon-fit.mjs`. Change the versions in `THIRD_PARTY.md`, and run `make test-ui`. It fails if the new version writes styles in a way that the page's security policy refuses. `desktop/ui/shell.js` redirects the ways that version 6 uses.
+
+To update a font, copy its Latin `.woff2` file from the `@fontsource` or `@fontsource-variable` package that `THIRD_PARTY.md` names, and change the version there.
 
 `tests/packages/bocker/desktop_ui.rs` tries the attacks with raw requests. `machine.rs` tests the VM part and the shell with stand-ins. `make test-ui` checks the page in a browser. To keep pictures of the screens, add `--screenshots FOLDER` to its command.
 

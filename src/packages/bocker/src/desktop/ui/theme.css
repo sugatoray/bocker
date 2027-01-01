@@ -1,46 +1,262 @@
-/* The colours of every Bocker page: `bocker ui` and the dashboard of
-   `bocker registry serve`. theme.js sets data-theme to the theme on show. */
+/* The five themes of every Bocker page, `bocker ui` and the dashboard of
+   `bocker registry serve`: Lights Out (the default), Lights Out Green, Lights Out Mint,
+   Evergreen and Panes.
+   theme.js sets data-look to the theme, and data-theme to light or dark. The
+   first block has what the themes share, and the light Lights Out. Each theme
+   also sets every color below for light and for dark. The banners have the
+   same five: see docs/banner/themes.json. */
+@font-face { font-family: "Bricolage Grotesque"; font-weight: 200 800; src: url("/fonts/bricolage-grotesque.woff2") format("woff2"); }
+@font-face { font-family: "Public Sans"; font-weight: 100 900; src: url("/fonts/public-sans.woff2") format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 100 800; src: url("/fonts/jetbrains-mono.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 400; src: url("/fonts/ibm-plex-mono-400.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 600; src: url("/fonts/ibm-plex-mono-600.woff2") format("woff2"); }
+
 :root {
+  --contrast: .5;
+  --dim: 0;
   color-scheme: light;
   color: var(--text);
   background: var(--page);
+  font-family: var(--font);
+
+  /* Shapes and type. */
+  --font: "Public Sans", system-ui, sans-serif;
+  --font-heading: "Bricolage Grotesque", var(--font);
+  --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+  /* Small labels: the headings of lists and tables. */
+  --font-label: var(--mono);
+  --radius: 16px;
+  --radius-control: 11px;
+  --border: 1px;
+
+  /* The page, its text, its panels and their lines. */
+  --page: #fff;
+  --text: #0f1419;
+  --muted: #536471;
+  --panel: #f7f9fa;
+  --line: #d5dde2;
+  --rule: #e3e9ed;
+  /* Text boxes and lists. */
+  --field: #fff;
+  --field-line: #a9b7c0;
+  --placeholder: #5f6f7a;
+  /* Rows, links and buttons. */
+  --raised: #fff;
+  --hover: #eaf1f6;
+  --selected: #e3f1fd;
+  --selected-line: #b9dcf8;
+  /* The section on show, in the list of sections. */
+  --current: #e3f1fd;
+  --current-line: transparent;
+  --current-text: #0b5cab;
+  --danger: #b42318;
+  --danger-line: #dc9a93;
+  --danger-hover: #fff1ef;
+  --focus: #0f6cbd;
+  /* The brand color, and the text on it. */
+  --accent: #0f6cbd;
+  --accent-hover: #0b5aa0;
+  --on-accent: #fff;
+  /* The brand color for text and icons on the page. */
+  --link: #0f6cbd;
+  --icon: #536471;
+  /* The top bar. */
+  --bar: transparent;
+  --bar-text: #0f1419;
+  --bar-muted: #536471;
+  --bar-line: #d5dde2;
+  --bar-control: #d5dde2;
+  --bar-hover: #eaf1f6;
+  --bar-on: #2c7a2c;
+  /* The mark of Lights Out, and the light behind it. */
+  --brand: #6cc4fb;
+  --brand-end: #1d9bf0;
+  /* The deep tone of the brand color: on a dimmer page, the color goes
+     toward it, and the mark toward --brand-shade. */
+  --shade: #083f73;
+  --brand-shade: #0f6cbd;
+  --wordmark: var(--link);
+  --glow: rgb(29 155 240 / .12);
+  /* Commands, logs and the shell: the same surface as a panel. */
+  --console: var(--panel);
+  --console-text: var(--text);
+  /* The state of the VM and of containers. */
+  --on: #2c7a2c;
+  --on-line: #b5d3b5;
+  --on-panel: #f7f9fa;
+  --wait: #a06a00;
+  --wait-line: #e2c98d;
+  --wait-panel: #fdf7e8;
+  --off: #7a8a95;
+}
+
+:root[data-look^="lightsout"] { background: radial-gradient(620px 420px at 0% 0%, var(--glow), transparent 70%) no-repeat var(--page); }
+:root[data-look^="lightsout"][data-theme="dark"] {
+  color-scheme: dark;
+  --page: #000;
+  --text: #e7e9ea;
+  --muted: #93a6a9;
+  --panel: #0a0a0b;
+  --line: #2f3336;
+  --rule: #202326;
+  --field: #000;
+  --field-line: #4a5157;
+  --placeholder: #7f8d93;
+  --raised: #16181c;
+  --hover: #16181c;
+  --selected: #0c2436;
+  --selected-line: #17405f;
+  --current: #0c2436;
+  --current-text: #4db3f7;
+  --danger: #ff8a7a;
+  --danger-line: #7d4038;
+  --danger-hover: #2a1412;
+  --focus: #4db3f7;
+  --accent: #1d9bf0;
+  --accent-hover: #4db3f7;
+  --on-accent: #071a1d;
+  --link: #4db3f7;
+  --icon: #93a6a9;
+  --bar-text: #e7e9ea;
+  --bar-muted: #93a6a9;
+  --bar-line: #2f3336;
+  --bar-control: #2f3336;
+  --bar-hover: #16181c;
+  --bar-on: #9fd88a;
+  --on: #9fd88a;
+  --on-line: #2f3336;
+  --on-panel: #0a0a0b;
+  --wait: #e0b04c;
+  --wait-line: #5c4a20;
+  --wait-panel: #17130a;
+  --off: #7a8a90;
+  --brand: #1d9bf0;
+  --brand-end: #e7e9ea;
+}
+
+/* Lights Out with the lime green of Evergreen instead of the blue. */
+:root[data-look="lightsout-green"] {
+  --selected: #e6f8c6;
+  --selected-line: #b5e05c;
+  --current: #e6f8c6;
+  --current-text: #2f7600;
+  --hover: #f0f5ea;
+  --focus: #4a9e00;
+  --accent: #c9f375;
+  --accent-hover: #b9e563;
+  --on-accent: #15251d;
+  --link: #2f7600;
+  --bar-hover: #f0f5ea;
+  --brand: #c9f375;
+  --brand-end: #a5ea2e;
+  --shade: #4f9a00;
+  --brand-shade: var(--shade);
+  --wordmark: #4a9e00;
+  --glow: rgb(201 243 117 / .35);
+}
+:root[data-look="lightsout-green"][data-theme="dark"] {
+  --selected: #1d2a0f;
+  --selected-line: #3f5722;
+  --current: #1d2a0f;
+  --current-text: #c9f375;
+  --hover: #16181c;
+  --focus: #c9f375;
+  --accent: #c9f375;
+  --accent-hover: #b9e563;
+  --on-accent: #15251d;
+  --link: #c9f375;
+  --bar-hover: #16181c;
+  --glow: rgb(201 243 117 / .12);
+  --brand: #c9f375;
+  --brand-end: #e7e9ea;
+  --wordmark: #c9f375;
+}
+
+/* Lights Out with a soft mint green instead of the blue. */
+:root[data-look="lightsout-mint"] {
+  --selected: #d8f6f0;
+  --selected-line: #93dccf;
+  --current: #d8f6f0;
+  --current-text: #0a6b62;
+  --hover: #eaf5f3;
+  --focus: #0a8577;
+  --accent: #6fe3d0;
+  --accent-hover: #3ccfb8;
+  --on-accent: #071a1d;
+  --link: #0a6b62;
+  --bar-hover: #eaf5f3;
+  --brand: #6fe3d0;
+  --brand-end: #3ccfb8;
+  --shade: #009c8a;
+  --brand-shade: var(--shade);
+  --wordmark: #0a8577;
+  --glow: rgb(60 207 184 / .25);
+}
+:root[data-look="lightsout-mint"][data-theme="dark"] {
+  --selected: #0a2a26;
+  --selected-line: #1c5a50;
+  --current: #0a2a26;
+  --current-text: #6fe3d0;
+  --hover: #16181c;
+  --focus: #6fe3d0;
+  --accent: #6fe3d0;
+  --accent-hover: #3ccfb8;
+  --on-accent: #071a1d;
+  --link: #6fe3d0;
+  --bar-hover: #16181c;
+  --brand: #6fe3d0;
+  --brand-end: #3ccfb8;
+  --wordmark: #6fe3d0;
+  --glow: rgb(60 207 184 / .14);
+}
+
+:root[data-look="evergreen"] {
+  --radius: 14px;
+  --radius-control: 10px;
   --page: #f3f6f1;
   --text: #17241c;
   --muted: #526257;
   --panel: #fff;
   --line: #dae3d9;
   --rule: #e6ece4;
-  /* Text boxes and lists. */
   --field: #fff;
   --field-line: #c3d0c2;
   --placeholder: #67786b;
-  /* Rows, links and buttons. */
   --raised: #f6f9f4;
   --hover: #e9f2e3;
   --selected: #e7f2dc;
   --selected-line: #c3d9b2;
+  --current: var(--selected);
+  --current-line: var(--selected-line);
+  --current-text: var(--text);
   --danger: #952b23;
   --danger-line: #e4beb9;
   --danger-hover: #fff2ef;
   --focus: #347a4b;
-  /* The brand green, and the text on it. Both themes use the same. */
-  --green: #c9f375;
-  --green-hover: #b9e563;
-  --dark: #15251d;
-  /* Green text and icons on the page. */
-  --green-dark: #235735;
+  /* The brand green is the same in light and dark. */
+  --accent: #c9f375;
+  --accent-hover: #b9e563;
+  --on-accent: #15251d;
+  --link: #235735;
   --icon: #567d5d;
-  /* The top bar, commands and logs are dark in both themes. */
-  --console: #15251d;
-  --console-line: #304239;
-  --console-hover: #2c3d32;
-  --console-control: #485c4f;
-  --console-text: #e8f6e6;
-  --console-muted: #c7d9cb;
-  --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  --brand: #c9f375;
+  --brand-end: #b4dd8a;
+  --shade: #4f9a00;
+  --brand-shade: var(--shade);
+  --wordmark: #347a4b;
+  --bar-text: var(--text);
+  --bar-muted: var(--muted);
+  --bar-line: var(--line);
+  --bar-control: var(--field-line);
+  --bar-hover: var(--hover);
+  --bar-on: var(--on);
+  --on: #3f8f54;
+  --on-line: #a9cf9f;
+  --on-panel: #edf7e6;
+  --wait: #b07d12;
+  --off: #8a998d;
 }
-
-:root[data-theme="dark"] {
+:root[data-look="evergreen"][data-theme="dark"] {
   color-scheme: dark;
   --page: #101a14;
   --text: #e3ede4;
@@ -59,11 +275,308 @@
   --danger-line: #7a433d;
   --danger-hover: #3a2220;
   --focus: #c9f375;
-  --green-dark: #b4dd8a;
+  --link: #b4dd8a;
   --icon: #8db594;
-  --console: #0a110d;
-  --console-line: #2f4236;
+  --wordmark: #c9f375;
+  --on: #6cc583;
+  --on-line: #3f6b48;
+  --on-panel: #1b3022;
+  --wait: #e0b04c;
+  --wait-line: #6d5a2c;
+  --wait-panel: #2d2716;
 }
+
+:root[data-look="panes"] {
+  --font: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  --font-heading: var(--font);
+  --font-label: var(--font);
+  --mono: var(--font);
+  --radius: 8px;
+  --radius-control: 6px;
+  --border: 1.5px;
+  --page: #eef6f4;
+  --text: #0b3238;
+  --muted: #47696d;
+  --panel: #eef6f4;
+  --line: #8fb1b1;
+  --rule: #c5d8d6;
+  --field: #fff;
+  --field-line: #6f9494;
+  --placeholder: #55767a;
+  --raised: #eef6f4;
+  --hover: #dcebe8;
+  --selected: #d3e6e2;
+  --selected-line: #8fb1b1;
+  --current: var(--accent);
+  --current-text: var(--on-accent);
+  --danger: #a8301d;
+  --danger-line: var(--line);
+  --danger-hover: #f7e4df;
+  --focus: #a06a00;
+  --accent: #ffd633;
+  --accent-hover: #ffe14d;
+  --on-accent: #06262b;
+  --link: #875a00;
+  --brand: #ffe14d;
+  --brand-end: #ffc61a;
+  --shade: #a87c00;
+  --brand-shade: var(--shade);
+  --wordmark: #b87d00;
+  --icon: #47696d;
+  --bar-text: var(--text);
+  --bar-muted: var(--muted);
+  --bar-line: var(--line);
+  --bar-control: var(--line);
+  --bar-hover: var(--hover);
+  --bar-on: var(--on);
+  --on: #0a6b45;
+  --on-line: var(--line);
+  --on-panel: var(--page);
+  --wait: #7a5200;
+  --wait-line: #7a5200;
+  --wait-panel: var(--page);
+  --off: #6f9494;
+}
+:root[data-look="panes"][data-theme="dark"] {
+  color-scheme: dark;
+  --page: #06262b;
+  --text: #dcf2ee;
+  --muted: #8fb8b8;
+  --panel: #06262b;
+  --line: #33666b;
+  --rule: #1b484d;
+  --field: #041d21;
+  --field-line: #4a8387;
+  --placeholder: #8fb8b8;
+  --raised: #06262b;
+  --hover: #113d43;
+  --selected: #123f45;
+  --selected-line: #33666b;
+  --danger: #ff9c8a;
+  --danger-hover: #362b2f;
+  --focus: #ffe14d;
+  --accent: #ffe14d;
+  --accent-hover: #fff09a;
+  --on-accent: #06262b;
+  --link: #ffe14d;
+  --brand-end: #f5edc0;
+  --wordmark: #ffe14d;
+  --icon: #8fb8b8;
+  --on: #6fe3b4;
+  --wait: #ffe14d;
+  --wait-line: #ffe14d;
+  --off: #6f9da0;
+}
+
+/* High contrast, in every theme: a thin line around each part, and text with a
+   contrast of 7 (WCAG AAA). The lines are a mix of the theme's own text and
+   page, so that they keep its tint. Each has a contrast of at least 3:
+   --edge-soft between rows, --edge around a part, and --edge-strong around what
+   the user can press or fill in.
+   theme.js sets --contrast from the slider: .5 is the default, and has the
+   contrasts above. 0 is the softest: text then has at least 4.5, what the user
+   can press or fill in still has 3, and the other lines are fainter. 1 is the
+   strongest. --up is 0 until
+   the middle, and then goes to 1: there the lines also get thicker. */
+:root[data-contrast="high"][data-look][data-theme] {
+  --up: max(0, var(--contrast) * 2 - 1);
+  --edge-soft: color-mix(in srgb, var(--text) calc(30% + 48% * var(--contrast) + 10% * var(--up)), var(--page));
+  --edge: color-mix(in srgb, var(--text) calc(38% + 48% * var(--contrast) + 14% * var(--up)), var(--page));
+  --edge-strong: color-mix(in srgb, var(--text) calc(55% + 50% * var(--contrast) - 5% * var(--up)), var(--page));
+  --border: calc(1px + 1px * var(--up));
+  --glow: transparent;
+  --line: var(--edge);
+  --rule: var(--edge-soft);
+  --field-line: var(--edge-strong);
+  --current-line: var(--edge-strong);
+  --selected-line: var(--edge-strong);
+  --danger-line: var(--danger);
+  --on-line: var(--on);
+  --wait-line: var(--wait);
+  --bar-line: var(--edge);
+  --bar-control: var(--edge-strong);
+  --bar-muted: var(--muted);
+  --muted: color-mix(in srgb, var(--text) calc(76% + 16% * var(--contrast) + 8% * var(--up)), var(--page));
+  --placeholder: var(--muted);
+  --icon: var(--muted);
+  --off: var(--muted);
+  --focus: var(--text);
+  --danger: #8c1d13;
+  --on: #1f5f1f;
+  --wait: #6b4800;
+  --link: #0a4a86;
+  --current-text: #0a4a86;
+}
+:root[data-contrast="high"][data-look="lightsout"][data-theme] { --accent: #0a4f8f; --accent-hover: #083f73; }
+:root[data-contrast="high"][data-look="lightsout-green"][data-theme] { --link: #225400; --current-text: #225400; }
+:root[data-contrast="high"][data-look="lightsout-mint"][data-theme] { --link: #06514a; --current-text: #06514a; }
+:root[data-contrast="high"][data-look="evergreen"][data-theme] { --link: #1c4d2e; --current-text: var(--text); }
+:root[data-contrast="high"][data-look="panes"][data-theme] { --link: #654200; --current-text: var(--on-accent); }
+:root[data-contrast="high"][data-look][data-theme="dark"] { --danger: #ffb3a8; --on: #9fe08a; --wait: #f2c45c; --link: #7cc8ff; --current-text: #a5d9ff; }
+:root[data-contrast="high"][data-look="lightsout"][data-theme="dark"] { --accent: #4db3f7; --accent-hover: #7cc8ff; }
+:root[data-contrast="high"][data-look="lightsout-green"][data-theme="dark"] { --link: #c9f375; --current-text: #d9fa97; }
+:root[data-contrast="high"][data-look="lightsout-mint"][data-theme="dark"] { --link: #7fecd9; --current-text: #a4f4e6; }
+:root[data-contrast="high"][data-look="evergreen"][data-theme="dark"] { --link: #c6ec9f; --current-text: var(--text); }
+:root[data-contrast="high"][data-look="panes"][data-theme="dark"] { --link: #ffe14d; --current-text: var(--on-accent); }
+
+[data-contrast="high"] :focus-visible { outline-width: 3px; }
+[data-contrast="high"] .brand-icon { box-shadow: 0 0 0 var(--border) var(--edge-strong); }
+[data-contrast="high"] .button-primary { border-color: var(--edge-strong); }
+[data-contrast="high"] .button-secondary { border-color: var(--edge-strong); }
+[data-contrast="high"] .button:disabled { border-style: dashed; opacity: 1; background: none; color: var(--muted); }
+[data-contrast="high"] :is(.pull, .logs, .progress, .console, .theme-sample) { border: var(--border) solid var(--edge); }
+[data-contrast="high"] .table thead :is(th, td) { border-bottom-color: var(--edge-strong); }
+[data-contrast="high"] :is(.repo-button, nav a):hover { border-color: var(--edge-strong); }
+[data-contrast="high"] dialog { border-color: var(--edge-strong); }
+/* A bar marks the chosen one, so that it does not depend on its color. */
+[data-contrast="high"] :is(.repo-button, nav a) { position: relative; }
+[data-contrast="high"]:not([data-look="panes"]) :is(.repo-button[aria-pressed="true"], nav a[aria-current="page"])::after { position: absolute; top: 25%; bottom: 25%; left: 4px; width: 3px; border-radius: 2px; background: currentColor; content: ""; }
+[data-contrast="high"]:not([data-look="panes"]) .repo-button[aria-pressed="true"]::after { left: 2px; }
+[data-contrast="high"][data-look="panes"] nav a[aria-current="page"] { box-shadow: 0 0 0 var(--border) var(--edge-strong); }
+
+/* A dimmer light page, which the user sets with a slider: theme.js sets --dim,
+   from 0 to 1. Everything settles together, as under a softer lamp:
+   - surfaces get a little of the text's color, and the chosen ones a little of both,
+   - the brand color goes toward its deep tone, so that it gets as much darker as
+     the page but stays vivid. Black or gray would make it dull,
+   - colored text and icons keep their hue and get darker, to stay readable,
+   - gray text and lines get more of the text's color.
+   The slider for the amount of contrast uses the same mixes when high contrast is
+   off: theme.js then sets data-tone. --up goes from 0 to 1 above the middle, for
+   stronger text and lines. --down does so below it, for fainter lines: the text
+   stays, because it would get hard to read.
+   A property can't use its own value, so the root keeps the colors of the theme
+   as --lit-*, and the body mixes them. */
+:root:is([data-dim], [data-tone]) {
+  --up: 0;
+  --down: 0;
+  --deep: black;
+  --into-page: calc(18% * var(--dim));
+  --into-tint: calc(20% * var(--dim));
+  --into-color: calc(40% * var(--dim));
+  --into-logo: calc(32% * var(--dim));
+  --into-hue: calc(32% * var(--dim) + 35% * var(--up));
+  --into-ink: calc(50% * var(--dim) + 45% * var(--up));
+  --into-line: calc(50% * var(--dim) + 30% * var(--up));
+  --into-faint: calc(60% * var(--down));
+  background-color: color-mix(in srgb, var(--text) var(--into-page), var(--page));
+  --lit-page: var(--page);
+  --lit-panel: var(--panel);
+  --lit-field: var(--field);
+  --lit-raised: var(--raised);
+  --lit-hover: var(--hover);
+  --lit-danger-hover: var(--danger-hover);
+  --lit-on-panel: var(--on-panel);
+  --lit-wait-panel: var(--wait-panel);
+  --lit-bar-hover: var(--bar-hover);
+  --lit-selected: var(--selected);
+  --lit-current: var(--current);
+  --lit-accent: var(--accent);
+  --lit-accent-hover: var(--accent-hover);
+  --lit-brand: var(--brand);
+  --lit-brand-end: var(--brand-end);
+  --lit-link: var(--link);
+  --lit-danger: var(--danger);
+  --lit-current-text: var(--current-text);
+  --lit-on: var(--on);
+  --lit-wait: var(--wait);
+  --lit-focus: var(--focus);
+  --lit-wordmark: var(--wordmark);
+  --lit-bar-on: var(--bar-on);
+  --lit-muted: var(--muted);
+  --lit-placeholder: var(--placeholder);
+  --lit-icon: var(--icon);
+  --lit-off: var(--off);
+  --lit-bar-muted: var(--bar-muted);
+  --lit-line: var(--line);
+  --lit-rule: var(--rule);
+  --lit-field-line: var(--field-line);
+  --lit-bar-line: var(--bar-line);
+  --lit-bar-control: var(--bar-control);
+  --lit-selected-line: var(--selected-line);
+  --lit-current-line: var(--current-line);
+  --lit-danger-line: var(--danger-line);
+  --lit-on-line: var(--on-line);
+  --lit-wait-line: var(--wait-line);
+  --lit-edge-soft: var(--edge-soft);
+  --lit-edge: var(--edge);
+  --lit-edge-strong: var(--edge-strong);
+}
+:root[data-dim][data-contrast="high"] { --into-logo: calc(50% * var(--dim)); --into-hue: calc(50% * var(--dim)); --into-ink: calc(65% * var(--dim)); --into-line: var(--into-ink); }
+:root[data-tone]:not([data-contrast="high"]) { --up: max(0, var(--contrast) * 2 - 1); --down: max(0, 1 - var(--contrast) * 2); }
+:root[data-tone][data-theme="dark"] { --deep: white; }
+:root[data-dim][data-look^="lightsout"] { background-image: radial-gradient(620px 420px at 0% 0%, color-mix(in srgb, transparent var(--into-color), var(--glow)), transparent 70%); }
+:root:is([data-dim], [data-tone]) body {
+  --page: color-mix(in srgb, var(--text) var(--into-page), var(--lit-page));
+  --panel: color-mix(in srgb, var(--text) var(--into-page), var(--lit-panel));
+  --console: var(--panel);
+  --field: color-mix(in srgb, var(--text) var(--into-page), var(--lit-field));
+  --raised: color-mix(in srgb, var(--text) var(--into-page), var(--lit-raised));
+  --hover: color-mix(in srgb, var(--text) var(--into-page), var(--lit-hover));
+  --danger-hover: color-mix(in srgb, var(--text) var(--into-page), var(--lit-danger-hover));
+  --on-panel: color-mix(in srgb, var(--text) var(--into-page), var(--lit-on-panel));
+  --wait-panel: color-mix(in srgb, var(--text) var(--into-page), var(--lit-wait-panel));
+  --bar-hover: color-mix(in srgb, var(--text) var(--into-page), var(--lit-bar-hover));
+  --selected: color-mix(in srgb, color-mix(in srgb, var(--text), var(--shade)) var(--into-tint), var(--lit-selected));
+  --current: color-mix(in srgb, color-mix(in srgb, var(--text), var(--shade)) var(--into-tint), var(--lit-current));
+  --accent: color-mix(in srgb, var(--shade) var(--into-color), var(--lit-accent));
+  --accent-hover: color-mix(in srgb, var(--shade) var(--into-color), var(--lit-accent-hover));
+  --brand: color-mix(in srgb, var(--brand-shade) var(--into-color), var(--lit-brand));
+  --brand-end: color-mix(in srgb, var(--brand-shade) var(--into-color), var(--lit-brand-end));
+  --link: color-mix(in srgb, var(--deep) var(--into-hue), var(--lit-link));
+  --danger: color-mix(in srgb, var(--deep) var(--into-hue), var(--lit-danger));
+  --current-text: color-mix(in srgb, var(--deep) var(--into-hue), var(--lit-current-text));
+  --on: color-mix(in srgb, var(--deep) var(--into-hue), var(--lit-on));
+  --wait: color-mix(in srgb, var(--deep) var(--into-hue), var(--lit-wait));
+  --focus: color-mix(in srgb, var(--deep) var(--into-hue), var(--lit-focus));
+  --wordmark: color-mix(in srgb, var(--deep) var(--into-logo), var(--lit-wordmark));
+  --bar-on: color-mix(in srgb, var(--deep) var(--into-hue), var(--lit-bar-on));
+  --muted: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-muted));
+  --placeholder: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-placeholder));
+  --icon: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-icon));
+  --off: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-off));
+  --bar-muted: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-bar-muted));
+  --line: color-mix(in srgb, var(--page) var(--into-faint), color-mix(in srgb, var(--text) var(--into-line), var(--lit-line)));
+  --rule: color-mix(in srgb, var(--page) var(--into-faint), color-mix(in srgb, var(--text) var(--into-line), var(--lit-rule)));
+  --field-line: color-mix(in srgb, var(--text) var(--into-line), var(--lit-field-line));
+  --bar-line: color-mix(in srgb, var(--page) var(--into-faint), color-mix(in srgb, var(--text) var(--into-line), var(--lit-bar-line)));
+  --bar-control: color-mix(in srgb, var(--text) var(--into-line), var(--lit-bar-control));
+  --selected-line: color-mix(in srgb, var(--text) var(--into-line), var(--lit-selected-line));
+  --current-line: color-mix(in srgb, var(--text) var(--into-line), var(--lit-current-line));
+  --danger-line: color-mix(in srgb, var(--text) var(--into-line), var(--lit-danger-line));
+  --on-line: color-mix(in srgb, var(--text) var(--into-line), var(--lit-on-line));
+  --wait-line: color-mix(in srgb, var(--text) var(--into-line), var(--lit-wait-line));
+  --edge-soft: color-mix(in srgb, var(--text) var(--into-line), var(--lit-edge-soft));
+  --edge: color-mix(in srgb, var(--text) var(--into-line), var(--lit-edge));
+  --edge-strong: color-mix(in srgb, var(--text) var(--into-line), var(--lit-edge-strong));
+}
+/* White text on the blue buttons would glow. High contrast keeps it white. */
+:root[data-dim][data-look="lightsout"]:not([data-contrast="high"]) body { --on-accent: var(--page); }
+/* These are the page's own color in Panes, and its choice has the brand color. */
+:root:is([data-dim], [data-tone])[data-look="panes"] body {
+  --selected: color-mix(in srgb, var(--text) var(--into-page), var(--lit-selected));
+  --current: var(--accent);
+  --current-text: var(--on-accent);
+}
+/* The browser draws these, in pure white. */
+:root[data-dim] :is(input[type="radio"], input[type="checkbox"]:not([role="switch"]), progress) { filter: brightness(calc(1 - .16 * var(--dim))); }
+
+/* The brand, as in the banners: the mark [_] and a name. A theme changes only
+   its colors and the corners of the mark, so that switching feels smooth. */
+.brand { display: flex; align-items: center; gap: 12px; color: var(--bar-text); }
+.brand-icon { flex: none; display: grid; place-content: center; width: 36px; height: 36px; border-radius: 9px; background: linear-gradient(135deg, var(--brand), var(--brand-end)); color: #071a1d; font: 800 1rem/1 "JetBrains Mono", monospace; letter-spacing: -.05em; }
+.brand-icon::before { content: "[_]"; }
+[data-look="panes"] .brand-icon { border-radius: 6px; }
+.brand-name { font: 800 1.6rem/1 "JetBrains Mono", monospace; letter-spacing: -.05em; text-transform: lowercase; }
+/* The first letters fade into the color of the others. */
+.brand-word span { background: linear-gradient(90deg, var(--wordmark) 40%, var(--bar-text)); background-clip: text; color: var(--wordmark); -webkit-text-fill-color: transparent; }
+
+/* The page fades from one theme to the next. theme.js skips this for people
+   who asked their system for less motion. */
+::view-transition { pointer-events: none; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .2s; }
+
+h1, h2, h3 { font-family: var(--font-heading); }
 
 /* The buttons for the theme and the settings, in the top bar. */
 .icon-button {
@@ -72,18 +585,71 @@
   place-items: center;
   width: 40px;
   height: 40px;
-  border: 1px solid var(--console-control);
-  border-radius: 8px;
+  border: var(--border) solid var(--bar-control);
+  border-radius: var(--radius-control);
   padding: 0;
   background: transparent;
-  color: var(--console-text);
+  color: var(--bar-text);
 }
-.icon-button:hover { background: var(--console-hover); }
+.icon-button:hover { background: var(--bar-hover); }
 .icon-button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 /* The button shows the theme that it switches to. */
 :root:not([data-theme="dark"]) .theme-sun, [data-theme="dark"] .theme-moon { display: none; }
 
-.theme-choice { display: grid; gap: 4px; margin: 0; border: 0; padding: 0; }
+/* The legend stays outside the grid: WebKit can give it a cell of its own there. */
+.theme-choice { margin: 0; border: 0; padding: 0; }
+.theme-choice > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0 12px; }
 .theme-choice legend { margin-bottom: 6px; padding: 0; font-size: .85rem; font-weight: 650; }
 .theme-choice label { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: .92rem; font-weight: 400; }
-.theme-choice input { width: 18px; min-height: 18px; margin: 0; padding: 0; accent-color: var(--green-dark); }
+.theme-choice input[type="radio"] { width: 18px; min-height: 18px; margin: 0; padding: 0; accent-color: var(--link); }
+.theme-choice :is(.switch, .amount) { grid-column: 1 / -1; }
+.theme-choice .switch { justify-content: space-between; gap: 18px; padding: 6px 0; }
+.switch small { display: block; color: var(--muted); font-size: .84rem; }
+.switch input[role="switch"] {
+  position: relative;
+  flex: none;
+  appearance: none;
+  width: 46px;
+  min-height: 26px;
+  margin: 0;
+  border: 1px solid var(--field-line);
+  border-radius: 13px;
+  padding: 0;
+  background: var(--field);
+  cursor: pointer;
+}
+.switch input[role="switch"]::before { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--muted); transition: translate .15s; content: ""; }
+.switch input[role="switch"]:checked { border-color: var(--link); background: var(--link); }
+.switch input[role="switch"]:checked::before { translate: 20px; background: var(--panel); }
+.theme-choice .amount { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 14px; padding-bottom: 6px; }
+.amount > span { grid-column: 1 / -1; }
+.amount small { color: var(--muted); font-size: .84rem; }
+.amount input[type="range"] {
+  --track: linear-gradient(90deg, var(--link) calc(var(--fill) * 100%), var(--field) 0);
+  appearance: none;
+  width: 100%;
+  height: 28px;
+  min-height: 28px;
+  margin: 0;
+  border: 0;
+  border-radius: 14px;
+  padding: 0;
+  background: none;
+  cursor: pointer;
+}
+.amount input[name="contrast-level"] { --fill: var(--contrast); }
+.amount input[name="brightness"] { --fill: calc(1 - var(--dim)); }
+[data-theme="dark"] .amount:has([name="brightness"]) { display: none; }
+.amount input::-webkit-slider-runnable-track { height: 8px; border: 1px solid var(--field-line); border-radius: 4px; background: var(--track); }
+.amount input::-moz-range-track { height: 6px; border: 1px solid var(--field-line); border-radius: 4px; background: var(--track); }
+.amount input::-webkit-slider-thumb { appearance: none; width: 22px; height: 22px; margin-top: -8px; border: 2px solid var(--link); border-radius: 50%; background: var(--panel); }
+.amount input::-moz-range-thumb { box-sizing: border-box; width: 22px; height: 22px; border: 2px solid var(--link); border-radius: 50%; background: var(--panel); }
+@media (prefers-reduced-motion: reduce) { .switch input[role="switch"]::before { transition: none; } }
+/* Windows has contrast themes of its own, with only a few colors. */
+@media (forced-colors: active) {
+  .amount input[type="range"] { appearance: auto; }
+  .brand-word span { background: none; -webkit-text-fill-color: currentColor; }
+  .switch input[role="switch"]::before { background: ButtonText; }
+  .switch input[role="switch"]:checked { background: Highlight; }
+  .switch input[role="switch"]:checked::before { background: HighlightText; }
+}

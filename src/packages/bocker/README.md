@@ -336,13 +336,20 @@ The page is at `http://127.0.0.1:7070`, and only on this computer. Press Ctrl+C 
 
 - **Another port:** use `--port 7171`, or set `BOCKER_UI_PORT`.
 - **Your registry:** the page looks on port 5000. If `bocker registry serve` uses another port, set `BOCKER_REGISTRY_PORT` for both commands. A registry that uses HTTPS doesn't show yet.
+- **Your registry's accounts:** **Forgot it?** on the sign-in card sets a new password, without asking for the old one. So anyone who can use this page can do that, as anyone who can use your terminal can. The gear has **Help on the sign-in page**, which moves the help button.
 - **No browser on this machine:** `--no-open` prints the address instead. It works once, within five minutes. Run `bocker ui` again for another.
 - **From another program:** `--json` prints one line, such as `{"reused":false,"url":"http://127.0.0.1:7070/#…"}`, and doesn't open the browser. `reused` says that a `bocker ui` that already runs serves the page. With `--exit-with-stdin`, the interface ends when its standard input closes.
 - **Your folders:** a container that you run from the page gets none of them, unless you add them in the Run dialog. Bocker asks again before it shares your whole home folder.
 
 - **VM shell:** it runs as the VM's user `bocker`, not as root. It can read and change your home folder (on Windows, your drives), so it asks first. It ends when you close the page. A command that you put in the background can go on until the VM stops. After you update Bocker, a VM from before 0.35.0 has no shell until you update the VM too; the page says how.
-- **Light or dark:** the page follows your system. The button at the top switches it, and the gear has **Light**, **Dark** and **Same as the system**. Each browser remembers its own choice.
-- **Terminal colors:** choose a theme above the terminal or in the settings, or select **Customize…** to make your own.
+- **Theme:** the gear has **Lights Out** (the default), **Lights Out Green**, **Lights Out Mint**, **Evergreen** and **Panes**. Each browser remembers its own choice.
+- **High contrast:** a switch behind the gear draws a thin line around every part and makes text stronger, in every theme.
+- **Amount of contrast:** a slider makes text and lines stronger, or lines fainter. It works with high contrast off or on.
+- **Brightness of the light page:** a slider behind the gear dims light mode, and keeps text readable.
+- **Light or dark:** each theme has both, and follows your system. The button at the top switches it, and the gear has **Light**, **Dark** and **Same as the system**.
+- **Keyboard shortcuts:** the Panes theme has them. The bar at the bottom lists those that work now, such as `j` and `k` to choose a row, `s` to stop or start its container and `l` for its log. Press `?` for all of them.
+- **Terminal colors:** the VM shell matches the theme of the page. To change that, use the menu above the terminal or the settings: **Always dark** has the dark colors of your theme on a light page too. Or select **Customize…** to make your own.
+- **Menu:** the button at the top of the list of sections folds it to a strip of icons, and unfolds it.
 
 You can also write your themes in a file, `terminal.json` in Bocker's data folder. That is `$BOCKER_HOME`, or else `~/.local/share/bocker` on macOS and `%LOCALAPPDATA%\bocker` on Windows. To use another file, put its path in `BOCKER_UI_TERMINAL_PATH`. The page reads the file again when you come back to it.
 
@@ -367,7 +374,7 @@ All settings are optional.
 
 | Setting | Values |
 | --- | --- |
-| `theme` | One of your themes, or a built-in one: `Bocker`, `Dracula`, `High contrast`, `Light`, `Nord`, `Solarized dark`, `Solarized light` |
+| `theme` | One of your themes, or a built-in one: `Match the app` (the default), `Always dark`, `Bocker`, `Dracula`, `High contrast`, `Light`, `Nord`, `Solarized dark`, `Solarized light` |
 | `fontSize` | 8 to 40 |
 | `fontFamily` | Fonts that your computer has, in order of preference |
 | `cursorStyle` | `block`, `bar` or `underline` |
@@ -389,7 +396,13 @@ printf '%s\n' "$REGISTRY_PASSWORD" | bocker registry user add alice --password-s
 bocker registry serve
 ```
 
-Open `http://127.0.0.1:5000` and sign in with that account. The dashboard lets you search repositories, select or delete tags, view platform, size, labels, and digests, and copy pull commands. It follows the light or dark theme of your system. The button at the top right switches it, and the gear beside it has the setting.
+If you forget the password, set a new one. The old one stops working at once, and your images and grants stay. `bocker ui` can do it too: go to **My registry** and choose **Forgot it?**
+
+```sh
+printf '%s\n' "$REGISTRY_PASSWORD" | bocker registry user password alice --password-stdin
+```
+
+Open `http://127.0.0.1:5000` and sign in with that account. The dashboard lets you search repositories, select or delete tags, view platform, size, labels, and digests, and copy pull commands. It has the same themes as `bocker ui`, and light or dark follows your system. The button at the top right switches light and dark, and the gear beside it has the settings.
 
 Set `BOCKER_REGISTRY_PORT` from the shell to change the port. The explicit `--port` flag takes precedence.
 

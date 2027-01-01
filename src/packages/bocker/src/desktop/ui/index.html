@@ -9,12 +9,16 @@
     <link rel="stylesheet" href="/xterm/xterm.css">
     <link rel="stylesheet" href="/explore.css">
     <link rel="stylesheet" href="/registry.css">
+    <link rel="stylesheet" href="/panes.css">
     <script src="/theme.js"></script>
     <script type="module" src="/app.js"></script>
   </head>
   <body>
     <header class="topbar">
-      <div class="brand"><div class="brand-icon" aria-hidden="true"><span></span><span></span><span></span></div>Bocker</div>
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true"></div>
+        <div class="brand-name"><span class="brand-word"><span>Bo</span>cker</span></div>
+      </div>
       <div class="topbar-actions">
         <p id="engine" class="engine" role="status"></p>
         <button class="icon-button" type="button" data-theme-toggle>
@@ -29,7 +33,12 @@
     <div class="frame">
       <nav id="nav" aria-label="Main" hidden></nav>
       <main id="main"><p class="muted">Opening Bocker…</p></main>
+      <aside id="command" class="command" aria-labelledby="command-title" hidden>
+        <h2 id="command-title">Same thing in your terminal</h2>
+        <pre></pre>
+      </aside>
     </div>
+    <footer id="keys" class="keys" aria-label="Keyboard shortcuts" hidden></footer>
     <noscript><p class="panel notice">Bocker's interface needs JavaScript.</p></noscript>
   </body>
 </html>
