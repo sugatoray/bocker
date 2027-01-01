@@ -256,7 +256,7 @@ export function signInCard({ address, message, enter, reset }) {
     setting.element.hidden = !setNew;
     (setNew ? setting : signing).element.prepend(name);
     title.textContent = setNew ? 'Set a new password' : 'Sign in to your registry';
-    note.textContent = setNew ? 'Your images and your access stay as they are.' : `${address}, on this computer`;
+    note.textContent = setNew ? 'Images and access stay the same.' : `${address}, on this computer`;
     if (!element.isConnected) return;
     if (!username.value) username.focus();
     else (setNew ? fresh : password).focus();
