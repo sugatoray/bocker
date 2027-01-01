@@ -23,7 +23,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import Error, expect, sync_playwright
 
-from themes import DIMS, FAINT_EDGES, LEVELS, LOOKS, SHOW_DIM, SHOW_LEVEL, SHOW_LOOK, check_brand, check_brightness, check_contrast_amount, check_contrast_switch, check_looks
+from themes import DIMS, FAINT_EDGES, LEVELS, LOOKS, SHOW_DIM, SHOW_LEVEL, SHOW_LOOK, check_brand, check_brightness, check_contrast_amount, check_contrast_switch, check_looks, still, until
 
 # The names of the checks that failed. A full CI run takes long, so the checks that
 # don't need each other all run, and the script fails at the end.
@@ -205,6 +205,7 @@ def check_shell_look(page, screenshots):
     for size in ((1280, 720), (1440, 900)):
         page.set_viewport_size(dict(zip(("width", "height"), size, strict=True)))
         settled()
+        until(page, lambda: page.evaluate("document.documentElement.scrollHeight <= innerHeight"))
         box = page.locator(".console").bounding_box()
         assert page.evaluate("document.documentElement.scrollHeight <= innerHeight"), size
         assert box["y"] + box["height"] <= size[1], (size, box)
@@ -219,12 +220,17 @@ def check_shell_look(page, screenshots):
             for look in LOOKS:
                 for brightness, state in (("100", "normal"), ("0", "normal"), ("100", "high"), ("0", "high")):
                     page.evaluate(save, {"bocker-theme": theme, "bocker-look": look, "bocker-brightness": brightness, "bocker-contrast": state})
-                    settled()
-                    seen = page.evaluate(SHELL_COLORS)
                     where = (name, theme, look, brightness, state)
                     least = 7 if state == "high" else 4.5
-                    assert any(abs(light(color) - light(seen["card"])) < 0.005 for color in seen["terminal"] if "rgba" not in color), (where, seen["card"])
-                    faint = [color for color in seen["bar"] + seen["texts"] if contrast(color, seen["card"]) < least - 0.05]
+                    # The terminal draws its rows again a little after the page has its new colors.
+                    for _ in range(40):
+                        settled()
+                        seen = page.evaluate(SHELL_COLORS)
+                        grounded = any(abs(light(color) - light(seen["card"])) < 0.005 for color in seen["terminal"] if "rgba" not in color)
+                        faint = [color for color in seen["bar"] + seen["texts"] if contrast(color, seen["card"]) < least - 0.05]
+                        if grounded and len(seen["texts"]) >= 17 and not faint:
+                            break
+                    assert grounded, (where, seen["card"])
                     assert len(seen["texts"]) >= 17 and not faint, (where, seen["card"], faint)
                     if state == "high":
                         assert contrast(seen["line"], seen["card"]) >= 3, (where, seen)
@@ -283,12 +289,18 @@ def walk_shell(page, store, screenshots):
     enter("echo $((40 + 2)) the quick brown fox jumps over the lazy dog")
     expect(rows).to_contain_text("42 the quick brown fox jumps over the lazy dog")
     enter(r"printf '\033[38;2;255;80;0mora\033[0m\033[32mgreen\033[0m\n'; ls")
-    colour = lambda text: rows.get_by_text(text, exact=True).evaluate("item => getComputedStyle(item).color")
-    expect(rows.get_by_text("green", exact=True)).to_be_visible()
+    # A redraw replaces the elements of a row, and a replaced element has no color.
+    # So nothing keeps an element between two steps, and each check can try again.
+    has_colour = lambda text, color: expect(rows.get_by_text(text, exact=True)).to_have_css("color", color)
+    has_background = lambda color: expect(page.locator(".console")).to_have_css("background-color", color)
+    colour = lambda text: rows.evaluate("""(rows, text) => {
+      const item = [...rows.querySelectorAll('span')].find((span) => span.textContent === text);
+      return item && getComputedStyle(item).color;
+    }""", text)
     # The theme is the app's. A color that is too faint for its background gets stronger.
-    shade = lambda text: light(colour(text))
-    assert shade("ora") < light("rgb(255, 80, 0)"), colour("ora")
-    assert colour("green") == "rgb(44, 122, 44)", colour("green")
+    has_colour("green", "rgb(44, 122, 44)")
+    strong = lambda: (seen := colour("ora")) and light(seen) < light("rgb(255, 80, 0)")
+    assert until(page, strong), colour("ora")
     expect(rows).to_contain_text("projects")
     if screenshots:
         page.screenshot(path=screenshots / "shell.png")
@@ -307,11 +319,9 @@ def walk_shell(page, store, screenshots):
 
     # A quick pick changes the open terminal and goes into the user's file.
     file = store / "terminal.json"
-    background = lambda: page.locator(".console").evaluate("item => getComputedStyle(item).backgroundColor")
     menu.select_option("Solarized light")
-    expect(rows.get_by_text("green", exact=True)).to_have_css("color", "rgb(133, 153, 0)")
-    assert background() == "rgb(253, 246, 227)", background()
-    assert colour("green") == "rgb(133, 153, 0)", colour("green")
+    has_background("rgb(253, 246, 227)")
+    has_colour("green", "rgb(133, 153, 0)")
     assert json.loads(file.read_text()) == {"theme": "Solarized light"}
 
     # A theme of the user's own, from the dialog.
@@ -330,7 +340,8 @@ def walk_shell(page, store, screenshots):
     dialog.get_by_label("Name").fill("Mine")
     dialog.get_by_role("button", name="Save and use").click()
     expect(menu).to_have_value("Mine")
-    assert (background(), colour("green")) == ("rgb(16, 32, 48)", "rgb(0, 255, 127)")
+    has_background("rgb(16, 32, 48)")
+    has_colour("green", "rgb(0, 255, 127)")
     saved = json.loads(file.read_text())
     assert (saved["fontSize"], saved["themes"]["Mine"]["background"]) == (17, "#102030"), saved
     if screenshots:
@@ -357,14 +368,14 @@ def walk_shell(page, store, screenshots):
     readable(page, screenshots, "settings")
     settings.get_by_role("button", name="Done").click()
     expect(menu).to_have_value("Dracula")
-    assert background() == "rgb(40, 42, 54)", background()
+    has_background("rgb(40, 42, 54)")
 
     # The page reads the file again when the user comes back to it.
     again = lambda: page.evaluate("dispatchEvent(new Event('focus'))")
     file.write_text('{"theme": "Night", "themes": {"Night": {"extends": "Nord", "background": "#000000"}}}')
     again()
     expect(menu).to_have_value("Night")
-    assert background() == "rgb(0, 0, 0)", background()
+    has_background("rgb(0, 0, 0)")
     file.write_text('{"theme": ')
     again()
     expect(page.get_by_text("terminal.json has a mistake")).to_be_visible()
@@ -399,7 +410,7 @@ def walk_shell(page, store, screenshots):
 
     page.on("dialog", stay)
     page.evaluate("setTimeout(() => location.reload())")
-    page.wait_for_timeout(300)
+    until(page, lambda: questions)
     enter("clear; echo st''ayed")
     expect(rows).to_contain_text("stayed")
     assert questions == ["beforeunload"], questions
@@ -784,10 +795,7 @@ CONTAINER = {
 
 def arrive(page, held, count):
     """Waits for the held requests: the page can show a state before its request gets here."""
-    for _ in range(100):
-        if len(held) >= count:
-            break
-        page.wait_for_timeout(50)
+    until(page, lambda: len(held) >= count)
     assert len(held) == count, len(held)
 
 
@@ -1207,7 +1215,7 @@ def part_menu(page, api):
         fold.click()
         expect(unfold).to_have_attribute("aria-expanded", "false")
         expect(unfold).to_be_focused()
-        page.wait_for_timeout(300)  # It slides.
+        still(page)  # It slides.
         assert width(nav) < 110 and width(page.get_by_role("main")) >= room + before - 110, (look, width(nav))
         # Each section keeps its name, which shows beside the icon or the number.
         assert width(label) <= 1 and nav.get_by_role("link").count() >= 8, look
@@ -1215,11 +1223,9 @@ def part_menu(page, api):
         marks = nav.locator(".nav-section").evaluate_all("items => items.map((item) => getComputedStyle(item, '::before').content)")
         assert look != "panes" or all("counter" in mark for mark in marks), marks
         page.mouse.move(600, 5)
-        page.wait_for_timeout(200)
-        assert title() == "0", look
+        assert until(page, lambda: title() == "0"), look
         images.hover()
-        page.wait_for_timeout(200)
-        assert title() == "1", look
+        assert until(page, lambda: title() == "1"), look
         readable(page, None, "folded menu")
         # It stays folded, also in another section.
         page.reload()
@@ -1228,7 +1234,7 @@ def part_menu(page, api):
         expect(page.get_by_role("heading", name="Images", exact=True)).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), look
         unfold.click()
-        page.wait_for_timeout(300)
+        still(page)
         assert width(nav) == before, look
     # In Panes it has a key.
     page.locator("body").press("m")
