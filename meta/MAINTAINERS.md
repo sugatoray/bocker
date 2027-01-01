@@ -15,6 +15,7 @@ Write the guides in `meta/` in simple language, with lists in place of long para
 | [`dockerfiles/`](../dockerfiles/README.md) | Example Dockerfiles and their sample apps. No test builds them, so build and run an example after you change it. |
 | [`.gitattributes`](../.gitattributes) | Keeps Linux line endings (LF) in `dockerfiles/` when Git on Windows checks the files out |
 | [`scripts/`](../scripts/) | Scripts for the whole repository |
+| [`.githooks/`](../.githooks/) | The [Git hook](#git-hook) that checks the formatting before each commit |
 | [`skills/maint/`](../skills/maint/) | This repository's own [maintenance skills](#agent-skills) |
 | [`.agents/skills/`](../.agents/skills/) | Skills for Codex, with links for Claude Code in `.claude/skills/` |
 | [Bocker Scrolls](../docs/.scrolls/STARTER.md) | The handoff, gap notes and backlog, and how to update them |
@@ -294,6 +295,7 @@ From the repository root, run:
 
 ```sh
 make tools   # once: rustfmt, clippy and the pinned cargo-deny (a checked release download)
+make hooks   # once in each clone: check the formatting before each commit
 make lint    # rustfmt and Biome formatting, clippy, cargo-deny and the Biome linter
 cargo test --locked --manifest-path src/packages/bocker/Cargo.toml
 ```
@@ -303,6 +305,7 @@ The [`Makefile`](../Makefile) holds the formatters and linters. The **Bocker lin
 | Command | What it does |
 | --- | --- |
 | `make help` | Lists the targets |
+| `make hooks` | Turns on the [Git hook](#git-hook) |
 | `make fmt` | Formats Rust and JavaScript in place |
 | `make clippy` | On Linux, checks every target of the full and the client builds. On macOS, checks the binary and its unit tests, because the integration tests are Linux-only. |
 | `make clippy-cross` | Checks the Windows code from Linux with cargo-zigbuild. To get cargo-zigbuild from uv, run `uv run --group build make clippy-cross`. |
@@ -318,6 +321,19 @@ The [`Makefile`](../Makefile) holds the formatters and linters. The **Bocker lin
 
 - `make deny` fails on a crate with a licence that `deny.toml` does not allow, and on a new advisory. Each ignored advisory in that file has a reason.
 - Biome runs through `npx` at a pinned version. It does not need `npm install`.
+
+### Git hook
+
+[`.githooks/pre-commit`](../.githooks/pre-commit) refuses a commit whose Rust or JavaScript code is not formatted. Git does not turn on the hooks of a repository by itself, so run `make hooks` once in each clone.
+
+- It runs `make fmt-check`, as CI does, on a copy of what is staged. If you format a file and do not stage it again, the hook finds that too.
+- It skips a commit that changes no Rust or JavaScript file, and no file that sets the formatting rules.
+- When it refuses a commit, run `make fmt`, stage the files again and commit.
+- It does not run clippy, cargo-deny or the Biome linter. Run `make lint` before you push.
+- While it is on, Git does not run your own hooks in `.git/hooks/`.
+- To skip it for one commit, use `git commit --no-verify`. To turn it off, run `git config --unset core.hooksPath`.
+
+`uv run pytest tests/scripts/test_pre_commit_hook.py` tests it.
 
 ### Test the client build
 
