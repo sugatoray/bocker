@@ -2031,6 +2031,27 @@
       ]
     },
     {
+      "name": "internal-keeper",
+      "options": [
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "name"
+        },
+        {
+          "id": "execution"
+        },
+        {
+          "id": "client"
+        }
+      ]
+    },
+    {
       "name": "internal-network-holder",
       "options": [
         {
@@ -6426,6 +6447,9 @@
         },
         {
           "name": "internal-monitor"
+        },
+        {
+          "name": "internal-keeper"
         },
         {
           "name": "internal-network-holder"

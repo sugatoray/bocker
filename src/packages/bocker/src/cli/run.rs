@@ -244,6 +244,11 @@ pub(crate) fn run_attached(
     interactive: bool,
     client: containers::Client,
 ) -> Result<i32> {
+    if client.auto_remove {
+        // So that the container also goes when this client is gone before it.
+        let record = store.resolve_container(id)?;
+        store.set_remove_on_exit(&record.key, &record.id)?;
+    }
     let result = match store.start_attached(id, interactive, &client) {
         // The workload keeps running and removes itself on exit.
         Ok(containers::Launched::Detached) => return Ok(0),
@@ -251,7 +256,7 @@ pub(crate) fn run_attached(
     };
     if client.auto_remove {
         store
-            .remove_container(id, false, true)
+            .remove_exited(id)
             .context("remove temporary container")?;
     }
     Ok(status_code(result?))

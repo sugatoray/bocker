@@ -57,6 +57,10 @@ they are listed under **Changed** or **Removed** with a note.
 - `\t` and `\n` in the `--format` of `images`, `history`, `volume ls`, `network ls`, `search` and `stats` are a tab and a line end, also without `table`. An empty `--format` gives the table.
 - `bocker events --format '{{.Actor.Attributes.name}}'` no longer stops at an event without that attribute.
 - `bocker ps` no longer fails when a container is removed at the same moment, and `bocker wait` gives the exit status of a `--rm` container that is already gone.
+- `bocker run --rm` removes its container also when the command itself is gone first: after three times Ctrl+C, when its terminal closes, or when it is killed. Without `--rm`, `bocker ps` and `bocker wait` then show the exit status. Before, the container stayed without one.
+- Three times Ctrl+C or `SIGTERM` also ends a `bocker run -it`, `start -ai` or `attach` whose container ignores them, as in Docker. The container goes on.
+- `bocker events` always shows the `die` of a container before its `stop`, and no longer loses `die`, `stop` or a network's `disconnect` when the container is removed right after its end. A renamed container keeps its events.
+- A container user other than root no longer has the root group through yours: `bocker run --user 1000:1000 alpine id` shows `groups=1000`, as in Docker. The same goes for `bocker exec -u` and the `USER` of an image. Such a user can therefore no longer read files in a mounted folder that only your group may read.
 
 ## [0.36.0] - 2027-01-01
 
