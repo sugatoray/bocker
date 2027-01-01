@@ -360,6 +360,65 @@
   --off: #6f9da0;
 }
 
+/* High contrast, in every theme: a thin line around each part, and text with a
+   contrast of 7 (WCAG AAA). The lines are a mix of the theme's own text and
+   page, so that they keep its tint. Each has a contrast of at least 3:
+   --edge-soft between rows, --edge around a part, and --edge-strong around what
+   the user can press or fill in. */
+:root[data-contrast="high"][data-look][data-theme] {
+  --edge-soft: color-mix(in srgb, var(--text) 54%, var(--page));
+  --edge: color-mix(in srgb, var(--text) 62%, var(--page));
+  --edge-strong: color-mix(in srgb, var(--text) 80%, var(--page));
+  --glow: transparent;
+  --line: var(--edge);
+  --rule: var(--edge-soft);
+  --field-line: var(--edge-strong);
+  --current-line: var(--edge-strong);
+  --selected-line: var(--edge-strong);
+  --danger-line: var(--danger);
+  --on-line: var(--on);
+  --wait-line: var(--wait);
+  --bar-line: var(--edge);
+  --bar-control: var(--edge-strong);
+  --bar-muted: var(--muted);
+  --muted: color-mix(in srgb, var(--text) 84%, var(--page));
+  --placeholder: var(--muted);
+  --icon: var(--muted);
+  --off: var(--muted);
+  --focus: var(--text);
+  --danger: #8c1d13;
+  --on: #1f5f1f;
+  --wait: #6b4800;
+  --link: #0a4a86;
+  --current-text: #0a4a86;
+}
+:root[data-contrast="high"][data-look="lightsout"][data-theme] { --accent: #0a4f8f; --accent-hover: #083f73; }
+:root[data-contrast="high"][data-look="lightsout-green"][data-theme] { --link: #225400; --current-text: #225400; }
+:root[data-contrast="high"][data-look="lightsout-mint"][data-theme] { --link: #06514a; --current-text: #06514a; }
+:root[data-contrast="high"][data-look="evergreen"][data-theme] { --link: #1c4d2e; --current-text: var(--text); }
+:root[data-contrast="high"][data-look="panes"][data-theme] { --link: #654200; --current-text: var(--on-accent); }
+:root[data-contrast="high"][data-look][data-theme="dark"] { --danger: #ffb3a8; --on: #9fe08a; --wait: #f2c45c; --link: #7cc8ff; --current-text: #a5d9ff; }
+:root[data-contrast="high"][data-look="lightsout"][data-theme="dark"] { --accent: #4db3f7; --accent-hover: #7cc8ff; }
+:root[data-contrast="high"][data-look="lightsout-green"][data-theme="dark"] { --link: #c9f375; --current-text: #d9fa97; }
+:root[data-contrast="high"][data-look="lightsout-mint"][data-theme="dark"] { --link: #7fecd9; --current-text: #a4f4e6; }
+:root[data-contrast="high"][data-look="evergreen"][data-theme="dark"] { --link: #c6ec9f; --current-text: var(--text); }
+:root[data-contrast="high"][data-look="panes"][data-theme="dark"] { --link: #ffe14d; --current-text: var(--on-accent); }
+
+[data-contrast="high"] :focus-visible { outline-width: 3px; }
+[data-contrast="high"] .brand-icon { box-shadow: 0 0 0 1px var(--edge-strong); }
+[data-contrast="high"] .button-primary { border-color: var(--edge-strong); }
+[data-contrast="high"] .button-secondary { border-color: var(--edge-strong); }
+[data-contrast="high"] .button:disabled { border-style: dashed; opacity: 1; background: none; color: var(--muted); }
+[data-contrast="high"] :is(.pull, .logs, .progress, .vm-shell, .theme-sample) { border: 1px solid var(--edge); }
+[data-contrast="high"] .table thead :is(th, td) { border-bottom-color: var(--edge-strong); }
+[data-contrast="high"] :is(.repo-button, nav a):hover { border-color: var(--edge-strong); }
+[data-contrast="high"] dialog { border-color: var(--edge-strong); }
+/* A bar marks the chosen one, so that it does not depend on its color. */
+[data-contrast="high"] :is(.repo-button, nav a) { position: relative; }
+[data-contrast="high"]:not([data-look="panes"]) :is(.repo-button[aria-pressed="true"], nav a[aria-current="page"])::after { position: absolute; top: 25%; bottom: 25%; left: 4px; width: 3px; border-radius: 2px; background: currentColor; content: ""; }
+[data-contrast="high"]:not([data-look="panes"]) .repo-button[aria-pressed="true"]::after { left: 2px; }
+[data-contrast="high"][data-look="panes"] nav a[aria-current="page"] { box-shadow: 0 0 0 1px var(--edge-strong); }
+
 /* The brand, as in the banners: the mark [_] and a name. A theme changes only
    its colors and the corners of the mark, so that switching feels smooth. */
 .brand { display: flex; align-items: center; gap: 12px; color: var(--bar-text); }
@@ -398,4 +457,30 @@ h1, h2, h3 { font-family: var(--font-heading); }
 .theme-choice { display: grid; gap: 4px; margin: 0; border: 0; padding: 0; }
 .theme-choice legend { margin-bottom: 6px; padding: 0; font-size: .85rem; font-weight: 650; }
 .theme-choice label { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: .92rem; font-weight: 400; }
-.theme-choice input { width: 18px; min-height: 18px; margin: 0; padding: 0; accent-color: var(--link); }
+.theme-choice input[type="radio"] { width: 18px; min-height: 18px; margin: 0; padding: 0; accent-color: var(--link); }
+.theme-choice .switch { justify-content: space-between; gap: 18px; padding: 6px 0; }
+.switch small { display: block; color: var(--muted); font-size: .84rem; }
+.switch input[role="switch"] {
+  position: relative;
+  flex: none;
+  appearance: none;
+  width: 46px;
+  min-height: 26px;
+  margin: 0;
+  border: 1px solid var(--field-line);
+  border-radius: 13px;
+  padding: 0;
+  background: var(--field);
+  cursor: pointer;
+}
+.switch input[role="switch"]::before { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--muted); transition: translate .15s; content: ""; }
+.switch input[role="switch"]:checked { border-color: var(--link); background: var(--link); }
+.switch input[role="switch"]:checked::before { translate: 20px; background: var(--panel); }
+@media (prefers-reduced-motion: reduce) { .switch input[role="switch"]::before { transition: none; } }
+/* Windows has contrast themes of its own, with only a few colors. */
+@media (forced-colors: active) {
+  .brand-word span { background: none; -webkit-text-fill-color: currentColor; }
+  .switch input[role="switch"]::before { background: ButtonText; }
+  .switch input[role="switch"]:checked { background: Highlight; }
+  .switch input[role="switch"]:checked::before { background: HighlightText; }
+}

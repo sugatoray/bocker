@@ -11,8 +11,9 @@ SHOW_LOOK = "look => { document.documentElement.dataset.look = look; }"
 
 # The contrast of each visible text with the background behind it. The name in
 # the header is large and bold, so WCAG AA asks for 3 there, not 4.5.
-LOW_CONTRAST = """() => {
-  const rgb = (color) => color.match(/[\\d.]+/g).map(Number);
+LOW_CONTRAST = """(text = 4.5) => {
+  // A mix of two colors comes as `color(srgb .1 .2 .3)`.
+  const rgb = (color) => color.match(/[\\d.]+/g).map((part, index) => part * (color.startsWith('color(') && index < 3 ? 255 : 1));
   const light = ([r, g, b]) => [r, g, b]
     .map((part) => part / 255)
     .map((part) => (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4))
@@ -29,9 +30,33 @@ LOW_CONTRAST = """() => {
       && [...node.childNodes].some((child) => child.nodeType === 3 && child.data.trim()))
     .map((node) => {
       const [a, b] = [light(rgb(getComputedStyle(node).color)), light(behind(node))];
-      return [(Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05), node.textContent.trim().slice(0, 40), node.closest('.brand-word') ? 3 : 4.5];
+      return [(Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05), node.textContent.trim().slice(0, 40), node.closest('.brand-word') ? 3 : text];
     })
     .filter(([ratio, , least]) => ratio < least);
+}"""
+
+
+# The lines of high contrast that are too faint against what is beside them.
+FAINT_EDGES = """() => {
+  const probe = document.body.appendChild(document.createElement('i'));
+  const light = (name) => {
+    probe.style.color = `var(${name})`;
+    const color = getComputedStyle(probe).color;
+    return color.match(/[\\d.]+/g).slice(0, 3)
+      .map((part) => (color.startsWith('color(') ? Number(part) : part / 255))
+      .map((part) => (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, part, index) => sum + part * [0.2126, 0.7152, 0.0722][index], 0);
+  };
+  const faint = [];
+  for (const line of ['--line', '--rule', '--field-line', '--bar-line', '--bar-control', '--current-line', '--danger-line', '--on-line', '--wait-line', '--focus', '--on', '--off', '--wait']) {
+    for (const ground of ['--page', '--panel', '--field']) {
+      const [a, b] = [light(line), light(ground)];
+      const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      if (ratio < 3) faint.push([line, ground, ratio]);
+    }
+  }
+  probe.remove();
+  return faint;
 }"""
 
 
@@ -42,6 +67,11 @@ def show_theme(page, theme):
     for look in reversed(LOOKS):  # The page keeps the default.
         page.evaluate(SHOW_LOOK, look)
         assert page.evaluate(LOW_CONTRAST) == [], (look, theme)
+        # High contrast: text has 7 (WCAG AAA), and every line has 3.
+        page.evaluate("document.documentElement.dataset.contrast = 'high'")
+        assert page.evaluate(LOW_CONTRAST, 7) == [], (look, theme, "high contrast")
+        assert page.evaluate(FAINT_EDGES) == [], (look, theme, "high contrast")
+        page.evaluate("document.documentElement.dataset.contrast = 'normal'")
 
 
 def check_looks(page):
@@ -106,6 +136,25 @@ def check_looks(page):
             page.evaluate(SHOW_BOTH, [look, theme])
             assert token("--accent") == token("--brand") == green, (look, theme)
     page.evaluate(SHOW_BOTH, ["lightsout", before])
+
+
+def check_contrast_switch(page):
+    """High contrast follows the system until the user chooses, and the choice outlasts the page."""
+    root = page.locator("html")
+    settings = page.get_by_role("dialog", name="Settings")
+    switch = settings.get_by_role("switch", name="High contrast")
+    expect(root).to_have_attribute("data-contrast", "normal")
+    page.emulate_media(contrast="more")
+    expect(root).to_have_attribute("data-contrast", "high")
+    page.emulate_media(contrast="no-preference")
+    expect(root).to_have_attribute("data-contrast", "normal")
+    for state, press in (("high", switch.check), ("normal", switch.uncheck)):
+        page.get_by_role("button", name="Settings", exact=True).click()
+        press()
+        expect(root).to_have_attribute("data-contrast", state)
+        settings.get_by_role("button", name="Done").click()
+        page.reload()
+        expect(root).to_have_attribute("data-contrast", state)
 
 
 def check_look_in_tabs(page):

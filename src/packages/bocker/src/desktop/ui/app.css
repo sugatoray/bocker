@@ -1,4 +1,4 @@
-/* The frame and the parts every section shares. The three themes are in
+/* The frame and the parts every section shares. The themes are in
    theme.css, which the registry dashboard shares. panes.css has the layout of
    Panes, and its keyboard shortcuts. */
 *, *::before, *::after { box-sizing: border-box; }
@@ -176,6 +176,19 @@ legend { padding: 0 5px; font-size: .85rem; font-weight: 600; }
   nav a { gap: 8px; white-space: nowrap; }
   main { padding: 14px 16px 40px; }
   .head input { width: 100%; }
+}
+
+/* High contrast also draws the line between the list of sections and the page,
+   and one between the groups of that list. Panes has frames for both. */
+[data-contrast="high"] .tabs button[aria-selected="true"] { border-bottom-width: 4px; }
+@media (min-width: 761px) {
+  [data-contrast="high"]:not([data-look="panes"]) .frame { align-items: stretch; min-height: calc(100vh - 73px); }
+  [data-contrast="high"]:not([data-look="panes"]) nav { align-content: start; border-right: 1px solid var(--edge); }
+  [data-contrast="high"]:not([data-look="panes"]) .nav-group + .nav-group h2 { margin-top: 14px; border-top: 1px solid var(--edge-soft); padding-top: 14px; }
+  [data-contrast="high"]:not([data-look="panes"]) main { padding-left: 28px; }
+}
+@media (max-width: 760px) {
+  [data-contrast="high"] nav { border-bottom: 1px solid var(--edge); }
 }
 
 /* The VM shell. */

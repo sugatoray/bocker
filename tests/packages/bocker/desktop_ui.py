@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
-from themes import LOOKS, SHOW_LOOK, check_looks
+from themes import FAINT_EDGES, LOOKS, SHOW_LOOK, check_contrast_switch, check_looks
 
 # Enough of youki to start, stop and delete containers. The command runs on
 # the host until the container is killed.
@@ -307,8 +307,9 @@ def walk_shell(page, store, screenshots):
 # The name in the header is large and bold, so WCAG AA asks for 3 there, not 4.5.
 # The text on the page that has too little contrast (WCAG AA) with what is
 # behind it, and the boxes that are still white in the dark theme.
-UNREADABLE = """() => {
-  const channels = (text) => (text.match(/[\\d.]+/g) ?? []).map(Number);
+UNREADABLE = """(least = 4.5) => {
+  // A mix of two colors comes as `color(srgb .1 .2 .3)`.
+  const channels = (text) => (text.match(/[\\d.]+/g) ?? []).map((part, index) => part * (text.startsWith('color(') && index < 3 ? 255 : 1));
   const luminance = (colour) => {
     const [r, g, b] = colour.map((c) => (c / 255 <= .04045 ? c / 255 / 12.92 : ((c / 255 + .055) / 1.055) ** 2.4));
     return .2126 * r + .7152 * g + .0722 * b;
@@ -324,12 +325,12 @@ UNREADABLE = """() => {
   const problems = [];
   for (const element of open.querySelectorAll('*')) {
     if (!element.checkVisibility() || element.closest('.vm-shell, [aria-hidden], :disabled, noscript')) continue;
-    const value = element.matches('input, textarea, select');
+    const value = element.matches('input:not([role="switch"]), textarea, select');
     if (!value && ![...element.childNodes].some((child) => child.nodeType === 3 && child.data.trim())) continue;
     const [light, dark] = [channels(getComputedStyle(element).color).slice(0, 3), behind(element)]
       .map(luminance).sort((a, b) => b - a);
     const ratio = (light + .05) / (dark + .05);
-    if (ratio < (element.closest('.brand-word') ? 3 : 4.5)) problems.push(`${element.tagName}.${element.className} "${element.textContent.slice(0, 30)}" ${ratio.toFixed(1)}`);
+    if (ratio < (element.closest('.brand-word') ? 3 : least)) problems.push(`${element.tagName}.${element.className} "${element.textContent.slice(0, 30)}" ${ratio.toFixed(1)}`);
     if (document.documentElement.dataset.theme === 'dark' && luminance(behind(element)) > .85)
       problems.push(`${element.tagName}.${element.className} "${element.textContent.slice(0, 30)}" is on white`);
   }
@@ -347,6 +348,11 @@ def readable(page, screenshots, name):
             page.evaluate(SHOW_LOOK, look)
             problems = page.evaluate(UNREADABLE)
             assert not problems, f"{name}, {look}, {theme}: {problems}"
+            # High contrast: text has 7 (WCAG AAA), and every line has 3.
+            page.evaluate("document.documentElement.dataset.contrast = 'high'")
+            problems = page.evaluate(UNREADABLE, 7) + page.evaluate(FAINT_EDGES)
+            page.evaluate("document.documentElement.dataset.contrast = 'normal'")
+            assert not problems, f"{name}, {look}, {theme}, high contrast: {problems}"
             if screenshots:
                 page.screenshot(path=screenshots / f"{look}-{theme}-{name}.png")
 
@@ -388,6 +394,7 @@ def check_theme(page):
     settings.get_by_role("button", name="Done").click()
     expect(settings).to_have_count(0)
     expect(gear).to_be_focused()
+    check_contrast_switch(page)
     check_looks(page)
 
 
