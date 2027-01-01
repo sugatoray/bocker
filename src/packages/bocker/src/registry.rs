@@ -69,6 +69,20 @@ pub fn ensure_image(
     insecure: bool,
     platform: Option<&str>,
 ) -> Result<()> {
+    if let Some(name) = obtain_image(store, image, policy, insecure, platform)? {
+        eprintln!("Pulled {name}");
+    }
+    Ok(())
+}
+
+/// [`ensure_image`] without a message. Returns the name of a pulled image.
+pub fn obtain_image(
+    store: &Store,
+    image: &str,
+    policy: PullPolicy,
+    insecure: bool,
+    platform: Option<&str>,
+) -> Result<Option<String>> {
     let requested = platform.map(ImagePlatform::parse).transpose()?;
     let index = store.index()?;
     let mismatch = |local: &crate::store::ResolvedImage| -> Result<Option<String>> {
@@ -86,7 +100,7 @@ pub fn ensure_image(
         let local = index.resolve_reference(image)?;
         return match mismatch(&local)? {
             Some(message) => bail!(message),
-            None => Ok(()),
+            None => Ok(None),
         };
     }
     if let Some(local) = index.lookup(image)? {
@@ -95,18 +109,16 @@ pub fn ensure_image(
             // An ID that resolves locally has no remote name to pull from.
             return match mismatch {
                 Some(message) => bail!(message),
-                None => Ok(()),
+                None => Ok(None),
             };
         }
         if mismatch.is_none() && matches!(policy, PullPolicy::Missing) {
-            return Ok(());
+            return Ok(None);
         }
     } else {
         ensure!(!is_explicit_id(image), "image {image} is not loaded");
     }
-    let name = pull(store, image, insecure, platform)?;
-    eprintln!("Pulled {name}");
-    Ok(())
+    pull(store, image, insecure, platform).map(Some)
 }
 
 #[derive(Deserialize)]

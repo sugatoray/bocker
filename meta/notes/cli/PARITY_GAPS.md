@@ -40,7 +40,6 @@ Some entries in that file give “not implemented” as the reason. Nobody build
 | `run`, `create` | `--sysctl`, `--umask`, `--oom-score-adj`, `--ipc`, `--pid`, `--uts`, `--cgroupns`, `--cgroup-parent`, `--userns host` | 38.1 |
 | `run`, `create` | `--device`, `--volumes-from`, `--volume-driver`, `--mac-address` | 38.2 |
 | `run`, `create` | `--log-driver`, `--log-opt`, `-a`/`--attach`, `--health-start-interval` | 38.3 |
-| `build` | `-q`, `--pull`, `--iidfile`, `--add-host`, `--shm-size`, `--ulimit`, `-f -`, and a context from stdin | 38.6 |
 | `pull`, `push` | `-a`, `-q`. `push` also `--platform` | 38.7 |
 | `load`, `save`, `image inspect`, `images` | `load -q`, `save --platform`, `image inspect --platform`, `images -a` | 38.7 |
 | `network create`, `network connect` | `create --ip-range`, `--aux-address` and `--ipam-opt`. `connect --gw-priority` | 38.8 |
@@ -82,7 +81,7 @@ Bocker uses 125 for almost every failure. Scripts can't tell a missing program f
 | `COPY --chmod=u+x,go-r` | Works | Only octal modes | Not planned yet |
 | `COPY --from` a stage that comes later | Works | “must come before the stage that uses it” | Not planned yet |
 | `ADD` of a Git repository, `--unpack`, `--keep-git-dir` | Work | Errors | Not planned yet |
-| `NAME.dockerignore` beside a Dockerfile | Used | Ignored | 38.6 |
+| Archives with bzip2 or xz, in `ADD` and `build -` | Unpacked | `ADD` copies the file, and `build -` refuses it | Not planned yet |
 | `images` | IMAGE, ID, DISK USAGE, CONTENT SIZE, EXTRA | REFERENCE and IMAGE ID | 38.7 |
 | Ctrl+C on `run --rm` without `-t` | Stops and removes the container | The container stays | 38.9 |
 | `stop` and `die` events | `die` first | Sometimes `stop` first | 38.9 |

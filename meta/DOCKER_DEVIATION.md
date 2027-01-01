@@ -575,6 +575,13 @@ Docker listens on all interfaces, but Bocker listens on loopback by default.
 - **Why:** the build runs without root, so a folder without `x` closes itself to the build. The other two find or avoid mistakes.
 - **To get Docker's behavior:** use `RUN chmod` for the exact mode of a folder.
 
+### `build -q` and a context from stdin
+
+- **Docker:** `-q` shows no output of a step, also if it fails. An archive from stdin can use gzip, bzip2 or xz.
+- **Bocker:** `-q` shows the output of a step that fails. An archive can use gzip or zstd. Others give an error.
+- **Why:** the output says why the build failed. Bocker has no bzip2 and xz decoder, also for `ADD`.
+- **To get Docker's behavior:** `xz -dc context.tar.xz | bocker build -`.
+
 ### `rmi`
 
 - **Docker:** prints `Untagged:` and `Deleted:` lines. `--no-prune` keeps untagged parents. `-f TAG` removes the last tag of an image that a running container uses, and keeps the image without a tag.

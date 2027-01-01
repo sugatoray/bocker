@@ -6,6 +6,7 @@
 use std::{
     collections::BTreeMap,
     fs::{self, File},
+    io::Seek,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
 };
@@ -14,24 +15,47 @@ use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 
 use super::{
-    Stage, Stages, container_path, layer_cache::hash_tree, parser::Instruction, stage as open_stage,
+    Images, Stage, Stages, build_hosts, container_path, context, layer_cache::hash_tree,
+    parser::Instruction, patterns::Patterns, stage as open_stage,
 };
 use crate::{
     containers::{Create, RuntimeOptions, copy_tree, make_spec},
     image::{config::command, layers},
-    registry::{self, PullPolicy},
-    store::Store,
 };
 
 /// What `RUN` can reach besides the stage itself.
 pub(super) struct Inputs<'a> {
-    pub store: &'a Store,
+    pub images: &'a Images<'a>,
     pub context: &'a Path,
+    /// What the build can't see of the context.
+    pub ignore: &'a Patterns,
     pub previous: &'a Stages,
-    /// The build's network: `none` or `host`.
-    pub network: &'a str,
+    pub settings: &'a Settings,
     pub secrets: &'a BTreeMap<String, Vec<u8>>,
     pub ssh: &'a BTreeMap<String, PathBuf>,
+}
+
+/// What all `RUN` steps of a build get from its options.
+pub struct Settings {
+    /// `none` or `host`.
+    pub network: String,
+    /// `HOST:IP` for `/etc/hosts`.
+    pub hosts: Vec<String>,
+    pub shm_size: Option<String>,
+    pub ulimits: Vec<String>,
+    /// Show the output of a step only if it fails.
+    pub quiet: bool,
+}
+
+impl Settings {
+    pub fn runtime(&self) -> RuntimeOptions {
+        RuntimeOptions {
+            build_step: true,
+            shm_size: self.shm_size.clone(),
+            ulimits: self.ulimits.clone(),
+            ..Default::default()
+        }
+    }
 }
 
 /// Reads `bocker build --secret` values: `id=ID` with `src=PATH` (a file)
@@ -130,7 +154,7 @@ const SCRIPTS: &str = "/dev/pipes";
 fn parse(instruction: &Instruction, shell: &[String], inputs: &Inputs) -> Result<Step> {
     let mut rest = instruction.args.as_str();
     let mut mounts = Vec::new();
-    let mut network = inputs.network.to_owned();
+    let mut network = inputs.settings.network.to_owned();
     while rest.starts_with("--") {
         let (option, after) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
         let (name, value) = option.split_once('=').unwrap_or((option, ""));
@@ -138,11 +162,11 @@ fn parse(instruction: &Instruction, shell: &[String], inputs: &Inputs) -> Result
             "--mount" => mounts.push(fields(value)),
             "--network" => {
                 network = match value {
-                    "default" => inputs.network.to_owned(),
+                    "default" => inputs.settings.network.to_owned(),
                     "none" => "none".to_owned(),
                     "host" => {
                         ensure!(
-                            inputs.network == "host",
+                            inputs.settings.network == "host",
                             "RUN --network=host needs bocker build --network host"
                         );
                         "host".to_owned()
@@ -209,15 +233,26 @@ pub(super) fn cache_inputs(
                     None => return Ok(None),
                 },
                 None => {
-                    registry::ensure_image(inputs.store, from, PullPolicy::Missing, false, None)?;
-                    inputs.store.index()?.resolve(from)?.id.clone()
+                    inputs.images.ensure(from)?;
+                    inputs.images.store.index()?.resolve(from)?.id.clone()
                 }
             },
-            None => hash_tree(&source_path(fields, inputs.context)?, Path::new(""), None)?,
+            None => {
+                let source = source_path(fields, inputs.context)?;
+                let relative = source.strip_prefix(inputs.context)?;
+                hash_tree(&source, relative, Some(inputs.ignore))?
+            }
         });
     }
     let config = &stage.config["config"];
-    Ok(Some(json!([
+    let Settings {
+        hosts,
+        shm_size,
+        ulimits,
+        ..
+    } = inputs.settings;
+    let settings = json!([hosts, shm_size, ulimits]);
+    let mut key = json!([
         "RUN",
         step.command,
         step.script,
@@ -228,7 +263,14 @@ pub(super) fn cache_inputs(
         // Predefined proxy arguments don't count, as in Docker.
         stage.run_env(&BTreeMap::new()),
         read,
-    ])))
+    ]);
+    // Steps without them keep the key that they had.
+    if settings != json!([[], null, []]) {
+        key.as_array_mut()
+            .expect("the key is a list")
+            .push(settings);
+    }
+    Ok(Some(key))
 }
 
 pub(super) fn run(
@@ -254,15 +296,23 @@ pub(super) fn run(
     if network == "host"
         && let Ok(resolver) = fs::read("/etc/resolv.conf")
     {
-        let directory = layers::Staging::new_in(&inputs.store.root)?;
+        let directory = layers::Staging::new_in(&inputs.images.store.root)?;
         let file = directory.path().join("resolv.conf");
         fs::write(&file, resolver)?;
         fs::set_permissions(&file, fs::Permissions::from_mode(0o644))?;
         held.temporary.push(directory);
         specs.push(bind("/etc/resolv.conf", &file, false));
     }
+    if !inputs.settings.hosts.is_empty() {
+        let directory = layers::Staging::new_in(&inputs.images.store.root)?;
+        let file = directory.path().join("hosts");
+        fs::write(&file, build_hosts(inputs.settings.hosts.clone())?)?;
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o644))?;
+        held.temporary.push(directory);
+        specs.push(bind("/etc/hosts", &file, false));
+    }
     if let Some((name, content)) = script {
-        let directory = layers::Staging::new_in(&inputs.store.root)?;
+        let directory = layers::Staging::new_in(&inputs.images.store.root)?;
         let scripts = directory.path().join("pipes");
         let file = scripts.join(name);
         fs::create_dir(&scripts)?;
@@ -301,7 +351,7 @@ pub(super) fn run(
                 let source = bind_source(fields, inputs, &mut held)?;
                 let source = if writable {
                     // Writes go to a copy and are thrown away.
-                    let copy = layers::Staging::new_in(&inputs.store.root)?;
+                    let copy = layers::Staging::new_in(&inputs.images.store.root)?;
                     let path = copy.path().join("data");
                     if source.is_dir() {
                         fs::create_dir(&path)?;
@@ -336,8 +386,13 @@ pub(super) fn run(
                     }
                 }
                 let sharing = fields.get("sharing").map_or("shared", String::as_str);
-                let cache =
-                    crate::builder::cache::open(&inputs.store.root, &id, &target, sharing, mode)?;
+                let cache = crate::builder::cache::open(
+                    &inputs.images.store.root,
+                    &id,
+                    &target,
+                    sharing,
+                    mode,
+                )?;
                 let directory = cache.directory.clone();
                 held.caches.push(cache);
                 specs.push(bind(&target, &directory, readonly));
@@ -372,7 +427,7 @@ pub(super) fn run(
                     }
                 }
                 let target = target(Some(format!("/run/secrets/{id}")))?;
-                let directory = layers::Staging::new_in(&inputs.store.root)?;
+                let directory = layers::Staging::new_in(&inputs.images.store.root)?;
                 let file = directory.path().join("secret");
                 fs::write(&file, content)?;
                 let mode = match fields.get("mode") {
@@ -423,10 +478,7 @@ pub(super) fn run(
         command,
         entrypoint: Some(String::new()),
         network,
-        runtime: RuntimeOptions {
-            build_step: true,
-            ..Default::default()
-        },
+        runtime: inputs.settings.runtime(),
         ..Default::default()
     };
     let name = stage
@@ -454,18 +506,30 @@ pub(super) fn run(
         File::create(stage.directory.path().join("config.json"))?,
         &spec,
     )?;
-    let status = inputs
-        .store
-        .runtime()?
+    let mut runtime = inputs.images.store.runtime()?;
+    runtime
         .args(["run", "--no-new-keyring", "--bundle"])
         .arg(stage.directory.path())
-        .arg(&name)
-        .status();
+        .arg(&name);
+    let output = match inputs.settings.quiet {
+        true => {
+            let output = tempfile::tempfile_in(stage.directory.path())?;
+            runtime.stdout(output.try_clone()?);
+            runtime.stderr(output.try_clone()?);
+            Some(output)
+        }
+        false => None,
+    };
+    let status = runtime.status();
     for stub in stubs.iter().rev() {
         remove_stub(stub)?;
     }
     drop(held);
     let status = status?;
+    if let Some(mut output) = output.filter(|_| !status.success()) {
+        output.rewind()?;
+        std::io::copy(&mut output, &mut std::io::stderr())?;
+    }
     ensure!(status.success(), "RUN failed with {status}");
     Ok(())
 }
@@ -488,13 +552,29 @@ fn bind_source(
         Some(from) => match inputs.previous.get(from) {
             Some(stage) => stage.root()?,
             None => {
-                let stage = open_stage(inputs.store, from, inputs.previous)?;
+                let stage = open_stage(inputs.images, from, inputs.previous)?;
                 let root = stage.root()?;
                 held.stages.push(stage);
                 root
             }
         },
-        None => inputs.context.to_owned(),
+        None => {
+            let source = source_path(fields, inputs.context)?;
+            let relative = source.strip_prefix(inputs.context)?;
+            let directory = layers::Staging::new_in(&inputs.images.store.root)?;
+            let copy = directory.path().join("context");
+            return Ok(
+                match context::visible(&source, relative, inputs.ignore, &copy)
+                    .with_context(|| format!("mount source {}", relative.display()))?
+                {
+                    Some(()) => {
+                        held.temporary.push(directory);
+                        copy
+                    }
+                    None => source,
+                },
+            );
+        }
     };
     source_path(fields, &base)
 }
