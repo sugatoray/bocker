@@ -662,6 +662,25 @@ pub fn agent(driver: Driver) -> Result<Option<crate::bridge::client::Address>> {
     }
 }
 
+/// Whether `host`, a `BOCKER_HOST` value, names this machine, running or not.
+pub fn is_at(driver: Driver, host: &str) -> Result<bool> {
+    use crate::bridge::client::Address;
+    Ok(match (driver, Address::parse(host)) {
+        // Any of its sockets, also through a link to the folder.
+        (Driver::Vfkit, Ok(Address::Unix(socket))) => {
+            let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+            let machine = home()?;
+            Path::new(&socket)
+                .parent()
+                .is_some_and(|folder| real(folder) == real(&machine))
+        }
+        (Driver::Wsl, Ok(Address::Wsl { distro } | Address::WslService { distro, .. })) => {
+            distro.eq_ignore_ascii_case(wsl::DISTRO)
+        }
+        _ => false,
+    })
+}
+
 /// `bocker machine status`.
 pub fn status(driver: Driver) -> Result<()> {
     match driver {

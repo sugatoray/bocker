@@ -9,12 +9,11 @@ use anyhow::{Context, Result, bail};
 use chrono::{DateTime, FixedOffset, Utc};
 use clap::Args;
 use globset::{GlobBuilder, GlobMatcher};
-use gtmpl::{Context as TemplateContext, Value};
 use serde::Serialize;
 
 use crate::{
     containers::listing::write_table,
-    events::format::{parse_template, write_template},
+    events::format::RowFormat,
     image::reference::{Reference, id_prefix, repository_name},
     image::{Label, age_text, created, layer_size, size_text},
     store::{Image, Index, Store},
@@ -217,28 +216,6 @@ struct Row<'a> {
     unique_size: &'a str,
 }
 
-impl Row<'_> {
-    fn context(&self) -> TemplateContext {
-        TemplateContext::from(Value::Object(
-            [
-                ("Containers", self.containers.as_str()),
-                ("Repository", self.repository),
-                ("Tag", self.tag),
-                ("Digest", self.digest),
-                ("ID", self.id),
-                ("CreatedAt", &self.created_at),
-                ("CreatedSince", &self.created_since),
-                ("Size", &self.size),
-                ("SharedSize", self.shared_size),
-                ("UniqueSize", self.unique_size),
-            ]
-            .into_iter()
-            .map(|(name, value)| (name.to_owned(), Value::from(value)))
-            .collect(),
-        ))
-    }
-}
-
 /// The images' rows: one for each tag, and one for each untagged image.
 fn tag_entries(index: &Index) -> Vec<EntryRow<'_>> {
     let mut entries = Vec::new();
@@ -416,23 +393,12 @@ pub fn list(store: &Store, options: Options) -> Result<()> {
     }
     drop(lock);
 
-    if format == "json" {
-        for row in rows {
-            serde_json::to_writer(&mut output, &row)?;
-            writeln!(output)?;
-        }
-        return Ok(());
-    }
-    let body = if format == "table" {
-        if options.digests {
-            Some("{{.Repository}}\t{{.Tag}}\t{{.Digest}}\t{{.ID}}\t{{.CreatedSince}}\t{{.Size}}")
-        } else {
-            Some("{{.Repository}}\t{{.Tag}}\t{{.ID}}\t{{.CreatedSince}}\t{{.Size}}")
-        }
+    let columns = if options.digests {
+        "{{.Repository}}\t{{.Tag}}\t{{.Digest}}\t{{.ID}}\t{{.CreatedSince}}\t{{.Size}}"
     } else {
-        format.strip_prefix("table ")
+        "{{.Repository}}\t{{.Tag}}\t{{.ID}}\t{{.CreatedSince}}\t{{.Size}}"
     };
-    let template = parse_template("image list", body.unwrap_or(format))?;
+    let format = RowFormat::parse("image list", format, columns)?;
     let header = Row {
         containers: "CONTAINERS".into(),
         repository: "REPOSITORY",
@@ -445,12 +411,7 @@ pub fn list(store: &Store, options: Options) -> Result<()> {
         shared_size: "SHARED SIZE",
         unique_size: "UNIQUE SIZE",
     };
-    let contexts = body
-        .is_some()
-        .then(|| header.context())
-        .into_iter()
-        .chain(rows.iter().map(Row::context));
-    write_template(output, &template, body.is_some(), contexts)
+    format.write(output, &header, &rows)
 }
 
 /// Images matching `docker images --filter` style filters, newest first, each

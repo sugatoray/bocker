@@ -38,9 +38,9 @@ pub(super) fn open_input(path: &std::path::Path) -> io::Result<Option<std::fs::F
     Ok(Some(pipe))
 }
 
-pub(super) struct RawInput(libc::termios);
+pub(in crate::containers) struct RawInput(libc::termios);
 impl RawInput {
-    pub(super) fn enter() -> io::Result<Option<Self>> {
+    pub(in crate::containers) fn enter() -> io::Result<Option<Self>> {
         if !io::stdin().is_terminal() {
             return Ok(None);
         }
@@ -118,7 +118,7 @@ extern "C" fn record_window_change(_: i32) {
 }
 
 /// Records SIGWINCH so the client can resize the workload terminal.
-pub(super) fn watch_window() -> io::Result<()> {
+pub(in crate::containers) fn watch_window() -> io::Result<()> {
     let handler = record_window_change as *const () as libc::sighandler_t;
     if unsafe { libc::signal(libc::SIGWINCH, handler) } == libc::SIG_ERR {
         return Err(io::Error::last_os_error());
@@ -126,11 +126,11 @@ pub(super) fn watch_window() -> io::Result<()> {
     Ok(())
 }
 
-pub(super) fn window_changed() -> bool {
+pub(in crate::containers) fn window_changed() -> bool {
     WINDOW_CHANGED.swap(false, std::sync::atomic::Ordering::Relaxed)
 }
 
-fn client_window() -> Option<libc::winsize> {
+pub(in crate::containers) fn client_window() -> Option<libc::winsize> {
     [libc::STDIN_FILENO, libc::STDOUT_FILENO]
         .into_iter()
         .find_map(|fd| {

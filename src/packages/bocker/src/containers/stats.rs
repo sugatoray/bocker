@@ -1,11 +1,7 @@
 use super::{Store, processes::processes};
-use crate::{
-    events::format::{parse_template, write_template},
-    image::size_text,
-};
+use crate::{events::format::RowFormat, image::size_text};
 use anyhow::{Context, Result, ensure};
 use clap::Args;
-use gtmpl::{Context as TemplateContext, Value};
 use std::{
     collections::BTreeMap,
     fs,
@@ -158,13 +154,6 @@ const KEYS: [&str; 9] = [
 fn row(values: [String; 9]) -> Row {
     KEYS.into_iter().zip(values).collect()
 }
-fn context(row: &Row) -> TemplateContext {
-    TemplateContext::from(Value::Object(
-        row.iter()
-            .map(|(k, v)| (k.to_string(), Value::from(v.as_str())))
-            .collect(),
-    ))
-}
 fn memory(bytes: u64) -> String {
     let mut value = bytes as f64;
     for unit in ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"] {
@@ -179,14 +168,11 @@ fn memory(bytes: u64) -> String {
 
 impl Store {
     pub fn stats(&self, options: Stats) -> Result<()> {
-        let table = if options.format == "table" {
-            Some(
-                "{{.ID}}\t{{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.MemPerc}}\t{{.NetIO}}\t{{.BlockIO}}\t{{.PIDs}}",
-            )
-        } else {
-            options.format.strip_prefix("table ")
-        };
-        let template = parse_template("stats", table.unwrap_or(&options.format))?;
+        let format = RowFormat::parse(
+            "stats",
+            &options.format,
+            "{{.ID}}\t{{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.MemPerc}}\t{{.NetIO}}\t{{.BlockIO}}\t{{.PIDs}}",
+        )?;
         let header = row([
             "CONTAINER ID",
             "NAME",
@@ -274,18 +260,7 @@ impl Store {
             if !options.no_stream && output.is_terminal() {
                 write!(output, "\x1b[2J\x1b[H")?;
             }
-            if options.format == "json" {
-                for row in rows {
-                    serde_json::to_writer(&mut output, &row)?;
-                    writeln!(output)?;
-                }
-            } else {
-                let contexts = table
-                    .map(|_| context(&header))
-                    .into_iter()
-                    .chain(rows.iter().map(context));
-                write_template(&mut output, &template, table.is_some(), contexts)?;
-            }
+            format.write(&mut output, &header, &rows)?;
             output.flush()?;
             if options.no_stream {
                 return Ok(());

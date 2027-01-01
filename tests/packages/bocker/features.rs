@@ -1151,7 +1151,7 @@ fn search_lists_registry_results_in_a_truncated_table() {
         lines[1].contains("A minimal Docker image based on Alpine Linux…"),
         "{table}"
     );
-    assert!(lines[1].trim_end().ends_with("11000   [OK]"), "{table}");
+    assert!(lines[1].ends_with("11000     [OK]"), "{table}");
     assert!(lines[2].contains("tools for alp"), "{table}");
     assert_eq!(lines[2].split_whitespace().last(), Some("3"), "{table}");
     assert_eq!(server.seen(), ["/v1/search?q=alp&n=25"]);
@@ -1991,7 +1991,8 @@ fn user_names_resolve_ids_supplementary_groups_home_and_subordinate_mappings() {
     let spec = users.spec("app");
     assert_eq!(
         spec["process"]["user"],
-        json!({"uid": 1000, "gid": 1000, "additionalGids": [29, 44, 50]})
+        // With its own group, as in Docker. An empty list keeps the caller's.
+        json!({"uid": 1000, "gid": 1000, "additionalGids": [29, 44, 50, 1000]})
     );
     assert_eq!(env_value(&spec, "HOME").as_deref(), Some("/home/app"));
     let uid = unsafe { libc::geteuid() };
@@ -2058,7 +2059,7 @@ fn image_users_apply_and_explicit_users_override_them() {
     output(users.run(&["create", "--name", "image-user", "as-app"]));
     assert_eq!(
         users.spec("image-user")["process"]["user"],
-        json!({"uid": 1000, "gid": 1000, "additionalGids": [29]})
+        json!({"uid": 1000, "gid": 1000, "additionalGids": [29, 1000]})
     );
 
     output(users.run(&["create", "--name", "root", "-u", "0", "as-app"]));
@@ -2077,7 +2078,10 @@ fn image_users_apply_and_explicit_users_override_them() {
 
     output(users.run(&["create", "--name", "numeric", "-u", "1234:44", "users"]));
     let spec = users.spec("numeric");
-    assert_eq!(spec["process"]["user"], json!({"uid": 1234, "gid": 44}));
+    assert_eq!(
+        spec["process"]["user"],
+        json!({"uid": 1234, "gid": 44, "additionalGids": [44]})
+    );
     assert_eq!(env_value(&spec, "HOME").as_deref(), Some("/"));
 
     output(users.run(&[
@@ -2091,7 +2095,10 @@ fn image_users_apply_and_explicit_users_override_them() {
         "users",
     ]));
     let spec = users.spec("grouped");
-    assert_eq!(spec["process"]["user"], json!({"uid": 1000, "gid": 44}));
+    assert_eq!(
+        spec["process"]["user"],
+        json!({"uid": 1000, "gid": 44, "additionalGids": [44]})
+    );
     assert_eq!(env_value(&spec, "HOME").as_deref(), Some("/data"));
 }
 
@@ -2935,11 +2942,11 @@ fn network_create_list_inspect_remove_and_prune() {
         ),
         (
             vec!["--subnet", "10.30.0.0/24", "--gateway", "10.40.0.1", "x5"],
-            "is not in subnet",
+            "no matching subnet for gateway 10.40.0.1",
         ),
         (
             vec!["--gateway", "10.40.0.1", "x6"],
-            "gateway requires --subnet",
+            "every ip-range or gateway must have a corresponding subnet",
         ),
         (vec!["--subnet", "10.10.0.128/25", "x7"], "overlaps"),
         (vec!["bad/name"], "invalid network name"),
@@ -3927,7 +3934,7 @@ fn ps_formats_tables_json_and_templates() {
             "Status",
         ]
     );
-    assert_eq!(row["Command"], "\"sh -c echo somethin…\"");
+    assert_eq!(row["Command"], "\"sh -c 'echo somethi…\"");
     assert_eq!(row["ID"].as_str().unwrap().len(), 12);
     assert_eq!(row["Image"], "limits");
     assert_eq!(row["Labels"], "tier=web");
@@ -3974,7 +3981,7 @@ fn ps_formats_tables_json_and_templates() {
         .lines()
         .next()
         .unwrap(),
-        "NAMES    env kind    CREATED AT                      LOCAL VOLUMES"
+        "NAMES     env kind    CREATED AT                      LOCAL VOLUMES"
     );
     assert_eq!(
         lines(list(&["--format", r"table {{.ID}}\t{{.Names}}"]))[0],
@@ -4062,7 +4069,11 @@ fn inspect_formats_containers_with_templates() {
 
     let error = refused(&home, &["inspect", "-f", "{{.Name", "first"], 64);
     assert!(error.contains("template parsing error"), "{error}");
-    let error = refused(&home, &["inspect", "-f", "{{.Nope}}", "first"], 1);
+    let nope = cli(&home, &["inspect", "-f", "{{.Nope}}", "first"]);
+    assert_eq!(nope.status.code(), Some(1));
+    // As in Docker, the line of the text that failed is empty.
+    assert_eq!(nope.stdout, b"\n");
+    let error = String::from_utf8(nope.stderr).unwrap();
     assert!(error.contains("no field Nope"), "{error}");
     assert!(error.len() < 200, "{error}");
 }
@@ -5108,7 +5119,7 @@ fn init_binary_comes_from_the_environment_and_must_be_usable() {
     );
 
     let missing = create(&root.path().join("nowhere"), &["--name", "missing"]);
-    assert_eq!(missing.status.code(), Some(125));
+    assert_eq!(missing.status.code(), Some(1));
     assert!(
         stderr(&missing).contains("init binary"),
         "{}",
@@ -5119,7 +5130,7 @@ fn init_binary_comes_from_the_environment_and_must_be_usable() {
     // A mount of the user's at the same place would run as the init.
     let bind = format!("{}:/sbin/docker-init", script.display());
     let clash = create(&script, &["--name", "clash", "-v", &bind]);
-    assert_eq!(clash.status.code(), Some(125));
+    assert_eq!(clash.status.code(), Some(1));
     assert!(
         stderr(&clash).contains("--init") && stderr(&clash).contains("/sbin/docker-init"),
         "{}",

@@ -3,16 +3,15 @@
 use std::io::{self, Write};
 
 use anyhow::{Result, bail, ensure};
-use gtmpl::{Context as TemplateContext, Value};
+use serde::Serialize;
 
 use crate::{
-    events::format::{parse_template, write_template},
+    events::format::RowFormat,
     registry::{self, Found},
     store::Store,
 };
 
-const DEFAULT_FORMAT: &str =
-    "table {{.Name}}\\t{{.Description}}\\t{{.StarCount}}\\t{{.IsOfficial}}";
+const COLUMNS: &str = "{{.Name}}\t{{.Description}}\t{{.StarCount}}\t{{.IsOfficial}}";
 const DESCRIPTION_WIDTH: usize = 45;
 
 #[derive(clap::Args)]
@@ -85,44 +84,35 @@ fn ellipsis(text: &str, width: usize) -> String {
     text.chars().take(width - 1).chain(['…']).collect()
 }
 
-fn mark(value: bool) -> &'static str {
-    if value { "[OK]" } else { "" }
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct Row {
+    description: String,
+    is_automated: String,
+    is_official: String,
+    name: String,
+    star_count: String,
 }
 
-fn context(found: &Found, truncate: bool) -> TemplateContext {
+fn row(found: &Found, truncate: bool, json: bool) -> Row {
     let description = found.description.replace(['\r', '\n'], " ");
-    let description = if truncate {
-        ellipsis(&description, DESCRIPTION_WIDTH)
-    } else {
-        description
+    // As in Docker, only JSON spells the value out.
+    let mark = |value: bool| match value {
+        _ if json => value.to_string(),
+        true => "[OK]".into(),
+        false => String::new(),
     };
-    row(
-        &found.name,
-        &description,
-        &found.star_count.to_string(),
-        mark(found.is_official),
-        mark(found.is_automated),
-    )
-}
-
-fn row(
-    name: &str,
-    description: &str,
-    stars: &str,
-    official: &str,
-    automated: &str,
-) -> TemplateContext {
-    TemplateContext::from(Value::Object(
-        [
-            ("Name".into(), Value::from(name)),
-            ("Description".into(), Value::from(description)),
-            ("StarCount".into(), Value::from(stars)),
-            ("IsOfficial".into(), Value::from(official)),
-            ("IsAutomated".into(), Value::from(automated)),
-        ]
-        .into_iter()
-        .collect(),
-    ))
+    Row {
+        description: if truncate {
+            ellipsis(&description, DESCRIPTION_WIDTH)
+        } else {
+            description
+        },
+        is_automated: mark(found.is_automated),
+        is_official: mark(found.is_official),
+        name: found.name.clone(),
+        star_count: found.star_count.to_string(),
+    }
 }
 
 pub fn search(store: &Store, options: Search) -> Result<()> {
@@ -132,9 +122,8 @@ pub fn search(store: &Store, options: Search) -> Result<()> {
         options.limit
     );
     let filters = Filters::parse(&options.filter)?;
-    let format = options.format.as_deref().unwrap_or(DEFAULT_FORMAT);
-    let table_body = format.strip_prefix("table ");
-    let template = parse_template("search", table_body.unwrap_or(format))?;
+    let format = options.format.as_deref().unwrap_or_default();
+    let format = RowFormat::parse("search", format, COLUMNS)?;
     let (registry, query) = split_term(&options.term);
     ensure!(!query.is_empty(), "search term is empty");
     let results = registry::search(
@@ -144,19 +133,19 @@ pub fn search(store: &Store, options: Search) -> Result<()> {
         query,
         options.limit,
     )?;
-    let header = row("NAME", "DESCRIPTION", "STARS", "OFFICIAL", "AUTOMATED");
-    let contexts = table_body.is_some().then_some(header).into_iter().chain(
-        results
-            .iter()
-            .filter(|found| filters.keep(found))
-            .map(|found| context(found, !options.no_trunc)),
-    );
-    write_template(
-        io::stdout().lock(),
-        &template,
-        table_body.is_some(),
-        contexts,
-    )?;
+    let header = Row {
+        description: "DESCRIPTION".into(),
+        is_automated: "AUTOMATED".into(),
+        is_official: "OFFICIAL".into(),
+        name: "NAME".into(),
+        star_count: "STARS".into(),
+    };
+    let rows: Vec<_> = results
+        .iter()
+        .filter(|found| filters.keep(found))
+        .map(|found| row(found, !options.no_trunc, format.is_json()))
+        .collect();
+    format.write(io::stdout().lock(), &header, &rows)?;
     io::stdout().flush()?;
     Ok(())
 }
