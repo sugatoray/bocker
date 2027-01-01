@@ -35,6 +35,10 @@ name = "lifecycle"
 path = "../../../tests/packages/bocker/lifecycle.rs"
 
 [[test]]
+name = "command_groups"
+path = "../../../tests/packages/bocker/command_groups.rs"
+
+[[test]]
 name = "network_holder"
 path = "../../../tests/packages/bocker/network_holder.rs"
 

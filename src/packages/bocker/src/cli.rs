@@ -1,22 +1,34 @@
 //! The full command line, where Bocker runs containers itself (Linux).
 
+mod exec;
+mod images;
+mod logs;
+mod port;
+mod run;
+
 #[allow(unused_imports)]
 use crate::*;
-use std::{
-    fs::File, io::IsTerminal, os::unix::process::ExitStatusExt, path::PathBuf, process::ExitStatus,
-};
+use std::{os::unix::process::ExitStatusExt, path::PathBuf, process::ExitStatus};
 
 use anyhow::{Context, Result, ensure};
 use clap::{
     Parser, Subcommand,
     error::{ContextKind, ContextValue, ErrorKind},
 };
-use containers::{Create, Workspace};
+pub(crate) use run::run_attached;
 use store::Store;
 
 #[derive(Parser)]
-#[command(version, about = "Build and run Linux container images with Bocker")]
+#[command(
+    version,
+    disable_version_flag = true,
+    about = "Build and run Linux container images with Bocker"
+)]
 pub(crate) struct Cli {
+    /// Print the version
+    // Docker's short form, and clap's own, which Bocker had first.
+    #[arg(short = 'v', long, visible_short_alias = 'V', action = clap::ArgAction::Version)]
+    version: (),
     #[command(subcommand)]
     command: Action,
 }
@@ -59,14 +71,7 @@ enum SystemAction {
 #[derive(Subcommand)]
 enum Action {
     /// Pull a compatible image from an OCI registry
-    Pull {
-        #[arg(long)]
-        insecure_registry: bool,
-        /// Select OS/ARCH[/VARIANT] from a multi-platform image
-        #[arg(long)]
-        platform: Option<String>,
-        image: String,
-    },
+    Pull(images::PullOptions),
     /// Push a tagged local image to an OCI registry
     Push(registry::Push),
     /// Search Docker Hub or a registry for repositories
@@ -103,7 +108,7 @@ enum Action {
         command: buildkit::BuildkitAction,
     },
     /// Show the published ports for a running container
-    Port { name: String, port: Option<String> },
+    Port(port::PortOptions),
     /// Show events from the store: containers, images, networks and volumes
     Events(events::Options),
     /// Manage Bocker as a service
@@ -170,13 +175,7 @@ enum Action {
     #[command(hide = true)]
     InternalNetworkRequest { body: String },
     /// Load a Docker archive or OCI image layout from a file or stdin
-    Load {
-        #[arg(short, long)]
-        input: Option<PathBuf>,
-        /// Select an image platform as OS/ARCH[/VARIANT]
-        #[arg(long)]
-        platform: Option<String>,
-    },
+    Load(images::LoadOptions),
     /// Export local images as a Docker or OCI archive
     Save(image::save::Save),
     /// Create an image from a root filesystem archive
@@ -205,14 +204,7 @@ enum Action {
     /// Remove one or more local images or tags
     Rmi(image::remove::Options),
     /// Create a container without starting it
-    #[command(name = "create")]
-    CreateContainer {
-        /// Mount the container's root filesystem read-only
-        #[arg(long)]
-        read_only: bool,
-        #[command(flatten)]
-        create: Create,
-    },
+    Create(run::CreateOptions),
     /// Change container resource limits and restart policies
     Update(containers::Update),
     /// Copy files between a container and the local filesystem
@@ -247,35 +239,9 @@ enum Action {
         command: ContainerAction,
     },
     /// Create and start a container
-    Run {
-        /// Remove the container when it exits
-        #[arg(long, conflicts_with = "detach")]
-        rm: bool,
-        /// Run in the background and print the container's name
-        #[arg(short, long)]
-        detach: bool,
-        /// Mount the container's root filesystem read-only
-        #[arg(long)]
-        read_only: bool,
-        #[command(flatten)]
-        client: ClientOptions,
-        #[command(flatten)]
-        create: Create,
-    },
+    Run(run::RunOptions),
     /// Run with the current directory mounted at /workspace
-    Workspace {
-        /// Mount the current directory read-only
-        #[arg(long)]
-        read_only: bool,
-        /// Keep the container after it exits
-        #[arg(long)]
-        keep: bool,
-        /// Don't give the container a terminal
-        #[arg(long, conflicts_with = "tty")]
-        no_tty: bool,
-        #[command(flatten)]
-        create: Create,
-    },
+    Workspace(run::WorkspaceOptions),
     /// Start existing containers
     Start(StartOptions),
     /// Send a stop signal and wait before forcing shutdown
@@ -293,40 +259,22 @@ enum Action {
     /// Show details of containers, images, networks and volumes
     Inspect(engine_api::inspect::Options),
     /// Execute a command in a running container
-    Exec {
-        #[arg(short, long)]
-        interactive: bool,
-        #[arg(short, long)]
-        tty: bool,
-        /// Run as USER[:GROUP] within the container's ID mapping
-        #[arg(short, long, value_name = "USER[:GROUP]")]
-        user: Option<String>,
-        name: String,
-        #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
-        command: Vec<String>,
-    },
+    Exec(exec::ExecOptions),
     /// Read stdout and stderr captured from a detached container
-    Logs {
-        /// Stream new output until the container stops
-        #[arg(short, long)]
-        follow: bool,
-        name: String,
-    },
+    Logs(logs::LogsOptions),
 }
 
 #[derive(Subcommand)]
 enum ImageAction {
+    /// Build an image from a Dockerfile and a local context
+    Build(builder::Build),
+    /// Load a Docker archive or OCI image layout from a file or stdin
+    Load(images::LoadOptions),
+    /// List imported images
     #[command(alias = "list")]
     Ls(image::list::Options),
     /// Pull a compatible image from an OCI registry
-    Pull {
-        #[arg(long)]
-        insecure_registry: bool,
-        /// Select OS/ARCH[/VARIANT] from a multi-platform image
-        #[arg(long)]
-        platform: Option<String>,
-        image: String,
-    },
+    Pull(images::PullOptions),
     /// Push a tagged local image to an OCI registry
     Push(registry::Push),
     /// Export local images as a Docker or OCI archive
@@ -363,6 +311,16 @@ struct WaitOptions {
 
 #[derive(Subcommand)]
 enum ContainerAction {
+    /// Create a container without starting it
+    Create(run::CreateOptions),
+    /// Create and start a container
+    Run(run::RunOptions),
+    /// Execute a command in a running container
+    Exec(exec::ExecOptions),
+    /// Read stdout and stderr captured from a detached container
+    Logs(logs::LogsOptions),
+    /// Show the published ports for a running container
+    Port(port::PortOptions),
     /// Change container resource limits and restart policies
     Update(containers::Update),
     /// Send a signal to one or more running containers
@@ -427,25 +385,6 @@ struct StartOptions {
 }
 
 #[derive(clap::Args)]
-struct ClientOptions {
-    /// Comma-separated keys for disconnecting from a terminal
-    #[arg(long, default_value = containers::DEFAULT_DETACH_KEYS)]
-    detach_keys: String,
-    /// Forward received signals to the workload
-    #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
-    sig_proxy: bool,
-}
-
-impl Default for ClientOptions {
-    fn default() -> Self {
-        Self {
-            detach_keys: containers::DEFAULT_DETACH_KEYS.to_owned(),
-            sig_proxy: true,
-        }
-    }
-}
-
-#[derive(clap::Args)]
 struct StopOptions {
     /// Seconds before SIGKILL. Use -1 for an indefinite wait
     #[arg(
@@ -491,64 +430,6 @@ pub(crate) fn status_code(status: ExitStatus) -> i32 {
         .unwrap_or_else(|| 128 + status.signal().unwrap_or_default())
 }
 
-fn create_and_run(
-    store: &Store,
-    create: Create,
-    workspace: Option<Workspace>,
-    detach: bool,
-    rm: bool,
-    client: ClientOptions,
-) -> Result<i32> {
-    prepare_image(store, &create)?;
-    let record = store.create_record(&create, workspace)?;
-    let name = record.name;
-    if !detach {
-        let client = containers::Client {
-            detach_keys: client.detach_keys,
-            sig_proxy: client.sig_proxy,
-            auto_remove: rm,
-        };
-        return run_attached(store, &record.id, create.interactive, client);
-    }
-    let status = store.start(&record.id, true, create.interactive)?;
-    if status.success() {
-        println!("{name}");
-    }
-    Ok(status_code(status))
-}
-
-/// Starts a new container in the foreground, and with `auto_remove` removes
-/// it after its end. Returns its exit status.
-pub(crate) fn run_attached(
-    store: &Store,
-    id: &str,
-    interactive: bool,
-    client: containers::Client,
-) -> Result<i32> {
-    let result = match store.start_attached(id, interactive, &client) {
-        // The workload keeps running and removes itself on exit.
-        Ok(containers::Launched::Detached) => return Ok(0),
-        result => result.map(containers::Launched::status),
-    };
-    if client.auto_remove {
-        store
-            .remove_container(id, false, true)
-            .context("remove temporary container")?;
-    }
-    Ok(status_code(result?))
-}
-
-fn prepare_image(store: &Store, create: &Create) -> Result<()> {
-    create.validate()?;
-    registry::ensure_image(
-        store,
-        &create.image,
-        create.pull,
-        create.insecure_registry,
-        create.platform.as_deref(),
-    )
-}
-
 fn run_named_operations(
     names: Vec<String>,
     mut operation: impl FnMut(&str) -> Result<()>,
@@ -571,7 +452,7 @@ fn run_batch<T: std::fmt::Display>(
     Ok(())
 }
 
-fn run(action: Action) -> Result<i32> {
+fn dispatch(action: Action) -> Result<i32> {
     match &action {
         Action::Machine { command } => return machine::run(command),
         Action::Ui(options) => return crate::desktop::ui::run(options),
@@ -673,29 +554,14 @@ fn run(action: Action) -> Result<i32> {
         }
         Action::Search(options) => registry::search::search(&store, options)?,
         Action::Manifest { command } => image::manifest_list::run(&store, command)?,
-        Action::Pull {
-            insecure_registry,
-            platform,
-            image,
-        }
+        Action::Pull(options)
         | Action::Image {
-            command:
-                ImageAction::Pull {
-                    insecure_registry,
-                    platform,
-                    image,
-                },
-        } => println!(
-            "Pulled {}",
-            registry::pull(&store, &image, insecure_registry, platform.as_deref())?
-        ),
+            command: ImageAction::Pull(options),
+        } => options.execute(&store)?,
         Action::Push(options)
         | Action::Image {
             command: ImageAction::Push(options),
-        } => {
-            let (reference, digest) = registry::push(&store, options)?;
-            println!("Pushed {reference} ({digest})");
-        }
+        } => images::push(&store, options)?,
         Action::Login(options) => {
             let registry = registry::login(&store, options)?;
             println!("Login succeeded for {registry}");
@@ -711,7 +577,10 @@ fn run(action: Action) -> Result<i32> {
             command: builder::cache::BuilderAction::Prune(options),
         } => builder::cache::prune_command(&store, options)?,
         Action::Buildkit { command } => buildkit::run(command)?,
-        Action::Build(options) => println!("Built {}", builder::build(&store, &options)?),
+        Action::Build(options)
+        | Action::Image {
+            command: ImageAction::Build(options),
+        } => println!("Built {}", builder::build(&store, &options)?),
         Action::Save(options)
         | Action::Image {
             command: ImageAction::Save(options),
@@ -725,50 +594,14 @@ fn run(action: Action) -> Result<i32> {
             command: ImageAction::History(options),
         } => image::history(&store, options)?,
         Action::Compose(options) => return compose::run(&store, options),
-        Action::Port { name, port } => {
-            let bindings = store.published_ports(&name)?;
-            if let Some(port) = port {
-                let (target, protocol) = containers::ports::port_and_protocol(&port)?;
-                let target: u16 = target.parse().context("invalid container port")?;
-                let matching: Vec<_> = bindings
-                    .into_iter()
-                    .filter(|b| b.target == target && b.protocol == protocol)
-                    .collect();
-                ensure!(
-                    !matching.is_empty(),
-                    "container {name} does not publish port {target}/{}",
-                    protocol.as_str()
-                );
-                for binding in matching {
-                    println!("{}", binding.address);
-                }
-            } else {
-                for binding in bindings {
-                    println!(
-                        "{}/{} -> {}",
-                        binding.target,
-                        binding.protocol.as_str(),
-                        binding.address
-                    );
-                }
-            }
-        }
-        Action::Load { input, platform } => {
-            let platform = platform
-                .as_deref()
-                .map(image::platform::ImagePlatform::parse)
-                .transpose()?;
-            let loaded = match input {
-                Some(path) => store.load(
-                    File::open(&path).with_context(|| format!("open {}", path.display()))?,
-                    platform.as_ref(),
-                )?,
-                None => store.load(std::io::stdin().lock(), platform.as_ref())?,
-            };
-            for reference in loaded {
-                println!("Loaded image: {reference}");
-            }
-        }
+        Action::Port(options)
+        | Action::Container {
+            command: ContainerAction::Port(options),
+        } => options.execute(&store)?,
+        Action::Load(options)
+        | Action::Image {
+            command: ImageAction::Load(options),
+        } => options.execute(&store)?,
         Action::Images(options)
         | Action::Image {
             command: ImageAction::Ls(options),
@@ -790,14 +623,10 @@ fn run(action: Action) -> Result<i32> {
             let target = image::reference::parse_tag(&target)?;
             store.tag_image(&source, &target)?;
         }
-        Action::CreateContainer {
-            read_only,
-            mut create,
-        } => {
-            create.runtime.read_only = read_only;
-            prepare_image(&store, &create)?;
-            println!("{}", store.create(&create, None)?);
-        }
+        Action::Create(options)
+        | Action::Container {
+            command: ContainerAction::Create(options),
+        } => options.execute(&store)?,
         Action::Container {
             command: ContainerAction::Prune(options),
         } => store.prune_containers(options)?,
@@ -853,38 +682,11 @@ fn run(action: Action) -> Result<i32> {
         | Action::Container {
             command: ContainerAction::Export(options),
         } => containers::files::export(&store, options)?,
-        Action::Run {
-            rm,
-            detach,
-            read_only,
-            client,
-            mut create,
-        } => {
-            create.runtime.read_only = read_only;
-            ensure!(
-                !(rm && create.restarts()),
-                "conflicting options: --restart and --rm"
-            );
-            return create_and_run(&store, create, None, detach, rm, client);
-        }
-        Action::Workspace {
-            read_only,
-            keep,
-            no_tty,
-            mut create,
-        } => {
-            create.interactive = true;
-            create.tty |=
-                !no_tty && std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
-            return create_and_run(
-                &store,
-                create,
-                Some(Workspace { read_only }),
-                false,
-                !keep,
-                ClientOptions::default(),
-            );
-        }
+        Action::Run(options)
+        | Action::Container {
+            command: ContainerAction::Run(options),
+        } => return options.execute(&store),
+        Action::Workspace(options) => return options.execute(&store),
         Action::Start(options)
         | Action::Container {
             command: ContainerAction::Start(options),
@@ -968,22 +770,14 @@ fn run(action: Action) -> Result<i32> {
         Action::Container {
             command: ContainerAction::Inspect(options),
         } => return engine_api::inspect::containers(&store, &options),
-        Action::Exec {
-            name,
-            command,
-            interactive,
-            tty,
-            user,
-        } => {
-            return Ok(status_code(store.exec(
-                &name,
-                &command,
-                interactive,
-                tty,
-                user.as_deref(),
-            )?));
-        }
-        Action::Logs { follow, name } => store.logs(&name, follow)?,
+        Action::Exec(options)
+        | Action::Container {
+            command: ContainerAction::Exec(options),
+        } => return options.execute(&store),
+        Action::Logs(options)
+        | Action::Container {
+            command: ContainerAction::Logs(options),
+        } => options.execute(&store)?,
     }
     Ok(0)
 }
@@ -1014,7 +808,7 @@ pub(crate) fn main() -> ! {
             matches!(cli.command, Action::InternalLoopback) || unsafe { libc::geteuid() } != 0,
             "run Bocker as a regular, non-root user"
         );
-        run(cli.command)
+        dispatch(cli.command)
     })();
     match result {
         Ok(code) => std::process::exit(code),
@@ -1062,6 +856,42 @@ mod tests {
         ] {
             let message = parse_error(args);
             assert!(!message.contains("current folder"), "{message}");
+        }
+    }
+
+    /// The options of a command, without their help.
+    fn options(command: &clap::Command) -> Vec<(Option<String>, Option<char>)> {
+        command
+            .get_arguments()
+            .map(|arg| (arg.get_long().map(str::to_owned), arg.get_short()))
+            .collect()
+    }
+
+    // The lists are those of Docker 29.10.2.
+    #[test]
+    fn the_groups_have_every_form_that_docker_has() {
+        let cli = <Cli as clap::CommandFactory>::command();
+        let container = "attach commit cp create diff exec export inspect kill logs ls pause port \
+                         prune rename restart rm run start stats stop top unpause update wait";
+        let image = "build history import inspect load ls prune pull push rm save tag";
+        for (group, names) in [("container", container), ("image", image)] {
+            let forms = cli.find_subcommand(group).unwrap();
+            for name in names.split_whitespace() {
+                let form = forms
+                    .find_subcommand(name)
+                    .unwrap_or_else(|| panic!("bocker {group} {name} is missing"));
+                assert!(form.get_about().is_some(), "bocker {group} {name}: no help");
+                let short = match (group, name) {
+                    // These have no short form, or one for every kind of object.
+                    (_, "prune" | "inspect") => continue,
+                    ("container", "ls") => "ps",
+                    ("image", "ls") => "images",
+                    ("image", "rm") => "rmi",
+                    _ => name,
+                };
+                let short = cli.find_subcommand(short).unwrap();
+                assert_eq!(options(form), options(short), "bocker {group} {name}");
+            }
         }
     }
 }

@@ -14,10 +14,14 @@ use crate::machine;
 #[command(
     name = "bocker",
     version,
+    disable_version_flag = true,
     about = "Build and run Linux container images with Bocker",
     after_help = vm_help()
 )]
 struct Cli {
+    /// Print the version
+    #[arg(short = 'v', long, visible_short_alias = 'V', action = clap::ArgAction::Version)]
+    version: (),
     #[command(subcommand)]
     command: Option<Action>,
 }
@@ -331,5 +335,22 @@ fn relay_pipe(client: crate::bridge::npipe::Pipe, connection: crate::bridge::cli
     if let Some(mut child) = child {
         let _ = child.kill();
         let _ = child.wait();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_version_has_a_short_form_in_either_case() {
+        for option in ["--version", "-v", "-V"] {
+            let error = Cli::try_parse_from(["bocker", option]).err().unwrap();
+            assert_eq!(
+                error.kind(),
+                clap::error::ErrorKind::DisplayVersion,
+                "{option}"
+            );
+        }
     }
 }

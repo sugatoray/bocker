@@ -41,6 +41,7 @@ they are listed under **Changed** or **Removed** with a note.
 - `bocker build` finds an unknown instruction before it runs anything, and takes `RUN [ -e /file ] && command` as a shell command.
 - `COPY` reads through links: `COPY --from=STAGE /lib/file` works when `/lib` is a link, a source that is a link gives the file or folder behind it, and a destination that is a link to a folder stays a link.
 - `COPY --chmod=644` of a folder no longer fails.
+- The `container` and `image` groups have all of Docker's commands: `container create`, `run`, `exec`, `logs` and `port`, and `image build` and `load`, do the same as their short forms. `bocker -v` prints the version, as in Docker, and `-V` still does too. On macOS and Windows, the new forms need the new VM image.
 
 ## [0.36.0] - 2027-01-01
 
