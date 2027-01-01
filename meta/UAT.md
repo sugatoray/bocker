@@ -327,6 +327,32 @@ bocker exec -it keys sh
 bocker top keys; bocker rm -f keys
 ```
 
+Then test two labels. Both must match, or Docker Compose enters the wrong container. Expect only `one`:
+
+```sh
+bocker run -d --name one --label app=uat --label part=api busybox:1.37 sleep 600
+bocker run -d --name two --label app=uat --label part=db busybox:1.37 sleep 600
+bocker ps --filter label=app=uat --filter label=part=api --format '{{.Names}}'
+bocker rm -f one two
+```
+
+Do the last block only if `docker compose` is installed. Expect `pair-api-1`, and then `pair-db-1`:
+
+```sh
+mkdir pair && cd pair
+cat > compose.yaml <<'Y'
+services:
+  api: {image: "busybox:1.37", command: sleep 600}
+  db: {image: "busybox:1.37", command: sleep 600}
+Y
+bocker system service --host unix:///tmp/bocker-uat.sock &
+sleep 5; export DOCKER_HOST=unix:///tmp/bocker-uat.sock
+docker compose up -d
+docker compose exec -T api hostname
+docker compose exec -T db hostname
+docker compose down; unset DOCKER_HOST; kill %1; cd ..
+```
+
 ### If the VM stops answering
 
 Do this **before** `bocker machine stop`, because the stop removes the evidence. It writes `bocker-outage.txt`.
@@ -561,6 +587,26 @@ bocker logs slow; bocker rm slow
 bocker run -dit --name keys busybox:1.37 sh
 bocker exec -it keys sh
 bocker rm -f keys
+bocker run -d --name one --label app=uat --label part=api busybox:1.37 sleep 600
+bocker run -d --name two --label app=uat --label part=db busybox:1.37 sleep 600
+bocker ps --filter label=app=uat --filter label=part=api --format '{{.Names}}'
+bocker rm -f one two
+```
+
+Do the last block only if `docker compose` is installed. Run `bocker system service` in a second window first, and stop it with Ctrl+C at the end. Expect `pair-api-1`, and then `pair-db-1`:
+
+```powershell
+mkdir pair; cd pair
+@'
+services:
+  api: {image: "busybox:1.37", command: sleep 600}
+  db: {image: "busybox:1.37", command: sleep 600}
+'@ | Set-Content -Encoding ascii compose.yaml
+$env:DOCKER_HOST = 'npipe:////./pipe/bocker_engine'
+docker compose up -d
+docker compose exec -T api hostname
+docker compose exec -T db hostname
+docker compose down; Remove-Item Env:DOCKER_HOST; cd ..
 ```
 
 **If a step fails,** add the output of these commands to the report:
