@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `bocker build` warns before a `COPY` or `ADD` reads 1 GB or more from the build context. The warning gives the size and names the largest part, which you can list in `.dockerignore` if the image doesn't need it. On macOS and Windows, this needs the new VM image.
+
+### Fixed
+
+- `bocker build` copies files that are mostly empty space, such as disk images of virtual machines. Before, `COPY` failed on Linux with `unsupported layer entry`, and a `RUN` step that left such a file could give an image that lacked other files. As with Docker, these files take their full size in the image. On macOS and Windows, this needs the new VM image.
+
 ## [0.35.0] - 2026-12-31
 
 ### Added

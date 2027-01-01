@@ -906,6 +906,8 @@ Supported instructions: `FROM`, `RUN`, `COPY`, `ADD`, `WORKDIR`, `ENV`, `ARG`, `
 - **`ARG`** works with `--build-arg`.
 - **Variables:** the substitution of Docker, including `#`, `%` and `/`.
 - **`EXPOSE`** ranges become one port each.
+- **Large copies:** the builder warns before a `COPY` or `ADD` reads 1 GB or more from the build context. The warning names the largest part.
+- **Files with holes,** such as disk images, are stored at their full size, as Docker does.
 - **Other:** `--label`, basic `.dockerignore` patterns, and shell and JSON forms where applicable.
 
 ### Build history

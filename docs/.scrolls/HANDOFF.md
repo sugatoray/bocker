@@ -19,6 +19,10 @@ The stack adds [`bocker ui`](../../src/packages/bocker/README.md#use-the-browser
 3. Test the matching artifacts on Apple silicon and Windows with WSL2. The [Mac script](../../scripts/uat_mac.sh) covers steps 3–20 and 24 with its own VM. Its end-to-end run is pending. Use the manual setup for the browser checks in Mac step 26 and Windows step 23. Verify the dashboard, image list, VM shell, stop and start, and that closing the page leaves the VM running.
 4. After acceptance and publication approval, follow the [publishing guide](../../meta/PUBLISH.md#running-it). Publish the GitHub release, approve the 13 companion packages, then the launcher. Verify the release assets and npm versions before updating [FEATURES](../../meta/FEATURES.md), [PLAN](PLAN.md) and the [dashboard](../feature-dashboard.html).
 
+## For 0.36.0
+
+`bocker build` copies files with holes, and warns before it reads 1 GB or more from the context. Merge this only after 0.35.0 is live: `master` must stay at the release commit until then. It is not checked on a Mac.
+
 ## Other open work
 
 - Keep the native acceptance tickets in [PLAN](PLAN.md) open until the user confirms the results. The earlier Apple silicon run covered part of 0.33.1. Windows console input, Docker tools through WSL2 and Windows on Arm still need native checks.

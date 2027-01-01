@@ -284,6 +284,8 @@ The builder supports `FROM`, `ARG`, `RUN`, `COPY`, `ADD`, `WORKDIR`, `ENV`, `CMD
 
 The builder keeps the changes that each `RUN`, `COPY`, `ADD` and `WORKDIR` step made, and uses them again while the step and everything before it stay the same. It compares the contents and permissions of files, not their times. `Using cache: Step ...` marks each step it skipped. `--no-cache` runs every step again; use it when a `RUN` step fetches something that changed elsewhere. `RUN` depends on `ENV`, `USER`, `WORKDIR`, `SHELL` and declared build arguments, but not on `LABEL` or `CMD`, on secrets, or on what a cache mount holds. Past 10 GB, the changes used least recently go first.
 
+If a `COPY` or `ADD` reads 1 GB or more from the build context, the builder warns before it starts and names the largest part. List what the image doesn't need, such as `.git`, `node_modules` or disk images, in `.dockerignore`. Files that are mostly empty space, such as disk images, count and are stored at their full size.
+
 `RUN --mount=type=cache` keeps its caches under `BOCKER_HOME/build-cache` between builds, beside the cached steps. `bocker builder prune` removes the steps, and the caches no build is using; add `-f` to skip the question and `--filter until=24h` or `--filter id=ID` to choose.
 
 ## Log in and push images
