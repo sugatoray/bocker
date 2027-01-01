@@ -26,6 +26,10 @@ they are listed under **Changed** or **Removed** with a note.
 - **Diagnostics** in the menu of `bocker ui` shows a report for when something doesn't work: what `bocker info` prints, and the versions of Bocker, your system and your browser. **Copy report** copies it, ready to paste on GitHub. The name and ID of your computer and your user name in paths are hidden until you show them. The report also works while the Bocker VM is stopped, and the page says when the VM still has an older Bocker than your computer.
 - The version of Bocker stands beside its name at the top of `bocker ui`. Press it to open Diagnostics.
 
+### Fixed
+
+- `bocker ui` starts when `BOCKER_HOST` names the Bocker VM of your computer, for example in `~/.zshrc`. Before, it refused every value. If `BOCKER_HOST` names another Bocker, whose containers the page can't show, the error says which one and what to do.
+
 ## [0.36.0] - 2027-01-01
 
 ### Added
