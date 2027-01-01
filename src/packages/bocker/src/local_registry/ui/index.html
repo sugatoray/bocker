@@ -113,36 +113,42 @@
         <h2 id="settings-title">Settings</h2>
         <fieldset class="theme-choice">
           <legend>Theme</legend>
-          <label><input type="radio" name="look" value="lightsout">Lights Out</label>
-          <label><input type="radio" name="look" value="lightsout-green">Lights Out Green</label>
-          <label><input type="radio" name="look" value="lightsout-mint">Lights Out Mint</label>
-          <label><input type="radio" name="look" value="evergreen">Evergreen</label>
-          <label><input type="radio" name="look" value="panes">Panes</label>
+          <div>
+            <label><input type="radio" name="look" value="lightsout">Lights Out</label>
+            <label><input type="radio" name="look" value="lightsout-green">Lights Out Green</label>
+            <label><input type="radio" name="look" value="lightsout-mint">Lights Out Mint</label>
+            <label><input type="radio" name="look" value="evergreen">Evergreen</label>
+            <label><input type="radio" name="look" value="panes">Panes</label>
+          </div>
         </fieldset>
         <fieldset class="theme-choice">
           <legend>Colors</legend>
-          <label><input type="radio" name="theme" value="light">Light</label>
-          <label><input type="radio" name="theme" value="dark">Dark</label>
-          <label><input type="radio" name="theme" value="system">Same as the system</label>
-          <label class="amount">
-            <span>Brightness of the light page</span>
-            <small aria-hidden="true">Dimmer</small>
-            <input type="range" name="brightness" min="0" max="100" step="10">
-            <small aria-hidden="true">Brighter</small>
-          </label>
+          <div>
+            <label><input type="radio" name="theme" value="light">Light</label>
+            <label><input type="radio" name="theme" value="dark">Dark</label>
+            <label><input type="radio" name="theme" value="system">Same as the system</label>
+            <label class="amount">
+              <span>Brightness of the light page</span>
+              <small aria-hidden="true">Dimmer</small>
+              <input type="range" name="brightness" min="0" max="100" step="10">
+              <small aria-hidden="true">Brighter</small>
+            </label>
+          </div>
         </fieldset>
         <fieldset class="theme-choice">
           <legend>Accessibility</legend>
-          <label class="switch">
-            <span>High contrast<small>A thin line around every part, and stronger text.</small></span>
-            <input type="checkbox" role="switch" name="contrast">
-          </label>
-          <label class="amount">
-            <span>Amount of contrast</span>
-            <small aria-hidden="true">Softer</small>
-            <input type="range" name="contrast-level" min="0" max="100" step="10">
-            <small aria-hidden="true">Stronger</small>
-          </label>
+          <div>
+            <label class="switch">
+              <span>High contrast<small>A thin line around every part, and stronger text.</small></span>
+              <input type="checkbox" role="switch" name="contrast">
+            </label>
+            <label class="amount">
+              <span>Amount of contrast</span>
+              <small aria-hidden="true">Softer</small>
+              <input type="range" name="contrast-level" min="0" max="100" step="10">
+              <small aria-hidden="true">Stronger</small>
+            </label>
+          </div>
         </fieldset>
         <div class="dialog-actions">
           <button class="button button-primary">Done</button>
