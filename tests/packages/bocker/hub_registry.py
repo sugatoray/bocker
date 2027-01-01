@@ -14,7 +14,7 @@ import tempfile
 from playwright.sync_api import expect, sync_playwright
 
 from desktop_ui import readable
-from themes import LOOKS, show_theme
+from themes import LOOKS, show_theme, still, until
 
 PASSWORD = "browser-fixture-password"
 # A label comes from whoever built the image.
@@ -63,7 +63,8 @@ def check_answers(page, button, heading, main, go, sign_in):
     page.route(images, waiting.append)
     reopen()
     expect(button("Details of t7")).to_be_visible()
-    page.wait_for_timeout(200)
+    until(page, lambda: len(waiting) >= 3)
+    page.wait_for_timeout(200)  # And no fourth.
     assert len(waiting) == 3, len(waiting)
     button("Details of t0").focus()
     waiting[0].fulfill(json={"digest": "sha256:0", "canDelete": True, "variants": platforms})
@@ -128,7 +129,7 @@ def same_card(page, heights=True):
         found = {}
         for look in LOOKS:
             page.evaluate("look => { document.documentElement.dataset.look = look; }", look)
-            page.wait_for_timeout(350)
+            still(page)
             card, title = (page.locator(place).bounding_box() for place in (".gate-card", ".gate h1"))
             parts = page.locator(".gate-main > :visible, .gate-main form > :visible").evaluate_all(
                 """(parts, top) => parts.map((part) => {
@@ -172,10 +173,11 @@ def check_sign_in(page, button, heading, address, screenshots):
     help_button.click()
     expect(steps).to_be_visible()
     expect(button("Hide the steps")).to_have_attribute("aria-expanded", "true")
-    page.wait_for_timeout(400)
+    still(page)
     assert box(steps)["x"] >= box(username)["x"] + box(username)["width"], (box(steps), box(username))
     assert abs(box(card)["y"] - before["y"]) < 2 and abs(box(card)["height"] - before["height"]) < 2, (before, box(card))
     steps.get_by_role("button", name="Copy").click()
+    expect(steps.get_by_role("button", name="Copied")).to_be_visible()
     assert page.evaluate("navigator.clipboard.readText()") == "bocker registry user add NAME --password-stdin"
     readable(page, screenshots, "sign-in-help")
     steps.get_by_role("button", name="Copied").press("Escape")
@@ -198,7 +200,7 @@ def check_sign_in(page, button, heading, address, screenshots):
             page.evaluate("look => { document.documentElement.dataset.look = look; }", look)
             opener.click()
             expect(steps).to_be_visible()
-            page.wait_for_timeout(350)
+            still(page)
             assert fits(), (name, look)
             one, two = box(opener), box(page.get_by_role("heading", name="First time here?"))
             apart = one["y"] + one["height"] <= two["y"] or one["x"] + one["width"] <= two["x"]
@@ -217,7 +219,7 @@ def check_sign_in(page, button, heading, address, screenshots):
     page.set_viewport_size({"width": 390, "height": 844})
     help_button.click()
     expect(steps).to_be_visible()
-    page.wait_for_timeout(350)
+    still(page)
     assert fits() and box(steps)["y"] > box(username)["y"] + box(username)["height"]
     page.keyboard.press("Escape")
     page.set_viewport_size({"width": 1280, "height": 860})
