@@ -321,8 +321,34 @@ pub(super) fn containers(root: &Path, query: &Query) -> Result<Value> {
     };
     // Zero and negative limits mean none.
     let limit = usize::try_from(limit).ok().filter(|limit| *limit > 0);
-    let containers = store(root).engine_containers(&filters, all, limit)?;
+    let store = store(root);
+    let mut containers = store.engine_containers(&filters, all, limit)?;
+    if query.flag("size", false) {
+        let mut sized = Vec::new();
+        for mut container in containers {
+            match add_sizes(&store, &mut container) {
+                Ok(()) => sized.push(container),
+                // A container can be removed after it was listed.
+                Err(_)
+                    if container["Id"]
+                        .as_str()
+                        .is_none_or(|id| store.resolve_container(id).is_err()) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        containers = sized;
+    }
     Ok(Value::Array(containers))
+}
+
+/// Adds the sizes of a container's own files and of all its files.
+fn add_sizes(store: &Store, container: &mut Value) -> Result<()> {
+    let _lock = store.lock()?;
+    let id = container["Id"].as_str().context("a container has an ID")?;
+    let (own, image) = store.container_sizes(id)?;
+    container["SizeRw"] = json!(own);
+    container["SizeRootFs"] = json!(own + image.unwrap_or(0));
+    Ok(())
 }
 
 /// `GET /containers/{id}/json`
@@ -332,11 +358,7 @@ pub(super) fn container(root: &Path, reference: &str, size: bool) -> Result<Valu
         .engine_container(reference)?
         .ok_or_else(|| ApiError::new(404, format!("No such container: {reference}")))?;
     if size {
-        let _lock = store.lock()?;
-        let id = document["Id"].as_str().unwrap_or(reference);
-        let (own, image) = store.container_sizes(id)?;
-        document["SizeRw"] = json!(own);
-        document["SizeRootFs"] = json!(own + image.unwrap_or(0));
+        add_sizes(&store, &mut document)?;
     }
     Ok(document)
 }
@@ -537,7 +559,7 @@ pub(super) fn object(root: &Path, path: &str, query: &Query) -> Option<Result<Va
     if let Some(rest) = path.strip_prefix("/containers/") {
         let name = rest.strip_suffix("/json")?;
         return (!name.contains('/') || name.starts_with('/'))
-            .then(|| container(root, &decoded(name), truthy(query.get("size"))));
+            .then(|| container(root, &decoded(name), query.flag("size", false)));
     }
     if let Some(name) = path.strip_prefix("/networks/") {
         return (!name.is_empty() && !name.contains('/')).then(|| network(root, &decoded(name)));

@@ -69,8 +69,6 @@ These stay until somebody needs them.
 | `compose logs` | `a-1  \| text` | `==> a <==` headings | 39.6 |
 | `compose config` | Only what is set | Also `null` and empty settings | 39.7 |
 | `top CONTAINER aux`, `top -o user` | Work | “unsupported” | 40.7 |
-| `docker ps -s` through Bocker's Engine API | Real sizes | No sizes | 40.1 |
-| `docker stats` through Bocker's Engine API | Works | No endpoint | 40.1 |
 | `export`, `diff`, `commit` and `cp` of files that belong to another container user | Work | Can't read them | 40.6 |
 | `cp` with a mounted volume | Reads the volume | Reads the folder below it | 40.9 |
 

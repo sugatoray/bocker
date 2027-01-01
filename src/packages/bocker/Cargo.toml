@@ -151,6 +151,10 @@ name = "engine_vm"
 path = "../../../tests/packages/bocker/engine_vm.rs"
 
 [[test]]
+name = "api_stats"
+path = "../../../tests/packages/bocker/api_stats.rs"
+
+[[test]]
 name = "service_activation"
 path = "../../../tests/packages/bocker/service_activation.rs"
 

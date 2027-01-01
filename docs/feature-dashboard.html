@@ -384,7 +384,7 @@ footer a{color:var(--blue)}
     {
       "area": "Docker parity 0.40.0",
       "title": "40.1 Engine API: stats and sizes",
-      "status": "Remaining",
+      "status": "Implemented",
       "detail": "40.1 (for 0.40.0): Engine API: `/containers/{id}/stats`, and `size` in the container list, so that `docker stats` and `docker ps -s` work."
     },
     {
@@ -1286,7 +1286,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "Read the store",
-        "detail": "These endpoints read the store, with the 404 messages of Docker:\n\n| Endpoints | Docker commands that work |\n| --- | --- |\n| `/images/json`, `/images/{name}/json` and `/history` | `docker images`, `inspect` and `history` |\n| `/containers/json` (with `all`, `limit` and the filters), `/containers/{id}/json` | `ps` and `inspect` |\n| `/networks` and `/networks/{id}` | `network ls`/`inspect` |\n| `/volumes` and `/volumes/{name}` | `volume ls`/`inspect` |\n| `/system/df` | `system df` |\n\n- **Filters:** lists take the filters of Docker.\n  - `name` is a regular expression for containers.\n  - `until` works for images (also in `bocker images`).\n  - `dangling` works for networks.\n- **Container documents** show `Config.Entrypoint` separately from `Config.Cmd`, and show `Config.ExposedPorts`.\n- **`SizeRw`** in `/system/df` counts only the changes of the container itself.\n- **`RepoDigests`** lists the digests that a registry gave at `pull` or `push`. You can inspect an image by its digest.\n- **Build cache:** `/system/df` lists cache mounts and cached steps as `BuildCache`, and `POST /build/prune` removes them. Thus `docker system df` and `docker system prune` include the build cache. `docker builder prune` needs `DOCKER_BUILDKIT=0`."
+        "detail": "These endpoints read the store, with the 404 messages of Docker:\n\n| Endpoints | Docker commands that work |\n| --- | --- |\n| `/images/json`, `/images/{name}/json` and `/history` | `docker images`, `inspect` and `history` |\n| `/containers/json` (with `all`, `limit`, `size` and the filters), `/containers/{id}/json` | `ps`, `ps -s` and `inspect` |\n| `/containers/{id}/stats` | `stats` |\n| `/networks` and `/networks/{id}` | `network ls`/`inspect` |\n| `/volumes` and `/volumes/{name}` | `volume ls`/`inspect` |\n| `/system/df` | `system df` |\n\n- **Filters:** lists take the filters of Docker.\n  - `name` is a regular expression for containers.\n  - `until` works for images (also in `bocker images`).\n  - `dangling` works for networks.\n- **Container documents** show `Config.Entrypoint` separately from `Config.Cmd`, and show `Config.ExposedPorts`.\n- **`SizeRw`** counts only the changes of the container itself.\n- **Stats:** one sample each second until the container is removed. A stopped container gives empty samples. With `stream=false`, the answer has two samples, one second apart, or a single one with `one-shot=true`.\n- **`RepoDigests`** lists the digests that a registry gave at `pull` or `push`. You can inspect an image by its digest.\n- **Build cache:** `/system/df` lists cache mounts and cached steps as `BuildCache`, and `POST /build/prune` removes them. Thus `docker system df` and `docker system prune` include the build cache. `docker builder prune` needs `DOCKER_BUILDKIT=0`."
       },
       {
         "title": "Change the store",
@@ -1713,7 +1713,6 @@ footer a{color:var(--blue)}
     "An npm publish accepts a VM image run from before a change to a VM package's README. npm then gets the older README.",
     "Shared networking on the bundled youki is checked in the VM image only. Not checked there: a host without `newuidmap`, and members after the network holder is killed.",
     "`rmi` prints no `Untagged:` or `Deleted:` lines and accepts `NAME@sha256:…` only for images pulled that way. Such a reference stays when the repository's tag is removed.",
-    "The Engine API ignores `size` in container lists, so `docker ps -s` shows no real sizes.",
     "`inspect` leaves some of Docker's fields empty (`LogPath`, `HostConfig.Mounts`, mount `Mode` and `Driver`), and `--type` has no `plugin` or Swarm types. An unknown nested template field prints `\u003cno value>`. Template `range` over a map has a random order, and `range … else` always runs the `else` part. `ps` shows a container waiting to restart as `Exited` and lists only published ports.",
     "Port publishing forwards TCP and UDP. SCTP is rejected."
   ]

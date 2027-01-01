@@ -1,6 +1,6 @@
 use super::{Store, processes::processes};
 use crate::{events::format::RowFormat, image::size_text};
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use clap::Args;
 use std::{
     collections::BTreeMap,
@@ -29,15 +29,30 @@ pub struct Stats {
     containers: Vec<String>,
 }
 
+/// What a running container has used since its start, and its limits.
 #[derive(Default)]
-struct Sample {
-    cpu_seconds: f64,
-    memory: u64,
-    limit: u64,
-    threads: u64,
-    disk: [u64; 2],
-    network: [u64; 2],
+pub(crate) struct Sample {
+    /// Nanoseconds of CPU time: in all, in the kernel and in user mode.
+    pub(crate) cpu: [u64; 3],
+    /// The periods of a CPU limit, those throttled, and the nanoseconds lost.
+    pub(crate) throttling: [u64; 3],
+    /// Bytes of memory, with the files that the kernel can drop.
+    pub(crate) memory: u64,
+    /// The kernel's `memory.stat`. Empty without a cgroup of its own.
+    pub(crate) memory_parts: BTreeMap<String, u64>,
+    pub(crate) memory_limit: u64,
+    pub(crate) threads: u64,
+    pub(crate) threads_limit: Option<u64>,
+    /// Bytes read and written, by the device's numbers. `0:0` stands for all
+    /// devices, when only the processes tell.
+    pub(crate) disk: BTreeMap<[u64; 2], [u64; 2]>,
+    /// The counters of `/proc/net/dev` of each network interface.
+    pub(crate) network: BTreeMap<String, Vec<u64>>,
 }
+
+/// A process can get the ID of one that ended, so its start time belongs to
+/// the key.
+type Process = (u32, u64);
 
 fn counter(data: &str, key: &str) -> Option<u64> {
     data.lines().find_map(|line| {
@@ -64,8 +79,8 @@ fn dedicated_group(pid: u32, key: &str) -> Option<PathBuf> {
     (contains(pid) && !contains(std::process::id())).then_some(dir)
 }
 
-fn network(pid: u32) -> [u64; 2] {
-    let mut totals = [0; 2];
+/// The interfaces of a container with a network of its own, without `lo`.
+fn network(pid: u32) -> BTreeMap<String, Vec<u64>> {
     let dir = PathBuf::from(format!("/proc/{pid}"));
     if let (Ok(ns), Ok(host)) = (
         fs::read_link(dir.join("ns/net")),
@@ -73,70 +88,133 @@ fn network(pid: u32) -> [u64; 2] {
     ) && ns != host
         && let Ok(data) = fs::read_to_string(dir.join("net/dev"))
     {
-        for (name, fields) in data.lines().filter_map(|s| s.split_once(':')) {
-            if name.trim() == "lo" {
-                continue;
-            }
-            let mut values = fields.split_whitespace().step_by(8);
-            for total in &mut totals {
-                *total += values
-                    .next()
-                    .and_then(|n| n.parse::<u64>().ok())
-                    .unwrap_or(0);
-            }
-        }
+        return interfaces(&data);
     }
-    totals
+    BTreeMap::new()
+}
+
+fn interfaces(data: &str) -> BTreeMap<String, Vec<u64>> {
+    data.lines()
+        .filter_map(|line| line.split_once(':'))
+        .map(|(name, fields)| {
+            let counters = fields.split_whitespace().map_while(|n| n.parse().ok());
+            (name.trim().to_owned(), counters.collect::<Vec<_>>())
+        })
+        .filter(|(name, counters)| name != "lo" && counters.len() == 16)
+        .collect()
+}
+
+/// The bytes that `io.stat` has for each device.
+fn devices(io: &str) -> BTreeMap<[u64; 2], [u64; 2]> {
+    io.lines()
+        .filter_map(|line| {
+            let mut words = line.split_whitespace();
+            let (major, minor) = words.next()?.split_once(':')?;
+            let mut bytes = [0; 2];
+            for word in words {
+                match word.split_once('=')? {
+                    ("rbytes", value) => bytes[0] = value.parse().ok()?,
+                    ("wbytes", value) => bytes[1] = value.parse().ok()?,
+                    _ => {}
+                }
+            }
+            Some(([major.parse().ok()?, minor.parse().ok()?], bytes))
+        })
+        .collect()
 }
 
 impl Sample {
-    fn read(pid: u32, key: &str, hz: f64) -> Result<(u64, Self)> {
+    fn read(pid: u32, key: &str, hz: u64) -> Result<(Process, Self)> {
         let children = processes(pid)?;
         let start = children[0].start;
         let mut sample = Self {
-            limit: counter(&fs::read_to_string("/proc/meminfo")?, "MemTotal:").unwrap_or_default()
+            memory_limit: counter(&fs::read_to_string("/proc/meminfo")?, "MemTotal:")
+                .unwrap_or_default()
                 * 1024,
             network: network(pid),
             ..Self::default()
         };
+        let mut disk = [0; 2];
         for process in children {
-            sample.cpu_seconds += process.cpu as f64 / hz;
+            let [user, kernel] = process.cpu.map(|ticks| ticks * 1_000_000_000 / hz);
+            for (total, used) in sample.cpu.iter_mut().zip([user + kernel, kernel, user]) {
+                *total += used;
+            }
             let dir = PathBuf::from(format!("/proc/{}", process.pid));
             let status = fs::read_to_string(dir.join("status")).unwrap_or_default();
             sample.memory += counter(&status, "VmRSS:").unwrap_or_default() * 1024;
             sample.threads += counter(&status, "Threads:").unwrap_or(1);
             if let Ok(io) = fs::read_to_string(dir.join("io")) {
-                sample.disk[0] += counter(&io, "read_bytes:").unwrap_or_default();
-                sample.disk[1] += counter(&io, "write_bytes:").unwrap_or_default();
+                disk[0] += counter(&io, "read_bytes:").unwrap_or_default();
+                disk[1] += counter(&io, "write_bytes:").unwrap_or_default();
             }
+        }
+        if disk != [0; 2] {
+            sample.disk.insert([0, 0], disk);
         }
         if let Some(dir) = dedicated_group(pid, key) {
             let read = |file: &str| fs::read_to_string(dir.join(file)).unwrap_or_default();
-            if let Some(cpu) = counter(&read("cpu.stat"), "usage_usec") {
-                sample.cpu_seconds = cpu as f64 / 1e6;
+            let cpu = read("cpu.stat");
+            let nanos = |key: &str| counter(&cpu, key).map(|usec| usec * 1000);
+            if let Some(total) = nanos("usage_usec") {
+                sample.cpu = [
+                    total,
+                    nanos("system_usec").unwrap_or_default(),
+                    nanos("user_usec").unwrap_or_default(),
+                ];
             }
+            sample.throttling = [
+                counter(&cpu, "nr_periods").unwrap_or_default(),
+                counter(&cpu, "nr_throttled").unwrap_or_default(),
+                nanos("throttled_usec").unwrap_or_default(),
+            ];
             if let Ok(current) = read("memory.current").trim().parse::<u64>() {
-                sample.memory = current.saturating_sub(
-                    counter(&read("memory.stat"), "inactive_file").unwrap_or_default(),
-                );
+                sample.memory = current;
+                sample.memory_parts = read("memory.stat")
+                    .lines()
+                    .filter_map(|line| line.split_once(' '))
+                    .filter_map(|(key, value)| Some((key.to_owned(), value.trim().parse().ok()?)))
+                    .collect();
             }
             if let Ok(limit) = read("memory.max").trim().parse::<u64>() {
-                sample.limit = limit.min(sample.limit);
+                sample.memory_limit = limit.min(sample.memory_limit);
             }
             if let Ok(n) = read("pids.current").trim().parse() {
                 sample.threads = n;
+                sample.threads_limit = read("pids.max").trim().parse().ok();
             }
             if let Ok(io) = fs::read_to_string(dir.join("io.stat")) {
-                for (i, key) in ["rbytes=", "wbytes="].iter().enumerate() {
-                    sample.disk[i] = io
-                        .split_whitespace()
-                        .filter_map(|v| v.strip_prefix(key)?.parse::<u64>().ok())
-                        .sum();
-                }
+                sample.disk = devices(&io);
             }
         }
-        Ok((start, sample))
+        Ok(((pid, start), sample))
     }
+
+    /// The memory that Docker shows: without the files that the kernel drops
+    /// first when memory is short.
+    fn shown_memory(&self) -> u64 {
+        let dropped = self.memory_parts.get("inactive_file");
+        self.memory.saturating_sub(dropped.copied().unwrap_or(0))
+    }
+
+    /// Bytes received and sent on all interfaces.
+    fn network_bytes(&self) -> [u64; 2] {
+        [0, 8].map(|field| self.network.values().map(|counters| counters[field]).sum())
+    }
+
+    /// Bytes read and written on all devices.
+    fn disk_bytes(&self) -> [u64; 2] {
+        [0, 1].map(|field| self.disk.values().map(|bytes| bytes[field]).sum())
+    }
+}
+
+/// Clock ticks in a second.
+pub(crate) fn clock_frequency() -> Result<u64> {
+    let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
+    u64::try_from(hz)
+        .ok()
+        .filter(|hz| *hz > 0)
+        .context("missing system clock frequency")
 }
 
 type Row = BTreeMap<&'static str, String>;
@@ -167,6 +245,28 @@ fn memory(bytes: u64) -> String {
 }
 
 impl Store {
+    /// What a container uses now, or `None` if it doesn't run.
+    pub(crate) fn sample(&self, key: &str, hz: u64) -> Result<Option<(Process, Sample)>> {
+        let running = || -> Result<Option<u64>> {
+            let state = self.state(key)?;
+            let running = matches!(state["status"].as_str(), Some("running" | "paused"));
+            Ok(running.then(|| state["pid"].as_u64().unwrap_or(0)))
+        };
+        let Some(pid) = running()? else {
+            return Ok(None);
+        };
+        let pid = u32::try_from(pid)
+            .ok()
+            .filter(|n| *n > 0)
+            .context("missing container PID")?;
+        match Sample::read(pid, key, hz) {
+            Ok(sample) => Ok(Some(sample)),
+            // It can end while its processes are read.
+            Err(_) if running()?.is_none() => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
     pub fn stats(&self, options: Stats) -> Result<()> {
         let format = RowFormat::parse(
             "stats",
@@ -185,10 +285,9 @@ impl Store {
             "CONTAINER",
         ]
         .map(String::from));
-        let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
-        ensure!(hz > 0, "missing system clock frequency");
+        let hz = clock_frequency()?;
         let mut output = io::stdout().lock();
-        let mut previous = BTreeMap::<_, (Instant, f64)>::new();
+        let mut previous = BTreeMap::<_, (Instant, u64)>::new();
         let mut first = true;
         loop {
             let records = if options.containers.is_empty() {
@@ -204,24 +303,18 @@ impl Store {
             let mut current = BTreeMap::new();
             for (index, record) in records.into_iter().enumerate() {
                 let reference = options.containers.get(index);
-                let state = self.state(&record.key)?;
                 let mut cpu = 0.0;
-                let sample = if matches!(state["status"].as_str(), Some("running" | "paused")) {
-                    let pid = state["pid"]
-                        .as_u64()
-                        .and_then(|n| u32::try_from(n).ok())
-                        .filter(|n| *n > 0)
-                        .context("missing container PID")?;
-                    let (start, sample) = Sample::read(pid, &record.key, hz as f64)?;
-                    let key = (record.id.clone(), pid, start);
+                let sample = if let Some((process, sample)) = self.sample(&record.key, hz)? {
+                    let key = (record.id.clone(), process);
                     let now = Instant::now();
-                    if let Some(&(then, seconds)) = previous.get(&key) {
-                        let elapsed = now.duration_since(then).as_secs_f64();
-                        if elapsed > 0.0 {
-                            cpu = (sample.cpu_seconds - seconds).max(0.0) * 100.0 / elapsed;
+                    if let Some(&(then, before)) = previous.get(&key) {
+                        let elapsed = now.duration_since(then).as_nanos();
+                        if elapsed > 0 {
+                            cpu = sample.cpu[0].saturating_sub(before) as f64 * 100.0
+                                / elapsed as f64;
                         }
                     }
-                    current.insert(key, (now, sample.cpu_seconds));
+                    current.insert(key, (now, sample.cpu[0]));
                     sample
                 } else if options.all || reference.is_some() {
                     Sample::default()
@@ -235,17 +328,18 @@ impl Store {
                 };
                 let io =
                     |[a, b]: [u64; 2]| format!("{} / {}", size_text(a, true), size_text(b, true));
+                let used = sample.shown_memory();
                 rows.push(row([
                     id.into(),
                     record.name,
                     format!("{cpu:.2}%"),
-                    format!("{} / {}", memory(sample.memory), memory(sample.limit)),
+                    format!("{} / {}", memory(used), memory(sample.memory_limit)),
                     format!(
                         "{:.2}%",
-                        100.0 * sample.memory as f64 / sample.limit.max(1) as f64
+                        100.0 * used as f64 / sample.memory_limit.max(1) as f64
                     ),
-                    io(sample.network),
-                    io(sample.disk),
+                    io(sample.network_bytes()),
+                    io(sample.disk_bytes()),
                     sample.threads.to_string(),
                     reference.cloned().unwrap_or_else(|| id.into()),
                 ]));
@@ -267,5 +361,35 @@ impl Store {
             }
             thread::sleep(Duration::from_secs(1));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_kernels_counters() {
+        let found = interfaces(
+            "Inter-|   Receive  |  Transmit\n face |bytes packets|bytes packets\n\
+             \x20   lo: 9 9 0 0 0 0 0 0 9 9 0 0 0 0 0 0\n\
+             \x20 eth0: 1 2 3 4 0 0 0 0 5 6 7 8 0 0 0 0\n\
+             eth1:10 0 0 0 0 0 0 0 20 0 0 0 0 0 0 0\n",
+        );
+        assert_eq!(found.keys().collect::<Vec<_>>(), ["eth0", "eth1"]);
+        let sample = Sample {
+            network: found,
+            disk: devices(
+                "8:0 rbytes=1 wbytes=2 rios=3 wios=4 dbytes=0 dios=0\n\
+                 259:1 rbytes=10 wbytes=20 rios=0 wios=0 dbytes=0 dios=0\n7:0\n",
+            ),
+            memory: 100,
+            memory_parts: BTreeMap::from([("inactive_file".to_owned(), 30)]),
+            ..Sample::default()
+        };
+        assert_eq!(sample.network_bytes(), [11, 25]);
+        assert_eq!(sample.disk[&[259, 1]], [10, 20]);
+        assert_eq!(sample.disk_bytes(), [11, 22]);
+        assert_eq!(sample.shown_memory(), 70);
     }
 }

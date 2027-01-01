@@ -54,6 +54,7 @@ they are listed under **Changed** or **Removed** with a note.
 - `COPY` and `ADD` take `--chmod` with letters, such as `--chmod=u+x,go-w`. On macOS and Windows, this needs the new VM image.
 - `ADD` fetches Git repositories, such as `ADD https://github.com/OWNER/REPO.git#v1:docs /docs`, with `--keep-git-dir` and, for a commit ID, `--checksum`. This needs the `git` program. It doesn't work on macOS and Windows yet, because the VM image has no `git`.
 - `ADD --unpack` unpacks an archive from a URL, and `ADD --unpack=false` copies a local one as it is. On macOS and Windows, this needs the new VM image.
+- `docker stats` and `docker ps -s` work through the Engine API, with the real use and sizes of Bocker's containers. On macOS and Windows, this needs the new VM image.
 
 ### Changed
 

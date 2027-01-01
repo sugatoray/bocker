@@ -47,7 +47,7 @@ mod processes;
 mod ps;
 mod requested;
 pub use ps::Options as PsOptions;
-mod stats;
+pub(crate) mod stats;
 pub use processes::Top;
 pub use stats::Stats;
 mod prune;
