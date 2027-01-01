@@ -1,10 +1,10 @@
-/* The four themes of every Bocker page, `bocker ui` and the dashboard of
-   `bocker registry serve`: Lights Out (the default), Lights Out Green, Evergreen and
-   Panes.
+/* The five themes of every Bocker page, `bocker ui` and the dashboard of
+   `bocker registry serve`: Lights Out (the default), Lights Out Green, Lights Out Mint,
+   Evergreen and Panes.
    theme.js sets data-look to the theme, and data-theme to light or dark. The
    first block has what the themes share, and the light Lights Out. Each theme
    also sets every color below for light and for dark. The banners have the
-   same four: see docs/banner/themes.json. */
+   same five: see docs/banner/themes.json. */
 @font-face { font-family: "Bricolage Grotesque"; font-weight: 200 800; src: url("/fonts/bricolage-grotesque.woff2") format("woff2"); }
 @font-face { font-family: "Public Sans"; font-weight: 100 900; src: url("/fonts/public-sans.woff2") format("woff2"); }
 @font-face { font-family: "JetBrains Mono"; font-weight: 100 800; src: url("/fonts/jetbrains-mono.woff2") format("woff2"); }
@@ -67,8 +67,8 @@
   --bar-hover: #eaf1f6;
   --bar-on: #2c7a2c;
   /* The mark of Lights Out, and the light behind it. */
-  --brand: #1d9bf0;
-  --brand-end: #e7e9ea;
+  --brand: #6cc4fb;
+  --brand-end: #1d9bf0;
   --wordmark: var(--link);
   --glow: rgb(29 155 240 / .12);
   /* Commands and logs. */
@@ -124,6 +124,8 @@
   --wait-line: #5c4a20;
   --wait-panel: #17130a;
   --off: #7a8a90;
+  --brand: #1d9bf0;
+  --brand-end: #e7e9ea;
 }
 
 /* Lights Out with the lime green of Evergreen instead of the blue. */
@@ -157,17 +159,50 @@
   --link: #c9f375;
   --bar-hover: #16181c;
   --glow: rgb(201 243 117 / .12);
+  --brand: #c9f375;
   --brand-end: #e7e9ea;
   --wordmark: #c9f375;
 }
 
+/* Lights Out with a soft mint green instead of the blue. */
+:root[data-look="lightsout-mint"] {
+  --selected: #d8f6f0;
+  --selected-line: #93dccf;
+  --current: #d8f6f0;
+  --current-text: #0a6b62;
+  --hover: #eaf5f3;
+  --focus: #0a8577;
+  --accent: #6fe3d0;
+  --accent-hover: #3ccfb8;
+  --on-accent: #071a1d;
+  --link: #0a6b62;
+  --bar-hover: #eaf5f3;
+  --brand: #6fe3d0;
+  --brand-end: #3ccfb8;
+  --wordmark: #0a8577;
+  --glow: rgb(60 207 184 / .25);
+}
+:root[data-look="lightsout-mint"][data-theme="dark"] {
+  --selected: #0a2a26;
+  --selected-line: #1c5a50;
+  --current: #0a2a26;
+  --current-text: #6fe3d0;
+  --hover: #16181c;
+  --focus: #6fe3d0;
+  --accent: #6fe3d0;
+  --accent-hover: #3ccfb8;
+  --on-accent: #071a1d;
+  --link: #6fe3d0;
+  --bar-hover: #16181c;
+  --brand: #6fe3d0;
+  --brand-end: #3ccfb8;
+  --wordmark: #6fe3d0;
+  --glow: rgb(60 207 184 / .14);
+}
+
 :root[data-look="evergreen"] {
-  --font: Inter, system-ui, sans-serif;
-  --font-heading: var(--font);
-  --font-label: var(--font);
-  --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
-  --radius: 13px;
-  --radius-control: 8px;
+  --radius: 14px;
+  --radius-control: 10px;
   --page: #f3f6f1;
   --text: #17241c;
   --muted: #526257;
@@ -194,14 +229,16 @@
   --on-accent: #15251d;
   --link: #235735;
   --icon: #567d5d;
-  /* The top bar, commands and logs are dark in light too. */
-  --bar: var(--console);
-  --bar-text: #e8f6e6;
-  --bar-muted: #c7d9cb;
-  --bar-line: #304239;
-  --bar-control: #485c4f;
-  --bar-hover: #2c3d32;
-  --bar-on: #c9f375;
+  --brand: #c9f375;
+  --brand-end: #b4dd8a;
+  --wordmark: #347a4b;
+  --bar-text: var(--text);
+  --bar-muted: var(--muted);
+  --bar-line: var(--line);
+  --bar-control: var(--field-line);
+  --bar-hover: var(--hover);
+  --bar-on: var(--on);
+  /* Commands and logs are dark in light too. */
   --console: #15251d;
   --console-text: #e8f6e6;
   --on: #3f8f54;
@@ -231,7 +268,7 @@
   --focus: #c9f375;
   --link: #b4dd8a;
   --icon: #8db594;
-  --bar-line: #2f4236;
+  --wordmark: #c9f375;
   --console: #0a110d;
   --on: #6cc583;
   --on-line: #3f6b48;
@@ -246,8 +283,8 @@
   --font-heading: var(--font);
   --font-label: var(--font);
   --mono: var(--font);
-  --radius: 4px;
-  --radius-control: 4px;
+  --radius: 8px;
+  --radius-control: 6px;
   --border: 1.5px;
   --page: #eef6f4;
   --text: #0b3238;
@@ -267,11 +304,14 @@
   --danger: #a8301d;
   --danger-line: var(--line);
   --danger-hover: #f7e4df;
-  --focus: #0a6b62;
-  --accent: #0b3238;
-  --accent-hover: #16474e;
-  --on-accent: #ffe14d;
-  --link: #0a6b62;
+  --focus: #a06a00;
+  --accent: #ffd633;
+  --accent-hover: #ffe14d;
+  --on-accent: #06262b;
+  --link: #875a00;
+  --brand: #ffe14d;
+  --brand-end: #ffc61a;
+  --wordmark: #b87d00;
   --icon: #47696d;
   --bar-text: var(--text);
   --bar-muted: var(--muted);
@@ -311,6 +351,8 @@
   --accent-hover: #fff09a;
   --on-accent: #06262b;
   --link: #ffe14d;
+  --brand-end: #f5edc0;
+  --wordmark: #ffe14d;
   --icon: #8fb8b8;
   --on: #6fe3b4;
   --wait: #ffe14d;
@@ -318,22 +360,20 @@
   --off: #6f9da0;
 }
 
-/* The brand: the mark [_] of the banners and a name, which is in blocks in Panes. */
+/* The brand, as in the banners: the mark [_] and a name. A theme changes only
+   its colors and the corners of the mark, so that switching feels smooth. */
 .brand { display: flex; align-items: center; gap: 12px; color: var(--bar-text); }
-.brand-icon { flex: none; display: grid; place-content: center; width: 36px; height: 36px; border-radius: 9px; background: linear-gradient(135deg, var(--brand), var(--brand-end)); color: #071a1d; font: 800 1rem/1 var(--mono); letter-spacing: -.05em; }
+.brand-icon { flex: none; display: grid; place-content: center; width: 36px; height: 36px; border-radius: 9px; background: linear-gradient(135deg, var(--brand), var(--brand-end)); color: #071a1d; font: 800 1rem/1 "JetBrains Mono", monospace; letter-spacing: -.05em; }
 .brand-icon::before { content: "[_]"; }
-.brand-pixels { display: none; }
-.brand-name { font-size: 1.15rem; font-weight: 700; letter-spacing: -.035em; }
-[data-look="evergreen"] .brand-icon { background: #c9f375; }
-[data-look^="lightsout"] .brand-name { font: 800 1.6rem/1 var(--mono); letter-spacing: -.05em; text-transform: lowercase; }
-[data-look^="lightsout"] .brand-word span { color: var(--wordmark); }
-[data-look="panes"] .brand-icon { border-radius: 4px; background: #3ccfb8; }
-[data-look="panes"][data-theme="dark"] .brand-icon { background: #ffe14d; }
-[data-look="panes"] .brand-pixels { display: block; flex: none; width: 145px; height: 35px; fill: currentColor; }
-[data-look="panes"] .brand-pixels path:first-child { fill: var(--link); }
-[data-look="panes"] .brand-name { font-weight: 600; letter-spacing: 0; text-transform: lowercase; }
-/* The blocks show this word already. */
-[data-look="panes"] .brand-word { position: absolute; overflow: hidden; width: 1px; height: 1px; clip-path: inset(50%); }
+[data-look="panes"] .brand-icon { border-radius: 6px; }
+.brand-name { font: 800 1.6rem/1 "JetBrains Mono", monospace; letter-spacing: -.05em; text-transform: lowercase; }
+/* The first letters fade into the color of the others. */
+.brand-word span { background: linear-gradient(90deg, var(--wordmark) 40%, var(--bar-text)); background-clip: text; color: var(--wordmark); -webkit-text-fill-color: transparent; }
+
+/* The page fades from one theme to the next. theme.js skips this for people
+   who asked their system for less motion. */
+::view-transition { pointer-events: none; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .2s; }
 
 h1, h2, h3 { font-family: var(--font-heading); }
 
