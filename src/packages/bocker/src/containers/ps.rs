@@ -13,7 +13,7 @@ use gtmpl::{Context as TemplateContext, Func, FuncError, Value};
 
 use super::{Container, Store, engine, listing};
 use crate::{
-    events::format::{PRIVATE, parse_template_with, write_template},
+    events::format::{PRIVATE, RowFormat},
     image::size_text,
 };
 
@@ -68,6 +68,10 @@ const HEADINGS: [(&str, &str); 14] = [
     ("State", "STATE"),
     ("Status", "STATUS"),
 ];
+
+/// The default table.
+const COLUMNS: &str =
+    "{{.ID}}\t{{.Image}}\t{{.Command}}\t{{.RunningFor}}\t{{.Status}}\t{{.Ports}}\t{{.Names}}";
 
 type Row = BTreeMap<&'static str, String>;
 
@@ -235,21 +239,16 @@ fn label_calls(body: &str) -> String {
 impl Store {
     pub fn ps(&self, options: &Options) -> Result<()> {
         let format = options.format.as_deref().unwrap_or("table");
-        let body = format.strip_prefix("table ");
-        let template = if matches!(format, "" | "table" | "json") {
-            None
-        } else {
-            // As in Docker, escapes a shell passed on literally still work.
-            let text = body
-                .unwrap_or(format)
-                .replace("\\t", "\t")
-                .replace("\\n", "\n");
-            Some(parse_template_with(
-                "ps",
-                &label_calls(&text),
-                &[("containerLabel", label as Func)],
-            )?)
-        };
+        let mut columns = COLUMNS.to_owned();
+        if options.size {
+            columns.push_str("\t{{.Size}}");
+        }
+        let rows_format = RowFormat::parse_with(
+            "ps",
+            &label_calls(format),
+            &columns,
+            &[("containerLabel", label as Func)],
+        )?;
         if options.quiet && options.format.as_deref().is_some_and(|f| !f.is_empty()) {
             eprintln!(
                 "WARNING: Ignoring custom format, because both --format and --quiet are set."
@@ -269,7 +268,7 @@ impl Store {
             return Ok(());
         }
 
-        let sized = options.size || template.is_some() && format.contains(".Size");
+        let sized = options.size || format.contains(".Size");
         let now = SystemTime::now();
         let mut rows = Vec::new();
         for listed in &containers {
@@ -280,39 +279,16 @@ impl Store {
             };
             rows.push(row(listed, now, options.no_trunc, size));
         }
-        if format == "json" {
-            for row in rows {
-                serde_json::to_writer(&mut out, &row)?;
-                writeln!(out)?;
-            }
-            return Ok(());
-        }
+        let out = &mut out;
         let headings: Row = HEADINGS.map(|(key, text)| (key, text.to_owned())).into();
-        let Some(template) = template else {
-            let mut columns = vec![
-                "ID",
-                "Image",
-                "Command",
-                "RunningFor",
-                "Status",
-                "Ports",
-                "Names",
-            ];
-            if options.size {
-                columns.push("Size");
-            }
-            let cells = std::iter::once(&headings)
-                .chain(&rows)
-                .map(|row| columns.iter().map(|column| row[column].clone()).collect());
-            return listing::write_table(&mut out, cells);
-        };
-        let table = body.is_some();
-        let contexts = table.then(|| context(&headings, None)).into_iter().chain(
-            rows.iter()
-                .zip(&containers)
-                .map(|(row, listed)| context(row, Some(&listed.container.labels))),
-        );
-        write_template(out, &template, table, contexts)
+        if rows_format.is_json() {
+            return rows_format.write(out, &headings, &rows);
+        }
+        let contexts = rows
+            .iter()
+            .zip(&containers)
+            .map(|(row, listed)| context(row, Some(&listed.container.labels)));
+        rows_format.write_contexts(out, context(&headings, None), contexts)
     }
 
     /// Docker's size column: the container's own changes and, with its

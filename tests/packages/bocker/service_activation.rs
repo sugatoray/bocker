@@ -254,7 +254,7 @@ fn idle_timeout_must_be_a_duration() {
         .stderr(Stdio::piped())
         .output()
         .unwrap();
-    assert_eq!(output.status.code(), Some(125));
+    assert_eq!(output.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         stderr.contains("--idle-timeout must be a duration such as 10m or 30s, not \"soon\""),
@@ -366,7 +366,7 @@ fn install_takes_the_idle_timeout() {
         "{service}"
     );
     let bad = scene.run(&["--install", "--idle-timeout", "never"], &[]);
-    assert_eq!(bad.status.code(), Some(125));
+    assert_eq!(bad.status.code(), Some(1));
     assert!(text(&bad.stderr).contains("--idle-timeout must be a duration"));
 }
 
@@ -375,7 +375,7 @@ fn install_refuses_a_custom_host() {
     let scene = Scene::new();
     scene.standin_systemctl();
     let output = scene.run(&["--install", "-H", "unix:///tmp/other.sock"], &[]);
-    assert_eq!(output.status.code(), Some(125));
+    assert_eq!(output.status.code(), Some(1));
     let stderr = text(&output.stderr);
     assert!(
         stderr.contains("--install serves the default socket; leave out -H"),
@@ -389,7 +389,7 @@ fn install_without_a_working_systemctl_says_what_to_run() {
     let scene = Scene::new();
     scene.standin_systemctl();
     let output = scene.run(&["--install"], &[("STANDIN_SYSTEMCTL_FAIL", "1")]);
-    assert_eq!(output.status.code(), Some(125), "{}", text(&output.stdout));
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output.stdout));
     let stderr = text(&output.stderr);
     assert!(stderr.contains("Failed to connect to bus"), "{stderr}");
     assert!(
@@ -555,7 +555,7 @@ fn install_with_buildkit_and_failing_systemctl_names_both_sockets() {
     scene.standin_systemctl();
     scene.standin_buildkit();
     let output = scene.run(&["--install"], &[("STANDIN_SYSTEMCTL_FAIL", "1")]);
-    assert_eq!(output.status.code(), Some(125));
+    assert_eq!(output.status.code(), Some(1));
     let stderr = text(&output.stderr);
     assert!(
         stderr.contains("systemctl --user daemon-reload && systemctl --user enable --now bocker.socket bocker-buildkit.socket"),

@@ -124,15 +124,15 @@ const ENGINE_PORT: u32 = 2375;
 const BUILDKIT_PORT: u32 = 2376;
 
 pub(crate) fn main() -> ! {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args = crate::arguments();
     // `crate::main` sends these to the VM when there is one.
     if crate::routed(&args) {
         eprintln!(
             "bocker: this Bocker runs containers in the Bocker VM, which runs only on macOS and Windows; set BOCKER_MACHINE_DRIVER to use one here"
         );
-        std::process::exit(125);
+        std::process::exit(1);
     }
-    let cli = Cli::parse();
+    let cli = Cli::try_parse().unwrap_or_else(|error| crate::usage(&error, &args));
     let result = match cli.command {
         None => {
             use clap::CommandFactory;
@@ -168,7 +168,7 @@ pub(crate) fn main() -> ! {
         Ok(code) => std::process::exit(code),
         Err(error) => {
             eprintln!("bocker: {error:#}");
-            std::process::exit(125);
+            std::process::exit(1);
         }
     }
 }

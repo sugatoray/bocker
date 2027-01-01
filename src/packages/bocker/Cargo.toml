@@ -11,6 +11,10 @@ name = "features"
 path = "../../../tests/packages/bocker/features.rs"
 
 [[test]]
+name = "templates"
+path = "../../../tests/packages/bocker/templates.rs"
+
+[[test]]
 name = "standalone"
 path = "../../../tests/packages/bocker/standalone.rs"
 
@@ -39,12 +43,64 @@ name = "command_groups"
 path = "../../../tests/packages/bocker/command_groups.rs"
 
 [[test]]
+name = "exit_statuses"
+path = "../../../tests/packages/bocker/exit_statuses.rs"
+
+[[test]]
+name = "exec"
+path = "../../../tests/packages/bocker/exec.rs"
+
+[[test]]
+name = "container_logs"
+path = "../../../tests/packages/bocker/container_logs.rs"
+
+[[test]]
+name = "run_options"
+path = "../../../tests/packages/bocker/run_options.rs"
+
+[[test]]
+name = "container_cleanup"
+path = "../../../tests/packages/bocker/container_cleanup.rs"
+
+[[test]]
+name = "container_names"
+path = "../../../tests/packages/bocker/container_names.rs"
+
+[[test]]
+name = "log_options"
+path = "../../../tests/packages/bocker/log_options.rs"
+
+[[test]]
+name = "container_sys"
+path = "../../../tests/packages/bocker/container_sys.rs"
+
+[[test]]
+name = "namespaces"
+path = "../../../tests/packages/bocker/namespaces.rs"
+
+[[test]]
+name = "network_long_form"
+path = "../../../tests/packages/bocker/network_long_form.rs"
+
+[[test]]
+name = "mac_addresses"
+path = "../../../tests/packages/bocker/mac_addresses.rs"
+
+[[test]]
+name = "devices_and_volumes"
+path = "../../../tests/packages/bocker/devices_and_volumes.rs"
+
+[[test]]
 name = "network_holder"
 path = "../../../tests/packages/bocker/network_holder.rs"
 
 [[test]]
 name = "container_networks"
 path = "../../../tests/packages/bocker/container_networks.rs"
+
+[[test]]
+name = "network_options"
+path = "../../../tests/packages/bocker/network_options.rs"
 
 [[test]]
 name = "container_files"
@@ -142,6 +198,7 @@ security-framework = "3"
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Credentials", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Threading"] }
 
 [dev-dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
 rustls-platform-verifier = "0.7"
 serde_yaml_ng = "0.10.0"
