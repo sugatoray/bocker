@@ -3,54 +3,20 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use serde_json::{Value, json};
 use std::time::SystemTime;
 
+use crate::builder::parser::parse;
+
 pub fn timestamp() -> String {
     DateTime::<Utc>::from(SystemTime::now()).to_rfc3339_opts(SecondsFormat::Nanos, true)
 }
 
-pub fn instructions(source: &str) -> Result<Vec<(usize, String, String)>> {
-    let mut result = Vec::new();
-    let mut pending = String::new();
-    let mut start = 0;
-    // Windows editors can start a UTF-8 file with a byte order mark.
-    let source = source.strip_prefix('\u{feff}').unwrap_or(source);
-    for (number, line) in source.lines().enumerate() {
-        let line = line.trim();
-        if line.starts_with('#') || line.is_empty() {
-            continue;
-        }
-        if pending.is_empty() {
-            start = number + 1;
-        }
-        if let Some(part) = line.strip_suffix('\\') {
-            pending.push_str(part);
-            pending.push(' ');
-        } else {
-            pending.push_str(line);
-            let (instruction, arguments) = pending
-                .split_once(char::is_whitespace)
-                .filter(|(_, arguments)| !arguments.trim().is_empty())
-                .with_context(|| {
-                    let name = pending.split_whitespace().next().unwrap_or_default();
-                    format!(
-                        "line {start}: {} requires at least one argument",
-                        name.to_ascii_uppercase()
-                    )
-                })?;
-            result.push((
-                start,
-                instruction.to_ascii_uppercase(),
-                arguments.trim().to_owned(),
-            ));
-            pending.clear();
-        }
-    }
-    ensure!(pending.is_empty(), "unfinished Dockerfile continuation");
-    Ok(result)
-}
-
+/// A command in the JSON form, or in the shell form. Text that only looks
+/// like JSON, such as `[ -e /x ] && y`, is for the shell, as in Docker.
 pub fn command(text: &str, shell: &[String]) -> Result<Vec<String>> {
-    if text.starts_with('[') {
-        return Ok(serde_json::from_str(text)?);
+    if text.starts_with('[')
+        && let Ok(argv) = serde_json::from_str::<Value>(text)
+    {
+        return serde_json::from_value(argv)
+            .context("a command in the JSON form takes only strings");
     }
     let mut argv = shell.to_vec();
     argv.push(text.to_owned());
@@ -98,10 +64,12 @@ pub fn import_changes(changes: &[String]) -> Result<Value> {
 pub fn apply_changes(mut config: Value, changes: &[String]) -> Result<Value> {
     let shell = ["/bin/sh".to_owned(), "-c".to_owned()];
     for change in changes {
-        let parsed = instructions(change).context("invalid image change")?;
+        let parsed = parse(change).context("invalid image change")?.instructions;
         ensure!(!parsed.is_empty(), "empty image change");
-        for (_, name, args) in parsed {
-            apply_change(&mut config, &name, &args, &shell)
+        for instruction in parsed {
+            let name = &instruction.name;
+            // Only an `ONBUILD` trigger can have heredocs.
+            apply_change(&mut config, name, &instruction.text(), &shell)
                 .with_context(|| format!("invalid image change ({name})"))?;
         }
     }

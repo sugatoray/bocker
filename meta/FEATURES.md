@@ -918,7 +918,7 @@ Where the settings go:
 
 `build` builds an image from a local Dockerfile and build context. It tags the image with each `-t`. Without `-t`, it prints the image ID. Bocker pulls missing base images.
 
-Supported instructions: `FROM`, `RUN`, `COPY`, `ADD`, `WORKDIR`, `ENV`, `ARG`, `CMD`, `ENTRYPOINT`, `SHELL`, `USER`, `EXPOSE`, `STOPSIGNAL`, `HEALTHCHECK`, `VOLUME`, `LABEL` and `ONBUILD`.
+Supported instructions: `FROM`, `RUN`, `COPY`, `ADD`, `WORKDIR`, `ENV`, `ARG`, `CMD`, `ENTRYPOINT`, `SHELL`, `USER`, `EXPOSE`, `STOPSIGNAL`, `HEALTHCHECK`, `VOLUME`, `LABEL`, `ONBUILD` and `MAINTAINER`.
 
 - **Stages:** named stages, `--target` and `COPY --from`.
 - **`ADD`** unpacks local tar archives and downloads URLs.
@@ -926,6 +926,8 @@ Supported instructions: `FROM`, `RUN`, `COPY`, `ADD`, `WORKDIR`, `ENV`, `ARG`, `
 - **`RUN --mount`** takes bind, cache, tmpfs, secret (with `--secret`) and ssh (with `--ssh`).
 - **`RUN --network`** is supported. Build steps use isolated networking by default, and can use the host network explicitly.
 - **`ARG`** works with `--build-arg`.
+- **Heredocs:** `RUN`, `COPY` and `ADD` take one or more, also in `ONBUILD`. `<<-` removes leading tabs. A quoted name keeps variables as they are. A `RUN` heredoc that starts with `#!` runs as a program.
+- **Parser directives:** `# escape=` sets the escape character. `# syntax=` and `# check=` are comments, because Bocker has its own builder.
 - **Variables:** the substitution of Docker, including `#`, `%` and `/`.
 - **`EXPOSE`** ranges become one port each.
 - **Large copies:** the builder warns before a `COPY` or `ADD` reads 1 GB or more from the build context. The warning names the largest part.

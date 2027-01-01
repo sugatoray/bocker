@@ -12,6 +12,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **CLI reference** in the menu of `bocker ui` opens a page with the help of every command, a search box and recorded terminal sessions, in a new tab. It is part of Bocker, so it also works offline.
 - **Diagnostics** in the menu of `bocker ui` shows a report for when something doesn't work: what `bocker info` prints, and the versions of Bocker, your system and your browser. **Copy report** copies it, ready to paste on GitHub. The name and ID of your computer and your user name in paths are hidden until you show them. The report also works while the Bocker VM is stopped, and the page says when the VM still has an older Bocker than your computer.
 - The version of Bocker stands beside its name at the top of `bocker ui`. Press it to open Diagnostics.
+- **Heredocs in Dockerfiles:** `RUN <<EOF` runs several lines as one script, and `COPY <<EOF /file` writes a file that is in the Dockerfile itself. They work as in Docker: several in one instruction, `<<-EOF` without leading tabs, `<<"EOF"` without variables, and a script that starts with `#!`. On macOS and Windows, this needs the new VM image.
+- Dockerfiles can use `# escape=` with a backtick, the `MAINTAINER` instruction, and `CMD` or `ENTRYPOINT` without arguments.
+
+### Changed
+
+- `bocker build` joins continued lines as Docker does. `foo\` and `bar` on the next line give `foobar`, where Bocker put a space between them, and the spaces at the start of the next line stay. Steps with continued lines run once more, because they are not in the build cache yet.
+- In a Dockerfile, `$1`, `$$`, `$@` and the like are empty, as in Docker. Write `\$` for a dollar sign.
+
+### Fixed
+
+- `bocker build` finds an unknown instruction before it runs anything, and takes `RUN [ -e /file ] && command` as a shell command.
 
 ## [0.36.0] - 2027-01-01
 

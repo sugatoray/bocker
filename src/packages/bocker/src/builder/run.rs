@@ -13,7 +13,9 @@ use std::{
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 
-use super::{Stage, container_path, layer_cache::hash_tree, stage as open_stage};
+use super::{
+    Stage, container_path, layer_cache::hash_tree, parser::Instruction, stage as open_stage,
+};
 use crate::{
     containers::{Create, RuntimeOptions, copy_tree, make_spec},
     image::{config::command, layers},
@@ -114,14 +116,19 @@ struct Held {
 }
 
 /// A `RUN` instruction's options and command.
-struct Step<'a> {
+struct Step {
     mounts: Vec<BTreeMap<String, String>>,
     network: String,
-    command: &'a str,
+    command: Vec<String>,
+    /// The name and content of a heredoc that is a program of its own.
+    script: Option<(String, String)>,
 }
 
-fn parse<'a>(args: &'a str, inputs: &Inputs) -> Result<Step<'a>> {
-    let mut rest = args.trim_start();
+/// Where a heredoc that starts with `#!` is while it runs, as in Docker.
+const SCRIPTS: &str = "/dev/pipes";
+
+fn parse(instruction: &Instruction, shell: &[String], inputs: &Inputs) -> Result<Step> {
+    let mut rest = instruction.args.as_str();
     let mut mounts = Vec::new();
     let mut network = inputs.network.to_owned();
     while rest.starts_with("--") {
@@ -153,18 +160,43 @@ fn parse<'a>(args: &'a str, inputs: &Inputs) -> Result<Step<'a>> {
         rest = after.trim_start();
     }
     ensure!(!rest.is_empty(), "RUN requires a command");
+    let in_shell = |text: String| shell.iter().cloned().chain([text]).collect();
+    let mut script = None;
+    let command = if let Some(heredoc) = instruction.script(rest) {
+        let (name, content) = (&heredoc.name, heredoc.content());
+        if content.starts_with("#!") {
+            ensure!(
+                !name.contains('/') && name != "..",
+                "invalid heredoc name {name}"
+            );
+            script = Some((name.clone(), content));
+            in_shell(format!("{SCRIPTS}/{name}"))
+        } else {
+            in_shell(content)
+        }
+    } else if instruction.heredocs.is_empty() {
+        command(rest, shell)?
+    } else {
+        // The shell reads them.
+        in_shell(instruction.with_heredocs(rest))
+    };
     Ok(Step {
         mounts,
         network,
-        command: rest,
+        command,
+        script,
     })
 }
 
 /// What a `RUN` reads, for the layer cache. As in BuildKit, neither a
 /// secret nor the content of a cache mount counts. `None` when it reads a
 /// stage that isn't cached.
-pub(super) fn cache_inputs(stage: &Stage, args: &str, inputs: &Inputs) -> Result<Option<Value>> {
-    let step = parse(args, inputs)?;
+pub(super) fn cache_inputs(
+    stage: &Stage,
+    instruction: &Instruction,
+    inputs: &Inputs,
+) -> Result<Option<Value>> {
+    let step = parse(instruction, &stage.shell, inputs)?;
     let mut read = Vec::new();
     for fields in &step.mounts {
         if fields.get("type").is_some_and(|kind| kind != "bind") {
@@ -187,7 +219,8 @@ pub(super) fn cache_inputs(stage: &Stage, args: &str, inputs: &Inputs) -> Result
     let config = &stage.config["config"];
     Ok(Some(json!([
         "RUN",
-        command(step.command, &stage.shell)?,
+        step.command,
+        step.script,
         step.mounts,
         step.network,
         // What `make_spec` takes from the image.
@@ -200,15 +233,16 @@ pub(super) fn cache_inputs(stage: &Stage, args: &str, inputs: &Inputs) -> Result
 
 pub(super) fn run(
     stage: &mut Stage,
-    args: &str,
+    instruction: &Instruction,
     inputs: &Inputs,
     run_env: &[String],
 ) -> Result<()> {
     let Step {
         mounts,
         network,
-        command: rest,
-    } = parse(args, inputs)?;
+        command,
+        script,
+    } = parse(instruction, &stage.shell, inputs)?;
     let root = stage.root()?;
     let mut held = Held::default();
     let mut specs = Vec::new();
@@ -226,6 +260,19 @@ pub(super) fn run(
         fs::set_permissions(&file, fs::Permissions::from_mode(0o644))?;
         held.temporary.push(directory);
         specs.push(bind("/etc/resolv.conf", &file, false));
+    }
+    if let Some((name, content)) = script {
+        let directory = layers::Staging::new_in(&inputs.store.root)?;
+        let scripts = directory.path().join("pipes");
+        let file = scripts.join(name);
+        fs::create_dir(&scripts)?;
+        fs::write(&file, content)?;
+        // The step's user can be another one than root.
+        for path in [&scripts, &file] {
+            fs::set_permissions(path, fs::Permissions::from_mode(0o755))?;
+        }
+        held.temporary.push(directory);
+        specs.push(bind(SCRIPTS, &scripts, true));
     }
     for fields in &mounts {
         let kind = fields.get("type").map(String::as_str).unwrap_or("bind");
@@ -373,7 +420,7 @@ pub(super) fn run(
     }
 
     let options = Create {
-        command: command(rest, &stage.shell)?,
+        command,
         entrypoint: Some(String::new()),
         network,
         runtime: RuntimeOptions {
