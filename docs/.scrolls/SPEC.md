@@ -115,7 +115,9 @@ Several files (`-f` repeated, `COMPOSE_FILE`, or a found override file) are inte
 
 Authenticated users can delete a single tag through the dashboard or Distribution API. With the server stopped, `registry gc --dry-run` reports reclaimable files and bytes. `registry gc` reclaims them while preserving content referenced by remaining tags and allowing unfinished uploads to resume.
 
-Operators can provide a PEM certificate and key to share the registry and dashboard over HTTPS. They can grant and revoke read, write, and admin roles per repository. HTTPS requires explicit grants, and both the dashboard and the OCI Distribution API apply them immediately.
+Operators can provide a PEM certificate and key to share the registry and dashboard over HTTPS. They can grant and revoke read, write, and admin roles per repository. That HTTPS requires explicit grants, and both the dashboard and the OCI Distribution API apply them immediately.
+
+`registry https setup` makes a certificate for `localhost`, `127.0.0.1` and `::1`, valid for 820 days, and after a yes adds its signer to the trusted ones: the login keychain, the Windows user's root store, or on Linux the system's folder (through `sudo`) and the NSS databases of Chrome and Firefox. `--yes` agrees and `--no-trust` leaves it. `registry serve --https` uses it, on loopback only, with the same accounts as HTTP (no grants needed). `https status` lists what trusts it; `https remove` undoes it all, and keeps the files when something still trusts it. The signing key never reaches the disk, and the signer has critical name constraints. Bocker's own registry client and `bocker ui` trust it without the system. With a VM, the command runs on the host (`src/local_https/`), and `serve --https` sends the guest a copy first.
 
 ## Restart policies and health checks
 

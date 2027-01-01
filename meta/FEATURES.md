@@ -485,6 +485,17 @@ Image commands accept Docker Hub aliases, names without `:latest`, full image ID
 - The default port is `5000`. Change it with `BOCKER_REGISTRY_PORT` or `--port`.
 - `registry serve --listen --tls-cert --tls-key` serves the registry and dashboard over HTTPS. Listeners outside loopback require TLS.
 
+### Local HTTPS
+
+`registry https setup` makes a certificate for `localhost`, `127.0.0.1` and `::1`. `registry serve --https` uses it. HTTP stays the default.
+
+- The command asks before it changes the certificates that the computer trusts. `--yes` agrees, and `--no-trust` leaves them as they are.
+- It uses the login keychain on macOS, and the root certificates of the user on Windows. On Linux, it uses the certificates of the system, Chrome and Firefox.
+- `registry https status` shows what trusts the certificate. `registry https remove` undoes everything.
+- Bocker never writes the signing key to disk. The certificate can sign only for these three names.
+- The commands of Bocker and `bocker ui` trust the certificate without the system. Accounts work as on HTTP, without grants.
+- On macOS and Windows, the commands run outside the VM. The VM gets a copy when the registry starts.
+
 ### Registry dashboard
 
 - Signed-in users can search repositories, select and delete tags, see platform and image metadata, and copy pull commands.
