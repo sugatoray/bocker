@@ -100,6 +100,27 @@ FAINT_EDGES = """(softer) => {
 }"""
 
 
+def until(page, ready, seconds=5):
+    """Waits until `ready` gives something true, and returns its last answer."""
+    for _ in range(seconds * 20):
+        if found := ready():
+            return found
+        page.wait_for_timeout(50)
+    return ready()
+
+
+def still(page):
+    """Waits until nothing slides or fades anymore, on a slow computer too."""
+    page.evaluate("""async () => {
+      const frame = () => new Promise((done) => requestAnimationFrame(done));
+      await frame();
+      await frame();
+      const moving = document.getAnimations().filter(({ effect }) => effect.getComputedTiming().endTime !== Infinity);
+      await Promise.allSettled(moving.map(({ finished }) => finished));
+      await frame();
+    }""")
+
+
 def show_theme(page, theme):
     """Show light or dark through the system's setting, and check that text is readable (WCAG AA) in every look."""
     page.emulate_media(color_scheme=theme)

@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
-from themes import check_brand, check_brightness, check_contrast_amount, check_contrast_switch, check_look_in_tabs, check_looks, show_theme
+from themes import check_brand, check_brightness, check_contrast_amount, check_contrast_switch, check_look_in_tabs, check_looks, show_theme, until
 
 
 def check_themes(page):
@@ -132,7 +132,7 @@ def check_answers(page, host, sign_in):
     page.route(images, waiting.append)
     tag.select_option("latest")
     page.get_by_role("button", name="b/two").click()
-    page.wait_for_timeout(100)
+    until(page, lambda: len(waiting) >= 2)
     late, newest = waiting
     newest.fulfill(json={"digest": "sha256:new", "canDelete": False, "variants": [layers("linux/amd64", 1)]})
     expect(page.get_by_text("sha256:new", exact=True)).to_be_visible()
