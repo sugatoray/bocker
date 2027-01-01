@@ -79,6 +79,7 @@ const FILES: &[(&str, &str, &str)] = &[
         CSS,
         include_str!("../../hub/ui/registry.css"),
     ),
+    ("/sign-in.js", JS, include_str!("../../hub/ui/sign-in.js")),
     ("/markdown.js", JS, include_str!("../../hub/ui/markdown.js")),
 ];
 const HTML: &str = "text/html; charset=utf-8";
