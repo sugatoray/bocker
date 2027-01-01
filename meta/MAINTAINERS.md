@@ -1076,6 +1076,22 @@ To update a font, copy its Latin `.woff2` file from the `@fontsource` or `@fonts
 - A version bump does not make the page fail. The page shows the versions that it was recorded with. To show a new version, record again.
 - See the [CLI tour guide](../src/packages/bocker/docs/cli-tour/README.md).
 
+## Docs site
+
+[`docs/docsite/`](../src/packages/bocker/docs/docsite/README.md) holds the user docs: Markdown pages, SVG diagrams in `images/`, and `llms.txt` and `llms-full.txt` for AI agents. They follow the [`/create-lib-docs`](../.agents/skills/create-lib-docs/SKILL.md) skill, and the [`Bocker docs`](../.github/workflows/bocker-docs.yml) workflow publishes them as one page on GitHub Pages, as [aiskills](https://github.com/sugatoray/aiskills) does.
+
+| To change | Edit or run |
+| --- | --- |
+| A page or a diagram | The file in `docs/docsite/`, then `npm run docs` |
+| The CLI reference | Nothing by hand: `npm run docs:cli` writes `reference/cli.md` from the help that the [CLI tour](#cli-tour) recorded |
+| The page design | `src/packages/bocker/scripts/docs/templates/docs-template.html` and `themes.mjs`, then `npm run docs:html` |
+
+- Run the commands at the repository root. `npm run docs` writes the CLI reference and `llms.txt`, runs the skill's check, and writes `docs/docsite/index.html` to open in a browser. Git ignores that file.
+- After you change a command or an option, record the help (`npm run tour:help -- PATH_TO_BOCKER`), then run `npm run docs`. The workflow writes the CLI reference again before it builds, so the site never shows stale help.
+- `npm run docs:site` builds the Pages site in `src/packages/bocker/site/`: the working tree at the root, and release tags that have the docs site under `v/<version>/`.
+- **One-time setup for Pages:** Settings, Pages, Build and deployment, Source: **GitHub Actions**.
+- `tests/packages/bocker/docs_site.cjs` checks the generator, the page builder and the workflow's paths.
+
 ## npm packaging
 
 This section tells you how to build and check the packages. [`PUBLISH.md`](PUBLISH.md) tells you how to publish them. See also the [native build and license notes](../src/packages/bocker/THIRD_PARTY.md).
