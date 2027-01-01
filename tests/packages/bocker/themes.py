@@ -200,6 +200,10 @@ def check_contrast_amount(page):
     page.evaluate(SHOW_BOTH, [LOOKS[0], before])
 
 
+def brand_place(page):
+    return str([page.locator(part).first.bounding_box() for part in (".brand-icon", ".brand-word")])
+
+
 def check_looks(page):
     """The settings switch between the looks, and the choice outlasts the page."""
     root = page.locator("html")
@@ -227,7 +231,7 @@ def check_looks(page):
         page.get_by_role("button", name="Settings", exact=True).click()
         expect(choice(name)).to_be_checked()
         settings.get_by_role("button", name="Done").click()
-        brands.add(str([page.locator(part).first.bounding_box() for part in (".brand-icon", ".brand-word")]))
+        brands.add(brand_place(page))
     assert len(seen) == len(LOOKS), seen
     # Only the colors of the brand change: it keeps its place, its size and its letters.
     assert len(brands) == 1, brands
@@ -302,6 +306,7 @@ def check_contrast_switch(page):
     slider = settings.get_by_role("slider", name="Amount of contrast")
     line = lambda: page.evaluate("getComputedStyle(document.querySelector('.topbar')).borderBottomColor")
     thick = lambda: page.evaluate("getComputedStyle(document.querySelector('.topbar')).borderBottomWidth")
+    brands = set()
     for state in ("normal", "high"):
         page.evaluate("state => localStorage.setItem('bocker-contrast', state)", state)
         page.reload()
@@ -313,12 +318,15 @@ def check_contrast_switch(page):
             expect(root).to_have_attribute("data-contrast", state)
             expect(switch).to_be_checked(checked=state == "high")
             lines.append(line())
+            brands.add(brand_place(page))
             assert thick() == ("2px" if (state, value) == ("high", "100") else "1px"), (state, value)
             page.reload()
             assert line() == lines[-1]
             expect(root).to_have_attribute("data-contrast", state)
         assert len(set(lines)) == 4, (state, lines)
         page.evaluate("localStorage.removeItem('bocker-contrast-level')")
+    # A thicker line under the header doesn't move the brand.
+    assert len(brands) == 1, brands
     page.evaluate("localStorage.removeItem('bocker-contrast-level'); localStorage.setItem('bocker-contrast', 'normal')")
     page.reload()
     expect(root).to_have_attribute("data-contrast", "normal")
