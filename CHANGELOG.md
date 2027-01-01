@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The version of Bocker stands beside its name at the top of `bocker ui`. Press it to open Diagnostics.
 - The `container` and `image` groups have all of Docker's commands: `container create`, `run`, `exec`, `logs` and `port`, and `image build` and `load`, do the same as their short forms. `bocker -v` prints the version, as in Docker, and `-V` still does too. On macOS and Windows, the new forms need the new VM image.
 
+### Fixed
+
+- `bocker ui` starts when `BOCKER_HOST` names the Bocker VM of your computer, for example in `~/.zshrc`. Before, it refused every value. If `BOCKER_HOST` names another Bocker, whose containers the page can't show, the error says which one and what to do.
+
 ## [0.36.0] - 2027-01-01
 
 ### Added
