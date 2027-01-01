@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
-from themes import FAINT_EDGES, LOOKS, SHOW_LOOK, check_contrast_switch, check_looks
+from themes import FAINT_EDGES, LEVELS, LOOKS, SHOW_LEVEL, SHOW_LOOK, check_contrast_switch, check_looks
 
 # Enough of youki to start, stop and delete containers. The command runs on
 # the host until the container is killed.
@@ -325,7 +325,7 @@ UNREADABLE = """(least = 4.5) => {
   const problems = [];
   for (const element of open.querySelectorAll('*')) {
     if (!element.checkVisibility() || element.closest('.vm-shell, [aria-hidden], :disabled, noscript')) continue;
-    const value = element.matches('input:not([role="switch"]), textarea, select');
+    const value = element.matches('input:not([role="switch"], [type="range"]), textarea, select');
     if (!value && ![...element.childNodes].some((child) => child.nodeType === 3 && child.data.trim())) continue;
     const [light, dark] = [channels(getComputedStyle(element).color).slice(0, 3), behind(element)]
       .map(luminance).sort((a, b) => b - a);
@@ -348,9 +348,12 @@ def readable(page, screenshots, name):
             page.evaluate(SHOW_LOOK, look)
             problems = page.evaluate(UNREADABLE)
             assert not problems, f"{name}, {look}, {theme}: {problems}"
-            # High contrast: text has 7 (WCAG AAA), and every line has 3.
+            # High contrast: text has 7 (WCAG AAA), and every line has 3, unless the user makes it softer.
             page.evaluate("document.documentElement.dataset.contrast = 'high'")
-            problems = page.evaluate(UNREADABLE, 7) + page.evaluate(FAINT_EDGES)
+            problems = []
+            for level in LEVELS:
+                page.evaluate(SHOW_LEVEL, level)
+                problems += page.evaluate(UNREADABLE, 7 if level else 4.5) + page.evaluate(FAINT_EDGES, not level)
             page.evaluate("document.documentElement.dataset.contrast = 'normal'")
             assert not problems, f"{name}, {look}, {theme}, high contrast: {problems}"
             if screenshots:
