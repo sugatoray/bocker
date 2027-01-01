@@ -59,6 +59,10 @@ name = "run_options"
 path = "../../../tests/packages/bocker/run_options.rs"
 
 [[test]]
+name = "container_names"
+path = "../../../tests/packages/bocker/container_names.rs"
+
+[[test]]
 name = "network_holder"
 path = "../../../tests/packages/bocker/network_holder.rs"
 

@@ -66,10 +66,6 @@ These stay until somebody needs them.
 
 | What happens | Docker | Bocker | Item |
 | --- | --- | --- | --- |
-| `run -d` and `create` print | The ID | The name | 37.7 |
-| The name of a container without `--name` | `dreamy_saha` | `container-A9n7gt` | 37.7 |
-| `HOME` in `inspect`, when nobody set it | Left out | Shown | None yet |
-| `/etc/hostname` | The host name | The file of the image | None yet |
 | Dockerfile heredocs (`COPY <<EOF`, `RUN <<EOF`) | Work | “HELLO requires at least one argument” | 38.4 |
 | `# escape=` directive, `MAINTAINER` | Work | Errors | 38.4 |
 | `COPY --from=IMAGE`, `--exclude`, `--parents` | Work | Errors | 38.5 |
