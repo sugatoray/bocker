@@ -186,19 +186,19 @@ footer a{color:var(--blue)}
     {
       "area": "Docker parity 0.37.0",
       "title": "37.1 Move options out of cli.rs, and add missing command forms",
-      "status": "Remaining",
+      "status": "Implemented",
       "detail": "37.1 (for 0.37.0): move the options of `run`, `create`, `exec`, `logs`, `pull` and `push` from `cli.rs` to files of their own, without a change in behavior. Then add the missing `container` and `image` forms, and `-v`."
     },
     {
       "area": "Docker parity 0.37.0",
       "title": "37.2 exec: background, variables and working directory",
-      "status": "Remaining",
+      "status": "Implemented",
       "detail": "37.2 (for 0.37.0): `exec`: `-d`, `-e`, `--env-file`, `-w`, `--privileged`, `--detach-keys`. Compose and the Engine API already have most of it (`ExecSpec`)."
     },
     {
       "area": "Docker parity 0.37.0",
       "title": "37.3 logs: tail, since, until, times and foreground runs",
-      "status": "Remaining",
+      "status": "Implemented",
       "detail": "37.3 (for 0.37.0): `logs`: `--tail`, `--since`, `--until`, `-t`, `--details`. Save a time with each piece of output, and still read the old files. Save the output of foreground containers. The Engine API uses the same reader."
     },
     {
@@ -1270,7 +1270,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "Streams",
-        "detail": "These endpoints stream. Thus `docker run` in the foreground, `run -i --rm`, `start -a`, `logs -f`, `exec`, `pull`, `import` and `events` work.\n\n- **Logs:** with `follow` and `tail`.\n- **Attach:** before or after start, with input and `StdinOnce`. Detach keys work on any attached input.\n- **Wait:** `wait` with `next-exit` and `removed`, and `AutoRemove`.\n- **Terminal resize.**\n- **Exec:** through pipes or a terminal, with `Env` and `WorkingDir`, and detached.\n- **Pulls:** through `images/create`, with Docker's progress for each layer and the login of the client.\n- **Imports:** through `images/create?fromSrc`.\n- **Events:** `/events` for containers, images, networks, volumes and `exec`. `since` and `until` show the history from the event log of the store, as in Docker."
+        "detail": "These endpoints stream. Thus `docker run` in the foreground, `run -i --rm`, `start -a`, `logs -f`, `exec`, `pull`, `import` and `events` work.\n\n- **Logs:** with `follow`, `tail`, `since`, `until`, `timestamps` and `details`.\n- **Attach:** before or after start, with input and `StdinOnce`. Detach keys work on any attached input.\n- **Wait:** `wait` with `next-exit` and `removed`, and `AutoRemove`.\n- **Terminal resize.**\n- **Exec:** through pipes or a terminal, with `Env` and `WorkingDir`, and detached.\n- **Pulls:** through `images/create`, with Docker's progress for each layer and the login of the client.\n- **Imports:** through `images/create?fromSrc`.\n- **Events:** `/events` for containers, images, networks, volumes and `exec`. `since` and `until` show the history from the event log of the store, as in Docker."
       },
       {
         "title": "Move and build images",
@@ -1381,12 +1381,16 @@ footer a{color:var(--blue)}
     ],
     "Containers and workspaces": [
       {
+        "title": "Command groups",
+        "detail": "- `container` has all the forms of Docker, such as `container run`, `container exec` and `container logs`. `image` has them too, such as `image build` and `image load`.\n- Each form takes the same options as its short form, and does the same."
+      },
+      {
         "title": "Container names and IDs",
         "detail": "- Container commands accept names, full 64-character IDs and unique prefixes. They reject ambiguous prefixes.\n- `inspect` returns the full ID in `Id` of each array entry. `ps` shows its first 12 characters.\n- `rename` and `container rename` change a name without a restart.\n  - The ID, files, logs and runtime state stay the same.\n  - The old name is available immediately."
       },
       {
         "title": "Create and run",
-        "detail": "- `create` prepares a container that you start later. `run` starts a new container in the foreground or detached.\n- Foreground runs support stdin, a TTY, exit codes, and automatic cleanup with `--rm`.\n- With a TTY (`-t`), lines of output and logs end with `\\r\\n`, as in Docker (from 0.33.1).\n- Each container has its own writable root filesystem.\n- Options include a name, environment overrides, an entrypoint override, a working directory, and read-only or read-write directory binds.\n- The host UID and GID of the caller map to container root. Other container users map through subordinate ID ranges."
+        "detail": "- `create` prepares a container that you start later. `run` starts a new container in the foreground or detached.\n- Foreground runs support stdin, a TTY, exit codes, and automatic cleanup with `--rm`.\n- A foreground run passes signals such as Ctrl+C on to the workload, shows its last output, and returns its exit status. After three SIGINT or SIGTERM it gives up, as in Docker, and the container stays.\n- With a TTY (`-t`), lines of output and logs end with `\\r\\n`, as in Docker (from 0.33.1).\n- Each container has its own writable root filesystem.\n- Options include a name, environment overrides, an entrypoint override, a working directory, and read-only or read-write directory binds.\n- The host UID and GID of the caller map to container root. Other container users map through subordinate ID ranges."
       },
       {
         "title": "Start, stop and remove",
@@ -1458,11 +1462,11 @@ footer a{color:var(--blue)}
       },
       {
         "title": "Exec",
-        "detail": "`exec` runs a command inside a running container, with optional stdin and TTY."
+        "detail": "`exec` and `container exec` run a command inside a running container, with optional stdin and TTY.\n\n- `-d` starts the command in the background, and returns once it runs. Nobody sees its output. A command that can't start is an error.\n- `-e`/`--env` and `--env-file` set variables, in the order of Docker: the files first, then `-e`. `-e KEY` passes on the caller's variable, or removes the container's when the caller has none.\n- `-w`/`--workdir` takes an absolute path.\n- `--privileged` gives every capability, and lets programs gain privileges. It is refused in a container on a user-defined network, as a privileged container is.\n- With `-it` on a terminal, the [detach keys](#detach-from-a-terminal) leave the command running. It also goes on when the client ends.\n- `bocker events` shows the end and the exit status of each command, also of those that run in the background."
       },
       {
         "title": "Logs",
-        "detail": "`logs` shows the output of detached containers, on the matching stdout or stderr stream.\n\n- Use `--follow` to stream new output until the container exits.\n- Output from older releases goes to stdout."
+        "detail": "`logs` shows the output of a container, on the matching stdout or stderr stream. Bocker saves it for detached containers, and from 0.37.0 also for those that run in the foreground.\n\n- `-f`/`--follow` streams new output until the container exits.\n- `-n`/`--tail` shows only the last lines. They count on both streams together, as in Docker.\n- `--since` and `--until` choose lines by their time. They take a Unix timestamp, an RFC 3339 time or a duration, such as `10m`. A time without a zone is in UTC. `--tail` counts first.\n- `-t`/`--timestamps` shows the time of each line, in UTC.\n- `--details` shows a space before each line. Docker has the labels and variables of its log driver there, which Bocker does not have.\n- Output from before 0.37.0 has no time. `-t` shows `0001-01-01T00:00:00.000000000Z` for it, and `--since` and `--until` never hide it."
       },
       {
         "title": "Processes",
@@ -1482,7 +1486,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "Detach from a terminal",
-        "detail": "On an interactive TTY, press Ctrl+P and then Ctrl+Q. The container continues to run. This works in `attach`, `run -it` and `start -ai`.\n\n- Use `--detach-keys ctrl-a,ctrl-b` on any of them for a different sequence.\n- On detach, `attach` prints `read escape sequence` and exits with status 1. `run` and `start` exit with status 0.\n- After `run --rm -it` detaches, Bocker removes the container when its workload exits.\n- Use `wait` to read the exit status of the workload.\n- Input without a TTY does not change."
+        "detail": "On an interactive TTY, press Ctrl+P and then Ctrl+Q. The container continues to run. This works in `attach`, `run -it`, `start -ai` and `exec -it`.\n\n- Use `--detach-keys ctrl-a,ctrl-b` on any of them for a different sequence.\n- On detach, `attach` and `exec` print `read escape sequence` and exit with status 1. `run` and `start` exit with status 0.\n- After `run --rm -it` detaches, Bocker removes the container when its workload exits.\n- Use `wait` to read the exit status of the workload.\n- Input without a TTY does not change."
       },
       {
         "title": "Kill",
@@ -1650,7 +1654,7 @@ footer a{color:var(--blue)}
     "Native acceptance of the client and matching VM images is only partly done, and 0.36.0 has had none yet. On a Mac with Apple silicon, 0.35.0 passed steps 3 to 20 and 24 of `meta/UAT.md`. Steps 21 to 23 (a restart of the Mac, sleep, a day of use), step 25, step 26 (`bocker ui`), steps 27 and 28 (the keychain and `registry https`, new in 0.36.0), an upgrade of an existing VM and an Intel Mac remain untested. Windows with WSL2 is untested: check console input, Ctrl+C and resizing, and Docker tools through WSL2. The Windows on Arm package still needs a run on Arm hardware.",
     "Non-root container users rely on subordinate ID ranges, `newuidmap` and `newgidmap`. The guest self-test checks runs, ports, `exec` and health checks as such a user. Root filesystem files stay owned by the invoking user, so other container users see them as root-owned.",
     "Bocker reads Docker credential helpers and plaintext config entries, but `login` and `logout` change only its own logins. Docker identity tokens are unsupported. The credential store on macOS and Windows was not tried on a real machine with a VM. Docker tools on macOS and Windows can't use a login from the store, and neither can the VM shell. Linux needs `secret-tool`; `pass` isn't supported.",
-    "The command line differs from Docker 29.10.2 in options, exit statuses and output that nobody has built yet: [the full list](../../meta/notes/cli/PARITY_GAPS.md#2-not-built-yet). The largest: `logs` has only `--follow`, `exec` has no `-e`, `-w` or `-d`, `run` refuses `-d` with `--rm` and shows the help for `-h`, a missing program gives 255 and most failures 125, `logs` keeps nothing of foreground containers, Dockerfile heredocs fail, and Compose takes 26 of 87 service settings.",
+    "The command line differs from Docker 29.10.2 in options, exit statuses and output that nobody has built yet: [the full list](../../meta/notes/cli/PARITY_GAPS.md#2-not-built-yet). The largest: `run` refuses `-d` with `--rm` and shows the help for `-h`, a missing program gives 255 and most failures 125, Dockerfile heredocs fail, and Compose takes 26 of 87 service settings.",
     "`bocker ui` still needs native VM checks on Mac and Windows, including the VM shell. The interface lacks container CPU and memory usage, a terminal inside a container, file browsing, image builds and creation of volumes and networks. My registry shows a registry over HTTP or with `--https`, not one with a certificate of the user's own.",
     "`registry https` was not tried on a real Mac or Windows computer. It doesn't reach the lists of Java, Node.js, Python or containers, and a browser on Linux needs `certutil` and a profile that exists. `bocker ui` itself serves plain HTTP.",
     "`pull --platform` selects one platform per tag. `create` and `run --platform` work only for platforms the host runs, and search results from a registry catalog have no descriptions or stars.",

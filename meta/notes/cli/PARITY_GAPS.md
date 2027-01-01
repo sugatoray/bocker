@@ -39,11 +39,6 @@ These are also by design, by the maintainer's answers:
 
 | Command | Missing | Item |
 | --- | --- | --- |
-| `bocker` | `-v` for the version (Bocker has `-V`) | 37.1 |
-| `container` | `create`, `run`, `exec`, `logs`, `port` | 37.1 |
-| `image` | `build`, `load` | 37.1 |
-| `exec` | `-d`, `-e`, `--env-file`, `-w`, `--privileged`, `--detach-keys` | 37.2 |
-| `logs` | `-n`/`--tail`, `--since`, `--until`, `-t`, `--details` | 37.3 |
 | `run`, `create` | `-d` together with `--rm`, `create --rm`, `-h`/`--hostname`, `--domainname`, `--cidfile`, `--annotation`, `-q` | 37.5 |
 | `run`, `create` | `--sysctl`, `--umask`, `--oom-score-adj`, `--ipc`, `--pid`, `--uts`, `--cgroupns`, `--cgroup-parent`, `--userns host` | 38.1 |
 | `run`, `create` | `--device`, `--volumes-from`, `--volume-driver`, `--mac-address` | 38.2 |
@@ -80,7 +75,6 @@ Bocker uses 125 for almost every failure. Scripts can't tell a missing program f
 
 | What happens | Docker | Bocker | Item |
 | --- | --- | --- | --- |
-| `logs` of a container that ran in the foreground | Shows the output | “only detached containers have stored output” | 37.3 |
 | `run -d` and `create` print | The ID | The name | 37.7 |
 | The name of a container without `--name` | `dreamy_saha` | `container-A9n7gt` | 37.7 |
 | `HOSTNAME` in the environment | Set | Missing | 37.5 |

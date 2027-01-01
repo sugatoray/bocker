@@ -39,6 +39,18 @@ name = "lifecycle"
 path = "../../../tests/packages/bocker/lifecycle.rs"
 
 [[test]]
+name = "command_groups"
+path = "../../../tests/packages/bocker/command_groups.rs"
+
+[[test]]
+name = "exec"
+path = "../../../tests/packages/bocker/exec.rs"
+
+[[test]]
+name = "container_logs"
+path = "../../../tests/packages/bocker/container_logs.rs"
+
+[[test]]
 name = "network_holder"
 path = "../../../tests/packages/bocker/network_holder.rs"
 
@@ -131,6 +143,7 @@ security-framework = "3"
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Credentials", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Threading"] }
 
 [dev-dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
 rustls-platform-verifier = "0.7"
 serde_yaml_ng = "0.10.0"

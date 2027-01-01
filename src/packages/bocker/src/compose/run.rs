@@ -172,10 +172,10 @@ pub fn exec(store: &Store, loaded: &Loaded, options: Exec) -> Result<i32> {
             .map(|(name, value)| format!("{name}={value}"))
             .collect(),
         workdir: options.workdir,
-        detach: options.detach,
+        privileged: false,
     };
     if options.detach {
-        return store.exec_detached(&container, spec).map(|()| 0);
+        return store.exec_detached(&container, &spec).map(|()| 0);
     }
     let (mut command, _process) = store.exec_command(&container, &spec)?;
     if !options.terminal.interactive {

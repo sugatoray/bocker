@@ -413,10 +413,17 @@ pub fn parse_time(text: &str, now: SystemTime) -> Result<SystemTime> {
             .checked_sub(Duration::from_nanos(nanos))
             .unwrap_or(UNIX_EPOCH));
     }
+    if let Some(later) = text.strip_prefix('-')
+        && let Ok(nanos) = crate::image::config::duration_nanos(later)
+    {
+        return Ok(now + Duration::from_nanos(nanos));
+    }
     if let Ok(time) = DateTime::parse_from_rfc3339(text) {
         return Ok(time.into());
     }
+    let text = text.strip_suffix('Z').unwrap_or(text);
     let naive = NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S%.f")
+        .or_else(|_| NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M"))
         .ok()
         .or_else(|| {
             NaiveDate::parse_from_str(text, "%Y-%m-%d")
@@ -576,7 +583,11 @@ mod tests {
         assert_eq!(at("2023-11-14T23:13:20+01:00"), 1_700_000_000);
         assert_eq!(at("2023-11-14T22:13:20"), 1_700_000_000);
         assert_eq!(at("2023-11-14"), 1_699_920_000);
+        assert_eq!(at("2023-11-14T22:13"), 1_699_999_980);
+        assert_eq!(at("2023-11-14T22:13Z"), 1_699_999_980);
+        assert_eq!(at("-10m"), 1_000_000 + 600);
         assert!(parse_time("soon", now).is_err());
+        assert!(parse_time("-1", now).is_err());
     }
 
     #[test]

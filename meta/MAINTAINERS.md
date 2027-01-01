@@ -30,7 +30,7 @@ Write the guides in `meta/` in simple language, with lists in place of long para
 All paths in this section are in `src/packages/bocker/`.
 
 - **`src/main.rs`** sends commands to the Bocker VM when necessary. Then it hands over to one of two command lines:
-  - `src/cli.rs`: the full CLI, built with `cfg(engine)`.
+  - `src/cli.rs`: the full CLI, built with `cfg(engine)`. It has the list of commands. The options of a command, and what it does, are in `src/cli/` or beside the code that it uses. Give a command below `container` or `image` the same options type as its short form.
   - `src/client.rs`: the macOS and Windows client.
 - **`build.rs`** sets `cfg(engine)` only for Linux targets with the default `engine` feature. The optional dependencies of that feature are Linux-only.
 - **`src/engine_api.rs` and `src/engine_api/`** are the Docker Engine API server (`bocker system service`).
@@ -496,6 +496,27 @@ Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that n
 - The `port` lifecycle test writes `ports.json` in place of the relay.
 
 **File copies:** `tests/packages/bocker/container_files.rs` starts no engine. It checks Docker-style copy paths, symlinks, hard links, tar streams, export, and filesystem changes against the original image.
+
+### Suites with a runtime that runs commands
+
+`tests/packages/bocker/stand_in/mod.rs` is a small store for new suites, with a stand-in for youki. It runs a `/bin/sh` command on this computer, so a test can read its output, its environment and its exit status. Other containers run until they are stopped. `command_groups.rs`, `exec.rs` and `container_logs.rs` use it. To use it in a new suite, write `mod stand_in;`.
+
+### Stored output
+
+`output.frames` in the folder of a container holds what it wrote. `src/containers/execution/streams.rs` has the format, and `src/containers/logs.rs` makes lines of it for `logs` and the Engine API.
+
+- Each frame has its stream and its time. Frames from before 0.37.0 have no time, and the reader takes both.
+- A frame with a time and no output is the end of a stream in one run.
+- The monitor writes the file for detached and TTY runs. For other foreground runs, the client does, in `execution/foreground.rs`.
+
+### Commands with a keeper
+
+`src/containers/exec.rs` runs `exec`. A command that can go on without its client, with `-d` or `-it`, gets a keeper: the hidden `bocker internal-exec`, in a session of its own.
+
+- The keeper starts the command with youki's `--detach`. It is a subreaper, so the command becomes its child, and it gets the exit status for the `exec_die` event.
+- It takes the command's terminal from youki's `--console-socket`, keeps it, and passes a copy to the client. When the client is gone, it reads the terminal empty, so that the command does not stop at a full one.
+- `compose exec -d` uses it also. The Engine API keeps its own exec sessions, in `src/engine_api/exec.rs`.
+- A stand-in for youki must write the file of `--pid-file` after `exec --detach`.
 
 ### Node.js suites
 

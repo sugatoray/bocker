@@ -269,6 +269,7 @@ What the classic endpoints do:
 - **Bocker:** every container on a user-defined network runs in one user namespace for each store. A helper process, the network holder, owns it.
   - The ID mapping of the holder is fixed when it starts. The holder stops 60 seconds after the last networked container. Only then does a change to `/etc/subuid` or `/etc/subgid` apply.
   - Without `newuidmap` and `newgidmap`, only container root is mapped. A networked container with another user is refused at start.
+  - `exec --privileged` is refused in such a container, because the command could reach the other members. So are a privileged container, and one with `CAP_SYS_ADMIN` or `CAP_NET_ADMIN`.
 - **Why:** a rootless process can join a network namespace only with the user namespace that owns it.
 - **To get Docker's behavior:** install the `uidmap` package for non-root container users.
 
@@ -458,6 +459,20 @@ Docker listens on all interfaces, but Bocker listens on loopback by default.
 - **Bocker:** restart policies and health checks run only for detached and TTY runs, under the monitor.
 - **Why:** foreground runs without a TTY have no monitor.
 - **To get Docker's behavior:** run with `-d`.
+
+### The end of a foreground client
+
+- **Docker:** the container runs on when the client is killed or nobody reads its output, and the daemon saves the output.
+- **Bocker:** the container runs on, but without a TTY it finds its output closed, and nothing more is saved. Many programs then end.
+- **Why:** there is no daemon, so the client saves the output.
+- **To get Docker's behavior:** run with `-d`, and follow with `logs -f`.
+
+### `logs -f --until`
+
+- **Docker:** ends at the first line after the time, so it waits for as long as the container is silent.
+- **Bocker:** ends at the time.
+- **Why:** it is what the option says, and `events --until` does the same.
+- **To get Docker's behavior:** none.
 
 ### `inspect` layout
 

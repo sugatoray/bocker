@@ -1267,7 +1267,7 @@ fn manage(store: &Store, loaded: Loaded, command: Action) -> Result<()> {
                 let container = config.name(&name, &service);
                 if existing.contains(&container) {
                     println!("==> {service} <==");
-                    store.logs(&container, false)?;
+                    store.logs(&container, &Default::default())?;
                 }
             }
         }

@@ -192,13 +192,13 @@ Bocker prefers dedicated cgroup v2 counters. When unavailable, it estimates usag
 
 Use `bocker run -dit --name shell alpine sh` or `bocker create -it --name shell alpine sh` followed by `bocker start shell`. Connect with `bocker attach shell`. Each detached start or restart recreates interactive input when the container was created with `-i`.
 
-On an interactive TTY, press Ctrl+P then Ctrl+Q to leave the container running. This works in `attach`, `run -it` and `start -ai`. Use `--detach-keys ctrl-a,ctrl-b` on any of them for a different sequence. `attach` prints `read escape sequence` and exits with status 1 on detach; `run` and `start` exit with status 0. After `run --rm -it` detaches, the container is removed when its workload exits. Use `wait` to read the workload exit status. Non-TTY input passes through unchanged.
+On an interactive TTY, press Ctrl+P then Ctrl+Q to leave the container running. This works in `attach`, `run -it`, `start -ai` and `exec -it`. Use `--detach-keys ctrl-a,ctrl-b` on any of them for a different sequence. `attach` prints `read escape sequence` and exits with status 1 on detach; `run` and `start` exit with status 0. After `run --rm -it` detaches, the container is removed when its workload exits. Use `wait` to read the workload exit status. Non-TTY input passes through unchanged.
 
 Try `bocker run -di --name echo alpine sh -c 'read answer && echo "$answer"'` followed by `echo hello | bocker attach echo`. Closing the client input keeps the container input open. Older executions require a new detached start before attaching.
 
 `container ls` (also `container list` and `container ps`), `container kill` and `container wait` share their top-level implementations. Batch wait prints exit codes in argument order, skips failed references and returns a failure status if any failed.
 
-Use `bocker logs --follow app` to print stored output from a detached container and continue streaming new output until it stops.
+Use `bocker logs --follow app` to print the stored output of a container and continue streaming new output until it stops. `-n 20` starts at the last 20 lines, `--since 10m` and `--until TIME` choose lines by their time, and `-t` shows the time of each line.
 
 Use `bocker kill app` to send SIGKILL, or `bocker kill --signal SIGUSR1 app` to send a custom signal. You can pass several container names to either form.
 
@@ -240,7 +240,7 @@ bocker image rm my-image:tag
 
 `run` and `create` pull missing named images by default. Use `--pull=always` to refresh a named image or `--pull=never` to require a local copy. Full image IDs, explicit `sha256:` prefixes, and prefixes that resolve to local IDs use the local store even with `--pull=always`.
 
-`create` prepares an instance for a later `start`. Each instance has its own writable root filesystem. Stopping the instance preserves its changes. `run -i` forwards input, `run -it` allocates an interactive terminal, and `run --rm` removes the instance after it exits. Detached stdout and stderr are available from `logs`, which writes each to the matching client stream. `run -it` and `start -ai` keep the workload terminal sized to the client window. `stop --time 1` sets a one-second grace period before sending SIGKILL.
+`create` prepares an instance for a later `start`. Each instance has its own writable root filesystem. Stopping the instance preserves its changes. `run -i` forwards input, `run -it` allocates an interactive terminal, and `run --rm` removes the instance after it exits. Stdout and stderr of every run are available from `logs`, which writes each to the matching client stream. `run -it` and `start -ai` keep the workload terminal sized to the client window. `stop --time 1` sets a one-second grace period before sending SIGKILL.
 
 ## Check versions and disk space
 

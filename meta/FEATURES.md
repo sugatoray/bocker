@@ -237,7 +237,7 @@ Thus `docker run -d`, `create`, `start`, `stop`, `rm`, `rename`, `update`, `wait
 
 These endpoints stream. Thus `docker run` in the foreground, `run -i --rm`, `start -a`, `logs -f`, `exec`, `pull`, `import` and `events` work.
 
-- **Logs:** with `follow` and `tail`.
+- **Logs:** with `follow`, `tail`, `since`, `until`, `timestamps` and `details`.
 - **Attach:** before or after start, with input and `StdinOnce`. Detach keys work on any attached input.
 - **Wait:** `wait` with `next-exit` and `removed`, and `AutoRemove`.
 - **Terminal resize.**
@@ -517,6 +517,11 @@ Image commands accept Docker Hub aliases, names without `:latest`, full image ID
 
 ## Containers and workspaces
 
+### Command groups
+
+- `container` has all the forms of Docker, such as `container run`, `container exec` and `container logs`. `image` has them too, such as `image build` and `image load`.
+- Each form takes the same options as its short form, and does the same.
+
 ### Container names and IDs
 
 - Container commands accept names, full 64-character IDs and unique prefixes. They reject ambiguous prefixes.
@@ -529,6 +534,7 @@ Image commands accept Docker Hub aliases, names without `:latest`, full image ID
 
 - `create` prepares a container that you start later. `run` starts a new container in the foreground or detached.
 - Foreground runs support stdin, a TTY, exit codes, and automatic cleanup with `--rm`.
+- A foreground run passes signals such as Ctrl+C on to the workload, shows its last output, and returns its exit status. After three SIGINT or SIGTERM it gives up, as in Docker, and the container stays.
 - With a TTY (`-t`), lines of output and logs end with `\r\n`, as in Docker (from 0.33.1).
 - Each container has its own writable root filesystem.
 - Options include a name, environment overrides, an entrypoint override, a working directory, and read-only or read-write directory binds.
@@ -739,14 +745,25 @@ Each `--format` that takes a Go template follows Docker.
 
 ### Exec
 
-`exec` runs a command inside a running container, with optional stdin and TTY.
+`exec` and `container exec` run a command inside a running container, with optional stdin and TTY.
+
+- `-d` starts the command in the background, and returns once it runs. Nobody sees its output. A command that can't start is an error.
+- `-e`/`--env` and `--env-file` set variables, in the order of Docker: the files first, then `-e`. `-e KEY` passes on the caller's variable, or removes the container's when the caller has none.
+- `-w`/`--workdir` takes an absolute path.
+- `--privileged` gives every capability, and lets programs gain privileges. It is refused in a container on a user-defined network, as a privileged container is.
+- With `-it` on a terminal, the [detach keys](#detach-from-a-terminal) leave the command running. It also goes on when the client ends.
+- `bocker events` shows the end and the exit status of each command, also of those that run in the background.
 
 ### Logs
 
-`logs` shows the output of detached containers, on the matching stdout or stderr stream.
+`logs` shows the output of a container, on the matching stdout or stderr stream. Bocker saves it for detached containers, and from 0.37.0 also for those that run in the foreground.
 
-- Use `--follow` to stream new output until the container exits.
-- Output from older releases goes to stdout.
+- `-f`/`--follow` streams new output until the container exits.
+- `-n`/`--tail` shows only the last lines. They count on both streams together, as in Docker.
+- `--since` and `--until` choose lines by their time. They take a Unix timestamp, an RFC 3339 time or a duration, such as `10m`. A time without a zone is in UTC. `--tail` counts first.
+- `-t`/`--timestamps` shows the time of each line, in UTC.
+- `--details` shows a space before each line. Docker has the labels and variables of its log driver there, which Bocker does not have.
+- Output from before 0.37.0 has no time. `-t` shows `0001-01-01T00:00:00.000000000Z` for it, and `--since` and `--until` never hide it.
 
 ### Processes
 
@@ -782,10 +799,10 @@ If you created the container with `-i`, each detached start or restart makes int
 
 ### Detach from a terminal
 
-On an interactive TTY, press Ctrl+P and then Ctrl+Q. The container continues to run. This works in `attach`, `run -it` and `start -ai`.
+On an interactive TTY, press Ctrl+P and then Ctrl+Q. The container continues to run. This works in `attach`, `run -it`, `start -ai` and `exec -it`.
 
 - Use `--detach-keys ctrl-a,ctrl-b` on any of them for a different sequence.
-- On detach, `attach` prints `read escape sequence` and exits with status 1. `run` and `start` exit with status 0.
+- On detach, `attach` and `exec` print `read escape sequence` and exit with status 1. `run` and `start` exit with status 0.
 - After `run --rm -it` detaches, Bocker removes the container when its workload exits.
 - Use `wait` to read the exit status of the workload.
 - Input without a TTY does not change.

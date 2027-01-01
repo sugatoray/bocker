@@ -1,10 +1,10 @@
 use std::{
     collections::BTreeMap,
     fs::{self, File, OpenOptions},
-    io::{self, ErrorKind},
+    io::ErrorKind,
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
-    process::{Command, ExitStatus, Stdio},
+    process::{Command, ExitStatus},
     thread,
     time::{Duration, Instant},
 };
@@ -28,8 +28,13 @@ pub(crate) mod ports;
 
 pub mod cleanup;
 pub(crate) mod engine;
+mod exec;
+pub(crate) use exec::{
+    ExecEvent, ExecSpec, Session as ExecSession, client_has_terminal, variables as exec_variables,
+};
 mod execution;
 pub(crate) mod listing;
+pub(crate) mod logs;
 pub use execution::{Attach, Client, DEFAULT_DETACH_KEYS, Launched};
 pub(crate) use execution::{Follower, detach_keys, forward_from};
 pub(crate) mod identity;
@@ -1148,155 +1153,6 @@ impl Store {
         }
     }
 
-    pub fn exec(
-        &self,
-        name: &str,
-        args: &[String],
-        interactive: bool,
-        tty: bool,
-        user: Option<&str>,
-    ) -> Result<ExitStatus> {
-        let spec = ExecSpec {
-            args: args.to_vec(),
-            tty,
-            user: user.map(str::to_owned),
-            ..ExecSpec::default()
-        };
-        let (mut command, _process) = self.exec_command(name, &spec)?;
-        if !interactive {
-            command.stdin(Stdio::null());
-        }
-        let key = self.resolve_container(name)?.key;
-        let id = identity::new_id()?;
-        self.exec_event(&key, &id, ExecEvent::Create(&spec.args));
-        self.exec_event(&key, &id, ExecEvent::Start(&spec.args));
-        let status = command.status()?;
-        self.exec_event(&key, &id, ExecEvent::Die(crate::status_code(status)));
-        Ok(status)
-    }
-
-    /// Records Docker's event for an exec of the container `key`. The
-    /// actions for its creation and start name the command.
-    pub(crate) fn exec_event(&self, key: &str, id: &str, event: ExecEvent) {
-        // As in Docker, the program and its arguments, even if there are none.
-        let command = |args: &[String]| format!("{} {}", args[0], args[1..].join(" "));
-        let mut extra = vec![("execID", id.to_owned())];
-        let action = match event {
-            ExecEvent::Create(args) => format!("exec_create: {}", command(args)),
-            ExecEvent::Start(args) => format!("exec_start: {}", command(args)),
-            ExecEvent::Die(code) => {
-                extra.push(("exitCode", code.to_string()));
-                "exec_die".into()
-            }
-        };
-        self.container_event_for(key, &action, &extra);
-    }
-
-    /// The runtime command that runs a process in a running container, and
-    /// the process file it reads, which must outlive the command's start.
-    pub(crate) fn exec_command(
-        &self,
-        name: &str,
-        spec: &ExecSpec,
-    ) -> Result<(Command, tempfile::NamedTempFile)> {
-        let name = self.resolve_container(name)?.key;
-        let name = name.as_str();
-        let bundle = self.bundle(name)?;
-        ensure!(
-            self.state(name)?["status"] == "running",
-            "container {name} is not running"
-        );
-        let config: Value = read_json(&bundle.join("config.json"))?;
-        let mut process = config["process"].clone();
-        process["args"] = json!(spec.args);
-        process["terminal"] = json!(spec.tty);
-        if let Some(text) = &spec.user {
-            let resolved = users::resolve(&bundle.join("rootfs"), text, &[])?;
-            let mapped = crate::networks::wiring::mapping_spec(&bundle, &config)?;
-            users::ensure_mapped(&mapped, &resolved, text)?;
-            process["user"] = resolved.process();
-        }
-        if let Some(dir) = &spec.workdir {
-            process["cwd"] = json!(dir);
-        }
-        if !spec.env.is_empty() {
-            let mut env: Vec<String> = process["env"]
-                .as_array()
-                .map(|vars| {
-                    vars.iter()
-                        .filter_map(|v| v.as_str().map(str::to_owned))
-                        .collect()
-                })
-                .unwrap_or_default();
-            for var in &spec.env {
-                let key = var.split('=').next().unwrap_or_default();
-                env.retain(|old| old.split('=').next() != Some(key));
-                env.push(var.clone());
-            }
-            process["env"] = json!(env);
-        }
-        let mut process_file = tempfile::NamedTempFile::new_in(bundle)?;
-        serde_json::to_writer(process_file.as_file_mut(), &process)?;
-        let mut command = self.runtime()?;
-        command.args(["exec", "--process"]).arg(process_file.path());
-        if spec.detach {
-            command.arg("--detach");
-        }
-        command.arg(name);
-        Ok((command, process_file))
-    }
-
-    /// Runs a process in a running container and leaves it there, without
-    /// input or output.
-    pub(crate) fn exec_detached(&self, name: &str, spec: ExecSpec) -> Result<()> {
-        let spec = ExecSpec {
-            detach: true,
-            tty: false,
-            ..spec
-        };
-        let (mut command, process) = self.exec_command(name, &spec)?;
-        // A file, because the process keeps the runtime's standard error.
-        let errors = tempfile::NamedTempFile::new_in(
-            process.path().parent().context("missing process folder")?,
-        )?;
-        let status = command
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(errors.reopen()?)
-            .status()?;
-        ensure!(
-            status.success(),
-            "exec in {name}: {}",
-            fs::read_to_string(errors.path())?.trim()
-        );
-        Ok(())
-    }
-
-    pub fn logs(&self, name: &str, follow: bool) -> Result<()> {
-        let name = self.resolve_container(name)?.key;
-        let name = name.as_str();
-        let mut log = execution::Follower::open(&self.bundle(name)?)?
-            .context("only detached containers have stored output")?;
-        let (mut stdout, mut stderr) = (io::stdout().lock(), io::stderr().lock());
-        log.drain(&mut stdout, &mut stderr)?;
-        if follow {
-            loop {
-                let state = self.state(name)?;
-                if !matches!(
-                    state["status"].as_str(),
-                    Some("running" | "paused" | "pausing")
-                ) {
-                    // Output can arrive after the preceding read but before the state changes.
-                    log.drain(&mut stdout, &mut stderr)?;
-                    break;
-                }
-                thread::sleep(Duration::from_millis(100));
-                log.drain(&mut stdout, &mut stderr)?;
-            }
-        }
-        Ok(())
-    }
-
     fn delete_runtime(&self, name: &str) -> Result<()> {
         let output = self.runtime()?.args(["delete", name]).output()?;
         if !output.status.success() {
@@ -1415,24 +1271,4 @@ fn wait_operation_lock(lock: &File) -> Result<()> {
             }
         }
     }
-}
-
-/// What happened to an exec, with its arguments or its exit code.
-pub(crate) enum ExecEvent<'a> {
-    Create(&'a [String]),
-    Start(&'a [String]),
-    Die(i32),
-}
-
-/// What `exec` runs beyond the container's own process settings.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct ExecSpec {
-    pub args: Vec<String>,
-    pub tty: bool,
-    pub user: Option<String>,
-    /// `KEY=value` settings that override the container's.
-    pub env: Vec<String>,
-    pub workdir: Option<String>,
-    /// Return once the process has started.
-    pub detach: bool,
 }

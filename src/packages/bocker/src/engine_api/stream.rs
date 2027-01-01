@@ -7,7 +7,7 @@ use std::net::Shutdown;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::net::UnixStream;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -15,9 +15,11 @@ use std::time::Duration;
 
 use anyhow::Result;
 
+use super::events::timestamp;
 use super::read::store;
 use super::{ApiError, Outcome, Query};
 use crate::bridge::http::Request;
+use crate::containers::logs::{self, Log, LogQuery};
 use crate::containers::{Container, Follower, detach_keys, forward_from};
 use crate::store::Store;
 
@@ -39,7 +41,7 @@ pub(super) fn route(
         .filter(|(id, action)| !id.is_empty() && !action.contains('/'))?;
     let id = super::percent_decode(id);
     match (method, action) {
-        ("GET", "logs") => Some(logs(root, &id, query)),
+        ("GET", "logs") => Some(read_logs(root, &id, query)),
         ("POST", "attach") => Some(attach(root, &id, query)),
         ("POST", "wait") => Some(wait(root, &id, query)),
         _ => None,
@@ -109,21 +111,6 @@ pub(super) fn drain(follower: &mut Follower) -> io::Result<Vec<(u8, Vec<u8>)>> {
     ))
 }
 
-/// Keeps the last `count` lines.
-fn tail(chunks: Vec<(u8, Vec<u8>)>, count: usize) -> Vec<(u8, Vec<u8>)> {
-    let lines: Vec<(u8, Vec<u8>)> = chunks
-        .into_iter()
-        .flat_map(|(stream, bytes)| {
-            bytes
-                .split_inclusive(|b| *b == b'\n')
-                .map(|line| (stream, line.to_vec()))
-                .collect::<Vec<_>>()
-        })
-        .collect();
-    let skip = lines.len().saturating_sub(count);
-    lines.into_iter().skip(skip).collect()
-}
-
 pub(super) fn running(store: &Store, key: &str) -> bool {
     store.state(key).is_ok_and(|state| {
         matches!(
@@ -134,61 +121,33 @@ pub(super) fn running(store: &Store, key: &str) -> bool {
 }
 
 /// `GET /containers/{id}/logs`
-fn logs(root: &Path, reference: &str, query: &Query) -> Result<Outcome> {
+fn read_logs(root: &Path, reference: &str, query: &Query) -> Result<Outcome> {
     let (stdout, stderr) = (truthy(query.get("stdout")), truthy(query.get("stderr")));
     if !stdout && !stderr {
         return Err(
             ApiError::new(400, "Bad parameters: you must choose at least one stream").into(),
         );
     }
-    let count = match query.get("tail").filter(|t| !t.is_empty() && *t != "all") {
-        Some(text) => Some(
-            text.parse::<usize>()
-                .map_err(|_| ApiError::new(400, format!("invalid value for \"tail\": {text:?}")))?,
-        ),
-        None => None,
+    let chosen = LogQuery {
+        follow: truthy(query.get("follow")),
+        tail: query.get("tail").and_then(logs::tail),
+        timestamps: truthy(query.get("timestamps")),
+        details: truthy(query.get("details")),
+        since: logs::limit(timestamp(query, "since")?),
+        until: logs::limit(timestamp(query, "until")?),
     };
-    let follow = truthy(query.get("follow"));
     let store = store(root);
     let container = find_container(&store, reference)?;
     let tty = has_terminal(&store, &container)?;
-    let bundle: PathBuf = store.bundle(&container.key)?;
-    let key = container.key.clone();
-    let wanted = move |stream: u8| if stream == 2 { stderr } else { stdout };
     Ok(Outcome::Stream {
         content_type: if tty { RAW } else { MULTIPLEXED },
         write: Box::new(move |out| {
-            let Some(mut follower) = Follower::open(&bundle)? else {
-                return Ok(());
-            };
-            let mut first: Vec<_> = drain(&mut follower)?
-                .into_iter()
-                .filter(|(stream, _)| wanted(*stream))
-                .collect();
-            if let Some(count) = count {
-                first = tail(first, count);
-            }
-            for (stream, bytes) in first {
-                emit(out, tty, stream, &bytes)?;
-            }
-            out.flush()?;
-            if !follow {
-                return Ok(());
-            }
-            loop {
-                let done = !running(&store, &key);
-                thread::sleep(POLL);
-                for (stream, bytes) in drain(&mut follower)? {
-                    if wanted(stream) {
-                        emit(out, tty, stream, &bytes)?;
-                    }
-                }
-                out.flush()?;
-                if done {
-                    break;
-                }
-            }
-            Ok(())
+            let result = store.read_logs(&container.key, &chosen, |log| match log {
+                Log::Line(stream, _) if !(if stream == 2 { stderr } else { stdout }) => Ok(()),
+                Log::Line(stream, text) => emit(out, tty, stream, text),
+                Log::Pause => out.flush(),
+            });
+            result.map_err(io::Error::other)
         }),
     })
 }
@@ -456,21 +415,6 @@ fn wait_removed(store: &Store, id: &str) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn keeps_the_last_lines() {
-        let chunks = vec![
-            (1, b"a\nb".to_vec()),
-            (2, b"c\n".to_vec()),
-            (1, b"d\n".to_vec()),
-        ];
-        assert_eq!(
-            tail(chunks.clone(), 2),
-            vec![(2, b"c\n".to_vec()), (1, b"d\n".to_vec())]
-        );
-        assert_eq!(tail(chunks.clone(), 0), vec![]);
-        assert_eq!(tail(chunks, 9).len(), 4);
-    }
 
     #[test]
     fn frames_unless_on_a_terminal() {
