@@ -1375,15 +1375,15 @@ main:has(.gate) { container-type: inline-size; }
 @media (max-width: 760px) { .gate { min-height: 0; } }
 @media (prefers-reduced-motion: reduce) { .gate-card, .gate-help { transition: none; } }
 
-/* In Panes the frame of the section is the card. */
-[data-look="panes"] .gate { position: static; min-height: 480px; padding-bottom: 0; }
-[data-look="panes"] .gate-card { overflow: visible; border-color: transparent; background: none; }
-[data-look="panes"] .gate[data-help] .gate-main { border-color: transparent; background: none; }
-[data-look="panes"] .gate-help > div { background: none; }
+/* In Panes the card is the frame, so the section has none, and the title stays in
+   the card. It has the size and the lines of the other themes. */
+[data-look="panes"] main:has(.gate) { border: 0; padding-inline: 0; }
+@media (max-width: 760px) { [data-look="panes"] main:has(.gate) { margin-inline: 16px; } }
+[data-look="panes"] .gate { min-height: 480px; padding-bottom: 0; }
+[data-look="panes"] main .gate h1 { position: static; max-width: none; padding: 0; background: none; font-size: 1.2rem; line-height: 1.86rem; }
 [data-look="panes"] .gate :is(h1, .gate-link, .gate-ask) { text-transform: lowercase; }
 [data-look="panes"] .gate-tile { border-radius: 8px; }
 [data-look="panes"] .gate-ask-corner { border-radius: var(--radius-control); }
-[data-look="panes"] .gate-ask-beside { top: 18px; right: 18px; }
 
 /* The layout of the Panes theme, after terminal dashboards: every part is a
    frame with its title in the border, and a bar at the bottom lists the keys.
@@ -4040,7 +4040,7 @@ const TERMINAL_THEMES = {
       setting.element.hidden = !setNew;
       (setNew ? setting : signing).element.prepend(name);
       title3.textContent = setNew ? "Set a new password" : "Sign in to your registry";
-      note.textContent = setNew ? "Your images and your access stay as they are." : `${address3}, on this computer`;
+      note.textContent = setNew ? "Images and access stay the same." : `${address3}, on this computer`;
       if (!element.isConnected) return;
       if (!username.value) username.focus();
       else (setNew ? fresh : password).focus();

@@ -103,7 +103,7 @@ Dark mode doesn't change, and hides the slider.
 - The top bar has the logo on the left, and the state of the VM, the light or dark button and the gear on the right.
 - The menu on the left folds to a strip of icons, 76 px wide, or of numbers in Panes. Each name then shows on hover and on focus. The browser remembers it.
 - The VM shell fills the window, so that the page never scrolls behind it.
-- A page that asks for one thing first, such as the sign-in of My registry, is a card in the middle with one wide main button. Steps for a terminal stay behind a help button and open beside the form, and the form doesn't move up or down. In Panes the frame of the section is the card.
+- A page that asks for one thing first, such as the sign-in of My registry, is a card in the middle with one wide main button. Steps for a terminal stay behind a help button and open beside the form, and the form doesn't move up or down. The card has the same size in every theme, with its title inside. In Panes the card takes the place of the frame of the section.
 - Settings are behind the gear. Their choices are in two columns, so that the dialog fits a laptop screen.
 - What the user presses most has a height of at least 38 px, and choices in a dialog 44 px.
 
