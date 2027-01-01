@@ -7,7 +7,7 @@ The images at the top of the Bocker READMEs, one for the launcher and one for ea
 | [`config.yaml`](config.yaml) | The launcher's text: badges, tagline, install commands, terminal demo and features. Start here. |
 | [`platform-packages.yaml`](platform-packages.yaml) | The companion packages' text, in groups of similar packages. |
 | [`banner-template.html`](banner-template.html) | The layout, styles and in-browser editor. |
-| [`themes.json`](themes.json) | The colour themes. |
+| [`themes.json`](themes.json) | The colour themes. The first five match [the themes of Bocker's pages](../themes/DESIGN.md). |
 | [`bocker-banner.html`](bocker-banner.html) | The generated 1280 × 640 page. Don't edit it by hand. |
 | [`banner_2x.png`](banner_2x.png) | The generated 2560 × 1280 image. |
 | [`platform-packages/`](platform-packages) | The generated page and image of each companion package. |

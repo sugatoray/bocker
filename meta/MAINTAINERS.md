@@ -1012,6 +1012,7 @@ npx playwright install chromium
 | `desktop/ui/platform.js` | Opening links and choosing folders, which a desktop app would do in its own way |
 | `desktop/ui/shell.rs`, `desktop/ui/shell.js` | The shell in the VM. `bocker internal-shell` is its other end, in the guest. |
 | `desktop/ui/terminal.rs`, `desktop/ui/terminal-themes.js`, `desktop/ui/terminal-themes.json` | The terminal's look: the user's `terminal.json`, the picker, and the built-in themes |
+| `../docs/themes/` | [The design of the themes](../src/packages/bocker/docs/themes/DESIGN.md): `DESIGN.md` for what they share, and one `DESIGN_<theme>.md` for each. After you change a color in `theme.css`, run `npm run themes:docs`, which copies the colors into them. `npm test` fails if they differ. |
 | `desktop/ui/theme.css`, `desktop/ui/theme.js` | The themes (`data-look`: Lights Out, Lights Out Green, Lights Out Mint, Evergreen and Panes), each with light and dark colors (`data-theme`), high contrast for all of them (`data-contrast`), a dimmer light page (`data-dim`; add a new color token to its two lists), and the choices. The registry dashboard shares both files. |
 | `desktop/ui/panes.css`, `desktop/ui/keys.js` | The layout of Panes, and its keyboard shortcuts. `keyed` in `dom.js` gives a button its key. |
 | `desktop/ui/nav.js` | The list of sections, with its numbers and, in Panes, the containers |
