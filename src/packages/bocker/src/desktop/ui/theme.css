@@ -77,9 +77,9 @@
   --brand-shade: #0f6cbd;
   --wordmark: var(--link);
   --glow: rgb(29 155 240 / .12);
-  /* Commands and logs. */
-  --console: #0a0a0b;
-  --console-text: #e7e9ea;
+  /* Commands, logs and the shell: the same surface as a panel. */
+  --console: var(--panel);
+  --console-text: var(--text);
   /* The state of the VM and of containers. */
   --on: #2c7a2c;
   --on-line: #b5d3b5;
@@ -250,9 +250,6 @@
   --bar-control: var(--field-line);
   --bar-hover: var(--hover);
   --bar-on: var(--on);
-  /* Commands and logs are dark in light too. */
-  --console: #15251d;
-  --console-text: #e8f6e6;
   --on: #3f8f54;
   --on-line: #a9cf9f;
   --on-panel: #edf7e6;
@@ -281,7 +278,6 @@
   --link: #b4dd8a;
   --icon: #8db594;
   --wordmark: #c9f375;
-  --console: #0a110d;
   --on: #6cc583;
   --on-line: #3f6b48;
   --on-panel: #1b3022;
@@ -333,8 +329,6 @@
   --bar-control: var(--line);
   --bar-hover: var(--hover);
   --bar-on: var(--on);
-  --console: var(--page);
-  --console-text: var(--text);
   --on: #0a6b45;
   --on-line: var(--line);
   --on-panel: var(--page);
@@ -430,7 +424,7 @@
 [data-contrast="high"] .button-primary { border-color: var(--edge-strong); }
 [data-contrast="high"] .button-secondary { border-color: var(--edge-strong); }
 [data-contrast="high"] .button:disabled { border-style: dashed; opacity: 1; background: none; color: var(--muted); }
-[data-contrast="high"] :is(.pull, .logs, .progress, .vm-shell, .theme-sample) { border: var(--border) solid var(--edge); }
+[data-contrast="high"] :is(.pull, .logs, .progress, .console, .theme-sample) { border: var(--border) solid var(--edge); }
 [data-contrast="high"] .table thead :is(th, td) { border-bottom-color: var(--edge-strong); }
 [data-contrast="high"] :is(.repo-button, nav a):hover { border-color: var(--edge-strong); }
 [data-contrast="high"] dialog { border-color: var(--edge-strong); }
@@ -515,6 +509,7 @@
 :root:is([data-dim], [data-tone]) body {
   --page: color-mix(in srgb, var(--text) var(--into-page), var(--lit-page));
   --panel: color-mix(in srgb, var(--text) var(--into-page), var(--lit-panel));
+  --console: var(--panel);
   --field: color-mix(in srgb, var(--text) var(--into-page), var(--lit-field));
   --raised: color-mix(in srgb, var(--text) var(--into-page), var(--lit-raised));
   --hover: color-mix(in srgb, var(--text) var(--into-page), var(--lit-hover));
@@ -559,7 +554,6 @@
 :root[data-dim][data-look="lightsout"]:not([data-contrast="high"]) body { --on-accent: var(--page); }
 /* These are the page's own color in Panes, and its choice has the brand color. */
 :root:is([data-dim], [data-tone])[data-look="panes"] body {
-  --console: var(--page);
   --selected: color-mix(in srgb, var(--text) var(--into-page), var(--lit-selected));
   --current: var(--accent);
   --current-text: var(--on-accent);

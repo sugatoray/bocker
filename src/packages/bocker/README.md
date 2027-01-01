@@ -347,7 +347,8 @@ The page is at `http://127.0.0.1:7070`, and only on this computer. Press Ctrl+C 
 - **Brightness of the light page:** a slider behind the gear dims light mode, and keeps text readable.
 - **Light or dark:** each theme has both, and follows your system. The button at the top switches it, and the gear has **Light**, **Dark** and **Same as the system**.
 - **Keyboard shortcuts:** the Panes theme has them. The bar at the bottom lists those that work now, such as `j` and `k` to choose a row, `s` to stop or start its container and `l` for its log. Press `?` for all of them.
-- **Terminal colors:** choose a theme above the terminal or in the settings, or select **Customize…** to make your own.
+- **Terminal colors:** the VM shell matches the theme of the page. To change that, use the menu above the terminal or the settings: **Always dark** has the dark colors of your theme on a light page too. Or select **Customize…** to make your own.
+- **Menu:** the button at the top of the list of sections folds it to a strip of icons, and unfolds it.
 
 You can also write your themes in a file, `terminal.json` in Bocker's data folder. That is `$BOCKER_HOME`, or else `~/.local/share/bocker` on macOS and `%LOCALAPPDATA%\bocker` on Windows. To use another file, put its path in `BOCKER_UI_TERMINAL_PATH`. The page reads the file again when you come back to it.
 
@@ -372,7 +373,7 @@ All settings are optional.
 
 | Setting | Values |
 | --- | --- |
-| `theme` | One of your themes, or a built-in one: `Bocker`, `Dracula`, `High contrast`, `Light`, `Nord`, `Solarized dark`, `Solarized light` |
+| `theme` | One of your themes, or a built-in one: `Match the app` (the default), `Always dark`, `Bocker`, `Dracula`, `High contrast`, `Light`, `Nord`, `Solarized dark`, `Solarized light` |
 | `fontSize` | 8 to 40 |
 | `fontFamily` | Fonts that your computer has, in order of preference |
 | `cursorStyle` | `block`, `bar` or `underline` |

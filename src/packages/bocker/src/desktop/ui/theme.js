@@ -14,7 +14,8 @@
 //   colors. The dark ones stay as they are.
 // After a page adds such a button later, it calls `bockerTheme.connect()`.
 // `document` gets a `bocker-theme` event when the colors on show change, with
-// `light` or `dark` in `detail`, and a `bocker-look` event with the new look.
+// `light` or `dark` in `detail`, and a `bocker-look` event with the new look. A
+// `bocker-colors` event follows any change, also of a slider.
 (() => {
   const KEY = 'bocker-theme';
   const LOOK_KEY = 'bocker-look';
@@ -83,6 +84,7 @@
     root.toggleAttribute('data-dim', dim > 0);
     set('theme', shown());
     connect();
+    document.dispatchEvent(new CustomEvent('bocker-colors'));
   }
 
   // Shows the user's choice with a short fade (theme.css has its length). A change

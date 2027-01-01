@@ -270,10 +270,14 @@
   };
 
   const terminal = {
-    theme: 'Bocker',
+    theme: 'Match the app',
     path: '~/.bocker/terminal.json',
     error: null,
-    themes: Object.entries(TERMINAL_THEMES).map(([name, colors]) => ({ name, builtIn: true, colors })),
+    themes: [
+      { name: 'Match the app', builtIn: true, match: 'app' },
+      { name: 'Always dark', builtIn: true, match: 'dark' },
+      ...Object.entries(TERMINAL_THEMES).map(([name, colors]) => ({ name, builtIn: true, colors })),
+    ],
   };
   const ARROWS = new RegExp(`${String.fromCharCode(27)}\\[[A-Z]`, 'g');
   let shell = null;
@@ -453,12 +457,11 @@
       if (method === 'POST') {
         for (const [name, colors] of Object.entries(body.themes ?? {})) {
           terminal.themes = terminal.themes.filter((t) => t.name !== name);
-          if (colors)
-            terminal.themes.push({ name, builtIn: false, colors: { ...terminal.themes[0].colors, ...colors } });
+          if (colors) terminal.themes.push({ name, builtIn: false, colors: { ...TERMINAL_THEMES.Bocker, ...colors } });
         }
         const { themes, ...rest } = body;
         Object.assign(terminal, rest);
-        terminal.theme ??= 'Bocker';
+        terminal.theme ??= 'Match the app';
       }
       return json(terminal);
     }
