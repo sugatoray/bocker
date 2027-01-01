@@ -39,7 +39,6 @@ These are also by design, by the maintainer's answers:
 
 | Command | Missing | Item |
 | --- | --- | --- |
-| `run`, `create` | `--sysctl`, `--umask`, `--oom-score-adj`, `--ipc`, `--pid`, `--uts`, `--cgroupns`, `--cgroup-parent`, `--userns host` | 38.1 |
 | `run`, `create` | `--device`, `--volumes-from`, `--volume-driver`, `--mac-address` | 38.2 |
 | `run`, `create` | `--log-driver`, `--log-opt`, `-a`/`--attach`, `--health-start-interval` | 38.3 |
 | `build` | `-q`, `--pull`, `--iidfile`, `--add-host`, `--shm-size`, `--ulimit`, `-f -`, and a context from stdin | 38.6 |
@@ -65,10 +64,6 @@ These stay until somebody needs them.
 
 | What happens | Docker | Bocker | Item |
 | --- | --- | --- | --- |
-| `run -d` and `create` print | The ID | The name | 37.7 |
-| The name of a container without `--name` | `dreamy_saha` | `container-A9n7gt` | 37.7 |
-| `HOME` in `inspect`, when nobody set it | Left out | Shown | None yet |
-| `/etc/hostname` | The host name | The file of the image | None yet |
 | Dockerfile heredocs (`COPY <<EOF`, `RUN <<EOF`) | Work | “HELLO requires at least one argument” | 38.4 |
 | `# escape=` directive, `MAINTAINER` | Work | Errors | 38.4 |
 | `COPY --from=IMAGE`, `--exclude`, `--parents` | Work | Errors | 38.5 |

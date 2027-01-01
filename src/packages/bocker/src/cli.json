@@ -1928,6 +1928,24 @@
       ]
     },
     {
+      "name": "internal-share-memory",
+      "options": [
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "pid"
+        },
+        {
+          "id": "bundle"
+        }
+      ]
+    },
+    {
       "name": "internal-port-proxy",
       "options": [
         {
@@ -3402,6 +3420,51 @@
           "value": true
         },
         {
+          "id": "sysctls",
+          "long": "sysctl",
+          "value": true
+        },
+        {
+          "id": "umask",
+          "long": "umask",
+          "value": true
+        },
+        {
+          "id": "oom_score_adj",
+          "long": "oom-score-adj",
+          "value": true
+        },
+        {
+          "id": "ipc",
+          "long": "ipc",
+          "value": true
+        },
+        {
+          "id": "pid",
+          "long": "pid",
+          "value": true
+        },
+        {
+          "id": "uts",
+          "long": "uts",
+          "value": true
+        },
+        {
+          "id": "cgroupns",
+          "long": "cgroupns",
+          "value": true
+        },
+        {
+          "id": "userns",
+          "long": "userns",
+          "value": true
+        },
+        {
+          "id": "cgroup_parent",
+          "long": "cgroup-parent",
+          "value": true
+        },
+        {
           "id": "user",
           "long": "user",
           "short": "u",
@@ -4053,6 +4116,51 @@
               "value": true
             },
             {
+              "id": "sysctls",
+              "long": "sysctl",
+              "value": true
+            },
+            {
+              "id": "umask",
+              "long": "umask",
+              "value": true
+            },
+            {
+              "id": "oom_score_adj",
+              "long": "oom-score-adj",
+              "value": true
+            },
+            {
+              "id": "ipc",
+              "long": "ipc",
+              "value": true
+            },
+            {
+              "id": "pid",
+              "long": "pid",
+              "value": true
+            },
+            {
+              "id": "uts",
+              "long": "uts",
+              "value": true
+            },
+            {
+              "id": "cgroupns",
+              "long": "cgroupns",
+              "value": true
+            },
+            {
+              "id": "userns",
+              "long": "userns",
+              "value": true
+            },
+            {
+              "id": "cgroup_parent",
+              "long": "cgroup-parent",
+              "value": true
+            },
+            {
               "id": "user",
               "long": "user",
               "short": "u",
@@ -4395,6 +4503,51 @@
             {
               "id": "security_opt",
               "long": "security-opt",
+              "value": true
+            },
+            {
+              "id": "sysctls",
+              "long": "sysctl",
+              "value": true
+            },
+            {
+              "id": "umask",
+              "long": "umask",
+              "value": true
+            },
+            {
+              "id": "oom_score_adj",
+              "long": "oom-score-adj",
+              "value": true
+            },
+            {
+              "id": "ipc",
+              "long": "ipc",
+              "value": true
+            },
+            {
+              "id": "pid",
+              "long": "pid",
+              "value": true
+            },
+            {
+              "id": "uts",
+              "long": "uts",
+              "value": true
+            },
+            {
+              "id": "cgroupns",
+              "long": "cgroupns",
+              "value": true
+            },
+            {
+              "id": "userns",
+              "long": "userns",
+              "value": true
+            },
+            {
+              "id": "cgroup_parent",
+              "long": "cgroup-parent",
               "value": true
             },
             {
@@ -5520,6 +5673,51 @@
           "value": true
         },
         {
+          "id": "sysctls",
+          "long": "sysctl",
+          "value": true
+        },
+        {
+          "id": "umask",
+          "long": "umask",
+          "value": true
+        },
+        {
+          "id": "oom_score_adj",
+          "long": "oom-score-adj",
+          "value": true
+        },
+        {
+          "id": "ipc",
+          "long": "ipc",
+          "value": true
+        },
+        {
+          "id": "pid",
+          "long": "pid",
+          "value": true
+        },
+        {
+          "id": "uts",
+          "long": "uts",
+          "value": true
+        },
+        {
+          "id": "cgroupns",
+          "long": "cgroupns",
+          "value": true
+        },
+        {
+          "id": "userns",
+          "long": "userns",
+          "value": true
+        },
+        {
+          "id": "cgroup_parent",
+          "long": "cgroup-parent",
+          "value": true
+        },
+        {
           "id": "user",
           "long": "user",
           "short": "u",
@@ -5841,6 +6039,51 @@
         {
           "id": "security_opt",
           "long": "security-opt",
+          "value": true
+        },
+        {
+          "id": "sysctls",
+          "long": "sysctl",
+          "value": true
+        },
+        {
+          "id": "umask",
+          "long": "umask",
+          "value": true
+        },
+        {
+          "id": "oom_score_adj",
+          "long": "oom-score-adj",
+          "value": true
+        },
+        {
+          "id": "ipc",
+          "long": "ipc",
+          "value": true
+        },
+        {
+          "id": "pid",
+          "long": "pid",
+          "value": true
+        },
+        {
+          "id": "uts",
+          "long": "uts",
+          "value": true
+        },
+        {
+          "id": "cgroupns",
+          "long": "cgroupns",
+          "value": true
+        },
+        {
+          "id": "userns",
+          "long": "userns",
+          "value": true
+        },
+        {
+          "id": "cgroup_parent",
+          "long": "cgroup-parent",
           "value": true
         },
         {
@@ -6428,6 +6671,9 @@
         },
         {
           "name": "internal-loopback"
+        },
+        {
+          "name": "internal-share-memory"
         },
         {
           "name": "internal-port-proxy"

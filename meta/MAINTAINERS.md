@@ -499,7 +499,7 @@ Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that n
 
 ### Suites with a runtime that runs commands
 
-`tests/packages/bocker/stand_in/mod.rs` is a small store for new suites, with a stand-in for youki. It runs a `/bin/sh` command on this computer, so a test can read its output, its environment and its exit status. Other containers run until they are stopped. `command_groups.rs`, `exec.rs`, `container_logs.rs`, `run_options.rs`, `exit_statuses.rs` and `network_options.rs` use it. To use it in a new suite, write `mod stand_in;`.
+`tests/packages/bocker/stand_in/mod.rs` is a small store for new suites, with a stand-in for youki. It runs a `/bin/sh` command on this computer, so a test can read its output, its environment and its exit status. Other containers run until they are stopped. `command_groups.rs`, `exec.rs`, `container_logs.rs`, `container_names.rs`, `namespaces.rs`, `run_options.rs`, `exit_statuses.rs` and `network_options.rs` use it. To use it in a new suite, write `mod stand_in;`.
 
 ### Stored output
 
@@ -508,6 +508,14 @@ Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that n
 - Each frame has its stream and its time. Frames from before 0.37.0 have no time, and the reader takes both.
 - A frame with a time and no output is the end of a stream in one run.
 - The monitor writes the file for detached and TTY runs. For other foreground runs, the client does, in `execution/foreground.rs`.
+
+### Shared namespaces
+
+`src/containers/namespaces.rs` has the options that share something with the host or another container.
+
+- `start` writes the path of the other container's namespace into the spec, so it is right after each restart of that container.
+- `/dev/shm` is a mount, not a part of the IPC namespace. The hidden `bocker internal-share-memory` is a hook of the runtime that takes it from the other container.
+- In a shared PID namespace, the kernel does not end the other processes with the first. Bocker does it with `cgroup.kill`. It writes only to a cgroup whose last part is the folder name of the container, and never to one that Bocker is in.
 
 ### Commands with a keeper
 
@@ -1359,7 +1367,7 @@ These tables list each `BOCKER_*` variable that the code reads, by the part that
 | Variable | Purpose |
 |---|---|
 | `BOCKER_HOME` | Bocker's data and store directory |
-| `BOCKER_HOST` | Run commands on a remote Bocker over the command bridge (`unix:///PATH` or `vsock://CID:PORT`) instead of locally |
+| `BOCKER_HOST` | Run commands on a remote Bocker over the command bridge (`unix:///PATH` or `vsock://CID:PORT`) instead of locally. `bocker ui` accepts it only if it names the VM of this computer |
 | `BOCKER_MACHINE_DRIVER` | The VM driver (vfkit or WSL); also turns on VM mode on Linux, which the machine tests use |
 | `BOCKER_MACHINE_START_TIMEOUT` | Seconds `machine start` waits (vfkit, default 120) |
 | `BOCKER_MACHINE_STOP_TIMEOUT` | Seconds `machine stop` waits (vfkit, default 30) |
