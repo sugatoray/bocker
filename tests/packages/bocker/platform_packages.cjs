@@ -14,6 +14,7 @@ const manifest = JSON.parse(fs.readFileSync(path.join(pkg, 'package.json'), 'utf
 const linux = ['linux-x64', 'linux-arm64'];
 const desktop = ['darwin-arm64', 'darwin-x64', 'win32-x64', 'win32-arm64'];
 const platformPackages = path.resolve(pkg, '../../platform-packages');
+const { PLANNED } = require(path.join(pkg, 'scripts', 'planned-packages.cjs'));
 const licenseFile = path.resolve(pkg, '../../../LICENSE');
 const securityFile = path.resolve(pkg, '../../../SECURITY.md');
 
@@ -124,7 +125,10 @@ test('every package is Apache-2.0 and carries the repository LICENSE', () => {
     assert.deepEqual(fs.readFileSync(path.join(directory, 'LICENSE')), license, `${folder}/LICENSE`);
     const template = JSON.parse(fs.readFileSync(path.join(directory, 'package.json'), 'utf8'));
     // The VM images hold GPL and other licences, listed in THIRD_PARTY.md.
-    const expected = folder.startsWith('bocker-vm-') ? 'SEE LICENSE IN THIRD_PARTY.md' : 'Apache-2.0';
+    // Planned packages, such as QEMU's, carry their own project's licence.
+    const expected = folder.startsWith('bocker-vm-')
+      ? 'SEE LICENSE IN THIRD_PARTY.md'
+      : (PLANNED[folder]?.license ?? 'Apache-2.0');
     assert.equal(template.license, expected, folder);
     assert.ok(
       fs.readFileSync(path.join(directory, '.gitignore'), 'utf8').includes('!/LICENSE'),
@@ -138,7 +142,7 @@ test('every package publishes the repository SECURITY.md', () => {
   // The copies are read in npm packages and other folders, where relative links break.
   for (const [, target] of security.matchAll(/\]\(([^)]*)\)/g)) assert.match(target, /^https:\/\//);
   const directories = [pkg, ...fs.readdirSync(platformPackages).map((folder) => path.join(platformPackages, folder))];
-  assert.equal(directories.length, 14);
+  assert.equal(directories.length, 14 + Object.keys(PLANNED).length);
   for (const directory of directories) {
     assert.equal(fs.readFileSync(path.join(directory, 'SECURITY.md'), 'utf8'), security, directory);
     // Unlike LICENSE, npm packs SECURITY.md only when "files" lists it.
@@ -155,7 +159,9 @@ test('every companion package has its own changelog, with the versions of Bocker
   const url = 'https://github.com/sugatoray/bocker/blob/master/src/packages/bocker/CHANGELOG.md';
   for (const folder of fs.readdirSync(platformPackages)) {
     const file = path.join(platformPackages, folder, 'CHANGELOG.md');
-    assert.deepEqual(versions(file), bocker, `${folder}: the versions and dates of Bocker's changelog`);
+    // A planned package has released no version yet.
+    const expected = folder in PLANNED ? [] : bocker;
+    assert.deepEqual(versions(file), expected, `${folder}: the versions and dates of Bocker's changelog`);
     const text = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
     const { name, files } = JSON.parse(fs.readFileSync(path.join(platformPackages, folder, 'package.json'), 'utf8'));
     const top = text.slice(0, text.indexOf('\n## '));
@@ -674,7 +680,7 @@ const keep = '/*\n!/.gitignore\n!/package.json\n!/README.md\n!/CHANGELOG.md\n!/L
 test('each platform package is maintained in src/platform-packages', () => {
   const names = fs
     .readdirSync(platformPackages)
-    .filter((name) => !name.startsWith('bocker-buildkit') && !name.startsWith('bocker-vm'))
+    .filter((name) => !name.startsWith('bocker-buildkit') && !name.startsWith('bocker-vm') && !(name in PLANNED))
     .sort();
   assert.deepEqual(names, [...linux, ...desktop].map((key) => `bocker-${key}`).sort());
   for (const key of [...linux, ...desktop]) {

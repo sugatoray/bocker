@@ -9,6 +9,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+// Planned packages have no version yet, so bumps leave them alone.
+const { PLANNED } = require('../../../src/packages/bocker/scripts/planned-packages.cjs');
+const released = (folder) => !(folder in PLANNED);
 
 const repo = path.resolve(__dirname, '../../..');
 const pkg = path.join(repo, 'src/packages/bocker');
@@ -85,6 +88,7 @@ test('bumps every place the version is written, and nothing else', (t) => {
   const files = changed(before, after);
   const platform = fs
     .readdirSync(path.join(root, 'src/platform-packages'))
+    .filter(released)
     .map((f) => `src/platform-packages/${f}/package.json`);
   const changelogs = platform.map((file) => file.replace('package.json', 'CHANGELOG.md'));
   assert.deepEqual(
@@ -140,7 +144,7 @@ test('adds an entry for the new version to the changelog of every companion pack
   const changelog = (folder) => path.join(root, 'src/platform-packages', folder, 'CHANGELOG.md');
   const read = (folder) => fs.readFileSync(changelog(folder), 'utf8');
   const start = Object.fromEntries(
-    fs.readdirSync(path.join(root, 'src/platform-packages')).map((folder) => {
+    fs.readdirSync(path.join(root, 'src/platform-packages')).filter(released).map((folder) => {
       const text = read(folder).replace(/^## \[Unreleased\]\n[\s\S]*?(?=^## \[)/m, '## [Unreleased]\n\n');
       fs.writeFileSync(changelog(folder), text);
       return [folder, text];

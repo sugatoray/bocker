@@ -9,6 +9,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+// Planned packages are not released yet, so release notes leave them out.
+const { PLANNED } = require('../../../src/packages/bocker/scripts/planned-packages.cjs');
 
 const repo = path.resolve(__dirname, '../../..');
 const pkg = path.join(repo, 'src/packages/bocker');
@@ -57,7 +59,11 @@ test('lists every package of the repository once', () => {
   const read = (dir) => JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
   const platforms = path.join(repo, 'src/platform-packages');
   const main = read(pkg);
-  const names = [main, ...fs.readdirSync(platforms).map((dir) => read(path.join(platforms, dir)))].map((m) => m.name);
+  const names = [main, ...fs
+      .readdirSync(platforms)
+      .filter((dir) => !(dir in PLANNED))
+      .map((dir) => read(path.join(platforms, dir))),
+  ].map((m) => m.name);
   const listed = [...run().stdout.matchAll(/^- \[(.+?)\]\(https:\/\/www\.npmjs\.com\/package\/(.+)\/v\/(.+)\)$/gm)];
   assert.deepEqual(listed.map((match) => match[1]).sort(), names.sort());
   for (const [, text, name, version] of listed) {
