@@ -11,7 +11,7 @@ use clap::Args;
 
 use super::status_code;
 use crate::{
-    containers::{self, Container, Create, Workspace},
+    containers::{self, Container, Create, Failure, Workspace},
     registry,
     store::Store,
 };
@@ -31,6 +31,15 @@ struct NewOptions {
 }
 
 impl NewOptions {
+    /// Checks what needs no store.
+    fn validate(&self, create: &Create) -> Result<()> {
+        ensure!(
+            !(self.rm && create.restarts()),
+            "conflicting options: --restart and --rm"
+        );
+        create.validate()
+    }
+
     /// Makes the container, with its ID in the file that was asked for.
     fn create(
         &self,
@@ -38,11 +47,10 @@ impl NewOptions {
         create: &Create,
         workspace: Option<Workspace>,
     ) -> Result<Container> {
-        ensure!(
-            !(self.rm && create.restarts()),
-            "conflicting options: --restart and --rm"
-        );
-        create.validate()?;
+        if let Some(name) = &create.name {
+            containers::validate_name(name)?;
+        }
+        self.validate(create).map_err(Failure::usage)?;
         // Before the image: a pull can take long.
         let file = self.cidfile.as_ref().filter(|path| !path.is_empty());
         let file = file.map(|path| IdFile::new(path.into())).transpose()?;
@@ -115,14 +123,18 @@ pub struct CreateOptions {
 }
 
 impl CreateOptions {
-    pub fn execute(mut self, store: &Store) -> Result<()> {
+    pub fn execute(self, store: &Store) -> Result<i32> {
+        containers::exit_status(self.make(store))
+    }
+
+    fn make(mut self, store: &Store) -> Result<i32> {
         self.create.runtime.read_only = self.read_only;
         let record = self.new.create(store, &self.create, None)?;
         if self.new.rm {
             store.set_remove_on_exit(&record.key, &record.id)?;
         }
         println!("{}", record.name);
-        Ok(())
+        Ok(0)
     }
 }
 
@@ -143,7 +155,11 @@ pub struct RunOptions {
 }
 
 impl RunOptions {
-    pub fn execute(mut self, store: &Store) -> Result<i32> {
+    pub fn execute(self, store: &Store) -> Result<i32> {
+        containers::exit_status(self.start(store))
+    }
+
+    fn start(mut self, store: &Store) -> Result<i32> {
         self.create.runtime.read_only = self.read_only;
         if self.create.tty
             && self.create.interactive
@@ -186,7 +202,11 @@ pub struct WorkspaceOptions {
 }
 
 impl WorkspaceOptions {
-    pub fn execute(mut self, store: &Store) -> Result<i32> {
+    pub fn execute(self, store: &Store) -> Result<i32> {
+        containers::exit_status(self.start(store))
+    }
+
+    fn start(mut self, store: &Store) -> Result<i32> {
         self.create.interactive = true;
         self.create.tty |=
             !self.no_tty && std::io::stdin().is_terminal() && std::io::stdout().is_terminal();

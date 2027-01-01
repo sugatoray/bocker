@@ -16,7 +16,7 @@ use super::{
     volume_mapping,
 };
 use crate::{
-    containers::{Client, ExecSpec, identity::new_id},
+    containers::{Client, ExecSpec, exit_status, identity::new_id},
     registry::PullPolicy,
     status_code,
     store::Store,
@@ -177,11 +177,15 @@ pub fn exec(store: &Store, loaded: &Loaded, options: Exec) -> Result<i32> {
     if options.detach {
         return store.exec_detached(&container, &spec).map(|()| 0);
     }
-    let (mut command, _process) = store.exec_command(&container, &spec)?;
+    let (mut command, files) = store.exec_command(&container, &spec)?;
     if !options.terminal.interactive {
         command.stdin(Stdio::null());
     }
-    Ok(status_code(command.status()?))
+    let code = status_code(command.status()?);
+    match files.failure(code) {
+        Some(failure) => exit_status(Err(failure.into())),
+        None => Ok(code),
+    }
 }
 
 /// Adds the capabilities in `more` to one list and takes them off the other.

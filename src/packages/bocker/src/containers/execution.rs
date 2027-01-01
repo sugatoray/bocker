@@ -10,7 +10,14 @@ use std::{
 
 use anyhow::{Context, Result, bail, ensure};
 
-use crate::{containers::ports::Relay, status_code, store::Store};
+use serde_json::Value;
+
+use super::failure::{Failure, RUNTIME_FAILED};
+use crate::{
+    containers::ports::Relay,
+    status_code,
+    store::{Store, read_json},
+};
 
 pub(super) const POLL_INTERVAL: Duration = Duration::from_millis(50);
 const START_TIMEOUT: Duration = Duration::from_secs(15);
@@ -29,6 +36,8 @@ const STDIN_CLOSED: &str = "stdin-closed";
 // The monitor holds the write end of a StdinOnce input on this descriptor.
 const KEEPER_FD: i32 = 3;
 const KEEPER_ENV: &str = "BOCKER_STDIN_KEEPER";
+// Written in an execution by the monitor: why the workload didn't start.
+const FAILURE: &str = "failure";
 
 fn read_text(path: &Path) -> Result<Option<String>> {
     match fs::read_to_string(path) {
@@ -151,6 +160,20 @@ impl Startup {
     fn needs_pid(&self) -> bool {
         self.relay.is_some() || self.network.is_some()
     }
+}
+
+/// Why the runtime did not start the workload, if it says so.
+fn start_failure(
+    bundle: &Path,
+    status: ExitStatus,
+    sink: &streams::Sink,
+) -> Result<Option<Failure>> {
+    if status.code() != Some(RUNTIME_FAILED) {
+        return Ok(None);
+    }
+    let config: Value = read_json(&bundle.join("config.json"))?;
+    let program = config["process"]["args"][0].as_str().unwrap_or_default();
+    Ok(Failure::of_run(&sink.errors(), program))
 }
 
 /// Whether another operation held the container's lock.
@@ -356,8 +379,10 @@ impl Store {
             self.await_attached_start(name, execution, startup, &mut runtime)?;
         }
         let status = self.wait_foreground(name, execution, runtime, finished, tty)?;
+        let failure = start_failure(bundle, status, &sink)?;
         // Without a PID, the runtime failed before it started the workload.
         if !status.success()
+            && !failure.as_ref().is_some_and(Failure::is_of_program)
             && read_pid(execution)?.is_none()
             && let Some(note) = super::cgroups::start_note()
         {
@@ -369,16 +394,13 @@ impl Store {
         if let Ok(record) = self.resolve_container(name) {
             self.record_detached(&record.id, execution);
         }
-        write_atomic(
-            &execution.join("exit-code"),
-            &status_code(status).to_string(),
-        )?;
-        self.container_event_for(
-            name,
-            "die",
-            &[("exitCode", status_code(status).to_string())],
-        );
-        Ok(status)
+        let code = failure.as_ref().map_or(status_code(status), |f| f.code);
+        write_atomic(&execution.join("exit-code"), &code.to_string())?;
+        self.container_event_for(name, "die", &[("exitCode", code.to_string())]);
+        match failure {
+            Some(failure) => Err(failure.context("container startup failed").into()),
+            None => Ok(status),
+        }
     }
 
     fn execution_command(&self, name: &str, bundle: &Path, execution: &Path) -> Result<Command> {
@@ -470,7 +492,12 @@ impl Store {
                 break;
             }
         }
-        let code = status_code(status);
+        let failure = start_failure(&bundle, status, sink)?;
+        let code = failure.as_ref().map_or(status_code(status), |f| f.code);
+        if let Some(failure) = failure {
+            // For the client that waits for the launch.
+            write_atomic(&execution.join(FAILURE), &failure.to_string())?;
+        }
         // The holder also notices by pidfd; this is the fast path.
         if let Ok(record) = self.resolve_container(name) {
             if !record.networks.is_empty() {
@@ -570,11 +597,18 @@ impl Store {
                     return Ok(ExitStatus::from_raw(0));
                 }
                 if !status.success() || pid.is_none() {
+                    let reason = read_text(&execution.join(FAILURE))?
+                        .map(|reason| Failure::new(status_code(status), reason));
                     let note = match pid {
+                        _ if reason.as_ref().is_some_and(Failure::is_of_program) => None,
                         None => super::cgroups::start_note(),
                         Some(_) => None,
                     }
                     .map_or_else(String::new, |note| format!("\n{note}"));
+                    if let Some(reason) = reason {
+                        let failure = Failure::new(reason.code, format!("{reason}{note}"));
+                        return Err(failure.context("container startup failed").into());
+                    }
                     bail!("container startup failed; see bocker logs {name}{note}");
                 }
                 return Ok(status);

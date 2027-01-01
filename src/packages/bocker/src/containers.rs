@@ -30,9 +30,12 @@ pub mod cleanup;
 pub(crate) mod engine;
 mod exec;
 pub(crate) use exec::{
-    ExecEvent, ExecSpec, Session as ExecSession, has_terminal_input, variables as exec_variables,
+    ExecEvent, ExecFiles, ExecSpec, Session as ExecSession, has_terminal_input,
+    variables as exec_variables,
 };
 mod execution;
+mod failure;
+pub(crate) use failure::{Failure, exit_status};
 pub(crate) mod listing;
 pub(crate) mod logs;
 pub use execution::{Attach, Client, DEFAULT_DETACH_KEYS, Launched};
@@ -330,7 +333,7 @@ fn parse_hostname(text: &str) -> Result<String> {
     Ok(text.to_owned())
 }
 
-fn validate_name(name: &str) -> Result<()> {
+pub(crate) fn validate_name(name: &str) -> Result<()> {
     ensure!(
         !name.is_empty()
             && name.len() <= 128

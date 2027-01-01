@@ -123,6 +123,24 @@ fn runs_bocker_commands_in_the_guest() {
 }
 
 #[test]
+fn a_client_returns_the_statuses_of_the_guest() {
+    let agent = Agent::start(None);
+    for (code, line) in [
+        (0, "container"),
+        (0, "rm -f gone"),
+        (1, "rm gone"),
+        (1, "run"),
+        (1, "nosuch"),
+        (125, "ps --nosuch"),
+        (125, "run --pull never gone"),
+    ] {
+        let output = agent.client().args(line.split(' ')).output().unwrap();
+        let error = text(&output.stderr);
+        assert_eq!(output.status.code(), Some(code), "{line}: {error}");
+    }
+}
+
+#[test]
 fn rewrites_shared_paths_and_forwards_input() {
     let agent = Agent::start(None);
     let temp = tempfile::tempdir().unwrap();
@@ -167,7 +185,7 @@ fn rewrites_shared_paths_and_forwards_input() {
     let elsewhere = client(&["import", "/opt/elsewhere/rootfs.tar", "nope:local"])
         .output()
         .unwrap();
-    assert_eq!(elsewhere.status.code(), Some(125));
+    assert_eq!(elsewhere.status.code(), Some(1));
     assert_eq!(
         text(&elsewhere.stderr),
         format!(
@@ -175,6 +193,9 @@ fn rewrites_shared_paths_and_forwards_input() {
             host.display()
         )
     );
+    let mount = ["run", "-v", "/opt/elsewhere:/data", "relative"];
+    let refused = client(&mount).output().unwrap();
+    assert_eq!(refused.status.code(), Some(125));
 }
 
 #[test]
@@ -345,7 +366,7 @@ fn reports_an_unreachable_guest() {
         .arg("ps")
         .output()
         .unwrap();
-    assert_eq!(output.status.code(), Some(125));
+    assert_eq!(output.status.code(), Some(1));
     assert!(
         text(&output.stderr)
             .starts_with("bocker: can't reach the Bocker VM at unix:///nonexistent/bocker.sock: "),
@@ -357,7 +378,7 @@ fn reports_an_unreachable_guest() {
         .arg("ps")
         .output()
         .unwrap();
-    assert_eq!(output.status.code(), Some(125));
+    assert_eq!(output.status.code(), Some(1));
     assert_eq!(
         text(&output.stderr),
         "bocker: BOCKER_HOST must be unix:///PATH, vsock://CID:PORT or wsl://DISTRIBUTION, not \"tcp://example:1\"\n"

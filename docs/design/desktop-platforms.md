@@ -101,7 +101,7 @@ Native Windows containers are a separate item in PLAN.
   - Absolute host paths are rewritten in `-v`/`--volume` sources, `--mount` sources, files given to `-f`/`--file`, `--env-file`, `--label-file`, `-o`/`--output`, `-i`/`--input` and `--project-directory`, the `build` context, the `import` archive, and local `cp` paths.
   - Bocker's own clap definition says which options take values, so option values and the container's command are never rewritten.
   - Windows drive paths are handled.
-  - A path outside every share is refused with exit status 125, as Docker Desktop refuses unshared mounts.
+  - A path outside every share is refused, with exit status 125 for `run` and 1 for other commands, as Docker Desktop refuses unshared mounts.
 - **The environment.** The client's environment is forwarded, because `-e NAME`, `--env-file` and Compose read it. Variables that describe the client machine (`PATH`, `HOME`, `PWD`, `SHELL`, `TMPDIR`, `USER` and others, `LD_*`, `DYLD_*`, `XDG_*`, `SSH_*` and `BOCKER_*`) are not.
 - **Verification.** `tests/packages/bocker/bridge.rs` runs the client and agent over a Unix socket. The guest self-test runs the bridge over vsock in both architectures.
 

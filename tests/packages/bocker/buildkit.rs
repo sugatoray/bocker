@@ -126,7 +126,7 @@ fn text(bytes: &[u8]) -> String {
 fn info_explains_how_to_install_buildkit() {
     let scene = Scene::new();
     let output = scene.info(&[]);
-    assert_eq!(output.status.code(), Some(125), "{}", text(&output.stdout));
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output.stdout));
     let stderr = text(&output.stderr);
     assert!(
         stderr.contains("BuildKit is not installed: no buildkitd found"),
@@ -186,7 +186,7 @@ fn info_refuses_a_package_for_another_bocker_version() {
     fake_rootlesskit(&package.join("rootlesskit"), &rootlesskit);
 
     let output = scene.info(&[("BOCKER_BUILDKIT_PACKAGE_PATH", &package)]);
-    assert_eq!(output.status.code(), Some(125));
+    assert_eq!(output.status.code(), Some(1));
     let stderr = text(&output.stderr);
     assert!(
         stderr.contains(&format!(
@@ -210,7 +210,7 @@ fn info_refuses_a_package_missing_a_binary() {
     fake_rootlesskit(&scene.path("bin/rootlesskit"), &rootlesskit);
 
     let output = scene.info(&[("BOCKER_BUILDKIT_PACKAGE_PATH", &package)]);
-    assert_eq!(output.status.code(), Some(125));
+    assert_eq!(output.status.code(), Some(1));
     let stderr = text(&output.stderr);
     assert!(
         stderr.contains(&format!("@bocker/{name} has no rootlesskit")),
@@ -263,7 +263,7 @@ fn info_refuses_an_override_that_is_not_executable() {
     let file = scene.path("plain");
     fs::write(&file, "not a program").unwrap();
     let output = scene.info(&[("BOCKER_ROOTLESSKIT_PATH", &file)]);
-    assert_eq!(output.status.code(), Some(125));
+    assert_eq!(output.status.code(), Some(1));
     let stderr = text(&output.stderr);
     assert!(
         stderr.contains(&format!(
@@ -553,7 +553,7 @@ fn start_runs_rootless_buildkitd_and_stop_stops_it() {
 fn start_reports_why_buildkitd_failed() {
     let daemon = Daemon::new();
     let output = daemon.bocker(&["buildkit", "start"], &[("STANDIN_FAIL", "1")]);
-    assert_eq!(output.status.code(), Some(125), "{}", text(&output.stdout));
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output.stdout));
     let stderr = text(&output.stderr);
     assert!(
         stderr.contains("buildkitd exited before serving"),
@@ -606,7 +606,7 @@ fn start_refuses_a_socket_another_process_serves() {
     fs::create_dir_all(socket.parent().unwrap()).unwrap();
     let _other = std::os::unix::net::UnixListener::bind(&socket).unwrap();
     let output = daemon.bocker(&["buildkit", "start"], &[]);
-    assert_eq!(output.status.code(), Some(125), "{}", text(&output.stdout));
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output.stdout));
     let stderr = text(&output.stderr);
     assert!(
         stderr.contains(&format!(
@@ -907,7 +907,7 @@ fn start_without_docker_buildx_says_how_to_register() {
 fn start_reports_a_failed_registration() {
     let daemon = Daemon::with_docker();
     let output = daemon.bocker(&["buildkit", "start"], &[("STANDIN_DOCKER_FAIL", "1")]);
-    assert_eq!(output.status.code(), Some(125), "{}", text(&output.stdout));
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output.stdout));
     let stderr = text(&output.stderr);
     assert!(
         stderr.contains(
@@ -1450,7 +1450,7 @@ fn serve_idle_timeout_stops_buildkitd_and_exits() {
 fn serve_idle_timeout_must_be_a_duration() {
     let daemon = Daemon::new();
     let output = daemon.bocker(&["buildkit", "serve", "--idle-timeout", "soon"], &[]);
-    assert_eq!(output.status.code(), Some(125));
+    assert_eq!(output.status.code(), Some(1));
     assert!(
         text(&output.stderr).contains("--idle-timeout must be a duration"),
         "{}",
@@ -1771,7 +1771,7 @@ fn serve_binds_vsock_in_the_guest() {
 fn serve_refuses_a_bad_host() {
     let daemon = Daemon::new();
     let output = daemon.bocker(&["buildkit", "serve", "-H", "tcp://0.0.0.0:1234"], &[]);
-    assert_eq!(output.status.code(), Some(125));
+    assert_eq!(output.status.code(), Some(1));
     assert!(
         text(&output.stderr)
             .contains("--host must be unix:///PATH or vsock://:PORT, not \"tcp://0.0.0.0:1234\""),
@@ -1821,7 +1821,7 @@ fn serve_forward_refuses_a_guest_that_is_not_there() {
         ],
         &[],
     );
-    assert_eq!(output.status.code(), Some(125));
+    assert_eq!(output.status.code(), Some(1));
     let stderr = text(&output.stderr);
     assert!(
         stderr.contains(&format!(
@@ -1837,7 +1837,7 @@ fn serve_forward_refuses_a_guest_that_is_not_there() {
 fn serve_forward_refuses_a_bad_address() {
     let daemon = Daemon::new();
     let output = daemon.bocker(&["buildkit", "serve", "--forward", "tcp://x:1"], &[]);
-    assert_eq!(output.status.code(), Some(125));
+    assert_eq!(output.status.code(), Some(1));
     assert!(
         text(&output.stderr)
             .contains("--forward must be unix:///PATH or vsock://CID:PORT, not \"tcp://x:1\""),
@@ -1852,7 +1852,7 @@ fn with_bocker_host_on_vsock_serve_forwards_to_the_guest_buildkit() {
     // Not sent through the bridge (that would dial port 1024): serve stays
     // on the host and dials the guest's BuildKit port, 2376.
     let output = daemon.bocker(&["buildkit", "serve"], &[("BOCKER_HOST", "vsock://3:1024")]);
-    assert_eq!(output.status.code(), Some(125));
+    assert_eq!(output.status.code(), Some(1));
     let stderr = text(&output.stderr);
     assert!(
         stderr.contains("bocker: BuildKit at vsock://3:2376 doesn't answer"),
@@ -1867,7 +1867,7 @@ fn with_bocker_host_on_a_unix_socket_serve_needs_forward() {
         &["buildkit", "serve"],
         &[("BOCKER_HOST", "unix:///tmp/agent.sock")],
     );
-    assert_eq!(output.status.code(), Some(125));
+    assert_eq!(output.status.code(), Some(1));
     assert!(
         text(&output.stderr).contains(
             "BOCKER_HOST names a Unix socket, so name the guest's BuildKit with --forward unix:///PATH or vsock://CID:PORT"

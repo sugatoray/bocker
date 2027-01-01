@@ -5,7 +5,6 @@ use std::path::PathBuf;
 use anyhow::Result;
 use clap::Args;
 
-use super::status_code;
 use crate::{
     containers::{self, ExecSession, ExecSpec},
     store::Store,
@@ -47,6 +46,18 @@ pub struct ExecOptions {
 
 impl ExecOptions {
     pub fn execute(self, store: &Store) -> Result<i32> {
+        let detach = self.detach;
+        let result = self.start(store);
+        // In the background, Docker has no status of its own for a missing
+        // program.
+        if detach {
+            result
+        } else {
+            containers::exit_status(result)
+        }
+    }
+
+    fn start(self, store: &Store) -> Result<i32> {
         let keys = containers::detach_keys(&self.detach_keys)?;
         let spec = ExecSpec {
             args: self.command,
@@ -72,10 +83,6 @@ impl ExecOptions {
                 }
             });
         }
-        Ok(status_code(store.exec(
-            &self.name,
-            &spec,
-            self.interactive,
-        )?))
+        store.exec(&self.name, &spec, self.interactive)
     }
 }
