@@ -27,6 +27,10 @@ name = "registry_push"
 path = "../../../tests/packages/bocker/registry_push.rs"
 
 [[test]]
+name = "image_options"
+path = "../../../tests/packages/bocker/image_options.rs"
+
+[[test]]
 name = "local_registry"
 path = "../../../tests/packages/bocker/local_registry.rs"
 

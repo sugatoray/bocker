@@ -2,6 +2,7 @@ use std::{
     cmp::Reverse,
     collections::{BTreeSet, HashMap, hash_map::Entry},
     io::{self, Write},
+    path::Path,
     time::SystemTime,
 };
 
@@ -12,9 +13,9 @@ use globset::{GlobBuilder, GlobMatcher};
 use serde::Serialize;
 
 use crate::{
-    containers::listing::write_table,
     events::format::RowFormat,
     image::reference::{Reference, id_prefix, repository_name},
+    image::table::{Row as TableRow, Screen, table},
     image::{Label, age_text, created, layer_size, size_text},
     store::{Image, Index, Store},
 };
@@ -23,6 +24,9 @@ use crate::{
 pub struct Options {
     /// List images with this repository and optional tag
     repository: Option<String>,
+    /// Also show untagged images
+    #[arg(short, long)]
+    all: bool,
     /// Filter by reference, dangling, label, before, since, or until
     #[arg(short, long)]
     filter: Vec<String>,
@@ -292,6 +296,77 @@ fn digest_entries(index: &Index) -> Vec<EntryRow<'_>> {
     entries
 }
 
+/// The size of each image's layers, from one size for each layer.
+struct Sizes<'a> {
+    store: &'a Store,
+    layers: HashMap<&'a str, u64>,
+    layer: fn(&Path) -> Result<u64>,
+}
+
+impl<'a> Sizes<'a> {
+    fn new(store: &'a Store, layer: fn(&Path) -> Result<u64>) -> Self {
+        Self {
+            store,
+            layers: HashMap::new(),
+            layer,
+        }
+    }
+
+    fn image(&mut self, image: &'a Image) -> Result<u64> {
+        let mut size = 0_u64;
+        for layer in &image.layers {
+            let bytes = match self.layers.entry(layer.as_str()) {
+                Entry::Occupied(entry) => *entry.get(),
+                Entry::Vacant(entry) => *entry.insert((self.layer)(&self.store.layer(layer))?),
+            };
+            size = size.checked_add(bytes).context("image size overflow")?;
+        }
+        Ok(size)
+    }
+}
+
+fn stored_size(path: &Path) -> Result<u64> {
+    let metadata = path
+        .metadata()
+        .with_context(|| format!("read the size of {}", path.display()))?;
+    Ok(metadata.len())
+}
+
+/// The table for these images. The caller holds the store lock.
+fn default_table(
+    store: &Store,
+    entries: &[EntryRow<'_>],
+    containers: &HashMap<String, u64>,
+    screen: Option<Screen>,
+) -> Result<String> {
+    let mut unpacked = Sizes::new(store, layer_size);
+    let mut stored = Sizes::new(store, stored_size);
+    let mut rows = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let config = store.image_config(entry.image)?.len() as u64;
+        rows.push(TableRow {
+            name: entry.reference.map(str::to_owned),
+            id: displayed_id(&entry.image.id, false).to_owned(),
+            disk_usage: size_text(unpacked.image(entry.image)?, true),
+            content_size: size_text(stored.image(entry.image)?.saturating_add(config), true),
+            in_use: containers.contains_key(&entry.image.id),
+        });
+    }
+    // By name, and the images without one last, the newest first.
+    rows.sort_by(|a, b| (a.name.is_none(), &a.name).cmp(&(b.name.is_none(), &b.name)));
+    Ok(table(&rows, screen))
+}
+
+/// The terminal on standard output, if it has a size.
+fn screen() -> Option<Screen> {
+    let mut size: libc::winsize = unsafe { std::mem::zeroed() };
+    let result = unsafe { libc::ioctl(libc::STDOUT_FILENO, libc::TIOCGWINSZ, &mut size) };
+    (result == 0 && size.ws_col > 0).then(|| Screen {
+        columns: size.ws_col.into(),
+        color: std::env::var_os("NO_COLOR").is_none_or(|value| value.is_empty()),
+    })
+}
+
 pub fn list(store: &Store, options: Options) -> Result<()> {
     let lock = store.lock()?;
     let index = store.index()?;
@@ -312,29 +387,25 @@ pub fn list(store: &Store, options: Options) -> Result<()> {
     } else {
         tag_entries(&index)
     };
+    // Docker lists these only when asked, with --all or the filter.
+    let dangling = options.all || !filters.dangling.is_empty();
     entries.retain(|entry| {
-        requested.as_ref().is_none_or(|requested| {
-            entry
-                .reference
-                .and_then(|name| Reference::parse(name).ok())
-                .is_some_and(|name| {
-                    name.registry == requested.registry
-                        && name.repository == requested.repository
-                        && (selector(options.repository.as_deref().unwrap_or_default()).is_empty()
-                            || name.selector == requested.selector)
-                })
-        }) && filters.matches(*entry)
+        (dangling || !entry.dangling)
+            && requested.as_ref().is_none_or(|requested| {
+                entry
+                    .reference
+                    .and_then(|name| Reference::parse(name).ok())
+                    .is_some_and(|name| {
+                        name.registry == requested.registry
+                            && name.repository == requested.repository
+                            && (selector(options.repository.as_deref().unwrap_or_default())
+                                .is_empty()
+                                || name.selector == requested.selector)
+                    })
+            })
+            && filters.matches(*entry)
     });
     let mut output = io::stdout().lock();
-    if !options.quiet && options.format.is_none() && !options.digests {
-        drop(lock);
-        let rows = entries.iter().map(|entry| {
-            let reference = entry.reference.unwrap_or("<none>");
-            vec![reference.to_owned(), entry.image.id.clone()]
-        });
-        let headings = vec!["REFERENCE".to_owned(), "IMAGE ID".to_owned()];
-        return write_table(&mut output, std::iter::once(headings).chain(rows));
-    }
     entries.sort_by_key(|entry| Reverse(entry.created));
     if options.quiet {
         drop(lock);
@@ -353,32 +424,30 @@ pub fn list(store: &Store, options: Options) -> Result<()> {
 
     let format = options.format.as_deref().unwrap_or("table");
     let now = DateTime::<Utc>::from(SystemTime::now());
-    let mut containers = HashMap::new();
+    let mut containers: HashMap<String, u64> = HashMap::new();
     for record in store.container_records()? {
         *containers.entry(record.image_id).or_insert(0) += 1;
     }
-    let mut sizes = HashMap::new();
+    if options.format.is_none() && !options.digests && !options.no_trunc {
+        let text = default_table(store, &entries, &containers, screen())?;
+        drop(lock);
+        output.write_all(text.as_bytes())?;
+        return Ok(());
+    }
+    let mut sizes = Sizes::new(store, layer_size);
     let mut rows = Vec::new();
     for entry in entries {
         let (repository, tag, digest) = entry
             .reference
             .map_or(("<none>", "<none>", "<none>"), split_name);
         let digest = entry.digest.unwrap_or(digest);
-        let mut size = 0_u64;
-        for layer in &entry.image.layers {
-            let bytes = match sizes.entry(layer.as_str()) {
-                Entry::Occupied(entry) => *entry.get(),
-                Entry::Vacant(entry) => *entry.insert(layer_size(&store.layer(layer))?),
-            };
-            size = size.checked_add(bytes).context("image size overflow")?;
-        }
         rows.push(Row {
             containers: containers.get(&entry.image.id).unwrap_or(&0).to_string(),
             repository,
             tag,
             digest,
             id: displayed_id(&entry.image.id, options.no_trunc),
-            size: size_text(size, true),
+            size: size_text(sizes.image(entry.image)?, true),
             created_at: entry
                 .created
                 .map(|date| date.to_utc().format("%Y-%m-%d %H:%M:%S %z %Z").to_string())
