@@ -4101,7 +4101,11 @@ const TERMINAL_THEMES = {
       signIn();
     };
     const actions3 = () => [button("Refresh", "secondary", show), button("Sign out", "secondary", signOut)];
-    const note = () => node("p", { className: "muted" }, `${secure ? "https://" : ""}${account.address}, signed in as ${account.username}`);
+    const note = () => node(
+      "p",
+      { className: "muted" },
+      `${secure ? "https://" : ""}${account.address}, signed in as ${account.username}`
+    );
     function failed(error) {
       if (error.status === 401) {
         account = null;

@@ -52,7 +52,12 @@ export function mount(element, api, rest) {
     signIn();
   };
   const actions = () => [button('Refresh', 'secondary', show), button('Sign out', 'secondary', signOut)];
-  const note = () => node('p', { className: 'muted' }, `${secure ? 'https://' : ''}${account.address}, signed in as ${account.username}`);
+  const note = () =>
+    node(
+      'p',
+      { className: 'muted' },
+      `${secure ? 'https://' : ''}${account.address}, signed in as ${account.username}`,
+    );
 
   function failed(error) {
     if (error.status === 401) {
