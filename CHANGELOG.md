@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.36.0] - 2027-01-01
+
 ### Added
 
 - `bocker ui` and the registry dashboard have five themes to choose from: **Lights Out**, now the default, in the black and blue of the banners, **Lights Out Green**, the same in the lime green of Evergreen, **Lights Out Mint**, the same in a soft mint green, **Evergreen**, the look that they had, and **Panes**, after terminal dashboards. Each has light and dark colors, and the logo and the name keep their shape and their place in all of them. The page fades when you switch, unless your system asks for less motion. In `bocker ui`, Panes also has keyboard shortcuts, and shows the command that does the same in a terminal.
@@ -16,8 +18,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Brightness of the light page**, a slider in the settings of `bocker ui` and the registry dashboard, makes light mode less bright in every theme. Buttons, highlights and the logo settle with the page and keep their color, and text and lines stay readable.
 - **A new sign-in for My registry** in `bocker ui`: one calm card, with the address of your registry. If you forgot your password, **Forgot it?** sets a new one there. An eye in the password fields shows or hides what you type. **How to add an account** opens the steps beside the form, and a setting moves that button to the corner of the card or the top of the page. The page for a registry that isn't running has the same look.
 - `bocker registry user password NAME --password-stdin` sets a new password for an account that exists. A mistyped name gives an error, where `user add` makes another account. On macOS and Windows, this needs the new VM image.
+- **HTTPS for a registry on your own computer.** `bocker registry https setup` makes a certificate for `localhost`, `127.0.0.1` and `::1`, and adds it to the certificates that your computer trusts after you agree. `bocker registry serve --https` uses it. `bocker registry https status` shows what trusts it, and `bocker registry https remove` undoes everything. HTTP stays the default. On macOS and Windows, this needs the new VM image.
+- **My registry** in `bocker ui` shows a registry that runs with `--https`, and its commands leave out `--insecure-registry`.
+- `bocker login` saves the password in the credential store of your system: the macOS keychain, the Windows Credential Manager, or the Secret Service of a Linux desktop. Docker's own logins stay as they are. Logins that you saved before keep working; log in again to move one out of the readable file. On macOS and Windows, this needs the new VM image.
+- `BOCKER_CREDENTIAL_STORE=file` makes `bocker login` save to `registry-auth.json` in Bocker's data folder, as before.
 - The list of sections in `bocker ui` shows how many containers, images, volumes and networks there are.
 - `bocker build` warns before a `COPY` or `ADD` reads 1 GB or more from the build context. The warning gives the size and names the largest part, which you can list in `.dockerignore` if the image doesn't need it. On macOS and Windows, this needs the new VM image.
+
+### Changed
+
+- `bocker login` warns before it saves a password as readable text, which now happens only when there is no credential store to use. It fails when the store refuses, for example because it is locked.
 
 ### Fixed
 
