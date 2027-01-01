@@ -72,9 +72,10 @@ Sizes: **S** is up to about 300 changed lines with tests, **M** up to 800, and *
 | **38.8** | `network create --ip-range`, `--aux-address` and `--ipam-opt`, `connect --gw-priority` | M | `networks.rs`, `networks/wiring.rs`, `networks/holder.rs` | 37.4, 37.6 | network |
 | **38.9** | Reliability: remove the container at Ctrl+C on `run --rm`, write the events in Docker's order (`kill`, `stop`, `die`), drop the caller's group for other users, and repair two tests: `detach_keys_end_attach_without_a_terminal` (`engine_api`) leaves a container and its monitor behind, and `events_follow_a_running_containers_networks` (`container_networks`) fails at random | M | `containers/execution.rs`, `containers/cleanup.rs`, `containers/users.rs`, `events.rs` | 37.6 | events |
 | **38.10** | `machine stop` says when it waits for a start or a download. `machine start` refuses a macOS data folder with characters outside ASCII, and says why. Both are testable with the stand-in VM. | S | `machine.rs`, `machine/vfkit.rs` | This plan | machine |
+| **38.14** | `/sys` in a container: the kernel's `sysfs` and the container's cgroup, read-only. The long form of `--network`, such as `name=NET,alias=NAME,ip=IP,mac-address=MAC,gw-priority=NUMBER`. Found in 38.2 and 38.3. | S | New `containers/sysfs.rs` and `containers/network_option.rs`, `containers.rs`, `cli/run.rs` | 38.3 | run |
 
 - **At the same time:** 38.4 and 38.10 now, because no 0.37.0 item touches their files. After 37.6: 38.1, 38.7, 38.8 and 38.9, beside the build lane.
-- **One at a time:** 38.1, 38.2, 38.3. Also 38.4, 38.5, 38.6.
+- **One at a time:** 38.1, 38.2, 38.3, 38.14. Also 38.4, 38.5, 38.6.
 
 ## 0.39.0: Compose
 

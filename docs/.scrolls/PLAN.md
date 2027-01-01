@@ -27,6 +27,7 @@ The [roadmap](../../meta/notes/cli/ROADMAP.md) has the size, files, order and ru
 - [x] 38.8 (for 0.38.0): `network create --ip-range`, `--aux-address` and `--ipam-opt`, `connect --gw-priority`.
 - [x] 38.9 (for 0.38.0): reliability: remove the container at Ctrl+C on `run --rm`, write the events in Docker's order (`kill`, `stop`, `die`), drop the caller's group for other users, and repair two tests: `detach_keys_end_attach_without_a_terminal` (`engine_api`) leaves a container and its monitor behind, and `events_follow_a_running_containers_networks` (`container_networks`) fails at random.
 - [ ] 38.10 (for 0.38.0): `machine stop` says when it waits for a start or a download. `machine start` refuses a macOS data folder with characters outside ASCII, and says why. Both are testable with the stand-in VM.
+- [x] 38.14 (for 0.38.0): `/sys` in a container, and the long form of `--network`, such as `name=NET,alias=NAME,mac-address=MAC`.
 - [ ] 39.1 (for 0.39.0): split `compose.rs` into the file model, the command line and each command, without a change in behavior.
 - [ ] 39.2 (for 0.39.0): service settings for everything that `run` can do: `labels`, `hostname`, `tmpfs`, `ulimits`, `logging`, `init`, `deploy.resources` and about 30 others.
 - [ ] 39.3 (for 0.39.0): the long form of `volumes`; `name`, `external` and `labels` of volumes and networks; `ipam`; `secrets` and `configs` from files and variables.
