@@ -177,7 +177,14 @@ pub(super) fn cache_inputs(stage: &Stage, args: &str, inputs: &Inputs) -> Result
                     None => return Ok(None),
                 },
                 None => {
-                    registry::ensure_image(inputs.store, from, PullPolicy::Missing, false, None)?;
+                    registry::ensure_image(
+                        inputs.store,
+                        from,
+                        PullPolicy::Missing,
+                        false,
+                        None,
+                        false,
+                    )?;
                     inputs.store.index()?.resolve(from)?.id.clone()
                 }
             },
@@ -398,7 +405,7 @@ pub(super) fn run(
         .unwrap_or_default();
     image_env.extend(env.iter().map(|entry| json!(entry)));
     config["config"]["Env"] = json!(image_env);
-    let mut spec = make_spec(&options, &config, &name, &root, None)?;
+    let (mut spec, _) = make_spec(&options, &config, &name, &root, None)?;
     spec["mounts"]
         .as_array_mut()
         .context("spec without mounts")?

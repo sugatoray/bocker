@@ -598,6 +598,9 @@ fn hello(args: Vec<String>, tty: Option<Size>, shares: Option<&str>) -> Result<H
     };
     let mut env = guest_environment(std::env::vars(), shares.as_ref());
     env.insert(CLIENT_VERSION.to_owned(), client_version());
+    if tty.is_none() && io::stdin().is_terminal() {
+        env.insert(TERMINAL_INPUT.to_owned(), "1".to_owned());
+    }
     Ok(Hello {
         version: protocol::VERSION,
         argv,
@@ -608,9 +611,12 @@ fn hello(args: Vec<String>, tty: Option<Size>, shares: Option<&str>) -> Result<H
     })
 }
 
-/// Tells the guest's `bocker version` which client a command came from. The
-/// agent lets this one `BOCKER_` variable through.
+/// Tells the guest's `bocker version` which client a command came from.
 pub const CLIENT_VERSION: &str = "BOCKER_CLIENT_VERSION";
+
+/// Tells a guest command without a terminal that the client's input is one, as
+/// in `bocker run -it alpine ls | head`.
+pub const TERMINAL_INPUT: &str = "BOCKER_TERMINAL_INPUT";
 
 /// This program's version, system and CPU type, with Go's names for them as
 /// Docker shows: `0.33.0 darwin arm64`.
