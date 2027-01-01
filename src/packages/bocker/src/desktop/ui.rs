@@ -20,6 +20,7 @@ mod folders;
 pub(crate) mod fonts;
 mod server;
 mod shell;
+pub(crate) use shell::too_old;
 mod terminal;
 mod upstream;
 

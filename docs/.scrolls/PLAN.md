@@ -47,6 +47,8 @@ Marks: `[x]` is done, `[u]` is UAT pending (built, and waiting only for a user a
 - [x] Add Docker credential helpers and Docker config import.
 - [x] Save `bocker login` in the system's credential store (`src/credentials.rs`), also from the VM. For 0.36.0. Tests: `registry_push` and `the_browser_interface_pulls_with_a_login_from_the_hosts_store` (machine).
 - [u] Check the keychain on a Mac and the Credential Manager on Windows: [UAT](../../meta/UAT.md) steps 27 and 24.
+- [x] Optional HTTPS on localhost: `registry https setup`, `status` and `remove`, and `registry serve --https` (`src/local_https/`). For 0.36.0. Tests: `local_https`, `relays_a_registry_over_https` (desktop_ui) and `hub_registry.py`.
+- [u] Check `registry https` on a Mac and on Windows: [UAT](../../meta/UAT.md) steps 28 and 25.
 - [x] Add registry search and explicit registry pull platform selection.
 - [x] Add multi-platform index management and publishing, and `--platform` for create and run.
 - [ ] Push manifest lists that reference other repositories, and keep whole multi-platform indexes under one local reference.

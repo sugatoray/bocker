@@ -383,6 +383,18 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Registry",
+      "title": "Optional HTTPS for the registry on localhost",
+      "status": "Implemented",
+      "detail": "Optional HTTPS on localhost: `registry https setup`, `status` and `remove`, and `registry serve --https` (`src/local_https/`). For 0.36.0. Tests: `local_https`, `relays_a_registry_over_https` (desktop_ui) and `hub_registry.py`."
+    },
+    {
+      "area": "Registry",
+      "title": "Check local HTTPS on a Mac and on Windows",
+      "status": "UAT pending",
+      "detail": "Check `registry https` on a Mac and on Windows: [UAT](../../meta/UAT.md) steps 28 and 25."
+    },
+    {
+      "area": "Registry",
       "title": "Registry search and pull platforms",
       "status": "Implemented",
       "detail": "Add registry search and explicit registry pull platform selection."
@@ -1219,6 +1231,10 @@ footer a{color:var(--blue)}
         "detail": "`registry serve` starts a persistent loopback registry with a browser dashboard.\n\n- `registry user add --password-stdin` creates a local registry account, with an Argon2id password hash.\n- `registry user password --password-stdin` sets a new password for an existing account, also while the registry runs. Its grants stay.\n- The default port is `5000`. Change it with `BOCKER_REGISTRY_PORT` or `--port`.\n- `registry serve --listen --tls-cert --tls-key` serves the registry and dashboard over HTTPS. Listeners outside loopback require TLS."
       },
       {
+        "title": "Local HTTPS",
+        "detail": "`registry https setup` makes a certificate for `localhost`, `127.0.0.1` and `::1`. `registry serve --https` uses it. HTTP stays the default.\n\n- The command asks before it changes the certificates that the computer trusts. `--yes` agrees, and `--no-trust` leaves them as they are.\n- It uses the login keychain on macOS, and the root certificates of the user on Windows. On Linux, it uses the certificates of the system, Chrome and Firefox.\n- `registry https status` shows what trusts the certificate. `registry https remove` undoes everything.\n- Bocker never writes the signing key to disk. The certificate can sign only for these three names.\n- The commands of Bocker and `bocker ui` trust the certificate without the system. Accounts work as on HTTP, without grants.\n- On macOS and Windows, the commands run outside the VM. The VM gets a copy when the registry starts."
+      },
+      {
         "title": "Registry dashboard",
         "detail": "- Signed-in users can search repositories, select and delete tags, see platform and image metadata, and copy pull commands.\n- **Themes:** the same five, with the same button and gear as in the browser interface.\n- OCI clients can delete a tag through the Distribution API."
       },
@@ -1498,7 +1514,8 @@ footer a{color:var(--blue)}
     "Native acceptance of the 0.35.0 client and matching VM images is only partly done. On a Mac with Apple silicon, 0.35.0 passed steps 3 to 20 and 24 of `meta/UAT.md`. Steps 21 to 23 (a restart of the Mac, sleep, a day of use), step 25, step 26 (`bocker ui`), an upgrade of an existing VM and an Intel Mac remain untested. Windows with WSL2 is untested: check console input, Ctrl+C and resizing, and Docker tools through WSL2. The Windows on Arm package still needs a run on Arm hardware.",
     "Non-root container users rely on subordinate ID ranges, `newuidmap` and `newgidmap`. The guest self-test checks runs, ports, `exec` and health checks as such a user. Root filesystem files stay owned by the invoking user, so other container users see them as root-owned.",
     "Bocker reads Docker credential helpers and plaintext config entries, but `login` and `logout` change only its own logins. Docker identity tokens are unsupported. The credential store on macOS and Windows was not tried on a real machine with a VM. Docker tools on macOS and Windows can't use a login from the store, and neither can the VM shell. Linux needs `secret-tool`; `pass` isn't supported.",
-    "`bocker ui` still needs native VM checks on Mac and Windows, including the VM shell. The interface lacks container CPU and memory usage, a terminal inside a container, file browsing, image builds and creation of volumes and networks. My registry supports plain HTTP only.",
+    "`bocker ui` still needs native VM checks on Mac and Windows, including the VM shell. The interface lacks container CPU and memory usage, a terminal inside a container, file browsing, image builds and creation of volumes and networks. My registry shows a registry over HTTP or with `--https`, not one with a certificate of the user's own.",
+    "`registry https` was not tried on a real Mac or Windows computer. It doesn't reach the lists of Java, Node.js, Python or containers, and a browser on Linux needs `certutil` and a profile that exists. `bocker ui` itself serves plain HTTP.",
     "`pull --platform` selects one platform per tag. `create` and `run --platform` work only for platforms the host runs, and search results from a registry catalog have no descriptions or stars.",
     "`manifest push` publishes lists only when every entry is in the list's own repository, because Bocker does not mount blobs across repositories. `manifest inspect` has no `--verbose` output.",
     "OCI archive loading selects one platform. Keeping and re-exporting a whole multi-platform index under one reference remains open.",

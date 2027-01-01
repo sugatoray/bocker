@@ -4072,6 +4072,8 @@ const TERMINAL_THEMES = {
   var AT_ONCE = 3;
   var account = null;
   var address2 = "";
+  var secure = false;
+  var option = () => secure ? "" : "--insecure-registry ";
   var WORDS = {
     401: "The registry did not accept this username and password.",
     403: "Your account may not do this in this repository.",
@@ -4081,6 +4083,7 @@ const TERMINAL_THEMES = {
   async function send(api2, path, options2 = {}, authorization = account?.authorization) {
     const headers = { ...options2.headers, Authorization: authorization };
     const response = await api2.registry(path, { ...options2, headers });
+    secure = response.headers.get("X-Bocker-Registry-Scheme") === "https";
     if (response.ok) return response;
     const body = await response.json().catch(() => ({}));
     const message = WORDS[response.status] ?? body.message ?? `The registry answered ${response.status}.`;
@@ -4102,7 +4105,11 @@ const TERMINAL_THEMES = {
       signIn();
     };
     const actions3 = () => [button("Refresh", "secondary", show), button("Sign out", "secondary", signOut)];
-    const note = () => node("p", { className: "muted" }, `${account.address}, signed in as ${account.username}`);
+    const note = () => node(
+      "p",
+      { className: "muted" },
+      `${secure ? "https://" : ""}${account.address}, signed in as ${account.username}`
+    );
     function failed(error) {
       if (error.status === 401) {
         account = null;
@@ -4176,9 +4183,9 @@ const TERMINAL_THEMES = {
         "section",
         {},
         node("h2", {}, "Push an image here"),
-        command(`bocker login --insecure-registry -u ${account.username} --password-stdin ${account.address}`),
+        command(`bocker login ${option()}-u ${account.username} --password-stdin ${account.address}`),
         command(`bocker tag my-app:latest ${account.address}/my-app:latest`),
-        command(`bocker push --insecure-registry ${account.address}/my-app:latest`)
+        command(`bocker push ${option()}${account.address}/my-app:latest`)
       );
       if (!repositories.length) {
         const empty = node(
@@ -4271,7 +4278,7 @@ const TERMINAL_THEMES = {
         const variants = image?.variants ?? [];
         chosen3.replaceChildren(
           node("h2", { tabIndex: -1 }, `${repository.name}:${selected}`),
-          command(`bocker pull --insecure-registry ${reference}`),
+          command(`bocker pull ${option()}${reference}`),
           ...image ? [facts([["Manifest digest", node("code", {}, image.digest)]])] : [],
           ...variants.map(
             (variant) => facts([
@@ -4682,7 +4689,7 @@ const TERMINAL_THEMES = {
         dialog.addEventListener("close", look.leave);
       }
       const place = choice("Help on the sign-in page", "help", PLACES);
-      for (const option of place.querySelectorAll("input")) option.checked = option.value === helpPlace();
+      for (const option2 of place.querySelectorAll("input")) option2.checked = option2.value === helpPlace();
       place.addEventListener("change", (event) => moveHelp(event.target.value));
       form2.append(
         place,

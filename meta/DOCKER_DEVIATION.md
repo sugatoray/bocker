@@ -618,7 +618,7 @@ Docker does not have these, so they cannot conflict. Scripts written for Docker 
   - `BOCKER_VM_IMAGE_SOURCE_TYPE`, `BOCKER_VM_IMAGE_URL` and `BOCKER_VM_IMAGE_SHA256`.
   - `BOCKER_VFKIT_PATH` and `BOCKER_WSL_PATH`.
 - **`ui`,** the browser interface. Docker has it in Docker Desktop, not in its CLI.
-- **`registry serve` and `registry gc`,** with the dashboard.
+- **`registry serve`, `registry https` and `registry gc`,** with the dashboard.
 - **Other variables:** `BOCKER_HOME`, `BOCKER_INIT_BINARY_PATH`, `BOCKER_PUBLISH_ADDRESS`, `BOCKER_REGISTRY_PORT`, `BOCKER_SUBUID_PATH`, `BOCKER_SUBGID_PATH`, `BOCKER_UI_PORT` and `BOCKER_UI_TERMINAL_PATH`.
 
 ## Keeping this file current

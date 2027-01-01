@@ -271,6 +271,23 @@ bocker logout ghcr.io
 bocker pull ghcr.io/USER/IMAGE
 ```
 
+**28. HTTPS for the local registry (0.36.0).** Make an account with `bocker registry user add` first. Expect these results:
+
+- `setup` lists the login keychain and asks. macOS then asks for your password.
+- `status` shows `trusted: your login keychain`.
+- Safari, Chrome and Firefox open `https://127.0.0.1:5000` without a warning. Restart them first.
+- **My registry** in `bocker ui` shows the address with `https://`.
+- `login` works without `--insecure-registry`.
+- After `remove`, Keychain Access has no entry `Bocker on this computer`, and the browsers show a warning again.
+
+```sh
+bocker registry https setup
+bocker registry https status
+bocker registry serve --https    # Leave it open, and use another terminal
+bocker login 127.0.0.1:5000 -u USER --password-stdin
+bocker registry https remove
+```
+
 ### If the VM stops answering
 
 Do this **before** `bocker machine stop`, because the stop removes the evidence. It writes `bocker-outage.txt`.
@@ -482,6 +499,8 @@ bocker ps -a
 **23. Browser interface in 0.35.0.** Repeat step 26 of the Mac part in Windows Terminal with the WSL2 test VM.
 
 **24. Logins in the Credential Manager (0.36.0).** Repeat step 27 of the Mac part. The entry is `bocker:https://ghcr.io`, under **Windows Credentials**, **Generic Credentials**. Use `Get-Clipboard` in place of `pbpaste`.
+
+**25. HTTPS for the local registry (0.36.0).** Repeat step 28 of the Mac part. Windows shows the certificate and asks if you are sure. `status` shows `trusted: your trusted root certificates`. After `remove`, `certmgr.msc` has no entry `Bocker on this computer` under **Trusted Root Certification Authorities**.
 
 **If a step fails,** add the output of these commands to the report:
 

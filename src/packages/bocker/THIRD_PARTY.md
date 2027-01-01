@@ -151,7 +151,7 @@ The themes of `bocker ui` and of the registry dashboard have these fonts, the La
 
 ## Local registry
 
-The registry uses `tiny_http_dh`, a maintained fork of `tiny_http`, for HTTP and HTTPS, Rustls for TLS, and `argon2` for password hashing. Their sources are [`tiny_http_dh`](https://crates.io/crates/tiny_http_dh), [`rustls`](https://crates.io/crates/rustls) and [`argon2`](https://crates.io/crates/argon2), and their licence texts are in [`licenses/bocker/`](licenses/bocker/README.md).
+The registry uses `tiny_http_dh`, a maintained fork of `tiny_http`, for HTTP and HTTPS, Rustls for TLS, `rcgen` for the certificate of `bocker registry https`, and `argon2` for password hashing. Their sources are [`tiny_http_dh`](https://crates.io/crates/tiny_http_dh), [`rustls`](https://crates.io/crates/rustls), [`rcgen`](https://crates.io/crates/rcgen) and [`argon2`](https://crates.io/crates/argon2), and their licence texts are in [`licenses/bocker/`](licenses/bocker/README.md).
 
 ## VM image
 
