@@ -18,12 +18,23 @@ const COLORS = [
   ['system', 'Same as the system'],
 ];
 
-const choice = (legend, name, options) =>
+const choice = (legend, name, options, ...more) =>
   node(
     'fieldset',
     { className: 'theme-choice' },
     node('legend', {}, legend),
     ...options.map(([value, text]) => node('label', {}, node('input', { type: 'radio', name, value }), text)),
+    ...more,
+  );
+
+const slider = (text, name, least, most) =>
+  node(
+    'label',
+    { className: 'amount' },
+    node('span', {}, text),
+    node('small', { 'aria-hidden': 'true' }, least),
+    node('input', { type: 'range', name, min: 0, max: 100, step: 10 }),
+    node('small', { 'aria-hidden': 'true' }, most),
   );
 
 const contrast = () =>
@@ -37,20 +48,17 @@ const contrast = () =>
       node('span', {}, 'High contrast', node('small', {}, 'A thin line around every part, and stronger text.')),
       node('input', { type: 'checkbox', role: 'switch', name: 'contrast' }),
     ),
-    node(
-      'label',
-      { className: 'amount' },
-      node('span', {}, 'Amount of contrast'),
-      node('small', { 'aria-hidden': 'true' }, 'Softer'),
-      node('input', { type: 'range', name: 'contrast-level', min: 0, max: 100, step: 10 }),
-      node('small', { 'aria-hidden': 'true' }, 'Stronger'),
-    ),
+    slider('Amount of contrast', 'contrast-level', 'Softer', 'Stronger'),
   );
 
 export function settings(api, terminal) {
   const closed = open('Settings', (form, _close, dialog) => {
     form.method = 'dialog';
-    form.append(choice('Theme', 'look', LOOKS), choice('Colors', 'theme', COLORS), contrast());
+    form.append(
+      choice('Theme', 'look', LOOKS),
+      choice('Colors', 'theme', COLORS, slider('Brightness of the light page', 'brightness', 'Dimmer', 'Brighter')),
+      contrast(),
+    );
     if (terminal) {
       const look = picker(api);
       form.append(node('h3', {}, 'Terminal'), look.element);
