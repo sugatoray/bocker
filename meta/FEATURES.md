@@ -517,6 +517,11 @@ Image commands accept Docker Hub aliases, names without `:latest`, full image ID
 
 ## Containers and workspaces
 
+### Command groups
+
+- `container` has all the forms of Docker, such as `container run`, `container exec` and `container logs`. `image` has them too, such as `image build` and `image load`.
+- Each form takes the same options as its short form, and does the same.
+
 ### Container names and IDs
 
 - Container commands accept names, full 64-character IDs and unique prefixes. They reject ambiguous prefixes.

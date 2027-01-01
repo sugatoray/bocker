@@ -19,8 +19,16 @@ pub(crate) use run::run_attached;
 use store::Store;
 
 #[derive(Parser)]
-#[command(version, about = "Build and run Linux container images with Bocker")]
+#[command(
+    version,
+    disable_version_flag = true,
+    about = "Build and run Linux container images with Bocker"
+)]
 pub(crate) struct Cli {
+    /// Print the version
+    // Docker's short form, and clap's own, which Bocker had first.
+    #[arg(short = 'v', long, visible_short_alias = 'V', action = clap::ArgAction::Version)]
+    version: (),
     #[command(subcommand)]
     command: Action,
 }
@@ -258,6 +266,11 @@ enum Action {
 
 #[derive(Subcommand)]
 enum ImageAction {
+    /// Build an image from a Dockerfile and a local context
+    Build(builder::Build),
+    /// Load a Docker archive or OCI image layout from a file or stdin
+    Load(images::LoadOptions),
+    /// List imported images
     #[command(alias = "list")]
     Ls(image::list::Options),
     /// Pull a compatible image from an OCI registry
@@ -298,6 +311,16 @@ struct WaitOptions {
 
 #[derive(Subcommand)]
 enum ContainerAction {
+    /// Create a container without starting it
+    Create(run::CreateOptions),
+    /// Create and start a container
+    Run(run::RunOptions),
+    /// Execute a command in a running container
+    Exec(exec::ExecOptions),
+    /// Read stdout and stderr captured from a detached container
+    Logs(logs::LogsOptions),
+    /// Show the published ports for a running container
+    Port(port::PortOptions),
     /// Change container resource limits and restart policies
     Update(containers::Update),
     /// Send a signal to one or more running containers
@@ -554,7 +577,10 @@ fn dispatch(action: Action) -> Result<i32> {
             command: builder::cache::BuilderAction::Prune(options),
         } => builder::cache::prune_command(&store, options)?,
         Action::Buildkit { command } => buildkit::run(command)?,
-        Action::Build(options) => println!("Built {}", builder::build(&store, &options)?),
+        Action::Build(options)
+        | Action::Image {
+            command: ImageAction::Build(options),
+        } => println!("Built {}", builder::build(&store, &options)?),
         Action::Save(options)
         | Action::Image {
             command: ImageAction::Save(options),
@@ -568,8 +594,14 @@ fn dispatch(action: Action) -> Result<i32> {
             command: ImageAction::History(options),
         } => image::history(&store, options)?,
         Action::Compose(options) => return compose::run(&store, options),
-        Action::Port(options) => options.execute(&store)?,
-        Action::Load(options) => options.execute(&store)?,
+        Action::Port(options)
+        | Action::Container {
+            command: ContainerAction::Port(options),
+        } => options.execute(&store)?,
+        Action::Load(options)
+        | Action::Image {
+            command: ImageAction::Load(options),
+        } => options.execute(&store)?,
         Action::Images(options)
         | Action::Image {
             command: ImageAction::Ls(options),
@@ -591,7 +623,10 @@ fn dispatch(action: Action) -> Result<i32> {
             let target = image::reference::parse_tag(&target)?;
             store.tag_image(&source, &target)?;
         }
-        Action::Create(options) => options.execute(&store)?,
+        Action::Create(options)
+        | Action::Container {
+            command: ContainerAction::Create(options),
+        } => options.execute(&store)?,
         Action::Container {
             command: ContainerAction::Prune(options),
         } => store.prune_containers(options)?,
@@ -647,7 +682,10 @@ fn dispatch(action: Action) -> Result<i32> {
         | Action::Container {
             command: ContainerAction::Export(options),
         } => containers::files::export(&store, options)?,
-        Action::Run(options) => return options.execute(&store),
+        Action::Run(options)
+        | Action::Container {
+            command: ContainerAction::Run(options),
+        } => return options.execute(&store),
         Action::Workspace(options) => return options.execute(&store),
         Action::Start(options)
         | Action::Container {
@@ -732,8 +770,14 @@ fn dispatch(action: Action) -> Result<i32> {
         Action::Container {
             command: ContainerAction::Inspect(options),
         } => return engine_api::inspect::containers(&store, &options),
-        Action::Exec(options) => return options.execute(&store),
-        Action::Logs(options) => options.execute(&store)?,
+        Action::Exec(options)
+        | Action::Container {
+            command: ContainerAction::Exec(options),
+        } => return options.execute(&store),
+        Action::Logs(options)
+        | Action::Container {
+            command: ContainerAction::Logs(options),
+        } => options.execute(&store)?,
     }
     Ok(0)
 }
@@ -812,6 +856,42 @@ mod tests {
         ] {
             let message = parse_error(args);
             assert!(!message.contains("current folder"), "{message}");
+        }
+    }
+
+    /// The options of a command, without their help.
+    fn options(command: &clap::Command) -> Vec<(Option<String>, Option<char>)> {
+        command
+            .get_arguments()
+            .map(|arg| (arg.get_long().map(str::to_owned), arg.get_short()))
+            .collect()
+    }
+
+    // The lists are those of Docker 29.10.2.
+    #[test]
+    fn the_groups_have_every_form_that_docker_has() {
+        let cli = <Cli as clap::CommandFactory>::command();
+        let container = "attach commit cp create diff exec export inspect kill logs ls pause port \
+                         prune rename restart rm run start stats stop top unpause update wait";
+        let image = "build history import inspect load ls prune pull push rm save tag";
+        for (group, names) in [("container", container), ("image", image)] {
+            let forms = cli.find_subcommand(group).unwrap();
+            for name in names.split_whitespace() {
+                let form = forms
+                    .find_subcommand(name)
+                    .unwrap_or_else(|| panic!("bocker {group} {name} is missing"));
+                assert!(form.get_about().is_some(), "bocker {group} {name}: no help");
+                let short = match (group, name) {
+                    // These have no short form, or one for every kind of object.
+                    (_, "prune" | "inspect") => continue,
+                    ("container", "ls") => "ps",
+                    ("image", "ls") => "images",
+                    ("image", "rm") => "rmi",
+                    _ => name,
+                };
+                let short = cli.find_subcommand(short).unwrap();
+                assert_eq!(options(form), options(short), "bocker {group} {name}");
+            }
         }
     }
 }

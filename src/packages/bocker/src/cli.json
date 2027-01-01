@@ -2,14 +2,14 @@
   "name": "bocker",
   "options": [
     {
+      "id": "version",
+      "long": "version",
+      "short": "v"
+    },
+    {
       "id": "help",
       "long": "help",
       "short": "h"
-    },
-    {
-      "id": "version",
-      "long": "version",
-      "short": "V"
     }
   ],
   "subcommands": [
@@ -2598,6 +2598,88 @@
       ],
       "subcommands": [
         {
+          "name": "build",
+          "options": [
+            {
+              "id": "tag",
+              "long": "tag",
+              "short": "t",
+              "value": true
+            },
+            {
+              "id": "target",
+              "long": "target",
+              "value": true
+            },
+            {
+              "id": "labels",
+              "long": "label",
+              "value": true
+            },
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "build_args",
+              "long": "build-arg",
+              "value": true
+            },
+            {
+              "id": "network",
+              "long": "network",
+              "value": true
+            },
+            {
+              "id": "secrets",
+              "long": "secret",
+              "value": true
+            },
+            {
+              "id": "ssh",
+              "long": "ssh",
+              "value": true
+            },
+            {
+              "id": "no_cache",
+              "long": "no-cache"
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "context"
+            }
+          ]
+        },
+        {
+          "name": "load",
+          "options": [
+            {
+              "id": "input",
+              "long": "input",
+              "short": "i",
+              "value": true
+            },
+            {
+              "id": "platform",
+              "long": "platform",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ]
+        },
+        {
           "name": "ls",
           "aliases": [
             "list"
@@ -2872,6 +2954,12 @@
         {
           "name": "help",
           "subcommands": [
+            {
+              "name": "build"
+            },
+            {
+              "name": "load"
+            },
             {
               "name": "ls"
             },
@@ -3570,6 +3658,700 @@
       ],
       "subcommands": [
         {
+          "name": "create",
+          "options": [
+            {
+              "id": "read_only",
+              "long": "read-only"
+            },
+            {
+              "id": "name",
+              "long": "name",
+              "value": true
+            },
+            {
+              "id": "tty",
+              "long": "tty",
+              "short": "t"
+            },
+            {
+              "id": "interactive",
+              "long": "interactive",
+              "short": "i"
+            },
+            {
+              "id": "env",
+              "long": "env",
+              "short": "e",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "stop_signal",
+              "long": "stop-signal",
+              "value": true
+            },
+            {
+              "id": "stop_timeout",
+              "long": "stop-timeout",
+              "value": true
+            },
+            {
+              "id": "labels",
+              "long": "label",
+              "short": "l",
+              "value": true
+            },
+            {
+              "id": "label_files",
+              "long": "label-file",
+              "value": true
+            },
+            {
+              "id": "workdir",
+              "long": "workdir",
+              "short": "w",
+              "value": true
+            },
+            {
+              "id": "entrypoint",
+              "long": "entrypoint",
+              "value": true
+            },
+            {
+              "id": "network",
+              "long": "network",
+              "aliases": [
+                "net"
+              ],
+              "value": true
+            },
+            {
+              "id": "network_aliases",
+              "long": "network-alias",
+              "aliases": [
+                "net-alias"
+              ],
+              "value": true
+            },
+            {
+              "id": "ip",
+              "long": "ip",
+              "value": true
+            },
+            {
+              "id": "dns",
+              "long": "dns",
+              "value": true
+            },
+            {
+              "id": "dns_search",
+              "long": "dns-search",
+              "value": true
+            },
+            {
+              "id": "dns_options",
+              "long": "dns-option",
+              "aliases": [
+                "dns-opt"
+              ],
+              "value": true
+            },
+            {
+              "id": "add_hosts",
+              "long": "add-host",
+              "value": true
+            },
+            {
+              "id": "publish",
+              "long": "publish",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "publish_all",
+              "long": "publish-all",
+              "short": "P"
+            },
+            {
+              "id": "expose",
+              "long": "expose",
+              "value": true
+            },
+            {
+              "id": "mounts",
+              "long": "volume",
+              "short": "v",
+              "value": true
+            },
+            {
+              "id": "mount_specs",
+              "long": "mount",
+              "value": true
+            },
+            {
+              "id": "tmpfs",
+              "long": "tmpfs",
+              "value": true
+            },
+            {
+              "id": "pull",
+              "long": "pull",
+              "value": true
+            },
+            {
+              "id": "insecure_registry",
+              "long": "insecure-registry"
+            },
+            {
+              "id": "platform",
+              "long": "platform",
+              "value": true
+            },
+            {
+              "id": "restart",
+              "long": "restart",
+              "value": true
+            },
+            {
+              "id": "health_cmd",
+              "long": "health-cmd",
+              "value": true
+            },
+            {
+              "id": "health_interval",
+              "long": "health-interval",
+              "value": true
+            },
+            {
+              "id": "health_timeout",
+              "long": "health-timeout",
+              "value": true
+            },
+            {
+              "id": "health_retries",
+              "long": "health-retries",
+              "value": true
+            },
+            {
+              "id": "health_start_period",
+              "long": "health-start-period",
+              "value": true
+            },
+            {
+              "id": "no_healthcheck",
+              "long": "no-healthcheck"
+            },
+            {
+              "id": "memory",
+              "long": "memory",
+              "short": "m",
+              "value": true
+            },
+            {
+              "id": "memory_reservation",
+              "long": "memory-reservation",
+              "value": true
+            },
+            {
+              "id": "memory_swap",
+              "long": "memory-swap",
+              "value": true
+            },
+            {
+              "id": "cpus",
+              "long": "cpus",
+              "value": true
+            },
+            {
+              "id": "cpu_shares",
+              "long": "cpu-shares",
+              "short": "c",
+              "value": true
+            },
+            {
+              "id": "cpu_period",
+              "long": "cpu-period",
+              "value": true
+            },
+            {
+              "id": "cpu_quota",
+              "long": "cpu-quota",
+              "value": true
+            },
+            {
+              "id": "cpuset_cpus",
+              "long": "cpuset-cpus",
+              "value": true
+            },
+            {
+              "id": "cpuset_mems",
+              "long": "cpuset-mems",
+              "value": true
+            },
+            {
+              "id": "pids_limit",
+              "long": "pids-limit",
+              "value": true
+            },
+            {
+              "id": "ulimits",
+              "long": "ulimit",
+              "value": true
+            },
+            {
+              "id": "shm_size",
+              "long": "shm-size",
+              "value": true
+            },
+            {
+              "id": "cap_add",
+              "long": "cap-add",
+              "value": true
+            },
+            {
+              "id": "cap_drop",
+              "long": "cap-drop",
+              "value": true
+            },
+            {
+              "id": "privileged",
+              "long": "privileged"
+            },
+            {
+              "id": "security_opt",
+              "long": "security-opt",
+              "value": true
+            },
+            {
+              "id": "user",
+              "long": "user",
+              "short": "u",
+              "value": true
+            },
+            {
+              "id": "group_add",
+              "long": "group-add",
+              "value": true
+            },
+            {
+              "id": "init",
+              "long": "init"
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "image"
+            },
+            {
+              "id": "command",
+              "trailing": true
+            }
+          ]
+        },
+        {
+          "name": "run",
+          "options": [
+            {
+              "id": "rm",
+              "long": "rm"
+            },
+            {
+              "id": "detach",
+              "long": "detach",
+              "short": "d"
+            },
+            {
+              "id": "read_only",
+              "long": "read-only"
+            },
+            {
+              "id": "detach_keys",
+              "long": "detach-keys",
+              "value": true
+            },
+            {
+              "id": "sig_proxy",
+              "long": "sig-proxy",
+              "value": true
+            },
+            {
+              "id": "name",
+              "long": "name",
+              "value": true
+            },
+            {
+              "id": "tty",
+              "long": "tty",
+              "short": "t"
+            },
+            {
+              "id": "interactive",
+              "long": "interactive",
+              "short": "i"
+            },
+            {
+              "id": "env",
+              "long": "env",
+              "short": "e",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "stop_signal",
+              "long": "stop-signal",
+              "value": true
+            },
+            {
+              "id": "stop_timeout",
+              "long": "stop-timeout",
+              "value": true
+            },
+            {
+              "id": "labels",
+              "long": "label",
+              "short": "l",
+              "value": true
+            },
+            {
+              "id": "label_files",
+              "long": "label-file",
+              "value": true
+            },
+            {
+              "id": "workdir",
+              "long": "workdir",
+              "short": "w",
+              "value": true
+            },
+            {
+              "id": "entrypoint",
+              "long": "entrypoint",
+              "value": true
+            },
+            {
+              "id": "network",
+              "long": "network",
+              "aliases": [
+                "net"
+              ],
+              "value": true
+            },
+            {
+              "id": "network_aliases",
+              "long": "network-alias",
+              "aliases": [
+                "net-alias"
+              ],
+              "value": true
+            },
+            {
+              "id": "ip",
+              "long": "ip",
+              "value": true
+            },
+            {
+              "id": "dns",
+              "long": "dns",
+              "value": true
+            },
+            {
+              "id": "dns_search",
+              "long": "dns-search",
+              "value": true
+            },
+            {
+              "id": "dns_options",
+              "long": "dns-option",
+              "aliases": [
+                "dns-opt"
+              ],
+              "value": true
+            },
+            {
+              "id": "add_hosts",
+              "long": "add-host",
+              "value": true
+            },
+            {
+              "id": "publish",
+              "long": "publish",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "publish_all",
+              "long": "publish-all",
+              "short": "P"
+            },
+            {
+              "id": "expose",
+              "long": "expose",
+              "value": true
+            },
+            {
+              "id": "mounts",
+              "long": "volume",
+              "short": "v",
+              "value": true
+            },
+            {
+              "id": "mount_specs",
+              "long": "mount",
+              "value": true
+            },
+            {
+              "id": "tmpfs",
+              "long": "tmpfs",
+              "value": true
+            },
+            {
+              "id": "pull",
+              "long": "pull",
+              "value": true
+            },
+            {
+              "id": "insecure_registry",
+              "long": "insecure-registry"
+            },
+            {
+              "id": "platform",
+              "long": "platform",
+              "value": true
+            },
+            {
+              "id": "restart",
+              "long": "restart",
+              "value": true
+            },
+            {
+              "id": "health_cmd",
+              "long": "health-cmd",
+              "value": true
+            },
+            {
+              "id": "health_interval",
+              "long": "health-interval",
+              "value": true
+            },
+            {
+              "id": "health_timeout",
+              "long": "health-timeout",
+              "value": true
+            },
+            {
+              "id": "health_retries",
+              "long": "health-retries",
+              "value": true
+            },
+            {
+              "id": "health_start_period",
+              "long": "health-start-period",
+              "value": true
+            },
+            {
+              "id": "no_healthcheck",
+              "long": "no-healthcheck"
+            },
+            {
+              "id": "memory",
+              "long": "memory",
+              "short": "m",
+              "value": true
+            },
+            {
+              "id": "memory_reservation",
+              "long": "memory-reservation",
+              "value": true
+            },
+            {
+              "id": "memory_swap",
+              "long": "memory-swap",
+              "value": true
+            },
+            {
+              "id": "cpus",
+              "long": "cpus",
+              "value": true
+            },
+            {
+              "id": "cpu_shares",
+              "long": "cpu-shares",
+              "short": "c",
+              "value": true
+            },
+            {
+              "id": "cpu_period",
+              "long": "cpu-period",
+              "value": true
+            },
+            {
+              "id": "cpu_quota",
+              "long": "cpu-quota",
+              "value": true
+            },
+            {
+              "id": "cpuset_cpus",
+              "long": "cpuset-cpus",
+              "value": true
+            },
+            {
+              "id": "cpuset_mems",
+              "long": "cpuset-mems",
+              "value": true
+            },
+            {
+              "id": "pids_limit",
+              "long": "pids-limit",
+              "value": true
+            },
+            {
+              "id": "ulimits",
+              "long": "ulimit",
+              "value": true
+            },
+            {
+              "id": "shm_size",
+              "long": "shm-size",
+              "value": true
+            },
+            {
+              "id": "cap_add",
+              "long": "cap-add",
+              "value": true
+            },
+            {
+              "id": "cap_drop",
+              "long": "cap-drop",
+              "value": true
+            },
+            {
+              "id": "privileged",
+              "long": "privileged"
+            },
+            {
+              "id": "security_opt",
+              "long": "security-opt",
+              "value": true
+            },
+            {
+              "id": "user",
+              "long": "user",
+              "short": "u",
+              "value": true
+            },
+            {
+              "id": "group_add",
+              "long": "group-add",
+              "value": true
+            },
+            {
+              "id": "init",
+              "long": "init"
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "image"
+            },
+            {
+              "id": "command",
+              "trailing": true
+            }
+          ]
+        },
+        {
+          "name": "exec",
+          "options": [
+            {
+              "id": "interactive",
+              "long": "interactive",
+              "short": "i"
+            },
+            {
+              "id": "tty",
+              "long": "tty",
+              "short": "t"
+            },
+            {
+              "id": "user",
+              "long": "user",
+              "short": "u",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "name"
+            },
+            {
+              "id": "command",
+              "trailing": true
+            }
+          ]
+        },
+        {
+          "name": "logs",
+          "options": [
+            {
+              "id": "follow",
+              "long": "follow",
+              "short": "f"
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "name"
+            }
+          ]
+        },
+        {
+          "name": "port",
+          "options": [
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "name"
+            },
+            {
+              "id": "port"
+            }
+          ]
+        },
+        {
           "name": "update",
           "options": [
             {
@@ -4135,6 +4917,21 @@
         {
           "name": "help",
           "subcommands": [
+            {
+              "name": "create"
+            },
+            {
+              "name": "run"
+            },
+            {
+              "name": "exec"
+            },
+            {
+              "name": "logs"
+            },
+            {
+              "name": "port"
+            },
             {
               "name": "update"
             },
@@ -5421,6 +6218,12 @@
           "name": "image",
           "subcommands": [
             {
+              "name": "build"
+            },
+            {
+              "name": "load"
+            },
+            {
               "name": "ls"
             },
             {
@@ -5497,6 +6300,21 @@
         {
           "name": "container",
           "subcommands": [
+            {
+              "name": "create"
+            },
+            {
+              "name": "run"
+            },
+            {
+              "name": "exec"
+            },
+            {
+              "name": "logs"
+            },
+            {
+              "name": "port"
+            },
             {
               "name": "update"
             },
