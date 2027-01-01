@@ -447,14 +447,24 @@
      the page but stays vivid. Black or gray would make it dull,
    - colored text and icons keep their hue and get darker, to stay readable,
    - gray text and lines get more of the text's color.
+   The slider for the amount of contrast uses the same mixes when high contrast is
+   off: theme.js then sets data-tone. --up goes from 0 to 1 above the middle, for
+   stronger text and lines. --down does so below it, for fainter lines: the text
+   stays, because it would get hard to read.
    A property can't use its own value, so the root keeps the colors of the theme
    as --lit-*, and the body mixes them. */
-:root[data-dim] {
+:root:is([data-dim], [data-tone]) {
+  --up: 0;
+  --down: 0;
+  --deep: black;
   --into-page: calc(18% * var(--dim));
   --into-tint: calc(20% * var(--dim));
   --into-color: calc(40% * var(--dim));
-  --into-hue: calc(32% * var(--dim));
-  --into-ink: calc(50% * var(--dim));
+  --into-logo: calc(32% * var(--dim));
+  --into-hue: calc(32% * var(--dim) + 35% * var(--up));
+  --into-ink: calc(50% * var(--dim) + 45% * var(--up));
+  --into-line: calc(50% * var(--dim) + 30% * var(--up));
+  --into-faint: calc(60% * var(--down));
   background-color: color-mix(in srgb, var(--text) var(--into-page), var(--page));
   --lit-page: var(--page);
   --lit-panel: var(--panel);
@@ -498,9 +508,11 @@
   --lit-edge: var(--edge);
   --lit-edge-strong: var(--edge-strong);
 }
-:root[data-dim][data-contrast="high"] { --into-hue: calc(50% * var(--dim)); --into-ink: calc(65% * var(--dim)); }
+:root[data-dim][data-contrast="high"] { --into-logo: calc(50% * var(--dim)); --into-hue: calc(50% * var(--dim)); --into-ink: calc(65% * var(--dim)); --into-line: var(--into-ink); }
+:root[data-tone]:not([data-contrast="high"]) { --up: max(0, var(--contrast) * 2 - 1); --down: max(0, 1 - var(--contrast) * 2); }
+:root[data-tone][data-theme="dark"] { --deep: white; }
 :root[data-dim][data-look^="lightsout"] { background-image: radial-gradient(620px 420px at 0% 0%, color-mix(in srgb, transparent var(--into-color), var(--glow)), transparent 70%); }
-:root[data-dim] body {
+:root:is([data-dim], [data-tone]) body {
   --page: color-mix(in srgb, var(--text) var(--into-page), var(--lit-page));
   --panel: color-mix(in srgb, var(--text) var(--into-page), var(--lit-panel));
   --field: color-mix(in srgb, var(--text) var(--into-page), var(--lit-field));
@@ -516,37 +528,37 @@
   --accent-hover: color-mix(in srgb, var(--shade) var(--into-color), var(--lit-accent-hover));
   --brand: color-mix(in srgb, var(--brand-shade) var(--into-color), var(--lit-brand));
   --brand-end: color-mix(in srgb, var(--brand-shade) var(--into-color), var(--lit-brand-end));
-  --link: color-mix(in srgb, black var(--into-hue), var(--lit-link));
-  --danger: color-mix(in srgb, black var(--into-hue), var(--lit-danger));
-  --current-text: color-mix(in srgb, black var(--into-hue), var(--lit-current-text));
-  --on: color-mix(in srgb, black var(--into-hue), var(--lit-on));
-  --wait: color-mix(in srgb, black var(--into-hue), var(--lit-wait));
-  --focus: color-mix(in srgb, black var(--into-hue), var(--lit-focus));
-  --wordmark: color-mix(in srgb, black var(--into-hue), var(--lit-wordmark));
-  --bar-on: color-mix(in srgb, black var(--into-hue), var(--lit-bar-on));
+  --link: color-mix(in srgb, var(--deep) var(--into-hue), var(--lit-link));
+  --danger: color-mix(in srgb, var(--deep) var(--into-hue), var(--lit-danger));
+  --current-text: color-mix(in srgb, var(--deep) var(--into-hue), var(--lit-current-text));
+  --on: color-mix(in srgb, var(--deep) var(--into-hue), var(--lit-on));
+  --wait: color-mix(in srgb, var(--deep) var(--into-hue), var(--lit-wait));
+  --focus: color-mix(in srgb, var(--deep) var(--into-hue), var(--lit-focus));
+  --wordmark: color-mix(in srgb, var(--deep) var(--into-logo), var(--lit-wordmark));
+  --bar-on: color-mix(in srgb, var(--deep) var(--into-hue), var(--lit-bar-on));
   --muted: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-muted));
   --placeholder: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-placeholder));
   --icon: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-icon));
   --off: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-off));
   --bar-muted: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-bar-muted));
-  --line: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-line));
-  --rule: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-rule));
-  --field-line: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-field-line));
-  --bar-line: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-bar-line));
-  --bar-control: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-bar-control));
-  --selected-line: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-selected-line));
-  --current-line: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-current-line));
-  --danger-line: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-danger-line));
-  --on-line: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-on-line));
-  --wait-line: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-wait-line));
-  --edge-soft: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-edge-soft));
-  --edge: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-edge));
-  --edge-strong: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-edge-strong));
+  --line: color-mix(in srgb, var(--page) var(--into-faint), color-mix(in srgb, var(--text) var(--into-line), var(--lit-line)));
+  --rule: color-mix(in srgb, var(--page) var(--into-faint), color-mix(in srgb, var(--text) var(--into-line), var(--lit-rule)));
+  --field-line: color-mix(in srgb, var(--text) var(--into-line), var(--lit-field-line));
+  --bar-line: color-mix(in srgb, var(--page) var(--into-faint), color-mix(in srgb, var(--text) var(--into-line), var(--lit-bar-line)));
+  --bar-control: color-mix(in srgb, var(--text) var(--into-line), var(--lit-bar-control));
+  --selected-line: color-mix(in srgb, var(--text) var(--into-line), var(--lit-selected-line));
+  --current-line: color-mix(in srgb, var(--text) var(--into-line), var(--lit-current-line));
+  --danger-line: color-mix(in srgb, var(--text) var(--into-line), var(--lit-danger-line));
+  --on-line: color-mix(in srgb, var(--text) var(--into-line), var(--lit-on-line));
+  --wait-line: color-mix(in srgb, var(--text) var(--into-line), var(--lit-wait-line));
+  --edge-soft: color-mix(in srgb, var(--text) var(--into-line), var(--lit-edge-soft));
+  --edge: color-mix(in srgb, var(--text) var(--into-line), var(--lit-edge));
+  --edge-strong: color-mix(in srgb, var(--text) var(--into-line), var(--lit-edge-strong));
 }
 /* White text on the blue buttons would glow. High contrast keeps it white. */
 :root[data-dim][data-look="lightsout"]:not([data-contrast="high"]) body { --on-accent: var(--page); }
 /* These are the page's own color in Panes, and its choice has the brand color. */
-:root[data-dim][data-look="panes"] body {
+:root:is([data-dim], [data-tone])[data-look="panes"] body {
   --console: var(--page);
   --selected: color-mix(in srgb, var(--text) var(--into-page), var(--lit-selected));
   --current: var(--accent);
