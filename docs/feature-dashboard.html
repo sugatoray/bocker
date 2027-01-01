@@ -274,10 +274,10 @@ footer a{color:var(--blue)}
       "detail": "38.8 (for 0.38.0): `network create --ip-range`, `--aux-address` and `--ipam-opt`, `connect --gw-priority`."
     },
     {
-      "area": "Docker parity 0.38.0",
-      "title": "38.9 Reliable Ctrl+C, events and tests",
+      "area": "Docker parity, 0.37.0 to 0.40.0",
+      "title": "38.9 (for 0.38.0): reliability: remove the container at Ctrl+C on run --rm, write the events in Docker's order (kill, stop, die), drop the caller's group for other users, and repair two tests: detach_keys_end_attach_without_a_terminal (engine_api) leaves a container and its monitor behind, and events_follow_a_running_containers_networks (container_networks) fails at random.",
       "status": "Implemented",
-      "detail": "38.9 (for 0.38.0): reliability: remove the container at Ctrl+C on `run --rm`, write `die` before `stop`, drop the caller's group for other users, and repair two tests: `detach_keys_end_attach_without_a_terminal` (`engine_api`) leaves a container and its monitor behind, and `events_follow_a_running_containers_networks` (`container_networks`) fails at random."
+      "detail": "38.9 (for 0.38.0): reliability: remove the container at Ctrl+C on `run --rm`, write the events in Docker's order (`kill`, `stop`, `die`), drop the caller's group for other users, and repair two tests: `detach_keys_end_attach_without_a_terminal` (`engine_api`) leaves a container and its monitor behind, and `events_follow_a_running_containers_networks` (`container_networks`) fails at random."
     },
     {
       "area": "Docker parity 0.38.0",

@@ -511,7 +511,7 @@ Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that n
 
 ### The end of a container
 
-`record_end` in `src/containers/execution.rs` records the end of every run: it leaves the networks, writes the `die` event, and writes the `exit-code` file last. Code that does something after the end, such as the `stop` event or a removal, waits for that file with `await_recorded_end`.
+`record_end` in `src/containers/execution.rs` records the end of every run: it waits for the signals on their way (`signal.lock`), leaves the networks, writes the `stop` event if a stop waits for this end (`stop.lock`), then the `die` event, and writes the `exit-code` file last. This is Docker's order: `kill`, `disconnect`, `unmount`, `stop`, `die`. Code that does something after the end, such as a removal, waits for that file with `await_recorded_end`.
 
 - **Detached and TTY runs:** the monitor records the end, and removes a container with the marker `remove-on-exit`.
 - **Other foreground runs:** the client records it. The runtime is not the client's child, but that of the hidden `bocker internal-keeper`, because only a parent gets the exit status. If the client is gone by then, the keeper records the end and removes the container. It saves no output.

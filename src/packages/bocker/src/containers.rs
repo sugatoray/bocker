@@ -1155,14 +1155,16 @@ impl Store {
         Ok(())
     }
 
-    /// Stops a container and, if it was running, records Docker's `stop`
-    /// event after `die`.
+    /// Stops a container and, if it was running, has Docker's `stop` event
+    /// recorded, before `die`.
     fn stop_recorded(&self, name: &str, signal: &str, grace: Option<Duration>) -> Result<()> {
         let record = self.container_at(name)?;
+        let mut stopping = execution::Stopping::begin(&self.bundle(name)?)?;
         if self.stop_with_signal(name, signal, grace)? {
             self.await_recorded_end(name);
-            // With `--rm`, the container can be gone.
-            self.container_event(&record, "stop", &[]);
+            if stopping.take() {
+                self.container_event(&record, "stop", &[]);
+            }
         }
         Ok(())
     }
@@ -1192,6 +1194,7 @@ impl Store {
 
     fn signal(&self, name: &str, signal: &str) -> Result<()> {
         let record = self.container_at(name);
+        let _signalling = execution::signalling(&self.bundle(name)?)?;
         let output = self.runtime()?.args(["kill", name, signal]).output()?;
         ensure!(
             output.status.success() || self.has_ended(name)?,
