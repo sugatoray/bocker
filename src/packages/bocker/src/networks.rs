@@ -547,7 +547,7 @@ impl Store {
 
     /// Resolves `--network` for a new container: its network mode and any
     /// endpoint. The caller holds the store lock.
-    pub(crate) fn container_network(
+    fn container_network(
         &self,
         mode: &str,
         joining: Joining,
@@ -569,6 +569,37 @@ impl Store {
             network.name.clone(),
             BTreeMap::from([(network.name, endpoint)]),
         ))
+    }
+
+    /// The same with more networks beside the one of `--network`.
+    pub(crate) fn container_networks(
+        &self,
+        mode: &str,
+        joining: Joining,
+        others: &[(String, Joining)],
+    ) -> Result<(String, BTreeMap<String, Endpoint>)> {
+        let (mode, mut endpoints) = self.container_network(mode, joining)?;
+        for (reference, joining) in others {
+            let network = self.find_network(reference)?;
+            ensure!(
+                mode != "host",
+                "a container cannot use both host networking and network {}",
+                network.name
+            );
+            ensure!(
+                !is_predefined(&network.name),
+                "cannot connect to the predefined network {}",
+                network.name
+            );
+            ensure!(
+                !endpoints.contains_key(&network.name),
+                "the container is already on network {}",
+                network.name
+            );
+            let endpoint = self.new_endpoint(&network, joining.clone())?;
+            endpoints.insert(network.name, endpoint);
+        }
+        Ok((mode, endpoints))
     }
 
     pub fn connect_network(&self, network: &str, container: &str, joining: Joining) -> Result<()> {

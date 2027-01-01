@@ -244,6 +244,8 @@ Thus `docker run -d`, `create`, `start`, `stop`, `rm`, `rename`, `update`, `wait
 - **Storage:** `VolumesFrom`, `VolumeDriver` and `Volumes`, which are those of `-v TARGET`.
 - **Output and checks:** `LogConfig`, `AttachStdin`, `AttachStdout`, `AttachStderr` and the `StartInterval` of a health check.
 
+- **Networks:** the one of `NetworkMode`, and all others in `EndpointsConfig`, by name or ID. So `docker compose up` works for a service with several `networks`, and `docker run` with more than one `--network`.
+
 A value that Bocker can't use, such as the log driver `syslog`, gives the error 400 with the reason.
 
 ### Streams

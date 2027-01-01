@@ -129,6 +129,9 @@ pub struct Create {
     pub network: String,
     #[arg(skip)]
     pub gw_priority: i64,
+    /// More user-defined networks to join, by name or ID
+    #[arg(skip)]
+    pub other_networks: Vec<(String, crate::networks::Joining)>,
     /// Add a network-scoped alias on a user-defined network
     #[arg(long = "network-alias", alias = "net-alias")]
     pub network_aliases: Vec<String>,
@@ -777,7 +780,7 @@ impl Store {
         };
         self.check_name_available(&name)?;
         let (network_mode, networks) =
-            self.container_network(&options.network, options.joining())?;
+            self.container_networks(&options.network, options.joining(), &options.other_networks)?;
         let inherited = self.mounts_from(&options.volumes_from)?;
         let planned = mounts::plan(options, &image.config["config"], inherited)?;
         let devices = devices::mounts(&options.devices)?;
@@ -810,8 +813,8 @@ impl Store {
         if spec["hostname"].is_null() {
             requested.hostname = Some(name.clone());
         }
-        if !networks.is_empty() {
-            crate::networks::check_shareable(&spec, &network_mode)?;
+        if let Some(network) = networks.keys().next() {
+            crate::networks::check_shareable(&spec, network)?;
         }
         let mut created = Vec::new();
         let attached = self.attach_mounts(&planned, &root, &mut created);
