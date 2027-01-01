@@ -2,7 +2,7 @@
 
 Research notes as of January 1, 2027. This file replaces reading [`sandboxes/SIMON_WILLISON_SANDBOXES.md`](sandboxes/SIMON_WILLISON_SANDBOXES.md) and [`sandboxes/RUST_SANDBOXES.md`](sandboxes/RUST_SANDBOXES.md); those two keep the sources, stars and details.
 
-**Recommendation:** build `bocker sandbox` on the same VM backends as the rest of Bocker on Windows, one microVM per sandbox, and follow microsandbox's design, which is the best fit found: Rust, Apache-2.0, native on Windows through the Windows Hypervisor Platform, with host-held secrets and network rules. Use Quicksand's approach (QEMU, WHPX when available, software CPU otherwise) as the no-admin fallback. Don't offer the no-admin process backends (LiteBox, Elfo) as sandboxes for untrusted code, because they don't isolate as a VM does.
+**Recommendation:** ship `bocker sandbox` first on **microsandbox**, which Bocker can install from npm as it is, and keep it behind Bocker's backend interface. Use **Quicksand's approach** (QEMU with WHPX when the Windows Hypervisor Platform is on, a software CPU otherwise) as the no-admin fallback through Bocker's `qemu` backend. Grow **OpenVMM** into Bocker's own sandbox layer over time, since it is already the `whp` backend of the feasibility study. Don't offer the no-admin process backends (LiteBox, Elfo) as sandboxes for untrusted code, because they don't isolate as a VM does. The reasons are in [Top picks](#top-picks).
 
 **One hard limit:** no hardware-isolated sandbox on Windows avoids the Windows Hypervisor Platform. Without it, only QEMU's software CPU (10 to 50 times slower, by Quicksand's docs) or WebAssembly (unkernel, v86) can sandbox without admin rights.
 
@@ -29,6 +29,41 @@ Research notes as of January 1, 2027. This file replaces reading [`sandboxes/SIM
 | HCS (Claude Cowork) | Simon | Yes | Native Hyper-V VMs | Admin rights for each VM's lifecycle | Not for the no-admin goal |
 | Fly Sprites, Deno Sandbox, Modal, E2B | Both | Over the network | No local setup at all | Cloud accounts, cost, files leave the machine | Models for the `remote` backend |
 | Monty, MicroPython in WebAssembly, Pyodide, JavaScript sandboxes | Both | Yes | Tiny and fast | One language only | Not for Bocker |
+
+## Comparison for Bocker
+
+How each option would serve `bocker sandbox` on Windows, judged against the feasibility study. Sizes are the unpacked Windows x64 package on npm, or the download a project's own docs give; npm figures were read from the npm registry on January 1, 2027. Speeds are each project's own claims unless marked.
+
+| Option | Hypervisor | Fits the study | Easy to use today | Work to integrate | Upkeep for Bocker | Safety | First version | Features | Speed | Windows download | Install from a registry |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **microsandbox** | WHP (admin once) | High | High: `npm i -g microsandbox`, CLI and SDK | Low: drive its CLI or SDK | Low; depends on a young company | Strong: VM per sandbox, secrets stay on the host, network rules | **Days to weeks** | High: OCI images, secrets, network policy, metrics | Boots in under 100 ms (its claim) | About 122 MB | **Yes: npm**, with a package per platform, like Bocker's |
+| **smolvm** | WHP | High | High: `smolvm.exe` | Medium: CLI or Rust library | Low to medium | Strong: VM per workload | Weeks | High: OCI images, checkpoints, branches | 0.6 to 1.5 s cold, about 50 ms warm (Simon Willison) | Not checked | No: a GitHub release zip |
+| **virtx** | WHP, Windows 11 only | Medium | Medium | Medium | Medium to high: small project | Strong: VM per sandbox | Weeks | Medium | Not measured | About 13 MB | Yes: npm `@brekkylab/virtx` |
+| **Quicksand's approach** (Microsoft, QEMU) | **None needed:** WHPX if on, else software CPU | High, as the no-admin fallback | Medium: a Python library | Medium to high: Bocker reuses the QEMU approach, not the Python code | Medium: QEMU is large but stable | Strong: a full VM, even on the software CPU | Weeks | High: offline by default, allow-lists, snapshots | Near native with WHPX; 10 to 50 times slower without (its docs) | QEMU 44 MB, Alpine image about 8 MB (its docs) | PyPI only; Bocker would ship QEMU in its own package |
+| **OpenVMM, with Bocker's own sandbox layer** (Microsoft) | WHP | **Highest:** the study's `whp` backend | Low: a VMM with no sandbox features | High: proxy, secrets and lifecycle are Bocker's to write | Medium: Microsoft maintains the VMM; its CLI may change | Strong: VM | Months | Low today, grows with Bocker | Near native | Not checked (one exe) | No: Bocker builds and ships it |
+| BoxLite | WSL2 on Windows | Low: misses the no-WSL goal | High on macOS and Linux | Low | Low | Strong: VM | Weeks, not on Windows | High | Fast | No Windows package | npm, macOS and Linux only |
+| LiteBox, Elfo | None | High for trusted work only | Low: early | High | Medium | **Weak:** not a boundary for hostile code | Months | Partial Linux support | Near native | Not checked | No |
+| unkernel | None (WebAssembly) | Low to medium | Medium | Medium | Medium; GPL-2.0 | WebAssembly isolation | Weeks | Unchecked for ordinary images | Near-native system calls (its chart) | About 18 MB | Yes: npm `unkernel` |
+| v86 | None (emulator) | Low | Medium | Medium | Low | Emulator isolation | Weeks | 32-bit x86 only | Slow | About 20 MB | Yes: npm `v86` |
+| Hyperlight (Microsoft) | WHP | Low: runs functions, not containers | Low | High | Medium | Strong | Months | Low for containers | Very fast | Not checked | crates.io (Rust) |
+| Seatbelt, Bubblewrap, Anthropic `srt` | None; macOS and Linux only | None on Windows | High | Low | Low | Process sandbox, weaker than a VM | Days | Medium | Native | `srt` about 12 MB | npm `@anthropic-ai/sandbox-runtime`, no Windows |
+| Firecracker, Cloud Hypervisor, Kata, gVisor | Linux only | None on Windows | n/a | n/a | n/a | Strong | n/a | High on Linux | Fast | n/a | n/a |
+| Cloud: Fly Sprites, E2B, Deno Sandbox, Modal | None locally | The `remote` backend | High | Low | Low; depends on a vendor | The vendor's | Days | High | Network-bound | None | SDKs on npm |
+
+## Top picks
+
+1. **microsandbox, for the first version.** It is the quickest way to a working `bocker sandbox` on Windows, macOS and Linux.
+    - It installs from npm with a package per platform, the same pattern Bocker uses, so Bocker can install it rather than ship its own VMM.
+    - Secrets, network rules and OCI images already work, so Bocker writes only the command and the glue.
+    - Costs: the Windows Hypervisor Platform must be on (one admin step), the Windows package is about 122 MB, and it ties Bocker to a young project. Keep it behind the backend interface and pin its version.
+2. **Quicksand's approach, QEMU, for the no-admin fallback.** It is the only option with real VM isolation that works when the hypervisor is off.
+    - Bocker's `qemu` backend would follow it: WHPX when available, the software CPU otherwise, offline by default with allow-lists.
+    - Costs: QEMU is about 44 MB and GPL-2.0 (ship it as a separate program, with its source), and it is 10 to 50 times slower without WHPX.
+3. **OpenVMM, for Bocker's own sandbox layer later.** It gives the most control and the least outside dependence.
+    - It is MIT, maintained by Microsoft, and the same VM as the study's `whp` backend, so sandboxes and `bocker machine` share one code path.
+    - Costs: months of work for the proxy, secrets and lifecycle that microsandbox already has.
+
+smolvm is the runner-up to microsandbox: equally capable, but not installable from npm today.
 
 ## `bocker sandbox`, in short
 
