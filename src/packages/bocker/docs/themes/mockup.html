@@ -684,7 +684,9 @@ code { font-size: .87em; }
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 72px;
+  /* Without its line, which is thicker in some themes and must not move the brand. */
+  box-sizing: content-box;
+  min-height: 47px;
   padding: 12px 24px;
   border-bottom: var(--border) solid var(--bar-line);
   background: var(--bar);
