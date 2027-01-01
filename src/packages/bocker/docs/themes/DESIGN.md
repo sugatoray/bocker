@@ -36,6 +36,8 @@ These documents say how Bocker looks and why, for people and for coding agents. 
 | [Evergreen](DESIGN_evergreen.md) | Warm forest green with lime |
 | [Panes](DESIGN_panes.md) | A terminal dashboard in yellow and teal, with keyboard shortcuts |
 
+Open [`mockup.html`](mockup.html) in a browser to try every theme. It is the real interface with sample data, in one file that works without a network.
+
 ## Overview
 
 Bocker gives people a choice of themes, and switching between them never jolts. Five ideas hold them together:
@@ -115,6 +117,18 @@ The mark is a rounded square with `[_]` in it: two brackets and a cursor. Its in
 - **Secondary buttons** have a thin line and text in `link`.
 - **Buttons that delete** have a thin red line and red text. They are never filled.
 - **States** have a dot and a word, never a color alone.
+
+## Try an idea
+
+[`mockup/`](mockup) has the parts of the mockup that are not in Bocker. Use it to build a new design in small steps:
+
+1. Run `npm ci` once, at the repository root.
+2. Put the idea in [`mockup/ideas.css`](mockup/ideas.css) or [`mockup/ideas.js`](mockup/ideas.js). Both come after the interface, so they win, and Bocker itself doesn't change.
+3. If the idea needs other containers, images or answers, change [`mockup/sample-data.js`](mockup/sample-data.js).
+4. Run `npm run mockup`, and reload `mockup.html`.
+5. When the idea is good, write its check, move it to `src/desktop/ui/`, and empty the two files again. Run `npm run mockup` once more.
+
+After every change to the interface, run `npm run mockup`. `npm test` fails while the mockup differs from the interface, and `make test-ui` clicks through it.
 
 ## Do's and Don'ts
 
