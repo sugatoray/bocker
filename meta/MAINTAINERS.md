@@ -531,7 +531,7 @@ With `--dry-run`, a command says what it would do and changes nothing. Each plac
 
 ### Suites with a runtime that runs commands
 
-`tests/packages/bocker/stand_in/mod.rs` is a small store for new suites, with a stand-in for youki. It runs a `/bin/sh` command on this computer, so a test can read its output, its environment and its exit status. Other containers run until they are stopped. `command_groups.rs`, `exec.rs`, `container_logs.rs`, `container_names.rs`, `namespaces.rs`, `run_options.rs`, `exit_statuses.rs`, `label_filters.rs`, `network_options.rs`, `container_cleanup.rs`, `devices_and_volumes.rs`, `mac_addresses.rs`, `log_options.rs`, `container_sys.rs`, `network_long_form.rs`, `compose_commands.rs`, `compose_settings.rs`, `compose_resources.rs`, `compose_builds.rs`, `compose_lifecycle.rs`, `compose_reports.rs`, `compose_files.rs`, `compose_includes.rs`, `compose_config.rs`, `compose_dry_run.rs`, `compose_scaling.rs`, `compose_waiting.rs`, `compose_watch.rs` and `api_stats.rs` use it. To use it in a new suite, write `mod stand_in;`. `stand_in/api.rs` starts the Engine API on that store, and reads its answers.
+`tests/packages/bocker/stand_in/mod.rs` is a small store for new suites, with a stand-in for youki. It runs a `/bin/sh` command on this computer, so a test can read its output, its environment and its exit status. Other containers run until they are stopped. `command_groups.rs`, `exec.rs`, `container_logs.rs`, `container_names.rs`, `namespaces.rs`, `run_options.rs`, `exit_statuses.rs`, `label_filters.rs`, `network_options.rs`, `container_cleanup.rs`, `devices_and_volumes.rs`, `mac_addresses.rs`, `log_options.rs`, `container_sys.rs`, `network_long_form.rs`, `compose_commands.rs`, `compose_settings.rs`, `compose_resources.rs`, `compose_builds.rs`, `compose_lifecycle.rs`, `compose_reports.rs`, `compose_files.rs`, `compose_includes.rs`, `compose_config.rs`, `compose_dry_run.rs`, `compose_scaling.rs`, `compose_waiting.rs`, `compose_watch.rs`, `api_stats.rs` and `api_create.rs` use it. To use it in a new suite, write `mod stand_in;`. `stand_in/api.rs` starts the Engine API on that store, and reads its answers.
 
 ### Stored output
 
@@ -606,7 +606,7 @@ With `--dry-run`, a command says what it would do and changes nothing. Each plac
 
 Each Engine API slice in `docs/design/engine-api.md` starts with tests that fail in this file.
 
-Later endpoints have suites of their own, such as `api_stats.rs`. `stand_in/api.rs` starts the service for them on the small store of `stand_in/mod.rs`, and reads an answer document by document, so that a test can follow a stream.
+Later endpoints have suites of their own, such as `api_create.rs` and `api_stats.rs`. `stand_in/api.rs` starts the service for them on the small store of `stand_in/mod.rs`, and reads an answer document by document, so that a test can follow a stream.
 
 **Where the code is:**
 
@@ -614,6 +614,7 @@ Later endpoints have suites of their own, such as `api_stats.rs`. `stand_in/api.
 | --- | --- |
 | `src/engine_api/read.rs` | Handlers that only read |
 | `src/engine_api/write.rs` | Handlers that change the store |
+| `src/engine_api/create.rs` | The newer settings of `POST /containers/create`, as arguments of `bocker create`. A new `run` option that Docker sends gets its line here. |
 | `src/engine_api/stats.rs` | The samples of `docker stats`. `src/containers/stats.rs` reads the numbers, also for `bocker stats`. |
 | `src/engine_api/http.rs` | The HTTP server: one request per connection, chunked streams and hijacking |
 | `stream.rs` | Streams for logs, attach and wait |

@@ -93,7 +93,7 @@ How the forwarded socket behaves:
 
 - **Docker:** `POST /containers/create` takes every container setting. `update` changes every resource limit.
 - **Bocker:**
-  - Create uses the fields that have a `bocker create` flag, and ignores the others. Examples of ignored fields are `Hostname`, `Domainname`, `MacAddress`, `Devices` and `LogConfig`.
+  - Create uses the fields that have a `bocker create` flag, and ignores the others. Examples of ignored fields are `BlkioWeight`, `DeviceRequests`, `MemorySwappiness` and `OomKillDisable`.
   - If `Entrypoint` has several words, the first stays the entrypoint. The others go before `Cmd`.
   - `NetworkMode` `default` means `none`.
   - `update` changes memory, CPU and PIDs limits, and the restart policy.

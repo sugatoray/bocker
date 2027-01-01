@@ -23,6 +23,11 @@ they are listed under **Changed** or **Removed** with a note.
 ### Added
 
 - `docker stats` and `docker ps -s` work through the Engine API, with the real use and sizes of Bocker's containers. On macOS and Windows, this needs the new VM image.
+- Docker tools can set more for a new container through the Engine API: the host name, annotations, kernel settings, devices, log options, a MAC address, the volumes of `-v TARGET` and of `--volumes-from`, and what a container shares with the host or with another one. Before, Bocker ignored these. On macOS and Windows, this needs the new VM image.
+
+### Changed
+
+- The Engine API refuses a new container with a setting that Bocker can't use, such as `docker run --log-driver syslog`, and says why. Before, it ignored the setting.
 
 ### Fixed
 

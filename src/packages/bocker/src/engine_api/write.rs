@@ -9,7 +9,7 @@ use clap::Parser;
 use serde_json::{Value, json};
 
 use super::read::{filters, image_not_found, store};
-use super::{ApiError, Query, Reply};
+use super::{ApiError, Query, Reply, create};
 use crate::containers::{Container, Create, Update};
 use crate::image::remove::{Refusal, short};
 use crate::store::Store;
@@ -333,12 +333,11 @@ fn create_args(body: &Value, query: &Query) -> Result<(Vec<String>, bool)> {
     if host["Init"].as_bool() == Some(true) {
         args.push("--init".into());
     }
-    let network = match host["NetworkMode"].as_str().unwrap_or_default() {
-        "" | "default" => "none",
-        other => other,
-    };
+    let network = create::network(host);
     args.push(format!("--network={network}"));
-    if let Some(endpoint) = body["NetworkingConfig"]["EndpointsConfig"].get(network) {
+    let endpoint = body["NetworkingConfig"]["EndpointsConfig"].get(network);
+    args.extend(create::args(body, endpoint)?);
+    if let Some(endpoint) = endpoint {
         push_each(&mut args, "network-alias", strings(&endpoint["Aliases"]));
         if let Some(ip) = endpoint["IPAMConfig"]["IPv4Address"]
             .as_str()
@@ -395,14 +394,15 @@ pub(super) fn create_container(root: &Path, query: &Query, body: &[u8]) -> Resul
     let (args, read_only) = create_args(&body, query)?;
     let mut create = CreateArgs::try_parse_from(&args)
         .map_err(|e| {
-            bad(e
-                .render()
-                .to_string()
-                .trim()
-                .trim_start_matches("error: ")
-                .to_owned())
+            let text = e.render().to_string();
+            // Without the part about `--help`.
+            let text = text.split("\n\n").next().unwrap_or_default();
+            bad(text.trim().trim_start_matches("error: ").to_owned())
         })?
         .create;
+    let network = create::network(&body["HostConfig"]);
+    let endpoint = &body["NetworkingConfig"]["EndpointsConfig"][network];
+    create.gw_priority = endpoint["GwPriority"].as_i64().unwrap_or_default();
     create.runtime.read_only = read_only;
     let health = &body["Healthcheck"];
     if let Some(test) = health["Test"].as_array().filter(|t| !t.is_empty()) {
@@ -418,6 +418,7 @@ pub(super) fn create_container(root: &Path, query: &Query, body: &[u8]) -> Resul
         create.health.health_interval = nanos(&health["Interval"]);
         create.health.health_timeout = nanos(&health["Timeout"]);
         create.health.health_start_period = nanos(&health["StartPeriod"]);
+        create.health.health_start_interval = nanos(&health["StartInterval"]);
         create.health.health_retries =
             number(&health["Retries"]).and_then(|n| u32::try_from(n).ok());
     }
