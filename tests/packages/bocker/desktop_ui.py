@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
-from themes import DIMS, FAINT_EDGES, LEVELS, LOOKS, SHOW_DIM, SHOW_LEVEL, SHOW_LOOK, check_brand, check_brightness, check_contrast_switch, check_looks
+from themes import DIMS, FAINT_EDGES, LEVELS, LOOKS, SHOW_DIM, SHOW_LEVEL, SHOW_LOOK, check_brand, check_brightness, check_contrast_amount, check_contrast_switch, check_looks
 
 # Enough of youki to start, stop and delete containers. The command runs on
 # the host until the container is killed.
@@ -349,8 +349,10 @@ def readable(page, screenshots, name):
             for dim in DIMS if theme == "light" else (0,):
                 page.evaluate(SHOW_DIM, dim)
                 where = f"{name}, {look}, {theme}, dimmed by {dim}"
-                problems = page.evaluate(UNREADABLE)
-                assert not problems, f"{where}: {problems}"
+                for level in LEVELS:
+                    page.evaluate(SHOW_LEVEL, level)
+                    problems = page.evaluate(UNREADABLE)
+                    assert not problems, f"{where}, contrast {level}: {problems}"
                 # High contrast: text has 7 (WCAG AAA), and every line has 3, unless the user makes it softer.
                 page.evaluate("document.documentElement.dataset.contrast = 'high'")
                 problems = []
@@ -402,6 +404,7 @@ def check_theme(page):
     expect(gear).to_be_focused()
     check_brand(page)
     check_contrast_switch(page)
+    check_contrast_amount(page)
     check_brightness(page)
     check_looks(page)
     check_contrast_parts(page)

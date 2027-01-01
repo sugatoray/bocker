@@ -8,8 +8,8 @@
 // - the radio buttons with the name `look`, and those with the name `theme`:
 //   `light`, `dark` and `system`
 // - every checkbox with the name `contrast`, which turns high contrast on
-// - every slider with the name `contrast-level`, from 0 to 100, which sets its
-//   amount, and turns it on
+// - every slider with the name `contrast-level`, from 0 to 100, which sets the
+//   amount of contrast, with high contrast off or on. It never turns that on.
 // - every slider with the name `brightness`, from 0 to 100, which dims the light
 //   colors. The dark ones stay as they are.
 // After a page adds such a button later, it calls `bockerTheme.connect()`.
@@ -22,7 +22,7 @@
   const LOOKS = ['lightsout', 'lightsout-green', 'lightsout-mint', 'evergreen', 'panes'];
   const CONTRAST_KEY = 'bocker-contrast';
   const CONTRASTS = ['system', 'normal', 'high'];
-  // The amount of high contrast. The middle is the default.
+  // The amount of contrast. The middle is the default: the theme's own colors.
   const LEVELS = ['50', '0', '10', '20', '30', '40', '60', '70', '80', '90', '100'];
   const BRIGHTNESS_KEY = 'bocker-brightness';
   const BRIGHTNESSES = ['100', '0', '10', '20', '30', '40', '50', '60', '70', '80', '90'];
@@ -76,8 +76,11 @@
     set('contrast', shownContrast());
     const root = document.documentElement;
     root.style.setProperty('--contrast', level / 100);
-    root.style.setProperty('--dim', 1 - brightness / 100);
-    root.toggleAttribute('data-dim', shown() === 'light' && brightness !== '100');
+    root.toggleAttribute('data-tone', shownContrast() === 'normal' && level !== '50');
+    // The dark colors are never dimmed.
+    const dim = shown() === 'light' ? 1 - brightness / 100 : 0;
+    root.style.setProperty('--dim', dim);
+    root.toggleAttribute('data-dim', dim > 0);
     set('theme', shown());
     connect();
   }
@@ -143,9 +146,7 @@
     }
     if (!event.target.matches('input[name="contrast-level"]')) return;
     level = event.target.value;
-    contrast = 'high';
     save(LEVEL_KEY, level);
-    save(CONTRAST_KEY, contrast);
     show();
   });
   document.addEventListener('change', (event) => {
