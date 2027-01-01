@@ -13,6 +13,7 @@
 
 :root {
   --contrast: .5;
+  --dim: 0;
   color-scheme: light;
   color: var(--text);
   background: var(--page);
@@ -427,6 +428,95 @@
 [data-contrast="high"]:not([data-look="panes"]) .repo-button[aria-pressed="true"]::after { left: 2px; }
 [data-contrast="high"][data-look="panes"] nav a[aria-current="page"] { box-shadow: 0 0 0 var(--border) var(--edge-strong); }
 
+/* A dimmer light page, which the user sets with a slider: theme.js sets --dim,
+   from 0 to 1. Each surface gets a little of the text's color, and what is on it
+   gets more, so that it stays readable. A property can't use its own value, so
+   the root keeps the colors of the theme as --lit-*, and the body mixes them. */
+:root[data-dim] {
+  --into-page: calc(18% * var(--dim));
+  --into-ink: calc(50% * var(--dim));
+  background-color: color-mix(in srgb, var(--text) var(--into-page), var(--page));
+  --lit-page: var(--page);
+  --lit-panel: var(--panel);
+  --lit-field: var(--field);
+  --lit-raised: var(--raised);
+  --lit-hover: var(--hover);
+  --lit-selected: var(--selected);
+  --lit-current: var(--current);
+  --lit-danger-hover: var(--danger-hover);
+  --lit-on-panel: var(--on-panel);
+  --lit-wait-panel: var(--wait-panel);
+  --lit-bar-hover: var(--bar-hover);
+  --lit-muted: var(--muted);
+  --lit-placeholder: var(--placeholder);
+  --lit-icon: var(--icon);
+  --lit-link: var(--link);
+  --lit-danger: var(--danger);
+  --lit-current-text: var(--current-text);
+  --lit-on: var(--on);
+  --lit-wait: var(--wait);
+  --lit-off: var(--off);
+  --lit-focus: var(--focus);
+  --lit-wordmark: var(--wordmark);
+  --lit-bar-muted: var(--bar-muted);
+  --lit-bar-on: var(--bar-on);
+  --lit-line: var(--line);
+  --lit-rule: var(--rule);
+  --lit-field-line: var(--field-line);
+  --lit-bar-line: var(--bar-line);
+  --lit-bar-control: var(--bar-control);
+  --lit-selected-line: var(--selected-line);
+  --lit-current-line: var(--current-line);
+  --lit-danger-line: var(--danger-line);
+  --lit-on-line: var(--on-line);
+  --lit-wait-line: var(--wait-line);
+  --lit-edge-soft: var(--edge-soft);
+  --lit-edge: var(--edge);
+  --lit-edge-strong: var(--edge-strong);
+}
+:root[data-dim][data-contrast="high"] { --into-ink: calc(65% * var(--dim)); }
+:root[data-dim] body {
+  --page: color-mix(in srgb, var(--text) var(--into-page), var(--lit-page));
+  --panel: color-mix(in srgb, var(--text) var(--into-page), var(--lit-panel));
+  --field: color-mix(in srgb, var(--text) var(--into-page), var(--lit-field));
+  --raised: color-mix(in srgb, var(--text) var(--into-page), var(--lit-raised));
+  --hover: color-mix(in srgb, var(--text) var(--into-page), var(--lit-hover));
+  --selected: color-mix(in srgb, var(--text) var(--into-page), var(--lit-selected));
+  --current: color-mix(in srgb, var(--text) var(--into-page), var(--lit-current));
+  --danger-hover: color-mix(in srgb, var(--text) var(--into-page), var(--lit-danger-hover));
+  --on-panel: color-mix(in srgb, var(--text) var(--into-page), var(--lit-on-panel));
+  --wait-panel: color-mix(in srgb, var(--text) var(--into-page), var(--lit-wait-panel));
+  --bar-hover: color-mix(in srgb, var(--text) var(--into-page), var(--lit-bar-hover));
+  --muted: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-muted));
+  --placeholder: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-placeholder));
+  --icon: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-icon));
+  --link: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-link));
+  --danger: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-danger));
+  --current-text: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-current-text));
+  --on: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-on));
+  --wait: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-wait));
+  --off: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-off));
+  --focus: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-focus));
+  --wordmark: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-wordmark));
+  --bar-muted: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-bar-muted));
+  --bar-on: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-bar-on));
+  --line: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-line));
+  --rule: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-rule));
+  --field-line: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-field-line));
+  --bar-line: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-bar-line));
+  --bar-control: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-bar-control));
+  --selected-line: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-selected-line));
+  --current-line: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-current-line));
+  --danger-line: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-danger-line));
+  --on-line: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-on-line));
+  --wait-line: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-wait-line));
+  --edge-soft: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-edge-soft));
+  --edge: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-edge));
+  --edge-strong: color-mix(in srgb, var(--text) var(--into-ink), var(--lit-edge-strong));
+}
+/* These are the page's own color in Panes, and its choice stays yellow. */
+:root[data-dim][data-look="panes"] body { --console: var(--page); --current: var(--accent); --current-text: var(--on-accent); }
+
 /* The brand, as in the banners: the mark [_] and a name. A theme changes only
    its colors and the corners of the mark, so that switching feels smooth. */
 .brand { display: flex; align-items: center; gap: 12px; color: var(--bar-text); }
@@ -489,7 +579,7 @@ h1, h2, h3 { font-family: var(--font-heading); }
 .amount > span { grid-column: 1 / -1; }
 .amount small { color: var(--muted); font-size: .84rem; }
 .amount input[type="range"] {
-  --track: linear-gradient(90deg, var(--link) calc(var(--contrast) * 100%), var(--field) 0);
+  --track: linear-gradient(90deg, var(--link) calc(var(--fill) * 100%), var(--field) 0);
   appearance: none;
   width: 100%;
   height: 28px;
@@ -501,6 +591,9 @@ h1, h2, h3 { font-family: var(--font-heading); }
   background: none;
   cursor: pointer;
 }
+.amount input[name="contrast-level"] { --fill: var(--contrast); }
+.amount input[name="brightness"] { --fill: calc(1 - var(--dim)); }
+[data-theme="dark"] .amount:has([name="brightness"]) { display: none; }
 .amount input::-webkit-slider-runnable-track { height: 8px; border: 1px solid var(--field-line); border-radius: 4px; background: var(--track); }
 .amount input::-moz-range-track { height: 6px; border: 1px solid var(--field-line); border-radius: 4px; background: var(--track); }
 .amount input::-webkit-slider-thumb { appearance: none; width: 22px; height: 22px; margin-top: -8px; border: 2px solid var(--link); border-radius: 50%; background: var(--panel); }
