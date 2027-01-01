@@ -22,7 +22,7 @@ Bocker runs rootless Linux containers through the bundled Rust OCI runtime, on L
 
 ### npm release
 
-Version 0.35.0 is on npm, for the main package and its 13 companion packages.
+Version 0.36.0 is on npm, for the main package and its 13 companion packages.
 
 | Packages | Names |
 | --- | --- |
@@ -58,7 +58,7 @@ What was tested:
 
 | Package | Status |
 | --- | --- |
-| macOS | Built in CI. The unit tests run on Apple Silicon, and are only compiled for Intel. The user acceptance test (UAT) of 0.33.0 on a Mac found three bugs, which 0.33.1 fixes. On a Mac with Apple Silicon, 0.35.0 passed the scripted part of the UAT, with following a window resize included. A restart of the Mac, sleep, a day of use, `bocker ui` and an upgrade of an existing VM remain untested. |
+| macOS | Built in CI. The unit tests run on Apple Silicon, and are only compiled for Intel. The user acceptance test (UAT) of 0.33.0 on a Mac found three bugs, which 0.33.1 fixes. On a Mac with Apple Silicon, 0.35.0 and 0.36.0 passed the scripted part of the UAT, with following a window resize included. A restart of the Mac, sleep, a day of use, `bocker ui`, logins in the keychain, `registry https` and an upgrade of an existing VM remain untested. |
 | Windows x64 | Built and unit-tested in CI. Windows Server 2022 imported the WSL2 distribution and ran containers. The maintainer test-ran it on a Devin cloud machine, and it ran fine. A user acceptance test (UAT) remains. |
 | Windows on Arm | Cross-built and packed in CI. It has run on no Arm Windows machine yet. |
 
@@ -487,6 +487,7 @@ Image commands accept Docker Hub aliases, names without `:latest`, full image ID
 - Every request needs a key, the app's own address and, for changes, its own origin. The page has a fixed list of actions.
 - A container gets no folder unless the user picks one. The whole home folder needs a separate confirmation. The server enforces both.
 - The default port is `7070`. Change it with `BOCKER_UI_PORT` or `--port`. `--forward unix:///PATH` shows another Engine API.
+- `BOCKER_HOST` can name the Bocker VM of this computer. Any other value exits 125 and says what to do, because the page would list other containers than `bocker ps`.
 - `--json` and `--exit-with-stdin` let another program start it and end it. A desktop app is [deferred](notes/bocker-ui/PROPOSAL.md#future-plan---deferred).
 - Left for later: CPU and memory, a terminal in a container, and browsing files.
 
@@ -564,15 +565,21 @@ Commands return the exit statuses of Docker, so scripts can use them in the same
 - `create` prepares a container that you start later. `run` starts a new container in the foreground or detached.
 - Foreground runs support stdin, a TTY, exit codes, and automatic cleanup with `--rm`.
 - `--rm` also works with `run -d` and with `create`: the container is removed after its run. It does not go with `--restart`.
+- `run -d` and `create` print the full ID. A container without `--name` gets two words as its name, such as `dreamy_saha`.
 - `-h`/`--hostname` and `--domainname` set the names inside the container. Without them, the host name is the container's name. On a named network, `/etc/hosts` has the full name and the part before its first dot. `-h` is not the help here: use `--help`.
-- Containers have the variable `HOSTNAME`, and `TERM=xterm` with `-t`. `-e` and the image win over both, and `inspect` and `commit` leave them out.
+- Containers have the variables `HOSTNAME` and `HOME`, and `TERM=xterm` with `-t`. `-e` and the image win over them, and `inspect` and `commit` leave them out.
+- `/etc/hostname` has the host name, if the image has an `/etc` folder.
 - `--cidfile FILE` writes the full ID to a new file. If the file exists, no container is made.
 - `--annotation KEY[=VALUE]` gives the runtime extra data. `inspect` shows it in `HostConfig.Annotations`.
 - `-q`/`--quiet` hides the line about a pulled image.
+- `-a`/`--attach` connects a foreground run only to some of `stdin`, `stdout` and `stderr`. `logs` still has both outputs.
 - `run -it` and `exec -it` need a terminal as their input. Otherwise they end with status 1, as in Docker. `-i` or `-t` alone, and `run -dit`, work without one.
-- A foreground run passes signals such as Ctrl+C on to the workload, shows its last output, and returns its exit status. After three SIGINT or SIGTERM it gives up, as in Docker, and the container stays.
+- A foreground run passes signals such as Ctrl+C on to the workload, shows its last output, and returns its exit status. After three SIGINT or SIGTERM it gives up, as in Docker, and the container goes on. This is also so with a TTY and for `attach`.
+- A container goes on when its client is killed or its terminal closes. Bocker still records its exit status, and with `--rm` removes it at its end.
 - With a TTY (`-t`), lines of output and logs end with `\r\n`, as in Docker (from 0.33.1).
 - Each container has its own writable root filesystem.
+- `/sys` shows the kernel's `sysfs` with the network devices of the container, and its cgroup in `/sys/fs/cgroup`. Both are read-only, and writable with `--privileged` as far as the kernel permits it without root. `/sys/firmware` and `/sys/devices/virtual/powercap` are hidden. With `--network host`, it is the `/sys` of the host.
+  - Where the kernel does not let a user mount `sysfs`, such as in some containers, `/sys` stays empty.
 - Options include a name, environment overrides, an entrypoint override, a working directory, and read-only or read-write directory binds.
 - The host UID and GID of the caller map to container root. Other container users map through subordinate ID ranges.
 
@@ -601,12 +608,13 @@ Commands return the exit statuses of Docker, so scripts can use them in the same
 
 ### Health checks
 
-`create` and `run` accept `--health-cmd`, `--health-interval`, `--health-timeout`, `--health-retries`, `--health-start-period` and `--no-healthcheck`.
+`create` and `run` accept `--health-cmd`, `--health-interval`, `--health-timeout`, `--health-retries`, `--health-start-period`, `--health-start-interval` and `--no-healthcheck`.
 
 - Each option overrides one setting of the image `HEALTHCHECK`.
 - The detached monitor runs each check inside the container.
 - `ps` adds `(health: starting)`, `(healthy)` or `(unhealthy)` to the status.
 - `inspect` reports the status, the failing streak and the last five results, with up to 4 KiB of output each.
+- Until the first success in the start period, checks run at the `--health-start-interval`, which is 5 seconds unless you set it.
 - Failures during the start period do not count. A check that is longer than its timeout records exit code -1.
 
 ### Resource limits
@@ -623,6 +631,27 @@ Commands return the exit statuses of Docker, so scripts can use them in the same
 - A rootless user needs delegated cgroup v2 controllers, so that the runtime can apply cgroup limits.
 - Containers and BuildKit `RUN` steps need a cgroup v2 host. On other hosts, a failed start, `buildkit start` and `buildkit info` say so. The `/info` endpoint gives a warning.
 - `update` and `container update` change the limits and `--restart` policy of existing containers. The runtime applies the limits to running containers.
+
+### Kernel settings
+
+- `--sysctl NAME=VALUE` sets a kernel setting of the container: `net.*`, `fs.mqueue.*`, and the `kernel.*` settings for shared memory, semaphores and messages. Others belong to the host, and are refused.
+- `--umask 027` sets the permissions that new files don't get. `exec` has the same umask.
+- `--oom-score-adj N` makes the kernel end the container sooner when memory is short. Only root can lower the score below yours, so Bocker refuses that when the container starts.
+
+### Shared namespaces
+
+| Option | Values |
+| --- | --- |
+| `--ipc` | `private` (the default), `shareable`, `none`, `host` or `container:NAME`. It includes `/dev/shm` |
+| `--pid` | `host` or `container:NAME` |
+| `--uts` | `host`. It does not go with `-h` or `--domainname` |
+| `--cgroupns` | `private` (the default) or `host` |
+| `--userns` | `host`, which changes nothing |
+| `--cgroup-parent` | A cgroup that you can write to. Bocker makes it if it isn't there |
+
+- `container:NAME` needs a container that runs. For `--ipc`, it must have `--ipc shareable`. Bocker keeps its ID, so it can get a new name.
+- Without root, both containers must be on user-defined networks, or neither of them.
+- When a container in a shared PID namespace ends, Bocker ends all its processes, as Docker does.
 
 ### Security options
 
@@ -644,6 +673,7 @@ By default, containers have seven capabilities: `CHOWN`, `DAC_OVERRIDE`, `FOWNER
 
 - `create`, `run` and `exec` accept `-u`/`--user USER[:GROUP]`, by name or numeric ID. `create` and `run` accept repeated `--group-add`.
 - Names resolve through the `/etc/passwd` and `/etc/group` of the image. Bocker reads these without following symbolic links.
+- A user other than root has only its own groups, and not yours. Root keeps your groups, for access to your files.
 - A user without a group gets its supplementary groups. `HOME` follows the passwd entry unless you set it.
 - Without `--user`, the image `USER` applies.
 - Non-root IDs map through the ranges of the calling user in `/etc/subuid` and `/etc/subgid`. They need `newuidmap` and `newgidmap`.
@@ -728,6 +758,15 @@ A volume can keep its data in a host folder: `volume create --opt type=none --op
 
 **`--tmpfs PATH[:OPTIONS]`** mounts a `noexec,nosuid,nodev` tmpfs.
 
+**`--volumes-from CONTAINER[:ro]`** takes the volumes and binds of another container, which does not have to run.
+
+- What is read-only there stays read-only. A tmpfs is not taken.
+- A mount of your own at the same place wins, and so does the last of several containers.
+
+**`--volume-driver`** accepts `local`.
+
+**`--device HOST[:CONTAINER][:rwm]`** adds a device of the host, such as `/dev/fuse`. For a folder, such as `/dev/snd`, it adds all devices in it.
+
 **Behavior:**
 
 - An empty volume gets a copy of the image content at its mount point, unless you use `nocopy`.
@@ -798,6 +837,8 @@ Each `--format` that takes a Go template follows Docker.
 - `-n`/`--tail` shows only the last lines. They count on both streams together, as in Docker.
 - `--since` and `--until` choose lines by their time. They take a Unix timestamp, an RFC 3339 time or a duration, such as `10m`. A time without a zone is in UTC. `--tail` counts first.
 - `-t`/`--timestamps` shows the time of each line, in UTC.
+- `run` and `create` limit what is kept with `--log-opt max-size=10m`, and `--log-opt max-file=3` for the number of files. Without them there is no limit. The oldest lines go first. `compress` is accepted, and changes nothing.
+- `--log-driver` takes `json-file` (the default), `local`, which keeps at most 5 files of 20 MB, and `none`, which keeps nothing. With `none`, `attach` still works, and `logs` fails.
 - `--details` shows a space before each line. Docker has the labels and variables of its log driver there, which Bocker does not have.
 - Output from before 0.37.0 has no time. `-t` shows `0001-01-01T00:00:00.000000000Z` for it, and `--since` and `--until` never hide it.
 
@@ -904,6 +945,9 @@ Containers use an isolated network namespace by default. `--network host` select
 `network create`, `ls`, `inspect`, `rm`, `prune`, `connect` and `disconnect` manage user-defined bridge networks. The records are in `networks/`.
 
 - A new network takes the next free subnet from 172.18.0.0/16 through 172.31.0.0/16, and then 192.168.0.0/20 blocks. You can also give a `--subnet` and `--gateway`.
+- `--ip-range` gives containers addresses from a part of the subnet only. Without `--gateway`, the gateway is the first address of the range. `--ip` can still choose an address outside it.
+- `--aux-address NAME=IP` keeps an address of the subnet from containers, for example for a router. Repeat it for more.
+- `--ipam-opt KEY=VALUE` is shown by `inspect`, and changes nothing else.
 - `ls` supports `-q`, `--no-trunc`, `--format` and the `name`, `id`, `label`, `driver`, `type` and `dangling` filters.
 - `inspect` takes several names, and `-f`/`--format` with `json` or a Go template. It also accepts `-v`, which adds nothing without a Swarm. See [Inspect objects](#inspect-objects).
 - `host` and `none` are predefined.
@@ -913,10 +957,13 @@ Containers use an isolated network namespace by default. `--network host` select
 
 `create` and `run` accept `--network NAME` (alias `--net`), `--network-alias` and `--ip`.
 
+- **Long form:** `--network name=NET,alias=NAME,ip=IP,mac-address=MAC,gw-priority=NUMBER`, in any order. `alias` can come more than once. Bocker refuses `ip6`, `link-local-ip` and `driver-opt`, and a setting that also has its own option, such as `--ip`.
 - Each member gets the next free address, or the `--ip` address on a network with a configured subnet.
-- `network connect` adds more networks, with `--alias` and `--ip`.
+- `network connect` adds more networks, with `--alias`, `--ip` and `--gw-priority`.
+- The default route goes through the network with the highest `--gw-priority`, which is 0 unless you set it and can be negative. Of equal ones, the first by name wins. An `--internal` network never has the route. `inspect` shows the priority as `GwPriority`.
 - `network connect` and `disconnect` change the networks of a running container in place.
 - If you disconnect the primary network, the container is on `none`.
+- `--mac-address` sets the MAC address. Without it, Bocker chooses one. The container keeps it across restarts, and `inspect` shows it.
 - Members of a network reach each other. Members of different networks do not.
 - `--privileged` and `--cap-add SYS_ADMIN`, `NET_ADMIN` or `ALL` are refused on user-defined networks.
 
@@ -982,19 +1029,37 @@ Where the settings go:
 
 `build` builds an image from a local Dockerfile and build context. It tags the image with each `-t`. Without `-t`, it prints the image ID. Bocker pulls missing base images.
 
-Supported instructions: `FROM`, `RUN`, `COPY`, `ADD`, `WORKDIR`, `ENV`, `ARG`, `CMD`, `ENTRYPOINT`, `SHELL`, `USER`, `EXPOSE`, `STOPSIGNAL`, `HEALTHCHECK`, `VOLUME`, `LABEL` and `ONBUILD`.
+Supported instructions: `FROM`, `RUN`, `COPY`, `ADD`, `WORKDIR`, `ENV`, `ARG`, `CMD`, `ENTRYPOINT`, `SHELL`, `USER`, `EXPOSE`, `STOPSIGNAL`, `HEALTHCHECK`, `VOLUME`, `LABEL`, `ONBUILD` and `MAINTAINER`.
 
-- **Stages:** named stages, `--target` and `COPY --from`.
-- **`ADD`** unpacks local tar archives and downloads URLs.
-- **`COPY`/`ADD`** take `--chown`, `--chmod` and `--link`.
+- **Stages:** named stages and `--target`. The build runs only the target and the stages that it needs. In the others, it checks the form of the instructions.
+- **`COPY --from`** takes the name or number of an earlier stage, or an image. Bocker pulls a missing image.
+- **`ADD`** unpacks local tar archives and downloads URLs. `--checksum=sha256:DIGEST` checks a download. `--unpack` unpacks archives from URLs too, and `--unpack=false` none.
+- **`ADD` of a Git repository:** `URL#REF:FOLDER`, where `URL` starts with `git://` or `ssh://`, is `user@host:path`, or is an HTTP(S) address that ends with `.git`.
+  - It fetches one commit and its submodules with the `git` program. The Git settings of the user don't count.
+  - `REF` is a branch, a tag or a whole commit ID. `?ref=`, `branch=`, `tag=`, `subdir=`, `commit=`, `submodules=` and `keep-git-dir=` work too.
+  - `--keep-git-dir` keeps `.git`, without passwords of the URL. `--checksum` takes a commit ID.
+  - SSH needs `--ssh default`, and the host in `~/.ssh/known_hosts`.
+  - The Bocker VM has no `git`, so this works on Linux only.
+- **`COPY`/`ADD`** take `--chown`, `--chmod`, `--link` and `--exclude=PATTERN`. `--chmod` is octal, or has letters, such as `u+x,go-w`. You can use `--exclude` more than once, and `!PATTERN` takes files back.
+- **`COPY --parents`** keeps the folders of each source. A `/./` in a source marks where they start.
+- **Wildcards** in sources: `*`, `?` and `[a-z]`, and `**` with `--parents`. If a wildcard matches nothing, the build goes on with a warning.
+- **Links:** a source that is a link gives what is behind it, except with `--parents`. A link never leads out of the build context or the stage.
 - **`RUN --mount`** takes bind, cache, tmpfs, secret (with `--secret`) and ssh (with `--ssh`).
 - **`RUN --network`** is supported. Build steps use isolated networking by default, and can use the host network explicitly.
 - **`ARG`** works with `--build-arg`.
+- **Heredocs:** `RUN`, `COPY` and `ADD` take one or more, also in `ONBUILD`. `<<-` removes leading tabs. A quoted name keeps variables as they are. A `RUN` heredoc that starts with `#!` runs as a program.
+- **Parser directives:** `# escape=` sets the escape character. `# syntax=` and `# check=` are comments, because Bocker has its own builder.
 - **Variables:** the substitution of Docker, including `#`, `%` and `/`.
 - **`EXPOSE`** ranges become one port each.
 - **Large copies:** the builder warns before a `COPY` or `ADD` reads 1 GB or more from the build context. The warning names the largest part.
 - **Files with holes,** such as disk images, are stored at their full size, as Docker does.
-- **Other:** `--label`, basic `.dockerignore` patterns, and shell and JSON forms where applicable.
+- **`.dockerignore`** follows Docker's rules: `*.md` is for the top folder only, `**/*.md` for all folders, and `!` takes files back. `NAME.dockerignore` beside a Dockerfile `NAME` is used in its place. `RUN --mount` doesn't see the files either.
+- **Stdin:** `-f -` reads the Dockerfile. `build -` reads a Dockerfile, or a tar archive of the context, also with gzip or zstd. `-f` then names a file in the archive.
+- **Options for `RUN`:** `--add-host`, `--shm-size` and `--ulimit`. The cache keeps steps with other values apart.
+- **Output:** `-q` prints only the image ID, and the output of a step only if it fails. `--iidfile FILE` writes the image ID. A build that fails leaves no such file.
+- **`--pull`** asks the registry again for each image that the build uses.
+- **Engine API:** `POST /build` takes `extrahosts`, `shmsize`, `ulimits` and `pull`.
+- **Other:** `--label`, and shell and JSON forms where applicable.
 
 ### Build history
 

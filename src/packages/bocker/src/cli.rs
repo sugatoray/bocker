@@ -1,5 +1,6 @@
 //! The full command line, where Bocker runs containers itself (Linux).
 
+mod build;
 mod exec;
 mod images;
 mod logs;
@@ -95,7 +96,7 @@ enum Action {
         registry: String,
     },
     /// Build an image from a Dockerfile and a local context
-    Build(builder::Build),
+    Build(Box<builder::Build>),
     /// Manage a Compose project
     Compose(compose::Compose),
     /// Manage the build cache
@@ -152,6 +153,9 @@ enum Action {
     InternalShell,
     #[command(hide = true)]
     InternalLoopback,
+    /// Shares the `/dev/shm` of a container, as a hook of the runtime
+    #[command(hide = true)]
+    InternalShareMemory { pid: i64, bundle: PathBuf },
     #[command(hide = true)]
     InternalPortProxy { bundle: PathBuf },
     /// Deletes a folder as root of a user namespace, for `rm`
@@ -177,6 +181,13 @@ enum Action {
     },
     #[command(hide = true)]
     InternalMonitor { name: String, execution: String },
+    /// Runs the runtime for a foreground client, and outlives that client
+    #[command(hide = true)]
+    InternalKeeper {
+        name: String,
+        execution: String,
+        client: u32,
+    },
     #[command(hide = true)]
     InternalNetworkHolder {
         #[arg(long)]
@@ -277,7 +288,7 @@ enum Action {
 #[derive(Subcommand)]
 enum ImageAction {
     /// Build an image from a Dockerfile and a local context
-    Build(builder::Build),
+    Build(Box<builder::Build>),
     /// Load a Docker archive or OCI image layout from a file or stdin
     Load(images::LoadOptions),
     /// List imported images
@@ -506,6 +517,9 @@ fn dispatch(action: Action) -> Result<i32> {
         }
         Action::Version(options) => return system::version(options),
         Action::InternalLoopback => return containers::ports::loopback_up().map(|()| 0),
+        Action::InternalShareMemory { pid, bundle } => {
+            return containers::namespaces::share_memory(*pid, bundle).map(|()| 0);
+        }
         Action::InternalRemoveTree { path } => {
             return containers::cleanup::serve(path).map(|()| 0);
         }
@@ -551,6 +565,7 @@ fn dispatch(action: Action) -> Result<i32> {
         | Action::Version(_)
         | Action::InternalShell
         | Action::InternalLoopback
+        | Action::InternalShareMemory { .. }
         | Action::InternalPortForwarder { .. }
         | Action::InternalRemoveTree { .. }
         | Action::InternalRelay { .. }
@@ -558,6 +573,11 @@ fn dispatch(action: Action) -> Result<i32> {
             unreachable!()
         }
         Action::InternalMonitor { name, execution } => return store.monitor(&name, &execution),
+        Action::InternalKeeper {
+            name,
+            execution,
+            client,
+        } => return store.keep(&name, &execution, client),
         Action::InternalExec {
             terminal,
             container,
@@ -599,7 +619,7 @@ fn dispatch(action: Action) -> Result<i32> {
         Action::Build(options)
         | Action::Image {
             command: ImageAction::Build(options),
-        } => println!("Built {}", builder::build(&store, &options)?),
+        } => build::build(&store, *options)?,
         Action::Save(options)
         | Action::Image {
             command: ImageAction::Save(options),
@@ -823,7 +843,10 @@ pub(crate) fn main() -> ! {
     let cli = Cli::try_parse().unwrap_or_else(|error| crate::usage(&explain(error), &args));
     let result = (|| {
         ensure!(
-            matches!(cli.command, Action::InternalLoopback) || unsafe { libc::geteuid() } != 0,
+            matches!(
+                cli.command,
+                Action::InternalLoopback | Action::InternalShareMemory { .. }
+            ) || unsafe { libc::geteuid() } != 0,
             "run Bocker as a regular, non-root user"
         );
         dispatch(cli.command)

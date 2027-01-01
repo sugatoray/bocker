@@ -55,6 +55,23 @@ impl Failure {
             let message = format!("exec: {program:?}: executable file not found in $PATH");
             return Some(Self::new(127, message));
         }
+        // A setting of `--sysctl`.
+        if let Some((_, rest)) = text.split_once("open subpath in procfs failed")
+            && let Some(key) = rest
+                .split("\"sys/")
+                .nth(1)
+                .and_then(|rest| rest.split('"').next())
+        {
+            let key = key.replace('/', ".");
+            return Some(if rest.contains("No such file") {
+                Self::new(127, format!("sysctl {key}: there is no such setting"))
+            } else {
+                Self::new(
+                    126,
+                    format!("sysctl {key}: permission denied, only root can change it"),
+                )
+            });
+        }
         // A file without the permission, or a folder.
         [
             "not have correct permissions",

@@ -138,6 +138,9 @@ fn read_logs(root: &Path, reference: &str, query: &Query) -> Result<Outcome> {
     };
     let store = store(root);
     let container = find_container(&store, reference)?;
+    if let Err(error) = container.log_config().check_readable() {
+        return Err(ApiError::new(501, error.to_string()).into());
+    }
     let tty = has_terminal(&store, &container)?;
     Ok(Outcome::Stream {
         content_type: if tty { RAW } else { MULTIPLEXED },

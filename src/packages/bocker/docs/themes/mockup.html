@@ -14237,8 +14237,12 @@ ${h2.join(`
     );
     const card2 = node("div", { className: "console" }, bar2);
     element.append(heading("VM shell", note, start2), error, menu2.error);
+    let fitting = 0;
     const resize = new ResizeObserver(() => {
-      if (current?.element.isConnected && current.terminal.element) current.fit.fit();
+      cancelAnimationFrame(fitting);
+      fitting = requestAnimationFrame(() => {
+        if (current?.element.isConnected && current.terminal.element) current.fit.fit();
+      });
     });
     function draw4() {
       if (left) return;
@@ -14283,6 +14287,7 @@ ${h2.join(`
       left = true;
       menu2.leave();
       resize.disconnect();
+      cancelAnimationFrame(fitting);
     };
   }
 

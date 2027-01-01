@@ -26,6 +26,19 @@ impl User {
         }
         user
     }
+
+    /// Lists the user's own group as an additional one too, as Docker does.
+    /// Without a list, the workload keeps the groups of the caller, whose own
+    /// group is the container's root group. `setgroups` works only where
+    /// `newgidmap` mapped more than that group.
+    pub fn without_callers_groups(mut self, gid_mappings: &Value) -> Self {
+        let mapped = gid_mappings.as_array().map_or(0, Vec::len);
+        if self.uid != 0 && mapped > 1 && !self.additional_gids.contains(&self.gid) {
+            self.additional_gids.push(self.gid);
+            self.additional_gids.sort_unstable();
+        }
+        self
+    }
 }
 
 /// Checks `USER[:GROUP]` syntax without reading an image.
@@ -343,6 +356,25 @@ pub fn ensure_mapped(spec: &Value, user: &User, text: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_other_users_with_mapped_groups_leave_the_callers() {
+        let groups = |uid, mapped: &Value| {
+            let user = User {
+                uid,
+                gid: 20,
+                additional_gids: vec![7, 30],
+                home: String::new(),
+            };
+            user.without_callers_groups(mapped).additional_gids
+        };
+        let own = json!([{"containerID": 0, "hostID": 1000, "size": 1}]);
+        let more = json!([own[0], {"containerID": 1, "hostID": 100000, "size": 65536}]);
+        assert_eq!(groups(5, &more), [7, 20, 30]);
+        assert_eq!(groups(5, &own), [7, 30]);
+        // Root keeps its access to the files of the caller's groups.
+        assert_eq!(groups(0, &more), [7, 30]);
+    }
 
     #[test]
     fn symlinked_account_files_are_not_followed() {

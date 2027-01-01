@@ -167,7 +167,9 @@ pub(crate) enum Log<'a> {
 impl Store {
     /// Shows the stored output of a container on stdout and stderr.
     pub(crate) fn logs(&self, name: &str, query: &LogQuery) -> Result<()> {
-        let key = self.resolve_container(name)?.key;
+        let container = self.resolve_container(name)?;
+        container.log_config().check_readable()?;
+        let key = container.key;
         let mut stdout = BufWriter::new(io::stdout().lock());
         let mut stderr = BufWriter::new(io::stderr().lock());
         self.read_logs(&key, query, |log| match log {

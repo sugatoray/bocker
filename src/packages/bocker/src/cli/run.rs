@@ -44,12 +44,13 @@ impl NewOptions {
     fn create(
         &self,
         store: &Store,
-        create: &Create,
+        create: &mut Create,
         workspace: Option<Workspace>,
     ) -> Result<Container> {
         if let Some(name) = &create.name {
             containers::validate_name(name)?;
         }
+        create.read_network().map_err(Failure::usage)?;
         self.validate(create).map_err(Failure::usage)?;
         // Before the image: a pull can take long.
         let file = self.cidfile.as_ref().filter(|path| !path.is_empty());
@@ -129,18 +130,19 @@ impl CreateOptions {
 
     fn make(mut self, store: &Store) -> Result<i32> {
         self.create.runtime.read_only = self.read_only;
-        let record = self.new.create(store, &self.create, None)?;
+        self.create.connect();
+        let record = self.new.create(store, &mut self.create, None)?;
         if self.new.rm {
             store.set_remove_on_exit(&record.key, &record.id)?;
         }
-        println!("{}", record.name);
+        println!("{}", record.id);
         Ok(0)
     }
 }
 
 #[derive(Args)]
 pub struct RunOptions {
-    /// Run in the background and print the container's name
+    /// Run in the background and print the container's ID
     #[arg(short, long)]
     detach: bool,
     /// Mount the container's root filesystem read-only
@@ -161,6 +163,10 @@ impl RunOptions {
 
     fn start(mut self, store: &Store) -> Result<i32> {
         self.create.runtime.read_only = self.read_only;
+        if self.detach && !self.create.attach.is_empty() {
+            eprintln!("bocker: conflicting options: cannot specify both --attach and --detach");
+            return Ok(1);
+        }
         if self.create.tty
             && self.create.interactive
             && !self.detach
@@ -168,12 +174,17 @@ impl RunOptions {
         {
             return Ok(1);
         }
-        let record = self.new.create(store, &self.create, None)?;
+        let shown = if self.detach {
+            containers::Shown::default()
+        } else {
+            self.create.connect()
+        };
+        let record = self.new.create(store, &mut self.create, None)?;
         let interactive = self.create.interactive;
         if self.detach {
             let status = store.start_detached(&record, interactive, self.new.rm)?;
             if status.success() {
-                println!("{}", record.name);
+                println!("{}", record.id);
             }
             return Ok(status_code(status));
         }
@@ -181,6 +192,7 @@ impl RunOptions {
             detach_keys: self.client.detach_keys,
             sig_proxy: self.client.sig_proxy,
             auto_remove: self.new.rm,
+            shown,
         };
         run_attached(store, &record.id, interactive, client)
     }
@@ -210,6 +222,7 @@ impl WorkspaceOptions {
         self.create.interactive = true;
         self.create.tty |=
             !self.no_tty && std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+        let shown = self.create.connect();
         let new = NewOptions {
             rm: !self.keep,
             ..Default::default()
@@ -217,9 +230,10 @@ impl WorkspaceOptions {
         let workspace = Workspace {
             read_only: self.read_only,
         };
-        let record = new.create(store, &self.create, Some(workspace))?;
+        let record = new.create(store, &mut self.create, Some(workspace))?;
         let client = containers::Client {
             auto_remove: new.rm,
+            shown,
             ..Default::default()
         };
         run_attached(store, &record.id, true, client)
@@ -244,6 +258,11 @@ pub(crate) fn run_attached(
     interactive: bool,
     client: containers::Client,
 ) -> Result<i32> {
+    if client.auto_remove {
+        // So that the container also goes when this client is gone before it.
+        let record = store.resolve_container(id)?;
+        store.set_remove_on_exit(&record.key, &record.id)?;
+    }
     let result = match store.start_attached(id, interactive, &client) {
         // The workload keeps running and removes itself on exit.
         Ok(containers::Launched::Detached) => return Ok(0),
@@ -251,7 +270,7 @@ pub(crate) fn run_attached(
     };
     if client.auto_remove {
         store
-            .remove_container(id, false, true)
+            .remove_exited(id)
             .context("remove temporary container")?;
     }
     Ok(status_code(result?))

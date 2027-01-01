@@ -54,6 +54,15 @@ pub fn write(before: &Entry, after: &Entry, mut output: impl Write) -> Result<()
     Ok(())
 }
 
+/// Whether the runtime made this file, to mount one of Bocker's on it.
+fn is_mount_point(entry: &Entry, path: &Path) -> bool {
+    entry.metadata.is_file()
+        && entry.metadata.len() == 0
+        && crate::networks::files::FILES
+            .iter()
+            .any(|(_, target)| path == Path::new(target))
+}
+
 /// The bytes of new and changed files. Files in folders that are closed to
 /// this user don't count, so a size never stops `system df` or a prune.
 pub fn writable_size(before: &Entry, current: &super::Scope) -> Result<u64> {
@@ -103,6 +112,9 @@ fn compare_children(
 }
 
 fn add_tree(entry: &Entry, path: &Path, changes: &mut Changes) -> Result<()> {
+    if is_mount_point(entry, path) {
+        return Ok(());
+    }
     changes.push(b'A', path);
     if entry.is_dir() {
         add_children(entry, path, changes)?;

@@ -634,7 +634,8 @@ fn copy_options_set_owners_and_modes_in_the_layer() {
     assert_eq!(at("tree/a").1, 1234);
     assert_eq!(at("tree/sub").0, 1234);
     assert_eq!(at("tree/sub/b").1, 1234);
-    assert_eq!(at("unpacked/inner/file.txt"), (1000, 1000, 0o700));
+    // As in Docker, `--chmod` is not for the files of an archive.
+    assert_eq!(at("unpacked/inner/file.txt"), (1000, 1000, 0o644));
     assert_eq!(at("linked.txt").0, 0);
     assert_eq!(at("exec.txt"), (0, 0, 0o755));
 
@@ -1990,7 +1991,8 @@ fn user_names_resolve_ids_supplementary_groups_home_and_subordinate_mappings() {
     let spec = users.spec("app");
     assert_eq!(
         spec["process"]["user"],
-        json!({"uid": 1000, "gid": 1000, "additionalGids": [29, 44, 50]})
+        // With its own group, as in Docker. An empty list keeps the caller's.
+        json!({"uid": 1000, "gid": 1000, "additionalGids": [29, 44, 50, 1000]})
     );
     assert_eq!(env_value(&spec, "HOME").as_deref(), Some("/home/app"));
     let uid = unsafe { libc::geteuid() };
@@ -2057,7 +2059,7 @@ fn image_users_apply_and_explicit_users_override_them() {
     output(users.run(&["create", "--name", "image-user", "as-app"]));
     assert_eq!(
         users.spec("image-user")["process"]["user"],
-        json!({"uid": 1000, "gid": 1000, "additionalGids": [29]})
+        json!({"uid": 1000, "gid": 1000, "additionalGids": [29, 1000]})
     );
 
     output(users.run(&["create", "--name", "root", "-u", "0", "as-app"]));
@@ -2076,7 +2078,10 @@ fn image_users_apply_and_explicit_users_override_them() {
 
     output(users.run(&["create", "--name", "numeric", "-u", "1234:44", "users"]));
     let spec = users.spec("numeric");
-    assert_eq!(spec["process"]["user"], json!({"uid": 1234, "gid": 44}));
+    assert_eq!(
+        spec["process"]["user"],
+        json!({"uid": 1234, "gid": 44, "additionalGids": [44]})
+    );
     assert_eq!(env_value(&spec, "HOME").as_deref(), Some("/"));
 
     output(users.run(&[
@@ -2090,7 +2095,10 @@ fn image_users_apply_and_explicit_users_override_them() {
         "users",
     ]));
     let spec = users.spec("grouped");
-    assert_eq!(spec["process"]["user"], json!({"uid": 1000, "gid": 44}));
+    assert_eq!(
+        spec["process"]["user"],
+        json!({"uid": 1000, "gid": 44, "additionalGids": [44]})
+    );
     assert_eq!(env_value(&spec, "HOME").as_deref(), Some("/data"));
 }
 
@@ -2934,11 +2942,11 @@ fn network_create_list_inspect_remove_and_prune() {
         ),
         (
             vec!["--subnet", "10.30.0.0/24", "--gateway", "10.40.0.1", "x5"],
-            "is not in subnet",
+            "no matching subnet for gateway 10.40.0.1",
         ),
         (
             vec!["--gateway", "10.40.0.1", "x6"],
-            "gateway requires --subnet",
+            "every ip-range or gateway must have a corresponding subnet",
         ),
         (vec!["--subnet", "10.10.0.128/25", "x7"], "overlaps"),
         (vec!["bad/name"], "invalid network name"),

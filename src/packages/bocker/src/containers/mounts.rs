@@ -281,9 +281,41 @@ fn parse_tmpfs(text: &str) -> Result<Planned> {
     })
 }
 
-/// Parses every mount flag and adds anonymous volumes for image `VOLUME`
-/// paths that no explicit mount covers. Nothing is created yet.
-pub(crate) fn plan(options: &Create, config: &Value) -> Result<Vec<Planned>> {
+/// Splits a `--volumes-from` into the container and whether it is read-only.
+fn volumes_from(text: &str) -> Result<(&str, bool)> {
+    let (container, mode) = text.split_once(':').unwrap_or((text, ""));
+    ensure!(!container.is_empty(), "--volumes-from needs a container");
+    let mut readonly = false;
+    for option in mode.split(',').filter(|option| !option.is_empty()) {
+        match option {
+            "ro" => readonly = true,
+            "rw" | "z" | "Z" => {}
+            _ => bail!("invalid mode {option:?} in --volumes-from {text:?}"),
+        }
+    }
+    Ok((container, readonly))
+}
+
+pub(super) fn parse_volumes_from(text: &str) -> Result<String> {
+    volumes_from(text).map(|_| text.to_owned())
+}
+
+pub(super) fn parse_driver(text: &str) -> Result<String> {
+    ensure!(
+        matches!(text, "" | "local"),
+        "unsupported volume driver {text:?}: Bocker has only local"
+    );
+    Ok(text.to_owned())
+}
+
+/// Parses every mount flag, and adds the mounts of other containers and
+/// anonymous volumes for image `VOLUME` paths where no explicit mount is.
+/// Nothing is created yet.
+pub(crate) fn plan(
+    options: &Create,
+    config: &Value,
+    inherited: Vec<Planned>,
+) -> Result<Vec<Planned>> {
     let mut planned = Vec::new();
     for text in &options.mounts {
         planned.push(parse_volume(text)?);
@@ -302,6 +334,12 @@ pub(crate) fn plan(options: &Create, config: &Value) -> Result<Vec<Planned>> {
             mount.target
         );
     }
+    // Of two containers with a mount at the same place, the last wins.
+    for mount in inherited.into_iter().rev() {
+        if targets.insert(mount.target.clone()) {
+            planned.push(mount);
+        }
+    }
     if let Some(declared) = config["Volumes"].as_object() {
         for path in declared.keys() {
             let target = target(path).with_context(|| format!("image VOLUME {path}"))?;
@@ -318,6 +356,8 @@ pub(crate) fn plan(options: &Create, config: &Value) -> Result<Vec<Planned>> {
             }
         }
     }
+    // A folder goes before those in it, which it would hide otherwise.
+    planned.sort_by_key(|mount| mount.target.matches('/').count());
     Ok(planned)
 }
 
@@ -377,6 +417,45 @@ fn bind_options(readonly: bool, recursive: bool) -> Vec<&'static str> {
 }
 
 impl Store {
+    /// The volumes and binds of the containers in `--volumes-from`. Docker
+    /// leaves out a tmpfs, too.
+    pub(super) fn mounts_from(&self, containers: &[String]) -> Result<Vec<Planned>> {
+        let mut planned = Vec::new();
+        for text in containers {
+            let (name, readonly) = volumes_from(text)?;
+            let container = self.resolve_container(name)?;
+            let spec: Value = serde_json::from_slice(&fs::read(
+                self.bundle(&container.key)?.join("config.json"),
+            )?)?;
+            for mount in &container.mounts {
+                let source =
+                    match (mount.kind.as_str(), &mount.name) {
+                        ("volume", Some(name)) => Source::Volume {
+                            name: Some(name.clone()),
+                            nocopy: true,
+                            options: BTreeMap::new(),
+                        },
+                        ("bind", _) => Source::Bind {
+                            path: bind_source(&mount.source)?,
+                            recursive: !spec["mounts"].as_array().into_iter().flatten().any(
+                                |given| {
+                                    given["destination"] == mount.destination.as_str()
+                                        && given["options"][0] == "bind"
+                                },
+                            ),
+                        },
+                        _ => continue,
+                    };
+                planned.push(Planned {
+                    source,
+                    target: mount.destination.clone(),
+                    readonly: readonly || !mount.rw,
+                });
+            }
+        }
+        Ok(planned)
+    }
+
     /// Creates volumes and mount points for planned mounts. Volumes created
     /// here are pushed to `created` so a failed create can remove them. The
     /// caller holds the store lock.

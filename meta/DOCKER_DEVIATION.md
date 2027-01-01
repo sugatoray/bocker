@@ -275,8 +275,8 @@ What the classic endpoints do:
 
 ### User-defined networks: addresses
 
-- **Docker:** a new address at each start, unless you give `--ip`.
-- **Bocker:** the address that the container gets when it joins the network. It keeps this address across restarts.
+- **Docker:** a new IP address and MAC address at each start, unless you give `--ip` or `--mac-address`.
+- **Bocker:** the addresses that the container gets when it joins the network. It keeps them across restarts.
 - **Why:** this is simpler, and nothing relies on Docker's reallocation.
 - **To get Docker's behavior:** use `network disconnect` and `connect` to get a new address.
 
@@ -430,6 +430,16 @@ Docker listens on all interfaces, but Bocker listens on loopback by default.
 - **Why:** not implemented.
 - **To get Docker's behavior:** none.
 
+### `--device`
+
+- **Docker:** makes a device node for the container, and limits what it may do with the device to the letters `r`, `w` and `m`.
+- **Bocker:** binds the device of the host, and the container can do with it what you can do.
+  - `rw` and `rwm` are the same, because nobody can make device nodes without root. Fewer letters are refused.
+  - The device keeps its owner, so it shows `nobody` unless it is yours. Access that you have only through a group of the host, such as `render`, can be missing in the container.
+  - CDI names, such as `vendor.com/class=name`, are refused.
+- **Why:** device nodes, and the cgroup rules for them, need root.
+- **To get Docker's behavior:** to limit access, change the permissions of the device on the host.
+
 ### Compose volume with changed `driver_opts`
 
 - **Docker:** `compose up` asks whether to create the volume again, which loses the data. `-y` accepts.
@@ -460,12 +470,34 @@ Docker listens on all interfaces, but Bocker listens on loopback by default.
 - **Why:** foreground runs without a TTY have no monitor.
 - **To get Docker's behavior:** run with `-d`.
 
+### Shared namespaces and cgroups
+
+This entry is about `--pid`, `--ipc`, `--userns`, `--cgroup-parent` and `--oom-score-adj`.
+
+- **Docker:** any container can join any other, and root in the container is root of the host with `--userns host`.
+- **Bocker:** root in the container is always you.
+  - A container on a user-defined network joins only others on such networks, and a container without one joins only others without one.
+  - `--pid host` shows all processes of the host, but reaches only yours.
+  - `--cgroup-parent` starts at the cgroup that Bocker runs in, and must be one that you can write to.
+  - `--oom-score-adj` cannot go below the score of Bocker itself.
+- **Why:** the kernel allows more only to root. A process joins a namespace only with the user namespace that owns it.
+- **To get Docker's behavior:** none without root. Put both containers on user-defined networks to let them join.
+
 ### The end of a foreground client
 
 - **Docker:** the container runs on when the client is killed or nobody reads its output, and the daemon saves the output.
 - **Bocker:** the container runs on, but without a TTY it finds its output closed, and nothing more is saved. Many programs then end.
 - **Why:** there is no daemon, so the client saves the output.
 - **To get Docker's behavior:** run with `-d`, and follow with `logs -f`.
+
+### Log drivers
+
+- **Docker:** has drivers that send the output elsewhere, such as `syslog` and `journald`. `json-file` and `local` have their own file formats, and `local` compresses older files.
+- **Bocker:** has `json-file`, `local` and `none`. All use the format of Bocker, without compression. Of the log options, it has `max-size`, `max-file` and `compress`, and refuses the others.
+  - Wrong log options fail when the container is made. Docker finds some of them at the start, and leaves a container behind.
+  - With `none`, up to 2 MB of the output of a detached or TTY run goes through files in the private store, so that `attach` can show it. Bocker removes them at the end of the run.
+- **Why:** there is no daemon that could pass the output on.
+- **To get Docker's behavior:** `bocker logs -f NAME | logger` sends the output to syslog.
 
 ### `logs -f --until`
 
@@ -592,6 +624,26 @@ Docker listens on all interfaces, but Bocker listens on loopback by default.
 - **Bocker:** keeps one platform for each tag. These options refuse an image for another platform, and print no note. `load --platform` takes one platform, not a list.
 - **Why:** the store has one image for each tag.
 - **To get Docker's behavior:** none. Use `pull --platform` first to get another platform.
+
+### `COPY` and `ADD`
+
+- **Docker:**
+  - `--chmod` sets exactly the given mode on folders too. With `--chmod=644`, only root can enter them.
+  - Several files can go to one destination file. The last one wins.
+  - A variable in `--exclude` stays as it is, and a variable in `--from` is an error.
+- **Bocker:**
+  - `--chmod` gives a folder the search permission (`x`) for each class that can read it, and its owner all permissions. Thus `--chmod=644` gives files `644` and folders `755`.
+  - Several files need a destination folder, which ends with `/` or exists. If not, the build fails.
+  - Variables in `--exclude` and `--from` get their value.
+- **Why:** the build runs without root, so a folder without `x` closes itself to the build. The other two find or avoid mistakes.
+- **To get Docker's behavior:** use `RUN chmod` for the exact mode of a folder.
+
+### `build -q` and a context from stdin
+
+- **Docker:** `-q` shows no output of a step, also if it fails. An archive from stdin can use gzip, bzip2 or xz.
+- **Bocker:** `-q` shows the output of a step that fails. An archive can use gzip or zstd. Others give an error.
+- **Why:** the output says why the build failed. Bocker has no bzip2 and xz decoder, also for `ADD`.
+- **To get Docker's behavior:** `xz -dc context.tar.xz | bocker build -`.
 
 ### `rmi`
 
