@@ -8,7 +8,7 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use super::{Create, Resources, Workspace};
+use super::{Create, Namespaces, Resources, Workspace};
 
 const NANOS_PER_CPU: f64 = 1e9;
 
@@ -37,6 +37,12 @@ pub struct Requested {
     /// Variables in the spec that are not the caller's or the image's.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(super) added_env: Vec<String>,
+    /// The host name that the spec has no place for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) hostname: Option<String>,
+    pub(super) namespaces: Namespaces,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    sysctls: BTreeMap<String, String>,
 }
 
 fn capability(name: &str) -> String {
@@ -129,6 +135,9 @@ impl Requested {
             volumes,
             nano_cpus: nano_cpus(&runtime.resources),
             added_env: Vec::new(),
+            hostname: None,
+            namespaces: Namespaces::default(),
+            sysctls: runtime.sysctls.iter().cloned().collect(),
         })
     }
 
@@ -164,6 +173,15 @@ impl Requested {
         if !spec["annotations"].is_null() {
             host["Annotations"] = spec["annotations"].clone();
         }
+        self.namespaces.host_config(host);
+        if !self.sysctls.is_empty() {
+            host["Sysctls"] = json!(self.sysctls);
+        }
+        host["OomScoreAdj"] = json!(spec["process"]["oomScoreAdj"].as_i64().unwrap_or(0));
+        let umask = &spec["process"]["user"]["umask"];
+        if !umask.is_null() {
+            host["Umask"] = umask.clone();
+        }
         host["ShmSize"] = json!(shm_size(spec));
         host["Ulimits"] = ulimits(spec);
     }
@@ -175,6 +193,15 @@ impl Requested {
             env.retain(|variable| !self.added_env.iter().any(|added| variable == added));
         }
         env
+    }
+
+    /// The container's host name, also if it uses that of the host.
+    pub(crate) fn hostname(&self, spec: &Value) -> String {
+        self.hostname
+            .as_deref()
+            .or(spec["hostname"].as_str())
+            .unwrap_or_default()
+            .to_owned()
     }
 
     pub(super) fn user(&self) -> Option<&str> {

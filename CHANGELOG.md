@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- A container sees only its own cgroup in `/proc/self/cgroup`, as in Docker. `--cgroupns host` shows the whole path. On macOS and Windows, this needs the new VM image.
+
+### Added
+
+- `bocker run` and `bocker create` can share more, as in Docker: `--ipc`, `--pid`, `--uts`, `--cgroupns` and `--userns` take `host`, and `--ipc` and `--pid` also `container:NAME`. `--cgroup-parent` puts the container into a cgroup of yours, `--sysctl` and `--umask` set kernel settings and the permissions of new files, and `--oom-score-adj` makes the kernel end the container sooner when memory is short. On macOS and Windows, this needs the new VM image.
+
 ## [0.37.0] - 2027-01-01
 
 Most of this release brings `bocker` closer to the `docker` command. That can break scripts: read the entries marked **Breaking** first.

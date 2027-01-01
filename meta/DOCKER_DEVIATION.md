@@ -460,6 +460,19 @@ Docker listens on all interfaces, but Bocker listens on loopback by default.
 - **Why:** foreground runs without a TTY have no monitor.
 - **To get Docker's behavior:** run with `-d`.
 
+### Shared namespaces and cgroups
+
+This entry is about `--pid`, `--ipc`, `--userns`, `--cgroup-parent` and `--oom-score-adj`.
+
+- **Docker:** any container can join any other, and root in the container is root of the host with `--userns host`.
+- **Bocker:** root in the container is always you.
+  - A container on a user-defined network joins only others on such networks, and a container without one joins only others without one.
+  - `--pid host` shows all processes of the host, but reaches only yours.
+  - `--cgroup-parent` starts at the cgroup that Bocker runs in, and must be one that you can write to.
+  - `--oom-score-adj` cannot go below the score of Bocker itself.
+- **Why:** the kernel allows more only to root. A process joins a namespace only with the user namespace that owns it.
+- **To get Docker's behavior:** none without root. Put both containers on user-defined networks to let them join.
+
 ### The end of a foreground client
 
 - **Docker:** the container runs on when the client is killed or nobody reads its output, and the daemon saves the output.

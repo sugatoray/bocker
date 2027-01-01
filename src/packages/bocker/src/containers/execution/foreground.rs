@@ -71,11 +71,13 @@ impl Store {
         mut runtime: Child,
         finished: Receiver<()>,
         tty: bool,
+        bundle: &Path,
     ) -> Result<ExitStatus> {
         let (mut requests, mut waiting, mut resized) = (0, Vec::new(), None);
         let mut open = 2;
         let status = loop {
             if let Some(status) = runtime.try_wait()? {
+                super::super::namespaces::end_processes(bundle);
                 break status;
             }
             for signal in proxy::take() {

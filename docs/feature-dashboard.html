@@ -234,7 +234,7 @@ footer a{color:var(--blue)}
     {
       "area": "Docker parity 0.38.0",
       "title": "38.1 run: sysctl, umask and namespaces",
-      "status": "Remaining",
+      "status": "Implemented",
       "detail": "38.1 (for 0.38.0): `--sysctl`, `--umask`, `--oom-score-adj`, `--ipc`, `--pid`, `--uts`, `--cgroupns`, `--cgroup-parent`, `--userns host`. Refuse what the kernel refuses without root, and say why."
     },
     {
@@ -1433,6 +1433,14 @@ footer a{color:var(--blue)}
       {
         "title": "Resource limits",
         "detail": "`create` and `run` accept these limits:\n\n| Resource | Options |\n| --- | --- |\n| Memory | `-m`/`--memory`, `--memory-reservation`, `--memory-swap` (`-1` for unlimited swap) and `--shm-size` |\n| CPU | `--cpus`, `-c`/`--cpu-shares`, `--cpu-period`, `--cpu-quota`, `--cpuset-cpus` and `--cpuset-mems` |\n| Processes | `--pids-limit`, and repeated `--ulimit TYPE=SOFT[:HARD]` |\n\n- Sizes use the binary units of Docker (`64m`, `1g`). The checks of Docker apply, such as the 6 MB memory minimum.\n- A rootless user needs delegated cgroup v2 controllers, so that the runtime can apply cgroup limits.\n- Containers and BuildKit `RUN` steps need a cgroup v2 host. On other hosts, a failed start, `buildkit start` and `buildkit info` say so. The `/info` endpoint gives a warning.\n- `update` and `container update` change the limits and `--restart` policy of existing containers. The runtime applies the limits to running containers."
+      },
+      {
+        "title": "Kernel settings",
+        "detail": "- `--sysctl NAME=VALUE` sets a kernel setting of the container: `net.*`, `fs.mqueue.*`, and the `kernel.*` settings for shared memory, semaphores and messages. Others belong to the host, and are refused.\n- `--umask 027` sets the permissions that new files don't get. `exec` has the same umask.\n- `--oom-score-adj N` makes the kernel end the container sooner when memory is short. Only root can lower the score below yours, so Bocker refuses that when the container starts."
+      },
+      {
+        "title": "Shared namespaces",
+        "detail": "| Option | Values |\n| --- | --- |\n| `--ipc` | `private` (the default), `shareable`, `none`, `host` or `container:NAME`. It includes `/dev/shm` |\n| `--pid` | `host` or `container:NAME` |\n| `--uts` | `host`. It does not go with `-h` or `--domainname` |\n| `--cgroupns` | `private` (the default) or `host` |\n| `--userns` | `host`, which changes nothing |\n| `--cgroup-parent` | A cgroup that you can write to. Bocker makes it if it isn't there |\n\n- `container:NAME` needs a container that runs. For `--ipc`, it must have `--ipc shareable`. Bocker keeps its ID, so it can get a new name.\n- Without root, both containers must be on user-defined networks, or neither of them.\n- When a container in a shared PID namespace ends, Bocker ends all its processes, as Docker does."
       },
       {
         "title": "Security options",

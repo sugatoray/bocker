@@ -69,5 +69,19 @@ run rm stream
 run run -d --name exits alpine:3.22 sh -c 'exit 37'
 test "$(run wait exits)" = 37
 run rm exits
+# What a container shares with the host or another container.
+run run -d --name shares --ipc shareable --umask 027 alpine:3.22 sh -c 'echo shared > /dev/shm/file; exec sleep 300'
+test "$(run exec shares sh -c umask)" = 0027
+run run -d --name joins --ipc container:shares --pid container:shares alpine:3.22 \
+    sh -c 'cat /dev/shm/file; sleep 301 & sleep 1'
+test "$(run wait joins)" = 0
+run logs joins | grep -Fx shared
+# Nothing of it is left in the namespace.
+test -z "$(run exec shares ps -o args | grep -F 'sleep 301' || true)"
+run stop --time 1 shares
+run rm joins shares
+test "$(run run --rm --uts host alpine:3.22 hostname)" = "$(cat /proc/sys/kernel/hostname)"
+run run --rm --pid host --ipc host alpine:3.22 test -d "/proc/$$"
+test "$(run run --rm --sysctl net.core.somaxconn=99 alpine:3.22 cat /proc/sys/net/core/somaxconn)" = 99
 run image rm alpine:3.22
 test "$(run images | wc -l)" -eq 1
