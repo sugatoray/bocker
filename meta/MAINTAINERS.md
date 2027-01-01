@@ -30,7 +30,7 @@ Write the guides in `meta/` in simple language, with lists in place of long para
 All paths in this section are in `src/packages/bocker/`.
 
 - **`src/main.rs`** sends commands to the Bocker VM when necessary. Then it hands over to one of two command lines:
-  - `src/cli.rs`: the full CLI, built with `cfg(engine)`.
+  - `src/cli.rs`: the full CLI, built with `cfg(engine)`. It has the list of commands. The options of a command, and what it does, are in `src/cli/` or beside the code that it uses. Give a command below `container` or `image` the same options type as its short form.
   - `src/client.rs`: the macOS and Windows client.
 - **`build.rs`** sets `cfg(engine)` only for Linux targets with the default `engine` feature. The optional dependencies of that feature are Linux-only.
 - **`src/engine_api.rs` and `src/engine_api/`** are the Docker Engine API server (`bocker system service`).
@@ -449,7 +449,7 @@ Both engines need a local Alpine 3.22 image.
 
 ### Features and lifecycle suites
 
-Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that need no runtime. `tests/packages/bocker/lifecycle.rs` uses a disposable fixture as the runtime.
+Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that need no runtime. `templates.rs` tests what `--format` and `-f` print, with the output of real Docker as the expected text. `tests/packages/bocker/lifecycle.rs` uses a disposable fixture as the runtime.
 
 **`lifecycle.rs` covers:**
 
@@ -496,6 +496,55 @@ Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that n
 - The `port` lifecycle test writes `ports.json` in place of the relay.
 
 **File copies:** `tests/packages/bocker/container_files.rs` starts no engine. It checks Docker-style copy paths, symlinks, hard links, tar streams, export, and filesystem changes against the original image.
+
+### Suites with a runtime that runs commands
+
+`tests/packages/bocker/stand_in/mod.rs` is a small store for new suites, with a stand-in for youki. It runs a `/bin/sh` command on this computer, so a test can read its output, its environment and its exit status. Other containers run until they are stopped. `command_groups.rs`, `exec.rs`, `container_logs.rs`, `container_names.rs`, `container_cleanup.rs`, `namespaces.rs`, `run_options.rs`, `exit_statuses.rs`, `network_options.rs`, `devices_and_volumes.rs`, `mac_addresses.rs`, `log_options.rs`, `container_sys.rs` and `network_long_form.rs` use it. To use it in a new suite, write `mod stand_in;`.
+
+### Stored output
+
+`output.frames` in the folder of a container holds what it wrote. `src/containers/execution/streams.rs` has the format, and `src/containers/logs.rs` makes lines of it for `logs` and the Engine API.
+
+- Each frame has its stream and its time. Frames from before 0.37.0 have no time, and the reader takes both.
+- A frame with a time and no output is the end of a stream in one run.
+- With `--log-opt max-size`, older files get a number after the name, such as `output.frames.7`. Numbers only grow while older files are there, and a file keeps its number, so that a reader finds the next one.
+- A reader notices that the writer went on by the inode of `output.frames`. It reads the rest of its open file first.
+- `src/containers/log_driver.rs` has the limits of each `--log-driver`.
+- The monitor writes the file for detached and TTY runs. For other foreground runs, the client does, in `execution/foreground.rs`.
+
+### The end of a container
+
+`record_end` in `src/containers/execution.rs` records the end of every run: it waits for the signals on their way (`signal.lock`), leaves the networks, writes the `stop` event if a stop waits for this end (`stop.lock`), then the `die` event, and writes the `exit-code` file last. This is Docker's order: `kill`, `disconnect`, `unmount`, `stop`, `die`. Code that does something after the end, such as a removal, waits for that file with `await_recorded_end`.
+
+- **Detached and TTY runs:** the monitor records the end, and removes a container with the marker `remove-on-exit`.
+- **Other foreground runs:** the client records it. The runtime is not the client's child, but that of the hidden `bocker internal-keeper`, because only a parent gets the exit status. If the client is gone by then, the keeper records the end and removes the container. It saves no output.
+- A container keeps its folder, its key, when it is renamed. Use `container_at` for a key, and `resolve_container` only for what a user typed.
+- `tests/packages/bocker/container_cleanup.rs` checks this.
+
+### Shared namespaces
+
+`src/containers/namespaces.rs` has the options that share something with the host or another container.
+
+- `start` writes the path of the other container's namespace into the spec, so it is right after each restart of that container.
+- `/dev/shm` is a mount, not a part of the IPC namespace. The hidden `bocker internal-share-memory` is a hook of the runtime that takes it from the other container.
+- In a shared PID namespace, the kernel does not end the other processes with the first. Bocker does it with `cgroup.kill`. It writes only to a cgroup whose last part is the folder name of the container, and never to one that Bocker is in.
+
+### Commands with a keeper
+
+`src/containers/exec.rs` runs `exec`. A command that can go on without its client, with `-d` or `-it`, gets a keeper: the hidden `bocker internal-exec`, in a session of its own.
+
+- The keeper starts the command with youki's `--detach`. It is a subreaper, so the command becomes its child, and it gets the exit status for the `exec_die` event.
+- It takes the command's terminal from youki's `--console-socket`, keeps it, and passes a copy to the client. When the client is gone, it reads the terminal empty, so that the command does not stop at a full one.
+- `compose exec -d` uses it also. The Engine API keeps its own exec sessions, in `src/engine_api/exec.rs`.
+- A stand-in for youki must write the file of `--pid-file` after `exec --detach`.
+
+### Exit statuses
+
+`src/main.rs` has the rules for both builds: `failure_status` for a command that fails, and `usage_status` for a command line that clap refuses. `tests/packages/bocker/exit_statuses.rs` has the cases, recorded with Docker.
+
+- youki returns 255 when it can't start a program, but a program can return 255 too. `src/containers/failure.rs` reads youki's messages to tell them apart, and finds 126 or 127 in them. When you update youki, check its messages against that file.
+- `run` finds the messages in the container's standard error. `exec` has youki write them to a file with `--log`, so that they never mix with the output of the command. A stand-in for youki must accept `--log FILE --log-format json` before `exec`.
+- Only the commands that call `exit_status` return the status of a `Failure`. For the others, such as `start`, it is an error as any other, with status 1.
 
 ### Node.js suites
 
@@ -890,6 +939,7 @@ To update Rust, read [Rust version](#rust-version).
 **Network records:**
 
 - Records are in `networks/<name>.json`. They change only under the store lock.
+- `src/networks/ipam.rs` chooses the subnet, the gateway and the addresses of containers. `tests/packages/bocker/network_options.rs` has its cases, recorded with Docker.
 - Membership is computed from container records. Thus a removed container leaves no stale endpoint.
 - Until shared namespaces exist, the `config.json` of a member keeps its own network namespace. Assert that. Change the assertion when the shared-namespace slice lands.
 
@@ -901,6 +951,7 @@ To update Rust, read [Rust version](#rust-version).
 - The `Cleanup` guard of each test kills its holder, so a failed test leaves no process. To check, run `pgrep -fa internal-network-holder`.
 - It covers `started`: a member is detached when its workload exits, which a pidfd watches.
 - It covers the in-place `connect` and `disconnect` requests, with a `python3` server as the workload.
+- It covers the default route: `choose_route` in `src/networks/holder.rs` has the rule for `--gw-priority`.
 - `src/networks/` has unit tests for these parts:
   - Netlink message layouts and link plans.
   - The generated `resolv.conf` and `hosts` text.
@@ -1336,7 +1387,7 @@ These tables list each `BOCKER_*` variable that the code reads, by the part that
 | Variable | Purpose |
 |---|---|
 | `BOCKER_HOME` | Bocker's data and store directory |
-| `BOCKER_HOST` | Run commands on a remote Bocker over the command bridge (`unix:///PATH` or `vsock://CID:PORT`) instead of locally |
+| `BOCKER_HOST` | Run commands on a remote Bocker over the command bridge (`unix:///PATH` or `vsock://CID:PORT`) instead of locally. `bocker ui` accepts it only if it names the VM of this computer |
 | `BOCKER_MACHINE_DRIVER` | The VM driver (vfkit or WSL); also turns on VM mode on Linux, which the machine tests use |
 | `BOCKER_MACHINE_START_TIMEOUT` | Seconds `machine start` waits (vfkit, default 120) |
 | `BOCKER_MACHINE_STOP_TIMEOUT` | Seconds `machine stop` waits (vfkit, default 30) |

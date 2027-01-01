@@ -16,7 +16,7 @@ use super::{
     volume_mapping,
 };
 use crate::{
-    containers::{Client, ExecSpec, identity::new_id},
+    containers::{Client, ExecSpec, exit_status, identity::new_id},
     registry::PullPolicy,
     status_code,
     store::Store,
@@ -172,16 +172,20 @@ pub fn exec(store: &Store, loaded: &Loaded, options: Exec) -> Result<i32> {
             .map(|(name, value)| format!("{name}={value}"))
             .collect(),
         workdir: options.workdir,
-        detach: options.detach,
+        privileged: false,
     };
     if options.detach {
-        return store.exec_detached(&container, spec).map(|()| 0);
+        return store.exec_detached(&container, &spec).map(|()| 0);
     }
-    let (mut command, _process) = store.exec_command(&container, &spec)?;
+    let (mut command, files) = store.exec_command(&container, &spec)?;
     if !options.terminal.interactive {
         command.stdin(Stdio::null());
     }
-    Ok(status_code(command.status()?))
+    let code = status_code(command.status()?);
+    match files.failure(code) {
+        Some(failure) => exit_status(Err(failure.into())),
+        None => Ok(code),
+    }
 }
 
 /// Adds the capabilities in `more` to one list and takes them off the other.
@@ -293,14 +297,7 @@ pub fn run(store: &Store, mut loaded: Loaded, mut options: Run) -> Result<i32> {
     let container = loaded.create(store, &service, &create)?;
     let record = store.resolve_container(&container)?;
     if options.detach {
-        if options.rm {
-            store.set_remove_on_exit(&record.key, &record.id)?;
-        }
-        let started = store.start(&record.id, true, create.interactive);
-        if options.rm && !started.as_ref().is_ok_and(|status| status.success()) {
-            let _ = store.remove_container(&record.id, false, true);
-        }
-        let status = started?;
+        let status = store.start_detached(&record, create.interactive, options.rm)?;
         if status.success() {
             println!("{container}");
         }

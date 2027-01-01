@@ -30,6 +30,8 @@ const STABLE_RUN: Duration = Duration::from_secs(10);
 const HEALTH_LOG_ENTRIES: usize = 5;
 const HEALTH_OUTPUT_LIMIT: u64 = 4096;
 const DEFAULT_HEALTH_PERIOD: u64 = 30_000_000_000;
+const DEFAULT_START_INTERVAL: u64 = 5_000_000_000;
+const SHORTEST_START_INTERVAL: u64 = 1_000_000;
 const DEFAULT_RETRIES: u64 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,6 +115,9 @@ pub struct HealthOptions {
     /// Startup time during which failed checks do not count
     #[arg(long, value_name = "DURATION")]
     pub health_start_period: Option<String>,
+    /// Time between health checks during the start period (default 5s)
+    #[arg(long, value_name = "DURATION")]
+    pub health_start_interval: Option<String>,
     /// Disable any health check the image defines
     #[arg(long)]
     pub no_healthcheck: bool,
@@ -129,6 +134,7 @@ impl HealthOptions {
             || self.health_timeout.is_some()
             || self.health_retries.is_some()
             || self.health_start_period.is_some()
+            || self.health_start_interval.is_some()
     }
 
     pub fn validate(&self) -> Result<()> {
@@ -150,6 +156,13 @@ impl HealthOptions {
             if let Some(value) = value {
                 duration(name, value)?;
             }
+        }
+        if let Some(value) = &self.health_start_interval {
+            let nanos = duration("start interval", value)?;
+            ensure!(
+                nanos == 0 || nanos >= SHORTEST_START_INTERVAL,
+                "--health-start-interval cannot be less than 1ms"
+            );
         }
         Ok(())
     }
@@ -174,6 +187,11 @@ impl HealthOptions {
             ("interval", "Interval", &self.health_interval),
             ("timeout", "Timeout", &self.health_timeout),
             ("start period", "StartPeriod", &self.health_start_period),
+            (
+                "start interval",
+                "StartInterval",
+                &self.health_start_interval,
+            ),
         ] {
             if let Some(value) = value {
                 check[key] = json!(duration(name, value)?);
@@ -474,6 +492,7 @@ impl Store {
         let interval = nanos(&check, "Interval", DEFAULT_HEALTH_PERIOD);
         let timeout = nanos(&check, "Timeout", DEFAULT_HEALTH_PERIOD);
         let start_period = nanos(&check, "StartPeriod", 0);
+        let start_interval = nanos(&check, "StartInterval", DEFAULT_START_INTERVAL);
         let retries = match check["Retries"].as_u64() {
             Some(0) | None => DEFAULT_RETRIES,
             Some(retries) => retries,
@@ -487,7 +506,9 @@ impl Store {
         write_atomic(&path, &health)?;
         let began = Instant::now();
         loop {
-            match stop.recv_timeout(interval) {
+            // Until the first success, the start period has its own interval.
+            let starting = health.status == "starting" && began.elapsed() < start_period;
+            match stop.recv_timeout(if starting { start_interval } else { interval }) {
                 Err(RecvTimeoutError::Timeout) => {}
                 _ => return Ok(()),
             }

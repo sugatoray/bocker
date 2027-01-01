@@ -78,6 +78,12 @@ fn namespace(pid: u32) -> Option<PathBuf> {
     fs::read_link(format!("/proc/{pid}/ns/pid")).ok()
 }
 
+fn cgroup(pid: u32) -> Option<String> {
+    let all = fs::read_to_string(format!("/proc/{pid}/cgroup")).ok()?;
+    let own = all.lines().find_map(|line| line.strip_prefix("0::"));
+    own.map(str::to_owned)
+}
+
 pub(super) fn processes(init: u32) -> Result<Vec<Process>> {
     let first = Process::read(init).context("read container init process")?;
     let started = first.start;
@@ -86,6 +92,7 @@ pub(super) fn processes(init: u32) -> Result<Vec<Process>> {
     let isolated = namespace(init)
         .zip(namespace(std::process::id()))
         .filter(|(ns, host)| ns != host);
+    let group = cgroup(init);
     let mut children = std::collections::HashMap::<u32, Vec<u32>>::new();
     for entry in fs::read_dir("/proc")? {
         let entry = entry?;
@@ -93,7 +100,8 @@ pub(super) fn processes(init: u32) -> Result<Vec<Process>> {
             continue;
         };
         if let Some((ns, _)) = &isolated {
-            if namespace(pid).as_ref() == Some(ns) {
+            // Another container can share the namespace.
+            if namespace(pid).as_ref() == Some(ns) && cgroup(pid) == group {
                 pids.insert(pid);
             }
         } else {

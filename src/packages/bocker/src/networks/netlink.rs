@@ -23,9 +23,11 @@ const NLMSG_ERROR: u16 = 2;
 
 const NLM_F_REQUEST: u16 = 0x1;
 const NLM_F_ACK: u16 = 0x4;
+const NLM_F_REPLACE: u16 = 0x100;
 const NLM_F_EXCL: u16 = 0x200;
 const NLM_F_CREATE: u16 = 0x400;
 
+const IFLA_ADDRESS: u16 = 1;
 const IFLA_IFNAME: u16 = 3;
 const IFLA_MASTER: u16 = 10;
 const IFLA_LINKINFO: u16 = 18;
@@ -109,7 +111,8 @@ pub fn new_bridge(bridge: &str) -> Request {
 }
 
 /// A veth pair whose `peer` end is created in the namespace `peer_namespace`.
-pub fn new_veth(host: &str, peer: &str, peer_namespace: i32) -> Request {
+/// The kernel chooses the MAC address of `peer` if there is none.
+pub fn new_veth(host: &str, peer: &str, peer_namespace: i32, mac: Option<[u8; 6]>) -> Request {
     let mut body = Vec::new();
     link_header(&mut body, 0, 0);
     attribute(&mut body, IFLA_IFNAME, &name(host));
@@ -119,6 +122,9 @@ pub fn new_veth(host: &str, peer: &str, peer_namespace: i32) -> Request {
             nested(data, VETH_INFO_PEER, |peer_info| {
                 link_header(peer_info, 0, 0);
                 attribute(peer_info, IFLA_IFNAME, &name(peer));
+                if let Some(mac) = mac {
+                    attribute(peer_info, IFLA_ADDRESS, &mac);
+                }
                 attribute(peer_info, IFLA_NET_NS_FD, &peer_namespace.to_ne_bytes());
             });
         });
@@ -169,6 +175,7 @@ pub fn add_address(index: u32, address: Ipv4Addr, prefix: u8) -> Request {
     }
 }
 
+/// Sets the default route, in place of the one that is there.
 pub fn default_route(gateway: Ipv4Addr, index: u32) -> Request {
     // struct rtmsg: family, dst_len, src_len, tos, table, protocol, scope, type, flags.
     let mut body = vec![AF_INET, 0, 0, 0, RT_TABLE_MAIN, RTPROT_BOOT, 0, RTN_UNICAST];
@@ -177,7 +184,7 @@ pub fn default_route(gateway: Ipv4Addr, index: u32) -> Request {
     attribute(&mut body, RTA_OIF, &index.to_ne_bytes());
     Request {
         kind: RTM_NEWROUTE,
-        flags: NLM_F_CREATE | NLM_F_EXCL,
+        flags: NLM_F_CREATE | NLM_F_REPLACE,
         body,
     }
 }
@@ -372,7 +379,7 @@ mod tests {
 
     #[test]
     fn a_veth_names_its_peer_and_the_peer_namespace() {
-        let body = new_veth("vbaaaaaaaaaa0", "eth0", 7).body;
+        let body = new_veth("vbaaaaaaaaaa0", "eth0", 7, None).body;
         let peer = body
             .windows(5)
             .position(|window| window == b"eth0\0")
