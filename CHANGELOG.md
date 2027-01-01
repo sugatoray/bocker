@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `/gh-create-milestone` maintenance skill in [`skills/maint/gh-create-milestone/`](skills/maint/gh-create-milestone/SKILL.md), linked from `.agents/skills/` and `.claude/skills/`. It creates the release milestone `Release-v<VERSION>` with the description `Release milestone for v<VERSION>` and no due date unless `--due YYYY-MM-DD` is given, or updates the one with that title. It reads the milestone back and removes any text that a tool added to the description.
+- `/gh-create-milestone` maintenance skill in [`skills/maint/gh-create-milestone/`](skills/maint/gh-create-milestone/SKILL.md), linked from `.agents/skills/` and `.claude/skills/`. It creates the release milestones `Release-v<VERSION>`, one version or a range such as `0.42.0..0.45.0`, with the description `Release milestone for v<VERSION>` and no due date unless `--due YYYY-MM-DD` is given, or updates those with the titles. It reads each milestone back and removes any text that a tool added to the description. `-w action` writes them through the new workflow `gh-create-milestone.yml`, with the repository's own token, for a cloud session whose GitHub access adds a footer to what it writes.
 
 ### Fixed
 
