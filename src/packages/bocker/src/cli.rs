@@ -165,6 +165,15 @@ enum Action {
     InternalRelay {
         service: crate::engine_api::wsl_relay::Service,
     },
+    /// Starts a command in a container and waits for its end, for `exec`
+    #[command(hide = true)]
+    InternalExec {
+        #[arg(long)]
+        terminal: bool,
+        container: String,
+        id: String,
+        process: PathBuf,
+    },
     #[command(hide = true)]
     InternalMonitor { name: String, execution: String },
     #[command(hide = true)]
@@ -545,6 +554,12 @@ fn dispatch(action: Action) -> Result<i32> {
             unreachable!()
         }
         Action::InternalMonitor { name, execution } => return store.monitor(&name, &execution),
+        Action::InternalExec {
+            terminal,
+            container,
+            id,
+            process,
+        } => store.keep_exec(&container, &id, &process, terminal)?,
         Action::InternalNetworkHolder { join_userns } => {
             return networks::holder::serve(&store.root, join_userns).map(|()| 0);
         }

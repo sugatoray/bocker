@@ -39,6 +39,10 @@ name = "command_groups"
 path = "../../../tests/packages/bocker/command_groups.rs"
 
 [[test]]
+name = "exec"
+path = "../../../tests/packages/bocker/exec.rs"
+
+[[test]]
 name = "network_holder"
 path = "../../../tests/packages/bocker/network_holder.rs"
 

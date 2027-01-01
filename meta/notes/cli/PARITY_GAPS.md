@@ -39,7 +39,6 @@ These are also by design, by the maintainer's answers:
 
 | Command | Missing | Item |
 | --- | --- | --- |
-| `exec` | `-d`, `-e`, `--env-file`, `-w`, `--privileged`, `--detach-keys` | 37.2 |
 | `logs` | `-n`/`--tail`, `--since`, `--until`, `-t`, `--details` | 37.3 |
 | `network inspect`, `volume inspect` | `-f`/`--format`. `network inspect` also `-v` | 37.4 |
 | `run`, `create` | `-d` together with `--rm`, `create --rm`, `-h`/`--hostname`, `--domainname`, `--cidfile`, `--annotation`, `-q` | 37.5 |

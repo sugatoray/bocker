@@ -192,7 +192,7 @@ footer a{color:var(--blue)}
     {
       "area": "Docker parity 0.37.0",
       "title": "37.2 exec: background, variables and working directory",
-      "status": "Remaining",
+      "status": "Implemented",
       "detail": "37.2 (for 0.37.0): `exec`: `-d`, `-e`, `--env-file`, `-w`, `--privileged`, `--detach-keys`. Compose and the Engine API already have most of it (`ExecSpec`)."
     },
     {
@@ -1458,7 +1458,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "Exec",
-        "detail": "`exec` runs a command inside a running container, with optional stdin and TTY."
+        "detail": "`exec` and `container exec` run a command inside a running container, with optional stdin and TTY.\n\n- `-d` starts the command in the background, and returns once it runs. Nobody sees its output. A command that can't start is an error.\n- `-e`/`--env` and `--env-file` set variables, in the order of Docker: the files first, then `-e`. `-e KEY` passes on the caller's variable, or removes the container's when the caller has none.\n- `-w`/`--workdir` takes an absolute path.\n- `--privileged` gives every capability, and lets programs gain privileges. It is refused in a container on a user-defined network, as a privileged container is.\n- With `-it` on a terminal, the [detach keys](#detach-from-a-terminal) leave the command running. It also goes on when the client ends.\n- `bocker events` shows the end and the exit status of each command, also of those that run in the background."
       },
       {
         "title": "Logs",
@@ -1482,7 +1482,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "Detach from a terminal",
-        "detail": "On an interactive TTY, press Ctrl+P and then Ctrl+Q. The container continues to run. This works in `attach`, `run -it` and `start -ai`.\n\n- Use `--detach-keys ctrl-a,ctrl-b` on any of them for a different sequence.\n- On detach, `attach` prints `read escape sequence` and exits with status 1. `run` and `start` exit with status 0.\n- After `run --rm -it` detaches, Bocker removes the container when its workload exits.\n- Use `wait` to read the exit status of the workload.\n- Input without a TTY does not change."
+        "detail": "On an interactive TTY, press Ctrl+P and then Ctrl+Q. The container continues to run. This works in `attach`, `run -it`, `start -ai` and `exec -it`.\n\n- Use `--detach-keys ctrl-a,ctrl-b` on any of them for a different sequence.\n- On detach, `attach` and `exec` print `read escape sequence` and exit with status 1. `run` and `start` exit with status 0.\n- After `run --rm -it` detaches, Bocker removes the container when its workload exits.\n- Use `wait` to read the exit status of the workload.\n- Input without a TTY does not change."
       },
       {
         "title": "Kill",
@@ -1650,7 +1650,7 @@ footer a{color:var(--blue)}
     "Native acceptance of the client and matching VM images is only partly done, and 0.36.0 has had none yet. On a Mac with Apple silicon, 0.35.0 passed steps 3 to 20 and 24 of `meta/UAT.md`. Steps 21 to 23 (a restart of the Mac, sleep, a day of use), step 25, step 26 (`bocker ui`), steps 27 and 28 (the keychain and `registry https`, new in 0.36.0), an upgrade of an existing VM and an Intel Mac remain untested. Windows with WSL2 is untested: check console input, Ctrl+C and resizing, and Docker tools through WSL2. The Windows on Arm package still needs a run on Arm hardware.",
     "Non-root container users rely on subordinate ID ranges, `newuidmap` and `newgidmap`. The guest self-test checks runs, ports, `exec` and health checks as such a user. Root filesystem files stay owned by the invoking user, so other container users see them as root-owned.",
     "Bocker reads Docker credential helpers and plaintext config entries, but `login` and `logout` change only its own logins. Docker identity tokens are unsupported. The credential store on macOS and Windows was not tried on a real machine with a VM. Docker tools on macOS and Windows can't use a login from the store, and neither can the VM shell. Linux needs `secret-tool`; `pass` isn't supported.",
-    "The command line differs from Docker 29.10.2 in options, exit statuses and output that nobody has built yet: [the full list](../../meta/notes/cli/PARITY_GAPS.md#2-not-built-yet). The largest: `logs` has only `--follow`, `exec` has no `-e`, `-w` or `-d`, `run` refuses `-d` with `--rm` and shows the help for `-h`, a missing program gives 255 and most failures 125, `logs` keeps nothing of foreground containers, Dockerfile heredocs fail, and Compose takes 26 of 87 service settings.",
+    "The command line differs from Docker 29.10.2 in options, exit statuses and output that nobody has built yet: [the full list](../../meta/notes/cli/PARITY_GAPS.md#2-not-built-yet). The largest: `logs` has only `--follow`, `run` refuses `-d` with `--rm` and shows the help for `-h`, a missing program gives 255 and most failures 125, `logs` keeps nothing of foreground containers, Dockerfile heredocs fail, and Compose takes 26 of 87 service settings.",
     "`bocker ui` still needs native VM checks on Mac and Windows, including the VM shell. The interface lacks container CPU and memory usage, a terminal inside a container, file browsing, image builds and creation of volumes and networks. My registry shows a registry over HTTP or with `--https`, not one with a certificate of the user's own.",
     "`registry https` was not tried on a real Mac or Windows computer. It doesn't reach the lists of Java, Node.js, Python or containers, and a browser on Linux needs `certutil` and a profile that exists. `bocker ui` itself serves plain HTTP.",
     "`pull --platform` selects one platform per tag. `create` and `run --platform` work only for platforms the host runs, and search results from a registry catalog have no descriptions or stars.",

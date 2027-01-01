@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Diagnostics** in the menu of `bocker ui` shows a report for when something doesn't work: what `bocker info` prints, and the versions of Bocker, your system and your browser. **Copy report** copies it, ready to paste on GitHub. The name and ID of your computer and your user name in paths are hidden until you show them. The report also works while the Bocker VM is stopped, and the page says when the VM still has an older Bocker than your computer.
 - The version of Bocker stands beside its name at the top of `bocker ui`. Press it to open Diagnostics.
 - The `container` and `image` groups have all of Docker's commands: `container create`, `run`, `exec`, `logs` and `port`, and `image build` and `load`, do the same as their short forms. `bocker -v` prints the version, as in Docker, and `-V` still does too. On macOS and Windows, the new forms need the new VM image.
+- `bocker exec` has the other options of Docker: `-d` runs the command in the background, `-e` and `--env-file` set variables, `-w` sets the directory, `--privileged` gives every capability, and `--detach-keys` changes the keys that leave a terminal. On macOS and Windows, this needs the new VM image.
+- Press Ctrl+P and then Ctrl+Q in `bocker exec -it` to leave the command running, as in Docker. The command also goes on when your terminal closes. Through the Engine API, `docker exec --privileged` works too.
 
 ## [0.36.0] - 2027-01-01
 
