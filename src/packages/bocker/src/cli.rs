@@ -270,7 +270,7 @@ enum Action {
     Inspect(engine_api::inspect::Options),
     /// Execute a command in a running container
     Exec(exec::ExecOptions),
-    /// Read stdout and stderr captured from a detached container
+    /// Read the saved stdout and stderr of a container
     Logs(logs::LogsOptions),
 }
 
@@ -327,7 +327,7 @@ enum ContainerAction {
     Run(run::RunOptions),
     /// Execute a command in a running container
     Exec(exec::ExecOptions),
-    /// Read stdout and stderr captured from a detached container
+    /// Read the saved stdout and stderr of a container
     Logs(logs::LogsOptions),
     /// Show the published ports for a running container
     Port(port::PortOptions),

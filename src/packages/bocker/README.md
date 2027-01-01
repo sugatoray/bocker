@@ -32,7 +32,7 @@ bocker run --rm alpine echo hello
 For a local install, pass the launcher and matching native tarball together. This example uses Linux x64 and a Docker image archive.
 
 ```sh
-npm install --global ./bocker-linux-x64-0.36.0.tgz ./sugatoray-ai-bocker-0.36.0.tgz
+npm install --global ./bocker-linux-x64-0.37.0.tgz ./sugatoray-ai-bocker-0.37.0.tgz
 bocker load -i image.tar
 bocker images
 bocker run --rm my-image:tag
@@ -69,7 +69,7 @@ bocker ps
 If you have local tarballs, replace the npm install command above with this one.
 
 ```sh
-npm install --global ./sugatoray-ai-bocker-0.36.0.tgz ./bocker-darwin-arm64-0.36.0.tgz ./bocker-vm-darwin-arm64-0.36.0.tgz
+npm install --global ./sugatoray-ai-bocker-0.37.0.tgz ./bocker-darwin-arm64-0.37.0.tgz ./bocker-vm-darwin-arm64-0.37.0.tgz
 ```
 
 On Windows x64, use PowerShell.
