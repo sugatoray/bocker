@@ -22,7 +22,7 @@ Bocker runs rootless Linux containers through the bundled Rust OCI runtime, on L
 
 ### npm release
 
-Version 0.35.0 is on npm, for the main package and its 13 companion packages.
+Version 0.36.0 is on npm, for the main package and its 13 companion packages.
 
 | Packages | Names |
 | --- | --- |
@@ -58,7 +58,7 @@ What was tested:
 
 | Package | Status |
 | --- | --- |
-| macOS | Built in CI. The unit tests run on Apple Silicon, and are only compiled for Intel. The user acceptance test (UAT) of 0.33.0 on a Mac found three bugs, which 0.33.1 fixes. On a Mac with Apple Silicon, 0.35.0 passed the scripted part of the UAT, with following a window resize included. A restart of the Mac, sleep, a day of use, `bocker ui` and an upgrade of an existing VM remain untested. |
+| macOS | Built in CI. The unit tests run on Apple Silicon, and are only compiled for Intel. The user acceptance test (UAT) of 0.33.0 on a Mac found three bugs, which 0.33.1 fixes. On a Mac with Apple Silicon, 0.35.0 and 0.36.0 passed the scripted part of the UAT, with following a window resize included. A restart of the Mac, sleep, a day of use, `bocker ui`, logins in the keychain, `registry https` and an upgrade of an existing VM remain untested. |
 | Windows x64 | Built and unit-tested in CI. Windows Server 2022 imported the WSL2 distribution and ran containers. The maintainer test-ran it on a Devin cloud machine, and it ran fine. A user acceptance test (UAT) remains. |
 | Windows on Arm | Cross-built and packed in CI. It has run on no Arm Windows machine yet. |
 
@@ -473,6 +473,7 @@ Image commands accept Docker Hub aliases, names without `:latest`, full image ID
 - Every request needs a key, the app's own address and, for changes, its own origin. The page has a fixed list of actions.
 - A container gets no folder unless the user picks one. The whole home folder needs a separate confirmation. The server enforces both.
 - The default port is `7070`. Change it with `BOCKER_UI_PORT` or `--port`. `--forward unix:///PATH` shows another Engine API.
+- `BOCKER_HOST` can name the Bocker VM of this computer. Any other value exits 125 and says what to do, because the page would list other containers than `bocker ps`.
 - `--json` and `--exit-with-stdin` let another program start it and end it. A desktop app is [deferred](notes/bocker-ui/PROPOSAL.md#future-plan---deferred).
 - Left for later: CPU and memory, a terminal in a container, and browsing files.
 

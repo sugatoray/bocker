@@ -65,11 +65,39 @@ fn home() -> Result<PathBuf> {
         .to_path_buf())
 }
 
-pub fn run(options: &Options) -> Result<i32> {
+/// `BOCKER_HOST` sends commands to an agent, which the page can't ask for
+/// containers. It may name the VM here, which the page shows anyway. For any
+/// other, the page would list other containers than `bocker ps`, so refuse.
+fn settle_host() -> Result<()> {
+    let Some(host) = std::env::var_os("BOCKER_HOST") else {
+        return Ok(());
+    };
+    let host = host.to_string_lossy();
+    let here = host.is_empty()
+        || match crate::machine::automatic() {
+            Some(driver) => crate::machine::is_at(driver?, &host)?,
+            None => false,
+        };
+    // `--forward` needs a Unix socket.
+    let forward = if cfg!(unix) {
+        ". To show another Engine API, use --forward unix:///PATH"
+    } else {
+        ""
+    };
     ensure!(
-        options.forward.is_some() || std::env::var_os("BOCKER_HOST").is_none(),
-        "bocker ui doesn't use BOCKER_HOST; unset it, or name an Engine API with --forward unix:///PATH"
+        here,
+        "bocker ui shows the containers of this computer, but BOCKER_HOST is set to {host:?}, which is another Bocker. Run `unset BOCKER_HOST`, or remove it from your shell's startup file, and try again{forward}"
     );
+    // The commands that the page runs then find the VM as usual.
+    // SAFETY: no other thread runs yet.
+    unsafe { std::env::remove_var("BOCKER_HOST") };
+    Ok(())
+}
+
+pub fn run(options: &Options) -> Result<i32> {
+    if options.forward.is_none() {
+        settle_host()?;
+    }
     let upstream = Upstream::new(options.forward.as_deref())?;
     let home = home()?;
     crate::machine::create_private(&home).with_context(|| format!("create {}", home.display()))?;
