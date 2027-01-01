@@ -596,7 +596,9 @@ h1, h2, h3 { font-family: var(--font-heading); }
 /* The button shows the theme that it switches to. */
 :root:not([data-theme="dark"]) .theme-sun, [data-theme="dark"] .theme-moon { display: none; }
 
-.theme-choice { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0 12px; margin: 0; border: 0; padding: 0; }
+/* The legend stays outside the grid: WebKit can give it a cell of its own there. */
+.theme-choice { margin: 0; border: 0; padding: 0; }
+.theme-choice > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0 12px; }
 .theme-choice legend { margin-bottom: 6px; padding: 0; font-size: .85rem; font-weight: 650; }
 .theme-choice label { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: .92rem; font-weight: 400; }
 .theme-choice input[type="radio"] { width: 18px; min-height: 18px; margin: 0; padding: 0; accent-color: var(--link); }

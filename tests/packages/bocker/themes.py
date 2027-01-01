@@ -289,6 +289,10 @@ def check_contrast_switch(page):
         # The choices are in two columns, so that the dialog fits the window.
         first, second = [settings.get_by_role("radio", name=name, exact=True).bounding_box() for name in ("Lights Out", "Lights Out Green")]
         assert first["y"] == second["y"], (first, second)
+        # WebKit can give the legend of a grid a cell of its own, which shifts the
+        # choices by one. So no legend is in a grid.
+        boxes = settings.locator("legend").evaluate_all("legends => legends.map(legend => getComputedStyle(legend.parentElement).display)")
+        assert boxes and set(boxes) == {"block"}, boxes
         settings.get_by_role("button", name="Done").click()
         page.reload()
         expect(root).to_have_attribute("data-contrast", state)
