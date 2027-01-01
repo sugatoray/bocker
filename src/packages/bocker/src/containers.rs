@@ -37,8 +37,9 @@ mod execution;
 mod failure;
 pub(crate) use failure::{Failure, exit_status};
 pub(crate) mod listing;
+pub(crate) mod log_driver;
 pub(crate) mod logs;
-pub use execution::{Attach, Client, DEFAULT_DETACH_KEYS, Launched};
+pub use execution::{Attach, Client, DEFAULT_DETACH_KEYS, Launched, Shown};
 pub(crate) use execution::{Follower, detach_keys, forward_from};
 pub(crate) mod identity;
 pub(crate) mod init;
@@ -56,10 +57,16 @@ pub(crate) use supervision::restarting_by_user;
 pub use supervision::{HealthOptions, Progress, RestartPolicy};
 mod runtime_options;
 pub use runtime_options::{Resources, RuntimeOptions};
+pub(crate) mod devices;
 mod mounts;
+mod names;
+pub(crate) mod namespaces;
+mod network_option;
+mod sysfs;
 pub(crate) mod users;
 pub use mounts::MountRecord;
 pub(crate) use mounts::copy_tree;
+pub use namespaces::Namespaces;
 
 #[derive(Args, Default)]
 #[command(disable_help_flag = true)]
@@ -81,6 +88,9 @@ pub struct Create {
     /// Add an annotation, which the runtime gets
     #[arg(long = "annotation", value_name = "KEY[=VALUE]")]
     pub annotations: Vec<String>,
+    /// Connect only to these streams: stdin, stdout, stderr
+    #[arg(short = 'a', long = "attach", value_name = "STREAM", value_parser = parse_stream)]
+    pub attach: Vec<String>,
     /// Give the container a terminal
     #[arg(short, long)]
     pub tty: bool,
@@ -111,15 +121,21 @@ pub struct Create {
     /// Replace the image's entrypoint
     #[arg(long)]
     pub entrypoint: Option<String>,
-    /// Network mode: none, host, or a user-defined network
+    /// Network mode: none, host, or a user-defined network, also as
+    /// name=NETWORK,alias=NAME,ip=IP,mac-address=MAC,gw-priority=NUMBER
     #[arg(long, alias = "net", default_value = "none")]
     pub network: String,
+    #[arg(skip)]
+    pub gw_priority: i64,
     /// Add a network-scoped alias on a user-defined network
     #[arg(long = "network-alias", alias = "net-alias")]
     pub network_aliases: Vec<String>,
     /// IPv4 address on a user-defined network with a configured subnet
     #[arg(long, value_parser = crate::networks::parse_ip)]
     pub ip: Option<std::net::Ipv4Addr>,
+    /// MAC address on a user-defined network
+    #[arg(long, value_name = "MAC")]
+    pub mac_address: Option<crate::networks::mac::Mac>,
     /// Set a DNS server
     #[arg(long = "dns", value_name = "IP", value_parser = crate::networks::files::parse_dns)]
     pub dns: Vec<std::net::IpAddr>,
@@ -154,6 +170,16 @@ pub struct Create {
     /// Mount a tmpfs at PATH, with optional mount options
     #[arg(long, value_name = "PATH[:OPTIONS]")]
     pub tmpfs: Vec<String>,
+    /// Use the volumes and binds of another container, with :ro to only read them
+    #[arg(long, value_name = "CONTAINER[:MODE]", value_parser = mounts::parse_volumes_from)]
+    pub volumes_from: Vec<String>,
+    /// Driver of the volumes that are made: local
+    #[arg(long, value_name = "DRIVER", value_parser = mounts::parse_driver)]
+    pub volume_driver: Option<String>,
+    /// Add a device of the host, or all in a folder, such as /dev/fuse
+    #[arg(long = "device", value_name = "HOST[:CONTAINER][:PERMISSIONS]",
+        value_parser = devices::parse)]
+    pub devices: Vec<devices::Device>,
     /// Pull the image before starting or creating the container
     #[arg(long, value_enum, default_value_t)]
     pub pull: crate::registry::PullPolicy,
@@ -170,6 +196,10 @@ pub struct Create {
     pub health: HealthOptions,
     #[command(flatten)]
     pub runtime: RuntimeOptions,
+    #[command(flatten)]
+    pub namespaces: Namespaces,
+    #[command(flatten)]
+    pub logging: log_driver::LogOptions,
     /// Run as USER[:GROUP], by name or numeric ID
     #[arg(short = 'u', long, value_name = "USER[:GROUP]")]
     pub user: Option<String>,
@@ -254,7 +284,43 @@ fn exposed_ports(config: &Value, expose: &[String]) -> Result<Vec<String>> {
         .unwrap_or_default())
 }
 
+fn parse_stream(text: &str) -> Result<String> {
+    let stream = text.to_ascii_lowercase();
+    ensure!(
+        matches!(stream.as_str(), "stdin" | "stdout" | "stderr"),
+        "valid streams are STDIN, STDOUT and STDERR"
+    );
+    Ok(stream)
+}
+
 impl Create {
+    /// Fills in the streams of a client that connects to the container, and
+    /// returns which of them it shows.
+    pub(crate) fn connect(&mut self) -> Shown {
+        if self.attach.is_empty() {
+            self.attach = vec!["stdout".into(), "stderr".into()];
+        }
+        let has = |stream: &str| self.attach.iter().any(|attached| attached == stream);
+        let shown = Shown {
+            stdout: has("stdout"),
+            stderr: has("stderr"),
+        };
+        // As in Docker, `-i` connects the input in any case.
+        if self.interactive && !has("stdin") {
+            self.attach.push("stdin".into());
+        }
+        shown
+    }
+
+    fn joining(&self) -> crate::networks::Joining {
+        crate::networks::Joining {
+            aliases: self.network_aliases.clone(),
+            ip: self.ip,
+            mac: self.mac_address,
+            gw_priority: self.gw_priority,
+        }
+    }
+
     pub fn validate(&self) -> Result<()> {
         if let Some(signal) = &self.stop_signal {
             crate::image::config::normalize_signal(signal)?;
@@ -284,12 +350,18 @@ impl Create {
         }
         supervision::RestartPolicy::canonical(self.restart.as_deref())?;
         self.health.validate()?;
+        self.logging.config()?;
         if let Some(user) = &self.user {
             users::validate(user)?;
         }
         self.dns_settings()?;
         self.annotations()?;
-        self.runtime.validate()
+        let names = [&self.hostname, &self.domainname];
+        self.namespaces
+            .validate(names.into_iter().flatten().any(|name| !name.is_empty()))?;
+        self.runtime.validate()?;
+        self.runtime
+            .check_sysctls(self.network != "host", self.namespaces.own_ipc())
     }
 
     /// The annotations by key. The last one of a key counts.
@@ -448,20 +520,17 @@ fn environment(
     home: &str,
     hostname: &str,
 ) -> Result<Environment> {
-    let mut added = BTreeMap::new();
+    let mut added = BTreeMap::from([("HOME", home)]);
     if !options.runtime.build_step {
         added.insert("HOSTNAME", hostname);
     }
     if options.tty {
         added.insert("TERM", "xterm");
     }
-    let mut values = BTreeMap::<String, String>::from([
-        (
-            "PATH".into(),
-            "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin".into(),
-        ),
-        ("HOME".into(), home.into()),
-    ]);
+    let mut values = BTreeMap::<String, String>::from([(
+        "PATH".into(),
+        "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin".into(),
+    )]);
     for variable in string_list(config, "Env")? {
         let (key, value) = variable
             .split_once('=')
@@ -543,6 +612,7 @@ pub fn make_spec(
         .unwrap_or_else(|| config["User"].as_str().unwrap_or_default());
     let user = users::resolve(root, user, &options.group_add)?;
     let (uid_mappings, gid_mappings) = users::mappings(&user, !options.runtime.build_step)?;
+    let user = user.without_callers_groups(&gid_mappings);
 
     let mut entrypoint = match &options.entrypoint {
         Some(value) if value.is_empty() => Vec::new(),
@@ -566,6 +636,10 @@ pub fn make_spec(
         json!({"destination": "/dev/pts", "type": "devpts", "source": "devpts", "options": ["nosuid", "noexec", "newinstance", "ptmxmode=0666", "mode=0620"]}),
         json!({"destination": "/dev/shm", "type": "tmpfs", "source": "shm", "options": ["nosuid", "noexec", "nodev", "mode=1777", "size=65536k"]}),
     ];
+    mounts.extend(sysfs::mounts(
+        options.network == "host",
+        options.runtime.privileged,
+    ));
     let default_directory = config["WorkingDir"]
         .as_str()
         .filter(|path| !path.is_empty())
@@ -621,7 +695,8 @@ pub fn make_spec(
             "uidMappings": uid_mappings,
             "gidMappings": gid_mappings,
             "namespaces": namespaces, "rootfsPropagation": "private",
-            "maskedPaths": ["/proc/kcore", "/proc/keys", "/proc/timer_list", "/proc/sched_debug"],
+            "maskedPaths": ["/proc/kcore", "/proc/keys", "/proc/timer_list", "/proc/sched_debug",
+                "/sys/firmware", "/sys/devices/virtual/powercap"],
             "readonlyPaths": ["/proc/bus", "/proc/fs", "/proc/irq", "/proc/sys", "/proc/sysrq-trigger"],
             "seccomp": {
                 "defaultAction": "SCMP_ACT_ALLOW",
@@ -646,6 +721,9 @@ pub fn make_spec(
         spec["annotations"] = json!(annotations);
     }
     options.runtime.apply(&mut spec)?;
+    if !options.runtime.build_step {
+        options.namespaces.apply(&mut spec)?;
+    }
     Ok((spec, environment.added))
 }
 
@@ -687,19 +765,17 @@ impl Store {
         let temp = crate::image::layers::Staging::from(temp);
         let name = match &options.name {
             Some(name) => name.clone(),
-            None => format!(
-                "container-{}",
-                temp.path()
-                    .file_name()
-                    .unwrap()
-                    .to_string_lossy()
-                    .trim_start_matches(".bocker-")
-            ),
+            None => {
+                let records = self.container_records()?;
+                names::generate(|name| records.iter().any(|record| record.name == name))?
+            }
         };
         self.check_name_available(&name)?;
         let (network_mode, networks) =
-            self.container_network(&options.network, &options.network_aliases, options.ip)?;
-        let planned = mounts::plan(options, &image.config["config"])?;
+            self.container_network(&options.network, options.joining())?;
+        let inherited = self.mounts_from(&options.volumes_from)?;
+        let planned = mounts::plan(options, &image.config["config"], inherited)?;
+        let devices = devices::mounts(&options.devices)?;
         if options.init {
             ensure!(
                 !planned.iter().any(|mount| mount.target == init::PATH),
@@ -724,6 +800,11 @@ impl Store {
             requested::Requested::new(options, &image.config["config"], workspace.as_ref())?;
         let (mut spec, added) = make_spec(options, &image.config, &name, &root, workspace)?;
         requested.added_env = added;
+        requested.namespaces = self.resolve_namespaces(&options.namespaces)?;
+        // The spec has none with `--uts host`.
+        if spec["hostname"].is_null() {
+            requested.hostname = Some(name.clone());
+        }
         if !networks.is_empty() {
             crate::networks::check_shareable(&spec, &network_mode)?;
         }
@@ -741,7 +822,7 @@ impl Store {
         spec["mounts"]
             .as_array_mut()
             .context("spec mounts")?
-            .extend(spec_mounts);
+            .extend(spec_mounts.into_iter().chain(devices));
         let record = Container {
             id,
             key,
@@ -773,6 +854,10 @@ impl Store {
         init::apply(&record, &mut spec)?;
         write_json(&temp.path().join("config.json"), &spec)?;
         write_json(&temp.path().join("container.json"), &record)?;
+        // So that who waits for the start has the file open when it goes.
+        if record.log_config().check_readable().is_err() {
+            execution::create_output(temp.path())?;
+        }
         // Host networking shares the host's ports, so there is nothing to publish.
         if options.network != "host" {
             let rules = ports::rules(
@@ -807,15 +892,9 @@ impl Store {
         self.record_event("container", action, &record.id, attributes);
     }
 
-    /// Records an event for the container a key or name refers to, if it
-    /// still exists.
-    pub(crate) fn container_event_for(
-        &self,
-        reference: &str,
-        action: &str,
-        extra: &[(&str, String)],
-    ) {
-        if let Ok(record) = self.resolve_container(reference) {
+    /// Records an event for the container with this key, if it still exists.
+    pub(crate) fn container_event_for(&self, key: &str, action: &str, extra: &[(&str, String)]) {
+        if let Ok(record) = self.container_at(key) {
             self.container_event(&record, action, extra);
         }
     }
@@ -964,14 +1043,39 @@ impl Store {
         crate::networks::files::apply(bundle, &record, &mut config)?;
         init::apply(&record, &mut config)?;
         let network = self.join_networks(&record, bundle, &mut config)?;
+        let shared_memory = self.join_containers(&record, bundle, &mut config);
+        let shared_memory = shared_memory.inspect_err(|_| {
+            if let Some(network) = &network {
+                self.leave_networks(network);
+            }
+        })?;
+        namespaces::place(name, &record, &mut config)?;
+        if let Some(adjustment) = config["process"]["oomScoreAdj"].as_i64() {
+            runtime_options::check_oom_score(adjustment)?;
+        }
+        let binary = std::env::current_exe()?;
+        let program = binary
+            .to_str()
+            .context("Bocker binary path must be UTF-8")?;
+        let hook = |args: &[&str]| {
+            let args = [&[program], args].concat();
+            json!({"path": program, "args": args, "timeout": 10})
+        };
+        let mut hooks = Vec::new();
         // The loopback interface of a new network namespace starts down. The
         // hook does nothing new in a namespace that the network holder made.
         if own_network(&config) {
-            let binary = std::env::current_exe()?;
-            config["hooks"] = json!({"createContainer": [{
-                "path": binary, "args": [binary.to_str().context("Bocker binary path must be UTF-8")?,
-                    "internal-loopback"], "timeout": 10
-            }]});
+            hooks.push(hook(&["internal-loopback"]));
+        }
+        if let Some(pid) = shared_memory {
+            let bundle = bundle.canonicalize()?;
+            let bundle = bundle.to_str().context("store path must be UTF-8")?;
+            hooks.push(hook(&["internal-share-memory", &pid.to_string(), bundle]));
+        }
+        if hooks.is_empty() {
+            config.as_object_mut().context("spec")?.remove("hooks");
+        } else {
+            config["hooks"] = json!({"createContainer": hooks});
         }
         let relay = if bundle.join("publish.json").is_file() {
             let old_bindings = bundle.join("ports.json");
@@ -1160,16 +1264,16 @@ impl Store {
         Ok(())
     }
 
-    /// Stops a container and, if it was running, waits briefly for its
-    /// exit to be recorded, then records Docker's `stop` event after `die`.
+    /// Stops a container and, if it was running, has Docker's `stop` event
+    /// recorded, before `die`.
     fn stop_recorded(&self, name: &str, signal: &str, grace: Option<Duration>) -> Result<()> {
+        let record = self.container_at(name)?;
+        let mut stopping = execution::Stopping::begin(&self.bundle(name)?)?;
         if self.stop_with_signal(name, signal, grace)? {
-            let deadline = Instant::now() + Duration::from_secs(2);
-            while Instant::now() < deadline && matches!(self.current_run(name), Ok(Some((_, None))))
-            {
-                std::thread::sleep(Duration::from_millis(20));
+            self.await_recorded_end(name);
+            if stopping.take() {
+                self.container_event(&record, "stop", &[]);
             }
-            self.container_event_for(name, "stop", &[]);
         }
         Ok(())
     }
@@ -1198,6 +1302,8 @@ impl Store {
     }
 
     fn signal(&self, name: &str, signal: &str) -> Result<()> {
+        let record = self.container_at(name);
+        let _signalling = execution::signalling(&self.bundle(name)?)?;
         let output = self.runtime()?.args(["kill", name, signal]).output()?;
         ensure!(
             output.status.success() || self.has_ended(name)?,
@@ -1205,7 +1311,10 @@ impl Store {
             String::from_utf8_lossy(&output.stderr).trim()
         );
         let number = crate::image::config::signal_number(signal);
-        self.container_event_for(name, "kill", &[("signal", number)]);
+        // The signal can end a container with `--rm`, which is then gone.
+        if let Ok(record) = record {
+            self.container_event(&record, "kill", &[("signal", number)]);
+        }
         Ok(())
     }
 
@@ -1235,6 +1344,7 @@ impl Store {
                 self.wait_stopped(name, Some(Duration::from_secs(3)))?,
                 "container {name} did not stop"
             );
+            self.await_recorded_end(name);
         }
         Ok(())
     }
@@ -1288,6 +1398,8 @@ impl Store {
                 self.wait_stopped(key, Some(Duration::from_secs(3)))?,
                 "container {name} did not stop"
             );
+            // What records the end needs the container's folder.
+            self.await_recorded_end(key);
         }
         self.record_removed_exit(key, &record.id)?;
         self.remove_locked(key, force)?;

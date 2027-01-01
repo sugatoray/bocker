@@ -9,10 +9,14 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail, ensure};
-
+use fs2::FileExt;
 use serde_json::Value;
 
-use super::failure::{Failure, RUNTIME_FAILED};
+use super::{
+    Container,
+    failure::{Failure, RUNTIME_FAILED},
+    log_driver::Limits,
+};
 use crate::{
     containers::ports::Relay,
     status_code,
@@ -38,6 +42,71 @@ const KEEPER_FD: i32 = 3;
 const KEEPER_ENV: &str = "BOCKER_STDIN_KEEPER";
 // Written in an execution by the monitor: why the workload didn't start.
 const FAILURE: &str = "failure";
+// Locked in an execution while a signal is sent and its event is written.
+const SIGNAL_LOCK: &str = "signal.lock";
+// Locked in an execution while a stop waits for its end.
+const STOP_LOCK: &str = "stop.lock";
+
+/// Takes a shared lock in a container's current execution, if there is one.
+fn share_lock(bundle: &Path, name: &str) -> Result<Option<(PathBuf, fs::File)>> {
+    let Some(execution) = current(bundle)? else {
+        return Ok(None);
+    };
+    let path = execution.join(name);
+    let opened = fs::OpenOptions::new().create(true).append(true).open(&path);
+    let file = match opened {
+        Ok(file) => file,
+        // A container with `--rm` can be gone already.
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    FileExt::lock_shared(&file)?;
+    Ok(Some((path, file)))
+}
+
+/// Keeps the end of a run from being recorded before its signal is.
+pub(super) fn signalling(bundle: &Path) -> Result<Option<fs::File>> {
+    Ok(share_lock(bundle, SIGNAL_LOCK)?.map(|(_, file)| file))
+}
+
+/// A stop that waits for the end of a run. Whatever records the end also
+/// writes the `stop` event, just before `die`.
+pub(super) struct Stopping(Option<(PathBuf, fs::File)>);
+
+impl Stopping {
+    pub(super) fn begin(bundle: &Path) -> Result<Self> {
+        Ok(Self(share_lock(bundle, STOP_LOCK)?))
+    }
+
+    /// Whether the event is still to be written, because nothing recorded the
+    /// end.
+    pub(super) fn take(&mut self) -> bool {
+        self.0
+            .take()
+            .is_some_and(|(path, _lock)| fs::remove_file(path).is_ok())
+    }
+}
+
+impl Drop for Stopping {
+    fn drop(&mut self) {
+        self.take();
+    }
+}
+
+/// Waits for the signals on their way, and returns whether a stop waits for
+/// the end. The lock of a stop that was interrupted is free.
+fn take_stop(execution: &Path) -> bool {
+    if let Ok(lock) = fs::File::open(execution.join(SIGNAL_LOCK)) {
+        let deadline = Instant::now() + OUTPUT_DRAIN_TIMEOUT;
+        while FileExt::try_lock_exclusive(&lock).is_err() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+    let path = execution.join(STOP_LOCK);
+    fs::File::open(&path).is_ok_and(|lock| {
+        FileExt::try_lock_exclusive(&lock).is_err() && fs::remove_file(&path).is_ok()
+    })
+}
 
 fn read_text(path: &Path) -> Result<Option<String>> {
     match fs::read_to_string(path) {
@@ -176,6 +245,22 @@ fn start_failure(
     Ok(Failure::of_run(&sink.errors(), program))
 }
 
+/// Writes nothing more to the files that the client gave this process, and
+/// keeps none of them open.
+fn release_output() -> Result<()> {
+    use std::os::fd::AsRawFd;
+    let null = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open("/dev/null")?;
+    for fd in [libc::STDIN_FILENO, libc::STDOUT_FILENO, libc::STDERR_FILENO] {
+        if unsafe { libc::dup2(null.as_raw_fd(), fd) } < 0 {
+            return Err(io::Error::last_os_error().into());
+        }
+    }
+    Ok(())
+}
+
 /// Whether another operation held the container's lock.
 fn is_busy(error: &anyhow::Error) -> bool {
     error.to_string().ends_with(" is busy")
@@ -210,6 +295,7 @@ impl Store {
                 log: Follower::at_end(bundle)?,
                 stdin: true,
                 sig_proxy: client.sig_proxy,
+                shown: client.shown,
             })
         } else {
             None
@@ -224,7 +310,7 @@ impl Store {
                 return Err(error);
             }
         };
-        let record = self.resolve_container(name).ok();
+        let record = self.container_at(name).ok();
         if let Some(record) = &record {
             self.record_attached(record, &execution);
             self.container_event(record, "start", &[]);
@@ -236,6 +322,7 @@ impl Store {
             detach || foreground_tty,
             interactive,
             client.sig_proxy,
+            client.shown,
             startup,
         );
         if result.is_err() {
@@ -254,21 +341,40 @@ impl Store {
         let Some(session) = session else {
             return Ok(Launched::Exited(status));
         };
-        let id = self.resolve_container(name)?.id;
+        let id = self.container_at(name)?.id;
         if self.attach_execution(&id, bundle, &execution, session)? {
-            if client.auto_remove {
-                write_atomic(&bundle.join(REMOVE_ON_EXIT), &id)?;
-                // The monitor removes the container if it exits later; check
-                // for an exit that happened before the marker was written.
-                if execution.join("exit-code").exists() {
-                    self.remove_exited(&id)?;
-                }
-            }
             return Ok(Launched::Detached);
         }
         Ok(Launched::Exited(ExitStatus::from_raw(
             (exit_code(&execution)? & 0xff) << 8,
         )))
+    }
+
+    /// Records the end of a run. The exit status comes last, because others
+    /// wait for it to do what comes after the end.
+    fn record_end(&self, name: &str, execution: &Path, code: i32) -> Result<()> {
+        let stopped = take_stop(execution);
+        // The holder also notices by pidfd; this is the fast path.
+        if let Ok(record) = self.container_at(name) {
+            if !record.networks.is_empty() {
+                self.leave_networks(&record.id);
+            }
+            self.record_detached(&record.id, execution);
+            if stopped {
+                self.container_event(&record, "stop", &[]);
+            }
+            self.container_event(&record, "die", &[("exitCode", code.to_string())]);
+        }
+        write_atomic(&execution.join("exit-code"), &code.to_string())
+    }
+
+    /// Waits until the end of a stopped container is recorded, unless nothing
+    /// is left to record it.
+    pub(super) fn await_recorded_end(&self, key: &str) {
+        let deadline = Instant::now() + OUTPUT_DRAIN_TIMEOUT * 2;
+        while Instant::now() < deadline && matches!(self.current_run(key), Ok(Some((_, None)))) {
+            thread::sleep(Duration::from_millis(20));
+        }
     }
 
     /// Removes a container marked for removal whose workload has exited.
@@ -292,7 +398,7 @@ impl Store {
     }
 
     /// Removes an exited container unless another process already did.
-    fn remove_exited(&self, id: &str) -> Result<()> {
+    pub(crate) fn remove_exited(&self, id: &str) -> Result<()> {
         match self.remove_container(id, false, true) {
             Err(_) if self.resolve_container(id).is_err() => Ok(()),
             result => result,
@@ -308,13 +414,11 @@ impl Store {
         detach: bool,
         interactive: bool,
         sig_proxy: bool,
+        shown: Shown,
         startup: Startup,
     ) -> Result<ExitStatus> {
         if detach {
             write_atomic(&execution.join("detached"), "1")?;
-            // The monitor frames the runtime's output itself. Its own stderr
-            // must stay out of the frame file.
-            let output = streams::create(bundle)?;
             let (input, keeper) = detached_input(bundle, execution, interactive)?;
             let mut command = Command::new(std::env::current_exe()?);
             command
@@ -323,7 +427,7 @@ impl Store {
                 .arg(execution.file_name().context("missing execution ID")?)
                 .env("BOCKER_HOME", &self.root)
                 .stdin(input)
-                .stdout(output)
+                .stdout(Stdio::null())
                 .stderr(Stdio::null());
             let keeper_fd = keeper.as_ref().map(std::os::fd::AsRawFd::as_raw_fd);
             if keeper_fd.is_some() {
@@ -354,7 +458,14 @@ impl Store {
             return self.await_launch(name, execution, startup, command.spawn()?);
         }
 
-        let mut command = self.execution_command(name, bundle, execution)?;
+        // The keeper starts the runtime, and outlives this client if need be.
+        let mut command = Command::new(std::env::current_exe()?);
+        command
+            .arg("internal-keeper")
+            .arg(name)
+            .arg(execution.file_name().context("missing execution ID")?)
+            .arg(std::process::id().to_string())
+            .env("BOCKER_HOME", &self.root);
         if !interactive {
             command.stdin(Stdio::null());
         }
@@ -368,13 +479,17 @@ impl Store {
         if tty {
             terminal::watch_window()?;
         }
-        let network = startup.network.clone();
-        let sink = streams::Sink::new(streams::create(bundle)?);
+        let limits = log_limits(bundle)?;
+        let sink = if limits.keep {
+            streams::Sink::open(bundle, limits)?
+        } else {
+            streams::Sink::discard()
+        };
         let mut runtime = command
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()?;
-        let finished = foreground::show(&mut runtime, &sink)?;
+        let finished = foreground::show(&mut runtime, &sink, shown)?;
         if startup.needs_pid() {
             self.await_attached_start(name, execution, startup, &mut runtime)?;
         }
@@ -388,15 +503,8 @@ impl Store {
         {
             eprintln!("bocker: {note}");
         }
-        if let Some(network) = &network {
-            self.leave_networks(network);
-        }
-        if let Ok(record) = self.resolve_container(name) {
-            self.record_detached(&record.id, execution);
-        }
         let code = failure.as_ref().map_or(status_code(status), |f| f.code);
-        write_atomic(&execution.join("exit-code"), &code.to_string())?;
-        self.container_event_for(name, "die", &[("exitCode", code.to_string())]);
+        self.record_end(name, execution, code)?;
         match failure {
             Some(failure) => Err(failure.context("container startup failed").into()),
             None => Ok(status),
@@ -414,10 +522,28 @@ impl Store {
         Ok(command)
     }
 
-    /// Runs a detached execution. The launcher connects stdout to the
-    /// container's frame file.
+    /// Runs the runtime of a foreground execution, with the files of the
+    /// client, and returns its exit status. The client does the rest, unless
+    /// it is gone by then: this process then records the end, and removes the
+    /// container if it is marked for that.
+    pub fn keep(&self, name: &str, id: &str, client: u32) -> Result<i32> {
+        let bundle = self.bundle(name)?;
+        let execution = execution_path(&bundle, id)?;
+        let mut runtime = self.execution_command(name, &bundle, &execution)?.spawn()?;
+        release_output()?;
+        let code = status_code(runtime.wait()?);
+        super::namespaces::end_processes(&bundle);
+        if std::os::unix::process::parent_id() == client {
+            return Ok(code);
+        }
+        self.record_end(name, &execution, code)?;
+        self.finish_removal(name)?;
+        Ok(code)
+    }
+
+    /// Runs a detached execution, and stores its output.
     pub fn monitor(&self, name: &str, id: &str) -> Result<i32> {
-        use std::os::fd::{AsFd, FromRawFd, OwnedFd};
+        use std::os::fd::FromRawFd;
         if std::env::var_os(KEEPER_ENV).is_some() {
             // Keep the runtime from inheriting the keeper, and let it go when
             // the client closes the input.
@@ -431,8 +557,8 @@ impl Store {
                 drop(keeper);
             });
         }
-        let output: OwnedFd = io::stdout().as_fd().try_clone_to_owned()?;
-        let sink = streams::Sink::new(fs::File::from(output));
+        let bundle = self.bundle(name)?;
+        let sink = streams::Sink::open(&bundle, log_limits(&bundle)?)?;
         let result = self.monitor_runtime(name, id, &sink);
         if let Err(error) = &result {
             let _ = sink.write(streams::STDERR, format!("bocker: {error:#}\n").as_bytes());
@@ -479,6 +605,7 @@ impl Store {
             })
         };
         let status = runtime.wait();
+        super::namespaces::end_processes(&bundle);
         drop(stop_health);
         let _ = health.join();
         let status = status?;
@@ -493,20 +620,13 @@ impl Store {
             }
         }
         let failure = start_failure(&bundle, status, sink)?;
+        let _ = sink.finish();
         let code = failure.as_ref().map_or(status_code(status), |f| f.code);
         if let Some(failure) = failure {
             // For the client that waits for the launch.
             write_atomic(&execution.join(FAILURE), &failure.to_string())?;
         }
-        // The holder also notices by pidfd; this is the fast path.
-        if let Ok(record) = self.resolve_container(name) {
-            if !record.networks.is_empty() {
-                self.leave_networks(&record.id);
-            }
-            self.record_detached(&record.id, &execution);
-        }
-        write_atomic(&execution.join("exit-code"), &code.to_string())?;
-        self.container_event_for(name, "die", &[("exitCode", code.to_string())]);
+        self.record_end(name, &execution, code)?;
         if let Some(id) = read_text(&bundle.join(REMOVE_ON_EXIT))? {
             match self.remove_exited(id.trim()) {
                 // The start that still holds the lock removes the container.
@@ -642,7 +762,8 @@ impl Store {
                 return Ok(());
             }
             if began.elapsed() >= START_TIMEOUT {
-                let _ = runtime.kill();
+                // The keeper and the runtime have a process group of their own.
+                unsafe { libc::kill(-(runtime.id() as i32), libc::SIGKILL) };
                 let _ = runtime.wait();
                 bail!("container did not start publishing ports");
             }
@@ -685,6 +806,12 @@ impl Store {
     }
 }
 
+/// Makes the file of a container's output.
+pub(super) fn create_output(bundle: &Path) -> Result<()> {
+    streams::create(bundle)?;
+    Ok(())
+}
+
 mod foreground;
 mod streams;
 mod terminal;
@@ -692,6 +819,12 @@ mod terminal;
 pub(crate) use streams::{Follower, Piece, STDERR};
 pub(super) use terminal::{RawInput, client_window, watch_window, window_changed};
 pub(crate) use terminal::{forward_from, keys as detach_keys};
+
+/// How much of a container's output to keep.
+fn log_limits(bundle: &Path) -> Result<Limits> {
+    let record: Container = read_json(&bundle.join("container.json"))?;
+    Ok(record.log_config().limits())
+}
 
 fn terminal_enabled(bundle: &Path) -> Result<bool> {
     let config: serde_json::Value = crate::store::read_json(&bundle.join("config.json"))?;
@@ -893,6 +1026,24 @@ mod proxy {
         }
         Ok(())
     }
+    /// As many requests to end as make the client give up, as in Docker.
+    const LAST_REQUEST: usize = 3;
+    /// The requests to end that a client got.
+    #[derive(Default)]
+    pub(super) struct Requests(usize);
+    impl Requests {
+        pub(super) fn count(&mut self, signal: &str) {
+            self.0 += usize::from(matches!(signal, "INT" | "TERM"));
+        }
+        pub(super) fn are_enough(&self) -> bool {
+            self.0 >= LAST_REQUEST
+        }
+        /// Ends the client, and leaves the container to run.
+        pub(super) fn give_up(&self) -> ! {
+            eprintln!("got {} SIGTERM/SIGINTs, forcefully exiting", self.0);
+            std::process::exit(1)
+        }
+    }
     pub(super) fn take() -> impl Iterator<Item = &'static str> {
         let bits = PENDING.swap(0, Ordering::Relaxed);
         SIGNALS
@@ -923,6 +1074,7 @@ impl Store {
             keys,
             stdin: !options.no_stdin,
             sig_proxy: options.sig_proxy,
+            shown: Shown::default(),
         };
         self.attach_execution(&record.id, &bundle, &execution, session)
     }
@@ -949,25 +1101,25 @@ impl Store {
             terminal::resize(pid);
         }
         let input = execution.join("stdin");
+        let mut requests = proxy::Requests::default();
         if session.sig_proxy {
             proxy::install()?;
         }
         let (sender, receiver) = std::sync::mpsc::channel();
-        let _raw;
+        let mut raw = None;
         if session.stdin
             && let Some(pipe) = terminal::open_input(&input)?
         {
             let keys = if tty { session.keys } else { Vec::new() };
-            _raw = if tty {
-                terminal::RawInput::enter()?
-            } else {
-                None
-            };
+            if tty {
+                raw = terminal::RawInput::enter()?;
+            }
             thread::spawn(move || {
                 let _ = sender.send(terminal::forward(pipe, &keys));
             });
         }
-        let (mut stdout, mut stderr) = (io::stdout().lock(), io::stderr().lock());
+        let mut stdout = or_nowhere(session.shown.stdout, io::stdout());
+        let mut stderr = or_nowhere(session.shown.stderr, io::stderr());
         while read_text(&current)?.as_deref() == Some(run.as_str()) {
             let finished = execution.join("exit-code").exists();
             session.log.drain(&mut stdout, &mut stderr)?;
@@ -980,7 +1132,12 @@ impl Store {
                 break;
             }
             for signal in proxy::take() {
+                requests.count(signal);
                 self.kill(id, signal)?;
+            }
+            if requests.are_enough() {
+                drop(raw);
+                requests.give_up();
             }
             if tty
                 && let Some(pid) = pid
@@ -999,6 +1156,31 @@ struct Session {
     keys: Vec<u8>,
     stdin: bool,
     sig_proxy: bool,
+    shown: Shown,
+}
+
+/// The streams of a workload that its client shows.
+#[derive(Clone, Copy)]
+pub struct Shown {
+    pub stdout: bool,
+    pub stderr: bool,
+}
+
+impl Default for Shown {
+    fn default() -> Self {
+        Self {
+            stdout: true,
+            stderr: true,
+        }
+    }
+}
+
+fn or_nowhere(shown: bool, target: impl Write + Send + 'static) -> Box<dyn Write + Send> {
+    if shown {
+        Box::new(target)
+    } else {
+        Box::new(io::sink())
+    }
 }
 
 /// How a foreground client connects to a TTY workload.
@@ -1008,6 +1190,7 @@ pub struct Client {
     pub sig_proxy: bool,
     /// Remove the container when the workload exits, even after a detach.
     pub auto_remove: bool,
+    pub shown: Shown,
 }
 
 impl Default for Client {
@@ -1016,6 +1199,7 @@ impl Default for Client {
             detach_keys: DEFAULT_DETACH_KEYS.to_owned(),
             sig_proxy: true,
             auto_remove: false,
+            shown: Shown::default(),
         }
     }
 }

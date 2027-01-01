@@ -682,6 +682,35 @@
           "long": "no-cache"
         },
         {
+          "id": "pull",
+          "long": "pull"
+        },
+        {
+          "id": "quiet",
+          "long": "quiet",
+          "short": "q"
+        },
+        {
+          "id": "iidfile",
+          "long": "iidfile",
+          "value": true
+        },
+        {
+          "id": "add_hosts",
+          "long": "add-host",
+          "value": true
+        },
+        {
+          "id": "shm_size",
+          "long": "shm-size",
+          "value": true
+        },
+        {
+          "id": "ulimits",
+          "long": "ulimit",
+          "value": true
+        },
+        {
           "id": "help",
           "long": "help",
           "short": "h"
@@ -1953,6 +1982,24 @@
       ]
     },
     {
+      "name": "internal-share-memory",
+      "options": [
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "pid"
+        },
+        {
+          "id": "bundle"
+        }
+      ]
+    },
+    {
       "name": "internal-port-proxy",
       "options": [
         {
@@ -2052,6 +2099,27 @@
         },
         {
           "id": "execution"
+        }
+      ]
+    },
+    {
+      "name": "internal-keeper",
+      "options": [
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "name"
+        },
+        {
+          "id": "execution"
+        },
+        {
+          "id": "client"
         }
       ]
     },
@@ -2301,6 +2369,21 @@
               "value": true
             },
             {
+              "id": "ip_range",
+              "long": "ip-range",
+              "value": true
+            },
+            {
+              "id": "aux_addresses",
+              "long": "aux-address",
+              "value": true
+            },
+            {
+              "id": "ipam_options",
+              "long": "ipam-opt",
+              "value": true
+            },
+            {
               "id": "internal",
               "long": "internal"
             },
@@ -2433,6 +2516,11 @@
             {
               "id": "ip",
               "long": "ip",
+              "value": true
+            },
+            {
+              "id": "gw_priority",
+              "long": "gw-priority",
               "value": true
             },
             {
@@ -2727,6 +2815,35 @@
             {
               "id": "no_cache",
               "long": "no-cache"
+            },
+            {
+              "id": "pull",
+              "long": "pull"
+            },
+            {
+              "id": "quiet",
+              "long": "quiet",
+              "short": "q"
+            },
+            {
+              "id": "iidfile",
+              "long": "iidfile",
+              "value": true
+            },
+            {
+              "id": "add_hosts",
+              "long": "add-host",
+              "value": true
+            },
+            {
+              "id": "shm_size",
+              "long": "shm-size",
+              "value": true
+            },
+            {
+              "id": "ulimits",
+              "long": "ulimit",
+              "value": true
             },
             {
               "id": "help",
@@ -3209,6 +3326,12 @@
           "value": true
         },
         {
+          "id": "attach",
+          "long": "attach",
+          "short": "a",
+          "value": true
+        },
+        {
           "id": "tty",
           "long": "tty",
           "short": "t"
@@ -3283,6 +3406,11 @@
           "value": true
         },
         {
+          "id": "mac_address",
+          "long": "mac-address",
+          "value": true
+        },
+        {
           "id": "dns",
           "long": "dns",
           "value": true
@@ -3338,6 +3466,21 @@
           "value": true
         },
         {
+          "id": "volumes_from",
+          "long": "volumes-from",
+          "value": true
+        },
+        {
+          "id": "volume_driver",
+          "long": "volume-driver",
+          "value": true
+        },
+        {
+          "id": "devices",
+          "long": "device",
+          "value": true
+        },
+        {
           "id": "pull",
           "long": "pull",
           "value": true
@@ -3379,6 +3522,11 @@
         {
           "id": "health_start_period",
           "long": "health-start-period",
+          "value": true
+        },
+        {
+          "id": "health_start_interval",
+          "long": "health-start-interval",
           "value": true
         },
         {
@@ -3464,6 +3612,61 @@
         {
           "id": "security_opt",
           "long": "security-opt",
+          "value": true
+        },
+        {
+          "id": "sysctls",
+          "long": "sysctl",
+          "value": true
+        },
+        {
+          "id": "umask",
+          "long": "umask",
+          "value": true
+        },
+        {
+          "id": "oom_score_adj",
+          "long": "oom-score-adj",
+          "value": true
+        },
+        {
+          "id": "ipc",
+          "long": "ipc",
+          "value": true
+        },
+        {
+          "id": "pid",
+          "long": "pid",
+          "value": true
+        },
+        {
+          "id": "uts",
+          "long": "uts",
+          "value": true
+        },
+        {
+          "id": "cgroupns",
+          "long": "cgroupns",
+          "value": true
+        },
+        {
+          "id": "userns",
+          "long": "userns",
+          "value": true
+        },
+        {
+          "id": "cgroup_parent",
+          "long": "cgroup-parent",
+          "value": true
+        },
+        {
+          "id": "log_driver",
+          "long": "log-driver",
+          "value": true
+        },
+        {
+          "id": "log_opts",
+          "long": "log-opt",
           "value": true
         },
         {
@@ -3860,6 +4063,12 @@
               "value": true
             },
             {
+              "id": "attach",
+              "long": "attach",
+              "short": "a",
+              "value": true
+            },
+            {
               "id": "tty",
               "long": "tty",
               "short": "t"
@@ -3934,6 +4143,11 @@
               "value": true
             },
             {
+              "id": "mac_address",
+              "long": "mac-address",
+              "value": true
+            },
+            {
               "id": "dns",
               "long": "dns",
               "value": true
@@ -3989,6 +4203,21 @@
               "value": true
             },
             {
+              "id": "volumes_from",
+              "long": "volumes-from",
+              "value": true
+            },
+            {
+              "id": "volume_driver",
+              "long": "volume-driver",
+              "value": true
+            },
+            {
+              "id": "devices",
+              "long": "device",
+              "value": true
+            },
+            {
               "id": "pull",
               "long": "pull",
               "value": true
@@ -4030,6 +4259,11 @@
             {
               "id": "health_start_period",
               "long": "health-start-period",
+              "value": true
+            },
+            {
+              "id": "health_start_interval",
+              "long": "health-start-interval",
               "value": true
             },
             {
@@ -4115,6 +4349,61 @@
             {
               "id": "security_opt",
               "long": "security-opt",
+              "value": true
+            },
+            {
+              "id": "sysctls",
+              "long": "sysctl",
+              "value": true
+            },
+            {
+              "id": "umask",
+              "long": "umask",
+              "value": true
+            },
+            {
+              "id": "oom_score_adj",
+              "long": "oom-score-adj",
+              "value": true
+            },
+            {
+              "id": "ipc",
+              "long": "ipc",
+              "value": true
+            },
+            {
+              "id": "pid",
+              "long": "pid",
+              "value": true
+            },
+            {
+              "id": "uts",
+              "long": "uts",
+              "value": true
+            },
+            {
+              "id": "cgroupns",
+              "long": "cgroupns",
+              "value": true
+            },
+            {
+              "id": "userns",
+              "long": "userns",
+              "value": true
+            },
+            {
+              "id": "cgroup_parent",
+              "long": "cgroup-parent",
+              "value": true
+            },
+            {
+              "id": "log_driver",
+              "long": "log-driver",
+              "value": true
+            },
+            {
+              "id": "log_opts",
+              "long": "log-opt",
               "value": true
             },
             {
@@ -4205,6 +4494,12 @@
               "value": true
             },
             {
+              "id": "attach",
+              "long": "attach",
+              "short": "a",
+              "value": true
+            },
+            {
               "id": "tty",
               "long": "tty",
               "short": "t"
@@ -4279,6 +4574,11 @@
               "value": true
             },
             {
+              "id": "mac_address",
+              "long": "mac-address",
+              "value": true
+            },
+            {
               "id": "dns",
               "long": "dns",
               "value": true
@@ -4334,6 +4634,21 @@
               "value": true
             },
             {
+              "id": "volumes_from",
+              "long": "volumes-from",
+              "value": true
+            },
+            {
+              "id": "volume_driver",
+              "long": "volume-driver",
+              "value": true
+            },
+            {
+              "id": "devices",
+              "long": "device",
+              "value": true
+            },
+            {
               "id": "pull",
               "long": "pull",
               "value": true
@@ -4375,6 +4690,11 @@
             {
               "id": "health_start_period",
               "long": "health-start-period",
+              "value": true
+            },
+            {
+              "id": "health_start_interval",
+              "long": "health-start-interval",
               "value": true
             },
             {
@@ -4460,6 +4780,61 @@
             {
               "id": "security_opt",
               "long": "security-opt",
+              "value": true
+            },
+            {
+              "id": "sysctls",
+              "long": "sysctl",
+              "value": true
+            },
+            {
+              "id": "umask",
+              "long": "umask",
+              "value": true
+            },
+            {
+              "id": "oom_score_adj",
+              "long": "oom-score-adj",
+              "value": true
+            },
+            {
+              "id": "ipc",
+              "long": "ipc",
+              "value": true
+            },
+            {
+              "id": "pid",
+              "long": "pid",
+              "value": true
+            },
+            {
+              "id": "uts",
+              "long": "uts",
+              "value": true
+            },
+            {
+              "id": "cgroupns",
+              "long": "cgroupns",
+              "value": true
+            },
+            {
+              "id": "userns",
+              "long": "userns",
+              "value": true
+            },
+            {
+              "id": "cgroup_parent",
+              "long": "cgroup-parent",
+              "value": true
+            },
+            {
+              "id": "log_driver",
+              "long": "log-driver",
+              "value": true
+            },
+            {
+              "id": "log_opts",
+              "long": "log-opt",
               "value": true
             },
             {
@@ -5327,6 +5702,12 @@
           "value": true
         },
         {
+          "id": "attach",
+          "long": "attach",
+          "short": "a",
+          "value": true
+        },
+        {
           "id": "tty",
           "long": "tty",
           "short": "t"
@@ -5401,6 +5782,11 @@
           "value": true
         },
         {
+          "id": "mac_address",
+          "long": "mac-address",
+          "value": true
+        },
+        {
           "id": "dns",
           "long": "dns",
           "value": true
@@ -5456,6 +5842,21 @@
           "value": true
         },
         {
+          "id": "volumes_from",
+          "long": "volumes-from",
+          "value": true
+        },
+        {
+          "id": "volume_driver",
+          "long": "volume-driver",
+          "value": true
+        },
+        {
+          "id": "devices",
+          "long": "device",
+          "value": true
+        },
+        {
           "id": "pull",
           "long": "pull",
           "value": true
@@ -5497,6 +5898,11 @@
         {
           "id": "health_start_period",
           "long": "health-start-period",
+          "value": true
+        },
+        {
+          "id": "health_start_interval",
+          "long": "health-start-interval",
           "value": true
         },
         {
@@ -5582,6 +5988,61 @@
         {
           "id": "security_opt",
           "long": "security-opt",
+          "value": true
+        },
+        {
+          "id": "sysctls",
+          "long": "sysctl",
+          "value": true
+        },
+        {
+          "id": "umask",
+          "long": "umask",
+          "value": true
+        },
+        {
+          "id": "oom_score_adj",
+          "long": "oom-score-adj",
+          "value": true
+        },
+        {
+          "id": "ipc",
+          "long": "ipc",
+          "value": true
+        },
+        {
+          "id": "pid",
+          "long": "pid",
+          "value": true
+        },
+        {
+          "id": "uts",
+          "long": "uts",
+          "value": true
+        },
+        {
+          "id": "cgroupns",
+          "long": "cgroupns",
+          "value": true
+        },
+        {
+          "id": "userns",
+          "long": "userns",
+          "value": true
+        },
+        {
+          "id": "cgroup_parent",
+          "long": "cgroup-parent",
+          "value": true
+        },
+        {
+          "id": "log_driver",
+          "long": "log-driver",
+          "value": true
+        },
+        {
+          "id": "log_opts",
+          "long": "log-opt",
           "value": true
         },
         {
@@ -5651,6 +6112,12 @@
           "value": true
         },
         {
+          "id": "attach",
+          "long": "attach",
+          "short": "a",
+          "value": true
+        },
+        {
           "id": "tty",
           "long": "tty",
           "short": "t"
@@ -5725,6 +6192,11 @@
           "value": true
         },
         {
+          "id": "mac_address",
+          "long": "mac-address",
+          "value": true
+        },
+        {
           "id": "dns",
           "long": "dns",
           "value": true
@@ -5780,6 +6252,21 @@
           "value": true
         },
         {
+          "id": "volumes_from",
+          "long": "volumes-from",
+          "value": true
+        },
+        {
+          "id": "volume_driver",
+          "long": "volume-driver",
+          "value": true
+        },
+        {
+          "id": "devices",
+          "long": "device",
+          "value": true
+        },
+        {
           "id": "pull",
           "long": "pull",
           "value": true
@@ -5821,6 +6308,11 @@
         {
           "id": "health_start_period",
           "long": "health-start-period",
+          "value": true
+        },
+        {
+          "id": "health_start_interval",
+          "long": "health-start-interval",
           "value": true
         },
         {
@@ -5906,6 +6398,61 @@
         {
           "id": "security_opt",
           "long": "security-opt",
+          "value": true
+        },
+        {
+          "id": "sysctls",
+          "long": "sysctl",
+          "value": true
+        },
+        {
+          "id": "umask",
+          "long": "umask",
+          "value": true
+        },
+        {
+          "id": "oom_score_adj",
+          "long": "oom-score-adj",
+          "value": true
+        },
+        {
+          "id": "ipc",
+          "long": "ipc",
+          "value": true
+        },
+        {
+          "id": "pid",
+          "long": "pid",
+          "value": true
+        },
+        {
+          "id": "uts",
+          "long": "uts",
+          "value": true
+        },
+        {
+          "id": "cgroupns",
+          "long": "cgroupns",
+          "value": true
+        },
+        {
+          "id": "userns",
+          "long": "userns",
+          "value": true
+        },
+        {
+          "id": "cgroup_parent",
+          "long": "cgroup-parent",
+          "value": true
+        },
+        {
+          "id": "log_driver",
+          "long": "log-driver",
+          "value": true
+        },
+        {
+          "id": "log_opts",
+          "long": "log-opt",
           "value": true
         },
         {
@@ -6495,6 +7042,9 @@
           "name": "internal-loopback"
         },
         {
+          "name": "internal-share-memory"
+        },
+        {
           "name": "internal-port-proxy"
         },
         {
@@ -6511,6 +7061,9 @@
         },
         {
           "name": "internal-monitor"
+        },
+        {
+          "name": "internal-keeper"
         },
         {
           "name": "internal-network-holder"

@@ -7,10 +7,8 @@ use stand_in::Engine;
 #[test]
 fn container_create_run_exec_logs_and_port_work_as_the_short_forms_do() {
     let engine = Engine::new();
-    assert_eq!(
-        engine.ok(&["container", "create", "--name", "made", "fixture"]),
-        "made\n"
-    );
+    let made = engine.ok(&["container", "create", "--name", "made", "fixture"]);
+    assert_eq!(engine.ok(&["inspect", "-f", "{{.Id}}", "made"]), made);
     let status = engine
         .run(&[
             "container",
@@ -23,20 +21,18 @@ fn container_create_run_exec_logs_and_port_work_as_the_short_forms_do() {
         ])
         .status;
     assert_eq!(status.code(), Some(7));
-    assert_eq!(
-        engine.ok(&[
-            "container",
-            "run",
-            "-d",
-            "--name",
-            "talker",
-            "fixture",
-            "/bin/sh",
-            "-c",
-            "echo said",
-        ]),
-        "talker\n"
-    );
+    let talker = engine.ok(&[
+        "container",
+        "run",
+        "-d",
+        "--name",
+        "talker",
+        "fixture",
+        "/bin/sh",
+        "-c",
+        "echo said",
+    ]);
+    assert_eq!(engine.ok(&["inspect", "-f", "{{.Id}}", "talker"]), talker);
     engine.ok(&["wait", "talker"]);
     assert_eq!(engine.ok(&["container", "logs", "talker"]), "said\n");
 

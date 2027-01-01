@@ -13,28 +13,35 @@ use std::{
 use anyhow::{Context, Result};
 
 use super::{
-    ATTACH_INTERVAL, OUTPUT_DRAIN_TIMEOUT, proxy, read_pid,
+    ATTACH_INTERVAL, OUTPUT_DRAIN_TIMEOUT, Shown, or_nowhere, proxy, read_pid,
     streams::{STDERR, STDOUT, Sink},
     terminal,
 };
 use crate::store::Store;
 
-/// As many requests to end as make the client give up, as in Docker.
-const LAST_REQUEST: usize = 3;
-
 /// Shows and stores the runtime's output. Each stream reports its end.
-pub(super) fn show(runtime: &mut Child, sink: &Sink) -> Result<Receiver<()>> {
+pub(super) fn show(runtime: &mut Child, sink: &Sink, shown: Shown) -> Result<Receiver<()>> {
     let (done, finished) = channel();
     let stdout = runtime.stdout.take().context("missing stdout")?;
     let stderr = runtime.stderr.take().context("missing stderr")?;
     let (stdout_sink, stdout_done) = (sink.clone(), done.clone());
     thread::spawn(move || {
-        copy(stdout, io::stdout(), &stdout_sink, STDOUT);
+        copy(
+            stdout,
+            or_nowhere(shown.stdout, io::stdout()),
+            &stdout_sink,
+            STDOUT,
+        );
         let _ = stdout_done.send(());
     });
     let stderr_sink = sink.clone();
     thread::spawn(move || {
-        copy(stderr, io::stderr(), &stderr_sink, STDERR);
+        copy(
+            stderr,
+            or_nowhere(shown.stderr, io::stderr()),
+            &stderr_sink,
+            STDERR,
+        );
         let _ = done.send(());
     });
     Ok(finished)
@@ -72,21 +79,19 @@ impl Store {
         finished: Receiver<()>,
         tty: bool,
     ) -> Result<ExitStatus> {
-        let (mut requests, mut waiting, mut resized) = (0, Vec::new(), None);
+        let (mut requests, mut waiting) = (proxy::Requests::default(), Vec::new());
+        let mut resized = None;
         let mut open = 2;
         let status = loop {
             if let Some(status) = runtime.try_wait()? {
                 break status;
             }
             for signal in proxy::take() {
-                if matches!(signal, "INT" | "TERM") {
-                    requests += 1;
-                }
+                requests.count(signal);
                 waiting.push(signal);
             }
-            if requests >= LAST_REQUEST {
-                eprintln!("got {requests} SIGTERM/SIGINTs, forcefully exiting");
-                std::process::exit(1);
+            if requests.are_enough() {
+                requests.give_up();
             }
             // A signal from before the start waits for the workload.
             if !waiting.is_empty()

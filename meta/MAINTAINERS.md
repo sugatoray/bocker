@@ -499,7 +499,7 @@ Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that n
 
 ### Suites with a runtime that runs commands
 
-`tests/packages/bocker/stand_in/mod.rs` is a small store for new suites, with a stand-in for youki. It runs a `/bin/sh` command on this computer, so a test can read its output, its environment and its exit status. Other containers run until they are stopped. `command_groups.rs`, `exec.rs`, `container_logs.rs`, `run_options.rs` and `exit_statuses.rs` use it. To use it in a new suite, write `mod stand_in;`.
+`tests/packages/bocker/stand_in/mod.rs` is a small store for new suites, with a stand-in for youki. It runs a `/bin/sh` command on this computer, so a test can read its output, its environment and its exit status. Other containers run until they are stopped. `command_groups.rs`, `exec.rs`, `container_logs.rs`, `container_names.rs`, `container_cleanup.rs`, `namespaces.rs`, `run_options.rs`, `exit_statuses.rs`, `network_options.rs`, `devices_and_volumes.rs`, `mac_addresses.rs`, `log_options.rs`, `container_sys.rs` and `network_long_form.rs` use it. To use it in a new suite, write `mod stand_in;`.
 
 ### Stored output
 
@@ -507,7 +507,27 @@ Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that n
 
 - Each frame has its stream and its time. Frames from before 0.37.0 have no time, and the reader takes both.
 - A frame with a time and no output is the end of a stream in one run.
+- With `--log-opt max-size`, older files get a number after the name, such as `output.frames.7`. Numbers only grow while older files are there, and a file keeps its number, so that a reader finds the next one.
+- A reader notices that the writer went on by the inode of `output.frames`. It reads the rest of its open file first.
+- `src/containers/log_driver.rs` has the limits of each `--log-driver`.
 - The monitor writes the file for detached and TTY runs. For other foreground runs, the client does, in `execution/foreground.rs`.
+
+### The end of a container
+
+`record_end` in `src/containers/execution.rs` records the end of every run: it waits for the signals on their way (`signal.lock`), leaves the networks, writes the `stop` event if a stop waits for this end (`stop.lock`), then the `die` event, and writes the `exit-code` file last. This is Docker's order: `kill`, `disconnect`, `unmount`, `stop`, `die`. Code that does something after the end, such as a removal, waits for that file with `await_recorded_end`.
+
+- **Detached and TTY runs:** the monitor records the end, and removes a container with the marker `remove-on-exit`.
+- **Other foreground runs:** the client records it. The runtime is not the client's child, but that of the hidden `bocker internal-keeper`, because only a parent gets the exit status. If the client is gone by then, the keeper records the end and removes the container. It saves no output.
+- A container keeps its folder, its key, when it is renamed. Use `container_at` for a key, and `resolve_container` only for what a user typed.
+- `tests/packages/bocker/container_cleanup.rs` checks this.
+
+### Shared namespaces
+
+`src/containers/namespaces.rs` has the options that share something with the host or another container.
+
+- `start` writes the path of the other container's namespace into the spec, so it is right after each restart of that container.
+- `/dev/shm` is a mount, not a part of the IPC namespace. The hidden `bocker internal-share-memory` is a hook of the runtime that takes it from the other container.
+- In a shared PID namespace, the kernel does not end the other processes with the first. Bocker does it with `cgroup.kill`. It writes only to a cgroup whose last part is the folder name of the container, and never to one that Bocker is in.
 
 ### Commands with a keeper
 
@@ -637,15 +657,30 @@ Each Engine API slice in `docs/design/engine-api.md` starts with tests that fail
 
 ### Dockerfile builds
 
-`tests/packages/bocker/build_mounts.rs` tests `RUN --mount` and `RUN --network`. It needs `unshare` and unprivileged user namespaces.
+Six suites in `tests/packages/bocker/` build Dockerfiles. Those with `RUN` steps need `unshare` and unprivileged user namespaces.
+
+- `build_mounts.rs` tests `RUN --mount`, `RUN --network` and the layer cache.
+- `dockerfile_parser.rs` tests heredocs, parser directives and continued lines. Its expected results come from the real `docker build`.
+- `dockerfile_copy.rs` tests the sources and options of `COPY` and `ADD`. Its expected results come from the real `docker build` too.
+- `dockerfile_add.rs` tests `ADD` of Git repositories, `--unpack` and `--chmod` with letters. It starts a `git daemon` on the loopback address, so it needs `git`.
+- `dockerfile_stages.rs` tests which stages run, and files that their owner can't read. Run it as a user other than root, or the second part tests nothing.
+- `build_options.rs` tests the options of `build`, stdin and `.dockerignore`. With `FAKE_SPEC=FILE`, the stand-in youki writes the spec of a step to `FILE`.
+
+All use the fixture in `build_fixture/mod.rs`:
 
 - The stand-in youki is a Python script next to a hard link of the binary, as in `engine_api.rs`. It does these steps:
   1. It enters new user and mount namespaces with `unshare -Urm`.
   2. It makes the bind and tmpfs mounts of the spec in the root filesystem.
   3. It uses `chroot`, and runs the process.
 - The base image holds `/bin/sh` of the host, and the libraries that `ldd` lists. Thus its Dockerfiles use shell builtins only.
-- `RUN` is in `src/builder/run.rs`.
-- The layer cache is in `src/builder/layer_cache.rs`. The key of a step must hold all that the step reads. If a step starts to read something new, add it to `Copy::inputs` in `src/builder.rs` or to `cache_inputs` in `run.rs`. Increase `VERSION` when the key or the result of a step changes.
+- `src/builder/parser.rs` reads the Dockerfile. `--change` and `ONBUILD` triggers use it too. `src/builder.rs` runs the instructions.
+- `src/builder/plan.rs` finds the stages that the target needs, and checks the others. A new instruction or option that reads another stage needs an entry in its `reads`.
+- `RUN` is in `src/builder/run.rs`. `COPY` and `ADD` are in `src/builder/copy.rs`.
+- `src/builder/git.rs` runs `git` for `ADD`. `src/builder/mode.rs` reads `--chmod`.
+- `src/builder/patterns.rs` matches names as Docker does, for `--exclude` and `.dockerignore`.
+- `src/builder/context.rs` reads stdin and `.dockerignore`. `src/cli/build.rs` has what only the command does: `-q`, `--iidfile` and stdin.
+- The layer cache is in `src/builder/layer_cache.rs`. The key of a step must hold all that the step reads. If a step starts to read something new, add it to `Copy::inputs` in `src/builder/copy.rs` or to `cache_inputs` in `run.rs`. Increase `VERSION` when the key or the result of a step changes.
+- The build isn't root, so a file can be closed to it. Use `layer_cache::readable` before you read a root filesystem. It opens what is closed, tells the real modes, and closes it again.
 - Cache mounts are in `src/builder/cache.rs`. Each cache has one directory, one `.json` record and one `.lock`. Never delete the lock files, or two processes can lock different files.
 
 ### BuildKit
@@ -911,6 +946,7 @@ To update Rust, read [Rust version](#rust-version).
 **Network records:**
 
 - Records are in `networks/<name>.json`. They change only under the store lock.
+- `src/networks/ipam.rs` chooses the subnet, the gateway and the addresses of containers. `tests/packages/bocker/network_options.rs` has its cases, recorded with Docker.
 - Membership is computed from container records. Thus a removed container leaves no stale endpoint.
 - Until shared namespaces exist, the `config.json` of a member keeps its own network namespace. Assert that. Change the assertion when the shared-namespace slice lands.
 
@@ -922,6 +958,7 @@ To update Rust, read [Rust version](#rust-version).
 - The `Cleanup` guard of each test kills its holder, so a failed test leaves no process. To check, run `pgrep -fa internal-network-holder`.
 - It covers `started`: a member is detached when its workload exits, which a pidfd watches.
 - It covers the in-place `connect` and `disconnect` requests, with a `python3` server as the workload.
+- It covers the default route: `choose_route` in `src/networks/holder.rs` has the rule for `--gw-priority`.
 - `src/networks/` has unit tests for these parts:
   - Netlink message layouts and link plans.
   - The generated `resolv.conf` and `hosts` text.
@@ -1359,7 +1396,7 @@ These tables list each `BOCKER_*` variable that the code reads, by the part that
 | Variable | Purpose |
 |---|---|
 | `BOCKER_HOME` | Bocker's data and store directory |
-| `BOCKER_HOST` | Run commands on a remote Bocker over the command bridge (`unix:///PATH` or `vsock://CID:PORT`) instead of locally |
+| `BOCKER_HOST` | Run commands on a remote Bocker over the command bridge (`unix:///PATH` or `vsock://CID:PORT`) instead of locally. `bocker ui` accepts it only if it names the VM of this computer |
 | `BOCKER_MACHINE_DRIVER` | The VM driver (vfkit or WSL); also turns on VM mode on Linux, which the machine tests use |
 | `BOCKER_MACHINE_START_TIMEOUT` | Seconds `machine start` waits (vfkit, default 120) |
 | `BOCKER_MACHINE_STOP_TIMEOUT` | Seconds `machine stop` waits (vfkit, default 30) |

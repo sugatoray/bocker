@@ -12,16 +12,22 @@
 use std::{
     fs::{self, File},
     io::{self, ErrorKind, Read, Seek, SeekFrom, Write},
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::{SystemTime, UNIX_EPOCH},
 };
+
+use crate::containers::log_driver::Limits;
 
 pub(crate) const FRAMES: &str = "output.frames";
 const LEGACY: &str = "output.log";
 pub(crate) const STDOUT: u8 = 1;
 pub(crate) const STDERR: u8 = 2;
 const HEADER: usize = 8;
+/// The longest part of a line that one file takes beyond its size, so that
+/// old lines go as a whole.
+const LONGEST: u64 = 16 * 1024;
 const CHUNK: usize = 32 * 1024;
 /// How much of the stored output a reader holds at once.
 const BLOCK: u64 = 1024 * 1024;
@@ -53,18 +59,140 @@ pub(crate) struct Piece<'a> {
 pub(crate) struct Sink(Arc<Mutex<Target>>);
 
 struct Target {
-    file: File,
+    /// None when nobody needs the output later.
+    output: Option<Output>,
     /// The start of the standard error, where youki says why a container
     /// can't start.
     errors: Vec<u8>,
 }
 
-impl Sink {
-    pub(crate) fn new(file: File) -> Self {
-        Self(Arc::new(Mutex::new(Target {
+/// The current file, and how large it and its older ones may get.
+struct Output {
+    bundle: PathBuf,
+    file: File,
+    size: u64,
+    limits: Limits,
+}
+
+/// The older files of a container, which have a number after the name of the
+/// current one. They keep it, so that a reader can find the next.
+fn rotated(bundle: &Path) -> io::Result<Vec<(u64, PathBuf)>> {
+    let entries = match fs::read_dir(bundle) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error),
+    };
+    let mut files = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        let name = entry.file_name();
+        let number = name
+            .to_str()
+            .and_then(|name| name.strip_prefix(FRAMES)?.strip_prefix('.')?.parse().ok());
+        files.extend(number.map(|number| (number, entry.path())));
+    }
+    files.sort();
+    Ok(files)
+}
+
+impl Output {
+    fn open(bundle: &Path, limits: Limits) -> io::Result<Self> {
+        let file = create(bundle)?;
+        Ok(Self {
+            bundle: bundle.to_owned(),
+            size: file.metadata()?.len(),
             file,
+            limits,
+        })
+    }
+
+    /// Begins another file, and removes the oldest beyond the limit.
+    fn rotate(&mut self) -> io::Result<()> {
+        let mut older = rotated(&self.bundle)?;
+        let number = older.last().map_or(1, |(number, _)| number + 1);
+        let current = self.bundle.join(FRAMES);
+        let old = self.bundle.join(format!("{FRAMES}.{number}"));
+        fs::rename(&current, &old)?;
+        self.file = create(&self.bundle)?;
+        self.size = 0;
+        older.push((number, old));
+        let excess = older.len().saturating_sub(self.limits.files - 1);
+        for (_, path) in &older[..excess] {
+            fs::remove_file(path)?;
+        }
+        Ok(())
+    }
+
+    /// How much of the payload goes into the current file, mostly up to the
+    /// end of a line.
+    fn part(&self, payload: &[u8]) -> usize {
+        let Some(limit) = self.limits.size else {
+            return payload.len();
+        };
+        let room = limit.saturating_sub(self.size + (HEADER + TIME) as u64) as usize;
+        if payload.len() <= room {
+            return payload.len();
+        }
+        let end = |bytes: &[u8]| bytes.iter().rposition(|byte| *byte == b'\n');
+        if let Some(end) = end(&payload[..room]) {
+            return end + 1;
+        }
+        if let Some(end) = payload.iter().position(|byte| *byte == b'\n') {
+            return end + 1;
+        }
+        payload.len()
+    }
+
+    fn append(&mut self, stream: u8, nanos: u64, mut payload: &[u8]) -> io::Result<()> {
+        loop {
+            let (now, later) = payload.split_at(self.part(payload));
+            let frame = frame(stream, nanos, now);
+            self.file.write_all(&frame)?;
+            self.size += frame.len() as u64;
+            payload = later;
+            let full = self.limits.size.is_some_and(|limit| {
+                let line_ends = now.ends_with(b"\n");
+                (!later.is_empty() || self.size + (HEADER + TIME) as u64 >= limit)
+                    && (line_ends || self.size >= limit.saturating_add(LONGEST))
+            });
+            if full {
+                // Without another file, the output goes on in this one.
+                let _ = self.rotate();
+            }
+            if payload.is_empty() {
+                return Ok(());
+            }
+        }
+    }
+}
+
+impl Sink {
+    /// Stores the output, and lets readers follow it.
+    pub(crate) fn open(bundle: &Path, limits: Limits) -> io::Result<Self> {
+        Ok(Self::new(Some(Output::open(bundle, limits)?)))
+    }
+
+    /// Stores nothing.
+    pub(crate) fn discard() -> Self {
+        Self::new(None)
+    }
+
+    fn new(output: Option<Output>) -> Self {
+        Self(Arc::new(Mutex::new(Target {
+            output,
             errors: Vec::new(),
         })))
+    }
+
+    /// Removes the output of a run that is not to be kept. Who follows it has
+    /// the file open, and can still read its rest.
+    pub(crate) fn finish(&self) -> io::Result<()> {
+        let mut target = self.0.lock().unwrap_or_else(|poison| poison.into_inner());
+        let Some(output) = target.output.as_mut().filter(|output| !output.limits.keep) else {
+            return Ok(());
+        };
+        output.limits.files = 1;
+        output.rotate()
     }
 
     pub(crate) fn write(&self, stream: u8, payload: &[u8]) -> io::Result<()> {
@@ -97,9 +225,10 @@ impl Sink {
             let start = &payload[..payload.len().min(room)];
             target.errors.extend_from_slice(start);
         }
-        target
-            .file
-            .write_all(&frame(stream, now.as_nanos() as u64, payload))
+        match &mut target.output {
+            Some(output) => output.append(stream, now.as_nanos() as u64, payload),
+            None => Ok(()),
+        }
     }
 
     /// Copies a pipe into frames until the writer side closes.
@@ -126,24 +255,60 @@ fn open_existing(path: &Path) -> io::Result<Option<File>> {
 
 /// Reads stored output incrementally and routes each frame to its stream.
 pub(crate) struct Follower {
-    frames_path: PathBuf,
+    bundle: PathBuf,
     legacy: Option<File>,
     frames: Option<File>,
     pending: Vec<u8>,
+}
+
+/// The file after the older one with this number, or the first of all.
+fn next_file(bundle: &Path, after: Option<u64>) -> io::Result<Option<File>> {
+    let next = || -> io::Result<_> {
+        let mut files = rotated(bundle)?.into_iter();
+        Ok(files.find(|(number, _)| after.is_none_or(|after| *number > after)))
+    };
+    loop {
+        if let Some((_, path)) = next()? {
+            match open_existing(&path)? {
+                Some(file) => return Ok(Some(file)),
+                // It was the oldest, and is gone now.
+                None => continue,
+            }
+        }
+        let current = open_existing(&bundle.join(FRAMES))?;
+        // The file that was the current one may have a number by now.
+        let Some((_, path)) = next()? else {
+            return Ok(current);
+        };
+        if let Some(file) = current
+            && is_at(&file, &path)?
+        {
+            return Ok(Some(file));
+        }
+    }
+}
+
+/// Whether an open file is the one at this path.
+fn is_at(file: &File, path: &Path) -> io::Result<bool> {
+    let open = file.metadata()?;
+    match fs::metadata(path) {
+        Ok(entry) => Ok((entry.dev(), entry.ino()) == (open.dev(), open.ino())),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
 }
 
 impl Follower {
     /// Opens stored output from the beginning. Returns `None` when the
     /// container never ran detached.
     pub(crate) fn open(bundle: &Path) -> io::Result<Option<Self>> {
-        let frames_path = bundle.join(FRAMES);
         let legacy = open_existing(&bundle.join(LEGACY))?;
-        let frames = open_existing(&frames_path)?;
+        let frames = next_file(bundle, None)?;
         if legacy.is_none() && frames.is_none() {
             return Ok(None);
         }
         Ok(Some(Self {
-            frames_path,
+            bundle: bundle.to_owned(),
             legacy,
             frames,
             pending: Vec::new(),
@@ -153,12 +318,17 @@ impl Follower {
     /// Opens stored output positioned after everything already written, on a
     /// frame boundary.
     pub(crate) fn at_end(bundle: &Path) -> io::Result<Self> {
-        let mut follower = Self::open(bundle)?.unwrap_or_else(|| Self {
-            frames_path: bundle.join(FRAMES),
-            legacy: None,
-            frames: None,
+        let mut frames = open_existing(&bundle.join(FRAMES))?;
+        // The writer may be between two files.
+        while frames.is_none() && !rotated(bundle)?.is_empty() {
+            frames = open_existing(&bundle.join(FRAMES))?;
+        }
+        let mut follower = Self {
+            bundle: bundle.to_owned(),
+            legacy: open_existing(&bundle.join(LEGACY))?,
+            frames,
             pending: Vec::new(),
-        });
+        };
         if let Some(legacy) = &mut follower.legacy {
             legacy.seek(SeekFrom::End(0))?;
         }
@@ -200,16 +370,38 @@ impl Follower {
         }
         if self.frames.is_none() {
             // A legacy container that is started again begins writing frames.
-            self.frames = open_existing(&self.frames_path)?;
+            self.frames = next_file(&self.bundle, None)?;
         }
-        let Some(frames) = &mut self.frames else {
-            return Ok(());
-        };
-        while frames.take(BLOCK).read_to_end(&mut self.pending)? > 0 {
+        while let Some(frames) = &mut self.frames {
+            // Before the rest is read: nothing is added to an older file.
+            let current = self.bundle.join(FRAMES);
+            let done = current.exists() && !is_at(frames, &current)?;
+            Self::read_file(frames, &mut self.pending, &mut each)?;
+            if !done {
+                break;
+            }
+            let mut number = None;
+            for (older, path) in rotated(&self.bundle)? {
+                if is_at(frames, &path)? {
+                    number = Some(older);
+                }
+            }
+            self.pending.clear();
+            self.frames = next_file(&self.bundle, number)?;
+        }
+        Ok(())
+    }
+
+    fn read_file(
+        frames: &mut File,
+        pending: &mut Vec<u8>,
+        each: &mut impl FnMut(Piece) -> io::Result<()>,
+    ) -> io::Result<()> {
+        while frames.take(BLOCK).read_to_end(pending)? > 0 {
             let mut offset = 0;
-            while let Some((stream, timed, length)) = header(&self.pending[offset..]) {
+            while let Some((stream, timed, length)) = header(&pending[offset..]) {
                 let start = offset + HEADER;
-                let Some(payload) = self.pending.get(start..start + length) else {
+                let Some(payload) = pending.get(start..start + length) else {
                     break;
                 };
                 offset = start + length;
@@ -223,7 +415,7 @@ impl Follower {
                     bytes,
                 })?;
             }
-            self.pending.drain(..offset);
+            pending.drain(..offset);
         }
         Ok(())
     }
@@ -259,7 +451,7 @@ fn skip_complete_frames(file: &mut File) -> io::Result<()> {
     Ok(())
 }
 
-/// Opens the frame file that a new detached execution appends to.
+/// Opens the current file to append to it.
 pub(crate) fn create(bundle: &Path) -> io::Result<File> {
     fs::OpenOptions::new()
         .create(true)
@@ -274,7 +466,12 @@ mod tests {
     #[test]
     fn follower_starts_after_complete_frames_and_waits_for_a_partial_one() {
         let bundle = tempfile::tempdir().unwrap();
-        let sink = Sink::new(create(bundle.path()).unwrap());
+        let limits = Limits {
+            size: None,
+            files: 1,
+            keep: true,
+        };
+        let sink = Sink::open(bundle.path(), limits).unwrap();
         sink.write(STDOUT, b"old").unwrap();
         let partial = frame(STDERR, 1, b"new");
         let mut file = create(bundle.path()).unwrap();
@@ -292,5 +489,92 @@ mod tests {
             (stdout.as_slice(), stderr.as_slice()),
             (&b"next"[..], &b"new"[..])
         );
+    }
+
+    fn lines(follower: &mut Follower) -> String {
+        let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+        follower.drain(&mut stdout, &mut stderr).unwrap();
+        String::from_utf8(stdout).unwrap()
+    }
+
+    #[test]
+    fn a_follower_reads_each_line_once_while_the_files_change() {
+        let bundle = tempfile::tempdir().unwrap();
+        let limits = Limits {
+            size: Some(100),
+            files: 3,
+            keep: true,
+        };
+        let sink = Sink::open(bundle.path(), limits).unwrap();
+        let mut follower = Follower::at_end(bundle.path()).unwrap();
+        let (mut written, mut seen) = (String::new(), String::new());
+        for number in 0..60 {
+            let line = format!("line {number}\n");
+            sink.write(STDOUT, line.as_bytes()).unwrap();
+            written += &line;
+            if number % 4 == 0 {
+                seen += &lines(&mut follower);
+            }
+        }
+        seen += &lines(&mut follower);
+        assert_eq!(seen, written);
+
+        // Only the last ones are left, from the start of a line.
+        let left = lines(&mut Follower::open(bundle.path()).unwrap().unwrap());
+        assert!(
+            written.ends_with(&left) && left.starts_with("line "),
+            "{left}"
+        );
+        assert!((50..300).contains(&left.len()), "{left}");
+        assert_eq!(rotated(bundle.path()).unwrap().len(), 2);
+
+        // A reader that was too slow goes on with the oldest that is left.
+        let mut slow = Follower::open(bundle.path()).unwrap().unwrap();
+        for number in 60..120 {
+            sink.write(STDOUT, format!("line {number}\n").as_bytes())
+                .unwrap();
+        }
+        assert!(lines(&mut slow).ends_with("line 119\n"));
+    }
+
+    #[test]
+    fn a_large_write_is_cut_at_the_ends_of_lines() {
+        let bundle = tempfile::tempdir().unwrap();
+        let limits = Limits {
+            size: Some(1000),
+            files: 2,
+            keep: true,
+        };
+        let sink = Sink::open(bundle.path(), limits).unwrap();
+        let text: String = (0..5000).map(|number| format!("line {number}\n")).collect();
+        sink.write(STDOUT, text.as_bytes()).unwrap();
+        let left = lines(&mut Follower::open(bundle.path()).unwrap().unwrap());
+        assert!(text.ends_with(&left) && left.starts_with("line "));
+        assert!((900..2100).contains(&left.len()), "{}", left.len());
+
+        // Output without lines does not grow without end either.
+        for _ in 0..100 {
+            sink.write(STDOUT, &[b'x'; 1000]).unwrap();
+        }
+        let size = |path: PathBuf| fs::metadata(path).unwrap().len();
+        assert!(size(bundle.path().join(FRAMES)) < 20_000);
+    }
+
+    #[test]
+    fn output_that_is_not_kept_still_reaches_who_follows_it() {
+        let bundle = tempfile::tempdir().unwrap();
+        let limits = Limits {
+            size: Some(1000),
+            files: 2,
+            keep: false,
+        };
+        let sink = Sink::open(bundle.path(), limits).unwrap();
+        let mut follower = Follower::at_end(bundle.path()).unwrap();
+        sink.write(STDOUT, b"secret\n").unwrap();
+        sink.finish().unwrap();
+        assert_eq!(lines(&mut follower), "secret\n");
+        let mut later = Follower::open(bundle.path()).unwrap().unwrap();
+        assert_eq!(lines(&mut later), "");
+        assert!(rotated(bundle.path()).unwrap().is_empty());
     }
 }

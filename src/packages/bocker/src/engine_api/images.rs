@@ -9,7 +9,7 @@ use anyhow::Result;
 use serde_json::json;
 
 use super::read::{image_not_found, store};
-use super::write::{bad, import_image};
+use super::write::{as_bad, bad, import_image};
 use super::{Outcome, Query, Reply, percent_decode};
 use crate::bridge::http::Request;
 
@@ -98,6 +98,27 @@ fn object_entries(query: &Query, name: &str) -> Result<Vec<String>> {
         .collect())
 }
 
+/// The `ulimits` parameter as `TYPE=SOFT:HARD` entries.
+fn ulimits(query: &Query) -> Result<Vec<String>> {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct Ulimit {
+        name: String,
+        soft: i64,
+        hard: i64,
+    }
+    let Some(text) = query.get("ulimits").filter(|text| !text.is_empty()) else {
+        return Ok(Vec::new());
+    };
+    let limits: Option<Vec<Ulimit>> =
+        serde_json::from_str(text).map_err(|e| bad(format!("invalid ulimits: {e}")))?;
+    Ok(limits
+        .unwrap_or_default()
+        .into_iter()
+        .map(|limit| format!("{}={}:{}", limit.name, limit.soft, limit.hard))
+        .collect())
+}
+
 /// `POST /build`: builds from a tar context in the body with Bocker's
 /// builder, streaming Docker's classic builder output.
 fn build(root: &Path, query: &Query, request: &Request) -> Result<Outcome> {
@@ -113,6 +134,7 @@ fn build(root: &Path, query: &Query, request: &Request) -> Result<Outcome> {
         .filter(|t| !t.is_empty())
         .map(str::to_owned);
     let quiet = matches!(query.get("q"), Some("1" | "true" | "True"));
+    let pull = matches!(query.get("pull"), Some("1" | "true" | "True"));
     let no_cache = matches!(query.get("nocache"), Some("1" | "true" | "True"));
     let file = match query.get("dockerfile").filter(|f| !f.is_empty()) {
         Some(file) => Some(
@@ -126,6 +148,29 @@ fn build(root: &Path, query: &Query, request: &Request) -> Result<Outcome> {
         _ => "none",
     }
     .to_owned();
+    let mut options = crate::builder::Build {
+        tag: tags.clone(),
+        target,
+        labels,
+        network,
+        build_args,
+        no_cache,
+        pull,
+        add_hosts: query
+            .get_all("extrahosts")
+            .into_iter()
+            .filter(|host| !host.is_empty())
+            .collect(),
+        shm_size: query
+            .get("shmsize")
+            .filter(|size| !size.is_empty())
+            .map(str::to_owned),
+        ulimits: ulimits(query)?,
+        // Secrets and SSH agents need BuildKit's session; the classic API
+        // has no way to send them.
+        ..Default::default()
+    };
+    options.step_settings().map_err(as_bad)?;
     let store = store(root);
     // The context lives in the store, outside any directory it names.
     let directory = tempfile::Builder::new()
@@ -136,19 +181,8 @@ fn build(root: &Path, query: &Query, request: &Request) -> Result<Outcome> {
     tar::Archive::new(crate::image::layers::decoded(request.take_body())?)
         .unpack(&context)
         .map_err(|e| bad(format!("invalid build context: {e}")))?;
-    let options = crate::builder::Build {
-        tag: tags.clone(),
-        target,
-        labels,
-        file: file.map(|file| context.join(file)),
-        network,
-        context,
-        build_args,
-        no_cache,
-        // Secrets and SSH agents need BuildKit's session; the classic API
-        // has no way to send them.
-        ..Default::default()
-    };
+    options.file = file.map(|file| context.join(file));
+    options.context = context;
     Ok(Outcome::Stream {
         content_type: "application/json",
         write: Box::new(move |out| {
