@@ -6,9 +6,9 @@
 
 **What 0.36.0 brings:** five themes with high contrast and sliders, a VM shell that matches the page, a menu that folds, a new sign-in for My registry with a password reset, logins in the system's credential store, optional HTTPS on localhost, and `bocker build` with mostly empty files and a warning before large copies.
 
-**Not in 0.36.0:** the Git hook that checks the formatting ([#293](https://github.com/sugatoray/bocker/pull/293)). The user moved it to 0.37.0. It starts from `master` and also changes the maintainer guide, so look for conflicts there after the release is merged.
+**Not in 0.36.0:** the Git hook that checks the formatting ([#293](https://github.com/sugatoray/bocker/pull/293)). The user moved it to 0.37.0. It sits on top of the release pull request now.
 
-**Also for 0.37.0:** the CLI reference in `bocker ui` (branch `claude/project-thread-wo83ng`, on top of the release pull request). The user chose a new tab with the page's own look. `npm run tour` still builds the page on its own. The page no longer loads Google Fonts. Merge it after the release, because it changes files that go into the VM image.
+**Also for 0.37.0:** the CLI reference in `bocker ui` (branch `claude/project-thread-wo83ng`, on top of #293). The user chose a new tab with the page's own look. `npm run tour` still builds the page on its own. The page no longer loads Google Fonts. Merge #293 and this one after the release, because this one changes files that go into the VM image. A longer menu made the VM shell page scroll, so the menu is tighter in a window up to 800 px high, and scrolls by itself beside the shell.
 
 ## Next steps for the release
 
