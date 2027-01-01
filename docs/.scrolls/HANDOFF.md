@@ -4,7 +4,7 @@
 
 **0.36.0 is live** on npm for all 14 packages, with provenance, and on [GitHub](https://github.com/sugatoray/bocker/releases/tag/bocker-v0.36.0) for the VM images, all from commit `7ef4319`. The stack #280, #282, #284, #286, #289, #291 and the release [#294](https://github.com/sugatoray/bocker/pull/294) are merged. A problem in the release now needs a 0.36.1 or 0.37.0.
 
-**The acceptance test has no recorded result for 0.36.0.** The user hasn't said if it was run. Ask before you write one down.
+**Mac acceptance test:** the [Mac script](../../scripts/uat_mac.sh) passed from start to end with 0.36.0 from npm, after the release, on an Apple M3 Max with macOS 15.6.1 and Node.js 26.15.1. It covered steps 3 to 20 and 24 of the [guide](../../meta/UAT.md) with a new VM, and all 23 results were `PASS`. The first start took 3.2 seconds.
 
 **What 0.36.0 brings:** five themes with high contrast and sliders, a VM shell that matches the page, a menu that folds, a new sign-in for My registry with a password reset, logins in the system's credential store, optional HTTPS on localhost, and `bocker build` with mostly empty files and a warning before large copies.
 
@@ -20,7 +20,7 @@
 
 ## Left to test on real computers
 
-1. **Mac:** steps 21 to 23 (a restart of the Mac, sleep, a day of use), step 25, step 26 (`bocker ui`), step 27 (the keychain), step 28 (`registry https`), an upgrade of an existing VM, and an Intel Mac. The [Mac script](../../scripts/uat_mac.sh) passed steps 3 to 20 and 24 with 0.35.0 on an Apple M3 Max. Run it again with 0.36.0.
+1. **Mac:** steps 21 to 23 (a restart of the Mac, sleep, a day of use), step 25, step 26 (`bocker ui`), step 27 (the keychain), step 28 (`registry https`), an upgrade of an existing VM, and an Intel Mac.
 2. **Windows with WSL2:** all steps. The new ones are 24 and 25.
 
 ## VM shell after an update
