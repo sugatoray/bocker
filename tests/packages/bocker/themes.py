@@ -19,13 +19,24 @@ SHOW_DIM = """dim => {
 # How light the page and the filled controls are, from 0 to 1, close to how the eye sees it.
 LIGHTNESS = """() => {
   const probe = document.body.appendChild(document.createElement('i'));
-  const found = ['--page', '--accent', '--brand', '--brand-end', '--selected', '--current'].map((name) => {
+  const found = ['--page', '--panel', '--field', '--raised', '--hover', '--accent', '--brand', '--brand-end', '--selected', '--current'].map((name) => {
     probe.style.color = `var(${name})`;
     const color = getComputedStyle(probe).color;
     const [r, g, b] = color.match(/[\\d.]+/g).slice(0, 3)
       .map((part) => (color.startsWith('color(') ? Number(part) : part / 255))
       .map((part) => (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4));
     return Math.cbrt(r * 0.2126 + g * 0.7152 + b * 0.0722);
+  });
+  probe.remove();
+  return found;
+}"""
+# The colors of some tokens, as red, green and blue from 0 to 1.
+COLORS = """(names) => {
+  const probe = document.body.appendChild(document.createElement('i'));
+  const found = names.map((name) => {
+    probe.style.color = `var(${name})`;
+    const color = getComputedStyle(probe).color;
+    return color.match(/[\\d.]+/g).slice(0, 3).map((part) => (color.startsWith('color(') ? Number(part) : part / 255));
   });
   probe.remove();
   return found;
@@ -104,6 +115,64 @@ def show_theme(page, theme):
             page.evaluate("document.documentElement.dataset.contrast = 'normal'")
 
 
+def vivid(color):
+    return (max(color) - min(color)) / max(color)
+
+
+def check_brand(page):
+    """The mark [_] has dark ink in every look, and the name fades from the brand color into the text."""
+    root = page.locator("html")
+    before = root.get_attribute("data-theme")
+    glows = set()
+    for theme in ("light", "dark"):
+        for look in LOOKS:
+            page.evaluate(SHOW_BOTH, [look, theme])
+            mark, ink, fade = page.evaluate("""() => {
+              const style = (name, part) => getComputedStyle(document.querySelector(name), part);
+              return [style('.brand-icon', '::before').content, style('.brand-icon').color, style('.brand-word span').backgroundImage];
+            }""")
+            assert (mark, ink) == ('"[_]"', "rgb(7, 26, 29)"), (look, theme)
+            first, last = re.findall(r"rgb\([^)]*\)", fade)
+            assert first != last == page.evaluate("getComputedStyle(document.querySelector('.brand')).color"), (look, theme, fade)
+            if look.startswith("lightsout"):
+                glows.add((theme, page.evaluate("getComputedStyle(document.documentElement).backgroundImage")))
+    # Each Lights Out has the glow of its own color.
+    assert len(glows) == 6, glows
+    page.evaluate(SHOW_BOTH, [LOOKS[0], before])
+
+
+def check_dimmed_colors(page):
+    """On the dimmest page the colors keep their hue, and nothing stays bright white."""
+    names = ["--accent", "--brand", "--link", "--danger", "--on"]
+    for look in reversed(LOOKS):
+        page.evaluate(SHOW_LOOK, look)
+        page.evaluate(SHOW_DIM, 0)
+        lit = dict(zip(names, page.evaluate(COLORS, names), strict=True))
+        page.evaluate(SHOW_DIM, 1)
+        dimmed = dict(zip(names, page.evaluate(COLORS, names), strict=True))
+        for name in names:
+            assert vivid(dimmed[name]) > vivid(lit[name]) * 0.9, (look, name, "is dull")
+            assert max(dimmed[name]) > max(lit[name]) * 0.6, (look, name, "is nearly black")
+    # Lights Out is the look now. Gray text gets darker too, the glow fainter, and the browser's own controls dimmer.
+    muted, button, ground = page.evaluate(COLORS, ["--muted", "--on-accent", "--page"])
+    assert button == ground
+    parts = """() => {
+      const choice = document.body.appendChild(Object.assign(document.createElement('input'), { type: 'radio' }));
+      const found = [getComputedStyle(document.documentElement).backgroundImage, getComputedStyle(choice).filter];
+      choice.remove();
+      return found;
+    }"""
+    glow, control = page.evaluate(parts)
+    assert control == "brightness(0.84)"
+    page.evaluate("document.documentElement.dataset.contrast = 'high'")
+    assert page.evaluate(COLORS, ["--on-accent"]) == [[1, 1, 1]]
+    page.evaluate("document.documentElement.dataset.contrast = 'normal'")
+    page.evaluate(SHOW_DIM, 0)
+    assert page.evaluate(parts)[0] != glow
+    assert page.evaluate(parts)[1] == "none"
+    assert max(muted) < max(page.evaluate(COLORS, ["--muted"])[0]) * 0.8
+
+
 def check_looks(page):
     """The settings switch between the looks, and the choice outlasts the page."""
     root = page.locator("html")
@@ -141,7 +210,14 @@ def check_looks(page):
     page.evaluate("""() => {
       window.fades = 0;
       const start = document.startViewTransition.bind(document);
-      document.startViewTransition = (change) => { window.fades += 1; return start(change); };
+      document.startViewTransition = (change) => {
+        window.fades += 1;
+        const fade = start(change);
+        window.longest = fade.ready.then(() => Math.max(...document.getAnimations()
+          .filter(({ effect }) => effect.pseudoElement?.match(/^::view-transition-(old|new)/))
+          .map(({ effect }) => effect.getTiming().duration)));
+        return fade;
+      };
     }""")
     toggle = page.locator("[data-theme-toggle]")
     before = root.get_attribute("data-theme")
@@ -149,6 +225,7 @@ def check_looks(page):
     toggle.click()
     expect(root).to_have_attribute("data-theme", after)
     assert page.evaluate("window.fades") == 1
+    assert page.evaluate("window.longest") == 200
     page.emulate_media(reduced_motion="reduce")
     toggle.click()
     expect(root).to_have_attribute("data-theme", before)
@@ -182,6 +259,9 @@ def check_contrast_switch(page):
         page.get_by_role("button", name="Settings", exact=True).click()
         press()
         expect(root).to_have_attribute("data-contrast", state)
+        # The choices are in two columns, so that the dialog fits the window.
+        first, second = [settings.get_by_role("radio", name=name, exact=True).bounding_box() for name in ("Lights Out", "Lights Out Green")]
+        assert first["y"] == second["y"], (first, second)
         settings.get_by_role("button", name="Done").click()
         page.reload()
         expect(root).to_have_attribute("data-contrast", state)
@@ -189,6 +269,7 @@ def check_contrast_switch(page):
     # The slider sets the amount at once, turns high contrast on, and is remembered.
     slider = settings.get_by_role("slider", name="Amount of contrast")
     edge = lambda: page.evaluate("getComputedStyle(document.querySelector('.topbar')).borderBottomColor")
+    thick = lambda: page.evaluate("getComputedStyle(document.querySelector('.topbar')).borderBottomWidth")
     edges = []
     for key, value in (("Home", "0"), ("ArrowRight", "10"), ("End", "100")):
         page.get_by_role("button", name="Settings", exact=True).click()
@@ -197,6 +278,7 @@ def check_contrast_switch(page):
         expect(root).to_have_attribute("data-contrast", "high")
         expect(switch).to_be_checked()
         edges.append(edge())
+        assert thick() == ("2px" if value == "100" else "1px"), value
         page.reload()
         assert edge() == edges[-1]
     assert len(set(edges)) == 3, edges
@@ -236,6 +318,7 @@ def check_brightness(page):
         for dim, now in ((0.5, half), (1, dimmed)):
             least, *others = [after / before for before, after in zip(lit, now, strict=True)]
             assert all(abs(other - least) < 0.07 for other in others), (look, dim, least, others)
+    check_dimmed_colors(page)
     opened.click()
     expect(slider).to_have_value("0")
     settings.get_by_role("radio", name="Dark", exact=True).check()

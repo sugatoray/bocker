@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
-from themes import check_brightness, check_contrast_switch, check_look_in_tabs, check_looks, show_theme
+from themes import check_brand, check_brightness, check_contrast_switch, check_look_in_tabs, check_looks, show_theme
 
 
 def check_themes(page):
@@ -49,6 +49,7 @@ def check_themes(page):
     page.emulate_media(color_scheme="light")
     settings.get_by_role("button", name="Done").click()
     expect(settings).to_be_hidden()
+    check_brand(page)
     check_contrast_switch(page)
     check_brightness(page)
     check_looks(page)
