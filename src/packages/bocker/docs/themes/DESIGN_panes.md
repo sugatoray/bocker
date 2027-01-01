@@ -212,7 +212,7 @@ Frames have corners of 8 px, buttons and fields 6 px, and the mark 6 px. Lines a
 
 ## Components
 
-- **Frames:** the title sits in the top border. The frame of the current group has the color of the links.
+- **Frames:** the title sits in the top border, except in the sign-in card of My registry, which is the same card as in the other themes. The frame of the current group has the color of the links.
 - **The selected section** is a solid yellow bar with dark ink. So is the row that has the focus.
 - **The command:** each page shows the `bocker` command that does the same thing.
 - **The bar of keys** lists only the keys that work now. Shortcuts stay off while a dialog is open or the user types, and on a small screen the bar is hidden.
