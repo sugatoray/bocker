@@ -9,7 +9,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail, ensure};
-
+use fs2::FileExt;
 use serde_json::Value;
 
 use super::failure::{Failure, RUNTIME_FAILED};
@@ -38,6 +38,71 @@ const KEEPER_FD: i32 = 3;
 const KEEPER_ENV: &str = "BOCKER_STDIN_KEEPER";
 // Written in an execution by the monitor: why the workload didn't start.
 const FAILURE: &str = "failure";
+// Locked in an execution while a signal is sent and its event is written.
+const SIGNAL_LOCK: &str = "signal.lock";
+// Locked in an execution while a stop waits for its end.
+const STOP_LOCK: &str = "stop.lock";
+
+/// Takes a shared lock in a container's current execution, if there is one.
+fn share_lock(bundle: &Path, name: &str) -> Result<Option<(PathBuf, fs::File)>> {
+    let Some(execution) = current(bundle)? else {
+        return Ok(None);
+    };
+    let path = execution.join(name);
+    let opened = fs::OpenOptions::new().create(true).append(true).open(&path);
+    let file = match opened {
+        Ok(file) => file,
+        // A container with `--rm` can be gone already.
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    FileExt::lock_shared(&file)?;
+    Ok(Some((path, file)))
+}
+
+/// Keeps the end of a run from being recorded before its signal is.
+pub(super) fn signalling(bundle: &Path) -> Result<Option<fs::File>> {
+    Ok(share_lock(bundle, SIGNAL_LOCK)?.map(|(_, file)| file))
+}
+
+/// A stop that waits for the end of a run. Whatever records the end also
+/// writes the `stop` event, just before `die`.
+pub(super) struct Stopping(Option<(PathBuf, fs::File)>);
+
+impl Stopping {
+    pub(super) fn begin(bundle: &Path) -> Result<Self> {
+        Ok(Self(share_lock(bundle, STOP_LOCK)?))
+    }
+
+    /// Whether the event is still to be written, because nothing recorded the
+    /// end.
+    pub(super) fn take(&mut self) -> bool {
+        self.0
+            .take()
+            .is_some_and(|(path, _lock)| fs::remove_file(path).is_ok())
+    }
+}
+
+impl Drop for Stopping {
+    fn drop(&mut self) {
+        self.take();
+    }
+}
+
+/// Waits for the signals on their way, and returns whether a stop waits for
+/// the end. The lock of a stop that was interrupted is free.
+fn take_stop(execution: &Path) -> bool {
+    if let Ok(lock) = fs::File::open(execution.join(SIGNAL_LOCK)) {
+        let deadline = Instant::now() + OUTPUT_DRAIN_TIMEOUT;
+        while FileExt::try_lock_exclusive(&lock).is_err() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+    let path = execution.join(STOP_LOCK);
+    fs::File::open(&path).is_ok_and(|lock| {
+        FileExt::try_lock_exclusive(&lock).is_err() && fs::remove_file(&path).is_ok()
+    })
+}
 
 fn read_text(path: &Path) -> Result<Option<String>> {
     match fs::read_to_string(path) {
@@ -282,12 +347,16 @@ impl Store {
     /// Records the end of a run. The exit status comes last, because others
     /// wait for it to do what comes after the end.
     fn record_end(&self, name: &str, execution: &Path, code: i32) -> Result<()> {
+        let stopped = take_stop(execution);
         // The holder also notices by pidfd; this is the fast path.
         if let Ok(record) = self.container_at(name) {
             if !record.networks.is_empty() {
                 self.leave_networks(&record.id);
             }
             self.record_detached(&record.id, execution);
+            if stopped {
+                self.container_event(&record, "stop", &[]);
+            }
             self.container_event(&record, "die", &[("exitCode", code.to_string())]);
         }
         write_atomic(&execution.join("exit-code"), &code.to_string())
@@ -415,7 +484,7 @@ impl Store {
         if startup.needs_pid() {
             self.await_attached_start(name, execution, startup, &mut runtime)?;
         }
-        let status = self.wait_foreground(name, execution, runtime, finished, tty, bundle)?;
+        let status = self.wait_foreground(name, execution, runtime, finished, tty)?;
         let failure = start_failure(bundle, status, &sink)?;
         // Without a PID, the runtime failed before it started the workload.
         if !status.success()
@@ -454,6 +523,7 @@ impl Store {
         let mut runtime = self.execution_command(name, &bundle, &execution)?.spawn()?;
         release_output()?;
         let code = status_code(runtime.wait()?);
+        super::namespaces::end_processes(&bundle);
         if std::os::unix::process::parent_id() == client {
             return Ok(code);
         }

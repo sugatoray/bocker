@@ -3395,10 +3395,10 @@ fn events_record_container_controls() {
     for action in ["kill", "die", "stop", "restart", "update"] {
         position(action);
     }
-    // Docker's order for stop and restart: kill, die, stop, then start, restart.
+    // Docker's order for stop and restart: kill, stop, die, then start, restart.
     assert_eq!(
         &actions[4..9],
-        ["kill", "die", "stop", "start", "restart"],
+        ["kill", "stop", "die", "start", "restart"],
         "{actions:?}"
     );
     let kills: Vec<&Value> = lines.iter().filter(|e| e["Action"] == "kill").collect();

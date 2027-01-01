@@ -80,11 +80,6 @@ if [ "$1" = "--log" ]; then
 fi
 command=$1
 shift
-# Replaces the state of a container in one step, as youki does.
-set_state() {
-  printf '{"status":"%s"}\n' "$2" > "$root/$1/state.$$"
-  /bin/mv "$root/$1/state.$$" "$root/$1/state"
-}
 case "$command" in
   state) /bin/cat "$root/$1/state" ;;
   kill) set_state "$1" stopped ;;

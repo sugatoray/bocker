@@ -206,9 +206,36 @@ fn an_attached_start_also_removes_a_container_made_with_rm() {
     removed(&engine, "made");
 }
 
-/// A process that keeps the output open delays the end, and `stop` waits.
+/// The kernel doesn't end the other processes in a PID namespace of the host.
 #[test]
-fn stop_comes_after_die() {
+fn processes_in_a_shared_namespace_end_when_the_client_is_gone() {
+    let engine = Engine::new();
+    let workload = Workload::new(&engine, "shared");
+    let root = engine.path("cgroups");
+    let folder = root.join("up/shared");
+    let script = format!(": > {}/cgroup.procs; {}", folder.display(), workload.script);
+    fs::create_dir(&root).unwrap();
+    let options = ["--pid=host", "--cgroup-parent", "/up"];
+    let mut child = engine
+        .command(&run(&options, "shared", &script))
+        .env("BOCKER_CGROUP_ROOT_PATH", &root)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    eventually("the workload runs", || folder.join("cgroup.procs").exists());
+    child.kill().unwrap();
+    child.wait().unwrap();
+    workload.end();
+    engine.ok(&["wait", "shared"]);
+    let ended = fs::read_to_string(folder.join("cgroup.kill"));
+    assert_eq!(ended.unwrap(), "1");
+}
+
+/// As in Docker, `stop` comes just before `die`, also when a process that
+/// keeps the output open delays the end.
+#[test]
+fn stop_comes_before_die() {
     let engine = Engine::new();
     let state = engine.path("store/runtime/slow/state");
     let script = format!(
@@ -219,17 +246,8 @@ fn stop_comes_after_die() {
     engine.ok(&["stop", "slow"]);
     assert_eq!(
         events(&engine, "slow"),
-        ["create", "start", "kill", "die 4", "stop"]
+        ["create", "start", "kill", "stop", "die 4"]
     );
-}
-
-/// The events of a container that got one signal. As in Docker, `kill` comes
-/// once the signal is sent, so the end can be there before it.
-fn events_but_kill(engine: &Engine, name: &str) -> Vec<String> {
-    let mut seen = events(engine, name);
-    let kill = seen.iter().position(|action| action == "kill");
-    seen.remove(kill.expect("a kill"));
-    seen
 }
 
 #[test]
@@ -240,19 +258,40 @@ fn a_removed_container_has_all_its_events() {
         engine.start(&forced);
         engine.ok(&["rm", "-f", &forced]);
         assert_eq!(
-            events_but_kill(&engine, &forced),
-            ["create", "start", "die 0", "destroy"]
+            events(&engine, &forced),
+            ["create", "start", "kill", "die 0", "destroy"]
         );
         let stopped = format!("stopped-{turn}");
         engine.ok(&["run", "-d", "--rm", "--name", &stopped, "fixture"]);
         engine.ok(&["stop", &stopped]);
         removed(&engine, &stopped);
-        // The container removes itself, while `stop` says what it did.
-        let mut seen = events_but_kill(&engine, &stopped);
-        assert_eq!(seen[..3], ["create", "start", "die 0"]);
-        seen[3..].sort();
-        assert_eq!(seen[3..], ["destroy", "stop"]);
+        assert_eq!(
+            events(&engine, &stopped),
+            ["create", "start", "kill", "stop", "die 0", "destroy"]
+        );
     }
+}
+
+/// A `stop` that is gone before the container ends didn't stop it.
+#[test]
+fn an_interrupted_stop_leaves_no_event() {
+    let engine = Engine::new();
+    let workload = Workload::new(&engine, "stubborn");
+    engine.ok(&run(&["-d"], "stubborn", &workload.script));
+    ignore_signals(&engine);
+    let args = ["stop", "-t", "60", "stubborn"];
+    let mut stop = client(&engine, "stubborn", &args, Stdio::null());
+    eventually("the signal", || {
+        events(&engine, "stubborn").contains(&"kill".into())
+    });
+    stop.kill().unwrap();
+    stop.wait().unwrap();
+    workload.end();
+    engine.ok(&["wait", "stubborn"]);
+    assert_eq!(
+        events(&engine, "stubborn"),
+        ["create", "start", "kill", "die 4"]
+    );
 }
 
 /// A container keeps its folder when it is renamed, and another one can get
@@ -264,6 +303,6 @@ fn a_renamed_container_keeps_its_own_events() {
     engine.ok(&["rename", "old", "new"]);
     engine.ok(&["create", "--name", "old", "fixture"]);
     engine.ok(&["stop", "new"]);
-    assert_eq!(events_but_kill(&engine, "new"), ["rename", "die 0", "stop"]);
+    assert_eq!(events(&engine, "new"), ["rename", "kill", "stop", "die 0"]);
     assert_eq!(events(&engine, "old"), ["create", "start", "create"]);
 }
