@@ -3,7 +3,7 @@
 Written on 1 January 2027. It turns group 2 of the [parity gaps](PARITY_GAPS.md) into work. [`PLAN.md`](../../../docs/.scrolls/PLAN.md) holds the status of each item.
 
 - Every item can be built and tested on Linux, without a check by hand on macOS or Windows.
-- Build only what has a number here. The open [holdouts](PARITY_GAPS.md#3-to-discuss) (H5, H6, H7 and H10) wait for the maintainer.
+- Build only what has a number here. The open [holdouts](PARITY_GAPS.md#3-to-discuss) (H5, H6, H7, H10 and H12) wait for the maintainer.
 - Leave everything in [`DOCKER_DEVIATION.md`](../../DOCKER_DEVIATION.md) as it is. The only exceptions are the entries that 37.7, 39.2, 39.9 to 39.12 and 40.11 close. The maintainer approved these on 1 January 2027. Each item updates its entry.
 
 Sizes: **S** is up to about 300 changed lines with tests, **M** up to 800, and **L** more.
@@ -73,10 +73,11 @@ Sizes: **S** is up to about 300 changed lines with tests, **M** up to 800, and *
 | **38.9** | Reliability: remove the container at Ctrl+C on `run --rm`, write the events in Docker's order (`kill`, `stop`, `die`), drop the caller's group for other users, and repair two tests: `detach_keys_end_attach_without_a_terminal` (`engine_api`) leaves a container and its monitor behind, and `events_follow_a_running_containers_networks` (`container_networks`) fails at random | M | `containers/execution.rs`, `containers/cleanup.rs`, `containers/users.rs`, `events.rs` | 37.6 | events |
 | **38.10** | `machine stop` says when it waits for a start or a download. `machine start` refuses a macOS data folder with characters outside ASCII, and says why. Both are testable with the stand-in VM. | S | `machine.rs`, `machine/vfkit.rs` | This plan | machine |
 | **38.11** | What 38.5 left out: `--chmod` with letters, `ADD` of Git repositories with `--keep-git-dir`, and `ADD --unpack`. `COPY --from` a later stage stays an error, because Docker refuses it too. | M | New `builder/git.rs` and `builder/mode.rs`, `builder/copy.rs` | 38.6 | build |
+| **38.12** | `build` skips the stages that the target doesn't need, and takes files that their owner can't read, as after `RUN chmod 000`. The second isn't part of 40.6: these files belong to the user, and only their mode is in the way. | M | New `builder/plan.rs`, `builder.rs`, `builder/layer_cache.rs`, `builder/copy.rs`, `builder/run.rs` | 38.11 | build |
 | **38.14** | `/sys` in a container: the kernel's `sysfs` and the container's cgroup, read-only. The long form of `--network`, such as `name=NET,alias=NAME,ip=IP,mac-address=MAC,gw-priority=NUMBER`. Found in 38.2 and 38.3. | S | New `containers/sysfs.rs` and `containers/network_option.rs`, `containers.rs`, `cli/run.rs` | 38.3 | run |
 
 - **At the same time:** 38.4 and 38.10 now, because no 0.37.0 item touches their files. After 37.6: 38.1, 38.7, 38.8 and 38.9, beside the build lane.
-- **One at a time:** 38.1, 38.2, 38.3, 38.14. Also 38.4, 38.5, 38.6, 38.11.
+- **One at a time:** 38.1, 38.2, 38.3, 38.14. Also 38.4, 38.5, 38.6, 38.11, 38.12.
 
 ## 0.39.0: Compose
 

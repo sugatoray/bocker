@@ -15,8 +15,11 @@ use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 
 use super::{
-    Images, Stage, Stages, build_hosts, container_path, context, layer_cache::hash_tree,
-    parser::Instruction, patterns::Patterns, stage as open_stage,
+    Images, Stage, Stages, build_hosts, container_path, context,
+    layer_cache::{Manifest, Readable, copy_modes, hash_tree, readable},
+    parser::Instruction,
+    patterns::Patterns,
+    stage as open_stage,
 };
 use crate::{
     containers::{Create, RuntimeOptions, copy_tree, make_spec},
@@ -150,6 +153,14 @@ struct Step {
 
 /// Where a heredoc that starts with `#!` is while it runs, as in Docker.
 const SCRIPTS: &str = "/dev/pipes";
+
+/// The `from` of the mounts of a `RUN`.
+pub(super) fn mounted(args: &str) -> Vec<String> {
+    args.split_whitespace()
+        .take_while(|word| word.starts_with("--"))
+        .filter_map(|word| fields(word.strip_prefix("--mount=")?).remove("from"))
+        .collect()
+}
 
 fn parse(instruction: &Instruction, shell: &[String], inputs: &Inputs) -> Result<Step> {
     let mut rest = instruction.args.as_str();
@@ -348,7 +359,7 @@ pub(super) fn run(
         match kind {
             "bind" => {
                 let target = target(None)?;
-                let source = bind_source(fields, inputs, &mut held)?;
+                let (source, readable) = bind_source(fields, inputs, &mut held)?;
                 let source = if writable {
                     // Writes go to a copy and are thrown away.
                     let copy = layers::Staging::new_in(&inputs.images.store.root)?;
@@ -358,6 +369,9 @@ pub(super) fn run(
                         copy_tree(&source, &path)?;
                     } else {
                         fs::copy(&source, &path)?;
+                    }
+                    if let Some((root, (files, _))) = &readable {
+                        copy_modes(files, root, &source, &path)?;
                     }
                     held.temporary.push(copy);
                     path
@@ -541,13 +555,17 @@ fn bind(target: &str, source: &Path, readonly: bool) -> Value {
     })
 }
 
+/// A root filesystem, and what makes it readable.
+type Opened = (PathBuf, (Manifest, Readable));
+
 /// The host path a bind mount reads: in the build context, or with
-/// `from=`, in a stage or an image.
+/// `from=`, in a stage or an image, which stays readable as long as the second
+/// value is kept.
 fn bind_source(
     fields: &BTreeMap<String, String>,
     inputs: &Inputs,
     held: &mut Held,
-) -> Result<PathBuf> {
+) -> Result<(PathBuf, Option<Opened>)> {
     let base = match fields.get("from") {
         Some(from) => match inputs.previous.get(from) {
             Some(stage) => stage.root()?,
@@ -563,20 +581,20 @@ fn bind_source(
             let relative = source.strip_prefix(inputs.context)?;
             let directory = layers::Staging::new_in(&inputs.images.store.root)?;
             let copy = directory.path().join("context");
-            return Ok(
-                match context::visible(&source, relative, inputs.ignore, &copy)
-                    .with_context(|| format!("mount source {}", relative.display()))?
-                {
-                    Some(()) => {
-                        held.temporary.push(directory);
-                        copy
-                    }
-                    None => source,
-                },
-            );
+            let source = match context::visible(&source, relative, inputs.ignore, &copy)
+                .with_context(|| format!("mount source {}", relative.display()))?
+            {
+                Some(()) => {
+                    held.temporary.push(directory);
+                    copy
+                }
+                None => source,
+            };
+            return Ok((source, None));
         }
     };
-    source_path(fields, &base)
+    let readable = readable(&base)?;
+    Ok((source_path(fields, &base)?, Some((base, readable))))
 }
 
 /// A bind mount's source under `base`, which it can't leave.

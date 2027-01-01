@@ -317,10 +317,12 @@ COPY --from= top.md /context.md
 
     refused(&f, "COPY --from=5 /x /y", "invalid stage index 5");
     refused(&f, "COPY --from=0 /x /y", "invalid stage index 0");
-    refused(
-        &f,
-        "COPY --from=later /x /y\nFROM scratch AS later",
-        "build stage later must come before",
+    let lines = "COPY --from=later /x /y\nFROM scratch AS later\n";
+    let context = context(&f, &format!("FROM tools:1 AS first\n{lines}"));
+    let error = f.fails(&["build", "--target", "first", &context]);
+    assert!(
+        error.contains("build stage later must come before"),
+        "{error}"
     );
 }
 

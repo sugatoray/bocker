@@ -35,6 +35,7 @@ mod layer_cache;
 mod mode;
 pub(crate) mod parser;
 mod patterns;
+mod plan;
 pub(crate) mod substitution;
 
 mod run;
@@ -414,7 +415,7 @@ impl Stage {
         run(self)?;
         let files = self.files.get_mut();
         let saved = before.and_then(|before| {
-            let after = layer_cache::manifest(&root)?;
+            let (mut after, readable) = layer_cache::readable(&root)?;
             layer_cache::write_changes(
                 &root,
                 State {
@@ -427,6 +428,7 @@ impl Stage {
                 },
                 std::io::BufWriter::new(File::create(&path)?),
             )?;
+            readable.close(&mut after)?;
             files.manifest = Some(after);
             cache.save(&step, description, &path)
         });
@@ -458,8 +460,9 @@ impl Stage {
 /// took files from.
 #[derive(Default)]
 struct Stages {
-    /// In the order of the Dockerfile, with the name after `AS`.
-    built: Vec<(Option<String>, Stage)>,
+    /// In the order of the Dockerfile, with the name after `AS`. `None` for a
+    /// stage that the build doesn't need.
+    built: Vec<Option<(Option<String>, Stage)>>,
     images: BTreeMap<String, Stage>,
 }
 
@@ -469,6 +472,7 @@ impl Stages {
         self.built
             .iter()
             .rev()
+            .flatten()
             .find(|(alias, _)| alias.as_deref().is_some_and(same))
             .map(|(_, stage)| stage)
     }
@@ -476,7 +480,7 @@ impl Stages {
     /// The stage or image of a `--from`: a name, a number or an image.
     fn get(&self, from: &str) -> Option<&Stage> {
         self.named(from)
-            .or_else(|| Some(&self.built.get(from.parse::<usize>().ok()?)?.1))
+            .or_else(|| Some(&self.built.get(from.parse::<usize>().ok()?)?.as_ref()?.1))
             .or_else(|| self.images.get(from))
     }
 
@@ -612,6 +616,7 @@ fn snapshot(root: &Path, temp: &Path, owners: &Owners) -> Result<tempfile::Named
     let mut archive = tar::Builder::new(tempfile::NamedTempFile::new_in(temp)?);
     archive.follow_symlinks(false);
     archive.sparse(false); // `rewrite` and Docker need regular files
+    let (files, _readable) = layer_cache::readable(root)?;
     let mut links = Links::new();
     let mut pending = vec![PathBuf::from(".")];
     while let Some(path) = pending.pop() {
@@ -641,6 +646,11 @@ fn snapshot(root: &Path, temp: &Path, owners: &Owners) -> Result<tempfile::Named
     // Every file on disk belongs to the user running the build: give each
     // entry its recorded owner, or root.
     rewrite(raw.path(), temp, |path, header| {
+        if let Some(stat) = files.get(&layer_path(path))
+            && !header.entry_type().is_symlink()
+        {
+            header.set_mode(stat.mode());
+        }
         let (uid, gid) = owners.get(&layer_path(path)).copied().unwrap_or((0, 0));
         header.set_uid(uid);
         header.set_gid(gid);
@@ -701,33 +711,46 @@ fn make_directory(root: &Path, directory: &Path) -> Result<()> {
 }
 
 /// Runs an instruction that changes only the image's settings.
-fn step(stage: &mut Stage, instruction: &str, args: &str) -> Result<()> {
+fn step(image: &mut Value, shell: &mut Vec<String>, instruction: &str, args: &str) -> Result<()> {
     match instruction {
-        "ENV" => add_env(&mut stage.config["config"], args)?,
+        "ENV" => add_env(&mut image["config"], args)?,
         "STOPSIGNAL" => {
             crate::image::config::normalize_signal(args)?;
-            stage.config["config"]["StopSignal"] = json!(args);
+            image["config"]["StopSignal"] = json!(args);
         }
         "HEALTHCHECK" => {
-            stage.config["config"]["Healthcheck"] =
-                crate::image::config::healthcheck(args, &stage.shell)?
+            image["config"]["Healthcheck"] = crate::image::config::healthcheck(args, shell)?
         }
-        "CMD" => stage.config["config"]["Cmd"] = json!(command(args, &stage.shell)?),
-        "ENTRYPOINT" => stage.config["config"]["Entrypoint"] = json!(command(args, &stage.shell)?),
-        "SHELL" => stage.shell = serde_json::from_str(args)?,
-        "MAINTAINER" => stage.config["author"] = json!(args),
-        "USER" => stage.config["config"]["User"] = json!(args),
-        "EXPOSE" => crate::image::config::expose(&mut stage.config["config"], args)?,
-        "VOLUME" => crate::image::config::add_volumes(&mut stage.config["config"], args)?,
+        "CMD" => image["config"]["Cmd"] = json!(command(args, shell)?),
+        "ENTRYPOINT" => image["config"]["Entrypoint"] = json!(command(args, shell)?),
+        "SHELL" => *shell = serde_json::from_str(args)?,
+        "MAINTAINER" => image["author"] = json!(args),
+        "USER" => image["config"]["User"] = json!(args),
+        "EXPOSE" => crate::image::config::expose(&mut image["config"], args)?,
+        "VOLUME" => crate::image::config::add_volumes(&mut image["config"], args)?,
         "LABEL" => {
             for label in shell_words::split(args)? {
                 let (name, value) = label.split_once('=').context("LABEL requires KEY=VALUE")?;
-                stage.config["config"]["Labels"][name] = json!(value);
+                image["config"]["Labels"][name] = json!(value);
             }
         }
         _ => bail!("unsupported Dockerfile instruction {instruction}"),
     }
     Ok(())
+}
+
+/// The instruction in an `ONBUILD`, and its arguments.
+fn trigger(text: &str) -> Result<(String, &str)> {
+    let (trigger, rest) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
+    let trigger = trigger.to_ascii_uppercase();
+    match trigger.as_str() {
+        "ONBUILD" => bail!("Chaining ONBUILD via `ONBUILD ONBUILD` isn't allowed"),
+        "FROM" | "MAINTAINER" => bail!("{trigger} isn't allowed as an ONBUILD trigger"),
+        _ => {}
+    }
+    let rest = rest.trim();
+    ensure!(!rest.is_empty(), "{trigger} requires at least one argument");
+    Ok((trigger, rest))
 }
 
 /// Builds an image and returns its first name, or its ID when untagged.
@@ -840,36 +863,47 @@ fn attempt(
         escape,
         instructions: mut parsed,
     } = parser::parse(&source)?;
+    let place = |parsed: &Instruction| {
+        let Instruction { line, name, .. } = parsed;
+        format!("{}:{line}: {name}", file.display())
+    };
+    let stages = plan::stages(&parsed, escape, &build_args, &place)?;
     // The name of each stage, to tell a stage that comes later from an image.
-    let names: Vec<String> = parsed
+    let names: Vec<String> = stages
         .iter()
-        .filter(|instruction| instruction.name == "FROM")
-        .map(|from| {
-            from.args
-                .split_whitespace()
-                .nth(2)
-                .unwrap_or_default()
-                .into()
-        })
+        .map(|stage| stage.name.clone().unwrap_or_default())
         .collect();
-    if let Some(target) = options.target.as_deref().filter(|t| !t.is_empty()) {
-        // Keep the instructions up to the end of the target stage.
-        let mut found = false;
-        let mut end = parsed.len();
-        for (position, Instruction { name, args, .. }) in parsed.iter().enumerate() {
-            if name != "FROM" {
-                continue;
-            }
-            if found {
-                end = position;
-                break;
-            }
-            let words: Vec<&str> = args.split_whitespace().collect();
-            found = words.len() == 3 && words[2].eq_ignore_ascii_case(target);
-        }
-        ensure!(found, "failed to reach build target {target} in Dockerfile");
-        parsed.truncate(end);
+    let target = match options.target.as_deref().filter(|t| !t.is_empty()) {
+        Some(target) => plan::named(&stages, target)
+            .with_context(|| format!("failed to reach build target {target} in Dockerfile"))?,
+        None => stages
+            .len()
+            .checked_sub(1)
+            .context("Dockerfile has no FROM instruction")?,
+    };
+    for (number, stage) in stages.iter().enumerate() {
+        plan::check(stage, &stages[..number], &parsed, &place)?;
     }
+    let needed = plan::needed(&stages, target, &|stage, base| {
+        let triggers = || {
+            images.ensure(base)?;
+            let index = store.index()?;
+            Ok::<_, anyhow::Error>(index.resolve(base)?.config["config"]["OnBuild"].clone())
+        };
+        triggers().with_context(|| place(&parsed[stage.range.start]))
+    })?;
+    for (number, stage) in stages.iter().enumerate().rev() {
+        if needed.contains(&number) {
+            continue;
+        }
+        for skipped in parsed.drain(stage.range.clone()) {
+            if skipped.name == "ARG" {
+                let declared = declared_args(&skipped.args).unwrap_or_default();
+                consumed.extend(declared.into_iter().map(|(name, _)| name));
+            }
+        }
+    }
+    let mut needed = needed.into_iter();
     let total = parsed.len();
     // Instructions to run, with their step number; ONBUILD triggers from a
     // base are queued ahead of the rest without a number of their own.
@@ -954,15 +988,13 @@ fn attempt(
             }
             if instruction == "FROM" {
                 if let Some(stage) = current.take() {
-                    previous.built.push((alias.take(), stage));
+                    previous.built.push(Some((alias.take(), stage)));
                 }
-                let words = args.split_whitespace().collect::<Vec<_>>();
-                ensure!(
-                    words.len() == 1 || (words.len() == 3 && words[1].eq_ignore_ascii_case("AS")),
-                    "expected FROM image [AS stage]"
-                );
-                alias = words.get(2).map(|name| name.to_string());
-                let mut next = stage(images, words[0], &previous)?;
+                let number = needed.next().context("FROM without a stage")?;
+                previous.built.resize_with(number, || None);
+                let base;
+                (base, alias) = plan::from_words(&args)?;
+                let mut next = stage(images, &base, &previous)?;
                 // Run the base's triggers now; they do not pass on further.
                 let triggers = match next.config["config"]
                     .as_object_mut()
@@ -981,21 +1013,7 @@ fn attempt(
                     .as_mut()
                     .context("Dockerfile must start with FROM")?;
                 let args = parsed.text();
-                let (trigger, rest) = args
-                    .split_once(char::is_whitespace)
-                    .unwrap_or((args.as_str(), ""));
-                let trigger = trigger.to_ascii_uppercase();
-                match trigger.as_str() {
-                    "ONBUILD" => bail!("Chaining ONBUILD via `ONBUILD ONBUILD` isn't allowed"),
-                    "FROM" | "MAINTAINER" => {
-                        bail!("{trigger} isn't allowed as an ONBUILD trigger")
-                    }
-                    _ => {}
-                }
-                ensure!(
-                    !rest.trim().is_empty(),
-                    "{trigger} requires at least one argument"
-                );
+                let (trigger, rest) = trigger(&args)?;
                 let config = &mut stage.config["config"];
                 if !config["OnBuild"].is_array() {
                     config["OnBuild"] = json!([]);
@@ -1003,7 +1021,7 @@ fn attempt(
                 config["OnBuild"]
                     .as_array_mut()
                     .expect("OnBuild is an array")
-                    .push(json!(format!("{trigger} {}", rest.trim())));
+                    .push(json!(format!("{trigger} {rest}")));
                 stage.history.push(json!({
                     "created": timestamp(),
                     "created_by": format!("ONBUILD {args}"),
@@ -1074,7 +1092,7 @@ fn attempt(
                     })?;
                     stage.config["config"]["WorkingDir"] = json!(directory);
                 } else {
-                    step(stage, &instruction, &args)?;
+                    step(&mut stage.config, &mut stage.shell, &instruction, &args)?;
                 }
                 let args = match instruction.as_str() {
                     "RUN" => parsed.text(),
