@@ -144,11 +144,14 @@ test('adds an entry for the new version to the changelog of every companion pack
   const changelog = (folder) => path.join(root, 'src/platform-packages', folder, 'CHANGELOG.md');
   const read = (folder) => fs.readFileSync(changelog(folder), 'utf8');
   const start = Object.fromEntries(
-    fs.readdirSync(path.join(root, 'src/platform-packages')).filter(released).map((folder) => {
-      const text = read(folder).replace(/^## \[Unreleased\]\n[\s\S]*?(?=^## \[)/m, '## [Unreleased]\n\n');
-      fs.writeFileSync(changelog(folder), text);
-      return [folder, text];
-    }),
+    fs
+      .readdirSync(path.join(root, 'src/platform-packages'))
+      .filter(released)
+      .map((folder) => {
+        const text = read(folder).replace(/^## \[Unreleased\]\n[\s\S]*?(?=^## \[)/m, '## [Unreleased]\n\n');
+        fs.writeFileSync(changelog(folder), text);
+        return [folder, text];
+      }),
   );
   const note = '### Fixed\n\n- The price is $1 and $&.\n\n';
   fs.writeFileSync(

@@ -59,7 +59,9 @@ test('lists every package of the repository once', () => {
   const read = (dir) => JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
   const platforms = path.join(repo, 'src/platform-packages');
   const main = read(pkg);
-  const names = [main, ...fs
+  const names = [
+    main,
+    ...fs
       .readdirSync(platforms)
       .filter((dir) => !(dir in PLANNED))
       .map((dir) => read(path.join(platforms, dir))),
