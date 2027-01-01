@@ -359,7 +359,7 @@ fn networks(container: &Container) -> Value {
                 "IPPrefixLen": endpoint.prefix,
                 "Aliases": endpoint.aliases,
                 "GwPriority": endpoint.gw_priority,
-                "MacAddress": "",
+                "MacAddress": endpoint.mac(),
             }),
         );
     }

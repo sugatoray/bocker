@@ -17,7 +17,7 @@ The [roadmap](../../meta/notes/cli/ROADMAP.md) has the size, files, order and ru
 - [x] 37.6 (for 0.37.0): exit statuses as in Docker: 126 and 127, 1 in place of 125 outside `run`, 125 and 1 for wrong options and arguments, and 0 for `rm -f` of nothing. Check that the VM client passes them on. This can break scripts, so list it under **Changed**.
 - [x] 37.7 (for 0.37.0): `run -d` and `create` print the full ID, as in Docker, not the name. A container without a name gets one of two words, such as `dreamy_saha`, also through the Engine API. This can break scripts, so list it under **Changed**.
 - [x] 38.1 (for 0.38.0): `--sysctl`, `--umask`, `--oom-score-adj`, `--ipc`, `--pid`, `--uts`, `--cgroupns`, `--cgroup-parent`, `--userns host`. Refuse what the kernel refuses without root, and say why.
-- [ ] 38.2 (for 0.38.0): `--device` (as a bind of the host's device), `--volumes-from`, `--volume-driver local`, `--mac-address`.
+- [x] 38.2 (for 0.38.0): `--device` (as a bind of the host's device), `--volumes-from`, `--volume-driver local`, `--mac-address`.
 - [ ] 38.3 (for 0.38.0): `--log-driver json-file`, `local` and `none`, `--log-opt max-size` and `max-file`, `-a`, `--health-start-interval`.
 - [ ] 38.4 (for 0.38.0): Dockerfile parser: heredocs, `# escape=`, `# syntax=` as a comment, `MAINTAINER`.
 - [ ] 38.5 (for 0.38.0): `COPY` and `ADD`: `--from=IMAGE`, `--exclude`, `--parents`, `ADD --checksum`.

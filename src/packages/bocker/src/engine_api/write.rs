@@ -849,6 +849,7 @@ pub(super) fn network_action(
                             aliases: strings(&endpoint["Aliases"]),
                             ip,
                             gw_priority: endpoint["GwPriority"].as_i64().unwrap_or(0),
+                            mac: None,
                         },
                     )
                     .map_err(|error| {

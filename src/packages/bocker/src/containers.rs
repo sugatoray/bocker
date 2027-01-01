@@ -124,6 +124,9 @@ pub struct Create {
     /// IPv4 address on a user-defined network with a configured subnet
     #[arg(long, value_parser = crate::networks::parse_ip)]
     pub ip: Option<std::net::Ipv4Addr>,
+    /// MAC address on a user-defined network
+    #[arg(long, value_name = "MAC")]
+    pub mac_address: Option<crate::networks::mac::Mac>,
     /// Set a DNS server
     #[arg(long = "dns", value_name = "IP", value_parser = crate::networks::files::parse_dns)]
     pub dns: Vec<std::net::IpAddr>,
@@ -271,6 +274,15 @@ fn exposed_ports(config: &Value, expose: &[String]) -> Result<Vec<String>> {
 }
 
 impl Create {
+    fn joining(&self) -> crate::networks::Joining {
+        crate::networks::Joining {
+            aliases: self.network_aliases.clone(),
+            ip: self.ip,
+            mac: self.mac_address,
+            ..Default::default()
+        }
+    }
+
     pub fn validate(&self) -> Result<()> {
         if let Some(signal) = &self.stop_signal {
             crate::image::config::normalize_signal(signal)?;
@@ -715,7 +727,7 @@ impl Store {
         };
         self.check_name_available(&name)?;
         let (network_mode, networks) =
-            self.container_network(&options.network, &options.network_aliases, options.ip)?;
+            self.container_network(&options.network, options.joining())?;
         let inherited = self.mounts_from(&options.volumes_from)?;
         let planned = mounts::plan(options, &image.config["config"], inherited)?;
         let devices = devices::mounts(&options.devices)?;

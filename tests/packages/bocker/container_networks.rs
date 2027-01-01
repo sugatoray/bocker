@@ -505,6 +505,30 @@ fn the_gateway_priority_moves_the_default_route_and_survives_a_restart() {
     last_route("route eth1");
 }
 
+/// Prints the MAC address of each interface.
+const MAC: &str = "import fcntl,socket
+s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
+for _,name in sorted(socket.if_nameindex()):
+    if name!='lo':
+        print(name, fcntl.ioctl(s,0x8927,name.encode().ljust(256,b'\\0'))[18:24].hex(':'))";
+
+#[test]
+fn interfaces_keep_the_mac_addresses_that_inspect_shows() {
+    let f = Fixture::new();
+    networks(&f);
+    let given = "02:42:ac:11:00:0a";
+    let create = ["create", "--name", "c", "--network", "app"];
+    let program = ["fixture", "/usr/bin/python3", "-c", MAC];
+    f.ok(&[&create[..], &["--mac-address", given], &program].concat());
+    f.ok(&["network", "connect", "other", "c"]);
+    let field = "{{.NetworkSettings.Networks.other.MacAddress}}";
+    let chosen = f.ok(&["inspect", "-f", field, "c"]);
+    let expected = format!("eth0 {given}\neth1 {chosen}");
+    for _ in 0..2 {
+        assert_eq!(f.ok(&["start", "-a", "c"]), expected);
+    }
+}
+
 #[test]
 fn a_container_that_leaves_every_network_gets_its_own_namespaces_back() {
     let f = Fixture::new();

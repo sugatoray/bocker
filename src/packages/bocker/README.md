@@ -267,6 +267,8 @@ Run `bocker volume create data` to create a local volume. A volume is a director
 
 Use `bocker run -v data:/var/lib/app my-image` to mount a named volume, created on first use. When the volume is empty, Bocker first copies the image's files at that path into it; add `:nocopy` to skip that. `-v /cache` creates an anonymous volume, and image `VOLUME` paths get one automatically. A source that starts with `.` or contains `/` binds a host file or directory instead, such as `-v ./config.yaml:/etc/app/config.yaml:ro`. Add `:ro` to any of them for read-only access. As in Docker, `-v` creates a missing host directory, while `--mount` fails instead.
 
+`--volumes-from api` gives a container the volumes and binds of another, and `--volumes-from api:ro` only lets it read them. `--device /dev/fuse` adds a device of your computer. The container can do with it what you can do.
+
 `--mount` takes the same mounts as comma-separated keys: `--mount type=volume,source=data,target=/data`, `--mount type=bind,src=./site,dst=/srv,readonly` or `--mount type=tmpfs,target=/scratch,tmpfs-size=64m,tmpfs-mode=1770`. `--tmpfs /run:size=16m` mounts a memory-backed directory with `noexec`, `nosuid` and `nodev` unless you pass `exec`, `suid` or `dev`. Binds are recursive, so mounts inside the source stay visible; add `bind-recursive=disabled` to `--mount` to bind only the top directory. Mounts cannot target `/proc`, `/dev` or `/sys`.
 
 `bocker inspect` lists a container's mounts. `bocker rm -v app` removes the container's anonymous volumes with it, and `run --rm` always does. Named volumes stay until you remove them.

@@ -741,6 +741,15 @@ A volume can keep its data in a host folder: `volume create --opt type=none --op
 
 **`--tmpfs PATH[:OPTIONS]`** mounts a `noexec,nosuid,nodev` tmpfs.
 
+**`--volumes-from CONTAINER[:ro]`** takes the volumes and binds of another container, which does not have to run.
+
+- What is read-only there stays read-only. A tmpfs is not taken.
+- A mount of your own at the same place wins, and so does the last of several containers.
+
+**`--volume-driver`** accepts `local`.
+
+**`--device HOST[:CONTAINER][:rwm]`** adds a device of the host, such as `/dev/fuse`. For a folder, such as `/dev/snd`, it adds all devices in it.
+
 **Behavior:**
 
 - An empty volume gets a copy of the image content at its mount point, unless you use `nocopy`.
@@ -934,6 +943,7 @@ Containers use an isolated network namespace by default. `--network host` select
 - The default route goes through the network with the highest `--gw-priority`, which is 0 unless you set it and can be negative. Of equal ones, the first by name wins. An `--internal` network never has the route. `inspect` shows the priority as `GwPriority`.
 - `network connect` and `disconnect` change the networks of a running container in place.
 - If you disconnect the primary network, the container is on `none`.
+- `--mac-address` sets the MAC address. Without it, Bocker chooses one. The container keeps it across restarts, and `inspect` shows it.
 - Members of a network reach each other. Members of different networks do not.
 - `--privileged` and `--cap-add SYS_ADMIN`, `NET_ADMIN` or `ALL` are refused on user-defined networks.
 
