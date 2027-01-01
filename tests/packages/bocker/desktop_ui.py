@@ -1301,7 +1301,7 @@ def part_diagnostics(page, api):
     expect(page.get_by_role("heading", name="Engine", exact=True)).to_be_visible()
     expect(page.locator("#keys")).to_contain_text("1-9 0 sections")
     page.keyboard.press("0")
-    expect(shown).to_be_visible()
+    expect(shown).to_contain_text("Containers: 1")
     page.evaluate("Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => { window.copied = text; } } })")
     page.keyboard.press("c")
     assert until(page, lambda: copied() and "Containers: 1" in copied())
