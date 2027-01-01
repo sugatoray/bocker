@@ -61,6 +61,8 @@ pub(crate) mod devices;
 mod mounts;
 mod names;
 pub(crate) mod namespaces;
+mod network_option;
+mod sysfs;
 pub(crate) mod users;
 pub use mounts::MountRecord;
 pub(crate) use mounts::copy_tree;
@@ -119,9 +121,12 @@ pub struct Create {
     /// Replace the image's entrypoint
     #[arg(long)]
     pub entrypoint: Option<String>,
-    /// Network mode: none, host, or a user-defined network
+    /// Network mode: none, host, or a user-defined network, also as
+    /// name=NETWORK,alias=NAME,ip=IP,mac-address=MAC,gw-priority=NUMBER
     #[arg(long, alias = "net", default_value = "none")]
     pub network: String,
+    #[arg(skip)]
+    pub gw_priority: i64,
     /// Add a network-scoped alias on a user-defined network
     #[arg(long = "network-alias", alias = "net-alias")]
     pub network_aliases: Vec<String>,
@@ -312,7 +317,7 @@ impl Create {
             aliases: self.network_aliases.clone(),
             ip: self.ip,
             mac: self.mac_address,
-            ..Default::default()
+            gw_priority: self.gw_priority,
         }
     }
 
@@ -631,6 +636,10 @@ pub fn make_spec(
         json!({"destination": "/dev/pts", "type": "devpts", "source": "devpts", "options": ["nosuid", "noexec", "newinstance", "ptmxmode=0666", "mode=0620"]}),
         json!({"destination": "/dev/shm", "type": "tmpfs", "source": "shm", "options": ["nosuid", "noexec", "nodev", "mode=1777", "size=65536k"]}),
     ];
+    mounts.extend(sysfs::mounts(
+        options.network == "host",
+        options.runtime.privileged,
+    ));
     let default_directory = config["WorkingDir"]
         .as_str()
         .filter(|path| !path.is_empty())
@@ -686,7 +695,8 @@ pub fn make_spec(
             "uidMappings": uid_mappings,
             "gidMappings": gid_mappings,
             "namespaces": namespaces, "rootfsPropagation": "private",
-            "maskedPaths": ["/proc/kcore", "/proc/keys", "/proc/timer_list", "/proc/sched_debug"],
+            "maskedPaths": ["/proc/kcore", "/proc/keys", "/proc/timer_list", "/proc/sched_debug",
+                "/sys/firmware", "/sys/devices/virtual/powercap"],
             "readonlyPaths": ["/proc/bus", "/proc/fs", "/proc/irq", "/proc/sys", "/proc/sysrq-trigger"],
             "seccomp": {
                 "defaultAction": "SCMP_ACT_ALLOW",

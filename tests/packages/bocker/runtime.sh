@@ -96,5 +96,13 @@ test "$(run logs limited | tail -n 1)" = 2000
 test "$(run logs limited | wc -l)" -lt 1000
 run rm limited
 test -z "$(run run --rm -a stderr alpine:3.22 echo hidden)"
+# The kernel's view of the container, read-only.
+test "$(run run --rm alpine:3.22 ls /sys/class/net)" = lo
+run run --rm alpine:3.22 sh -c 'test -e /sys/fs/cgroup/cgroup.controllers && ! touch /sys/fs/cgroup/x 2>/dev/null'
+run run --rm --network host alpine:3.22 sh -c 'test -d /sys/class/net/lo && ! mkdir /sys/fs/cgroup/x 2>/dev/null'
+run network create long
+run run --rm --network name=long,alias=one,mac-address=02:42:ac:11:00:0b alpine:3.22 \
+    sh -c 'grep -Fx 02:42:ac:11:00:0b /sys/class/net/eth0/address'
+run network rm long
 run image rm alpine:3.22
 test "$(run images | wc -l)" -eq 1

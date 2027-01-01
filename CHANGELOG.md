@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `bocker inspect` and `bocker network inspect` show the MAC address of a container on a user-defined network. The container keeps it across restarts. On macOS and Windows, this needs the new VM image.
 - `bocker run` and `bocker create` have `--log-driver json-file`, `local` or `none`, and `--log-opt max-size=10m` and `max-file=3`, which limit how much output of a container is kept. On macOS and Windows, this needs the new VM image.
 - `bocker run -a stdout` shows only some of the streams of a container, and `--health-start-interval` sets how often a health check runs during the start period. On macOS and Windows, this needs the new VM image.
+- `bocker run` and `bocker create` take the settings of a network with its name, as in Docker: `--network name=app,alias=db,ip=10.30.0.9,mac-address=02:42:ac:11:00:0b,gw-priority=1`. On macOS and Windows, this needs the new VM image.
+- Containers have `/sys`, as in Docker: programs find their network devices in `/sys/class/net` and their limits in `/sys/fs/cgroup`. It is read-only, except with `--privileged`. Containers that you made before keep an empty `/sys`. On macOS and Windows, this needs the new VM image.
 
 ### Changed
 

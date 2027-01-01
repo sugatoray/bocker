@@ -44,12 +44,13 @@ impl NewOptions {
     fn create(
         &self,
         store: &Store,
-        create: &Create,
+        create: &mut Create,
         workspace: Option<Workspace>,
     ) -> Result<Container> {
         if let Some(name) = &create.name {
             containers::validate_name(name)?;
         }
+        create.read_network().map_err(Failure::usage)?;
         self.validate(create).map_err(Failure::usage)?;
         // Before the image: a pull can take long.
         let file = self.cidfile.as_ref().filter(|path| !path.is_empty());
@@ -130,7 +131,7 @@ impl CreateOptions {
     fn make(mut self, store: &Store) -> Result<i32> {
         self.create.runtime.read_only = self.read_only;
         self.create.connect();
-        let record = self.new.create(store, &self.create, None)?;
+        let record = self.new.create(store, &mut self.create, None)?;
         if self.new.rm {
             store.set_remove_on_exit(&record.key, &record.id)?;
         }
@@ -178,7 +179,7 @@ impl RunOptions {
         } else {
             self.create.connect()
         };
-        let record = self.new.create(store, &self.create, None)?;
+        let record = self.new.create(store, &mut self.create, None)?;
         let interactive = self.create.interactive;
         if self.detach {
             let status = store.start_detached(&record, interactive, self.new.rm)?;
@@ -229,7 +230,7 @@ impl WorkspaceOptions {
         let workspace = Workspace {
             read_only: self.read_only,
         };
-        let record = new.create(store, &self.create, Some(workspace))?;
+        let record = new.create(store, &mut self.create, Some(workspace))?;
         let client = containers::Client {
             auto_remove: new.rm,
             shown,

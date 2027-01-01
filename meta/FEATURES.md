@@ -567,6 +567,8 @@ Commands return the exit statuses of Docker, so scripts can use them in the same
 - A container goes on when its client is killed or its terminal closes. Bocker still records its exit status, and with `--rm` removes it at its end.
 - With a TTY (`-t`), lines of output and logs end with `\r\n`, as in Docker (from 0.33.1).
 - Each container has its own writable root filesystem.
+- `/sys` shows the kernel's `sysfs` with the network devices of the container, and its cgroup in `/sys/fs/cgroup`. Both are read-only, and writable with `--privileged` as far as the kernel permits it without root. `/sys/firmware` and `/sys/devices/virtual/powercap` are hidden. With `--network host`, it is the `/sys` of the host.
+  - Where the kernel does not let a user mount `sysfs`, such as in some containers, `/sys` stays empty.
 - Options include a name, environment overrides, an entrypoint override, a working directory, and read-only or read-write directory binds.
 - The host UID and GID of the caller map to container root. Other container users map through subordinate ID ranges.
 
@@ -944,6 +946,7 @@ Containers use an isolated network namespace by default. `--network host` select
 
 `create` and `run` accept `--network NAME` (alias `--net`), `--network-alias` and `--ip`.
 
+- **Long form:** `--network name=NET,alias=NAME,ip=IP,mac-address=MAC,gw-priority=NUMBER`, in any order. `alias` can come more than once. Bocker refuses `ip6`, `link-local-ip` and `driver-opt`, and a setting that also has its own option, such as `--ip`.
 - Each member gets the next free address, or the `--ip` address on a network with a configured subnet.
 - `network connect` adds more networks, with `--alias`, `--ip` and `--gw-priority`.
 - The default route goes through the network with the highest `--gw-priority`, which is 0 unless you set it and can be negative. Of equal ones, the first by name wins. An `--internal` network never has the route. `inspect` shows the priority as `GwPriority`.
