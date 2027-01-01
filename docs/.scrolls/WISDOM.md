@@ -331,3 +331,21 @@ Best practices worth reusing.
 - Don't start the Rust tests with `nohup`. The ignored SIGHUP reaches every child, so `init_forwards_signals_and_leaves_the_workload_default_ones` and `the_browser_interface_opens_a_shell_in_the_vfkit_vm` fail each time.
 - A change of exit statuses also reaches `docs/cli-tour/sessions.yaml`: `tour:record` stops when a command ends with another status than the file expects, and no test sees it before.
 - Help output and documentation don't show how a command behaves. Run the same command in real Docker and real Bocker, side by side: [how](../../meta/notes/cli/COMPARE_WITH_DOCKER.md). That found the 255 for a missing program, the empty `logs` of foreground containers and the lists printed as `[String("a")]`, which no note had.
+- `record.key` is empty in a record that is read straight from its file. A cgroup path made from it is the parent of all containers, and `cgroup.kill` there ends everything. `end_processes` checks the last part of the path for this reason.
+- Use `container_at` for a container's key, and `resolve_container` only for what a user typed. After a rename, the key is not the name.
+- Only a parent gets the exit status of a process, so a client that may be killed can't be the one that records the end. That is why `bocker internal-keeper` starts youki for a plain foreground run.
+- In Docker, a container has its default route through the first network by name, not through the one from `--network`. Docker writes the event `stop` before `die`.
+- A bind of a device must not have `nodev`, or nobody can open the device.
+- With the host's network, a user can't mount `sysfs`, but can bind `/sys`. Mount the container's cgroup on top then, because the host's stays writable.
+- Files of older output keep their number and are not shifted. A reader could not tell where it was otherwise.
+- `src/builder/parser.rs` is the only Dockerfile parser, also for `--change` and `ONBUILD`. The word of a heredoc ends at a space, so `<<EOF;` has the name `EOF;`, as in Docker.
+- `.dockerignore` and `--exclude` share `src/builder/patterns.rs`. A path counts as left out through its parents, and `!` needs the walk to go on into a folder that is left out. A wildcard of `COPY` doesn't go through links after its first wildcard part.
+- The build user can't enter a folder without `x`, so `COPY --chmod=644` gives folders `755`.
+- Opening a file changes its change time, which the layer cache compares. `layer_cache::readable` takes the state before it opens anything, and `close` updates the times.
+- Docker 29 hides untagged images in every format of `images`, also with `-q`.
+- vfkit listens at the percent-encoded path of `socketURL`, but reads the path of `--restful-uri` decoded.
+- A port that a test closed can still accept a connection for a moment, when a process that another test started holds a copy of the socket. Ask again in the test.
+- A page can have a visible but empty box. In a browser check, wait for the text of the report or list, not for the box. The check of Diagnostics copied an empty report this way on CI.
+- To run real containers on a host with cgroup v1 and v2 together, unmount `/sys/fs/cgroup` in a mount namespace of your own and mount `cgroup2` there. A bind mount of `unified` over it also starts containers, but `RUN` steps fail, because youki finds the mount that is hidden now.
+- The user squashes each pull request of a stack. The next one then conflicts, unless GitHub rebases it by itself. GitHub does that at once for the branches above, up to the first one that conflicts. Repair that one with a merge of `master` whose files stay those of the branch, and wait for the new state before the next squash. Before the first squash, replay the whole stack locally and save the files that each step must give, so that each repair can be checked.
+- If a release changes the changelog after the next stack began, every branch of that stack conflicts once.
