@@ -23,8 +23,11 @@ test('the CLI reference has an entry for every command whose help the CLI tour r
     assert.match(page, new RegExp(`^#{2,3} \`bocker ${key}\`$`, 'm'), `no entry for bocker ${key}`);
   }
   // Every link in the commands table reaches a heading.
-  const headings = new Set([...page.matchAll(/^#{2,3} `(bocker[^`]*)`$/gm)].map(([, h]) => anchor(h.split(' ').slice(1))));
-  for (const [, target] of page.matchAll(/\]\(#(bocker[^)]*)\)/g)) assert.ok(headings.has(target), `no heading for #${target}`);
+  const headings = new Set(
+    [...page.matchAll(/^#{2,3} `(bocker[^`]*)`$/gm)].map(([, h]) => anchor(h.split(' ').slice(1))),
+  );
+  for (const [, target] of page.matchAll(/\]\(#(bocker[^)]*)\)/g))
+    assert.ok(headings.has(target), `no heading for #${target}`);
 });
 
 test('the CLI reference refuses recorded help that no "Commands:" list reaches', async () => {
@@ -41,7 +44,10 @@ test('the one-page docs have a tab for each section of the landing page, with ev
   const sections = [...fs.readFileSync(path.join(docs, 'README.md'), 'utf8').matchAll(/^### (.+)$/gm)].length;
   const data = JSON.parse(/\{"tabs":[\s\S]*?\}(?=;?\s*\n)/.exec(html)[0].replaceAll('<\\/', '</'));
   assert.equal(data.tabs.length, sections + 1); // and Home
-  assert.match(data.repoBase, /^https:\/\/github\.com\/sugatoray\/bocker\/blob\/master\/src\/packages\/bocker\/docs\/docsite\/$/);
+  assert.match(
+    data.repoBase,
+    /^https:\/\/github\.com\/sugatoray\/bocker\/blob\/master\/src\/packages\/bocker\/docs\/docsite\/$/,
+  );
   assert.match(html, /<title>Bocker documentation<\/title>/);
   assert.doesNotMatch(html, /aiskills/i);
 });
@@ -72,7 +78,8 @@ test('the docs workflow builds the site from paths that exist', () => {
   for (const [, watched] of workflow.matchAll(/^ {6}- "([^"*]+?)(?:\/\*\*)?"$/gm)) {
     assert.ok(fs.existsSync(path.join(repoRoot, watched)), `the workflow watches ${watched}, which does not exist`);
   }
-  for (const name of ['build-cli-reference.mjs', 'build-site.mjs']) assert.match(workflow, new RegExp(`scripts/docs/${name}`));
+  for (const name of ['build-cli-reference.mjs', 'build-site.mjs'])
+    assert.match(workflow, new RegExp(`scripts/docs/${name}`));
   assert.ok(fs.existsSync(path.join(repoRoot, '.agents/skills/create-lib-docs/scripts/check_docs.py')));
 });
 
