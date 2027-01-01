@@ -1,0 +1,5 @@
+interface:
+  display_name: "GH-Create-Milestone"
+  short_description: "Creates the Release-v<VERSION> milestone from a fixed template, with an optional due date."
+policy:
+  allow_implicit_invocation: false

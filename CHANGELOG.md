@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `/gh-create-milestone` maintenance skill in [`skills/maint/gh-create-milestone/`](skills/maint/gh-create-milestone/SKILL.md), linked from `.agents/skills/` and `.claude/skills/`. It creates the release milestone `Release-v<VERSION>` with the description `Release milestone for v<VERSION>` and no due date unless `--due YYYY-MM-DD` is given, or updates the one with that title. It reads the milestone back and removes any text that a tool added to the description.
+
 ### Fixed
 
 - `bocker ui` starts when `BOCKER_HOST` names the Bocker VM of your computer, for example in `~/.zshrc`. Before, it refused every value. If `BOCKER_HOST` names another Bocker, whose containers the page can't show, the error says which one and what to do.

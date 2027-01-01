@@ -188,6 +188,7 @@ The script changes nothing if a place that it expects is missing. `tests/package
 | [`update-commit-authors`](../skills/maint/update-commit-authors/SKILL.md) | Rewrites local commits to Sugato Ray as author and committer, with `Co-authored-by` trailers for Sugato Ray and the agent | `uv run pytest skills/maint/update-commit-authors` |
 | [`update-banners`](../skills/maint/update-banners/SKILL.md) | Changes and rebuilds the [README banners](#banners) | `uv run pytest skills/maint/update-banners` |
 | [`simple-docs`](../skills/maint/simple-docs/SKILL.md) | Rewrites a guide in simple language and checks that no fact is lost | `uv run pytest skills/maint/simple-docs` |
+| [`gh-create-milestone`](../skills/maint/gh-create-milestone/SKILL.md) | Creates or updates the release milestone `Release-v<VERSION>` from a fixed template, with an optional due date | `uv run pytest skills/maint/gh-create-milestone` |
 
 ## Commit messages
 
