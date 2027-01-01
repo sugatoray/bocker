@@ -1331,8 +1331,9 @@ main:has(.gate) { container-type: inline-size; }
 .gate-link { justify-self: center; min-height: 28px; border: 0; border-radius: 4px; padding: 2px 4px; background: none; color: var(--link); font-size: .85rem; font-weight: 600; }
 .gate-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .gate-field .gate-link { position: absolute; top: -5px; right: -4px; }
-.gate-field .gate-show { top: auto; right: 10px; bottom: 9px; }
-#registry-new-password { padding-right: 70px; }
+.gate-eye { position: absolute; right: 5px; bottom: 5px; display: grid; place-content: center; width: 36px; height: 36px; border: 0; border-radius: var(--radius-control); padding: 0; background: none; color: var(--muted); }
+.gate-eye:hover { background: var(--hover); color: var(--text); }
+.gate-field input { padding-right: 46px; }
 
 .gate-steps { display: grid; gap: 16px; margin: 0; padding: 0; list-style: none; counter-reset: step; }
 .gate-steps li { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 0 12px; counter-increment: step; }
@@ -3866,7 +3867,9 @@ const TERMINAL_THEMES = {
   }
   var SHAPES = {
     registry: "M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01",
-    help: "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18M9.6 9.4a2.5 2.5 0 1 1 3.6 2.3c-.8.4-1.2.9-1.2 1.8M12 16.6h.01"
+    help: "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18M9.6 9.4a2.5 2.5 0 1 1 3.6 2.3c-.8.4-1.2.9-1.2 1.8M12 16.6h.01",
+    open: "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12M12 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6",
+    closed: "M2.5 9.5C4.6 12.8 8 14.8 12 14.8s7.4-2 9.5-5.3M12 14.8v3.4M7.3 13.8l-1.5 3M16.7 13.8l1.5 3M3.9 11.4l-1.9 2M20.1 11.4l1.9 2"
   };
   function icon2(name) {
     const make = (tag) => document.createElementNS("http://www.w3.org/2000/svg", tag);
@@ -3945,33 +3948,48 @@ const TERMINAL_THEMES = {
     element.addEventListener("click", action);
     return element;
   };
+  var eyes = /* @__PURE__ */ new WeakMap();
+  function reveal(input, shown2) {
+    const eye = eyes.get(input);
+    input.type = shown2 ? "text" : "password";
+    eye.replaceChildren(icon2(shown2 ? "open" : "closed"));
+    eye.title = shown2 ? "Hide password" : "Show password";
+    eye.ariaLabel = eye.title;
+  }
+  function secret(text2, input) {
+    const eye = node("button", { type: "button", className: "gate-eye" });
+    eyes.set(input, eye);
+    reveal(input, false);
+    eye.addEventListener("click", () => reveal(input, input.type === "password"));
+    return [node("label", {}, text2, input), eye];
+  }
   function signInCard({ address: address3, message, enter, reset }) {
     const input = (id, properties) => node("input", { id, required: true, spellcheck: false, ...properties });
     const username = input("registry-username", { autocomplete: "username", autocapitalize: "none" });
     const password = input("registry-password", { type: "password", autocomplete: "current-password" });
     const fresh = input("registry-new-password", { type: "password", autocomplete: "new-password" });
     const name = node("label", {}, "Username", username);
+    const hide = () => {
+      for (const field2 of [password, fresh]) reveal(field2, false);
+    };
     const title3 = node("h1", {});
     const note = node("p", { className: "muted gate-note" });
     const forgot = link3("Forgot it?", () => swap(true), { ariaLabel: "Forgot it? Set a new password" });
-    const show = link3(
-      "Show",
-      () => {
-        const hidden = fresh.type === "password";
-        fresh.type = hidden ? "text" : "password";
-        show.textContent = hidden ? "Hide" : "Show";
-      },
-      { className: "gate-show" }
-    );
     const signing = form(
-      [name, node("div", { className: "gate-field" }, node("label", {}, "Password", password), forgot)],
+      [name, node("div", { className: "gate-field" }, ...secret("Password", password), forgot)],
       "Sign in",
-      () => enter(username.value, password.value)
+      () => {
+        hide();
+        return enter(username.value, password.value);
+      }
     );
     const setting = form(
-      [node("div", { className: "gate-field" }, node("label", {}, "New password", fresh), show)],
+      [node("div", { className: "gate-field" }, ...secret("New password", fresh))],
       "Save and sign in",
-      () => reset(username.value, fresh.value),
+      () => {
+        hide();
+        return reset(username.value, fresh.value);
+      },
       link3("Back to sign in", () => swap(false))
     );
     signing.error.textContent = message;
@@ -4016,6 +4034,7 @@ const TERMINAL_THEMES = {
     }
     function swap(setNew) {
       toggle2(false);
+      hide();
       help2.hidden = setNew;
       signing.element.hidden = setNew;
       setting.element.hidden = !setNew;
