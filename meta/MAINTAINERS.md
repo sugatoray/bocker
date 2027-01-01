@@ -499,7 +499,7 @@ Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that n
 
 ### Suites with a runtime that runs commands
 
-`tests/packages/bocker/stand_in/mod.rs` is a small store for new suites, with a stand-in for youki. It runs a `/bin/sh` command on this computer, so a test can read its output, its environment and its exit status. Other containers run until they are stopped. `command_groups.rs`, `exec.rs`, `container_logs.rs`, `container_names.rs`, `container_cleanup.rs`, `namespaces.rs`, `run_options.rs`, `exit_statuses.rs`, `network_options.rs`, `devices_and_volumes.rs` and `mac_addresses.rs` use it. To use it in a new suite, write `mod stand_in;`.
+`tests/packages/bocker/stand_in/mod.rs` is a small store for new suites, with a stand-in for youki. It runs a `/bin/sh` command on this computer, so a test can read its output, its environment and its exit status. Other containers run until they are stopped. `command_groups.rs`, `exec.rs`, `container_logs.rs`, `container_names.rs`, `container_cleanup.rs`, `namespaces.rs`, `run_options.rs`, `exit_statuses.rs`, `network_options.rs`, `devices_and_volumes.rs`, `mac_addresses.rs` and `log_options.rs` use it. To use it in a new suite, write `mod stand_in;`.
 
 ### Stored output
 
@@ -507,6 +507,9 @@ Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that n
 
 - Each frame has its stream and its time. Frames from before 0.37.0 have no time, and the reader takes both.
 - A frame with a time and no output is the end of a stream in one run.
+- With `--log-opt max-size`, older files get a number after the name, such as `output.frames.7`. Numbers only grow while older files are there, and a file keeps its number, so that a reader finds the next one.
+- A reader notices that the writer went on by the inode of `output.frames`. It reads the rest of its open file first.
+- `src/containers/log_driver.rs` has the limits of each `--log-driver`.
 - The monitor writes the file for detached and TTY runs. For other foreground runs, the client does, in `execution/foreground.rs`.
 
 ### The end of a container

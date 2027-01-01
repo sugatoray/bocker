@@ -490,6 +490,15 @@ This entry is about `--pid`, `--ipc`, `--userns`, `--cgroup-parent` and `--oom-s
 - **Why:** there is no daemon, so the client saves the output.
 - **To get Docker's behavior:** run with `-d`, and follow with `logs -f`.
 
+### Log drivers
+
+- **Docker:** has drivers that send the output elsewhere, such as `syslog` and `journald`. `json-file` and `local` have their own file formats, and `local` compresses older files.
+- **Bocker:** has `json-file`, `local` and `none`. All use the format of Bocker, without compression. Of the log options, it has `max-size`, `max-file` and `compress`, and refuses the others.
+  - Wrong log options fail when the container is made. Docker finds some of them at the start, and leaves a container behind.
+  - With `none`, up to 2 MB of the output of a detached or TTY run goes through files in the private store, so that `attach` can show it. Bocker removes them at the end of the run.
+- **Why:** there is no daemon that could pass the output on.
+- **To get Docker's behavior:** `bocker logs -f NAME | logger` sends the output to syslog.
+
 ### `logs -f --until`
 
 - **Docker:** ends at the first line after the time, so it waits for as long as the container is silent.

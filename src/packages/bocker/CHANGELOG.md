@@ -38,6 +38,8 @@ they are listed under **Changed** or **Removed** with a note.
 - `network create` has `--ip-range`, which gives containers addresses from a part of the subnet only, `--aux-address`, which keeps an address from them, and `--ipam-opt`. `network connect --gw-priority` chooses the network that a container uses for outside traffic. Docker tools can set all of them through the Engine API too. On macOS and Windows, this needs the new VM image.
 - `bocker run` and `bocker create` have `--volumes-from`, which takes the volumes and binds of another container, `--device`, which adds a device of your computer, `--mac-address`, and `--volume-driver local`. On macOS and Windows, this needs the new VM image, and `--device` adds devices of the VM.
 - `bocker inspect` and `bocker network inspect` show the MAC address of a container on a user-defined network. The container keeps it across restarts. On macOS and Windows, this needs the new VM image.
+- `bocker run` and `bocker create` have `--log-driver json-file`, `local` or `none`, and `--log-opt max-size=10m` and `max-file=3`, which limit how much output of a container is kept. On macOS and Windows, this needs the new VM image.
+- `bocker run -a stdout` shows only some of the streams of a container, and `--health-start-interval` sets how often a health check runs during the start period. On macOS and Windows, this needs the new VM image.
 
 ### Changed
 
@@ -60,6 +62,7 @@ they are listed under **Changed** or **Removed** with a note.
 - Tables have the column widths of Docker: at least 10 characters.
 - A container sees only its own cgroup in `/proc/self/cgroup`, as in Docker. `--cgroupns host` shows the whole path. On macOS and Windows, this needs the new VM image.
 - A container on several networks uses the one with the highest `--gw-priority` for outside traffic, and of equal ones the first by name, as in Docker. Before, it was always the network from `--network`. This matters only to programs that read the default route, because every network that isn't `--internal` reaches the same hosts.
+- During `--health-start-period`, health checks run every 5 seconds until the first success, as in Docker, and not at `--health-interval`. On macOS and Windows, this needs the new VM image.
 
 ### Fixed
 

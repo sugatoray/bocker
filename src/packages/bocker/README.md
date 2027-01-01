@@ -204,6 +204,8 @@ Try `bocker run -di --name echo alpine sh -c 'read answer && echo "$answer"'` fo
 
 Use `bocker logs --follow app` to print the stored output of a container and continue streaming new output until it stops. `-n 20` starts at the last 20 lines, `--since 10m` and `--until TIME` choose lines by their time, and `-t` shows the time of each line.
 
+The output is kept without a limit. Use `bocker run --log-opt max-size=10m --log-opt max-file=3` to keep only the last 30 MB, `--log-driver local` for at most 100 MB, or `--log-driver none` to keep nothing.
+
 Use `bocker kill app` to send SIGKILL, or `bocker kill --signal SIGUSR1 app` to send a custom signal. You can pass several container names to either form.
 
 Use `bocker pause app worker` to suspend both containers and `bocker unpause app worker` to resume them. A rootless user needs a delegated cgroup with freezer support. Check the status with `bocker ps`.
