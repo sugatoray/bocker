@@ -9,7 +9,7 @@ use url::form_urlencoded;
 use super::server::Reply;
 
 /// The user's home folder, with links resolved.
-fn user_home() -> Option<PathBuf> {
+pub fn user_home() -> Option<PathBuf> {
     let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
     let home = PathBuf::from(std::env::var_os(name).filter(|home| !home.is_empty())?);
     resolve(&home).ok()

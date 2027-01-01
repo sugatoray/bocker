@@ -16,6 +16,7 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 
 mod api;
+mod diagnostics;
 mod folders;
 pub(crate) mod fonts;
 mod server;

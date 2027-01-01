@@ -21,6 +21,7 @@ const ICONS = {
   registry: 'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01',
   engine: 'M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4',
   shell: 'M3 5h18v14H3zM7 9l3 3-3 3M13 15h4',
+  diagnostics: 'M3 12h4l3-8 4 16 3-8h4',
   menu: 'M3 5h18v14H3zM9 5v14',
 };
 

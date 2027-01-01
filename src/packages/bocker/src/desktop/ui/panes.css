@@ -2,6 +2,8 @@
    frame with its title in the border, and a bar at the bottom lists the keys.
    Its colors are in theme.css. The parts that only Panes has come first. */
 .command, .keys { display: none; }
+/* The tenth section has the key 0. */
+@counter-style section-key { system: cyclic; symbols: "1" "2" "3" "4" "5" "6" "7" "8" "9" "0"; }
 kbd { color: var(--link); font: 600 1em var(--mono); }
 .all-keys { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 18px; }
 
@@ -24,6 +26,7 @@ kbd { color: var(--link); font: 600 1em var(--mono); }
 [data-look="panes"] .table :is(th, td) { padding: 9px 12px; }
 [data-look="panes"] .notice, [data-look="panes"] main > .facts, [data-look="panes"] .logs { border: 0; padding: 4px 0; }
 [data-look="panes"] .logs { height: max(300px, calc(100vh - 450px)); padding: 4px 2px; }
+[data-look="panes"] .report { border: 0; padding: 4px 0; }
 /* The frame of the section is the frame of the shell. */
 [data-look="panes"] .console { border: 0; border-radius: 0; }
 [data-look="panes"] main:has(.console:focus-within) { border-color: var(--link); }
@@ -71,7 +74,7 @@ kbd { color: var(--link); font: 600 1em var(--mono); }
   [data-look="panes"] .button-primary[data-key]::before { color: inherit; }
   /* The number is the key that opens the section. */
   [data-look="panes"] .nav-section { counter-increment: section; }
-  [data-look="panes"] .nav-section::before { color: var(--link); font-weight: 600; content: counter(section) / ""; }
+  [data-look="panes"] .nav-section::before { color: var(--link); font-weight: 600; content: counter(section, section-key) / ""; }
   [data-look="panes"] .nav-section[aria-current="page"]::before { color: inherit; }
   /* The button sits in the border of the first frame, as the titles do. */
   [data-look="panes"] .nav-toggle { z-index: 1; top: 2px; right: 12px; width: 32px; height: 24px; border: 0; border-radius: 0; background: var(--page); }
@@ -82,7 +85,7 @@ kbd { color: var(--link); font: 600 1em var(--mono); }
   [data-look="panes"][data-folded] .nav-group { padding: 6px 0; }
   [data-look="panes"][data-folded] .nav-section { justify-content: center; margin: 0; padding: 4px 0; }
   [data-look="panes"][data-folded] .nav-group .nav-section:first-of-type { margin: 0; }
-  [data-look="panes"][data-folded] .nav-group .nav-section::before { position: static; border: 0; content: counter(section) / ""; }
+  [data-look="panes"][data-folded] .nav-group .nav-section::before { position: static; border: 0; content: counter(section, section-key) / ""; }
   [data-look="panes"][data-folded] .nav-section svg, [data-look="panes"][data-folded] .nav-containers { display: none; }
   [data-look="panes"] .nav-containers a { min-height: 32px; padding-left: 38px; }
   [data-look="panes"] .nav-containers small { color: var(--muted); font-size: .85rem; }

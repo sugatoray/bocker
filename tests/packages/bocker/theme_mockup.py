@@ -26,7 +26,7 @@ def check(page):
     # Every section has an answer.
     sections = {
         "Containers": "shop-web-1", "Images": "postgres:17-alpine", "Volumes": "shop_db-data", "Networks": "shop_default",
-        "Explore": "Docker Official Image", "My registry": "Sign in", "Engine": "Alpine Linux", "VM shell": "Open a shell",
+        "Explore": "Docker Official Image", "My registry": "Sign in", "Engine": "Alpine Linux", "Diagnostics": "Operating System: Alpine Linux", "VM shell": "Open a shell",
     }
     for name, text in sections.items():
         go(name)

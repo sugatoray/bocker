@@ -8,7 +8,8 @@ use chrono::{DateTime, Utc};
 use clap::Args;
 use serde_json::{Map, Value, json};
 
-use super::{failed, human_size, print_formatted, text, unparsed};
+use super::commands::{failed, human_size, print_formatted, unparsed};
+use super::info::text;
 use crate::{
     containers::listing,
     engine_api::DiskUsage,

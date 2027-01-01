@@ -643,10 +643,10 @@ def walk(page, address, bocker, user, screenshots):
     expect(page.get_by_text("1 running, 0 stopped")).to_be_visible()
     shot("containers")
     readable(page, screenshots, "containers")
-    for name in ("Images", "Volumes", "Networks", "Engine"):
+    for name in ("Images", "Volumes", "Networks", "Engine", "Diagnostics"):
         go(name)
         expect(heading(name)).to_be_visible()
-        expect(page.get_by_role("main").locator("table, dl").first).to_be_visible()
+        expect(page.get_by_role("main").locator("table, dl, .report:not(:empty)").first).to_be_visible()
         readable(page, screenshots, name.lower())
     go("Dashboard")
     expect(page.get_by_role("link", name="1 of 1 container running")).to_be_visible()
@@ -1156,6 +1156,153 @@ def part_dashboard(page, api):
     expect(page.locator("#engine")).to_have_text("The Bocker VM is stopped")
 
 
+INFO = """Client: Bocker 9.8.7
+ Version:    9.8.7
+ Debug Mode: false
+
+Server:
+ Containers: 1
+ Runtimes: youki
+ Name: sams-laptop
+ ID: 0123456789abcdef
+ Docker Root Dir: /home/sam/.local/share/bocker
+ Debug Mode: false
+"""
+
+
+def part_diagnostics(page, api):
+    """The version beside the name, and a report to copy when something doesn't work."""
+    machine = {"state": "running", "version": "9.8.7"}
+    report = {
+        "facts": [["Bocker", "9.8.7 (darwin/arm64)"], ["Engine", "Bocker VM (vfkit), running"]],
+        "info": INFO,
+        "problem": None,
+        "outdated": None,
+        "homes": ["/home/sam", "/mnt/people/sam"],
+    }
+    api["/api/machine"] = machine
+    api["/api/diagnostics"] = report
+    page.reload()
+    main = page.get_by_role("main")
+    button = lambda name: page.get_by_role("button", name=name, exact=True)
+    shown = page.get_by_role("region", name="Report")
+    copied = lambda: page.evaluate("window.copied")
+    page.evaluate("Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { window.copied = text; } } })")
+
+    # The version is beside the name in every theme, and opens the report.
+    version = page.get_by_role("banner").get_by_role("link", name="v9.8.7")
+    places = set()
+    for look in LOOKS:
+        page.evaluate(SHOW_LOOK, look)
+        name, label = page.locator(".brand-name").bounding_box(), version.bounding_box()
+        assert 0 < label["x"] - name["x"] - name["width"] < 20, (look, name, label)
+        assert name["y"] < label["y"] + label["height"] / 2 < name["y"] + name["height"], (look, name, label)
+        assert label["height"] >= 24, (look, label)
+        places.add(str(label))
+    assert len(places) == 1, places
+    page.evaluate(SHOW_LOOK, LOOKS[0])
+    version.click()
+    expect(page.get_by_role("heading", name="Diagnostics", exact=True)).to_be_visible()
+    expect(page.get_by_role("navigation").get_by_role("link", name="Diagnostics")).to_have_attribute("aria-current", "page")
+
+    # It has the facts of this computer and of the browser, then what `bocker info` says.
+    expect(shown).to_contain_text("Containers: 1")
+    for text in ("9.8.7 (darwin/arm64)", "Bocker VM (vfkit), running", page.evaluate("navigator.userAgent"), "lightsout"):
+        expect(shown).to_contain_text(text)
+    # Personal details are hidden first. What the page shows is what it copies.
+    for text in ("sams-laptop", "0123456789abcdef", "/home/sam"):
+        expect(shown).not_to_contain_text(text)
+    expect(shown).to_contain_text("Docker Root Dir: ~/.local/share/bocker")
+    expect(shown).to_contain_text("Containers: 1")
+    button("Copy report").click()
+    expect(page.get_by_role("status").filter(has_text="Copied")).to_be_visible()
+    assert copied() == f"```text\n{shown.inner_text().strip()}\n```\n", copied()
+    expect(button("Copy report")).to_be_visible(timeout=4000)
+    hide = page.get_by_role("checkbox", name="Hide personal details")
+    hide.uncheck()
+    for text in ("Name: sams-laptop", "ID: 0123456789abcdef", "/home/sam/.local"):
+        expect(shown).to_contain_text(text)
+    button("Copy report").click()
+    assert until(page, lambda: "sams-laptop" in copied())
+    hide.check()
+    expect(shown).not_to_contain_text("sams-laptop")
+
+    # It follows what changes, but leaves a text that the user selects alone.
+    report["info"] = INFO.replace("Containers: 1", "Containers: 2")
+    api.refresh()
+    expect(shown).to_contain_text("Containers: 2")
+    shown.select_text()
+    report["info"] = INFO.replace("Containers: 1", "Containers: 3")
+    with page.expect_response("**/api/diagnostics"):
+        api.refresh()
+    page.wait_for_timeout(100)
+    expect(shown).to_contain_text("Containers: 2")
+    page.evaluate("getSelection().removeAllRanges()")
+    api.refresh()
+    expect(shown).to_contain_text("Containers: 3")
+
+    # A browser that refuses to copy leaves the text selected.
+    page.evaluate("() => { navigator.clipboard.writeText = () => Promise.reject(new Error('no')); }")
+    button("Copy report").click()
+    expect(page.get_by_role("status").filter(has_text="selected")).to_be_visible()
+    assert "Containers: 3" in page.evaluate("getSelection().toString()")
+
+    # A VM that an update left behind is a usual reason for trouble, so the page says it.
+    report["outdated"] = "The Bocker VM still runs an older Bocker."
+    page.reload()
+    expect(main.get_by_text("still runs an older Bocker")).to_be_visible()
+    report["outdated"] = None
+
+    # A stopped VM: the report has what this computer knows, and why the VM didn't start.
+    machine["state"] = "stopped"
+    report |= {"info": None, "problem": "The Bocker VM is stopped", "facts": [["Engine", "Bocker VM (vfkit), stopped"]]}
+    api.refresh()
+    expect(shown).to_contain_text("The Bocker VM is stopped")
+    expect(shown).not_to_contain_text("Client:")
+    expect(button("Copy report")).to_be_visible()
+    api["/api/machine/start"] = (500, {"message": "can't read /home/sam/vm/disk, or /data/sam/disk"})
+    button("Start the VM").click()
+    expect(shown).to_contain_text("can't read ~/vm/disk, or /data/<user>/disk")
+    machine["state"] = "running"
+    report |= {"info": INFO, "problem": None}
+    api["/api/machine/start"] = machine
+    button("Start the VM").click()
+    expect(shown).to_contain_text("Containers: 1")
+    expect(button("Start the VM")).to_have_count(0)
+
+    # An error of the page itself still leaves something to copy.
+    api["/api/diagnostics"] = (500, {"message": "it broke"})
+    page.reload()
+    expect(shown).to_contain_text("it broke")
+    expect(shown).to_contain_text("Mozilla")
+    api["/api/diagnostics"] = report
+
+    # Panes has a key for it, and keys for the sections after the ninth.
+    page.evaluate("localStorage.setItem('bocker-look', 'panes')")
+    page.reload()
+    expect(page.locator("#command")).to_contain_text("bocker info")
+    expect(page.locator("#keys")).to_contain_text("c copy report")
+    page.keyboard.press("8")
+    expect(page.get_by_role("heading", name="Engine", exact=True)).to_be_visible()
+    expect(page.locator("#keys")).to_contain_text("1-9 0 sections")
+    page.keyboard.press("0")
+    expect(shown).to_be_visible()
+    page.evaluate("Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => { window.copied = text; } } })")
+    page.keyboard.press("c")
+    assert until(page, lambda: copied() and "Containers: 1" in copied())
+    page.evaluate("localStorage.setItem('bocker-look', 'lightsout')")
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.reload()
+    expect(version).to_be_visible()
+    expect(shown).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    # Without a key for the page, there is no version and no way to the report.
+    page.evaluate("sessionStorage.clear()")
+    page.reload()
+    expect(page.get_by_role("heading", name="Open Bocker from your terminal")).to_be_visible()
+    expect(version).to_have_count(0)
+
+
 def part_shell(page, api):
     api["/api/machine"] = {"state": "running"}
     api["/api/terminal"] = (500, {"message": "no themes"})
@@ -1342,7 +1489,7 @@ def part_panes(page, api):
     expect(keys).to_be_hidden()
 
 
-PARTS = [part_dashboard, part_containers, part_log, part_run, part_folders, part_images, part_networks, part_events, part_menu, part_panes, part_shell, part_session]
+PARTS = [part_dashboard, part_diagnostics, part_containers, part_log, part_run, part_folders, part_images, part_networks, part_events, part_menu, part_panes, part_shell, part_session]
 
 
 def check_parts(source, launch, parts=PARTS, prepare=lambda page: None):
