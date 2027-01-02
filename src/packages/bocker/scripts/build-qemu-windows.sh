@@ -200,10 +200,10 @@ rm -rf "${out:?}"
 mkdir -p "$out/share" "$out/licenses/qemu"
 "$host-strip" -o "$out/qemu-system-x86_64.exe" "$work/build-qemu/qemu-system-x86_64.exe"
 # A direct kernel boot (-kernel, -initrd) on q35 reads SeaBIOS and the option
-# ROM that loads the kernel through fw_cfg DMA. The driver passes
-# romfile= to virtio-net-pci and -display none, so no network boot ROM or VGA
-# BIOS is read.
-for firmware in bios-256k.bin linuxboot_dma.bin; do
+# ROM that loads the kernel through fw_cfg DMA; with whpx, QEMU also loads the
+# APIC option ROM, kvmvapic.bin. The driver passes romfile= to virtio-net-pci
+# and -vga none, so no network boot ROM or VGA BIOS is read.
+for firmware in bios-256k.bin linuxboot_dma.bin kvmvapic.bin; do
     install -m 644 "$work/src/qemu/pc-bios/$firmware" "$out/share/$firmware"
 done
 licenses=$out/licenses/qemu

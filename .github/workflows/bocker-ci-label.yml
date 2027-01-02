@@ -1,7 +1,9 @@
 # Keep a CI run visible on its pull request when someone adds another label.
 #
 # GitHub can't start a workflow for one label only: every label starts Bocker
-# desktop and Bocker lint, and without `run-ci` all their jobs are skipped.
+# desktop and Bocker lint (and Bocker QEMU for Windows, on a pull request that
+# changes its files), and without `run-ci` (or `ci::qemu`) all their jobs are
+# skipped.
 # The pull request shows only the newest run of each workflow, so such a
 # skipped run hides the real one, which goes on but looks stopped. This
 # deletes the skipped runs, and the real run shows again.
@@ -71,7 +73,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           # Every workflow that a label starts, except this one.
-          WORKFLOWS: bocker-desktop.yml bocker-lint.yml
+          WORKFLOWS: bocker-desktop.yml bocker-lint.yml bocker-qemu.yml
           # A skipped run can take some seconds to end and to be listed. One of
           # stop-ci first waits until the run that it cancels has ended.
           PASSES: ${{ github.event.label.name == 'stop-ci' && 24 || 6 }}

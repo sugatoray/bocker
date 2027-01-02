@@ -6,10 +6,8 @@
 # software CPU; whpx is only listed. It is opt-in and never part of run-ci: it
 # runs by hand, or with its own ci::qemu label on a pull request that changes
 # what the build reads, and removes that label when it ends, so that adding it
-# again starts another run. Other labels on such a pull request
-# leave a skipped run of this workflow, which bocker-ci-label.yml doesn't
-# delete yet: it lists the workflows by file, and one that has never run on
-# the default branch has no runs to list there.
+# again starts another run. bocker-ci-label.yml deletes the skipped runs that
+# other labels leave.
 name: Bocker QEMU for Windows
 
 on:
