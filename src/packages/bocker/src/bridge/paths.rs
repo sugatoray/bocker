@@ -804,6 +804,22 @@ mod tests {
             rewritten("export -o /Volumes/data/c.tar web", &shares).unwrap(),
             "export -o /mnt/data/c.tar web"
         );
+        for (given, expected) in [
+            (
+                "compose export -o /Volumes/data/c.tar web",
+                "compose export -o /mnt/data/c.tar web",
+            ),
+            (
+                "compose cp --all /Volumes/data/f web:/Volumes/data/f",
+                "compose cp --all /mnt/data/f web:/Volumes/data/f",
+            ),
+            (
+                "compose -p shop cp web:/Users/me/inner/f /Users/me/inner/f",
+                "compose -p shop cp web:/Users/me/inner/f /inner/f",
+            ),
+        ] {
+            assert_eq!(rewritten(given, &shares).unwrap(), expected);
+        }
         assert_eq!(
             rewritten("import -m note /Volumes/data/root.tar img:1", &shares).unwrap(),
             "import -m note /mnt/data/root.tar img:1"

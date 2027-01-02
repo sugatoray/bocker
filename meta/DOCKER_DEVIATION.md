@@ -613,6 +613,12 @@ This entry is about `--pid`, `--ipc`, `--userns`, `--cgroup-parent` and `--oom-s
 - **Why:** a service has one container, because scaling is not implemented. The other options are not implemented.
 - **To get Docker's behavior:** name the services for `stop` and `restart`.
 
+### `compose cp` and `push`
+
+- **Docker:** `cp --all - SERVICE:PATH` fills one of several containers, and then fails. `push` uses plain HTTP for a registry on this computer.
+- **Bocker:** `cp --all - SERVICE:PATH` fails before it copies, if there are several containers. `push` needs `--insecure-registry` for plain HTTP, as `bocker push` does.
+- **Why:** the input can be read only once. Bocker uses plain HTTP only if you ask for it.
+
 ## Images, builds and registries
 
 ### Build layers

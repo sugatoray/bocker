@@ -74,6 +74,8 @@ const HIDDEN_OPTIONS = new Set([
   'bocker compose rm --file',
   'bocker compose exec --interactive',
   'bocker compose exec --tty',
+  'bocker compose commit --project-name',
+  'bocker compose push --ignore-push-failures',
 ]);
 
 /** The commands and options of src/cli.json that the recorded help lacks. */

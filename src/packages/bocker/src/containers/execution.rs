@@ -833,6 +833,13 @@ fn terminal_enabled(bundle: &Path) -> Result<bool> {
 
 #[derive(clap::Args)]
 pub struct Attach {
+    #[command(flatten)]
+    pub options: AttachOptions,
+    pub container: String,
+}
+
+#[derive(clap::Args)]
+pub struct AttachOptions {
     /// Comma-separated keys for disconnecting from a terminal
     #[arg(long, default_value = DEFAULT_DETACH_KEYS)]
     detach_keys: String,
@@ -842,7 +849,6 @@ pub struct Attach {
     /// Forward common signals to the workload
     #[arg(long, default_value_t = true, action=clap::ArgAction::Set)]
     sig_proxy: bool,
-    container: String,
 }
 
 /// The workload's input, and for StdinOnce the write end the monitor keeps
@@ -1059,10 +1065,12 @@ mod proxy {
 }
 
 impl Store {
-    /// Returns true when the client disconnected with its escape sequence.
-    pub fn attach(&self, options: Attach) -> Result<bool> {
+    /// Connects to a running container. Returns its exit status, or nothing
+    /// if the client read its detach keys.
+    pub fn attach(&self, attach: Attach) -> Result<Option<i32>> {
+        let Attach { options, container } = attach;
         let keys = terminal::keys(&options.detach_keys)?;
-        let record = self.resolve_container(&options.container)?;
+        let record = self.resolve_container(&container)?;
         let bundle = self.bundle(&record.key)?;
         ensure!(
             self.state(&record.key)?["status"] == "running",
@@ -1082,7 +1090,15 @@ impl Store {
             sig_proxy: options.sig_proxy,
             shown: Shown::default(),
         };
-        self.attach_execution(&record.id, &bundle, &execution, session)
+        if self.attach_execution(&record.id, &bundle, &execution, session)? {
+            return Ok(None);
+        }
+        // With `--rm`, the container may be gone by now.
+        let code = match self.run_exit(&record.key, id.trim())? {
+            Some(code) => Some(code),
+            None => self.removed_exit(&record.id),
+        };
+        Ok(Some(code.unwrap_or_default()))
     }
 
     /// Connects this client to a detached execution until the workload exits,

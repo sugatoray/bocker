@@ -79,8 +79,6 @@ These stay until somebody needs them.
 
 ### Compose
 
-**Commands that are missing:** `cp`, `export`, `commit`, `attach`, `push` (39.8).
-
 **Options that are missing:**
 
 - `up`: `--timestamps` and `--no-color` (none yet).

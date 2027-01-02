@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Compose has Docker's commands that show something about a project: `images`, `ls`, `port`, `top`, `stats`, `events`, `version`, `volumes` and `wait`. All but `version` and `ls` also work without a Compose file, if you name the project with `-p`. On macOS and Windows, this needs the new VM image.
 - `compose ps` and `compose logs` have the options of Docker: `ps` takes `-a`, `-q`, `--services`, `--status`, `--filter`, `--format`, `--no-trunc` and `--orphans`, and `logs` takes `-f`, `-n`, `-t`, `--since`, `--until`, `--index`, `--no-color` and `--no-log-prefix`. On macOS and Windows, this needs the new VM image.
 - Containers of Compose have Docker's labels for the service, the number, the files and the folder of the project, so Docker tools can sort them through the Engine API. Containers that you made before get them from `compose up --force-recreate`.
+- `bocker compose` has `cp`, `export`, `commit`, `attach` and `push`, as in Docker. They copy files between a service and your computer, save its files as an archive or an image, show its output until it ends, and publish the images that the project builds. On macOS and Windows, this needs the new VM image.
 
 ### Changed
 
@@ -26,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `compose down -v` keeps a volume that the file calls `external`, also when the project made it earlier.
 - `compose ps` prints the columns of Docker and only the containers that run. Use `-a` for all of them, and `--format json` or `-q` in scripts.
 - `compose logs` prints the name of the container before each line, as Docker does, in place of a `==> web <==` line above the output. All of it goes to standard output. After `logs`, `-f` now follows the output: write `compose -f FILE logs` to choose a file.
+- `bocker attach` returns the exit status of the container when that ends, as Docker does. Before, it returned 0. On macOS and Windows, this needs the new VM image.
 
 ## [0.38.0] - 2027-01-02
 

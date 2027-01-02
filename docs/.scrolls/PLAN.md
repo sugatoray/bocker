@@ -38,7 +38,7 @@ The [roadmap](../../meta/notes/cli/ROADMAP.md) has the size, files, order and ru
 - [x] 39.5 (for 0.39.0): `start`, `create`, `kill`, `rm`, `pause`, `unpause`, and the missing options of `up`, `down`, `pull` and `run`.
 - [x] 39.6 (for 0.39.0): `ps` and `logs` as in Docker, with their options. `images`, `ls`, `port`, `top`, `stats`, `events`, `version`, `volumes`, `wait`.
 - [ ] 39.7 (for 0.39.0): `config` prints only what is set, and has Docker's options. `--project-directory`, `--progress`, `--ansi`, `--parallel`, `--dry-run`.
-- [ ] 39.8 (for 0.39.0): `cp`, `export`, `commit`, `attach`, `push`.
+- [x] 39.8 (for 0.39.0): `cp`, `export`, `commit`, `attach`, `push`.
 - [ ] 39.9 (for 0.39.0): Compose `extends` and `include`, as in Docker's merge rules.
 - [ ] 39.10 (for 0.39.0): Compose scaling: `up --scale`, `scale`, the settings `scale` and `deploy.replicas`, and `--index` to choose one container. Containers get numbers, as in Docker.
 - [ ] 39.11 (for 0.39.0): `up --wait` and `--wait-timeout`.

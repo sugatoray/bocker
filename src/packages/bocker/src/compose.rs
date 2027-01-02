@@ -11,6 +11,7 @@ mod dependencies;
 mod dotenv;
 mod down;
 mod extensions;
+mod files;
 mod interpolate;
 mod lifecycle;
 mod logs;

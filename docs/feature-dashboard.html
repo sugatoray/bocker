@@ -360,7 +360,7 @@ footer a{color:var(--blue)}
     {
       "area": "Docker parity 0.39.0",
       "title": "39.8 Compose cp, export, commit, attach and push",
-      "status": "Remaining",
+      "status": "Implemented",
       "detail": "39.8 (for 0.39.0): `cp`, `export`, `commit`, `attach`, `push`."
     },
     {
@@ -1552,7 +1552,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "Detach from a terminal",
-        "detail": "On an interactive TTY, press Ctrl+P and then Ctrl+Q. The container continues to run. This works in `attach`, `run -it`, `start -ai` and `exec -it`.\n\n- Use `--detach-keys ctrl-a,ctrl-b` on any of them for a different sequence.\n- On detach, `attach` and `exec` print `read escape sequence` and exit with status 1. `run` and `start` exit with status 0.\n- After `run --rm -it` detaches, Bocker removes the container when its workload exits.\n- Use `wait` to read the exit status of the workload.\n- Input without a TTY does not change."
+        "detail": "On an interactive TTY, press Ctrl+P and then Ctrl+Q. The container continues to run. This works in `attach`, `run -it`, `start -ai` and `exec -it`.\n\n- Use `--detach-keys ctrl-a,ctrl-b` on any of them for a different sequence.\n- `attach` returns the exit status of the container when that ends.\n- On detach, `attach` and `exec` print `read escape sequence` and exit with status 1. `run` and `start` exit with status 0.\n- After `run --rm -it` detaches, Bocker removes the container when its workload exits.\n- Use `wait` to read the exit status of the workload.\n- Input without a TTY does not change."
       },
       {
         "title": "Kill",
@@ -1670,7 +1670,7 @@ footer a{color:var(--blue)}
     "Compose": [
       {
         "title": "Compose commands",
-        "detail": "`compose config`, `build`, `pull`, `create`, `up`, `start`, `run`, `exec`, `pause`, `unpause`, `stop`, `restart`, `kill`, `rm`, and `down` manage projects within the supported Compose subset.\n\n- Choose Compose files with `-f` or `COMPOSE_FILE`, and a project name with `-p` or `COMPOSE_PROJECT_NAME`.\n- `up` can select services, build or pull images, and replace containers. See [Changed services](#changed-services).\n- `create` makes the containers, and `start` starts them. `up --no-start` does the same as `create`.\n- `stop` stops services in reverse dependency order. `restart` starts them again in dependency order. `-t` sets the seconds before a kill.\n- `kill` sends SIGKILL, or the signal of `-s`. `pause` and `unpause` stop and continue the processes.\n- `rm` removes stopped containers after a question. `-f` does not ask, `-s` stops them first, and `-v` removes their anonymous volumes.\n- `down` removes the containers and networks of the project, or of the services that you name. `-v` also removes volumes, and `--rmi local` or `--rmi all` removes images.\n- `pull` gets the images of all services, or of those that you name. `--policy missing` skips images that are there."
+        "detail": "`compose config`, `build`, `pull`, `create`, `up`, `start`, `run`, `exec`, `pause`, `unpause`, `stop`, `restart`, `kill`, `rm`, `cp`, `export`, `commit`, `attach`, `push`, and `down` manage projects within the supported Compose subset.\n\n- Choose Compose files with `-f` or `COMPOSE_FILE`, and a project name with `-p` or `COMPOSE_PROJECT_NAME`.\n- `up` can select services, build or pull images, and replace containers. See [Changed services](#changed-services).\n- `create` makes the containers, and `start` starts them. `up --no-start` does the same as `create`.\n- `stop` stops services in reverse dependency order. `restart` starts them again in dependency order. `-t` sets the seconds before a kill.\n- `kill` sends SIGKILL, or the signal of `-s`. `pause` and `unpause` stop and continue the processes.\n- `rm` removes stopped containers after a question. `-f` does not ask, `-s` stops them first, and `-v` removes their anonymous volumes.\n- `down` removes the containers and networks of the project, or of the services that you name. `-v` also removes volumes, and `--rmi local` or `--rmi all` removes images.\n- `pull` gets the images of all services, or of those that you name. `--policy missing` skips images that are there."
       },
       {
         "title": "Changed services",
@@ -1687,6 +1687,10 @@ footer a{color:var(--blue)}
       {
         "title": "One-off Compose commands",
         "detail": "- `compose run SERVICE [COMMAND]` starts the dependencies, and then a new container for one command.\n  - The container has no ports of the service, unless you use `-P`. `-p` publishes a port.\n  - `--rm` removes the container at the end. `-d` leaves it in the background.\n  - `-e`, `--env-from-file`, `-v`, `-u`, `-w`, `--entrypoint`, `--name`, `--no-deps` and other options change the container.\n- `compose exec SERVICE COMMAND` runs a command in the running container of a service. It accepts `-d`, `-e`, `-T`, `-u` and `-w`."
+      },
+      {
+        "title": "Files, images and output of a service",
+        "detail": "- `compose cp SERVICE:PATH PATH` and `compose cp PATH SERVICE:PATH` copy files, also if the container is stopped. `-` in place of a host path is a tar archive.\n  - `-a` keeps the owners, and `-L` follows a symlink.\n  - `--all` includes the containers of `compose run`.\n- `compose export SERVICE` writes the files of the container as a tar archive, to a file with `-o`.\n- `compose commit SERVICE [REPOSITORY[:TAG]]` makes an image of the container. It accepts `-a`, `-m`, `-c` and `-p`.\n- `compose attach SERVICE` shows the output of the container until it ends, and returns its exit status. It accepts `--no-stdin`, `--detach-keys` and `--sig-proxy`.\n- `compose push [SERVICE...]` publishes the images of the services that have both `image` and `build`, and skips the others.\n  - `--include-deps` adds the images of the dependencies. `--ignore-missing` skips images that are not on this computer.\n  - `--insecure-registry` allows plain HTTP for a registry on this computer.\n\n`export`, `commit` and `attach` need a running container. They use a container of `compose run` if the service's own is not running."
       },
       {
         "title": "Several Compose files",

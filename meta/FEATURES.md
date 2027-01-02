@@ -881,6 +881,7 @@ If you created the container with `-i`, each detached start or restart makes int
 On an interactive TTY, press Ctrl+P and then Ctrl+Q. The container continues to run. This works in `attach`, `run -it`, `start -ai` and `exec -it`.
 
 - Use `--detach-keys ctrl-a,ctrl-b` on any of them for a different sequence.
+- `attach` returns the exit status of the container when that ends.
 - On detach, `attach` and `exec` print `read escape sequence` and exit with status 1. `run` and `start` exit with status 0.
 - After `run --rm -it` detaches, Bocker removes the container when its workload exits.
 - Use `wait` to read the exit status of the workload.
@@ -1192,7 +1193,7 @@ With `system service --forward` beside it, `docker build` on the host builds in 
 
 ### Compose commands
 
-`compose config`, `build`, `pull`, `create`, `up`, `start`, `run`, `exec`, `pause`, `unpause`, `stop`, `restart`, `kill`, `rm`, and `down` manage projects within the supported Compose subset.
+`compose config`, `build`, `pull`, `create`, `up`, `start`, `run`, `exec`, `pause`, `unpause`, `stop`, `restart`, `kill`, `rm`, `cp`, `export`, `commit`, `attach`, `push`, and `down` manage projects within the supported Compose subset.
 
 - Choose Compose files with `-f` or `COMPOSE_FILE`, and a project name with `-p` or `COMPOSE_PROJECT_NAME`.
 - `up` can select services, build or pull images, and replace containers. See [Changed services](#changed-services).
@@ -1253,6 +1254,20 @@ Without `-d`, `up` shows the output of the services until all of them end.
   - `--rm` removes the container at the end. `-d` leaves it in the background.
   - `-e`, `--env-from-file`, `-v`, `-u`, `-w`, `--entrypoint`, `--name`, `--no-deps` and other options change the container.
 - `compose exec SERVICE COMMAND` runs a command in the running container of a service. It accepts `-d`, `-e`, `-T`, `-u` and `-w`.
+
+### Files, images and output of a service
+
+- `compose cp SERVICE:PATH PATH` and `compose cp PATH SERVICE:PATH` copy files, also if the container is stopped. `-` in place of a host path is a tar archive.
+  - `-a` keeps the owners, and `-L` follows a symlink.
+  - `--all` includes the containers of `compose run`.
+- `compose export SERVICE` writes the files of the container as a tar archive, to a file with `-o`.
+- `compose commit SERVICE [REPOSITORY[:TAG]]` makes an image of the container. It accepts `-a`, `-m`, `-c` and `-p`.
+- `compose attach SERVICE` shows the output of the container until it ends, and returns its exit status. It accepts `--no-stdin`, `--detach-keys` and `--sig-proxy`.
+- `compose push [SERVICE...]` publishes the images of the services that have both `image` and `build`, and skips the others.
+  - `--include-deps` adds the images of the dependencies. `--ignore-missing` skips images that are not on this computer.
+  - `--insecure-registry` allows plain HTTP for a registry on this computer.
+
+`export`, `commit` and `attach` need a running container. They use a container of `compose run` if the service's own is not running.
 
 ### Several Compose files
 
