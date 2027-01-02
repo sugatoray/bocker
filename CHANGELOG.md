@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - On macOS, the first `pull`, `run` or `build` after the Bocker VM started could fail with `failed to lookup address information: Try again`, because the VM had no network yet. The VM now answers only when its network is up. Without a network, it starts after about 10 seconds. This needs the new VM image.
 - `docker compose up` connects a service to all of its `networks`, and `docker run` takes more than one `--network`. Before, the container joined only one of them, without an error. On macOS and Windows, this needs the new VM image.
+- `bocker cp`, `export`, `diff` and `commit` work with files that belong to another user of the container, such as the data folder of a database. Before, they stopped with "Permission denied". Archives and new images also keep the right owners of these files, and `cp -a -` gives them back. On macOS and Windows, this needs the new VM image.
 
 ## [0.39.0] - 2027-01-02
 

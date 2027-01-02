@@ -66,6 +66,7 @@ mod names;
 pub(crate) mod namespaces;
 mod network_option;
 mod sysfs;
+pub(crate) mod user_namespace;
 pub(crate) mod users;
 pub use mounts::MountRecord;
 pub(crate) use mounts::copy_tree;

@@ -158,9 +158,12 @@ enum Action {
     InternalShareMemory { pid: i64, bundle: PathBuf },
     #[command(hide = true)]
     InternalPortProxy { bundle: PathBuf },
-    /// Deletes a folder as root of a user namespace, for `rm`
+    /// Works on files as root of a user namespace, for `rm`, `cp` and others
     #[command(hide = true)]
-    InternalRemoveTree { path: PathBuf },
+    InternalAsContainerRoot {
+        caller: i32,
+        task: std::ffi::OsString,
+    },
     /// Changes files of a container as its root, for `compose watch`
     #[command(hide = true)]
     InternalUpdateFiles { users: PathBuf },
@@ -523,8 +526,8 @@ fn dispatch(action: Action) -> Result<i32> {
         Action::InternalShareMemory { pid, bundle } => {
             return containers::namespaces::share_memory(*pid, bundle).map(|()| 0);
         }
-        Action::InternalRemoveTree { path } => {
-            return containers::cleanup::serve(path).map(|()| 0);
+        Action::InternalAsContainerRoot { caller, task } => {
+            return containers::user_namespace::serve(*caller, task).map(|()| 0);
         }
         Action::InternalUpdateFiles { users } => {
             return containers::files::serve_update(users).map(|()| 0);
@@ -573,8 +576,8 @@ fn dispatch(action: Action) -> Result<i32> {
         | Action::InternalLoopback
         | Action::InternalShareMemory { .. }
         | Action::InternalPortForwarder { .. }
-        | Action::InternalRemoveTree { .. }
         | Action::InternalUpdateFiles { .. }
+        | Action::InternalAsContainerRoot { .. }
         | Action::InternalRelay { .. }
         | Action::InternalPortProxy { .. } => {
             unreachable!()

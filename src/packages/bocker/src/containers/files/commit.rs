@@ -1,15 +1,12 @@
-use std::{
-    fs::{self, File},
-    path::Path,
-};
+use std::fs;
 
 use anyhow::{Context, Result};
 use clap::Args;
 use serde_json::{Value, json};
 
-use super::{Scope, container_scope, tree};
+use super::container_root;
 use crate::{
-    containers::Container,
+    containers::{Container, user_namespace::Task},
     image::config::{apply_changes, timestamp},
     image::layers,
     image::reference,
@@ -93,7 +90,7 @@ pub fn commit(store: &Store, options: Commit) -> Result<String> {
     let guard = store.lock()?;
     let container = store.resolve_container(&container)?;
     let name = container.key.as_str();
-    let current = container_scope(store, name)?;
+    let root = container_root(store, name)?;
     let bundle = store.bundle(name)?;
 
     let spec: Value = read_json(&bundle.join("config.json"))?;
@@ -111,16 +108,19 @@ pub fn commit(store: &Store, options: Commit) -> Result<String> {
     let baseline = stage.path().join("baseline");
     fs::create_dir(&baseline)?;
     store.apply_image_layers(base, &baseline)?;
-    let before = Scope::container(&baseline)?.open(Path::new("/"), true)?;
     let layer = stage.path().join("delta.tar");
-    let output = File::create(&layer)?;
+    let task = Task::Layer {
+        base: baseline.into(),
+        root: root.into(),
+        output: layer.clone().into(),
+    };
     let pause = options.pause && !no_pause && store.state(name)?["status"] == "running";
     if pause {
         store
             .freeze(name, true)
             .context("cannot pause for commit, use --pause=false for a live snapshot")?;
     }
-    let snapshot = tree::diff::layer(&before, &current, output);
+    let snapshot = task.run_with_all_users();
     if pause {
         store
             .freeze(name, false)

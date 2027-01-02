@@ -1,7 +1,7 @@
 use std::{
     fs,
     io::{Cursor, Read, Write},
-    os::unix::fs::{PermissionsExt, symlink},
+    os::unix::fs::{MetadataExt, PermissionsExt, symlink},
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
 };
@@ -217,6 +217,29 @@ fn cp_streams_tar_and_rejects_traversal_before_copying() {
     let mut bytes = Vec::new();
     entry.read_to_end(&mut bytes).unwrap();
     assert_eq!(bytes, b"archive bytes");
+}
+
+#[test]
+fn cp_from_tar_keeps_the_time_of_a_folder() {
+    let fixture = Fixture::new();
+    let mut writer = tar::Builder::new(Vec::new());
+    for (name, kind) in [
+        ("old/", tar::EntryType::Directory),
+        ("old/file", tar::EntryType::Regular),
+    ] {
+        let mut header = tar::Header::new_gnu();
+        header.set_entry_type(kind);
+        header.set_mode(0o755);
+        header.set_mtime(1700000000);
+        header.set_size(0);
+        writer.append_data(&mut header, name, &[][..]).unwrap();
+    }
+    let out = fixture.stdin(&["cp", "-", "box:/"], &writer.into_inner().unwrap());
+    assert!(out.status.success(), "{out:?}");
+    for path in ["old", "old/file"] {
+        let file = fixture.path("store/containers/box/rootfs").join(path);
+        assert_eq!(fs::metadata(file).unwrap().mtime(), 1700000000, "{path}");
+    }
 }
 
 #[test]

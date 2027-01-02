@@ -8,12 +8,14 @@ use std::{
     },
     path::{Path, PathBuf},
     process::Command,
+    time::{Duration, UNIX_EPOCH},
 };
 
 use anyhow::{Context, Result, ensure};
 use clap::Args;
 use serde::{Deserialize, Serialize};
 
+use super::user_namespace::Task;
 use crate::{
     containers::Container,
     image::layers,
@@ -49,7 +51,7 @@ pub struct Export {
     pub container: String,
 }
 
-/// One side of a copy.
+/// One side of a copy, as the command names it.
 #[derive(Clone)]
 pub enum Operand {
     Host(PathBuf),
@@ -78,22 +80,42 @@ impl Operand {
         matches!(self, Self::Container(..))
     }
 
-    fn location(&self, store: &Store) -> Result<(Scope, &Path)> {
+    fn locate(self, store: &Store) -> Result<Location> {
+        Ok(match self {
+            Self::Host(path) => Location::Host(path.into()),
+            Self::Container(name, path) => Location::Container {
+                root: container_root(store, &store.resolve_container(&name)?.key)?.into(),
+                path: path.into(),
+            },
+            Self::Stream => Location::Stream,
+        })
+    }
+}
+
+/// One side of a copy, for the process that copies.
+#[derive(Serialize, Deserialize)]
+enum Location {
+    Host(OsString),
+    Container { root: OsString, path: OsString },
+    Stream,
+}
+
+impl Location {
+    fn open(&self) -> Result<(Scope, &Path)> {
         match self {
-            Self::Host(path) => Ok((Scope::host()?, path)),
-            Self::Container(name, path) => Ok((
-                container_scope(store, &store.resolve_container(name)?.key)?,
-                path,
-            )),
+            Self::Host(path) => Ok((Scope::host()?, Path::new(path))),
+            Self::Container { root, path } => {
+                Ok((Scope::container(Path::new(root))?, Path::new(path)))
+            }
             Self::Stream => unreachable!("tar streams have no filesystem location"),
         }
     }
 }
 
-fn container_scope(store: &Store, name: &str) -> Result<Scope> {
+fn container_root(store: &Store, name: &str) -> Result<PathBuf> {
     let bundle = store.bundle(name)?;
     ensure!(bundle.is_dir(), "container {name} does not exist");
-    Scope::container(&bundle.join("rootfs"))
+    Ok(bundle.join("rootfs"))
 }
 
 /// Writes a file into a container that hasn't started, with the folders above
@@ -287,9 +309,16 @@ fn mounted<'a>(record: &'a Container, target: &Path) -> Result<Option<(PathBuf, 
 
 pub fn export(store: &Store, options: Export) -> Result<()> {
     let _guard = store.lock()?;
-    let root = container_scope(store, &store.resolve_container(&options.container)?.key)?
-        .open(Path::new("/"), true)?;
-    let output = options.output.as_deref();
+    let root = container_root(store, &store.resolve_container(&options.container)?.key)?;
+    Task::Export {
+        root: root.into(),
+        output: options.output.map(Into::into),
+    }
+    .run_with_all_users()
+}
+
+pub(super) fn write_export(root: &Path, output: Option<&Path>) -> Result<()> {
+    let root = Scope::container(root)?.open(Path::new("/"), true)?;
     if let Some(path) = output {
         let parent = Scope::host()?.open(save::output_parent(path), true)?;
         tree::check_overlap(&root, &parent)?;
@@ -311,10 +340,24 @@ pub fn diff(store: &Store, name: &str) -> Result<()> {
         .images
         .get(&container.image_id)
         .with_context(|| format!("base image {} for {name} is missing", container.image_id))?;
-    compare_base(store, &container, image, |before, scope| {
-        let current = scope.open(Path::new("/"), true)?;
-        tree::diff::write(before, &current, io::stdout().lock())
+    with_base(store, image, |base| {
+        Task::Diff {
+            base: base.into(),
+            root: container_root(store, &container.key)?.into(),
+        }
+        .run_with_all_users()
     })
+}
+
+pub(super) fn write_diff(base: &Path, root: &Path) -> Result<()> {
+    let before = Scope::container(base)?.open(Path::new("/"), true)?;
+    let after = Scope::container(root)?.open(Path::new("/"), true)?;
+    tree::diff::write(&before, &after, io::stdout().lock())
+}
+
+pub(super) fn write_layer(base: &Path, root: &Path, output: &Path) -> Result<()> {
+    let before = Scope::container(base)?.open(Path::new("/"), true)?;
+    tree::diff::layer(&before, &Scope::container(root)?, fs::File::create(output)?)
 }
 
 pub(crate) fn writable_size(
@@ -322,20 +365,22 @@ pub(crate) fn writable_size(
     container: &crate::containers::Container,
     image: &crate::store::Image,
 ) -> Result<u64> {
-    compare_base(store, container, image, tree::diff::writable_size)
+    let current = Scope::container(&container_root(store, &container.key)?)?;
+    with_base(store, image, |base| {
+        let before = Scope::container(base)?.open(Path::new("/"), true)?;
+        tree::diff::writable_size(&before, &current)
+    })
 }
 
-fn compare_base<T>(
+/// Calls `work` with a folder that has the files of the image.
+fn with_base<T>(
     store: &Store,
-    container: &crate::containers::Container,
     image: &crate::store::Image,
-    compare: impl FnOnce(&Entry, &Scope) -> Result<T>,
+    work: impl FnOnce(&Path) -> Result<T>,
 ) -> Result<T> {
-    let current = container_scope(store, &container.key)?;
-    let baseline = crate::image::layers::Staging::new_in(&store.root)?;
+    let baseline = layers::Staging::new_in(&store.root)?;
     store.apply_image_layers(image, baseline.path())?;
-    let before = Scope::container(baseline.path())?.open(Path::new("/"), true)?;
-    compare(&before, &current)
+    work(baseline.path())
 }
 
 pub fn copy(store: &Store, options: Copy) -> Result<()> {
@@ -363,43 +408,68 @@ pub fn copy_between(
     );
     // Keep the bundle from being removed while the copy owns directory handles.
     let _guard = store.lock()?;
-    match (source, destination) {
-        (Operand::Stream, destination) => {
-            let (scope, path) = destination.location(store)?;
-            let directory = scope.open(path, true)?;
-            ensure!(
-                directory.is_dir(),
-                "tar input requires an existing directory destination"
-            );
-            let stage = tempfile::tempdir_in(&store.root)?;
-            extract_tar(stage.path(), archive)?;
-            let stage = Scope::host()?.open(stage.path(), true)?;
-            tree::copy_contents(&stage, &directory, archive)
-        }
-        (source, Operand::Stream) => {
-            let (scope, path) = source.location(store)?;
-            let entry = scope.open(path, follow_link)?;
-            let mut output = tar::Builder::new(io::stdout().lock());
-            let name = if contents(path) {
-                OsStr::new(".")
-            } else {
-                source_name(path)
-            };
-            tree::append(&entry, Path::new(name), &mut output)?;
-            output.finish()?;
-            Ok(())
-        }
-        (source, destination) => {
-            let (source_scope, source_path) = source.location(store)?;
-            let (destination_scope, destination_path) = destination.location(store)?;
-            let entry = source_scope.open(source_path, follow_link)?;
-            copy_path(
-                &entry,
-                source_path,
-                &destination_scope,
-                destination_path,
-                archive,
-            )
+    Task::Copy(CopyTask {
+        // What arrives on this computer belongs to its user.
+        archive: archive && destination.is_container(),
+        source: source.locate(store)?,
+        destination: destination.locate(store)?,
+        follow_link,
+        staging: store.root.clone().into(),
+    })
+    .run_with_all_users()
+}
+
+/// A copy, for the process that does it.
+#[derive(Serialize, Deserialize)]
+pub(super) struct CopyTask {
+    source: Location,
+    destination: Location,
+    archive: bool,
+    follow_link: bool,
+    /// Where to unpack an archive first.
+    staging: OsString,
+}
+
+impl CopyTask {
+    pub(super) fn run(&self) -> Result<()> {
+        match (&self.source, &self.destination) {
+            (Location::Stream, destination) => {
+                let (scope, path) = destination.open()?;
+                let directory = scope.open(path, true)?;
+                ensure!(
+                    directory.is_dir(),
+                    "tar input requires an existing directory destination"
+                );
+                let stage = tempfile::tempdir_in(&self.staging)?;
+                extract_tar(stage.path(), self.archive)?;
+                let stage = Scope::host()?.open(stage.path(), true)?;
+                tree::copy_contents(&stage, &directory, self.archive)
+            }
+            (source, Location::Stream) => {
+                let (scope, path) = source.open()?;
+                let entry = scope.open(path, self.follow_link)?;
+                let mut output = tar::Builder::new(io::stdout().lock());
+                let name = if contents(path) {
+                    OsStr::new(".")
+                } else {
+                    source_name(path)
+                };
+                tree::append(&entry, Path::new(name), &mut output)?;
+                output.finish()?;
+                Ok(())
+            }
+            (source, destination) => {
+                let (source_scope, source_path) = source.open()?;
+                let (destination_scope, destination_path) = destination.open()?;
+                let entry = source_scope.open(source_path, self.follow_link)?;
+                copy_path(
+                    &entry,
+                    source_path,
+                    &destination_scope,
+                    destination_path,
+                    self.archive,
+                )
+            }
         }
     }
 }
@@ -464,6 +534,10 @@ fn copy_path(
 
 fn extract_tar(stage: &Path, preserve_owner: bool) -> Result<()> {
     let mut archive = tar::Archive::new(layers::decoded(io::stdin().lock())?);
+    // Root of a user namespace can give files to the container's other users.
+    let all_users = unsafe { libc::geteuid() } == 0;
+    archive.set_preserve_ownerships(preserve_owner && all_users);
+    let mut folders = Vec::new();
     for item in archive.entries()? {
         let mut item = item?;
         let relative = layers::safe_relative(&item.path()?)?;
@@ -477,7 +551,7 @@ fn extract_tar(stage: &Path, preserve_owner: bool) -> Result<()> {
             "unsupported copy archive entry {}",
             relative.display()
         );
-        if preserve_owner {
+        if preserve_owner && !all_users {
             let current_uid = u64::from(unsafe { libc::geteuid() });
             let current_gid = u64::from(unsafe { libc::getegid() });
             let uid = item.header().uid()?;
@@ -502,6 +576,15 @@ fn extract_tar(stage: &Path, preserve_owner: bool) -> Result<()> {
             "cannot extract {}",
             relative.display()
         );
+        if kind.is_dir() {
+            folders.push((relative, item.header().mtime()?));
+        }
+    }
+    // Last, because each file changes the time of its folder.
+    for (relative, time) in folders.iter().rev() {
+        let folder = layers::safe_parent(stage, relative, false)?;
+        let time = UNIX_EPOCH + Duration::from_secs(*time);
+        fs::File::open(folder)?.set_modified(time)?;
     }
     Ok(())
 }
