@@ -2,7 +2,9 @@
 
 ## Current state · 2 January 2027
 
-**0.39.0 is live** on npm for all 14 packages, with provenance, and on [GitHub](https://github.com/sugatoray/bocker/releases/tag/bocker-v0.39.0) for the VM images, all from commit `fd521fa`, with exactly the files that passed the hosted runs. On the user's Mac, steps 22 (sleep), 29 and 30 passed. The Mac script and step 31 have not run with it.
+**0.39.0 is live** on npm for all 14 packages, with provenance, and on [GitHub](https://github.com/sugatoray/bocker/releases/tag/bocker-v0.39.0) for the VM images, all from commit `fd521fa`, with exactly the files that passed the hosted runs. On the user's Mac, steps 3 to 14, 16 to 20, 22 (sleep), 24, 29 and 30 passed. Step 15 failed. Step 31 has not run with it.
+
+**Step 15 failed with 0.39.0 because of the Mac script, not because of Bocker.** `compose ps` shows only running containers since 0.39.0, as in Docker, and the script still looked for two stopped ones in its output. The log shows that the rest of the step worked. The script now uses `compose ps -a`. Its new step 15 passed on Linux with 0.39.0 and 0.40.0, and has not run on a Mac.
 
 **0.38.0 is live** on npm for all 14 packages, with provenance, and on [GitHub](https://github.com/sugatoray/bocker/releases/tag/bocker-v0.38.0) for the VM images, all from commit `18a9166`. On the user's Mac, the first run of the scripted acceptance test failed at step 5 and passed the rest. The second run passed completely.
 
@@ -12,7 +14,7 @@
 
 **Next:** the roadmap ends with 0.40.0. Left of it is 40.10 (youki 0.9.0 and RootlessKit 3.x), not before 21 January 2027, so it moved to 0.41.0.
 
-**Mac acceptance test:** the [Mac script](../../scripts/uat_mac.sh) passed completely with 0.37.0 from npm, and in the second of two runs with 0.38.0 from npm. The first failed at step 5 only (above). It covers steps 3 to 20 and 24 of the [guide](../../meta/UAT.md) with a new VM, on an Apple M3 Max with macOS 15.6.1 and Node.js 26.15.1.
+**Mac acceptance test:** the [Mac script](../../scripts/uat_mac.sh) passed completely with 0.37.0 from npm, and in the second of two runs with 0.38.0 from npm. The first failed at step 5 only (above). With 0.39.0, only step 15 failed (above). It covers steps 3 to 20 and 24 of the [guide](../../meta/UAT.md) with a new VM, on an Apple M3 Max with macOS 15.6.1 and Node.js 26.15.1.
 
 **What 0.40.0 brings:** items 40.1 to 40.14 of the roadmap, except 40.10. Files of an image have their owners, in containers, builds and volumes. All platforms of an image stay under one name. `cp` reaches volumes and files of other users. `top` takes the options of `ps`. The Engine API has `stats`, the newer settings of `create`, several networks for a container, and version 1.50. `bocker ui` has a terminal in a container, CPU and memory, and forms for volumes and networks. **What can break scripts** is first in the changelog: the Engine API refuses settings that Bocker can't use, `load` loads every platform, `manifest inspect LIST MANIFEST` prints the manifest, and `top` shows names and local times.
 
@@ -42,7 +44,7 @@
 
 ## Left to test on real computers
 
-Nothing was tried on a real Windows computer, and nothing of 0.40.0 on a Mac. On an Apple M3 Max with macOS 15.6.1, steps 3 to 20 and 24 passed with 0.38.0 from npm, steps 29 (Docker parity) and 30 (builds and more of `run`) with 0.38.0 and 0.39.0, and step 22 with 0.39.0, after 40 minutes of sleep. The steps are in the [guide](../../meta/UAT.md).
+Nothing was tried on a real Windows computer, and nothing of 0.40.0 on a Mac. On an Apple M3 Max with macOS 15.6.1, steps 3 to 20 and 24 passed with 0.38.0 from npm and, except for step 15, with 0.39.0, steps 29 (Docker parity) and 30 (builds and more of `run`) with 0.38.0 and 0.39.0, and step 22 with 0.39.0, after 40 minutes of sleep. The steps are in the [guide](../../meta/UAT.md).
 
 1. **Mac:** the script again with 0.39.0 or later, step 31 (Compose, from 0.39.0) and step 32 (owners, platforms, the Engine API and `bocker ui`, from 0.40.0).
 2. **Mac, still open from 0.36.0:** steps 21 (a restart of the Mac) and 23 (a day of use), which [`uat_mac_more.sh`](../../scripts/uat_mac_more.sh) runs, step 25, step 26 (`bocker ui`, now also with the CLI reference and Diagnostics), step 27 (the keychain), step 28 (`registry https`), an upgrade of an existing VM, and an Intel Mac.
