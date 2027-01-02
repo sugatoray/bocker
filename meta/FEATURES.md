@@ -735,7 +735,14 @@ A volume can keep its data in a host folder: `volume create --opt type=none --op
 
 ### Exec
 
-`exec` runs a command inside a running container, with optional stdin and TTY.
+`exec` and `container exec` run a command inside a running container, with optional stdin and TTY.
+
+- `-d` starts the command in the background, and returns once it runs. Nobody sees its output. A command that can't start is an error.
+- `-e`/`--env` and `--env-file` set variables, in the order of Docker: the files first, then `-e`. `-e KEY` passes on the caller's variable, or removes the container's when the caller has none.
+- `-w`/`--workdir` takes an absolute path.
+- `--privileged` gives every capability, and lets programs gain privileges. It is refused in a container on a user-defined network, as a privileged container is.
+- With `-it` on a terminal, the [detach keys](#detach-from-a-terminal) leave the command running. It also goes on when the client ends.
+- `bocker events` shows the end and the exit status of each command, also of those that run in the background.
 
 ### Logs
 
@@ -778,10 +785,10 @@ If you created the container with `-i`, each detached start or restart makes int
 
 ### Detach from a terminal
 
-On an interactive TTY, press Ctrl+P and then Ctrl+Q. The container continues to run. This works in `attach`, `run -it` and `start -ai`.
+On an interactive TTY, press Ctrl+P and then Ctrl+Q. The container continues to run. This works in `attach`, `run -it`, `start -ai` and `exec -it`.
 
 - Use `--detach-keys ctrl-a,ctrl-b` on any of them for a different sequence.
-- On detach, `attach` prints `read escape sequence` and exits with status 1. `run` and `start` exit with status 0.
+- On detach, `attach` and `exec` print `read escape sequence` and exit with status 1. `run` and `start` exit with status 0.
 - After `run --rm -it` detaches, Bocker removes the container when its workload exits.
 - Use `wait` to read the exit status of the workload.
 - Input without a TTY does not change.

@@ -2754,6 +2754,7 @@ fn runs_commands_in_containers() {
             "Cmd": ["/bin/sh", "-c", "echo $GREETING from $(pwd); echo bad >&2; exit 5"],
             "Env": ["GREETING=hi"],
             "WorkingDir": "/tmp",
+            "Privileged": true,
         }),
     );
     let before = service.get(&format!("/exec/{id}/json"));
@@ -2761,6 +2762,7 @@ fn runs_commands_in_containers() {
     assert_eq!(before["Running"], false);
     assert_eq!(before["ContainerID"], container.as_str());
     assert_eq!(before["ProcessConfig"]["entrypoint"], "/bin/sh");
+    assert_eq!(before["ProcessConfig"]["privileged"], true);
     let (stream, status) = service.hijack(
         "POST",
         &format!("/exec/{id}/start"),

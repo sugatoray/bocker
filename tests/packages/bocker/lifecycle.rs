@@ -172,7 +172,11 @@ print(paths.get("user") or "", paths.get("network") or "")' "$bundle/config.json
   exec)
     process=
     next_process=false
+    pid_file=
+    next_pid=false
     for name in "$@"; do
+      if [ "$next_pid" = true ]; then pid_file=$name; next_pid=false; fi
+      if [ "$name" = "--pid-file" ]; then next_pid=true; fi
       if [ "$next_process" = true ]; then process=$name; next_process=false; fi
       if [ "$name" = "--process" ]; then next_process=true; fi
     done
@@ -180,6 +184,8 @@ print(paths.get("user") or "", paths.get("network") or "")' "$bundle/config.json
     /bin/cp "$process" "$root/$name/probe.json"
     echo probe-output
     if [ -f "$root/../$name.probe-sleep" ]; then /bin/sleep 5; fi
+    # A detached process that ends at once.
+    if [ -n "$pid_file" ]; then /bin/true & echo "$!" > "$pid_file"; fi
     exit "$(/bin/cat "$root/../$name.probe-exit" 2>/dev/null || echo 0)" ;;
   *) exit 99 ;;
 esac
