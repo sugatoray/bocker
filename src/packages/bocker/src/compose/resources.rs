@@ -4,6 +4,7 @@
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
+    rc::Rc,
 };
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
@@ -11,10 +12,14 @@ use serde::{Deserialize, Serialize};
 use serde_yaml_ng::Value;
 
 use super::{
+    canonical::clean,
+    dry_run,
     interpolate::key_text,
     model::{Project, Service, bind_source},
     project::Loaded,
+    say,
     settings::{Pairs, mode},
+    variables::Variables,
 };
 use crate::{
     containers::files::put_file,
@@ -249,6 +254,9 @@ impl ProjectVolume {
 #[derive(Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Content {
+    /// The variables of the included file that it is from.
+    #[serde(skip)]
+    pub scope: Option<Rc<Variables>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -497,8 +505,19 @@ impl From<String> for Mount {
 }
 
 impl Mount {
+    /// The path of the host that this mounts, as the file has it.
+    pub fn host_path(&self) -> Option<&str> {
+        match self {
+            Self::Short(text) => text
+                .split_once(':')
+                .map(|(source, _)| source)
+                .filter(|source| bind_source(source)),
+            Self::Long(mount) => mount.source.as_deref().filter(|_| mount.r#type == "bind"),
+        }
+    }
+
     /// The volume of the project that this mounts.
-    fn volume(&self) -> Option<&str> {
+    pub fn volume(&self) -> Option<&str> {
         match self {
             Self::Short(text) => text
                 .split_once(':')
@@ -744,6 +763,15 @@ impl Loaded {
         })
     }
 
+    /// A path of the Compose file as `compose config` prints it.
+    pub fn full_path(&self, path: &str) -> String {
+        match self.path(path) {
+            _ if path.starts_with('/') => path.to_owned(),
+            Ok(full) => clean(&full).display().to_string(),
+            Err(_) => path.to_owned(),
+        }
+    }
+
     /// The file of the host that a secret or config is, if it is one.
     fn file(&self, kind: Kind, source: &str) -> Result<Option<PathBuf>> {
         let content = self.project.content(kind, source).context("undefined")?;
@@ -771,7 +799,11 @@ impl Loaded {
         let Some(variable) = &given.environment else {
             return Ok(given.content.clone());
         };
-        let value = self.variables.get(variable);
+        let value = given
+            .scope
+            .as_deref()
+            .unwrap_or(&self.variables)
+            .get(variable);
         value
             .map(Some)
             .with_context(|| format!("the variable {variable:?} of {name} {source} is not set"))
@@ -828,7 +860,23 @@ impl Project {
         )
     }
 
-    fn volume_name(&self, volume: &str) -> String {
+    /// Whether a volume or network of the store, by its full name, is one
+    /// that the file calls external. `down` leaves it, whoever made it.
+    pub fn is_external(&self, volume: bool, full: &str) -> bool {
+        if volume {
+            self.volumes.iter().any(|(key, config)| {
+                config.as_ref().is_some_and(|config| config.external.set)
+                    && self.volume_name(key) == full
+            })
+        } else {
+            self.networks.iter().any(|(key, config)| {
+                config.as_ref().is_some_and(|config| config.external.set)
+                    && self.network_name(key) == full
+            })
+        }
+    }
+
+    pub fn volume_name(&self, volume: &str) -> String {
         let config = self.volumes.get(volume).and_then(Option::as_ref);
         let external = config.is_some_and(|config| config.external.set);
         full_name(
@@ -957,6 +1005,11 @@ pub fn ensure_networks(
                 store.volume(&full)?.is_some(),
                 "external volume {full:?} not found"
             );
+        } else if dry_run() {
+            let full = project.volume_name(volume);
+            if store.volume(&full)?.is_none() {
+                say(format_args!("Volume {full} Created"));
+            }
         }
     }
     let existing = store.networks()?;
@@ -972,6 +1025,10 @@ pub fn ensure_networks(
             warn_of_others("network", &full, &found.labels, name);
             continue;
         }
+        if dry_run() {
+            say(format_args!("Network {full} Created"));
+            continue;
+        }
         let mut new = match config {
             Some(config) => config.options()?,
             None => ProjectNetwork::default().options()?,
@@ -979,7 +1036,7 @@ pub fn ensure_networks(
         let own = config.map(|config| config.labels.clone());
         new.labels = labels(name, "network", network, &own.unwrap_or_default());
         store.create_network(&full, new)?;
-        eprintln!("Network {full} Created");
+        say(format_args!("Network {full} Created"));
     }
     Ok(())
 }

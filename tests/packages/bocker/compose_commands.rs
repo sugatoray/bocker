@@ -34,8 +34,13 @@ fn engine() -> Engine {
 
 #[test]
 fn config_prints_the_project_that_it_read() {
-    let printed = engine().ok(&["compose", "config"]);
-    assert_eq!(printed, include_str!("compose_commands/config.yaml"));
+    let engine = engine();
+    let folder = engine.path("").canonicalize().unwrap();
+    let printed = engine.ok(&["compose", "config"]);
+    assert_eq!(
+        printed.replace(folder.to_str().unwrap(), "/project"),
+        include_str!("compose_commands/config.yaml")
+    );
 }
 
 #[test]
@@ -71,29 +76,24 @@ fn ps_logs_and_down_show_the_containers_of_the_project() {
     );
     engine.ok(&["wait", "shop-web-1"]);
 
-    let printed = engine.ok(&["compose", "ps"]);
+    let format = "table {{.Name}} {{.Image}} {{.State}}";
+    let printed = engine.ok(&["compose", "ps", "-a", "--format", format]);
     let rows: Vec<Vec<&str>> = printed
         .lines()
         .map(|line| line.split_whitespace().collect())
         .collect();
-    assert_eq!(rows[0], ["NAME", "IMAGE", "STATUS"]);
+    assert_eq!(rows[0], ["NAME", "IMAGE", "STATE"]);
     assert_eq!(rows.len(), 3, "{printed}");
     assert!(rows.contains(&vec!["shop-db-1", "fixture", "running"]));
-    assert!(rows.contains(&vec!["shop-web-1", "fixture", "stopped"]));
+    assert!(rows.contains(&vec!["shop-web-1", "fixture", "exited"]));
 
-    assert_eq!(
-        engine.ok(&["compose", "logs"]),
-        "==> db <==\n==> web <==\nserving\n"
-    );
-    assert_eq!(
-        engine.ok(&["compose", "logs", "web"]),
-        "==> web <==\nserving\n"
-    );
+    assert_eq!(engine.ok(&["compose", "logs"]), "web-1  | serving\n");
+    assert_eq!(engine.ok(&["compose", "logs", "web"]), "web-1  | serving\n");
     // A service without a container shows nothing.
     assert_eq!(engine.ok(&["compose", "logs", "tools"]), "");
     let (status, error) = engine.error(&["compose", "logs", "nope"]);
     assert_eq!(status, 1);
-    assert!(error.contains("unknown service nope"), "{error}");
+    assert!(error.contains("no such service: nope"), "{error}");
 
     engine.ok(&["compose", "down"]);
     assert_eq!(

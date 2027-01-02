@@ -250,6 +250,15 @@ struct ClientOptions {
     sig_proxy: bool,
 }
 
+/// Connects to a running container. Returns its exit status, or 1 after the
+/// detach keys.
+pub(crate) fn attach(store: &Store, options: containers::Attach) -> Result<i32> {
+    Ok(store.attach(options)?.unwrap_or_else(|| {
+        eprintln!("read escape sequence");
+        1
+    }))
+}
+
 /// Starts a new container in the foreground, and with `auto_remove` removes
 /// it after its end. Returns its exit status.
 pub(crate) fn run_attached(

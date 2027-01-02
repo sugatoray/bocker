@@ -1,59 +1,52 @@
 name: shop
-version: null
 services:
   api:
-    image: null
     build:
-      context: context
+      context: /project/context
       dockerfile: Dockerfile
-    command: null
-    entrypoint: null
-    working_dir: null
-    environment: {}
-    ports: []
-    volumes:
-    - data:/data
     depends_on:
-    - db
-    container_name: null
-    network_mode: null
+      db:
+        condition: service_started
+        required: true
     networks:
       inner:
         aliases:
         - backend
+    volumes:
+    - type: volume
+      source: data
+      target: /data
+      volume: {}
   db:
     image: fixture
-    build: null
-    command: null
-    entrypoint: null
-    working_dir: null
-    environment: {}
-    ports: []
-    volumes: []
-    depends_on: []
-    container_name: null
+    mem_limit: '67108864'
     network_mode: none
-    mem_limit: 64m
   web:
-    image: fixture
-    build: null
     command:
     - /bin/sh
     - -c
     - echo serving $$HOME
-    entrypoint: null
-    working_dir: null
+    depends_on:
+      api:
+        condition: service_started
+        required: true
     environment:
       MODE: fast
+    image: fixture
+    networks:
+      default: null
     ports:
-    - 127.0.0.1:0:80
-    volumes: []
-    depends_on:
-    - api
-    container_name: null
-    network_mode: null
-volumes:
-  data: null
+    - mode: ingress
+      host_ip: 127.0.0.1
+      target: 80
+      published: '0'
+      protocol: tcp
 networks:
+  default:
+    name: shop_default
   inner:
+    name: shop_inner
     internal: true
+volumes:
+  data:
+    name: shop_data

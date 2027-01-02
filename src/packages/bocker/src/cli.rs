@@ -17,7 +17,7 @@ use clap::{
     error::{ContextKind, ContextValue, ErrorKind},
 };
 use containers::identity::NoSuchContainer;
-pub(crate) use run::run_attached;
+pub(crate) use run::{attach, run_attached};
 use store::Store;
 
 #[derive(Parser)]
@@ -676,12 +676,7 @@ fn dispatch(action: Action) -> Result<i32> {
         Action::Attach(options)
         | Action::Container {
             command: ContainerAction::Attach(options),
-        } => {
-            if store.attach(options)? {
-                eprintln!("read escape sequence");
-                return Ok(1);
-            }
-        }
+        } => return attach(&store, options),
         Action::Stats(options)
         | Action::Container {
             command: ContainerAction::Stats(options),

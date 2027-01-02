@@ -4,6 +4,8 @@
 //! for a literal dollar. Working on the parsed tree means that a value can't
 //! add YAML of its own.
 
+use std::collections::BTreeMap;
+
 use anyhow::{Result, anyhow};
 use serde_yaml_ng::Value;
 
@@ -233,6 +235,62 @@ fn cast(text: String, path: &[String]) -> Result<Value, String> {
             _ => Err(format!("invalid boolean: {text}")),
         },
         _ => Ok(Value::String(text)),
+    }
+}
+
+/// A variable that a file uses.
+#[derive(Debug, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct Variable {
+    pub name: String,
+    #[serde(rename = "DefaultValue")]
+    pub default: String,
+    #[serde(rename = "PresenceValue")]
+    pub alternate: String,
+    pub required: bool,
+}
+
+/// Finds the variables in every string value under `value`.
+pub fn variables(value: &Value, found: &mut BTreeMap<String, Variable>) {
+    match value {
+        Value::String(text) => variables_of(text, found),
+        Value::Sequence(items) => items.iter().for_each(|item| variables(item, found)),
+        Value::Mapping(entries) => entries.values().for_each(|item| variables(item, found)),
+        Value::Tagged(tagged) => variables(&tagged.value, found),
+        _ => {}
+    }
+}
+
+fn variables_of(text: &str, found: &mut BTreeMap<String, Variable>) {
+    let mut rest = text;
+    while let Some(dollar) = rest.find('$') {
+        rest = &rest[dollar + 1..];
+        if let Some(after) = rest.strip_prefix('$') {
+            rest = after;
+            continue;
+        }
+        let inner = rest.strip_prefix('{').and_then(|inner| {
+            let end = closing_brace(inner)?;
+            Some((&inner[..end], &inner[end + 1..]))
+        });
+        let (used, after) = inner.unwrap_or_else(|| rest.split_at(name_length(rest)));
+        rest = after;
+        let (name, operation) = used.split_at(name_length(used));
+        if name.is_empty() {
+            continue;
+        }
+        let variable = found.entry(name.to_owned()).or_default();
+        name.clone_into(&mut variable.name);
+        let operation = operation.strip_prefix(':').unwrap_or(operation);
+        if let Some(word) = operation.strip_prefix('-') {
+            word.clone_into(&mut variable.default);
+            variables_of(word, found);
+        } else if let Some(word) = operation.strip_prefix('+') {
+            word.clone_into(&mut variable.alternate);
+            variables_of(word, found);
+        } else if operation.starts_with('?') {
+            variable.required = true;
+        }
     }
 }
 

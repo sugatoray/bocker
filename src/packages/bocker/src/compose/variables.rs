@@ -13,11 +13,13 @@ use anyhow::{Context, Result, bail, ensure};
 
 use super::{dotenv, interpolate};
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Variables {
     shell: BTreeMap<String, String>,
     files: BTreeMap<String, String>,
     warned: RefCell<BTreeSet<String>>,
+    /// Leave the variables in the files as they are.
+    pub raw: bool,
 }
 
 impl Variables {
@@ -37,6 +39,13 @@ impl Variables {
             .get(name)
             .or_else(|| self.files.get(name))
             .cloned()
+    }
+
+    /// All variables.
+    pub fn all(&self) -> BTreeMap<String, String> {
+        let mut all = self.files.clone();
+        all.extend(self.shell.clone());
+        all
     }
 
     /// Sets a variable over every other source.
@@ -88,6 +97,18 @@ impl Variables {
             ensure!(file.exists(), "couldn't find env file: {}", file.display());
             let values = self.read(&file, &|_| None)?;
             self.files.extend(values);
+        }
+        Ok(())
+    }
+
+    /// Adds the files of an `include` below what is already known. Later ones
+    /// win over earlier ones.
+    pub fn add_below(&mut self, files: &[PathBuf]) -> Result<()> {
+        let mut below = self.clone();
+        below.files.clear();
+        below.add_files(files)?;
+        for (name, value) in below.files {
+            self.files.entry(name).or_insert(value);
         }
         Ok(())
     }

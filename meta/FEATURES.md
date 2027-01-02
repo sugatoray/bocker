@@ -881,6 +881,7 @@ If you created the container with `-i`, each detached start or restart makes int
 On an interactive TTY, press Ctrl+P and then Ctrl+Q. The container continues to run. This works in `attach`, `run -it`, `start -ai` and `exec -it`.
 
 - Use `--detach-keys ctrl-a,ctrl-b` on any of them for a different sequence.
+- `attach` returns the exit status of the container when that ends.
 - On detach, `attach` and `exec` print `read escape sequence` and exit with status 1. `run` and `start` exit with status 0.
 - After `run --rm -it` detaches, Bocker removes the container when its workload exits.
 - Use `wait` to read the exit status of the workload.
@@ -1192,11 +1193,52 @@ With `system service --forward` beside it, `docker build` on the host builds in 
 
 ### Compose commands
 
-`compose config`, `build`, `pull`, `up`, `run`, `exec`, `stop`, `restart`, `ps`, `logs`, and `down` manage projects within the supported Compose subset.
+`compose config`, `build`, `pull`, `create`, `up`, `start`, `run`, `exec`, `pause`, `unpause`, `stop`, `restart`, `kill`, `rm`, `cp`, `export`, `commit`, `attach`, `push`, and `down` manage projects within the supported Compose subset.
 
 - Choose Compose files with `-f` or `COMPOSE_FILE`, and a project name with `-p` or `COMPOSE_PROJECT_NAME`.
-- `up` can select services, build images, or create containers again.
+- `config` prints the project as Docker does: what the files set, in the long form, with full paths and defaults. `--format json`, `-q`, `-o`, `--services`, `--images`, `--hash` and the other options of Docker work.
+- `--dry-run` says what a command would do and changes nothing. It asks the registry only whether the images exist. `run`, `exec` and `attach` in the foreground and `wait` don't work with it.
+- `--project-directory` sets the folder for relative paths. `--progress quiet` prints no steps. `--ansi` sets the colors of `logs`.
+- `up` can select services, build or pull images, and replace containers. See [Changed services](#changed-services).
+- `create` makes the containers, and `start` starts them. `up --no-start` does the same as `create`.
 - `stop` stops services in reverse dependency order. `restart` starts them again in dependency order. `-t` sets the seconds before a kill.
+- `kill` sends SIGKILL, or the signal of `-s`. `pause` and `unpause` stop and continue the processes.
+- `rm` removes stopped containers after a question. `-f` does not ask, `-s` stops them first, and `-v` removes their anonymous volumes.
+- `down` removes the containers and networks of the project, or of the services that you name. `-v` also removes volumes, and `--rmi local` or `--rmi all` removes images.
+- `pull` gets the images of all services, or of those that you name. `--policy missing` skips images that are there.
+
+### Changed services
+
+`up`, `create` and `run` replace a container if its service, its name or its image changed since they made it.
+
+- `--force-recreate` replaces the containers of the named services, changed or not. `--always-recreate-deps` also replaces those of their dependencies. `--no-recreate` replaces none.
+- A new container keeps the data in named and anonymous volumes. `-V` gives it new anonymous volumes.
+- If a service shares a namespace or volumes with a replaced container, its container is also replaced.
+- A container from a Bocker before 0.39.0 stays, because nothing tells how its service was.
+- **Orphans** are containers of services that the files no longer have, and ended containers of `compose run`. Bocker names them in a warning. `--remove-orphans` or `COMPOSE_REMOVE_ORPHANS=1` removes them. `COMPOSE_IGNORE_ORPHANS=1` hides the warning.
+
+### Compose reports
+
+These commands look at the containers of a project. They take the options of Docker, and print what it prints.
+
+| Command | What it shows |
+| --- | --- |
+| `ps` | The containers that run. `-a` adds the others and those of `compose run`. `--status` selects by state |
+| `logs` | The output, with the name of the container before each line. `-f` follows it until the last container ends |
+| `images` | The image of each container |
+| `ls` | All projects that have containers, with their states and files |
+| `port SERVICE [PORT]` | Where the ports are published |
+| `top` | The processes of the services |
+| `stats` | The use of processor, memory, network and disk. `--aggregate` adds up each project, and `--all-projects` shows the containers of all of them |
+| `events` | The events of the containers of the services |
+| `volumes` | The volumes of the project, or of some services |
+| `wait SERVICE...` | Waits until the containers end, and returns the status of the last one. `--down-project` removes the project after the first end |
+| `version` | The version of Bocker |
+
+- With `-p NAME` and without `-f`, they do not read a Compose file, so they work in any folder. They then know only the services that have containers.
+- `logs` without names shows the services in the file whose profiles are on. `ps --orphans=false` does the same.
+- After `logs`, `-f` follows the output, and after `version` it sets the format. Put the `-f` of a Compose file before the command.
+- Containers have the labels of Docker Compose for their project, service, number, files and folder.
 
 ### Attached `compose up`
 
@@ -1216,6 +1258,20 @@ Without `-d`, `up` shows the output of the services until all of them end.
   - `-e`, `--env-from-file`, `-v`, `-u`, `-w`, `--entrypoint`, `--name`, `--no-deps` and other options change the container.
 - `compose exec SERVICE COMMAND` runs a command in the running container of a service. It accepts `-d`, `-e`, `-T`, `-u` and `-w`.
 
+### Files, images and output of a service
+
+- `compose cp SERVICE:PATH PATH` and `compose cp PATH SERVICE:PATH` copy files, also if the container is stopped. `-` in place of a host path is a tar archive.
+  - `-a` keeps the owners, and `-L` follows a symlink.
+  - `--all` includes the containers of `compose run`.
+- `compose export SERVICE` writes the files of the container as a tar archive, to a file with `-o`.
+- `compose commit SERVICE [REPOSITORY[:TAG]]` makes an image of the container. It accepts `-a`, `-m`, `-c` and `-p`.
+- `compose attach SERVICE` shows the output of the container until it ends, and returns its exit status. It accepts `--no-stdin`, `--detach-keys` and `--sig-proxy`.
+- `compose push [SERVICE...]` publishes the images of the services that have both `image` and `build`, and skips the others.
+  - `--include-deps` adds the images of the dependencies. `--ignore-missing` skips images that are not on this computer.
+  - `--insecure-registry` allows plain HTTP for a registry on this computer.
+
+`export`, `commit` and `attach` need a running container. They use a container of `compose run` if the service's own is not running.
+
 ### Several Compose files
 
 Repeat `-f`, or put a list in `COMPOSE_FILE`. Each file is merged over the files before it, with the rules of Docker.
@@ -1224,6 +1280,36 @@ Repeat `-f`, or put a list in `COMPOSE_FILE`. Each file is merged over the files
 - `!reset` removes a value, and `!override` replaces it without a merge.
 - Relative paths start at the folder of the first file.
 - Without `-f`, Bocker finds the Compose file in the current folder or a parent folder. It also merges the override file, such as `compose.override.yml`.
+
+### `extends` and `include`
+
+**`extends`** gives a service the settings of another one, and its own settings are merged over them.
+
+```yaml
+services:
+  web:
+    extends: {file: common/base.yaml, service: base}
+```
+
+- `extends: NAME` takes a service of the same file, also one that the file includes.
+- Each file is completed on its own. Later files change the result.
+- Only the service is taken. The project must have the volumes, networks and secrets that it uses.
+
+**`include`** adds the services, volumes, networks, secrets and configs of other files.
+
+```yaml
+include:
+  - monitoring/compose.yaml
+  - path: [db/compose.yaml, db/local.yaml]
+    env_file: db.env
+    project_directory: db
+```
+
+- The file that includes wins over what it includes.
+- An included file uses the variables of the project, and below them those of `env_file`, or of the `.env` file in its folder. The other files don't see these, and neither do its `env_file`, its `label_file` and the build arguments without a value, as in Docker.
+- The `name` of an included file is ignored.
+
+Relative paths start from the folder of the file that has them, or from `project_directory`. Files can extend and include others, but not in a circle. Bocker reads only files of the computer.
 
 ### Compose variables
 
@@ -1239,7 +1325,7 @@ Values in a Compose file can use `$NAME` and `${NAME}`. Bocker replaces them bef
 - Values come from the shell first, and then from `.env` in the project folder. `--env-file` replaces `.env`, and you can repeat it.
 - An unset variable becomes blank, with a warning.
 - `env_file` gives variables to the container of a service. `environment` replaces them.
-- `compose config` prints the project after the replacement.
+- `compose config` prints the project after the replacement. `--no-interpolate` keeps the variables, and `--variables` lists them.
 
 ### Shared Compose settings
 
@@ -1320,7 +1406,7 @@ Named volumes are store volumes with the name `<project>_<volume>`, or with thei
 - **Host folders:** the `driver_opts` `type: none`, `o: bind` and `device: /PATH` make a volume a host folder, with `driver: local` or no driver.
   - Other drivers and options are refused at load.
   - `up` refuses a project volume that exists with other options.
-- `compose down` keeps the data of named volumes by default. `compose down --volumes` removes the volumes of the project that are not used.
+- `compose down` keeps the data of named volumes by default. `compose down --volumes` removes the volumes of the project that are not used, and the anonymous volumes of its containers.
 
 ### Compose networks
 

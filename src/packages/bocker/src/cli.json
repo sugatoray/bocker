@@ -748,6 +748,30 @@
           "value": true
         },
         {
+          "id": "project_directory",
+          "long": "project-directory",
+          "value": true
+        },
+        {
+          "id": "dry_run",
+          "long": "dry-run"
+        },
+        {
+          "id": "progress",
+          "long": "progress",
+          "value": true
+        },
+        {
+          "id": "ansi",
+          "long": "ansi",
+          "value": true
+        },
+        {
+          "id": "_parallel",
+          "long": "parallel",
+          "value": true
+        },
+        {
           "id": "help",
           "long": "help",
           "short": "h"
@@ -757,6 +781,87 @@
         {
           "name": "config",
           "options": [
+            {
+              "id": "format",
+              "long": "format",
+              "value": true
+            },
+            {
+              "id": "quiet",
+              "long": "quiet",
+              "short": "q"
+            },
+            {
+              "id": "output",
+              "long": "output",
+              "short": "o",
+              "value": true
+            },
+            {
+              "id": "service_names",
+              "long": "services"
+            },
+            {
+              "id": "volumes",
+              "long": "volumes"
+            },
+            {
+              "id": "networks",
+              "long": "networks"
+            },
+            {
+              "id": "models",
+              "long": "models"
+            },
+            {
+              "id": "images",
+              "long": "images"
+            },
+            {
+              "id": "hash",
+              "long": "hash",
+              "value": true
+            },
+            {
+              "id": "profile_names",
+              "long": "profiles"
+            },
+            {
+              "id": "variables",
+              "long": "variables"
+            },
+            {
+              "id": "environment",
+              "long": "environment"
+            },
+            {
+              "id": "no_interpolate",
+              "long": "no-interpolate"
+            },
+            {
+              "id": "no_normalize",
+              "long": "no-normalize"
+            },
+            {
+              "id": "no_path_resolution",
+              "long": "no-path-resolution"
+            },
+            {
+              "id": "no_env_resolution",
+              "long": "no-env-resolution"
+            },
+            {
+              "id": "no_consistency",
+              "long": "no-consistency"
+            },
+            {
+              "id": "resolve_image_digests",
+              "long": "resolve-image-digests"
+            },
+            {
+              "id": "lock_image_digests",
+              "long": "lock-image-digests"
+            },
             {
               "id": "file",
               "long": "file",
@@ -780,9 +885,38 @@
               "value": true
             },
             {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "services"
             }
           ]
         },
@@ -839,6 +973,30 @@
               "value": true
             },
             {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
@@ -853,6 +1011,28 @@
         {
           "name": "pull",
           "options": [
+            {
+              "id": "ignore_buildable",
+              "long": "ignore-buildable"
+            },
+            {
+              "id": "ignore_pull_failures",
+              "long": "ignore-pull-failures"
+            },
+            {
+              "id": "include_deps",
+              "long": "include-deps"
+            },
+            {
+              "id": "policy",
+              "long": "policy",
+              "value": true
+            },
+            {
+              "id": "quiet",
+              "long": "quiet",
+              "short": "q"
+            },
             {
               "id": "file",
               "long": "file",
@@ -876,9 +1056,38 @@
               "value": true
             },
             {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "services"
             }
           ]
         },
@@ -895,8 +1104,51 @@
               "long": "build"
             },
             {
+              "id": "no_build",
+              "long": "no-build"
+            },
+            {
               "id": "force_recreate",
               "long": "force-recreate"
+            },
+            {
+              "id": "no_recreate",
+              "long": "no-recreate"
+            },
+            {
+              "id": "quiet_pull",
+              "long": "quiet-pull"
+            },
+            {
+              "id": "quiet_build",
+              "long": "quiet-build"
+            },
+            {
+              "id": "remove_orphans",
+              "long": "remove-orphans"
+            },
+            {
+              "id": "_yes",
+              "long": "yes",
+              "short": "y"
+            },
+            {
+              "id": "always_recreate_deps",
+              "long": "always-recreate-deps"
+            },
+            {
+              "id": "no_start",
+              "long": "no-start"
+            },
+            {
+              "id": "pull",
+              "long": "pull",
+              "value": true
+            },
+            {
+              "id": "renew_anon_volumes",
+              "long": "renew-anon-volumes",
+              "short": "V"
             },
             {
               "id": "abort_on_container_exit",
@@ -955,6 +1207,190 @@
             {
               "id": "profiles",
               "long": "profile",
+              "value": true
+            },
+            {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "services"
+            }
+          ]
+        },
+        {
+          "name": "create",
+          "options": [
+            {
+              "id": "build",
+              "long": "build"
+            },
+            {
+              "id": "no_build",
+              "long": "no-build"
+            },
+            {
+              "id": "force_recreate",
+              "long": "force-recreate"
+            },
+            {
+              "id": "no_recreate",
+              "long": "no-recreate"
+            },
+            {
+              "id": "quiet_pull",
+              "long": "quiet-pull"
+            },
+            {
+              "id": "quiet_build",
+              "long": "quiet-build"
+            },
+            {
+              "id": "remove_orphans",
+              "long": "remove-orphans"
+            },
+            {
+              "id": "_yes",
+              "long": "yes",
+              "short": "y"
+            },
+            {
+              "id": "pull",
+              "long": "pull",
+              "value": true
+            },
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "services"
+            }
+          ]
+        },
+        {
+          "name": "start",
+          "options": [
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
               "value": true
             },
             {
@@ -1028,6 +1464,10 @@
               "long": "no-deps"
             },
             {
+              "id": "no_recreate",
+              "long": "no-recreate"
+            },
+            {
               "id": "publish",
               "long": "publish",
               "short": "p",
@@ -1042,6 +1482,23 @@
               "id": "pull",
               "long": "pull",
               "value": true
+            },
+            {
+              "id": "quiet",
+              "long": "quiet",
+              "short": "q"
+            },
+            {
+              "id": "quiet_pull",
+              "long": "quiet-pull"
+            },
+            {
+              "id": "quiet_build",
+              "long": "quiet-build"
+            },
+            {
+              "id": "remove_orphans",
+              "long": "remove-orphans"
             },
             {
               "id": "rm",
@@ -1101,6 +1558,30 @@
             {
               "id": "profiles",
               "long": "profile",
+              "value": true
+            },
+            {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
               "value": true
             },
             {
@@ -1186,6 +1667,30 @@
               "value": true
             },
             {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
@@ -1233,6 +1738,30 @@
               "value": true
             },
             {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
@@ -1276,6 +1805,298 @@
               "value": true
             },
             {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "services"
+            }
+          ]
+        },
+        {
+          "name": "pause",
+          "options": [
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "services"
+            }
+          ]
+        },
+        {
+          "name": "unpause",
+          "options": [
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "services"
+            }
+          ]
+        },
+        {
+          "name": "kill",
+          "options": [
+            {
+              "id": "remove_orphans",
+              "long": "remove-orphans"
+            },
+            {
+              "id": "signal",
+              "long": "signal",
+              "short": "s",
+              "value": true
+            },
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "services"
+            }
+          ]
+        },
+        {
+          "name": "rm",
+          "options": [
+            {
+              "id": "file",
+              "long": "file",
+              "value": true
+            },
+            {
+              "id": "force",
+              "long": "force",
+              "short": "f"
+            },
+            {
+              "id": "stop",
+              "long": "stop",
+              "short": "s"
+            },
+            {
+              "id": "volumes",
+              "long": "volumes",
+              "short": "v"
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
@@ -1290,6 +2111,21 @@
         {
           "name": "down",
           "options": [
+            {
+              "id": "remove_orphans",
+              "long": "remove-orphans"
+            },
+            {
+              "id": "rmi",
+              "long": "rmi",
+              "value": true
+            },
+            {
+              "id": "timeout",
+              "long": "timeout",
+              "short": "t",
+              "value": true
+            },
             {
               "id": "volumes",
               "long": "volumes",
@@ -1318,15 +2154,81 @@
               "value": true
             },
             {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "services"
             }
           ]
         },
         {
           "name": "ps",
           "options": [
+            {
+              "id": "all",
+              "long": "all",
+              "short": "a"
+            },
+            {
+              "id": "filter",
+              "long": "filter",
+              "value": true
+            },
+            {
+              "id": "format",
+              "long": "format",
+              "value": true
+            },
+            {
+              "id": "no_trunc",
+              "long": "no-trunc"
+            },
+            {
+              "id": "orphans",
+              "long": "orphans"
+            },
+            {
+              "id": "quiet",
+              "long": "quiet",
+              "short": "q"
+            },
+            {
+              "id": "services",
+              "long": "services"
+            },
+            {
+              "id": "status",
+              "long": "status",
+              "value": true
+            },
             {
               "id": "file",
               "long": "file",
@@ -1350,9 +2252,38 @@
               "value": true
             },
             {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "names"
             }
           ]
         },
@@ -1362,6 +2293,115 @@
             {
               "id": "file",
               "long": "file",
+              "value": true
+            },
+            {
+              "id": "follow",
+              "long": "follow",
+              "short": "f"
+            },
+            {
+              "id": "index",
+              "long": "index",
+              "value": true
+            },
+            {
+              "id": "no_color",
+              "long": "no-color"
+            },
+            {
+              "id": "no_log_prefix",
+              "long": "no-log-prefix"
+            },
+            {
+              "id": "since",
+              "long": "since",
+              "value": true
+            },
+            {
+              "id": "tail",
+              "long": "tail",
+              "short": "n",
+              "value": true
+            },
+            {
+              "id": "timestamps",
+              "long": "timestamps",
+              "short": "t"
+            },
+            {
+              "id": "until",
+              "long": "until",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "services"
+            }
+          ]
+        },
+        {
+          "name": "images",
+          "options": [
+            {
+              "id": "format",
+              "long": "format",
+              "value": true
+            },
+            {
+              "id": "quiet",
+              "long": "quiet",
+              "short": "q"
+            },
+            {
+              "id": "file",
+              "long": "file",
               "short": "f",
               "value": true
             },
@@ -1379,6 +2419,992 @@
             {
               "id": "profiles",
               "long": "profile",
+              "value": true
+            },
+            {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "services"
+            }
+          ]
+        },
+        {
+          "name": "ls",
+          "options": [
+            {
+              "id": "all",
+              "long": "all",
+              "short": "a"
+            },
+            {
+              "id": "filter",
+              "long": "filter",
+              "value": true
+            },
+            {
+              "id": "format",
+              "long": "format",
+              "value": true
+            },
+            {
+              "id": "quiet",
+              "long": "quiet",
+              "short": "q"
+            },
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ]
+        },
+        {
+          "name": "port",
+          "options": [
+            {
+              "id": "index",
+              "long": "index",
+              "value": true
+            },
+            {
+              "id": "protocol",
+              "long": "protocol",
+              "value": true
+            },
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "service"
+            },
+            {
+              "id": "private_port"
+            }
+          ]
+        },
+        {
+          "name": "top",
+          "options": [
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "services"
+            }
+          ]
+        },
+        {
+          "name": "stats",
+          "options": [
+            {
+              "id": "aggregate",
+              "long": "aggregate"
+            },
+            {
+              "id": "all",
+              "long": "all",
+              "short": "a"
+            },
+            {
+              "id": "all_projects",
+              "long": "all-projects"
+            },
+            {
+              "id": "format",
+              "long": "format",
+              "value": true
+            },
+            {
+              "id": "no_stream",
+              "long": "no-stream"
+            },
+            {
+              "id": "no_trunc",
+              "long": "no-trunc"
+            },
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "service"
+            }
+          ]
+        },
+        {
+          "name": "events",
+          "options": [
+            {
+              "id": "json",
+              "long": "json"
+            },
+            {
+              "id": "since",
+              "long": "since",
+              "value": true
+            },
+            {
+              "id": "until",
+              "long": "until",
+              "value": true
+            },
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "services"
+            }
+          ]
+        },
+        {
+          "name": "version",
+          "options": [
+            {
+              "id": "file",
+              "long": "file",
+              "value": true
+            },
+            {
+              "id": "format",
+              "long": "format",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "short",
+              "long": "short"
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ]
+        },
+        {
+          "name": "volumes",
+          "options": [
+            {
+              "id": "format",
+              "long": "format",
+              "value": true
+            },
+            {
+              "id": "quiet",
+              "long": "quiet",
+              "short": "q"
+            },
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "services"
+            }
+          ]
+        },
+        {
+          "name": "wait",
+          "options": [
+            {
+              "id": "down_project",
+              "long": "down-project"
+            },
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "services"
+            }
+          ]
+        },
+        {
+          "name": "cp",
+          "options": [
+            {
+              "id": "all",
+              "long": "all"
+            },
+            {
+              "id": "archive",
+              "long": "archive",
+              "short": "a"
+            },
+            {
+              "id": "follow_link",
+              "long": "follow-link",
+              "short": "L"
+            },
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "source"
+            },
+            {
+              "id": "destination"
+            }
+          ]
+        },
+        {
+          "name": "export",
+          "options": [
+            {
+              "id": "output",
+              "long": "output",
+              "short": "o",
+              "value": true
+            },
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "service"
+            }
+          ]
+        },
+        {
+          "name": "commit",
+          "options": [
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "value": true
+            },
+            {
+              "id": "author",
+              "long": "author",
+              "short": "a",
+              "value": true
+            },
+            {
+              "id": "message",
+              "long": "message",
+              "short": "m",
+              "value": true
+            },
+            {
+              "id": "changes",
+              "long": "change",
+              "short": "c",
+              "value": true
+            },
+            {
+              "id": "pause",
+              "long": "pause",
+              "short": "p"
+            },
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "service"
+            },
+            {
+              "id": "repository"
+            }
+          ]
+        },
+        {
+          "name": "attach",
+          "options": [
+            {
+              "id": "detach_keys",
+              "long": "detach-keys",
+              "value": true
+            },
+            {
+              "id": "no_stdin",
+              "long": "no-stdin"
+            },
+            {
+              "id": "sig_proxy",
+              "long": "sig-proxy",
+              "value": true
+            },
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "service"
+            }
+          ]
+        },
+        {
+          "name": "push",
+          "options": [
+            {
+              "id": "include_deps",
+              "long": "include-deps"
+            },
+            {
+              "id": "ignore_missing",
+              "long": "ignore-missing"
+            },
+            {
+              "id": "ignore_push_failures",
+              "long": "ignore-push-failures"
+            },
+            {
+              "id": "insecure_registry",
+              "long": "insecure-registry"
+            },
+            {
+              "id": "_quiet",
+              "long": "quiet",
+              "short": "q"
+            },
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
               "value": true
             },
             {
@@ -1409,6 +3435,12 @@
               "name": "up"
             },
             {
+              "name": "create"
+            },
+            {
+              "name": "start"
+            },
+            {
               "name": "run"
             },
             {
@@ -1421,6 +3453,18 @@
               "name": "restart"
             },
             {
+              "name": "pause"
+            },
+            {
+              "name": "unpause"
+            },
+            {
+              "name": "kill"
+            },
+            {
+              "name": "rm"
+            },
+            {
               "name": "down"
             },
             {
@@ -1428,6 +3472,48 @@
             },
             {
               "name": "logs"
+            },
+            {
+              "name": "images"
+            },
+            {
+              "name": "ls"
+            },
+            {
+              "name": "port"
+            },
+            {
+              "name": "top"
+            },
+            {
+              "name": "stats"
+            },
+            {
+              "name": "events"
+            },
+            {
+              "name": "version"
+            },
+            {
+              "name": "volumes"
+            },
+            {
+              "name": "wait"
+            },
+            {
+              "name": "cp"
+            },
+            {
+              "name": "export"
+            },
+            {
+              "name": "commit"
+            },
+            {
+              "name": "attach"
+            },
+            {
+              "name": "push"
             },
             {
               "name": "help"
@@ -6962,6 +9048,12 @@
               "name": "up"
             },
             {
+              "name": "create"
+            },
+            {
+              "name": "start"
+            },
+            {
               "name": "run"
             },
             {
@@ -6974,6 +9066,18 @@
               "name": "restart"
             },
             {
+              "name": "pause"
+            },
+            {
+              "name": "unpause"
+            },
+            {
+              "name": "kill"
+            },
+            {
+              "name": "rm"
+            },
+            {
               "name": "down"
             },
             {
@@ -6981,6 +9085,48 @@
             },
             {
               "name": "logs"
+            },
+            {
+              "name": "images"
+            },
+            {
+              "name": "ls"
+            },
+            {
+              "name": "port"
+            },
+            {
+              "name": "top"
+            },
+            {
+              "name": "stats"
+            },
+            {
+              "name": "events"
+            },
+            {
+              "name": "version"
+            },
+            {
+              "name": "volumes"
+            },
+            {
+              "name": "wait"
+            },
+            {
+              "name": "cp"
+            },
+            {
+              "name": "export"
+            },
+            {
+              "name": "commit"
+            },
+            {
+              "name": "attach"
+            },
+            {
+              "name": "push"
             }
           ]
         },

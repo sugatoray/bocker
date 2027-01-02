@@ -185,7 +185,7 @@ fn strip_prefix<'a>(path: &'a str, host: &str, style: Style) -> Option<&'a str> 
 }
 
 /// Options whose values are host files, by long name.
-const FILE_OPTIONS: [&str; 8] = [
+const FILE_OPTIONS: [&str; 9] = [
     "file",
     "env-file",
     "env-from-file",
@@ -194,6 +194,7 @@ const FILE_OPTIONS: [&str; 8] = [
     "iidfile",
     "output",
     "input",
+    "project-directory",
 ];
 
 /// What path rewriting needs to know about the command line: each
@@ -757,6 +758,11 @@ mod tests {
             rewritten("compose up -d -f /Volumes/data/compose.yaml", &shares).unwrap(),
             "compose up -d -f /mnt/data/compose.yaml"
         );
+        // `-f` follows the output there.
+        assert_eq!(
+            rewritten("compose -f /Volumes/data/a.yaml logs -f /Users/me", &shares).unwrap(),
+            "compose -f /mnt/data/a.yaml logs -f /Users/me"
+        );
         assert_eq!(
             rewritten(
                 "compose -f /Volumes/data/a.yaml --file=/Users/me/inner/b.yaml -f c.yaml config",
@@ -773,6 +779,14 @@ mod tests {
             .unwrap(),
             "compose --env-file /mnt/data/a.env --env-file=/inner/b.env up -d"
         );
+        assert_eq!(
+            rewritten(
+                "compose --project-directory /Volumes/data/app config -o /Volumes/data/out.yaml",
+                &shares
+            )
+            .unwrap(),
+            "compose --project-directory /mnt/data/app config -o /mnt/data/out.yaml"
+        );
         // `-p` publishes a port here, and what follows the service is its own.
         assert_eq!(
             rewritten(
@@ -781,6 +795,11 @@ mod tests {
             )
             .unwrap(),
             "compose run -p 80 --env-from-file /mnt/data/a.env -v /Users/me/x:/x web cat /Users/me"
+        );
+        // `-f` doesn't ask here, and takes no file.
+        assert_eq!(
+            rewritten("compose -f /Volumes/data/a.yaml rm -f web", &shares).unwrap(),
+            "compose -f /mnt/data/a.yaml rm -f web"
         );
         assert_eq!(
             rewritten("save -o /Volumes/data/a.tar img", &shares).unwrap(),
@@ -794,6 +813,22 @@ mod tests {
             rewritten("export -o /Volumes/data/c.tar web", &shares).unwrap(),
             "export -o /mnt/data/c.tar web"
         );
+        for (given, expected) in [
+            (
+                "compose export -o /Volumes/data/c.tar web",
+                "compose export -o /mnt/data/c.tar web",
+            ),
+            (
+                "compose cp --all /Volumes/data/f web:/Volumes/data/f",
+                "compose cp --all /mnt/data/f web:/Volumes/data/f",
+            ),
+            (
+                "compose -p shop cp web:/Users/me/inner/f /Users/me/inner/f",
+                "compose -p shop cp web:/Users/me/inner/f /inner/f",
+            ),
+        ] {
+            assert_eq!(rewritten(given, &shares).unwrap(), expected);
+        }
         assert_eq!(
             rewritten("import -m note /Volumes/data/root.tar img:1", &shares).unwrap(),
             "import -m note /mnt/data/root.tar img:1"

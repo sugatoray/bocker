@@ -3,6 +3,7 @@ use std::{
     fs::{self, File, OpenOptions},
     io::ErrorKind,
     os::unix::fs::MetadataExt,
+    os::unix::process::CommandExt,
     path::{Path, PathBuf},
     process::{Command, ExitStatus},
     thread,
@@ -40,15 +41,15 @@ pub(crate) mod listing;
 pub(crate) mod log_driver;
 pub use log_driver::LogOptions;
 pub(crate) mod logs;
-pub use execution::{Attach, Client, DEFAULT_DETACH_KEYS, Launched, Shown};
-pub(crate) use execution::{Follower, detach_keys, forward_from};
+pub use execution::{Attach, AttachOptions, Client, DEFAULT_DETACH_KEYS, Launched, Shown};
+pub(crate) use execution::{Follower, STDERR, detach_keys, forward_from};
 pub(crate) mod identity;
 pub(crate) mod init;
 mod processes;
-mod ps;
+pub(crate) mod ps;
 mod requested;
 pub use ps::Options as PsOptions;
-mod stats;
+pub(crate) mod stats;
 pub use processes::Top;
 pub use stats::Stats;
 mod prune;
@@ -174,6 +175,9 @@ pub struct Create {
     /// Use the volumes and binds of another container, with :ro to only read them
     #[arg(long, value_name = "CONTAINER[:MODE]", value_parser = mounts::parse_volumes_from)]
     pub volumes_from: Vec<String>,
+    /// Volumes to use again for paths that would get a new anonymous one
+    #[arg(skip)]
+    pub kept_volumes: BTreeMap<String, String>,
     /// Driver of the volumes that are made: local
     #[arg(long, value_name = "DRIVER", value_parser = mounts::parse_driver)]
     pub volume_driver: Option<String>,
@@ -913,6 +917,13 @@ impl Store {
         );
         let mut command = Command::new(executable);
         command.arg("--root").arg(self.root.join("runtime"));
+        // The container must not depend on what Bocker's caller ignores.
+        unsafe {
+            command.pre_exec(|| {
+                init::default_signals();
+                Ok(())
+            });
+        }
         Ok(command)
     }
 

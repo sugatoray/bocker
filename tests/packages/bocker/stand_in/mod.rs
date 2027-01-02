@@ -83,6 +83,8 @@ shift
 case "$command" in
   state) /bin/cat "$root/$1/state" ;;
   kill) set_state "$1" stopped ;;
+  pause) set_state "$1" paused ;;
+  resume) set_state "$1" running ;;
   delete) /bin/rm -rf "$root/$1" ;;
   run)
     next=

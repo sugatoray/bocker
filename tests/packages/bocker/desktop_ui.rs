@@ -6,6 +6,7 @@ use std::{
     fs,
     io::{BufRead, BufReader, Cursor, Read, Write},
     net::{Shutdown, TcpListener, TcpStream},
+    os::fd::AsRawFd,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -883,6 +884,12 @@ fn relays_the_local_registry_and_nothing_else() {
         stream
             .write_all(b"HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic\r\nSet-Cookie: a=b\r\nContent-Type: text/html\r\nContent-Length: 2\r\n\r\n{}")
             .unwrap();
+        // Closing it isn't enough: a process that another test starts at the
+        // time has a copy for a moment, which would still take connections.
+        assert_eq!(
+            unsafe { libc::shutdown(registry.as_raw_fd(), libc::SHUT_RD) },
+            0
+        );
         head
     });
     let mut headers = page.headers();

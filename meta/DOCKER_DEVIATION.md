@@ -444,7 +444,7 @@ Docker listens on all interfaces, but Bocker listens on loopback by default.
 
 - **Docker:** `compose up` asks whether to create the volume again, which loses the data. `-y` accepts.
 - **Bocker:** `compose up` refuses, with "volume NAME exists with other driver options; remove it (bocker compose down --volumes, or bocker volume rm NAME) to create it from the Compose file".
-- **Why:** a new volume loses the data, and the Compose of Bocker has no prompt or `-y`.
+- **Why:** a new volume loses the data. Bocker does not ask, so `-y` changes nothing here.
 - **To get Docker's behavior:** run `bocker compose down --volumes` (or `bocker volume rm NAME`), then `up`. This deletes the data.
 
 ### `compose down --volumes`
@@ -594,10 +594,17 @@ This entry is about `--pid`, `--ipc`, `--userns`, `--cgroup-parent` and `--oom-s
 
 ### Several Compose files
 
-- **Docker:** `-f -` reads a file from standard input. `COMPOSE_ENV_FILES` names variable files. Files can use `extends` and `include`.
+- **Docker:** `-f -` reads a file from standard input. `COMPOSE_ENV_FILES` names variable files. `include` and `extends` also take files from Git and OCI registries.
 - **Bocker:** does not support these. If `-f` is before and after the subcommand, Bocker uses only the files after it.
 - **Why:** they are not implemented. The option parser causes the `-f` difference.
 - **To get Docker's behavior:** write the settings to a file, use `--env-file`, and put all `-f` options before the subcommand.
+
+### `compose` output options
+
+- **Docker:** `--progress json` prints each step as JSON, and `--progress tty` draws over the earlier lines. `--parallel` limits how many services Docker works on at the same time. `--ansi` accepts any value.
+- **Bocker:** refuses `--progress json`. `auto`, `tty` and `plain` print a line for each result. `--parallel` makes no difference, because Bocker works on one service after the other. `--ansi` accepts `never`, `always` and `auto`, and colors only `logs`. `--dry-run` prints only the results, and `compose config` lists no models.
+- **Why:** Bocker has no live display of its progress.
+- **To get Docker's behavior:** none.
 
 ### `compose up`, `run`, `exec`, `stop` and `restart`
 
@@ -612,6 +619,12 @@ This entry is about `--pid`, `--ipc`, `--userns`, `--cgroup-parent` and `--oom-s
   - `exec -d` returns after the command starts, and gives exit status 1 if it cannot start.
 - **Why:** a service has one container, because scaling is not implemented. The other options are not implemented.
 - **To get Docker's behavior:** name the services for `stop` and `restart`.
+
+### `compose cp` and `push`
+
+- **Docker:** `cp --all - SERVICE:PATH` fills one of several containers, and then fails. `push` uses plain HTTP for a registry on this computer.
+- **Bocker:** `cp --all - SERVICE:PATH` fails before it copies, if there are several containers. `push` needs `--insecure-registry` for plain HTTP, as `bocker push` does.
+- **Why:** the input can be read only once. Bocker uses plain HTTP only if you ask for it.
 
 ## Images, builds and registries
 

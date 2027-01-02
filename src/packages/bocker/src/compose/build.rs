@@ -1,4 +1,4 @@
-//! `compose build` and `compose pull`: the images of the services.
+//! `compose build`, and the settings of `build`.
 
 use std::collections::BTreeMap;
 
@@ -8,16 +8,18 @@ use serde::{Deserialize, Serialize};
 use serde_yaml_ng::Value;
 
 use super::{
+    dry_run,
     interpolate::key_text,
     model::{Environment, ExtraHosts, Project, order, scalar},
     project::Loaded,
+    quiet,
     resources::Grant,
+    say,
     settings::{Pairs, Ulimit, ulimits},
     variables::Variables,
 };
 use crate::{
     builder::{self, Build},
-    registry,
     store::Store,
 };
 
@@ -189,6 +191,14 @@ impl BuildSpec {
         }
     }
 
+    /// The arguments, if the long form is used.
+    pub fn arguments(&self) -> Option<&Environment> {
+        match self {
+            Self::Context(_) => None,
+            Self::Options(settings) => Some(&settings.args),
+        }
+    }
+
     /// Gives the arguments without a value the one of the project's variable.
     pub fn resolve(&mut self, variables: &Variables) -> Result<()> {
         if let Self::Options(settings) = self {
@@ -225,6 +235,16 @@ pub struct Options {
     services: Vec<String>,
 }
 
+impl Options {
+    /// The usual build, which may print nothing.
+    pub fn quiet(quiet: bool) -> Self {
+        Self {
+            quiet,
+            ..Self::default()
+        }
+    }
+}
+
 impl Loaded {
     /// Builds the image of a service, if it has a `build`.
     pub fn build(&self, store: &Store, service: &str, options: &Options) -> Result<()> {
@@ -232,10 +252,19 @@ impl Loaded {
         let Some(spec) = &config.build else {
             return Ok(());
         };
+        if dry_run() {
+            let image = config.image(&self.name, service);
+            say(format_args!("Image {image} Built"));
+            return Ok(());
+        }
         let place = || format!("build of service {service}");
-        let build = self.request(spec, config.image(&self.name, service), options);
+        let quiet = options.quiet || quiet();
+        let mut build = self.request(spec, config.image(&self.name, service), options);
+        if let Ok(build) = &mut build {
+            build.quiet = quiet;
+        }
         let image = builder::build(store, &build.with_context(place)?).with_context(place)?;
-        if !options.quiet {
+        if !quiet {
             println!("Built {image}");
         }
         Ok(())
@@ -297,22 +326,6 @@ pub fn run(store: &Store, mut loaded: Loaded, options: &Options) -> Result<()> {
     }
     for service in services {
         loaded.build(store, service, options)?;
-    }
-    Ok(())
-}
-
-pub fn pull(store: &Store, loaded: &Loaded) -> Result<()> {
-    for (service, config) in &loaded.project.services {
-        // As in Docker, these images come from somewhere else.
-        if matches!(config.pull_policy.as_deref(), Some("never" | "build")) {
-            continue;
-        }
-        if let Some(image) = &config.image {
-            println!(
-                "{service}: Pulled {}",
-                registry::pull(store, image, false, config.platform.as_deref())?
-            );
-        }
     }
     Ok(())
 }

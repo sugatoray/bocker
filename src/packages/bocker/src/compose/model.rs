@@ -12,6 +12,7 @@ use serde_yaml_ng::Value;
 use super::{
     build::BuildSpec,
     dependencies::Dependencies,
+    interpolate::key_text,
     resources::{Content, Grant, Mount, ProjectNetwork, ProjectVolume},
     settings::{Deploy, Device, Logging, Pairs, Ulimit},
     variables::Variables,
@@ -426,6 +427,42 @@ impl EnvFiles {
 pub enum Port {
     Short(String),
     Number(u16),
+    Long(Box<LongPort>),
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct LongPort {
+    target: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    published: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    host_ip: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    protocol: Option<String>,
+    /// What these say has no effect without Swarm.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    app_protocol: Option<String>,
+}
+
+impl LongPort {
+    /// As `run -p` takes it.
+    fn option(&self) -> String {
+        let published = self.published.as_ref().map(key_text).unwrap_or_default();
+        let host = match self.host_ip.as_deref().unwrap_or_default() {
+            "" if published.is_empty() => String::new(),
+            "" => format!("{published}:"),
+            ip if ip.contains(':') => format!("[{ip}]:{published}:"),
+            ip => format!("{ip}:{published}:"),
+        };
+        let protocol = self.protocol.as_deref().filter(|name| !name.is_empty());
+        let protocol = protocol.unwrap_or("tcp");
+        format!("{host}{}/{protocol}", key_text(&self.target))
+    }
 }
 
 impl Port {
@@ -433,6 +470,7 @@ impl Port {
         let text = match self {
             Self::Short(text) => text.clone(),
             Self::Number(port) => port.to_string(),
+            Self::Long(port) => port.option(),
         };
         text.parse()
     }

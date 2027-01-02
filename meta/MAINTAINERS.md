@@ -466,13 +466,23 @@ Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that n
 | --- | --- |
 | `cli.rs` | The options and commands, and which function runs each one |
 | `project.rs` | Finds, reads and checks the files. `Loaded` is the project that a command gets |
+| `merge.rs`, `include.rs` | Several files as one, and what a file takes from others with `include` and `extends` |
+| `canonical.rs` | The long form of each setting, in which `config` prints it |
 | `model.rs` | The types of the settings in a file |
 | `settings.rs` | The settings that are also options of `run`, and how they become those options |
 | `resources.rs` | Volumes, networks, secrets and configs: their types, and how a service gets them |
 | `service.rs` | Turns a service into the options of a container |
-| `config.rs`, `build.rs`, `up.rs`, `run.rs`, `lifecycle.rs`, `down.rs`, `ps.rs`, `logs.rs` | The commands. `build.rs` also has the settings of `build`, and `pull`, `run.rs` has `exec`, and `lifecycle.rs` has `stop` and `restart` |
+| `owned.rs` | Which containers belong to which service, which are orphans, and whether a service changed since its container was made |
+| `config.rs`, `build.rs`, `pull.rs`, `create.rs`, `up.rs`, `run.rs`, `lifecycle.rs`, `rm.rs`, `down.rs`, `ps.rs`, `logs.rs`, `stats.rs` | The commands. `build.rs` also has the settings of `build`, `run.rs` has `exec`, and `lifecycle.rs` has `start`, `stop`, `restart`, `pause`, `unpause` and `kill` |
+| `files.rs` | The commands `cp`, `export`, `commit`, `attach` and `push` |
+| `report.rs` | The small commands that only show something: `images`, `ls`, `port`, `top`, `events`, `version`, `volumes` and `wait` |
+| `members.rs` | The containers of a project for the commands that report. It adds the services that the files no longer have to what `owned.rs` finds |
 
-`compose_settings.rs` tests the settings, `compose_builds.rs` those of `build`, and `compose_resources.rs` the volumes, networks, secrets and configs. `compose_commands.rs` tests what `config`, `build`, `ps`, `logs` and `down` print. Put the tests of a new command there or in a suite of its own.
+The label `com.docker.compose.config-hash` of a container has the hash of its service. If you change how Bocker writes a setting of a service, this hash changes, and the next `up` replaces the containers. Thus leave out a new setting that is not set (`skip_serializing_if`). What `config` prints makes no difference: it comes from the document, not from the types.
+
+With `--dry-run`, a command says what it would do and changes nothing. Each place that changes the store or a container asks `dry_run()` first. If you add such a place, do the same, and add the command to `compose_dry_run.rs`, which checks that no file changed.
+
+`compose_settings.rs` tests the settings, `compose_builds.rs` those of `build`, `compose_resources.rs` the volumes, networks, secrets and configs, and `compose_includes.rs` `extends` and `include`. `compose_config.rs` tests what `config` prints, and `compose_dry_run.rs` the options of `compose` itself. `compose_commands.rs` tests what `config`, `build` and `down` print, `compose_lifecycle.rs` the commands and options that create, replace and remove containers, and `compose_reports.rs` those that only look at them, such as `ps` and `logs`. Such a command goes into `Action::reports`, so that it also works with `-p` and without a file. Put the tests of a new command there or in a suite of its own.
 
 **Rules for `lifecycle.rs`:**
 
@@ -514,7 +524,7 @@ Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that n
 
 ### Suites with a runtime that runs commands
 
-`tests/packages/bocker/stand_in/mod.rs` is a small store for new suites, with a stand-in for youki. It runs a `/bin/sh` command on this computer, so a test can read its output, its environment and its exit status. Other containers run until they are stopped. `command_groups.rs`, `exec.rs`, `container_logs.rs`, `container_names.rs`, `namespaces.rs`, `run_options.rs`, `exit_statuses.rs`, `label_filters.rs`, `network_options.rs`, `container_cleanup.rs`, `devices_and_volumes.rs`, `mac_addresses.rs`, `log_options.rs`, `container_sys.rs`, `network_long_form.rs`, `compose_commands.rs`, `compose_settings.rs`, `compose_resources.rs` and `compose_builds.rs` use it. To use it in a new suite, write `mod stand_in;`. `stand_in/api.rs` starts the Engine API on that store, and reads its answers.
+`tests/packages/bocker/stand_in/mod.rs` is a small store for new suites, with a stand-in for youki. It runs a `/bin/sh` command on this computer, so a test can read its output, its environment and its exit status. Other containers run until they are stopped. `command_groups.rs`, `exec.rs`, `container_logs.rs`, `container_names.rs`, `namespaces.rs`, `run_options.rs`, `exit_statuses.rs`, `label_filters.rs`, `network_options.rs`, `container_cleanup.rs`, `devices_and_volumes.rs`, `mac_addresses.rs`, `log_options.rs`, `container_sys.rs`, `network_long_form.rs`, `compose_commands.rs`, `compose_settings.rs`, `compose_resources.rs`, `compose_builds.rs`, `compose_lifecycle.rs`, `compose_reports.rs`, `compose_files.rs` and `compose_includes.rs` use it. To use it in a new suite, write `mod stand_in;`. `stand_in/api.rs` starts the Engine API on that store, and reads its answers.
 
 ### Stored output
 

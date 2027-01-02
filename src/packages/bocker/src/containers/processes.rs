@@ -4,7 +4,7 @@ use anyhow::{Context, Result, bail, ensure};
 use chrono::{DateTime, Utc};
 use clap::Args;
 
-use super::{Store, listing::write_table};
+use super::{Container, Store, listing::write_table};
 
 #[derive(Args)]
 pub struct Top {
@@ -184,8 +184,20 @@ fn columns(args: &[String]) -> Result<Vec<(&str, &str)>> {
 
 impl Store {
     pub fn top(&self, options: Top) -> Result<()> {
-        let cols = columns(&options.options)?;
+        // Before the container, as a wrong option is the first to be seen.
+        columns(&options.options)?;
         let record = self.resolve_container(&options.container)?;
+        let table = self.process_table(&record, &options.options)?;
+        write_table(&mut std::io::stdout().lock(), table.into_iter())
+    }
+
+    /// The processes of a running container below their headings.
+    pub(crate) fn process_table(
+        &self,
+        record: &Container,
+        options: &[String],
+    ) -> Result<Vec<Vec<String>>> {
+        let cols = columns(options)?;
         let state = self.state(&record.key)?;
         ensure!(
             matches!(state["status"].as_str(), Some("running" | "paused")),
@@ -237,6 +249,6 @@ impl Store {
                 .collect::<Vec<_>>();
             table.push(cells);
         }
-        write_table(&mut std::io::stdout().lock(), table.into_iter())
+        Ok(table)
     }
 }

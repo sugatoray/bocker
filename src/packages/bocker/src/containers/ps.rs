@@ -52,7 +52,7 @@ pub struct Options {
 }
 
 /// The columns by Docker's placeholder names, with their table headings.
-const HEADINGS: [(&str, &str); 14] = [
+pub(crate) const HEADINGS: [(&str, &str); 14] = [
     ("Command", "COMMAND"),
     ("CreatedAt", "CREATED AT"),
     ("ID", "CONTAINER ID"),
@@ -73,7 +73,7 @@ const HEADINGS: [(&str, &str); 14] = [
 const COLUMNS: &str =
     "{{.ID}}\t{{.Image}}\t{{.Command}}\t{{.RunningFor}}\t{{.Status}}\t{{.Ports}}\t{{.Names}}";
 
-type Row = BTreeMap<&'static str, String>;
+pub(crate) type Row = BTreeMap<&'static str, String>;
 
 /// Cuts text to Docker's display width, ending it with an ellipsis.
 fn shortened(text: &str, truncate: bool) -> String {
@@ -84,7 +84,8 @@ fn shortened(text: &str, truncate: bool) -> String {
     }
 }
 
-fn row(listed: &engine::Listed, now: SystemTime, no_trunc: bool, size: String) -> Row {
+/// The cells of a container. Docker Compose shows the same ones.
+pub(crate) fn row(listed: &engine::Listed, now: SystemTime, no_trunc: bool, size: String) -> Row {
     let container = &listed.container;
     let created = container
         .created
@@ -139,7 +140,7 @@ fn row(listed: &engine::Listed, now: SystemTime, no_trunc: bool, size: String) -
     ])
 }
 
-fn shown_id(container: &Container, no_trunc: bool) -> &str {
+pub(crate) fn shown_id(container: &Container, no_trunc: bool) -> &str {
     if no_trunc {
         &container.id
     } else {
@@ -164,11 +165,11 @@ fn context(row: &Row, labels: Option<&BTreeMap<String, String>>) -> TemplateCont
     TemplateContext::from(Value::Object(fields))
 }
 
-const LABELS: &str = "\0labels";
+pub(crate) const LABELS: &str = "\0labels";
 const _: () = assert!(LABELS.as_bytes()[0] == PRIVATE as u8);
 
 /// `.Label "key"`, called with the row and the key.
-fn label(args: &[Value]) -> Result<Value, FuncError> {
+pub(crate) fn label(args: &[Value]) -> Result<Value, FuncError> {
     let [row, Value::String(key)] = args else {
         return Err(FuncError::ExactlyXArgs("Label".into(), 1));
     };
@@ -189,7 +190,7 @@ fn label(args: &[Value]) -> Result<Value, FuncError> {
 
 /// Rewrites the method call `.Label` (or `$.Label`) in a template's actions
 /// to a function call, because the template engine has no methods.
-fn label_calls(body: &str) -> String {
+pub(crate) fn label_calls(body: &str) -> String {
     const METHOD: &str = ".Label";
     let word = |c: char| c.is_alphanumeric() || c == '_';
     let mut out = String::new();

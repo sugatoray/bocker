@@ -570,17 +570,27 @@ services:
 bocker compose config
 bocker compose up -d --build
 bocker compose ps
-bocker compose logs web
+bocker compose logs -f web
 bocker compose exec web sh
 bocker compose run --rm web npm test
 bocker compose restart web
+bocker compose cp web:/app/report.txt .
+bocker compose push
 bocker compose stop
 bocker compose down
 ```
 
+`compose config` checks the files and prints the project with its variables, paths and defaults filled in, or only a part of it, such as `--images` or `--services`. Add `--dry-run` to another command to see what it would do, without doing it: `bocker compose --dry-run up`.
+
+`compose ps` lists the containers that run, and with `-a` all of them. `compose logs`, `images`, `port`, `top`, `stats`, `events`, `volumes` and `wait` also look at the containers of a project, and `compose ls` lists all projects. They take the options of Docker.
+
 Without `-d`, `compose up` stays attached: it shows each service's output with its name in front, and stops the services when you press Ctrl+C (press it again to kill them). `--abort-on-container-exit`, `--abort-on-container-failure` and `--exit-code-from SERVICE` end it with a container, which suits test runs. `compose run` starts the service's dependencies and then a new container for one command; `compose exec` runs a command in the running container. Both use a terminal when there is one (`-T` turns that off).
 
-Use `-f` to select a Compose file and `-p` to select a project name (after `run`, `-p` publishes a port, as in Docker). Bocker supports image and build services (`build` takes `args`, `target`, `secrets`, `dockerfile_inline` and the other settings of `bocker build`, and `compose build` takes the services to build), container commands, environment variables, directory bind mounts, named volumes (stored as `<project>_<volume>` volumes, with older Compose volume data moved in on the next `up`; `driver_opts: {type: none, o: bind, device: /PATH}` makes one a host folder), the long form of `volumes`, `secrets` and `configs` from files, variables or `content`, startup dependencies, project networks (a `<project>_default` network plus declared `networks` with `aliases`, `ipv4_address` and `ipam`, removed by `down`), volumes and networks with a `name`, `labels` or `external: true`, TCP and UDP ports, `restart` policies, `healthcheck` settings (`test`, `interval`, `timeout`, `retries`, `start_period`, `start_interval` and `disable`), and the settings that are also options of `bocker run`, such as `labels`, `hostname`, `tmpfs`, `ulimits`, `logging`, `init`, `devices`, `sysctls`, `mem_limit`, `read_only`, `user` and `stop_grace_period`. In `deploy`, the limits of `resources` and the `restart_policy` count. `compose up -d --force-recreate` applies edited service settings to existing containers. `compose down` keeps named volume data. Add `--volumes` to remove it. A `privileged` service, or one that adds `SYS_ADMIN` or `NET_ADMIN`, needs `network_mode: none` or `host`, because services otherwise join a project network.
+Run `up` again after a change: it replaces the containers of the services that changed, and their volumes keep their data. `create` and `start` do the two halves of `up`, `pause`, `unpause` and `kill` act on what runs, and `rm` removes stopped containers. `down --remove-orphans` also removes the containers of services that the file no longer has.
+
+`compose cp` copies files between a service's container and your computer, or a tar archive with `-`. `compose export` writes all its files as an archive, `compose commit` makes an image of them, and `compose attach` shows its output and returns its exit status. `compose push` publishes the images of services that have both `image` and `build`; `--include-deps` adds their dependencies, and `--insecure-registry` allows plain HTTP for a registry on loopback.
+
+Use `-f` to select a Compose file and `-p` to select a project name (after `run`, `-p` publishes a port, and after `commit` it pauses, as in Docker). Bocker supports image and build services (`build` takes `args`, `target`, `secrets`, `dockerfile_inline` and the other settings of `bocker build`, and `compose build` takes the services to build), container commands, environment variables, directory bind mounts, named volumes (stored as `<project>_<volume>` volumes, with older Compose volume data moved in on the next `up`; `driver_opts: {type: none, o: bind, device: /PATH}` makes one a host folder), the long form of `volumes`, `secrets` and `configs` from files, variables or `content`, startup dependencies, project networks (a `<project>_default` network plus declared `networks` with `aliases`, `ipv4_address` and `ipam`, removed by `down`), volumes and networks with a `name`, `labels` or `external: true`, TCP and UDP ports, `restart` policies, `healthcheck` settings (`test`, `interval`, `timeout`, `retries`, `start_period`, `start_interval` and `disable`), and the settings that are also options of `bocker run`, such as `labels`, `hostname`, `tmpfs`, `ulimits`, `logging`, `init`, `devices`, `sysctls`, `mem_limit`, `read_only`, `user` and `stop_grace_period`. In `deploy`, the limits of `resources` and the `restart_policy` count. `compose up -d --force-recreate` applies edited service settings to existing containers. `compose down` keeps named volume data. Add `--volumes` to remove it. A `privileged` service, or one that adds `SYS_ADMIN` or `NET_ADMIN`, needs `network_mode: none` or `host`, because services otherwise join a project network.
 
 A Compose file can use variables, wait for its dependencies and keep optional services behind profiles:
 
@@ -616,6 +626,20 @@ Repeat `-f` to merge several files, each over the ones before it, or list them i
 ```sh
 bocker compose -f compose.yaml -f compose.ci.yaml up --exit-code-from test
 ```
+
+Split a project into files with `include`, and take the settings of a service from another file with `extends`:
+
+```yaml
+include:
+  - monitoring/compose.yaml
+
+services:
+  web:
+    extends: {file: common/base.yaml, service: base}
+    ports: ["8080:80"]
+```
+
+Relative paths in such a file start from its own folder. An included file also uses the `.env` beside it, below your variables.
 
 Put settings that several services share in an `x-` field, and merge them with `<<`. A service's own keys win:
 

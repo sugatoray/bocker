@@ -40,7 +40,7 @@ These are also by design, by the maintainer's answers:
 | Command | Missing | Item |
 | --- | --- | --- |
 | `run`, `create` | `--log-opt` with `tag`, `labels`, `env`, `mode` and `max-buffer-size`, and the log drivers that send the output elsewhere, such as `syslog` | None yet |
-| `compose` | 20 commands and most options: see [Compose](#compose) | 39.x |
+| `compose` | 5 commands and some options: see [Compose](#compose) | 39.x |
 | `load` | Several platforms in `--platform`, which need the whole index of an image | 40.5 |
 | `images --tree` | The whole command option | 40.5 |
 | `manifest`, `commit` | `manifest inspect -v`, `manifest annotate --os-version` and `--os-features`, `commit --no-pause` | 40.8 |
@@ -65,9 +65,14 @@ These stay until somebody needs them.
 | `ADD` of a Git repository on macOS and Windows | Works | Needs `git` in the VM image | Not planned: the image stays small |
 | Archives with bzip2 or xz, in `ADD` and `build -` | Unpacked | `ADD` copies the file, and `build -` refuses it | Not planned |
 | `run --network` more than once, and its `ip6=`, `link-local-ip=` and `driver-opt=` settings | One network for each option | One network, and errors that name the setting. Use `network connect` for more networks | None yet |
-| `compose ps` | Seven columns, running containers only | NAME, IMAGE and STATUS, stopped ones too | 39.6 |
-| `compose logs` | `a-1  \| text` | `==> a <==` headings | 39.6 |
-| `compose config` | Only what is set | Also `null` and empty settings | 39.7 |
+| `compose logs`, if the output does not end with a line end | Leaves the last line out | Shows it | None: nothing gets lost |
+| `compose logs` of several services | In any order | In the order of the names | None |
+| `compose ps --format 'table {{.ExitCode}}'` | The heading is `<no value>` | `EXIT CODE` | None |
+| `compose images --format json` | Also `LastTagTime` | Without it | None yet |
+| Labels of Compose containers | Also `image`, `version` and `depends_on` | Without them | None yet |
+| `yes \| head -n 1` in a container | Prints one line | Also prints “Broken pipe”, because the processes of a container ignore SIGPIPE. youki does that, so this needs a patch of youki | None yet |
+| `compose config --no-interpolate` | Some lists and maps stay as they are | The same values, some in the long form | None |
+| `compose --dry-run` | Two lines for each step, such as `Stopping` and `Stopped` | Only the result | [H5](#3-to-discuss) |
 | `top CONTAINER aux`, `top -o user` | Work | “unsupported” | 40.7 |
 | `docker ps -s` through Bocker's Engine API | Real sizes | No sizes | 40.1 |
 | `docker stats` through Bocker's Engine API | Works | No endpoint | 40.1 |
@@ -76,15 +81,10 @@ These stay until somebody needs them.
 
 ### Compose
 
-**Commands that are missing:** `start`, `create`, `kill`, `rm`, `pause`, `unpause` (39.5); `images`, `ls`, `port`, `top`, `stats`, `events`, `version`, `volumes`, `wait` (39.6); `cp`, `export`, `commit`, `attach`, `push` (39.8).
-
 **Options that are missing:**
 
-- `up`: `--no-build`, `--pull`, `--no-recreate`, `--remove-orphans`, `--no-start`, `-V`, `--always-recreate-deps`, `--quiet-pull`, `-y` (39.5).
-- `down`: `--rmi`, `--remove-orphans`, `-t` (39.5).
-- `ps` and `logs`: all of them (39.6).
-- `config`: all 20 (39.7). `compose --project-directory`, `--progress`, `--ansi`, `--parallel` and `--dry-run` (39.7).
-- `pull`: `-q`, `--policy`, `--ignore-pull-failures` and others (39.5).
+- `up`: `--timestamps` and `--no-color` (none yet).
+- `compose --progress json` ([H5](#3-to-discuss)).
 
 **File settings.** Docker's schema has 94 service settings, and Bocker takes 68. An unknown one is an error, so many real files don't start.
 
@@ -92,6 +92,7 @@ These stay until somebody needs them.
 | --- | --- |
 | `driver_opts`, `enable_ipv6` and more than one subnet of networks; `volume.subpath`, `bind.propagation` and the types `image`, `cluster` and `npipe` of `volumes` | None; also not in `network create` and `run --mount` |
 | `build` with `additional_contexts`, `entitlements`, `isolation`, `privileged`, a `context` in Git or a `platforms` of another computer | None; also not in `bocker build` |
+| `include` and `extends` of files from Git or OCI registries | None |
 | `pull_policy` with `daily`, `weekly`, `refresh` and `every_…`; `pull_refresh_after`; `network_mode: service:NAME`; `links`; `attach`; `use_service_name_alias` and the other rare settings of a network | None yet |
 
 ## 3. To discuss

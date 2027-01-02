@@ -119,6 +119,18 @@ fn complain(message: std::fmt::Arguments<'_>) {
     let _ = writeln!(io::stderr(), "{NAME}: {message}");
 }
 
+/// Gives every signal its default action. A process hands the signals that it
+/// ignores down to the programs it starts, such as SIGINT after `&` in a
+/// script or SIGHUP after nohup, and a shell in there can't `trap` them.
+///
+/// It is safe between fork and exec.
+pub(crate) fn default_signals() {
+    for signal in 1..=64 {
+        // This fails only for SIGKILL, SIGSTOP and those of the C library.
+        unsafe { libc::signal(signal, libc::SIG_DFL) };
+    }
+}
+
 /// Starts the workload and looks after it until it exits. The process has
 /// one thread, so forking is safe.
 fn run(mut args: Vec<OsString>) -> i32 {
@@ -171,10 +183,7 @@ fn run(mut args: Vec<OsString>) -> i32 {
             // terminal. Without one, this fails and changes nothing.
             libc::setpgid(0, 0);
             libc::tcsetpgrp(libc::STDIN_FILENO, libc::getpgrp());
-            // Rust's runtime ignores SIGPIPE, and ignoring outlives exec.
-            for signal in [libc::SIGTTIN, libc::SIGTTOU, libc::SIGPIPE] {
-                libc::signal(signal, libc::SIG_DFL);
-            }
+            default_signals();
             libc::sigprocmask(libc::SIG_SETMASK, &original, std::ptr::null_mut());
             libc::execvp(argv[0], argv.as_ptr());
             let error = io::Error::last_os_error();

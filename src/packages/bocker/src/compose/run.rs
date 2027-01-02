@@ -11,11 +11,13 @@ use clap::Args;
 use serde_yaml_ng::Value;
 
 use super::{
+    dry_run,
     model::{Arguments, Environment, bind_source, volume_mapping},
     project::Loaded,
     resources::ensure_networks,
+    say,
     service::await_dependencies,
-    up::{Hooks, Start, lock_project, selection},
+    up::{Hooks, Images, Plan, Recreate, Start, lock_project, selection},
     variables::Variables,
 };
 use crate::{
@@ -86,6 +88,9 @@ pub struct Run {
     /// Don't start the services that this one depends on
     #[arg(long)]
     no_deps: bool,
+    /// Keep the containers of those services, even if they changed
+    #[arg(long)]
+    no_recreate: bool,
     /// Publish a port of the container
     #[arg(
         short = 'p',
@@ -100,6 +105,18 @@ pub struct Run {
     /// When to pull the image [default: what the service says]
     #[arg(long, value_enum)]
     pull: Option<PullPolicy>,
+    /// Print only what the command prints
+    #[arg(short, long)]
+    quiet: bool,
+    /// Don't print the pulled images
+    #[arg(long)]
+    quiet_pull: bool,
+    /// Print nothing of a build, except the output of a step that fails
+    #[arg(long)]
+    quiet_build: bool,
+    /// Remove the containers of services that the files no longer have
+    #[arg(long)]
+    remove_orphans: bool,
     /// Remove the container when the command ends
     #[arg(long)]
     rm: bool,
@@ -167,6 +184,13 @@ pub fn exec(store: &Store, loaded: &Loaded, options: Exec) -> Result<i32> {
         .transpose()?
         .is_some_and(|state| state["status"] == "running");
     ensure!(running, "service {service:?} is not running");
+    if dry_run() {
+        ensure!(
+            options.detach,
+            "interactive exec is not supported in dry-run mode"
+        );
+        return Ok(0);
+    }
     let spec = ExecSpec {
         args: options.command,
         tty: !options.detach && options.terminal.tty(),
@@ -199,6 +223,9 @@ fn capabilities(list: &mut Vec<String>, opposite: &mut Vec<String>, more: &[Stri
 }
 
 pub fn run(store: &Store, mut loaded: Loaded, mut options: Run) -> Result<i32> {
+    if options.quiet {
+        super::be_quiet();
+    }
     let service = options.service.clone();
     let mut services = selection(&mut loaded, std::slice::from_ref(&service))?;
     services.retain(|name| *name != service);
@@ -263,27 +290,58 @@ pub fn run(store: &Store, mut loaded: Loaded, mut options: Run) -> Result<i32> {
 
     {
         let _lock = lock_project(store, &loaded.name)?;
+        loaded.settle_orphans(store, options.remove_orphans, None)?;
         if !services.is_empty() {
-            let start = Start::new(store, &loaded, &services, false, false)?;
+            let recreate = if options.no_recreate {
+                Recreate::Never
+            } else {
+                Recreate::Changed
+            };
+            let plan = Plan {
+                images: Images {
+                    quiet: options.quiet || options.quiet_pull,
+                    quiet_build: options.quiet || options.quiet_build,
+                    ..Default::default()
+                },
+                recreate,
+                ..Default::default()
+            };
+            let start = Start::new(store, &loaded, &services, &[], plan)?;
             start.prepare_images()?;
             start.run(&Hooks {
                 cancelled: &|| false,
                 starting: &|_, _| Ok(()),
-                started: &|container| eprintln!("Container {container} Started"),
+                started: &|container| say(format_args!("Container {container} Started")),
             })?;
         }
-        loaded.prepare_image(store, &service, options.build, options.pull)?;
+        let images = Images {
+            build: options.build.then_some(true),
+            pull: options.pull,
+            quiet: options.quiet || options.quiet_pull,
+            quiet_build: options.quiet || options.quiet_build,
+        };
+        loaded.prepare_image(store, &service, images)?;
         ensure_networks(store, &loaded.project, &loaded.name, &[&service])?;
+    }
+    let container = match options.name {
+        Some(name) => name,
+        None => format!("{}-{service}-run-{}", loaded.name, &new_id()?[..12]),
+    };
+    if dry_run() {
+        say(format_args!("Container {container} Created"));
+        ensure!(
+            options.detach,
+            "interactive run is not supported in dry-run mode"
+        );
+        println!("{container}");
+        return Ok(0);
     }
     if !options.no_deps {
         await_dependencies(store, &loaded.project, &loaded.name, &service, &|| false)?;
     }
 
     let mut create = loaded.create_options(store, &service)?;
-    create.name = Some(match options.name {
-        Some(name) => name,
-        None => format!("{}-{service}-run-{}", loaded.name, &new_id()?[..12]),
-    });
+    create.name = Some(container);
     create.tty = options.terminal.tty();
     create.interactive = options.terminal.interactive;
     create.publish.extend(options.publish);
@@ -294,11 +352,7 @@ pub fn run(store: &Store, mut loaded: Loaded, mut options: Run) -> Result<i32> {
         create.mac_address = None;
     }
     create.labels.extend(options.label);
-    create.labels.extend([
-        format!("com.docker.compose.project={}", loaded.name),
-        format!("com.docker.compose.service={service}"),
-        "com.docker.compose.oneoff=True".to_owned(),
-    ]);
+    create.labels.extend(loaded.one_off_labels(&service));
     let container = loaded.create(store, &service, &create)?;
     let record = store.resolve_container(&container)?;
     if options.detach {
