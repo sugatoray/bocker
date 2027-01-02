@@ -1,4 +1,4 @@
-# The QEMU release in @bocker/qemu-win32-x64, the emulator that the qemu
+# The QEMU release in @bocker/backend-qemu-win32-x64, the emulator that the qemu
 # machine driver would boot the Bocker VM with on Windows, and the libraries it
 # is built against. scripts/build-qemu-windows.sh fetches each source from its
 # project and checks it: a git source by its commit, an archive by its SHA-256.

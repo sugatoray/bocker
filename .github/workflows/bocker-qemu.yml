@@ -1,5 +1,5 @@
 # QEMU for Windows: cross-compile the trimmed qemu-system-x86_64.exe
-# (scripts/build-qemu-windows.sh), assemble @bocker/qemu-win32-x64 with it and
+# (scripts/build-qemu-windows.sh), assemble @bocker/backend-qemu-win32-x64 with it and
 # a released Bocker VM image, report their sizes, and boot the VM from the
 # assembled package on a Windows runner. GitHub's
 # Windows runners have no Windows Hypervisor Platform, so the boot uses QEMU's
@@ -19,7 +19,7 @@ on:
       - src/packages/bocker/scripts/build-qemu-windows.sh
       - src/packages/bocker/scripts/qemu.pins
       - src/packages/bocker/scripts/qemu-devices.mak
-      - src/platform-packages/bocker-qemu-*/**
+      - src/platform-packages/bocker-backend-qemu-*/**
       - .github/workflows/bocker-qemu.yml
   workflow_dispatch:
 
@@ -71,21 +71,21 @@ jobs:
           gh release download "$VM_RELEASE" --repo "$GITHUB_REPOSITORY" --dir "$image" \
             -p 'bocker-vm-linux-x64-vmlinuz' -p 'bocker-vm-linux-x64-initramfs.gz' \
             -p 'bocker-vm-linux-x64-manifest.json' -p 'bocker-vm-linux-x64-SHA256SUMS'
-          folder=../../platform-packages/bocker-qemu-win32-x64
+          folder=../../platform-packages/bocker-backend-qemu-win32-x64
           for file in vmlinuz initramfs.gz manifest.json; do
             want=$(grep " $file\$" "$image/bocker-vm-linux-x64-SHA256SUMS" | cut -d ' ' -f 1)
             [ "$(sha256sum < "$image/bocker-vm-linux-x64-$file" | cut -d ' ' -f 1)" = "$want" ]
             cp "$image/bocker-vm-linux-x64-$file" "$folder/$file"
           done
-          cp -R native/qemu-win32-x64/. "$folder/"
+          cp -R native/backend-qemu-win32-x64/. "$folder/"
       - name: Size
-        working-directory: src/platform-packages/bocker-qemu-win32-x64
+        working-directory: src/platform-packages/bocker-backend-qemu-win32-x64
         run: |
           x86_64-w64-mingw32-objdump -p qemu-system-x86_64.exe | grep 'DLL Name'
           packed=$(npm pack --dry-run --json | jq '.[0].size')
           unpacked=$(npm pack --dry-run --json | jq '.[0].unpackedSize')
           {
-            echo "### @bocker/qemu-win32-x64"
+            echo "### @bocker/backend-qemu-win32-x64"
             echo
             echo "| Part | Bytes |"
             echo "| --- | ---: |"
@@ -101,14 +101,14 @@ jobs:
           [ "$packed" -lt 150000000 ]
       - uses: actions/upload-artifact@v6
         with:
-          name: qemu-win32-x64-package
-          path: src/platform-packages/bocker-qemu-win32-x64
+          name: backend-qemu-win32-x64-package
+          path: src/platform-packages/bocker-backend-qemu-win32-x64
           if-no-files-found: error
       - name: Keep the logs
         if: failure()
         uses: actions/upload-artifact@v6
         with:
-          name: qemu-win32-x64-logs
+          name: backend-qemu-win32-x64-logs
           path: ${{ runner.temp }}/qemu-work/*.log
 
   boot:
@@ -122,7 +122,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v7
         with:
-          name: qemu-win32-x64-package
+          name: backend-qemu-win32-x64-package
           path: package
       - name: QEMU starts and lists its accelerators
         run: |
@@ -152,7 +152,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: qemu-win32-x64-console
+          name: backend-qemu-win32-x64-console
           path: console.log
           if-no-files-found: ignore
 

@@ -1,4 +1,4 @@
-# @bocker/qemu-win32-x64
+# @bocker/backend-qemu-win32-x64
 
 QEMU and the Bocker VM image for the planned `qemu` machine driver of [`@sugatoray-ai/bocker`](https://www.npmjs.com/package/@sugatoray-ai/bocker) on Windows x64. It boots the same Linux VM as macOS, with the Windows Hypervisor Platform when that Windows feature is on, and with QEMU's software CPU, several times slower, when it is off. Neither needs administrator rights, and everything comes from npm, so nothing is downloaded from GitHub at install or first start. This package is not published yet: the driver that uses it is still to be written.
 
@@ -7,7 +7,7 @@ QEMU and the Bocker VM image for the planned `qemu` machine driver of [`@sugator
 Once the driver exists, install it beside Bocker, at the same version, and choose it in PowerShell:
 
 ```powershell
-npm install --global @sugatoray-ai/bocker @bocker/qemu-win32-x64
+npm install --global @sugatoray-ai/bocker @bocker/backend-qemu-win32-x64
 setx BOCKER_MACHINE_DRIVER qemu
 ```
 

@@ -1,6 +1,6 @@
 # Changelog
 
-This file lists what changed in `@bocker/qemu-win32-x64` itself. This package is planned and not published yet; once it is, it will always have the same version as Bocker. For everything else in a release, read [Bocker's changelog](https://github.com/sugatoray/bocker/blob/master/src/packages/bocker/CHANGELOG.md).
+This file lists what changed in `@bocker/backend-qemu-win32-x64` itself. This package is planned and not published yet; once it is, it will always have the same version as Bocker. For everything else in a release, read [Bocker's changelog](https://github.com/sugatoray/bocker/blob/master/src/packages/bocker/CHANGELOG.md).
 
 ## [Unreleased]
 

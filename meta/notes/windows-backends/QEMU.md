@@ -4,7 +4,7 @@ The `qemu` backend of [the feasibility study](FEASIBILITY_STUDY.md) (tiers 1 and
 
 ## What is built
 
-`src/packages/bocker/scripts/build-qemu-windows.sh x64` cross-compiles QEMU 11.2.0 on Ubuntu with MinGW-w64 into `native/qemu-win32-x64/`. Every source is pinned in `scripts/qemu.pins`, git sources by commit and archives by SHA-256, with a second address for each where one exists.
+`src/packages/bocker/scripts/build-qemu-windows.sh x64` cross-compiles QEMU 11.2.0 on Ubuntu with MinGW-w64 into `native/backend-qemu-win32-x64/`. Every source is pinned in `scripts/qemu.pins`, git sources by commit and archives by SHA-256, with a second address for each where one exists.
 
 - **Program:** `qemu-system-x86_64.exe` only, with the `whpx` and `tcg` accelerators, libslirp's user-mode network, and the devices in `scripts/qemu-devices.mak`: q35, virtio block, network, serial, RNG and balloon. No display, audio, USB, tools or plugins.
 - **Libraries:** glib 2.86.3, libslirp 4.9.1, PCRE2 10.46, libffi 3.5.2, zlib 1.3.1 and win_iconv 0.0.9, all static. The program imports only Windows' own DLLs (kernel32, advapi32, msvcrt, ws2_32, iphlpapi, winmm, ole32, shell32, user32 and two `api-ms-win-core` sets).
@@ -25,9 +25,9 @@ The rough guess of 50 to 150 MB for QEMU alone was far too high: a trimmed, stat
 
 ## The package
 
-`src/platform-packages/bocker-qemu-win32-x64/` is `@bocker/qemu-win32-x64`: QEMU, its firmware and the x64 VM image (`vmlinuz`, `initramfs.gz`, `manifest.json`, the same files as `@bocker/vm-darwin-x64`), so nothing is downloaded from GitHub at install or first start. The image goes in this package, not in `@bocker/vm-win32-x64`, because that one already holds the 108 MB `rootfs.tar.gz` for WSL, and both images together would pass the 150 MB limit in `scripts/platform-packages.cjs`.
+`src/platform-packages/bocker-backend-qemu-win32-x64/` is `@bocker/backend-qemu-win32-x64`: QEMU, its firmware and the x64 VM image (`vmlinuz`, `initramfs.gz`, `manifest.json`, the same files as `@bocker/vm-darwin-x64`), so nothing is downloaded from GitHub at install or first start. The image goes in this package, not in `@bocker/vm-win32-x64`, because that one already holds the 108 MB `rootfs.tar.gz` for WSL, and both images together would pass the 150 MB limit in `scripts/platform-packages.cjs`.
 
-It is a planned package (`scripts/planned-packages.cjs`): version 0.0.0, a changelog with only an Unreleased entry, and left out of `folders()`, so sync, bump, staging and publishing skip it until the driver exists. An arm64 build would add `bocker-qemu-win32-arm64`, built with an aarch64 MinGW toolchain (llvm-mingw).
+It is a planned package (`scripts/planned-packages.cjs`): version 0.0.0, a changelog with only an Unreleased entry, and left out of `folders()`, so sync, bump, staging and publishing skip it until the driver exists. An arm64 build would add `bocker-backend-qemu-win32-arm64`, built with an aarch64 MinGW toolchain (llvm-mingw).
 
 ## Checks
 

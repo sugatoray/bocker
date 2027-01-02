@@ -1,9 +1,9 @@
 #!/bin/sh
-# Cross-compile a trimmed QEMU for Windows into native/qemu-win32-<arch>/:
+# Cross-compile a trimmed QEMU for Windows into native/backend-qemu-win32-<arch>/:
 # qemu-system-x86_64.exe with the Windows Hypervisor Platform accelerator
 # (whpx) and QEMU's software CPU (tcg), user-mode networking, the devices in
 # scripts/qemu-devices.mak, and only the firmware that a direct kernel boot of
-# the Bocker VM reads. It is what @bocker/qemu-win32-<arch> would carry for
+# the Bocker VM reads. It is what @bocker/backend-qemu-win32-<arch> would carry for
 # BOCKER_MACHINE_DRIVER=qemu (meta/notes/windows-backends/FEASIBILITY_STUDY.md).
 # Every library is linked in statically, so the program needs only Windows' own
 # DLLs. Each source is checked against scripts/qemu.pins, and QEMU's source is
@@ -13,7 +13,7 @@
 # g++-mingw-w64-x86-64), meson 1.4 or newer (glib needs it; Ubuntu 24.04 has
 # 1.3), ninja-build, pkg-config, python3, bzip2, curl and git, as the Bocker
 # QEMU workflow installs them. Only x64 for now: arm64
-# would need an aarch64 MinGW toolchain (llvm-mingw) and native/qemu-win32-arm64/.
+# would need an aarch64 MinGW toolchain (llvm-mingw) and native/backend-qemu-win32-arm64/.
 #
 # BOCKER_QEMU_PINS_PATH, BOCKER_QEMU_CACHE_PATH, BOCKER_QEMU_WORK_PATH (kept
 # after the build, for its logs) and BOCKER_PACKAGE_ROOT_PATH are for tests and
@@ -195,7 +195,7 @@ configure() (
 step qemu-setup configure
 step qemu ninja -C "$work/build-qemu" qemu-system-x86_64.exe
 
-out=$root/native/qemu-win32-$arch
+out=$root/native/backend-qemu-win32-$arch
 rm -rf "${out:?}"
 mkdir -p "$out/share" "$out/licenses/qemu"
 "$host-strip" -o "$out/qemu-system-x86_64.exe" "$work/build-qemu/qemu-system-x86_64.exe"
