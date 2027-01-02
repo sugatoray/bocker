@@ -53,6 +53,7 @@ Most of this release brings `bocker` closer to the `docker` command. That can br
 - `bocker events --format '{{.Actor.Attributes.name}}'` no longer stops at an event without that attribute.
 - `bocker ps` no longer fails when a container is removed at the same moment, and `bocker wait` gives the exit status of a `--rm` container that is already gone.
 - `bocker ui` starts when `BOCKER_HOST` names the Bocker VM of your computer, for example in `~/.zshrc`. Before, it refused every value. If `BOCKER_HOST` names another Bocker, whose containers the page can't show, the error says which one and what to do.
+- With several `label` filters, `bocker ps`, `bocker events` and the lists of the Engine API show only what has all the labels, as Docker does. Before, one label was enough, so `docker compose exec` could run a command in the container of another service. On macOS and Windows, this needs the new VM image.
 
 ## [0.36.0] - 2027-01-01
 

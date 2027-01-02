@@ -738,7 +738,7 @@ A volume can keep its data in a host folder: `volume create --opt type=none --op
 - The newest container is first.
 - `-a` includes other states, `-q` prints only IDs, and `--no-trunc` shows full IDs and commands.
 - `-n`/`--last` and `-l`/`--latest` show the last created containers, in all states. `-s`/`--size` adds the size of the writable files.
-- `--filter KEY=VALUE` has the same keys as the Engine API, such as `name`, `label`, `status`, `ancestor`, `health`, `network` and `volume`. Values of one key are alternatives, and all keys must match.
+- `--filter KEY=VALUE` has the same keys as the Engine API, such as `name`, `label`, `status`, `ancestor`, `health`, `network` and `volume`. Values of one key are alternatives, and all keys must match. Of several `label` filters, all must match, as in Docker.
 - `--format` takes `table`, `json`, a Go template or `table TEMPLATE`.
 - Each start records its start time. The exit time is the time when the exit code was recorded.
 

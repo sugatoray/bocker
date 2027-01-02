@@ -95,6 +95,10 @@ name = "engine_vm"
 path = "../../../tests/packages/bocker/engine_vm.rs"
 
 [[test]]
+name = "label_filters"
+path = "../../../tests/packages/bocker/label_filters.rs"
+
+[[test]]
 name = "service_activation"
 path = "../../../tests/packages/bocker/service_activation.rs"
 

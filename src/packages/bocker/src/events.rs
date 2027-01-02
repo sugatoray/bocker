@@ -155,34 +155,39 @@ impl Event {
                     .is_some_and(|name| name.starts_with(value))
         };
         filters.iter().all(|(key, values)| {
-            values.is_empty()
-                || values.iter().any(|value| match key.as_str() {
-                    "type" => *value == self.kind,
-                    "event" => {
-                        *value == self.action
-                            || (values.iter().any(|v| PREFIXED.contains(&v.as_str()))
-                                && self.action.starts_with(value.as_str()))
+            let accepts = |value: &String| match key.as_str() {
+                "type" => *value == self.kind,
+                "event" => {
+                    *value == self.action
+                        || (values.iter().any(|v| PREFIXED.contains(&v.as_str()))
+                            && self.action.starts_with(value.as_str()))
+                }
+                "scope" => value == "local",
+                "container" | "network" | "volume" => named(value),
+                "image" => match self.kind.as_str() {
+                    "container" => self.from.as_ref() == Some(value),
+                    "image" => {
+                        id == value
+                            || id.trim_start_matches("sha256:").starts_with(value.as_str())
+                            || attributes.get("name") == Some(value)
                     }
-                    "scope" => value == "local",
-                    "container" | "network" | "volume" => named(value),
-                    "image" => match self.kind.as_str() {
-                        "container" => self.from.as_ref() == Some(value),
-                        "image" => {
-                            id == value
-                                || id.trim_start_matches("sha256:").starts_with(value.as_str())
-                                || attributes.get("name") == Some(value)
-                        }
-                        _ => false,
-                    },
-                    "label" => match value.split_once('=') {
-                        Some((label, wanted)) => {
-                            attributes.get(label).map(String::as_str) == Some(wanted)
-                        }
-                        None => attributes.contains_key(value),
-                    },
-                    // Bocker records no events of the other kinds yet.
                     _ => false,
-                })
+                },
+                "label" => match value.split_once('=') {
+                    Some((label, wanted)) => {
+                        attributes.get(label).map(String::as_str) == Some(wanted)
+                    }
+                    None => attributes.contains_key(value),
+                },
+                // Bocker records no events of the other kinds yet.
+                _ => false,
+            };
+            // As in Docker, one value of a key is enough, but not of labels.
+            if key == "label" {
+                values.iter().all(accepts)
+            } else {
+                values.is_empty() || values.iter().any(accepts)
+            }
         })
     }
 }
