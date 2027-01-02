@@ -11,6 +11,10 @@ name = "features"
 path = "../../../tests/packages/bocker/features.rs"
 
 [[test]]
+name = "templates"
+path = "../../../tests/packages/bocker/templates.rs"
+
+[[test]]
 name = "standalone"
 path = "../../../tests/packages/bocker/standalone.rs"
 

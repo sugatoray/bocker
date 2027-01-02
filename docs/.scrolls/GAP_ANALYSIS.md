@@ -31,7 +31,7 @@ Concrete list of what is NOT implemented yet, or is a known partial/simplified i
 - An npm publish accepts a VM image run from before a change to a VM package's README. npm then gets the older README.
 - Shared networking on the bundled youki is checked in the VM image only. Not checked there: a host without `newuidmap`, and members after the network holder is killed.
 - `rmi` prints no `Untagged:` or `Deleted:` lines and accepts `NAME@sha256:…` only for images pulled that way. Such a reference stays when the repository's tag is removed.
-- The Engine API ignores `size` in container lists, so `docker ps -s` shows no real sizes. `images`, `volume ls`, `network ls`, `search` and `stats` print `\t` literally in a `--format` that isn't a table. Templates print a list as `[String("a")]` instead of `[a]`.
+- The Engine API ignores `size` in container lists, so `docker ps -s` shows no real sizes.
 - `inspect` leaves some of Docker's fields empty (`LogPath`, `HostConfig.Mounts`, mount `Mode` and `Driver`), and `--type` has no `plugin` or Swarm types. An unknown nested template field prints `<no value>`. Template `range` over a map has a random order, and `range … else` always runs the `else` part. `ps` shows a container waiting to restart as `Exited` and lists only published ports.
 - Port publishing forwards TCP and UDP. SCTP is rejected.
 

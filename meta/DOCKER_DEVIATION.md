@@ -485,6 +485,7 @@ Docker listens on all interfaces, but Bocker listens on loopback by default.
   - `Hostname` is the name of the container.
   - Containers from an earlier Bocker do not show options such as `Binds` and `CapAdd`.
   - In a template, an unknown field below the top level prints `<no value>`. In Docker it is an error. An empty list or map that Docker shows as `null` is `[]` or `{}`.
+  - A template that prints a whole object, such as `{{.State}}`, shows `map[Status:running …]` with the names of the fields. Docker shows only the values: `{running …}`.
 - **Why:** Bocker reports only what its store records.
 - **To get Docker's behavior:** none.
 

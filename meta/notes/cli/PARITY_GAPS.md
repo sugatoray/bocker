@@ -39,7 +39,6 @@ These are also by design, by the maintainer's answers:
 
 | Command | Missing | Item |
 | --- | --- | --- |
-| `network inspect`, `volume inspect` | `-f`/`--format`. `network inspect` also `-v` | 37.4 |
 | `run`, `create` | `-d` together with `--rm`, `create --rm`, `-h`/`--hostname`, `--domainname`, `--cidfile`, `--annotation`, `-q` | 37.5 |
 | `run`, `create` | `--sysctl`, `--umask`, `--oom-score-adj`, `--ipc`, `--pid`, `--uts`, `--cgroupns`, `--cgroup-parent`, `--userns host` | 38.1 |
 | `run`, `create` | `--device`, `--volumes-from`, `--volume-driver`, `--mac-address` | 38.2 |
@@ -76,9 +75,6 @@ Bocker uses 125 for almost every failure. Scripts can't tell a missing program f
 
 | What happens | Docker | Bocker | Item |
 | --- | --- | --- | --- |
-| `inspect -f '{{.Config.Cmd}}'` | `[sh -c x]` | `[String("sh"), String("-c"), String("x")]` | 37.4 |
-| `\t` in the `--format` of `images`, `volume ls`, `network ls`, `search` and `stats` | A tab | The two characters `\t` | 37.4 |
-| `volume inspect` and `network inspect` of an unknown name | `[]` on stdout, then the error | Only the error | 37.4 |
 | `run -d` and `create` print | The ID | The name | 37.7 |
 | The name of a container without `--name` | `dreamy_saha` | `container-A9n7gt` | 37.7 |
 | `HOSTNAME` in the environment | Set | Missing | 37.5 |

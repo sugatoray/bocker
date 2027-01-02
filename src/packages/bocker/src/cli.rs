@@ -581,8 +581,8 @@ fn dispatch(action: Action) -> Result<i32> {
             let registry = registry::login(&store, options)?;
             println!("Login succeeded for {registry}");
         }
-        Action::Network { command } => networks::run(&store, command)?,
-        Action::Volume { command } => volumes::run(&store, command)?,
+        Action::Network { command } => return networks::run(&store, command),
+        Action::Volume { command } => return volumes::run(&store, command),
         Action::Registry { command } => local_registry::run(&store, command)?,
         Action::Logout { registry } => {
             let registry = registry::logout(&store, &registry)?;
