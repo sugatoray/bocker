@@ -296,10 +296,21 @@ fn the_image_list_has_the_platforms() {
         return;
     };
     // The client doesn't count the index itself, so the sizes of the whole
-    // image can differ by some bytes.
+    // image can differ by some bytes. Docker 28 lists the newest image first
+    // and Docker 29 by name, so the images are compared by name.
     let platforms = |text: &str| -> Vec<String> {
-        let lines = text.lines().filter(|line| line.contains('─'));
-        lines.map(|line| line.trim_end().to_owned()).collect()
+        let mut images: Vec<(String, Vec<String>)> = Vec::new();
+        for line in text.lines() {
+            if line.contains('─') {
+                if let Some((_, parts)) = images.last_mut() {
+                    parts.push(line.trim_end().to_owned());
+                }
+            } else if let Some(name) = line.split_whitespace().next() {
+                images.push((name.to_owned(), Vec::new()));
+            }
+        }
+        images.sort();
+        images.into_iter().flat_map(|(_, parts)| parts).collect()
     };
     let bocker = scene.ok("store", &["images", "--tree"]);
     assert_eq!(platforms(&docker), platforms(&bocker), "{docker}\n{bocker}");
