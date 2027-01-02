@@ -17,7 +17,7 @@ use api::Api;
 
 const NEVER: &str = "0001-01-01T00:00:00Z";
 
-/// A process of this computer that a container reports as its own.
+/// A busy process of this computer that a container reports as its own.
 struct Workload(Child);
 
 impl Workload {
@@ -28,8 +28,23 @@ impl Workload {
             .spawn()
             .unwrap();
         let workload = Self(child);
+        // The kernel counts CPU time in ticks of 10 ms. On a busy computer, a
+        // new process can wait longer than that for its first one.
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while workload.ticks() == 0 {
+            assert!(Instant::now() < deadline, "{name} used no CPU time");
+            std::thread::sleep(Duration::from_millis(5));
+        }
         workload.report(engine, name, "running");
         workload
+    }
+
+    /// The CPU time in user mode and in the kernel, as the statistics read it.
+    fn ticks(&self) -> u64 {
+        let stat = fs::read_to_string(format!("/proc/{}/stat", self.0.id())).unwrap();
+        let fields = stat.rsplit_once(')').unwrap().1.split_whitespace();
+        let used = fields.skip(11).take(2);
+        used.map(|ticks| ticks.parse::<u64>().unwrap()).sum()
     }
 
     fn report(&self, engine: &Engine, name: &str, status: &str) {

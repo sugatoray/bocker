@@ -17,6 +17,7 @@ use ureq::{
 use url::Url;
 
 use crate::{
+    containers::user_namespace::Ids,
     events::format::RowFormat,
     image::config::{import_changes, timestamp},
     image::platform::ImagePlatform,
@@ -142,7 +143,8 @@ pub(crate) fn import_from(
         // Read through EOF to verify the compression stream, including its trailer.
         io::copy(&mut layers::decoded(source)?, &mut File::create(&layer)?)?;
         validate_tar(&layer)?;
-        layers::apply(&layer, &root)?;
+        // Only to check it.
+        layers::apply(&layer, &root, &Ids::only_root())?;
         digest(File::open(&layer)?)
     })()
     .context("invalid root filesystem archive")?;

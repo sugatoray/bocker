@@ -16,14 +16,15 @@ use serde_json::{Value, json};
 
 use super::{
     Links, Stage, Stages, append_file, chown_ids, git, json_words,
-    layer_cache::{hash_tree, readable as readable_files},
-    layer_path,
+    layer_cache::{ByPath, hash_tree, readable as readable_files},
+    layer_owners, layer_path,
     mode::Mode,
     parser,
     patterns::{Patterns, clean, compile, is_pattern},
     rewrite,
 };
 use crate::{
+    containers::user_namespace::{Ids, with_all_users},
     image::{layers, size_text},
     store::digest,
 };
@@ -755,9 +756,34 @@ impl<'a> Copy<'a> {
     }
 
     pub fn run(&self, stage: &mut Stage) -> Result<()> {
+        // Root of a user namespace could read files that this user may not.
+        if self.from.is_none() {
+            for entry in self.found.iter().flatten().flat_map(|found| &found.entries) {
+                if entry.metadata.is_file() {
+                    File::open(&entry.path)
+                        .with_context(|| format!("read {}", entry.relative.display()))?;
+                }
+            }
+        }
+        // First, so that this process knows that they are unpacked.
+        stage.root()?;
+        if let Some(from) = self.from {
+            from.root()?;
+        }
+        let owners = with_all_users(|ids| {
+            self.write(stage, ids)?;
+            Ok(ByPath(std::mem::take(&mut stage.files.get_mut().owners)))
+        })?;
+        stage.files.get_mut().owners = owners.0;
+        Ok(())
+    }
+
+    fn write(&self, stage: &mut Stage, ids: &Ids) -> Result<()> {
         let name = self.name;
         let found;
         let readable;
+        // Files of a stage or an image keep their owners, as in Docker.
+        let mut owners = BTreeMap::new();
         let (sources, modes) = match self.from {
             Some(from) => {
                 let root = from.root()?;
@@ -771,8 +797,8 @@ impl<'a> Copy<'a> {
         let mut closed = BTreeMap::new();
         let root = stage.root()?;
         let owner = match &self.options.chown {
-            Some(spec) => chown_ids(&root, spec)?,
-            None => (0, 0),
+            Some(spec) => Some(chown_ids(&root, spec)?),
+            None => None,
         };
         let count = sources.iter().flatten().count() + self.downloads.len() + self.inline.len();
         if count == 0 {
@@ -826,6 +852,7 @@ impl<'a> Copy<'a> {
         };
         // What `--chmod` is not for: the files of archives, and with letters, the
         // folders that only the destination needs.
+        let mut unpacked = BTreeSet::new();
         let mut unchanged = BTreeSet::new();
         let file = tempfile::NamedTempFile::new_in(stage.directory.path())?;
         {
@@ -853,11 +880,20 @@ impl<'a> Copy<'a> {
                     }
                 }
             }
+            // An archive makes the destination a folder, also without a slash.
+            let unpack = |archive: &mut _, path: &Path, unpacked: &mut _| -> Result<()> {
+                if !directory && !is_dir(&root.join(&destination)) {
+                    let mut header = header(tar::EntryType::Directory, 0o755, 0);
+                    let archive: &mut tar::Builder<&File> = archive;
+                    archive.append_data(&mut header, &destination, std::io::empty())?;
+                }
+                unpack_into(archive, path, &destination, unpacked)
+            };
             for (source, found) in self.sources.iter().zip(sources) {
                 if let Some(download) = self.downloads.get(source) {
                     if self.options.unpack == Some(true) && is_archive(download.file.path())? {
                         let path = download.file.path();
-                        unpack_into(&mut archive, path, &destination, &mut unchanged)?;
+                        unpack(&mut archive, path, &mut unpacked)?;
                         continue;
                     }
                     let size = download.file.as_file().metadata()?.len();
@@ -874,19 +910,26 @@ impl<'a> Copy<'a> {
                     // For each source: the next one may replace its files.
                     let mut links = Links::new();
                     for entry in &found.entries {
-                        let mode = modes.and_then(|files| files.get(&entry.relative));
-                        if let Some(mode) = mode.map(|stat| stat.mode())
-                            && !entry.to.as_os_str().is_empty()
+                        let target = match entry.metadata.is_dir() || directory {
+                            true => destination.join(&entry.to),
+                            false => destination.clone(),
+                        };
+                        owners.remove(&target);
+                        unpacked.remove(&target);
+                        if let (Some(stat), Some(from)) = (
+                            modes.and_then(|files| files.get(&entry.relative)),
+                            self.from,
+                        ) && !entry.to.as_os_str().is_empty()
                         {
-                            let target = match entry.metadata.is_dir() || directory {
-                                true => destination.join(&entry.to),
-                                false => destination.clone(),
-                            };
+                            let files = from.files.borrow();
+                            let known = files.owners.get(&entry.relative);
+                            owners.insert(target.clone(), stat.owner(known));
+                            let mode = stat.mode();
                             // A later source can replace the file.
                             if mode == entry.metadata.mode() & 0o7777 {
                                 closed.remove(&target);
                             } else {
-                                closed.insert(target, mode);
+                                closed.insert(target.clone(), mode);
                             }
                         }
                         if entry.metadata.is_dir() {
@@ -912,7 +955,7 @@ impl<'a> Copy<'a> {
                             && self.options.unpack != Some(false)
                             && is_archive(&entry.path)?
                         {
-                            unpack_into(&mut archive, &entry.path, &destination, &mut unchanged)?;
+                            unpack(&mut archive, &entry.path, &mut unpacked)?;
                             continue;
                         }
                         let target = place(&entry.to)?;
@@ -933,8 +976,7 @@ impl<'a> Copy<'a> {
             archive.finish()?;
         }
         opened.close()?;
-        // Apply --chmod, and record the owner of every copied path.
-        let mut copied = BTreeSet::new();
+        // Apply --chmod and --chown.
         let file = rewrite(file.path(), stage.directory.path(), |path, header| {
             if let Some(mode) = closed.get(&layer_path(path)) {
                 header.set_mode(*mode);
@@ -942,6 +984,7 @@ impl<'a> Copy<'a> {
             if let Some(mode) = &self.options.chmod
                 && !header.entry_type().is_symlink()
                 && !unchanged.contains(&layer_path(path))
+                && !unpacked.contains(&layer_path(path))
             {
                 let directory = header.entry_type().is_dir();
                 let mode = mode.of(header.mode()?, directory);
@@ -953,18 +996,18 @@ impl<'a> Copy<'a> {
                 };
                 header.set_mode(mode | folder);
             }
-            copied.insert(layer_path(path));
+            let path = layer_path(path);
+            let owner = match owner {
+                // What an archive holds has the owners in it.
+                None if unpacked.contains(&path) => return Ok(()),
+                None => owners.get(&path).copied().unwrap_or((0, 0)),
+                Some(owner) => owner,
+            };
+            header.set_uid(owner.0);
+            header.set_gid(owner.1);
             Ok(())
         })?;
-        layers::apply(file.path(), &root)?;
-        let owners = &mut stage.files.get_mut().owners;
-        for path in copied {
-            if owner == (0, 0) {
-                owners.remove(&path);
-            } else {
-                owners.insert(path, owner);
-            }
-        }
-        Ok(())
+        layers::apply(file.path(), &root, ids)?;
+        layer_owners(file.path(), &mut stage.files.get_mut().owners, ids)
     }
 }

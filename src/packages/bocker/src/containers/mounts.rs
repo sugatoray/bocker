@@ -5,7 +5,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     io::ErrorKind,
-    os::unix::fs::symlink,
+    os::unix::fs::{MetadataExt, lchown, symlink},
     path::{Path, PathBuf},
 };
 
@@ -13,7 +13,10 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::Create;
+use super::{
+    Create,
+    user_namespace::{where_permitted, with_all_users},
+};
 use crate::{
     image::layers,
     store::Store,
@@ -394,7 +397,22 @@ fn mount_point(root: &Path, target: &str, file: bool) -> Result<PathBuf> {
     Ok(path)
 }
 
-pub(crate) fn copy_tree(from: &Path, to: &Path) -> Result<()> {
+/// Copies what is in a folder, and its permissions. With `owners`, root of a
+/// user namespace also gives the copies the owners.
+pub(crate) fn copy_tree(from: &Path, to: &Path, owners: bool) -> Result<()> {
+    // SAFETY: geteuid has no preconditions.
+    let owners = owners && unsafe { libc::geteuid() } == 0;
+    let give = |from: &Path, to: &Path| -> Result<()> {
+        let metadata = fs::symlink_metadata(from)?;
+        if owners {
+            lchown(to, Some(metadata.uid()), Some(metadata.gid()))?;
+        }
+        // After that, because a new owner clears the setuid bit.
+        if !metadata.is_symlink() {
+            fs::set_permissions(to, metadata.permissions())?;
+        }
+        Ok(())
+    };
     for entry in fs::read_dir(from)? {
         let entry = entry?;
         let source = entry.path();
@@ -402,16 +420,17 @@ pub(crate) fn copy_tree(from: &Path, to: &Path) -> Result<()> {
         let kind = entry.file_type()?;
         if kind.is_dir() {
             fs::create_dir(&destination)?;
-            copy_tree(&source, &destination)?;
+            copy_tree(&source, &destination, owners)?;
         } else if kind.is_symlink() {
             symlink(fs::read_link(&source)?, &destination)?;
+            give(&source, &destination)?;
         } else if kind.is_file() {
             fs::copy(&source, &destination)?;
+            give(&source, &destination)?;
         }
     }
     // Last, because this can close the folder to writing.
-    fs::set_permissions(to, fs::metadata(from)?.permissions())?;
-    Ok(())
+    give(from, to)
 }
 
 fn bind_options(readonly: bool, recursive: bool) -> Vec<&'static str> {
@@ -482,7 +501,7 @@ impl Store {
                     path: source,
                     recursive,
                 } => {
-                    mount_point(root, target, !source.is_dir())?;
+                    where_permitted(|| mount_point(root, target, !source.is_dir()))?;
                     spec.push(
                         json!({"destination": target, "type": "bind", "source": source,
                         "options": bind_options(mount.readonly, *recursive)}),
@@ -519,11 +538,15 @@ impl Store {
                             )
                         })?;
                     }
-                    let directory = mount_point(root, target, false)?;
-                    if !nocopy && fs::read_dir(&source)?.next().is_none() {
-                        copy_tree(&directory, &source).with_context(|| {
-                            format!("copy {target} into volume {}", volume.name)
-                        })?;
+                    let directory = where_permitted(|| mount_point(root, target, false))?;
+                    // The folder can be closed to this user.
+                    let empty = || Ok(fs::read_dir(&source)?.next().is_none());
+                    if !nocopy && where_permitted(empty)? {
+                        // A folder of the host stays the user's.
+                        let owners = volume.device().is_none();
+                        with_all_users(|_| copy_tree(&directory, &source, owners)).with_context(
+                            || format!("copy {target} into volume {}", volume.name),
+                        )?;
                     }
                     spec.push(json!({"destination": target, "type": "bind",
                         "source": source, "options": bind_options(mount.readonly, true)}));
@@ -536,7 +559,7 @@ impl Store {
                     });
                 }
                 Source::Tmpfs(options) => {
-                    mount_point(root, target, false)?;
+                    where_permitted(|| mount_point(root, target, false))?;
                     let mut options = options.clone();
                     if mount.readonly {
                         options.push("ro".into());

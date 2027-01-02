@@ -265,11 +265,11 @@ fn subordinate_mappings(user: &User) -> Option<(Value, Value)> {
     Some((uids.ok()?, gids.ok()?))
 }
 
-/// The OCI `uidMappings` and `gidMappings` for this user. With `spare_ids`,
-/// container root can also switch to other users where the host allows it.
-pub fn mappings(user: &User, spare_ids: bool) -> Result<(Value, Value)> {
+/// The OCI `uidMappings` and `gidMappings` for this user. Container root can
+/// also switch to other users where the host allows it.
+pub fn mappings(user: &User) -> Result<(Value, Value)> {
     let (host_uid, host_gid) = unsafe { (libc::geteuid(), libc::getegid()) };
-    if spare_ids && let Some(mappings) = subordinate_mappings(user) {
+    if let Some(mappings) = subordinate_mappings(user) {
         return Ok(mappings);
     }
     let highest_gid = user

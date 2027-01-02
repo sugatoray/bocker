@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use super::manifests::Manifests;
 use super::platform::{self, Platforms};
 use super::{ApiError, Query};
+use crate::containers::user_namespace::where_permitted;
 use crate::image::index::is_for;
 use crate::image::list;
 use crate::image::platform::ImagePlatform;
@@ -78,8 +79,25 @@ fn truthy(value: Option<&str>) -> bool {
     matches!(value, Some("1" | "true" | "True"))
 }
 
-/// The bytes of regular files under a path. Unreadable parts count as empty.
+/// The bytes of regular files under a path, also in folders that are closed to
+/// this user. What nobody can read counts as empty.
 pub(crate) fn tree_size(path: &Path) -> u64 {
+    fn sum(path: &Path) -> Result<u64> {
+        let metadata = std::fs::symlink_metadata(path)?;
+        if !metadata.is_dir() {
+            return Ok(if metadata.is_file() {
+                metadata.len()
+            } else {
+                0
+            });
+        }
+        let entries = std::fs::read_dir(path)?;
+        entries.map(|entry| sum(&entry?.path())).sum()
+    }
+    where_permitted(|| sum(path)).unwrap_or_else(|_| readable_size(path))
+}
+
+fn readable_size(path: &Path) -> u64 {
     let Ok(metadata) = std::fs::symlink_metadata(path) else {
         return 0;
     };
@@ -94,7 +112,7 @@ pub(crate) fn tree_size(path: &Path) -> u64 {
         .map(|entries| {
             entries
                 .filter_map(Result::ok)
-                .map(|entry| tree_size(&entry.path()))
+                .map(|entry| readable_size(&entry.path()))
                 .sum()
         })
         .unwrap_or(0)

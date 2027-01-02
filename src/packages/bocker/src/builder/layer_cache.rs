@@ -18,7 +18,7 @@ use std::{
     fs::{self, File, Metadata, Permissions},
     io::{self, Read, Write},
     os::unix::{
-        ffi::OsStrExt,
+        ffi::{OsStrExt, OsStringExt},
         fs::{FileTypeExt, MetadataExt, PermissionsExt},
     },
     path::{Path, PathBuf},
@@ -38,7 +38,7 @@ use crate::{
 };
 
 /// Part of every key: change it when a step's result or its key changes.
-const VERSION: u32 = 4;
+const VERSION: u32 = 5;
 
 /// The size past which the changes used least recently are removed.
 const LIMIT: u64 = 10 << 30;
@@ -319,19 +319,26 @@ fn hash_entry(
 
 /// What tells whether a file changed. Changing content, mode, owner or
 /// links always moves the change time, which programs can't set.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Stat {
     inode: (u64, u64),
     mode: u32,
+    owner: (u32, u32),
     size: u64,
     changed: (i64, i64),
 }
 
 impl Stat {
     fn new(metadata: &Metadata) -> Self {
+        // Outside a user namespace, all files belong to the user who builds.
+        let owner = match unsafe { libc::geteuid() } {
+            0 => (metadata.uid(), metadata.gid()),
+            _ => (0, 0),
+        };
         Self {
             inode: (metadata.dev(), metadata.ino()),
             mode: metadata.mode(),
+            owner,
             size: metadata.len(),
             changed: (metadata.ctime(), metadata.ctime_nsec()),
         }
@@ -342,8 +349,42 @@ impl Stat {
         self.mode & 0o7777
     }
 
+    /// The owner on disk, or the one that only the builder knows.
+    pub fn owner(&self, known: Option<&(u64, u64)>) -> (u64, u64) {
+        match (self.owner, known) {
+            ((0, 0), Some(known)) => *known,
+            ((uid, gid), _) => (uid.into(), gid.into()),
+        }
+    }
+
     fn kind(&self) -> u32 {
         self.mode & libc::S_IFMT
+    }
+}
+
+/// A map by path, as JSON that can hold every path.
+#[derive(Default)]
+pub(super) struct ByPath<V>(pub BTreeMap<PathBuf, V>);
+
+impl<V: Serialize> Serialize for ByPath<V> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        // Each byte becomes the character with its number.
+        let text = |path: &Path| -> String {
+            let bytes = path.as_os_str().as_bytes();
+            bytes.iter().map(|byte| char::from(*byte)).collect()
+        };
+        serializer.collect_seq(self.0.iter().map(|(path, value)| (text(path), value)))
+    }
+}
+
+impl<'de, V: Deserialize<'de>> Deserialize<'de> for ByPath<V> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let path = |text: String| -> PathBuf {
+            OsString::from_vec(text.chars().map(|byte| byte as u8).collect()).into()
+        };
+        let entries = Vec::<(String, V)>::deserialize(deserializer)?;
+        let entries = entries.into_iter().map(|(text, value)| (path(text), value));
+        Ok(Self(entries.collect()))
     }
 }
 
@@ -415,7 +456,9 @@ impl Drop for Readable {
 
 /// The files under `root` as they are, and makes them readable.
 pub(super) fn readable(root: &Path) -> Result<(Manifest, Readable)> {
+    let all_users = unsafe { libc::geteuid() } == 0;
     fn walk(
+        all_users: bool,
         relative: &Path,
         readable: &mut Readable,
         names: &mut HashMap<(u64, u64), Stat>,
@@ -430,6 +473,8 @@ pub(super) fn readable(root: &Path) -> Result<(Manifest, Readable)> {
             let path = relative.join(entry.file_name());
             let mut stat = Stat::new(&metadata);
             let needs = match metadata.file_type() {
+                // Root can read all of them.
+                _ if all_users => 0,
                 kind if kind.is_dir() => 0o700,
                 kind if kind.is_file() => 0o400,
                 _ => 0,
@@ -445,7 +490,7 @@ pub(super) fn readable(root: &Path) -> Result<(Manifest, Readable)> {
                 readable.opened.push((path.clone(), mode));
             }
             if metadata.is_dir() {
-                walk(&path, readable, names, found)?;
+                walk(all_users, &path, readable, names, found)?;
             }
             found.insert(path, stat);
         }
@@ -457,6 +502,7 @@ pub(super) fn readable(root: &Path) -> Result<(Manifest, Readable)> {
         opened: Vec::new(),
     };
     walk(
+        all_users,
         Path::new(""),
         &mut readable,
         &mut HashMap::new(),
@@ -536,8 +582,8 @@ pub(super) fn write_changes(
     }
     let mut links: HashMap<(u64, u64), &Path> = HashMap::new();
     for (path, stat) in after.files.iter().rev() {
-        let owner = after.owners.get(path).copied();
-        if before.files.get(path) == Some(stat) && before.owners.get(path).copied() == owner {
+        let owner = after.owners.get(path);
+        if before.files.get(path) == Some(stat) && before.owners.get(path) == owner {
             continue;
         }
         ensure!(
@@ -547,7 +593,7 @@ pub(super) fn write_changes(
         );
         let source = root.join(path);
         let metadata = fs::symlink_metadata(&source)?;
-        let (uid, gid) = owner.unwrap_or((0, 0));
+        let (uid, gid) = stat.owner(owner);
         let mut header = tar::Header::new_gnu();
         header.set_mode(stat.mode());
         header.set_mtime(metadata.mtime().max(0) as u64);
@@ -597,7 +643,7 @@ mod tests {
     use std::os::unix::fs::{PermissionsExt, symlink};
 
     use super::*;
-    use crate::image::layers;
+    use crate::{containers::user_namespace::Ids, image::layers};
 
     fn saved(cache: &LayerCache, store: &Path, key: &str, content: &str) -> String {
         let file = store.join("layer");
@@ -713,7 +759,7 @@ mod tests {
             File::create(&layer).unwrap(),
         )
         .unwrap();
-        layers::apply(&layer, &two).unwrap();
+        layers::apply(&layer, &two, &Ids::only_root()).unwrap();
         assert_eq!(fs::read(two.join("hard")).unwrap(), b"g");
         let inode = |name: &str| fs::symlink_metadata(two.join(name)).unwrap().ino();
         assert_eq!(inode("file"), inode("hard"));
@@ -724,7 +770,7 @@ mod tests {
             0o555
         );
         let mut read = Owners::new();
-        super::super::layer_owners(&layer, &mut read).unwrap();
+        super::super::layer_owners(&layer, &mut read, &Ids::only_root()).unwrap();
         assert_eq!(read, owners);
         for root in [&one, &two] {
             fs::set_permissions(root.join("closed"), fs::Permissions::from_mode(0o755)).unwrap();

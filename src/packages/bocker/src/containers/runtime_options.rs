@@ -65,10 +65,6 @@ const DEFAULT_CAPABILITIES: [&str; 7] = [
     "SETUID",
 ];
 
-/// A `RUN` step gets no other users, so it needs none of the capabilities
-/// for them.
-const BUILD_CAPABILITIES: [&str; 1] = ["NET_BIND_SERVICE"];
-
 /// The first port that needs no capability, a setting of each network
 /// namespace. Kernels before 4.11 have no such setting.
 const LOW_PORT_SETTING: &str = "net.ipv4.ip_unprivileged_port_start";
@@ -389,8 +385,7 @@ pub struct RuntimeOptions {
     /// set it; `workspace --read-only` refers to the workspace mount instead.
     #[arg(skip)]
     pub read_only: bool,
-    /// A `RUN` step of a build. Its files go into a layer, so it gets no
-    /// other users, whose files Bocker could not read back.
+    /// A `RUN` step of a build, which has no settings for its namespaces.
     #[arg(skip)]
     pub build_step: bool,
 }
@@ -484,8 +479,6 @@ impl RuntimeOptions {
         let all = || CAPABILITIES.iter().map(|cap| cap.to_string()).collect();
         let mut set: BTreeSet<String> = if self.privileged || adds.contains("ALL") {
             all()
-        } else if self.build_step {
-            BUILD_CAPABILITIES.map(str::to_owned).into()
         } else {
             DEFAULT_CAPABILITIES.map(str::to_owned).into()
         };

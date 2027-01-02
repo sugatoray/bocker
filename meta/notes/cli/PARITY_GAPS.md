@@ -58,7 +58,6 @@ These stay until somebody needs them.
 
 | What happens | Docker | Bocker | Item |
 | --- | --- | --- | --- |
-| A `RUN` step that reads a file closed to its owner, after `RUN chmod 000` | Works | “Permission denied”. The step has only the capability `NET_BIND_SERVICE`, not `DAC_OVERRIDE` | [H12](#3-to-discuss) |
 | `ADD` of a Git repository on macOS and Windows | Works | Needs `git` in the VM image | Not planned: the image stays small |
 | Archives with bzip2 or xz, in `ADD` and `build -` | Unpacked | `ADD` copies the file, and `build -` refuses it | Not planned |
 | `run --network` more than once, and its `ip6=`, `link-local-ip=` and `driver-opt=` settings | One network for each option | One network, and errors that name the setting. Use `network connect` for more networks | None yet |
@@ -99,7 +98,7 @@ Nobody builds these before the maintainer answers.
 | H6 | `login` takes a password only with `--password-stdin`. Docker also asks for it, and takes `-p`. | Ask for it in a terminal? Take `-p`? | Ask: yes. `-p`: no, because other users can see it. | Later |
 | H7 | Some options can't work without root or a daemon: `--blkio-*`, `--cpu-rt-*`, `--memory-swappiness`, `--oom-kill-disable`, `--device-cgroup-rule`, `--gpus`, `--storage-opt`, `--runtime`, `--isolation`, `--link`, `--use-api-socket` | Refuse them, or accept them with a warning? | Refuse, with a message that gives the reason | Later |
 | H10 | `bocker build` uses its own builder. `buildx`, `bake`, `--output`, `--cache-from`, `--cache-to` and builds for many platforms need BuildKit. | Should `bocker build` use BuildKit when it is installed? | None yet | After 0.38.0 |
-| H12 | A `RUN` step has only the capability `NET_BIND_SERVICE`, so it can't read a file that is closed to its owner. Docker's steps can, and so can `bocker run`. | Give `RUN` steps `DAC_OVERRIDE` too? | Yes: `bocker run` has it already, and in a step it only opens files of the user who builds | Open |
+| H12 | A `RUN` step has only the capability `NET_BIND_SERVICE`, so it can't read a file that is closed to its owner. Docker's steps can, and so can `bocker run`. | Give `RUN` steps `DAC_OVERRIDE` too? | Yes: `bocker run` has it already, and in a step it only opens files of the user who builds | Yes, 40.11 |
 
 ### Answered
 

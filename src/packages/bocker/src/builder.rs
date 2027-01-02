@@ -2,8 +2,8 @@ use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet, HashMap},
     fs::{self, File},
-    io::Write,
-    os::unix::fs::{FileTypeExt, MetadataExt},
+    io::{ErrorKind, Write},
+    os::unix::fs::{FileTypeExt, MetadataExt, lchown},
     path::{Path, PathBuf},
 };
 
@@ -14,11 +14,14 @@ use serde_json::{Value, json};
 use crate::{
     builder::{
         copy::{Copy, Reads},
-        layer_cache::{LayerCache, Manifest, State, key},
+        layer_cache::{ByPath, LayerCache, Manifest, State, key},
         parser::{Heredoc, Instruction},
         substitution::{Words, expand_args},
     },
-    containers::platform,
+    containers::{
+        platform,
+        user_namespace::{Ids, where_permitted, with_all_users},
+    },
     image::config::{add_env, command, timestamp},
     image::layers,
     image::reference::parse_tag,
@@ -171,9 +174,9 @@ struct Files {
     layers: Vec<Layer>,
     /// How many of them are in the root filesystem.
     applied: usize,
-    /// Owners (uid, gid) of the files not owned by root, by path relative
-    /// to the root filesystem. Files on disk all belong to the user running
-    /// the build, so the snapshot takes owners from here.
+    /// Owners (uid, gid) that files can't have on disk, by path relative to
+    /// the root filesystem: without subordinate IDs all but root, and with
+    /// them only high numbers. The snapshot takes those owners from here.
     owners: Owners,
     /// The files after the last step, where known.
     manifest: Option<Manifest>,
@@ -209,8 +212,9 @@ fn layer_path(path: &Path) -> PathBuf {
         .collect()
 }
 
-/// Records the owners a layer gives its files, after its whiteouts.
-fn layer_owners(layer: &Path, owners: &mut Owners) -> Result<()> {
+/// Records the owners a layer gives its files, after its whiteouts, where
+/// they aren't in `ids` and so can't be on disk.
+fn layer_owners(layer: &Path, owners: &mut Owners, ids: &Ids) -> Result<()> {
     let mut archive = tar::Archive::new(layers::decoded(File::open(layer)?)?);
     for entry in archive.entries()? {
         let entry = entry?;
@@ -229,25 +233,30 @@ fn layer_owners(layer: &Path, owners: &mut Owners) -> Result<()> {
         let header = entry.header();
         // A blank or malformed ID field reads as 0, as other tar readers do.
         let owner = (header.uid().unwrap_or(0), header.gid().unwrap_or(0));
-        if owner == (0, 0) {
-            owners.remove(&path);
-        } else {
-            owners.insert(path, owner);
-        }
+        record(owners, path, owner, ids);
     }
     Ok(())
 }
 
-/// `--chown` as numeric IDs, resolved against the stage's own passwd and
-/// group files. Without a group, the group ID is the user ID, as in Docker.
-fn chown_ids(root: &Path, spec: &str) -> Result<(u64, u64)> {
-    let user = crate::containers::users::resolve(root, spec, &[])?;
-    let gid = if spec.contains(':') {
-        user.gid
+fn record(owners: &mut Owners, path: PathBuf, owner: (u64, u64), ids: &Ids) {
+    if ids.has(owner.0, owner.1) {
+        owners.remove(&path);
     } else {
-        user.uid
-    };
-    Ok((user.uid.into(), gid.into()))
+        owners.insert(path, owner);
+    }
+}
+
+/// `--chown` as numeric IDs, resolved against the stage's own passwd and
+/// group files, as in Docker.
+fn chown_ids(root: &Path, spec: &str) -> Result<(u64, u64)> {
+    // A number alone is also the group, and a name has the group in the image.
+    if let Ok(id) = spec.parse::<u32>() {
+        return Ok((id.into(), id.into()));
+    }
+    where_permitted(|| {
+        let user = crate::containers::users::resolve(root, spec, &[])?;
+        Ok((user.uid.into(), user.gid.into()))
+    })
 }
 
 /// Build arguments Docker passes to `RUN` without an `ARG` instruction.
@@ -366,18 +375,29 @@ impl Stage {
     fn root(&self) -> Result<PathBuf> {
         let root = self.directory.path().join("rootfs");
         let files = &mut *self.files.borrow_mut();
-        while let Some(layer) = files.layers.get(files.applied) {
-            files.manifest = None;
-            if layer.cached {
-                layers::apply(&layer.path, &root)
-                    .and_then(|()| layer_owners(&layer.path, &mut files.owners))
-                    .context(CacheDamaged)?;
-            } else {
-                layers::apply(&layer.path, &root)?;
-                layer_owners(&layer.path, &mut files.owners)?;
-            }
-            files.applied += 1;
+        if files.applied == files.layers.len() {
+            return Ok(root);
         }
+        files.manifest = None;
+        let mut owners = std::mem::take(&mut files.owners);
+        let missing = &files.layers[files.applied..];
+        // An error comes with whether a cached step caused it.
+        let applied = with_all_users(|ids| {
+            for layer in missing {
+                let applied = layers::apply(&layer.path, &root, ids)
+                    .and_then(|()| layer_owners(&layer.path, &mut owners, ids));
+                if let Err(error) = applied {
+                    return Ok(Err((format!("{error:#}"), layer.cached)));
+                }
+            }
+            Ok(Ok(ByPath(owners)))
+        })?;
+        match applied {
+            Ok(owners) => files.owners = owners.0,
+            Err((error, true)) => return Err(anyhow::anyhow!(error).context(CacheDamaged)),
+            Err((error, false)) => bail!(error),
+        }
+        files.applied = files.layers.len();
         Ok(root)
     }
 
@@ -412,7 +432,9 @@ impl Stage {
         let owners = files.owners.clone();
         let before = match files.manifest.take() {
             Some(manifest) => Ok(manifest),
-            None => layer_cache::manifest(&root),
+            None => {
+                with_all_users(|_| Ok(ByPath(layer_cache::manifest(&root)?))).map(|files| files.0)
+            }
         };
         if let Ok(before) = &before {
             layer_cache::settle(before);
@@ -420,21 +442,24 @@ impl Stage {
         run(self)?;
         let files = self.files.get_mut();
         let saved = before.and_then(|before| {
-            let (mut after, readable) = layer_cache::readable(&root)?;
-            layer_cache::write_changes(
-                &root,
-                State {
-                    files: &before,
-                    owners: &owners,
-                },
-                State {
-                    files: &after,
-                    owners: &files.owners,
-                },
-                std::io::BufWriter::new(File::create(&path)?),
-            )?;
-            readable.close(&mut after)?;
-            files.manifest = Some(after);
+            let after = with_all_users(|_| {
+                let (mut after, readable) = layer_cache::readable(&root)?;
+                layer_cache::write_changes(
+                    &root,
+                    State {
+                        files: &before,
+                        owners: &owners,
+                    },
+                    State {
+                        files: &after,
+                        owners: &files.owners,
+                    },
+                    std::io::BufWriter::new(File::create(&path)?),
+                )?;
+                readable.close(&mut after)?;
+                Ok(ByPath(after))
+            })?;
+            files.manifest = Some(after.0);
             cache.save(&step, description, &path)
         });
         match saved {
@@ -534,9 +559,14 @@ fn stage(images: &Images, base: &str, previous: &Stages) -> Result<Stage> {
                 add(&layer.path, layer.cached)?;
             }
         } else {
-            let tar = snapshot(&base.root()?, directory.path(), &Owners::new())?;
-            layers::apply(tar.path(), &root)?;
-            files.owners = base.files.borrow().owners.clone();
+            let tar = snapshot(&base.root()?, directory.path(), &base.files.borrow().owners)?;
+            let mut owners = Owners::new();
+            let owners = with_all_users(|ids| {
+                layers::apply(tar.path(), &root, ids)?;
+                layer_owners(tar.path(), &mut owners, ids)?;
+                Ok(ByPath(owners))
+            })?;
+            files.owners = owners.0;
         }
         return Ok(Stage {
             directory,
@@ -618,6 +648,16 @@ fn append_file<W: Write>(
 
 /// Archives a root filesystem as one layer.
 fn snapshot(root: &Path, temp: &Path, owners: &Owners) -> Result<tempfile::NamedTempFile> {
+    let path = with_all_users(|_| {
+        let layer = write_snapshot(root, temp, owners)?;
+        Ok(layer.into_temp_path().keep()?)
+    })?;
+    let file = File::open(&path)?;
+    let path = tempfile::TempPath::try_from_path(path)?;
+    Ok(tempfile::NamedTempFile::from_parts(file, path))
+}
+
+fn write_snapshot(root: &Path, temp: &Path, owners: &Owners) -> Result<tempfile::NamedTempFile> {
     let mut archive = tar::Builder::new(tempfile::NamedTempFile::new_in(temp)?);
     archive.follow_symlinks(false);
     archive.sparse(false); // `rewrite` and Docker need regular files
@@ -648,15 +688,19 @@ fn snapshot(root: &Path, temp: &Path, owners: &Owners) -> Result<tempfile::Named
             owners.extend(names.into_iter().map(|name| (name, owner)));
         }
     }
-    // Every file on disk belongs to the user running the build: give each
-    // entry its recorded owner, or root.
+    // Give each entry the owner that the builder knows if it's not on disk.
     rewrite(raw.path(), temp, |path, header| {
         if let Some(stat) = files.get(&layer_path(path))
             && !header.entry_type().is_symlink()
         {
             header.set_mode(stat.mode());
         }
-        let (uid, gid) = owners.get(&layer_path(path)).copied().unwrap_or((0, 0));
+        let path = layer_path(path);
+        let known = owners.get(&path);
+        let (uid, gid) = match files.get(&path) {
+            Some(stat) => stat.owner(known),
+            None => known.copied().unwrap_or((0, 0)),
+        };
         header.set_uid(uid);
         header.set_gid(gid);
         header.set_username("")?;
@@ -701,9 +745,46 @@ fn container_path(cwd: &str, path: &str) -> Result<PathBuf> {
     layers::safe_relative(joined.strip_prefix("/")?)
 }
 
-/// Makes `WORKDIR`'s directory, unless the image has it.
-fn make_directory(root: &Path, directory: &Path) -> Result<()> {
+/// Makes `WORKDIR`'s directory, unless the image has it. New folders belong to
+/// the user of the image, as in Docker.
+fn make_directory(stage: &mut Stage, directory: &Path) -> Result<()> {
+    let root = stage.root()?;
+    let owner = match stage.config["config"]["User"].as_str() {
+        // Only a step that runs needs a user that the image has.
+        Some(user) if !user.is_empty() => chown_ids(&root, user).unwrap_or((0, 0)),
+        _ => (0, 0),
+    };
     let relative = directory.strip_prefix("/")?;
+    let mut owners = std::mem::take(&mut stage.files.get_mut().owners);
+    let owners = with_all_users(|ids| {
+        let mut path = root.clone();
+        let mut new = Vec::new();
+        for part in relative {
+            path.push(part);
+            if matches!(fs::symlink_metadata(&path), Err(error) if error.kind() == ErrorKind::NotFound)
+            {
+                new.push(path.clone());
+            }
+        }
+        create_directory(&root, relative)?;
+        for path in new {
+            if ids.has_others() && ids.has(owner.0, owner.1) {
+                lchown(&path, Some(owner.0 as u32), Some(owner.1 as u32))?;
+            }
+            record(
+                &mut owners,
+                path.strip_prefix(&root)?.to_owned(),
+                owner,
+                ids,
+            );
+        }
+        Ok(ByPath(owners))
+    })?;
+    stage.files.get_mut().owners = owners.0;
+    Ok(())
+}
+
+fn create_directory(root: &Path, relative: &Path) -> Result<()> {
     let mut opened = layers::Opened::new(root);
     opened.parents(relative)?;
     let destination = layers::safe_parent(root, relative, true)?;
@@ -1091,10 +1172,10 @@ fn attempt(
                     })?;
                 } else if instruction == "WORKDIR" {
                     let directory = Path::new("/").join(container_path(stage.cwd(), &args)?);
-                    let inputs = json!(["WORKDIR", directory]);
+                    let inputs = json!(["WORKDIR", directory, &stage.config["config"]["User"]]);
                     let description = format!("WORKDIR {args}");
                     stage.cached_step(&cache, Some(inputs), &description, step_line, |stage| {
-                        make_directory(&stage.root()?, &directory)
+                        make_directory(stage, &directory)
                     })?;
                     stage.config["config"]["WorkingDir"] = json!(directory);
                 } else {
@@ -1240,7 +1321,7 @@ mod tests {
         let owners = Owners::from([("b".into(), (7, 8))]);
         let layer = snapshot(&root, temp.path(), &owners).unwrap();
         let mut read = Owners::new();
-        layer_owners(layer.path(), &mut read).unwrap();
+        layer_owners(layer.path(), &mut read, &Ids::only_root()).unwrap();
         let expected = ["a", "b", "c"].map(|name| (name.into(), (7, 8)));
         assert_eq!(read, Owners::from(expected));
     }

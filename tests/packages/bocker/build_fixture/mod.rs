@@ -22,7 +22,7 @@ use serde_json::Value;
 const BOCKER: &str = env!("CARGO_BIN_EXE_bocker");
 
 const RUNTIME: &str = r#"#!/usr/bin/python3
-import ctypes, json, os, sys
+import ctypes, json, os, subprocess, sys
 
 args = sys.argv[1:]
 assert args[0] == "--root"
@@ -31,14 +31,29 @@ if command == "state":
     print('{"status":"stopped"}')
 if command != "run":
     sys.exit(0)
-if not os.environ.get("FAKE_UNSHARED"):
-    os.environ["FAKE_UNSHARED"] = "1"
-    os.execvp("unshare", ["unshare", "-Urm", "--", sys.executable] + sys.argv)
 bundle = rest[rest.index("--bundle") + 1]
 spec = json.load(open(os.path.join(bundle, "config.json")))
+libc = ctypes.CDLL(None, use_errno=True)
+users, groups = spec["linux"]["uidMappings"], spec["linux"]["gidMappings"]
+if len(users) > 1:
+    # Other users than root need the tools that map them.
+    start, started = os.pipe()
+    helper = os.fork()
+    if not helper:
+        os.read(start, 1)
+        for tool, ranges in (("newuidmap", users), ("newgidmap", groups)):
+            ids = [str(r[key]) for r in ranges for key in ("containerID", "hostID", "size")]
+            subprocess.run([tool, str(os.getppid()), *ids], check=True)
+        os._exit(0)
+    CLONE_NEWNS, CLONE_NEWUSER = 0x20000, 0x10000000
+    assert libc.unshare(CLONE_NEWUSER | CLONE_NEWNS) == 0
+    os.write(started, b"u")
+    assert os.waitpid(helper, 0)[1] == 0
+elif not os.environ.get("FAKE_UNSHARED"):
+    os.environ["FAKE_UNSHARED"] = "1"
+    os.execvp("unshare", ["unshare", "-Urm", "--", sys.executable] + sys.argv)
 if os.environ.get("FAKE_SPEC"):
     json.dump(spec, open(os.environ["FAKE_SPEC"], "w"))
-libc = ctypes.CDLL(None, use_errno=True)
 MS_RDONLY, MS_REMOUNT, MS_BIND, MS_REC, MS_PRIVATE = 1, 32, 4096, 16384, 1 << 18
 
 def mount(source, target, kind, flags, data):

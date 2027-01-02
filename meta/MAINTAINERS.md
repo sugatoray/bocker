@@ -531,7 +531,7 @@ With `--dry-run`, a command says what it would do and changes nothing. Each plac
 
 ### Suites with a runtime that runs commands
 
-`tests/packages/bocker/stand_in/mod.rs` is a small store for new suites, with a stand-in for youki. It runs a `/bin/sh` command on this computer, so a test can read its output, its environment and its exit status. Other containers run until they are stopped. `command_groups.rs`, `exec.rs`, `container_logs.rs`, `container_names.rs`, `namespaces.rs`, `run_options.rs`, `exit_statuses.rs`, `label_filters.rs`, `network_options.rs`, `container_cleanup.rs`, `devices_and_volumes.rs`, `mac_addresses.rs`, `log_options.rs`, `container_sys.rs`, `network_long_form.rs`, `compose_commands.rs`, `compose_settings.rs`, `compose_resources.rs`, `compose_builds.rs`, `compose_lifecycle.rs`, `compose_reports.rs`, `compose_files.rs`, `compose_includes.rs`, `compose_config.rs`, `compose_dry_run.rs`, `compose_scaling.rs`, `compose_waiting.rs`, `compose_watch.rs`, `api_stats.rs`, `api_create.rs`, `api_networks.rs`, `process_columns.rs`, `container_owners.rs` and `container_mounts.rs` use it. To use it in a new suite, write `mod stand_in;`. `stand_in/api.rs` starts the Engine API on that store, and reads its answers.
+`tests/packages/bocker/stand_in/mod.rs` is a small store for new suites, with a stand-in for youki. It runs a `/bin/sh` command on this computer, so a test can read its output, its environment and its exit status. Other containers run until they are stopped. `command_groups.rs`, `exec.rs`, `container_logs.rs`, `container_names.rs`, `namespaces.rs`, `run_options.rs`, `exit_statuses.rs`, `label_filters.rs`, `network_options.rs`, `container_cleanup.rs`, `devices_and_volumes.rs`, `mac_addresses.rs`, `log_options.rs`, `container_sys.rs`, `network_long_form.rs`, `compose_commands.rs`, `compose_settings.rs`, `compose_resources.rs`, `compose_builds.rs`, `compose_lifecycle.rs`, `compose_reports.rs`, `compose_files.rs`, `compose_includes.rs`, `compose_config.rs`, `compose_dry_run.rs`, `compose_scaling.rs`, `compose_waiting.rs`, `compose_watch.rs`, `api_stats.rs`, `api_create.rs`, `api_networks.rs`, `process_columns.rs`, `container_owners.rs`, `container_mounts.rs` and `file_owners.rs` use it. To use it in a new suite, write `mod stand_in;`. `stand_in/api.rs` starts the Engine API on that store, and reads its answers.
 
 ### Stored output
 
@@ -566,6 +566,15 @@ With `--dry-run`, a command says what it would do and changes nothing. Each plac
 `src/containers/user_namespace.rs` works on files that other container users own or have closed. `rm`, `cp`, `export`, `diff` and `commit` give their work as a `Task` to the hidden `bocker internal-as-container-root`, which enters a user namespace with the container's users and is root there. Where the computer allows no such namespace, `cp` and the others do the work as the user. Give a new command on a container's files a `Task` too. `container_owners.rs` tests it, and skips itself without `newuidmap`.
 
 For `cp`, the same helper enters a mount namespace too, and `src/containers/files/mounts.rs` mounts the volumes and binds of the container on its root filesystem there. It takes them from `config.json`, so it also has the network files of the last start. `Scope::container_with_mounts` lets a copy go into these mounts. All other commands use `Scope::container`, which refuses to cross into a mount. `container_mounts.rs` tests it.
+
+Code that unpacks or reads a whole root filesystem uses `with_all_users` in place of a `Task`. It runs a closure in a copy of the process, as root of a user namespace with all the user's IDs. Keep these rules:
+
+- The closure can't change the memory of its caller. It returns what the caller needs, and that travels as JSON. An error arrives as text only.
+- Without subordinate IDs, the closure runs in the process itself, as the user. Then `Ids::has_others` is false. `where_permitted` tries the work as the user first.
+- `layers::apply` gives files their owners. An owner that has no ID on this computer becomes root on disk. The builder keeps such owners in `Files::owners`, and writes them into the layer.
+- `file_owners` in `container.json` says whether the container got the owners of its image. `diff`, `commit` and sizes unpack the image in the same way, so that containers of older versions show no wrong changes.
+
+`file_owners.rs` tests it, and skips itself without `newuidmap`. A test that changes files of a container from outside must expect files of other users.
 
 ### Commands with a keeper
 

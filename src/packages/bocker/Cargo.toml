@@ -131,6 +131,10 @@ name = "container_owners"
 path = "../../../tests/packages/bocker/container_owners.rs"
 
 [[test]]
+name = "file_owners"
+path = "../../../tests/packages/bocker/file_owners.rs"
+
+[[test]]
 name = "container_names"
 path = "../../../tests/packages/bocker/container_names.rs"
 

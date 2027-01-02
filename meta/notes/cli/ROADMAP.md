@@ -3,7 +3,7 @@
 Written on 1 January 2027. It turns group 2 of the [parity gaps](PARITY_GAPS.md) into work. [`PLAN.md`](../../../docs/.scrolls/PLAN.md) holds the status of each item.
 
 - Every item can be built and tested on Linux, without a check by hand on macOS or Windows.
-- Build only what has a number here. The open [holdouts](PARITY_GAPS.md#3-to-discuss) (H5, H6, H7, H10 and H12) wait for the maintainer.
+- Build only what has a number here. The open [holdouts](PARITY_GAPS.md#3-to-discuss) (H5, H6, H7 and H10) wait for the maintainer.
 - Leave everything in [`DOCKER_DEVIATION.md`](../../DOCKER_DEVIATION.md) as it is. The only exceptions are the entries that 37.7, 39.2, 39.9 to 39.12 and 40.11 close. 40.14 also changes the API version in the entry of the Engine API server. The maintainer approved these on 1 January 2027. Each item updates its entry.
 
 Sizes: **S** is up to about 300 changed lines with tests, **M** up to 800, and **L** more.
