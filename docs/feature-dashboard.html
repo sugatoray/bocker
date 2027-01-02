@@ -448,6 +448,12 @@ footer a{color:var(--blue)}
       "detail": "40.11 (for 0.40.0): correct owners of image files for users other than root. `RUN` steps can `chown` and switch users, and the layer records the owners. Volumes get the owners at copy-up too."
     },
     {
+      "area": "Docker parity, 0.37.0 to 0.40.0",
+      "title": "40.13 (for 0.40.0): Engine API: a container joins every network that a create request names, as docker compose up sends it for a service with several networks.",
+      "status": "Implemented",
+      "detail": "40.13 (for 0.40.0): Engine API: a container joins every network that a `create` request names, as `docker compose up` sends it for a service with several `networks`."
+    },
+    {
       "area": "Engine & platforms",
       "title": "Desktop VM startup without shell exports",
       "status": "UAT pending",
@@ -1338,7 +1344,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "Change the store",
-        "detail": "The service changes the store as the CLI does, with the 304, 403, 404 and 409 answers of Docker.\n\n| Object | Actions |\n| --- | --- |\n| Container | create, start, stop, restart, kill, pause, unpause, wait, rename, update, delete and prune |\n| Image | tag, delete and prune |\n| Network | create, connect, disconnect, delete and prune |\n| Volume | create, delete and prune |\n\nThus `docker run -d`, `create`, `start`, `stop`, `rm`, `rename`, `update`, `wait`, `tag`, `rmi`, the prune commands, and the network and volume commands work.\n\n**Create** takes every setting of Docker that `bocker create` has an option for, and checks it in the same way:\n\n- **Names:** `Hostname`, `Domainname`, `Annotations` and the `MacAddress` of the container or of its network.\n- **Sharing:** `IpcMode`, `PidMode`, `UTSMode`, `CgroupnsMode`, `UsernsMode` and `CgroupParent`.\n- **Kernel and devices:** `Sysctls`, `OomScoreAdj` and `Devices`.\n- **Storage:** `VolumesFrom`, `VolumeDriver` and `Volumes`, which are those of `-v TARGET`.\n- **Output and checks:** `LogConfig`, `AttachStdin`, `AttachStdout`, `AttachStderr` and the `StartInterval` of a health check.\n\nA value that Bocker can't use, such as the log driver `syslog`, gives the error 400 with the reason."
+        "detail": "The service changes the store as the CLI does, with the 304, 403, 404 and 409 answers of Docker.\n\n| Object | Actions |\n| --- | --- |\n| Container | create, start, stop, restart, kill, pause, unpause, wait, rename, update, delete and prune |\n| Image | tag, delete and prune |\n| Network | create, connect, disconnect, delete and prune |\n| Volume | create, delete and prune |\n\nThus `docker run -d`, `create`, `start`, `stop`, `rm`, `rename`, `update`, `wait`, `tag`, `rmi`, the prune commands, and the network and volume commands work.\n\n**Create** takes every setting of Docker that `bocker create` has an option for, and checks it in the same way:\n\n- **Names:** `Hostname`, `Domainname`, `Annotations` and the `MacAddress` of the container or of its network.\n- **Sharing:** `IpcMode`, `PidMode`, `UTSMode`, `CgroupnsMode`, `UsernsMode` and `CgroupParent`.\n- **Kernel and devices:** `Sysctls`, `OomScoreAdj` and `Devices`.\n- **Storage:** `VolumesFrom`, `VolumeDriver` and `Volumes`, which are those of `-v TARGET`.\n- **Output and checks:** `LogConfig`, `AttachStdin`, `AttachStdout`, `AttachStderr` and the `StartInterval` of a health check.\n\n- **Networks:** the one of `NetworkMode`, and all others in `EndpointsConfig`, by name or ID. So `docker compose up` works for a service with several `networks`, and `docker run` with more than one `--network`.\n\nA value that Bocker can't use, such as the log driver `syslog`, gives the error 400 with the reason."
       },
       {
         "title": "Streams",

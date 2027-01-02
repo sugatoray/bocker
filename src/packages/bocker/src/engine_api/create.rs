@@ -7,14 +7,68 @@ use std::collections::BTreeSet;
 use anyhow::Result;
 use serde_json::Value;
 
-use super::write::{bad, strings};
+use super::write::{as_bad, bad, strings};
+use crate::{
+    networks::{Joining, is_predefined, parse_ip},
+    store::Store,
+};
 
-/// The name of a network mode without a network of the user's.
-pub(super) fn network(host: &Value) -> &str {
-    match host["NetworkMode"].as_str().unwrap_or_default() {
-        "" | "default" => "none",
-        other => other,
+/// The networks of a request: the one of `NetworkMode`, and all others in
+/// `EndpointsConfig`.
+pub(super) struct Networks<'a> {
+    pub(super) mode: &'a str,
+    /// How the container joins the network of the mode.
+    pub(super) endpoint: Option<&'a Value>,
+    pub(super) others: Vec<(String, Joining)>,
+}
+
+impl<'a> Networks<'a> {
+    pub(super) fn read(store: &Store, body: &'a Value) -> Result<Self> {
+        let given = body["HostConfig"]["NetworkMode"]
+            .as_str()
+            .unwrap_or_default();
+        let mode = match given {
+            "" | "default" => "none",
+            other => other,
+        };
+        // Either of them can be the ID of a network.
+        let name = |reference: &str| store.find_network(reference).ok().map(|found| found.name);
+        let own = name(mode).filter(|name| !is_predefined(name));
+        let mut networks = Self {
+            mode,
+            endpoint: None,
+            others: Vec::new(),
+        };
+        let endpoints = body["NetworkingConfig"]["EndpointsConfig"].as_object();
+        for (reference, endpoint) in endpoints.into_iter().flatten() {
+            let is_own =
+                reference == given || reference == mode || own.is_some() && name(reference) == own;
+            if is_own && networks.endpoint.is_none() {
+                networks.endpoint = Some(endpoint);
+            } else {
+                networks
+                    .others
+                    .push((reference.clone(), joining(endpoint)?));
+            }
+        }
+        Ok(networks)
     }
+}
+
+/// How a container joins a network, from Docker's `EndpointSettings`.
+pub(super) fn joining(endpoint: &Value) -> Result<Joining> {
+    Ok(Joining {
+        aliases: strings(&endpoint["Aliases"]),
+        ip: given(&endpoint["IPAMConfig"]["IPv4Address"])
+            .map(parse_ip)
+            .transpose()
+            .map_err(as_bad)?,
+        gw_priority: endpoint["GwPriority"].as_i64().unwrap_or_default(),
+        mac: given(&endpoint["MacAddress"])
+            .map(str::parse)
+            .transpose()
+            .map_err(as_bad)?,
+    })
 }
 
 fn given(value: &Value) -> Option<&str> {

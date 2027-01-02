@@ -65,7 +65,6 @@ These stay until somebody needs them.
 | `ADD` of a Git repository on macOS and Windows | Works | Needs `git` in the VM image | Not planned: the image stays small |
 | Archives with bzip2 or xz, in `ADD` and `build -` | Unpacked | `ADD` copies the file, and `build -` refuses it | Not planned |
 | `run --network` more than once, and its `ip6=`, `link-local-ip=` and `driver-opt=` settings | One network for each option | One network, and errors that name the setting. Use `network connect` for more networks | None yet |
-| A container on two or more networks in one `create` request of the Engine API, as `docker compose up` sends it for a service with two `networks` | All networks | Only the first, without an error. `docker network connect` adds the others | None yet |
 | `compose logs`, if the output does not end with a line end | Leaves the last line out | Shows it | None: nothing gets lost |
 | `compose logs` of several services | In any order | In the order of the names | None |
 | `compose ps --format 'table {{.ExitCode}}'` | The heading is `<no value>` | `EXIT CODE` | None |

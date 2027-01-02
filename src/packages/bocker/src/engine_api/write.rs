@@ -197,7 +197,11 @@ fn restart_arg(policy: &Value) -> Option<String> {
 
 /// The `bocker create` arguments for a Docker create request. Fields with
 /// no Bocker flag are ignored.
-fn create_args(body: &Value, query: &Query) -> Result<(Vec<String>, bool)> {
+fn create_args(
+    body: &Value,
+    query: &Query,
+    networks: &create::Networks,
+) -> Result<(Vec<String>, bool)> {
     let host = &body["HostConfig"];
     let mut args = Vec::new();
     if let Some(name) = query.get("name").filter(|n| !n.is_empty()) {
@@ -333,11 +337,9 @@ fn create_args(body: &Value, query: &Query) -> Result<(Vec<String>, bool)> {
     if host["Init"].as_bool() == Some(true) {
         args.push("--init".into());
     }
-    let network = create::network(host);
-    args.push(format!("--network={network}"));
-    let endpoint = body["NetworkingConfig"]["EndpointsConfig"].get(network);
-    args.extend(create::args(body, endpoint)?);
-    if let Some(endpoint) = endpoint {
+    args.push(format!("--network={}", networks.mode));
+    args.extend(create::args(body, networks.endpoint)?);
+    if let Some(endpoint) = networks.endpoint {
         push_each(&mut args, "network-alias", strings(&endpoint["Aliases"]));
         if let Some(ip) = endpoint["IPAMConfig"]["IPv4Address"]
             .as_str()
@@ -391,7 +393,9 @@ fn nanos(value: &Value) -> Option<String> {
 /// `POST /containers/create`
 pub(super) fn create_container(root: &Path, query: &Query, body: &[u8]) -> Result<Reply> {
     let body = parse_body(body)?;
-    let (args, read_only) = create_args(&body, query)?;
+    let store = store(root);
+    let networks = create::Networks::read(&store, &body)?;
+    let (args, read_only) = create_args(&body, query, &networks)?;
     let mut create = CreateArgs::try_parse_from(&args)
         .map_err(|e| {
             let text = e.render().to_string();
@@ -400,9 +404,10 @@ pub(super) fn create_container(root: &Path, query: &Query, body: &[u8]) -> Resul
             bad(text.trim().trim_start_matches("error: ").to_owned())
         })?
         .create;
-    let network = create::network(&body["HostConfig"]);
-    let endpoint = &body["NetworkingConfig"]["EndpointsConfig"][network];
-    create.gw_priority = endpoint["GwPriority"].as_i64().unwrap_or_default();
+    if let Some(endpoint) = networks.endpoint {
+        create.gw_priority = endpoint["GwPriority"].as_i64().unwrap_or_default();
+    }
+    create.other_networks = networks.others;
     create.runtime.read_only = read_only;
     let health = &body["Healthcheck"];
     if let Some(test) = health["Test"].as_array().filter(|t| !t.is_empty()) {
@@ -422,7 +427,6 @@ pub(super) fn create_container(root: &Path, query: &Query, body: &[u8]) -> Resul
         create.health.health_retries =
             number(&health["Retries"]).and_then(|n| u32::try_from(n).ok());
     }
-    let store = store(root);
     {
         let _lock = store.lock()?;
         if store
@@ -836,23 +840,9 @@ pub(super) fn network_action(
                 .ok_or_else(|| bad("container is required"))?;
             let container = find_container(&store, container)?;
             if action == "connect" {
-                let endpoint = &body["EndpointConfig"];
-                let ip = endpoint["IPAMConfig"]["IPv4Address"]
-                    .as_str()
-                    .filter(|ip| !ip.is_empty())
-                    .map(|ip| crate::networks::parse_ip(ip).map_err(as_bad))
-                    .transpose()?;
+                let joining = create::joining(&body["EndpointConfig"])?;
                 store
-                    .connect_network(
-                        &network.id,
-                        &container.id,
-                        crate::networks::Joining {
-                            aliases: strings(&endpoint["Aliases"]),
-                            ip,
-                            gw_priority: endpoint["GwPriority"].as_i64().unwrap_or(0),
-                            mac: None,
-                        },
-                    )
+                    .connect_network(&network.id, &container.id, joining)
                     .map_err(|error| {
                         if format!("{error:#}").contains("already exists") {
                             forbidden(error)
