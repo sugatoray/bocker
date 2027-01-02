@@ -33,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `bocker attach` returns the exit status of the container when that ends, as Docker does. Before, it returned 0. On macOS and Windows, this needs the new VM image.
 - `compose config` prints the project as Docker does: only what the files set, with short forms written out, full paths, and the names and defaults filled in. Before, it also printed `null` and empty settings. Scripts that read the output may need a change. It doesn't make `compose up` replace containers. On macOS and Windows, this needs the new VM image.
 
+### Fixed
+
+- A container no longer ignores the signals that the caller of Bocker ignores. In a container that a script started with `bocker run -d … &`, or that `nohup` started, `trap` in a shell did nothing for SIGINT or SIGHUP, and a program without a handler did not end at them. The same holds for `exec`, health checks and `RUN` steps. On macOS and Windows, this needs the new VM image.
+
 ## [0.38.0] - 2027-01-02
 
 Most of this release brings `bocker run`, `bocker build` and the image commands closer to Docker. That can change what existing builds and scripts do: read the entries marked **Breaking** first, above all the one on `.dockerignore`.

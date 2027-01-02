@@ -3,6 +3,7 @@ use std::{
     fs::{self, File, OpenOptions},
     io::ErrorKind,
     os::unix::fs::MetadataExt,
+    os::unix::process::CommandExt,
     path::{Path, PathBuf},
     process::{Command, ExitStatus},
     thread,
@@ -916,6 +917,13 @@ impl Store {
         );
         let mut command = Command::new(executable);
         command.arg("--root").arg(self.root.join("runtime"));
+        // The container must not depend on what Bocker's caller ignores.
+        unsafe {
+            command.pre_exec(|| {
+                init::default_signals();
+                Ok(())
+            });
+        }
         Ok(command)
     }
 
