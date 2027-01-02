@@ -2298,6 +2298,274 @@
           ]
         },
         {
+          "name": "cp",
+          "options": [
+            {
+              "id": "all",
+              "long": "all"
+            },
+            {
+              "id": "archive",
+              "long": "archive",
+              "short": "a"
+            },
+            {
+              "id": "follow_link",
+              "long": "follow-link",
+              "short": "L"
+            },
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "source"
+            },
+            {
+              "id": "destination"
+            }
+          ]
+        },
+        {
+          "name": "export",
+          "options": [
+            {
+              "id": "output",
+              "long": "output",
+              "short": "o",
+              "value": true
+            },
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "service"
+            }
+          ]
+        },
+        {
+          "name": "commit",
+          "options": [
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "value": true
+            },
+            {
+              "id": "author",
+              "long": "author",
+              "short": "a",
+              "value": true
+            },
+            {
+              "id": "message",
+              "long": "message",
+              "short": "m",
+              "value": true
+            },
+            {
+              "id": "changes",
+              "long": "change",
+              "short": "c",
+              "value": true
+            },
+            {
+              "id": "pause",
+              "long": "pause",
+              "short": "p"
+            },
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "service"
+            },
+            {
+              "id": "repository"
+            }
+          ]
+        },
+        {
+          "name": "attach",
+          "options": [
+            {
+              "id": "detach_keys",
+              "long": "detach-keys",
+              "value": true
+            },
+            {
+              "id": "no_stdin",
+              "long": "no-stdin"
+            },
+            {
+              "id": "sig_proxy",
+              "long": "sig-proxy",
+              "value": true
+            },
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "service"
+            }
+          ]
+        },
+        {
+          "name": "push",
+          "options": [
+            {
+              "id": "include_deps",
+              "long": "include-deps"
+            },
+            {
+              "id": "ignore_missing",
+              "long": "ignore-missing"
+            },
+            {
+              "id": "ignore_push_failures",
+              "long": "ignore-push-failures"
+            },
+            {
+              "id": "insecure_registry",
+              "long": "insecure-registry"
+            },
+            {
+              "id": "_quiet",
+              "long": "quiet",
+              "short": "q"
+            },
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "services"
+            }
+          ]
+        },
+        {
           "name": "help",
           "subcommands": [
             {
@@ -2377,6 +2645,21 @@
             },
             {
               "name": "wait"
+            },
+            {
+              "name": "cp"
+            },
+            {
+              "name": "export"
+            },
+            {
+              "name": "commit"
+            },
+            {
+              "name": "attach"
+            },
+            {
+              "name": "push"
             },
             {
               "name": "help"
@@ -7975,6 +8258,21 @@
             },
             {
               "name": "wait"
+            },
+            {
+              "name": "cp"
+            },
+            {
+              "name": "export"
+            },
+            {
+              "name": "commit"
+            },
+            {
+              "name": "attach"
+            },
+            {
+              "name": "push"
             }
           ]
         },

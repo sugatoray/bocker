@@ -6,7 +6,7 @@ use anyhow::Result;
 use clap::{Args, Subcommand};
 
 use super::{
-    build, config, create, down,
+    build, config, create, down, files,
     lifecycle::{self, stop_or_restart},
     logs,
     project::{find_project, load_project},
@@ -93,6 +93,16 @@ pub enum Action {
     Volumes(report::Volumes),
     /// Wait for the containers of services to stop
     Wait(report::Wait),
+    /// Copy files between a service's container and the host
+    Cp(files::Cp),
+    /// Export the filesystem of a service's container as a tar archive
+    Export(files::Export),
+    /// Create an image from a service's container
+    Commit(files::Commit),
+    /// Connect to a service's running container
+    Attach(files::Attach),
+    /// Push the images that the project builds
+    Push(files::Push),
 }
 
 #[derive(Args)]
@@ -134,6 +144,10 @@ impl Action {
                 | Self::Events(_)
                 | Self::Volumes(_)
                 | Self::Wait(_)
+                | Self::Cp(_)
+                | Self::Export(_)
+                | Self::Commit(_)
+                | Self::Attach(_)
         )
     }
 }
@@ -185,6 +199,11 @@ pub fn execute(store: &Store, options: Compose) -> Result<i32> {
         Action::Events(options) => report::events(store, &loaded, &options)?,
         Action::Volumes(options) => report::volumes(store, &loaded, &options)?,
         Action::Wait(options) => return report::wait(store, &loaded, &options),
+        Action::Cp(options) => files::cp(store, &loaded, options)?,
+        Action::Export(options) => files::export(store, &loaded, options)?,
+        Action::Commit(options) => files::commit(store, &loaded, options)?,
+        Action::Attach(options) => return files::attach(store, &loaded, options),
+        Action::Push(options) => files::push(store, loaded, options)?,
         Action::Ls(_) | Action::Version(_) => unreachable!("they need no project"),
     }
     Ok(0)

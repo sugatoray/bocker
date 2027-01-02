@@ -12,7 +12,7 @@ use crate::{image::layers, image::save, store::Store};
 
 mod commit;
 mod tree;
-pub use commit::{Commit, commit};
+pub use commit::{Commit, CommitOptions, commit};
 use tree::{Entry, Scope};
 
 #[derive(Args)]
@@ -34,18 +34,20 @@ pub struct Copy {
 pub struct Export {
     /// Write to a file instead of stdout
     #[arg(short, long)]
-    output: Option<PathBuf>,
-    container: String,
+    pub output: Option<PathBuf>,
+    pub container: String,
 }
 
-enum Operand {
+/// One side of a copy.
+#[derive(Clone)]
+pub enum Operand {
     Host(PathBuf),
     Container(String, PathBuf),
     Stream,
 }
 
 impl Operand {
-    fn parse(value: OsString) -> Result<Self> {
+    pub fn parse(value: OsString) -> Result<Self> {
         if value == "-" {
             return Ok(Self::Stream);
         }
@@ -182,6 +184,22 @@ fn compare_base<T>(
 pub fn copy(store: &Store, options: Copy) -> Result<()> {
     let source = Operand::parse(options.source)?;
     let destination = Operand::parse(options.destination)?;
+    copy_between(
+        store,
+        source,
+        destination,
+        options.archive,
+        options.follow_link,
+    )
+}
+
+pub fn copy_between(
+    store: &Store,
+    source: Operand,
+    destination: Operand,
+    archive: bool,
+    follow_link: bool,
+) -> Result<()> {
     ensure!(
         source.is_container() != destination.is_container(),
         "specify exactly one container path"
@@ -197,33 +215,33 @@ pub fn copy(store: &Store, options: Copy) -> Result<()> {
                 "tar input requires an existing directory destination"
             );
             let stage = tempfile::tempdir_in(&store.root)?;
-            extract_tar(stage.path(), options.archive)?;
+            extract_tar(stage.path(), archive)?;
             let stage = Scope::host()?.open(stage.path(), true)?;
-            tree::copy_contents(&stage, &directory, options.archive)
+            tree::copy_contents(&stage, &directory, archive)
         }
         (source, Operand::Stream) => {
             let (scope, path) = source.location(store)?;
-            let entry = scope.open(path, options.follow_link)?;
-            let mut archive = tar::Builder::new(io::stdout().lock());
+            let entry = scope.open(path, follow_link)?;
+            let mut output = tar::Builder::new(io::stdout().lock());
             let name = if contents(path) {
                 OsStr::new(".")
             } else {
                 source_name(path)
             };
-            tree::append(&entry, Path::new(name), &mut archive)?;
-            archive.finish()?;
+            tree::append(&entry, Path::new(name), &mut output)?;
+            output.finish()?;
             Ok(())
         }
         (source, destination) => {
             let (source_scope, source_path) = source.location(store)?;
             let (destination_scope, destination_path) = destination.location(store)?;
-            let entry = source_scope.open(source_path, options.follow_link)?;
+            let entry = source_scope.open(source_path, follow_link)?;
             copy_path(
                 &entry,
                 source_path,
                 &destination_scope,
                 destination_path,
-                options.archive,
+                archive,
             )
         }
     }

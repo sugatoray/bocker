@@ -40,7 +40,7 @@ pub(crate) mod listing;
 pub(crate) mod log_driver;
 pub use log_driver::LogOptions;
 pub(crate) mod logs;
-pub use execution::{Attach, Client, DEFAULT_DETACH_KEYS, Launched, Shown};
+pub use execution::{Attach, AttachOptions, Client, DEFAULT_DETACH_KEYS, Launched, Shown};
 pub(crate) use execution::{Follower, STDERR, detach_keys, forward_from};
 pub(crate) mod identity;
 pub(crate) mod init;

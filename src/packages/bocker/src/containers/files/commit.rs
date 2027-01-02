@@ -18,6 +18,14 @@ use crate::{
 
 #[derive(Args)]
 pub struct Commit {
+    #[command(flatten)]
+    pub options: CommitOptions,
+    pub container: String,
+    pub repository: Option<String>,
+}
+
+#[derive(Args)]
+pub struct CommitOptions {
     #[arg(short, long, default_value = "")]
     author: String,
     #[arg(short, long, default_value = "")]
@@ -28,8 +36,6 @@ pub struct Commit {
     #[arg(short, long, default_value_t = true, action = clap::ArgAction::Set,
         num_args = 0..=1, require_equals = true, default_missing_value = "true")]
     pause: bool,
-    container: String,
-    repository: Option<String>,
 }
 
 fn process_config(mut config: Value, container: &Container, process: &Value) -> Result<Value> {
@@ -71,13 +77,17 @@ fn process_config(mut config: Value, container: &Container, process: &Value) -> 
 }
 
 pub fn commit(store: &Store, options: Commit) -> Result<String> {
-    let tag = options
-        .repository
+    let Commit {
+        options,
+        container,
+        repository,
+    } = options;
+    let tag = repository
         .as_deref()
         .map(reference::parse_tag)
         .transpose()?;
     let guard = store.lock()?;
-    let container = store.resolve_container(&options.container)?;
+    let container = store.resolve_container(&container)?;
     let name = container.key.as_str();
     let current = container_scope(store, name)?;
     let bundle = store.bundle(name)?;
