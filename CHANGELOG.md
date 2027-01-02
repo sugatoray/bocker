@@ -17,6 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `bocker run` and `bocker create` can share more, as in Docker: `--ipc`, `--pid`, `--uts`, `--cgroupns` and `--userns` take `host`, and `--ipc` and `--pid` also `container:NAME`. `--cgroup-parent` puts the container into a cgroup of yours, `--sysctl` and `--umask` set kernel settings and the permissions of new files, and `--oom-score-adj` makes the kernel end the container sooner when memory is short. On macOS and Windows, this needs the new VM image.
 - `network create` has `--ip-range`, which gives containers addresses from a part of the subnet only, `--aux-address`, which keeps an address from them, and `--ipam-opt`. `network connect --gw-priority` chooses the network that a container uses for outside traffic. Docker tools can set all of them through the Engine API too. On macOS and Windows, this needs the new VM image.
 
+### Fixed
+
+- `bocker run --rm` removes its container also when the command itself is gone first: after three times Ctrl+C, when its terminal closes, or when it is killed. Without `--rm`, `bocker ps` and `bocker wait` then show the exit status. Before, the container stayed without one.
+- Three times Ctrl+C or `SIGTERM` also ends a `bocker run -it`, `start -ai` or `attach` whose container ignores them, as in Docker. The container goes on.
+- `bocker events` shows `kill`, `stop` and `die` of a container in Docker's order, `stop` just before `die`, and no longer loses `die`, `stop` or a network's `disconnect` when the container is removed right after its end. A renamed container keeps its events.
+- A container user other than root no longer has the root group through yours: `bocker run --user 1000:1000 alpine id` shows `groups=1000`, as in Docker. The same goes for `bocker exec -u` and the `USER` of an image. Such a user can therefore no longer read files in a mounted folder that only your group may read.
+
 ## [0.37.0] - 2027-01-01
 
 Most of this release brings `bocker` closer to the `docker` command. That can break scripts: read the entries marked **Breaking** first.

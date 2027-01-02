@@ -14,6 +14,11 @@ use serde_json::Value;
 
 const RUNTIME: &str = r#"#!/bin/sh
 set -eu
+# In one step, so that nobody reads half a file.
+set_state() {
+  printf '{"status":"%s"}\n' "$2" > "$root/$1/state.$$"
+  /bin/mv -f "$root/$1/state.$$" "$root/$1/state"
+}
 SHELL_COMMAND='import json, sys
 p = json.load(open(sys.argv[1]))
 sys.exit(0 if p.get("process", p)["args"][:1] == ["/bin/sh"] else 1)'
@@ -75,11 +80,6 @@ if [ "$1" = "--log" ]; then
 fi
 command=$1
 shift
-# Replaces the state of a container in one step, as youki does.
-set_state() {
-  printf '{"status":"%s"}\n' "$2" > "$root/$1/state.$$"
-  /bin/mv "$root/$1/state.$$" "$root/$1/state"
-}
 case "$command" in
   state) /bin/cat "$root/$1/state" ;;
   kill) set_state "$1" stopped ;;

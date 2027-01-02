@@ -19,9 +19,6 @@ use super::{
 };
 use crate::store::Store;
 
-/// As many requests to end as make the client give up, as in Docker.
-const LAST_REQUEST: usize = 3;
-
 /// Shows and stores the runtime's output. Each stream reports its end.
 pub(super) fn show(runtime: &mut Child, sink: &Sink) -> Result<Receiver<()>> {
     let (done, finished) = channel();
@@ -71,24 +68,20 @@ impl Store {
         mut runtime: Child,
         finished: Receiver<()>,
         tty: bool,
-        bundle: &Path,
     ) -> Result<ExitStatus> {
-        let (mut requests, mut waiting, mut resized) = (0, Vec::new(), None);
+        let (mut requests, mut waiting) = (proxy::Requests::default(), Vec::new());
+        let mut resized = None;
         let mut open = 2;
         let status = loop {
             if let Some(status) = runtime.try_wait()? {
-                super::super::namespaces::end_processes(bundle);
                 break status;
             }
             for signal in proxy::take() {
-                if matches!(signal, "INT" | "TERM") {
-                    requests += 1;
-                }
+                requests.count(signal);
                 waiting.push(signal);
             }
-            if requests >= LAST_REQUEST {
-                eprintln!("got {requests} SIGTERM/SIGINTs, forcefully exiting");
-                std::process::exit(1);
+            if requests.are_enough() {
+                requests.give_up();
             }
             // A signal from before the start waits for the workload.
             if !waiting.is_empty()

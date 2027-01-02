@@ -69,8 +69,6 @@ These stay until somebody needs them.
 | `COPY --from=IMAGE`, `--exclude`, `--parents` | Work | Errors | 38.5 |
 | `NAME.dockerignore` beside a Dockerfile | Used | Ignored | 38.6 |
 | `images` | IMAGE, ID, DISK USAGE, CONTENT SIZE, EXTRA | REFERENCE and IMAGE ID | 38.7 |
-| Ctrl+C on `run --rm` without `-t` | Stops and removes the container | The container stays | 38.9 |
-| `stop` and `die` events | `die` first | Sometimes `stop` first | 38.9 |
 | `compose ps` | Seven columns, running containers only | NAME, IMAGE and STATUS, stopped ones too | 39.6 |
 | `compose logs` | `a-1  \| text` | `==> a <==` headings | 39.6 |
 | `compose config` | Only what is set | Also `null` and empty settings | 39.7 |
