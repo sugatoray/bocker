@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- On macOS, the first `pull`, `run` or `build` after the Bocker VM started could fail with `failed to lookup address information: Try again`, because the VM had no network yet. The VM now answers only when its network is up. Without a network, it starts after about 10 seconds. This needs the new VM image.
+
 ## [0.39.0] - 2027-01-02
 
 This release brings `bocker compose` close to Docker Compose: nearly all of its commands, and most of its settings. That can change what scripts see: read the entries marked **Breaking** first.
