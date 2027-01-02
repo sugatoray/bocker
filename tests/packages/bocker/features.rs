@@ -3926,7 +3926,7 @@ fn ps_formats_tables_json_and_templates() {
             "Status",
         ]
     );
-    assert_eq!(row["Command"], "\"sh -c echo somethin…\"");
+    assert_eq!(row["Command"], "\"sh -c 'echo somethi…\"");
     assert_eq!(row["ID"].as_str().unwrap().len(), 12);
     assert_eq!(row["Image"], "limits");
     assert_eq!(row["Labels"], "tier=web");

@@ -364,6 +364,38 @@ fn reports_an_unreachable_guest() {
     );
 }
 
+/// `bocker run -it alpine ls | head` gets no terminal in the guest, because its
+/// output is none. The guest still has to know that the input is one.
+#[test]
+fn tells_the_guest_that_only_the_input_is_a_terminal() {
+    let agent = Agent::start(Some("/bin/sh"));
+    let ask = |input: Stdio| {
+        let output = agent
+            .client()
+            .env("BOCKER_TERMINAL_INPUT", "not this")
+            .args(["-c", "echo \"[$BOCKER_TERMINAL_INPUT]\""])
+            .stdin(input)
+            .output()
+            .unwrap();
+        text(&output.stdout).to_owned()
+    };
+    let (mut master, mut slave) = (0, 0);
+    let opened = unsafe {
+        libc::openpty(
+            &mut master,
+            &mut slave,
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            &winsize(33, 101),
+        )
+    };
+    assert_eq!(opened, 0);
+    let _master = unsafe { OwnedFd::from_raw_fd(master) };
+    let slave = unsafe { OwnedFd::from_raw_fd(slave) };
+    assert_eq!(ask(slave.into()), "[1]\n");
+    assert_eq!(ask(Stdio::null()), "[]\n");
+}
+
 /// `version` runs in the guest, so the client says which version it is.
 #[test]
 fn tells_the_guest_the_clients_version() {

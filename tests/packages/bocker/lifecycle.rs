@@ -2787,7 +2787,7 @@ fn ps_prints_docker_columns_and_status_text() {
     assert_eq!(command.chars().count(), 22, "{command}");
     let full = ps_row(&f.ok(&["ps", "-a", "--no-trunc"]), "fresh");
     assert!(
-        full["COMMAND"].ends_with("sh -c echo something long enough\""),
+        full["COMMAND"].ends_with("sh -c 'echo something long enough'\""),
         "{full:?}"
     );
     assert_eq!(full["CONTAINER ID"].len(), 64);

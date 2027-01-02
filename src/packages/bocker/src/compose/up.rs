@@ -235,7 +235,7 @@ impl Loaded {
         if config.build.is_some() && (build || store.index()?.lookup(&image)?.is_none()) {
             config.build(store, &self.directory, &self.name, service)?;
         }
-        registry::ensure_image(store, &image, pull, false, None)
+        registry::ensure_image(store, &image, pull, false, None, false)
     }
 
     pub fn create_options(&self, store: &Store, service: &str) -> Result<Create> {

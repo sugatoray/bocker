@@ -242,7 +242,7 @@ bocker image rm my-image:tag
 
 `run` and `create` pull missing named images by default. Use `--pull=always` to refresh a named image or `--pull=never` to require a local copy. Full image IDs, explicit `sha256:` prefixes, and prefixes that resolve to local IDs use the local store even with `--pull=always`.
 
-`create` prepares an instance for a later `start`. Each instance has its own writable root filesystem. Stopping the instance preserves its changes. `run -i` forwards input, `run -it` allocates an interactive terminal, and `run --rm` removes the instance after it exits. Stdout and stderr of every run are available from `logs`, which writes each to the matching client stream. `run -it` and `start -ai` keep the workload terminal sized to the client window. `stop --time 1` sets a one-second grace period before sending SIGKILL.
+`create` prepares an instance for a later `start`. Each instance has its own writable root filesystem. Stopping the instance preserves its changes. `run -i` forwards input, `run -it` allocates an interactive terminal, and `run --rm` removes the instance after it exits, also with `-d`. `-h NAME` sets its host name, and `--cidfile FILE` writes its ID to a file. Stdout and stderr of every run are available from `logs`, which writes each to the matching client stream. `run -it` and `start -ai` keep the workload terminal sized to the client window. `stop --time 1` sets a one-second grace period before sending SIGKILL.
 
 ## Check versions and disk space
 

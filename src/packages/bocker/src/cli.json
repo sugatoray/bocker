@@ -3085,8 +3085,42 @@
           "long": "read-only"
         },
         {
+          "id": "rm",
+          "long": "rm"
+        },
+        {
+          "id": "cidfile",
+          "long": "cidfile",
+          "value": true
+        },
+        {
+          "id": "quiet",
+          "long": "quiet",
+          "short": "q"
+        },
+        {
+          "id": "help",
+          "long": "help"
+        },
+        {
           "id": "name",
           "long": "name",
+          "value": true
+        },
+        {
+          "id": "hostname",
+          "long": "hostname",
+          "short": "h",
+          "value": true
+        },
+        {
+          "id": "domainname",
+          "long": "domainname",
+          "value": true
+        },
+        {
+          "id": "annotations",
+          "long": "annotation",
           "value": true
         },
         {
@@ -3361,11 +3395,6 @@
         {
           "id": "init",
           "long": "init"
-        },
-        {
-          "id": "help",
-          "long": "help",
-          "short": "h"
         }
       ],
       "positionals": [
@@ -3707,8 +3736,42 @@
               "long": "read-only"
             },
             {
+              "id": "rm",
+              "long": "rm"
+            },
+            {
+              "id": "cidfile",
+              "long": "cidfile",
+              "value": true
+            },
+            {
+              "id": "quiet",
+              "long": "quiet",
+              "short": "q"
+            },
+            {
+              "id": "help",
+              "long": "help"
+            },
+            {
               "id": "name",
               "long": "name",
+              "value": true
+            },
+            {
+              "id": "hostname",
+              "long": "hostname",
+              "short": "h",
+              "value": true
+            },
+            {
+              "id": "domainname",
+              "long": "domainname",
+              "value": true
+            },
+            {
+              "id": "annotations",
+              "long": "annotation",
               "value": true
             },
             {
@@ -3983,11 +4046,6 @@
             {
               "id": "init",
               "long": "init"
-            },
-            {
-              "id": "help",
-              "long": "help",
-              "short": "h"
             }
           ],
           "positionals": [
@@ -4003,10 +4061,6 @@
         {
           "name": "run",
           "options": [
-            {
-              "id": "rm",
-              "long": "rm"
-            },
             {
               "id": "detach",
               "long": "detach",
@@ -4027,8 +4081,42 @@
               "value": true
             },
             {
+              "id": "rm",
+              "long": "rm"
+            },
+            {
+              "id": "cidfile",
+              "long": "cidfile",
+              "value": true
+            },
+            {
+              "id": "quiet",
+              "long": "quiet",
+              "short": "q"
+            },
+            {
+              "id": "help",
+              "long": "help"
+            },
+            {
               "id": "name",
               "long": "name",
+              "value": true
+            },
+            {
+              "id": "hostname",
+              "long": "hostname",
+              "short": "h",
+              "value": true
+            },
+            {
+              "id": "domainname",
+              "long": "domainname",
+              "value": true
+            },
+            {
+              "id": "annotations",
+              "long": "annotation",
               "value": true
             },
             {
@@ -4303,11 +4391,6 @@
             {
               "id": "init",
               "long": "init"
-            },
-            {
-              "id": "help",
-              "long": "help",
-              "short": "h"
             }
           ],
           "positionals": [
@@ -5101,10 +5184,6 @@
       "name": "run",
       "options": [
         {
-          "id": "rm",
-          "long": "rm"
-        },
-        {
           "id": "detach",
           "long": "detach",
           "short": "d"
@@ -5124,8 +5203,42 @@
           "value": true
         },
         {
+          "id": "rm",
+          "long": "rm"
+        },
+        {
+          "id": "cidfile",
+          "long": "cidfile",
+          "value": true
+        },
+        {
+          "id": "quiet",
+          "long": "quiet",
+          "short": "q"
+        },
+        {
+          "id": "help",
+          "long": "help"
+        },
+        {
           "id": "name",
           "long": "name",
+          "value": true
+        },
+        {
+          "id": "hostname",
+          "long": "hostname",
+          "short": "h",
+          "value": true
+        },
+        {
+          "id": "domainname",
+          "long": "domainname",
+          "value": true
+        },
+        {
+          "id": "annotations",
+          "long": "annotation",
           "value": true
         },
         {
@@ -5400,11 +5513,6 @@
         {
           "id": "init",
           "long": "init"
-        },
-        {
-          "id": "help",
-          "long": "help",
-          "short": "h"
         }
       ],
       "positionals": [
@@ -5433,8 +5541,28 @@
           "long": "no-tty"
         },
         {
+          "id": "help",
+          "long": "help"
+        },
+        {
           "id": "name",
           "long": "name",
+          "value": true
+        },
+        {
+          "id": "hostname",
+          "long": "hostname",
+          "short": "h",
+          "value": true
+        },
+        {
+          "id": "domainname",
+          "long": "domainname",
+          "value": true
+        },
+        {
+          "id": "annotations",
+          "long": "annotation",
           "value": true
         },
         {
@@ -5709,11 +5837,6 @@
         {
           "id": "init",
           "long": "init"
-        },
-        {
-          "id": "help",
-          "long": "help",
-          "short": "h"
         }
       ],
       "positionals": [
