@@ -907,13 +907,16 @@ legend { padding: 0 5px; font-size: .85rem; font-weight: 600; }
   [data-contrast="high"] nav { border-bottom: var(--border) solid var(--edge); }
 }
 
-/* The VM shell: a card with a bar on top, which fills the window. Its colors are
+/* The VM's shell, or a container's: a card with a bar on top, which fills the window. Its colors are
    those of the page, or of the theme that the user chose for the terminal:
    terminal-colors.js then sets them on the card. */
 .console { display: flex; flex-direction: column; overflow: hidden; height: 70vh; min-height: 300px; border: var(--border) solid var(--line); border-radius: var(--radius); background: var(--console); color: var(--text); }
+/* Below the head of a container's page. */
+[role="tabpanel"] .console { height: calc(100vh - 330px); }
 .console:focus-within { border-color: var(--link); }
 .vm-shell { flex: 1; overflow: hidden; min-height: 0; padding: 14px 8px 10px 18px; }
 .vm-shell textarea:focus-visible { outline: none; }
+.shell-start { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 14px; }
 .shell-bar { display: flex; align-items: center; gap: 4px 8px; min-height: 48px; border-bottom: var(--border) solid var(--line); padding: 5px 8px 5px 18px; color: var(--muted); font: .82rem/1.4 var(--mono); }
 .shell-bar .who { display: inline-flex; align-items: center; gap: 10px; margin-right: auto; color: var(--text); }
 .shell-bar .who::before { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); content: ""; }
@@ -2001,25 +2004,29 @@ const TERMINAL_THEMES = {
     ],
   };
   const ARROWS = new RegExp(`${String.fromCharCode(27)}\\[[A-Z]`, 'g');
-  let shell = null;
+  const shells = new Map();
   const PROMPT = '\x1b[1;32mbocker@vm\x1b[0m:\x1b[1;34m~\x1b[0m$ ';
-  const reply = (line) => {
+  const INSIDE = '/ # ';
+  const reply = (line, inside) => {
     const [word, ...rest] = line.trim().split(/\s+/);
     if (!word) return '';
     if (word === 'help') return 'This is a mockup. Try: bocker ps, ls, uname, whoami, echo, clear, exit\r\n';
+    if (inside && word === 'whoami') return 'root\r\n';
+    if (inside && word === 'ls')
+      return `${['bin', 'dev', 'etc', 'home', 'proc', 'tmp', 'usr', 'var'].map((name) => `\x1b[1;34m${name}\x1b[0m`).join('  ')}\r\n`;
     if (word === 'whoami') return 'bocker\r\n';
     if (word === 'uname') return 'Linux vm 6.18.4-lts aarch64 Linux\r\n';
     if (word === 'ls') return '\x1b[1;34mprojects\x1b[0m  notes.txt\r\n';
     if (word === 'echo') return `${rest.join(' ')}\r\n`;
     if (word === 'clear') return '\x1b[2J\x1b[H';
-    if (word === 'bocker' && rest[0] === 'ps')
+    if (!inside && word === 'bocker' && rest[0] === 'ps')
       return `\x1b[1mNAME            IMAGE                STATUS\x1b[0m\r\n${containers
         .filter((c) => c.running)
         .map((c) => `${c.name.padEnd(16)}${c.image.padEnd(21)}\x1b[32m${listed(c).Status}\x1b[0m\r\n`)
         .join('')}`;
     return `sh: ${word}: not found (this is a mockup, try help)\r\n`;
   };
-  const typed = (data) => {
+  const typed = (shell, data) => {
     if (!shell) return;
     for (const key of data.replace(ARROWS, '')) {
       if (key === '\r') {
@@ -2030,7 +2037,7 @@ const TERMINAL_THEMES = {
           shell.end();
           return;
         }
-        shell.send(`\r\n${reply(line)}${PROMPT}`);
+        shell.send(`\r\n${reply(line, shell.inside)}${shell.prompt}`);
       } else if (key === '\x7f') {
         if (shell.line) {
           shell.line = shell.line.slice(0, -1);
@@ -2038,7 +2045,7 @@ const TERMINAL_THEMES = {
         }
       } else if (key === '\x03') {
         shell.line = '';
-        shell.send(`^C\r\n${PROMPT}`);
+        shell.send(`^C\r\n${shell.prompt}`);
       } else if (key >= ' ') {
         shell.line += key;
         shell.send(key);
@@ -2268,19 +2275,27 @@ Server:
       }
       return json(terminal);
     }
-    if (path === 'shell')
+    if (path === 'shell' || path === 'shell/container') {
+      const inside = path !== 'shell';
+      if (inside && !containers.find((c) => c.id === body.container)?.running)
+        return refuse('The container is not running', 409);
+      const id = `s${shells.size + 1}`;
+      const prompt = inside ? INSIDE : PROMPT;
       return stream(
         signal,
         (send) =>
           new Promise((done) => {
-            shell = { line: '', send, end: done };
+            shells.set(id, { line: '', send, end: done, prompt, inside });
             signal?.addEventListener('abort', done);
-            send(`Welcome to the Bocker VM. This is a mockup: type \x1b[1mhelp\x1b[0m.\r\n\r\n${PROMPT}`);
+            send(
+              `${inside ? '' : 'Welcome to the Bocker VM. '}This is a mockup: type \x1b[1mhelp\x1b[0m.\r\n\r\n${prompt}`,
+            );
           }),
-        { 'X-Bocker-Shell': 's1' },
+        { 'X-Bocker-Shell': id },
       );
+    }
     if (path === 'shell/input') {
-      typed(body.data);
+      typed(shells.get(body.id), body.data);
       return json({});
     }
     if (path === 'shell/size') return json({});
@@ -2616,581 +2631,6 @@ Server:
     };
   }
 
-  // usage.js
-  var WAIT = 3e3;
-  var SOON = 1e3;
-  function watch(api2, draw4) {
-    let samples = {};
-    let shares = {};
-    let timer = 0;
-    let mounted = true;
-    function share(id, now) {
-      const before = samples[id];
-      const time = now.system - before?.system;
-      if (!(time > 0) || now.cpu < before.cpu) return { cpu: null, memory: now.memory };
-      return { cpu: (now.cpu - before.cpu) / time * now.cpus * 100, memory: now.memory };
-    }
-    async function look() {
-      let wait = WAIT;
-      if (!document.hidden) {
-        try {
-          const answer = await api2.get("/api/usage");
-          if (!mounted) return;
-          if (Object.keys(answer).some((id) => !samples[id])) wait = SOON;
-          shares = Object.fromEntries(Object.entries(answer).map(([id, now]) => [id, share(id, now)]));
-          samples = answer;
-          draw4();
-        } catch {
-        }
-      }
-      if (mounted) timer = setTimeout(look, wait);
-    }
-    look();
-    return {
-      of: (id) => shares[id],
-      leave() {
-        mounted = false;
-        clearTimeout(timer);
-      }
-    };
-  }
-  var percent = (cpu) => cpu === null ? "…" : `${cpu.toFixed(1)}%`;
-  function sentence({ cpu, memory }, limit) {
-    return `${percent(cpu)} CPU, ${size(memory)}${limit ? ` of ${size(limit)}` : ""} memory`;
-  }
-
-  // containers.js
-  var on = (state) => state === "running" || state === "paused";
-  function address(ip) {
-    return ip && ip !== "0.0.0.0" && ip !== "::" ? ip : "127.0.0.1";
-  }
-  function ports(list2) {
-    const published = /* @__PURE__ */ new Map();
-    for (const port of list2 ?? []) {
-      if (port.PublicPort) published.set(`${port.PublicPort}/${port.Type}`, port);
-    }
-    return [...published.values()].map((port) => {
-      if (port.Type !== "tcp") return node("code", {}, `${port.PublicPort}/${port.Type}`);
-      const link4 = node(
-        "a",
-        { href: `http://${address(port.IP)}:${port.PublicPort}/`, target: "_blank" },
-        `${port.PublicPort}`
-      );
-      link4.rel = "noopener noreferrer";
-      return link4;
-    });
-  }
-  function actions(api2, id, name, state, failed, gone = () => {
-  }) {
-    const running = on(state);
-    const act = async (element) => {
-      element.disabled = true;
-      element.textContent = running ? "Stopping…" : "Starting…";
-      try {
-        await api2.post(`/api/containers/${running ? "stop" : "start"}`, { id });
-        failed("");
-      } catch (error) {
-        failed(error.message);
-      }
-      api2.refresh();
-    };
-    const remove = async () => {
-      const text2 = running ? "It is running, and will be stopped first. This can't be undone. Its volumes stay." : "This can't be undone. Its volumes stay.";
-      const done = await api2.ask(`Delete ${name}?`, text2, "Delete", () => api2.post("/api/containers/remove", { id }));
-      if (!done) return;
-      api2.refresh();
-      gone();
-    };
-    const verb = running ? "Stop" : "Start";
-    return [
-      keyed("s", button(verb, "secondary", act, `${verb} ${name}`)),
-      keyed("d", button("Delete", "danger", remove, `Delete ${name}`))
-    ];
-  }
-  function list(element, api2) {
-    const error = node("p", { className: "error", role: "alert" });
-    const note = node("p", { className: "muted" });
-    const filter = node("input", {
-      type: "search",
-      placeholder: "Filter by name or image",
-      "aria-label": "Filter containers"
-    });
-    const rows2 = node("div", {});
-    let found = [];
-    element.append(
-      heading(
-        "Containers",
-        note,
-        filter,
-        keyed(
-          "n",
-          button("Run a container", "primary", () => api2.run())
-        )
-      ),
-      error,
-      rows2
-    );
-    const failed = (message) => {
-      error.textContent = message;
-    };
-    function fill(cell) {
-      const now = usage.of(cell.dataset.id);
-      cell.replaceChildren(...now ? [percent(now.cpu), node("small", {}, size(now.memory))] : []);
-      return cell;
-    }
-    const usage = watch(api2, () => rows2.querySelectorAll(".usage").forEach(fill));
-    function draw4() {
-      const running = found.filter((container) => on(container.State)).length;
-      note.textContent = `${running} running, ${found.length - running} stopped`;
-      if (!found.length) {
-        return [
-          node(
-            "section",
-            { className: "panel notice" },
-            node("h2", {}, "No containers yet"),
-            node("p", { className: "muted" }, "Run one from an image on this computer or from Docker Hub.")
-          )
-        ];
-      }
-      const wanted = filter.value.trim().toLowerCase();
-      const shown2 = found.filter((container) => `${nameOf(container)} ${container.Image}`.toLowerCase().includes(wanted));
-      if (!shown2.length) return [node("p", { className: "muted" }, "No container matches this filter.")];
-      return [
-        table(
-          ["Name", "Project", "Status", "CPU and memory", "Port", "Actions"],
-          shown2.map((container) => {
-            const name = nameOf(container);
-            return [
-              node(
-                "div",
-                {},
-                keyed(
-                  "l",
-                  node("a", { className: "link", href: `#containers/${encodeURIComponent(name)}` }, name),
-                  "log"
-                ),
-                node("small", {}, node("code", {}, container.Image))
-              ),
-              container.Labels?.["com.docker.compose.project"] ?? "",
-              node("span", { className: "state", "data-state": container.State }, container.Status),
-              fill(node("div", { className: "usage", "data-id": container.Id })),
-              node("div", { className: "actions" }, ...ports(container.Ports)),
-              node("div", { className: "actions" }, ...actions(api2, container.Id, name, container.State, failed))
-            ];
-          })
-        )
-      ];
-    }
-    filter.addEventListener("input", () => rows2.replaceChildren(...draw4()));
-    const section = live(
-      rows2,
-      api2,
-      () => api2.get("/api/containers"),
-      (answer) => {
-        found = answer;
-        return draw4();
-      }
-    );
-    return () => {
-      section.leave();
-      usage.leave();
-    };
-  }
-  var ESCAPE = String.fromCharCode(27);
-  var ESCAPES = new RegExp(
-    `${ESCAPE}(\\[[0-9;?]*[ -/]*[@-~]|\\][^${ESCAPE}]*?(\\u0007|${ESCAPE}\\\\)|[@-Z\\\\^_])`,
-    "g"
-  );
-  var MOST_LINES = 5e3;
-  function logs(element, api2, id) {
-    const output = node("pre", { className: "logs", tabIndex: 0, role: "log", "aria-label": "Log" });
-    const note = node("p", { className: "muted", role: "status" });
-    element.append(output, note);
-    const stop = new AbortController();
-    let lines = [];
-    let waiting = 0;
-    const draw4 = () => {
-      waiting = 0;
-      const atEnd = output.scrollHeight - output.scrollTop - output.clientHeight < 40;
-      output.append(lines.splice(0).join(""));
-      while (output.childNodes.length > MOST_LINES) output.firstChild.remove();
-      if (atEnd) output.scrollTop = output.scrollHeight;
-    };
-    api2.stream(`/api/logs?${new URLSearchParams({ id })}`, { signal: stop.signal }, (line) => {
-      lines.push(`${line.replace(/\r+$/, "").replace(/^.*\r/, "").replace(ESCAPES, "")}
-`);
-      if (lines.length > MOST_LINES) lines = lines.slice(-MOST_LINES);
-      waiting ||= requestAnimationFrame(draw4);
-    }).then(() => {
-      note.textContent = "The container has stopped. This is the end of its log.";
-    }).catch((error) => {
-      if (!stop.signal.aborted) note.textContent = error.message;
-    });
-    return () => {
-      stop.abort();
-      cancelAnimationFrame(waiting);
-    };
-  }
-  function details(element, container) {
-    const { Config: config = {}, HostConfig: host = {}, NetworkSettings: network = {} } = container;
-    element.append(
-      facts([
-        ["Image", node("code", {}, config.Image ?? "")],
-        ["ID", node("code", {}, container.Id.slice(0, 12))],
-        ["Created", ago(container.Created)],
-        ["Command", node("code", {}, [container.Path, ...container.Args ?? []].filter(Boolean).join(" "))],
-        ["Restart policy", host.RestartPolicy?.Name ?? ""],
-        ["Networks", Object.keys(network.Networks ?? {})],
-        [
-          "Folders and volumes",
-          (container.Mounts ?? []).map(
-            (mount10) => node("code", {}, `${mount10.Name || mount10.Source} → ${mount10.Destination}${mount10.RW ? "" : " (read only)"}`)
-          )
-        ],
-        ["Variables", (config.Env ?? []).map((pair) => node("code", {}, pair))]
-      ])
-    );
-  }
-  function one(element, api2, id) {
-    const head = node("div", {});
-    const error = node("p", { className: "error", role: "alert" });
-    const body = node("div", { role: "tabpanel" });
-    let current2 = null;
-    let leave2 = () => {
-    };
-    let started = "";
-    let chosen3 = "Log";
-    const tabs = ["Log", "Details"].map((title3) => {
-      const tab = node("button", { type: "button", role: "tab" }, title3);
-      tab.addEventListener("click", () => show(title3));
-      return tab;
-    });
-    function show(title3) {
-      chosen3 = title3;
-      leave2();
-      leave2 = () => {
-      };
-      for (const tab of tabs) tab.setAttribute("aria-selected", tab.textContent === title3);
-      body.replaceChildren();
-      body.setAttribute("aria-label", title3);
-      if (title3 === "Log") leave2 = logs(body, api2, current2.Id);
-      else details(body, current2);
-    }
-    element.append(
-      node("p", {}, node("a", { href: "#containers" }, "Back to containers")),
-      head,
-      error,
-      node("div", { className: "tabs", role: "tablist", "aria-label": "Container views" }, ...tabs),
-      body
-    );
-    const failed = (message) => {
-      error.textContent = message;
-    };
-    const used = node("span", { className: "usage" });
-    const fill = () => {
-      const now = current2 && usage.of(current2.Id);
-      used.textContent = now ? sentence(now, current2.HostConfig?.Memory) : "";
-    };
-    const usage = watch(api2, fill);
-    const section = live(
-      head,
-      api2,
-      () => api2.get(`/api/container?${new URLSearchParams({ id })}`),
-      (container) => {
-        current2 = container;
-        const name = container.Name.replace(/^\//, "");
-        const state = container.State.Status;
-        if (started !== container.State.StartedAt) {
-          started = container.State.StartedAt;
-          show(chosen3);
-        }
-        const summary = node(
-          "p",
-          { className: "muted" },
-          node(
-            "span",
-            { className: "state", "data-state": state },
-            state === "exited" ? `Stopped (exit code ${container.State.ExitCode})` : state
-          ),
-          used
-        );
-        fill();
-        return [
-          heading(
-            name,
-            summary,
-            ...actions(api2, container.Id, name, state, failed, () => {
-              location.hash = "#containers";
-            })
-          )
-        ];
-      }
-    );
-    return () => {
-      section.leave();
-      usage.leave();
-      leave2();
-    };
-  }
-  function mount(element, api2, id) {
-    return id ? one(element, api2, id) : list(element, api2);
-  }
-
-  // dashboard.js
-  var STATES = {
-    none: [
-      "The engine is running",
-      "Bocker runs containers directly on this computer, so there is no VM to start or stop."
-    ],
-    running: [
-      "The Bocker VM is running",
-      "It keeps running, with your containers, when you close this page or end `bocker ui`. It stops only when you stop it, here or with `bocker machine stop`."
-    ],
-    starting: ["The Bocker VM is starting", "This can take a minute. The first start also downloads the VM."],
-    stopping: ["The Bocker VM is stopping", "Your containers, images and volumes stay on its disk."],
-    stopped: [
-      "The Bocker VM is stopped",
-      "Your containers, images and volumes are safe on its disk. Start the VM to see and use them."
-    ],
-    "not created": [
-      "Set up the Bocker VM",
-      "Bocker runs containers in a small Linux VM. The first start downloads it, which can take a few minutes."
-    ]
-  };
-  var about = (state) => STATES[state] ?? STATES.stopped;
-  var title = (state) => about(state)[0];
-  var words = (sentence2) => node(
-    "p",
-    { className: "muted" },
-    ...sentence2.split("`").map((part, index) => index % 2 ? node("code", {}, part) : part)
-  );
-  var text = (state) => words(about(state)[1]);
-  async function stopVm(api2) {
-    const warning = "Every running container stops too. Containers, images and volumes stay on the disk of the VM.";
-    if (await api2.ask("Stop the Bocker VM?", warning, "Stop the VM", async () => {
-    })) api2.vm.stop();
-  }
-  function powerButton(api2) {
-    const { state, failure } = api2.vm;
-    if (state === "none") return [];
-    const [label, kind, action] = {
-      running: ["Stop the VM", "danger", () => stopVm(api2)],
-      starting: ["Starting…", "primary"],
-      stopping: ["Stopping…", "danger"]
-    }[state] ?? ["Start the VM", "primary", () => api2.vm.start()];
-    const control = keyed("x", button(label, `${kind} button-large`, action));
-    control.disabled = !action;
-    return [node("p", { className: "error", role: "alert" }, failure), control];
-  }
-  function tile(section, count3, label) {
-    return node(
-      "a",
-      { className: "panel tile", href: `#${section}` },
-      node("strong", {}, `${count3}`),
-      node("span", {}, label)
-    );
-  }
-  function overview([containers, images, volumes2, networks2]) {
-    const running = containers.filter((container) => container.State === "running");
-    const names = running.map(nameOf);
-    return [
-      node(
-        "div",
-        { className: "tiles" },
-        tile(
-          "containers",
-          running.length,
-          `of ${containers.length} container${containers.length === 1 ? "" : "s"} running`
-        ),
-        tile("images", images.length, images.length === 1 ? "image" : "images"),
-        tile("volumes", volumes2.length, volumes2.length === 1 ? "volume" : "volumes"),
-        tile("networks", networks2.length, networks2.length === 1 ? "network" : "networks")
-      ),
-      node("h2", {}, "Running now"),
-      names.length ? node(
-        "ul",
-        { className: "panel running" },
-        ...running.map(
-          (container, index) => node(
-            "li",
-            {},
-            node("a", { className: "link", href: `#containers/${encodeURIComponent(names[index])}` }, names[index]),
-            node("code", {}, container.Image),
-            node("span", { className: "muted" }, container.Status)
-          )
-        )
-      ) : node("p", { className: "muted" }, "No container is running.")
-    ];
-  }
-  function mount2(element, api2) {
-    const { state } = api2.vm;
-    const [failure = "", control = ""] = powerButton(api2);
-    const card2 = node(
-      "section",
-      { className: "panel vm", "aria-labelledby": "vm-title" },
-      ...state === "none" ? [] : [node("p", { className: "vm-strip", "aria-hidden": "true" }, "bocker machine")],
-      node("div", {}, node("h2", { id: "vm-title" }, title(state)), text(state), failure),
-      control
-    );
-    card2.dataset.state = state === "none" ? "running" : state;
-    element.append(node("h1", {}, "Dashboard"), card2);
-    if (state !== "running" && state !== "none") return () => {
-    };
-    const rest = node("div", {});
-    element.append(rest);
-    return live(
-      rest,
-      api2,
-      async () => {
-        const [containers, images, volumes2, networks2] = await Promise.all(
-          ["containers", "images", "volumes", "networks"].map((name) => api2.get(`/api/${name}`))
-        );
-        return [containers, images, volumes2.Volumes ?? [], networks2];
-      },
-      overview
-    ).leave;
-  }
-
-  // diagnostics.js
-  var DISCUSSIONS = "https://github.com/sugatoray/bocker/discussions";
-  var quoted = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  function hidden(report, homes) {
-    const end = `(?![^\\s/\\\\:,;"')])`;
-    let safe = report;
-    for (const home of homes) {
-      if (home.length > 1) safe = safe.replace(new RegExp(quoted(home) + end, "gi"), "~");
-    }
-    for (const user of homes.map((home) => home.split(/[/\\]/).pop()).filter(Boolean)) {
-      safe = safe.replace(new RegExp(`([/\\\\])${quoted(user)}${end}`, "gi"), "$1<user>");
-    }
-    return safe.replace(/^( Name| ID): .*$/gm, "$1: (hidden)");
-  }
-  function page() {
-    const { look, theme, contrast: contrast3 } = document.documentElement.dataset;
-    const high = contrast3 === "high" ? ", high contrast" : "";
-    return `${look}, ${theme}${high}, ${innerWidth} × ${innerHeight}`;
-  }
-  function write({ facts: facts2, info, problem: problem2 }, failure) {
-    const lines = [...facts2, ["Browser", navigator.userAgent], ["Page", page()]];
-    if (failure) lines.push(["VM error", failure]);
-    if (problem2) lines.push(["Problem", problem2]);
-    const width = Math.max(...lines.map(([name]) => name.length)) + 2;
-    const first = lines.map(([name, value]) => `${`${name}:`.padEnd(width)}${value}`).join("\n");
-    return [first, info?.trim()].filter(Boolean).join("\n\n");
-  }
-  function mount3(element, api2) {
-    let answer = null;
-    let turn = 0;
-    let timer = 0;
-    const report = node("pre", { className: "report", role: "region", "aria-label": "Report", tabIndex: 0 });
-    const hide = node("input", { type: "checkbox", checked: true });
-    const said = node("p", { className: "muted", role: "status" });
-    const copy = keyed("c", button("Copy report", "primary", copyReport), "copy report");
-    copy.classList.add("report-copy");
-    copy.disabled = true;
-    const notice = node("div", { className: "report-notice" });
-    const selected = () => {
-      const selection = getSelection();
-      return !selection.isCollapsed && selection.containsNode(report, true);
-    };
-    function draw4() {
-      if (!answer) return;
-      const whole = write(answer, api2.vm.failure);
-      const next = hide.checked ? hidden(whole, answer.homes) : whole;
-      if (next === report.textContent) return;
-      report.textContent = next;
-      said.textContent = "";
-    }
-    async function load2() {
-      turn += 1;
-      const mine = turn;
-      let found;
-      try {
-        found = await api2.get("/api/diagnostics");
-      } catch (error) {
-        found = { facts: [], homes: [], problem: error.message };
-      }
-      if (mine !== turn || answer && selected()) return;
-      answer = found;
-      notice.replaceChildren(...answer.outdated ? [words(answer.outdated)] : []);
-      draw4();
-      copy.disabled = false;
-    }
-    async function copyReport() {
-      try {
-        await navigator.clipboard.writeText(`\`\`\`text
-${report.textContent}
-\`\`\`
-`);
-      } catch {
-        getSelection().selectAllChildren(report);
-        said.textContent = "The browser didn’t allow it. The report is selected: press Ctrl+C, or ⌘C on a Mac.";
-        return;
-      }
-      said.textContent = "Copied. On GitHub, it pastes as a block of code.";
-      copy.textContent = "Copied";
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        copy.textContent = "Copy report";
-      }, 2e3);
-    }
-    hide.addEventListener("change", draw4);
-    element.append(
-      heading(
-        "Diagnostics",
-        node(
-          "p",
-          { className: "muted" },
-          "If something doesn’t work, copy this report and paste it where you ask for help, such as in ",
-          node("a", { href: DISCUSSIONS, target: "_blank", rel: "noopener noreferrer" }, "Bocker’s discussions"),
-          "."
-        ),
-        copy
-      ),
-      ...stopped(api2),
-      notice,
-      node(
-        "div",
-        { className: "report-options" },
-        node("label", { className: "check" }, hide, "Hide personal details"),
-        node("span", { className: "muted" }, "The computer’s name and ID, and your user name in paths"),
-        said
-      ),
-      report
-    );
-    const stop = api2.changed(load2);
-    load2();
-    return () => {
-      turn += 1;
-      clearTimeout(timer);
-      stop();
-    };
-  }
-  function stopped(api2) {
-    const { state, failure } = api2.vm;
-    if (state === "running" || state === "none") return [];
-    const busy2 = { starting: "Starting…", stopping: "Stopping…" }[state];
-    const start2 = keyed(
-      "x",
-      button(busy2 ?? "Start the VM", "secondary", () => api2.vm.start())
-    );
-    start2.disabled = Boolean(busy2);
-    return [
-      node(
-        "section",
-        { className: "panel report-vm" },
-        node(
-          "div",
-          {},
-          node("p", {}, "The Bocker VM isn’t running, so the report has only what this computer knows."),
-          node("p", { className: "muted" }, "If the VM doesn’t start, copy the report as it is."),
-          node("p", { className: "error", role: "alert" }, failure)
-        ),
-        start2
-      )
-    ];
-  }
-
   // dialog.js
   var last = 0;
   function open(title3, build) {
@@ -3219,1450 +2659,6 @@ ${report.textContent}
   }
   function problem() {
     return node("p", { className: "error", role: "alert" });
-  }
-
-  // platform.js
-  function openOutside(url) {
-    window.open(url, "_blank", "noopener,noreferrer");
-  }
-  document.addEventListener("click", (event) => {
-    const link4 = event.target.closest?.('a[target="_blank"]');
-    if (!link4 || event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    openOutside(link4.href);
-  });
-  function chooseFolder(api2, start2) {
-    return open("Choose a folder", (form3, close) => {
-      const here = node("code", {});
-      const list2 = node("ul", { className: "picker" });
-      const error = problem();
-      const choose = node("button", { className: "button button-primary" }, "Choose this folder");
-      let current2 = "";
-      const entry = (text2, path) => {
-        const item2 = node("button", { type: "button" }, text2);
-        item2.addEventListener("click", () => show(path));
-        return node("li", {}, item2);
-      };
-      async function show(path) {
-        error.textContent = "";
-        try {
-          const answer = await api2.get(`/api/folders?${new URLSearchParams({ path })}`);
-          current2 = answer.path;
-          here.textContent = current2;
-          const separator = current2.includes("\\") ? "\\" : "/";
-          const base = current2.endsWith(separator) ? current2 : current2 + separator;
-          list2.replaceChildren(
-            ...answer.parent ? [entry("↑ Up one folder", answer.parent)] : [],
-            ...answer.folders.map((name) => entry(name, base + name))
-          );
-          list2.scrollTop = 0;
-          list2.querySelector("button")?.focus();
-        } catch (failure) {
-          error.textContent = failure.message;
-          if (!current2 && path) show("");
-        }
-      }
-      form3.append(
-        node("p", {}, here),
-        list2,
-        error,
-        node(
-          "div",
-          { className: "dialog-actions" },
-          button("Cancel", "secondary", () => close()),
-          choose
-        )
-      );
-      form3.addEventListener("submit", (event) => {
-        event.preventDefault();
-        if (current2) close(current2);
-      });
-      show(start2);
-    });
-  }
-
-  // dialogs.js
-  function ask(title3, text2, verb, action) {
-    return open(title3, (form3, close) => {
-      const error = problem();
-      const yes = node("button", { className: "button button-danger" }, verb);
-      const no2 = button("Cancel", "secondary", () => close(false));
-      form3.append(node("p", { className: "muted" }, text2), error, node("div", { className: "dialog-actions" }, no2, yes));
-      form3.addEventListener("submit", async (event) => {
-        event.preventDefault();
-        yes.disabled = true;
-        error.textContent = "";
-        try {
-          await action();
-          close(true);
-        } catch (failure) {
-          error.textContent = failure.message;
-          yes.disabled = false;
-        }
-      });
-    });
-  }
-  async function pullInto(api2, image, output, signal) {
-    const layers = /* @__PURE__ */ new Map();
-    let failure;
-    await api2.stream("/api/images/pull", { body: { image }, signal }, (line) => {
-      if (!line) return;
-      const step2 = JSON.parse(line);
-      if (step2.error) failure = step2.error;
-      const key2 = step2.progressDetail ? step2.id : layers.size;
-      const id = step2.progressDetail ? `${step2.id}: ` : "";
-      layers.set(key2, `${id}${step2.status ?? step2.error} ${step2.progress ?? ""}`);
-      output.textContent = [...layers.values()].join("\n");
-      output.scrollTop = output.scrollHeight;
-    });
-    if (failure) throw new Error(failure);
-  }
-  function pull(api2, image = "") {
-    return open("Pull an image", (form3, close, dialog) => {
-      const stop = new AbortController();
-      const [label, input] = field("Image", { required: true, value: image, placeholder: "nginx:alpine" });
-      const output = node("pre", { className: "progress", tabIndex: 0, "aria-label": "Progress" });
-      const error = problem();
-      const go2 = node("button", { className: "button button-primary" }, "Pull");
-      const leave2 = button("Cancel", "secondary", () => close());
-      form3.append(label, output, error, node("div", { className: "dialog-actions" }, leave2, go2));
-      dialog.addEventListener("close", () => stop.abort());
-      form3.addEventListener("submit", async (event) => {
-        event.preventDefault();
-        go2.disabled = true;
-        error.textContent = "";
-        go2.textContent = "Pulling…";
-        try {
-          await pullInto(api2, input.value.trim(), output, stop.signal);
-          api2.refresh();
-          go2.hidden = true;
-          leave2.textContent = "Close";
-          leave2.focus();
-        } catch (failure) {
-          error.textContent = failure.message;
-          go2.textContent = "Pull";
-          go2.disabled = false;
-        }
-      });
-    });
-  }
-  function words2(text2) {
-    const found = [];
-    let word = null;
-    let quote = "";
-    for (let index = 0; index < text2.length; index += 1) {
-      const letter = text2[index];
-      if (letter === "\\" && quote !== "'" && index + 1 < text2.length) {
-        index += 1;
-        word = (word ?? "") + text2[index];
-      } else if (quote) {
-        if (letter === quote) quote = "";
-        else word += letter;
-      } else if (letter === '"' || letter === "'") {
-        quote = letter;
-        word ??= "";
-      } else if (/\s/.test(letter)) {
-        if (word !== null) found.push(word);
-        word = null;
-      } else {
-        word = (word ?? "") + letter;
-      }
-    }
-    if (quote) throw new Error(`The command has a ${quote} without its pair`);
-    if (word !== null) found.push(word);
-    return found;
-  }
-  function folderFields(api2, count3) {
-    const [hostLabel, host] = field(`Folder ${count3} on this computer`, { required: true });
-    const [targetLabel, target] = field(`Folder ${count3} in the container`, { required: true, placeholder: "/data" });
-    const readOnly = node("input", { type: "checkbox", checked: true });
-    const choose = button("Choose…", "secondary", async () => {
-      const picked = await chooseFolder(api2, host.value);
-      if (picked) host.value = picked;
-    });
-    const remove = button("Remove", "secondary", () => row2.remove(), `Remove folder ${count3}`);
-    const row2 = node(
-      "div",
-      { className: "folder" },
-      hostLabel,
-      targetLabel,
-      node("label", { className: "check" }, readOnly, "The container can only read it"),
-      node("div", { className: "actions" }, choose, remove)
-    );
-    row2.value = () => ({ host: host.value.trim(), container: target.value.trim(), readOnly: readOnly.checked });
-    return row2;
-  }
-  function run(api2, image = "") {
-    return open("Run a container", (form3, close, dialog) => {
-      const stop = new AbortController();
-      dialog.addEventListener("close", () => stop.abort());
-      const [imageLabel, imageInput] = field("Image", { required: true, value: image, placeholder: "nginx:alpine" });
-      const [nameLabel, name] = field("Name (optional)", {});
-      const [outsideLabel, outside] = field("Port on this computer (optional)", {
-        inputMode: "numeric",
-        placeholder: "8080"
-      });
-      const [insideLabel, inside] = field("Port in the container", { inputMode: "numeric", placeholder: "80" });
-      const [envLabel, env] = field("Variables (optional), one NAME=VALUE on each line", { rows: 2 }, "textarea");
-      const [commandLabel, command2] = field("Command (optional)", { placeholder: "The image's own" });
-      const folders = node("div", {});
-      const none = node("p", { className: "muted" }, "The container gets none of your folders unless you add them here.");
-      let count3 = 0;
-      const add = button("Add a folder", "secondary", () => {
-        count3 += 1;
-        const row2 = folderFields(api2, count3);
-        add.before(row2);
-        row2.querySelector("input").focus();
-      });
-      folders.append(none, add);
-      const output = node("pre", { className: "progress", tabIndex: 0, "aria-label": "Progress" });
-      const error = problem();
-      const go2 = node("button", { className: "button button-primary" }, "Run");
-      form3.append(
-        imageLabel,
-        nameLabel,
-        node("div", { className: "pair" }, outsideLabel, insideLabel),
-        node("fieldset", {}, node("legend", {}, "Folders"), folders),
-        envLabel,
-        commandLabel,
-        output,
-        error,
-        node(
-          "div",
-          { className: "dialog-actions" },
-          button("Cancel", "secondary", () => close()),
-          go2
-        )
-      );
-      async function suggest() {
-        const id = imageInput.value.trim();
-        if (!id || inside.value) return;
-        try {
-          const answer = await api2.get(`/api/image?${new URLSearchParams({ id })}`);
-          const [port] = Object.keys(answer.Config?.ExposedPorts ?? {});
-          if (port?.endsWith("/tcp") && !inside.value) inside.value = port.slice(0, -4);
-        } catch {
-        }
-      }
-      imageInput.addEventListener("change", suggest);
-      suggest();
-      function container() {
-        const port = (input) => input.value.trim() ? Number(input.value) : null;
-        return {
-          image: imageInput.value.trim(),
-          name: name.value.trim(),
-          hostPort: port(outside),
-          containerPort: outside.value.trim() ? port(inside) : null,
-          env: env.value.split("\n").filter((line) => line.trim()),
-          command: words2(command2.value),
-          folders: [...folders.querySelectorAll(".folder")].map((row2) => row2.value())
-        };
-      }
-      async function start2(request2) {
-        try {
-          return await api2.post("/api/containers/run", request2);
-        } catch (failure) {
-          if (failure.body?.confirm === "home" && !request2.shareHome) {
-            const agreed2 = await ask("Share your whole home folder?", failure.message, "Share it", async () => {
-            });
-            if (!agreed2) return null;
-            return start2({ ...request2, shareHome: true });
-          }
-          if (failure.status === 404 && !request2.pulled) {
-            go2.textContent = "Pulling the image…";
-            await pullInto(api2, request2.image, output, stop.signal);
-            return start2({ ...request2, pulled: true });
-          }
-          throw failure;
-        }
-      }
-      form3.addEventListener("submit", async (event) => {
-        event.preventDefault();
-        error.textContent = "";
-        go2.disabled = true;
-        go2.textContent = "Starting…";
-        try {
-          const started = await start2(container());
-          if (started) {
-            api2.refresh();
-            close(started.Id);
-            return;
-          }
-        } catch (failure) {
-          error.textContent = failure.message;
-        }
-        go2.disabled = false;
-        go2.textContent = "Run";
-      });
-    });
-  }
-
-  // engine.js
-  function mount4(element, api2) {
-    const error = node("p", { className: "error", role: "alert" });
-    const body = node("div", {});
-    element.append(body, error);
-    const section = live(
-      body,
-      api2,
-      async () => Promise.all([api2.get("/api/machine"), api2.get("/api/info")]),
-      ([machine2, info]) => {
-        const vm = machine2.state !== "none";
-        const note = node(
-          "p",
-          { className: "muted" },
-          vm ? "The Linux VM that runs your containers." : "Bocker runs your containers directly on this computer."
-        );
-        return [
-          heading(
-            "Engine",
-            note,
-            ...vm ? [
-              keyed(
-                "x",
-                button("Stop the VM", "danger", () => stopVm(api2))
-              )
-            ] : []
-          ),
-          facts([
-            ["Version", `Bocker ${info.ServerVersion}`],
-            ["Processors", `${machine2.cpus ?? info.NCPU}`],
-            ["Memory", machine2.memory ? `${machine2.memory} MiB` : size(info.MemTotal)],
-            ["Disk", machine2.disk ? `${machine2.disk} GiB` : ""],
-            ["System", `${info.OperatingSystem} (${info.Architecture})`],
-            ["Forwarded ports", (machine2.ports ?? []).map((port) => node("code", {}, port))],
-            ["Warnings", info.Warnings ?? []]
-          ])
-        ];
-      }
-    );
-    return section.leave;
-  }
-
-  // markdown.js
-  var LINK = /!?\[([^\]]*)\]\(\s*<?([^\s)>]*)>?[^)]*\)/;
-  var INLINE = new RegExp(`(\`+)(.+?)\\1|\\*\\*(.+?)\\*\\*|${LINK.source}|<(https://[^\\s>]+)>`, "g");
-  function node2(tag, ...children) {
-    const element = document.createElement(tag);
-    element.append(...children);
-    return element;
-  }
-  function link(label, target) {
-    let url;
-    try {
-      url = new URL(target);
-    } catch {
-      return label;
-    }
-    if (url.protocol !== "https:") return label;
-    const anchor = node2("a", label || url.href);
-    anchor.href = url.href;
-    anchor.target = "_blank";
-    anchor.rel = "noopener noreferrer";
-    return anchor;
-  }
-  function inline(text2) {
-    const parts2 = [];
-    let end = 0;
-    for (const match of text2.matchAll(INLINE)) {
-      parts2.push(text2.slice(end, match.index));
-      end = match.index + match[0].length;
-      const [whole, ticks, code, bold, label, target, bare] = match;
-      if (ticks) parts2.push(node2("code", code.trim()));
-      else if (bold) parts2.push(node2("strong", ...inline(bold)));
-      else if (bare) parts2.push(link(bare, bare));
-      else if (whole.startsWith("!")) continue;
-      else parts2.push(link(label.replace(/[`*]/g, ""), target));
-    }
-    parts2.push(text2.slice(end));
-    return parts2.filter((part) => part !== "");
-  }
-  function markdown(source) {
-    const lines = source.replace(/\r/g, "").replace(/<\!--[\s\S]*?-->/g, "").split("\n");
-    const output = document.createDocumentFragment();
-    let paragraph = [];
-    let list2 = null;
-    const flush = () => {
-      const children = inline(paragraph.join(" "));
-      if (children.length) output.append(node2("p", ...children));
-      paragraph = [];
-    };
-    for (let index = 0; index < lines.length; index += 1) {
-      const line = lines[index];
-      const fence = line.match(/^\s*(```+|~~~+)/);
-      const heading2 = line.match(/^(#{1,6})\s+(.*?)\s*#*$/);
-      const item2 = line.match(/^\s*([-*+]|\d+[.)])\s+(.*)$/);
-      if (fence) {
-        flush();
-        list2 = null;
-        const code = [];
-        index += 1;
-        while (index < lines.length && !lines[index].trim().startsWith(fence[1])) {
-          code.push(lines[index]);
-          index += 1;
-        }
-        output.append(node2("pre", node2("code", code.join("\n"))));
-      } else if (heading2) {
-        flush();
-        list2 = null;
-        output.append(node2(`h${Math.min(heading2[1].length + 2, 6)}`, ...inline(heading2[2])));
-      } else if (item2) {
-        flush();
-        const tag = /\d/.test(item2[1]) ? "ol" : "ul";
-        if (list2?.localName !== tag) {
-          list2 = node2(tag);
-          output.append(list2);
-        }
-        list2.append(node2("li", ...inline(item2[2])));
-      } else if (!line.trim()) {
-        flush();
-      } else if (list2 && /^\s/.test(line) && !paragraph.length) {
-        list2.lastElementChild.append(" ", ...inline(line.trim()));
-      } else {
-        list2 = null;
-        paragraph.push(line.trim().replace(/^>\s?/, ""));
-      }
-    }
-    flush();
-    return output;
-  }
-
-  // explore.js
-  var START = "postgres";
-  var count = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
-  function node3(tag, properties = {}, ...children) {
-    const element = Object.assign(document.createElement(tag), properties);
-    element.append(...children);
-    return element;
-  }
-  function size2(bytes) {
-    return bytes ? `${(bytes / 1e6).toFixed(1)} MB` : "Unknown";
-  }
-  function date(value) {
-    return value ? new Date(value).toLocaleDateString(void 0, { dateStyle: "medium" }) : "Unknown";
-  }
-  function publisher(image) {
-    return image.official ? "Docker Official Image" : `By ${image.name.split("/")[0]}`;
-  }
-  function numbers(image) {
-    return node3(
-      "p",
-      { className: "explore-numbers" },
-      node3("span", {}, `${count.format(image.pulls)} pulls`),
-      node3("span", {}, `${count.format(image.stars)} stars`)
-    );
-  }
-  function mount5(element, api2) {
-    const root2 = node3("div", { className: "explore" });
-    const search2 = { term: START, official: false, page: 1, pages: 1, results: [] };
-    let turn = 0;
-    let mounted = true;
-    async function ask2(path, parameters, show, status) {
-      turn += 1;
-      const mine = turn;
-      status.textContent = "Asking Docker Hub…";
-      try {
-        const answer = await api2.get(`${path}?${new URLSearchParams(parameters)}`);
-        if (!mounted || mine !== turn) return;
-        status.textContent = "";
-        show(answer);
-      } catch (error) {
-        if (mounted && mine === turn) status.textContent = error.message;
-      }
-    }
-    function showSearch(ready2 = false) {
-      const status = node3("p", { className: "explore-status", role: "status" });
-      const results = node3("ul", { className: "explore-results" });
-      const more = node3("button", { type: "button", className: "button button-secondary" }, "Show more");
-      const term = node3("input", { id: "explore-term", type: "search", value: search2.term, maxLength: 128 });
-      term.placeholder = "Search Docker Hub";
-      term.setAttribute("aria-label", "Search Docker Hub");
-      const official = node3("input", { id: "explore-official", type: "checkbox", checked: search2.official });
-      function draw4() {
-        const shown2 = search2.results.filter((image) => image.official || !search2.official);
-        results.replaceChildren(
-          ...shown2.map((image) => {
-            const open2 = node3("button", { type: "button", className: "explore-open" }, image.name);
-            open2.addEventListener("click", () => showImage(image.name));
-            return node3(
-              "li",
-              { className: "panel" },
-              node3("h2", {}, open2),
-              node3("p", { className: "explore-publisher" }, publisher(image)),
-              node3("p", { className: "explore-description" }, image.description),
-              numbers(image)
-            );
-          })
-        );
-        more.hidden = search2.page >= search2.pages;
-        if (!shown2.length) {
-          status.textContent = search2.results.length ? "No official images in these results." : "No images found.";
-        } else {
-          status.textContent = "";
-        }
-      }
-      function load2(page2) {
-        ask2(
-          "/api/hub/search",
-          { q: search2.term, page: page2 },
-          (answer) => {
-            search2.page = page2;
-            search2.pages = answer.pages;
-            search2.results = page2 === 1 ? answer.results : [...search2.results, ...answer.results];
-            draw4();
-          },
-          status
-        );
-      }
-      const form3 = node3(
-        "form",
-        { className: "explore-search" },
-        term,
-        node3("button", { className: "button button-primary" }, "Search"),
-        node3("label", {}, official, "Official images only")
-      );
-      form3.addEventListener("submit", (event) => {
-        event.preventDefault();
-        if (!term.value.trim()) return;
-        search2.term = term.value.trim();
-        load2(1);
-      });
-      official.addEventListener("change", () => {
-        search2.official = official.checked;
-        draw4();
-      });
-      more.addEventListener("click", () => load2(search2.page + 1));
-      more.hidden = true;
-      root2.replaceChildren(node3("h1", {}, "Explore images"), form3, status, results, more);
-      if (ready2) draw4();
-      else load2(1);
-    }
-    function showImage(name) {
-      const status = node3("p", { className: "explore-status", role: "status" });
-      const back = node3("button", { type: "button", className: "explore-back" }, "← Back to Explore");
-      back.addEventListener("click", () => {
-        turn += 1;
-        showSearch(true);
-      });
-      root2.replaceChildren(back, status);
-      back.focus();
-      ask2("/api/hub/repository", { name }, (image) => drawImage(image, back), status);
-    }
-    function drawImage(image, back) {
-      const status = node3("p", { className: "explore-status", role: "status" });
-      const command2 = node3("code");
-      const pull2 = node3("button", { type: "button", className: "button button-primary" }, "Pull");
-      const rows2 = node3("tbody");
-      const more = node3("button", { type: "button", className: "button button-secondary", hidden: true }, "Show more");
-      const filter = node3("input", { id: "explore-filter", type: "search", maxLength: 128 });
-      filter.placeholder = "Find a tag";
-      filter.setAttribute("aria-label", "Find a tag");
-      let selected = null;
-      let page2 = 1;
-      function choose(tag) {
-        selected = tag;
-        pull2.disabled = !tag;
-        command2.textContent = tag ? `bocker pull ${image.name}:${tag}` : `bocker pull ${image.name}`;
-        for (const row3 of rows2.rows) row3.toggleAttribute("data-selected", row3.dataset.tag === tag);
-      }
-      function load2(next) {
-        ask2(
-          "/api/hub/tags",
-          { name: image.name, page: next, filter: filter.value.trim() },
-          (answer) => {
-            page2 = next;
-            if (page2 === 1) rows2.replaceChildren();
-            for (const tag of answer.tags) rows2.append(row2(tag));
-            more.hidden = !answer.more;
-            if (!rows2.rows.length) status.textContent = "No tags found.";
-            choose(selected ?? answer.tags.find((tag) => tag.name === "latest")?.name ?? answer.tags[0]?.name ?? null);
-          },
-          status
-        );
-      }
-      function row2(tag) {
-        const select = node3("button", { type: "button", className: "button button-secondary" }, "Select");
-        select.setAttribute("aria-label", `Select ${tag.name}`);
-        select.addEventListener("click", () => choose(tag.name));
-        const platforms = tag.platforms.map(
-          (entry2) => node3("li", {}, `${entry2.platform.replace("linux/", "")} (${size2(entry2.size)})`)
-        );
-        const entry = node3(
-          "tr",
-          {},
-          node3("th", { scope: "row" }, tag.name),
-          node3("td", {}, node3("ul", {}, ...platforms)),
-          node3("td", {}, date(tag.updated)),
-          node3("td", {}, select)
-        );
-        entry.dataset.tag = tag.name;
-        return entry;
-      }
-      pull2.addEventListener("click", () => api2.pull(`${image.name}:${selected}`));
-      more.addEventListener("click", () => load2(page2 + 1));
-      const find = node3(
-        "form",
-        { className: "explore-search" },
-        filter,
-        node3("button", { className: "button button-secondary" }, "Find")
-      );
-      find.addEventListener("submit", (event) => {
-        event.preventDefault();
-        load2(1);
-      });
-      const heading2 = (text2) => node3("th", { scope: "col" }, text2);
-      const readme = node3("section", { className: "panel explore-readme" }, node3("h2", {}, "Overview"));
-      readme.append(image.readme ? markdown(image.readme) : "This image has no overview on Docker Hub.");
-      root2.replaceChildren(
-        back,
-        node3(
-          "section",
-          { className: "panel" },
-          node3("h1", {}, image.name),
-          node3("p", { className: "explore-publisher" }, publisher(image)),
-          node3("p", {}, image.description),
-          numbers(image),
-          node3("div", { className: "pull" }, command2, pull2)
-        ),
-        node3(
-          "section",
-          { className: "panel explore-tags" },
-          node3("h2", {}, "Tags"),
-          find,
-          status,
-          node3(
-            "div",
-            { className: "explore-scroll" },
-            node3(
-              "table",
-              {},
-              node3("thead", {}, node3("tr", {}, heading2("Tag"), heading2("Platforms"), heading2("Updated"), heading2(""))),
-              rows2
-            )
-          ),
-          more
-        ),
-        readme
-      );
-      choose(selected);
-      load2(1);
-    }
-    element.append(root2);
-    showSearch();
-    return () => {
-      mounted = false;
-      root2.remove();
-    };
-  }
-
-  // images.js
-  var NONE = "<none>:<none>";
-  function mount6(element, api2) {
-    const note = node("p", { className: "muted" });
-    const rows2 = node("div", {});
-    element.append(
-      heading(
-        "Images",
-        note,
-        keyed(
-          "p",
-          button("Pull an image", "primary", () => api2.pull())
-        )
-      ),
-      rows2
-    );
-    function row2(image, tag) {
-      const id = image.Id.replace(/^sha256:/, "").slice(0, 12);
-      const name = tag ?? id;
-      const reference2 = tag ?? image.Id;
-      const remove = async () => {
-        const text2 = "You can pull it again later. An image that a container uses can't be deleted.";
-        const done = await api2.ask(
-          `Delete ${name}?`,
-          text2,
-          "Delete",
-          () => api2.post("/api/images/remove", { id: reference2 })
-        );
-        if (done) api2.refresh();
-      };
-      return [
-        node("div", {}, node("code", {}, tag ?? "Untagged"), node("small", {}, node("code", {}, id))),
-        size(image.Size),
-        ago(image.Created * 1e3),
-        node(
-          "div",
-          { className: "actions" },
-          keyed(
-            "r",
-            button("Run", "secondary", () => api2.run(reference2), `Run ${name}`)
-          ),
-          keyed("d", button("Delete", "danger", remove, `Delete ${name}`))
-        )
-      ];
-    }
-    const section = live(
-      rows2,
-      api2,
-      () => api2.get("/api/images"),
-      (images) => {
-        note.textContent = images.length === 1 ? "1 image" : `${images.length} images`;
-        if (!images.length) {
-          return [
-            node(
-              "section",
-              { className: "panel notice" },
-              node("h2", {}, "No images yet"),
-              node("p", { className: "muted" }, "Pull one by its name, or find one in Explore.")
-            )
-          ];
-        }
-        const tagged = images.flatMap((image) => {
-          const tags = (image.RepoTags ?? []).filter((tag) => tag !== NONE);
-          return tags.length ? tags.map((tag) => row2(image, tag)) : [row2(image)];
-        });
-        return [table(["Name", "Size", "Created", "Actions"], tagged)];
-      }
-    );
-    return section.leave;
-  }
-
-  // keys.js
-  var main = document.querySelector("#main");
-  var nav = document.querySelector("#nav");
-  var bar = document.querySelector("#keys");
-  var usable = (item2) => !item2.disabled && item2.checkVisibility();
-  var rows = () => [...main.querySelectorAll(".table tbody tr")];
-  var row = () => document.activeElement?.closest?.(".table tbody tr");
-  var sections = () => [...nav.querySelectorAll(".nav-section:not(.nav-outside)")];
-  var numbers2 = () => sections().length > 9 ? "1-9 0" : `1-${sections().length}`;
-  var search = () => main.querySelector('input[type="search"]');
-  function actions2() {
-    const found = /* @__PURE__ */ new Map();
-    const outside = [...main.querySelectorAll("[data-key]")].filter((item2) => !item2.closest("tr"));
-    for (const item2 of [...row()?.querySelectorAll("[data-key]") ?? [], ...outside]) {
-      if (usable(item2) && !found.has(item2.dataset.key)) found.set(item2.dataset.key, item2);
-    }
-    return found;
-  }
-  function shortcuts() {
-    return [
-      ...rows().length ? [["j k", "choose a row"]] : [],
-      ...[...actions2()].map(([key2, item2]) => [key2, item2.dataset.does || item2.textContent.toLowerCase()]),
-      ...search() ? [["/", "search"]] : [],
-      [numbers2(), "sections"],
-      ["t", "light or dark"],
-      ["?", "all keys"]
-    ];
-  }
-  var item = ([key2, text2]) => node("span", {}, node("kbd", {}, key2), ` ${text2}`);
-  var drawn = "";
-  function draw() {
-    bar.hidden = nav.hidden || document.documentElement.dataset.look !== "panes";
-    if (bar.hidden) return;
-    const list2 = shortcuts();
-    if (`${list2}` === drawn) return;
-    drawn = `${list2}`;
-    bar.replaceChildren(...list2.map(item));
-  }
-  function help() {
-    open("Keyboard shortcuts", (form3) => {
-      form3.method = "dialog";
-      form3.append(
-        node("p", { className: "muted" }, "These work in the Panes theme. Those for a row need a row that you chose."),
-        node(
-          "dl",
-          { className: "all-keys" },
-          ...[
-            ["j k", "choose the next or the previous row, as ↓ and ↑ do"],
-            ["Enter", "open or press what has the focus"],
-            ["s", "start or stop a container"],
-            ["l", "open a container's log"],
-            ["d", "delete, after a question"],
-            ["r", "run an image"],
-            ["n", "run a new container, or create a volume or a network"],
-            ["p", "pull an image"],
-            ["x", "start or stop the VM"],
-            ["c", "copy the report of Diagnostics"],
-            ["/", "search"],
-            [numbers2(), "go to a section"],
-            ["m", "fold or unfold the menu"],
-            ["t", "switch between light and dark"]
-          ].flatMap(([key2, text2]) => [node("dt", {}, node("kbd", {}, key2)), node("dd", {}, text2)])
-        ),
-        node("div", { className: "dialog-actions" }, node("button", { className: "button button-primary" }, "Done"))
-      );
-    });
-  }
-  function move(step2) {
-    const all = rows();
-    if (!all.length) return false;
-    const now = all.indexOf(row());
-    const next = now < 0 ? step2 > 0 ? 0 : all.length - 1 : Math.min(Math.max(now + step2, 0), all.length - 1);
-    const target = all[next].querySelector("a, button:not(:disabled)");
-    target?.focus();
-    target?.closest("tr").scrollIntoView({ block: "nearest" });
-    return true;
-  }
-  function press(key2) {
-    if (key2 === "j" || key2 === "ArrowDown") return move(1);
-    if (key2 === "k" || key2 === "ArrowUp") return move(-1);
-    if (key2 === "?") return help() || true;
-    let target = actions2().get(key2);
-    if (key2 === "/") {
-      search()?.focus();
-      return Boolean(search());
-    }
-    if (key2 === "t") target = document.querySelector("[data-theme-toggle]");
-    if (key2 === "m") target = nav.querySelector(".nav-toggle");
-    if (/^[0-9]$/.test(key2)) target = sections()[(Number(key2) || 10) - 1];
-    target?.click();
-    return Boolean(target);
-  }
-  document.addEventListener("keydown", (event) => {
-    if (!bar.checkVisibility() || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
-    if (document.querySelector("dialog[open]") || event.target.closest("input, textarea, select, .vm-shell")) return;
-    if (event.key.startsWith("Arrow") && event.target.closest("[tabindex]")) return;
-    if (event.repeat && !["j", "k", "ArrowDown", "ArrowUp"].includes(event.key)) return;
-    if (press(event.key)) event.preventDefault();
-  });
-  document.addEventListener("bocker-look", draw);
-  document.addEventListener("focusin", draw);
-  document.addEventListener("focusout", () => setTimeout(draw));
-  new MutationObserver(draw).observe(document.querySelector(".frame"), {
-    attributes: true,
-    attributeFilter: ["hidden", "disabled"],
-    childList: true,
-    subtree: true
-  });
-
-  // nav.js
-  var nav2 = document.querySelector("#nav");
-  var items = [];
-  var KEY = "bocker-menu";
-  var root = document.documentElement;
-  var ICONS = {
-    dashboard: "M4 4h7v7H4zM15 4h5v4h-5zM15 12h5v8h-5zM4 15h7v5H4z",
-    containers: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9",
-    images: "M12 4l9 5-9 5-9-5zM3 14l9 5 9-5",
-    volumes: "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3",
-    networks: "M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4",
-    explore: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5",
-    registry: "M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01",
-    engine: "M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4",
-    shell: "M3 5h18v14H3zM7 9l3 3-3 3M13 15h4",
-    diagnostics: "M3 12h4l3-8 4 16 3-8h4",
-    reference: "M4 5c3-1.5 6-1.5 8 0v14c-2-1.5-5-1.5-8 0zM20 5c-3-1.5-6-1.5-8 0v14c2-1.5 5-1.5 8 0z",
-    outside: "M8 7h9v9M17 7L7 17",
-    menu: "M3 5h18v14H3zM9 5v14"
-  };
-  function icon(name) {
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("viewBox", "0 0 24 24");
-    svg.setAttribute("aria-hidden", "true");
-    const path = document.createElementNS(svg.namespaceURI, "path");
-    path.setAttribute("d", ICONS[name]);
-    svg.append(path);
-    return svg;
-  }
-  var toggle = node("button", { type: "button", className: "nav-toggle" }, icon("menu"));
-  function reference() {
-    const title3 = "CLI reference";
-    const arrow = icon("outside");
-    arrow.classList.add("nav-arrow");
-    arrow.removeAttribute("aria-hidden");
-    arrow.setAttribute("role", "img");
-    arrow.setAttribute("aria-label", "opens in a new tab");
-    return node(
-      "div",
-      { className: "nav-group" },
-      node("h2", {}, "Help"),
-      node(
-        "a",
-        { className: "nav-section nav-outside", href: "../cli-tour/cli-tour.html", target: "_blank", "data-title": title3 },
-        node("span", {}, title3),
-        icon("reference"),
-        arrow
-      )
-    );
-  }
-  function fold(folded) {
-    root.toggleAttribute("data-folded", folded);
-    const label = folded ? "Unfold the menu" : "Fold the menu";
-    toggle.setAttribute("aria-expanded", String(!folded));
-    toggle.setAttribute("aria-label", label);
-    toggle.title = label;
-  }
-  function saved() {
-    try {
-      return localStorage.getItem(KEY) === "folded";
-    } catch {
-      return false;
-    }
-  }
-  toggle.addEventListener("click", () => {
-    const folded = !root.hasAttribute("data-folded");
-    fold(folded);
-    try {
-      localStorage.setItem(KEY, folded ? "folded" : "open");
-    } catch {
-    }
-  });
-  fold(saved());
-  var link2 = (hash) => [...nav2.querySelectorAll("a")].find((item2) => item2.getAttribute("href") === hash);
-  function draw2(sections2) {
-    const groups = /* @__PURE__ */ new Map();
-    for (const section of sections2) groups.set(section.group, [...groups.get(section.group) ?? [], section]);
-    nav2.replaceChildren(
-      toggle,
-      ...[...groups].map(
-        ([group2, members]) => node(
-          "div",
-          { className: "nav-group" },
-          node("h2", {}, group2),
-          ...members.map(
-            ({ id, title: title3 }) => node(
-              "a",
-              { className: "nav-section", href: `#${id}`, "data-title": title3 },
-              node("span", {}, title3),
-              icon(id)
-            )
-          )
-        )
-      ),
-      reference()
-    );
-    nav2.hidden = false;
-  }
-  function mark() {
-    const [id] = location.hash.slice(1).split("/");
-    for (const item2 of nav2.querySelectorAll("a:not(.nav-outside)")) {
-      if (item2.hash === `#${id}` || item2.hash === location.hash) item2.setAttribute("aria-current", "page");
-      else item2.removeAttribute("aria-current");
-    }
-  }
-  function drawContainers() {
-    nav2.querySelector(".nav-containers")?.remove();
-    if (document.documentElement.dataset.look !== "panes" || !items.length) return;
-    const focused = nav2.contains(document.activeElement) && document.activeElement.hash;
-    link2("#containers")?.after(
-      node(
-        "div",
-        { className: "nav-containers" },
-        ...items.map((container) => {
-          const name = nameOf(container);
-          return node(
-            "a",
-            { href: `#containers/${encodeURIComponent(name)}`, title: `${name}: ${container.Status}` },
-            node("span", {}, name),
-            node("small", { "data-state": container.State }, container.State)
-          );
-        })
-      )
-    );
-    if (focused) link2(focused)?.focus();
-    mark();
-  }
-  document.addEventListener("bocker-look", drawContainers);
-  async function count2(api2) {
-    const load2 = async (id, list2 = (answer) => answer) => {
-      const found = await api2.get(`/api/${id}`).then(list2, () => null);
-      const section = link2(`#${id}`);
-      section?.querySelector(".count")?.remove();
-      if (found) section?.append(node("span", { className: "count" }, `${found.length}`));
-      return found ?? [];
-    };
-    const [containers] = await Promise.all([
-      load2("containers"),
-      load2("images"),
-      load2("volumes", (answer) => answer.Volumes ?? []),
-      load2("networks")
-    ]);
-    items = containers;
-    drawContainers();
-  }
-
-  // sign-in.js
-  var PLACES = [
-    ["under", "Under the button"],
-    ["corner", "In the corner of the card"],
-    ["beside", "At the top of the page"]
-  ];
-  var KEY2 = "bocker-help";
-  var ADD = "bocker registry user add NAME --password-stdin";
-  var HELP = "How to add an account";
-  var chosen = PLACES[0][0];
-  try {
-    const saved2 = localStorage.getItem(KEY2);
-    if (PLACES.some(([place]) => place === saved2)) chosen = saved2;
-  } catch {
-  }
-  var helpPlace = () => chosen;
-  function moveHelp(place) {
-    chosen = place;
-    try {
-      localStorage.setItem(KEY2, place);
-    } catch {
-    }
-    document.dispatchEvent(new CustomEvent("bocker-help"));
-  }
-  function command(text2, kind = "primary") {
-    const copy = button("Copy", kind, async () => {
-      try {
-        await navigator.clipboard.writeText(text2);
-        copy.textContent = "Copied";
-      } catch {
-        copy.textContent = "Select the text to copy it";
-      }
-    });
-    const parts2 = text2.split(/(?= --)/).map((part) => node("span", {}, part));
-    return node("div", { className: "pull" }, node("code", {}, ...parts2), copy);
-  }
-  var SHAPES = {
-    registry: "M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01",
-    help: "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18M9.6 9.4a2.5 2.5 0 1 1 3.6 2.3c-.8.4-1.2.9-1.2 1.8M12 16.6h.01",
-    open: "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12M12 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6",
-    closed: "M2.5 9.5C4.6 12.8 8 14.8 12 14.8s7.4-2 9.5-5.3M12 14.8v3.4M7.3 13.8l-1.5 3M16.7 13.8l1.5 3M3.9 11.4l-1.9 2M20.1 11.4l1.9 2"
-  };
-  function icon2(name) {
-    const make = (tag) => document.createElementNS("http://www.w3.org/2000/svg", tag);
-    const svg = make("svg");
-    svg.setAttribute("viewBox", "0 0 24 24");
-    svg.setAttribute("aria-hidden", "true");
-    const path = make("path");
-    path.setAttribute("d", SHAPES[name]);
-    svg.append(path);
-    return svg;
-  }
-  var tile2 = () => node("div", { className: "gate-tile" }, icon2("registry"));
-  var small = (...text2) => node("p", { className: "muted" }, ...text2);
-  var step = (title3, ...rest) => node("li", {}, node("strong", {}, title3), ...rest);
-  function typed() {
-    const key2 = (name) => node("kbd", {}, name);
-    const windows = /win/i.test(navigator.userAgentData?.platform ?? navigator.platform);
-    const end = windows ? [key2("Enter"), ", ", key2("Ctrl"), "+", key2("Z"), " and ", key2("Enter"), "."] : [key2("Enter"), " and ", key2("Ctrl"), "+", key2("D"), "."];
-    return small("Type a password, then press ", ...end);
-  }
-  var addAccount = (when) => step(
-    "Add an account",
-    small(when, ", with your own name for ", node("code", {}, "NAME"), "."),
-    command(ADD, "secondary"),
-    typed()
-  );
-  var stoppedCard = (again) => node(
-    "div",
-    { className: "gate" },
-    node(
-      "section",
-      { className: "gate-card gate-wide" },
-      node(
-        "div",
-        { className: "gate-main" },
-        tile2(),
-        node("h1", {}, "Your registry isn’t running"),
-        node("p", { className: "muted gate-note" }, "It keeps images that you push on this computer."),
-        node(
-          "ol",
-          { className: "gate-steps" },
-          addAccount("Only once, in a terminal"),
-          step(
-            "Start the registry",
-            small("In a terminal that you leave open."),
-            command("bocker registry serve", "secondary")
-          )
-        ),
-        button("Try again", "primary", again)
-      )
-    )
-  );
-  function form(fields, label, act, ...rest) {
-    const error = node("p", { className: "error", role: "alert" });
-    const go2 = node("button", { className: "button button-primary" }, label);
-    const element = node("form", {}, ...fields, error, go2, ...rest);
-    element.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      go2.disabled = true;
-      error.textContent = "";
-      try {
-        await act();
-      } catch (failure) {
-        error.textContent = failure.message;
-      }
-      go2.disabled = false;
-    });
-    return { element, error };
-  }
-  var link3 = (text2, action, properties = {}) => {
-    const element = node(
-      "button",
-      { type: "button", ...properties, className: `gate-link ${properties.className ?? ""}` },
-      text2
-    );
-    element.addEventListener("click", action);
-    return element;
-  };
-  var eyes = /* @__PURE__ */ new WeakMap();
-  function reveal(input, shown2) {
-    const eye = eyes.get(input);
-    input.type = shown2 ? "text" : "password";
-    eye.replaceChildren(icon2(shown2 ? "open" : "closed"));
-    eye.title = shown2 ? "Hide password" : "Show password";
-    eye.ariaLabel = eye.title;
-  }
-  function secret(text2, input) {
-    const eye = node("button", { type: "button", className: "gate-eye" });
-    eyes.set(input, eye);
-    reveal(input, false);
-    eye.addEventListener("click", () => reveal(input, input.type === "password"));
-    return [node("label", {}, text2, input), eye];
-  }
-  function signInCard({ address: address3, message, enter, reset }) {
-    const input = (id, properties) => node("input", { id, required: true, spellcheck: false, ...properties });
-    const username = input("registry-username", { autocomplete: "username", autocapitalize: "none" });
-    const password = input("registry-password", { type: "password", autocomplete: "current-password" });
-    const fresh = input("registry-new-password", { type: "password", autocomplete: "new-password" });
-    const name = node("label", {}, "Username", username);
-    const hide = () => {
-      for (const field2 of [password, fresh]) reveal(field2, false);
-    };
-    const title3 = node("h1", {});
-    const note = node("p", { className: "muted gate-note" });
-    const forgot = link3("Forgot it?", () => swap(true), { ariaLabel: "Forgot it? Set a new password" });
-    const signing = form(
-      [name, node("div", { className: "gate-field" }, ...secret("Password", password), forgot)],
-      "Sign in",
-      () => {
-        hide();
-        return enter(username.value, password.value);
-      }
-    );
-    const setting = form(
-      [node("div", { className: "gate-field" }, ...secret("New password", fresh))],
-      "Save and sign in",
-      () => {
-        hide();
-        return reset(username.value, fresh.value);
-      },
-      link3("Back to sign in", () => swap(false))
-    );
-    signing.error.textContent = message;
-    const steps = node(
-      "section",
-      { className: "gate-help", id: "registry-help", "aria-label": HELP },
-      node(
-        "div",
-        {},
-        node("h2", {}, "First time here?"),
-        node(
-          "ol",
-          { className: "gate-steps" },
-          addAccount("Run this in a terminal"),
-          step("Sign in", small("Use the name and password that you chose.")),
-          step("Push an image", small("This page then shows you the commands."))
-        )
-      )
-    );
-    const words3 = node("span", {});
-    const help2 = node("button", { type: "button", "aria-controls": steps.id }, icon2("help"), words3);
-    const top = node("div", { className: "gate-top" }, tile2());
-    const inner = node("div", { className: "gate-main" }, top, title3, note, signing.element, setting.element);
-    const card2 = node("div", { className: "gate-card" }, inner, steps);
-    const element = node("div", { className: "gate" }, card2);
-    let open2 = false;
-    function toggle2(now) {
-      open2 = now;
-      element.classList.toggle("gate-open", open2);
-      help2.setAttribute("aria-expanded", open2);
-      words3.textContent = { under: open2 ? "Hide the steps" : HELP, beside: "Help" }[chosen] ?? "";
-      help2.ariaLabel = chosen === "corner" ? HELP : null;
-      help2.title = chosen === "corner" ? HELP : "";
-    }
-    function place() {
-      help2.className = `gate-ask gate-ask-${chosen}`;
-      element.dataset.help = chosen;
-      if (chosen === "under") inner.append(help2);
-      else if (chosen === "corner") top.append(help2);
-      else element.prepend(help2);
-      toggle2(open2);
-    }
-    function swap(setNew) {
-      toggle2(false);
-      hide();
-      help2.hidden = setNew;
-      signing.element.hidden = setNew;
-      setting.element.hidden = !setNew;
-      (setNew ? setting : signing).element.prepend(name);
-      title3.textContent = setNew ? "Set a new password" : "Sign in to your registry";
-      note.textContent = setNew ? "Images and access stay the same." : `${address3}, on this computer`;
-      if (!element.isConnected) return;
-      if (!username.value) username.focus();
-      else (setNew ? fresh : password).focus();
-    }
-    help2.addEventListener("click", () => toggle2(!open2));
-    element.addEventListener("keydown", (event) => {
-      if (event.key !== "Escape") return;
-      if (open2) {
-        toggle2(false);
-        help2.focus();
-      } else if (signing.element.hidden) {
-        swap(false);
-      }
-    });
-    document.addEventListener("bocker-help", function moved() {
-      if (element.isConnected) place();
-      else document.removeEventListener("bocker-help", moved);
-    });
-    swap(false);
-    place();
-    return { element, focus: () => username.focus() };
-  }
-
-  // registry.js
-  var AT_ONCE = 3;
-  var account = null;
-  var address2 = "";
-  var secure = false;
-  var option = () => secure ? "" : "--insecure-registry ";
-  var WORDS = {
-    401: "The registry did not accept this username and password.",
-    403: "Your account may not do this in this repository.",
-    404: "The registry no longer has this. Refresh to see what it has now.",
-    412: "This tag has changed since you opened it. Refresh, and look at it again before you delete it."
-  };
-  async function send(api2, path, options2 = {}, authorization = account?.authorization) {
-    const headers = { ...options2.headers, Authorization: authorization };
-    const response = await api2.registry(path, { ...options2, headers });
-    secure = response.headers.get("X-Bocker-Registry-Scheme") === "https";
-    if (response.ok) return response;
-    const body = await response.json().catch(() => ({}));
-    const message = WORDS[response.status] ?? body.message ?? `The registry answered ${response.status}.`;
-    throw Object.assign(new Error(message), { status: response.status });
-  }
-  function basic(username, password) {
-    const bytes = new TextEncoder().encode(`${username}:${password}`);
-    return `Basic ${btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(""))}`;
-  }
-  function mount7(element, api2, rest) {
-    let turn = 0;
-    const begin = () => {
-      turn += 1;
-      const mine = turn;
-      return () => mine === turn;
-    };
-    const signOut = () => {
-      account = null;
-      signIn();
-    };
-    const actions3 = () => [button("Refresh", "secondary", show), button("Sign out", "secondary", signOut)];
-    const note = () => node(
-      "p",
-      { className: "muted" },
-      `${secure ? "https://" : ""}${account.address}, signed in as ${account.username}`
-    );
-    function failed(error) {
-      if (error.status === 401) {
-        account = null;
-        signIn(error.message);
-      } else if (error.status === 503) {
-        stopped3();
-      } else {
-        element.replaceChildren(
-          heading("My registry", "", button("Try again", "secondary", show)),
-          node("p", { className: "error", role: "alert" }, error.message)
-        );
-      }
-    }
-    function stopped3() {
-      begin();
-      element.replaceChildren(stoppedCard(show));
-    }
-    function signIn(message = "") {
-      const current2 = begin();
-      const enter = async (username, password) => {
-        const authorization = basic(username, password);
-        try {
-          await send(api2, "api/repositories", {}, authorization);
-          if (!current2()) return;
-          account = { username, authorization, address: address2 };
-          show();
-        } catch (failure) {
-          if (!current2()) return;
-          if (failure.status !== 503) throw failure;
-          stopped3();
-        }
-      };
-      const reset = async (username, password) => {
-        await api2.post("/api/registry-password", { username, password });
-        if (current2()) await enter(username, password);
-      };
-      const card2 = signInCard({ address: address2, message, enter, reset });
-      element.replaceChildren(card2.element);
-      card2.focus();
-    }
-    async function show() {
-      const current2 = begin();
-      if (!account) {
-        try {
-          const response = await api2.registry("v2/");
-          if (!current2()) return;
-          address2 = response.headers.get("X-Bocker-Registry") ?? "";
-          if (response.status === 503) stopped3();
-          else signIn();
-        } catch (error) {
-          if (current2()) failed(error);
-        }
-        return;
-      }
-      try {
-        const { repositories } = await (await send(api2, "api/repositories")).json();
-        if (!current2()) return;
-        if (rest) {
-          const repository = repositories.find((item2) => item2.name === rest);
-          if (repository) drawRepository(repository, current2);
-          else gone();
-        } else {
-          drawList(repositories);
-        }
-      } catch (error) {
-        if (current2()) failed(error);
-      }
-    }
-    function drawList(repositories) {
-      const push = node(
-        "section",
-        {},
-        node("h2", {}, "Push an image here"),
-        command(`bocker login ${option()}-u ${account.username} --password-stdin ${account.address}`),
-        command(`bocker tag my-app:latest ${account.address}/my-app:latest`),
-        command(`bocker push ${option()}${account.address}/my-app:latest`)
-      );
-      if (!repositories.length) {
-        const empty = node(
-          "section",
-          { className: "panel notice" },
-          node("h2", {}, "No images yet"),
-          node("p", { className: "muted" }, "Images that you push to this registry appear here.")
-        );
-        element.replaceChildren(heading("My registry", note(), ...actions3()), empty, push);
-        return;
-      }
-      const list2 = node("div", {});
-      const filter = node("input", { type: "search", placeholder: "Filter", "aria-label": "Filter repositories" });
-      const draw4 = () => {
-        const text2 = filter.value.trim().toLowerCase();
-        const rows2 = repositories.filter((item2) => item2.name.toLowerCase().includes(text2)).map((item2) => {
-          const newest = Math.max(...item2.tags.map((tag) => new Date(tag.updated)));
-          const link4 = node("a", { className: "link", href: `#registry/${item2.name}` }, item2.name);
-          return [link4, String(item2.tags.length), ago(newest)];
-        });
-        list2.replaceChildren(
-          rows2.length ? table(["Repository", "Tags", "Last push"], rows2) : node("p", { className: "muted" }, "No repository matches this filter.")
-        );
-      };
-      filter.addEventListener("input", draw4);
-      draw4();
-      element.replaceChildren(heading("My registry", note(), filter, ...actions3()), list2, push);
-    }
-    const back = () => node("p", {}, node("a", { href: "#registry" }, "← My registry"));
-    function gone() {
-      element.replaceChildren(
-        back(),
-        heading(rest, "", ...actions3()),
-        node("p", { className: "muted" }, "This repository has no tags, or your account may not read it.")
-      );
-    }
-    async function drawRepository(repository, current2) {
-      const tags = [...repository.tags].sort((a, b2) => new Date(b2.updated) - new Date(a.updated));
-      const found = /* @__PURE__ */ new Map();
-      const list2 = node("div", {});
-      const chosen3 = node("div", {});
-      const problem2 = node("p", { className: "error", role: "alert" });
-      let selected = tags[0].name;
-      const remove = async (tag, digest) => {
-        const name = `${repository.name}:${tag}`;
-        const query = new URLSearchParams({ repository: repository.name, tag });
-        const text2 = "Pulls that use this tag will stop working. Other tags of the image stay.";
-        const done = await api2.ask(
-          `Delete ${name}?`,
-          text2,
-          "Delete",
-          () => send(api2, `api/image?${query}`, { method: "DELETE", headers: { "If-Match": `"${digest}"` } })
-        );
-        if (done && current2()) show();
-      };
-      const draw4 = () => {
-        const rows2 = tags.map((tag) => {
-          const image = found.get(tag.name);
-          const buttons = [
-            button(
-              "Details",
-              "secondary",
-              () => {
-                selected = tag.name;
-                detail();
-                chosen3.querySelector("h2").focus();
-              },
-              `Details of ${tag.name}`
-            )
-          ];
-          if (image?.canDelete) {
-            buttons.push(button("Delete", "danger", () => remove(tag.name, image.digest), `Delete ${tag.name}`));
-          }
-          const platforms = image?.variants.map((variant) => variant.platform.replace(/^linux\//, ""));
-          return [
-            node("code", {}, tag.name),
-            platforms ? platforms.join(", ") || "Unknown" : "…",
-            image ? image.variants.map((variant) => size(variant.size)).join(", ") : "…",
-            ago(tag.updated),
-            node("div", { className: "actions" }, ...buttons)
-          ];
-        });
-        const focused = list2.contains(document.activeElement) && document.activeElement.getAttribute("aria-label");
-        list2.replaceChildren(table(["Tag", "Platforms", "Layer size", "Pushed", "Actions"], rows2));
-        if (focused) [...list2.querySelectorAll("button")].find((item2) => item2.ariaLabel === focused)?.focus();
-      };
-      const detail = () => {
-        const image = found.get(selected);
-        const reference2 = `${account.address}/${repository.name}:${selected}`;
-        const variants = image?.variants ?? [];
-        chosen3.replaceChildren(
-          node("h2", { tabIndex: -1 }, `${repository.name}:${selected}`),
-          command(`bocker pull ${option()}${reference2}`),
-          ...image ? [facts([["Manifest digest", node("code", {}, image.digest)]])] : [],
-          ...variants.map(
-            (variant) => facts([
-              ["Platform", variant.platform],
-              ["Image ID", node("code", {}, variant.imageId)],
-              ["Layers", `${variant.layers}, ${size(variant.size)}`],
-              ["Labels", Object.entries(variant.labels).map(([name, value]) => `${name}=${value}`)]
-            ])
-          )
-        );
-      };
-      element.replaceChildren(back(), heading(repository.name, note(), ...actions3()), problem2, list2, chosen3);
-      draw4();
-      detail();
-      const waiting = [...tags];
-      const read = async () => {
-        while (waiting.length && current2()) {
-          const tag = waiting.shift();
-          const query = new URLSearchParams({ repository: repository.name, tag: tag.name });
-          const image = await (await send(api2, `api/image?${query}`)).json();
-          if (!current2()) return;
-          found.set(tag.name, image);
-          draw4();
-          if (tag.name === selected) detail();
-        }
-      };
-      try {
-        await Promise.all(Array.from({ length: AT_ONCE }, read));
-      } catch (error) {
-        if (!current2()) return;
-        if (error.status === 401 || error.status === 503) failed(error);
-        else problem2.textContent = error.message;
-      }
-    }
-    show();
-    return begin;
   }
 
   // terminal-colors.js
@@ -4769,14 +2765,14 @@ ${report.textContent}
     ["selectionBackground", "Selection"]
   ];
   var NAMES = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"];
-  var title2 = (text2) => text2[0].toUpperCase() + text2.slice(1);
-  var NORMAL = NAMES.map((name) => [name, title2(name)]);
-  var BRIGHT = NAMES.map((name) => [`bright${title2(name)}`, `Bright ${name}`]);
+  var title = (text2) => text2[0].toUpperCase() + text2.slice(1);
+  var NORMAL = NAMES.map((name) => [name, title(name)]);
+  var BRIGHT = NAMES.map((name) => [`bright${title(name)}`, `Bright ${name}`]);
   var settings = null;
   var pickers = /* @__PURE__ */ new Set();
-  var chosen2 = () => settings.themes.find((theme) => theme.name === settings.theme);
+  var chosen = () => settings.themes.find((theme) => theme.name === settings.theme);
   var colorsOf = (theme) => theme.match ? appColors(theme.match === "dark") : theme.colors;
-  var card = () => !settings || chosen2().match === "app" ? {} : cardColors(colorsOf(chosen2()));
+  var card = () => !settings || chosen().match === "app" ? {} : cardColors(colorsOf(chosen()));
   function options() {
     const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
     return {
@@ -4786,8 +2782,8 @@ ${report.textContent}
       fontSize: settings?.fontSize ?? 14,
       // Programs pick colors without knowing the page, so make faint ones stronger.
       // A theme that the user chose by name keeps its colors.
-      minimumContrastRatio: settings && chosen2().match ? least() : 1,
-      theme: settings ? colorsOf(chosen2()) : {}
+      minimumContrastRatio: settings && chosen().match ? least() : 1,
+      theme: settings ? colorsOf(chosen()) : {}
     };
   }
   async function load(api2) {
@@ -4816,14 +2812,14 @@ ${report.textContent}
       "\n",
       ...NAMES.flatMap((name) => [word(name, name), " "]),
       "\n",
-      ...NAMES.flatMap((name) => [word(name, `bright${title2(name)}`), " "])
+      ...NAMES.flatMap((name) => [word(name, `bright${title(name)}`), " "])
     );
     element.style.color = colors.foreground;
     element.style.background = colors.background;
     return element;
   }
   function customize(api2) {
-    const from = chosen2();
+    const from = chosen();
     return open("Your own theme", (form3, close) => {
       const colors = { ...colorsOf(from) };
       const preview = node("div", { className: "theme-preview" }, sample(colors));
@@ -4859,7 +2855,7 @@ ${report.textContent}
       const cursorStyle = node(
         "select",
         {},
-        ...["block", "bar", "underline"].map((style) => node("option", { value: style }, title2(style)))
+        ...["block", "bar", "underline"].map((style) => node("option", { value: style }, title(style)))
       );
       cursorStyle.value = options().cursorStyle;
       const error = problem();
@@ -4984,68 +2980,6 @@ ${report.textContent}
     });
     start2();
     return { element: node("div", {}, picks, error), leave: leave2 };
-  }
-
-  // settings.js
-  var LOOKS = [
-    ["lightsout", "Lights Out"],
-    ["lightsout-green", "Lights Out Green"],
-    ["lightsout-mint", "Lights Out Mint"],
-    ["evergreen", "Evergreen"],
-    ["panes", "Panes, with keyboard shortcuts"]
-  ];
-  var COLORS = [
-    ["light", "Light"],
-    ["dark", "Dark"],
-    ["system", "Same as the system"]
-  ];
-  var group = (legend, ...parts2) => node("fieldset", { className: "theme-choice" }, node("legend", {}, legend), node("div", {}, ...parts2));
-  var choice = (legend, name, options2, ...more) => group(
-    legend,
-    ...options2.map(([value, text2]) => node("label", {}, node("input", { type: "radio", name, value }), text2)),
-    ...more
-  );
-  var slider = (text2, name, least2, most) => node(
-    "label",
-    { className: "amount" },
-    node("span", {}, text2),
-    node("small", { "aria-hidden": "true" }, least2),
-    node("input", { type: "range", name, min: 0, max: 100, step: 10 }),
-    node("small", { "aria-hidden": "true" }, most)
-  );
-  var contrast2 = () => group(
-    "Accessibility",
-    node(
-      "label",
-      { className: "switch" },
-      node("span", {}, "High contrast", node("small", {}, "A thin line around every part, and stronger text.")),
-      node("input", { type: "checkbox", role: "switch", name: "contrast" })
-    ),
-    slider("Amount of contrast", "contrast-level", "Softer", "Stronger")
-  );
-  function settings2(api2, terminal) {
-    const closed2 = open("Settings", (form3, _close, dialog) => {
-      form3.method = "dialog";
-      form3.append(
-        choice("Theme", "look", LOOKS),
-        choice("Colors", "theme", COLORS, slider("Brightness of the light page", "brightness", "Dimmer", "Brighter")),
-        contrast2()
-      );
-      if (terminal) {
-        const look = picker(api2);
-        form3.append(node("h3", {}, "Terminal"), look.element);
-        dialog.addEventListener("close", look.leave);
-      }
-      const place = choice("Help on the sign-in page", "help", PLACES);
-      for (const option2 of place.querySelectorAll("input")) option2.checked = option2.value === helpPlace();
-      place.addEventListener("change", (event) => moveHelp(event.target.value));
-      form3.append(
-        place,
-        node("div", { className: "dialog-actions" }, node("button", { className: "button button-primary" }, "Done"))
-      );
-    });
-    window.bockerTheme.connect();
-    return closed2;
   }
 
   // xterm/addon-fit.mjs
@@ -9854,7 +7788,7 @@ ${h2.join(`
     for (let i = 0; i < s15; i++) e += t;
     return e;
   }
-  var on2 = class {
+  var on = class {
     constructor(t) {
       this._bufferService = t;
       this.isSelectAllActive = false;
@@ -9927,7 +7861,7 @@ ${h2.join(`
       this.onRequestScrollLines = this._onRequestScrollLines.event;
       this._mouseMoveListener = (c) => this._handleMouseMove(c), this._mouseUpListener = (c) => this._handleMouseUp(c), this._coreService.onUserInput(() => {
         this.hasSelection && this.clearSelection();
-      }), this._trimListener = this._bufferService.buffer.lines.onTrim((c) => this._handleTrim(c)), this._register(this._bufferService.buffers.onBufferActivate((c) => this._handleBufferActivate(c))), this.enable(), this._model = new on2(this._bufferService), this._activeSelectionMode = 0, this._register(C(() => {
+      }), this._trimListener = this._bufferService.buffer.lines.onTrim((c) => this._handleTrim(c)), this._register(this._bufferService.buffers.onBufferActivate((c) => this._handleBufferActivate(c))), this.enable(), this._model = new on(this._bufferService), this._activeSelectionMode = 0, this._register(C(() => {
         this._removeMouseDownListeners();
       })), this._register(this._bufferService.onResize((c) => {
         c.rowsChanged && this.clearSelection();
@@ -14231,30 +12165,19 @@ ${h2.join(`
     return element;
   };
   var agreed = false;
-  var current = null;
+  var shells = /* @__PURE__ */ new Map();
   window.addEventListener("beforeunload", (event) => {
-    if (current?.running) event.preventDefault();
+    if ([...shells.values()].some((shell) => shell.running)) event.preventDefault();
   });
-  async function connect(api2) {
+  async function connect(api2, place) {
     await load(api2);
-    const terminal = new Dl(options());
+    const terminal2 = new Dl(options());
     const fit = new o();
-    terminal.loadAddon(fit);
-    terminal.attachCustomKeyEventHandler((event) => !(event.key === "Tab" && event.shiftKey));
+    terminal2.loadAddon(fit);
+    terminal2.attachCustomKeyEventHandler((event) => !(event.key === "Tab" && event.shiftKey));
     const stop = new AbortController();
-    const shell = { terminal, fit, running: true, element: node("div", { className: "vm-shell" }), stop };
-    const open2 = async () => {
-      try {
-        const size3 = { rows: terminal.rows, cols: terminal.cols };
-        return await api2.open("/api/shell", { ...size3, shareHome: agreed }, stop.signal);
-      } catch (failure) {
-        if (failure.body?.confirm !== "home" || agreed) throw failure;
-        agreed = Boolean(await api2.ask("Open a shell in the VM?", failure.message, "Open the shell", async () => {
-        }));
-        return agreed ? open2() : null;
-      }
-    };
-    const response = await open2();
+    const shell = { terminal: terminal2, fit, running: true, element: node("div", { className: "vm-shell" }), stop };
+    const response = await place.open({ rows: terminal2.rows, cols: terminal2.cols }, stop.signal);
     if (!response) return null;
     const id = response.headers.get("X-Bocker-Shell");
     let typed2 = "";
@@ -14273,12 +12196,12 @@ ${h2.join(`
       }
       sending = false;
     };
-    terminal.onData((data) => {
+    terminal2.onData((data) => {
       if (!shell.running) return;
       typed2 += data;
       send2();
     });
-    terminal.onResize(({ rows: rows2, cols }) => {
+    terminal2.onResize(({ rows: rows2, cols }) => {
       if (shell.running) api2.post("/api/shell/size", { id, rows: rows2, cols }).catch(() => {
       });
     });
@@ -14288,18 +12211,19 @@ ${h2.join(`
         for (; ; ) {
           const { value, done } = await reader.read();
           if (done) break;
-          await new Promise((resolve) => terminal.write(value, resolve));
+          await new Promise((resolve) => terminal2.write(value, resolve));
         }
       } catch {
       }
       shell.running = false;
-      terminal.options.disableStdin = true;
-      terminal.options.cursorBlink = false;
+      terminal2.options.disableStdin = true;
+      terminal2.options.cursorBlink = false;
     })();
     return shell;
   }
-  function mount8(element, api2) {
+  function panel(element, api2, place) {
     let left = false;
+    let current = shells.get(place.key);
     const error = node("p", { className: "error", role: "alert" });
     const note = node("p", { className: "muted" });
     const start2 = button("Open a shell", "primary", () => begin());
@@ -14311,22 +12235,22 @@ ${h2.join(`
       worn = Object.keys(colors);
       for (const name of worn) card2.style.setProperty(name, colors[name]);
       if (!current) return;
-      const { terminal, fit, running } = current;
-      Object.assign(terminal.options, options());
-      if (!running) terminal.options.cursorBlink = false;
-      if (terminal.element && current.element.isConnected) fit.fit();
+      const { terminal: terminal2, fit, running } = current;
+      Object.assign(terminal2.options, options());
+      if (!running) terminal2.options.cursorBlink = false;
+      if (terminal2.element && current.element.isConnected) fit.fit();
     }
     const menu2 = menu(api2, dress);
     const bar2 = node(
       "div",
       { className: "shell-bar" },
-      node("span", { className: "who" }, "bocker@vm"),
+      node("span", { className: "who" }, place.who),
       menu2.select,
       menu2.customize,
       end
     );
     const card2 = node("div", { className: "console" }, bar2);
-    element.append(heading("VM shell", note, start2), error, menu2.error);
+    element.append(place.around(note, start2), error, menu2.error);
     let fitting = 0;
     const resize = new ResizeObserver(() => {
       cancelAnimationFrame(fitting);
@@ -14340,7 +12264,7 @@ ${h2.join(`
       start2.hidden = running;
       end.hidden = !running;
       bar2.dataset.state = running ? "running" : "ended";
-      note.textContent = running ? "You are the user bocker, not root. Closing this page ends the shell. Shift+Tab leaves the terminal." : current ? "The shell has ended." : "Run commands inside the Linux VM that runs your containers.";
+      note.textContent = running ? `${place.user} Closing this page ends the shell. Shift+Tab leaves the terminal.` : current ? "The shell has ended." : place.purpose;
       if (current && !current.element.isConnected) {
         card2.replaceChildren(bar2, current.element);
         if (!card2.isConnected) element.append(card2);
@@ -14356,10 +12280,11 @@ ${h2.join(`
       start2.disabled = true;
       error.textContent = "";
       try {
-        const shell = await connect(api2);
+        const shell = await connect(api2, place);
         if (shell) {
           current?.terminal.dispose();
           current = shell;
+          shells.set(place.key, shell);
           card2.replaceChildren(bar2);
           dress();
           shell.done.then(draw4);
@@ -14379,6 +12304,2118 @@ ${h2.join(`
       resize.disconnect();
       cancelAnimationFrame(fitting);
     };
+  }
+  function mount(element, api2) {
+    const open2 = async (size3, signal) => {
+      try {
+        return await api2.open("/api/shell", { ...size3, shareHome: agreed }, signal);
+      } catch (failure) {
+        if (failure.body?.confirm !== "home" || agreed) throw failure;
+        agreed = Boolean(await api2.ask("Open a shell in the VM?", failure.message, "Open the shell", async () => {
+        }));
+        return agreed ? open2(size3, signal) : null;
+      }
+    };
+    return panel(element, api2, {
+      key: "vm",
+      who: "bocker@vm",
+      user: "You are the user bocker, not root.",
+      purpose: "Run commands inside the Linux VM that runs your containers.",
+      around: (note, start2) => heading("VM shell", note, start2),
+      open: open2
+    });
+  }
+
+  // usage.js
+  var WAIT = 3e3;
+  var SOON = 1e3;
+  function watch(api2, draw4) {
+    let samples = {};
+    let shares = {};
+    let timer = 0;
+    let mounted = true;
+    function share(id, now) {
+      const before = samples[id];
+      const time = now.system - before?.system;
+      if (!(time > 0) || now.cpu < before.cpu) return { cpu: null, memory: now.memory };
+      return { cpu: (now.cpu - before.cpu) / time * now.cpus * 100, memory: now.memory };
+    }
+    async function look() {
+      let wait = WAIT;
+      if (!document.hidden) {
+        try {
+          const answer = await api2.get("/api/usage");
+          if (!mounted) return;
+          if (Object.keys(answer).some((id) => !samples[id])) wait = SOON;
+          shares = Object.fromEntries(Object.entries(answer).map(([id, now]) => [id, share(id, now)]));
+          samples = answer;
+          draw4();
+        } catch {
+        }
+      }
+      if (mounted) timer = setTimeout(look, wait);
+    }
+    look();
+    return {
+      of: (id) => shares[id],
+      leave() {
+        mounted = false;
+        clearTimeout(timer);
+      }
+    };
+  }
+  var percent = (cpu) => cpu === null ? "…" : `${cpu.toFixed(1)}%`;
+  function sentence({ cpu, memory }, limit) {
+    return `${percent(cpu)} CPU, ${size(memory)}${limit ? ` of ${size(limit)}` : ""} memory`;
+  }
+
+  // containers.js
+  var on2 = (state) => state === "running" || state === "paused";
+  function address(ip) {
+    return ip && ip !== "0.0.0.0" && ip !== "::" ? ip : "127.0.0.1";
+  }
+  function ports(list2) {
+    const published = /* @__PURE__ */ new Map();
+    for (const port of list2 ?? []) {
+      if (port.PublicPort) published.set(`${port.PublicPort}/${port.Type}`, port);
+    }
+    return [...published.values()].map((port) => {
+      if (port.Type !== "tcp") return node("code", {}, `${port.PublicPort}/${port.Type}`);
+      const link4 = node(
+        "a",
+        { href: `http://${address(port.IP)}:${port.PublicPort}/`, target: "_blank" },
+        `${port.PublicPort}`
+      );
+      link4.rel = "noopener noreferrer";
+      return link4;
+    });
+  }
+  function actions(api2, id, name, state, failed, gone = () => {
+  }) {
+    const running = on2(state);
+    const act = async (element) => {
+      element.disabled = true;
+      element.textContent = running ? "Stopping…" : "Starting…";
+      try {
+        await api2.post(`/api/containers/${running ? "stop" : "start"}`, { id });
+        failed("");
+      } catch (error) {
+        failed(error.message);
+      }
+      api2.refresh();
+    };
+    const remove = async () => {
+      const text2 = running ? "It is running, and will be stopped first. This can't be undone. Its volumes stay." : "This can't be undone. Its volumes stay.";
+      const done = await api2.ask(`Delete ${name}?`, text2, "Delete", () => api2.post("/api/containers/remove", { id }));
+      if (!done) return;
+      api2.refresh();
+      gone();
+    };
+    const verb = running ? "Stop" : "Start";
+    return [
+      keyed("s", button(verb, "secondary", act, `${verb} ${name}`)),
+      keyed("d", button("Delete", "danger", remove, `Delete ${name}`))
+    ];
+  }
+  function list(element, api2) {
+    const error = node("p", { className: "error", role: "alert" });
+    const note = node("p", { className: "muted" });
+    const filter = node("input", {
+      type: "search",
+      placeholder: "Filter by name or image",
+      "aria-label": "Filter containers"
+    });
+    const rows2 = node("div", {});
+    let found = [];
+    element.append(
+      heading(
+        "Containers",
+        note,
+        filter,
+        keyed(
+          "n",
+          button("Run a container", "primary", () => api2.run())
+        )
+      ),
+      error,
+      rows2
+    );
+    const failed = (message) => {
+      error.textContent = message;
+    };
+    function fill(cell) {
+      const now = usage.of(cell.dataset.id);
+      cell.replaceChildren(...now ? [percent(now.cpu), node("small", {}, size(now.memory))] : []);
+      return cell;
+    }
+    const usage = watch(api2, () => rows2.querySelectorAll(".usage").forEach(fill));
+    function draw4() {
+      const running = found.filter((container) => on2(container.State)).length;
+      note.textContent = `${running} running, ${found.length - running} stopped`;
+      if (!found.length) {
+        return [
+          node(
+            "section",
+            { className: "panel notice" },
+            node("h2", {}, "No containers yet"),
+            node("p", { className: "muted" }, "Run one from an image on this computer or from Docker Hub.")
+          )
+        ];
+      }
+      const wanted = filter.value.trim().toLowerCase();
+      const shown2 = found.filter((container) => `${nameOf(container)} ${container.Image}`.toLowerCase().includes(wanted));
+      if (!shown2.length) return [node("p", { className: "muted" }, "No container matches this filter.")];
+      return [
+        table(
+          ["Name", "Project", "Status", "CPU and memory", "Port", "Actions"],
+          shown2.map((container) => {
+            const name = nameOf(container);
+            return [
+              node(
+                "div",
+                {},
+                keyed(
+                  "l",
+                  node("a", { className: "link", href: `#containers/${encodeURIComponent(name)}` }, name),
+                  "log"
+                ),
+                node("small", {}, node("code", {}, container.Image))
+              ),
+              container.Labels?.["com.docker.compose.project"] ?? "",
+              node("span", { className: "state", "data-state": container.State }, container.Status),
+              fill(node("div", { className: "usage", "data-id": container.Id })),
+              node("div", { className: "actions" }, ...ports(container.Ports)),
+              node("div", { className: "actions" }, ...actions(api2, container.Id, name, container.State, failed))
+            ];
+          })
+        )
+      ];
+    }
+    filter.addEventListener("input", () => rows2.replaceChildren(...draw4()));
+    const section = live(
+      rows2,
+      api2,
+      () => api2.get("/api/containers"),
+      (answer) => {
+        found = answer;
+        return draw4();
+      }
+    );
+    return () => {
+      section.leave();
+      usage.leave();
+    };
+  }
+  var ESCAPE = String.fromCharCode(27);
+  var ESCAPES = new RegExp(
+    `${ESCAPE}(\\[[0-9;?]*[ -/]*[@-~]|\\][^${ESCAPE}]*?(\\u0007|${ESCAPE}\\\\)|[@-Z\\\\^_])`,
+    "g"
+  );
+  var MOST_LINES = 5e3;
+  function logs(element, api2, id) {
+    const output = node("pre", { className: "logs", tabIndex: 0, role: "log", "aria-label": "Log" });
+    const note = node("p", { className: "muted", role: "status" });
+    element.append(output, note);
+    const stop = new AbortController();
+    let lines = [];
+    let waiting = 0;
+    const draw4 = () => {
+      waiting = 0;
+      const atEnd = output.scrollHeight - output.scrollTop - output.clientHeight < 40;
+      output.append(lines.splice(0).join(""));
+      while (output.childNodes.length > MOST_LINES) output.firstChild.remove();
+      if (atEnd) output.scrollTop = output.scrollHeight;
+    };
+    api2.stream(`/api/logs?${new URLSearchParams({ id })}`, { signal: stop.signal }, (line) => {
+      lines.push(`${line.replace(/\r+$/, "").replace(/^.*\r/, "").replace(ESCAPES, "")}
+`);
+      if (lines.length > MOST_LINES) lines = lines.slice(-MOST_LINES);
+      waiting ||= requestAnimationFrame(draw4);
+    }).then(() => {
+      note.textContent = "The container has stopped. This is the end of its log.";
+    }).catch((error) => {
+      if (!stop.signal.aborted) note.textContent = error.message;
+    });
+    return () => {
+      stop.abort();
+      cancelAnimationFrame(waiting);
+    };
+  }
+  function details(element, container) {
+    const { Config: config = {}, HostConfig: host = {}, NetworkSettings: network = {} } = container;
+    element.append(
+      facts([
+        ["Image", node("code", {}, config.Image ?? "")],
+        ["ID", node("code", {}, container.Id.slice(0, 12))],
+        ["Created", ago(container.Created)],
+        ["Command", node("code", {}, [container.Path, ...container.Args ?? []].filter(Boolean).join(" "))],
+        ["Restart policy", host.RestartPolicy?.Name ?? ""],
+        ["Networks", Object.keys(network.Networks ?? {})],
+        [
+          "Folders and volumes",
+          (container.Mounts ?? []).map(
+            (mount10) => node("code", {}, `${mount10.Name || mount10.Source} → ${mount10.Destination}${mount10.RW ? "" : " (read only)"}`)
+          )
+        ],
+        ["Variables", (config.Env ?? []).map((pair) => node("code", {}, pair))]
+      ])
+    );
+  }
+  function terminal(element, api2, container) {
+    return panel(element, api2, {
+      key: container.Id,
+      who: container.Name.replace(/^\//, ""),
+      user: "You are the container's user.",
+      purpose: "Run commands inside this container, while it runs.",
+      around: (note, start2) => node("div", { className: "shell-start" }, note, start2),
+      open: (size3, signal) => api2.open("/api/shell/container", { ...size3, container: container.Id }, signal)
+    });
+  }
+  function one(element, api2, id) {
+    const head = node("div", {});
+    const error = node("p", { className: "error", role: "alert" });
+    const body = node("div", { role: "tabpanel" });
+    let current = null;
+    let leave2 = () => {
+    };
+    let started = "";
+    let chosen3 = "Log";
+    const tabs = ["Log", "Terminal", "Details"].map((title3) => {
+      const tab = node("button", { type: "button", role: "tab" }, title3);
+      tab.addEventListener("click", () => show(title3));
+      return tab;
+    });
+    function show(title3) {
+      chosen3 = title3;
+      leave2();
+      leave2 = () => {
+      };
+      for (const tab of tabs) tab.setAttribute("aria-selected", tab.textContent === title3);
+      body.replaceChildren();
+      body.setAttribute("aria-label", title3);
+      if (title3 === "Log") leave2 = logs(body, api2, current.Id);
+      else if (title3 === "Terminal") leave2 = terminal(body, api2, current);
+      else details(body, current);
+    }
+    element.append(
+      node("p", {}, node("a", { href: "#containers" }, "Back to containers")),
+      head,
+      error,
+      node("div", { className: "tabs", role: "tablist", "aria-label": "Container views" }, ...tabs),
+      body
+    );
+    const failed = (message) => {
+      error.textContent = message;
+    };
+    const used = node("span", { className: "usage" });
+    const fill = () => {
+      const now = current && usage.of(current.Id);
+      used.textContent = now ? sentence(now, current.HostConfig?.Memory) : "";
+    };
+    const usage = watch(api2, fill);
+    const section = live(
+      head,
+      api2,
+      () => api2.get(`/api/container?${new URLSearchParams({ id })}`),
+      (container) => {
+        current = container;
+        const name = container.Name.replace(/^\//, "");
+        const state = container.State.Status;
+        if (started !== container.State.StartedAt) {
+          started = container.State.StartedAt;
+          show(chosen3);
+        }
+        const summary = node(
+          "p",
+          { className: "muted" },
+          node(
+            "span",
+            { className: "state", "data-state": state },
+            state === "exited" ? `Stopped (exit code ${container.State.ExitCode})` : state
+          ),
+          used
+        );
+        fill();
+        return [
+          heading(
+            name,
+            summary,
+            ...actions(api2, container.Id, name, state, failed, () => {
+              location.hash = "#containers";
+            })
+          )
+        ];
+      }
+    );
+    return () => {
+      section.leave();
+      usage.leave();
+      leave2();
+    };
+  }
+  function mount2(element, api2, id) {
+    return id ? one(element, api2, id) : list(element, api2);
+  }
+
+  // dashboard.js
+  var STATES = {
+    none: [
+      "The engine is running",
+      "Bocker runs containers directly on this computer, so there is no VM to start or stop."
+    ],
+    running: [
+      "The Bocker VM is running",
+      "It keeps running, with your containers, when you close this page or end `bocker ui`. It stops only when you stop it, here or with `bocker machine stop`."
+    ],
+    starting: ["The Bocker VM is starting", "This can take a minute. The first start also downloads the VM."],
+    stopping: ["The Bocker VM is stopping", "Your containers, images and volumes stay on its disk."],
+    stopped: [
+      "The Bocker VM is stopped",
+      "Your containers, images and volumes are safe on its disk. Start the VM to see and use them."
+    ],
+    "not created": [
+      "Set up the Bocker VM",
+      "Bocker runs containers in a small Linux VM. The first start downloads it, which can take a few minutes."
+    ]
+  };
+  var about = (state) => STATES[state] ?? STATES.stopped;
+  var title2 = (state) => about(state)[0];
+  var words = (sentence2) => node(
+    "p",
+    { className: "muted" },
+    ...sentence2.split("`").map((part, index) => index % 2 ? node("code", {}, part) : part)
+  );
+  var text = (state) => words(about(state)[1]);
+  async function stopVm(api2) {
+    const warning = "Every running container stops too. Containers, images and volumes stay on the disk of the VM.";
+    if (await api2.ask("Stop the Bocker VM?", warning, "Stop the VM", async () => {
+    })) api2.vm.stop();
+  }
+  function powerButton(api2) {
+    const { state, failure } = api2.vm;
+    if (state === "none") return [];
+    const [label, kind, action] = {
+      running: ["Stop the VM", "danger", () => stopVm(api2)],
+      starting: ["Starting…", "primary"],
+      stopping: ["Stopping…", "danger"]
+    }[state] ?? ["Start the VM", "primary", () => api2.vm.start()];
+    const control = keyed("x", button(label, `${kind} button-large`, action));
+    control.disabled = !action;
+    return [node("p", { className: "error", role: "alert" }, failure), control];
+  }
+  function tile(section, count3, label) {
+    return node(
+      "a",
+      { className: "panel tile", href: `#${section}` },
+      node("strong", {}, `${count3}`),
+      node("span", {}, label)
+    );
+  }
+  function overview([containers, images, volumes2, networks2]) {
+    const running = containers.filter((container) => container.State === "running");
+    const names = running.map(nameOf);
+    return [
+      node(
+        "div",
+        { className: "tiles" },
+        tile(
+          "containers",
+          running.length,
+          `of ${containers.length} container${containers.length === 1 ? "" : "s"} running`
+        ),
+        tile("images", images.length, images.length === 1 ? "image" : "images"),
+        tile("volumes", volumes2.length, volumes2.length === 1 ? "volume" : "volumes"),
+        tile("networks", networks2.length, networks2.length === 1 ? "network" : "networks")
+      ),
+      node("h2", {}, "Running now"),
+      names.length ? node(
+        "ul",
+        { className: "panel running" },
+        ...running.map(
+          (container, index) => node(
+            "li",
+            {},
+            node("a", { className: "link", href: `#containers/${encodeURIComponent(names[index])}` }, names[index]),
+            node("code", {}, container.Image),
+            node("span", { className: "muted" }, container.Status)
+          )
+        )
+      ) : node("p", { className: "muted" }, "No container is running.")
+    ];
+  }
+  function mount3(element, api2) {
+    const { state } = api2.vm;
+    const [failure = "", control = ""] = powerButton(api2);
+    const card2 = node(
+      "section",
+      { className: "panel vm", "aria-labelledby": "vm-title" },
+      ...state === "none" ? [] : [node("p", { className: "vm-strip", "aria-hidden": "true" }, "bocker machine")],
+      node("div", {}, node("h2", { id: "vm-title" }, title2(state)), text(state), failure),
+      control
+    );
+    card2.dataset.state = state === "none" ? "running" : state;
+    element.append(node("h1", {}, "Dashboard"), card2);
+    if (state !== "running" && state !== "none") return () => {
+    };
+    const rest = node("div", {});
+    element.append(rest);
+    return live(
+      rest,
+      api2,
+      async () => {
+        const [containers, images, volumes2, networks2] = await Promise.all(
+          ["containers", "images", "volumes", "networks"].map((name) => api2.get(`/api/${name}`))
+        );
+        return [containers, images, volumes2.Volumes ?? [], networks2];
+      },
+      overview
+    ).leave;
+  }
+
+  // diagnostics.js
+  var DISCUSSIONS = "https://github.com/sugatoray/bocker/discussions";
+  var quoted = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  function hidden(report, homes) {
+    const end = `(?![^\\s/\\\\:,;"')])`;
+    let safe = report;
+    for (const home of homes) {
+      if (home.length > 1) safe = safe.replace(new RegExp(quoted(home) + end, "gi"), "~");
+    }
+    for (const user of homes.map((home) => home.split(/[/\\]/).pop()).filter(Boolean)) {
+      safe = safe.replace(new RegExp(`([/\\\\])${quoted(user)}${end}`, "gi"), "$1<user>");
+    }
+    return safe.replace(/^( Name| ID): .*$/gm, "$1: (hidden)");
+  }
+  function page() {
+    const { look, theme, contrast: contrast3 } = document.documentElement.dataset;
+    const high = contrast3 === "high" ? ", high contrast" : "";
+    return `${look}, ${theme}${high}, ${innerWidth} × ${innerHeight}`;
+  }
+  function write({ facts: facts2, info, problem: problem2 }, failure) {
+    const lines = [...facts2, ["Browser", navigator.userAgent], ["Page", page()]];
+    if (failure) lines.push(["VM error", failure]);
+    if (problem2) lines.push(["Problem", problem2]);
+    const width = Math.max(...lines.map(([name]) => name.length)) + 2;
+    const first = lines.map(([name, value]) => `${`${name}:`.padEnd(width)}${value}`).join("\n");
+    return [first, info?.trim()].filter(Boolean).join("\n\n");
+  }
+  function mount4(element, api2) {
+    let answer = null;
+    let turn = 0;
+    let timer = 0;
+    const report = node("pre", { className: "report", role: "region", "aria-label": "Report", tabIndex: 0 });
+    const hide = node("input", { type: "checkbox", checked: true });
+    const said = node("p", { className: "muted", role: "status" });
+    const copy = keyed("c", button("Copy report", "primary", copyReport), "copy report");
+    copy.classList.add("report-copy");
+    copy.disabled = true;
+    const notice = node("div", { className: "report-notice" });
+    const selected = () => {
+      const selection = getSelection();
+      return !selection.isCollapsed && selection.containsNode(report, true);
+    };
+    function draw4() {
+      if (!answer) return;
+      const whole = write(answer, api2.vm.failure);
+      const next = hide.checked ? hidden(whole, answer.homes) : whole;
+      if (next === report.textContent) return;
+      report.textContent = next;
+      said.textContent = "";
+    }
+    async function load2() {
+      turn += 1;
+      const mine = turn;
+      let found;
+      try {
+        found = await api2.get("/api/diagnostics");
+      } catch (error) {
+        found = { facts: [], homes: [], problem: error.message };
+      }
+      if (mine !== turn || answer && selected()) return;
+      answer = found;
+      notice.replaceChildren(...answer.outdated ? [words(answer.outdated)] : []);
+      draw4();
+      copy.disabled = false;
+    }
+    async function copyReport() {
+      try {
+        await navigator.clipboard.writeText(`\`\`\`text
+${report.textContent}
+\`\`\`
+`);
+      } catch {
+        getSelection().selectAllChildren(report);
+        said.textContent = "The browser didn’t allow it. The report is selected: press Ctrl+C, or ⌘C on a Mac.";
+        return;
+      }
+      said.textContent = "Copied. On GitHub, it pastes as a block of code.";
+      copy.textContent = "Copied";
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        copy.textContent = "Copy report";
+      }, 2e3);
+    }
+    hide.addEventListener("change", draw4);
+    element.append(
+      heading(
+        "Diagnostics",
+        node(
+          "p",
+          { className: "muted" },
+          "If something doesn’t work, copy this report and paste it where you ask for help, such as in ",
+          node("a", { href: DISCUSSIONS, target: "_blank", rel: "noopener noreferrer" }, "Bocker’s discussions"),
+          "."
+        ),
+        copy
+      ),
+      ...stopped(api2),
+      notice,
+      node(
+        "div",
+        { className: "report-options" },
+        node("label", { className: "check" }, hide, "Hide personal details"),
+        node("span", { className: "muted" }, "The computer’s name and ID, and your user name in paths"),
+        said
+      ),
+      report
+    );
+    const stop = api2.changed(load2);
+    load2();
+    return () => {
+      turn += 1;
+      clearTimeout(timer);
+      stop();
+    };
+  }
+  function stopped(api2) {
+    const { state, failure } = api2.vm;
+    if (state === "running" || state === "none") return [];
+    const busy2 = { starting: "Starting…", stopping: "Stopping…" }[state];
+    const start2 = keyed(
+      "x",
+      button(busy2 ?? "Start the VM", "secondary", () => api2.vm.start())
+    );
+    start2.disabled = Boolean(busy2);
+    return [
+      node(
+        "section",
+        { className: "panel report-vm" },
+        node(
+          "div",
+          {},
+          node("p", {}, "The Bocker VM isn’t running, so the report has only what this computer knows."),
+          node("p", { className: "muted" }, "If the VM doesn’t start, copy the report as it is."),
+          node("p", { className: "error", role: "alert" }, failure)
+        ),
+        start2
+      )
+    ];
+  }
+
+  // platform.js
+  function openOutside(url) {
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+  document.addEventListener("click", (event) => {
+    const link4 = event.target.closest?.('a[target="_blank"]');
+    if (!link4 || event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    openOutside(link4.href);
+  });
+  function chooseFolder(api2, start2) {
+    return open("Choose a folder", (form3, close) => {
+      const here = node("code", {});
+      const list2 = node("ul", { className: "picker" });
+      const error = problem();
+      const choose = node("button", { className: "button button-primary" }, "Choose this folder");
+      let current = "";
+      const entry = (text2, path) => {
+        const item2 = node("button", { type: "button" }, text2);
+        item2.addEventListener("click", () => show(path));
+        return node("li", {}, item2);
+      };
+      async function show(path) {
+        error.textContent = "";
+        try {
+          const answer = await api2.get(`/api/folders?${new URLSearchParams({ path })}`);
+          current = answer.path;
+          here.textContent = current;
+          const separator = current.includes("\\") ? "\\" : "/";
+          const base = current.endsWith(separator) ? current : current + separator;
+          list2.replaceChildren(
+            ...answer.parent ? [entry("↑ Up one folder", answer.parent)] : [],
+            ...answer.folders.map((name) => entry(name, base + name))
+          );
+          list2.scrollTop = 0;
+          list2.querySelector("button")?.focus();
+        } catch (failure) {
+          error.textContent = failure.message;
+          if (!current && path) show("");
+        }
+      }
+      form3.append(
+        node("p", {}, here),
+        list2,
+        error,
+        node(
+          "div",
+          { className: "dialog-actions" },
+          button("Cancel", "secondary", () => close()),
+          choose
+        )
+      );
+      form3.addEventListener("submit", (event) => {
+        event.preventDefault();
+        if (current) close(current);
+      });
+      show(start2);
+    });
+  }
+
+  // dialogs.js
+  function ask(title3, text2, verb, action) {
+    return open(title3, (form3, close) => {
+      const error = problem();
+      const yes = node("button", { className: "button button-danger" }, verb);
+      const no2 = button("Cancel", "secondary", () => close(false));
+      form3.append(node("p", { className: "muted" }, text2), error, node("div", { className: "dialog-actions" }, no2, yes));
+      form3.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        yes.disabled = true;
+        error.textContent = "";
+        try {
+          await action();
+          close(true);
+        } catch (failure) {
+          error.textContent = failure.message;
+          yes.disabled = false;
+        }
+      });
+    });
+  }
+  async function pullInto(api2, image, output, signal) {
+    const layers = /* @__PURE__ */ new Map();
+    let failure;
+    await api2.stream("/api/images/pull", { body: { image }, signal }, (line) => {
+      if (!line) return;
+      const step2 = JSON.parse(line);
+      if (step2.error) failure = step2.error;
+      const key2 = step2.progressDetail ? step2.id : layers.size;
+      const id = step2.progressDetail ? `${step2.id}: ` : "";
+      layers.set(key2, `${id}${step2.status ?? step2.error} ${step2.progress ?? ""}`);
+      output.textContent = [...layers.values()].join("\n");
+      output.scrollTop = output.scrollHeight;
+    });
+    if (failure) throw new Error(failure);
+  }
+  function pull(api2, image = "") {
+    return open("Pull an image", (form3, close, dialog) => {
+      const stop = new AbortController();
+      const [label, input] = field("Image", { required: true, value: image, placeholder: "nginx:alpine" });
+      const output = node("pre", { className: "progress", tabIndex: 0, "aria-label": "Progress" });
+      const error = problem();
+      const go2 = node("button", { className: "button button-primary" }, "Pull");
+      const leave2 = button("Cancel", "secondary", () => close());
+      form3.append(label, output, error, node("div", { className: "dialog-actions" }, leave2, go2));
+      dialog.addEventListener("close", () => stop.abort());
+      form3.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        go2.disabled = true;
+        error.textContent = "";
+        go2.textContent = "Pulling…";
+        try {
+          await pullInto(api2, input.value.trim(), output, stop.signal);
+          api2.refresh();
+          go2.hidden = true;
+          leave2.textContent = "Close";
+          leave2.focus();
+        } catch (failure) {
+          error.textContent = failure.message;
+          go2.textContent = "Pull";
+          go2.disabled = false;
+        }
+      });
+    });
+  }
+  function words2(text2) {
+    const found = [];
+    let word = null;
+    let quote = "";
+    for (let index = 0; index < text2.length; index += 1) {
+      const letter = text2[index];
+      if (letter === "\\" && quote !== "'" && index + 1 < text2.length) {
+        index += 1;
+        word = (word ?? "") + text2[index];
+      } else if (quote) {
+        if (letter === quote) quote = "";
+        else word += letter;
+      } else if (letter === '"' || letter === "'") {
+        quote = letter;
+        word ??= "";
+      } else if (/\s/.test(letter)) {
+        if (word !== null) found.push(word);
+        word = null;
+      } else {
+        word = (word ?? "") + letter;
+      }
+    }
+    if (quote) throw new Error(`The command has a ${quote} without its pair`);
+    if (word !== null) found.push(word);
+    return found;
+  }
+  function folderFields(api2, count3) {
+    const [hostLabel, host] = field(`Folder ${count3} on this computer`, { required: true });
+    const [targetLabel, target] = field(`Folder ${count3} in the container`, { required: true, placeholder: "/data" });
+    const readOnly = node("input", { type: "checkbox", checked: true });
+    const choose = button("Choose…", "secondary", async () => {
+      const picked = await chooseFolder(api2, host.value);
+      if (picked) host.value = picked;
+    });
+    const remove = button("Remove", "secondary", () => row2.remove(), `Remove folder ${count3}`);
+    const row2 = node(
+      "div",
+      { className: "folder" },
+      hostLabel,
+      targetLabel,
+      node("label", { className: "check" }, readOnly, "The container can only read it"),
+      node("div", { className: "actions" }, choose, remove)
+    );
+    row2.value = () => ({ host: host.value.trim(), container: target.value.trim(), readOnly: readOnly.checked });
+    return row2;
+  }
+  function run(api2, image = "") {
+    return open("Run a container", (form3, close, dialog) => {
+      const stop = new AbortController();
+      dialog.addEventListener("close", () => stop.abort());
+      const [imageLabel, imageInput] = field("Image", { required: true, value: image, placeholder: "nginx:alpine" });
+      const [nameLabel, name] = field("Name (optional)", {});
+      const [outsideLabel, outside] = field("Port on this computer (optional)", {
+        inputMode: "numeric",
+        placeholder: "8080"
+      });
+      const [insideLabel, inside] = field("Port in the container", { inputMode: "numeric", placeholder: "80" });
+      const [envLabel, env] = field("Variables (optional), one NAME=VALUE on each line", { rows: 2 }, "textarea");
+      const [commandLabel, command2] = field("Command (optional)", { placeholder: "The image's own" });
+      const folders = node("div", {});
+      const none = node("p", { className: "muted" }, "The container gets none of your folders unless you add them here.");
+      let count3 = 0;
+      const add = button("Add a folder", "secondary", () => {
+        count3 += 1;
+        const row2 = folderFields(api2, count3);
+        add.before(row2);
+        row2.querySelector("input").focus();
+      });
+      folders.append(none, add);
+      const output = node("pre", { className: "progress", tabIndex: 0, "aria-label": "Progress" });
+      const error = problem();
+      const go2 = node("button", { className: "button button-primary" }, "Run");
+      form3.append(
+        imageLabel,
+        nameLabel,
+        node("div", { className: "pair" }, outsideLabel, insideLabel),
+        node("fieldset", {}, node("legend", {}, "Folders"), folders),
+        envLabel,
+        commandLabel,
+        output,
+        error,
+        node(
+          "div",
+          { className: "dialog-actions" },
+          button("Cancel", "secondary", () => close()),
+          go2
+        )
+      );
+      async function suggest() {
+        const id = imageInput.value.trim();
+        if (!id || inside.value) return;
+        try {
+          const answer = await api2.get(`/api/image?${new URLSearchParams({ id })}`);
+          const [port] = Object.keys(answer.Config?.ExposedPorts ?? {});
+          if (port?.endsWith("/tcp") && !inside.value) inside.value = port.slice(0, -4);
+        } catch {
+        }
+      }
+      imageInput.addEventListener("change", suggest);
+      suggest();
+      function container() {
+        const port = (input) => input.value.trim() ? Number(input.value) : null;
+        return {
+          image: imageInput.value.trim(),
+          name: name.value.trim(),
+          hostPort: port(outside),
+          containerPort: outside.value.trim() ? port(inside) : null,
+          env: env.value.split("\n").filter((line) => line.trim()),
+          command: words2(command2.value),
+          folders: [...folders.querySelectorAll(".folder")].map((row2) => row2.value())
+        };
+      }
+      async function start2(request2) {
+        try {
+          return await api2.post("/api/containers/run", request2);
+        } catch (failure) {
+          if (failure.body?.confirm === "home" && !request2.shareHome) {
+            const agreed2 = await ask("Share your whole home folder?", failure.message, "Share it", async () => {
+            });
+            if (!agreed2) return null;
+            return start2({ ...request2, shareHome: true });
+          }
+          if (failure.status === 404 && !request2.pulled) {
+            go2.textContent = "Pulling the image…";
+            await pullInto(api2, request2.image, output, stop.signal);
+            return start2({ ...request2, pulled: true });
+          }
+          throw failure;
+        }
+      }
+      form3.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        error.textContent = "";
+        go2.disabled = true;
+        go2.textContent = "Starting…";
+        try {
+          const started = await start2(container());
+          if (started) {
+            api2.refresh();
+            close(started.Id);
+            return;
+          }
+        } catch (failure) {
+          error.textContent = failure.message;
+        }
+        go2.disabled = false;
+        go2.textContent = "Run";
+      });
+    });
+  }
+
+  // engine.js
+  function mount5(element, api2) {
+    const error = node("p", { className: "error", role: "alert" });
+    const body = node("div", {});
+    element.append(body, error);
+    const section = live(
+      body,
+      api2,
+      async () => Promise.all([api2.get("/api/machine"), api2.get("/api/info")]),
+      ([machine2, info]) => {
+        const vm = machine2.state !== "none";
+        const note = node(
+          "p",
+          { className: "muted" },
+          vm ? "The Linux VM that runs your containers." : "Bocker runs your containers directly on this computer."
+        );
+        return [
+          heading(
+            "Engine",
+            note,
+            ...vm ? [
+              keyed(
+                "x",
+                button("Stop the VM", "danger", () => stopVm(api2))
+              )
+            ] : []
+          ),
+          facts([
+            ["Version", `Bocker ${info.ServerVersion}`],
+            ["Processors", `${machine2.cpus ?? info.NCPU}`],
+            ["Memory", machine2.memory ? `${machine2.memory} MiB` : size(info.MemTotal)],
+            ["Disk", machine2.disk ? `${machine2.disk} GiB` : ""],
+            ["System", `${info.OperatingSystem} (${info.Architecture})`],
+            ["Forwarded ports", (machine2.ports ?? []).map((port) => node("code", {}, port))],
+            ["Warnings", info.Warnings ?? []]
+          ])
+        ];
+      }
+    );
+    return section.leave;
+  }
+
+  // markdown.js
+  var LINK = /!?\[([^\]]*)\]\(\s*<?([^\s)>]*)>?[^)]*\)/;
+  var INLINE = new RegExp(`(\`+)(.+?)\\1|\\*\\*(.+?)\\*\\*|${LINK.source}|<(https://[^\\s>]+)>`, "g");
+  function node2(tag, ...children) {
+    const element = document.createElement(tag);
+    element.append(...children);
+    return element;
+  }
+  function link(label, target) {
+    let url;
+    try {
+      url = new URL(target);
+    } catch {
+      return label;
+    }
+    if (url.protocol !== "https:") return label;
+    const anchor = node2("a", label || url.href);
+    anchor.href = url.href;
+    anchor.target = "_blank";
+    anchor.rel = "noopener noreferrer";
+    return anchor;
+  }
+  function inline(text2) {
+    const parts2 = [];
+    let end = 0;
+    for (const match of text2.matchAll(INLINE)) {
+      parts2.push(text2.slice(end, match.index));
+      end = match.index + match[0].length;
+      const [whole, ticks, code, bold, label, target, bare] = match;
+      if (ticks) parts2.push(node2("code", code.trim()));
+      else if (bold) parts2.push(node2("strong", ...inline(bold)));
+      else if (bare) parts2.push(link(bare, bare));
+      else if (whole.startsWith("!")) continue;
+      else parts2.push(link(label.replace(/[`*]/g, ""), target));
+    }
+    parts2.push(text2.slice(end));
+    return parts2.filter((part) => part !== "");
+  }
+  function markdown(source) {
+    const lines = source.replace(/\r/g, "").replace(/<\!--[\s\S]*?-->/g, "").split("\n");
+    const output = document.createDocumentFragment();
+    let paragraph = [];
+    let list2 = null;
+    const flush = () => {
+      const children = inline(paragraph.join(" "));
+      if (children.length) output.append(node2("p", ...children));
+      paragraph = [];
+    };
+    for (let index = 0; index < lines.length; index += 1) {
+      const line = lines[index];
+      const fence = line.match(/^\s*(```+|~~~+)/);
+      const heading2 = line.match(/^(#{1,6})\s+(.*?)\s*#*$/);
+      const item2 = line.match(/^\s*([-*+]|\d+[.)])\s+(.*)$/);
+      if (fence) {
+        flush();
+        list2 = null;
+        const code = [];
+        index += 1;
+        while (index < lines.length && !lines[index].trim().startsWith(fence[1])) {
+          code.push(lines[index]);
+          index += 1;
+        }
+        output.append(node2("pre", node2("code", code.join("\n"))));
+      } else if (heading2) {
+        flush();
+        list2 = null;
+        output.append(node2(`h${Math.min(heading2[1].length + 2, 6)}`, ...inline(heading2[2])));
+      } else if (item2) {
+        flush();
+        const tag = /\d/.test(item2[1]) ? "ol" : "ul";
+        if (list2?.localName !== tag) {
+          list2 = node2(tag);
+          output.append(list2);
+        }
+        list2.append(node2("li", ...inline(item2[2])));
+      } else if (!line.trim()) {
+        flush();
+      } else if (list2 && /^\s/.test(line) && !paragraph.length) {
+        list2.lastElementChild.append(" ", ...inline(line.trim()));
+      } else {
+        list2 = null;
+        paragraph.push(line.trim().replace(/^>\s?/, ""));
+      }
+    }
+    flush();
+    return output;
+  }
+
+  // explore.js
+  var START = "postgres";
+  var count = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+  function node3(tag, properties = {}, ...children) {
+    const element = Object.assign(document.createElement(tag), properties);
+    element.append(...children);
+    return element;
+  }
+  function size2(bytes) {
+    return bytes ? `${(bytes / 1e6).toFixed(1)} MB` : "Unknown";
+  }
+  function date(value) {
+    return value ? new Date(value).toLocaleDateString(void 0, { dateStyle: "medium" }) : "Unknown";
+  }
+  function publisher(image) {
+    return image.official ? "Docker Official Image" : `By ${image.name.split("/")[0]}`;
+  }
+  function numbers(image) {
+    return node3(
+      "p",
+      { className: "explore-numbers" },
+      node3("span", {}, `${count.format(image.pulls)} pulls`),
+      node3("span", {}, `${count.format(image.stars)} stars`)
+    );
+  }
+  function mount6(element, api2) {
+    const root2 = node3("div", { className: "explore" });
+    const search2 = { term: START, official: false, page: 1, pages: 1, results: [] };
+    let turn = 0;
+    let mounted = true;
+    async function ask2(path, parameters, show, status) {
+      turn += 1;
+      const mine = turn;
+      status.textContent = "Asking Docker Hub…";
+      try {
+        const answer = await api2.get(`${path}?${new URLSearchParams(parameters)}`);
+        if (!mounted || mine !== turn) return;
+        status.textContent = "";
+        show(answer);
+      } catch (error) {
+        if (mounted && mine === turn) status.textContent = error.message;
+      }
+    }
+    function showSearch(ready2 = false) {
+      const status = node3("p", { className: "explore-status", role: "status" });
+      const results = node3("ul", { className: "explore-results" });
+      const more = node3("button", { type: "button", className: "button button-secondary" }, "Show more");
+      const term = node3("input", { id: "explore-term", type: "search", value: search2.term, maxLength: 128 });
+      term.placeholder = "Search Docker Hub";
+      term.setAttribute("aria-label", "Search Docker Hub");
+      const official = node3("input", { id: "explore-official", type: "checkbox", checked: search2.official });
+      function draw4() {
+        const shown2 = search2.results.filter((image) => image.official || !search2.official);
+        results.replaceChildren(
+          ...shown2.map((image) => {
+            const open2 = node3("button", { type: "button", className: "explore-open" }, image.name);
+            open2.addEventListener("click", () => showImage(image.name));
+            return node3(
+              "li",
+              { className: "panel" },
+              node3("h2", {}, open2),
+              node3("p", { className: "explore-publisher" }, publisher(image)),
+              node3("p", { className: "explore-description" }, image.description),
+              numbers(image)
+            );
+          })
+        );
+        more.hidden = search2.page >= search2.pages;
+        if (!shown2.length) {
+          status.textContent = search2.results.length ? "No official images in these results." : "No images found.";
+        } else {
+          status.textContent = "";
+        }
+      }
+      function load2(page2) {
+        ask2(
+          "/api/hub/search",
+          { q: search2.term, page: page2 },
+          (answer) => {
+            search2.page = page2;
+            search2.pages = answer.pages;
+            search2.results = page2 === 1 ? answer.results : [...search2.results, ...answer.results];
+            draw4();
+          },
+          status
+        );
+      }
+      const form3 = node3(
+        "form",
+        { className: "explore-search" },
+        term,
+        node3("button", { className: "button button-primary" }, "Search"),
+        node3("label", {}, official, "Official images only")
+      );
+      form3.addEventListener("submit", (event) => {
+        event.preventDefault();
+        if (!term.value.trim()) return;
+        search2.term = term.value.trim();
+        load2(1);
+      });
+      official.addEventListener("change", () => {
+        search2.official = official.checked;
+        draw4();
+      });
+      more.addEventListener("click", () => load2(search2.page + 1));
+      more.hidden = true;
+      root2.replaceChildren(node3("h1", {}, "Explore images"), form3, status, results, more);
+      if (ready2) draw4();
+      else load2(1);
+    }
+    function showImage(name) {
+      const status = node3("p", { className: "explore-status", role: "status" });
+      const back = node3("button", { type: "button", className: "explore-back" }, "← Back to Explore");
+      back.addEventListener("click", () => {
+        turn += 1;
+        showSearch(true);
+      });
+      root2.replaceChildren(back, status);
+      back.focus();
+      ask2("/api/hub/repository", { name }, (image) => drawImage(image, back), status);
+    }
+    function drawImage(image, back) {
+      const status = node3("p", { className: "explore-status", role: "status" });
+      const command2 = node3("code");
+      const pull2 = node3("button", { type: "button", className: "button button-primary" }, "Pull");
+      const rows2 = node3("tbody");
+      const more = node3("button", { type: "button", className: "button button-secondary", hidden: true }, "Show more");
+      const filter = node3("input", { id: "explore-filter", type: "search", maxLength: 128 });
+      filter.placeholder = "Find a tag";
+      filter.setAttribute("aria-label", "Find a tag");
+      let selected = null;
+      let page2 = 1;
+      function choose(tag) {
+        selected = tag;
+        pull2.disabled = !tag;
+        command2.textContent = tag ? `bocker pull ${image.name}:${tag}` : `bocker pull ${image.name}`;
+        for (const row3 of rows2.rows) row3.toggleAttribute("data-selected", row3.dataset.tag === tag);
+      }
+      function load2(next) {
+        ask2(
+          "/api/hub/tags",
+          { name: image.name, page: next, filter: filter.value.trim() },
+          (answer) => {
+            page2 = next;
+            if (page2 === 1) rows2.replaceChildren();
+            for (const tag of answer.tags) rows2.append(row2(tag));
+            more.hidden = !answer.more;
+            if (!rows2.rows.length) status.textContent = "No tags found.";
+            choose(selected ?? answer.tags.find((tag) => tag.name === "latest")?.name ?? answer.tags[0]?.name ?? null);
+          },
+          status
+        );
+      }
+      function row2(tag) {
+        const select = node3("button", { type: "button", className: "button button-secondary" }, "Select");
+        select.setAttribute("aria-label", `Select ${tag.name}`);
+        select.addEventListener("click", () => choose(tag.name));
+        const platforms = tag.platforms.map(
+          (entry2) => node3("li", {}, `${entry2.platform.replace("linux/", "")} (${size2(entry2.size)})`)
+        );
+        const entry = node3(
+          "tr",
+          {},
+          node3("th", { scope: "row" }, tag.name),
+          node3("td", {}, node3("ul", {}, ...platforms)),
+          node3("td", {}, date(tag.updated)),
+          node3("td", {}, select)
+        );
+        entry.dataset.tag = tag.name;
+        return entry;
+      }
+      pull2.addEventListener("click", () => api2.pull(`${image.name}:${selected}`));
+      more.addEventListener("click", () => load2(page2 + 1));
+      const find = node3(
+        "form",
+        { className: "explore-search" },
+        filter,
+        node3("button", { className: "button button-secondary" }, "Find")
+      );
+      find.addEventListener("submit", (event) => {
+        event.preventDefault();
+        load2(1);
+      });
+      const heading2 = (text2) => node3("th", { scope: "col" }, text2);
+      const readme = node3("section", { className: "panel explore-readme" }, node3("h2", {}, "Overview"));
+      readme.append(image.readme ? markdown(image.readme) : "This image has no overview on Docker Hub.");
+      root2.replaceChildren(
+        back,
+        node3(
+          "section",
+          { className: "panel" },
+          node3("h1", {}, image.name),
+          node3("p", { className: "explore-publisher" }, publisher(image)),
+          node3("p", {}, image.description),
+          numbers(image),
+          node3("div", { className: "pull" }, command2, pull2)
+        ),
+        node3(
+          "section",
+          { className: "panel explore-tags" },
+          node3("h2", {}, "Tags"),
+          find,
+          status,
+          node3(
+            "div",
+            { className: "explore-scroll" },
+            node3(
+              "table",
+              {},
+              node3("thead", {}, node3("tr", {}, heading2("Tag"), heading2("Platforms"), heading2("Updated"), heading2(""))),
+              rows2
+            )
+          ),
+          more
+        ),
+        readme
+      );
+      choose(selected);
+      load2(1);
+    }
+    element.append(root2);
+    showSearch();
+    return () => {
+      mounted = false;
+      root2.remove();
+    };
+  }
+
+  // images.js
+  var NONE = "<none>:<none>";
+  function mount7(element, api2) {
+    const note = node("p", { className: "muted" });
+    const rows2 = node("div", {});
+    element.append(
+      heading(
+        "Images",
+        note,
+        keyed(
+          "p",
+          button("Pull an image", "primary", () => api2.pull())
+        )
+      ),
+      rows2
+    );
+    function row2(image, tag) {
+      const id = image.Id.replace(/^sha256:/, "").slice(0, 12);
+      const name = tag ?? id;
+      const reference2 = tag ?? image.Id;
+      const remove = async () => {
+        const text2 = "You can pull it again later. An image that a container uses can't be deleted.";
+        const done = await api2.ask(
+          `Delete ${name}?`,
+          text2,
+          "Delete",
+          () => api2.post("/api/images/remove", { id: reference2 })
+        );
+        if (done) api2.refresh();
+      };
+      return [
+        node("div", {}, node("code", {}, tag ?? "Untagged"), node("small", {}, node("code", {}, id))),
+        size(image.Size),
+        ago(image.Created * 1e3),
+        node(
+          "div",
+          { className: "actions" },
+          keyed(
+            "r",
+            button("Run", "secondary", () => api2.run(reference2), `Run ${name}`)
+          ),
+          keyed("d", button("Delete", "danger", remove, `Delete ${name}`))
+        )
+      ];
+    }
+    const section = live(
+      rows2,
+      api2,
+      () => api2.get("/api/images"),
+      (images) => {
+        note.textContent = images.length === 1 ? "1 image" : `${images.length} images`;
+        if (!images.length) {
+          return [
+            node(
+              "section",
+              { className: "panel notice" },
+              node("h2", {}, "No images yet"),
+              node("p", { className: "muted" }, "Pull one by its name, or find one in Explore.")
+            )
+          ];
+        }
+        const tagged = images.flatMap((image) => {
+          const tags = (image.RepoTags ?? []).filter((tag) => tag !== NONE);
+          return tags.length ? tags.map((tag) => row2(image, tag)) : [row2(image)];
+        });
+        return [table(["Name", "Size", "Created", "Actions"], tagged)];
+      }
+    );
+    return section.leave;
+  }
+
+  // keys.js
+  var main = document.querySelector("#main");
+  var nav = document.querySelector("#nav");
+  var bar = document.querySelector("#keys");
+  var usable = (item2) => !item2.disabled && item2.checkVisibility();
+  var rows = () => [...main.querySelectorAll(".table tbody tr")];
+  var row = () => document.activeElement?.closest?.(".table tbody tr");
+  var sections = () => [...nav.querySelectorAll(".nav-section:not(.nav-outside)")];
+  var numbers2 = () => sections().length > 9 ? "1-9 0" : `1-${sections().length}`;
+  var search = () => main.querySelector('input[type="search"]');
+  function actions2() {
+    const found = /* @__PURE__ */ new Map();
+    const outside = [...main.querySelectorAll("[data-key]")].filter((item2) => !item2.closest("tr"));
+    for (const item2 of [...row()?.querySelectorAll("[data-key]") ?? [], ...outside]) {
+      if (usable(item2) && !found.has(item2.dataset.key)) found.set(item2.dataset.key, item2);
+    }
+    return found;
+  }
+  function shortcuts() {
+    return [
+      ...rows().length ? [["j k", "choose a row"]] : [],
+      ...[...actions2()].map(([key2, item2]) => [key2, item2.dataset.does || item2.textContent.toLowerCase()]),
+      ...search() ? [["/", "search"]] : [],
+      [numbers2(), "sections"],
+      ["t", "light or dark"],
+      ["?", "all keys"]
+    ];
+  }
+  var item = ([key2, text2]) => node("span", {}, node("kbd", {}, key2), ` ${text2}`);
+  var drawn = "";
+  function draw() {
+    bar.hidden = nav.hidden || document.documentElement.dataset.look !== "panes";
+    if (bar.hidden) return;
+    const list2 = shortcuts();
+    if (`${list2}` === drawn) return;
+    drawn = `${list2}`;
+    bar.replaceChildren(...list2.map(item));
+  }
+  function help() {
+    open("Keyboard shortcuts", (form3) => {
+      form3.method = "dialog";
+      form3.append(
+        node("p", { className: "muted" }, "These work in the Panes theme. Those for a row need a row that you chose."),
+        node(
+          "dl",
+          { className: "all-keys" },
+          ...[
+            ["j k", "choose the next or the previous row, as ↓ and ↑ do"],
+            ["Enter", "open or press what has the focus"],
+            ["s", "start or stop a container"],
+            ["l", "open a container's log"],
+            ["d", "delete, after a question"],
+            ["r", "run an image"],
+            ["n", "run a new container, or create a volume or a network"],
+            ["p", "pull an image"],
+            ["x", "start or stop the VM"],
+            ["c", "copy the report of Diagnostics"],
+            ["/", "search"],
+            [numbers2(), "go to a section"],
+            ["m", "fold or unfold the menu"],
+            ["t", "switch between light and dark"]
+          ].flatMap(([key2, text2]) => [node("dt", {}, node("kbd", {}, key2)), node("dd", {}, text2)])
+        ),
+        node("div", { className: "dialog-actions" }, node("button", { className: "button button-primary" }, "Done"))
+      );
+    });
+  }
+  function move(step2) {
+    const all = rows();
+    if (!all.length) return false;
+    const now = all.indexOf(row());
+    const next = now < 0 ? step2 > 0 ? 0 : all.length - 1 : Math.min(Math.max(now + step2, 0), all.length - 1);
+    const target = all[next].querySelector("a, button:not(:disabled)");
+    target?.focus();
+    target?.closest("tr").scrollIntoView({ block: "nearest" });
+    return true;
+  }
+  function press(key2) {
+    if (key2 === "j" || key2 === "ArrowDown") return move(1);
+    if (key2 === "k" || key2 === "ArrowUp") return move(-1);
+    if (key2 === "?") return help() || true;
+    let target = actions2().get(key2);
+    if (key2 === "/") {
+      search()?.focus();
+      return Boolean(search());
+    }
+    if (key2 === "t") target = document.querySelector("[data-theme-toggle]");
+    if (key2 === "m") target = nav.querySelector(".nav-toggle");
+    if (/^[0-9]$/.test(key2)) target = sections()[(Number(key2) || 10) - 1];
+    target?.click();
+    return Boolean(target);
+  }
+  document.addEventListener("keydown", (event) => {
+    if (!bar.checkVisibility() || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (document.querySelector("dialog[open]") || event.target.closest("input, textarea, select, .vm-shell")) return;
+    if (event.key.startsWith("Arrow") && event.target.closest("[tabindex]")) return;
+    if (event.repeat && !["j", "k", "ArrowDown", "ArrowUp"].includes(event.key)) return;
+    if (press(event.key)) event.preventDefault();
+  });
+  document.addEventListener("bocker-look", draw);
+  document.addEventListener("focusin", draw);
+  document.addEventListener("focusout", () => setTimeout(draw));
+  new MutationObserver(draw).observe(document.querySelector(".frame"), {
+    attributes: true,
+    attributeFilter: ["hidden", "disabled"],
+    childList: true,
+    subtree: true
+  });
+
+  // nav.js
+  var nav2 = document.querySelector("#nav");
+  var items = [];
+  var KEY = "bocker-menu";
+  var root = document.documentElement;
+  var ICONS = {
+    dashboard: "M4 4h7v7H4zM15 4h5v4h-5zM15 12h5v8h-5zM4 15h7v5H4z",
+    containers: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9",
+    images: "M12 4l9 5-9 5-9-5zM3 14l9 5 9-5",
+    volumes: "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3",
+    networks: "M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4",
+    explore: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5",
+    registry: "M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01",
+    engine: "M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4",
+    shell: "M3 5h18v14H3zM7 9l3 3-3 3M13 15h4",
+    diagnostics: "M3 12h4l3-8 4 16 3-8h4",
+    reference: "M4 5c3-1.5 6-1.5 8 0v14c-2-1.5-5-1.5-8 0zM20 5c-3-1.5-6-1.5-8 0v14c2-1.5 5-1.5 8 0z",
+    outside: "M8 7h9v9M17 7L7 17",
+    menu: "M3 5h18v14H3zM9 5v14"
+  };
+  function icon(name) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS(svg.namespaceURI, "path");
+    path.setAttribute("d", ICONS[name]);
+    svg.append(path);
+    return svg;
+  }
+  var toggle = node("button", { type: "button", className: "nav-toggle" }, icon("menu"));
+  function reference() {
+    const title3 = "CLI reference";
+    const arrow = icon("outside");
+    arrow.classList.add("nav-arrow");
+    arrow.removeAttribute("aria-hidden");
+    arrow.setAttribute("role", "img");
+    arrow.setAttribute("aria-label", "opens in a new tab");
+    return node(
+      "div",
+      { className: "nav-group" },
+      node("h2", {}, "Help"),
+      node(
+        "a",
+        { className: "nav-section nav-outside", href: "../cli-tour/cli-tour.html", target: "_blank", "data-title": title3 },
+        node("span", {}, title3),
+        icon("reference"),
+        arrow
+      )
+    );
+  }
+  function fold(folded) {
+    root.toggleAttribute("data-folded", folded);
+    const label = folded ? "Unfold the menu" : "Fold the menu";
+    toggle.setAttribute("aria-expanded", String(!folded));
+    toggle.setAttribute("aria-label", label);
+    toggle.title = label;
+  }
+  function saved() {
+    try {
+      return localStorage.getItem(KEY) === "folded";
+    } catch {
+      return false;
+    }
+  }
+  toggle.addEventListener("click", () => {
+    const folded = !root.hasAttribute("data-folded");
+    fold(folded);
+    try {
+      localStorage.setItem(KEY, folded ? "folded" : "open");
+    } catch {
+    }
+  });
+  fold(saved());
+  var link2 = (hash) => [...nav2.querySelectorAll("a")].find((item2) => item2.getAttribute("href") === hash);
+  function draw2(sections2) {
+    const groups = /* @__PURE__ */ new Map();
+    for (const section of sections2) groups.set(section.group, [...groups.get(section.group) ?? [], section]);
+    nav2.replaceChildren(
+      toggle,
+      ...[...groups].map(
+        ([group2, members]) => node(
+          "div",
+          { className: "nav-group" },
+          node("h2", {}, group2),
+          ...members.map(
+            ({ id, title: title3 }) => node(
+              "a",
+              { className: "nav-section", href: `#${id}`, "data-title": title3 },
+              node("span", {}, title3),
+              icon(id)
+            )
+          )
+        )
+      ),
+      reference()
+    );
+    nav2.hidden = false;
+  }
+  function mark() {
+    const [id] = location.hash.slice(1).split("/");
+    for (const item2 of nav2.querySelectorAll("a:not(.nav-outside)")) {
+      if (item2.hash === `#${id}` || item2.hash === location.hash) item2.setAttribute("aria-current", "page");
+      else item2.removeAttribute("aria-current");
+    }
+  }
+  function drawContainers() {
+    nav2.querySelector(".nav-containers")?.remove();
+    if (document.documentElement.dataset.look !== "panes" || !items.length) return;
+    const focused = nav2.contains(document.activeElement) && document.activeElement.hash;
+    link2("#containers")?.after(
+      node(
+        "div",
+        { className: "nav-containers" },
+        ...items.map((container) => {
+          const name = nameOf(container);
+          return node(
+            "a",
+            { href: `#containers/${encodeURIComponent(name)}`, title: `${name}: ${container.Status}` },
+            node("span", {}, name),
+            node("small", { "data-state": container.State }, container.State)
+          );
+        })
+      )
+    );
+    if (focused) link2(focused)?.focus();
+    mark();
+  }
+  document.addEventListener("bocker-look", drawContainers);
+  async function count2(api2) {
+    const load2 = async (id, list2 = (answer) => answer) => {
+      const found = await api2.get(`/api/${id}`).then(list2, () => null);
+      const section = link2(`#${id}`);
+      section?.querySelector(".count")?.remove();
+      if (found) section?.append(node("span", { className: "count" }, `${found.length}`));
+      return found ?? [];
+    };
+    const [containers] = await Promise.all([
+      load2("containers"),
+      load2("images"),
+      load2("volumes", (answer) => answer.Volumes ?? []),
+      load2("networks")
+    ]);
+    items = containers;
+    drawContainers();
+  }
+
+  // sign-in.js
+  var PLACES = [
+    ["under", "Under the button"],
+    ["corner", "In the corner of the card"],
+    ["beside", "At the top of the page"]
+  ];
+  var KEY2 = "bocker-help";
+  var ADD = "bocker registry user add NAME --password-stdin";
+  var HELP = "How to add an account";
+  var chosen2 = PLACES[0][0];
+  try {
+    const saved2 = localStorage.getItem(KEY2);
+    if (PLACES.some(([place]) => place === saved2)) chosen2 = saved2;
+  } catch {
+  }
+  var helpPlace = () => chosen2;
+  function moveHelp(place) {
+    chosen2 = place;
+    try {
+      localStorage.setItem(KEY2, place);
+    } catch {
+    }
+    document.dispatchEvent(new CustomEvent("bocker-help"));
+  }
+  function command(text2, kind = "primary") {
+    const copy = button("Copy", kind, async () => {
+      try {
+        await navigator.clipboard.writeText(text2);
+        copy.textContent = "Copied";
+      } catch {
+        copy.textContent = "Select the text to copy it";
+      }
+    });
+    const parts2 = text2.split(/(?= --)/).map((part) => node("span", {}, part));
+    return node("div", { className: "pull" }, node("code", {}, ...parts2), copy);
+  }
+  var SHAPES = {
+    registry: "M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01",
+    help: "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18M9.6 9.4a2.5 2.5 0 1 1 3.6 2.3c-.8.4-1.2.9-1.2 1.8M12 16.6h.01",
+    open: "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12M12 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6",
+    closed: "M2.5 9.5C4.6 12.8 8 14.8 12 14.8s7.4-2 9.5-5.3M12 14.8v3.4M7.3 13.8l-1.5 3M16.7 13.8l1.5 3M3.9 11.4l-1.9 2M20.1 11.4l1.9 2"
+  };
+  function icon2(name) {
+    const make = (tag) => document.createElementNS("http://www.w3.org/2000/svg", tag);
+    const svg = make("svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    const path = make("path");
+    path.setAttribute("d", SHAPES[name]);
+    svg.append(path);
+    return svg;
+  }
+  var tile2 = () => node("div", { className: "gate-tile" }, icon2("registry"));
+  var small = (...text2) => node("p", { className: "muted" }, ...text2);
+  var step = (title3, ...rest) => node("li", {}, node("strong", {}, title3), ...rest);
+  function typed() {
+    const key2 = (name) => node("kbd", {}, name);
+    const windows = /win/i.test(navigator.userAgentData?.platform ?? navigator.platform);
+    const end = windows ? [key2("Enter"), ", ", key2("Ctrl"), "+", key2("Z"), " and ", key2("Enter"), "."] : [key2("Enter"), " and ", key2("Ctrl"), "+", key2("D"), "."];
+    return small("Type a password, then press ", ...end);
+  }
+  var addAccount = (when) => step(
+    "Add an account",
+    small(when, ", with your own name for ", node("code", {}, "NAME"), "."),
+    command(ADD, "secondary"),
+    typed()
+  );
+  var stoppedCard = (again) => node(
+    "div",
+    { className: "gate" },
+    node(
+      "section",
+      { className: "gate-card gate-wide" },
+      node(
+        "div",
+        { className: "gate-main" },
+        tile2(),
+        node("h1", {}, "Your registry isn’t running"),
+        node("p", { className: "muted gate-note" }, "It keeps images that you push on this computer."),
+        node(
+          "ol",
+          { className: "gate-steps" },
+          addAccount("Only once, in a terminal"),
+          step(
+            "Start the registry",
+            small("In a terminal that you leave open."),
+            command("bocker registry serve", "secondary")
+          )
+        ),
+        button("Try again", "primary", again)
+      )
+    )
+  );
+  function form(fields, label, act, ...rest) {
+    const error = node("p", { className: "error", role: "alert" });
+    const go2 = node("button", { className: "button button-primary" }, label);
+    const element = node("form", {}, ...fields, error, go2, ...rest);
+    element.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      go2.disabled = true;
+      error.textContent = "";
+      try {
+        await act();
+      } catch (failure) {
+        error.textContent = failure.message;
+      }
+      go2.disabled = false;
+    });
+    return { element, error };
+  }
+  var link3 = (text2, action, properties = {}) => {
+    const element = node(
+      "button",
+      { type: "button", ...properties, className: `gate-link ${properties.className ?? ""}` },
+      text2
+    );
+    element.addEventListener("click", action);
+    return element;
+  };
+  var eyes = /* @__PURE__ */ new WeakMap();
+  function reveal(input, shown2) {
+    const eye = eyes.get(input);
+    input.type = shown2 ? "text" : "password";
+    eye.replaceChildren(icon2(shown2 ? "open" : "closed"));
+    eye.title = shown2 ? "Hide password" : "Show password";
+    eye.ariaLabel = eye.title;
+  }
+  function secret(text2, input) {
+    const eye = node("button", { type: "button", className: "gate-eye" });
+    eyes.set(input, eye);
+    reveal(input, false);
+    eye.addEventListener("click", () => reveal(input, input.type === "password"));
+    return [node("label", {}, text2, input), eye];
+  }
+  function signInCard({ address: address3, message, enter, reset }) {
+    const input = (id, properties) => node("input", { id, required: true, spellcheck: false, ...properties });
+    const username = input("registry-username", { autocomplete: "username", autocapitalize: "none" });
+    const password = input("registry-password", { type: "password", autocomplete: "current-password" });
+    const fresh = input("registry-new-password", { type: "password", autocomplete: "new-password" });
+    const name = node("label", {}, "Username", username);
+    const hide = () => {
+      for (const field2 of [password, fresh]) reveal(field2, false);
+    };
+    const title3 = node("h1", {});
+    const note = node("p", { className: "muted gate-note" });
+    const forgot = link3("Forgot it?", () => swap(true), { ariaLabel: "Forgot it? Set a new password" });
+    const signing = form(
+      [name, node("div", { className: "gate-field" }, ...secret("Password", password), forgot)],
+      "Sign in",
+      () => {
+        hide();
+        return enter(username.value, password.value);
+      }
+    );
+    const setting = form(
+      [node("div", { className: "gate-field" }, ...secret("New password", fresh))],
+      "Save and sign in",
+      () => {
+        hide();
+        return reset(username.value, fresh.value);
+      },
+      link3("Back to sign in", () => swap(false))
+    );
+    signing.error.textContent = message;
+    const steps = node(
+      "section",
+      { className: "gate-help", id: "registry-help", "aria-label": HELP },
+      node(
+        "div",
+        {},
+        node("h2", {}, "First time here?"),
+        node(
+          "ol",
+          { className: "gate-steps" },
+          addAccount("Run this in a terminal"),
+          step("Sign in", small("Use the name and password that you chose.")),
+          step("Push an image", small("This page then shows you the commands."))
+        )
+      )
+    );
+    const words3 = node("span", {});
+    const help2 = node("button", { type: "button", "aria-controls": steps.id }, icon2("help"), words3);
+    const top = node("div", { className: "gate-top" }, tile2());
+    const inner = node("div", { className: "gate-main" }, top, title3, note, signing.element, setting.element);
+    const card2 = node("div", { className: "gate-card" }, inner, steps);
+    const element = node("div", { className: "gate" }, card2);
+    let open2 = false;
+    function toggle2(now) {
+      open2 = now;
+      element.classList.toggle("gate-open", open2);
+      help2.setAttribute("aria-expanded", open2);
+      words3.textContent = { under: open2 ? "Hide the steps" : HELP, beside: "Help" }[chosen2] ?? "";
+      help2.ariaLabel = chosen2 === "corner" ? HELP : null;
+      help2.title = chosen2 === "corner" ? HELP : "";
+    }
+    function place() {
+      help2.className = `gate-ask gate-ask-${chosen2}`;
+      element.dataset.help = chosen2;
+      if (chosen2 === "under") inner.append(help2);
+      else if (chosen2 === "corner") top.append(help2);
+      else element.prepend(help2);
+      toggle2(open2);
+    }
+    function swap(setNew) {
+      toggle2(false);
+      hide();
+      help2.hidden = setNew;
+      signing.element.hidden = setNew;
+      setting.element.hidden = !setNew;
+      (setNew ? setting : signing).element.prepend(name);
+      title3.textContent = setNew ? "Set a new password" : "Sign in to your registry";
+      note.textContent = setNew ? "Images and access stay the same." : `${address3}, on this computer`;
+      if (!element.isConnected) return;
+      if (!username.value) username.focus();
+      else (setNew ? fresh : password).focus();
+    }
+    help2.addEventListener("click", () => toggle2(!open2));
+    element.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape") return;
+      if (open2) {
+        toggle2(false);
+        help2.focus();
+      } else if (signing.element.hidden) {
+        swap(false);
+      }
+    });
+    document.addEventListener("bocker-help", function moved() {
+      if (element.isConnected) place();
+      else document.removeEventListener("bocker-help", moved);
+    });
+    swap(false);
+    place();
+    return { element, focus: () => username.focus() };
+  }
+
+  // registry.js
+  var AT_ONCE = 3;
+  var account = null;
+  var address2 = "";
+  var secure = false;
+  var option = () => secure ? "" : "--insecure-registry ";
+  var WORDS = {
+    401: "The registry did not accept this username and password.",
+    403: "Your account may not do this in this repository.",
+    404: "The registry no longer has this. Refresh to see what it has now.",
+    412: "This tag has changed since you opened it. Refresh, and look at it again before you delete it."
+  };
+  async function send(api2, path, options2 = {}, authorization = account?.authorization) {
+    const headers = { ...options2.headers, Authorization: authorization };
+    const response = await api2.registry(path, { ...options2, headers });
+    secure = response.headers.get("X-Bocker-Registry-Scheme") === "https";
+    if (response.ok) return response;
+    const body = await response.json().catch(() => ({}));
+    const message = WORDS[response.status] ?? body.message ?? `The registry answered ${response.status}.`;
+    throw Object.assign(new Error(message), { status: response.status });
+  }
+  function basic(username, password) {
+    const bytes = new TextEncoder().encode(`${username}:${password}`);
+    return `Basic ${btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(""))}`;
+  }
+  function mount8(element, api2, rest) {
+    let turn = 0;
+    const begin = () => {
+      turn += 1;
+      const mine = turn;
+      return () => mine === turn;
+    };
+    const signOut = () => {
+      account = null;
+      signIn();
+    };
+    const actions3 = () => [button("Refresh", "secondary", show), button("Sign out", "secondary", signOut)];
+    const note = () => node(
+      "p",
+      { className: "muted" },
+      `${secure ? "https://" : ""}${account.address}, signed in as ${account.username}`
+    );
+    function failed(error) {
+      if (error.status === 401) {
+        account = null;
+        signIn(error.message);
+      } else if (error.status === 503) {
+        stopped3();
+      } else {
+        element.replaceChildren(
+          heading("My registry", "", button("Try again", "secondary", show)),
+          node("p", { className: "error", role: "alert" }, error.message)
+        );
+      }
+    }
+    function stopped3() {
+      begin();
+      element.replaceChildren(stoppedCard(show));
+    }
+    function signIn(message = "") {
+      const current = begin();
+      const enter = async (username, password) => {
+        const authorization = basic(username, password);
+        try {
+          await send(api2, "api/repositories", {}, authorization);
+          if (!current()) return;
+          account = { username, authorization, address: address2 };
+          show();
+        } catch (failure) {
+          if (!current()) return;
+          if (failure.status !== 503) throw failure;
+          stopped3();
+        }
+      };
+      const reset = async (username, password) => {
+        await api2.post("/api/registry-password", { username, password });
+        if (current()) await enter(username, password);
+      };
+      const card2 = signInCard({ address: address2, message, enter, reset });
+      element.replaceChildren(card2.element);
+      card2.focus();
+    }
+    async function show() {
+      const current = begin();
+      if (!account) {
+        try {
+          const response = await api2.registry("v2/");
+          if (!current()) return;
+          address2 = response.headers.get("X-Bocker-Registry") ?? "";
+          if (response.status === 503) stopped3();
+          else signIn();
+        } catch (error) {
+          if (current()) failed(error);
+        }
+        return;
+      }
+      try {
+        const { repositories } = await (await send(api2, "api/repositories")).json();
+        if (!current()) return;
+        if (rest) {
+          const repository = repositories.find((item2) => item2.name === rest);
+          if (repository) drawRepository(repository, current);
+          else gone();
+        } else {
+          drawList(repositories);
+        }
+      } catch (error) {
+        if (current()) failed(error);
+      }
+    }
+    function drawList(repositories) {
+      const push = node(
+        "section",
+        {},
+        node("h2", {}, "Push an image here"),
+        command(`bocker login ${option()}-u ${account.username} --password-stdin ${account.address}`),
+        command(`bocker tag my-app:latest ${account.address}/my-app:latest`),
+        command(`bocker push ${option()}${account.address}/my-app:latest`)
+      );
+      if (!repositories.length) {
+        const empty = node(
+          "section",
+          { className: "panel notice" },
+          node("h2", {}, "No images yet"),
+          node("p", { className: "muted" }, "Images that you push to this registry appear here.")
+        );
+        element.replaceChildren(heading("My registry", note(), ...actions3()), empty, push);
+        return;
+      }
+      const list2 = node("div", {});
+      const filter = node("input", { type: "search", placeholder: "Filter", "aria-label": "Filter repositories" });
+      const draw4 = () => {
+        const text2 = filter.value.trim().toLowerCase();
+        const rows2 = repositories.filter((item2) => item2.name.toLowerCase().includes(text2)).map((item2) => {
+          const newest = Math.max(...item2.tags.map((tag) => new Date(tag.updated)));
+          const link4 = node("a", { className: "link", href: `#registry/${item2.name}` }, item2.name);
+          return [link4, String(item2.tags.length), ago(newest)];
+        });
+        list2.replaceChildren(
+          rows2.length ? table(["Repository", "Tags", "Last push"], rows2) : node("p", { className: "muted" }, "No repository matches this filter.")
+        );
+      };
+      filter.addEventListener("input", draw4);
+      draw4();
+      element.replaceChildren(heading("My registry", note(), filter, ...actions3()), list2, push);
+    }
+    const back = () => node("p", {}, node("a", { href: "#registry" }, "← My registry"));
+    function gone() {
+      element.replaceChildren(
+        back(),
+        heading(rest, "", ...actions3()),
+        node("p", { className: "muted" }, "This repository has no tags, or your account may not read it.")
+      );
+    }
+    async function drawRepository(repository, current) {
+      const tags = [...repository.tags].sort((a, b2) => new Date(b2.updated) - new Date(a.updated));
+      const found = /* @__PURE__ */ new Map();
+      const list2 = node("div", {});
+      const chosen3 = node("div", {});
+      const problem2 = node("p", { className: "error", role: "alert" });
+      let selected = tags[0].name;
+      const remove = async (tag, digest) => {
+        const name = `${repository.name}:${tag}`;
+        const query = new URLSearchParams({ repository: repository.name, tag });
+        const text2 = "Pulls that use this tag will stop working. Other tags of the image stay.";
+        const done = await api2.ask(
+          `Delete ${name}?`,
+          text2,
+          "Delete",
+          () => send(api2, `api/image?${query}`, { method: "DELETE", headers: { "If-Match": `"${digest}"` } })
+        );
+        if (done && current()) show();
+      };
+      const draw4 = () => {
+        const rows2 = tags.map((tag) => {
+          const image = found.get(tag.name);
+          const buttons = [
+            button(
+              "Details",
+              "secondary",
+              () => {
+                selected = tag.name;
+                detail();
+                chosen3.querySelector("h2").focus();
+              },
+              `Details of ${tag.name}`
+            )
+          ];
+          if (image?.canDelete) {
+            buttons.push(button("Delete", "danger", () => remove(tag.name, image.digest), `Delete ${tag.name}`));
+          }
+          const platforms = image?.variants.map((variant) => variant.platform.replace(/^linux\//, ""));
+          return [
+            node("code", {}, tag.name),
+            platforms ? platforms.join(", ") || "Unknown" : "…",
+            image ? image.variants.map((variant) => size(variant.size)).join(", ") : "…",
+            ago(tag.updated),
+            node("div", { className: "actions" }, ...buttons)
+          ];
+        });
+        const focused = list2.contains(document.activeElement) && document.activeElement.getAttribute("aria-label");
+        list2.replaceChildren(table(["Tag", "Platforms", "Layer size", "Pushed", "Actions"], rows2));
+        if (focused) [...list2.querySelectorAll("button")].find((item2) => item2.ariaLabel === focused)?.focus();
+      };
+      const detail = () => {
+        const image = found.get(selected);
+        const reference2 = `${account.address}/${repository.name}:${selected}`;
+        const variants = image?.variants ?? [];
+        chosen3.replaceChildren(
+          node("h2", { tabIndex: -1 }, `${repository.name}:${selected}`),
+          command(`bocker pull ${option()}${reference2}`),
+          ...image ? [facts([["Manifest digest", node("code", {}, image.digest)]])] : [],
+          ...variants.map(
+            (variant) => facts([
+              ["Platform", variant.platform],
+              ["Image ID", node("code", {}, variant.imageId)],
+              ["Layers", `${variant.layers}, ${size(variant.size)}`],
+              ["Labels", Object.entries(variant.labels).map(([name, value]) => `${name}=${value}`)]
+            ])
+          )
+        );
+      };
+      element.replaceChildren(back(), heading(repository.name, note(), ...actions3()), problem2, list2, chosen3);
+      draw4();
+      detail();
+      const waiting = [...tags];
+      const read = async () => {
+        while (waiting.length && current()) {
+          const tag = waiting.shift();
+          const query = new URLSearchParams({ repository: repository.name, tag: tag.name });
+          const image = await (await send(api2, `api/image?${query}`)).json();
+          if (!current()) return;
+          found.set(tag.name, image);
+          draw4();
+          if (tag.name === selected) detail();
+        }
+      };
+      try {
+        await Promise.all(Array.from({ length: AT_ONCE }, read));
+      } catch (error) {
+        if (!current()) return;
+        if (error.status === 401 || error.status === 503) failed(error);
+        else problem2.textContent = error.message;
+      }
+    }
+    show();
+    return begin;
+  }
+
+  // settings.js
+  var LOOKS = [
+    ["lightsout", "Lights Out"],
+    ["lightsout-green", "Lights Out Green"],
+    ["lightsout-mint", "Lights Out Mint"],
+    ["evergreen", "Evergreen"],
+    ["panes", "Panes, with keyboard shortcuts"]
+  ];
+  var COLORS = [
+    ["light", "Light"],
+    ["dark", "Dark"],
+    ["system", "Same as the system"]
+  ];
+  var group = (legend, ...parts2) => node("fieldset", { className: "theme-choice" }, node("legend", {}, legend), node("div", {}, ...parts2));
+  var choice = (legend, name, options2, ...more) => group(
+    legend,
+    ...options2.map(([value, text2]) => node("label", {}, node("input", { type: "radio", name, value }), text2)),
+    ...more
+  );
+  var slider = (text2, name, least2, most) => node(
+    "label",
+    { className: "amount" },
+    node("span", {}, text2),
+    node("small", { "aria-hidden": "true" }, least2),
+    node("input", { type: "range", name, min: 0, max: 100, step: 10 }),
+    node("small", { "aria-hidden": "true" }, most)
+  );
+  var contrast2 = () => group(
+    "Accessibility",
+    node(
+      "label",
+      { className: "switch" },
+      node("span", {}, "High contrast", node("small", {}, "A thin line around every part, and stronger text.")),
+      node("input", { type: "checkbox", role: "switch", name: "contrast" })
+    ),
+    slider("Amount of contrast", "contrast-level", "Softer", "Stronger")
+  );
+  function settings2(api2, terminal2) {
+    const closed2 = open("Settings", (form3, _close, dialog) => {
+      form3.method = "dialog";
+      form3.append(
+        choice("Theme", "look", LOOKS),
+        choice("Colors", "theme", COLORS, slider("Brightness of the light page", "brightness", "Dimmer", "Brighter")),
+        contrast2()
+      );
+      if (terminal2) {
+        const look = picker(api2);
+        form3.append(node("h3", {}, "Terminal"), look.element);
+        dialog.addEventListener("close", look.leave);
+      }
+      const place = choice("Help on the sign-in page", "help", PLACES);
+      for (const option2 of place.querySelectorAll("input")) option2.checked = option2.value === helpPlace();
+      place.addEventListener("change", (event) => moveHelp(event.target.value));
+      form3.append(
+        place,
+        node("div", { className: "dialog-actions" }, node("button", { className: "button button-primary" }, "Done"))
+      );
+    });
+    window.bockerTheme.connect();
+    return closed2;
   }
 
   // create.js
@@ -14498,16 +14535,16 @@ ${h2.join(`
 
   // app.js
   var SECTIONS = [
-    { group: "Overview", id: "dashboard", title: "Dashboard", mount: mount2, command: "bocker ps" },
+    { group: "Overview", id: "dashboard", title: "Dashboard", mount: mount3, command: "bocker ps" },
     {
       group: "This computer",
       id: "containers",
       title: "Containers",
-      mount,
+      mount: mount2,
       local: true,
       command: "bocker ps --all"
     },
-    { group: "This computer", id: "images", title: "Images", mount: mount6, local: true, command: "bocker images" },
+    { group: "This computer", id: "images", title: "Images", mount: mount7, local: true, command: "bocker images" },
     { group: "This computer", id: "volumes", title: "Volumes", mount: volumes, local: true, command: "bocker volume ls" },
     {
       group: "This computer",
@@ -14517,11 +14554,11 @@ ${h2.join(`
       local: true,
       command: "bocker network ls"
     },
-    { group: "Registry", id: "explore", title: "Explore", mount: mount5, command: "bocker search nginx" },
-    { group: "Registry", id: "registry", title: "My registry", mount: mount7 },
-    { group: "System", id: "engine", title: "Engine", mount: mount4, local: true, command: "bocker info" },
-    { group: "System", id: "shell", title: "VM shell", mount: mount8, local: true, vm: true },
-    { group: "System", id: "diagnostics", title: "Diagnostics", mount: mount3, command: "bocker info" }
+    { group: "Registry", id: "explore", title: "Explore", mount: mount6, command: "bocker search nginx" },
+    { group: "Registry", id: "registry", title: "My registry", mount: mount8 },
+    { group: "System", id: "engine", title: "Engine", mount: mount5, local: true, command: "bocker info" },
+    { group: "System", id: "shell", title: "VM shell", mount, local: true, vm: true },
+    { group: "System", id: "diagnostics", title: "Diagnostics", mount: mount4, command: "bocker info" }
   ];
   var KEY3 = "bocker-key";
   var POLL = 1e4;
@@ -14653,7 +14690,7 @@ ${h2.join(`
     return node(
       "section",
       { className: "panel notice" },
-      node("h1", {}, title(api.vm.state)),
+      node("h1", {}, title2(api.vm.state)),
       text(api.vm.state),
       ...powerButton(api)
     );
@@ -14663,7 +14700,7 @@ ${h2.join(`
     const [id, ...rest] = location.hash.slice(1).split("/");
     const section = offered().find((item2) => item2.id === id) ?? SECTIONS[0];
     const blocked = section.local && !ready();
-    const follows = [mount2, mount3].includes(section.mount);
+    const follows = [mount3, mount4].includes(section.mount);
     const vm = blocked || follows ? `${api.vm.state} ${api.vm.failure}` : "";
     const now = `${section.id}/${rest.join("/")} ${vm}`;
     mark();
@@ -14681,13 +14718,13 @@ ${h2.join(`
   var offered = () => SECTIONS.filter((section) => !section.vm || machine && machine.state !== "none");
   function drawCommand(section, blocked, name) {
     let command2 = section.command;
-    if (section.mount === mount && /^[\w.-]+$/.test(name)) command2 = `bocker logs --follow ${name}`;
-    if (!ready()) command2 = blocked || section.mount === mount2 ? "bocker machine start" : command2;
+    if (section.mount === mount2 && /^[\w.-]+$/.test(name)) command2 = `bocker logs --follow ${name}`;
+    if (!ready()) command2 = blocked || section.mount === mount3 ? "bocker machine start" : command2;
     aside.hidden = !command2;
     aside.querySelector("pre").textContent = command2 ?? "";
   }
   function describe() {
-    engineLine.textContent = title(api.vm.state);
+    engineLine.textContent = title2(api.vm.state);
     engineLine.dataset.state = ready() ? "on" : "off";
     version.hidden = !machine.version;
     version.textContent = `v${machine.version}`;

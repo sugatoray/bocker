@@ -50,8 +50,12 @@ set -eu
 RUN_PROCESS='import json, os, sys
 p = json.load(open(sys.argv[1]))["process"]
 os.execve("/bin/sh", p["args"], {"PATH": "/usr/bin:/bin"})'
+RUN_EXEC='import json, os, sys
+p = json.load(open(sys.argv[1]))
+os.execve(p["args"][0], p["args"], dict(e.split("=", 1) for e in p["env"]))'
 root=$2
 shift 2
+if [ "$1" = "--log" ]; then shift 4; fi
 command=$1
 shift
 case "$command" in
@@ -71,6 +75,7 @@ case "$command" in
     while [ -f "$root/$name/state" ] && [ "$(/bin/cat "$root/$name/state")" != '{"status":"stopped"}' ]; do
       /bin/sleep 0.05
     done ;;
+  exec) exec /usr/bin/python3 -c "$RUN_EXEC" "$2" ;;
 esac
 """
 # Enough of wsl.exe for a running VM, whose agent runs commands on the host.
@@ -394,7 +399,11 @@ def walk_shell(page, store, screenshots):
     file.write_text('{"theme": ')
     again()
     expect(page.get_by_text("terminal.json has a mistake")).to_be_visible()
-    menu.select_option("Nord")
+    # Wait for the refusal: a save that arrives after the unlink below would
+    # write a new file with Nord in it.
+    saved = lambda response: response.url.endswith("/api/terminal") and response.request.method == "POST"
+    with page.expect_response(saved):
+        menu.select_option("Nord")
     expect(page.get_by_text("terminal.json has a mistake")).to_be_visible()
     assert file.read_text() == '{"theme": ', "a file with a mistake stays as it is"
     file.unlink()
@@ -685,6 +694,31 @@ def walk(page, address, bocker, user, screenshots):
     assert log.inner_text().startswith("ready\n"), log.inner_text()
     shot("log")
     readable(page, screenshots, "log")
+    # A terminal in the container. It stays open while the user looks elsewhere.
+    page.get_by_role("tab", name="Terminal").click()
+    button("Open a shell").click()
+    rows = page.locator(".xterm-rows")
+    expect(rows).to_be_visible()
+    page.keyboard.type("PS1='web:/# '; clear; echo $((40 + 2)) $GREETING $(stty size | cut -d ' ' -f 1)\n")
+    expect(rows).to_contain_text(f"42 {MARKUP}")
+    shot("terminal")
+    readable(page, screenshots, "terminal")
+    page.get_by_role("tab", name="Log").click()
+    expect(rows).to_have_count(0)
+    go("Images")
+    go("Containers")
+    page.get_by_role("main").get_by_role("link", name="web", exact=True).click()
+    page.get_by_role("tab", name="Terminal").click()
+    expect(rows).to_contain_text(f"42 {MARKUP}")
+    page.locator(".vm-shell textarea").focus()
+    page.keyboard.type("clear; echo st''ill here\n")
+    expect(rows).to_contain_text("still here")
+    button("End the shell").click()
+    expect(page.get_by_text("The shell has ended.")).to_be_visible()
+    button("Open a shell").click()
+    expect(button("End the shell")).to_be_visible()
+    page.keyboard.type("exit\n")
+    expect(page.get_by_text("The shell has ended.")).to_be_visible()
     page.get_by_role("tab", name="Details").click()
     expect(page.get_by_text(f"GREETING={MARKUP}")).to_be_visible()
     expect(page.get_by_text(f"{user / 'projects'} → /data (read only)")).to_be_visible()
@@ -1474,6 +1508,41 @@ def part_shell(page, api):
     assert not api.posted("/api/shell/input")
 
 
+def part_terminal(page, api):
+    """Each container has a shell of its own, which goes to the Engine API with its ID."""
+    themes = [{"name": "Match the app", "builtIn": True, "match": "app"}]
+    api["/api/terminal"] = {"theme": "Match the app", "themes": themes, "path": "/t.json", "error": None}
+    api["/api/logs"] = "a line\n"
+    state = {"Status": "running", "ExitCode": 0, "StartedAt": "1"}
+    api["/api/container"] = {"Id": "one", "Name": "/first", "State": state}
+    api["/api/shell/container"] = (409, {"message": "The container has no shell."})
+    show(page, "containers/first")
+    page.get_by_role("tab", name="Terminal").click()
+    expect(page.get_by_role("tabpanel", name="Terminal")).to_be_visible()
+    start = page.get_by_role("button", name="Open a shell")
+    start.click()
+    expect(page.get_by_role("alert").get_by_text("The container has no shell.")).to_be_visible()
+    expect(start).to_be_enabled()
+    api["/api/shell/container"] = lambda route: route.fulfill(body="hello from one\n", headers={"X-Bocker-Shell": "s1"})
+    start.click()
+    rows = page.locator(".xterm-rows")
+    expect(rows).to_contain_text("hello from one")
+    expect(page.locator(".shell-bar .who")).to_have_text("first")
+    # No question here: this shell reaches only what the container does.
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    sent = api.posted("/api/shell/container")
+    assert [body["container"] for body in sent] == ["one", "one"] and sent[0]["rows"] > 1, sent
+    # The output stays when the container starts again, but another container doesn't get it.
+    state |= {"StartedAt": "2"}
+    api.refresh()
+    expect(rows).to_contain_text("hello from one")
+    api["/api/container"] = {"Id": "two", "Name": "/second", "State": state}
+    show(page, "containers/second")
+    page.get_by_role("tab", name="Terminal").click()
+    expect(start).to_be_visible()
+    expect(rows).to_have_count(0)
+
+
 def part_menu(page, api):
     """The list of sections folds to a strip of icons, in every theme, and stays that way."""
     api["/api/containers"] = [CONTAINER]
@@ -1694,7 +1763,7 @@ def part_reference(page, api):
     tour.close()
 
 
-PARTS = [part_reference, part_dashboard, part_diagnostics, part_containers, part_log, part_run, part_folders, part_images, part_networks, part_create, part_usage, part_events, part_menu, part_panes, part_shell, part_session]
+PARTS = [part_reference, part_dashboard, part_diagnostics, part_containers, part_log, part_run, part_folders, part_images, part_networks, part_create, part_usage, part_events, part_menu, part_panes, part_shell, part_terminal, part_session]
 
 
 def check_parts(source, launch, parts=PARTS, prepare=lambda page: None):

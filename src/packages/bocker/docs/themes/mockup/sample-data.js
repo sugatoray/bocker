@@ -287,25 +287,29 @@
     ],
   };
   const ARROWS = new RegExp(`${String.fromCharCode(27)}\\[[A-Z]`, 'g');
-  let shell = null;
+  const shells = new Map();
   const PROMPT = '\x1b[1;32mbocker@vm\x1b[0m:\x1b[1;34m~\x1b[0m$ ';
-  const reply = (line) => {
+  const INSIDE = '/ # ';
+  const reply = (line, inside) => {
     const [word, ...rest] = line.trim().split(/\s+/);
     if (!word) return '';
     if (word === 'help') return 'This is a mockup. Try: bocker ps, ls, uname, whoami, echo, clear, exit\r\n';
+    if (inside && word === 'whoami') return 'root\r\n';
+    if (inside && word === 'ls')
+      return `${['bin', 'dev', 'etc', 'home', 'proc', 'tmp', 'usr', 'var'].map((name) => `\x1b[1;34m${name}\x1b[0m`).join('  ')}\r\n`;
     if (word === 'whoami') return 'bocker\r\n';
     if (word === 'uname') return 'Linux vm 6.18.4-lts aarch64 Linux\r\n';
     if (word === 'ls') return '\x1b[1;34mprojects\x1b[0m  notes.txt\r\n';
     if (word === 'echo') return `${rest.join(' ')}\r\n`;
     if (word === 'clear') return '\x1b[2J\x1b[H';
-    if (word === 'bocker' && rest[0] === 'ps')
+    if (!inside && word === 'bocker' && rest[0] === 'ps')
       return `\x1b[1mNAME            IMAGE                STATUS\x1b[0m\r\n${containers
         .filter((c) => c.running)
         .map((c) => `${c.name.padEnd(16)}${c.image.padEnd(21)}\x1b[32m${listed(c).Status}\x1b[0m\r\n`)
         .join('')}`;
     return `sh: ${word}: not found (this is a mockup, try help)\r\n`;
   };
-  const typed = (data) => {
+  const typed = (shell, data) => {
     if (!shell) return;
     for (const key of data.replace(ARROWS, '')) {
       if (key === '\r') {
@@ -316,7 +320,7 @@
           shell.end();
           return;
         }
-        shell.send(`\r\n${reply(line)}${PROMPT}`);
+        shell.send(`\r\n${reply(line, shell.inside)}${shell.prompt}`);
       } else if (key === '\x7f') {
         if (shell.line) {
           shell.line = shell.line.slice(0, -1);
@@ -324,7 +328,7 @@
         }
       } else if (key === '\x03') {
         shell.line = '';
-        shell.send(`^C\r\n${PROMPT}`);
+        shell.send(`^C\r\n${shell.prompt}`);
       } else if (key >= ' ') {
         shell.line += key;
         shell.send(key);
@@ -554,19 +558,27 @@ Server:
       }
       return json(terminal);
     }
-    if (path === 'shell')
+    if (path === 'shell' || path === 'shell/container') {
+      const inside = path !== 'shell';
+      if (inside && !containers.find((c) => c.id === body.container)?.running)
+        return refuse('The container is not running', 409);
+      const id = `s${shells.size + 1}`;
+      const prompt = inside ? INSIDE : PROMPT;
       return stream(
         signal,
         (send) =>
           new Promise((done) => {
-            shell = { line: '', send, end: done };
+            shells.set(id, { line: '', send, end: done, prompt, inside });
             signal?.addEventListener('abort', done);
-            send(`Welcome to the Bocker VM. This is a mockup: type \x1b[1mhelp\x1b[0m.\r\n\r\n${PROMPT}`);
+            send(
+              `${inside ? '' : 'Welcome to the Bocker VM. '}This is a mockup: type \x1b[1mhelp\x1b[0m.\r\n\r\n${prompt}`,
+            );
           }),
-        { 'X-Bocker-Shell': 's1' },
+        { 'X-Bocker-Shell': id },
       );
+    }
     if (path === 'shell/input') {
-      typed(body.data);
+      typed(shells.get(body.id), body.data);
       return json({});
     }
     if (path === 'shell/size') return json({});

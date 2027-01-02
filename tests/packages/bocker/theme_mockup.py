@@ -47,6 +47,14 @@ def check(page):
     button("End the shell").click()
 
     # Changes last until a reload.
+    go("Containers")
+    page.get_by_role("main").get_by_role("link", name="shop-web-1", exact=True).click()
+    page.get_by_role("tab", name="Terminal").click()
+    button("Open a shell").click()
+    expect(page.locator(".xterm-rows")).to_contain_text("/ #")
+    page.keyboard.type("whoami\n")
+    expect(page.locator(".xterm-rows")).to_contain_text("root")
+    button("End the shell").click()
     go("Volumes")
     button("Create a volume").click()
     dialog.get_by_label("Name").fill("cache")

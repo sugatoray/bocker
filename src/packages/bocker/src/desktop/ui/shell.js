@@ -1,5 +1,5 @@
-// A shell inside the Bocker VM. It stays open while the user looks at other
-// sections, and ends when the page closes.
+// A shell inside the Bocker VM or a container. It stays open while the user
+// looks at other sections, and ends when the page closes.
 
 import { button, heading, node } from './dom.js';
 import * as themes from './terminal-themes.js';
@@ -31,15 +31,16 @@ document.createElement = (tag, options) => {
 };
 
 let agreed = false;
-let current = null;
+// The last shell of each place: the VM, or a container by its ID.
+const shells = new Map();
 
 // Reloading or closing the page ends the shell, and Ctrl+W is a common key
 // in one.
 window.addEventListener('beforeunload', (event) => {
-  if (current?.running) event.preventDefault();
+  if ([...shells.values()].some((shell) => shell.running)) event.preventDefault();
 });
 
-async function connect(api) {
+async function connect(api, place) {
   await themes.load(api);
   const terminal = new Terminal(themes.options());
   const fit = new FitAddon();
@@ -49,17 +50,7 @@ async function connect(api) {
   const stop = new AbortController();
   const shell = { terminal, fit, running: true, element: node('div', { className: 'vm-shell' }), stop };
 
-  const open = async () => {
-    try {
-      const size = { rows: terminal.rows, cols: terminal.cols };
-      return await api.open('/api/shell', { ...size, shareHome: agreed }, stop.signal);
-    } catch (failure) {
-      if (failure.body?.confirm !== 'home' || agreed) throw failure;
-      agreed = Boolean(await api.ask('Open a shell in the VM?', failure.message, 'Open the shell', async () => {}));
-      return agreed ? open() : null;
-    }
-  };
-  const response = await open();
+  const response = await place.open({ rows: terminal.rows, cols: terminal.cols }, stop.signal);
   if (!response) return null;
   const id = response.headers.get('X-Bocker-Shell');
 
@@ -99,7 +90,7 @@ async function connect(api) {
         await new Promise((resolve) => terminal.write(value, resolve));
       }
     } catch {
-      // The VM or `bocker ui` stopped, or the user ended the shell.
+      // The VM, the container or `bocker ui` stopped, or the user ended the shell.
     }
     shell.running = false;
     terminal.options.disableStdin = true;
@@ -108,8 +99,11 @@ async function connect(api) {
   return shell;
 }
 
-export function mount(element, api) {
+// The shell of one place, with what the page says about it. `around` puts the
+// note and the button on the page.
+export function panel(element, api, place) {
   let left = false;
+  let current = shells.get(place.key);
   const error = node('p', { className: 'error', role: 'alert' });
   const note = node('p', { className: 'muted' });
   const start = button('Open a shell', 'primary', () => begin());
@@ -132,13 +126,13 @@ export function mount(element, api) {
   const bar = node(
     'div',
     { className: 'shell-bar' },
-    node('span', { className: 'who' }, 'bocker@vm'),
+    node('span', { className: 'who' }, place.who),
     menu.select,
     menu.customize,
     end,
   );
   const card = node('div', { className: 'console' }, bar);
-  element.append(heading('VM shell', note, start), error, menu.error);
+  element.append(place.around(note, start), error, menu.error);
 
   // In the next frame: a fit changes the page, and a change during the
   // observer's own turn is an error in the browser.
@@ -157,10 +151,10 @@ export function mount(element, api) {
     end.hidden = !running;
     bar.dataset.state = running ? 'running' : 'ended';
     note.textContent = running
-      ? 'You are the user bocker, not root. Closing this page ends the shell. Shift+Tab leaves the terminal.'
+      ? `${place.user} Closing this page ends the shell. Shift+Tab leaves the terminal.`
       : current
         ? 'The shell has ended.'
-        : 'Run commands inside the Linux VM that runs your containers.';
+        : place.purpose;
     if (current && !current.element.isConnected) {
       card.replaceChildren(bar, current.element);
       if (!card.isConnected) element.append(card);
@@ -177,10 +171,11 @@ export function mount(element, api) {
     start.disabled = true;
     error.textContent = '';
     try {
-      const shell = await connect(api);
+      const shell = await connect(api, place);
       if (shell) {
         current?.terminal.dispose();
         current = shell;
+        shells.set(place.key, shell);
         card.replaceChildren(bar);
         dress();
         shell.done.then(draw);
@@ -201,4 +196,24 @@ export function mount(element, api) {
     resize.disconnect();
     cancelAnimationFrame(fitting);
   };
+}
+
+export function mount(element, api) {
+  const open = async (size, signal) => {
+    try {
+      return await api.open('/api/shell', { ...size, shareHome: agreed }, signal);
+    } catch (failure) {
+      if (failure.body?.confirm !== 'home' || agreed) throw failure;
+      agreed = Boolean(await api.ask('Open a shell in the VM?', failure.message, 'Open the shell', async () => {}));
+      return agreed ? open(size, signal) : null;
+    }
+  };
+  return panel(element, api, {
+    key: 'vm',
+    who: 'bocker@vm',
+    user: 'You are the user bocker, not root.',
+    purpose: 'Run commands inside the Linux VM that runs your containers.',
+    around: (note, start) => heading('VM shell', note, start),
+    open,
+  });
 }

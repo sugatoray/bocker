@@ -242,13 +242,16 @@ legend { padding: 0 5px; font-size: .85rem; font-weight: 600; }
   [data-contrast="high"] nav { border-bottom: var(--border) solid var(--edge); }
 }
 
-/* The VM shell: a card with a bar on top, which fills the window. Its colors are
+/* The VM's shell, or a container's: a card with a bar on top, which fills the window. Its colors are
    those of the page, or of the theme that the user chose for the terminal:
    terminal-colors.js then sets them on the card. */
 .console { display: flex; flex-direction: column; overflow: hidden; height: 70vh; min-height: 300px; border: var(--border) solid var(--line); border-radius: var(--radius); background: var(--console); color: var(--text); }
+/* Below the head of a container's page. */
+[role="tabpanel"] .console { height: calc(100vh - 330px); }
 .console:focus-within { border-color: var(--link); }
 .vm-shell { flex: 1; overflow: hidden; min-height: 0; padding: 14px 8px 10px 18px; }
 .vm-shell textarea:focus-visible { outline: none; }
+.shell-start { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 14px; }
 .shell-bar { display: flex; align-items: center; gap: 4px 8px; min-height: 48px; border-bottom: var(--border) solid var(--line); padding: 5px 8px 5px 18px; color: var(--muted); font: .82rem/1.4 var(--mono); }
 .shell-bar .who { display: inline-flex; align-items: center; gap: 10px; margin-right: auto; color: var(--text); }
 .shell-bar .who::before { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); content: ""; }
