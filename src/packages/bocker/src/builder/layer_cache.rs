@@ -27,12 +27,11 @@ use std::{
 
 use anyhow::{Context, Result, bail, ensure};
 use fs2::FileExt;
-use ignore::gitignore::Gitignore;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use super::{Owners, cache::now};
+use super::{Owners, cache::now, patterns::Patterns};
 use crate::{
     image::layers::whiteout,
     store::{digest, read_json},
@@ -268,7 +267,7 @@ pub(super) fn remove(root: &Path, keys: &[String]) -> Result<u64> {
 pub(super) fn hash_tree(
     source: &Path,
     relative: &Path,
-    ignore: Option<&Gitignore>,
+    ignore: Option<&Patterns>,
 ) -> Result<String> {
     let mut hash = Sha256::new();
     hash_entry(source, relative, ignore, &mut hash)?;
@@ -278,7 +277,7 @@ pub(super) fn hash_tree(
 fn hash_entry(
     source: &Path,
     relative: &Path,
-    ignore: Option<&Gitignore>,
+    ignore: Option<&Patterns>,
     hash: &mut Sha256,
 ) -> Result<()> {
     let metadata = fs::symlink_metadata(source)?;
@@ -299,11 +298,9 @@ fn hash_entry(
         for entry in entries {
             let child = relative.join(entry.file_name());
             let directory = entry.file_type()?.is_dir();
-            if ignore.is_some_and(|rules| {
-                rules
-                    .matched_path_or_any_parents(&child, directory)
-                    .is_ignore()
-            }) {
+            if ignore
+                .is_some_and(|rules| rules.excludes(&child) && !(directory && rules.takes_back()))
+            {
                 continue;
             }
             hash.update(b"entry");

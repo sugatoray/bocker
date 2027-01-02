@@ -657,6 +657,35 @@
           "long": "no-cache"
         },
         {
+          "id": "pull",
+          "long": "pull"
+        },
+        {
+          "id": "quiet",
+          "long": "quiet",
+          "short": "q"
+        },
+        {
+          "id": "iidfile",
+          "long": "iidfile",
+          "value": true
+        },
+        {
+          "id": "add_hosts",
+          "long": "add-host",
+          "value": true
+        },
+        {
+          "id": "shm_size",
+          "long": "shm-size",
+          "value": true
+        },
+        {
+          "id": "ulimits",
+          "long": "ulimit",
+          "value": true
+        },
+        {
           "id": "help",
           "long": "help",
           "short": "h"
@@ -2746,6 +2775,35 @@
             {
               "id": "no_cache",
               "long": "no-cache"
+            },
+            {
+              "id": "pull",
+              "long": "pull"
+            },
+            {
+              "id": "quiet",
+              "long": "quiet",
+              "short": "q"
+            },
+            {
+              "id": "iidfile",
+              "long": "iidfile",
+              "value": true
+            },
+            {
+              "id": "add_hosts",
+              "long": "add-host",
+              "value": true
+            },
+            {
+              "id": "shm_size",
+              "long": "shm-size",
+              "value": true
+            },
+            {
+              "id": "ulimits",
+              "long": "ulimit",
+              "value": true
             },
             {
               "id": "help",

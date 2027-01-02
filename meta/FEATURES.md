@@ -1036,7 +1036,13 @@ Supported instructions: `FROM`, `RUN`, `COPY`, `ADD`, `WORKDIR`, `ENV`, `ARG`, `
 - **`EXPOSE`** ranges become one port each.
 - **Large copies:** the builder warns before a `COPY` or `ADD` reads 1 GB or more from the build context. The warning names the largest part.
 - **Files with holes,** such as disk images, are stored at their full size, as Docker does.
-- **Other:** `--label`, basic `.dockerignore` patterns, and shell and JSON forms where applicable.
+- **`.dockerignore`** follows Docker's rules: `*.md` is for the top folder only, `**/*.md` for all folders, and `!` takes files back. `NAME.dockerignore` beside a Dockerfile `NAME` is used in its place. `RUN --mount` doesn't see the files either.
+- **Stdin:** `-f -` reads the Dockerfile. `build -` reads a Dockerfile, or a tar archive of the context, also with gzip or zstd. `-f` then names a file in the archive.
+- **Options for `RUN`:** `--add-host`, `--shm-size` and `--ulimit`. The cache keeps steps with other values apart.
+- **Output:** `-q` prints only the image ID, and the output of a step only if it fails. `--iidfile FILE` writes the image ID. A build that fails leaves no such file.
+- **`--pull`** asks the registry again for each image that the build uses.
+- **Engine API:** `POST /build` takes `extrahosts`, `shmsize`, `ulimits` and `pull`.
+- **Other:** `--label`, and shell and JSON forms where applicable.
 
 ### Build history
 

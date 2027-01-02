@@ -198,6 +198,16 @@ fn hosts(hostname: &str, domain: Option<&str>, addresses: &[Ipv4Addr]) -> String
     text
 }
 
+/// `/etc/hosts` for the steps of a build with `--add-host`. `extra` is from
+/// [`parse_extra_host`].
+pub fn build_hosts(extra: Vec<String>) -> Result<String> {
+    let settings = DnsSettings {
+        extra_hosts: extra,
+        ..Default::default()
+    };
+    Ok(hosts("", None, &[]) + &extra_host_lines(&settings)?)
+}
+
 /// What one of the files becomes.
 enum Content {
     Generated(String),
