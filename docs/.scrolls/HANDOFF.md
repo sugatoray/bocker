@@ -2,13 +2,13 @@
 
 ## Current state · 2 January 2027
 
-**0.37.0 is live** on npm for all 14 packages, with provenance, and on [GitHub](https://github.com/sugatoray/bocker/releases/tag/bocker-v0.37.0) for the VM images, all from commit `0dc0207`. Its acceptance test on real computers has not run yet.
+**0.37.0 is live** on npm for all 14 packages, with provenance, and on [GitHub](https://github.com/sugatoray/bocker/releases/tag/bocker-v0.37.0) for the VM images, all from commit `0dc0207`. The scripted part of its acceptance test passed on the user's Mac. The steps by hand are left.
 
 **0.38.0 is prepared, and not published.** All its pull requests are squashed into `master`: #343, #337, #341, #347, #349, #351, #308, #313, #318, #323, #328, #340, #345, #307 and #400. Only the release, [#415](https://github.com/sugatoray/bocker/pull/415), is left. After its merge, the user runs **Bocker VM image release** on `master` with the draft release, and then **Bocker npm publish** with the ID of that run, as in [PUBLISH](../../meta/PUBLISH.md#running-it).
 
 **Next:** 0.39.0 (Compose) and 0.40.0 (Engine API, images and `bocker ui`) are open as stacks of pull requests. Separate sessions build them, by the [roadmap](../../meta/notes/cli/ROADMAP.md).
 
-**Mac acceptance test:** the [Mac script](../../scripts/uat_mac.sh) last passed with 0.36.0 from npm, on an Apple M3 Max with macOS 15.6.1 and Node.js 26.15.1. It covered steps 3 to 20 and 24 of the [guide](../../meta/UAT.md) with a new VM, and all 23 results were `PASS`. The first start took 3.2 seconds.
+**Mac acceptance test:** the [Mac script](../../scripts/uat_mac.sh) passed completely with 0.37.0 from npm, after the packages were published and before 0.38.0 was merged. It covers steps 3 to 20 and 24 of the [guide](../../meta/UAT.md) with a new VM. The run with 0.36.0 was on an Apple M3 Max with macOS 15.6.1 and Node.js 26.15.1.
 
 **What 0.38.0 brings:** items 38.1 to 38.11 of the roadmap: namespaces and kernel settings, devices, `--volumes-from`, log drivers and limits, more network options, heredocs and more of `COPY`, `ADD` and `build`, Docker's table for `images`, and a container's end that is recorded also when its client was killed. **What can break builds and scripts** is first in the changelog again. The most important one is `.dockerignore`: a pattern without `**/` is for the top folder only, so a file with secrets in a subfolder can get into an image.
 
@@ -34,9 +34,9 @@
 
 ## Left to test on real computers
 
-Nothing of 0.37.0 or 0.38.0 was tried on a real Mac or Windows computer. The steps are in the [guide](../../meta/UAT.md).
+Nothing of 0.38.0 was tried on a real Mac or Windows computer, and of 0.37.0 only what the Mac script covers. The steps are in the [guide](../../meta/UAT.md).
 
-1. **Mac:** the script again with 0.37.0 (steps 3 to 20, and 24), and step 29 (Docker parity, new). For 0.38.0 also step 30 (builds and more of `run`).
+1. **Mac:** step 29 (Docker parity, from 0.37.0). For 0.38.0, the script again and step 30 (builds and more of `run`).
 2. **Mac, still open from 0.36.0:** steps 21 to 23 (a restart of the Mac, sleep, a day of use), step 25, step 26 (`bocker ui`, now also with the CLI reference and Diagnostics), step 27 (the keychain), step 28 (`registry https`), an upgrade of an existing VM, and an Intel Mac.
 3. **Windows with WSL2:** all steps. The new ones are 26 (0.37.0) and 27 (0.38.0). Steps 24 and 25 are from 0.36.0.
 
