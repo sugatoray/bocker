@@ -71,8 +71,16 @@ name = "log_options"
 path = "../../../tests/packages/bocker/log_options.rs"
 
 [[test]]
+name = "container_sys"
+path = "../../../tests/packages/bocker/container_sys.rs"
+
+[[test]]
 name = "namespaces"
 path = "../../../tests/packages/bocker/namespaces.rs"
+
+[[test]]
+name = "network_long_form"
+path = "../../../tests/packages/bocker/network_long_form.rs"
 
 [[test]]
 name = "mac_addresses"
