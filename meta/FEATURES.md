@@ -1192,11 +1192,26 @@ With `system service --forward` beside it, `docker build` on the host builds in 
 
 ### Compose commands
 
-`compose config`, `build`, `pull`, `up`, `run`, `exec`, `stop`, `restart`, `ps`, `logs`, and `down` manage projects within the supported Compose subset.
+`compose config`, `build`, `pull`, `create`, `up`, `start`, `run`, `exec`, `pause`, `unpause`, `stop`, `restart`, `kill`, `rm`, `ps`, `logs`, and `down` manage projects within the supported Compose subset.
 
 - Choose Compose files with `-f` or `COMPOSE_FILE`, and a project name with `-p` or `COMPOSE_PROJECT_NAME`.
-- `up` can select services, build images, or create containers again.
+- `up` can select services, build or pull images, and replace containers. See [Changed services](#changed-services).
+- `create` makes the containers, and `start` starts them. `up --no-start` does the same as `create`.
 - `stop` stops services in reverse dependency order. `restart` starts them again in dependency order. `-t` sets the seconds before a kill.
+- `kill` sends SIGKILL, or the signal of `-s`. `pause` and `unpause` stop and continue the processes.
+- `rm` removes stopped containers after a question. `-f` does not ask, `-s` stops them first, and `-v` removes their anonymous volumes.
+- `down` removes the containers and networks of the project, or of the services that you name. `-v` also removes volumes, and `--rmi local` or `--rmi all` removes images.
+- `pull` gets the images of all services, or of those that you name. `--policy missing` skips images that are there.
+
+### Changed services
+
+`up`, `create` and `run` replace a container if its service, its name or its image changed since they made it.
+
+- `--force-recreate` replaces the containers of the named services, changed or not. `--always-recreate-deps` also replaces those of their dependencies. `--no-recreate` replaces none.
+- A new container keeps the data in named and anonymous volumes. `-V` gives it new anonymous volumes.
+- If a service shares a namespace or volumes with a replaced container, its container is also replaced.
+- A container from a Bocker before 0.39.0 stays, because nothing tells how its service was.
+- **Orphans** are containers of services that the files no longer have, and ended containers of `compose run`. Bocker names them in a warning. `--remove-orphans` or `COMPOSE_REMOVE_ORPHANS=1` removes them. `COMPOSE_IGNORE_ORPHANS=1` hides the warning.
 
 ### Attached `compose up`
 
@@ -1320,7 +1335,7 @@ Named volumes are store volumes with the name `<project>_<volume>`, or with thei
 - **Host folders:** the `driver_opts` `type: none`, `o: bind` and `device: /PATH` make a volume a host folder, with `driver: local` or no driver.
   - Other drivers and options are refused at load.
   - `up` refuses a project volume that exists with other options.
-- `compose down` keeps the data of named volumes by default. `compose down --volumes` removes the volumes of the project that are not used.
+- `compose down` keeps the data of named volumes by default. `compose down --volumes` removes the volumes of the project that are not used, and the anonymous volumes of its containers.
 
 ### Compose networks
 

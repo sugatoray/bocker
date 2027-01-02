@@ -1,4 +1,4 @@
-//! `compose build` and `compose pull`: the images of the services.
+//! `compose build`, and the settings of `build`.
 
 use std::collections::BTreeMap;
 
@@ -17,7 +17,6 @@ use super::{
 };
 use crate::{
     builder::{self, Build},
-    registry,
     store::Store,
 };
 
@@ -225,6 +224,16 @@ pub struct Options {
     services: Vec<String>,
 }
 
+impl Options {
+    /// The usual build, which may print nothing.
+    pub fn quiet(quiet: bool) -> Self {
+        Self {
+            quiet,
+            ..Self::default()
+        }
+    }
+}
+
 impl Loaded {
     /// Builds the image of a service, if it has a `build`.
     pub fn build(&self, store: &Store, service: &str, options: &Options) -> Result<()> {
@@ -297,22 +306,6 @@ pub fn run(store: &Store, mut loaded: Loaded, options: &Options) -> Result<()> {
     }
     for service in services {
         loaded.build(store, service, options)?;
-    }
-    Ok(())
-}
-
-pub fn pull(store: &Store, loaded: &Loaded) -> Result<()> {
-    for (service, config) in &loaded.project.services {
-        // As in Docker, these images come from somewhere else.
-        if matches!(config.pull_policy.as_deref(), Some("never" | "build")) {
-            continue;
-        }
-        if let Some(image) = &config.image {
-            println!(
-                "{service}: Pulled {}",
-                registry::pull(store, image, false, config.platform.as_deref())?
-            );
-        }
     }
     Ok(())
 }

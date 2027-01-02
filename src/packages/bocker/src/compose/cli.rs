@@ -6,7 +6,11 @@ use anyhow::Result;
 use clap::{Args, Subcommand};
 
 use super::{
-    build, config, down, lifecycle::stop_or_restart, logs, project::load_project, ps, run, up,
+    build, config, create, down,
+    lifecycle::{self, stop_or_restart},
+    logs,
+    project::load_project,
+    ps, pull, rm, run, up,
 };
 use crate::store::Store;
 
@@ -34,9 +38,13 @@ pub enum Action {
     /// Build the images of the services, or of the ones you name
     Build(build::Options),
     /// Pull the project's service images
-    Pull,
+    Pull(pull::Pull),
     /// Create and start the services, and show their output
     Up(up::Up),
+    /// Create the containers of the services without starting them
+    Create(create::CreateServices),
+    /// Start the containers of the services, and of what they depend on
+    Start { services: Vec<String> },
     /// Run a one-off command in a new container of a service
     Run(Box<run::Run>),
     /// Run a command in a service's running container
@@ -53,11 +61,16 @@ pub enum Action {
         timeout: Timeout,
         services: Vec<String>,
     },
+    /// Pause the running containers of the services
+    Pause { services: Vec<String> },
+    /// Let the paused containers of the services go on
+    Unpause { services: Vec<String> },
+    /// Send a signal to the containers of the services
+    Kill(lifecycle::Kill),
+    /// Remove the stopped containers of the services
+    Rm(rm::Rm),
     /// Stop and remove the project's containers
-    Down {
-        #[arg(short = 'v', long)]
-        volumes: bool,
-    },
+    Down(down::Down),
     /// List the project's containers
     Ps,
     /// Display service output
@@ -77,7 +90,16 @@ impl Action {
     pub fn sees_all_services(&self) -> bool {
         matches!(
             self,
-            Self::Down { .. } | Self::Ps | Self::Stop { .. } | Self::Restart { .. } | Self::Exec(_)
+            Self::Down(_)
+                | Self::Ps
+                | Self::Start { .. }
+                | Self::Stop { .. }
+                | Self::Restart { .. }
+                | Self::Pause { .. }
+                | Self::Unpause { .. }
+                | Self::Kill(_)
+                | Self::Rm(_)
+                | Self::Exec(_)
         )
     }
 }
@@ -88,8 +110,10 @@ pub fn execute(store: &Store, options: Compose) -> Result<i32> {
     match options.command {
         Action::Config => config::run(loaded)?,
         Action::Build(options) => build::run(store, loaded, &options)?,
-        Action::Pull => build::pull(store, &loaded)?,
+        Action::Pull(options) => pull::run(store, loaded, &options)?,
         Action::Up(options) => return up::run(store, loaded, options),
+        Action::Create(options) => create::run(store, loaded, &options)?,
+        Action::Start { services } => lifecycle::start(store, &loaded, &services)?,
         Action::Run(options) => return run::run(store, loaded, *options),
         Action::Exec(options) => return run::exec(store, &loaded, options),
         Action::Stop { timeout, services } => {
@@ -98,7 +122,11 @@ pub fn execute(store: &Store, options: Compose) -> Result<i32> {
         Action::Restart { timeout, services } => {
             stop_or_restart(store, &loaded, &services, timeout.timeout, true)?;
         }
-        Action::Down { volumes } => down::run(store, &loaded, volumes)?,
+        Action::Pause { services } => lifecycle::set_paused(store, &loaded, &services, true)?,
+        Action::Unpause { services } => lifecycle::set_paused(store, &loaded, &services, false)?,
+        Action::Kill(options) => lifecycle::kill(store, &loaded, &options)?,
+        Action::Rm(options) => rm::run(store, &loaded, &options)?,
+        Action::Down(options) => down::run(store, &loaded, &options)?,
         Action::Ps => ps::run(store, &loaded)?,
         Action::Logs { services } => logs::run(store, loaded, services)?,
     }

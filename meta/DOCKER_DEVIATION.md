@@ -444,7 +444,7 @@ Docker listens on all interfaces, but Bocker listens on loopback by default.
 
 - **Docker:** `compose up` asks whether to create the volume again, which loses the data. `-y` accepts.
 - **Bocker:** `compose up` refuses, with "volume NAME exists with other driver options; remove it (bocker compose down --volumes, or bocker volume rm NAME) to create it from the Compose file".
-- **Why:** a new volume loses the data, and the Compose of Bocker has no prompt or `-y`.
+- **Why:** a new volume loses the data. Bocker does not ask, so `-y` changes nothing here.
 - **To get Docker's behavior:** run `bocker compose down --volumes` (or `bocker volume rm NAME`), then `up`. This deletes the data.
 
 ### `compose down --volumes`

@@ -174,6 +174,9 @@ pub struct Create {
     /// Use the volumes and binds of another container, with :ro to only read them
     #[arg(long, value_name = "CONTAINER[:MODE]", value_parser = mounts::parse_volumes_from)]
     pub volumes_from: Vec<String>,
+    /// Volumes to use again for paths that would get a new anonymous one
+    #[arg(skip)]
+    pub kept_volumes: BTreeMap<String, String>,
     /// Driver of the volumes that are made: local
     #[arg(long, value_name = "DRIVER", value_parser = mounts::parse_driver)]
     pub volume_driver: Option<String>,

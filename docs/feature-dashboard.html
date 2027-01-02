@@ -342,7 +342,7 @@ footer a{color:var(--blue)}
     {
       "area": "Docker parity 0.39.0",
       "title": "39.5 Compose start, kill, rm, pause and up options",
-      "status": "Remaining",
+      "status": "Implemented",
       "detail": "39.5 (for 0.39.0): `start`, `create`, `kill`, `rm`, `pause`, `unpause`, and the missing options of `up`, `down`, `pull` and `run`."
     },
     {
@@ -1670,7 +1670,11 @@ footer a{color:var(--blue)}
     "Compose": [
       {
         "title": "Compose commands",
-        "detail": "`compose config`, `build`, `pull`, `up`, `run`, `exec`, `stop`, `restart`, `ps`, `logs`, and `down` manage projects within the supported Compose subset.\n\n- Choose Compose files with `-f` or `COMPOSE_FILE`, and a project name with `-p` or `COMPOSE_PROJECT_NAME`.\n- `up` can select services, build images, or create containers again.\n- `stop` stops services in reverse dependency order. `restart` starts them again in dependency order. `-t` sets the seconds before a kill."
+        "detail": "`compose config`, `build`, `pull`, `create`, `up`, `start`, `run`, `exec`, `pause`, `unpause`, `stop`, `restart`, `kill`, `rm`, `ps`, `logs`, and `down` manage projects within the supported Compose subset.\n\n- Choose Compose files with `-f` or `COMPOSE_FILE`, and a project name with `-p` or `COMPOSE_PROJECT_NAME`.\n- `up` can select services, build or pull images, and replace containers. See [Changed services](#changed-services).\n- `create` makes the containers, and `start` starts them. `up --no-start` does the same as `create`.\n- `stop` stops services in reverse dependency order. `restart` starts them again in dependency order. `-t` sets the seconds before a kill.\n- `kill` sends SIGKILL, or the signal of `-s`. `pause` and `unpause` stop and continue the processes.\n- `rm` removes stopped containers after a question. `-f` does not ask, `-s` stops them first, and `-v` removes their anonymous volumes.\n- `down` removes the containers and networks of the project, or of the services that you name. `-v` also removes volumes, and `--rmi local` or `--rmi all` removes images.\n- `pull` gets the images of all services, or of those that you name. `--policy missing` skips images that are there."
+      },
+      {
+        "title": "Changed services",
+        "detail": "`up`, `create` and `run` replace a container if its service, its name or its image changed since they made it.\n\n- `--force-recreate` replaces the containers of the named services, changed or not. `--always-recreate-deps` also replaces those of their dependencies. `--no-recreate` replaces none.\n- A new container keeps the data in named and anonymous volumes. `-V` gives it new anonymous volumes.\n- If a service shares a namespace or volumes with a replaced container, its container is also replaced.\n- A container from a Bocker before 0.39.0 stays, because nothing tells how its service was.\n- **Orphans** are containers of services that the files no longer have, and ended containers of `compose run`. Bocker names them in a warning. `--remove-orphans` or `COMPOSE_REMOVE_ORPHANS=1` removes them. `COMPOSE_IGNORE_ORPHANS=1` hides the warning."
       },
       {
         "title": "Attached `compose up`",
@@ -1710,7 +1714,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "Compose volumes",
-        "detail": "Named volumes are store volumes with the name `\u003cproject>_\u003cvolume>`, or with their own `name`. Thus `volume ls` shows them.\n\n- **In a service:** `volumes` takes `SOURCE:TARGET[:MODE]`, only a target for an anonymous volume, and the long form with `type: bind`, `volume` or `tmpfs`.\n  - The long form has `read_only`, `bind.create_host_path`, `bind.recursive`, `volume.nocopy`, `tmpfs.size` and `tmpfs.mode`.\n  - `~` is the home folder. With the Bocker VM, it is the home folder of the computer.\n- **`external: true`** uses a volume that exists. `up` stops if it does not, and `down --volumes` keeps it.\n- `up` warns about a volume or network that exists but is not from the project. `down` keeps it.\n- They have the labels `com.docker.compose.project` and `com.docker.compose.volume`, and their own `labels`.\n- Data from the earlier `volumes/\u003cproject>/\u003cvolume>` layout moves into the volume at the next `compose up`.\n- **Host folders:** the `driver_opts` `type: none`, `o: bind` and `device: /PATH` make a volume a host folder, with `driver: local` or no driver.\n  - Other drivers and options are refused at load.\n  - `up` refuses a project volume that exists with other options.\n- `compose down` keeps the data of named volumes by default. `compose down --volumes` removes the volumes of the project that are not used."
+        "detail": "Named volumes are store volumes with the name `\u003cproject>_\u003cvolume>`, or with their own `name`. Thus `volume ls` shows them.\n\n- **In a service:** `volumes` takes `SOURCE:TARGET[:MODE]`, only a target for an anonymous volume, and the long form with `type: bind`, `volume` or `tmpfs`.\n  - The long form has `read_only`, `bind.create_host_path`, `bind.recursive`, `volume.nocopy`, `tmpfs.size` and `tmpfs.mode`.\n  - `~` is the home folder. With the Bocker VM, it is the home folder of the computer.\n- **`external: true`** uses a volume that exists. `up` stops if it does not, and `down --volumes` keeps it.\n- `up` warns about a volume or network that exists but is not from the project. `down` keeps it.\n- They have the labels `com.docker.compose.project` and `com.docker.compose.volume`, and their own `labels`.\n- Data from the earlier `volumes/\u003cproject>/\u003cvolume>` layout moves into the volume at the next `compose up`.\n- **Host folders:** the `driver_opts` `type: none`, `o: bind` and `device: /PATH` make a volume a host folder, with `driver: local` or no driver.\n  - Other drivers and options are refused at load.\n  - `up` refuses a project volume that exists with other options.\n- `compose down` keeps the data of named volumes by default. `compose down --volumes` removes the volumes of the project that are not used, and the anonymous volumes of its containers."
       },
       {
         "title": "Compose networks",

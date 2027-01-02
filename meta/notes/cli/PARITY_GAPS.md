@@ -76,15 +76,13 @@ These stay until somebody needs them.
 
 ### Compose
 
-**Commands that are missing:** `start`, `create`, `kill`, `rm`, `pause`, `unpause` (39.5); `images`, `ls`, `port`, `top`, `stats`, `events`, `version`, `volumes`, `wait` (39.6); `cp`, `export`, `commit`, `attach`, `push` (39.8).
+**Commands that are missing:** `images`, `ls`, `port`, `top`, `stats`, `events`, `version`, `volumes`, `wait` (39.6); `cp`, `export`, `commit`, `attach`, `push` (39.8).
 
 **Options that are missing:**
 
-- `up`: `--no-build`, `--pull`, `--no-recreate`, `--remove-orphans`, `--no-start`, `-V`, `--always-recreate-deps`, `--quiet-pull`, `-y` (39.5).
-- `down`: `--rmi`, `--remove-orphans`, `-t` (39.5).
+- `up`: `--timestamps` and `--no-color` (none yet).
 - `ps` and `logs`: all of them (39.6).
 - `config`: all 20 (39.7). `compose --project-directory`, `--progress`, `--ansi`, `--parallel` and `--dry-run` (39.7).
-- `pull`: `-q`, `--policy`, `--ignore-pull-failures` and others (39.5).
 
 **File settings.** Docker's schema has 94 service settings, and Bocker takes 68. An unknown one is an error, so many real files don't start.
 

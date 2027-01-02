@@ -9,7 +9,7 @@ use std::{
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 
-use super::attached::Interrupted;
+use super::{attached::Interrupted, say};
 use crate::{containers::Progress, store::Store};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(200);
@@ -203,7 +203,7 @@ pub fn wait(store: &Store, awaited: Vec<Awaited>, cancelled: &dyn Fn() -> bool) 
             .resolve_container(&dependency.container)
             .ok()
             .map(|container| container.key);
-        eprintln!("Container {} Waiting", dependency.container);
+        say(format_args!("Container {} Waiting", dependency.container));
         pending.push((dependency, key, None::<Instant>));
     }
     while !pending.is_empty() {
@@ -222,7 +222,7 @@ pub fn wait(store: &Store, awaited: Vec<Awaited>, cancelled: &dyn Fn() -> bool) 
             match dependency.judge(progress, restarting) {
                 Verdict::Pending => waiting.push((dependency, key, since)),
                 Verdict::Reached(state) => {
-                    eprintln!("Container {} {state}", dependency.container);
+                    say(format_args!("Container {} {state}", dependency.container));
                 }
                 Verdict::Failed(reason) if dependency.required => {
                     return Err(dependency.failure(&reason).into());

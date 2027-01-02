@@ -326,17 +326,21 @@ impl Service {
             }
         }
         // It uses what these have, so they start first.
+        for need in self.shares_with() {
+            self.depends_on.add(&need);
+        }
+        Ok(())
+    }
+
+    /// The services whose volumes or namespaces it uses.
+    pub fn shares_with(&self) -> Vec<String> {
         let volumes_from = self.volumes_from.iter();
-        let needs: Vec<String> = volumes_from
+        volumes_from
             .filter(|from| !from.starts_with(OF_CONTAINER))
             .map(|from| from.split(':').next().unwrap_or(from))
             .chain([&self.pid, &self.ipc].into_iter().filter_map(service_of))
             .map(str::to_owned)
-            .collect();
-        for need in needs {
-            self.depends_on.add(&need);
-        }
-        Ok(())
+            .collect()
     }
 
     pub fn runtime_options(&self) -> Result<RuntimeOptions> {
