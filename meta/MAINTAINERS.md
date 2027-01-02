@@ -37,7 +37,7 @@ All paths in this section are in `src/packages/bocker/`.
   - `Store::record_event`.
   - The reader that `GET /events` and `bocker events` share.
   - The CLI command.
-- **`src/system.rs` and `src/system/`** are `version`, `info`, `system df` and `system prune`.
+- **`src/system.rs` and `src/system/`** are `version`, `info`, `system df` and `system prune`. `src/system/info.rs` has the text of `info`, and is in both builds, because the browser interface shows it too.
 - **`src/desktop.rs` and `src/desktop/`** are the browser interface (`bocker ui`), in both builds. The code is in `src/desktop/ui.rs` and `src/desktop/ui/`. See [Browser interface](#browser-interface). The macOS and Windows client is not here, but in `src/client.rs`.
 - **`src/hub.rs` and `src/hub/`** are its Docker Hub part: the requests to Docker Hub, and the Explore section. The My registry section is here too.
 - **`src/bridge/`** is the command bridge: `bocker guest-agent` and the `BOCKER_HOST` client. `mux.rs` carries many agent connections over one, for the macOS port forwarder. `http.rs` is the HTTP reader and writer that the Engine API and the browser interface share.
@@ -1045,6 +1045,7 @@ npx playwright install chromium
 | `desktop/ui/nav.js` | The list of sections, with its numbers, its icons when it is folded (`data-folded`) and, in Panes, the containers. A new section needs an icon in `ICONS`. The link to the [CLI reference](#cli-tour) is not a section, so it has no number in Panes |
 | `desktop/ui/fonts.rs`, `desktop/ui/fonts/` | The fonts of the themes, unchanged from npm. Both pages serve them. |
 | `desktop/ui/settings.js` | The dialog behind the gear |
+| `desktop/ui/diagnostics.rs`, `desktop/ui/diagnostics.js` | The Diagnostics section. The server gives the facts and the text of `bocker info`. The page hides the personal details (`hidden`). If you add a fact that can have a name or a path, add it there too, and to `part_diagnostics` in `desktop_ui.py` |
 | `desktop/ui/xterm/` | xterm.js, unchanged from npm |
 | `desktop/ui/dialog.js`, `desktop/ui/dialogs.js` | The parts of a dialog; Run, Pull and confirmations |
 

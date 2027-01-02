@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **CLI reference** in the menu of `bocker ui` opens a page with the help of every command, a search box and recorded terminal sessions, in a new tab. It is part of Bocker, so it also works offline.
+- **Diagnostics** in the menu of `bocker ui` shows a report for when something doesn't work: what `bocker info` prints, and the versions of Bocker, your system and your browser. **Copy report** copies it, ready to paste on GitHub. The name and ID of your computer and your user name in paths are hidden until you show them. The report also works while the Bocker VM is stopped, and the page says when the VM still has an older Bocker than your computer.
+- The version of Bocker stands beside its name at the top of `bocker ui`. Press it to open Diagnostics.
 - [`meta/notes/windows-backends/FEASIBILITY_STUDY.md`](meta/notes/windows-backends/FEASIBILITY_STUDY.md) studies running Bocker on Windows without WSL: a VM on the Windows Hypervisor Platform through OpenVMM, a no-admin engine that answers Linux system calls itself (LiteBox, Elfo), QEMU emulation, and a backend that users choose with `BOCKER_MACHINE_DRIVER`. Research only; nothing in Bocker changes yet.
 - [`meta/notes/windows-backends/SANDBOXES_DISTILLED.md`](meta/notes/windows-backends/SANDBOXES_DISTILLED.md) compares the sandboxes that a future `bocker sandbox` could build on, from Simon Willison's posts and from Rust projects, with a recommendation. The source notes are in `meta/notes/windows-backends/sandboxes/`. `meta/MAINTAINERS.md` points to both notes.
 

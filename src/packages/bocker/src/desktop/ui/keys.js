@@ -13,6 +13,8 @@ const usable = (item) => !item.disabled && item.checkVisibility();
 const rows = () => [...main.querySelectorAll('.table tbody tr')];
 const row = () => document.activeElement?.closest?.('.table tbody tr');
 const sections = () => [...nav.querySelectorAll('.nav-section:not(.nav-outside)')];
+// The tenth section has the key 0, as on a keyboard.
+const numbers = () => (sections().length > 9 ? '1-9 0' : `1-${sections().length}`);
 const search = () => main.querySelector('input[type="search"]');
 
 // The elements with a key that works now, one for each key.
@@ -30,7 +32,7 @@ function shortcuts() {
     ...(rows().length ? [['j k', 'choose a row']] : []),
     ...[...actions()].map(([key, item]) => [key, item.dataset.does || item.textContent.toLowerCase()]),
     ...(search() ? [['/', 'search']] : []),
-    [`1-${sections().length}`, 'sections'],
+    [numbers(), 'sections'],
     ['t', 'light or dark'],
     ['?', 'all keys'],
   ];
@@ -66,8 +68,9 @@ function help() {
           ['n', 'run a new container'],
           ['p', 'pull an image'],
           ['x', 'start or stop the VM'],
+          ['c', 'copy the report of Diagnostics'],
           ['/', 'search'],
-          [`1-${sections().length}`, 'go to a section'],
+          [numbers(), 'go to a section'],
           ['m', 'fold or unfold the menu'],
           ['t', 'switch between light and dark'],
         ].flatMap(([key, text]) => [node('dt', {}, node('kbd', {}, key)), node('dd', {}, text)]),
@@ -100,7 +103,7 @@ function press(key) {
   }
   if (key === 't') target = document.querySelector('[data-theme-toggle]');
   if (key === 'm') target = nav.querySelector('.nav-toggle');
-  if (/^[1-9]$/.test(key)) target = sections()[key - 1];
+  if (/^[0-9]$/.test(key)) target = sections()[(Number(key) || 10) - 1];
   target?.click();
   return Boolean(target);
 }
