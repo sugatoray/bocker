@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::{
-    containers::ports::PortSpec,
+    containers::{ports::PortSpec, user_namespace::where_permitted},
     image::layers,
     image::platform::ImagePlatform,
     store::{Store, read_json},
@@ -259,6 +259,10 @@ pub struct Container {
     pub healthcheck: Option<Value>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mounts: Vec<MountRecord>,
+    /// Whether the files of the image got their owners. In older containers
+    /// they all belong to root.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub file_owners: bool,
     /// none, host, or the primary user-defined network. Older records omit it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network_mode: Option<String>,
@@ -621,7 +625,7 @@ pub fn make_spec(
         .as_deref()
         .unwrap_or_else(|| config["User"].as_str().unwrap_or_default());
     let user = users::resolve(root, user, &options.group_add)?;
-    let (uid_mappings, gid_mappings) = users::mappings(&user, !options.runtime.build_step)?;
+    let (uid_mappings, gid_mappings) = users::mappings(&user)?;
     let user = user.without_callers_groups(&gid_mappings);
 
     let mut entrypoint = match &options.entrypoint {
@@ -657,7 +661,7 @@ pub fn make_spec(
     let mut cwd = options.workdir.as_deref().unwrap_or(default_directory);
     if let Some(workspace) = workspace {
         cwd = options.workdir.as_deref().unwrap_or("/workspace");
-        let target = workspace_path(root, cwd)?;
+        let target = where_permitted(|| workspace_path(root, cwd))?;
         let relative = target.strip_prefix(root)?;
         ensure!(
             !["proc", "dev", "sys"]
@@ -673,7 +677,7 @@ pub fn make_spec(
         cwd.starts_with('/'),
         "the container working directory must be absolute"
     );
-    prepare_workdir(root, cwd)?;
+    where_permitted(|| prepare_workdir(root, cwd))?;
 
     let mut namespaces = vec![
         json!({"type": "pid"}),
@@ -810,7 +814,7 @@ impl Store {
         ensure!(!final_path.exists(), "container storage key already exists");
         let root = temp.path().join("rootfs");
         fs::create_dir(&root)?;
-        self.apply_image_layers(image, &root)?;
+        let file_owners = self.apply_image_layers(image, &root, true)?;
         let mut requested =
             requested::Requested::new(options, &image.config["config"], workspace.as_ref())?;
         let (mut spec, added) = make_spec(options, &image.config, &name, &root, workspace)?;
@@ -859,6 +863,7 @@ impl Store {
             restart_policy: supervision::RestartPolicy::canonical(options.restart.as_deref())?,
             healthcheck: options.health.healthcheck(&image.config["config"])?,
             mounts: mount_records,
+            file_owners,
             network_mode: Some(network_mode),
             networks,
             dns: options.dns_settings()?,

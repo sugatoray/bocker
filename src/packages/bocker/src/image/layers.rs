@@ -2,12 +2,14 @@ use std::{
     collections::BTreeMap,
     fs::{self, File, Permissions},
     io::{self, BufReader, Cursor, Read},
-    os::unix::fs::{MetadataExt, PermissionsExt},
+    os::unix::fs::{MetadataExt, PermissionsExt, lchown},
     path::{Component, Path, PathBuf},
 };
 
 use anyhow::{Context, Result, bail, ensure};
 use flate2::read::MultiGzDecoder;
+
+use crate::containers::user_namespace::Ids;
 
 pub fn safe_relative(path: &Path) -> Result<PathBuf> {
     let mut relative = PathBuf::new();
@@ -119,8 +121,8 @@ pub fn remove_tree(path: &Path) -> io::Result<()> {
     }
 }
 
-/// A temporary folder for a root filesystem, which can hold folders closed
-/// to writing that `TempDir` alone would leave behind.
+/// A temporary folder for a root filesystem, which can hold closed folders and
+/// files of other users that `TempDir` alone would leave behind.
 pub struct Staging(tempfile::TempDir);
 
 impl From<tempfile::TempDir> for Staging {
@@ -141,7 +143,7 @@ impl Staging {
 
 impl Drop for Staging {
     fn drop(&mut self) {
-        let _ = remove_tree(self.0.path());
+        let _ = crate::containers::cleanup::remove_tree(self.0.path());
     }
 }
 
@@ -220,8 +222,31 @@ pub fn whiteout(relative: &Path) -> Option<&[u8]> {
         .strip_prefix(b".wh.")
 }
 
-/// Unpacks a layer over `root`, with setuid, setgid and sticky bits.
-pub fn apply(layer: &Path, root: &Path) -> Result<()> {
+/// Gives an unpacked entry its owner. One that is not in `ids` becomes root.
+fn give(target: &Path, header: &tar::Header, ids: &Ids) -> Result<()> {
+    if !ids.has_others() || header.entry_type().is_hard_link() {
+        return Ok(());
+    }
+    let owner = (header.uid().unwrap_or(0), header.gid().unwrap_or(0));
+    let (uid, gid) = match ids.has(owner.0, owner.1) {
+        true => (owner.0 as u32, owner.1 as u32),
+        false => (0, 0),
+    };
+    let found = fs::symlink_metadata(target)?;
+    if (found.uid(), found.gid()) == (uid, gid) {
+        return Ok(());
+    }
+    lchown(target, Some(uid), Some(gid))?;
+    // A new owner clears the setuid and setgid bits.
+    if found.is_file() && found.mode() & 0o6000 != 0 {
+        fs::set_permissions(target, Permissions::from_mode(found.mode() & 0o7777))?;
+    }
+    Ok(())
+}
+
+/// Unpacks a layer over `root`, with setuid, setgid and sticky bits, and with
+/// the owners in `ids`.
+pub(crate) fn apply(layer: &Path, root: &Path, ids: &Ids) -> Result<()> {
     let mut opened = Opened::new(root);
     // Whiteouts affect lower layers, including when they arrive after new files.
     let mut archive = tar::Archive::new(open(layer)?);
@@ -283,6 +308,8 @@ pub fn apply(layer: &Path, root: &Path) -> Result<()> {
             "could not unpack {}",
             relative.display()
         );
+        give(&target, entry.header(), ids)
+            .with_context(|| format!("change the owner of {}", relative.display()))?;
         if kind.is_dir() {
             opened.directory(&relative, entry.header().mode()?)?;
         }

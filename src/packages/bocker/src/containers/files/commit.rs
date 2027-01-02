@@ -107,7 +107,7 @@ pub fn commit(store: &Store, options: Commit) -> Result<String> {
     let stage = layers::Staging::new_in(&store.root)?;
     let baseline = stage.path().join("baseline");
     fs::create_dir(&baseline)?;
-    store.apply_image_layers(base, &baseline)?;
+    store.apply_image_layers(base, &baseline, container.file_owners)?;
     let layer = stage.path().join("delta.tar");
     let task = Task::Layer {
         base: baseline.into(),

@@ -389,12 +389,6 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Docker parity 0.40.0",
-      "title": "40.6 Read files of other container users",
-      "status": "Implemented",
-      "detail": "40.6 (for 0.40.0): `export`, `diff`, `commit` and `cp` read the files of other container users, in a user namespace, as `rm` does."
-    },
-    {
-      "area": "Docker parity 0.40.0",
       "title": "40.1 Engine API: stats and sizes",
       "status": "Implemented",
       "detail": "40.1 (for 0.40.0): Engine API: `/containers/{id}/stats`, and `size` in the container list, so that `docker stats` and `docker ps -s` work."
@@ -425,15 +419,15 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Docker parity 0.40.0",
-      "title": "40.7 top with more ps options",
+      "title": "40.6 Read files of other container users",
       "status": "Implemented",
-      "detail": "40.7 (for 0.40.0): `top` takes the options of `ps` that Docker's users type: `aux`, `-o user` and others."
+      "detail": "40.6 (for 0.40.0): `export`, `diff`, `commit` and `cp` read the files of other container users, in a user namespace, as `rm` does."
     },
     {
       "area": "Docker parity 0.40.0",
-      "title": "40.9 cp with live mounts",
+      "title": "40.7 top with more ps options",
       "status": "Implemented",
-      "detail": "40.9 (for 0.40.0): `cp` reads and writes the mounts of a running container."
+      "detail": "40.7 (for 0.40.0): `top` takes the options of `ps` that Docker's users type: `aux`, `-o user` and others."
     },
     {
       "area": "Docker parity 0.40.0",
@@ -443,8 +437,14 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Docker parity 0.40.0",
+      "title": "40.9 cp with live mounts",
+      "status": "Implemented",
+      "detail": "40.9 (for 0.40.0): `cp` reads and writes the mounts of a running container."
+    },
+    {
+      "area": "Docker parity 0.40.0",
       "title": "40.11 File owners in images and RUN steps",
-      "status": "Remaining",
+      "status": "Implemented",
       "detail": "40.11 (for 0.40.0): correct owners of image files for users other than root. `RUN` steps can `chown` and switch users, and the layer records the owners. Volumes get the owners at copy-up too."
     },
     {
@@ -1474,7 +1474,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "Container names and IDs",
-        "detail": "- Container commands accept names, full 64-character IDs and unique prefixes. They reject ambiguous prefixes.\n- `inspect` returns the full ID in `Id` of each array entry. `ps` shows its first 12 characters.\n- `rename` and `container rename` change a name without a restart.\n  - The ID, files, logs and runtime state stay the same.\n  - The old name is available immediately."
+        "detail": "- Container commands accept names, full 64-character IDs and unique prefixes. They reject ambiguous prefixes.\n- `inspect` returns the full ID in `Id` of each array entry. `ps` shows its first 12 characters.\n- `rename` and `container rename` change a name without a restart.\n  - The ID, files, logs and runtime state stay the same.\n  - The old name is available immediately.\n\n- Files of the image have the owners that the image stores, also in a new volume. Without subordinate IDs, they all belong to root."
       },
       {
         "title": "Create and run",
@@ -1658,7 +1658,7 @@ footer a{color:var(--blue)}
     "Builds": [
       {
         "title": "Build images",
-        "detail": "`build` builds an image from a local Dockerfile and build context. It tags the image with each `-t`. Without `-t`, it prints the image ID. Bocker pulls missing base images.\n\nSupported instructions: `FROM`, `RUN`, `COPY`, `ADD`, `WORKDIR`, `ENV`, `ARG`, `CMD`, `ENTRYPOINT`, `SHELL`, `USER`, `EXPOSE`, `STOPSIGNAL`, `HEALTHCHECK`, `VOLUME`, `LABEL`, `ONBUILD` and `MAINTAINER`.\n\n- **Stages:** named stages and `--target`. The build runs only the target and the stages that it needs. In the others, it checks the form of the instructions.\n- **`COPY --from`** takes the name or number of an earlier stage, or an image. Bocker pulls a missing image.\n- **`ADD`** unpacks local tar archives and downloads URLs. `--checksum=sha256:DIGEST` checks a download. `--unpack` unpacks archives from URLs too, and `--unpack=false` none.\n- **`ADD` of a Git repository:** `URL#REF:FOLDER`, where `URL` starts with `git://` or `ssh://`, is `user@host:path`, or is an HTTP(S) address that ends with `.git`.\n  - It fetches one commit and its submodules with the `git` program. The Git settings of the user don't count.\n  - `REF` is a branch, a tag or a whole commit ID. `?ref=`, `branch=`, `tag=`, `subdir=`, `commit=`, `submodules=` and `keep-git-dir=` work too.\n  - `--keep-git-dir` keeps `.git`, without passwords of the URL. `--checksum` takes a commit ID.\n  - SSH needs `--ssh default`, and the host in `~/.ssh/known_hosts`.\n  - The Bocker VM has no `git`, so this works on Linux only.\n- **`COPY`/`ADD`** take `--chown`, `--chmod`, `--link` and `--exclude=PATTERN`. `--chmod` is octal, or has letters, such as `u+x,go-w`. You can use `--exclude` more than once, and `!PATTERN` takes files back.\n- **`COPY --parents`** keeps the folders of each source. A `/./` in a source marks where they start.\n- **Wildcards** in sources: `*`, `?` and `[a-z]`, and `**` with `--parents`. If a wildcard matches nothing, the build goes on with a warning.\n- **Links:** a source that is a link gives what is behind it, except with `--parents`. A link never leads out of the build context or the stage.\n- **`RUN --mount`** takes bind, cache, tmpfs, secret (with `--secret`) and ssh (with `--ssh`).\n- **`RUN --network`** is supported. Build steps use isolated networking by default, and can use the host network explicitly.\n- **`ARG`** works with `--build-arg`.\n- **Heredocs:** `RUN`, `COPY` and `ADD` take one or more, also in `ONBUILD`. `\u003c\u003c-` removes leading tabs. A quoted name keeps variables as they are. A `RUN` heredoc that starts with `#!` runs as a program.\n- **Parser directives:** `# escape=` sets the escape character. `# syntax=` and `# check=` are comments, because Bocker has its own builder.\n- **Variables:** the substitution of Docker, including `#`, `%` and `/`.\n- **`EXPOSE`** ranges become one port each.\n- **Large copies:** the builder warns before a `COPY` or `ADD` reads 1 GB or more from the build context. The warning names the largest part.\n- **Files with holes,** such as disk images, are stored at their full size, as Docker does.\n- **`.dockerignore`** follows Docker's rules: `*.md` is for the top folder only, `**/*.md` for all folders, and `!` takes files back. `NAME.dockerignore` beside a Dockerfile `NAME` is used in its place. `RUN --mount` doesn't see the files either.\n- **Stdin:** `-f -` reads the Dockerfile. `build -` reads a Dockerfile, or a tar archive of the context, also with gzip or zstd. `-f` then names a file in the archive.\n- **Options for `RUN`:** `--add-host`, `--shm-size` and `--ulimit`. The cache keeps steps with other values apart.\n- **Output:** `-q` prints only the image ID, and the output of a step only if it fails. `--iidfile FILE` writes the image ID. A build that fails leaves no such file.\n- **`--pull`** asks the registry again for each image that the build uses.\n- **Engine API:** `POST /build` takes `extrahosts`, `shmsize`, `ulimits` and `pull`.\n- **Other:** `--label`, and shell and JSON forms where applicable."
+        "detail": "`build` builds an image from a local Dockerfile and build context. It tags the image with each `-t`. Without `-t`, it prints the image ID. Bocker pulls missing base images.\n\nSupported instructions: `FROM`, `RUN`, `COPY`, `ADD`, `WORKDIR`, `ENV`, `ARG`, `CMD`, `ENTRYPOINT`, `SHELL`, `USER`, `EXPOSE`, `STOPSIGNAL`, `HEALTHCHECK`, `VOLUME`, `LABEL`, `ONBUILD` and `MAINTAINER`.\n\n- **Stages:** named stages and `--target`. The build runs only the target and the stages that it needs. In the others, it checks the form of the instructions.\n- **`COPY --from`** takes the name or number of an earlier stage, or an image. Bocker pulls a missing image.\n- **`ADD`** unpacks local tar archives and downloads URLs. `--checksum=sha256:DIGEST` checks a download. `--unpack` unpacks archives from URLs too, and `--unpack=false` none.\n- **`ADD` of a Git repository:** `URL#REF:FOLDER`, where `URL` starts with `git://` or `ssh://`, is `user@host:path`, or is an HTTP(S) address that ends with `.git`.\n  - It fetches one commit and its submodules with the `git` program. The Git settings of the user don't count.\n  - `REF` is a branch, a tag or a whole commit ID. `?ref=`, `branch=`, `tag=`, `subdir=`, `commit=`, `submodules=` and `keep-git-dir=` work too.\n  - `--keep-git-dir` keeps `.git`, without passwords of the URL. `--checksum` takes a commit ID.\n  - SSH needs `--ssh default`, and the host in `~/.ssh/known_hosts`.\n  - The Bocker VM has no `git`, so this works on Linux only.\n- **`COPY`/`ADD`** take `--chown`, `--chmod`, `--link` and `--exclude=PATTERN`. `--chmod` is octal, or has letters, such as `u+x,go-w`. You can use `--exclude` more than once, and `!PATTERN` takes files back. Files from the build context belong to root, and those of `COPY --from` and of archives keep their owners.\n- **`COPY --parents`** keeps the folders of each source. A `/./` in a source marks where they start.\n- **Wildcards** in sources: `*`, `?` and `[a-z]`, and `**` with `--parents`. If a wildcard matches nothing, the build goes on with a warning.\n- **Links:** a source that is a link gives what is behind it, except with `--parents`. A link never leads out of the build context or the stage.\n- **`RUN --mount`** takes bind, cache, tmpfs, secret (with `--secret`) and ssh (with `--ssh`). Caches and secrets take `uid`, `gid` and `mode`.\n- **Users:** a `RUN` step has the capabilities of `bocker run`. It can use `chown` and switch to another user, and the image keeps the owners. `WORKDIR` creates its folder for the user of the image.\n- **`RUN --network`** is supported. Build steps use isolated networking by default, and can use the host network explicitly.\n- **`ARG`** works with `--build-arg`.\n- **Heredocs:** `RUN`, `COPY` and `ADD` take one or more, also in `ONBUILD`. `\u003c\u003c-` removes leading tabs. A quoted name keeps variables as they are. A `RUN` heredoc that starts with `#!` runs as a program.\n- **Parser directives:** `# escape=` sets the escape character. `# syntax=` and `# check=` are comments, because Bocker has its own builder.\n- **Variables:** the substitution of Docker, including `#`, `%` and `/`.\n- **`EXPOSE`** ranges become one port each.\n- **Large copies:** the builder warns before a `COPY` or `ADD` reads 1 GB or more from the build context. The warning names the largest part.\n- **Files with holes,** such as disk images, are stored at their full size, as Docker does.\n- **`.dockerignore`** follows Docker's rules: `*.md` is for the top folder only, `**/*.md` for all folders, and `!` takes files back. `NAME.dockerignore` beside a Dockerfile `NAME` is used in its place. `RUN --mount` doesn't see the files either.\n- **Stdin:** `-f -` reads the Dockerfile. `build -` reads a Dockerfile, or a tar archive of the context, also with gzip or zstd. `-f` then names a file in the archive.\n- **Options for `RUN`:** `--add-host`, `--shm-size` and `--ulimit`. The cache keeps steps with other values apart.\n- **Output:** `-q` prints only the image ID, and the output of a step only if it fails. `--iidfile FILE` writes the image ID. A build that fails leaves no such file.\n- **`--pull`** asks the registry again for each image that the build uses.\n- **Engine API:** `POST /build` takes `extrahosts`, `shmsize`, `ulimits` and `pull`.\n- **Other:** `--label`, and shell and JSON forms where applicable."
       },
       {
         "title": "Build history",
@@ -1791,11 +1791,11 @@ footer a{color:var(--blue)}
     "Restart policies and health checks run in the detached monitor. Foreground runs without a TTY are neither restarted nor checked, nothing restarts containers after a reboot, and `unless-stopped` behaves like `always`.",
     "Signal forwarding covers the standard signals. Real-time signals are not forwarded, and the npm launcher's fallback for Node releases without execve forwards only TERM to `run` and `start`.",
     "Cgroup limits need delegated cgroup v2 controllers. With the bundled runtime, only the memory limit was verified (guest self-test). `--security-opt` accepts only `no-new-privileges` and `seccomp=unconfined`; seccomp profile files, AppArmor and SELinux labels, `--oom-kill-disable`, and block I/O weights are unsupported. Containers start with 7 of Docker's 14 default capabilities.",
-    "Container sizes (`ps -s`, `system df`, prunes) leave out files that a container closed to its root user's caller, such as nginx's cache folders (mode 0700, another owner). `RUN` steps can't `chown` or switch users.",
+    "Without `newuidmap` or subordinate IDs, all files of an image belong to root, `RUN` steps can't `chown` or switch users, and container sizes leave out files that a container closed to the user. Owners above the user's range (usually 65,536 IDs) are root's too. `RUN` steps and containers have no `FSETID`, so the setgid bit that `adduser` gives a home folder gets lost.",
     "In the VM self-test, the first command over the vsock bridge sometimes exits with 125 instead of 1 on a busy machine (cause unknown).",
     "Cgroup v1 hosts aren't supported: rootless youki can't run containers there or serve as BuildKit's worker. Bocker only says so.",
     "Stats estimates usage without a dedicated cgroup and reports zero for shared or unreadable network namespaces.",
-    "`bocker build` doesn't use BuildKit and gives one flattened layer. Its layer cache has no `--cache-from` or `--cache-to`, and `COPY --from` runs again when anything in the source stage changed. A `RUN` step can't read a file that is closed to its owner. `ADD` can't unpack bzip2 and xz, and needs `git` for Git repositories, which the Bocker VM doesn't have. Cache mounts ignore `uid`/`gid`.",
+    "`bocker build` doesn't use BuildKit and gives one flattened layer. Its layer cache has no `--cache-from` or `--cache-to`, and `COPY --from` runs again when anything in the source stage changed. `ADD` can't unpack bzip2 and xz, and needs `git` for Git repositories, which the Bocker VM doesn't have.",
     "Compose supports a subset of service configuration. It has no `extends` or `include` of files from Git or OCI registries, no `up --no-deps`, and refuses `env_file` with `format: raw` and `depends_on` with `restart: true`. It ignores `COMPOSE_ENV_FILES`. A failed `up` removes the dependency that failed, and its logs. A Windows path in `COMPOSE_FILE` inside a `.env` file isn't translated for the VM. While `up` waits for a dependency, `down` on the same project waits too.",
     "`cp` and `export` leave out extended attributes and device files.",
     "Outbound access from user-defined networks covers TCP and UDP and needs `nft` with `tproxy` on the host; no ICMP (`ping`), and no UDP broadcast or multicast. Only the `bridge` driver exists, without `-o` options or IPv6. The embedded resolver ignores IPv6 `--dns` servers.",

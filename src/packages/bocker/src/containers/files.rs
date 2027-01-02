@@ -15,7 +15,7 @@ use anyhow::{Context, Result, ensure};
 use clap::Args;
 use serde::{Deserialize, Serialize};
 
-use super::user_namespace::Task;
+use super::user_namespace::{Task, where_permitted, with_all_users};
 use crate::{
     containers::Container,
     image::layers,
@@ -162,15 +162,18 @@ pub(crate) fn put_file(
         !relative.as_os_str().is_empty(),
         "cannot write {target}: something is mounted there"
     );
-    let path = layers::safe_parent(&root, &relative, true)?;
-    // Never through a link.
-    if let Ok(entry) = fs::symlink_metadata(&path) {
-        ensure!(!entry.is_dir(), "cannot write {target}: it is a folder");
-        fs::remove_file(&path)?;
-    }
-    fs::write(&path, content).with_context(|| format!("write {target}"))?;
-    fs::set_permissions(&path, fs::Permissions::from_mode(mode))?;
-    Ok(())
+    // The image may have given the folders above it to another user.
+    where_permitted(|| {
+        let path = layers::safe_parent(&root, &relative, true)?;
+        // Never through a link.
+        if let Ok(entry) = fs::symlink_metadata(&path) {
+            ensure!(!entry.is_dir(), "cannot write {target}: it is a folder");
+            fs::remove_file(&path)?;
+        }
+        fs::write(&path, content).with_context(|| format!("write {target}"))?;
+        fs::set_permissions(&path, fs::Permissions::from_mode(mode))?;
+        Ok(())
+    })
 }
 
 /// A path of the host that a container should have as well.
@@ -245,7 +248,7 @@ pub(crate) fn update(store: &Store, container: &str, updates: &[Update]) -> Resu
             request.owner = Some((id("uid"), id("gid"))).filter(|owner| *owner != (0, 0));
             update_as_container_root(&users, &request)
         }
-        _ => request.apply(),
+        _ => where_permitted(|| request.apply()),
     };
     first.and(done)
 }
@@ -364,7 +367,7 @@ pub fn diff(store: &Store, name: &str) -> Result<()> {
         .images
         .get(&container.image_id)
         .with_context(|| format!("base image {} for {name} is missing", container.image_id))?;
-    with_base(store, image, |base| {
+    with_base(store, image, &container, |base| {
         Task::Diff {
             base: base.into(),
             root: container_root(store, &container.key)?.into(),
@@ -389,21 +392,25 @@ pub(crate) fn writable_size(
     container: &crate::containers::Container,
     image: &crate::store::Image,
 ) -> Result<u64> {
-    let current = Scope::container(&container_root(store, &container.key)?)?;
-    with_base(store, image, |base| {
-        let before = Scope::container(base)?.open(Path::new("/"), true)?;
-        tree::diff::writable_size(&before, &current)
+    let root = container_root(store, &container.key)?;
+    with_base(store, image, container, |base| {
+        with_all_users(|_| {
+            let before = Scope::container(base)?.open(Path::new("/"), true)?;
+            tree::diff::writable_size(&before, &Scope::container(&root)?)
+        })
     })
 }
 
-/// Calls `work` with a folder that has the files of the image.
+/// Calls `work` with a folder that has the files of the image, as the
+/// container got them.
 fn with_base<T>(
     store: &Store,
     image: &crate::store::Image,
+    container: &super::Container,
     work: impl FnOnce(&Path) -> Result<T>,
 ) -> Result<T> {
     let baseline = layers::Staging::new_in(&store.root)?;
-    store.apply_image_layers(image, baseline.path())?;
+    store.apply_image_layers(image, baseline.path(), container.file_owners)?;
     work(baseline.path())
 }
 

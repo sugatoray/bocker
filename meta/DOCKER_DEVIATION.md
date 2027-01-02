@@ -200,16 +200,19 @@ What the classic endpoints do:
 ### Image file ownership
 
 - **Docker:** keeps the owners that the layers store.
-- **Bocker:** the user that runs Bocker owns every image file. Thus other container users see files that root owns.
-- **Why:** layers are unpacked outside the user namespace.
-- **To get Docker's behavior:** none yet. PLAN tracks it.
+- **Bocker:** keeps them too, as far as your subordinate IDs go. Every file belongs to root in these cases:
+  - Your computer has no `newuidmap` or no subordinate IDs for you.
+  - The owner has a higher number than your range, which usually has 65,536 IDs. An image that you build from it still stores the right owner, but `chown` to such a number fails in a `RUN` step.
+  - An older version of Bocker created the container.
+- **Why:** rootless user namespace.
+- **To get Docker's behavior:** add a subordinate range (see the package README), and create the container again.
 
 ### Volume copy-up
 
 - **Docker:** copies files with their owners.
-- **Bocker:** copies permissions, but not owners.
-- **Why:** the same as for [image file ownership](#image-file-ownership).
-- **To get Docker's behavior:** none.
+- **Bocker:** copies them with the owners that they have in the container, but not into a volume that is a folder of your computer (`device`). There, the files belong to you.
+- **Why:** you could not open or delete files of other users in your own folder.
+- **To get Docker's behavior:** use `chown` in a container that has the volume.
 
 ## Security defaults
 
@@ -711,12 +714,12 @@ This entry is about `--pid`, `--ipc`, `--userns`, `--cgroup-parent` and `--oom-s
 
 - **Docker:** `RUN --mount=type=cache,uid=U,gid=G` creates the cache with owner U:G. `builder prune` without `--all` keeps some cache records.
 - **Bocker:**
-  - `uid` and `gid` are checked and ignored. The cache belongs to the user that runs the build, which is root inside the step. `mode` applies.
+  - `uid` and `gid` need subordinate IDs. Without them, the cache belongs to root.
   - Caches are in `BOCKER_HOME/build-cache`.
   - `builder prune` removes every unused cache, with or without `--all`, and every cached step. Its filters are `until` (last use) and `id`.
   - `/build/prune` refuses space limits.
 - **Why:** a rootless build cannot give files to other IDs on the host without subordinate ID mapping. Images do not need the cache after the build.
-- **To get Docker's behavior:** if the owner matters, use `chown` inside the step.
+- **To get Docker's behavior:** add a subordinate range (see the package README).
 
 ### `login` and `logout`
 

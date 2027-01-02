@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `bocker manifest inspect LIST MANIFEST` prints the manifest of that image, as Docker does, not its entry in the list. Use `-v` to see both. On macOS and Windows, this needs the new VM image.
 - The Engine API reports version 1.50, which is the version of Docker Engine 28.2. It was 1.47. Older Docker clients still work. On macOS and Windows, this needs the new VM image.
 - `bocker top` shows the name of the user below `UID`, as Docker does, and start times in your time zone. Use `-o uid` for the number. `-e` and `-A` alone show four columns, as in `ps`. On macOS and Windows, this needs the new VM image.
+- Files of an image belong to the users that the image says, as in Docker, and not all to root. Thus a program that runs as another user can write to its own folders without `chown`, in the container and in a new volume. This needs `newuidmap` and subordinate IDs. Containers and volumes that you have stay as they are. On macOS and Windows, this needs the new VM image.
+- `RUN` steps of a build can use `chown`, switch to another user and read files that are closed to their owner, as in `bocker run`. The image keeps the owners. `COPY --from` and the archives of `ADD` keep them too, and `WORKDIR` creates its folder for the user of the image. Cache and secret mounts take `uid` and `gid`. The first build after the update runs every step again. On macOS and Windows, this needs the new VM image.
+- The sizes in `ps -s`, `system df` and `volume prune` also count files that belong to other users of the container. On macOS and Windows, this needs the new VM image.
 
 ### Fixed
 

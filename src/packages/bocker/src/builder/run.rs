@@ -15,14 +15,19 @@ use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 
 use super::{
-    Images, Stage, Stages, build_hosts, container_path, context,
-    layer_cache::{Manifest, Readable, copy_modes, hash_tree, readable},
+    Images, Stage, Stages, build_hosts,
+    cache::give,
+    container_path, context,
+    layer_cache::{copy_modes, hash_tree, readable},
     parser::Instruction,
     patterns::Patterns,
     stage as open_stage,
 };
 use crate::{
-    containers::{Create, RuntimeOptions, copy_tree, make_spec},
+    containers::{
+        Create, RuntimeOptions, copy_tree, make_spec,
+        user_namespace::{where_permitted, with_all_users},
+    },
     image::{config::command, layers},
 };
 
@@ -359,20 +364,28 @@ pub(super) fn run(
         match kind {
             "bind" => {
                 let target = target(None)?;
-                let (source, readable) = bind_source(fields, inputs, &mut held)?;
+                let (source, base) = bind_source(fields, inputs, &mut held)?;
                 let source = if writable {
                     // Writes go to a copy and are thrown away.
                     let copy = layers::Staging::new_in(&inputs.images.store.root)?;
                     let path = copy.path().join("data");
-                    if source.is_dir() {
-                        fs::create_dir(&path)?;
-                        copy_tree(&source, &path)?;
-                    } else {
-                        fs::copy(&source, &path)?;
-                    }
-                    if let Some((root, (files, _))) = &readable {
-                        copy_modes(files, root, &source, &path)?;
-                    }
+                    with_all_users(|_| {
+                        let files = match &base {
+                            Some(root) => Some((root, readable(root)?)),
+                            None => None,
+                        };
+                        if source.is_dir() {
+                            fs::create_dir(&path)?;
+                            // Files of the context belong to root.
+                            copy_tree(&source, &path, base.is_some())?;
+                        } else {
+                            fs::copy(&source, &path)?;
+                        }
+                        if let Some((root, (files, _))) = &files {
+                            copy_modes(files, root, &source, &path)?;
+                        }
+                        Ok(())
+                    })?;
                     held.temporary.push(copy);
                     path
                 } else {
@@ -392,13 +405,6 @@ pub(super) fn run(
                         .with_context(|| format!("invalid cache mode {mode}"))?,
                     None => 0o755,
                 };
-                for key in ["uid", "gid"] {
-                    if let Some(value) = fields.get(key) {
-                        value
-                            .parse::<u32>()
-                            .with_context(|| format!("invalid cache {key} {value}"))?;
-                    }
-                }
                 let sharing = fields.get("sharing").map_or("shared", String::as_str);
                 let cache = crate::builder::cache::open(
                     &inputs.images.store.root,
@@ -406,6 +412,7 @@ pub(super) fn run(
                     &target,
                     sharing,
                     mode,
+                    owner(fields, "cache")?,
                 )?;
                 let directory = cache.directory.clone();
                 held.caches.push(cache);
@@ -450,6 +457,7 @@ pub(super) fn run(
                     None => 0o400,
                 };
                 fs::set_permissions(&file, fs::Permissions::from_mode(mode))?;
+                give(&file, owner(fields, "secret")?)?;
                 held.temporary.push(directory);
                 specs.push(bind(&target, &file, true));
             }
@@ -475,18 +483,21 @@ pub(super) fn run(
 
     // The first missing directory or file on the way to each mount point,
     // to remove after the step if it only holds mount stubs.
-    let mut stubs = Vec::new();
-    for spec in &specs {
-        let destination = spec["destination"].as_str().unwrap_or("/");
-        let mut path = root.clone();
-        for part in Path::new(destination).components().skip(1) {
-            path.push(part);
-            if fs::symlink_metadata(&path).is_err() {
-                stubs.push(path);
-                break;
+    let stubs: Vec<PathBuf> = with_all_users(|_| {
+        let mut stubs = Vec::new();
+        for spec in &specs {
+            let destination = spec["destination"].as_str().unwrap_or("/");
+            let mut path = root.clone();
+            for part in Path::new(destination).components().skip(1) {
+                path.push(part);
+                if fs::symlink_metadata(&path).is_err() {
+                    stubs.push(path);
+                    break;
+                }
             }
         }
-    }
+        Ok(stubs)
+    })?;
 
     let options = Create {
         command,
@@ -535,8 +546,8 @@ pub(super) fn run(
         false => None,
     };
     let status = runtime.status();
-    for stub in stubs.iter().rev() {
-        remove_stub(stub)?;
+    if !stubs.is_empty() {
+        with_all_users(|_| stubs.iter().rev().try_for_each(|stub| remove_stub(stub)))?;
     }
     drop(held);
     let status = status?;
@@ -555,17 +566,24 @@ fn bind(target: &str, source: &Path, readonly: bool) -> Value {
     })
 }
 
-/// A root filesystem, and what makes it readable.
-type Opened = (PathBuf, (Manifest, Readable));
+/// The `uid` and `gid` of a mount.
+fn owner(fields: &BTreeMap<String, String>, kind: &str) -> Result<(u32, u32)> {
+    let id = |key| match fields.get(key) {
+        Some(value) => value
+            .parse()
+            .with_context(|| format!("invalid {kind} {key} {value}")),
+        None => Ok(0),
+    };
+    Ok((id("uid")?, id("gid")?))
+}
 
 /// The host path a bind mount reads: in the build context, or with
-/// `from=`, in a stage or an image, which stays readable as long as the second
-/// value is kept.
+/// `from=`, in a stage or an image, whose root filesystem comes with it.
 fn bind_source(
     fields: &BTreeMap<String, String>,
     inputs: &Inputs,
     held: &mut Held,
-) -> Result<(PathBuf, Option<Opened>)> {
+) -> Result<(PathBuf, Option<PathBuf>)> {
     let base = match fields.get("from") {
         Some(from) => match inputs.previous.get(from) {
             Some(stage) => stage.root()?,
@@ -593,8 +611,8 @@ fn bind_source(
             return Ok((source, None));
         }
     };
-    let readable = readable(&base)?;
-    Ok((source_path(fields, &base)?, Some((base, readable))))
+    let source = where_permitted(|| source_path(fields, &base))?;
+    Ok((source, Some(base)))
 }
 
 /// A bind mount's source under `base`, which it can't leave.

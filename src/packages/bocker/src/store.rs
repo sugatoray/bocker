@@ -13,6 +13,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::{
+    containers::user_namespace::{Ids, with_all_users},
     image::index::{MultiImage, StagedIndex, digest_of},
     image::layers,
     image::load,
@@ -267,12 +268,21 @@ impl Store {
         self.root.join("layers").join(digest)
     }
 
-    pub fn apply_image_layers(&self, image: &Image, root: &Path) -> Result<()> {
-        for digest in &image.layers {
-            layers::apply(&self.layer(digest), root)
-                .with_context(|| format!("apply layer {digest}"))?;
+    /// Unpacks an image. Its files get the owners that the layers store if
+    /// `owners` is set, and belong to root otherwise. Returns whether they
+    /// have owners: this needs the user's subordinate IDs.
+    pub fn apply_image_layers(&self, image: &Image, root: &Path, owners: bool) -> Result<bool> {
+        let apply = |ids: &Ids| {
+            for digest in &image.layers {
+                layers::apply(&self.layer(digest), root, ids)
+                    .with_context(|| format!("apply layer {digest}"))?;
+            }
+            Ok(ids.has_others())
+        };
+        match owners {
+            true => with_all_users(apply),
+            false => apply(&Ids::only_root()),
         }
-        Ok(())
     }
 
     fn config_path(&self, id: &str) -> Result<PathBuf> {

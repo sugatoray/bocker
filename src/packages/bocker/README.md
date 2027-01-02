@@ -725,7 +725,7 @@ With BuildKit, `docker build` and `docker compose build` work through `bocker sy
 
 ## Compatibility
 
-Containers without an explicit network option use an isolated network namespace and have no outbound network. `--network host` opts into sharing the host's network. Containers on a user-defined network reach each other and resolve each other's names, and use TCP and UDP outside unless the network is `--internal`. The runtime maps the calling user to root inside the container, and other container users through subordinate ID ranges.
+Containers without an explicit network option use an isolated network namespace and have no outbound network. `--network host` opts into sharing the host's network. Containers on a user-defined network reach each other and resolve each other's names, and use TCP and UDP outside unless the network is `--internal`. The runtime maps the calling user to root inside the container, and other container users through subordinate ID ranges. With these ranges, the files of an image also have their owners, in containers, builds and new volumes.
 
 This release supports a subset of Dockerfile and Compose syntax. BuildKit caching, `ping` from user-defined networks, and SCTP publishing are outside this release. On macOS and Windows, Bocker runs containers in the Bocker VM, which hasn't been checked end to end on real hardware yet (see Install).
 

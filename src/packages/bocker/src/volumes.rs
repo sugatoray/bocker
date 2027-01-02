@@ -14,7 +14,7 @@ use clap::{Args, Subcommand};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    containers::identity::new_id,
+    containers::{identity::new_id, user_namespace::where_permitted},
     engine_api::inspect,
     events::format::RowFormat,
     image::{Label, size_text},
@@ -315,7 +315,7 @@ impl Store {
     /// Removes a volume. The caller holds the store lock.
     pub(crate) fn remove_volume_locked(&self, name: &str) -> Result<u64> {
         let root = self.volume_root(name);
-        let size = directory_size(&root)?;
+        let size = where_permitted(|| directory_size(&root)).unwrap_or_default();
         crate::containers::cleanup::remove_tree(&root)
             .with_context(|| format!("remove volume {name}"))?;
         self.volume_event("destroy", name);
@@ -329,13 +329,7 @@ fn directory_size(path: &Path) -> Result<u64> {
         return Ok(metadata.len());
     }
     let mut total = 0;
-    // A folder of another container user can be closed to this one. Its
-    // files don't count, rather than fail the whole command.
-    let entries = match fs::read_dir(path) {
-        Err(error) if error.kind() == ErrorKind::PermissionDenied => return Ok(0),
-        entries => entries?,
-    };
-    for entry in entries {
+    for entry in fs::read_dir(path)? {
         total += directory_size(&entry?.path())?;
     }
     Ok(total)

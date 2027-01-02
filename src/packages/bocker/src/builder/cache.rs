@@ -11,7 +11,7 @@
 use std::{
     fs::{self, File},
     io::{self, Write},
-    os::unix::fs::PermissionsExt,
+    os::unix::fs::{PermissionsExt, lchown},
     path::{Path, PathBuf},
 };
 
@@ -24,7 +24,11 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use super::layer_cache;
-use crate::{image::size_text, store::Store};
+use crate::{
+    containers::{cleanup::remove_tree, user_namespace::with_all_users},
+    image::{layers::Staging, size_text},
+    store::Store,
+};
 
 #[derive(Subcommand)]
 pub enum BuilderAction {
@@ -76,7 +80,20 @@ const STEP: &str = "regular";
 pub struct Held {
     pub directory: PathBuf,
     _lock: File,
-    _private: Option<tempfile::TempDir>,
+    _private: Option<Staging>,
+}
+
+/// Gives a file of a mount its owner. Without an ID for it, it stays root's.
+pub(super) fn give(path: &Path, (uid, gid): (u32, u32)) -> Result<()> {
+    if (uid, gid) == (0, 0) {
+        return Ok(());
+    }
+    with_all_users(|ids| {
+        if ids.has_others() && ids.has(uid.into(), gid.into()) {
+            lchown(path, Some(uid), Some(gid))?;
+        }
+        Ok(())
+    })
 }
 
 fn directory(root: &Path) -> PathBuf {
@@ -88,13 +105,20 @@ pub(super) fn now() -> String {
 }
 
 /// Opens the cache `id` for a step that mounts it at `target`, creating it
-/// with `mode` if needed, and holds it until the result is dropped.
-pub fn open(root: &Path, id: &str, target: &str, sharing: &str, mode: u32) -> Result<Held> {
+/// with `mode` and `owner` if needed, and holds it until the result is dropped.
+pub fn open(
+    root: &Path,
+    id: &str,
+    target: &str,
+    sharing: &str,
+    mode: u32,
+    owner: (u32, u32),
+) -> Result<Held> {
     let caches = directory(root);
     fs::create_dir_all(&caches)?;
     let name = format!("{:x}", Sha256::digest(id.as_bytes()));
     let lock = File::create(caches.join(format!("{name}.lock")))?;
-    let mut private = None;
+    let mut private: Option<Staging> = None;
     match sharing {
         "shared" => lock.lock_shared()?,
         "locked" => lock.lock_exclusive()?,
@@ -105,7 +129,8 @@ pub fn open(root: &Path, id: &str, target: &str, sharing: &str, mode: u32) -> Re
                 private = Some(
                     tempfile::Builder::new()
                         .prefix(".private-")
-                        .tempdir_in(&caches)?,
+                        .tempdir_in(&caches)?
+                        .into(),
                 );
             }
         }
@@ -115,6 +140,7 @@ pub fn open(root: &Path, id: &str, target: &str, sharing: &str, mode: u32) -> Re
     if !path.exists() {
         fs::create_dir(&path)?;
         fs::set_permissions(&path, fs::Permissions::from_mode(mode))?;
+        give(&path, owner)?;
     }
     let record_path = caches.join(format!("{name}.json"));
     let record = match fs::read(&record_path)
@@ -285,7 +311,7 @@ pub fn prune(root: &Path, filters: &Filters) -> Result<(Vec<String>, u64)> {
         }
         let path = caches.join(&entry.name);
         if path.exists() {
-            fs::remove_dir_all(&path)?;
+            remove_tree(&path)?;
         }
         fs::remove_file(caches.join(format!("{}.json", entry.name)))?;
         reclaimed += entry.size;

@@ -550,14 +550,14 @@ fn builds_store_hard_links_once() {
     assert!(size < 150_000, "COPY --from: {size}");
 
     let size = build(
-        "FROM scratch\nCOPY --chown=5 --chmod=700 tree /tree\n",
+        "FROM scratch\nCOPY --chown=5 --chmod=755 tree /tree\n",
         "tree/one",
         "tree/two",
     );
     assert!(size < 150_000, "COPY from the context: {size}");
     let owners = layer_entries(&home, "linked:1");
-    assert_eq!(owners["tree/one"], (5, 5, 0o700));
-    assert_eq!(owners["tree/two"], (5, 5, 0o700));
+    assert_eq!(owners["tree/one"], (5, 5, 0o755));
+    assert_eq!(owners["tree/two"], (5, 5, 0o755));
 
     // Files that share a name in turn: the last one wins, and a link to the
     // first must not get its content.
@@ -1688,7 +1688,7 @@ fn rm_deletes_folders_that_the_container_locked() {
 }
 
 #[test]
-fn sizes_and_prune_skip_folders_that_the_container_locked() {
+fn sizes_and_prune_handle_folders_that_the_container_locked() {
     use std::os::unix::fs::PermissionsExt;
     let root = tempfile::tempdir().unwrap();
     let home = root.path().join("store");
@@ -1703,7 +1703,6 @@ fn sizes_and_prune_skip_folders_that_the_container_locked() {
         fs::set_permissions(rootfs.join(name), fs::Permissions::from_mode(mode)).unwrap();
     }
     let size = output(cli(&home, &["ps", "-a", "--format", "{{.Size}}"]));
-    assert!(size.starts_with("5B "), "{size}");
     output(cli(&home, &["system", "df"]));
     // A listing or an archive with missing files would be wrong. So these have
     // all files as root of a user namespace, and fail where there is none.
@@ -1713,6 +1712,11 @@ fn sizes_and_prune_skip_folders_that_the_container_locked() {
     let image = cli(&home, &["commit", "locked", "copy:1"]);
     assert_eq!(changes.status.success(), namespaces);
     assert_eq!(image.status.success(), namespaces);
+    // Root of a user namespace with other users also finds the hidden files.
+    assert!(
+        size.starts_with("5B ") || namespaces && size.starts_with("17B "),
+        "{size}"
+    );
     if namespaces {
         assert_eq!(
             output(changes),

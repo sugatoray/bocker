@@ -588,6 +588,7 @@ Commands return the exit statuses of Docker, so scripts can use them in the same
   - The ID, files, logs and runtime state stay the same.
   - The old name is available immediately.
 
+- Files of the image have the owners that the image stores, also in a new volume. Without subordinate IDs, they all belong to root.
 ### Create and run
 
 - `create` prepares a container that you start later. `run` starts a new container in the foreground or detached.
@@ -1085,11 +1086,12 @@ Supported instructions: `FROM`, `RUN`, `COPY`, `ADD`, `WORKDIR`, `ENV`, `ARG`, `
   - `--keep-git-dir` keeps `.git`, without passwords of the URL. `--checksum` takes a commit ID.
   - SSH needs `--ssh default`, and the host in `~/.ssh/known_hosts`.
   - The Bocker VM has no `git`, so this works on Linux only.
-- **`COPY`/`ADD`** take `--chown`, `--chmod`, `--link` and `--exclude=PATTERN`. `--chmod` is octal, or has letters, such as `u+x,go-w`. You can use `--exclude` more than once, and `!PATTERN` takes files back.
+- **`COPY`/`ADD`** take `--chown`, `--chmod`, `--link` and `--exclude=PATTERN`. `--chmod` is octal, or has letters, such as `u+x,go-w`. You can use `--exclude` more than once, and `!PATTERN` takes files back. Files from the build context belong to root, and those of `COPY --from` and of archives keep their owners.
 - **`COPY --parents`** keeps the folders of each source. A `/./` in a source marks where they start.
 - **Wildcards** in sources: `*`, `?` and `[a-z]`, and `**` with `--parents`. If a wildcard matches nothing, the build goes on with a warning.
 - **Links:** a source that is a link gives what is behind it, except with `--parents`. A link never leads out of the build context or the stage.
-- **`RUN --mount`** takes bind, cache, tmpfs, secret (with `--secret`) and ssh (with `--ssh`).
+- **`RUN --mount`** takes bind, cache, tmpfs, secret (with `--secret`) and ssh (with `--ssh`). Caches and secrets take `uid`, `gid` and `mode`.
+- **Users:** a `RUN` step has the capabilities of `bocker run`. It can use `chown` and switch to another user, and the image keeps the owners. `WORKDIR` creates its folder for the user of the image.
 - **`RUN --network`** is supported. Build steps use isolated networking by default, and can use the host network explicitly.
 - **`ARG`** works with `--build-arg`.
 - **Heredocs:** `RUN`, `COPY` and `ADD` take one or more, also in `ONBUILD`. `<<-` removes leading tabs. A quoted name keeps variables as they are. A `RUN` heredoc that starts with `#!` runs as a program.
