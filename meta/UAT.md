@@ -6,7 +6,7 @@ This guide tests a Bocker release on a real Mac and on a real Windows computer. 
 - Each part takes about 30 minutes, without the downloads.
 - Write the result of each step in the [report](#report). If a step fails, continue with the next one.
 - Build the VM images after all pull requests of the release are merged. Older images fail some steps.
-- The commands use version 0.37.0. Change it for a later release.
+- The commands use version 0.38.0. Change it for a later release.
 
 > **Caution:** step 2 of each part deletes the Bocker VM on that computer, with its images, containers and volumes. Save what you want to keep first, with `bocker save -o FILE IMAGE`.
 
@@ -40,11 +40,11 @@ gh run download $VM_RUN -R sugatoray/bocker -n bocker-vm-npm -D pkgs
 **With the script.** [`scripts/uat_mac.sh`](../scripts/uat_mac.sh) does steps 3 to 20 and step 24, and prints `PASS` or `FAIL` for each one. It installs Bocker in `.trash/tmp/` and uses a VM of its own, so you don't need steps 1 and 2, and your own VM stays as it is. Ports 18081 to 18084, 8000, 3000 and 8080 must be free. Run it in a real terminal window from the top folder of this repository, because the last steps ask you to type and to resize the window:
 
 ```sh
-bash scripts/uat_mac.sh 0.37.0 ~/bocker-uat/pkgs   # the packages from above
-bash scripts/uat_mac.sh 0.37.0                     # after the release, from npm
+bash scripts/uat_mac.sh 0.38.0 ~/bocker-uat/pkgs   # the packages from above
+bash scripts/uat_mac.sh 0.38.0                     # after the release, from npm
 ```
 
-Steps 21 to 23 and 25 to 29 require the manual setup below. The script stops its isolated VM when it finishes.
+Steps 21 to 23 and 25 to 30 require the manual setup below. The script stops its isolated VM when it finishes.
 
 **By hand.** Use a new terminal window. No `BOCKER_*` variable must be set: `env | grep BOCKER` prints nothing.
 
@@ -52,8 +52,8 @@ Steps 21 to 23 and 25 to 29 require the manual setup below. The script stops its
 | --- | --- | --- |
 | 1 | `sw_vers; uname -m; node --version` | Write them in the report. |
 | 2 | `bocker machine rm --force` (only if Bocker is installed) | `Bocker VM removed` |
-| 3 | `npm install --global ./pkgs/sugatoray-ai-bocker-0.37.0.tgz ./pkgs/bocker-darwin-arm64-0.37.0.tgz ./pkgs/bocker-vm-darwin-arm64-0.37.0.tgz` | No error |
-| 4 | `bocker --version; bocker --help` | `bocker 0.37.0`. The help lists `run`, `ps` and `compose`, and does not start the VM. |
+| 3 | `npm install --global ./pkgs/sugatoray-ai-bocker-0.38.0.tgz ./pkgs/bocker-darwin-arm64-0.38.0.tgz ./pkgs/bocker-vm-darwin-arm64-0.38.0.tgz` | No error |
+| 4 | `bocker --version; bocker --help` | `bocker 0.38.0`. The help lists `run`, `ps` and `compose`, and does not start the VM. |
 | 5 | `time bocker run --rm busybox:1.37 echo hello` | `Starting the Bocker VM...`, then `hello`. Write down the time. |
 | 6 | `bocker machine status` | `State: running` |
 
@@ -353,6 +353,56 @@ docker compose exec -T db hostname
 docker compose down; unset DOCKER_HOST; kill %1; cd ..
 ```
 
+**30. Builds and more of `run` (0.38.0).** Use the VM image of the same version. Expect these results:
+
+- `build -q` prints one line, which starts with `sha256:`. The stage `unused` would fail, but it doesn't run.
+- The new image prints `one`, `two`, `a.txt` and `b.txt`.
+- `images` prints the columns IMAGE, ID, DISK USAGE, CONTENT SIZE and EXTRA.
+- The next commands print `99`, then `0077` and `lo`, then `uid=1000 gid=1000 groups=1000`.
+- The log has fewer than 2000 lines, and the last one is `2000`.
+- The container on the network has the MAC address `02:42:ac:11:00:0b`, and an address from `10.38.0.129` on.
+- `cat /data/x` prints `shared`.
+
+```sh
+mkdir uat38 && cd uat38
+echo a > a.txt; echo b > b.txt
+cat > Dockerfile <<'X'
+FROM busybox:1.37 AS base
+RUN <<EOF
+echo one > /out.txt
+echo two >> /out.txt
+EOF
+FROM busybox:1.37 AS unused
+RUN exit 1
+FROM busybox:1.37
+COPY --from=base --chmod=u+x /out.txt /out.txt
+COPY *.txt /notes/
+CMD cat /out.txt; ls /notes
+X
+bocker build -q -t uat38 .
+bocker run --rm uat38
+bocker images uat38
+bocker run --rm --sysctl net.core.somaxconn=99 busybox:1.37 cat /proc/sys/net/core/somaxconn
+bocker run --rm --umask 077 busybox:1.37 sh -c 'umask; ls /sys/class/net'
+bocker run --rm --user 1000:1000 busybox:1.37 id
+bocker run -d --name counter --log-opt max-size=1k --log-opt max-file=2 busybox:1.37 sh -c 'seq 1 2000; sleep 600'
+sleep 2; bocker logs counter | wc -l; bocker logs --tail 1 counter
+bocker network create --subnet 10.38.0.0/24 --ip-range 10.38.0.128/25 uat38
+bocker run --rm --network name=uat38,mac-address=02:42:ac:11:00:0b busybox:1.37 ip addr show eth0
+bocker run -d --name data -v /data busybox:1.37 sh -c 'echo shared > /data/x; sleep 600'
+sleep 2; bocker run --rm --volumes-from data busybox:1.37 cat /data/x
+bocker rm -f -v counter data; bocker network rm uat38; cd ..
+```
+
+Then test a container that ignores Ctrl+C. Start the first command, and press Ctrl+C three times after 3 seconds. Expect `got 3 SIGTERM/SIGINTs, forcefully exiting`, and then the prompt. The second command shows no container `deaf` after a few seconds, because `--rm` removes it when it ends.
+
+```sh
+bocker run --rm --name deaf busybox:1.37 sh -c 'trap "" INT; sleep 20'
+sleep 20; bocker ps -a
+```
+
+Last, run `bocker ui`, open **Diagnostics** and press `c` or **Copy report** at once. Expect the whole report in a text editor, not an empty one.
+
 ### If the VM stops answering
 
 Do this **before** `bocker machine stop`, because the stop removes the evidence. It writes `bocker-outage.txt`.
@@ -378,8 +428,8 @@ Use PowerShell in Windows Terminal. No `BOCKER_*` variable must be set: `Get-Chi
 | --- | --- | --- |
 | 1 | `winver; wsl --version; node --version` | Write them in the report. If WSL is missing, run `wsl --install --no-distribution` as an administrator, and restart. |
 | 2 | `bocker machine rm --force` (only if Bocker is installed) | The distribution is removed. An older one stays in use without this step. |
-| 3 | `npm install --global (Get-Item pkgs\sugatoray-ai-bocker-0.37.0.tgz, pkgs\bocker-win32-x64-0.37.0.tgz, pkgs\bocker-vm-win32-x64-0.37.0.tgz).FullName` | No error |
-| 4 | `bocker --version; bocker --help` | `bocker 0.37.0`. The help lists `run`, `ps` and `compose`. `wsl --list` does not show `bocker` yet. |
+| 3 | `npm install --global (Get-Item pkgs\sugatoray-ai-bocker-0.38.0.tgz, pkgs\bocker-win32-x64-0.38.0.tgz, pkgs\bocker-vm-win32-x64-0.38.0.tgz).FullName` | No error |
+| 4 | `bocker --version; bocker --help` | `bocker 0.38.0`. The help lists `run`, `ps` and `compose`. `wsl --list` does not show `bocker` yet. |
 | 5 | `Measure-Command { bocker run --rm busybox:1.37 echo hello \| Out-Default }` | `Starting the Bocker VM...`, then `hello`. Write down the time. |
 | 6 | `bocker machine status; wsl --list --verbose` | The machine runs. `bocker` has version 2. |
 
@@ -609,6 +659,41 @@ docker compose exec -T db hostname
 docker compose down; Remove-Item Env:DOCKER_HOST; cd ..
 ```
 
+**27. Builds and more of `run` (0.38.0).** Repeat step 30 of the Mac part. In PowerShell, use these commands:
+
+```powershell
+mkdir uat38; cd uat38
+Set-Content -Encoding ascii a.txt a; Set-Content -Encoding ascii b.txt b
+@'
+FROM busybox:1.37 AS base
+RUN <<EOF
+echo one > /out.txt
+echo two >> /out.txt
+EOF
+FROM busybox:1.37 AS unused
+RUN exit 1
+FROM busybox:1.37
+COPY --from=base --chmod=u+x /out.txt /out.txt
+COPY *.txt /notes/
+CMD cat /out.txt; ls /notes
+'@ | Set-Content -Encoding ascii Dockerfile
+bocker build -q -t uat38 .
+bocker run --rm uat38
+bocker images uat38
+bocker run --rm --sysctl net.core.somaxconn=99 busybox:1.37 cat /proc/sys/net/core/somaxconn
+bocker run --rm --umask 077 busybox:1.37 sh -c 'umask; ls /sys/class/net'
+bocker run --rm --user 1000:1000 busybox:1.37 id
+bocker run -d --name counter --log-opt max-size=1k --log-opt max-file=2 busybox:1.37 sh -c 'seq 1 2000; sleep 600'
+Start-Sleep 2; (bocker logs counter).Count; bocker logs --tail 1 counter
+bocker network create --subnet 10.38.0.0/24 --ip-range 10.38.0.128/25 uat38
+bocker run --rm --network name=uat38,mac-address=02:42:ac:11:00:0b busybox:1.37 ip addr show eth0
+bocker run -d --name data -v /data busybox:1.37 sh -c 'echo shared > /data/x; sleep 600'
+Start-Sleep 2; bocker run --rm --volumes-from data busybox:1.37 cat /data/x
+bocker rm -f -v counter data; bocker network rm uat38; cd ..
+bocker run --rm --name deaf busybox:1.37 sh -c 'trap "" INT; sleep 20'
+Start-Sleep 20; bocker ps -a
+```
+
 **If a step fails,** add the output of these commands to the report:
 
 ```powershell
@@ -624,8 +709,8 @@ wsl -d bocker -u root -- /bin/busybox sh -c 'ls -la /run/bocker; tail -n 50 /run
 **After a test with the script:** don't run `bocker machine rm`, because it deletes your own VM. The script has stopped its VM. In the top folder of this repository, delete the test's folder and the link to its VM, and then the folder `bocker-uat` if you downloaded the packages:
 
 ```sh
-rm -rf .trash/tmp/uat-0.37.0
-rm /tmp/bocker-uat-0.37.0
+rm -rf .trash/tmp/uat-0.38.0
+rm /tmp/bocker-uat-0.38.0
 ```
 
 ## Report

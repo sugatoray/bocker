@@ -20,22 +20,29 @@ they are listed under **Changed** or **Removed** with a note.
 
 ## [Unreleased]
 
+## [0.38.0] - 2027-01-02
+
+Most of this release brings `bocker run`, `bocker build` and the image commands closer to Docker. That can change what existing builds and scripts do: read the entries marked **Breaking** first, above all the one on `.dockerignore`.
+
 ### Changed
 
+- **Breaking:** `.dockerignore` follows Docker's rules, not those of `.gitignore`. A pattern without `**/` is for the top folder only: `*.md` and `.env` no longer leave out `docs/a.md` and `app/.env`. Write `**/*.md` and `**/.env` to leave them out at any depth, above all for files with secrets. `!` takes files back from a folder that is left out, so `*` with `!src` works. `RUN --mount` no longer sees the files that are left out.
+- **Breaking:** `bocker images` leaves out untagged images, also with `-q` and `--format`, as Docker does. Use `-a` to show them, or `--filter dangling=true` to show only them. A script that removes untagged images through `bocker images -q` needs one of the two.
+- **Breaking:** `bocker images` prints the table of Docker 29: IMAGE, ID, DISK USAGE, CONTENT SIZE and EXTRA, where `U` marks an image that a container uses. It fits your terminal and has colors there, unless you set `NO_COLOR`. IDs have 12 characters. `--no-trunc`, `--digests` and `--format table` print the table with REPOSITORY and TAG. On macOS and Windows, this needs the new VM image.
+- **Breaking:** `bocker build` skips the stages that the target doesn't need, as `docker build` does. They don't run and their images aren't pulled, and only the form of their instructions is checked. To build a stage for itself, such as one with tests, use `--target`. If two stages have the same name, `--target` takes the last one. On macOS and Windows, this needs the new VM image.
+- **Breaking:** `bocker build` joins continued lines as Docker does. `foo\` and `bar` on the next line give `foobar`, where Bocker put a space between them, and the spaces at the start of the next line stay. Steps with continued lines run once more, because they are not in the build cache yet.
+- **Breaking:** In a Dockerfile, `$1`, `$$`, `$@` and the like are empty, as in Docker. Write `\$` for a dollar sign.
+- **Breaking:** A container user other than root no longer has the root group through yours: `bocker run --user 1000:1000 alpine id` shows `groups=1000`, as in Docker. The same goes for `bocker exec -u` and the `USER` of an image. Such a user can therefore no longer read files in a mounted folder that only your group may read.
+- `bocker load` prints `Loaded image ID:` before the ID of an image without a tag, as Docker does.
 - A container sees only its own cgroup in `/proc/self/cgroup`, as in Docker. `--cgroupns host` shows the whole path. On macOS and Windows, this needs the new VM image.
 - A container on several networks uses the one with the highest `--gw-priority` for outside traffic, and of equal ones the first by name, as in Docker. Before, it was always the network from `--network`. This matters only to programs that read the default route, because every network that isn't `--internal` reaches the same hosts.
 - During `--health-start-period`, health checks run every 5 seconds until the first success, as in Docker, and not at `--health-interval`. On macOS and Windows, this needs the new VM image.
-- `bocker build` joins continued lines as Docker does. `foo\` and `bar` on the next line give `foobar`, where Bocker put a space between them, and the spaces at the start of the next line stay. Steps with continued lines run once more, because they are not in the build cache yet.
-- In a Dockerfile, `$1`, `$$`, `$@` and the like are empty, as in Docker. Write `\$` for a dollar sign.
 - New folders that `COPY` and `ADD` make for the destination get the `--chown` and `--chmod` of the instruction, as in Docker. The next build runs all steps once more, because the build cache starts again.
-- **`.dockerignore` follows Docker's rules, not those of `.gitignore`.** A pattern without `**/` is for the top folder only: `*.md` and `.env` no longer leave out `docs/a.md` and `app/.env`. Write `**/*.md` and `**/.env` to leave them out at any depth, above all for files with secrets. `!` takes files back from a folder that is left out, so `*` with `!src` works. `RUN --mount` no longer sees the files that are left out.
-- `bocker build` skips the stages that the target doesn't need, as `docker build` does. They don't run and their images aren't pulled, and only the form of their instructions is checked. To build a stage for itself, such as one with tests, use `--target`. If two stages have the same name, `--target` takes the last one. On macOS and Windows, this needs the new VM image.
-- `bocker images` prints the table of Docker 29: IMAGE, ID, DISK USAGE, CONTENT SIZE and EXTRA, where `U` marks an image that a container uses. It fits your terminal and has colors there, unless you set `NO_COLOR`. IDs have 12 characters. `--no-trunc`, `--digests` and `--format table` print the table with REPOSITORY and TAG. On macOS and Windows, this needs the new VM image.
-- `bocker images` leaves out untagged images, also with `-q` and `--format`, as Docker does. Use `-a` to show them, or `--filter dangling=true` to show only them. A script that removes untagged images through `bocker images -q` needs one of the two.
-- `bocker load` prints `Loaded image ID:` before the ID of an image without a tag, as Docker does.
 
 ### Added
 
+- `bocker pull` and `bocker push` take `-a`/`--all-tags` for every tag of a repository, and `-q`/`--quiet`, which prints only the name of the image. On macOS and Windows, this needs the new VM image.
+- `bocker push`, `bocker save` and `bocker image inspect` take `--platform`, and refuse an image for another platform. `save` takes several, separated by commas. `bocker load` accepts `-q`. On macOS and Windows, this needs the new VM image.
 - `bocker run` and `bocker create` can share more, as in Docker: `--ipc`, `--pid`, `--uts`, `--cgroupns` and `--userns` take `host`, and `--ipc` and `--pid` also `container:NAME`. `--cgroup-parent` puts the container into a cgroup of yours, `--sysctl` and `--umask` set kernel settings and the permissions of new files, and `--oom-score-adj` makes the kernel end the container sooner when memory is short. On macOS and Windows, this needs the new VM image.
 - `network create` has `--ip-range`, which gives containers addresses from a part of the subnet only, `--aux-address`, which keeps an address from them, and `--ipam-opt`. `network connect --gw-priority` chooses the network that a container uses for outside traffic. Docker tools can set all of them through the Engine API too. On macOS and Windows, this needs the new VM image.
 - `bocker run` and `bocker create` have `--volumes-from`, which takes the volumes and binds of another container, `--device`, which adds a device of your computer, `--mac-address`, and `--volume-driver local`. On macOS and Windows, this needs the new VM image, and `--device` adds devices of the VM.
@@ -54,24 +61,21 @@ they are listed under **Changed** or **Removed** with a note.
 - `COPY` and `ADD` take `--chmod` with letters, such as `--chmod=u+x,go-w`. On macOS and Windows, this needs the new VM image.
 - `ADD` fetches Git repositories, such as `ADD https://github.com/OWNER/REPO.git#v1:docs /docs`, with `--keep-git-dir` and, for a commit ID, `--checksum`. This needs the `git` program. It doesn't work on macOS and Windows yet, because the VM image has no `git`.
 - `ADD --unpack` unpacks an archive from a URL, and `ADD --unpack=false` copies a local one as it is. On macOS and Windows, this needs the new VM image.
-- `bocker pull` and `bocker push` take `-a`/`--all-tags` for every tag of a repository, and `-q`/`--quiet`, which prints only the name of the image. On macOS and Windows, this needs the new VM image.
-- `bocker push`, `bocker save` and `bocker image inspect` take `--platform`, and refuse an image for another platform. `save` takes several, separated by commas. `bocker load` accepts `-q`. On macOS and Windows, this needs the new VM image.
 
 ### Fixed
 
+- `bocker machine stop` on macOS says so when it waits for another `bocker` command that starts the VM or downloads its image. Before, it waited without a word.
+- On macOS, a data folder that vfkit can't use, for example one with an accented letter in its path, now gets an error that names the folder and says to set `BOCKER_HOME`. Before, the VM could not start, and the error did not say why. The new error comes before the download of the VM image.
+- `docker push` and `docker pull` with `bocker registry serve` over HTTP no longer wait 10 seconds on each try. Docker tries HTTPS first, and the registry now answers at once that it uses HTTP.
 - `bocker run --rm` removes its container also when the command itself is gone first: after three times Ctrl+C, when its terminal closes, or when it is killed. Without `--rm`, `bocker ps` and `bocker wait` then show the exit status. Before, the container stayed without one.
 - Three times Ctrl+C or `SIGTERM` also ends a `bocker run -it`, `start -ai` or `attach` whose container ignores them, as in Docker. The container goes on.
 - `bocker events` shows `kill`, `stop` and `die` of a container in Docker's order, `stop` just before `die`, and no longer loses `die`, `stop` or a network's `disconnect` when the container is removed right after its end. A renamed container keeps its events.
-- A container user other than root no longer has the root group through yours: `bocker run --user 1000:1000 alpine id` shows `groups=1000`, as in Docker. The same goes for `bocker exec -u` and the `USER` of an image. Such a user can therefore no longer read files in a mounted folder that only your group may read.
 - A volume or bind at a folder, and another inside that folder, both work, in any order of the options. Before, the folder could hide the other one. On macOS and Windows, this needs the new VM image.
 - `bocker build` finds an unknown instruction before it runs anything, and takes `RUN [ -e /file ] && command` as a shell command.
 - `COPY` reads through links: `COPY --from=STAGE /lib/file` works when `/lib` is a link, a source that is a link gives the file or folder behind it, and a destination that is a link to a folder stays a link.
 - `COPY --chmod=644` of a folder no longer fails.
 - `ADD --chmod` no longer changes the files that it unpacks from an archive, as in Docker.
 - A build no longer fails when a file or folder is closed to its owner, for example after `RUN chmod 000 /file` or `COPY --chmod=000`. On macOS and Windows, this needs the new VM image.
-- `docker push` and `docker pull` with `bocker registry serve` over HTTP no longer wait 10 seconds on each try. Docker tries HTTPS first, and the registry now answers at once that it uses HTTP.
-- `bocker machine stop` on macOS says so when it waits for another `bocker` command that starts the VM or downloads its image. Before, it waited without a word.
-- On macOS, a data folder that vfkit can't use, for example one with an accented letter in its path, now gets an error that names the folder and says to set `BOCKER_HOME`. Before, the VM could not start, and the error did not say why. The new error comes before the download of the VM image.
 - **Copy report** on the Diagnostics page of `bocker ui` can be pressed only when the report is there. Before, it could copy an empty report and say "Copied".
 
 ## [0.37.0] - 2027-01-01

@@ -1,6 +1,6 @@
 {
   "name": "@bocker/win32-arm64",
-  "version": "0.37.0",
+  "version": "0.38.0",
   "description": "The win32-arm64 binaries for @sugatoray-ai/bocker. Install @sugatoray-ai/bocker instead.",
   "keywords": [
     "bocker",

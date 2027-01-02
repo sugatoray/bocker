@@ -386,6 +386,11 @@ fn a_member_is_detached_when_its_workload_is_slow_to_exit() {
     child_of(parent.0.id());
     let signal = |pid: i32, signal| assert_eq!(unsafe { libc::kill(pid, signal) }, 0);
     signal(parent.0.id() as i32, libc::SIGSTOP);
+    // Until it has stopped, it can still reap its child.
+    let stat = format!("/proc/{}/stat", parent.0.id());
+    assert!(wait_until(Duration::from_secs(5), || {
+        std::fs::read_to_string(&stat).is_ok_and(|stat| stat.contains(") T "))
+    }));
     signal(workload, libc::SIGKILL);
     let namespace = format!("/proc/{workload}/ns/net");
     assert!(wait_until(Duration::from_secs(5), || {
