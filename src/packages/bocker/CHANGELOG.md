@@ -72,6 +72,7 @@ they are listed under **Changed** or **Removed** with a note.
 - `docker push` and `docker pull` with `bocker registry serve` over HTTP no longer wait 10 seconds on each try. Docker tries HTTPS first, and the registry now answers at once that it uses HTTP.
 - `bocker machine stop` on macOS says so when it waits for another `bocker` command that starts the VM or downloads its image. Before, it waited without a word.
 - On macOS, a data folder that vfkit can't use, for example one with an accented letter in its path, now gets an error that names the folder and says to set `BOCKER_HOME`. Before, the VM could not start, and the error did not say why. The new error comes before the download of the VM image.
+- **Copy report** on the Diagnostics page of `bocker ui` can be pressed only when the report is there. Before, it could copy an empty report and say "Copied".
 
 ## [0.37.0] - 2027-01-01
 
