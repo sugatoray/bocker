@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `bocker commit --no-pause` leaves the container running, as in Docker. `--pause=false` still works. On macOS and Windows, this needs the new VM image.
 - `bocker rmi --platform linux/arm64 -f IMAGE` removes one platform of an image and keeps the others. On macOS and Windows, this needs the new VM image.
 - With Bocker as its engine, `docker` takes `--platform` for `push`, `save`, `load`, `history`, `image inspect` and `rmi`, and `docker images --tree` shows the platforms. On macOS and Windows, this needs the new VM image.
+- `bocker top` takes the usual options of `ps`, as Docker does: `aux`, `-elf`, `axf`, `-o pid,user,%cpu` with about 60 columns, and `--sort=-rss`. On macOS and Windows, this needs the new VM image.
 
 ### Changed
 
@@ -28,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `bocker push` and `bocker save` keep the original manifest of an image with several platforms, so its digest stays the same in the next registry. On macOS and Windows, this needs the new VM image.
 - `bocker manifest inspect LIST MANIFEST` prints the manifest of that image, as Docker does, not its entry in the list. Use `-v` to see both. On macOS and Windows, this needs the new VM image.
 - The Engine API reports version 1.50, which is the version of Docker Engine 28.2. It was 1.47. Older Docker clients still work. On macOS and Windows, this needs the new VM image.
+- `bocker top` shows the name of the user below `UID`, as Docker does, and start times in your time zone. Use `-o uid` for the number. `-e` and `-A` alone show four columns, as in `ps`. On macOS and Windows, this needs the new VM image.
 
 ### Fixed
 

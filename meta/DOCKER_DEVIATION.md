@@ -578,6 +578,16 @@ This entry is about `--pid`, `--ipc`, `--userns`, `--cgroup-parent` and `--oom-s
 - **Why:** exposed ports are not kept with the container. The restart backoff is in the monitor.
 - **To get Docker's behavior:** none.
 
+### `top`
+
+- **Docker:** runs the `ps` of the host with your options, and picks the processes of the container by their `PID` column. Without that column, as with `-o user`, it gives an error.
+- **Bocker:** reads the processes itself.
+  - It takes the usual options of `ps`, and refuses the others, such as `-C`, `-u`, `-L` and the formats `s`, `v` and `X`.
+  - The `PID` column is optional.
+  - `f` shows a tree of the container only.
+- **Why:** the host, or the Bocker VM, may have no `ps`, or one with other options.
+- **To get Docker's behavior:** run `ps` itself with the process IDs from `bocker top NAME -o pid`.
+
 ### `compose` variables and conditions
 
 - **Docker:**
