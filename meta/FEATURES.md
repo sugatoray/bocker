@@ -616,6 +616,27 @@ Commands return the exit statuses of Docker, so scripts can use them in the same
 - Containers and BuildKit `RUN` steps need a cgroup v2 host. On other hosts, a failed start, `buildkit start` and `buildkit info` say so. The `/info` endpoint gives a warning.
 - `update` and `container update` change the limits and `--restart` policy of existing containers. The runtime applies the limits to running containers.
 
+### Kernel settings
+
+- `--sysctl NAME=VALUE` sets a kernel setting of the container: `net.*`, `fs.mqueue.*`, and the `kernel.*` settings for shared memory, semaphores and messages. Others belong to the host, and are refused.
+- `--umask 027` sets the permissions that new files don't get. `exec` has the same umask.
+- `--oom-score-adj N` makes the kernel end the container sooner when memory is short. Only root can lower the score below yours, so Bocker refuses that when the container starts.
+
+### Shared namespaces
+
+| Option | Values |
+| --- | --- |
+| `--ipc` | `private` (the default), `shareable`, `none`, `host` or `container:NAME`. It includes `/dev/shm` |
+| `--pid` | `host` or `container:NAME` |
+| `--uts` | `host`. It does not go with `-h` or `--domainname` |
+| `--cgroupns` | `private` (the default) or `host` |
+| `--userns` | `host`, which changes nothing |
+| `--cgroup-parent` | A cgroup that you can write to. Bocker makes it if it isn't there |
+
+- `container:NAME` needs a container that runs. For `--ipc`, it must have `--ipc shareable`. Bocker keeps its ID, so it can get a new name.
+- Without root, both containers must be on user-defined networks, or neither of them.
+- When a container in a shared PID namespace ends, Bocker ends all its processes, as Docker does.
+
 ### Security options
 
 `create` and `run` accept:
