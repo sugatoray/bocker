@@ -399,7 +399,11 @@ def walk_shell(page, store, screenshots):
     file.write_text('{"theme": ')
     again()
     expect(page.get_by_text("terminal.json has a mistake")).to_be_visible()
-    menu.select_option("Nord")
+    # Wait for the refusal: a save that arrives after the unlink below would
+    # write a new file with Nord in it.
+    saved = lambda response: response.url.endswith("/api/terminal") and response.request.method == "POST"
+    with page.expect_response(saved):
+        menu.select_option("Nord")
     expect(page.get_by_text("terminal.json has a mistake")).to_be_visible()
     assert file.read_text() == '{"theme": ', "a file with a mistake stays as it is"
     file.unlink()
