@@ -1070,6 +1070,71 @@ fn offers_only_its_own_actions() {
     assert_eq!(page.post("/api/shell", shell).status, 404);
 }
 
+/// The report that a user copies when something doesn't work: what `bocker
+/// info` prints, word for word, and what this computer knows.
+#[test]
+fn diagnostics_say_what_bocker_info_says() {
+    let ui = Ui::start();
+    let page = ui.page();
+    let printed = Ui::command(&ui.bin, &ui.home).arg("info").output().unwrap();
+    // The command prints its warnings apart.
+    let printed = [printed.stdout, printed.stderr].concat();
+    let report = page.get("/api/diagnostics").json();
+    assert_eq!(report["info"], String::from_utf8(printed).unwrap());
+    assert_eq!(report["problem"], Value::Null);
+    assert_eq!(report["outdated"], Value::Null);
+    let version = env!("CARGO_PKG_VERSION");
+    let facts = report["facts"].to_string();
+    assert!(facts.contains(&format!("{version} (linux/")), "{facts}");
+    assert!(facts.contains("this computer"), "{facts}");
+    // What the page hides.
+    let user = ui.temp.path().join("user").canonicalize().unwrap();
+    assert_eq!(report["homes"][0], user.to_str().unwrap());
+    // The label beside the name.
+    assert_eq!(page.get("/api/machine").json()["version"], version);
+}
+
+/// The report matters most when the engine doesn't answer, and asking for it
+/// never starts the VM.
+#[test]
+fn diagnostics_work_without_an_engine() {
+    let ui = Ui::launch(&["--forward", "unix:///nowhere/engine.sock"], &[]);
+    let report = ui.page().get("/api/diagnostics");
+    assert_eq!(report.status, 200, "{}", report.text());
+    let report = report.json();
+    assert_eq!(report["info"], Value::Null);
+    let problem = report["problem"].as_str().unwrap();
+    assert!(problem.contains("doesn't answer"), "{problem}");
+    let facts = report["facts"].to_string();
+    assert!(facts.contains("unix:///nowhere/engine.sock"), "{facts}");
+
+    let tools = tempfile::tempdir().unwrap();
+    let (wsl, log) = (tools.path().join("wsl"), tools.path().join("log"));
+    fs::write(
+        &wsl,
+        format!("#!/bin/sh\necho \"$*\" >> {}\n", log.display()),
+    )
+    .unwrap();
+    fs::set_permissions(&wsl, fs::Permissions::from_mode(0o700)).unwrap();
+    let ui = Ui::launch(
+        &[],
+        &[
+            ("BOCKER_MACHINE_DRIVER", "wsl"),
+            ("BOCKER_WSL_PATH", wsl.to_str().unwrap()),
+        ],
+    );
+    let report = ui.page().get("/api/diagnostics").json();
+    assert_eq!(report["info"], Value::Null);
+    assert_eq!(report["problem"], "The Bocker VM is stopped");
+    let facts = report["facts"].to_string();
+    assert!(facts.contains("Bocker VM (WSL2), not created"), "{facts}");
+    let asked = fs::read_to_string(&log).unwrap();
+    assert!(
+        asked.lines().all(|line| line.starts_with("--list")),
+        "{asked}"
+    );
+}
+
 /// The terminal's look is a file that the user edits, and the page changes.
 #[test]
 fn keeps_the_terminal_settings_in_a_file() {

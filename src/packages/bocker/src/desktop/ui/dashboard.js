@@ -28,14 +28,13 @@ const STATES = {
 const about = (state) => STATES[state] ?? STATES.stopped;
 export const title = (state) => about(state)[0];
 // Commands stand between backticks.
-export const text = (state) =>
+export const words = (sentence) =>
   node(
     'p',
     { className: 'muted' },
-    ...about(state)[1]
-      .split('`')
-      .map((part, index) => (index % 2 ? node('code', {}, part) : part)),
+    ...sentence.split('`').map((part, index) => (index % 2 ? node('code', {}, part) : part)),
   );
+export const text = (state) => words(about(state)[1]);
 
 export async function stopVm(api) {
   const warning = 'Every running container stops too. Containers, images and volumes stay on the disk of the VM.';
