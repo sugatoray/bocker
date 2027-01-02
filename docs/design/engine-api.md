@@ -14,10 +14,11 @@ Tools that speak the Docker Engine API should work with Bocker. These include th
   - No TCP listener until the TLS slice.
   - The server runs in the foreground until stopped. Starting it on demand is part of E6: `bocker system service --install` writes `bocker.socket` (the default socket) and `bocker.service` (`system service --idle-timeout 10m`) as systemd user units and enables the socket, as Docker's `docker.socket` does; the service serves on the socket systemd passes and exits when idle.
 - **One process, the same store.** Handlers call the same store and container code as the CLI, in the server process, so the CLI and the API see the same images and containers and share the store's locks. Long operations (pull, build, attach, logs) stream from their own threads.
-- **API version.** The server reports API version 1.47 (Docker Engine 27), the schema the handlers follow, and accepts 1.24 and later:
+- **API version.** The server reports API version 1.50 (Docker Engine 28.2), the schema the handlers follow, and accepts 1.24 and later:
   - `/_ping` and `/version` say so, and clients negotiate down to it.
-  - Paths may carry a version prefix (`/v1.47/containers/json`). A version above 1.47 or below 1.24 gets status 400 with Docker's message.
+  - Paths may carry a version prefix (`/v1.50/containers/json`). A version above 1.50 or below 1.24 gets status 400 with Docker's message.
   - Raising the version is a deliberate change, with tests for the fields it adds.
+  - It went from 1.47 to 1.50 for `platform` (history, save and load in 1.48, image inspect in 1.49) and `platforms` for image removal (1.50). The `docker` command refuses `--platform` if the version is too old.
 - **Errors** use Docker's shape, `{"message": "..."}`, with Docker's status codes: 400 bad parameter, 404 no such object, 409 conflict, 500 otherwise. An unknown path gets 404 `{"message":"page not found"}`.
 - **Responses** carry `Api-Version`, `Docker-Experimental: false`, `Ostype: linux` and `Server: Bocker/<version> (linux)`.
 - **Values Bocker can't give** (Swarm, plugins, storage driver details) are empty or zero, with the meaning Docker gives an empty value, and are listed in `meta/DOCKER_DEVIATION.md`.
@@ -51,7 +52,7 @@ Contexts, plugins and Swarm endpoints stay outside these slices. Plugins and Swa
 ## Docker differences
 
 - **Lifetime.** The server is a per-user process the user starts, not a system daemon. Containers keep running when it stops, because Bocker's per-container monitors own them, as they do for the CLI.
-- **Version.** Bocker reports its own version, and API version 1.47 whatever Docker version the client is.
+- **Version.** Bocker reports its own version, and API version 1.50 whatever Docker version the client is.
 - **Driver.** `info` reports the storage driver as `bocker`, and `rootless` and `seccomp` in its security options.
 - **Objects (E2).** The documents follow Docker's shapes from the same store records the CLI reads, with these differences:
   - There is no `bridge` network; `/networks` lists `host`, `none` and user-defined networks. Predefined networks have Docker's zero time as `Created`, because the CLI parses it.

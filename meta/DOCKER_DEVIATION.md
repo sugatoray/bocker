@@ -75,17 +75,17 @@ How the forwarded socket behaves:
 
 - **Docker:** `dockerd` is a system daemon. It reports its Docker version, and the newest API version that it supports.
 - **Bocker:** `bocker system service` is a process for each user, on a private Unix socket.
-  - It reports the version of Bocker, API version 1.47, the storage driver `bocker` and the runtime `youki`. Swarm, plugin and build details are empty.
+  - It reports the version of Bocker, API version 1.50, the storage driver `bocker` and the runtime `youki`. Swarm, plugin and build details are empty.
   - Containers continue to run when it stops.
   - On its default socket, it creates the Docker context `bocker`, but does not switch to it. Docker Desktop creates `desktop-linux` and makes it current.
   - `bocker system service --install` adds systemd *user* units (`bocker.socket`, `bocker.service`) on request. The packages of Docker install system units.
   - The installed service exits after 10 minutes with no open connection. `dockerd` continues to run.
 - **Why:**
   - Bocker is daemonless and rootless.
-  - The handlers follow the 1.47 schema.
+  - The handlers follow the 1.50 schema. They leave out its optional `Descriptor` and `ImageManifestDescriptor`.
   - Because Bocker does not switch the context, a real Docker installation on the same machine stays in charge until the user chooses.
 - **To get Docker's behavior:**
-  - Clients negotiate down to 1.47 without help.
+  - Clients negotiate down to 1.50 without help.
   - To start the service on demand, run `bocker system service --install` once.
   - Run `docker context use bocker` once, or set `DOCKER_HOST=unix://$XDG_RUNTIME_DIR/bocker/docker.sock`.
 
@@ -685,9 +685,9 @@ This entry is about `--pid`, `--ipc`, `--userns`, `--cgroup-parent` and `--oom-s
 
 ### `rmi`
 
-- **Docker:** prints `Untagged:` and `Deleted:` lines. `--no-prune` keeps untagged parents. `-f TAG` removes the last tag of an image that a running container uses, and keeps the image without a tag.
-- **Bocker:** prints nothing when it removes an image. `--no-prune` is not available. `-f TAG` refuses the last tag of an image that a running container uses.
-- **Why:** images have no parent images in the store. The container needs its image for `diff` and `commit`.
+- **Docker:** prints `Untagged:` and `Deleted:` lines. `--no-prune` keeps untagged parents. `-f TAG` removes the last tag of an image that a running container uses, and keeps the image without a tag. `--platform` removes a platform that a running container uses, and keeps the names of an image that has no platform left.
+- **Bocker:** prints nothing when it removes an image. `--platform` refuses a platform that a running container uses, and the last platform takes the names with it. `--no-prune` is not available. `-f TAG` refuses the last tag of an image that a running container uses.
+- **Why:** images have no parent images in the store. The container needs its image for `diff` and `commit`. A name in the store always stands for an image.
 - **To get Docker's behavior:** stop the container first.
 
 ### `RUN --mount` in the classic builder

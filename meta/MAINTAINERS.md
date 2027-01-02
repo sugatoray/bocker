@@ -616,6 +616,8 @@ Later endpoints have suites of their own, such as `api_create.rs` and `api_stats
 | `src/engine_api/write.rs` | Handlers that change the store |
 | `src/engine_api/create.rs` | The newer settings of `POST /containers/create`, as arguments of `bocker create`. A new `run` option that Docker sends gets its line here. |
 | `src/engine_api/stats.rs` | The samples of `docker stats`. `src/containers/stats.rs` reads the numbers, also for `bocker stats`. |
+| `src/engine_api/platform.rs` | The `platform` setting of a request |
+| `src/engine_api/manifests.rs` | The platforms of each image, for `docker images --tree` |
 | `src/engine_api/http.rs` | The HTTP server: one request per connection, chunked streams and hijacking |
 | `stream.rs` | Streams for logs, attach and wait |
 | `exec.rs`, `pull.rs`, `events.rs` | Streams for exec, pull and events |
@@ -1049,7 +1051,7 @@ To update Rust, read [Rust version](#rust-version).
 - They set `BOCKER_CREDENTIAL_STORE=file`, or put a stand-in `secret-tool` first on `PATH`. Do the same in a new test that logs in, or it writes to the keyring of the developer.
 - On macOS and Windows, the unit test `the_systems_store_keeps_replaces_and_forgets_a_login` uses the real store, with an entry that it removes again.
 
-**Images with several platforms** are in `src/image/index.rs`. In `images.json`, `tags` still gives each name one image, so that older versions can read the store. `index_tags` and `indexes` add the index of the name and its platforms, and `blobs/` keeps the original bytes of the index, the manifests and the attestations. Ask `Index::whole` or `Index::platforms` for everything that a name has, and `Index::lookup_for` for one platform. `push` and `save` must send the original bytes, because a manifest that is written again has another digest.
+**Images with several platforms** are in `src/image/index.rs`. In `images.json`, `tags` still gives each name one image, so that older versions can read the store. `index_tags` and `indexes` add the index of the name and its platforms, and `blobs/` keeps the original bytes of the index, the manifests and the attestations. Ask `Index::whole` or `Index::platforms` for everything that a name has, and `Index::lookup_for` for one platform. `push` and `save` must send the original bytes, because a manifest that is written again has another digest. Remove a single image with `Index::remove_image`, which gives its names and registry digests to the next platform.
 
 **The registry over HTTP** has its own listener, `local_registry/front.rs`, in front of tiny_http. It looks at the first byte of each connection, refuses TLS with an answer that starts with `HTTP/`, and passes the rest to tiny_http over an abstract Unix socket. `http_answers_a_tls_attempt_at_once_and_still_serves_http` tests it. To check it with Docker, time a `docker push` to `bocker registry serve`: it must not wait 10 seconds.
 

@@ -166,7 +166,7 @@ fn forward_relays_the_host_socket_to_the_guest_engine_api() {
     );
     assert!(
         log.contains(&format!(
-            "bocker: serving the Docker Engine API on unix://{}, forwarded to unix://{} (Bocker {VERSION}, API 1.47)",
+            "bocker: serving the Docker Engine API on unix://{}, forwarded to unix://{} (Bocker {VERSION}, API 1.50)",
             host.display(),
             guest.display()
         )),

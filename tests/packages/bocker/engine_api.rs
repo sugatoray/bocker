@@ -323,7 +323,7 @@ fn ping_reports_the_api_version() {
     let ping = service.request("GET", "/_ping");
     assert_eq!(ping.status, 200);
     assert_eq!(text(&ping.body), "OK");
-    assert_eq!(ping.header("api-version"), Some("1.47"));
+    assert_eq!(ping.header("api-version"), Some("1.50"));
     assert_eq!(ping.header("ostype"), Some("linux"));
     assert_eq!(ping.header("docker-experimental"), Some("false"));
     assert_eq!(
@@ -333,7 +333,7 @@ fn ping_reports_the_api_version() {
     let head = service.request("HEAD", "/_ping");
     assert_eq!(head.status, 200);
     assert!(head.body.is_empty());
-    assert_eq!(head.header("api-version"), Some("1.47"));
+    assert_eq!(head.header("api-version"), Some("1.50"));
     assert_eq!(service.request("GET", "/v1.47/_ping").status, 200);
 }
 
@@ -353,7 +353,7 @@ fn version_describes_bocker() {
         assert_eq!(response.header("content-type"), Some("application/json"));
         let version = response.json();
         assert_eq!(version["Version"], VERSION);
-        assert_eq!(version["ApiVersion"], "1.47");
+        assert_eq!(version["ApiVersion"], "1.50");
         assert_eq!(version["MinAPIVersion"], "1.24");
         assert_eq!(version["Os"], "linux");
         assert_eq!(
@@ -382,7 +382,7 @@ fn refuses_unsupported_api_versions_and_unknown_paths() {
     assert_eq!(new.status, 400);
     assert_eq!(
         new.json()["message"],
-        "client version 1.99 is too new. Maximum supported API version is 1.47"
+        "client version 1.99 is too new. Maximum supported API version is 1.50"
     );
     let old = service.request("GET", "/v1.12/version");
     assert_eq!(old.status, 400);
@@ -476,7 +476,7 @@ fn the_docker_cli_talks_to_bocker() {
     assert!(version.status.success(), "{}", text(&version.stderr));
     assert_eq!(
         text(&version.stdout).trim(),
-        format!("{VERSION}|1.47|linux")
+        format!("{VERSION}|1.50|linux")
     );
 
     let archive = service.temp.path().join("rootfs.tar");
@@ -5057,7 +5057,7 @@ fn version_shows_the_client_and_the_engine() {
         format!(
             "Client: Bocker {VERSION}\n Version:           {VERSION}\n OS/Arch:           linux/{arch}\n\n\
              Server: Bocker {VERSION}\n Engine:\n  Version:          {VERSION}\n  \
-             API version:      1.47 (minimum version 1.24)\n  OS/Arch:          linux/{arch}\n  \
+             API version:      1.50 (minimum version 1.24)\n  OS/Arch:          linux/{arch}\n  \
              Experimental:     false"
         )
     );
@@ -5067,7 +5067,7 @@ fn version_shows_the_client_and_the_engine() {
             "-f",
             "{{.Client.Version}} {{.Server.Version}} {{.Server.APIVersion}} {{.Server.Os}}"
         ]),
-        format!("{VERSION} {VERSION} 1.47 linux")
+        format!("{VERSION} {VERSION} 1.50 linux")
     );
     for format in ["json", "{{json .}}"] {
         let document: Value =

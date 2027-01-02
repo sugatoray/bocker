@@ -4,7 +4,7 @@ Written on 1 January 2027. It turns group 2 of the [parity gaps](PARITY_GAPS.md)
 
 - Every item can be built and tested on Linux, without a check by hand on macOS or Windows.
 - Build only what has a number here. The open [holdouts](PARITY_GAPS.md#3-to-discuss) (H5, H6, H7, H10 and H12) wait for the maintainer.
-- Leave everything in [`DOCKER_DEVIATION.md`](../../DOCKER_DEVIATION.md) as it is. The only exceptions are the entries that 37.7, 39.2, 39.9 to 39.12 and 40.11 close. The maintainer approved these on 1 January 2027. Each item updates its entry.
+- Leave everything in [`DOCKER_DEVIATION.md`](../../DOCKER_DEVIATION.md) as it is. The only exceptions are the entries that 37.7, 39.2, 39.9 to 39.12 and 40.11 close. 40.14 also changes the API version in the entry of the Engine API server. The maintainer approved these on 1 January 2027. Each item updates its entry.
 
 Sizes: **S** is up to about 300 changed lines with tests, **M** up to 800, and **L** more.
 
@@ -117,9 +117,10 @@ Sizes: **S** is up to about 300 changed lines with tests, **M** up to 800, and *
 | **40.10** | Move to youki 0.9.0 and RootlessKit 3.x. Fix SIGPIPE with it: youki ignores the signal, and so do the processes of a container (`yes \| head -n 1` prints “Broken pipe”). Not before 21 January 2027. Check both in the VM image under QEMU. | L | `scripts/`, `guest/` | None | runtime |
 | **40.11** | Correct owners of image files for users other than root. `RUN` steps can `chown` and switch users, and the layer records the owners. Volumes get the owners at copy-up too. | L | `image/layers.rs`, `builder.rs`, `builder/run.rs`, `volumes.rs`, `containers/cleanup.rs` | 40.5, 40.6 | owners |
 | **40.13** | Engine API: a container joins every network that a `create` request names, as `docker compose up` sends it for a service with several `networks`. Found in 40.2. | S | `engine_api/create.rs`, `networks.rs` | 40.2 | api |
+| **40.14** | `rmi --platform`, and the `platform` setting of the Engine API for push, save, load, history and inspect, with the platforms for `docker images --tree`, and API version 1.50. Found in 40.5. | M | `image/remove.rs`, `image/list.rs`, new `engine_api/platform.rs` and `engine_api/manifests.rs`, `engine_api/read.rs` | 40.8 | image |
 
 - **At the same time:** 40.1, 40.2, 40.5, 40.6, 40.7 and 40.10.
-- **One at a time:** 40.1, 40.3, 40.4. Also 40.5, 40.8. Also 40.6, 40.9.
+- **One at a time:** 40.1, 40.3, 40.4. Also 40.5, 40.8, 40.14. Also 40.6, 40.9.
 - **Last:** 40.11, after 40.5 and 40.6, because it changes how layers are unpacked and uses the user namespace of 40.6.
 
 ## The last item of each version

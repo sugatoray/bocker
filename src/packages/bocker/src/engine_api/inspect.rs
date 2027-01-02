@@ -133,16 +133,7 @@ pub(crate) fn images(store: &Store, options: &ImageOptions) -> Result<i32> {
     let platform = options.platform.as_deref();
     let platform = platform.map(ImagePlatform::parse).transpose()?;
     print_with(&options.names, format, |name| {
-        let document = read::image(&store.root, name, platform.as_ref())?;
-        if let Some(platform) = &platform {
-            let config = json!({
-                "os": document["Os"],
-                "architecture": document["Architecture"],
-                "variant": document["Variant"],
-            });
-            ImagePlatform::require(&config, name, std::slice::from_ref(platform))?;
-        }
-        Ok(document)
+        read::image(&store.root, name, platform.as_ref())
     })
 }
 

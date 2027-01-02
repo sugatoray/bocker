@@ -27,6 +27,8 @@ mod exec;
 pub(crate) mod forward;
 mod images;
 pub(crate) mod inspect;
+mod manifests;
+mod platform;
 mod pull;
 mod push;
 mod read;
@@ -36,7 +38,7 @@ mod write;
 
 pub(crate) use read::{DiskUsage, disk_usage, tree_size};
 
-pub const API_VERSION: (u32, u32) = (1, 47);
+pub const API_VERSION: (u32, u32) = (1, 50);
 pub const MIN_API_VERSION: (u32, u32) = (1, 24);
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 

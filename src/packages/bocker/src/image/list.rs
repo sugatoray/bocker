@@ -11,10 +11,11 @@ use chrono::{DateTime, FixedOffset, Utc};
 use clap::Args;
 use globset::{GlobBuilder, GlobMatcher};
 use serde::Serialize;
+use serde_json::Value;
 
 use crate::{
     events::format::RowFormat,
-    image::index::{MultiImage, platform_name},
+    image::index::{MultiImage, Part, platform_name},
     image::reference::{Reference, id_prefix, repository_name},
     image::table::{Cells, Row as TableRow, Screen, Style, table},
     image::{Label, age_text, created, layer_size, size_text},
@@ -385,16 +386,57 @@ fn stored_size(path: &Path) -> Result<u64> {
     Ok(metadata.len())
 }
 
-/// Collects the cells of the table. The caller holds the store lock.
-struct Rows<'a> {
+/// One manifest of an image, with the bytes of it that are in the store.
+pub(crate) struct Manifest<'a> {
+    /// What the index says about it, if the image has one.
+    pub part: Option<&'a Part>,
+    /// None for an attestation, or a platform that is not in the store.
+    pub image: Option<&'a Image>,
+    pub content: u64,
+    pub unpacked: u64,
+}
+
+impl<'a> Manifest<'a> {
+    /// The manifest's digest, or the ID of an image without an index.
+    pub fn digest(&self) -> &'a str {
+        let id = self.image.map_or("", |image| &image.id);
+        self.part.map_or(id, Part::digest)
+    }
+
+    pub fn is_attestation(&self) -> bool {
+        self.part.is_some_and(|part| part.attests().is_some())
+    }
+
+    pub fn is_stored(&self) -> bool {
+        self.part.is_none_or(Part::is_stored)
+    }
+
+    /// What has the platform: the index, or else the image's config.
+    pub fn platform(&self) -> Option<&'a Value> {
+        let named = self.part.map(|part| &part.descriptor["platform"]);
+        let named = named.filter(|platform| platform_name(platform).is_some());
+        named.or_else(|| self.image.map(|image| &image.config))
+    }
+}
+
+/// Measures the parts of images. The caller holds the store lock.
+pub(crate) struct ContentSizes<'a> {
     store: &'a Store,
     index: &'a Index,
-    containers: &'a HashMap<String, u64>,
     unpacked: Sizes<'a>,
     stored: Sizes<'a>,
 }
 
-impl<'a> Rows<'a> {
+impl<'a> ContentSizes<'a> {
+    pub fn new(store: &'a Store, index: &'a Index) -> Self {
+        Self {
+            store,
+            index,
+            unpacked: Sizes::new(store, layer_size),
+            stored: Sizes::new(store, stored_size),
+        }
+    }
+
     fn blobs(&self, digests: &[String]) -> Result<u64> {
         let sizes = digests
             .iter()
@@ -407,22 +449,65 @@ impl<'a> Rows<'a> {
         Ok(self.stored.image(image)?.saturating_add(config))
     }
 
+    /// The manifests of an image in the order of its index, or the image alone
+    /// if it has none.
+    pub fn manifests(
+        &mut self,
+        image: &'a Image,
+        whole: Option<(&'a str, &'a MultiImage)>,
+    ) -> Result<Vec<Manifest<'a>>> {
+        let parts = whole.map_or_else(
+            || vec![(None, Some(image))],
+            |(_, whole)| {
+                let parts = whole.parts.iter().map(|part| {
+                    let image = part.image.as_ref().and_then(|id| self.index.images.get(id));
+                    (Some(part), image)
+                });
+                parts.collect()
+            },
+        );
+        let measured = parts.into_iter().map(|(part, image)| {
+            let mut content = part.map_or(Ok(0), |part| self.blobs(&part.blobs))?;
+            let mut unpacked = 0;
+            if let Some(image) = image {
+                content += self.content(image)?;
+                unpacked = self.unpacked.image(image)?;
+            }
+            Ok(Manifest {
+                part,
+                image,
+                content,
+                unpacked,
+            })
+        });
+        measured.collect()
+    }
+}
+
+/// Collects the cells of the table.
+struct Rows<'a> {
+    index: &'a Index,
+    containers: &'a HashMap<String, u64>,
+    sizes: ContentSizes<'a>,
+}
+
+impl<'a> Rows<'a> {
     /// The cells for an image with all its platforms.
     fn cells(&mut self, entry: &EntryRow<'a>) -> Result<Cells> {
         let images = entry.images(self.index);
         let mut content = 0;
         for image in &images {
-            content += self.content(image)?;
+            content += self.sizes.content(image)?;
         }
         if let Some((digest, whole)) = entry.whole {
-            content += stored_size(&self.store.blob(digest)?)?;
+            content += stored_size(&self.sizes.store.blob(digest)?)?;
             for part in &whole.parts {
-                content += self.blobs(&part.blobs)?;
+                content += self.sizes.blobs(&part.blobs)?;
             }
         }
         Ok(Cells {
             id: displayed_id(&entry.image.id, false).to_owned(),
-            disk_usage: size_text(self.unpacked.images(&images)?, true),
+            disk_usage: size_text(self.sizes.unpacked.images(&images)?, true),
             content_size: size_text(content, true),
             in_use: entry.containers(self.index, self.containers) > 0,
         })
@@ -431,32 +516,22 @@ impl<'a> Rows<'a> {
     /// One row for each platform: its name, its cells, and whether the store
     /// has it.
     fn platforms(&mut self, entry: &EntryRow<'a>) -> Result<Vec<(String, Cells, bool)>> {
-        let Some((_, whole)) = entry.whole else {
-            let name = platform_name(&entry.image.config).unwrap_or_default();
-            return Ok(vec![(name, self.cells(entry)?, true)]);
-        };
-        let mut platforms = Vec::new();
-        for part in whole.parts.iter().filter(|part| part.attests().is_none()) {
-            let image = part.image.as_ref().and_then(|id| self.index.images.get(id));
-            let mut content = self.blobs(&part.blobs)?;
-            let mut unpacked = 0;
-            if let Some(image) = image {
-                content += self.content(image)?;
-                unpacked = self.unpacked.image(image)?;
-            }
-            let name = part
-                .platform()
-                .or_else(|| platform_name(&image?.config))
-                .unwrap_or_default();
+        let manifests = self.sizes.manifests(entry.image, entry.whole)?;
+        let platforms = manifests
+            .into_iter()
+            .filter(|found| !found.is_attestation());
+        let platforms = platforms.map(|found| {
+            let platform = found.platform().and_then(platform_name);
+            let image = found.image;
             let cells = Cells {
-                id: displayed_id(part.digest(), false).to_owned(),
-                disk_usage: size_text(unpacked, true),
-                content_size: size_text(content, true),
+                id: displayed_id(found.digest(), false).to_owned(),
+                disk_usage: size_text(found.unpacked, true),
+                content_size: size_text(found.content, true),
                 in_use: image.is_some_and(|image| self.containers.contains_key(&image.id)),
             };
-            platforms.push((name, cells, part.is_stored()));
-        }
-        Ok(platforms)
+            (platform.unwrap_or_default(), cells, found.is_stored())
+        });
+        Ok(platforms.collect())
     }
 
     fn tree(&mut self, entries: &[EntryRow<'a>]) -> Result<Vec<TableRow>> {
@@ -585,11 +660,9 @@ pub fn list(store: &Store, options: Options) -> Result<()> {
         // By name, and the images without one last, the newest first.
         entries.sort_by_key(|entry| (entry.reference.is_none(), entry.reference));
         let mut rows = Rows {
-            store,
             index: &index,
             containers: &containers,
-            unpacked: Sizes::new(store, layer_size),
-            stored: Sizes::new(store, stored_size),
+            sizes: ContentSizes::new(store, &index),
         };
         let rows = if options.tree {
             rows.tree(&entries)?
@@ -662,6 +735,8 @@ pub(crate) struct SelectedImage<'a> {
     pub image: &'a Image,
     pub names: Vec<&'a str>,
     pub platforms: Vec<&'a Image>,
+    /// What the registry or archive said about all platforms.
+    pub whole: Option<(&'a str, &'a MultiImage)>,
 }
 
 /// Images matching `docker images --filter` style filters, newest first. The
@@ -680,6 +755,7 @@ pub(crate) fn select<'a>(index: &'a Index, filters: &[String]) -> Result<Vec<Sel
         match seen {
             Some(seen) => {
                 seen.names.extend(entry.reference);
+                seen.whole = seen.whole.or(entry.whole);
                 // Two indexes can have the same image for this computer.
                 for image in platforms {
                     if !seen.platforms.iter().any(|known| known.id == image.id) {
@@ -691,6 +767,7 @@ pub(crate) fn select<'a>(index: &'a Index, filters: &[String]) -> Result<Vec<Sel
                 image: entry.image,
                 names: entry.reference.into_iter().collect(),
                 platforms,
+                whole: entry.whole,
             }),
         }
     }

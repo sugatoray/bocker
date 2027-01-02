@@ -64,11 +64,6 @@ impl Part {
     pub fn attests(&self) -> Option<&str> {
         attests(&self.descriptor)
     }
-
-    /// The platform in the words of the index, such as `linux/arm64/v8`.
-    pub fn platform(&self) -> Option<String> {
-        platform_name(&self.descriptor["platform"])
-    }
 }
 
 /// The annotations that make a manifest say something about another one.
@@ -304,8 +299,11 @@ impl Index {
             .find(|image| is_for(image, &host))
             .map_or_else(|| staged.fallback.clone(), |image| image.id.clone());
         // Other tags of the index can now have the image for this computer.
-        for (tag, _) in self.index_tags.iter().filter(|(_, of)| **of == digest) {
-            self.tags.insert(tag.clone(), id.clone());
+        let tags = self.index_tags.iter().filter(|(_, of)| **of == digest);
+        for tag in tags.map(|(tag, _)| tag.clone()).collect::<Vec<_>>() {
+            if let Some(before) = self.tags.insert(tag, id.clone()) {
+                self.move_digests(&digest, &before, &id);
+            }
         }
         for tag in &staged.tags {
             let tag = self.set_reference(tag, &id);
@@ -313,6 +311,51 @@ impl Index {
         }
         self.indexes.insert(digest, whole);
         Ok(id)
+    }
+}
+
+impl Index {
+    /// Removes one image. Names of a multi-platform image stand for the next
+    /// platform of it that is stored. Returns the names that are gone, because
+    /// nothing is left of their image.
+    pub(crate) fn remove_image(&mut self, id: &str) -> Vec<String> {
+        let tags = self.tags.iter().filter(|(_, value)| *value == id);
+        let mut gone = Vec::new();
+        for tag in tags.map(|(tag, _)| tag.clone()).collect::<Vec<_>>() {
+            let next = self.tagged(&tag).and_then(|(digest, whole)| {
+                let mut images = self.images_of(whole).into_iter();
+                let next = images.find(|image| image.id != id)?;
+                Some((digest.to_owned(), next.id.clone()))
+            });
+            if let Some((digest, next)) = next {
+                self.move_digests(&digest, id, &next);
+                self.tags.insert(tag, next);
+            } else {
+                self.tags.remove(&tag);
+                gone.push(tag);
+            }
+        }
+        self.images.remove(id);
+        gone
+    }
+
+    /// The names that registries gave an index go to the image that now stands
+    /// for it.
+    fn move_digests(&mut self, index: &str, from: &str, to: &str) {
+        if from == to {
+            return;
+        }
+        let Some(names) = self.digests.get_mut(from) else {
+            return;
+        };
+        let of_index = |name: &String| name.split_once('@').is_some_and(|(_, of)| of == index);
+        let moved: Vec<String> = names
+            .iter()
+            .filter(|name| of_index(name))
+            .cloned()
+            .collect();
+        names.retain(|name| !of_index(name));
+        self.digests.entry(to.to_owned()).or_default().extend(moved);
     }
 }
 

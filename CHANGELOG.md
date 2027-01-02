@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `bocker load --platform` takes several platforms, separated by commas. On macOS and Windows, this needs the new VM image.
 - `bocker manifest inspect -v` also shows the platform, the layers and the original bytes of each manifest. `bocker manifest annotate` has `--os-version` and `--os-features`. On macOS and Windows, this needs the new VM image.
 - `bocker commit --no-pause` leaves the container running, as in Docker. `--pause=false` still works. On macOS and Windows, this needs the new VM image.
+- `bocker rmi --platform linux/arm64 -f IMAGE` removes one platform of an image and keeps the others. On macOS and Windows, this needs the new VM image.
+- With Bocker as its engine, `docker` takes `--platform` for `push`, `save`, `load`, `history`, `image inspect` and `rmi`, and `docker images --tree` shows the platforms. On macOS and Windows, this needs the new VM image.
 
 ### Changed
 
@@ -25,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `bocker load` without `--platform` loads every platform in the archive, as Docker does, not only the one of your computer. `bocker load` also takes the name of an image from an OCI archive that Docker saved. Before, such an image could get a name like `3.22:latest`.
 - `bocker push` and `bocker save` keep the original manifest of an image with several platforms, so its digest stays the same in the next registry. On macOS and Windows, this needs the new VM image.
 - `bocker manifest inspect LIST MANIFEST` prints the manifest of that image, as Docker does, not its entry in the list. Use `-v` to see both. On macOS and Windows, this needs the new VM image.
+- The Engine API reports version 1.50, which is the version of Docker Engine 28.2. It was 1.47. Older Docker clients still work. On macOS and Windows, this needs the new VM image.
 
 ### Fixed
 

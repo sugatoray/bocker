@@ -475,7 +475,7 @@ impl<'a> Watcher<'a> {
             && !store.index()?.tags.values().any(|id| *id == old)
         {
             // Something else may use it, and then it stays.
-            let _ = store.remove_images(&[old], false)?;
+            let _ = store.remove_images(&[old], &[], false)?;
         }
         Ok(())
     }

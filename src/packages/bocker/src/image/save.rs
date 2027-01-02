@@ -219,9 +219,20 @@ fn write_docker(store: &Store, selected: SelectedImages<'_>, output: impl Write)
 pub(crate) fn write_docker_archive(
     store: &Store,
     refs: &[String],
+    platforms: &[ImagePlatform<'_>],
     output: impl Write,
 ) -> Result<()> {
-    write_archive(store, refs, &[], Format::Docker, output)
+    write_archive(store, refs, platforms, Format::Docker, output)
+}
+
+/// Whether the image that was found has one of the platforms, or any if there
+/// are none.
+pub(crate) fn provides(
+    index: &Index,
+    found: &ResolvedImage<'_>,
+    platforms: &[ImagePlatform<'_>],
+) -> bool {
+    choose(index, found, "", platforms).is_ok()
 }
 
 pub fn save(store: &Store, options: Save) -> Result<()> {

@@ -194,7 +194,7 @@ Images and containers are in a store on disk.
 
 `system service [-H unix:///PATH]...` serves the Docker Engine API on a private Unix socket. The default is `$XDG_RUNTIME_DIR/bocker/docker.sock`.
 
-- It answers `/_ping`, `/version` and `/info` with API version 1.47. Thus `docker version` and `docker info` work with `DOCKER_HOST`.
+- It answers `/_ping`, `/version` and `/info` with API version 1.50. Thus `docker version` and `docker info` work with `DOCKER_HOST`.
 - It accepts paths with a version prefix from 1.24. For other versions and unknown paths, it gives the errors of Docker.
 - Large request bodies stream. Others have a limit of 16 MiB (413).
 - Docker Compose v2 runs `up -d`, `ps`, `logs` and `down` through it.
@@ -222,6 +222,8 @@ These endpoints read the store, with the 404 messages of Docker:
 - **Stats:** one sample each second until the container is removed. A stopped container gives empty samples. With `stream=false`, the answer has two samples, one second apart, or a single one with `one-shot=true`.
 - **`RepoDigests`** lists the digests that a registry gave at `pull` or `push`. You can inspect an image by its digest.
 - **Build cache:** `/system/df` lists cache mounts and cached steps as `BuildCache`, and `POST /build/prune` removes them. Thus `docker system df` and `docker system prune` include the build cache. `docker builder prune` needs `DOCKER_BUILDKIT=0`.
+
+- **Platforms:** `/images/json?manifests=1` lists the platforms of each image, for `docker images --tree`. `platform` chooses one for `/images/{name}/json`, `/history`, `/get` and `/push`, and for `/images/load`. `platforms` does it for `DELETE /images/{name}`. Thus `--platform` works for `docker push`, `save`, `load`, `history`, `image inspect` and `rmi`.
 
 ### Change the store
 
@@ -472,6 +474,7 @@ Other requests do not change. Without `BOCKER_SHARES`, other paths do not change
   - They refuse an image that a container uses. `--force` removes it if the container is stopped, but never if it runs.
   - If the image has another tag, they remove only the tag that you name. The last tag takes all platforms of the image with it.
   - An image ID with more than one tag needs `--force`.
+  - `--platform linux/arm64,linux/amd64` removes only these platforms. It needs `--force`, because every name of the image loses them. The names then stand for the platforms that are left. They go with the last platform.
   - If one removal fails, the others continue, and the exit status is 1.
 
 ### Prune images

@@ -15,6 +15,8 @@ use serde_json::{Value, json};
 
 #[path = "image_options/multi_platform.rs"]
 mod multi_platform;
+#[path = "image_options/platform_api.rs"]
+mod platform_api;
 
 const ONLY_REPOSITORY: &str = "tag can't be used with --all-tags/-a";
 
