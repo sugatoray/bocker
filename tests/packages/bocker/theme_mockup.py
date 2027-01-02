@@ -2,6 +2,7 @@
 
 import argparse
 from pathlib import Path
+import re
 
 from playwright.sync_api import expect, sync_playwright
 from themes import LOOKS
@@ -46,7 +47,13 @@ def check(page):
     button("End the shell").click()
 
     # Changes last until a reload.
+    go("Volumes")
+    button("Create a volume").click()
+    dialog.get_by_label("Name").fill("cache")
+    dialog.get_by_role("button", name="Create", exact=True).click()
+    expect(button("Delete cache")).to_be_visible()
     go("Containers")
+    expect(page.get_by_role("row", name="shop-web-1").locator(".usage")).to_contain_text(re.compile(r"\d%.* MB"))
     button("Stop shop-web-1").click()
     expect(button("Start shop-web-1")).to_be_visible()
     button("Delete notes").click()

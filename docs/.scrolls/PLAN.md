@@ -45,7 +45,7 @@ The [roadmap](../../meta/notes/cli/ROADMAP.md) has the size, files, order and ru
 - [x] 39.12 (for 0.39.0): `watch` and `up --watch`, with the setting `develop.watch`: `sync`, `rebuild`, `restart` and the actions that combine them.
 - [x] 40.1 (for 0.40.0): Engine API: `/containers/{id}/stats`, and `size` in the container list, so that `docker stats` and `docker ps -s` work.
 - [x] 40.2 (for 0.40.0): Engine API: `create` takes the settings that got a `run` option in 0.37.0 and 0.38.0 (`Hostname`, `Devices`, `LogConfig`, `Sysctls` and others).
-- [ ] 40.3 (for 0.40.0): browser interface: CPU and memory of containers, and forms to create volumes and networks.
+- [x] 40.3 (for 0.40.0): browser interface: CPU and memory of containers, and forms to create volumes and networks.
 - [ ] 40.4 (for 0.40.0): browser interface: a terminal in a container, through the `exec` of the Engine API.
 - [ ] 40.5 (for 0.40.0): keep a whole multi-platform index under one name: `images --tree`, `save`, `load` and `push`.
 - [ ] 40.6 (for 0.40.0): `export`, `diff`, `commit` and `cp` read the files of other container users, in a user namespace, as `rm` does.

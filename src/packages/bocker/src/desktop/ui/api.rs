@@ -11,14 +11,14 @@ use url::form_urlencoded;
 
 use super::server::Reply;
 use super::upstream::{Streaming, Upstream, read_whole};
-use super::{diagnostics, folders};
+use super::{create, diagnostics, folders, usage};
 use crate::bridge::http::{self, Request};
 use crate::machine::Driver;
 
 /// The last lines of a log the page starts with.
 const LOG_LINES: u32 = 1000;
 
-type Answered = Result<Reply, Reply>;
+pub type Answered = Result<Reply, Reply>;
 
 pub fn answer(upstream: &Upstream, request: &Request, path: &str, query: &str) -> Reply {
     if let Some(rest) = path.strip_prefix("/api/registry/") {
@@ -39,13 +39,13 @@ fn none() -> Reply {
     Reply::error(404, "there is no such action")
 }
 
-fn bad(message: impl Into<String>) -> Reply {
+pub fn bad(message: impl Into<String>) -> Reply {
     Reply::error(400, message)
 }
 
 /// Checks a container's, volume's or network's name or ID, which is one
 /// segment of the Engine API's path.
-fn name(value: Option<&str>) -> Result<&str, Reply> {
+pub fn name(value: Option<&str>) -> Result<&str, Reply> {
     value
         .filter(|name| {
             name.starts_with(|first: char| first.is_ascii_alphanumeric())
@@ -82,6 +82,7 @@ fn get(upstream: &Upstream, path: &str, query: &str) -> Answered {
     match path {
         "/api/containers" => pass("/containers/json?all=1"),
         "/api/container" => pass(&format!("/containers/{}/json", name(id)?)),
+        "/api/usage" => usage::samples(upstream),
         "/api/images" => pass("/images/json"),
         "/api/image" => pass(&format!("/images/{}/json", encoded(image(id)?))),
         "/api/volumes" => pass("/volumes"),
@@ -132,6 +133,8 @@ fn post(upstream: &Upstream, path: &str, body: &Value) -> Answered {
         "/api/containers/remove" => act("DELETE", format!("/containers/{}?force=1", name(id)?)),
         "/api/images/remove" => act("DELETE", format!("/images/{}", encoded(image(id)?))),
         "/api/volumes/remove" => act("DELETE", format!("/volumes/{}", name(id)?)),
+        "/api/volumes/create" => create::volume(upstream, body),
+        "/api/networks/create" => create::network(upstream, body),
         "/api/networks/remove" => act("DELETE", format!("/networks/{}", name(id)?)),
         "/api/images/pull" => {
             let image = image(body["image"].as_str())?;
@@ -167,7 +170,7 @@ fn pass(upstream: &Upstream, method: &str, path: &str) -> Answered {
     Ok(whole(status, body))
 }
 
-fn whole(status: u16, body: Vec<u8>) -> Reply {
+pub fn whole(status: u16, body: Vec<u8>) -> Reply {
     if body.is_empty() && status < 400 {
         // 204, and 304 for a container that is already so.
         return Reply::json(200, &json!({}));

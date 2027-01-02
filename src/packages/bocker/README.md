@@ -353,8 +353,9 @@ bocker ui
 
 Your browser opens a dashboard. On macOS and Windows, it shows whether the Bocker VM runs, with a button to start or stop it. From the page you can:
 
-- Run, start, stop and delete containers, and follow their logs.
+- Run, start, stop and delete containers, follow their logs, and see how much CPU and memory they use.
 - Pull and delete images, and search Docker Hub.
+- Create and delete volumes and networks.
 - See the images in your [local registry](#run-a-local-registry), and delete tags.
 - On macOS and Windows, see, start and stop the Bocker VM, and open a shell inside it.
 - Look up a command: **CLI reference** opens the help of every command in a new tab, with a search box.

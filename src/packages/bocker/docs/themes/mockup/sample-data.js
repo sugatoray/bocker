@@ -396,6 +396,17 @@ Server:
           }),
       );
     if (path === 'containers') return json(containers.map(listed));
+    if (path === 'usage') {
+      const system = performance.now() + 1000;
+      const sample = (place) => {
+        // A share that goes up and down, and no more than one processor.
+        const cpu = system * 0.01 * (1 + place) + 20 * Math.sin(system / 4000 + place);
+        return { cpu, system, cpus: 1, memory: (18 + 31 * place) * 1e6, limit: 4e9 };
+      };
+      return json(
+        Object.fromEntries(containers.filter((c) => c.running).map((c) => [c.id, sample(c.name.length % 7)])),
+      );
+    }
     if (path === 'images') return json(images);
     if (path === 'volumes') return json({ Volumes: volumes });
     if (path === 'networks') return json(networks);
@@ -479,6 +490,19 @@ Server:
       );
       containers = [c, ...containers];
       return json({ Id: c.id });
+    }
+    if (path === 'volumes/create') {
+      if (volumes.some((v) => v.Name === body.name))
+        return refuse(`There is already a volume with the name ${body.name}`, 409);
+      volumes = [...volumes, { Name: body.name, Driver: 'local', CreatedAt: new Date().toISOString() }];
+      return json({});
+    }
+    if (path === 'networks/create') {
+      if (networks.some((n) => n.Name === body.name))
+        return refuse(`network with name ${body.name} already exists`, 409);
+      const Config = [{ Subnet: body.subnet || `172.${28 + networks.length}.0.0/16` }];
+      networks = [...networks, { Name: body.name, Driver: 'bridge', IPAM: { Config } }];
+      return json({});
     }
     if (path === 'volumes/remove') {
       if (id === 'shop_db-data' && find('shop-db-1')) return refuse('A container uses this volume.', 409);

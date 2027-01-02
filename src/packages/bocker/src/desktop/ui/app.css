@@ -144,6 +144,8 @@ a.link { text-decoration-color: var(--field-line); text-underline-offset: 3px; }
 .table tbody tr:last-child > * { border-bottom: 0; }
 .table td:last-child { width: 1%; white-space: nowrap; }
 .table .actions { flex-wrap: nowrap; }
+.table .usage { white-space: nowrap; }
+.head .usage:not(:empty) { margin-left: 14px; }
 .table small { display: block; color: var(--muted); }
 .state { display: inline-flex; align-items: center; gap: 8px; }
 .state::before { flex: none; width: 9px; height: 9px; border: 2px solid var(--off); border-radius: 50%; content: ""; }
