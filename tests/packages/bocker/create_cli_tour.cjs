@@ -172,7 +172,22 @@ test('a bad argument or a missing binary fails with a message, and writes nothin
   );
 });
 
-test('the tour stays out of the npm package', () => {
+test('the page loads nothing from another website', () => {
+  const html = tour.render(recording);
+  assert.doesNotMatch(html, /<link\b|@import|url\(["']?(https?:)?\/\//);
+  // `bocker ui` has the fonts at this address, and a clone of the repository has the files.
+  const fonts = [...html.matchAll(/url\("?([^")]+\.woff2)"?\)/g)].map(([, url]) => url);
+  assert.equal(fonts.length, 4);
+  for (const url of fonts) {
+    const file = url.startsWith('/fonts/')
+      ? path.join(pkgRoot, 'src/desktop/ui', url)
+      : path.join(pkgRoot, 'docs/cli-tour', url);
+    assert.ok(fs.existsSync(file), url);
+  }
+});
+
+test('the npm package has the page, which Bocker is compiled with, and not its sources', () => {
   const inside = (file) => pkg.files.some((entry) => file === entry || file.startsWith(`${entry}/`));
-  for (const file of ['docs/cli-tour/cli-tour.html', 'scripts/create-cli-tour.cjs']) assert.ok(!inside(file), file);
+  assert.ok(inside('docs/cli-tour/cli-tour.html'));
+  for (const file of ['docs/cli-tour/recording.json', 'scripts/create-cli-tour.cjs']) assert.ok(!inside(file), file);
 });

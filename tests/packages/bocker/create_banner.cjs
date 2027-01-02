@@ -80,5 +80,5 @@ test('bad themes and install settings are errors', () => {
 });
 
 test('the banner stays out of the npm package', () => {
-  assert.ok(!pkg.files.some((entry) => entry.startsWith('docs') || entry.includes('banner')));
+  assert.ok(!pkg.files.some((entry) => entry === 'docs' || entry.includes('banner')));
 });

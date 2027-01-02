@@ -35,7 +35,8 @@ function script() {
       legalComments: 'inline',
       write: false,
     });
-    return outputFiles[0].text;
+    // The mockup has no server, so its CLI reference is the file beside it.
+    return outputFiles[0].text.replace('"/cli-tour"', '"../cli-tour/cli-tour.html"');
   } finally {
     fs.rmSync(folder, { recursive: true });
   }
