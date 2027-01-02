@@ -75,6 +75,10 @@ name = "compose_files"
 path = "../../../tests/packages/bocker/compose_files.rs"
 
 [[test]]
+name = "compose_includes"
+path = "../../../tests/packages/bocker/compose_includes.rs"
+
+[[test]]
 name = "compose_reports"
 path = "../../../tests/packages/bocker/compose_reports.rs"
 

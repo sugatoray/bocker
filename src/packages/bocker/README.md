@@ -625,6 +625,20 @@ Repeat `-f` to merge several files, each over the ones before it, or list them i
 bocker compose -f compose.yaml -f compose.ci.yaml up --exit-code-from test
 ```
 
+Split a project into files with `include`, and take the settings of a service from another file with `extends`:
+
+```yaml
+include:
+  - monitoring/compose.yaml
+
+services:
+  web:
+    extends: {file: common/base.yaml, service: base}
+    ports: ["8080:80"]
+```
+
+Relative paths in such a file start from its own folder. An included file also uses the `.env` beside it, below your variables.
+
 Put settings that several services share in an `x-` field, and merge them with `<<`. A service's own keys win:
 
 ```yaml

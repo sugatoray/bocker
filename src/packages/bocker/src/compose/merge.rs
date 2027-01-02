@@ -112,11 +112,34 @@ impl Source {
         for path in &self.dropped {
             remove(&mut base, path);
         }
-        let mut merged = merge(base, self.document.clone(), &mut Vec::new())
-            .with_context(|| self.path.display().to_string())?;
-        unique(&mut merged, &mut Vec::new());
-        Ok(merged)
+        documents(base, self.document.clone()).with_context(|| self.path.display().to_string())
     }
+
+    /// The service `name` of this file merged over the one that it extends.
+    pub fn over_service(&self, name: &Value, base: Value, service: Value) -> Result<Value> {
+        let document = |service| {
+            let services = Mapping::from_iter([(name.clone(), service)]);
+            Value::Mapping(Mapping::from_iter([(
+                "services".into(),
+                Value::Mapping(services),
+            )]))
+        };
+        let mut base = document(base);
+        // A tag on the whole service is about other files.
+        for path in self.dropped.iter().filter(|path| path.len() > 2) {
+            remove(&mut base, path);
+        }
+        let mut merged =
+            documents(base, document(service)).with_context(|| self.path.display().to_string())?;
+        Ok(mem::take(&mut merged["services"][name]))
+    }
+}
+
+/// Included files as one.
+pub fn documents(base: Value, over: Value) -> Result<Value> {
+    let mut merged = merge(base, over, &mut Vec::new())?;
+    unique(&mut merged, &mut Vec::new());
+    Ok(merged)
 }
 
 /// Takes the `!reset` and `!override` tags out of a tree and notes where they

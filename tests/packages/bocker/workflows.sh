@@ -216,4 +216,27 @@ NAME=somebody project build app
 run run --rm --network none workflow:built > "$temporary/app.log"
 printf 'from-variable\nfrom-file\nquiet\n1.2.3.4\tsomewhere\n100\n2048\n' > "$temporary/expected.log"
 diff "$temporary/expected.log" "$temporary/app.log"
+# A project with an included file, and a service that extends one of it.
+mkdir "$temporary/app/part"
+echo 'FROM_PART=hello' > "$temporary/app/part/.env"
+echo 'part-file' > "$temporary/app/part/key.txt"
+cat > "$temporary/app/part/compose.yaml" <<'COMPOSE'
+services:
+  base:
+    image: alpine:3.22
+    network_mode: none
+    environment: [FROM_PART]
+    volumes: ["./key.txt:/key.txt:ro"]
+    command: [cat, /key.txt]
+COMPOSE
+cat > "$temporary/app/compose.yaml" <<'COMPOSE'
+include: [part/compose.yaml]
+services:
+  app:
+    extends: base
+    command: [sh, -c, 'cat /key.txt; echo "$$FROM_PART"']
+COMPOSE
+project run --rm app > "$temporary/app.log"
+printf 'part-file\nhello\n' > "$temporary/expected.log"
+diff "$temporary/expected.log" "$temporary/app.log"
 echo 'Bocker build, publish, and Compose workflows passed'

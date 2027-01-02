@@ -10,6 +10,7 @@ use serde_yaml_ng::Value;
 
 use super::{
     cli::Compose,
+    include::Reader,
     interpolate,
     merge::{self, Source},
     model::{Project, order, scalar},
@@ -102,23 +103,25 @@ fn project_name(
 }
 
 /// Reads the project out of an interpolated document.
-fn deserialize(document: &Value) -> serde_yaml_ng::Result<Project> {
+pub fn deserialize(document: &Value) -> serde_yaml_ng::Result<Project> {
     // Text rather than the tree, because only the text form lets an unquoted
     // number fill a text field (`user: 1000`).
     serde_yaml_ng::from_str(&serde_yaml_ng::to_string(document)?)
+}
+
+/// An error without its line, which is one of the generated text.
+pub fn message(error: &serde_yaml_ng::Error) -> String {
+    let text = error.to_string();
+    match text.rfind(" at line ") {
+        Some(end) => text[..end].to_owned(),
+        None => text,
+    }
 }
 
 /// The project that the files make together. `stages` has each file with the
 /// document after it was merged.
 fn merged_project(stages: &[(&Source, Value)]) -> Result<Project> {
     let (_, document) = stages.last().context("no Compose file found")?;
-    let message = |error: &serde_yaml_ng::Error| {
-        let text = error.to_string();
-        match text.rfind(" at line ") {
-            Some(end) => text[..end].to_owned(),
-            None => text,
-        }
-    };
     let error = match deserialize(document) {
         Ok(project) => return Ok(project),
         Err(error) => message(&error),
@@ -184,14 +187,16 @@ pub fn load_project(options: &Compose) -> Result<Loaded> {
         &variables,
     )?;
     variables.set("COMPOSE_PROJECT_NAME", &name);
+    let mut reader = Reader::default();
     let mut document = Value::Null;
     let mut stages = Vec::with_capacity(sources.len());
     for source in &mut sources {
-        source.interpolate(&variables)?;
+        reader.complete(source, &directory, &variables)?;
         document = source.over(document)?;
         stages.push((&*source, document.clone()));
     }
     let mut project = merged_project(&stages)?;
+    reader.set_scopes(&mut project);
     project.name = Some(name.clone());
     ensure!(
         !project.services.is_empty(),

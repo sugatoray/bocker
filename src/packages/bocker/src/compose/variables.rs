@@ -13,7 +13,7 @@ use anyhow::{Context, Result, bail, ensure};
 
 use super::{dotenv, interpolate};
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Variables {
     shell: BTreeMap<String, String>,
     files: BTreeMap<String, String>,
@@ -88,6 +88,18 @@ impl Variables {
             ensure!(file.exists(), "couldn't find env file: {}", file.display());
             let values = self.read(&file, &|_| None)?;
             self.files.extend(values);
+        }
+        Ok(())
+    }
+
+    /// Adds the files of an `include` below what is already known. Later ones
+    /// win over earlier ones.
+    pub fn add_below(&mut self, files: &[PathBuf]) -> Result<()> {
+        let mut below = self.clone();
+        below.files.clear();
+        below.add_files(files)?;
+        for (name, value) in below.files {
+            self.files.entry(name).or_insert(value);
         }
         Ok(())
     }
