@@ -59,6 +59,10 @@ name = "container_logs"
 path = "../../../tests/packages/bocker/container_logs.rs"
 
 [[test]]
+name = "process_columns"
+path = "../../../tests/packages/bocker/process_columns.rs"
+
+[[test]]
 name = "run_options"
 path = "../../../tests/packages/bocker/run_options.rs"
 

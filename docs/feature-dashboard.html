@@ -426,7 +426,7 @@ footer a{color:var(--blue)}
     {
       "area": "Docker parity 0.40.0",
       "title": "40.7 top with more ps options",
-      "status": "Remaining",
+      "status": "Implemented",
       "detail": "40.7 (for 0.40.0): `top` takes the options of `ps` that Docker's users type: `aux`, `-o user` and others."
     },
     {
@@ -1566,7 +1566,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "Processes",
-        "detail": "`top` and `container top` show the host process IDs and command lines of running or paused containers. They support `-eo pid,ppid,comm`, and selected `ps` columns."
+        "detail": "`top` and `container top` show the host process IDs and command lines of running or paused containers. They take the usual options of `ps`:\n\n- `-ef` (the default), `-e`, `-l`, `-F`, `-j` and `-y`, and the BSD forms `aux`, `ax`, `j` and `l`. They can be combined, such as `-elf` and `auxww`.\n- `-o pid,ppid,comm` and `--format` choose the columns. `pid=ID` changes a title, and `user:20` a width.\n- `--sort=-rss` sorts by any column. `f` and `--forest` show a tree.\n\nOptions that choose processes, such as `-C` and `-u`, give an error, because `top` shows all processes of the container."
       },
       {
         "title": "Resource usage",

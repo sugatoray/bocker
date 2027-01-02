@@ -872,7 +872,13 @@ Each `--format` that takes a Go template follows Docker.
 
 ### Processes
 
-`top` and `container top` show the host process IDs and command lines of running or paused containers. They support `-eo pid,ppid,comm`, and selected `ps` columns.
+`top` and `container top` show the host process IDs and command lines of running or paused containers. They take the usual options of `ps`:
+
+- `-ef` (the default), `-e`, `-l`, `-F`, `-j` and `-y`, and the BSD forms `aux`, `ax`, `j` and `l`. They can be combined, such as `-elf` and `auxww`.
+- `-o pid,ppid,comm` and `--format` choose the columns. `pid=ID` changes a title, and `user:20` a width.
+- `--sort=-rss` sorts by any column. `f` and `--forest` show a tree.
+
+Options that choose processes, such as `-C` and `-u`, give an error, because `top` shows all processes of the container.
 
 ### Resource usage
 

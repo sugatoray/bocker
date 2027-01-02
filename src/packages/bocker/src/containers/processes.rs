@@ -1,15 +1,17 @@
-use std::{collections::BTreeSet, fs, os::unix::fs::MetadataExt, path::PathBuf};
+use std::{cmp::Ordering, collections::BTreeSet, fs, os::unix::fs::MetadataExt, path::PathBuf};
 
-use anyhow::{Context, Result, bail, ensure};
-use chrono::{DateTime, Utc};
+use anyhow::{Context, Result, ensure};
 use clap::Args;
 
 use super::{Container, Store, listing::write_table};
 
+mod columns;
+mod options;
+
 #[derive(Args)]
 pub struct Top {
     container: String,
-    /// Process options, such as -eo pid,ppid,comm
+    /// Options of ps, such as aux or -eo pid,ppid,comm
     #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
     options: Vec<String>,
 }
@@ -24,6 +26,8 @@ pub(super) struct Process {
     /// Clock ticks in user mode and in the kernel.
     pub(super) cpu: [u64; 2],
     tty: String,
+    /// The fields of `/proc/PID/stat` from the third one.
+    stat: Vec<String>,
 }
 
 fn clean(value: &str) -> String {
@@ -71,6 +75,7 @@ impl Process {
             tty,
             start: fields[19].parse()?,
             cpu: [fields[11].parse()?, fields[12].parse()?],
+            stat: fields.into_iter().map(str::to_owned).collect(),
         })
     }
 
@@ -147,50 +152,29 @@ pub(super) fn processes(init: u32) -> Result<Vec<Process>> {
     Ok(result)
 }
 
-fn columns(args: &[String]) -> Result<Vec<(&str, &str)>> {
-    let mut spec = None;
-    let mut args = args.iter();
-    while let Some(flag) = args.next() {
-        match flag.as_str() {
-            "-e" | "-f" | "-ef" | "-fe" | "-A" => (),
-            "-eo" | "-o" | "-fo" | "--format" => {
-                spec = Some(args.next().context("missing process columns")?.as_str())
-            }
-            _ if flag.starts_with("-o") => spec = Some(&flag[2..]),
-            _ => bail!("unsupported top option {flag}"),
-        }
+/// The order of a tree: each process before its children, with its depth.
+fn tree(rows: Vec<Process>) -> Vec<(usize, Process)> {
+    let pids: BTreeSet<u32> = rows.iter().map(|row| row.pid).collect();
+    let (mut waiting, mut rest): (Vec<_>, Vec<_>) = rows
+        .into_iter()
+        .rev()
+        .partition(|row| !pids.contains(&row.parent));
+    let mut waiting: Vec<_> = waiting.drain(..).map(|row| (0, row)).collect();
+    let mut ordered = Vec::new();
+    while let Some((depth, row)) = waiting.pop() {
+        let (children, others): (Vec<_>, Vec<_>) =
+            rest.into_iter().partition(|child| child.parent == row.pid);
+        rest = others;
+        waiting.extend(children.into_iter().map(|child| (depth + 1, child)));
+        ordered.push((depth, row));
     }
-    let mut cols = Vec::new();
-    for field in spec
-        .unwrap_or("uid,pid,ppid,c,stime,tty,time,cmd")
-        .split([',', ' '])
-        .filter(|s| !s.is_empty())
-    {
-        let (key, label) = field
-            .split_once('=')
-            .map_or((field, None), |(key, text)| (key, Some(text)));
-        let default = match key {
-            "uid" => "UID",
-            "pid" => "PID",
-            "ppid" => "PPID",
-            "c" => "C",
-            "stime" => "STIME",
-            "tty" => "TTY",
-            "time" => "TIME",
-            "cmd" => "CMD",
-            "comm" | "args" => "COMMAND",
-            _ => bail!("unsupported top column {key}"),
-        };
-        cols.push((key, label.unwrap_or(default)));
-    }
-    ensure!(!cols.is_empty(), "missing process columns");
-    Ok(cols)
+    ordered
 }
 
 impl Store {
     pub fn top(&self, options: Top) -> Result<()> {
         // Before the container, as a wrong option is the first to be seen.
-        columns(&options.options)?;
+        options::parse(&options.options)?;
         let record = self.resolve_container(&options.container)?;
         let table = self.process_table(&record, &options.options)?;
         write_table(&mut std::io::stdout().lock(), table.into_iter())
@@ -202,7 +186,11 @@ impl Store {
         record: &Container,
         options: &[String],
     ) -> Result<Vec<Vec<String>>> {
-        let cols = columns(options)?;
+        let options::Table {
+            columns,
+            sort,
+            forest,
+        } = options::parse(options)?;
         let state = self.state(&record.key)?;
         ensure!(
             matches!(state["status"].as_str(), Some("running" | "paused")),
@@ -214,45 +202,34 @@ impl Store {
             .and_then(|n| u32::try_from(n).ok())
             .filter(|n| *n > 0)
             .context("missing container PID")?;
-        let rows = processes(pid)?;
-        let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
-        ensure!(hz > 0, "missing system clock frequency");
-        let uptime = fs::read_to_string("/proc/uptime")?
-            .split_whitespace()
-            .next()
-            .context("missing uptime")?
-            .parse::<f64>()?;
-        let boot = std::time::SystemTime::now() - std::time::Duration::from_secs_f64(uptime);
+        let mut rows = processes(pid)?;
+        let host = columns::Host::read()?;
+        rows.sort_by(|a, b| {
+            let orders = sort.iter().map(|(column, reversed)| {
+                let order = column.compare(a, b, &host);
+                if *reversed { order.reverse() } else { order }
+            });
+            orders.fold(Ordering::Equal, Ordering::then)
+        });
+        let rows = if forest {
+            tree(rows)
+        } else {
+            rows.into_iter().map(|row| (0, row)).collect()
+        };
         let mut table = Vec::new();
-        if cols.iter().any(|(_, label)| !label.is_empty()) {
-            table.push(cols.iter().map(|(_, label)| (*label).to_owned()).collect());
+        if columns.iter().any(|column| !column.title.is_empty()) {
+            table.push(columns.iter().map(|column| column.title.clone()).collect());
         }
-        for row in rows {
-            let started = row.start as f64 / hz as f64;
-            let date = DateTime::<Utc>::from(boot + std::time::Duration::from_secs_f64(started));
-            let seconds = row.ticks() / hz as u64;
-            let cells = cols
-                .iter()
-                .map(|(key, _)| match *key {
-                    "pid" => row.pid.to_string(),
-                    "ppid" => row.parent.to_string(),
-                    "uid" => row.uid.to_string(),
-                    "c" => ((row.ticks() as f64 * 100.0 / hz as f64 / (uptime - started).max(0.01))
-                        as u64)
-                        .to_string(),
-                    "stime" => date.format("%H:%M").to_string(),
-                    "tty" => row.tty.clone(),
-                    "time" => format!(
-                        "{:02}:{:02}:{:02}",
-                        seconds / 3600,
-                        seconds / 60 % 60,
-                        seconds % 60
-                    ),
-                    "comm" => row.name.clone(),
-                    _ => row.args.clone(),
-                })
-                .collect::<Vec<_>>();
-            table.push(cells);
+        for (depth, row) in rows {
+            let cells = columns.iter().map(|column| {
+                let cell = column.cell(&row, &host);
+                if depth > 0 && column.is_command() {
+                    format!("{} \\_ {cell}", "    ".repeat(depth - 1))
+                } else {
+                    cell
+                }
+            });
+            table.push(cells.collect());
         }
         Ok(table)
     }
