@@ -58,9 +58,11 @@ mod runtime_options;
 pub use runtime_options::{Resources, RuntimeOptions};
 mod mounts;
 mod names;
+pub(crate) mod namespaces;
 pub(crate) mod users;
 pub use mounts::MountRecord;
 pub(crate) use mounts::copy_tree;
+pub use namespaces::Namespaces;
 
 #[derive(Args, Default)]
 #[command(disable_help_flag = true)]
@@ -171,6 +173,8 @@ pub struct Create {
     pub health: HealthOptions,
     #[command(flatten)]
     pub runtime: RuntimeOptions,
+    #[command(flatten)]
+    pub namespaces: Namespaces,
     /// Run as USER[:GROUP], by name or numeric ID
     #[arg(short = 'u', long, value_name = "USER[:GROUP]")]
     pub user: Option<String>,
@@ -290,7 +294,12 @@ impl Create {
         }
         self.dns_settings()?;
         self.annotations()?;
-        self.runtime.validate()
+        let names = [&self.hostname, &self.domainname];
+        self.namespaces
+            .validate(names.into_iter().flatten().any(|name| !name.is_empty()))?;
+        self.runtime.validate()?;
+        self.runtime
+            .check_sysctls(self.network != "host", self.namespaces.own_ipc())
     }
 
     /// The annotations by key. The last one of a key counts.
@@ -644,6 +653,9 @@ pub fn make_spec(
         spec["annotations"] = json!(annotations);
     }
     options.runtime.apply(&mut spec)?;
+    if !options.runtime.build_step {
+        options.namespaces.apply(&mut spec)?;
+    }
     Ok((spec, environment.added))
 }
 
@@ -718,6 +730,11 @@ impl Store {
             requested::Requested::new(options, &image.config["config"], workspace.as_ref())?;
         let (mut spec, added) = make_spec(options, &image.config, &name, &root, workspace)?;
         requested.added_env = added;
+        requested.namespaces = self.resolve_namespaces(&options.namespaces)?;
+        // The spec has none with `--uts host`.
+        if spec["hostname"].is_null() {
+            requested.hostname = Some(name.clone());
+        }
         if !networks.is_empty() {
             crate::networks::check_shareable(&spec, &network_mode)?;
         }
@@ -958,14 +975,39 @@ impl Store {
         crate::networks::files::apply(bundle, &record, &mut config)?;
         init::apply(&record, &mut config)?;
         let network = self.join_networks(&record, bundle, &mut config)?;
+        let shared_memory = self.join_containers(&record, bundle, &mut config);
+        let shared_memory = shared_memory.inspect_err(|_| {
+            if let Some(network) = &network {
+                self.leave_networks(network);
+            }
+        })?;
+        namespaces::place(name, &record, &mut config)?;
+        if let Some(adjustment) = config["process"]["oomScoreAdj"].as_i64() {
+            runtime_options::check_oom_score(adjustment)?;
+        }
+        let binary = std::env::current_exe()?;
+        let program = binary
+            .to_str()
+            .context("Bocker binary path must be UTF-8")?;
+        let hook = |args: &[&str]| {
+            let args = [&[program], args].concat();
+            json!({"path": program, "args": args, "timeout": 10})
+        };
+        let mut hooks = Vec::new();
         // The loopback interface of a new network namespace starts down. The
         // hook does nothing new in a namespace that the network holder made.
         if own_network(&config) {
-            let binary = std::env::current_exe()?;
-            config["hooks"] = json!({"createContainer": [{
-                "path": binary, "args": [binary.to_str().context("Bocker binary path must be UTF-8")?,
-                    "internal-loopback"], "timeout": 10
-            }]});
+            hooks.push(hook(&["internal-loopback"]));
+        }
+        if let Some(pid) = shared_memory {
+            let bundle = bundle.canonicalize()?;
+            let bundle = bundle.to_str().context("store path must be UTF-8")?;
+            hooks.push(hook(&["internal-share-memory", &pid.to_string(), bundle]));
+        }
+        if hooks.is_empty() {
+            config.as_object_mut().context("spec")?.remove("hooks");
+        } else {
+            config["hooks"] = json!({"createContainer": hooks});
         }
         let relay = if bundle.join("publish.json").is_file() {
             let old_bindings = bundle.join("ports.json");

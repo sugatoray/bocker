@@ -7,8 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- A container sees only its own cgroup in `/proc/self/cgroup`, as in Docker. `--cgroupns host` shows the whole path. On macOS and Windows, this needs the new VM image.
+
 ### Added
 
+- `bocker run` and `bocker create` can share more, as in Docker: `--ipc`, `--pid`, `--uts`, `--cgroupns` and `--userns` take `host`, and `--ipc` and `--pid` also `container:NAME`. `--cgroup-parent` puts the container into a cgroup of yours, `--sysctl` and `--umask` set kernel settings and the permissions of new files, and `--oom-score-adj` makes the kernel end the container sooner when memory is short. On macOS and Windows, this needs the new VM image.
 - `/gh-create-milestone` maintenance skill in [`skills/maint/gh-create-milestone/`](skills/maint/gh-create-milestone/SKILL.md), linked from `.agents/skills/` and `.claude/skills/`. It creates the release milestones `Release-v<VERSION>`, one version or a range such as `0.42.0..0.45.0`, with the description `Release milestone for v<VERSION>` and no due date unless `--due YYYY-MM-DD` is given, or updates those with the titles. It reads each milestone back and removes any text that a tool added to the description. `-w action` writes them through the new workflow `gh-create-milestone.yml`, with the repository's own token, for a cloud session whose GitHub access adds a footer to what it writes.
 
 ## [0.37.0] - 2027-01-01
