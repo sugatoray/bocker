@@ -44,7 +44,16 @@ bash scripts/uat_mac.sh 0.39.0 ~/bocker-uat/pkgs   # the packages from above
 bash scripts/uat_mac.sh 0.39.0                     # after the release, from npm
 ```
 
-Steps 21 to 23 and 25 to 31 require the manual setup below. The script stops its isolated VM when it finishes.
+The script stops its isolated VM when it finishes.
+
+**The steps that need time or a restart.** [`scripts/uat_mac_more.sh`](../scripts/uat_mac_more.sh) does steps 21 to 23, 29 and 30, with another VM of its own. Run it in the same way, with the packages or without. It lets the Mac sleep, asks you to restart it, and waits for a day of use, so run the same command again until it says that every step is done. To do one step again, add its number.
+
+```sh
+bash scripts/uat_mac_more.sh 0.39.0        # the next steps
+bash scripts/uat_mac_more.sh 0.39.0 22     # only step 22
+```
+
+Steps 25 to 28 and 31 require the manual setup below.
 
 **By hand.** Use a new terminal window. No `BOCKER_*` variable must be set: `env | grep BOCKER` prints nothing.
 
@@ -827,11 +836,13 @@ wsl -d bocker -u root -- /bin/busybox sh -c 'ls -la /run/bocker; tail -n 50 /run
 
 **After a test by hand,** on both systems: run `bocker machine rm --force`. Then delete the folder `bocker-uat`.
 
-**After a test with the script:** don't run `bocker machine rm`, because it deletes your own VM. The script has stopped its VM. In the top folder of this repository, delete the test's folder and the link to its VM, and then the folder `bocker-uat` if you downloaded the packages:
+**After a test with the scripts:** don't run `bocker machine rm`, because it deletes your own VM. Each script stops its VM after its last step. In the top folder of this repository, delete the folder of each test and the link to its VM, and then the folder `bocker-uat` if you downloaded the packages:
 
 ```sh
 rm -rf .trash/tmp/uat-0.39.0
 rm /tmp/bocker-uat-0.39.0
+rm -rf .trash/tmp/uat-more-0.39.0
+rm /tmp/bocker-more-0.39.0
 ```
 
 ## Report
