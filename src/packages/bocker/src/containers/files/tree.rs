@@ -2,17 +2,17 @@ use std::{
     collections::HashMap,
     ffi::{OsStr, OsString},
     fs::{self, File, FileTimes, Metadata, Permissions},
-    io::{self, Write},
+    io::{self, Read, Write},
     os::{
         fd::AsRawFd,
-        unix::fs::{FileTypeExt, MetadataExt, PermissionsExt},
+        unix::fs::{FileTypeExt, MetadataExt, PermissionsExt, chown},
     },
     path::{Path, PathBuf},
 };
 
 use anyhow::{Context, Result, ensure};
 use rustix::{
-    fs::{self as at, AtFlags, Gid, Mode, OFlags, ResolveFlags, Uid},
+    fs::{self as at, AtFlags, FileType, Gid, Mode, OFlags, ResolveFlags, Uid},
     io::Errno,
 };
 
@@ -22,18 +22,27 @@ pub(super) mod diff;
 
 pub struct Scope {
     root: File,
-    confined: bool,
+    confined: Option<ResolveFlags>,
 }
 
 impl Scope {
     pub fn host() -> Result<Self> {
         Ok(Self {
             root: File::open(".")?,
-            confined: false,
+            confined: None,
         })
     }
 
     pub fn container(root: &Path) -> Result<Self> {
+        Self::confined(root, ResolveFlags::NO_MAGICLINKS | ResolveFlags::NO_XDEV)
+    }
+
+    /// The same, where the container's mounts are attached.
+    pub fn container_with_mounts(root: &Path) -> Result<Self> {
+        Self::confined(root, ResolveFlags::NO_MAGICLINKS)
+    }
+
+    fn confined(root: &Path, flags: ResolveFlags) -> Result<Self> {
         let fd = at::open(
             root,
             OFlags::PATH | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
@@ -42,8 +51,12 @@ impl Scope {
         .with_context(|| format!("open container filesystem {}", root.display()))?;
         Ok(Self {
             root: fd.into(),
-            confined: true,
+            confined: Some(flags),
         })
+    }
+
+    pub fn root(&self) -> &File {
+        &self.root
     }
 
     fn resolve(&self, path: &Path, follow: bool) -> rustix::io::Result<File> {
@@ -51,13 +64,13 @@ impl Scope {
         if !follow {
             flags |= OFlags::NOFOLLOW;
         }
-        let fd = if self.confined {
+        let fd = if let Some(confined) = self.confined {
             at::openat2(
                 &self.root,
                 path,
                 flags,
                 Mode::empty(),
-                ResolveFlags::IN_ROOT | ResolveFlags::NO_MAGICLINKS | ResolveFlags::NO_XDEV,
+                ResolveFlags::IN_ROOT | confined,
             )
         } else {
             at::openat(&self.root, path, flags, Mode::empty())
@@ -179,11 +192,11 @@ impl Scope {
 pub struct Entry {
     file: File,
     metadata: Metadata,
-    confined: bool,
+    confined: Option<ResolveFlags>,
 }
 
 impl Entry {
-    fn new(file: File, confined: bool) -> Result<Self> {
+    fn new(file: File, confined: Option<ResolveFlags>) -> Result<Self> {
         let metadata = file.metadata()?;
         Ok(Self {
             file,
@@ -194,6 +207,10 @@ impl Entry {
 
     fn proc_path(&self) -> PathBuf {
         descriptor_path(&self.file)
+    }
+
+    pub fn file(&self) -> &File {
+        &self.file
     }
 
     fn inode(&self) -> Inode {
@@ -217,14 +234,8 @@ impl Entry {
     pub fn child(&self, name: &OsStr) -> Result<Option<Self>> {
         ensure!(self.is_dir(), "copy target is not a directory");
         let flags = OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-        let child = if self.confined {
-            at::openat2(
-                &self.file,
-                name,
-                flags,
-                Mode::empty(),
-                ResolveFlags::NO_XDEV | ResolveFlags::NO_MAGICLINKS,
-            )
+        let child = if let Some(confined) = self.confined {
+            at::openat2(&self.file, name, flags, Mode::empty(), confined)
         } else {
             at::openat(&self.file, name, flags, Mode::empty())
         };
@@ -250,7 +261,7 @@ impl Entry {
     }
 }
 
-fn descriptor_path(file: &File) -> PathBuf {
+pub(super) fn descriptor_path(file: &File) -> PathBuf {
     PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd()))
 }
 
@@ -266,19 +277,36 @@ pub fn check_overlap(source: &Entry, parent: &Entry) -> Result<()> {
     Ok(())
 }
 
+/// What a copy has written so far.
+#[derive(Default)]
+struct Done {
+    /// The new folder. A bind mount can show it in the source, too.
+    folder: Option<Inode>,
+    links: HashMap<Inode, File>,
+}
+
 pub fn copy_contents(source: &Entry, destination: &Entry, archive: bool) -> Result<()> {
-    write_contents(source, destination, archive, &mut HashMap::new())
+    let mut done = Done {
+        folder: Some(destination.inode()),
+        ..Done::default()
+    };
+    write_contents(source, destination, archive, &mut done)
 }
 
 fn write_contents(
     source: &Entry,
     destination: &Entry,
     archive: bool,
-    links: &mut HashMap<Inode, File>,
+    done: &mut Done,
 ) -> Result<()> {
     for name in source.children()? {
-        let entry = source.child(&name)?.context("copy source disappeared")?;
-        write(&entry, destination, &name, archive, links)?;
+        // A running container can delete a file at any time.
+        let Some(entry) = source.child(&name)? else {
+            continue;
+        };
+        if Some(entry.inode()) != done.folder && !entry.metadata.file_type().is_socket() {
+            write(&entry, destination, &name, archive, done)?;
+        }
     }
     Ok(())
 }
@@ -300,7 +328,7 @@ fn copy_metadata(file: &File, metadata: &Metadata, archive: bool) -> Result<()> 
 }
 
 pub fn write_entry(source: &Entry, directory: &Entry, name: &OsStr, archive: bool) -> Result<()> {
-    write(source, directory, name, archive, &mut HashMap::new())
+    write(source, directory, name, archive, &mut Done::default())
 }
 
 fn write(
@@ -308,7 +336,7 @@ fn write(
     directory: &Entry,
     name: &OsStr,
     archive: bool,
-    links: &mut HashMap<Inode, File>,
+    done: &mut Done,
 ) -> Result<()> {
     let mut components = Path::new(name).components();
     ensure!(
@@ -330,11 +358,12 @@ fn write(
             .child(name)?
             .context("copy destination disappeared")?;
         ensure!(target.is_dir(), "copy target is not a directory");
-        ensure!(
-            source.inode() != target.inode(),
-            "cannot copy a directory onto itself"
-        );
-        write_contents(source, &target, archive, links)?;
+        // The container can have this very folder as a mount.
+        if source.inode() == target.inode() {
+            return Ok(());
+        }
+        done.folder.get_or_insert(target.inode());
+        write_contents(source, &target, archive, done)?;
         copy_metadata(&target.readable()?, &source.metadata, archive)?;
     } else {
         ensure!(
@@ -355,9 +384,35 @@ fn write(
                     AtFlags::SYMLINK_NOFOLLOW,
                 )?;
             }
+        } else if source.metadata.file_type().is_fifo() {
+            if existing.is_some() {
+                at::unlinkat(&directory.file, name, AtFlags::empty())?;
+            }
+            at::mknodat(
+                &directory.file,
+                name,
+                FileType::Fifo,
+                Mode::RUSR | Mode::WUSR,
+                0,
+            )?;
+            let target = directory
+                .child(name)?
+                .context("copy destination disappeared")?;
+            let path = target.proc_path();
+            if archive {
+                chown(
+                    &path,
+                    Some(source.metadata.uid()),
+                    Some(source.metadata.gid()),
+                )?;
+            }
+            fs::set_permissions(
+                path,
+                Permissions::from_mode(source.metadata.mode() & 0o7777),
+            )?;
         } else {
             ensure!(source.metadata.is_file(), "unsupported copy source type");
-            write_file(source, directory, name, archive, links)?;
+            write_file(source, directory, name, archive, &mut done.links)?;
         }
     }
     Ok(())
@@ -387,7 +442,11 @@ fn write_file(
         let mut temporary = tempfile::NamedTempFile::new_in(&base)?;
         io::copy(&mut source.readable()?, &mut temporary)?;
         copy_metadata(temporary.as_file(), &source.metadata, archive)?;
-        let file = temporary.persist(base.join(name))?;
+        let file = temporary
+            .persist(base.join(name))
+            // This also deletes the temporary file.
+            .map_err(|error| error.error)
+            .with_context(|| format!("replace {name:?}"))?;
         if source.metadata.nlink() > 1 {
             links.insert(source.inode(), file);
         }
@@ -410,7 +469,9 @@ fn archive_children(
     links: &mut HashMap<Inode, PathBuf>,
 ) -> Result<()> {
     for name in source.children()? {
-        let child = source.child(&name)?.context("archive source disappeared")?;
+        let Some(child) = source.child(&name)? else {
+            continue;
+        };
         archive_entry(&child, &path.join(name), archive, links, true)?;
     }
     Ok(())
@@ -448,6 +509,8 @@ fn archive_entry(
         }
     } else if source.is_symlink() {
         archive.append_link(&mut header, path, source.link_target()?)?;
+    } else if source.metadata.file_type().is_fifo() {
+        archive.append_data(&mut header, path, io::empty())?;
     } else {
         ensure!(source.metadata.is_file(), "unsupported copy source type");
         if let Some(previous) = links.get(&source.inode()) {
@@ -455,7 +518,10 @@ fn archive_entry(
             header.set_size(0);
             archive.append_link(&mut header, path, previous)?;
         } else {
-            archive.append_data(&mut header, path, source.readable()?)?;
+            // The file can change, but not the size in its header.
+            let size = source.metadata.len();
+            let content = source.readable()?.chain(io::repeat(0)).take(size);
+            archive.append_data(&mut header, path, content)?;
             if source.metadata.nlink() > 1 {
                 links.insert(source.inode(), crate::image::layers::safe_relative(path)?);
             }

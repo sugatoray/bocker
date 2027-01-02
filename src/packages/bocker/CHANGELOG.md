@@ -49,6 +49,8 @@ they are listed under **Changed** or **Removed** with a note.
 - On macOS, the first `pull`, `run` or `build` after the Bocker VM started could fail with `failed to lookup address information: Try again`, because the VM had no network yet. The VM now answers only when its network is up. Without a network, it starts after about 10 seconds. This needs the new VM image.
 - `docker compose up` connects a service to all of its `networks`, and `docker run` takes more than one `--network`. Before, the container joined only one of them, without an error. On macOS and Windows, this needs the new VM image.
 - `bocker cp`, `export`, `diff` and `commit` work with files that belong to another user of the container, such as the data folder of a database. Before, they stopped with "Permission denied". Archives and new images also keep the right owners of these files, and `cp -a -` gives them back. On macOS and Windows, this needs the new VM image.
+- `bocker cp` reads and writes the volumes and bind mounts of a container, as Docker does, whether it runs or not. Before, it used the folder below the mount, so a copy from a volume was empty and a copy into one was lost. It refuses to write to a read-only mount and to the root filesystem of a `--read-only` container. It also copies named pipes and leaves out sockets. On macOS and Windows, this needs the new VM image.
+- `bocker cp - CONTAINER:PATH` keeps the time of each folder in the archive.
 
 ## [0.39.0] - 2027-01-02
 

@@ -947,9 +947,17 @@ On an interactive TTY, press Ctrl+P and then Ctrl+Q. The container continues to 
 
 ### Copy files
 
-`cp` and `container cp` copy files and directories between the host and the stored root filesystem of a container. They support tar streams on stdin and stdout, symlinks and hard links. They keep ownership within the rootless mapping.
+`cp` and `container cp` copy files and directories between the host and a container, whether it runs or not. They support tar streams on stdin and stdout, symlinks and hard links. They keep ownership within the rootless mapping.
 
 `cp`, `export`, `diff` and `commit` also open files that belong to other users of the container. What `cp` writes to the host belongs to you, and what it writes to the container belongs to the container's root. With `-a`, files that go to the container keep their owners.
+
+`cp` sees the volumes and bind mounts of the container where the container has them:
+
+- It reads and writes them, also through a symlink in the container.
+- A started container has Bocker's own `/etc/hosts`, `/etc/hostname` and `/etc/resolv.conf`.
+- It refuses to write to a read-only mount, to the root filesystem of a `--read-only` container, and over a file that is a mount itself.
+- It doesn't see a tmpfs, `/dev` or `/proc`, as in Docker.
+- This needs a user namespace, as containers do.
 
 ### Export
 
