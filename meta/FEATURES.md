@@ -236,6 +236,16 @@ The service changes the store as the CLI does, with the 304, 403, 404 and 409 an
 
 Thus `docker run -d`, `create`, `start`, `stop`, `rm`, `rename`, `update`, `wait`, `tag`, `rmi`, the prune commands, and the network and volume commands work.
 
+**Create** takes every setting of Docker that `bocker create` has an option for, and checks it in the same way:
+
+- **Names:** `Hostname`, `Domainname`, `Annotations` and the `MacAddress` of the container or of its network.
+- **Sharing:** `IpcMode`, `PidMode`, `UTSMode`, `CgroupnsMode`, `UsernsMode` and `CgroupParent`.
+- **Kernel and devices:** `Sysctls`, `OomScoreAdj` and `Devices`.
+- **Storage:** `VolumesFrom`, `VolumeDriver` and `Volumes`, which are those of `-v TARGET`.
+- **Output and checks:** `LogConfig`, `AttachStdin`, `AttachStdout`, `AttachStderr` and the `StartInterval` of a health check.
+
+A value that Bocker can't use, such as the log driver `syslog`, gives the error 400 with the reason.
+
 ### Streams
 
 These endpoints stream. Thus `docker run` in the foreground, `run -i --rm`, `start -a`, `logs -f`, `exec`, `pull`, `import` and `events` work.
