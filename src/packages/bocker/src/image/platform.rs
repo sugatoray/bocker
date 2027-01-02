@@ -39,6 +39,22 @@ impl<'a> ImagePlatform<'a> {
         ))
     }
 
+    /// Checks that the image `name` with this config is for one of the
+    /// `wanted` platforms.
+    pub fn require(config: &Value, name: &str, wanted: &[Self]) -> Result<()> {
+        let actual = ImagePlatform::from_config(config)?;
+        let names = || {
+            let names: Vec<_> = wanted.iter().map(ToString::to_string).collect();
+            names.join(", ")
+        };
+        ensure!(
+            wanted.iter().any(|platform| actual.matches(platform)),
+            "image with reference {name} was found but does not provide the specified platform ({})",
+            names()
+        );
+        Ok(())
+    }
+
     pub fn host() -> Self {
         Self::normalized("linux", host_architecture(), None)
     }

@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use super::{ApiError, read};
 use crate::{
     events::format::{parse_template, render, template_value},
+    image::platform::ImagePlatform,
     store::Store,
 };
 
@@ -61,6 +62,9 @@ pub(crate) struct ImageOptions {
     /// Output a Go template's text for each image, or compact JSON (json)
     #[arg(short, long)]
     format: Option<String>,
+    /// Show only images for this OS/ARCH[/VARIANT]
+    #[arg(long)]
+    platform: Option<String>,
     #[arg(required = true, value_name = "IMAGE")]
     names: Vec<String>,
 }
@@ -126,7 +130,20 @@ pub(crate) fn containers(store: &Store, options: &ContainerOptions) -> Result<i3
 
 pub(crate) fn images(store: &Store, options: &ImageOptions) -> Result<i32> {
     let format = options.format.as_deref();
-    print(store, Some(Kind::Image), &options.names, format, false)
+    let platform = options.platform.as_deref();
+    let platform = platform.map(ImagePlatform::parse).transpose()?;
+    print_with(&options.names, format, |name| {
+        let document = read::image(&store.root, name)?;
+        if let Some(platform) = &platform {
+            let config = json!({
+                "os": document["Os"],
+                "architecture": document["Architecture"],
+                "variant": document["Variant"],
+            });
+            ImagePlatform::require(&config, name, std::slice::from_ref(platform))?;
+        }
+        Ok(document)
+    })
 }
 
 pub(crate) fn networks(store: &Store, options: &NetworkOptions) -> Result<i32> {
@@ -194,14 +211,25 @@ fn with_empty_collections(mut document: Value) -> Value {
     document
 }
 
-/// Prints every object found as one JSON array, or with a template as one
-/// line each, and fails with status 1 if any was not found.
 fn print(
     store: &Store,
     kind: Option<Kind>,
     names: &[String],
     format: Option<&str>,
     size: bool,
+) -> Result<i32> {
+    print_with(names, format, |name| match kind {
+        Some(kind) => document(&store.root, kind, name, size),
+        None => search(&store.root, name, size),
+    })
+}
+
+/// Prints every object found as one JSON array, or with a template as one
+/// line each, and fails with status 1 if any was not found.
+fn print_with(
+    names: &[String],
+    format: Option<&str>,
+    find: impl Fn(&str) -> Result<Value>,
 ) -> Result<i32> {
     let format = format.unwrap_or_default();
     let template = match format {
@@ -219,11 +247,7 @@ fn print(
     let mut errors = Vec::new();
     let mut printed = false;
     for name in names {
-        let result = match kind {
-            Some(kind) => document(&store.root, kind, name, size),
-            None => search(&store.root, name, size),
-        };
-        let result = result.and_then(|document| {
+        let result = find(name).and_then(|document| {
             match &template {
                 Some(template) => {
                     let mut document = with_empty_collections(document);

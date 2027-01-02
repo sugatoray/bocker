@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - New folders that `COPY` and `ADD` make for the destination get the `--chown` and `--chmod` of the instruction, as in Docker. The next build runs all steps once more, because the build cache starts again.
 - **`.dockerignore` follows Docker's rules, not those of `.gitignore`.** A pattern without `**/` is for the top folder only: `*.md` and `.env` no longer leave out `docs/a.md` and `app/.env`. Write `**/*.md` and `**/.env` to leave them out at any depth, above all for files with secrets. `!` takes files back from a folder that is left out, so `*` with `!src` works. `RUN --mount` no longer sees the files that are left out.
 - `bocker build` skips the stages that the target doesn't need, as `docker build` does. They don't run and their images aren't pulled, and only the form of their instructions is checked. To build a stage for itself, such as one with tests, use `--target`. If two stages have the same name, `--target` takes the last one. On macOS and Windows, this needs the new VM image.
+- `bocker images` prints the table of Docker 29: IMAGE, ID, DISK USAGE, CONTENT SIZE and EXTRA, where `U` marks an image that a container uses. It fits your terminal and has colors there, unless you set `NO_COLOR`. IDs have 12 characters. `--no-trunc`, `--digests` and `--format table` print the table with REPOSITORY and TAG. On macOS and Windows, this needs the new VM image.
+- `bocker images` leaves out untagged images, also with `-q` and `--format`, as Docker does. Use `-a` to show them, or `--filter dangling=true` to show only them. A script that removes untagged images through `bocker images -q` needs one of the two.
+- `bocker load` prints `Loaded image ID:` before the ID of an image without a tag, as Docker does.
 
 ### Added
 
@@ -38,6 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `COPY` and `ADD` take `--chmod` with letters, such as `--chmod=u+x,go-w`. On macOS and Windows, this needs the new VM image.
 - `ADD` fetches Git repositories, such as `ADD https://github.com/OWNER/REPO.git#v1:docs /docs`, with `--keep-git-dir` and, for a commit ID, `--checksum`. This needs the `git` program. It doesn't work on macOS and Windows yet, because the VM image has no `git`.
 - `ADD --unpack` unpacks an archive from a URL, and `ADD --unpack=false` copies a local one as it is. On macOS and Windows, this needs the new VM image.
+- `bocker pull` and `bocker push` take `-a`/`--all-tags` for every tag of a repository, and `-q`/`--quiet`, which prints only the name of the image. On macOS and Windows, this needs the new VM image.
+- `bocker push`, `bocker save` and `bocker image inspect` take `--platform`, and refuse an image for another platform. `save` takes several, separated by commas. `bocker load` accepts `-q`. On macOS and Windows, this needs the new VM image.
 
 ### Fixed
 

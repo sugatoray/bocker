@@ -324,7 +324,7 @@ fn build_options_and_add_follow_docker() {
 
     // Without -t the image is stored untagged; the build prints its ID.
     let images = |home| {
-        output(cli(home, &["images", "-q", "--no-trunc"]))
+        output(cli(home, &["images", "-aq", "--no-trunc"]))
             .lines()
             .count()
     };
@@ -4121,7 +4121,7 @@ fn rmi_refuses_images_containers_use_and_force_removes_them() {
     );
     assert!(error.contains("image missing is not loaded"), "{error}");
     let tags = output(cli(&home, &["images"]));
-    assert!(tags.contains(&format!("limits:latest   {id}")), "{tags}");
+    assert!(tags.contains(&format!("limits:latest   {short}")), "{tags}");
     assert!(!tags.contains("copy") && !tags.contains("unused"), "{tags}");
     refused(
         &["image", "rm", short],
@@ -4133,7 +4133,10 @@ fn rmi_refuses_images_containers_use_and_force_removes_them() {
 
     output(cli(&home, &["tag", "limits", "copy:v1"]));
     output(cli(&home, &["image", "rm", "--force", short]));
-    assert_eq!(output(cli(&home, &["images"])), "REFERENCE   IMAGE ID\n");
+    assert_eq!(
+        output(cli(&home, &["images"])),
+        "IMAGE   ID             DISK USAGE   CONTENT SIZE   EXTRA\n"
+    );
     assert!(!home.join("configs").join(&id[7..]).exists());
 
     // As in Docker, force reports a missing image but doesn't fail.
@@ -4250,7 +4253,7 @@ fn images_and_inspect_show_the_digests_registries_gave_each_repository() {
     );
     edit(&|index| index["digests"] = json!({}));
     assert_eq!(
-        listed(&["--digests", "--format", format]),
+        listed(&["--all", "--digests", "--format", format]),
         ["<none> <none> <none>"]
     );
     assert_eq!(inspect(&id)["RepoDigests"], json!([]));
