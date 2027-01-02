@@ -33,6 +33,7 @@ sessions:
       - command: bocker build -t hello .
       - command: bocker build -t hello .
       - command: bocker images
+      - command: bocker images --tree nginx:alpine
       - command: bocker history hello
       - command: bocker search --limit 5 nginx
 
@@ -49,6 +50,7 @@ sessions:
         shorten: true
       - command: bocker port web
       - command: bocker top web
+      - command: bocker top web -o pid,user,rss,args
       - command: bocker stats --no-stream web
       - command: bocker stop web
       - command: bocker ps -a

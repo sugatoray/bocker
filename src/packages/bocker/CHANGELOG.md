@@ -20,6 +20,24 @@ they are listed under **Changed** or **Removed** with a note.
 
 ## [Unreleased]
 
+## [0.40.0] - 2027-01-02
+
+This release has the users of an image own its files, as in Docker, keeps all platforms of an image under one name, and adds a terminal and the CPU and memory of containers to `bocker ui`. Docker tools can use more of Bocker, too. Read the entries marked **Breaking** first.
+
+If you go back to an older Bocker later, its `bocker diff` lists the files of other owners as changed in containers that this version made.
+
+### Changed
+
+- **Breaking:** The Engine API refuses a new container with a setting that Bocker can't use, such as `docker run --log-driver syslog`, and says why. Before, it ignored the setting.
+- **Breaking:** `bocker load` without `--platform` loads every platform in the archive, as Docker does, not only the one of your computer. `bocker load` also takes the name of an image from an OCI archive that Docker saved. Before, such an image could get a name like `3.22:latest`.
+- **Breaking:** `bocker manifest inspect LIST MANIFEST` prints the manifest of that image, as Docker does, not its entry in the list. Use `-v` to see both. On macOS and Windows, this needs the new VM image.
+- **Breaking:** `bocker top` shows the name of the user below `UID`, as Docker does, and start times in your time zone. Use `-o uid` for the number. `-e` and `-A` alone show four columns, as in `ps`. On macOS and Windows, this needs the new VM image.
+- Files of an image belong to the users that the image says, as in Docker, and not all to root. Thus a program that runs as another user can write to its own folders without `chown`, in the container and in a new volume. This needs `newuidmap` and subordinate IDs. Containers and volumes that you have stay as they are. On macOS and Windows, this needs the new VM image.
+- `RUN` steps of a build can use `chown`, switch to another user and read files that are closed to their owner, as in `bocker run`. The image keeps the owners. `COPY --from` and the archives of `ADD` keep them too, and `WORKDIR` creates its folder for the user of the image. Cache and secret mounts take `uid` and `gid`. The first build after the update runs every step again. On macOS and Windows, this needs the new VM image.
+- `bocker push` and `bocker save` keep the original manifest of an image with several platforms, so its digest stays the same in the next registry. On macOS and Windows, this needs the new VM image.
+- The Engine API reports version 1.50, which is the version of Docker Engine 28.2. It was 1.47. Older Docker clients still work. On macOS and Windows, this needs the new VM image.
+- The sizes in `ps -s`, `system df` and `volume prune` also count files that belong to other users of the container. On macOS and Windows, this needs the new VM image.
+
 ### Added
 
 - `docker stats` and `docker ps -s` work through the Engine API, with the real use and sizes of Bocker's containers. On macOS and Windows, this needs the new VM image.
@@ -34,18 +52,6 @@ they are listed under **Changed** or **Removed** with a note.
 - `bocker rmi --platform linux/arm64 -f IMAGE` removes one platform of an image and keeps the others. On macOS and Windows, this needs the new VM image.
 - With Bocker as its engine, `docker` takes `--platform` for `push`, `save`, `load`, `history`, `image inspect` and `rmi`, and `docker images --tree` shows the platforms. On macOS and Windows, this needs the new VM image.
 - `bocker top` takes the usual options of `ps`, as Docker does: `aux`, `-elf`, `axf`, `-o pid,user,%cpu` with about 60 columns, and `--sort=-rss`. On macOS and Windows, this needs the new VM image.
-
-### Changed
-
-- The Engine API refuses a new container with a setting that Bocker can't use, such as `docker run --log-driver syslog`, and says why. Before, it ignored the setting.
-- `bocker load` without `--platform` loads every platform in the archive, as Docker does, not only the one of your computer. `bocker load` also takes the name of an image from an OCI archive that Docker saved. Before, such an image could get a name like `3.22:latest`.
-- `bocker push` and `bocker save` keep the original manifest of an image with several platforms, so its digest stays the same in the next registry. On macOS and Windows, this needs the new VM image.
-- `bocker manifest inspect LIST MANIFEST` prints the manifest of that image, as Docker does, not its entry in the list. Use `-v` to see both. On macOS and Windows, this needs the new VM image.
-- The Engine API reports version 1.50, which is the version of Docker Engine 28.2. It was 1.47. Older Docker clients still work. On macOS and Windows, this needs the new VM image.
-- `bocker top` shows the name of the user below `UID`, as Docker does, and start times in your time zone. Use `-o uid` for the number. `-e` and `-A` alone show four columns, as in `ps`. On macOS and Windows, this needs the new VM image.
-- Files of an image belong to the users that the image says, as in Docker, and not all to root. Thus a program that runs as another user can write to its own folders without `chown`, in the container and in a new volume. This needs `newuidmap` and subordinate IDs. Containers and volumes that you have stay as they are. On macOS and Windows, this needs the new VM image.
-- `RUN` steps of a build can use `chown`, switch to another user and read files that are closed to their owner, as in `bocker run`. The image keeps the owners. `COPY --from` and the archives of `ADD` keep them too, and `WORKDIR` creates its folder for the user of the image. Cache and secret mounts take `uid` and `gid`. The first build after the update runs every step again. On macOS and Windows, this needs the new VM image.
-- The sizes in `ps -s`, `system df` and `volume prune` also count files that belong to other users of the container. On macOS and Windows, this needs the new VM image.
 
 ### Fixed
 

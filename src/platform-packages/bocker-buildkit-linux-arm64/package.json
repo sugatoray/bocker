@@ -1,6 +1,6 @@
 {
   "name": "@bocker/buildkit-linux-arm64",
-  "version": "0.39.0",
+  "version": "0.40.0",
   "description": "The linux-arm64 BuildKit binaries for @bocker/buildkit. Install @bocker/buildkit instead.",
   "keywords": [
     "bocker",

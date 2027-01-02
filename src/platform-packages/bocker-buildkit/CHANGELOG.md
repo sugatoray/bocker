@@ -4,6 +4,10 @@ This file lists what changed in `@bocker/buildkit` itself. This package always h
 
 ## [Unreleased]
 
+## [0.40.0] - 2027-01-02
+
+No changes specific to this package.
+
 ## [0.39.0] - 2027-01-02
 
 No changes specific to this package.
