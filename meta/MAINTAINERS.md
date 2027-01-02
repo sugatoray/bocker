@@ -18,6 +18,7 @@ Write the guides in `meta/` in simple language, with lists in place of long para
 | [`.githooks/`](../.githooks/) | The [Git hook](#git-hook) that checks the formatting before each commit |
 | [`skills/maint/`](../skills/maint/) | This repository's own [maintenance skills](#agent-skills) |
 | [`.agents/skills/`](../.agents/skills/) | Skills for Codex, with links for Claude Code in `.claude/skills/` |
+| [`notes/`](notes/) | Longer notes, such as the [cloud environment](notes/envs/cloud-environment.md) and the [command line](#docker-parity-notes) |
 | [Bocker Scrolls](../docs/.scrolls/STARTER.md) | The handoff, gap notes and backlog, and how to update them |
 | [`SECURITY.md`](../SECURITY.md) | How to report a vulnerability. Every npm package has a [copy](#security-policy). |
 | [`.dockerignore`](../.dockerignore) | The files that a build from the top folder does not copy into the image. Add new kinds of secret files here. |
@@ -29,7 +30,7 @@ Write the guides in `meta/` in simple language, with lists in place of long para
 All paths in this section are in `src/packages/bocker/`.
 
 - **`src/main.rs`** sends commands to the Bocker VM when necessary. Then it hands over to one of two command lines:
-  - `src/cli.rs`: the full CLI, built with `cfg(engine)`.
+  - `src/cli.rs`: the full CLI, built with `cfg(engine)`. It has the list of commands. The options of a command, and what it does, are in `src/cli/` or beside the code that it uses. Give a command below `container` or `image` the same options type as its short form.
   - `src/client.rs`: the macOS and Windows client.
 - **`build.rs`** sets `cfg(engine)` only for Linux targets with the default `engine` feature. The optional dependencies of that feature are Linux-only.
 - **`src/engine_api.rs` and `src/engine_api/`** are the Docker Engine API server (`bocker system service`).
@@ -263,6 +264,16 @@ Each package in `src/platform-packages/` has its own `CHANGELOG.md`, which npm p
 4. Run the full test suite.
 5. Update the records below in the same change.
 
+### Docker parity notes
+
+[`notes/cli/`](notes/cli/README.md) is the shared plan for the command line, for all sessions that work at the same time.
+
+- [`PARITY_GAPS.md`](notes/cli/PARITY_GAPS.md) sorts each difference from Docker: by design, not built yet, or to discuss. Do not build one of the last group before the maintainer answers.
+- [`ROADMAP.md`](notes/cli/ROADMAP.md) has the items for 0.37.0 to 0.40.0, with their files and order. It also has the rule for each file that two sessions can change, such as the changelogs and `cli.json`.
+- [`COMPARE_WITH_DOCKER.md`](notes/cli/COMPARE_WITH_DOCKER.md) shows how to run real Docker beside Bocker.
+
+Read them before you take an item. When an item changes its scope, update the roadmap in the same change.
+
 ### Records to keep current
 
 - **[`FEATURES.md`](FEATURES.md)** is the feature inventory.
@@ -485,6 +496,10 @@ Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that n
 - The `port` lifecycle test writes `ports.json` in place of the relay.
 
 **File copies:** `tests/packages/bocker/container_files.rs` starts no engine. It checks Docker-style copy paths, symlinks, hard links, tar streams, export, and filesystem changes against the original image.
+
+### Suites with a runtime that runs commands
+
+`tests/packages/bocker/stand_in/mod.rs` is a small store for new suites, with a stand-in for youki. It runs a `/bin/sh` command on this computer, so a test can read its output, its environment and its exit status. Other containers run until they are stopped. `command_groups.rs` uses it. To use it in a new suite, write `mod stand_in;`.
 
 ### Node.js suites
 
