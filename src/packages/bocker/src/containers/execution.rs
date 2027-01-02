@@ -205,6 +205,7 @@ impl Store {
             &execution,
             detach || foreground_tty,
             interactive,
+            client.sig_proxy,
             startup,
         );
         if result.is_err() {
@@ -261,6 +262,7 @@ impl Store {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn launch_execution(
         &self,
         name: &str,
@@ -268,6 +270,7 @@ impl Store {
         execution: &Path,
         detach: bool,
         interactive: bool,
+        sig_proxy: bool,
         startup: Startup,
     ) -> Result<ExitStatus> {
         if detach {
@@ -318,20 +321,27 @@ impl Store {
         if !interactive {
             command.stdin(Stdio::null());
         }
+        // Signals reach the workload only through the proxy, also those that
+        // the terminal sends to the whole process group.
+        command.process_group(0);
+        if sig_proxy {
+            proxy::install()?;
+        }
         let tty = terminal_enabled(bundle)?;
         if tty {
             terminal::watch_window()?;
         }
         let network = startup.network.clone();
-        let mut runtime = command.spawn()?;
+        let sink = streams::Sink::new(streams::create(bundle)?);
+        let mut runtime = command
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let finished = foreground::show(&mut runtime, &sink)?;
         if startup.needs_pid() {
             self.await_attached_start(name, execution, startup, &mut runtime)?;
         }
-        let status = if tty {
-            wait_resizing(execution, runtime)?
-        } else {
-            runtime.wait()?
-        };
+        let status = self.wait_foreground(name, execution, runtime, finished, tty)?;
         // Without a PID, the runtime failed before it started the workload.
         if !status.success()
             && read_pid(execution)?.is_none()
@@ -619,34 +629,17 @@ impl Store {
     }
 }
 
+mod foreground;
 mod streams;
 mod terminal;
 
-pub(crate) use streams::Follower;
+pub(crate) use streams::{Follower, Piece, STDERR};
 pub(super) use terminal::{RawInput, client_window, watch_window, window_changed};
 pub(crate) use terminal::{forward_from, keys as detach_keys};
 
 fn terminal_enabled(bundle: &Path) -> Result<bool> {
     let config: serde_json::Value = crate::store::read_json(&bundle.join("config.json"))?;
     Ok(config["process"]["terminal"] == true)
-}
-
-/// Waits for a foreground TTY workload while its terminal follows the client
-/// window size.
-fn wait_resizing(execution: &Path, mut runtime: Child) -> Result<ExitStatus> {
-    let mut resized = None;
-    loop {
-        if let Some(status) = runtime.try_wait()? {
-            return Ok(status);
-        }
-        if let Some(pid) = read_pid(execution)?
-            && (resized != Some(pid) || terminal::window_changed())
-        {
-            terminal::resize(pid);
-            resized = Some(pid);
-        }
-        thread::sleep(POLL_INTERVAL);
-    }
 }
 
 #[derive(clap::Args)]

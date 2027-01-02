@@ -499,7 +499,15 @@ Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that n
 
 ### Suites with a runtime that runs commands
 
-`tests/packages/bocker/stand_in/mod.rs` is a small store for new suites, with a stand-in for youki. It runs a `/bin/sh` command on this computer, so a test can read its output, its environment and its exit status. Other containers run until they are stopped. `command_groups.rs` and `exec.rs` use it. To use it in a new suite, write `mod stand_in;`.
+`tests/packages/bocker/stand_in/mod.rs` is a small store for new suites, with a stand-in for youki. It runs a `/bin/sh` command on this computer, so a test can read its output, its environment and its exit status. Other containers run until they are stopped. `command_groups.rs`, `exec.rs` and `container_logs.rs` use it. To use it in a new suite, write `mod stand_in;`.
+
+### Stored output
+
+`output.frames` in the folder of a container holds what it wrote. `src/containers/execution/streams.rs` has the format, and `src/containers/logs.rs` makes lines of it for `logs` and the Engine API.
+
+- Each frame has its stream and its time. Frames from before 0.37.0 have no time, and the reader takes both.
+- A frame with a time and no output is the end of a stream in one run.
+- The monitor writes the file for detached and TTY runs. For other foreground runs, the client does, in `execution/foreground.rs`.
 
 ### Commands with a keeper
 

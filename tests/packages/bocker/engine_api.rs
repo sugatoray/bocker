@@ -2406,7 +2406,7 @@ fn reads_container_logs() {
     service.sample_image();
     service.shell(
         "talk",
-        "echo one; echo two >&2; echo three",
+        "echo one; echo two >&2; sleep 0.1; echo three",
         serde_json::json!({}),
     );
     let never = service.request("GET", "/containers/talk/logs?stdout=1&stderr=1");

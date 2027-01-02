@@ -1,7 +1,7 @@
 use std::{
     collections::BTreeMap,
     fs::{self, File, OpenOptions},
-    io::{self, ErrorKind},
+    io::ErrorKind,
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     process::{Command, ExitStatus},
@@ -34,6 +34,7 @@ pub(crate) use exec::{
 };
 mod execution;
 pub(crate) mod listing;
+pub(crate) mod logs;
 pub use execution::{Attach, Client, DEFAULT_DETACH_KEYS, Launched};
 pub(crate) use execution::{Follower, detach_keys, forward_from};
 pub(crate) mod identity;
@@ -1150,31 +1151,6 @@ impl Store {
             }
             thread::sleep(remaining.min(Duration::from_millis(100)));
         }
-    }
-
-    pub fn logs(&self, name: &str, follow: bool) -> Result<()> {
-        let name = self.resolve_container(name)?.key;
-        let name = name.as_str();
-        let mut log = execution::Follower::open(&self.bundle(name)?)?
-            .context("only detached containers have stored output")?;
-        let (mut stdout, mut stderr) = (io::stdout().lock(), io::stderr().lock());
-        log.drain(&mut stdout, &mut stderr)?;
-        if follow {
-            loop {
-                let state = self.state(name)?;
-                if !matches!(
-                    state["status"].as_str(),
-                    Some("running" | "paused" | "pausing")
-                ) {
-                    // Output can arrive after the preceding read but before the state changes.
-                    log.drain(&mut stdout, &mut stderr)?;
-                    break;
-                }
-                thread::sleep(Duration::from_millis(100));
-                log.drain(&mut stdout, &mut stderr)?;
-            }
-        }
-        Ok(())
     }
 
     fn delete_runtime(&self, name: &str) -> Result<()> {
