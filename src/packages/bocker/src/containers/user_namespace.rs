@@ -66,10 +66,12 @@ impl Task {
     /// computer allows no such namespace.
     pub(super) fn run_with_all_users(&self) -> Result<()> {
         if self.run_as_container_root()? {
-            Ok(())
-        } else {
-            self.run()
+            return Ok(());
         }
+        if let Self::Copy(task) = self {
+            task.check_detached()?;
+        }
+        self.run()
     }
 
     /// Returns false, before any work, if there can be no such namespace.
@@ -129,5 +131,8 @@ pub fn serve(caller: RawFd, task: &OsStr) -> Result<()> {
         .read_exact(&mut [0])
         .context("the user namespace was not mapped")?;
     drop(caller);
+    if let Task::Copy(task) = &task {
+        task.attach_mounts()?;
+    }
     task.run()
 }

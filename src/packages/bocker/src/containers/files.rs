@@ -24,8 +24,10 @@ use crate::{
 };
 
 mod commit;
+mod mounts;
 mod tree;
 pub use commit::{Commit, CommitOptions, commit};
+use mounts::Mounts;
 use tree::{Entry, Scope};
 
 #[derive(Args)]
@@ -83,10 +85,14 @@ impl Operand {
     fn locate(self, store: &Store) -> Result<Location> {
         Ok(match self {
             Self::Host(path) => Location::Host(path.into()),
-            Self::Container(name, path) => Location::Container {
-                root: container_root(store, &store.resolve_container(&name)?.key)?.into(),
-                path: path.into(),
-            },
+            Self::Container(name, path) => {
+                let key = store.resolve_container(&name)?.key;
+                Location::Container {
+                    root: container_root(store, &key)?.into(),
+                    path: path.into(),
+                    mounts: Mounts::of(store, &key)?,
+                }
+            }
             Self::Stream => Location::Stream,
         })
     }
@@ -96,7 +102,11 @@ impl Operand {
 #[derive(Serialize, Deserialize)]
 enum Location {
     Host(OsString),
-    Container { root: OsString, path: OsString },
+    Container {
+        root: OsString,
+        path: OsString,
+        mounts: Mounts,
+    },
     Stream,
 }
 
@@ -104,10 +114,24 @@ impl Location {
     fn open(&self) -> Result<(Scope, &Path)> {
         match self {
             Self::Host(path) => Ok((Scope::host()?, Path::new(path))),
-            Self::Container { root, path } => {
-                Ok((Scope::container(Path::new(root))?, Path::new(path)))
+            Self::Container { root, path, mounts } => {
+                let root = Path::new(root);
+                let scope = if mounts.is_empty() {
+                    Scope::container(root)?
+                } else {
+                    Scope::container_with_mounts(root)?
+                };
+                Ok((scope, Path::new(path)))
             }
             Self::Stream => unreachable!("tar streams have no filesystem location"),
+        }
+    }
+
+    /// Refuses a folder that the container can't change.
+    fn check_writable(&self, scope: &Scope, directory: &Entry) -> Result<()> {
+        match self {
+            Self::Container { .. } => mounts::check_writable(scope, directory),
+            _ => Ok(()),
         }
     }
 }
@@ -431,15 +455,40 @@ pub(super) struct CopyTask {
 }
 
 impl CopyTask {
+    /// Mounts the container's volumes and binds in a mount namespace of this
+    /// process.
+    pub(super) fn attach_mounts(&self) -> Result<()> {
+        for location in [&self.source, &self.destination] {
+            if let Location::Container { root, mounts, .. } = location
+                && !mounts.is_empty()
+            {
+                mounts::own_namespace()?;
+                mounts.attach(Path::new(root))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Refuses a copy that needs them, where they can't be mounted.
+    pub(super) fn check_detached(&self) -> Result<()> {
+        for location in [&self.source, &self.destination] {
+            if let Location::Container { path, mounts, .. } = location {
+                mounts.check_detached(Path::new(path))?;
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn run(&self) -> Result<()> {
         match (&self.source, &self.destination) {
-            (Location::Stream, destination) => {
-                let (scope, path) = destination.open()?;
+            (Location::Stream, location) => {
+                let (scope, path) = location.open()?;
                 let directory = scope.open(path, true)?;
                 ensure!(
                     directory.is_dir(),
                     "tar input requires an existing directory destination"
                 );
+                location.check_writable(&scope, &directory)?;
                 let stage = tempfile::tempdir_in(&self.staging)?;
                 extract_tar(stage.path(), self.archive)?;
                 let stage = Scope::host()?.open(stage.path(), true)?;
@@ -462,13 +511,14 @@ impl CopyTask {
                 let (source_scope, source_path) = source.open()?;
                 let (destination_scope, destination_path) = destination.open()?;
                 let entry = source_scope.open(source_path, self.follow_link)?;
-                copy_path(
-                    &entry,
-                    source_path,
-                    &destination_scope,
-                    destination_path,
-                    self.archive,
-                )
+                let (directory, name) =
+                    target(&entry, source_path, &destination_scope, destination_path)?;
+                destination.check_writable(&destination_scope, &directory)?;
+                tree::check_overlap(&entry, &directory)?;
+                match name {
+                    Some(name) => tree::write_entry(&entry, &directory, &name, self.archive),
+                    None => tree::copy_contents(&entry, &directory, self.archive),
+                }
             }
         }
     }
@@ -487,22 +537,19 @@ fn contents(path: &Path) -> bool {
     source_name(path) == "." || bytes[..end].ends_with(b"/.")
 }
 
-fn copy_path(
+/// The folder to copy to, and the name that `entry` gets there. Without a
+/// name, its contents go into the folder.
+fn target(
     entry: &Entry,
     source: &Path,
     scope: &Scope,
     destination: &Path,
-    archive: bool,
-) -> Result<()> {
+) -> Result<(Entry, Option<OsString>)> {
     if let Some(directory) = scope.open_optional(destination, true)?
         && directory.is_dir()
     {
-        if entry.is_dir() && contents(source) {
-            tree::check_overlap(entry, &directory)?;
-            return tree::copy_contents(entry, &directory, archive);
-        }
-        tree::check_overlap(entry, &directory)?;
-        return tree::write_entry(entry, &directory, source_name(source), archive);
+        let name = (!entry.is_dir() || !contents(source)).then(|| source_name(source).to_owned());
+        return Ok((directory, name));
     }
     if destination.as_os_str().as_encoded_bytes().ends_with(b"/") {
         ensure!(
@@ -526,8 +573,7 @@ fn copy_path(
             path = parent.join(existing.link_target()?);
             continue;
         }
-        tree::check_overlap(entry, &directory)?;
-        return tree::write_entry(entry, &directory, name, archive);
+        return Ok((directory, Some(name.to_owned())));
     }
     anyhow::bail!("too many symlinks resolving {}", destination.display())
 }
