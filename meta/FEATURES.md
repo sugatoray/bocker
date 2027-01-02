@@ -561,6 +561,7 @@ Commands return the exit statuses of Docker, so scripts can use them in the same
 - `--cidfile FILE` writes the full ID to a new file. If the file exists, no container is made.
 - `--annotation KEY[=VALUE]` gives the runtime extra data. `inspect` shows it in `HostConfig.Annotations`.
 - `-q`/`--quiet` hides the line about a pulled image.
+- `-a`/`--attach` connects a foreground run only to some of `stdin`, `stdout` and `stderr`. `logs` still has both outputs.
 - `run -it` and `exec -it` need a terminal as their input. Otherwise they end with status 1, as in Docker. `-i` or `-t` alone, and `run -dit`, work without one.
 - A foreground run passes signals such as Ctrl+C on to the workload, shows its last output, and returns its exit status. After three SIGINT or SIGTERM it gives up, as in Docker, and the container goes on. This is also so with a TTY and for `attach`.
 - A container goes on when its client is killed or its terminal closes. Bocker still records its exit status, and with `--rm` removes it at its end.
@@ -594,12 +595,13 @@ Commands return the exit statuses of Docker, so scripts can use them in the same
 
 ### Health checks
 
-`create` and `run` accept `--health-cmd`, `--health-interval`, `--health-timeout`, `--health-retries`, `--health-start-period` and `--no-healthcheck`.
+`create` and `run` accept `--health-cmd`, `--health-interval`, `--health-timeout`, `--health-retries`, `--health-start-period`, `--health-start-interval` and `--no-healthcheck`.
 
 - Each option overrides one setting of the image `HEALTHCHECK`.
 - The detached monitor runs each check inside the container.
 - `ps` adds `(health: starting)`, `(healthy)` or `(unhealthy)` to the status.
 - `inspect` reports the status, the failing streak and the last five results, with up to 4 KiB of output each.
+- Until the first success in the start period, checks run at the `--health-start-interval`, which is 5 seconds unless you set it.
 - Failures during the start period do not count. A check that is longer than its timeout records exit code -1.
 
 ### Resource limits
@@ -822,6 +824,8 @@ Each `--format` that takes a Go template follows Docker.
 - `-n`/`--tail` shows only the last lines. They count on both streams together, as in Docker.
 - `--since` and `--until` choose lines by their time. They take a Unix timestamp, an RFC 3339 time or a duration, such as `10m`. A time without a zone is in UTC. `--tail` counts first.
 - `-t`/`--timestamps` shows the time of each line, in UTC.
+- `run` and `create` limit what is kept with `--log-opt max-size=10m`, and `--log-opt max-file=3` for the number of files. Without them there is no limit. The oldest lines go first. `compress` is accepted, and changes nothing.
+- `--log-driver` takes `json-file` (the default), `local`, which keeps at most 5 files of 20 MB, and `none`, which keeps nothing. With `none`, `attach` still works, and `logs` fails.
 - `--details` shows a space before each line. Docker has the labels and variables of its log driver there, which Bocker does not have.
 - Output from before 0.37.0 has no time. `-t` shows `0001-01-01T00:00:00.000000000Z` for it, and `--since` and `--until` never hide it.
 

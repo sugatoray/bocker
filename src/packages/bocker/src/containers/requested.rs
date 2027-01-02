@@ -8,7 +8,7 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use super::{Create, Namespaces, Resources, Workspace, devices::Device};
+use super::{Create, Namespaces, Resources, Workspace, devices::Device, log_driver::LogConfig};
 
 const NANOS_PER_CPU: f64 = 1e9;
 
@@ -49,6 +49,11 @@ pub struct Requested {
     volume_driver: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     devices: Vec<Device>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    log: Option<LogConfig>,
+    /// The streams that the first client is connected to.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    attached: Vec<String>,
 }
 
 fn capability(name: &str) -> String {
@@ -87,6 +92,15 @@ fn list(values: &[String]) -> Value {
         Value::Null
     } else {
         json!(values)
+    }
+}
+
+impl super::Container {
+    pub(crate) fn log_config(&self) -> LogConfig {
+        let requested = self.requested.as_ref();
+        requested
+            .and_then(|requested| requested.log.clone())
+            .unwrap_or_default()
     }
 }
 
@@ -147,6 +161,8 @@ impl Requested {
             volumes_from: options.volumes_from.clone(),
             volume_driver: options.volume_driver.clone(),
             devices: options.devices.clone(),
+            log: Some(options.logging.config()?),
+            attached: options.attach.clone(),
         })
     }
 
@@ -214,6 +230,10 @@ impl Requested {
             .or(spec["hostname"].as_str())
             .unwrap_or_default()
             .to_owned()
+    }
+
+    pub(super) fn is_attached(&self, stream: &str) -> bool {
+        self.attached.iter().any(|attached| attached == stream)
     }
 
     pub(super) fn user(&self) -> Option<&str> {

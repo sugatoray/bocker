@@ -3183,6 +3183,12 @@
           "value": true
         },
         {
+          "id": "attach",
+          "long": "attach",
+          "short": "a",
+          "value": true
+        },
+        {
           "id": "tty",
           "long": "tty",
           "short": "t"
@@ -3376,6 +3382,11 @@
           "value": true
         },
         {
+          "id": "health_start_interval",
+          "long": "health-start-interval",
+          "value": true
+        },
+        {
           "id": "no_healthcheck",
           "long": "no-healthcheck"
         },
@@ -3503,6 +3514,16 @@
         {
           "id": "cgroup_parent",
           "long": "cgroup-parent",
+          "value": true
+        },
+        {
+          "id": "log_driver",
+          "long": "log-driver",
+          "value": true
+        },
+        {
+          "id": "log_opts",
+          "long": "log-opt",
           "value": true
         },
         {
@@ -3899,6 +3920,12 @@
               "value": true
             },
             {
+              "id": "attach",
+              "long": "attach",
+              "short": "a",
+              "value": true
+            },
+            {
               "id": "tty",
               "long": "tty",
               "short": "t"
@@ -4092,6 +4119,11 @@
               "value": true
             },
             {
+              "id": "health_start_interval",
+              "long": "health-start-interval",
+              "value": true
+            },
+            {
               "id": "no_healthcheck",
               "long": "no-healthcheck"
             },
@@ -4219,6 +4251,16 @@
             {
               "id": "cgroup_parent",
               "long": "cgroup-parent",
+              "value": true
+            },
+            {
+              "id": "log_driver",
+              "long": "log-driver",
+              "value": true
+            },
+            {
+              "id": "log_opts",
+              "long": "log-opt",
               "value": true
             },
             {
@@ -4309,6 +4351,12 @@
               "value": true
             },
             {
+              "id": "attach",
+              "long": "attach",
+              "short": "a",
+              "value": true
+            },
+            {
               "id": "tty",
               "long": "tty",
               "short": "t"
@@ -4502,6 +4550,11 @@
               "value": true
             },
             {
+              "id": "health_start_interval",
+              "long": "health-start-interval",
+              "value": true
+            },
+            {
               "id": "no_healthcheck",
               "long": "no-healthcheck"
             },
@@ -4629,6 +4682,16 @@
             {
               "id": "cgroup_parent",
               "long": "cgroup-parent",
+              "value": true
+            },
+            {
+              "id": "log_driver",
+              "long": "log-driver",
+              "value": true
+            },
+            {
+              "id": "log_opts",
+              "long": "log-opt",
               "value": true
             },
             {
@@ -5496,6 +5559,12 @@
           "value": true
         },
         {
+          "id": "attach",
+          "long": "attach",
+          "short": "a",
+          "value": true
+        },
+        {
           "id": "tty",
           "long": "tty",
           "short": "t"
@@ -5689,6 +5758,11 @@
           "value": true
         },
         {
+          "id": "health_start_interval",
+          "long": "health-start-interval",
+          "value": true
+        },
+        {
           "id": "no_healthcheck",
           "long": "no-healthcheck"
         },
@@ -5816,6 +5890,16 @@
         {
           "id": "cgroup_parent",
           "long": "cgroup-parent",
+          "value": true
+        },
+        {
+          "id": "log_driver",
+          "long": "log-driver",
+          "value": true
+        },
+        {
+          "id": "log_opts",
+          "long": "log-opt",
           "value": true
         },
         {
@@ -5885,6 +5969,12 @@
           "value": true
         },
         {
+          "id": "attach",
+          "long": "attach",
+          "short": "a",
+          "value": true
+        },
+        {
           "id": "tty",
           "long": "tty",
           "short": "t"
@@ -6078,6 +6168,11 @@
           "value": true
         },
         {
+          "id": "health_start_interval",
+          "long": "health-start-interval",
+          "value": true
+        },
+        {
           "id": "no_healthcheck",
           "long": "no-healthcheck"
         },
@@ -6205,6 +6300,16 @@
         {
           "id": "cgroup_parent",
           "long": "cgroup-parent",
+          "value": true
+        },
+        {
+          "id": "log_driver",
+          "long": "log-driver",
+          "value": true
+        },
+        {
+          "id": "log_opts",
+          "long": "log-opt",
           "value": true
         },
         {

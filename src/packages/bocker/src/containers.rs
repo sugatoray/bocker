@@ -37,8 +37,9 @@ mod execution;
 mod failure;
 pub(crate) use failure::{Failure, exit_status};
 pub(crate) mod listing;
+pub(crate) mod log_driver;
 pub(crate) mod logs;
-pub use execution::{Attach, Client, DEFAULT_DETACH_KEYS, Launched};
+pub use execution::{Attach, Client, DEFAULT_DETACH_KEYS, Launched, Shown};
 pub(crate) use execution::{Follower, detach_keys, forward_from};
 pub(crate) mod identity;
 pub(crate) mod init;
@@ -85,6 +86,9 @@ pub struct Create {
     /// Add an annotation, which the runtime gets
     #[arg(long = "annotation", value_name = "KEY[=VALUE]")]
     pub annotations: Vec<String>,
+    /// Connect only to these streams: stdin, stdout, stderr
+    #[arg(short = 'a', long = "attach", value_name = "STREAM", value_parser = parse_stream)]
+    pub attach: Vec<String>,
     /// Give the container a terminal
     #[arg(short, long)]
     pub tty: bool,
@@ -189,6 +193,8 @@ pub struct Create {
     pub runtime: RuntimeOptions,
     #[command(flatten)]
     pub namespaces: Namespaces,
+    #[command(flatten)]
+    pub logging: log_driver::LogOptions,
     /// Run as USER[:GROUP], by name or numeric ID
     #[arg(short = 'u', long, value_name = "USER[:GROUP]")]
     pub user: Option<String>,
@@ -273,7 +279,34 @@ fn exposed_ports(config: &Value, expose: &[String]) -> Result<Vec<String>> {
         .unwrap_or_default())
 }
 
+fn parse_stream(text: &str) -> Result<String> {
+    let stream = text.to_ascii_lowercase();
+    ensure!(
+        matches!(stream.as_str(), "stdin" | "stdout" | "stderr"),
+        "valid streams are STDIN, STDOUT and STDERR"
+    );
+    Ok(stream)
+}
+
 impl Create {
+    /// Fills in the streams of a client that connects to the container, and
+    /// returns which of them it shows.
+    pub(crate) fn connect(&mut self) -> Shown {
+        if self.attach.is_empty() {
+            self.attach = vec!["stdout".into(), "stderr".into()];
+        }
+        let has = |stream: &str| self.attach.iter().any(|attached| attached == stream);
+        let shown = Shown {
+            stdout: has("stdout"),
+            stderr: has("stderr"),
+        };
+        // As in Docker, `-i` connects the input in any case.
+        if self.interactive && !has("stdin") {
+            self.attach.push("stdin".into());
+        }
+        shown
+    }
+
     fn joining(&self) -> crate::networks::Joining {
         crate::networks::Joining {
             aliases: self.network_aliases.clone(),
@@ -312,6 +345,7 @@ impl Create {
         }
         supervision::RestartPolicy::canonical(self.restart.as_deref())?;
         self.health.validate()?;
+        self.logging.config()?;
         if let Some(user) = &self.user {
             users::validate(user)?;
         }
@@ -810,6 +844,10 @@ impl Store {
         init::apply(&record, &mut spec)?;
         write_json(&temp.path().join("config.json"), &spec)?;
         write_json(&temp.path().join("container.json"), &record)?;
+        // So that who waits for the start has the file open when it goes.
+        if record.log_config().check_readable().is_err() {
+            execution::create_output(temp.path())?;
+        }
         // Host networking shares the host's ports, so there is nothing to publish.
         if options.network != "host" {
             let rules = ports::rules(
