@@ -1,0 +1,5 @@
+interface:
+  display_name: "GH-Create-Milestone"
+  short_description: "Creates Release-v<VERSION> milestones, one or a range, from a fixed template, by gh, the API or a workflow."
+policy:
+  allow_implicit_invocation: false

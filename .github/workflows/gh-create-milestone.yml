@@ -1,0 +1,57 @@
+# Create or update release milestones from the fixed template of
+# /gh-create-milestone (skills/maint/gh-create-milestone/):
+#
+#   Title:       Release-v<VERSION>
+#   Description: Release milestone for v<VERSION>
+#   Due date:    none, unless one is given
+#
+# Start it by hand, or with `/gh-create-milestone VERSIONS -w action` from a
+# session whose GitHub access adds text to what it writes. It writes with the
+# repository's own token, so nothing is added to the description. One run
+# takes one version, a range such as 0.42.0..0.45.0, or a list.
+name: Create release milestones
+
+on:
+  workflow_dispatch:
+    inputs:
+      versions:
+        description: "One version (0.42.0), a range (0.42.0..0.45.0) or a list (0.42.0,0.43.0)"
+        required: true
+        type: string
+      due:
+        description: "Due date as YYYY-MM-DD, for one version only. Leave empty for no date"
+        required: false
+        type: string
+      clear_due:
+        description: "Remove the due date of existing milestones"
+        required: false
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  create:
+    name: Create the milestones
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: skills/maint/gh-create-milestone/scripts
+          persist-credentials: false
+      # Inputs go through the environment, never into the script text.
+      - name: Create or update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSIONS: ${{ inputs.versions }}
+          DUE: ${{ inputs.due }}
+          CLEAR_DUE: ${{ inputs.clear_due }}
+        run: |
+          set -- "$VERSIONS" --workflow gh --repo "$GITHUB_REPOSITORY"
+          if [ -n "$DUE" ]; then set -- "$@" --due "$DUE"; fi
+          if [ "$CLEAR_DUE" = true ]; then set -- "$@" --clear-due; fi
+          python3 -I skills/maint/gh-create-milestone/scripts/gh_create_milestone.py "$@"
