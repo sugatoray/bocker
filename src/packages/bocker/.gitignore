@@ -5,3 +5,7 @@
 /bocker-*.tgz
 /dist/
 /dist-arm64/
+
+# Built by `npm run docs:html` and `npm run docs:site`; the Pages workflow builds them, so never committed
+/docs/docsite/index.html
+/site/

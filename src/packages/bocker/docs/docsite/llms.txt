@@ -1,0 +1,59 @@
+# Bocker
+
+> Bocker runs Linux containers without Docker or Podman: one rootless command, installed with npm, on Linux, macOS and Windows.
+
+## Getting started
+
+- [Why Bocker](getting-started/why-bocker.md): what Bocker is for, how it compares with Docker and Podman, and when it isn't the right tool.
+- [Installation](getting-started/installation.md): install with npm on Linux, macOS or Windows, and check that it works.
+- [Quickstart](getting-started/quickstart.md): pull an image, run a web server, read its logs and clean up, in five minutes.
+
+## Tutorial
+
+- [1. Run a container](tutorial/01-run-a-container.md): run a command in a container, and see the image and containers it leaves.
+- [2. Build an image](tutorial/02-build-an-image.md): write a Dockerfile, build it, and see the step cache at work.
+- [3. Run a service](tutorial/03-run-a-service.md): run a web server in the background, publish its port, and look inside it.
+- [4. Keep data in a volume](tutorial/04-keep-data-in-a-volume.md): keep files when a container goes, with a named volume or a folder of your own.
+- [5. Connect containers](tutorial/05-connect-containers.md): put two containers on one network so they reach each other by name.
+- [6. Run a Compose project](tutorial/06-run-a-compose-project.md): start several services from one `compose.yaml`.
+- [7. Clean up](tutorial/07-clean-up.md): see what uses disk space, and remove what you don't need.
+
+## How-to guides
+
+- [Use Docker tools with Bocker](guides/use-docker-tools.md): point the `docker` CLI, Docker Compose and Testcontainers at Bocker.
+- [Build with BuildKit](guides/build-with-buildkit.md): install rootless BuildKit and use it for `docker build`.
+- [Push images to a registry](guides/push-to-a-registry.md): log in, push, and publish a multi-platform image.
+- [Run a local registry](guides/run-a-local-registry.md): serve a registry with accounts, HTTPS and a dashboard.
+- [Use the browser interface](guides/use-the-browser-interface.md): open `bocker ui`, and choose its port, theme and terminal colors.
+- [Develop in a workspace](guides/develop-in-a-workspace.md): run a shell or tests with your project folder mounted.
+- [Move images as files](guides/move-images-as-files.md): save, load, import and export Docker and OCI archives.
+- [Limit and secure a container](guides/limit-and-secure-a-container.md): set memory, CPU and process limits, users, and capabilities.
+- [Keep a service running](guides/keep-a-service-running.md): restart policies, health checks and an init process.
+- [Install behind a firewall](guides/install-behind-a-firewall.md): get the VM image through npm or a mirror instead of GitHub.
+- [Use Bocker from an AI agent or a script](guides/use-from-an-agent.md): run it without a terminal, read JSON output, and handle exit codes.
+
+## Concepts
+
+- [How Bocker works](concepts/how-it-works.md): the npm launcher, the native binary, the store, and the runtime, with no daemon.
+- [Rootless containers](concepts/rootless-containers.md): how your user becomes root in a container, and what that means for files and users.
+- [The Bocker VM](concepts/the-bocker-vm.md): how macOS and Windows run Linux containers, and how paths and ports cross over.
+- [Networking](concepts/networking.md): the isolated default, published ports, and user-defined networks.
+- [Storage](concepts/storage.md): where images, containers, volumes and caches live, and what outlives what.
+- [Differences from Docker](concepts/docker-differences.md): the behavior that differs from Docker on purpose, and what Bocker adds.
+
+## Reference
+
+- [CLI](reference/cli.md): every command and option, with the help that `bocker` prints (generated).
+- [Dockerfile](reference/dockerfile.md): the instructions, options and variable forms that `bocker build` supports.
+- [Compose](reference/compose.md): the Compose file keys, variables and commands that `bocker compose` supports.
+- [Environment variables](reference/environment.md): every variable that `bocker` reads.
+- [Files and folders](reference/files.md): what Bocker writes where, and the format of `terminal.json`.
+- [Errors and exit codes](reference/errors.md): what each exit code means, and common errors with their cause and fix.
+
+## Help
+
+- [FAQ and troubleshooting](faq.md): answers to common questions and fixes for common problems.
+
+## License
+
+- [License](license.md): Bocker's license, and the licenses of the programs its packages bundle.

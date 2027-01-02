@@ -15,7 +15,13 @@
     "tour:record": "node src/packages/bocker/scripts/create-cli-tour.cjs --record",
     "mockup": "node src/packages/bocker/scripts/create-mockup.cjs",
     "themes:docs": "node src/packages/bocker/scripts/theme-docs.cjs",
-    "test": "node --test tests/packages/bocker/package_keywords.cjs tests/packages/bocker/platform_packages.cjs tests/packages/bocker/buildkit_packages.cjs tests/packages/bocker/publish_npm.cjs tests/packages/bocker/release_notes.cjs tests/packages/bocker/check_help.cjs tests/packages/bocker/bump_version.cjs tests/packages/bocker/create_banner.cjs tests/packages/bocker/create_cli_tour.cjs tests/packages/bocker/theme_docs.cjs tests/packages/bocker/create_mockup.cjs"
+    "docs:cli": "node src/packages/bocker/scripts/docs/build-cli-reference.mjs",
+    "docs:llms": "python3 .agents/skills/create-lib-docs/scripts/build_llms_txt.py src/packages/bocker/docs/docsite",
+    "docs:check": "python3 .agents/skills/create-lib-docs/scripts/check_docs.py src/packages/bocker/docs/docsite",
+    "docs:html": "node src/packages/bocker/scripts/docs/build-docs-html.mjs src/packages/bocker/docs/docsite --out src/packages/bocker/docs/docsite/index.html",
+    "docs:site": "node src/packages/bocker/scripts/docs/build-site.mjs --out src/packages/bocker/site",
+    "docs": "npm run docs:cli && npm run docs:llms && npm run docs:check && npm run docs:html",
+    "test": "node --test tests/packages/bocker/package_keywords.cjs tests/packages/bocker/platform_packages.cjs tests/packages/bocker/buildkit_packages.cjs tests/packages/bocker/publish_npm.cjs tests/packages/bocker/release_notes.cjs tests/packages/bocker/check_help.cjs tests/packages/bocker/bump_version.cjs tests/packages/bocker/create_banner.cjs tests/packages/bocker/create_cli_tour.cjs tests/packages/bocker/theme_docs.cjs tests/packages/bocker/create_mockup.cjs tests/packages/bocker/docs_site.cjs"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

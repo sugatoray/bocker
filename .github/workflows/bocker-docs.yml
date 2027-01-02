@@ -1,0 +1,83 @@
+# Publishes Bocker's user docs (src/packages/bocker/docs/docsite/, bundled by
+# scripts/docs/build-site.mjs into one page) on GitHub Pages at
+# https://sugatoray.github.io/bocker/.
+# The root shows the latest release, v/<version>/ the releases before it that
+# have the docs site (from the bocker-vX.Y.Z tags), and dev/ master while
+# package.json is a pre-release (scripts/docs/build-site.mjs).
+# Same pipeline shape as sugatoray/aiskills's aiskills-docs.yml: build on master,
+# upload a Pages artifact, deploy it with actions/deploy-pages. There is no
+# gh-pages branch; the site is deployed straight from master.
+#
+# One-time setup: Settings -> Pages -> Build and deployment -> Source: "GitHub Actions".
+name: Bocker docs
+
+on:
+  push:
+    branches: [master]
+    # A pushed release tag rebuilds the site, so the root shows the new release.
+    # (GitHub doesn't apply the paths filter below to tag pushes.)
+    tags: ["bocker-v*"]
+    paths:
+      - "src/packages/bocker/docs/docsite/**"
+      - "src/packages/bocker/docs/cli-tour/recording.json"
+      - "src/packages/bocker/scripts/docs/**"
+      - "src/packages/bocker/package.json"
+      - ".agents/skills/create-lib-docs/scripts/**"
+      - ".github/workflows/bocker-docs.yml"
+  # Manual run on any branch (pick it in "Use workflow from"). Untick "deploy"
+  # to only build the site and keep it as a downloadable artifact (Pages
+  # deploys are limited by the github-pages environment).
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: "Deploy to GitHub Pages (untick to only build)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/packages/bocker
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0 # the release tags: the stable docs are read from the newest one with a docs site
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      # The CLI reference is generated from the help that the CLI tour recorded,
+      # so the site shows the current help even if a change forgot to refresh it.
+      - run: node scripts/docs/build-cli-reference.mjs
+      # The create-lib-docs skill's check: links, anchors, images, code fences,
+      # and that every page is reachable from the landing page.
+      - run: python3 ../../../.agents/skills/create-lib-docs/scripts/check_docs.py docs/docsite
+      # --ref: links from the docs to files outside docs/docsite/ point at
+      # GitHub on the branch being built. The builders have no npm
+      # dependencies, so there is no npm install step.
+      - run: node scripts/docs/build-site.mjs --out site --ref ${{ github.ref_name }}
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: src/packages/bocker/site
+
+  deploy:
+    needs: build
+    if: github.event_name != 'workflow_dispatch' || inputs.deploy
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
