@@ -782,6 +782,11 @@ mod tests {
             .unwrap(),
             "compose run -p 80 --env-from-file /mnt/data/a.env -v /Users/me/x:/x web cat /Users/me"
         );
+        // `-f` doesn't ask here, and takes no file.
+        assert_eq!(
+            rewritten("compose -f /Volumes/data/a.yaml rm -f web", &shares).unwrap(),
+            "compose -f /mnt/data/a.yaml rm -f web"
+        );
         assert_eq!(
             rewritten("save -o /Volumes/data/a.tar img", &shares).unwrap(),
             "save -o /mnt/data/a.tar img"

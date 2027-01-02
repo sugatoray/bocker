@@ -6,6 +6,7 @@ mod attached;
 mod build;
 mod cli;
 mod config;
+mod create;
 mod dependencies;
 mod dotenv;
 mod down;
@@ -15,21 +16,43 @@ mod lifecycle;
 mod logs;
 mod merge;
 mod model;
+mod owned;
 mod profiles;
 mod project;
 mod ps;
+mod pull;
 mod resources;
+mod rm;
 mod run;
 mod service;
 mod settings;
 mod up;
 mod variables;
 
+use std::{
+    fmt::Arguments,
+    sync::atomic::{AtomicBool, Ordering::Relaxed},
+};
+
 use anyhow::Result;
 
 pub use cli::Compose;
 
 use crate::store::Store;
+
+static QUIET: AtomicBool = AtomicBool::new(false);
+
+/// Says what the command does, unless it was asked to be quiet.
+fn say(message: Arguments) {
+    if !QUIET.load(Relaxed) {
+        eprintln!("{message}");
+    }
+}
+
+/// Leaves out what `say` says from now on.
+fn be_quiet() {
+    QUIET.store(true, Relaxed);
+}
 
 /// Runs a Compose command and returns its exit status.
 pub fn run(store: &Store, options: Compose) -> Result<i32> {

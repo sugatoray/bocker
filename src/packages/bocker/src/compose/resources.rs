@@ -14,6 +14,7 @@ use super::{
     interpolate::key_text,
     model::{Project, Service, bind_source},
     project::Loaded,
+    say,
     settings::{Pairs, mode},
 };
 use crate::{
@@ -497,8 +498,19 @@ impl From<String> for Mount {
 }
 
 impl Mount {
+    /// The path of the host that this mounts, as the file has it.
+    pub fn host_path(&self) -> Option<&str> {
+        match self {
+            Self::Short(text) => text
+                .split_once(':')
+                .map(|(source, _)| source)
+                .filter(|source| bind_source(source)),
+            Self::Long(mount) => mount.source.as_deref().filter(|_| mount.r#type == "bind"),
+        }
+    }
+
     /// The volume of the project that this mounts.
-    fn volume(&self) -> Option<&str> {
+    pub fn volume(&self) -> Option<&str> {
         match self {
             Self::Short(text) => text
                 .split_once(':')
@@ -828,7 +840,23 @@ impl Project {
         )
     }
 
-    fn volume_name(&self, volume: &str) -> String {
+    /// Whether a volume or network of the store, by its full name, is one
+    /// that the file calls external. `down` leaves it, whoever made it.
+    pub fn is_external(&self, volume: bool, full: &str) -> bool {
+        if volume {
+            self.volumes.iter().any(|(key, config)| {
+                config.as_ref().is_some_and(|config| config.external.set)
+                    && self.volume_name(key) == full
+            })
+        } else {
+            self.networks.iter().any(|(key, config)| {
+                config.as_ref().is_some_and(|config| config.external.set)
+                    && self.network_name(key) == full
+            })
+        }
+    }
+
+    pub fn volume_name(&self, volume: &str) -> String {
         let config = self.volumes.get(volume).and_then(Option::as_ref);
         let external = config.is_some_and(|config| config.external.set);
         full_name(
@@ -979,7 +1007,7 @@ pub fn ensure_networks(
         let own = config.map(|config| config.labels.clone());
         new.labels = labels(name, "network", network, &own.unwrap_or_default());
         store.create_network(&full, new)?;
-        eprintln!("Network {full} Created");
+        say(format_args!("Network {full} Created"));
     }
     Ok(())
 }

@@ -854,6 +854,28 @@
           "name": "pull",
           "options": [
             {
+              "id": "ignore_buildable",
+              "long": "ignore-buildable"
+            },
+            {
+              "id": "ignore_pull_failures",
+              "long": "ignore-pull-failures"
+            },
+            {
+              "id": "include_deps",
+              "long": "include-deps"
+            },
+            {
+              "id": "policy",
+              "long": "policy",
+              "value": true
+            },
+            {
+              "id": "quiet",
+              "long": "quiet",
+              "short": "q"
+            },
+            {
               "id": "file",
               "long": "file",
               "short": "f",
@@ -880,6 +902,11 @@
               "long": "help",
               "short": "h"
             }
+          ],
+          "positionals": [
+            {
+              "id": "services"
+            }
           ]
         },
         {
@@ -895,8 +922,51 @@
               "long": "build"
             },
             {
+              "id": "no_build",
+              "long": "no-build"
+            },
+            {
               "id": "force_recreate",
               "long": "force-recreate"
+            },
+            {
+              "id": "no_recreate",
+              "long": "no-recreate"
+            },
+            {
+              "id": "quiet_pull",
+              "long": "quiet-pull"
+            },
+            {
+              "id": "quiet_build",
+              "long": "quiet-build"
+            },
+            {
+              "id": "remove_orphans",
+              "long": "remove-orphans"
+            },
+            {
+              "id": "_yes",
+              "long": "yes",
+              "short": "y"
+            },
+            {
+              "id": "always_recreate_deps",
+              "long": "always-recreate-deps"
+            },
+            {
+              "id": "no_start",
+              "long": "no-start"
+            },
+            {
+              "id": "pull",
+              "long": "pull",
+              "value": true
+            },
+            {
+              "id": "renew_anon_volumes",
+              "long": "renew-anon-volumes",
+              "short": "V"
             },
             {
               "id": "abort_on_container_exit",
@@ -935,6 +1005,118 @@
               "short": "t",
               "value": true
             },
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "services"
+            }
+          ]
+        },
+        {
+          "name": "create",
+          "options": [
+            {
+              "id": "build",
+              "long": "build"
+            },
+            {
+              "id": "no_build",
+              "long": "no-build"
+            },
+            {
+              "id": "force_recreate",
+              "long": "force-recreate"
+            },
+            {
+              "id": "no_recreate",
+              "long": "no-recreate"
+            },
+            {
+              "id": "quiet_pull",
+              "long": "quiet-pull"
+            },
+            {
+              "id": "quiet_build",
+              "long": "quiet-build"
+            },
+            {
+              "id": "remove_orphans",
+              "long": "remove-orphans"
+            },
+            {
+              "id": "_yes",
+              "long": "yes",
+              "short": "y"
+            },
+            {
+              "id": "pull",
+              "long": "pull",
+              "value": true
+            },
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "services"
+            }
+          ]
+        },
+        {
+          "name": "start",
+          "options": [
             {
               "id": "file",
               "long": "file",
@@ -1028,6 +1210,10 @@
               "long": "no-deps"
             },
             {
+              "id": "no_recreate",
+              "long": "no-recreate"
+            },
+            {
               "id": "publish",
               "long": "publish",
               "short": "p",
@@ -1042,6 +1228,23 @@
               "id": "pull",
               "long": "pull",
               "value": true
+            },
+            {
+              "id": "quiet",
+              "long": "quiet",
+              "short": "q"
+            },
+            {
+              "id": "quiet_pull",
+              "long": "quiet-pull"
+            },
+            {
+              "id": "quiet_build",
+              "long": "quiet-build"
+            },
+            {
+              "id": "remove_orphans",
+              "long": "remove-orphans"
             },
             {
               "id": "rm",
@@ -1288,8 +1491,195 @@
           ]
         },
         {
+          "name": "pause",
+          "options": [
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "services"
+            }
+          ]
+        },
+        {
+          "name": "unpause",
+          "options": [
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "services"
+            }
+          ]
+        },
+        {
+          "name": "kill",
+          "options": [
+            {
+              "id": "remove_orphans",
+              "long": "remove-orphans"
+            },
+            {
+              "id": "signal",
+              "long": "signal",
+              "short": "s",
+              "value": true
+            },
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "services"
+            }
+          ]
+        },
+        {
+          "name": "rm",
+          "options": [
+            {
+              "id": "file",
+              "long": "file",
+              "value": true
+            },
+            {
+              "id": "force",
+              "long": "force",
+              "short": "f"
+            },
+            {
+              "id": "stop",
+              "long": "stop",
+              "short": "s"
+            },
+            {
+              "id": "volumes",
+              "long": "volumes",
+              "short": "v"
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "services"
+            }
+          ]
+        },
+        {
           "name": "down",
           "options": [
+            {
+              "id": "remove_orphans",
+              "long": "remove-orphans"
+            },
+            {
+              "id": "rmi",
+              "long": "rmi",
+              "value": true
+            },
+            {
+              "id": "timeout",
+              "long": "timeout",
+              "short": "t",
+              "value": true
+            },
             {
               "id": "volumes",
               "long": "volumes",
@@ -1321,6 +1711,11 @@
               "id": "help",
               "long": "help",
               "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "services"
             }
           ]
         },
@@ -1409,6 +1804,12 @@
               "name": "up"
             },
             {
+              "name": "create"
+            },
+            {
+              "name": "start"
+            },
+            {
               "name": "run"
             },
             {
@@ -1419,6 +1820,18 @@
             },
             {
               "name": "restart"
+            },
+            {
+              "name": "pause"
+            },
+            {
+              "name": "unpause"
+            },
+            {
+              "name": "kill"
+            },
+            {
+              "name": "rm"
             },
             {
               "name": "down"
@@ -6962,6 +7375,12 @@
               "name": "up"
             },
             {
+              "name": "create"
+            },
+            {
+              "name": "start"
+            },
+            {
               "name": "run"
             },
             {
@@ -6972,6 +7391,18 @@
             },
             {
               "name": "restart"
+            },
+            {
+              "name": "pause"
+            },
+            {
+              "name": "unpause"
+            },
+            {
+              "name": "kill"
+            },
+            {
+              "name": "rm"
             },
             {
               "name": "down"

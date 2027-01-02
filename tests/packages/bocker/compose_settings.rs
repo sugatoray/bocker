@@ -175,8 +175,11 @@ fn labels_come_from_files_and_from_the_service() {
     write("a.labels", "FILE=a\nOWN=file\n# no\nQUOTED=\"x y\"\n");
     write("b.labels", "FILE=b\n");
     project.up();
+    let mut labels = project.inspect("web")["Config"]["Labels"].take();
+    let own = labels.as_object_mut().unwrap();
+    own.retain(|key, _| !key.starts_with("com.docker.compose."));
     assert_eq!(
-        project.inspect("web")["Config"]["Labels"],
+        labels,
         json!({"FILE": "b", "OWN": "mine", "QUOTED": "x y", "NUMBER": "5", "YES": "true", "EMPTY": ""})
     );
     let printed = &project.config(&[])["services"]["web"];

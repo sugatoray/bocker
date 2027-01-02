@@ -356,6 +356,13 @@ pub(crate) fn plan(
             }
         }
     }
+    for mount in &mut planned {
+        if let Source::Volume { name, .. } = &mut mount.source
+            && name.is_none()
+        {
+            *name = options.kept_volumes.get(&mount.target).cloned();
+        }
+    }
     // A folder goes before those in it, which it would hide otherwise.
     planned.sort_by_key(|mount| mount.target.matches('/').count());
     Ok(planned)

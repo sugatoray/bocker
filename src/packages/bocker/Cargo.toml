@@ -75,6 +75,10 @@ name = "compose_resources"
 path = "../../../tests/packages/bocker/compose_resources.rs"
 
 [[test]]
+name = "compose_lifecycle"
+path = "../../../tests/packages/bocker/compose_lifecycle.rs"
+
+[[test]]
 name = "compose_settings"
 path = "../../../tests/packages/bocker/compose_settings.rs"
 

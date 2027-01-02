@@ -12,6 +12,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Compose services have the settings that are also options of `bocker run`: `labels`, `label_file`, `hostname`, `domainname`, `tmpfs`, `ulimits`, `shm_size`, `logging`, `init`, `devices`, `sysctls`, `volumes_from`, `stop_signal`, `stop_grace_period`, `platform`, `pull_policy`, `mac_address`, `tty`, `stdin_open`, `expose`, `annotations`, `umask`, `oom_score_adj`, `ipc`, `pid`, `uts`, `cgroup`, `cgroup_parent`, `userns_mode`, and more limits for memory and CPU. The limits of `deploy.resources` and `deploy.restart_policy` also work. Before, each of them stopped the whole project with an error. On macOS and Windows, this needs the new VM image.
 - Compose projects take `volumes` in the long form (`type`, `source`, `target` and the options of each type), and `secrets` and `configs` from files, variables or `content`. Volumes and networks can have a `name`, `labels` and `external: true`, and networks also `ipam` with a subnet, an address range and a gateway. Before, each of them stopped the whole project with an error. On macOS and Windows, this needs the new VM image.
 - Compose builds have the settings of `bocker build`: `args`, `target`, `labels`, `tags`, `secrets`, `ssh`, `dockerfile_inline`, `no_cache`, `pull`, `network`, `extra_hosts`, `shm_size` and `ulimits`. `compose build` takes the services to build, and has `--build-arg`, `--no-cache`, `--pull`, `-q`, `--ssh` and `--with-dependencies`. On macOS and Windows, this needs the new VM image.
+- Compose has the commands `start`, `create`, `kill`, `rm`, `pause` and `unpause`, as in Docker. On macOS and Windows, this needs the new VM image.
+- More options of Docker in Compose: `up --no-build`, `--pull`, `--no-recreate`, `--remove-orphans`, `--no-start`, `-V`, `--always-recreate-deps`, `--quiet-pull`, `--quiet-build` and `-y`; `down SERVICE`, `--rmi`, `--remove-orphans` and `-t`; `pull SERVICE`, `-q`, `--policy`, `--include-deps`, `--ignore-buildable` and `--ignore-pull-failures`; `run -q`, `--quiet-pull`, `--quiet-build`, `--no-recreate` and `--remove-orphans`. On macOS and Windows, this needs the new VM image.
+
+### Changed
+
+- `compose up` replaces a container when its service or image changed, as Docker does. Before, it kept the old container until you used `--force-recreate`. Data in volumes stays, also in those without a name. `--no-recreate` keeps the containers, and containers from an older Bocker stay until you replace them once with `--force-recreate`. On macOS and Windows, this needs the new VM image.
+- `compose up --force-recreate SERVICE` leaves the containers of its dependencies, as in Docker. Use `--always-recreate-deps` to replace them too.
+- `compose down` leaves the containers of services that the file no longer has, and those of `compose run` that ended. `up`, `create` and `run` name them in a warning, and `--remove-orphans` removes them. `down -v` also removes the volumes without a name. All of this is as in Docker.
+- `compose down -v` keeps a volume that the file calls `external`, also when the project made it earlier.
 
 ## [0.38.0] - 2027-01-02
 
