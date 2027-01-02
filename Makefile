@@ -26,7 +26,7 @@ CARGO_BIN := $(or $(CARGO_HOME),$(HOME)/.cargo)/bin
 CROSS_TARGETS := x86_64-pc-windows-gnu aarch64-pc-windows-gnullvm
 
 .DEFAULT_GOAL := help
-.PHONY: help tools lint fmt fmt-check clippy clippy-cross deny biome test-python test-rust test-dashboard test-ui test-ui-webkit test-explore test-registry
+.PHONY: help tools hooks lint fmt fmt-check clippy clippy-cross deny biome test-python test-rust test-dashboard test-ui test-ui-webkit test-explore test-registry
 
 help: ## List the targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  %-13s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -63,6 +63,9 @@ tools: ## Install rustfmt, clippy and the pinned cargo-deny (Biome runs through 
 	  echo 'No checked cargo-deny $(CARGO_DENY_VERSION) archive for $(DENY_TRIPLE); compiling it'; \
 	  cargo install --locked cargo-deny@$(CARGO_DENY_VERSION); \
 	fi
+
+hooks: ## Turn on the Git hook that checks the formatting before each commit (.githooks/)
+	git config core.hooksPath .githooks
 
 lint: fmt-check clippy deny biome ## Run every check: formatting, clippy, cargo-deny and Biome
 
