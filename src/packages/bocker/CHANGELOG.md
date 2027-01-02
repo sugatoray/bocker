@@ -20,15 +20,53 @@ they are listed under **Changed** or **Removed** with a note.
 
 ## [Unreleased]
 
+## [0.37.0] - 2027-01-01
+
+Most of this release brings `bocker` closer to the `docker` command. That can break scripts: read the entries marked **Breaking** first.
+
+### Changed
+
+- **Breaking:** exit statuses are now those of Docker, so a script that checks for Bocker's old ones needs a change:
+  - `run` and `exec` return 127 for a program that isn't there and 126 for one that can't run, in place of 255. `exec` also returns 127 for a directory that isn't there. The error says which program it is, also with `-d`.
+  - Commands return 1 in place of 125 when they fail. Only `run` and `workspace` still return 125, which tells a failure of Bocker from one of your program.
+  - A wrong option returns 125, and a missing argument or an unknown command returns 1. Both were 2. In `compose`, all of them return 1.
+  - `bocker`, `bocker container`, `bocker image` and the other groups alone show their help and return 0, not 2.
+  - `rm -f` of a container that doesn't exist returns 0 and prints nothing. `volume rm -f` prints the name also when there is no such volume.
+  - On macOS and Windows, this needs the new VM image.
+- **Breaking:** `bocker run -d` and `bocker create` print the full ID of the container, as Docker does, not its name. Scripts that use the output as an argument still work. Scripts that compare it with a name need `bocker ps` or `bocker inspect`. On macOS and Windows, this needs the new VM image.
+- **Breaking:** `-h` after `bocker run`, `bocker create` and `bocker workspace` is the host name, as in Docker. Use `--help` for the help.
+- **Breaking:** `bocker run` and `bocker start -a` without a terminal pass Ctrl+C and other signals on to the container once, then show its last output and return its exit status, as Docker does. Before, the command ended at once, and a SIGTERM did not reach the container. A container that ignores the signal keeps the command running: press Ctrl+C three times to leave. `--sig-proxy=false` turns this off. Programs in such a container no longer see your terminal as their output, so some print without colors; `-t` gives them one.
+- **Breaking:** `bocker run -it` and `bocker exec -it` stop with an error and status 1 when their input is not a terminal, as in Docker, for example in a script or a CI job. Leave out `-t` there.
+- A container without `--name` gets two words, such as `dreamy_saha`, in place of `container-A9n7gt`.
+- `bocker inspect` and `bocker commit` leave out a `HOME` that nobody set, as Docker does.
+- `/etc/hostname` in a container has its host name, if the image has an `/etc` folder. `bocker diff` and `bocker commit` no longer list the empty files that the runtime makes for it, `/etc/hosts` and `/etc/resolv.conf`.
+- `bocker ps` puts single quotes around an argument with spaces, as Docker does: `"sh -c 'echo a; …"`.
+- `network inspect` and `volume inspect` of an unknown name print the others, or `[]`, before the error, and exit with status 1 in place of 125, as Docker does.
+- Tables have the column widths of Docker: at least 10 characters.
+
 ### Added
 
 - **CLI reference** in the menu of `bocker ui` opens a page with the help of every command, a search box and recorded terminal sessions, in a new tab. It is part of Bocker, so it also works offline.
 - **Diagnostics** in the menu of `bocker ui` shows a report for when something doesn't work: what `bocker info` prints, and the versions of Bocker, your system and your browser. **Copy report** copies it, ready to paste on GitHub. The name and ID of your computer and your user name in paths are hidden until you show them. The report also works while the Bocker VM is stopped, and the page says when the VM still has an older Bocker than your computer.
 - The version of Bocker stands beside its name at the top of `bocker ui`. Press it to open Diagnostics.
+- The `container` and `image` groups have all of Docker's commands: `container create`, `run`, `exec`, `logs` and `port`, and `image build` and `load`, do the same as their short forms. `bocker -v` prints the version, as in Docker, and `-V` still does too. On macOS and Windows, the new forms need the new VM image.
+- `bocker exec` has the other options of Docker: `-d` runs the command in the background, `-e` and `--env-file` set variables, `-w` sets the directory, `--privileged` gives every capability, and `--detach-keys` changes the keys that leave a terminal. On macOS and Windows, this needs the new VM image.
+- Press Ctrl+P and then Ctrl+Q in `bocker exec -it` to leave the command running, as in Docker. The command also goes on when your terminal closes. Through the Engine API, `docker exec --privileged` works too.
+- `bocker logs` has the other options of Docker: `-n` or `--tail` shows the last lines, `--since` and `--until` choose lines by their time, `-t` shows the time of each line, and `--details` is accepted. `docker logs` takes them through the Engine API too. Output from before this version has no time: `-t` shows the year 1 for it. On macOS and Windows, this needs the new VM image.
+- `bocker logs` also shows the output of containers that ran in the foreground, and prints nothing, without an error, for a container that never ran.
+- `bocker run` and `bocker create` have more options of Docker: `-h`/`--hostname` and `--domainname` set the names inside the container, `--cidfile` writes the ID to a file, `--annotation` gives the runtime extra data, and `-q` hides the line about a pulled image. `--rm` also works with `run -d` and with `create`. On macOS and Windows, this needs the new VM image.
+- Containers have the variable `HOSTNAME`, and `TERM=xterm` with `-t`, as in Docker. Your own value for them wins.
+- `network inspect` and `volume inspect` take `-f`/`--format`, with a Go template or `json`. `network inspect` also accepts `-v`. On macOS and Windows, this needs the new VM image.
+- `bocker search --format json` prints one JSON object for each result. On macOS and Windows, this needs the new VM image.
 
 ### Fixed
 
+- Templates print lists and maps as Docker does: `{{.Config.Cmd}}` gives `[sh -c x]`, not `[String("sh"), String("-c"), String("x")]`. `len` counts the keys of a map, and `printf` knows lists, `%q` and `%%`.
+- `\t` and `\n` in the `--format` of `images`, `history`, `volume ls`, `network ls`, `search` and `stats` are a tab and a line end, also without `table`. An empty `--format` gives the table.
+- `bocker events --format '{{.Actor.Attributes.name}}'` no longer stops at an event without that attribute.
+- `bocker ps` no longer fails when a container is removed at the same moment, and `bocker wait` gives the exit status of a `--rm` container that is already gone.
 - `bocker ui` starts when `BOCKER_HOST` names the Bocker VM of your computer, for example in `~/.zshrc`. Before, it refused every value. If `BOCKER_HOST` names another Bocker, whose containers the page can't show, the error says which one and what to do.
+- With several `label` filters, `bocker ps`, `bocker events` and the lists of the Engine API show only what has all the labels, as Docker does. Before, one label was enough, so `docker compose exec` could run a command in the container of another service. On macOS and Windows, this needs the new VM image.
 
 ## [0.36.0] - 2027-01-01
 

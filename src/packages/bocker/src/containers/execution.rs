@@ -10,11 +10,20 @@ use std::{
 
 use anyhow::{Context, Result, bail, ensure};
 
-use crate::{containers::ports::Relay, status_code, store::Store};
+use serde_json::Value;
+
+use super::failure::{Failure, RUNTIME_FAILED};
+use crate::{
+    containers::ports::Relay,
+    status_code,
+    store::{Store, read_json},
+};
 
 pub(super) const POLL_INTERVAL: Duration = Duration::from_millis(50);
 const START_TIMEOUT: Duration = Duration::from_secs(15);
 const OUTPUT_DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
+/// How long a start waits for the monitor to remove the container.
+const REMOVAL_TIMEOUT: Duration = Duration::from_secs(5);
 // Interactive echo travels through the output file, so poll it often.
 const ATTACH_INTERVAL: Duration = Duration::from_millis(10);
 pub const DEFAULT_DETACH_KEYS: &str = "ctrl-p,ctrl-q";
@@ -27,6 +36,8 @@ const STDIN_CLOSED: &str = "stdin-closed";
 // The monitor holds the write end of a StdinOnce input on this descriptor.
 const KEEPER_FD: i32 = 3;
 const KEEPER_ENV: &str = "BOCKER_STDIN_KEEPER";
+// Written in an execution by the monitor: why the workload didn't start.
+const FAILURE: &str = "failure";
 
 fn read_text(path: &Path) -> Result<Option<String>> {
     match fs::read_to_string(path) {
@@ -151,6 +162,25 @@ impl Startup {
     }
 }
 
+/// Why the runtime did not start the workload, if it says so.
+fn start_failure(
+    bundle: &Path,
+    status: ExitStatus,
+    sink: &streams::Sink,
+) -> Result<Option<Failure>> {
+    if status.code() != Some(RUNTIME_FAILED) {
+        return Ok(None);
+    }
+    let config: Value = read_json(&bundle.join("config.json"))?;
+    let program = config["process"]["args"][0].as_str().unwrap_or_default();
+    Ok(Failure::of_run(&sink.errors(), program))
+}
+
+/// Whether another operation held the container's lock.
+fn is_busy(error: &anyhow::Error) -> bool {
+    error.to_string().ends_with(" is busy")
+}
+
 fn read_pid(execution: &Path) -> Result<Option<i32>> {
     Ok(read_text(&execution.join("init.pid"))?
         .and_then(|value| value.trim().parse().ok())
@@ -205,6 +235,7 @@ impl Store {
             &execution,
             detach || foreground_tty,
             interactive,
+            client.sig_proxy,
             startup,
         );
         if result.is_err() {
@@ -248,7 +279,14 @@ impl Store {
         if let Some(id) = read_text(&bundle.join(REMOVE_ON_EXIT))?
             && let Ok(Some((_, Some(_)))) = self.current_run(key)
         {
-            self.remove_exited(id.trim())?;
+            let began = Instant::now();
+            // The monitor may be removing it at this moment.
+            while let Err(error) = self.remove_exited(id.trim()) {
+                if !is_busy(&error) || began.elapsed() >= REMOVAL_TIMEOUT {
+                    return Err(error);
+                }
+                thread::sleep(POLL_INTERVAL);
+            }
         }
         Ok(())
     }
@@ -261,6 +299,7 @@ impl Store {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn launch_execution(
         &self,
         name: &str,
@@ -268,6 +307,7 @@ impl Store {
         execution: &Path,
         detach: bool,
         interactive: bool,
+        sig_proxy: bool,
         startup: Startup,
     ) -> Result<ExitStatus> {
         if detach {
@@ -318,22 +358,31 @@ impl Store {
         if !interactive {
             command.stdin(Stdio::null());
         }
+        // Signals reach the workload only through the proxy, also those that
+        // the terminal sends to the whole process group.
+        command.process_group(0);
+        if sig_proxy {
+            proxy::install()?;
+        }
         let tty = terminal_enabled(bundle)?;
         if tty {
             terminal::watch_window()?;
         }
         let network = startup.network.clone();
-        let mut runtime = command.spawn()?;
+        let sink = streams::Sink::new(streams::create(bundle)?);
+        let mut runtime = command
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let finished = foreground::show(&mut runtime, &sink)?;
         if startup.needs_pid() {
             self.await_attached_start(name, execution, startup, &mut runtime)?;
         }
-        let status = if tty {
-            wait_resizing(execution, runtime)?
-        } else {
-            runtime.wait()?
-        };
+        let status = self.wait_foreground(name, execution, runtime, finished, tty)?;
+        let failure = start_failure(bundle, status, &sink)?;
         // Without a PID, the runtime failed before it started the workload.
         if !status.success()
+            && !failure.as_ref().is_some_and(Failure::is_of_program)
             && read_pid(execution)?.is_none()
             && let Some(note) = super::cgroups::start_note()
         {
@@ -345,16 +394,13 @@ impl Store {
         if let Ok(record) = self.resolve_container(name) {
             self.record_detached(&record.id, execution);
         }
-        write_atomic(
-            &execution.join("exit-code"),
-            &status_code(status).to_string(),
-        )?;
-        self.container_event_for(
-            name,
-            "die",
-            &[("exitCode", status_code(status).to_string())],
-        );
-        Ok(status)
+        let code = failure.as_ref().map_or(status_code(status), |f| f.code);
+        write_atomic(&execution.join("exit-code"), &code.to_string())?;
+        self.container_event_for(name, "die", &[("exitCode", code.to_string())]);
+        match failure {
+            Some(failure) => Err(failure.context("container startup failed").into()),
+            None => Ok(status),
+        }
     }
 
     fn execution_command(&self, name: &str, bundle: &Path, execution: &Path) -> Result<Command> {
@@ -446,7 +492,12 @@ impl Store {
                 break;
             }
         }
-        let code = status_code(status);
+        let failure = start_failure(&bundle, status, sink)?;
+        let code = failure.as_ref().map_or(status_code(status), |f| f.code);
+        if let Some(failure) = failure {
+            // For the client that waits for the launch.
+            write_atomic(&execution.join(FAILURE), &failure.to_string())?;
+        }
         // The holder also notices by pidfd; this is the fast path.
         if let Ok(record) = self.resolve_container(name) {
             if !record.networks.is_empty() {
@@ -457,7 +508,11 @@ impl Store {
         write_atomic(&execution.join("exit-code"), &code.to_string())?;
         self.container_event_for(name, "die", &[("exitCode", code.to_string())]);
         if let Some(id) = read_text(&bundle.join(REMOVE_ON_EXIT))? {
-            self.remove_exited(id.trim())?;
+            match self.remove_exited(id.trim()) {
+                // The start that still holds the lock removes the container.
+                Err(error) if is_busy(&error) => {}
+                result => result?,
+            }
         } else if bundle.is_dir() {
             self.restart_after_exit(name, &bundle, id, code, began.elapsed())?;
         }
@@ -471,6 +526,10 @@ impl Store {
         let mut execution = None;
         let mut stopped_at = None;
         loop {
+            // A `--rm` container may be gone before its exit code is seen.
+            if let Some(code) = self.removed_exit(&record.id) {
+                return Ok(code);
+            }
             ensure!(bundle.is_dir(), "container {name} does not exist");
             if execution.is_none()
                 && let Some(id) = read_text(&bundle.join("current-execution"))?
@@ -538,11 +597,18 @@ impl Store {
                     return Ok(ExitStatus::from_raw(0));
                 }
                 if !status.success() || pid.is_none() {
+                    let reason = read_text(&execution.join(FAILURE))?
+                        .map(|reason| Failure::new(status_code(status), reason));
                     let note = match pid {
+                        _ if reason.as_ref().is_some_and(Failure::is_of_program) => None,
                         None => super::cgroups::start_note(),
                         Some(_) => None,
                     }
                     .map_or_else(String::new, |note| format!("\n{note}"));
+                    if let Some(reason) = reason {
+                        let failure = Failure::new(reason.code, format!("{reason}{note}"));
+                        return Err(failure.context("container startup failed").into());
+                    }
                     bail!("container startup failed; see bocker logs {name}{note}");
                 }
                 return Ok(status);
@@ -619,33 +685,17 @@ impl Store {
     }
 }
 
+mod foreground;
 mod streams;
 mod terminal;
 
-pub(crate) use streams::Follower;
+pub(crate) use streams::{Follower, Piece, STDERR};
+pub(super) use terminal::{RawInput, client_window, watch_window, window_changed};
 pub(crate) use terminal::{forward_from, keys as detach_keys};
 
 fn terminal_enabled(bundle: &Path) -> Result<bool> {
     let config: serde_json::Value = crate::store::read_json(&bundle.join("config.json"))?;
     Ok(config["process"]["terminal"] == true)
-}
-
-/// Waits for a foreground TTY workload while its terminal follows the client
-/// window size.
-fn wait_resizing(execution: &Path, mut runtime: Child) -> Result<ExitStatus> {
-    let mut resized = None;
-    loop {
-        if let Some(status) = runtime.try_wait()? {
-            return Ok(status);
-        }
-        if let Some(pid) = read_pid(execution)?
-            && (resized != Some(pid) || terminal::window_changed())
-        {
-            terminal::resize(pid);
-            resized = Some(pid);
-        }
-        thread::sleep(POLL_INTERVAL);
-    }
 }
 
 #[derive(clap::Args)]

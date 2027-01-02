@@ -6,7 +6,7 @@ What Bocker does, feature by feature. Add a section per feature when it ships â€
 
 `CHANGELOG.md` tracks notable changes to Bocker in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format with [Semantic Versioning](https://semver.org/) version numbers. Keep an `[Unreleased]` section at the top and add a dated section (`## [x.y.z] - YYYY-MM-DD`) for each release.
 
-## Bocker 0.36.0
+## Bocker 0.37.0
 
 The [feature dashboard](../feature-dashboard.html) works offline and provides a searchable checklist, area filters, feature inventory, known limitations and CSV export. Each inventory entry opens to show the details of one feature. The checklist has four statuses: Implemented, UAT pending (built, waiting for a user acceptance test), WIP and Remaining. The completion percentage counts only implemented tasks, each equally.
 
@@ -55,6 +55,22 @@ Container commands accept names, full 64-character IDs and unique prefixes. `ins
 
 `create` and `run` merge image labels with repeated `--label-file` settings and explicit `-l` or `--label` values, in that order. Inspect and commit retain the result.
 
+`run` and `create` also take `-h`/`--hostname`, `--domainname`, `--cidfile`, `--annotation`, `-q` and `--rm` (`run -d --rm` included; a detached run that can't start leaves no container). `run -d` and `create` print the full ID. A container without `--name` gets two words, such as `dreamy_saha`, from Bocker's own lists (`containers/names.rs`), also through the Engine API. Containers have `HOSTNAME`, `TERM=xterm` with `-t`, and an `/etc/hostname`. `inspect` and `commit` leave out the variables that Bocker added. `-h` is never the help after `run`, `create` and `workspace`.
+
+`run` and `start -a` without a terminal pass SIGINT and SIGTERM on, show the last output and return the workload's status; after three signals the client leaves. `run -it` and `exec -it` refuse an input that is not a terminal, with status 1.
+
+## Exit statuses
+
+Commands return Docker's: 125 for a wrong option or for Bocker's own failure in `run` and `workspace`, 126 and 127 for a program that can't run or isn't there (`run` and `exec`), and 1 for other failures, missing arguments and unknown commands. `compose` returns 1 for all of its own. A group alone shows its help with 0, and `rm -f` of nothing gives 0. The client for macOS and Windows passes them on. The table is in [`meta/FEATURES.md`](../../meta/FEATURES.md#exit-statuses). Code: `main.rs` and `containers/failure.rs`.
+
+## Commands in a running container
+
+`exec` has all options of Docker 29.10.2: `-d`, `-e`, `--env-file`, `-w`, `-u`, `--privileged`, `-i`, `-t` and `--detach-keys`. Ctrl+P, Ctrl+Q leaves an `exec -it` running, and the command goes on when the client is killed. `--privileged` is refused on a user-defined network. Code: `containers/exec.rs`.
+
+## Templates
+
+`--format` prints lists as `[a b]` and maps as `map[a:1 b:2]`. `\t` and `\n` work in every command that lists something; `inspect`, `events`, `info` and `version` leave them alone, as Docker does. `network inspect` and `volume inspect` take `-f`, and print `[]` before the error for an unknown name. Code: `events/format.rs`.
+
 ## Container restart
 
 `restart` starts created and stopped containers and restarts running containers in place. It accepts several container names, a stop signal, and a stop timeout. Container filesystem changes persist across restart.
@@ -83,7 +99,7 @@ Several files (`-f` repeated, `COMPOSE_FILE`, or a found override file) are inte
 
 ## Container logs
 
-`logs --follow` prints stored output, streams new output from detached containers, and exits after the container stops and the final output is read.
+`logs` prints the stored output of detached and foreground containers, and `--follow` goes on until the container stops and the final output is read. It has all options of Docker 29.10.2: `-n`/`--tail`, `--since`, `--until`, `-t` and `--details`. The Engine API uses the same reader. Each piece of output is saved with its time. Output from before 0.37.0 has none: `-t` shows the year 1, and `--since` and `--until` never hide it. Code: `containers/logs.rs`.
 
 ## Container file copy
 

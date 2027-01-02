@@ -1,7 +1,19 @@
 use super::{Container, Store, validate_name};
-use anyhow::{Context, Result, anyhow, ensure};
+use anyhow::{Result, anyhow, ensure};
 use sha2::{Digest, Sha256};
-use std::fs;
+use std::{fmt, fs};
+
+/// The error for a container that is not there.
+#[derive(Debug)]
+pub(crate) struct NoSuchContainer(String);
+
+impl fmt::Display for NoSuchContainer {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "container {} does not exist", self.0)
+    }
+}
+
+impl std::error::Error for NoSuchContainer {}
 
 pub(crate) fn new_id() -> Result<String> {
     let mut bytes = [0u8; 32];
@@ -58,7 +70,7 @@ impl Store {
         let mut matches = records.into_iter().filter(|r| r.id.starts_with(reference));
         let record = matches
             .next()
-            .with_context(|| format!("container {reference} does not exist"))?;
+            .ok_or_else(|| NoSuchContainer(reference.to_owned()))?;
         ensure!(
             matches.next().is_none(),
             "ambiguous container ID {reference}"

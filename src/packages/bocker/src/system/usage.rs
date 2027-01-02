@@ -13,7 +13,7 @@ use super::info::text;
 use crate::{
     containers::listing,
     engine_api::DiskUsage,
-    events::format::{parse_template, render, template_value},
+    events::format::{RowFormat, unescaped},
     image::size_text,
     store::Store,
 };
@@ -303,12 +303,6 @@ pub fn disk_usage(store: &Store, options: &Options) -> Result<i32> {
     let usage = crate::engine_api::disk_usage(&store.root)?;
     let format = options.format.as_deref().unwrap_or_default();
     let mut out = std::io::stdout().lock();
-    // As in Docker, escapes that a shell passed on literally still work.
-    let body = format.strip_prefix("table ");
-    let template = body
-        .unwrap_or(format)
-        .replace("\\t", "\t")
-        .replace("\\n", "\n");
     if options.verbose {
         let details = details(&usage.document);
         return match format {
@@ -319,48 +313,22 @@ pub fn disk_usage(store: &Store, options: &Options) -> Result<i32> {
             }
             _ => {
                 drop(out);
-                print_formatted("df", &template, &details)
+                print_formatted("df", &unescaped(format), &details)
             }
         };
     }
     let rows = summary(&usage);
-    match format {
-        "" | "table" => write_table(&mut out, &SUMMARY, &rows, |_, value| value.to_owned())?,
-        "json" => {
-            for row in rows {
-                writeln!(out, "{row}")?;
-            }
-        }
-        _ => {
-            let template = match parse_template("df", &template) {
-                Ok(template) => template,
-                Err(error) => return Ok(unparsed(&error)),
-            };
-            let headings: Map<_, _> = SUMMARY
-                .iter()
-                .map(|(key, heading)| ((*key).to_owned(), json!(heading)))
-                .collect();
-            let headings = body.map(|_| Value::Object(headings));
-            let rendered: Result<Vec<String>> = headings
-                .iter()
-                .chain(&rows)
-                .map(|row| render(&template, template_value(row)))
-                .collect();
-            let rendered = match rendered {
-                Ok(rendered) => rendered,
-                Err(error) => return Ok(failed(&error)),
-            };
-            if body.is_some() {
-                let cells = rendered
-                    .iter()
-                    .map(|row| row.split('\t').map(str::to_owned).collect());
-                listing::write_table(&mut out, cells)?;
-            } else {
-                for row in rendered {
-                    writeln!(out, "{row}")?;
-                }
-            }
-        }
+    let columns = SUMMARY.map(|(key, _)| format!("{{{{.{key}}}}}")).join("\t");
+    let format = match RowFormat::parse("df", format, &columns) {
+        Ok(format) => format,
+        Err(error) => return Ok(unparsed(&error)),
+    };
+    let headings: Map<_, _> = SUMMARY
+        .iter()
+        .map(|(key, heading)| ((*key).to_owned(), json!(heading)))
+        .collect();
+    if let Err(error) = format.write(&mut out, &Value::Object(headings), &rows) {
+        return Ok(failed(&error));
     }
     Ok(0)
 }

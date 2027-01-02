@@ -18,14 +18,14 @@ pub mod wiring;
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, Subcommand};
-use gtmpl::{Context as TemplateContext, Value as TemplateValue};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
 use crate::{
     containers::identity::new_id,
-    events::format::{parse_template, write_template},
+    engine_api::inspect,
+    events::format::RowFormat,
     image::Label,
     image::prune::Filters,
     store::{Store, read_json},
@@ -75,10 +75,7 @@ pub enum Action {
         no_trunc: bool,
     },
     /// Show network details as JSON
-    Inspect {
-        #[arg(required = true, value_name = "NETWORK")]
-        names: Vec<String>,
-    },
+    Inspect(inspect::NetworkOptions),
     /// Remove networks
     #[command(alias = "remove")]
     Rm {
@@ -859,14 +856,6 @@ fn row(network: &Network, truncate: bool) -> BTreeMap<&'static str, String> {
     ])
 }
 
-fn context(row: &BTreeMap<&'static str, String>) -> TemplateContext {
-    TemplateContext::from(TemplateValue::Object(
-        row.iter()
-            .map(|(key, value)| ((*key).to_owned(), TemplateValue::from(value.as_str())))
-            .collect(),
-    ))
-}
-
 fn list(store: &Store, quiet: bool, filter: &[String], format: &str, no_trunc: bool) -> Result<()> {
     let filters = ListFilters::parse(filter)?;
     let mut networks = Vec::new();
@@ -883,20 +872,11 @@ fn list(store: &Store, quiet: bool, filter: &[String], format: &str, no_trunc: b
         }
         return Ok(());
     }
-    if format == "json" {
-        for row in rows {
-            serde_json::to_writer(&mut out, &row)?;
-            writeln!(out)?;
-        }
-        return Ok(());
-    }
-    let (body, table) = match format {
-        "table" => ("{{.ID}}\t{{.Name}}\t{{.Driver}}\t{{.Scope}}", true),
-        _ => format
-            .strip_prefix("table ")
-            .map_or((format, false), |body| (body, true)),
-    };
-    let template = parse_template("network", body)?;
+    let format = RowFormat::parse(
+        "network",
+        format,
+        "{{.ID}}\t{{.Name}}\t{{.Driver}}\t{{.Scope}}",
+    )?;
     let header = BTreeMap::from([
         ("CreatedAt", "CREATED AT".to_owned()),
         ("Driver", "DRIVER".into()),
@@ -907,11 +887,7 @@ fn list(store: &Store, quiet: bool, filter: &[String], format: &str, no_trunc: b
         ("Name", "NAME".into()),
         ("Scope", "SCOPE".into()),
     ]);
-    let contexts = table
-        .then(|| context(&header))
-        .into_iter()
-        .chain(rows.iter().map(context));
-    write_template(out, &template, table, contexts)
+    format.write(out, &header, &rows)
 }
 
 fn confirm() -> Result<bool> {
@@ -947,7 +923,7 @@ fn each(names: Vec<String>, mut action: impl FnMut(&str) -> Result<bool>) -> Res
     Ok(())
 }
 
-pub fn run(store: &Store, action: Action) -> Result<()> {
+pub fn run(store: &Store, action: Action) -> Result<i32> {
     match action {
         Action::Create {
             driver,
@@ -981,13 +957,7 @@ pub fn run(store: &Store, action: Action) -> Result<()> {
             format,
             no_trunc,
         } => list(store, quiet, &filter, &format, no_trunc)?,
-        Action::Inspect { names } => {
-            let networks = names
-                .iter()
-                .map(|name| store.find_network(name))
-                .collect::<Result<Vec<_>>>()?;
-            println!("{}", serde_json::to_string_pretty(&networks)?);
-        }
+        Action::Inspect(options) => return inspect::networks(store, &options),
         Action::Rm { force, names } => {
             let _lock = store.lock()?;
             each(names, |name| {
@@ -1003,7 +973,7 @@ pub fn run(store: &Store, action: Action) -> Result<()> {
         Action::Prune { force, filter } => {
             let filters = Filters::parse(&filter)?;
             if !force && !confirm()? {
-                return Ok(());
+                return Ok(0);
             }
             let deleted = store.prune_networks(&filters)?;
             if !deleted.is_empty() {
@@ -1025,7 +995,7 @@ pub fn run(store: &Store, action: Action) -> Result<()> {
             container,
         } => store.disconnect_network(&network, &container, force)?,
     }
-    Ok(())
+    Ok(0)
 }
 
 /// Parses an IP for `--ip`, rejecting IPv6, which networks do not support.

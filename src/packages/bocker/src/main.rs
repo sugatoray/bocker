@@ -75,10 +75,60 @@ pub(crate) fn routed(args: &[String]) -> bool {
                 | "-h"
                 | "--version"
                 | "-V"
+                | "-v"
         )
         && !pair("system", "service")
         && !pair("buildkit", "serve")
         && !local_https::is_local(args)
+}
+
+/// The arguments after the program's name.
+pub(crate) fn arguments() -> Vec<String> {
+    std::env::args_os()
+        .skip(1)
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect()
+}
+
+/// The exit status when Bocker itself fails. As in Docker, 125 tells this
+/// from the status of a new container's program, and the rest returns 1.
+pub(crate) fn failure_status(args: &[String]) -> i32 {
+    let mut words = args.iter().map(String::as_str);
+    let command = match words.next() {
+        Some("container") => words.next(),
+        command => command,
+    };
+    match command {
+        Some("run" | "workspace") => 125,
+        _ => 1,
+    }
+}
+
+/// Docker's exit status for a command line that clap refuses, or that asks
+/// for help or the version.
+fn usage_status(error: &clap::Error, args: &[String]) -> i32 {
+    use clap::error::{ContextKind, ContextValue, ErrorKind};
+    match error.kind() {
+        ErrorKind::DisplayHelp
+        | ErrorKind::DisplayVersion
+        | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
+        | ErrorKind::MissingSubcommand => 0,
+        _ if args.first().is_some_and(|name| name == "compose") => 1,
+        ErrorKind::MissingRequiredArgument | ErrorKind::InvalidSubcommand => 1,
+        ErrorKind::ArgumentConflict => 125,
+        // A wrong option, or a wrong value of one. An argument has no dash.
+        _ => match error.get(ContextKind::InvalidArg) {
+            Some(ContextValue::String(name)) if name.starts_with('-') => 125,
+            _ => 1,
+        },
+    }
+}
+
+/// Shows what clap says about a command line, and ends.
+pub(crate) fn usage(error: &clap::Error, args: &[String]) -> ! {
+    // Nothing is left to do if nobody reads it.
+    let _ = error.print();
+    std::process::exit(usage_status(error, args))
 }
 
 fn main() {
@@ -104,7 +154,7 @@ fn main() {
             Some(args) if routed(&args) => {
                 if let Err(error) = local_https::prepare(&args) {
                     eprintln!("bocker: {error:#}");
-                    std::process::exit(125);
+                    std::process::exit(1);
                 }
                 let shares = std::env::var("BOCKER_SHARES").ok();
                 let (host, shares) = match (host, machine) {
@@ -113,7 +163,7 @@ fn main() {
                         Ok(target) => (target.host, shares.or(target.shares)),
                         Err(error) => {
                             eprintln!("bocker: can't start the Bocker VM: {error:#}");
-                            std::process::exit(125);
+                            std::process::exit(1);
                         }
                     },
                     (None, None) => unreachable!(),
@@ -123,7 +173,7 @@ fn main() {
             Some(_) => {}
             None => {
                 eprintln!("bocker: arguments must be valid UTF-8 to reach the Bocker VM");
-                std::process::exit(125);
+                std::process::exit(1);
             }
         }
     }
@@ -205,6 +255,7 @@ mod tests {
                 "bridge",
                 "builder",
                 "buildkit",
+                "cli",
                 "compose",
                 "containers",
                 "credentials",

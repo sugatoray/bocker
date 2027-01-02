@@ -663,6 +663,27 @@ mod tests {
     }
 
     #[test]
+    fn rewrites_paths_in_the_forms_below_container_and_image() {
+        let shares = posix();
+        for (line, expected) in [
+            (
+                "container run -v /Users/me/inner/src:/src img cat /Users/me/inner",
+                "container run -v /inner/src:/src img cat /Users/me/inner",
+            ),
+            (
+                "image build -t a /Users/me/inner",
+                "image build -t a /inner",
+            ),
+            (
+                "image load -i /Volumes/data/a.tar",
+                "image load -i /mnt/data/a.tar",
+            ),
+        ] {
+            assert_eq!(rewritten(line, &shares).unwrap(), expected);
+        }
+    }
+
+    #[test]
     fn rewrites_volume_devices_in_mounts() {
         let shares = posix();
         assert_eq!(

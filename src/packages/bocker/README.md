@@ -32,7 +32,7 @@ bocker run --rm alpine echo hello
 For a local install, pass the launcher and matching native tarball together. This example uses Linux x64 and a Docker image archive.
 
 ```sh
-npm install --global ./bocker-linux-x64-0.36.0.tgz ./sugatoray-ai-bocker-0.36.0.tgz
+npm install --global ./bocker-linux-x64-0.37.0.tgz ./sugatoray-ai-bocker-0.37.0.tgz
 bocker load -i image.tar
 bocker images
 bocker run --rm my-image:tag
@@ -69,7 +69,7 @@ bocker ps
 If you have local tarballs, replace the npm install command above with this one.
 
 ```sh
-npm install --global ./sugatoray-ai-bocker-0.36.0.tgz ./bocker-darwin-arm64-0.36.0.tgz ./bocker-vm-darwin-arm64-0.36.0.tgz
+npm install --global ./sugatoray-ai-bocker-0.37.0.tgz ./bocker-darwin-arm64-0.37.0.tgz ./bocker-vm-darwin-arm64-0.37.0.tgz
 ```
 
 On Windows x64, use PowerShell.
@@ -194,19 +194,21 @@ Bocker prefers dedicated cgroup v2 counters. When unavailable, it estimates usag
 
 Use `bocker run -dit --name shell alpine sh` or `bocker create -it --name shell alpine sh` followed by `bocker start shell`. Connect with `bocker attach shell`. Each detached start or restart recreates interactive input when the container was created with `-i`.
 
-On an interactive TTY, press Ctrl+P then Ctrl+Q to leave the container running. This works in `attach`, `run -it` and `start -ai`. Use `--detach-keys ctrl-a,ctrl-b` on any of them for a different sequence. `attach` prints `read escape sequence` and exits with status 1 on detach; `run` and `start` exit with status 0. After `run --rm -it` detaches, the container is removed when its workload exits. Use `wait` to read the workload exit status. Non-TTY input passes through unchanged.
+On an interactive TTY, press Ctrl+P then Ctrl+Q to leave the container running. This works in `attach`, `run -it`, `start -ai` and `exec -it`. Use `--detach-keys ctrl-a,ctrl-b` on any of them for a different sequence. `attach` prints `read escape sequence` and exits with status 1 on detach; `run` and `start` exit with status 0. After `run --rm -it` detaches, the container is removed when its workload exits. Use `wait` to read the workload exit status. Non-TTY input passes through unchanged.
 
 Try `bocker run -di --name echo alpine sh -c 'read answer && echo "$answer"'` followed by `echo hello | bocker attach echo`. Closing the client input keeps the container input open. Older executions require a new detached start before attaching.
 
 `container ls` (also `container list` and `container ps`), `container kill` and `container wait` share their top-level implementations. Batch wait prints exit codes in argument order, skips failed references and returns a failure status if any failed.
 
-Use `bocker logs --follow app` to print stored output from a detached container and continue streaming new output until it stops.
+Use `bocker logs --follow app` to print the stored output of a container and continue streaming new output until it stops. `-n 20` starts at the last 20 lines, `--since 10m` and `--until TIME` choose lines by their time, and `-t` shows the time of each line.
 
 Use `bocker kill app` to send SIGKILL, or `bocker kill --signal SIGUSR1 app` to send a custom signal. You can pass several container names to either form.
 
 Use `bocker pause app worker` to suspend both containers and `bocker unpause app worker` to resume them. A rootless user needs a delegated cgroup with freezer support. Check the status with `bocker ps`.
 
 Run `bocker container prune --filter label=stage=test --filter until=24h` to remove stopped and never-started test containers created over a day ago. Bocker asks for confirmation unless you pass `-f`. Use `--filter 'label!=keep'` to exclude containers carrying a keep label. Age filters skip legacy containers without creation timestamps. Prune reports full IDs and the size of added and modified regular files compared with the original image. Hard links count once. Allow space for an unpacked base image. A missing base makes the total unknown.
+
+Bocker's exit statuses are those of Docker. `run` and `exec` return the status of your program, 127 if it doesn't exist and 126 if it can't run. 125 means that an option is wrong, or that Bocker itself failed in `run`. Other failures return 1.
 
 Use `bocker wait app` to wait for a container and print its exit code. This works after the container exits as well. For several names, Bocker prints one code per line in argument order. An older stopped container needs a new start before Bocker can report its exit code.
 
@@ -242,7 +244,7 @@ bocker image rm my-image:tag
 
 `run` and `create` pull missing named images by default. Use `--pull=always` to refresh a named image or `--pull=never` to require a local copy. Full image IDs, explicit `sha256:` prefixes, and prefixes that resolve to local IDs use the local store even with `--pull=always`.
 
-`create` prepares an instance for a later `start`. Each instance has its own writable root filesystem. Stopping the instance preserves its changes. `run -i` forwards input, `run -it` allocates an interactive terminal, and `run --rm` removes the instance after it exits. Detached stdout and stderr are available from `logs`, which writes each to the matching client stream. `run -it` and `start -ai` keep the workload terminal sized to the client window. `stop --time 1` sets a one-second grace period before sending SIGKILL.
+`create` prepares an instance for a later `start`. Each instance has its own writable root filesystem. Stopping the instance preserves its changes. `run -i` forwards input, `run -it` allocates an interactive terminal, and `run --rm` removes the instance after it exits, also with `-d`. `-h NAME` sets its host name, and `--cidfile FILE` writes its ID to a file. Stdout and stderr of every run are available from `logs`, which writes each to the matching client stream. `run -it` and `start -ai` keep the workload terminal sized to the client window. `stop --time 1` sets a one-second grace period before sending SIGKILL.
 
 ## Check versions and disk space
 
@@ -259,7 +261,7 @@ bocker system prune
 
 ## Use volumes and mounts
 
-Run `bocker volume create data` to create a local volume. A volume is a directory in Bocker's store that outlives the containers using it. To keep a volume's data in a folder of your own, as Docker's local driver allows, run `bocker volume create --opt type=none --opt o=bind --opt device=/path/to/folder data`: containers that mount `data` see that folder, an empty folder is filled from the image the first time, and `bocker volume rm data` leaves the folder alone. `--mount type=volume,source=data,target=/data,volume-opt=type=none,volume-opt=o=bind,volume-opt=device=/path/to/folder` does the same from `run` or `create`, if `data` doesn't exist yet. `bocker volume ls` lists volumes, with `-q`, `--filter dangling=true|false`, `name=`, `label=` and `driver=`, and `--format json` or a Go template such as `'{{.Name}} {{.Labels}}'`. `bocker volume inspect data` shows the mount point, labels and creation time. `bocker volume rm data` refuses a volume that a container still uses. `bocker volume prune` removes unused anonymous volumes; add `-a` to include named ones and `-f` to skip the prompt.
+Run `bocker volume create data` to create a local volume. A volume is a directory in Bocker's store that outlives the containers using it. To keep a volume's data in a folder of your own, as Docker's local driver allows, run `bocker volume create --opt type=none --opt o=bind --opt device=/path/to/folder data`: containers that mount `data` see that folder, an empty folder is filled from the image the first time, and `bocker volume rm data` leaves the folder alone. `--mount type=volume,source=data,target=/data,volume-opt=type=none,volume-opt=o=bind,volume-opt=device=/path/to/folder` does the same from `run` or `create`, if `data` doesn't exist yet. `bocker volume ls` lists volumes, with `-q`, `--filter dangling=true|false`, `name=`, `label=` and `driver=`, and `--format json` or a Go template such as `'{{.Name}} {{.Labels}}'`. `bocker volume inspect data` shows the mount point, labels and creation time; `-f '{{.Mountpoint}}'` prints only one of them. `bocker volume rm data` refuses a volume that a container still uses. `bocker volume prune` removes unused anonymous volumes; add `-a` to include named ones and `-f` to skip the prompt.
 
 Use `bocker run -v data:/var/lib/app my-image` to mount a named volume, created on first use. When the volume is empty, Bocker first copies the image's files at that path into it; add `:nocopy` to skip that. `-v /cache` creates an anonymous volume, and image `VOLUME` paths get one automatically. A source that starts with `.` or contains `/` binds a host file or directory instead, such as `-v ./config.yaml:/etc/app/config.yaml:ro`. Add `:ro` to any of them for read-only access. As in Docker, `-v` creates a missing host directory, while `--mount` fails instead.
 
@@ -537,7 +539,7 @@ bocker network connect --ip 10.30.0.10 backend api
 bocker network inspect app
 ```
 
-A network records which containers belong to it and gives each one an address. Bocker takes the next free subnet from 172.18.0.0/16 onward unless you pass `--subnet` and optionally `--gateway`. `--ip` picks an address and works only on networks with a subnet you configured. `network ls` accepts `-q`, `--no-trunc`, `--format` and the `name`, `id`, `label`, `driver`, `type=custom|builtin` and `dangling` filters. `network disconnect` removes a membership; `network rm` and `network prune` skip networks that still have members. Only the `bridge` driver is accepted, and `host` and `none` are predefined.
+A network records which containers belong to it and gives each one an address. Bocker takes the next free subnet from 172.18.0.0/16 onward unless you pass `--subnet` and optionally `--gateway`. `--ip` picks an address and works only on networks with a subnet you configured. `network ls` accepts `-q`, `--no-trunc`, `--format` and the `name`, `id`, `label`, `driver`, `type=custom|builtin` and `dangling` filters. `network inspect -f '{{.Id}}' app` prints one field. `network disconnect` removes a membership; `network rm` and `network prune` skip networks that still have members. Only the `bridge` driver is accepted, and `host` and `none` are predefined.
 
 Each start writes a read-only `/etc/hosts` with the container's hostname on each of its addresses, and an `/etc/resolv.conf` that points at Docker's resolver address, `127.0.0.11`. A mount you give for either path wins. `--dns`, `--dns-search`, `--dns-option` and `--add-host HOST:IP` (or `HOST=IP`, with `host-gateway` for the host's address) work as in Docker, also in Compose: on a user-defined network the resolver at `127.0.0.11` forwards that container's outside names to its `--dns` servers, and on `none` or `host` the servers go straight into a generated `resolv.conf`. Bocker refuses `--privileged` and `--cap-add SYS_ADMIN`, `NET_ADMIN` or `ALL` on a user-defined network, because members will share one user namespace. Use `--network none` or `host` for such a container.
 

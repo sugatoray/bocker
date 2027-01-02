@@ -1,6 +1,6 @@
 use std::{
     fs::{self, File},
-    io::{self, Read, Seek},
+    io::{self, Read, Seek, Write},
     path::{Path, PathBuf},
     time::{Duration, SystemTime},
 };
@@ -8,6 +8,7 @@ use std::{
 use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, FixedOffset, SecondsFormat, Utc};
 use clap::Args;
+use serde::Serialize;
 use serde_json::{Value, json};
 use ureq::{
     Agent,
@@ -16,7 +17,7 @@ use ureq::{
 use url::Url;
 
 use crate::{
-    events::format::{HistoryFormat, HistoryRow},
+    events::format::RowFormat,
     image::config::{import_changes, timestamp},
     image::platform::ImagePlatform,
     registry::is_loopback,
@@ -312,8 +313,23 @@ pub(crate) fn age_text(seconds: i64) -> String {
     }
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct HistoryRow<'a> {
+    comment: &'a str,
+    created_at: String,
+    created_by: String,
+    created_since: String,
+    #[serde(rename = "ID")]
+    id: &'a str,
+    size: String,
+}
+
 pub fn history(store: &Store, options: History) -> Result<()> {
-    let format = HistoryFormat::parse(&options.format, options.quiet)?;
+    let columns = "{{.ID}}\t{{.CreatedSince}}\t{{.CreatedBy}}\t{{.Size}}\t{{.Comment}}";
+    let format = (!options.quiet)
+        .then(|| RowFormat::parse("history", &options.format, columns))
+        .transpose()?;
     let lock = store.lock()?;
     let index = store.index()?;
     let image = index.resolve(&options.image)?;
@@ -391,5 +407,20 @@ pub fn history(store: &Store, options: History) -> Result<()> {
     }
     drop(lock);
 
-    format.write(io::stdout().lock(), rows)
+    let mut out = io::stdout().lock();
+    let Some(format) = format else {
+        for row in rows {
+            writeln!(out, "{}", row.id)?;
+        }
+        return Ok(());
+    };
+    let header = HistoryRow {
+        comment: "COMMENT",
+        created_at: "CREATED AT".into(),
+        created_by: "CREATED BY".into(),
+        created_since: "CREATED".into(),
+        id: "IMAGE",
+        size: "SIZE".into(),
+    };
+    format.write(out, &header, &rows)
 }

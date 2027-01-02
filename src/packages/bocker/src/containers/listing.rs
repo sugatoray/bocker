@@ -31,6 +31,45 @@ pub fn human_duration(now: SystemTime, since: SystemTime) -> String {
     }
 }
 
+/// The program and its arguments in one line, as Docker joins them: an
+/// argument with a space gets quotes.
+pub fn command_line(args: &[String]) -> String {
+    let words = args.iter().enumerate().map(|(index, arg)| {
+        if index > 0 && arg.contains(' ') {
+            format!("'{arg}'")
+        } else {
+            arg.clone()
+        }
+    });
+    words.collect::<Vec<_>>().join(" ")
+}
+
+/// Quotes text as Go's `%q` does.
+fn quoted(text: &str) -> String {
+    let mut quoted = String::from('"');
+    for letter in text.chars() {
+        match letter {
+            '"' | '\\' => quoted.extend(['\\', letter]),
+            '\x07' => quoted.push_str("\\a"),
+            '\x08' => quoted.push_str("\\b"),
+            '\x0c' => quoted.push_str("\\f"),
+            '\n' => quoted.push_str("\\n"),
+            '\r' => quoted.push_str("\\r"),
+            '\t' => quoted.push_str("\\t"),
+            '\x0b' => quoted.push_str("\\v"),
+            _ if letter.is_ascii_control() => {
+                quoted.push_str(&format!("\\x{:02x}", letter as u32));
+            }
+            _ if letter.is_control() || (letter.is_whitespace() && letter != ' ') => {
+                quoted.push_str(&format!("\\u{:04x}", letter as u32));
+            }
+            _ => quoted.push(letter),
+        }
+    }
+    quoted.push('"');
+    quoted
+}
+
 /// Quotes a command, cut to 20 characters with an ellipsis unless `full`
 /// output was asked for.
 pub fn command(text: &str, truncate: bool) -> String {
@@ -39,7 +78,7 @@ pub fn command(text: &str, truncate: bool) -> String {
     } else {
         text.to_owned()
     };
-    format!("{shown:?}")
+    quoted(&shown)
 }
 
 /// Formats published ports like Docker's `DisplayablePorts`: ports sorted

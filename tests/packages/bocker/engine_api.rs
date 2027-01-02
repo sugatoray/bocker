@@ -53,6 +53,9 @@ os.execv("/bin/sh", ["/bin/sh"] + sys.argv[2:])'
 [ "$1" = "--root" ]
 root=$2
 shift 2
+# Where the runtime writes its messages.
+log=
+if [ "$1" = "--log" ]; then log=$2; shift 4; fi
 command=$1
 shift
 case "$command" in
@@ -97,6 +100,11 @@ case "$command" in
   exec)
     if [ "$1" = "--process" ] && /usr/bin/python3 -c "$SHELL_COMMAND" "$2" .; then
       exec /usr/bin/python3 -c "$RUN_PROCESS" "$2" .
+    fi
+    # As youki does for a program that isn't there.
+    if /bin/grep -q '"nosuch"' "$2"; then
+      echo '{"level":"error","msg":"executable not found in $PATH"}' > "$log"
+      exit 255
     fi
     exit 0 ;;
   pause) printf '{"status":"paused"}\n' > "$root/$1/state" ;;
@@ -2406,7 +2414,7 @@ fn reads_container_logs() {
     service.sample_image();
     service.shell(
         "talk",
-        "echo one; echo two >&2; echo three",
+        "echo one; echo two >&2; sleep 0.1; echo three",
         serde_json::json!({}),
     );
     let never = service.request("GET", "/containers/talk/logs?stdout=1&stderr=1");
@@ -2731,6 +2739,27 @@ fn create_exec(service: &Service, container: &str, config: Value) -> String {
 }
 
 #[test]
+fn an_exec_of_a_missing_program_has_dockers_status() {
+    let service = Service::start();
+    service.sample_image();
+    service.shell("box", "sleep 5", serde_json::json!({}));
+    service.expect("POST", "/containers/box/start", None, 204);
+    for tty in [false, true] {
+        let config = serde_json::json!({"AttachStderr": true, "Tty": tty, "Cmd": ["nosuch"]});
+        let id = create_exec(&service, "box", config);
+        let path = format!("/exec/{id}/start");
+        let (stream, _) = service.hijack("POST", &path, Some(&serde_json::json!({})));
+        let output = read_all(stream);
+        let output = if tty { text(&output) } else { demux(&output).1 };
+        assert_eq!(
+            output,
+            "exec failed: exec: \"nosuch\": executable file not found in $PATH\r\n"
+        );
+        assert_eq!(service.get(&format!("/exec/{id}/json"))["ExitCode"], 127);
+    }
+}
+
+#[test]
 fn runs_commands_in_containers() {
     let service = Service::start();
     service.sample_image();
@@ -2754,6 +2783,7 @@ fn runs_commands_in_containers() {
             "Cmd": ["/bin/sh", "-c", "echo $GREETING from $(pwd); echo bad >&2; exit 5"],
             "Env": ["GREETING=hi"],
             "WorkingDir": "/tmp",
+            "Privileged": true,
         }),
     );
     let before = service.get(&format!("/exec/{id}/json"));
@@ -2761,6 +2791,7 @@ fn runs_commands_in_containers() {
     assert_eq!(before["Running"], false);
     assert_eq!(before["ContainerID"], container.as_str());
     assert_eq!(before["ProcessConfig"]["entrypoint"], "/bin/sh");
+    assert_eq!(before["ProcessConfig"]["privileged"], true);
     let (stream, status) = service.hijack(
         "POST",
         &format!("/exec/{id}/start"),
@@ -5206,7 +5237,7 @@ fn system_prune_filters_and_unknown_sizes() {
     );
     for bad in ["nope=1", "bad", "until=soon"] {
         let (code, out, _) = service.outcome(&["system", "prune", "--filter", bad]);
-        assert_eq!((code, out.as_str()), (125, ""), "{bad}");
+        assert_eq!((code, out.as_str()), (1, ""), "{bad}");
     }
     // Cache mounts have no labels, so a label filter keeps them.
     service.run(&[

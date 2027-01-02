@@ -1150,7 +1150,7 @@ fn search_lists_registry_results_in_a_truncated_table() {
         lines[1].contains("A minimal Docker image based on Alpine Linux…"),
         "{table}"
     );
-    assert!(lines[1].trim_end().ends_with("11000   [OK]"), "{table}");
+    assert!(lines[1].ends_with("11000     [OK]"), "{table}");
     assert!(lines[2].contains("tools for alp"), "{table}");
     assert_eq!(lines[2].split_whitespace().last(), Some("3"), "{table}");
     assert_eq!(server.seen(), ["/v1/search?q=alp&n=25"]);
@@ -3926,7 +3926,7 @@ fn ps_formats_tables_json_and_templates() {
             "Status",
         ]
     );
-    assert_eq!(row["Command"], "\"sh -c echo somethin…\"");
+    assert_eq!(row["Command"], "\"sh -c 'echo somethi…\"");
     assert_eq!(row["ID"].as_str().unwrap().len(), 12);
     assert_eq!(row["Image"], "limits");
     assert_eq!(row["Labels"], "tier=web");
@@ -3973,7 +3973,7 @@ fn ps_formats_tables_json_and_templates() {
         .lines()
         .next()
         .unwrap(),
-        "NAMES    env kind    CREATED AT                      LOCAL VOLUMES"
+        "NAMES     env kind    CREATED AT                      LOCAL VOLUMES"
     );
     assert_eq!(
         lines(list(&["--format", r"table {{.ID}}\t{{.Names}}"]))[0],
@@ -4061,7 +4061,11 @@ fn inspect_formats_containers_with_templates() {
 
     let error = refused(&home, &["inspect", "-f", "{{.Name", "first"], 64);
     assert!(error.contains("template parsing error"), "{error}");
-    let error = refused(&home, &["inspect", "-f", "{{.Nope}}", "first"], 1);
+    let nope = cli(&home, &["inspect", "-f", "{{.Nope}}", "first"]);
+    assert_eq!(nope.status.code(), Some(1));
+    // As in Docker, the line of the text that failed is empty.
+    assert_eq!(nope.stdout, b"\n");
+    let error = String::from_utf8(nope.stderr).unwrap();
     assert!(error.contains("no field Nope"), "{error}");
     assert!(error.len() < 200, "{error}");
 }
@@ -5107,7 +5111,7 @@ fn init_binary_comes_from_the_environment_and_must_be_usable() {
     );
 
     let missing = create(&root.path().join("nowhere"), &["--name", "missing"]);
-    assert_eq!(missing.status.code(), Some(125));
+    assert_eq!(missing.status.code(), Some(1));
     assert!(
         stderr(&missing).contains("init binary"),
         "{}",
@@ -5118,7 +5122,7 @@ fn init_binary_comes_from_the_environment_and_must_be_usable() {
     // A mount of the user's at the same place would run as the init.
     let bind = format!("{}:/sbin/docker-init", script.display());
     let clash = create(&script, &["--name", "clash", "-v", &bind]);
-    assert_eq!(clash.status.code(), Some(125));
+    assert_eq!(clash.status.code(), Some(1));
     assert!(
         stderr(&clash).contains("--init") && stderr(&clash).contains("/sbin/docker-init"),
         "{}",

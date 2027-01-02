@@ -1,10 +1,10 @@
 use std::{
     collections::BTreeMap,
     fs::{self, File, OpenOptions},
-    io::{self, ErrorKind},
+    io::ErrorKind,
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
-    process::{Command, ExitStatus, Stdio},
+    process::{Command, ExitStatus},
     thread,
     time::{Duration, Instant},
 };
@@ -28,8 +28,16 @@ pub(crate) mod ports;
 
 pub mod cleanup;
 pub(crate) mod engine;
+mod exec;
+pub(crate) use exec::{
+    ExecEvent, ExecFiles, ExecSpec, Session as ExecSession, has_terminal_input,
+    variables as exec_variables,
+};
 mod execution;
+mod failure;
+pub(crate) use failure::{Failure, exit_status};
 pub(crate) mod listing;
+pub(crate) mod logs;
 pub use execution::{Attach, Client, DEFAULT_DETACH_KEYS, Launched};
 pub(crate) use execution::{Follower, detach_keys, forward_from};
 pub(crate) mod identity;
@@ -49,15 +57,31 @@ pub use supervision::{HealthOptions, Progress, RestartPolicy};
 mod runtime_options;
 pub use runtime_options::{Resources, RuntimeOptions};
 mod mounts;
+mod names;
 pub(crate) mod users;
 pub use mounts::MountRecord;
 pub(crate) use mounts::copy_tree;
 
 #[derive(Args, Default)]
+#[command(disable_help_flag = true)]
 pub struct Create {
+    // `-h` is the host name, as in Docker.
+    /// Print help
+    #[arg(long, action = clap::ArgAction::Help)]
+    pub help: Option<bool>,
     /// Name the container
     #[arg(long)]
     pub name: Option<String>,
+    /// Host name inside the container (its name, if not set)
+    #[arg(short = 'h', long, value_name = "NAME", value_parser = parse_hostname,
+        allow_hyphen_values = true)]
+    pub hostname: Option<String>,
+    /// Domain name inside the container
+    #[arg(long, value_name = "NAME", value_parser = parse_hostname)]
+    pub domainname: Option<String>,
+    /// Add an annotation, which the runtime gets
+    #[arg(long = "annotation", value_name = "KEY[=VALUE]")]
+    pub annotations: Vec<String>,
     /// Give the container a terminal
     #[arg(short, long)]
     pub tty: bool,
@@ -265,7 +289,20 @@ impl Create {
             users::validate(user)?;
         }
         self.dns_settings()?;
+        self.annotations()?;
         self.runtime.validate()
+    }
+
+    /// The annotations by key. The last one of a key counts.
+    fn annotations(&self) -> Result<BTreeMap<String, String>> {
+        self.annotations
+            .iter()
+            .map(|text| {
+                let (key, value) = text.split_once('=').unwrap_or((text, ""));
+                ensure!(!key.is_empty(), "an annotation needs a key");
+                Ok((key.to_owned(), value.to_owned()))
+            })
+            .collect()
     }
 
     /// The DNS options and `--add-host` entries, normalized for the record.
@@ -290,7 +327,14 @@ impl Create {
     }
 }
 
-fn validate_name(name: &str) -> Result<()> {
+/// A host or domain name. The kernel takes 64 bytes, and any of them.
+fn parse_hostname(text: &str) -> Result<String> {
+    ensure!(text.len() <= 64, "{text:?} is too long (maximum 64 bytes)");
+    ensure!(!text.contains('\0'), "{text:?} has a zero byte");
+    Ok(text.to_owned())
+}
+
+pub(crate) fn validate_name(name: &str) -> Result<()> {
     ensure!(
         !name.is_empty()
             && name.len() <= 128
@@ -392,19 +436,36 @@ fn labels(config: &Value, options: &Create) -> Result<BTreeMap<String, String>> 
     Ok(labels)
 }
 
-fn environment(config: &Value, options: &Create, home: &str) -> Result<Vec<String>> {
-    let mut values = BTreeMap::<String, String>::from([
-        (
-            "PATH".into(),
-            "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin".into(),
-        ),
-        ("HOME".into(), home.into()),
-    ]);
+/// The container's variables, and those that Docker adds without showing them
+/// in `inspect`.
+struct Environment {
+    given: Vec<String>,
+    added: Vec<String>,
+}
+
+fn environment(
+    config: &Value,
+    options: &Create,
+    home: &str,
+    hostname: &str,
+) -> Result<Environment> {
+    let mut added = BTreeMap::from([("HOME", home)]);
+    if !options.runtime.build_step {
+        added.insert("HOSTNAME", hostname);
+    }
+    if options.tty {
+        added.insert("TERM", "xterm");
+    }
+    let mut values = BTreeMap::<String, String>::from([(
+        "PATH".into(),
+        "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin".into(),
+    )]);
     for variable in string_list(config, "Env")? {
         let (key, value) = variable
             .split_once('=')
             .context("image environment must use KEY=VALUE")?;
         ensure!(!key.is_empty(), "empty environment variable name");
+        added.remove(key);
         values.insert(key.into(), value.into());
     }
     let mut apply = |variable: &str, from_file: bool| -> Result<()> {
@@ -416,14 +477,17 @@ fn environment(config: &Value, options: &Create, home: &str) -> Result<Vec<Strin
             "invalid environment variable"
         );
         if let Some(value) = value {
+            added.remove(key);
             values.insert(key.into(), value.into());
         } else {
             match std::env::var(key) {
                 Ok(value) => {
+                    added.remove(key);
                     values.insert(key.into(), value);
                 }
                 Err(std::env::VarError::NotPresent) => {
                     if !from_file {
+                        added.remove(key);
                         values.remove(key);
                     }
                 }
@@ -438,10 +502,16 @@ fn environment(config: &Value, options: &Create, home: &str) -> Result<Vec<Strin
     for variable in &options.env {
         apply(variable, false)?;
     }
-    Ok(values
-        .into_iter()
-        .map(|(key, value)| format!("{key}={value}"))
-        .collect())
+    Ok(Environment {
+        given: values
+            .into_iter()
+            .map(|(key, value)| format!("{key}={value}"))
+            .collect(),
+        added: added
+            .into_iter()
+            .map(|(key, value)| format!("{key}={value}"))
+            .collect(),
+    })
 }
 
 fn string_list(config: &Value, field: &str) -> Result<Vec<String>> {
@@ -451,13 +521,14 @@ fn string_list(config: &Value, field: &str) -> Result<Vec<String>> {
     serde_json::from_value(config[field].clone()).with_context(|| format!("invalid image {field}"))
 }
 
+/// The runtime spec, and the variables in it that nobody asked for.
 pub fn make_spec(
     options: &Create,
     config: &Value,
     name: &str,
     root: &Path,
     workspace: Option<Workspace>,
-) -> Result<Value> {
+) -> Result<(Value, Vec<String>)> {
     ensure!(
         config["os"] == "linux" && config["architecture"] == platform(),
         "this host can run only linux/{} images",
@@ -529,14 +600,18 @@ pub fn make_spec(
     if options.network != "host" {
         namespaces.push(json!({"type": "network"}));
     }
+    let hostname = options.hostname.as_deref().filter(|name| !name.is_empty());
+    let hostname = hostname.unwrap_or(name);
+    let environment = environment(config, options, &user.home, hostname)?;
+    let env = [environment.given, environment.added.clone()].concat();
     let mut spec = json!({
         "ociVersion": "1.1.0",
-        "hostname": name,
+        "hostname": hostname,
         "root": {"path": "rootfs", "readonly": false},
         "mounts": mounts,
         "process": {
             "terminal": options.tty, "user": user.process(), "args": entrypoint,
-            "env": environment(config, options, &user.home)?, "cwd": cwd, "noNewPrivileges": true,
+            "env": env, "cwd": cwd, "noNewPrivileges": true,
             "capabilities": {"bounding": [], "permitted": [], "effective": [], "inheritable": [], "ambient": []}
         },
         "linux": {
@@ -557,8 +632,19 @@ pub fn make_spec(
             }
         }
     });
+    if let Some(domain) = options
+        .domainname
+        .as_deref()
+        .filter(|name| !name.is_empty())
+    {
+        spec["domainname"] = json!(domain);
+    }
+    let annotations = options.annotations()?;
+    if !annotations.is_empty() {
+        spec["annotations"] = json!(annotations);
+    }
     options.runtime.apply(&mut spec)?;
-    Ok(spec)
+    Ok((spec, environment.added))
 }
 
 /// Options for `update`.
@@ -599,14 +685,10 @@ impl Store {
         let temp = crate::image::layers::Staging::from(temp);
         let name = match &options.name {
             Some(name) => name.clone(),
-            None => format!(
-                "container-{}",
-                temp.path()
-                    .file_name()
-                    .unwrap()
-                    .to_string_lossy()
-                    .trim_start_matches(".bocker-")
-            ),
+            None => {
+                let records = self.container_records()?;
+                names::generate(|name| records.iter().any(|record| record.name == name))?
+            }
         };
         self.check_name_available(&name)?;
         let (network_mode, networks) =
@@ -632,9 +714,10 @@ impl Store {
         let root = temp.path().join("rootfs");
         fs::create_dir(&root)?;
         self.apply_image_layers(image, &root)?;
-        let requested =
+        let mut requested =
             requested::Requested::new(options, &image.config["config"], workspace.as_ref())?;
-        let mut spec = make_spec(options, &image.config, &name, &root, workspace)?;
+        let (mut spec, added) = make_spec(options, &image.config, &name, &root, workspace)?;
+        requested.added_env = added;
         if !networks.is_empty() {
             crate::networks::check_shareable(&spec, &network_mode)?;
         }
@@ -795,6 +878,24 @@ impl Store {
 
     pub fn start(&self, name: &str, detach: bool, interactive: bool) -> Result<ExitStatus> {
         Ok(self.start_with(name, detach, interactive, None)?.status())
+    }
+
+    /// Starts a new container in the background, and with `auto_remove` has it
+    /// removed after its end, or now if it does not start.
+    pub(crate) fn start_detached(
+        &self,
+        record: &Container,
+        interactive: bool,
+        auto_remove: bool,
+    ) -> Result<ExitStatus> {
+        if auto_remove {
+            self.set_remove_on_exit(&record.key, &record.id)?;
+        }
+        let started = self.start(&record.id, true, interactive);
+        if auto_remove && !started.as_ref().is_ok_and(ExitStatus::success) {
+            let _ = self.remove_container(&record.id, false, true);
+        }
+        started
     }
 
     /// Starts a container in the foreground with client options for an
@@ -1148,155 +1249,6 @@ impl Store {
         }
     }
 
-    pub fn exec(
-        &self,
-        name: &str,
-        args: &[String],
-        interactive: bool,
-        tty: bool,
-        user: Option<&str>,
-    ) -> Result<ExitStatus> {
-        let spec = ExecSpec {
-            args: args.to_vec(),
-            tty,
-            user: user.map(str::to_owned),
-            ..ExecSpec::default()
-        };
-        let (mut command, _process) = self.exec_command(name, &spec)?;
-        if !interactive {
-            command.stdin(Stdio::null());
-        }
-        let key = self.resolve_container(name)?.key;
-        let id = identity::new_id()?;
-        self.exec_event(&key, &id, ExecEvent::Create(&spec.args));
-        self.exec_event(&key, &id, ExecEvent::Start(&spec.args));
-        let status = command.status()?;
-        self.exec_event(&key, &id, ExecEvent::Die(crate::status_code(status)));
-        Ok(status)
-    }
-
-    /// Records Docker's event for an exec of the container `key`. The
-    /// actions for its creation and start name the command.
-    pub(crate) fn exec_event(&self, key: &str, id: &str, event: ExecEvent) {
-        // As in Docker, the program and its arguments, even if there are none.
-        let command = |args: &[String]| format!("{} {}", args[0], args[1..].join(" "));
-        let mut extra = vec![("execID", id.to_owned())];
-        let action = match event {
-            ExecEvent::Create(args) => format!("exec_create: {}", command(args)),
-            ExecEvent::Start(args) => format!("exec_start: {}", command(args)),
-            ExecEvent::Die(code) => {
-                extra.push(("exitCode", code.to_string()));
-                "exec_die".into()
-            }
-        };
-        self.container_event_for(key, &action, &extra);
-    }
-
-    /// The runtime command that runs a process in a running container, and
-    /// the process file it reads, which must outlive the command's start.
-    pub(crate) fn exec_command(
-        &self,
-        name: &str,
-        spec: &ExecSpec,
-    ) -> Result<(Command, tempfile::NamedTempFile)> {
-        let name = self.resolve_container(name)?.key;
-        let name = name.as_str();
-        let bundle = self.bundle(name)?;
-        ensure!(
-            self.state(name)?["status"] == "running",
-            "container {name} is not running"
-        );
-        let config: Value = read_json(&bundle.join("config.json"))?;
-        let mut process = config["process"].clone();
-        process["args"] = json!(spec.args);
-        process["terminal"] = json!(spec.tty);
-        if let Some(text) = &spec.user {
-            let resolved = users::resolve(&bundle.join("rootfs"), text, &[])?;
-            let mapped = crate::networks::wiring::mapping_spec(&bundle, &config)?;
-            users::ensure_mapped(&mapped, &resolved, text)?;
-            process["user"] = resolved.process();
-        }
-        if let Some(dir) = &spec.workdir {
-            process["cwd"] = json!(dir);
-        }
-        if !spec.env.is_empty() {
-            let mut env: Vec<String> = process["env"]
-                .as_array()
-                .map(|vars| {
-                    vars.iter()
-                        .filter_map(|v| v.as_str().map(str::to_owned))
-                        .collect()
-                })
-                .unwrap_or_default();
-            for var in &spec.env {
-                let key = var.split('=').next().unwrap_or_default();
-                env.retain(|old| old.split('=').next() != Some(key));
-                env.push(var.clone());
-            }
-            process["env"] = json!(env);
-        }
-        let mut process_file = tempfile::NamedTempFile::new_in(bundle)?;
-        serde_json::to_writer(process_file.as_file_mut(), &process)?;
-        let mut command = self.runtime()?;
-        command.args(["exec", "--process"]).arg(process_file.path());
-        if spec.detach {
-            command.arg("--detach");
-        }
-        command.arg(name);
-        Ok((command, process_file))
-    }
-
-    /// Runs a process in a running container and leaves it there, without
-    /// input or output.
-    pub(crate) fn exec_detached(&self, name: &str, spec: ExecSpec) -> Result<()> {
-        let spec = ExecSpec {
-            detach: true,
-            tty: false,
-            ..spec
-        };
-        let (mut command, process) = self.exec_command(name, &spec)?;
-        // A file, because the process keeps the runtime's standard error.
-        let errors = tempfile::NamedTempFile::new_in(
-            process.path().parent().context("missing process folder")?,
-        )?;
-        let status = command
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(errors.reopen()?)
-            .status()?;
-        ensure!(
-            status.success(),
-            "exec in {name}: {}",
-            fs::read_to_string(errors.path())?.trim()
-        );
-        Ok(())
-    }
-
-    pub fn logs(&self, name: &str, follow: bool) -> Result<()> {
-        let name = self.resolve_container(name)?.key;
-        let name = name.as_str();
-        let mut log = execution::Follower::open(&self.bundle(name)?)?
-            .context("only detached containers have stored output")?;
-        let (mut stdout, mut stderr) = (io::stdout().lock(), io::stderr().lock());
-        log.drain(&mut stdout, &mut stderr)?;
-        if follow {
-            loop {
-                let state = self.state(name)?;
-                if !matches!(
-                    state["status"].as_str(),
-                    Some("running" | "paused" | "pausing")
-                ) {
-                    // Output can arrive after the preceding read but before the state changes.
-                    log.drain(&mut stdout, &mut stderr)?;
-                    break;
-                }
-                thread::sleep(Duration::from_millis(100));
-                log.drain(&mut stdout, &mut stderr)?;
-            }
-        }
-        Ok(())
-    }
-
     fn delete_runtime(&self, name: &str) -> Result<()> {
         let output = self.runtime()?.args(["delete", name]).output()?;
         if !output.status.success() {
@@ -1415,24 +1367,4 @@ fn wait_operation_lock(lock: &File) -> Result<()> {
             }
         }
     }
-}
-
-/// What happened to an exec, with its arguments or its exit code.
-pub(crate) enum ExecEvent<'a> {
-    Create(&'a [String]),
-    Start(&'a [String]),
-    Die(i32),
-}
-
-/// What `exec` runs beyond the container's own process settings.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct ExecSpec {
-    pub args: Vec<String>,
-    pub tty: bool,
-    pub user: Option<String>,
-    /// `KEY=value` settings that override the container's.
-    pub env: Vec<String>,
-    pub workdir: Option<String>,
-    /// Return once the process has started.
-    pub detach: bool,
 }

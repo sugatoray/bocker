@@ -4,14 +4,58 @@ Use the [Docker CLI comparison](../docker-cli-parity.md) as the compatibility ba
 
 Marks: `[x]` is done, `[u]` is UAT pending (built, and waiting only for a user acceptance test), `[~]` is work in progress (WIP: started, with parts left to build), and `[ ]` is not started. The [feature dashboard](../feature-dashboard.html) shows them as Implemented, UAT pending, WIP and Remaining.
 
+## Docker parity, 0.37.0 to 0.40.0
+
+The [roadmap](../../meta/notes/cli/ROADMAP.md) has the size, files, order and rules of each item. The [parity gaps](../../meta/notes/cli/PARITY_GAPS.md) have the reason for each, and the holdouts that still wait for the user (H5, H6, H7, and H10 after 0.38.0). Build none of those before the user answers. The user decided against contexts, plugins, Swarm, checkpoints, Engine API TLS, saved exec sessions and manifest lists across repositories.
+
+- [x] Compare Docker's CLI with Bocker's by option and by behavior, and plan 0.37.0 to 0.40.0.
+- [x] 37.1 (for 0.37.0): move the options of `run`, `create`, `exec`, `logs`, `pull` and `push` from `cli.rs` to files of their own, without a change in behavior. Then add the missing `container` and `image` forms, and `-v`.
+- [x] 37.2 (for 0.37.0): `exec`: `-d`, `-e`, `--env-file`, `-w`, `--privileged`, `--detach-keys`. Compose and the Engine API already have most of it (`ExecSpec`).
+- [x] 37.3 (for 0.37.0): `logs`: `--tail`, `--since`, `--until`, `-t`, `--details`. Save a time with each piece of output, and still read the old files. Save the output of foreground containers. The Engine API uses the same reader.
+- [x] 37.4 (for 0.37.0): templates: lists as `[a b]`, real tabs and line ends in every list, one shared helper. `-f` for `network inspect` and `volume inspect`, and `[]` for an unknown name.
+- [x] 37.5 (for 0.37.0): `run` and `create`: `-d --rm`, `create --rm`, `-h`/`--hostname`, `--domainname`, `--cidfile`, `--annotation`, `-q`. `HOSTNAME` in the environment, Docker's quotes in `ps`, and the refusal of `-t` without a terminal.
+- [x] 37.6 (for 0.37.0): exit statuses as in Docker: 126 and 127, 1 in place of 125 outside `run`, 125 and 1 for wrong options and arguments, and 0 for `rm -f` of nothing. Check that the VM client passes them on. This can break scripts, so list it under **Changed**.
+- [x] 37.7 (for 0.37.0): `run -d` and `create` print the full ID, as in Docker, not the name. A container without a name gets one of two words, such as `dreamy_saha`, also through the Engine API. This can break scripts, so list it under **Changed**.
+- [x] 37.8 (for 0.37.0): several `label` filters must all match, in `ps`, `events` and the lists of the Engine API, so that `docker compose exec` finds the right container.
+- [ ] 38.1 (for 0.38.0): `--sysctl`, `--umask`, `--oom-score-adj`, `--ipc`, `--pid`, `--uts`, `--cgroupns`, `--cgroup-parent`, `--userns host`. Refuse what the kernel refuses without root, and say why.
+- [ ] 38.2 (for 0.38.0): `--device` (as a bind of the host's device), `--volumes-from`, `--volume-driver local`, `--mac-address`.
+- [ ] 38.3 (for 0.38.0): `--log-driver json-file`, `local` and `none`, `--log-opt max-size` and `max-file`, `-a`, `--health-start-interval`.
+- [ ] 38.4 (for 0.38.0): Dockerfile parser: heredocs, `# escape=`, `# syntax=` as a comment, `MAINTAINER`.
+- [ ] 38.5 (for 0.38.0): `COPY` and `ADD`: `--from=IMAGE`, `--exclude`, `--parents`, `ADD --checksum`.
+- [ ] 38.6 (for 0.38.0): `build -q`, `--pull`, `--iidfile`, `--add-host`, `--shm-size`, `--ulimit`, `-f -`, a Dockerfile or an archive from stdin, and `NAME.dockerignore`.
+- [ ] 38.7 (for 0.38.0): `pull -a` and `-q`, `push -a`, `-q` and `--platform`, `load -q`, `save --platform`, `image inspect --platform`, `images -a`, and Docker 29's table for `images`.
+- [ ] 38.8 (for 0.38.0): `network create --ip-range`, `--aux-address` and `--ipam-opt`, `connect --gw-priority`.
+- [ ] 38.9 (for 0.38.0): reliability: remove the container at Ctrl+C on `run --rm`, write `die` before `stop`, drop the caller's group for other users, and repair two tests: `detach_keys_end_attach_without_a_terminal` (`engine_api`) leaves a container and its monitor behind, and `events_follow_a_running_containers_networks` (`container_networks`) fails at random.
+- [ ] 38.10 (for 0.38.0): `machine stop` says when it waits for a start or a download. `machine start` refuses a macOS data folder with characters outside ASCII, and says why. Both are testable with the stand-in VM.
+- [ ] 39.1 (for 0.39.0): split `compose.rs` into the file model, the command line and each command, without a change in behavior.
+- [ ] 39.2 (for 0.39.0): service settings for everything that `run` can do: `labels`, `hostname`, `tmpfs`, `ulimits`, `logging`, `init`, `deploy.resources` and about 30 others.
+- [ ] 39.3 (for 0.39.0): the long form of `volumes`; `name`, `external` and `labels` of volumes and networks; `ipam`; `secrets` and `configs` from files and variables.
+- [ ] 39.4 (for 0.39.0): all `build` settings that `bocker build` has, and the options of `compose build`.
+- [ ] 39.5 (for 0.39.0): `start`, `create`, `kill`, `rm`, `pause`, `unpause`, and the missing options of `up`, `down`, `pull` and `run`.
+- [ ] 39.6 (for 0.39.0): `ps` and `logs` as in Docker, with their options. `images`, `ls`, `port`, `top`, `stats`, `events`, `version`, `volumes`, `wait`.
+- [ ] 39.7 (for 0.39.0): `config` prints only what is set, and has Docker's options. `--project-directory`, `--progress`, `--ansi`, `--parallel`, `--dry-run`.
+- [ ] 39.8 (for 0.39.0): `cp`, `export`, `commit`, `attach`, `push`.
+- [ ] 39.9 (for 0.39.0): Compose `extends` and `include`, as in Docker's merge rules.
+- [ ] 39.10 (for 0.39.0): Compose scaling: `up --scale`, `scale`, the settings `scale` and `deploy.replicas`, and `--index` to choose one container. Containers get numbers, as in Docker.
+- [ ] 39.11 (for 0.39.0): `up --wait` and `--wait-timeout`.
+- [ ] 39.12 (for 0.39.0): `watch` and `up --watch`, with the setting `develop.watch`: `sync`, `rebuild`, `restart` and the actions that combine them.
+- [ ] 40.1 (for 0.40.0): Engine API: `/containers/{id}/stats`, and `size` in the container list, so that `docker stats` and `docker ps -s` work.
+- [ ] 40.2 (for 0.40.0): Engine API: `create` takes the settings that got a `run` option in 0.37.0 and 0.38.0 (`Hostname`, `Devices`, `LogConfig`, `Sysctls` and others).
+- [ ] 40.3 (for 0.40.0): browser interface: CPU and memory of containers, and forms to create volumes and networks.
+- [ ] 40.4 (for 0.40.0): browser interface: a terminal in a container, through the `exec` of the Engine API.
+- [ ] 40.5 (for 0.40.0): keep a whole multi-platform index under one name: `images --tree`, `save`, `load` and `push`.
+- [ ] 40.6 (for 0.40.0): `export`, `diff`, `commit` and `cp` read the files of other container users, in a user namespace, as `rm` does.
+- [ ] 40.7 (for 0.40.0): `top` takes the options of `ps` that Docker's users type: `aux`, `-o user` and others.
+- [ ] 40.8 (for 0.40.0): `manifest inspect -v`, `manifest annotate --os-version` and `--os-features`, `commit --no-pause`.
+- [ ] 40.9 (for 0.40.0): `cp` reads and writes the mounts of a running container.
+- [ ] 40.11 (for 0.40.0): correct owners of image files for users other than root. `RUN` steps can `chown` and switch users, and the layer records the owners. Volumes get the owners at copy-up too.
+
 ## Desktop VM startup
 
 - [u] [Start without shell exports](../design/desktop-vm-startup.md), reuse the macOS forwarder, verify agent readiness and support automatic npm selection and forced image refresh on both desktop platforms.
 - [ ] Warn when the `bocker` WSL distribution comes from another Bocker version, and update it without losing images and volumes. Now only `machine rm` replaces it.
 - [u] Shut the macOS VM down cleanly and in seconds with `machine stop`, instead of cutting its power after 30 seconds.
 - [ ] Stop the containers before `machine stop` terminates the WSL distribution on Windows.
-- [ ] Say so when `machine stop` waits for a start or a download that another command is doing.
-- [ ] Refuse, or support, a macOS data folder with characters outside ASCII: vfkit percent-encodes them in its socket paths, so the VM can't start.
 - [x] Remove `BOCKER_VM_IMAGE_SOURCE_TYPE=npm` from the banners of the VM image packages; it isn't needed since 0.33.0.
 
 ## User to-do
@@ -27,6 +71,8 @@ Marks: `[x]` is done, `[u]` is UAT pending (built, and waiting only for a user a
 - [x] Release Bocker 0.35.0 with VM images and all 14 npm packages, with provenance. The rest of native acceptance is the UAT ticket below.
 - [x] Prepare Bocker 0.36.0: the version, the changelogs, the banner, the CLI tour and the acceptance guide, in [#294](https://github.com/sugatoray/bocker/pull/294).
 - [x] Release Bocker 0.36.0 with VM images and all 14 npm packages, with provenance. The Mac script passed with the published packages; the rest of native acceptance is the UAT ticket below.
+- [x] Prepare Bocker 0.37.0: the version, the changelogs, the banner, the CLI tour and the acceptance guide.
+- [ ] Release Bocker 0.37.0 with VM images and all 14 npm packages, with provenance.
 
 - [x] Check networks on the real youki: named networks, name lookup, isolation, connect, published ports and Compose ran in the VM image under QEMU in December 2026, and the guest self-test covers the main cases. Left from the list in `docs/design/networks-b2.md`: the case without `newuidmap` (`setgroups` denied) and members after `kill -9` of the holder.
 
@@ -53,7 +99,6 @@ Marks: `[x]` is done, `[u]` is UAT pending (built, and waiting only for a user a
 - [u] Check `registry https` on a Mac and on Windows: [UAT](../../meta/UAT.md) steps 28 and 25.
 - [x] Add registry search and explicit registry pull platform selection.
 - [x] Add multi-platform index management and publishing, and `--platform` for create and run.
-- [ ] Push manifest lists that reference other repositories, and keep whole multi-platform indexes under one local reference.
 - [x] Add container restart for non-TTY containers.
 - [x] Extend detached start and restart to TTY containers.
 - [x] Add follow mode for detached container logs.
@@ -65,7 +110,6 @@ Marks: `[x]` is done, `[u]` is UAT pending (built, and waiting only for a user a
 - [x] Report container IDs and writable-layer space in prune output.
 - [x] Rename running and stopped containers.
 - [x] List container processes with top and selected columns.
-- [ ] Verify top against Docker on a host with working runtime cgroups and extend ps option compatibility.
 - [x] Start, stop and remove multiple containers with per-target results.
 - [x] Report live and one-shot container statistics.
 - [x] Add container list, kill and wait aliases and continue batch wait after errors.
@@ -74,18 +118,15 @@ Marks: `[x]` is done, `[u]` is UAT pending (built, and waiting only for a user a
 - [x] Support separate output streams and terminal resizing.
 - [x] Support foreground detach keys and additional signal forwarding.
 - [x] Add container file copy and tar streams for the stored root filesystem.
-- [ ] Extend container copy to supported live mounts and remaining archive metadata.
 - [x] Export a container's stored filesystem to a tar archive.
 - [x] Report filesystem changes with diff.
 - [x] Commit a container to a new local image.
-- [ ] Add checkpoint and restore workflows.
 - [x] Read environment files and host environment overrides.
 - [x] Support container labels and label files.
 - [x] Apply image and container stop signals and timeouts.
 - [x] Add health checks and restart policies to containers, Dockerfile builds and Compose services.
 - [x] Add resource limits, `update`, and compatible runtime and security flags.
 - [x] Add container users and supplementary groups beyond the single-user mapping.
-- [ ] Give non-root container users ownership of their image files by remapping root filesystem ownership inside the user namespace.
 
 ## Project workflows
 
@@ -94,24 +135,22 @@ Marks: `[x]` is done, `[u]` is UAT pending (built, and waiting only for a user a
 
 - [x] Add a volume store and CLI management, file bind mounts, anonymous volumes, and configurable tmpfs mounts.
 - [x] Add UDP publishing, port ranges, publish-all and `--expose`.
-- [~] Add rootless named networks, service discovery, connect/disconnect and network inspection. B1 (network commands, stored config, IPAM, aliases, `--ip`, Compose project networks) is done; B2 (shared namespaces and a resolver) follows the accepted design note [`docs/design/networks-b2.md`](../design/networks-b2.md) in slices B2a to B2d: B2a (the network holder, started as an orphan) is done. B2b is partly done: the privileged refusal, generated `resolv.conf` and `hosts`, the holder's `started`/pidfd detach and in-place `connect`/`disconnect`, and CLI hot-plug for attached containers. B2b, B2c and B2d are done on the planned approach (youki joins the holder's namespaces by path), without the Linux check, which the user can't run yet; see the user to-do above. B3 (outbound TCP through a userspace proxy in the holder, `--internal` with no route and no forwarded names; design [`docs/design/networks-b3.md`](../design/networks-b3.md)) is done. `--dns`, `--dns-search`, `--dns-option` and `--add-host` (Compose too) are done. Outbound UDP (TPROXY relay, design [`docs/design/networks-b3-udp.md`](../design/networks-b3-udp.md)) is done; ICMP (`ping`) is deferred by decision: it needs the host's `ping_group_range` and a raw-socket responder, for mostly diagnostic value. Next: evaluate SCTP and additional drivers against Docker.
+- [x] Add rootless named networks, service discovery, connect/disconnect and network inspection. B1 (network commands, stored config, IPAM, aliases, `--ip`, Compose project networks) is done; B2 (shared namespaces and a resolver) follows the accepted design note [`docs/design/networks-b2.md`](../design/networks-b2.md) in slices B2a to B2d: B2a (the network holder, started as an orphan) is done. B2b has the privileged refusal, generated `resolv.conf` and `hosts`, the holder's `started`/pidfd detach and in-place `connect`/`disconnect`, and CLI hot-plug for attached containers. B2b, B2c and B2d are done on the planned approach (youki joins the holder's namespaces by path), and checked with the real youki; see the user to-do above. B3 (outbound TCP through a userspace proxy in the holder, `--internal` with no route and no forwarded names; design [`docs/design/networks-b3.md`](../design/networks-b3.md)) is done. `--dns`, `--dns-search`, `--dns-option` and `--add-host` (Compose too) are done. Outbound UDP (TPROXY relay, design [`docs/design/networks-b3-udp.md`](../design/networks-b3-udp.md)) is done; ICMP (`ping`) is deferred by decision: it needs the host's `ping_group_range` and a raw-socket responder, for mostly diagnostic value. SCTP and other drivers stay out by design, as `meta/DOCKER_DEVIATION.md` says.
 - [x] Close cheap deviations listed in `meta/DOCKER_DEVIATION.md`: create missing `-v` host directories, recursive bind mounts, multi-name `inspect` returning an array, and Docker's `ps` columns and status text.
-- [ ] Expand Dockerfile parsing and run semantics, then add remote contexts, build mounts, outputs, multi-platform builds, and Buildx/Bake workflows.
 - [x] Add Compose variables with `.env`, `--env-file` and `env_file`.
 - [x] Wait for Compose `depends_on` conditions (`service_healthy`, `service_completed_successfully`).
 - [x] Add Compose profiles.
 - [x] Accept `x-` extension fields and YAML merge keys (`<<`) in Compose files.
 - [x] Add attached Compose `up`, one-off `run` and `exec`, `stop`, `restart`, and several Compose files.
-- [ ] Add Compose scaling, events, watch, `extends` and `include`.
 
 - [x] Run the keyword, BuildKit package and banner suites (part of `npm test` at the root) in CI, so that a stale banner or keyword list fails there.
 - [x] Manage the repository's Python tools with uv (`pyproject.toml`, `uv.lock`), move the Python tests to pytest, and run them in CI with `make test-python`.
 - [x] Run every Rust suite and the registry dashboard browser check in CI, in the Linux (engine suites) job.
 - [x] Split `Bocker VM image release` into parallel jobs for each architecture, without a cache.
 - [x] Refuse mounts that a symlink puts on a container's `/proc` (youki fix backported to 0.8.0).
-- [ ] Move to youki 0.9.0, about 30 days after its release (look at it around 21 January 2027). Delete `scripts/youki-proc-mounts.patch`: 0.9.0 has that fix. Keep the state-file, exec-user, setgroups and terminal-newlines patches: 0.9.0 has none of these fixes. The state-file, setgroups and terminal-newlines patches apply as they are, and exec-user applies after the rootless patch. Shorten `scripts/youki-rootless.patch`: its changes to `builder_impl.rs` are in 0.9.0, and the one to `init_builder.rs` moves to `cgroup_uses_systemd`. libcontainer 0.9.0 passes `cargo check` with the first three and the rootless patch; nothing has run yet.
+- [ ] 40.10, first half (for 0.40.0): move to youki 0.9.0, about 30 days after its release (look at it around 21 January 2027). Delete `scripts/youki-proc-mounts.patch`: 0.9.0 has that fix. Keep the state-file, exec-user, setgroups and terminal-newlines patches: 0.9.0 has none of these fixes. The state-file, setgroups and terminal-newlines patches apply as they are, and exec-user applies after the rootless patch. Shorten `scripts/youki-rootless.patch`: its changes to `builder_impl.rs` are in 0.9.0, and the one to `init_builder.rs` moves to `cgroup_uses_systemd`. libcontainer 0.9.0 passes `cargo check` with the first three and the rootless patch; nothing has run yet.
 - [x] Check weekly for new releases and advisories of youki, BuildKit, RootlessKit and vfkit, and for flaws in the crates that youki builds in.
-- [ ] Move RootlessKit from 2.3.6 to 3.x (3.4.0 came out on 2 December 2026). BuildKit v0.35.2 has v3.2.0 in its own rootless images. Bocker uses RootlessKit only with `--net=host`, so most changes, which are in the network and port drivers, don't reach it. It can move together with youki 0.9.0, because both need new VM images.
+- [ ] 40.10, second half (for 0.40.0): move RootlessKit from 2.3.6 to 3.x (3.4.0 came out on 2 December 2026). BuildKit v0.35.2 has v3.2.0 in its own rootless images. Bocker uses RootlessKit only with `--net=host`, so most changes, which are in the network and port drivers, don't reach it. It can move together with youki 0.9.0, because both need new VM images.
 - [x] Compile youki once for each release: `Bocker VM image release` keeps its youki for 14 days, and `Bocker npm publish` packs it after a check that youki's version, patches and build script are the same. It saves about 4 minutes of an npm publish.
 - [x] Refuse an npm publish from a VM image release run if a file that goes into the VM image, such as Bocker's code, has changed since that run.
 - [x] Pin the Rust version in `rust-toolchain.toml` for every build and check, compare it and `uv.lock` in the VM image check, and report new Rust releases in the weekly check.
@@ -126,31 +165,22 @@ Marks: `[x]` is done, `[u]` is UAT pending (built, and waiting only for a user a
 - [u] Browser interface: the version beside the name, and **Diagnostics** with a report to copy. For 0.37.0. **Left:** a check on a Mac and on Windows, where the system's version comes from `sw_vers` and `ver`. Tests: `diagnostics_say_what_bocker_info_says` and `diagnostics_work_without_an_engine` (desktop_ui), and `part_diagnostics` (`desktop_ui.py`).
 - [ ] Diagnostics: the last lines of the VM's log in the report, for a VM that doesn't start. They can hold personal details, so show them only on request.
 - [ ] Deferred: a desktop app with Tauri, and Apple signing, which needs a paid account. See `meta/notes/bocker-ui/PROPOSAL.md` (Future Plan - Deferred).
-- [ ] Browser interface: CPU and memory of containers. The Engine API needs `/containers/{id}/stats` first.
 - [u] Browser interface: a shell inside the VM on macOS and Windows. **Left:** a check on a Mac and on Windows with WSL2, with a VM image of the same build.
-- [ ] Browser interface: a terminal in a container. Reuse `desktop/ui/shell.rs` and `desktop/ui/shell.js`, with the Engine API's `exec` as the other end.
-- [ ] Browser interface: create volumes and networks, build an image, browse files, and change the VM's resources.
+- [ ] Browser interface: build an image, browse files, and change the VM's resources.
 - [u] Add a Docker Hub section to the browser interface: search, image pages, tags and pull, beside the images of the local registry.
 - [x] Add `version`, `info`, `system df` and `system prune`, on the Engine API's documents (`src/system.rs`).
 - [x] Add `--init` to `run` and `create`, with Bocker's own binary as the init (`src/containers/init.rs`).
 - [x] Print Docker's `inspect` layout for containers, images, networks and volumes, with `--type` and `--size`.
-- [ ] Read files of other container users in `export`, `diff`, `commit` and `cp`, in a user namespace as `rm` does.
 - [x] Keep hard links in the images of `bocker build` (`snapshot` and `append_file` in `src/builder.rs`), and in `COPY` from the context and from stages. Tests: `builds_store_hard_links_once` (features) and `replayed_steps_leave_the_same_files` (build_mounts); also run with the real youki in the VM image.
 - [x] Copy files with holes in `bocker build` (`snapshot` and `Copy::run` in `src/builder.rs`), and warn before a `COPY` or `ADD` of 1 GB or more from the context (`Copy::size_warning`). For 0.36.0. Tests: `builds_copy_files_with_holes` and `builds_warn_about_a_very_large_context_first` (features), and `a_snapshot_holds_files_with_holes_in_full` (unit).
-- [ ] Let `RUN` steps of `bocker build` change file owners and switch users, and record the owners in the layer.
-- [ ] Let `COPY --from` of `bocker build` name an image, as `RUN --mount=from=` does.
-- [ ] Remove the container when Ctrl+C ends `run --rm` without `-t`: it stays as `Exited`. Seen with the native program in a terminal; not tried through the npm launcher.
-- [ ] Drop the caller's own group from processes of other users (`--user`, `exec -u`).
 - [ ] Find out why the first command over the vsock bridge sometimes exits with 125 in the VM self-test on a busy machine.
-- [ ] Match Docker output formats, aliases, exit codes, global flags, client configuration, system maintenance, and diagnostics across implemented commands.
-- [~] Serve the Docker Engine API from `bocker system service` on a Unix socket, so the `docker` CLI, Compose v2, SDKs and Testcontainers work with Bocker. Design: [`docs/design/engine-api.md`](../design/engine-api.md), in slices E1 to E6, each starting with failing tests in `tests/packages/bocker/engine_api.rs` that use raw HTTP and the real `docker` CLI. E1 is done: the service, `/_ping`, `/version`, `/info`, version prefixes and errors. E2 is done: read-only images, containers, networks, volumes and `/system/df`. E3 is done: changes without streams (containers, image tag, delete and prune, networks and volumes). E4 is done: logs, attach, streamed `wait` conditions, `AutoRemove`, resize, exec, pull through `images/create` and events, on the service's own HTTP layer. E5 is done: streamed request bodies (16 MiB cap with 413 for the rest), `images/get` and `images/load`, `/auth`, push with Docker's progress, the classic `/build` (`DOCKER_BUILDKIT=0`), `commit`, and `docker compose up -d`, `ps`, `logs` and `down` on a two-service project. E6 so far: the `bocker` Docker context, on-demand start, and the VM socket's first slice (vsock in the guest, `--forward` on the host). Bind-mount paths are rewritten through the shares. Left: the macOS/Windows clients starting the forwarder (phase 4/5), TLS.
+- [x] Serve the Docker Engine API from `bocker system service` on a Unix socket, so the `docker` CLI, Compose v2, SDKs and Testcontainers work with Bocker. Design: [`docs/design/engine-api.md`](../design/engine-api.md), in slices E1 to E6, each starting with failing tests in `tests/packages/bocker/engine_api.rs` that use raw HTTP and the real `docker` CLI. E1 is done: the service, `/_ping`, `/version`, `/info`, version prefixes and errors. E2 is done: read-only images, containers, networks, volumes and `/system/df`. E3 is done: changes without streams (containers, image tag, delete and prune, networks and volumes). E4 is done: logs, attach, streamed `wait` conditions, `AutoRemove`, resize, exec, pull through `images/create` and events, on the service's own HTTP layer. E5 is done: streamed request bodies (16 MiB cap with 413 for the rest), `images/get` and `images/load`, `/auth`, push with Docker's progress, the classic `/build` (`DOCKER_BUILDKIT=0`), `commit`, and `docker compose up -d`, `ps`, `logs` and `down` on a two-service project. E6 so far: the `bocker` Docker context, on-demand start, and the VM socket's first slice (vsock in the guest, `--forward` on the host). Bind-mount paths are rewritten through the shares. The macOS and Windows clients start the forwarder. TLS stays out by the user's decision.
 - [x] Remove four of the E2 Engine API deviations, with Red/Green TDD, before E3 (done: `31db183`, `3771fa9`, `c6f611f`) (analysis: "Removing the E2 deviations" in [`docs/design/engine-api.md`](../design/engine-api.md)): real `SizeRw` in `/system/df` via `writable_size`; split `Entrypoint` and `Cmd` in container documents; the missing list filters and regex `name`; and `RepoDigests` saved at pull and push. Keep the missing `bridge` network.
 - [x] Remove four E4 stream deviations with Red/Green TDD (done: `b5fa54e`, `eceffc4`): detach keys on any attached input, `docker import` through `images/create?fromSrc`, per-layer pull progress, and the client's `X-Registry-Auth` login.
 - [x] Event log slice 1 and `bocker events` ([`docs/design/engine-api-events.md`](../design/engine-api-events.md)): `<store>/events.jsonl` written by every container and image change (with `kill`, `stop`, `restart`, `rename`, `update`, `import`, `load`, `pull`), rotation at 1 MiB, `GET /events` with Docker's replay rule, and `bocker events`/`system events` with `--since`, `--until`, `--filter`, `--format`.
 - [x] Layer cache for `bocker build` (`src/builder/layer_cache.rs`): the changes of each `RUN`, `COPY`, `ADD` and `WORKDIR`, `--no-cache`, `builder prune`, 10 GB limit. Tests: `build_mounts` and `engine_api`; also run with the real youki in the VM image.
 - [x] Network, volume and exec events (event log slice 2 and the events of slice 3), with the `network` and `volume` filters.
 - [x] Keep setuid, setgid and sticky bits when image layers are unpacked, and unpack and remove files inside read-only directories without root. Test: `images_keep_special_modes_and_files_in_closed_directories` (container_files); also run with the real youki in the VM image.
-- [ ] Rest of event log slice 3 ([`docs/design/engine-api-events.md`](../design/engine-api-events.md)): exec sessions saved in the container's folder with an exec monitor, and `ExecIDs`. Removes the remaining "Engine API streams" deviations except identity tokens.
 - [x] Build arguments, labels and target stages in Bocker's builder, and in `POST /build`; `push` of every tag of a repository when no tag is given (done: `9bba77b`, `db7e542`, `011620e`): `ARG` with Docker's scoping, `--build-arg`, variable substitution (`$V`, `${V}`, `-`, `+`, `?` with or without `:`), `--label`, `--target`, several or no `-t`, `ADD` (archives unpacked, URLs downloaded), and `q` in `/build`.
 - [x] Builder gaps (done: `9bc0bab`, `063dd4e`, `8d97c2d`, `2f996a3`): the `#`, `%` and `/` substitution forms; `COPY`/`ADD` `--chown`, `--chmod`, `--link` with layer owners; `ONBUILD`; `RUN --mount` (bind, cache, tmpfs, secret, ssh) with `bocker build --secret`/`--ssh`, `RUN --network` and `--security`. Tested by `features` and the new `build_mounts` suite, whose stand-in runtime makes the mounts for real.
 - [x] `builder prune` (done: `0ecb487`): `src/builder/cache.rs` keeps a record and lock per cache mount; `bocker builder prune`; `BuildCache` in `/system/df` and `POST /build/prune`. Tests: `builder_prune_clears_unused_cache_mounts` (build_mounts) and `reports_and_prunes_the_build_cache` (engine_api, with `docker system df` and `docker system prune`).
@@ -158,16 +188,11 @@ Marks: `[x]` is done, `[u]` is UAT pending (built, and waiting only for a user a
 - [x] Ship BuildKit as a remote builder (option C in `docs/design/buildkit.md`): youki proved as BuildKit's worker on cgroup v2 (guest self-test, both architectures); optional `@bocker/buildkit` npm packages; `bocker buildkit info`, `start` and `stop`; `start` registers the buildx remote builder `bocker` and makes it the `bocker` Docker context's builder, checked with the real `docker buildx inspect bocker` and a real `docker build` into Bocker.
 - [x] E6, local part: `bocker system service` creates the Docker context `bocker` without switching to it (the user chose no switch); after `docker context use bocker`, plain `docker build` uses Bocker's BuildKit (real-stack test).
 - [x] On-demand start (E6; the user approved, Red/Green). The service takes a socket from systemd socket activation and exits after `--idle-timeout`; `bocker system service --install`/`--uninstall` writes and enables systemd user units; `bocker buildkit serve` starts BuildKit on the first connection behind its socket, and `--install` adds units for it. Left for the user: enabling the units on a host with a user systemd instance.
-- [~] Rest of E6. The VM socket (the user approved, Red/Green): done, the guest serves the API on vsock port 2375, `system service --forward` relays the host socket to it, with `BOCKER_SHARES` it rewrites bind-mount paths in create requests and refuses unshared ones, Docker socket mounts reach the guest's own socket (`-H` repeats), `buildkit serve --forward` relays BuildKit to the guest's port 2376, container documents show host paths, and host-folder volumes work (also from `--mount volume-opt=`, Compose `driver_opts` and through the VM). The macOS client forwards to the VM by default (desktop slice 4); under WSL Docker tools go through a relay in the distribution per connection (named pipes on Windows). Ask first: TLS on TCP.
-- [ ] Decide whether `bocker build` uses BuildKit too (one layer per step), asking the user first. Large images are copied into Bocker as an archive on each build; sharing BuildKit's content store could avoid it later.
+- [x] Rest of E6. The VM socket (the user approved, Red/Green): done, the guest serves the API on vsock port 2375, `system service --forward` relays the host socket to it, with `BOCKER_SHARES` it rewrites bind-mount paths in create requests and refuses unshared ones, Docker socket mounts reach the guest's own socket (`-H` repeats), `buildkit serve --forward` relays BuildKit to the guest's port 2376, container documents show host paths, and host-folder volumes work (also from `--mount volume-opt=`, Compose `driver_opts` and through the VM). The macOS client forwards to the VM by default (desktop slice 4); under WSL Docker tools go through a relay in the distribution per connection (named pipes on Windows). TLS on TCP stays out by the user's decision.
+- [ ] Holdout H10: decide whether `bocker build` uses BuildKit too (one layer per step), asking the user first. Large images are copied into Bocker as an archive on each build; sharing BuildKit's content store could avoid it later.
 - [x] Detect cgroup v1 hosts and say plainly that containers and BuildKit builds need cgroup v2. If cgroup v1 support matters later, extend `scripts/youki-rootless.patch` so rootless youki skips cgroups it can't create (as runc does), rather than shipping runc.
-- [ ] Honour `size` in `GET /containers/json`, and turn `\t` and `\n` into real characters in every `--format` template, as `ps` does.
-- [ ] Record a container's `die` event before its exit code, or make `stop` wait for the event. `stop` can log its event first, because it waits for the exit code only. Seen once in `events_record_container_controls` under load, never in 60 repeats.
 - [x] Fix the lifecycle tests that leave `bocker internal-monitor attached` processes running after their temporary store is removed.
 - [x] Bring the CLI up to the Engine API: `bocker ps --filter` with the same keys as `/containers/json` (shared matching in `src/containers/engine.rs`), registry digests in `bocker images --digests` and `bocker image inspect`, and Docker's in-use check in `bocker rmi` (with `--force`), as `DELETE /images` has.
-- [ ] Stop `detach_keys_end_attach_without_a_terminal` (engine_api) from leaving its container `keep` and monitor running after its store is removed.
-- [ ] Make `events_follow_a_running_containers_networks` (container_networks) reliable. Run alone on a Cloud machine, it failed 6 times out of 10 on `master` in December 2026, because the `disconnect` event of a removed container was not in the log yet or was missing. Find out which. It passed in CI.
-- [ ] Add Docker contexts and plugin management.
-- [u] Run the [desktop acceptance test](../../meta/UAT.md) with matching 0.36.0 clients and VM images on Apple silicon and Windows with WSL2. Check shared folders, forwarded ports, terminal input, resizing, restart and idle recovery. On the Mac include sleep, a day of use and upgrading an existing VM. The [Mac script](../../scripts/uat_mac.sh) covers steps 3–20 and 24, and passed with 0.35.0 and 0.36.0 on a Mac with Apple silicon. Left on the Mac: steps 21–23 (restart, sleep, a day of use) and 25–28, and an upgrade of an existing VM. Windows is untested. The [desktop design](../design/desktop-platforms.md) describes the platform packages, guest, command bridge and both VM drivers.
+- [ ] 38.9, one of its two tests (for 0.38.0): make `events_follow_a_running_containers_networks` (container_networks) reliable. Run alone on a Cloud machine, it failed 6 times out of 10 on `master` in December 2026, because the `disconnect` event of a removed container was not in the log yet or was missing. Find out which. It passed in CI.
+- [u] Run the [desktop acceptance test](../../meta/UAT.md) with matching 0.37.0 clients and VM images on Apple silicon and Windows with WSL2. Check shared folders, forwarded ports, terminal input, resizing, restart and idle recovery. On the Mac include sleep, a day of use and upgrading an existing VM. The [Mac script](../../scripts/uat_mac.sh) covers steps 3–20 and 24, and passed with 0.35.0 and 0.36.0 on a Mac with Apple silicon. Left on the Mac: steps 21–23 (restart, sleep, a day of use) and 25–28, step 29 (Docker parity, new in 0.37.0), and an upgrade of an existing VM. Windows is untested. The [desktop design](../design/desktop-platforms.md) describes the platform packages, guest, command bridge and both VM drivers.
 - [x] Ship opt-in npm VM packages (`@bocker/vm-<platform>`). Bocker prefers a matching installed package and downloads the image if the package is absent. `BOCKER_VM_IMAGE_SOURCE_TYPE=npm` requires the installed package. `default` and `download` select the configured download source.
-- [ ] Specify Swarm, node, service, stack, secret, and config compatibility and the cluster services they require.

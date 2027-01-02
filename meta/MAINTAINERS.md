@@ -18,6 +18,7 @@ Write the guides in `meta/` in simple language, with lists in place of long para
 | [`.githooks/`](../.githooks/) | The [Git hook](#git-hook) that checks the formatting before each commit |
 | [`skills/maint/`](../skills/maint/) | This repository's own [maintenance skills](#agent-skills) |
 | [`.agents/skills/`](../.agents/skills/) | Skills for Codex, with links for Claude Code in `.claude/skills/` |
+| [`notes/`](notes/) | Longer notes, such as the [cloud environment](notes/envs/cloud-environment.md) and the [command line](#docker-parity-notes) |
 | [Bocker Scrolls](../docs/.scrolls/STARTER.md) | The handoff, gap notes and backlog, and how to update them |
 | [`SECURITY.md`](../SECURITY.md) | How to report a vulnerability. Every npm package has a [copy](#security-policy). |
 | [`.dockerignore`](../.dockerignore) | The files that a build from the top folder does not copy into the image. Add new kinds of secret files here. |
@@ -29,7 +30,7 @@ Write the guides in `meta/` in simple language, with lists in place of long para
 All paths in this section are in `src/packages/bocker/`.
 
 - **`src/main.rs`** sends commands to the Bocker VM when necessary. Then it hands over to one of two command lines:
-  - `src/cli.rs`: the full CLI, built with `cfg(engine)`.
+  - `src/cli.rs`: the full CLI, built with `cfg(engine)`. It has the list of commands. The options of a command, and what it does, are in `src/cli/` or beside the code that it uses. Give a command below `container` or `image` the same options type as its short form.
   - `src/client.rs`: the macOS and Windows client.
 - **`build.rs`** sets `cfg(engine)` only for Linux targets with the default `engine` feature. The optional dependencies of that feature are Linux-only.
 - **`src/engine_api.rs` and `src/engine_api/`** are the Docker Engine API server (`bocker system service`).
@@ -122,7 +123,7 @@ These values come from `src/packages/bocker/package.json` and `scripts/buildkit.
    - The [changelogs of the companion packages](#changelogs-of-the-companion-packages): each gets an entry for the new version.
 2. Add the entries of the two Bocker changelogs by hand, check those of the companion packages, and change the version in the [acceptance test](UAT.md).
 3. Rebuild the [banner](#banners), because it shows the version.
-4. Record the [CLI tour](#cli-tour) again with the new build. No test fails if you forget it, and users see the old version in `bocker ui`.
+4. Record the [CLI tour](#cli-tour) again with the new build. If a command now ends with another exit status, change `exit` in `sessions.yaml` first. No test fails if you forget it, and users see the old version in `bocker ui`.
 
 The script changes nothing if a place that it expects is missing. `tests/packages/bocker/bump_version.cjs` tests it.
 
@@ -263,6 +264,16 @@ Each package in `src/platform-packages/` has its own `CHANGELOG.md`, which npm p
 3. Implement the behavior. For a Docker command, match its arguments, stdout, stderr and exit status.
 4. Run the full test suite.
 5. Update the records below in the same change.
+
+### Docker parity notes
+
+[`notes/cli/`](notes/cli/README.md) is the shared plan for the command line, for all sessions that work at the same time.
+
+- [`PARITY_GAPS.md`](notes/cli/PARITY_GAPS.md) sorts each difference from Docker: by design, not built yet, or to discuss. Do not build one of the last group before the maintainer answers.
+- [`ROADMAP.md`](notes/cli/ROADMAP.md) has the items for 0.37.0 to 0.40.0, with their files and order. It also has the rule for each file that two sessions can change, such as the changelogs and `cli.json`.
+- [`COMPARE_WITH_DOCKER.md`](notes/cli/COMPARE_WITH_DOCKER.md) shows how to run real Docker beside Bocker.
+
+Read them before you take an item. When an item changes its scope, update the roadmap in the same change.
 
 ### Records to keep current
 
@@ -439,7 +450,7 @@ Both engines need a local Alpine 3.22 image.
 
 ### Features and lifecycle suites
 
-Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that need no runtime. `tests/packages/bocker/lifecycle.rs` uses a disposable fixture as the runtime.
+Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that need no runtime. `templates.rs` tests what `--format` and `-f` print, with the output of real Docker as the expected text. `tests/packages/bocker/lifecycle.rs` uses a disposable fixture as the runtime.
 
 **`lifecycle.rs` covers:**
 
@@ -486,6 +497,35 @@ Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that n
 - The `port` lifecycle test writes `ports.json` in place of the relay.
 
 **File copies:** `tests/packages/bocker/container_files.rs` starts no engine. It checks Docker-style copy paths, symlinks, hard links, tar streams, export, and filesystem changes against the original image.
+
+### Suites with a runtime that runs commands
+
+`tests/packages/bocker/stand_in/mod.rs` is a small store for new suites, with a stand-in for youki. It runs a `/bin/sh` command on this computer, so a test can read its output, its environment and its exit status. Other containers run until they are stopped. `command_groups.rs`, `exec.rs`, `container_logs.rs`, `container_names.rs`, `run_options.rs`, `exit_statuses.rs` and `label_filters.rs` use it. To use it in a new suite, write `mod stand_in;`. `stand_in/api.rs` starts the Engine API on that store, and reads its answers.
+
+### Stored output
+
+`output.frames` in the folder of a container holds what it wrote. `src/containers/execution/streams.rs` has the format, and `src/containers/logs.rs` makes lines of it for `logs` and the Engine API.
+
+- Each frame has its stream and its time. Frames from before 0.37.0 have no time, and the reader takes both.
+- A frame with a time and no output is the end of a stream in one run.
+- The monitor writes the file for detached and TTY runs. For other foreground runs, the client does, in `execution/foreground.rs`.
+
+### Commands with a keeper
+
+`src/containers/exec.rs` runs `exec`. A command that can go on without its client, with `-d` or `-it`, gets a keeper: the hidden `bocker internal-exec`, in a session of its own.
+
+- The keeper starts the command with youki's `--detach`. It is a subreaper, so the command becomes its child, and it gets the exit status for the `exec_die` event.
+- It takes the command's terminal from youki's `--console-socket`, keeps it, and passes a copy to the client. When the client is gone, it reads the terminal empty, so that the command does not stop at a full one.
+- `compose exec -d` uses it also. The Engine API keeps its own exec sessions, in `src/engine_api/exec.rs`.
+- A stand-in for youki must write the file of `--pid-file` after `exec --detach`.
+
+### Exit statuses
+
+`src/main.rs` has the rules for both builds: `failure_status` for a command that fails, and `usage_status` for a command line that clap refuses. `tests/packages/bocker/exit_statuses.rs` has the cases, recorded with Docker.
+
+- youki returns 255 when it can't start a program, but a program can return 255 too. `src/containers/failure.rs` reads youki's messages to tell them apart, and finds 126 or 127 in them. When you update youki, check its messages against that file.
+- `run` finds the messages in the container's standard error. `exec` has youki write them to a file with `--log`, so that they never mix with the output of the command. A stand-in for youki must accept `--log FILE --log-format json` before `exec`.
+- Only the commands that call `exit_status` return the status of a `Failure`. For the others, such as `start`, it is an error as any other, with status 1.
 
 ### Node.js suites
 

@@ -80,10 +80,10 @@ sessions:
     title: Errors
     entries:
       - command: bocker rnu alpine
-        exit: 2
+        exit: 1
       - command: bocker run nosuch/image:1
         exit: 125
       - command: bocker stop ghost
-        exit: 125
+        exit: 1
       - command: bocker run --memroy 1g alpine:3.22
-        exit: 2
+        exit: 125

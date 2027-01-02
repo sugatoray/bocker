@@ -58,7 +58,7 @@ What was tested:
 
 | Package | Status |
 | --- | --- |
-| macOS | Built in CI. The unit tests run on Apple Silicon, and are only compiled for Intel. The user acceptance test (UAT) of 0.33.0 on a Mac found three bugs, which 0.33.1 fixes. On a Mac with Apple Silicon, 0.35.0 and 0.36.0 passed the scripted part of the UAT, with following a window resize included. A restart of the Mac, sleep, a day of use, `bocker ui`, logins in the keychain, `registry https` and an upgrade of an existing VM remain untested. |
+| macOS | Built in CI. The unit tests run on Apple Silicon, and are only compiled for Intel. The user acceptance test (UAT) of 0.33.0 on a Mac found three bugs, which 0.33.1 fixes. On a Mac with Apple Silicon, 0.35.0 and 0.36.0 passed the scripted part of the UAT, with following a window resize included. A restart of the Mac, sleep, a day of use, `bocker ui`, logins in the keychain, `registry https`, the changes for Docker parity in 0.37.0 and an upgrade of an existing VM remain untested. |
 | Windows x64 | Built and unit-tested in CI. Windows Server 2022 imported the WSL2 distribution and ran containers. The maintainer test-ran it on a Devin cloud machine, and it ran fine. A user acceptance test (UAT) remains. |
 | Windows on Arm | Cross-built and packed in CI. It has run on no Arm Windows machine yet. |
 
@@ -155,7 +155,7 @@ The same `machine` commands manage the Bocker VM through WSL2.
 - `--since` shows old events again. It takes a Unix timestamp, an RFC 3339 time or a duration such as `10m`.
 - Without `--until`, the command follows new events.
 - `--filter` takes the keys of Docker: `type`, `event`, `container`, `image`, `network`, `volume` and `label`.
-- `--format` takes `json`, or a Go template with the field names of Docker.
+- `--format` takes `json`, or a Go template with the field names of Docker. An attribute that an event does not have prints `<no value>`.
 - The default line is the same as Docker's: time, type, action, ID and the sorted attributes.
 
 ### Image and container store
@@ -237,7 +237,7 @@ Thus `docker run -d`, `create`, `start`, `stop`, `rm`, `rename`, `update`, `wait
 
 These endpoints stream. Thus `docker run` in the foreground, `run -i --rm`, `start -a`, `logs -f`, `exec`, `pull`, `import` and `events` work.
 
-- **Logs:** with `follow` and `tail`.
+- **Logs:** with `follow`, `tail`, `since`, `until`, `timestamps` and `details`.
 - **Attach:** before or after start, with input and `StdinOnce`. Detach keys work on any attached input.
 - **Wait:** `wait` with `next-exit` and `removed`, and `AutoRemove`.
 - **Terminal resize.**
@@ -373,7 +373,7 @@ Other requests do not change. Without `BOCKER_SHARES`, other paths do not change
 
 `search` finds repositories through Docker Hub, or through the v1 search API of a registry.
 
-- Options: `--limit`, `--filter stars=N`, `--filter is-official=BOOL`, `--no-trunc` and `--format` with a Go template.
+- Options: `--limit`, `--filter stars=N`, `--filter is-official=BOOL`, `--no-trunc`, and `--format` with `json`, a Go template or `table TEMPLATE`.
 - Some registries have no v1 search, Bocker Registry included. For these, it lists matching names from the repository catalog.
 
 ### Login
@@ -518,6 +518,29 @@ Image commands accept Docker Hub aliases, names without `:latest`, full image ID
 
 ## Containers and workspaces
 
+### Command groups
+
+- `container` has all the forms of Docker, such as `container run`, `container exec` and `container logs`. `image` has them too, such as `image build` and `image load`.
+- Each form takes the same options as its short form, and does the same.
+
+### Exit statuses
+
+Commands return the exit statuses of Docker, so scripts can use them in the same way.
+
+| Status | When |
+| --- | --- |
+| 0 | It worked. Also for help, for a group alone such as `bocker container`, and for `rm -f` of a container that does not exist |
+| 1 | The command failed, an argument is missing, or the command is unknown |
+| 125 | An option is wrong, or Bocker itself failed in `run` or `workspace` |
+| 126 | `run` or `exec` can't run the program, because it is a folder or has no permission to run |
+| 127 | The program of `run` or `exec`, or the directory of `exec -w`, does not exist |
+| 128 + N | Signal N ended the program |
+| Others | The status of the program of `run`, `exec`, `start -a`, `compose run` or `compose exec` |
+
+- `compose` returns 1 for its own failures and for wrong options. `compose exec` also returns 126 and 127.
+- `start` and `exec -d` return 1 for a program that can't start.
+- On macOS and Windows, the client returns the status of the command in the VM. It returns 1 when it can't reach the VM.
+
 ### Container names and IDs
 
 - Container commands accept names, full 64-character IDs and unique prefixes. They reject ambiguous prefixes.
@@ -530,6 +553,16 @@ Image commands accept Docker Hub aliases, names without `:latest`, full image ID
 
 - `create` prepares a container that you start later. `run` starts a new container in the foreground or detached.
 - Foreground runs support stdin, a TTY, exit codes, and automatic cleanup with `--rm`.
+- `--rm` also works with `run -d` and with `create`: the container is removed after its run. It does not go with `--restart`.
+- `run -d` and `create` print the full ID. A container without `--name` gets two words as its name, such as `dreamy_saha`.
+- `-h`/`--hostname` and `--domainname` set the names inside the container. Without them, the host name is the container's name. On a named network, `/etc/hosts` has the full name and the part before its first dot. `-h` is not the help here: use `--help`.
+- Containers have the variables `HOSTNAME` and `HOME`, and `TERM=xterm` with `-t`. `-e` and the image win over them, and `inspect` and `commit` leave them out.
+- `/etc/hostname` has the host name, if the image has an `/etc` folder.
+- `--cidfile FILE` writes the full ID to a new file. If the file exists, no container is made.
+- `--annotation KEY[=VALUE]` gives the runtime extra data. `inspect` shows it in `HostConfig.Annotations`.
+- `-q`/`--quiet` hides the line about a pulled image.
+- `run -it` and `exec -it` need a terminal as their input. Otherwise they end with status 1, as in Docker. `-i` or `-t` alone, and `run -dit`, work without one.
+- A foreground run passes signals such as Ctrl+C on to the workload, shows its last output, and returns its exit status. After three SIGINT or SIGTERM it gives up, as in Docker, and the container stays.
 - With a TTY (`-t`), lines of output and logs end with `\r\n`, as in Docker (from 0.33.1).
 - Each container has its own writable root filesystem.
 - Options include a name, environment overrides, an entrypoint override, a working directory, and read-only or read-write directory binds.
@@ -634,6 +667,7 @@ By default, containers have seven capabilities: `CHOWN`, `DAC_OVERRIDE`, `FOWNER
   - It accepts `--label`, and only the `local` driver.
   - If a volume with the same name exists, it returns that volume and does not change it.
 - **`ls`** accepts `-q`, `--filter dangling=|name=|label=|driver=` and `--format table|json|TEMPLATE`.
+- **`inspect`** takes several names, and `-f`/`--format` with `json` or a Go template. See [Inspect objects](#inspect-objects).
 - **`rm`** refuses volumes that a container uses. `-f` accepts missing ones.
 - **`prune`** removes unused anonymous volumes, or every unused volume with `-a`.
   - It asks for confirmation. `-f` skips this.
@@ -704,7 +738,7 @@ A volume can keep its data in a host folder: `volume create --opt type=none --op
 - The newest container is first.
 - `-a` includes other states, `-q` prints only IDs, and `--no-trunc` shows full IDs and commands.
 - `-n`/`--last` and `-l`/`--latest` show the last created containers, in all states. `-s`/`--size` adds the size of the writable files.
-- `--filter KEY=VALUE` has the same keys as the Engine API, such as `name`, `label`, `status`, `ancestor`, `health`, `network` and `volume`. Values of one key are alternatives, and all keys must match.
+- `--filter KEY=VALUE` has the same keys as the Engine API, such as `name`, `label`, `status`, `ancestor`, `health`, `network` and `volume`. Values of one key are alternatives, and all keys must match. Of several `label` filters, all must match, as in Docker.
 - `--format` takes `table`, `json`, a Go template or `table TEMPLATE`.
 - Each start records its start time. The exit time is the time when the exit code was recorded.
 
@@ -713,11 +747,20 @@ A volume can keep its data in a host folder: `volume create --opt type=none --op
 `inspect` takes one or more names, and prints a JSON array in the layout of Docker.
 
 - It looks for a container, then an image, a network and a volume. `--type` limits the search to one of them.
-- `container inspect` and `image inspect` look for one type only.
+- `container inspect`, `image inspect`, `network inspect` and `volume inspect` look for one type only.
 - `-s`/`--size` adds `SizeRw` and `SizeRootFs` to containers.
-- `--format` prints a Go template or compact JSON, for example `{{.Name}} {{.State.Status}}`.
-- For a missing name, it prints the others first. Then it reports `no such object`, with exit status 1.
+- `-f`/`--format` prints a Go template or compact JSON, for example `{{.Name}} {{.State.Status}}`.
+- For a missing name, it prints the others first, or `[]` if there are none. Then it reports the missing name, with exit status 1.
 - The document is the same as in the Engine API.
+
+### Templates
+
+Each `--format` that takes a Go template follows Docker.
+
+- A list prints as `[a b]`, and a map as `map[key:value]` with sorted keys.
+- These functions are available: `json`, `join`, `split`, `lower`, `upper`, `title`, `truncate`, `pad`, and those of Go, such as `index`, `len`, `print` and `printf`.
+- The commands that list something, `history`, `search`, `stats` and `system df` turn `\t` and `\n` in the template into a tab and a line end. As in Docker, `inspect`, `events`, `info` and `version` do not.
+- `table TEMPLATE` adds the headings and aligns the columns.
 
 ### Init process
 
@@ -730,14 +773,25 @@ A volume can keep its data in a host folder: `volume create --opt type=none --op
 
 ### Exec
 
-`exec` runs a command inside a running container, with optional stdin and TTY.
+`exec` and `container exec` run a command inside a running container, with optional stdin and TTY.
+
+- `-d` starts the command in the background, and returns once it runs. Nobody sees its output. A command that can't start is an error.
+- `-e`/`--env` and `--env-file` set variables, in the order of Docker: the files first, then `-e`. `-e KEY` passes on the caller's variable, or removes the container's when the caller has none.
+- `-w`/`--workdir` takes an absolute path.
+- `--privileged` gives every capability, and lets programs gain privileges. It is refused in a container on a user-defined network, as a privileged container is.
+- With `-it` on a terminal, the [detach keys](#detach-from-a-terminal) leave the command running. It also goes on when the client ends.
+- `bocker events` shows the end and the exit status of each command, also of those that run in the background.
 
 ### Logs
 
-`logs` shows the output of detached containers, on the matching stdout or stderr stream.
+`logs` shows the output of a container, on the matching stdout or stderr stream. Bocker saves it for detached containers, and from 0.37.0 also for those that run in the foreground.
 
-- Use `--follow` to stream new output until the container exits.
-- Output from older releases goes to stdout.
+- `-f`/`--follow` streams new output until the container exits.
+- `-n`/`--tail` shows only the last lines. They count on both streams together, as in Docker.
+- `--since` and `--until` choose lines by their time. They take a Unix timestamp, an RFC 3339 time or a duration, such as `10m`. A time without a zone is in UTC. `--tail` counts first.
+- `-t`/`--timestamps` shows the time of each line, in UTC.
+- `--details` shows a space before each line. Docker has the labels and variables of its log driver there, which Bocker does not have.
+- Output from before 0.37.0 has no time. `-t` shows `0001-01-01T00:00:00.000000000Z` for it, and `--since` and `--until` never hide it.
 
 ### Processes
 
@@ -773,10 +827,10 @@ If you created the container with `-i`, each detached start or restart makes int
 
 ### Detach from a terminal
 
-On an interactive TTY, press Ctrl+P and then Ctrl+Q. The container continues to run. This works in `attach`, `run -it` and `start -ai`.
+On an interactive TTY, press Ctrl+P and then Ctrl+Q. The container continues to run. This works in `attach`, `run -it`, `start -ai` and `exec -it`.
 
 - Use `--detach-keys ctrl-a,ctrl-b` on any of them for a different sequence.
-- On detach, `attach` prints `read escape sequence` and exits with status 1. `run` and `start` exit with status 0.
+- On detach, `attach` and `exec` print `read escape sequence` and exit with status 1. `run` and `start` exit with status 0.
 - After `run --rm -it` detaches, Bocker removes the container when its workload exits.
 - Use `wait` to read the exit status of the workload.
 - Input without a TTY does not change.
@@ -843,6 +897,7 @@ Containers use an isolated network namespace by default. `--network host` select
 
 - A new network takes the next free subnet from 172.18.0.0/16 through 172.31.0.0/16, and then 192.168.0.0/20 blocks. You can also give a `--subnet` and `--gateway`.
 - `ls` supports `-q`, `--no-trunc`, `--format` and the `name`, `id`, `label`, `driver`, `type` and `dangling` filters.
+- `inspect` takes several names, and `-f`/`--format` with `json` or a Go template. It also accepts `-v`, which adds nothing without a Swarm. See [Inspect objects](#inspect-objects).
 - `host` and `none` are predefined.
 - `rm` and `prune` refuse networks with members.
 

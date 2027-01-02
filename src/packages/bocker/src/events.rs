@@ -155,34 +155,39 @@ impl Event {
                     .is_some_and(|name| name.starts_with(value))
         };
         filters.iter().all(|(key, values)| {
-            values.is_empty()
-                || values.iter().any(|value| match key.as_str() {
-                    "type" => *value == self.kind,
-                    "event" => {
-                        *value == self.action
-                            || (values.iter().any(|v| PREFIXED.contains(&v.as_str()))
-                                && self.action.starts_with(value.as_str()))
+            let accepts = |value: &String| match key.as_str() {
+                "type" => *value == self.kind,
+                "event" => {
+                    *value == self.action
+                        || (values.iter().any(|v| PREFIXED.contains(&v.as_str()))
+                            && self.action.starts_with(value.as_str()))
+                }
+                "scope" => value == "local",
+                "container" | "network" | "volume" => named(value),
+                "image" => match self.kind.as_str() {
+                    "container" => self.from.as_ref() == Some(value),
+                    "image" => {
+                        id == value
+                            || id.trim_start_matches("sha256:").starts_with(value.as_str())
+                            || attributes.get("name") == Some(value)
                     }
-                    "scope" => value == "local",
-                    "container" | "network" | "volume" => named(value),
-                    "image" => match self.kind.as_str() {
-                        "container" => self.from.as_ref() == Some(value),
-                        "image" => {
-                            id == value
-                                || id.trim_start_matches("sha256:").starts_with(value.as_str())
-                                || attributes.get("name") == Some(value)
-                        }
-                        _ => false,
-                    },
-                    "label" => match value.split_once('=') {
-                        Some((label, wanted)) => {
-                            attributes.get(label).map(String::as_str) == Some(wanted)
-                        }
-                        None => attributes.contains_key(value),
-                    },
-                    // Bocker records no events of the other kinds yet.
                     _ => false,
-                })
+                },
+                "label" => match value.split_once('=') {
+                    Some((label, wanted)) => {
+                        attributes.get(label).map(String::as_str) == Some(wanted)
+                    }
+                    None => attributes.contains_key(value),
+                },
+                // Bocker records no events of the other kinds yet.
+                _ => false,
+            };
+            // As in Docker, one value of a key is enough, but not of labels.
+            if key == "label" {
+                values.iter().all(accepts)
+            } else {
+                values.is_empty() || values.iter().any(accepts)
+            }
         })
     }
 }
@@ -413,10 +418,17 @@ pub fn parse_time(text: &str, now: SystemTime) -> Result<SystemTime> {
             .checked_sub(Duration::from_nanos(nanos))
             .unwrap_or(UNIX_EPOCH));
     }
+    if let Some(later) = text.strip_prefix('-')
+        && let Ok(nanos) = crate::image::config::duration_nanos(later)
+    {
+        return Ok(now + Duration::from_nanos(nanos));
+    }
     if let Ok(time) = DateTime::parse_from_rfc3339(text) {
         return Ok(time.into());
     }
+    let text = text.strip_suffix('Z').unwrap_or(text);
     let naive = NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S%.f")
+        .or_else(|_| NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M"))
         .ok()
         .or_else(|| {
             NaiveDate::parse_from_str(text, "%Y-%m-%d")
@@ -454,28 +466,6 @@ fn line(event: &Event) -> String {
     text
 }
 
-/// A JSON value as a template value.
-fn template_value(value: &serde_json::Value) -> gtmpl::Value {
-    use serde_json::Value as Json;
-    match value {
-        Json::Null => gtmpl::Value::Nil,
-        Json::Bool(value) => gtmpl::Value::from(*value),
-        Json::Number(number) => match (number.as_u64(), number.as_i64()) {
-            (Some(value), _) => gtmpl::Value::from(value),
-            (_, Some(value)) => gtmpl::Value::from(value),
-            _ => gtmpl::Value::from(number.as_f64().unwrap_or_default()),
-        },
-        Json::String(text) => gtmpl::Value::from(text.as_str()),
-        Json::Array(items) => gtmpl::Value::Array(items.iter().map(template_value).collect()),
-        Json::Object(fields) => gtmpl::Value::Object(
-            fields
-                .iter()
-                .map(|(key, value)| (key.clone(), template_value(value)))
-                .collect(),
-        ),
-    }
-}
-
 /// The event with the field names Docker's templates use.
 fn template_context(event: &Event) -> gtmpl::Context {
     let value = serde_json::json!({
@@ -489,7 +479,7 @@ fn template_context(event: &Event) -> gtmpl::Context {
         "Time": event.time,
         "TimeNano": event.time_nano,
     });
-    gtmpl::Context::from(template_value(&value))
+    format::template_value(&value)
 }
 
 /// Runs `bocker events`.
@@ -534,7 +524,11 @@ pub fn print(store: &Store, options: &Options) -> Result<()> {
             serde_json::to_writer(&mut out, event)?;
             writeln!(out)?;
         } else if let Some(template) = &template {
-            format::write_template(&mut out, template, false, [template_context(event)])?;
+            writeln!(
+                out,
+                "{}",
+                format::render(template, template_context(event))?
+            )?;
         } else {
             writeln!(out, "{}", line(event))?;
         }
@@ -594,7 +588,11 @@ mod tests {
         assert_eq!(at("2023-11-14T23:13:20+01:00"), 1_700_000_000);
         assert_eq!(at("2023-11-14T22:13:20"), 1_700_000_000);
         assert_eq!(at("2023-11-14"), 1_699_920_000);
+        assert_eq!(at("2023-11-14T22:13"), 1_699_999_980);
+        assert_eq!(at("2023-11-14T22:13Z"), 1_699_999_980);
+        assert_eq!(at("-10m"), 1_000_000 + 600);
         assert!(parse_time("soon", now).is_err());
+        assert!(parse_time("-1", now).is_err());
     }
 
     #[test]

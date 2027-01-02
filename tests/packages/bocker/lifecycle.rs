@@ -28,6 +28,8 @@ set -eu
 [ "$1" = "--root" ]
 root=$2
 shift 2
+# The log of the runtime's messages.
+if [ "$1" = "--log" ]; then shift 4; fi
 command=$1
 shift
 trace="$root/../trace"
@@ -172,7 +174,11 @@ print(paths.get("user") or "", paths.get("network") or "")' "$bundle/config.json
   exec)
     process=
     next_process=false
+    pid_file=
+    next_pid=false
     for name in "$@"; do
+      if [ "$next_pid" = true ]; then pid_file=$name; next_pid=false; fi
+      if [ "$name" = "--pid-file" ]; then next_pid=true; fi
       if [ "$next_process" = true ]; then process=$name; next_process=false; fi
       if [ "$name" = "--process" ]; then next_process=true; fi
     done
@@ -180,6 +186,8 @@ print(paths.get("user") or "", paths.get("network") or "")' "$bundle/config.json
     /bin/cp "$process" "$root/$name/probe.json"
     echo probe-output
     if [ -f "$root/../$name.probe-sleep" ]; then /bin/sleep 5; fi
+    # A detached process that ends at once.
+    if [ -n "$pid_file" ]; then /bin/true & echo "$!" > "$pid_file"; fi
     exit "$(/bin/cat "$root/../$name.probe-exit" 2>/dev/null || echo 0)" ;;
   *) exit 99 ;;
 esac
@@ -2781,7 +2789,7 @@ fn ps_prints_docker_columns_and_status_text() {
     assert_eq!(command.chars().count(), 22, "{command}");
     let full = ps_row(&f.ok(&["ps", "-a", "--no-trunc"]), "fresh");
     assert!(
-        full["COMMAND"].ends_with("sh -c echo something long enough\""),
+        full["COMMAND"].ends_with("sh -c 'echo something long enough'\""),
         "{full:?}"
     );
     assert_eq!(full["CONTAINER ID"].len(), 64);

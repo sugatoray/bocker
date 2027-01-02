@@ -4,6 +4,10 @@ This file lists what changed in `@bocker/linux-x64` itself. This package always 
 
 ## [Unreleased]
 
+## [0.37.0] - 2027-01-01
+
+No changes specific to this package. The `bocker` program is updated to this version.
+
 ## [0.36.0] - 2027-01-01
 
 No changes specific to this package. The `bocker` program is updated to this version.
