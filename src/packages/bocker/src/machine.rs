@@ -506,15 +506,20 @@ pub fn create_private(directory: &Path) -> std::io::Result<()> {
 /// Holds the machine folder's start lock, so concurrent commands start one
 /// machine.
 fn start_lock(directory: &Path) -> Result<fs::File> {
-    use fs2::FileExt;
+    take_start_lock(open_start_lock(directory)?)
+}
+
+fn open_start_lock(directory: &Path) -> Result<fs::File> {
     create_private(directory)?;
-    let file = fs::OpenOptions::new()
+    Ok(fs::OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
-        .open(directory.join("start.lock"))?;
-    file.lock_exclusive()
-        .context("wait for another Bocker VM start")?;
+        .open(directory.join("start.lock"))?)
+}
+
+fn take_start_lock(file: fs::File) -> Result<fs::File> {
+    fs2::FileExt::lock_exclusive(&file).context("wait for another Bocker VM start")?;
     Ok(file)
 }
 pub mod wsl;

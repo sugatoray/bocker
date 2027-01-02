@@ -92,7 +92,8 @@ On macOS and Windows, ordinary `bocker` commands run in the Bocker VM without se
 These commands manage the Bocker VM through vfkit:
 
 - `machine start [--cpus N] [--memory MiB] [--disk-size GiB]`. The start waits until the agent answers.
-- `stop`: a graceful stop, and then a forced stop.
+  - It refuses a data folder whose path vfkit can't use for its sockets, such as one with an accented letter, a space or a comma. The error says to set `BOCKER_HOME`.
+- `stop`: a graceful stop, and then a forced stop. It says so when it waits for another command that starts or stops the VM, or downloads its image.
 - `status`.
 - `rm [--force]`.
 
