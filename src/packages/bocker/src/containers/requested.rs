@@ -8,7 +8,7 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use super::{Create, Namespaces, Resources, Workspace};
+use super::{Create, Namespaces, Resources, Workspace, devices::Device};
 
 const NANOS_PER_CPU: f64 = 1e9;
 
@@ -43,6 +43,12 @@ pub struct Requested {
     pub(super) namespaces: Namespaces,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     sysctls: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    volumes_from: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    volume_driver: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    devices: Vec<Device>,
 }
 
 fn capability(name: &str) -> String {
@@ -138,6 +144,9 @@ impl Requested {
             hostname: None,
             namespaces: Namespaces::default(),
             sysctls: runtime.sysctls.iter().cloned().collect(),
+            volumes_from: options.volumes_from.clone(),
+            volume_driver: options.volume_driver.clone(),
+            devices: options.devices.clone(),
         })
     }
 
@@ -177,6 +186,9 @@ impl Requested {
         if !self.sysctls.is_empty() {
             host["Sysctls"] = json!(self.sysctls);
         }
+        host["VolumesFrom"] = list(&self.volumes_from);
+        host["VolumeDriver"] = json!(self.volume_driver.as_deref().unwrap_or_default());
+        host["Devices"] = json!(self.devices);
         host["OomScoreAdj"] = json!(spec["process"]["oomScoreAdj"].as_i64().unwrap_or(0));
         let umask = &spec["process"]["user"]["umask"];
         if !umask.is_null() {

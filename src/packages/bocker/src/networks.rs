@@ -14,6 +14,7 @@ mod dns;
 pub mod files;
 pub mod holder;
 pub(crate) mod ipam;
+pub mod mac;
 mod netlink;
 pub mod wiring;
 
@@ -22,6 +23,8 @@ use clap::{Args, Subcommand};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
+
+use mac::Mac;
 
 use crate::{
     containers::identity::new_id,
@@ -188,6 +191,7 @@ pub struct Member {
     pub endpoint_id: String,
     #[serde(rename = "IPv4Address")]
     pub ipv4_address: String,
+    pub mac_address: String,
 }
 
 /// A container's membership in a network, stored in its record.
@@ -209,6 +213,19 @@ pub struct Endpoint {
     /// highest priority.
     #[serde(rename = "GwPriority", default)]
     pub gw_priority: i64,
+    /// Kept across restarts, like the IP address. Containers from before
+    /// 0.38.0 have none, and get another from the kernel at each start.
+    #[serde(rename = "MacAddress", default)]
+    pub mac_address: Option<Mac>,
+}
+
+impl Endpoint {
+    /// For `inspect`, which has an empty text for none.
+    pub(crate) fn mac(&self) -> String {
+        self.mac_address
+            .map(|mac| mac.to_string())
+            .unwrap_or_default()
+    }
 }
 
 /// What a container asks for when it joins a network.
@@ -217,6 +234,7 @@ pub struct Joining {
     pub aliases: Vec<String>,
     pub ip: Option<Ipv4Addr>,
     pub gw_priority: i64,
+    pub mac: Option<Mac>,
 }
 
 /// The stored form adds whether the subnet came from the user, which
@@ -299,7 +317,7 @@ pub(crate) fn attachment(
         "network_id": endpoint.network_id, "address": endpoint.ip_address,
         "prefix_len": endpoint.prefix, "gateway": endpoint.gateway, "names": names,
         "internal": network.internal, "network": network.name,
-        "gw_priority": endpoint.gw_priority,
+        "gw_priority": endpoint.gw_priority, "mac": endpoint.mac_address,
     })
 }
 
@@ -390,6 +408,7 @@ impl Store {
                             name: record.name.clone(),
                             endpoint_id: endpoint.endpoint_id.clone(),
                             ipv4_address: format!("{}/{}", endpoint.ip_address, endpoint.prefix),
+                            mac_address: endpoint.mac(),
                         },
                     );
                 } else if is_predefined(&network.name)
@@ -401,6 +420,7 @@ impl Store {
                             name: record.name.clone(),
                             endpoint_id: String::new(),
                             ipv4_address: String::new(),
+                            mac_address: String::new(),
                         },
                     );
                 }
@@ -514,6 +534,7 @@ impl Store {
             gateway: config.gateway.parse()?,
             aliases: joining.aliases,
             gw_priority: joining.gw_priority,
+            mac_address: Some(joining.mac.map_or_else(Mac::random, Ok)?),
         })
     }
 
@@ -522,26 +543,20 @@ impl Store {
     pub(crate) fn container_network(
         &self,
         mode: &str,
-        aliases: &[String],
-        ip: Option<Ipv4Addr>,
+        joining: Joining,
     ) -> Result<(String, BTreeMap<String, Endpoint>)> {
         if is_predefined(mode) {
             ensure!(
-                aliases.is_empty(),
+                joining.aliases.is_empty(),
                 "network-scoped aliases are supported only for containers in user-defined networks"
             );
             ensure!(
-                ip.is_none(),
+                joining.ip.is_none(),
                 "user specified IP address is supported only for containers in user-defined networks"
             );
             return Ok((mode.to_owned(), BTreeMap::new()));
         }
         let network = self.find_network(mode)?;
-        let joining = Joining {
-            aliases: aliases.to_vec(),
-            ip,
-            ..Joining::default()
-        };
         let endpoint = self.new_endpoint(&network, joining)?;
         Ok((
             network.name.clone(),
@@ -934,6 +949,7 @@ pub fn run(store: &Store, action: Action) -> Result<i32> {
                 aliases,
                 ip,
                 gw_priority,
+                mac: None,
             },
         )?,
         Action::Disconnect {
