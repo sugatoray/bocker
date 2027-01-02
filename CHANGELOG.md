@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.39.0] - 2027-01-02
+
+This release brings `bocker compose` close to Docker Compose: nearly all of its commands, and most of its settings. That can change what scripts see: read the entries marked **Breaking** first.
+
+### Changed
+
+- **Breaking:** `compose up` replaces a container when its service or image changed, as Docker does. Before, it kept the old container until you used `--force-recreate`. Data in volumes stays, also in those without a name. `--no-recreate` keeps the containers, and containers from an older Bocker stay until you replace them once with `--force-recreate`. On macOS and Windows, this needs the new VM image.
+- **Breaking:** `compose down` leaves the containers of services that the file no longer has, and those of `compose run` that ended. `up`, `create` and `run` name them in a warning, and `--remove-orphans` removes them. `down -v` also removes the volumes without a name. All of this is as in Docker.
+- **Breaking:** `compose ps` prints the columns of Docker and only the containers that run. Use `-a` for all of them, and `--format json` or `-q` in scripts.
+- **Breaking:** `compose logs` prints the name of the container before each line, as Docker does, in place of a `==> web <==` line above the output. All of it goes to standard output. After `logs`, `-f` now follows the output: write `compose -f FILE logs` to choose a file.
+- **Breaking:** `compose config` prints the project as Docker does: only what the files set, with short forms written out, full paths, and the names and defaults filled in. Before, it also printed `null` and empty settings. Scripts that read the output may need a change. It doesn't make `compose up` replace containers. On macOS and Windows, this needs the new VM image.
+- **Breaking:** `bocker attach` returns the exit status of the container when that ends, as Docker does. Before, it returned 0. On macOS and Windows, this needs the new VM image.
+- `compose up --force-recreate SERVICE` leaves the containers of its dependencies, as in Docker. Use `--always-recreate-deps` to replace them too.
+- `compose down -v` keeps a volume that the file calls `external`, also when the project made it earlier.
+
 ### Added
 
 - Compose services have the settings that are also options of `bocker run`: `labels`, `label_file`, `hostname`, `domainname`, `tmpfs`, `ulimits`, `shm_size`, `logging`, `init`, `devices`, `sysctls`, `volumes_from`, `stop_signal`, `stop_grace_period`, `platform`, `pull_policy`, `mac_address`, `tty`, `stdin_open`, `expose`, `annotations`, `umask`, `oom_score_adj`, `ipc`, `pid`, `uts`, `cgroup`, `cgroup_parent`, `userns_mode`, and more limits for memory and CPU. The limits of `deploy.resources` and `deploy.restart_policy` also work. Before, each of them stopped the whole project with an error. On macOS and Windows, this needs the new VM image.
@@ -24,17 +39,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Several containers for a Compose service:** `compose up --scale web=3`, `compose scale web=3`, and the settings `scale` and `deploy.replicas`, as in Docker. `exec`, `cp`, `export`, `commit`, `attach` and `port` take `--index` to choose a container. On macOS and Windows, this needs the new VM image.
 - `compose up --wait` starts the services in the background and returns when all of them run, or are healthy if they have a health check. It fails if one is unhealthy or ends, or after the seconds of `--wait-timeout`. `compose start` has both options too. On macOS and Windows, this needs the new VM image.
 - `compose watch` and `compose up --watch` follow the files that `develop.watch` names. When one changes, Bocker copies it into the containers, builds the image again or restarts the service: `sync`, `rebuild`, `restart`, `sync+restart` and `sync+exec`, with `ignore`, `include`, `initial_sync` and `exec`. On macOS and Windows, this needs the new VM image.
-
-### Changed
-
-- `compose up` replaces a container when its service or image changed, as Docker does. Before, it kept the old container until you used `--force-recreate`. Data in volumes stays, also in those without a name. `--no-recreate` keeps the containers, and containers from an older Bocker stay until you replace them once with `--force-recreate`. On macOS and Windows, this needs the new VM image.
-- `compose up --force-recreate SERVICE` leaves the containers of its dependencies, as in Docker. Use `--always-recreate-deps` to replace them too.
-- `compose down` leaves the containers of services that the file no longer has, and those of `compose run` that ended. `up`, `create` and `run` name them in a warning, and `--remove-orphans` removes them. `down -v` also removes the volumes without a name. All of this is as in Docker.
-- `compose down -v` keeps a volume that the file calls `external`, also when the project made it earlier.
-- `compose ps` prints the columns of Docker and only the containers that run. Use `-a` for all of them, and `--format json` or `-q` in scripts.
-- `compose logs` prints the name of the container before each line, as Docker does, in place of a `==> web <==` line above the output. All of it goes to standard output. After `logs`, `-f` now follows the output: write `compose -f FILE logs` to choose a file.
-- `bocker attach` returns the exit status of the container when that ends, as Docker does. Before, it returned 0. On macOS and Windows, this needs the new VM image.
-- `compose config` prints the project as Docker does: only what the files set, with short forms written out, full paths, and the names and defaults filled in. Before, it also printed `null` and empty settings. Scripts that read the output may need a change. It doesn't make `compose up` replace containers. On macOS and Windows, this needs the new VM image.
 
 ### Fixed
 

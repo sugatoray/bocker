@@ -62,6 +62,8 @@ sessions:
         wait_seconds: 2
       - command: curl -sI localhost:8081
       - command: bocker compose exec cache redis-cli ping
+      - command: bocker compose scale cache=2
+      - command: bocker compose ls
       - command: bocker compose logs web
         shorten: true
       - command: bocker network ls
