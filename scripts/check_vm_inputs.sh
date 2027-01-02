@@ -5,7 +5,8 @@
 #   scripts/check_vm_inputs.sh --list     the files that go into the image
 # It fails if a file that goes into the VM image or its packages differs
 # between COMMIT and HEAD. Bocker itself is in the image, so any change to its
-# code counts, and so do the licence notices in THIRD_PARTY.md and the versions
+# code counts, with the CLI reference that `bocker ui` serves (cli-tour.html),
+# and so do the licence notices in THIRD_PARTY.md and the versions
 # of Rust (rust-toolchain.toml), Zig and cargo-zigbuild (uv.lock).
 # READMEs, changelogs, workflows and the other npm packages don't. The version
 # in package.json doesn't either: bocker-npm-publish.yml compares it with the
@@ -17,6 +18,7 @@ package=src/packages/bocker
 scripts=$package/scripts
 set -- "${1:-}" \
     "$package/src" "$package/Cargo.toml" "$package/Cargo.lock" "$package/build.rs" "$package/guest" \
+    "$package/docs/cli-tour/cli-tour.html" \
     "$scripts/build-linux.sh" "$scripts/build-guest.sh" "$scripts/youki-build.sh" "$scripts/youki-*.patch" \
     "$scripts/fetch-buildkit.sh" "$scripts/buildkit.pins" "$scripts/licenses.py" \
     "$scripts/guest-archive.py" "$scripts/guest-release.py" "$scripts/stage-vm-package.cjs" \

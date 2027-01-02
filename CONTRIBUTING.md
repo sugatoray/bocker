@@ -31,3 +31,5 @@ Remove passwords, tokens and other private data first. Discussions are public.
 ## For collaborators
 
 Read the [maintainer guide](meta/MAINTAINERS.md) before you open a pull request. It describes the layout, the [tests](meta/MAINTAINERS.md#docker-compatibility-and-tests), the [commit messages](meta/MAINTAINERS.md#commit-messages) and how to [start CI](meta/MAINTAINERS.md#continuous-integration).
+
+Run `make hooks` once in your clone. Git then [checks the formatting](meta/MAINTAINERS.md#git-hook) of your Rust and JavaScript code before each commit.

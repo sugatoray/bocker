@@ -210,8 +210,20 @@ def check_shell_look(page, screenshots):
         assert page.evaluate("document.documentElement.scrollHeight <= innerHeight"), size
         assert box["y"] + box["height"] <= size[1], (size, box)
         assert box["height"] > size[1] * 0.55, (size, box)
-    page.set_viewport_size({"width": 1280, "height": 860})
     save = "(values) => { for (const [key, value] of Object.entries(values)) localStorage.setItem(key, value); dispatchEvent(new StorageEvent('storage', { key: null })); }"
+    # The list of sections is no reason to scroll the page, in any theme, and its last link stays in reach.
+    page.set_viewport_size({"width": 1280, "height": 720})
+    last = page.get_by_role("navigation").get_by_role("link", name="CLI reference")
+    for look in LOOKS:
+        page.evaluate(save, {"bocker-look": look})
+        for name in ("Fold the menu", "Unfold the menu"):
+            settled()
+            assert until(page, lambda: page.evaluate("document.documentElement.scrollHeight <= innerHeight")), (look, name)
+            last.scroll_into_view_if_needed()
+            expect(last).to_be_in_viewport(ratio=0.9)
+            page.get_by_role("button", name=name).click()
+    page.evaluate(save, {"bocker-look": "lightsout"})
+    page.set_viewport_size({"width": 1280, "height": 860})
     for name in ("Always dark", "Match the app"):
         menu.select_option(name)
         always_dark = name.endswith("dark")
@@ -1220,7 +1232,7 @@ def part_menu(page, api):
         # Each section keeps its name, which shows beside the icon or the number.
         assert width(label) <= 1 and nav.get_by_role("link").count() >= 8, look
         assert images.locator("svg").is_visible() == (look != "panes"), look
-        marks = nav.locator(".nav-section").evaluate_all("items => items.map((item) => getComputedStyle(item, '::before').content)")
+        marks = nav.locator(".nav-section:not(.nav-outside)").evaluate_all("items => items.map((item) => getComputedStyle(item, '::before').content)")
         assert look != "panes" or all("counter" in mark for mark in marks), marks
         page.mouse.move(600, 5)
         assert until(page, lambda: title() == "0"), look
@@ -1342,7 +1354,80 @@ def part_panes(page, api):
     expect(keys).to_be_hidden()
 
 
-PARTS = [part_dashboard, part_containers, part_log, part_run, part_folders, part_images, part_networks, part_events, part_menu, part_panes, part_shell, part_session]
+def part_reference(page, api):
+    """The CLI reference opens in a tab of its own, and works under its own security policy."""
+    nav = page.get_by_role("navigation")
+    link = nav.get_by_role("link", name="CLI reference")
+    keys = page.locator("#keys")
+    for look in LOOKS:
+        page.evaluate("look => localStorage.setItem('bocker-look', look)", look)
+        # An address without a section is no reason to mark the link as the open one.
+        page.goto(page.url.split("#")[0])
+        page.reload()
+        expect(link).to_be_visible()
+        expect(page.get_by_role("heading", name="Dashboard")).to_be_attached()
+        expect(link).not_to_have_attribute("aria-current", "page")
+        # It is no section: Panes gives it no number and no key.
+        mark = link.evaluate("item => getComputedStyle(item, '::before').content")
+        assert mark in ("none", "normal"), (look, mark)
+        if look == "panes":
+            expect(keys).to_contain_text("1-8 sections")
+            # Its name lines up with the names of the sections, which have a number before them.
+            left = lambda name: nav.get_by_role("link", name=name).locator("span").first.bounding_box()["x"]
+            assert abs(left("CLI reference") - left("Engine")) < 2, (left("CLI reference"), left("Engine"))
+        readable(page, None, "CLI reference link")
+        nav.get_by_role("button", name="Fold the menu").click()
+        still(page)
+        assert link.locator("svg").first.is_visible(), look
+        link.hover()
+        assert until(page, lambda: link.evaluate("item => getComputedStyle(item, '::after').opacity") == "1"), look
+        # The strip also says that it leaves the page, to eyes and to a screen reader.
+        assert "↗" in link.evaluate("item => getComputedStyle(item, '::after').content"), look
+        expect(link).to_have_accessible_name("CLI reference opens in a new tab")
+        nav.get_by_role("button", name="Unfold the menu").click()
+    page.evaluate("localStorage.setItem('bocker-look', 'lightsout')")
+    page.reload()
+
+    lines, elsewhere = [], []
+    server = "{0.scheme}://{0.netloc}/".format(urlsplit(page.url))
+    page.context.on("console", lambda line: lines.append(line.text))
+    page.context.on("request", lambda request: None if request.url.startswith(server) else elsewhere.append(request.url))
+    with page.context.expect_page() as opened:
+        link.click()
+    tour = opened.value
+    # The page with the containers stays open behind it.
+    expect(page.get_by_role("heading", name="Dashboard")).to_be_attached()
+    expect(tour).to_have_url(f"{server}cli-tour")
+    expect(tour.get_by_role("heading", level=1)).to_contain_text("bocker")
+    assert tour.evaluate("window.opener") is None
+    # The tab has the name of the link, and the help of the commands is one click away.
+    expect(tour).to_have_title("Bocker CLI reference")
+    tour.get_by_role("link", name="every command").click()
+    expect(tour.get_by_role("heading", name="Every command and its help")).to_be_in_viewport()
+    tour.go_back()
+    # Its style and its script run.
+    assert tour.evaluate("getComputedStyle(document.body).backgroundColor") == "rgb(0, 0, 0)"
+    tour.get_by_role("tab").nth(1).click()
+    expect(tour.get_by_role("tab").nth(1)).to_have_attribute("aria-selected", "true")
+    tour.get_by_label("Search commands or flags").fill("--memory")
+    tour.get_by_role("navigation").get_by_role("button", name="run", exact=True).click()
+    expect(tour.get_by_label("Help text")).to_contain_text("bocker run --help")
+    # The fonts are Bocker's own, and nothing comes from another website.
+    fonts = "document.fonts.ready.then(() => [...document.fonts].filter((font) => font.status === 'loaded').map((font) => font.family.replaceAll('\"', '')).sort())"
+    assert tour.evaluate(fonts) == ["JetBrains Mono", "Public Sans"], tour.evaluate(fonts)
+    # A script that something else puts into the page doesn't run.
+    tour.evaluate("""() => {
+        const script = document.createElement('script');
+        script.textContent = 'window.hacked = 1';
+        document.body.append(script);
+    }""")
+    assert tour.evaluate("window.hacked") is None
+    refused = [line for line in lines if "Security" in line]
+    assert len(refused) == 1 and not elsewhere, (lines, elsewhere)
+    tour.close()
+
+
+PARTS = [part_reference, part_dashboard, part_containers, part_log, part_run, part_folders, part_images, part_networks, part_events, part_menu, part_panes, part_shell, part_session]
 
 
 def check_parts(source, launch, parts=PARTS, prepare=lambda page: None):

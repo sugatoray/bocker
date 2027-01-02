@@ -3,8 +3,9 @@
 // Build the CLI tour, a single HTML page with recorded terminal sessions and
 // the help of every command, from docs/cli-tour/: sessions.yaml (the commands
 // to record), recording.json (what they printed) and template.html (design).
-// It is a maintainer tool: nothing here ships in the npm packages. Run it from
-// the repository root:
+// Bocker is compiled with the page, which `bocker ui` serves at /cli-tour.
+// This script is a maintainer tool and doesn't ship in the npm packages. Run it
+// from the repository root:
 //   npm run tour                    write the page from the recording
 //   npm run tour:check              exit 1 if the page or the help is out of date
 //   npm run tour:help -- BOCKER     record the help again, then write the page
