@@ -29,6 +29,7 @@ The [roadmap](../../meta/notes/cli/ROADMAP.md) has the size, files, order and ru
 - [ ] 38.10 (for 0.38.0): `machine stop` says when it waits for a start or a download. `machine start` refuses a macOS data folder with characters outside ASCII, and says why. Both are testable with the stand-in VM.
 - [x] 38.11 (for 0.38.0): what 38.5 left out: `--chmod` with letters, `ADD` of Git repositories with `--keep-git-dir`, and `ADD --unpack`.
 - [x] 38.12 (for 0.38.0): `build` skips the stages that the target doesn't need, and takes files that their owner can't read, as after `RUN chmod 000`.
+- [x] 38.13 (for 0.38.0): `registry serve` over HTTP answers a TLS attempt at once, so that `docker push` and `pull` fall back to HTTP without waiting 10 seconds.
 - [x] 38.14 (for 0.38.0): `/sys` in a container, and the long form of `--network`, such as `name=NET,alias=NAME,mac-address=MAC`.
 - [ ] 39.1 (for 0.39.0): split `compose.rs` into the file model, the command line and each command, without a change in behavior.
 - [ ] 39.2 (for 0.39.0): service settings for everything that `run` can do: `labels`, `hostname`, `tmpfs`, `ulimits`, `logging`, `init`, `deploy.resources` and about 30 others.

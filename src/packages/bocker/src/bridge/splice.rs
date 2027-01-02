@@ -122,19 +122,26 @@ pub fn framed(mut reader: impl Read, agent: UnixStream, plain: impl Duplex) {
     let _ = agent.shutdown(Shutdown::Both);
 }
 
-#[cfg_attr(engine, allow(dead_code))]
-/// Copies bytes both ways between two Unix sockets, as `splice` does.
-pub fn join(a: UnixStream, b: UnixStream) {
-    let (Ok(a_reader), Ok(mut b_writer)) = (a.try_clone(), b.try_clone()) else {
+/// Copies bytes both ways between two connections, until both have ended.
+pub fn join(a: impl Duplex, b: impl Duplex) {
+    let (Ok(a_writer), Ok(b_writer)) = (a.duplicate(), b.duplicate()) else {
         return;
     };
-    let forward = thread::spawn(move || {
-        let _ = io::copy(&mut Incoming(a_reader), &mut b_writer);
-        let _ = b_writer.shutdown(std::net::Shutdown::Write);
-    });
-    let _ = io::copy(&mut Incoming(&b), &mut &a);
-    let _ = a.shutdown(std::net::Shutdown::Write);
+    let forward = thread::spawn(move || copy(a, b_writer));
+    copy(b, a_writer);
     let _ = forward.join();
+}
+
+fn copy(from: impl Duplex, mut to: impl Duplex) {
+    struct Waiting<S>(S);
+    impl<S: Duplex> Read for Waiting<S> {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            self.0.wait();
+            self.0.read(buffer)
+        }
+    }
+    let _ = io::copy(&mut Waiting(from), &mut to);
+    to.close(Shutdown::Write);
 }
 
 #[cfg(all(test, target_os = "macos"))]

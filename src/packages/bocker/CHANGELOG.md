@@ -69,6 +69,7 @@ they are listed under **Changed** or **Removed** with a note.
 - `COPY --chmod=644` of a folder no longer fails.
 - `ADD --chmod` no longer changes the files that it unpacks from an archive, as in Docker.
 - A build no longer fails when a file or folder is closed to its owner, for example after `RUN chmod 000 /file` or `COPY --chmod=000`. On macOS and Windows, this needs the new VM image.
+- `docker push` and `docker pull` with `bocker registry serve` over HTTP no longer wait 10 seconds on each try. Docker tries HTTPS first, and the registry now answers at once that it uses HTTP.
 
 ## [0.37.0] - 2027-01-01
 
