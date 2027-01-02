@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use serde_json::json;
 
+use super::platform::{self, Platforms};
 use super::read::{image_not_found, store};
 use super::write::{as_bad, bad, import_image};
 use super::{Outcome, Query, Reply, percent_decode};
@@ -22,15 +23,15 @@ pub(super) fn route(
     root: &Path,
 ) -> Option<Result<Outcome>> {
     match (method, path) {
-        ("GET", "/images/get") => Some(save(root, query.get_all("names"))),
+        ("GET", "/images/get") => Some(save(root, query, query.get_all("names"))),
         ("GET", path) => {
             let name = path
                 .strip_prefix("/images/")?
                 .strip_suffix("/get")
                 .filter(|name| !name.is_empty())?;
-            Some(save(root, vec![percent_decode(name)]))
+            Some(save(root, query, vec![percent_decode(name)]))
         }
-        ("POST", "/images/load") => Some(load(root, request)),
+        ("POST", "/images/load") => Some(load(root, query, request)),
         ("POST", "/build") => Some(build(root, query, request)),
         ("POST", "/images/create") => {
             let source = query.get("fromSrc")?;
@@ -40,31 +41,39 @@ pub(super) fn route(
     }
 }
 
-/// `GET /images/get`: a Docker image archive, streamed.
-fn save(root: &Path, names: Vec<String>) -> Result<Outcome> {
+/// `GET /images/get`: a Docker image archive, streamed, with all platforms of
+/// the images or only those of `platform`.
+fn save(root: &Path, query: &Query, names: Vec<String>) -> Result<Outcome> {
     if names.is_empty() {
         return Err(bad("no image names were given"));
     }
+    let platforms = Platforms::parse(query, "platform")?;
     let store = store(root);
     let index = store.index()?;
     for name in &names {
-        if index.resolve_reference(name).is_err() {
+        let Ok(found) = index.resolve_reference(name) else {
             return Err(image_not_found(name));
+        };
+        let platforms = platforms.list();
+        if !crate::image::save::provides(&index, &found, &platforms) {
+            return Err(platform::missing(name, &platforms));
         }
     }
     Ok(Outcome::Stream {
         content_type: "application/x-tar",
         write: Box::new(move |out| {
-            crate::image::save::write_docker_archive(&store, &names, out)
+            crate::image::save::write_docker_archive(&store, &names, &platforms.list(), out)
                 .map_err(std::io::Error::other)
         }),
     })
 }
 
-/// `POST /images/load`: loads an archive from the request body.
-fn load(root: &Path, request: &Request) -> Result<Outcome> {
+/// `POST /images/load`: loads an archive from the request body, or only the
+/// platforms in it that `platform` names.
+fn load(root: &Path, query: &Query, request: &Request) -> Result<Outcome> {
+    let platforms = Platforms::parse(query, "platform")?;
     let loaded = store(root)
-        .load(request.take_body(), &[])
+        .load(request.take_body(), &platforms.list())
         .map_err(|error| bad(format!("{error:#}")))?;
     let mut body = Vec::new();
     for reference in loaded {

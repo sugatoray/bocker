@@ -56,10 +56,10 @@ CHECKS = {
         'bridge exit status 1',
         # The Engine API that init keeps on vsock port 2375, reached the way
         # the host's forwarder reaches it.
-        f'engine api forwarded to vsock://1:2375 (Bocker {VERSION}, API 1.47)',
+        f'engine api forwarded to vsock://1:2375 (Bocker {VERSION}, API 1.50)',
         # The guest's own socket answers too, and a container sees it at a
         # Docker socket mount.
-        f'engine socket forwarded to unix:///run/bocker/docker.sock (Bocker {VERSION}, API 1.47)',
+        f'engine socket forwarded to unix:///run/bocker/docker.sock (Bocker {VERSION}, API 1.50)',
         'socket mount is a socket',
         # The relay wsl.exe runs for Docker tools under WSL, run here.
         'wsl relay says HTTP/1.1 200 OK',

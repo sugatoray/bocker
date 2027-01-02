@@ -776,6 +776,15 @@ fn image_removal_never_takes_an_image_a_running_container_uses() {
     };
     refused(&["rmi", "fixture"]);
     refused(&["rmi", "--force", "fixture"]);
+    let platform = [
+        "image",
+        "inspect",
+        "-f",
+        "{{.Os}}/{{.Architecture}}",
+        "fixture",
+    ];
+    let platform = f.ok(&platform).trim().to_owned();
+    refused(&["rmi", "--force", "--platform", &platform, "fixture"]);
     f.ok(&["pause", "box"]);
     refused(&["image", "rm", "-f", &short_image]);
     f.ok(&["unpause", "box"]);

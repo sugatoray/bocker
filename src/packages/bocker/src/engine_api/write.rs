@@ -8,6 +8,7 @@ use anyhow::{Result, anyhow};
 use clap::Parser;
 use serde_json::{Value, json};
 
+use super::platform::Platforms;
 use super::read::{filters, image_not_found, store};
 use super::{ApiError, Query, Reply, create};
 use crate::containers::{Container, Create, Update};
@@ -700,10 +701,16 @@ pub(super) fn tag_image(root: &Path, name: &str, query: &Query) -> Result<Reply>
 /// `DELETE /images/{name}`
 pub(super) fn remove_image(root: &Path, name: &str, query: &Query) -> Result<Reply> {
     let force = truthy(query.get("force"));
+    let platforms = Platforms::parse(query, "platforms")?;
+    if query.get("platforms").is_some() && platforms.list().is_empty() {
+        return Err(bad("failed to parse platform: it is empty"));
+    }
     let mut report = Vec::new();
-    for result in store(root).remove_images(&[name.to_owned()], force)? {
+    for result in store(root).remove_images(&[name.to_owned()], &platforms.list(), force)? {
         let removal = result.map_err(|error| match error.downcast_ref::<Refusal>() {
             Some(Refusal::NotLoaded(_)) => image_not_found(name),
+            Some(Refusal::NoPlatform(message)) => ApiError::new(404, message.clone()).into(),
+            Some(Refusal::EveryName) => bad(error.to_string()),
             Some(Refusal::Conflict(message)) => conflict(message),
             None => error,
         })?;

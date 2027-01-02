@@ -8,6 +8,7 @@ use anyhow::Result;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::platform::Platforms;
 use super::pull::{bar, client_credentials, loopback, short};
 use super::read::store;
 use super::write::{bad, parse_body};
@@ -107,6 +108,7 @@ fn tags_to_push(root: &Path, name: &str, tag: Option<&str>) -> Result<Vec<String
 
 /// `POST /images/{name}/push`
 fn push(root: &Path, name: &str, query: &Query, request: &Request) -> Result<Outcome> {
+    let platforms = Platforms::parse(query, "platform")?;
     let tags = tags_to_push(root, name, query.get("tag").filter(|tag| !tag.is_empty()))?;
     if tags.is_empty() {
         return Err(ApiError::new(
@@ -136,7 +138,7 @@ fn push(root: &Path, name: &str, query: &Query, request: &Request) -> Result<Out
                 let result = push_image_with(
                     &store,
                     &format!("{name}:{tag}"),
-                    None,
+                    platforms.list().first(),
                     insecure,
                     credentials.clone(),
                     &mut |event| match event {

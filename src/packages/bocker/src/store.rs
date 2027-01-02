@@ -197,13 +197,21 @@ impl Store {
     /// Records Docker's `untag`, `tag` and `delete` events for the changes
     /// from one index to the next.
     fn record_image_changes(&self, before: &Index, after: &Index) {
+        // A name that stands for another platform of the same image is still
+        // the same name.
+        let same = |name: &String| {
+            let index = before.index_tags.get(name);
+            index.is_some() && index == after.index_tags.get(name)
+        };
         for (name, id) in &before.tags {
-            if after.tags.get(name) != Some(id) {
+            let gone = !after.tags.contains_key(name);
+            if gone || after.tags.get(name) != Some(id) && !same(name) {
                 self.image_event(before, "untag", id, name);
             }
         }
         for (name, id) in &after.tags {
-            if before.tags.get(name) != Some(id) {
+            let new = !before.tags.contains_key(name);
+            if new || before.tags.get(name) != Some(id) && !same(name) {
                 self.image_event(after, "tag", id, name);
             }
         }

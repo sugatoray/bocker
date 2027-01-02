@@ -8,7 +8,10 @@ use anyhow::{Context, Result};
 use chrono::{DateTime, SecondsFormat};
 use serde_json::{Value, json};
 
+use super::manifests::Manifests;
+use super::platform::{self, Platforms};
 use super::{ApiError, Query};
+use crate::image::index::is_for;
 use crate::image::list;
 use crate::image::platform::ImagePlatform;
 use crate::image::{created, layer_size};
@@ -172,12 +175,19 @@ pub(super) fn images(root: &Path, query: &Query) -> Result<Value> {
         .flat_map(|(key, values)| values.iter().map(move |value| format!("{key}={value}")))
         .collect();
     let selected = list::select(&index, &flat).map_err(|e| ApiError::new(400, format!("{e:#}")))?;
+    let mut manifests = truthy(query.get("manifests"))
+        .then(|| Manifests::new(&store, &index))
+        .transpose()?;
     let mut sizes = Sizes::new(&store);
     let mut summaries = Vec::new();
     for found in selected {
         let digests = index.repo_digests(&found.image.id);
         let size = sizes.images(&found.platforms)?;
-        summaries.push(image_summary(found.image, &found.names, &digests, size, -1));
+        let mut summary = image_summary(found.image, &found.names, &digests, size, -1);
+        if let Some(manifests) = &mut manifests {
+            summary["Manifests"] = manifests.of(&found)?;
+        }
+        summaries.push(summary);
     }
     Ok(Value::Array(summaries))
 }
@@ -219,6 +229,23 @@ fn find_image<'a>(index: &'a Index, name: &str) -> Result<ResolvedImage<'a>> {
     }
 }
 
+/// The image for the platform that a request names, or else the one that the
+/// name stands for.
+fn for_platform<'a>(
+    index: &'a Index,
+    found: ResolvedImage<'a>,
+    name: &str,
+    platform: Option<&ImagePlatform<'_>>,
+) -> Result<&'a Image> {
+    let image = index.for_platform(found, platform).image;
+    match platform {
+        Some(wanted) if !is_for(image, wanted) => {
+            Err(platform::missing(name, std::slice::from_ref(wanted)))
+        }
+        _ => Ok(image),
+    }
+}
+
 fn tags<'a>(index: &'a Index, image: &Image) -> Vec<&'a str> {
     index
         .tags
@@ -241,7 +268,7 @@ pub(super) fn image(
     let found = find_image(&index, name)?;
     let named = found.image;
     let platforms = index.platforms(&found);
-    let image = index.for_platform(found, platform).image;
+    let image = for_platform(&index, found, name, platform)?;
     let size = match platform {
         Some(_) => Sizes::new(&store).image(image)?,
         None => Sizes::new(&store).images(&platforms)?,
@@ -282,11 +309,13 @@ pub(super) fn image(
 }
 
 /// `GET /images/{name}/history`, newest first, as `docker history` shows it.
-fn history(root: &Path, name: &str) -> Result<Value> {
+fn history(root: &Path, name: &str, platform: Option<&ImagePlatform<'_>>) -> Result<Value> {
     let store = store(root);
     let _lock = store.lock()?;
     let index = store.index()?;
-    let image = find_image(&index, name)?.image;
+    let found = find_image(&index, name)?;
+    let tags = tags(&index, found.image);
+    let image = for_platform(&index, found, name, platform)?;
     let mut sizes = Sizes::new(&store);
     let entries = image.config["history"]
         .as_array()
@@ -294,7 +323,6 @@ fn history(root: &Path, name: &str) -> Result<Value> {
     let empty = |entry: &Value| entry["empty_layer"] == true;
     let mapped = entries.iter().filter(|entry| !empty(entry)).count() == image.layers.len();
     let mut layers = image.layers.iter().rev();
-    let tags = tags(&index, image);
     let mut rows = Vec::new();
     for (position, entry) in entries.iter().rev().enumerate() {
         let size = if empty(entry) || !mapped {
@@ -578,10 +606,18 @@ pub(super) fn object(root: &Path, path: &str, query: &Query) -> Option<Result<Va
     let decoded = |text: &str| super::percent_decode(text);
     if let Some(rest) = path.strip_prefix("/images/") {
         if let Some(name) = rest.strip_suffix("/json") {
-            return Some(image(root, &decoded(name), None));
+            let platforms = Platforms::parse(query, "platform");
+            return Some(
+                platforms
+                    .and_then(|platforms| image(root, &decoded(name), platforms.list().first())),
+            );
         }
         if let Some(name) = rest.strip_suffix("/history") {
-            return Some(history(root, &decoded(name)));
+            let platforms = Platforms::parse(query, "platform");
+            return Some(
+                platforms
+                    .and_then(|platforms| history(root, &decoded(name), platforms.list().first())),
+            );
         }
         return None;
     }

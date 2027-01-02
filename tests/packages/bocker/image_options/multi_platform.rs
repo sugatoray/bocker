@@ -7,20 +7,20 @@ use sha2::{Digest, Sha256};
 
 use super::*;
 
-const INDEX: &str = "application/vnd.oci.image.index.v1+json";
+pub(super) const INDEX: &str = "application/vnd.oci.image.index.v1+json";
 const MANIFEST: &str = "application/vnd.oci.image.manifest.v1+json";
-const HOST: &str = match std::env::consts::ARCH.as_bytes() {
+pub(super) const HOST: &str = match std::env::consts::ARCH.as_bytes() {
     b"aarch64" => "linux/arm64",
     _ => "linux/amd64",
 };
-const OTHER: &str = match std::env::consts::ARCH.as_bytes() {
+pub(super) const OTHER: &str = match std::env::consts::ARCH.as_bytes() {
     b"aarch64" => "linux/amd64",
     _ => "linux/arm64",
 };
 
-type Files = BTreeMap<String, Vec<u8>>;
+pub(super) type Files = BTreeMap<String, Vec<u8>>;
 
-fn read_archive(path: &Path) -> Files {
+pub(super) fn read_archive(path: &Path) -> Files {
     let mut archive = tar::Archive::new(fs::File::open(path).unwrap());
     let entries = archive.entries().unwrap().map(|entry| {
         let mut entry = entry.unwrap();
@@ -67,17 +67,17 @@ fn platform_of(name: &str) -> Value {
 
 /// An archive `app:1` with an image for this computer and one for another,
 /// each with an attestation, and the digests in it.
-struct Multi {
-    archive: String,
-    files: Files,
-    index: String,
+pub(super) struct Multi {
+    pub(super) archive: String,
+    pub(super) files: Files,
+    pub(super) index: String,
     /// The manifests and the image IDs, for this computer first.
-    manifests: [String; 2],
-    ids: [String; 2],
+    pub(super) manifests: [String; 2],
+    pub(super) ids: [String; 2],
 }
 
 impl Scene {
-    fn multi(&self) -> Multi {
+    pub(super) fn multi(&self) -> Multi {
         let mut files = Files::new();
         let mut entries = Vec::new();
         let mut ids = Vec::new();
@@ -136,7 +136,7 @@ impl Scene {
     }
 
     /// The image ID that a name stands for, for a platform if that is given.
-    fn id(&self, store: &str, name: &str, platform: Option<&str>) -> String {
+    pub(super) fn id(&self, store: &str, name: &str, platform: Option<&str>) -> String {
         let platform = platform.map(|platform| format!("--platform={platform}"));
         let mut args = vec!["image", "inspect", "-f", "{{.Id}}"];
         args.extend(platform.as_deref());
@@ -161,7 +161,7 @@ impl Scene {
     }
 }
 
-fn short(digest: &str) -> &str {
+pub(super) fn short(digest: &str) -> &str {
     &digest[7..19]
 }
 
@@ -439,6 +439,93 @@ fn removing_the_last_name_removes_every_platform() {
     assert_eq!(scene.id("pruned", "app:1", Some(OTHER)), multi.ids[1]);
     scene.ok("pruned", &prune);
     empty("pruned");
+}
+
+#[test]
+fn rmi_removes_one_platform_and_keeps_the_name() {
+    let scene = Scene::new();
+    let multi = scene.multi();
+    let [host, other] = &multi.ids;
+    scene.ok("store", &["load", "-i", &multi.archive]);
+    scene.ok("store", &["tag", "app:1", "app:2"]);
+    fn rmi<'a>(args: &[&'a str]) -> Vec<&'a str> {
+        [&["rmi", "--platform"], args].concat()
+    }
+    // All names of the image lose the platform, so Docker wants to be sure.
+    let sure = "Content will be removed from all images referencing this variant. Use --force to force delete.";
+    scene.refused("store", &rmi(&[OTHER, "app:1"]), sure);
+    assert_eq!(&scene.id("store", "app:1", Some(OTHER)), other);
+
+    scene.refused("store", &rmi(&["", "-f", "app:1"]), "invalid platform");
+
+    // As in Docker, --force also means that nothing has to be there.
+    let missing = scene.run("store", &rmi(&["linux/s390x", "-f", "app:1"]));
+    assert!(missing.status.success());
+    let error = String::from_utf8(missing.stderr).unwrap();
+    assert!(
+        error.contains("does not provide the specified platform (linux/s390x)"),
+        "{error}"
+    );
+
+    let layers = scene.stored("store", "layers");
+    scene.ok("store", &rmi(&[OTHER, "-f", "app:1"]));
+    assert_eq!(scene.stored("store", "layers"), layers - 1);
+    assert_eq!(scene.tags("store"), ["app:1", "app:2"]);
+    for name in ["app:1", "app:2"] {
+        assert_eq!(&scene.id("store", name, None), host);
+        let inspect = ["image", "inspect", "--platform", OTHER, name];
+        scene.refused("store", &inspect, "does not provide the specified platform");
+    }
+    let rows = scene.tree("store", &[]);
+    assert_eq!(rows[3][2..4], [short(&multi.manifests[1]), "0B"]);
+
+    // The name stands for the platform that is left.
+    scene.ok("store", &["load", "-i", &multi.archive]);
+    scene.ok("store", &["create", "--name=box", "app:1", "/file"]);
+    scene.ok("store", &rmi(&[HOST, "-f", &multi.index]));
+    assert_eq!(&scene.id("store", "app:1", None), other);
+    assert_eq!(&scene.id("store", "app:2", None), other);
+    scene.refused("store", &["image", "inspect", host], "No such image");
+
+    // The last platform takes the names with it.
+    let both = format!("{HOST},{OTHER}");
+    scene.ok("one", &["load", "-i", &multi.archive]);
+    scene.ok("one", &rmi(&[&both, "--force", "app:1"]));
+    scene.ok("store", &rmi(&[OTHER, "-f", "app:2"]));
+    for store in ["one", "store"] {
+        assert_eq!(scene.ok(store, &["images", "-aq"]), "");
+        for directory in ["layers", "configs", "blobs"] {
+            assert_eq!(scene.stored(store, directory), 0, "{store} {directory}");
+        }
+    }
+    let plain = scene.image("store", "plain:1", OTHER, 10);
+    scene.ok("store", &["tag", "plain:1", "plain:2"]);
+    scene.ok("store", &rmi(&[HOST, "-f", "plain:1"]));
+    assert_eq!(scene.id("store", "plain:1", None), plain);
+    scene.ok("store", &rmi(&[OTHER, "-f", "plain:1"]));
+    assert_eq!(scene.ok("store", &["images", "-aq"]), "");
+}
+
+#[test]
+fn rmi_of_a_platform_keeps_the_digest_of_the_image() {
+    let scene = Scene::new();
+    let multi = scene.multi();
+    let registry = scene.registry(&["source", "target"]);
+    let app = format!("{}/team/app:1", registry.host);
+    scene.ok("source", &["load", "-i", &multi.archive]);
+    scene.ok("source", &["tag", "app:1", &app]);
+    scene.ok("source", &[&PUSH[..], &[&app]].concat());
+    scene.ok(
+        "target",
+        &[&PULL[..], &["--platform", OTHER, &app]].concat(),
+    );
+    scene.ok("target", &[&PULL[..], &[&app]].concat());
+    scene.ok("target", &["rmi", "-f", "--platform", HOST, &app]);
+    assert_eq!(scene.id("target", &app, None), multi.ids[1]);
+    let digests = ["image", "inspect", "-f", "{{json .RepoDigests}}", &app];
+    let digest = format!("{}/team/app@{}", registry.host, multi.index);
+    let digests: Value = serde_json::from_str(&scene.ok("target", &digests)).unwrap();
+    assert_eq!(digests, json!([digest]));
 }
 
 #[test]

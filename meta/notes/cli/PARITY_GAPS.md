@@ -41,7 +41,6 @@ These are also by design, by the maintainer's answers:
 | --- | --- | --- |
 | `run`, `create` | `--log-opt` with `tag`, `labels`, `env`, `mode` and `max-buffer-size`, and the log drivers that send the output elsewhere, such as `syslog` | None yet |
 | `compose` | A few options and settings: see [Compose](#compose) | None yet |
-| `rmi` | `--platform`, which removes one platform of an image. `rmi -f` with the digest of its manifest does it | None yet |
 
 ### Exit status
 
@@ -74,7 +73,6 @@ These stay until somebody needs them.
 | `compose up --exit-code-from web` with several containers of `web`, if the first ends at once | Starts them all | Does not start the rest, because it starts one after the other | None |
 | `compose --dry-run` | Two lines for each step, such as `Stopping` and `Stopped` | Only the result | [H5](#3-to-discuss) |
 | `top CONTAINER aux`, `top -o user` | Work | “unsupported” | 40.7 |
-| `--platform` of `docker push`, `save`, `load`, `history` and `image inspect`, and `docker images --tree`, through Bocker's Engine API | Work | The setting is ignored, and the tree has no platforms. The `bocker` commands have all of it | None yet |
 | `export`, `diff`, `commit` and `cp` of files that belong to another container user | Work | Can't read them | 40.6 |
 | `cp` with a mounted volume | Reads the volume | Reads the folder below it | 40.9 |
 
@@ -123,6 +121,7 @@ The maintainer answered these on 1 January 2027.
 | H8 | No `context`, `plugin`, `-H`, `--config`, `-D`, `-l` or `--tls` | By design | None |
 | H9 | No Swarm, `checkpoint`, `compose publish`, `compose bridge`, or Compose `models`, `provider` and `gpus` | By design | None |
 | H11 | No TLS on TCP for the Engine API | By design | None |
+| H13 | The Engine API reports version 1.50, not 1.47, so that `docker` sends `--platform` | Build | 40.14 |
 
 **The entries of H1 that stay:**
 

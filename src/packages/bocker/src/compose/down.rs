@@ -214,7 +214,7 @@ fn remove_images(
         return Ok(());
     }
     for image in images {
-        for removed in store.remove_images(std::slice::from_ref(&image), false)? {
+        for removed in store.remove_images(std::slice::from_ref(&image), &[], false)? {
             match removed {
                 Ok(_) => say(format_args!("Image {image} Removed")),
                 Err(error) => match error.downcast_ref() {
@@ -222,7 +222,7 @@ fn remove_images(
                     Some(Refusal::Conflict(_)) => {
                         say(format_args!("Image {image} Resource is still in use"));
                     }
-                    None => return Err(error),
+                    Some(Refusal::NoPlatform(_) | Refusal::EveryName) | None => return Err(error),
                 },
             }
         }

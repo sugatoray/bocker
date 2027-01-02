@@ -5517,6 +5517,11 @@
               "short": "f"
             },
             {
+              "id": "platform",
+              "long": "platform",
+              "value": true
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
@@ -5624,6 +5629,11 @@
           "id": "force",
           "long": "force",
           "short": "f"
+        },
+        {
+          "id": "platform",
+          "long": "platform",
+          "value": true
         },
         {
           "id": "help",
