@@ -185,7 +185,7 @@ fn strip_prefix<'a>(path: &'a str, host: &str, style: Style) -> Option<&'a str> 
 }
 
 /// Options whose values are host files, by long name.
-const FILE_OPTIONS: [&str; 8] = [
+const FILE_OPTIONS: [&str; 9] = [
     "file",
     "env-file",
     "env-from-file",
@@ -194,6 +194,7 @@ const FILE_OPTIONS: [&str; 8] = [
     "iidfile",
     "output",
     "input",
+    "project-directory",
 ];
 
 /// What path rewriting needs to know about the command line: each
@@ -777,6 +778,14 @@ mod tests {
             )
             .unwrap(),
             "compose --env-file /mnt/data/a.env --env-file=/inner/b.env up -d"
+        );
+        assert_eq!(
+            rewritten(
+                "compose --project-directory /Volumes/data/app config -o /Volumes/data/out.yaml",
+                &shares
+            )
+            .unwrap(),
+            "compose --project-directory /mnt/data/app config -o /mnt/data/out.yaml"
         );
         // `-p` publishes a port here, and what follows the service is its own.
         assert_eq!(

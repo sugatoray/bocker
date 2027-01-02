@@ -403,28 +403,32 @@ fn later_files_change_volumes_networks_and_secrets() {
     assert_eq!(
         service["volumes"],
         json!([
-            {"type": "volume", "source": "data", "target": "/a/", "volume": {"nocopy": true}},
-            "data:/b"
+            {"type": "volume", "source": "data", "target": "/a", "volume": {"nocopy": true}},
+            {"type": "volume", "source": "data", "target": "/b", "volume": {}},
         ])
     );
     assert_eq!(
         service["secrets"],
-        json!(["s", {"source": "s", "target": "q", "mode": "0400"}, "t"])
+        json!([
+            {"source": "s", "target": "/run/secrets/s"},
+            {"source": "s", "target": "q", "mode": "0400"},
+            {"source": "t", "target": "/run/secrets/t"},
+        ])
     );
     assert_eq!(service["configs"], json!([{"source": "c", "target": "/c"}]));
     let labels = json!({"a": "b", "c": "d"});
     assert_eq!(
         config["volumes"]["data"],
-        json!({"labels": labels, "driver_opts": {"type": "none", "o": "bind", "device": "/"}})
+        json!({"name": "app_data", "labels": labels, "driver_opts": {"type": "none", "o": "bind", "device": "/"}})
     );
     assert_eq!(
         config["networks"]["default"],
-        json!({"labels": labels,
+        json!({"name": "app_default", "labels": labels,
             "ipam": {"config": [{"subnet": "10.1.0.0/24", "gateway": "10.1.0.1"}]}})
     );
     assert_eq!(
         config["secrets"]["s"],
-        json!({"file": "c", "labels": labels})
+        json!({"name": "app_s", "file": project.engine.path("c"), "labels": labels})
     );
 }
 

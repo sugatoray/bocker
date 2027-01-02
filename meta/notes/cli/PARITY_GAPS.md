@@ -70,7 +70,8 @@ These stay until somebody needs them.
 | `compose ps --format 'table {{.ExitCode}}'` | The heading is `<no value>` | `EXIT CODE` | None |
 | `compose images --format json` | Also `LastTagTime` | Without it | None yet |
 | Labels of Compose containers | Also `image`, `version` and `depends_on` | Without them | None yet |
-| `compose config` | Only what is set | Also `null` and empty settings | 39.7 |
+| `compose config --no-interpolate` | Some lists and maps stay as they are | The same values, some in the long form | None |
+| `compose --dry-run` | Two lines for each step, such as `Stopping` and `Stopped` | Only the result | [H5](#3-to-discuss) |
 | `top CONTAINER aux`, `top -o user` | Work | “unsupported” | 40.7 |
 | `docker ps -s` through Bocker's Engine API | Real sizes | No sizes | 40.1 |
 | `docker stats` through Bocker's Engine API | Works | No endpoint | 40.1 |
@@ -82,7 +83,7 @@ These stay until somebody needs them.
 **Options that are missing:**
 
 - `up`: `--timestamps` and `--no-color` (none yet).
-- `config`: all 20 (39.7). `compose --project-directory`, `--progress`, `--ansi`, `--parallel` and `--dry-run` (39.7).
+- `compose --progress json` ([H5](#3-to-discuss)).
 
 **File settings.** Docker's schema has 94 service settings, and Bocker takes 68. An unknown one is an error, so many real files don't start.
 

@@ -6,7 +6,7 @@ use anyhow::Result;
 use clap::{Args, ValueEnum};
 
 use super::{
-    lifecycle::check_timeout, model::all_services, owned::active, project::Loaded, say, up,
+    dry_run, lifecycle::check_timeout, model::all_services, owned::active, project::Loaded, say, up,
 };
 use crate::{image::remove::Refusal, store::Store};
 
@@ -47,6 +47,10 @@ impl Down {
 
 /// Stops and removes a container.
 pub fn remove(store: &Store, container: &str, timeout: Option<i64>, volumes: bool) -> Result<()> {
+    if dry_run() {
+        say(format_args!("Container {container} Removed"));
+        return Ok(());
+    }
     let removed = up::stop_soon(store, container, timeout)
         // A `compose run` in the foreground may still hold it.
         .and_then(|()| store.remove_container(container, true, volumes));
@@ -70,6 +74,8 @@ pub fn run(store: &Store, loaded: &Loaded, options: &Down) -> Result<()> {
     }
     let _lock = up::lock_project(store, name)?;
     let owned = loaded.owned(store)?;
+    // A dry run leaves them, so they still seem to use the rest.
+    let mut gone = BTreeSet::new();
     for service in services.iter().rev() {
         for owned in &owned {
             // One that `compose run` made is an orphan once it has ended.
@@ -82,20 +88,22 @@ pub fn run(store: &Store, loaded: &Loaded, options: &Down) -> Result<()> {
                     options.timeout,
                     options.volumes,
                 )?;
+                gone.insert(owned.container.id.clone());
             }
         }
     }
     if options.remove_orphans {
         for container in loaded.orphans(store)? {
             remove(store, &container.name, options.timeout, options.volumes)?;
+            gone.insert(container.id);
         }
     }
-    remove_networks(store, loaded, options, &services)?;
+    remove_networks(store, loaded, options, &services, &gone)?;
     if options.volumes {
-        remove_volumes(store, loaded, options, &services)?;
+        remove_volumes(store, loaded, options, &services, &gone)?;
     }
     if let Some(rmi) = options.rmi {
-        remove_images(store, loaded, rmi, &services)?;
+        remove_images(store, loaded, rmi, &services, &gone)?;
     }
     Ok(())
 }
@@ -105,6 +113,7 @@ fn remove_networks(
     loaded: &Loaded,
     options: &Down,
     services: &[&str],
+    gone: &BTreeSet<String>,
 ) -> Result<()> {
     let Loaded { project, name, .. } = loaded;
     let used: BTreeSet<String> = services
@@ -115,18 +124,26 @@ fn remove_networks(
     let _lock = store.lock()?;
     for network in store.networks()? {
         if network.labels.get("com.docker.compose.project") == Some(name)
-            && network.containers.is_empty()
+            && network.containers.keys().all(|id| gone.contains(id))
             && !project.is_external(false, &network.name)
             && (options.services.is_empty() || used.contains(&network.name))
         {
-            store.remove_network_locked(&network)?;
+            if !dry_run() {
+                store.remove_network_locked(&network)?;
+            }
             say(format_args!("Network {} Removed", network.name));
         }
     }
     Ok(())
 }
 
-fn remove_volumes(store: &Store, loaded: &Loaded, options: &Down, services: &[&str]) -> Result<()> {
+fn remove_volumes(
+    store: &Store,
+    loaded: &Loaded,
+    options: &Down,
+    services: &[&str],
+    gone: &BTreeSet<String>,
+) -> Result<()> {
     let Loaded { project, name, .. } = loaded;
     let used: BTreeSet<String> = services
         .iter()
@@ -137,16 +154,21 @@ fn remove_volumes(store: &Store, loaded: &Loaded, options: &Down, services: &[&s
     let users = store.volume_users()?;
     for volume in store.volumes()? {
         if volume.labels.get("com.docker.compose.project") == Some(name)
-            && !users.contains_key(&volume.name)
+            && users
+                .get(&volume.name)
+                .is_none_or(|users| users.iter().all(|id| gone.contains(id)))
             && !project.is_external(true, &volume.name)
             && (options.services.is_empty() || used.contains(&volume.name))
         {
-            store.remove_volume_locked(&volume.name)?;
+            if !dry_run() {
+                store.remove_volume_locked(&volume.name)?;
+            }
             say(format_args!("Volume {} Removed", volume.name));
         }
     }
     let volumes_root = store.root.join("volumes").join(name);
-    if options.services.is_empty()
+    if !dry_run()
+        && options.services.is_empty()
         && volumes_root.is_dir()
         && !volumes_root.join("volume.json").exists()
     {
@@ -156,7 +178,13 @@ fn remove_volumes(store: &Store, loaded: &Loaded, options: &Down, services: &[&s
 }
 
 /// Removes images, except those that other containers use.
-fn remove_images(store: &Store, loaded: &Loaded, rmi: Rmi, services: &[&str]) -> Result<()> {
+fn remove_images(
+    store: &Store,
+    loaded: &Loaded,
+    rmi: Rmi,
+    services: &[&str],
+    gone: &BTreeSet<String>,
+) -> Result<()> {
     let Loaded { project, name, .. } = loaded;
     let images: BTreeSet<String> = services
         .iter()
@@ -164,6 +192,27 @@ fn remove_images(store: &Store, loaded: &Loaded, rmi: Rmi, services: &[&str]) ->
         .filter(|(_, config)| rmi == Rmi::All || config.build.is_some())
         .map(|(service, config)| config.image(name, service))
         .collect();
+    if dry_run() {
+        let index = store.index()?;
+        let containers = store.container_records()?;
+        for image in images {
+            let Some(found) = index.lookup(&image)? else {
+                continue;
+            };
+            let id = &found.image.id;
+            let used = containers
+                .iter()
+                .any(|container| container.image_id == *id && !gone.contains(&container.id));
+            // With another name left, only this one goes.
+            let state = if used && index.tags.values().filter(|tag| *tag == id).count() < 2 {
+                "Resource is still in use"
+            } else {
+                "Removed"
+            };
+            say(format_args!("Image {image} {state}"));
+        }
+        return Ok(());
+    }
     for image in images {
         for removed in store.remove_images(std::slice::from_ref(&image), false)? {
             match removed {

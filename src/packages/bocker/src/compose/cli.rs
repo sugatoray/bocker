@@ -1,9 +1,9 @@
 //! The command line of `bocker compose`. Each command has its own module.
 
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::atomic::Ordering::Relaxed};
 
 use anyhow::Result;
-use clap::{Args, Subcommand};
+use clap::{Args, Subcommand, ValueEnum};
 
 use super::{
     build, config, create, down, files,
@@ -27,14 +27,59 @@ pub struct Compose {
     /// Turn on the services of a profile, or of all of them with *
     #[arg(long = "profile", value_name = "NAME", global = true)]
     pub(super) profiles: Vec<String>,
+    /// Use DIRECTORY for relative paths instead of the folder of the first file
+    #[arg(long, value_name = "DIRECTORY", global = true)]
+    pub(super) project_directory: Option<PathBuf>,
+    /// Say what the command would do without doing it
+    #[arg(long, global = true)]
+    dry_run: bool,
+    /// How to show progress: auto, tty and plain print a line for each step,
+    /// and quiet prints none
+    #[arg(
+        long,
+        value_name = "TYPE",
+        global = true,
+        default_value = "auto",
+        value_parser = ["auto", "tty", "plain", "quiet"],
+        hide_possible_values = true
+    )]
+    progress: String,
+    /// When to print colors
+    #[arg(
+        long,
+        value_enum,
+        value_name = "WHEN",
+        global = true,
+        default_value = "auto"
+    )]
+    ansi: Ansi,
+    /// Accepted as in Docker. Bocker works on one service after the other
+    #[arg(
+        long = "parallel",
+        value_name = "NUMBER",
+        global = true,
+        default_value_t = -1,
+        allow_negative_numbers = true,
+        value_parser = clap::value_parser!(i64).range(-1..),
+        hide_default_value = true
+    )]
+    _parallel: i64,
     #[command(subcommand)]
     pub(super) command: Action,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum Ansi {
+    Never,
+    Always,
+    /// On a terminal
+    Auto,
 }
 
 #[derive(Subcommand)]
 pub enum Action {
     /// Validate and print the project configuration
-    Config,
+    Config(Box<config::Config>),
     /// Build the images of the services, or of the ones you name
     Build(build::Options),
     /// Pull the project's service images
@@ -150,10 +195,19 @@ impl Action {
                 | Self::Attach(_)
         )
     }
+
+    /// Whether the settings of the services must fit together.
+    pub fn checks_consistency(&self) -> bool {
+        !matches!(self, Self::Config(config) if config.no_consistency)
+    }
 }
 
 /// Runs the command on its project.
 pub fn execute(store: &Store, options: Compose) -> Result<i32> {
+    if options.progress == "quiet" {
+        super::be_quiet();
+    }
+    super::DRY_RUN.store(options.dry_run, Relaxed);
     match options.command {
         Action::Ls(options) => return report::ls(store, &options).map(|()| 0),
         Action::Version(options) => {
@@ -163,6 +217,7 @@ pub fn execute(store: &Store, options: Compose) -> Result<i32> {
         Action::Stats(options) if options.all_projects => {
             return options.run(store, None).map(|()| 0);
         }
+        Action::Config(ref config) => return config::run(store, &options, config).map(|()| 0),
         _ => {}
     }
     let loaded = if options.command.reports() {
@@ -170,8 +225,9 @@ pub fn execute(store: &Store, options: Compose) -> Result<i32> {
     } else {
         load_project(&options)?
     };
+    let ansi = options.ansi;
     match options.command {
-        Action::Config => config::run(loaded)?,
+        Action::Config(_) => unreachable!("it loads the project itself"),
         Action::Build(options) => build::run(store, loaded, &options)?,
         Action::Pull(options) => pull::run(store, loaded, &options)?,
         Action::Up(options) => return up::run(store, loaded, options),
@@ -191,7 +247,7 @@ pub fn execute(store: &Store, options: Compose) -> Result<i32> {
         Action::Rm(options) => rm::run(store, &loaded, &options)?,
         Action::Down(options) => down::run(store, &loaded, &options)?,
         Action::Ps(options) => options.run(store, &loaded)?,
-        Action::Logs(options) => options.run(store, &loaded)?,
+        Action::Logs(options) => options.run(store, &loaded, ansi)?,
         Action::Images(options) => report::images(store, &loaded, &options)?,
         Action::Port(options) => report::port(store, &loaded, &options)?,
         Action::Top { services } => report::top(store, &loaded, &services)?,

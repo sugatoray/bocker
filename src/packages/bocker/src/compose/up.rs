@@ -16,13 +16,16 @@ use super::{
     attached::{self, Interrupted},
     build,
     create::Creation,
+    dry_run,
     lifecycle::check_timeout,
     model::{Project, order},
-    owned,
+    owned::{self, active},
     project::Loaded,
+    quiet,
     resources::ensure_networks,
     say,
     service::await_dependencies,
+    tell,
 };
 use crate::{
     containers::{Container, Create},
@@ -153,7 +156,10 @@ impl Default for Plan {
 }
 
 /// Keeps another `up` or `down` of the project out.
-pub fn lock_project(store: &Store, name: &str) -> Result<fs::File> {
+pub fn lock_project(store: &Store, name: &str) -> Result<Option<fs::File>> {
+    if dry_run() {
+        return Ok(None);
+    }
     let directory = store.root.join("compose");
     fs::create_dir_all(&directory)?;
     let file = fs::OpenOptions::new()
@@ -162,7 +168,7 @@ pub fn lock_project(store: &Store, name: &str) -> Result<fs::File> {
         .write(true)
         .open(directory.join(name))?;
     FileExt::lock_exclusive(&file)?;
-    Ok(file)
+    Ok(Some(file))
 }
 
 /// Stops a container that is about to be removed. Without a `timeout` or a
@@ -325,6 +331,15 @@ impl<'a> Start<'a> {
         if !self.plan.start {
             return Ok(());
         }
+        if dry_run() {
+            let runs = match existing {
+                Some(old) if !self.replaced.borrow().contains(service) => active(store, old)?,
+                _ => false,
+            };
+            let state = if runs { "Running" } else { "Started" };
+            say(format_args!("Container {container} {state}"));
+            return Ok(());
+        }
         (hooks.starting)(service, &container)?;
         await_dependencies(store, project, name, service, hooks.cancelled)?;
         owned::start(store, &container)?;
@@ -340,6 +355,17 @@ impl<'a> Start<'a> {
         created: &mut Vec<String>,
     ) -> Result<String> {
         let Self { store, loaded, .. } = self;
+        if dry_run() {
+            let container = loaded.container(service);
+            let state = if old.is_some() {
+                self.replaced.borrow_mut().insert(service);
+                "Recreated"
+            } else {
+                "Created"
+            };
+            say(format_args!("Container {container} {state}"));
+            return Ok(container);
+        }
         let mut options = loaded.create_options(store, service)?;
         options.labels.extend(loaded.service_labels(service)?);
         if let Some(old) = old {
@@ -373,6 +399,21 @@ impl Project {
     }
 }
 
+/// Says which image a pull would fetch. Fails if the registry doesn't have it.
+pub fn would_pull(
+    store: &Store,
+    image: &str,
+    policy: PullPolicy,
+    platform: Option<&str>,
+) -> Result<()> {
+    if registry::needs_pull(store, image, policy, platform)? {
+        registry::fetch_manifest(store, image, false, false)
+            .with_context(|| format!("pull {image}"))?;
+        say(format_args!("Image {image} Pulled"));
+    }
+    Ok(())
+}
+
 impl Loaded {
     pub fn container(&self, service: &str) -> String {
         self.project.services[service].name(&self.name, service)
@@ -392,13 +433,16 @@ impl Loaded {
         let image = config.image(&self.name, service);
         let build = images.build.unwrap_or_else(|| config.always_builds());
         let ensure = |policy| {
+            if dry_run() {
+                return would_pull(store, &image, policy, config.platform.as_deref());
+            }
             registry::ensure_image(
                 store,
                 &image,
                 policy,
                 false,
                 config.platform.as_deref(),
-                images.quiet,
+                images.quiet || quiet(),
             )
         };
         let pull = images.pull.map_or_else(|| config.pull_policy(), Ok)?;
@@ -421,6 +465,9 @@ impl Loaded {
         }
         if build || store.index()?.lookup(&image)?.is_none() {
             self.build(store, service, &build::Options::quiet(images.quiet_build))?;
+            if dry_run() {
+                return Ok(());
+            }
         }
         ensure(PullPolicy::Never)
     }
@@ -494,11 +541,20 @@ pub fn run(store: &Store, mut loaded: Loaded, options: Up) -> Result<i32> {
         start.run(&Hooks::none())?;
         return Ok(0);
     }
+    if dry_run() {
+        start.run(&Hooks::none())?;
+        if !options.detach {
+            say(format_args!(
+                "end of 'compose up' output, interactive run is not supported in dry-run mode"
+            ));
+        }
+        return Ok(0);
+    }
     if options.detach {
         start.run(&Hooks {
             cancelled: &|| false,
             starting: &|_, _| Ok(()),
-            started: &|container| println!("{container}"),
+            started: &|container| tell(container),
         })?;
         return Ok(0);
     }

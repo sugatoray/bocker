@@ -748,6 +748,30 @@
           "value": true
         },
         {
+          "id": "project_directory",
+          "long": "project-directory",
+          "value": true
+        },
+        {
+          "id": "dry_run",
+          "long": "dry-run"
+        },
+        {
+          "id": "progress",
+          "long": "progress",
+          "value": true
+        },
+        {
+          "id": "ansi",
+          "long": "ansi",
+          "value": true
+        },
+        {
+          "id": "_parallel",
+          "long": "parallel",
+          "value": true
+        },
+        {
           "id": "help",
           "long": "help",
           "short": "h"
@@ -757,6 +781,87 @@
         {
           "name": "config",
           "options": [
+            {
+              "id": "format",
+              "long": "format",
+              "value": true
+            },
+            {
+              "id": "quiet",
+              "long": "quiet",
+              "short": "q"
+            },
+            {
+              "id": "output",
+              "long": "output",
+              "short": "o",
+              "value": true
+            },
+            {
+              "id": "service_names",
+              "long": "services"
+            },
+            {
+              "id": "volumes",
+              "long": "volumes"
+            },
+            {
+              "id": "networks",
+              "long": "networks"
+            },
+            {
+              "id": "models",
+              "long": "models"
+            },
+            {
+              "id": "images",
+              "long": "images"
+            },
+            {
+              "id": "hash",
+              "long": "hash",
+              "value": true
+            },
+            {
+              "id": "profile_names",
+              "long": "profiles"
+            },
+            {
+              "id": "variables",
+              "long": "variables"
+            },
+            {
+              "id": "environment",
+              "long": "environment"
+            },
+            {
+              "id": "no_interpolate",
+              "long": "no-interpolate"
+            },
+            {
+              "id": "no_normalize",
+              "long": "no-normalize"
+            },
+            {
+              "id": "no_path_resolution",
+              "long": "no-path-resolution"
+            },
+            {
+              "id": "no_env_resolution",
+              "long": "no-env-resolution"
+            },
+            {
+              "id": "no_consistency",
+              "long": "no-consistency"
+            },
+            {
+              "id": "resolve_image_digests",
+              "long": "resolve-image-digests"
+            },
+            {
+              "id": "lock_image_digests",
+              "long": "lock-image-digests"
+            },
             {
               "id": "file",
               "long": "file",
@@ -780,9 +885,38 @@
               "value": true
             },
             {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "services"
             }
           ]
         },
@@ -836,6 +970,30 @@
             {
               "id": "profiles",
               "long": "profile",
+              "value": true
+            },
+            {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
               "value": true
             },
             {
@@ -895,6 +1053,30 @@
             {
               "id": "profiles",
               "long": "profile",
+              "value": true
+            },
+            {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
               "value": true
             },
             {
@@ -1028,6 +1210,30 @@
               "value": true
             },
             {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
@@ -1103,6 +1309,30 @@
               "value": true
             },
             {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
@@ -1137,6 +1367,30 @@
             {
               "id": "profiles",
               "long": "profile",
+              "value": true
+            },
+            {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
               "value": true
             },
             {
@@ -1307,6 +1561,30 @@
               "value": true
             },
             {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
@@ -1389,6 +1667,30 @@
               "value": true
             },
             {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
@@ -1436,6 +1738,30 @@
               "value": true
             },
             {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
@@ -1479,6 +1805,30 @@
               "value": true
             },
             {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
@@ -1516,6 +1866,30 @@
               "value": true
             },
             {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
@@ -1550,6 +1924,30 @@
             {
               "id": "profiles",
               "long": "profile",
+              "value": true
+            },
+            {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
               "value": true
             },
             {
@@ -1597,6 +1995,30 @@
             {
               "id": "profiles",
               "long": "profile",
+              "value": true
+            },
+            {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
               "value": true
             },
             {
@@ -1648,6 +2070,30 @@
             {
               "id": "profiles",
               "long": "profile",
+              "value": true
+            },
+            {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
               "value": true
             },
             {
@@ -1705,6 +2151,30 @@
             {
               "id": "profiles",
               "long": "profile",
+              "value": true
+            },
+            {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
               "value": true
             },
             {
@@ -1779,6 +2249,30 @@
             {
               "id": "profiles",
               "long": "profile",
+              "value": true
+            },
+            {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
               "value": true
             },
             {
@@ -1857,6 +2351,30 @@
               "value": true
             },
             {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
@@ -1901,6 +2419,30 @@
             {
               "id": "profiles",
               "long": "profile",
+              "value": true
+            },
+            {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
               "value": true
             },
             {
@@ -1961,6 +2503,30 @@
               "value": true
             },
             {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
@@ -2003,6 +2569,30 @@
               "value": true
             },
             {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
@@ -2040,6 +2630,30 @@
             {
               "id": "profiles",
               "long": "profile",
+              "value": true
+            },
+            {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
               "value": true
             },
             {
@@ -2106,6 +2720,30 @@
               "value": true
             },
             {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
@@ -2157,6 +2795,30 @@
               "value": true
             },
             {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
@@ -2203,6 +2865,30 @@
               "value": true
             },
             {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
@@ -2245,6 +2931,30 @@
               "value": true
             },
             {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
@@ -2283,6 +2993,30 @@
             {
               "id": "profiles",
               "long": "profile",
+              "value": true
+            },
+            {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
               "value": true
             },
             {
@@ -2337,6 +3071,30 @@
               "value": true
             },
             {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
@@ -2380,6 +3138,30 @@
             {
               "id": "profiles",
               "long": "profile",
+              "value": true
+            },
+            {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
               "value": true
             },
             {
@@ -2442,6 +3224,30 @@
               "value": true
             },
             {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
@@ -2493,6 +3299,30 @@
             {
               "id": "profiles",
               "long": "profile",
+              "value": true
+            },
+            {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
               "value": true
             },
             {
@@ -2551,6 +3381,30 @@
             {
               "id": "profiles",
               "long": "profile",
+              "value": true
+            },
+            {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
               "value": true
             },
             {

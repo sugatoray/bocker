@@ -278,7 +278,10 @@ fn a_service_can_share_with_another_service() {
         ],
     );
     let aaa = &project.config(&[])["services"]["aaa"];
-    assert_eq!(aaa["depends_on"], json!(["web"]));
+    assert_eq!(
+        aaa["depends_on"],
+        json!({"web": {"condition": "service_started", "required": true}})
+    );
     assert_eq!(aaa["pid"], "service:web");
 
     let error = project.refused("pid: 'service:nope'");
@@ -369,12 +372,15 @@ fn later_files_change_the_settings() {
     );
     assert_eq!(
         web["devices"],
-        json!(["/dev/full:/dev/null", "/dev/zero:/dev/x"])
+        json!([
+            {"source": "/dev/full", "target": "/dev/null", "permissions": "rwm"},
+            {"source": "/dev/zero", "target": "/dev/x", "permissions": "rwm"},
+        ])
     );
     assert_eq!(web["volumes_from"], json!(["db", "db:ro"]));
     assert_eq!(
         web["deploy"]["resources"]["limits"],
-        json!({"cpus": 2, "memory": "8m"})
+        json!({"cpus": 2, "memory": "8388608"})
     );
     // Another driver has other options.
     let web = services("logging: {driver: json-file, options: {max-file: 2}}");

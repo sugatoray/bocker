@@ -5,11 +5,13 @@ use anyhow::{Context, Result, ensure};
 use clap::Args;
 
 use super::{
+    dry_run,
     model::{all_services, order},
     owned::{self, active, paused},
     project::Loaded,
     say,
     service::await_dependencies,
+    tell,
 };
 use crate::{containers::Container, image::config::normalize_signal, store::Store};
 
@@ -81,8 +83,13 @@ pub fn stop_or_restart(
         Order::Dependents
     };
     for container in containers(store, loaded, services, first)? {
+        if dry_run() {
+            let state = if restart { "Started" } else { "Stopped" };
+            say(format_args!("Container {} {state}", container.name));
+            continue;
+        }
         store.stop_or_restart(&container.name, None, timeout, restart)?;
-        println!("{}", container.name);
+        tell(&container.name);
     }
     Ok(())
 }
@@ -109,6 +116,12 @@ pub fn start(store: &Store, loaded: &Loaded, names: &[String]) -> Result<()> {
         })
         .collect::<Result<Vec<_>>>()?;
     for (service, container) in services {
+        if dry_run() {
+            if !active(store, container)? {
+                say(format_args!("Container {} Started", container.name));
+            }
+            continue;
+        }
         if !active(store, container)? {
             await_dependencies(store, project, name, service, &|| false)?;
         }
@@ -135,7 +148,9 @@ pub fn set_paused(store: &Store, loaded: &Loaded, names: &[String], pause: bool)
         let held = paused(store, &container)?;
         ensure!(!(pause && held), "container {name} is already paused");
         ensure!(pause || held, "container {name} is not paused");
-        store.set_paused(name, pause)?;
+        if !dry_run() {
+            store.set_paused(name, pause)?;
+        }
         let state = if pause { "Paused" } else { "Unpaused" };
         say(format_args!("Container {name} {state}"));
     }
@@ -159,7 +174,9 @@ pub fn kill(store: &Store, loaded: &Loaded, options: &Kill) -> Result<()> {
     let mut killed = false;
     for (_, container) in targets {
         if active(store, &container)? {
-            store.kill(&container.name, &signal)?;
+            if !dry_run() {
+                store.kill(&container.name, &signal)?;
+            }
             say(format_args!("Container {} Killed", container.name));
             killed = true;
         }

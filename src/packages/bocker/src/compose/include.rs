@@ -3,7 +3,7 @@
 
 use std::{
     collections::BTreeMap,
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
     rc::Rc,
 };
 
@@ -12,6 +12,7 @@ use serde::Deserialize;
 use serde_yaml_ng::{Mapping, Value};
 
 use super::{
+    canonical::clean,
     interpolate::key_text,
     merge::{self, Source},
     model::{Project, bind_source},
@@ -158,7 +159,9 @@ impl Reader {
         for file in &files {
             let source = self.read(file, &own, &variables)?;
             document = source.over(document)?;
-            check(&document).with_context(|| file.display().to_string())?;
+            if !variables.raw {
+                check(&document).with_context(|| file.display().to_string())?;
+            }
         }
         let Value::Mapping(fields) = &mut document else {
             return Ok(document);
@@ -175,7 +178,9 @@ impl Reader {
                     continue;
                 };
                 if section == "services" {
-                    fill_environment(item, &variables);
+                    if !variables.raw {
+                        fill_environment(item, &variables);
+                    }
                     move_paths(item, &own);
                 } else {
                     move_field(item, "file", &own);
@@ -351,17 +356,7 @@ fn extended(
 
 /// `directory/path` without `.` and `..`.
 fn absolute(directory: &Path, path: &str) -> String {
-    let mut clean = PathBuf::new();
-    for part in directory.join(path).components() {
-        match part {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                clean.pop();
-            }
-            part => clean.push(part),
-        }
-    }
-    clean.display().to_string()
+    clean(&directory.join(path)).display().to_string()
 }
 
 /// Makes a path absolute, unless it is that already, or starts with the home
