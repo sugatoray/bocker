@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **CLI reference** in the menu of `bocker ui` opens a page with the help of every command, a search box and recorded terminal sessions, in a new tab. It is part of Bocker, so it also works offline.
 - `/gh-create-milestone` maintenance skill in [`skills/maint/gh-create-milestone/`](skills/maint/gh-create-milestone/SKILL.md), linked from `.agents/skills/` and `.claude/skills/`. It creates the release milestones `Release-v<VERSION>`, one version or a range such as `0.42.0..0.45.0`, with the description `Release milestone for v<VERSION>` and no due date unless `--due YYYY-MM-DD` is given, or updates those with the titles. It reads each milestone back and removes any text that a tool added to the description. `-w action` writes them through the new workflow `gh-create-milestone.yml`, with the repository's own token, for a cloud session whose GitHub access adds a footer to what it writes.
 
 ### Fixed

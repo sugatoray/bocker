@@ -122,6 +122,7 @@ Marks: `[x]` is done, `[u]` is UAT pending (built, and waiting only for a user a
 
 - [u] Verify `bocker ui` on Apple silicon and Windows with WSL2. Follow Mac step 26 and Windows step 23 in [the acceptance guide](../../meta/UAT.md). Compare Images with `bocker images`, stop and start the VM, then close the page and check `bocker ps`.
 - [u] Browser interface: a dashboard as the opening view, and the preparations for a desktop app (`--json`, `--exit-with-stdin`, `desktop/ui/platform.js`, `make test-ui-webkit`). **Left:** a check on a Mac. Chromium and WebKit passed in Linux CI.
+- [x] Browser interface: a link to the CLI tour, as **CLI reference**, compiled in and served at `/cli-tour`. For 0.37.0. Tests: `the_cli_reference_runs_only_its_own_script` (desktop_ui) and `part_reference` (`desktop_ui.py`).
 - [ ] Deferred: a desktop app with Tauri, and Apple signing, which needs a paid account. See `meta/notes/bocker-ui/PROPOSAL.md` (Future Plan - Deferred).
 - [ ] Browser interface: CPU and memory of containers. The Engine API needs `/containers/{id}/stats` first.
 - [u] Browser interface: a shell inside the VM on macOS and Windows. **Left:** a check on a Mac and on Windows with WSL2, with a VM image of the same build.

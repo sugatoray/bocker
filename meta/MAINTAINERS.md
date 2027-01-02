@@ -15,6 +15,7 @@ Write the guides in `meta/` in simple language, with lists in place of long para
 | [`dockerfiles/`](../dockerfiles/README.md) | Example Dockerfiles and their sample apps. No test builds them, so build and run an example after you change it. |
 | [`.gitattributes`](../.gitattributes) | Keeps Linux line endings (LF) in `dockerfiles/` when Git on Windows checks the files out |
 | [`scripts/`](../scripts/) | Scripts for the whole repository |
+| [`.githooks/`](../.githooks/) | The [Git hook](#git-hook) that checks the formatting before each commit |
 | [`skills/maint/`](../skills/maint/) | This repository's own [maintenance skills](#agent-skills) |
 | [`.agents/skills/`](../.agents/skills/) | Skills for Codex, with links for Claude Code in `.claude/skills/` |
 | [Bocker Scrolls](../docs/.scrolls/STARTER.md) | The handoff, gap notes and backlog, and how to update them |
@@ -121,7 +122,7 @@ These values come from `src/packages/bocker/package.json` and `scripts/buildkit.
    - The [changelogs of the companion packages](#changelogs-of-the-companion-packages): each gets an entry for the new version.
 2. Add the entries of the two Bocker changelogs by hand, check those of the companion packages, and change the version in the [acceptance test](UAT.md).
 3. Rebuild the [banner](#banners), because it shows the version.
-4. Record the [CLI tour](#cli-tour) again with the new build. No test fails if you forget it.
+4. Record the [CLI tour](#cli-tour) again with the new build. No test fails if you forget it, and users see the old version in `bocker ui`.
 
 The script changes nothing if a place that it expects is missing. `tests/packages/bocker/bump_version.cjs` tests it.
 
@@ -298,6 +299,7 @@ From the repository root, run:
 
 ```sh
 make tools   # once: rustfmt, clippy and the pinned cargo-deny (a checked release download)
+make hooks   # once in each clone: check the formatting before each commit
 make lint    # rustfmt and Biome formatting, clippy, cargo-deny and the Biome linter
 cargo test --locked --manifest-path src/packages/bocker/Cargo.toml
 ```
@@ -307,6 +309,7 @@ The [`Makefile`](../Makefile) holds the formatters and linters. The **Bocker lin
 | Command | What it does |
 | --- | --- |
 | `make help` | Lists the targets |
+| `make hooks` | Turns on the [Git hook](#git-hook) |
 | `make fmt` | Formats Rust and JavaScript in place |
 | `make clippy` | On Linux, checks every target of the full and the client builds. On macOS, checks the binary and its unit tests, because the integration tests are Linux-only. |
 | `make clippy-cross` | Checks the Windows code from Linux with cargo-zigbuild. To get cargo-zigbuild from uv, run `uv run --group build make clippy-cross`. |
@@ -322,6 +325,19 @@ The [`Makefile`](../Makefile) holds the formatters and linters. The **Bocker lin
 
 - `make deny` fails on a crate with a licence that `deny.toml` does not allow, and on a new advisory. Each ignored advisory in that file has a reason.
 - Biome runs through `npx` at a pinned version. It does not need `npm install`.
+
+### Git hook
+
+[`.githooks/pre-commit`](../.githooks/pre-commit) refuses a commit whose Rust or JavaScript code is not formatted. Git does not turn on the hooks of a repository by itself, so run `make hooks` once in each clone.
+
+- It runs `make fmt-check`, as CI does, on a copy of what is staged. If you format a file and do not stage it again, the hook finds that too.
+- It skips a commit that changes no Rust or JavaScript file, and no file that sets the formatting rules.
+- When it refuses a commit, run `make fmt`, stage the files again and commit.
+- It does not run clippy, cargo-deny or the Biome linter. Run `make lint` before you push.
+- While it is on, Git does not run your own hooks in `.git/hooks/`.
+- To skip it for one commit, use `git commit --no-verify`. To turn it off, run `git config --unset core.hooksPath`.
+
+`uv run pytest tests/scripts/test_pre_commit_hook.py` tests it.
 
 ### Test the client build
 
@@ -1027,7 +1043,7 @@ npx playwright install chromium
 | `../docs/themes/` | [The design of the themes](../src/packages/bocker/docs/themes/DESIGN.md): `DESIGN.md` for what they share, and one `DESIGN_<theme>.md` for each. After you change a color in `theme.css`, run `npm run themes:docs`, which copies the colors into them. `npm test` fails if they differ. `mockup.html` is the interface with sample data in one file, for design ideas. After you change the interface, run `npm run mockup`. See [Try an idea](../src/packages/bocker/docs/themes/DESIGN.md#try-an-idea). |
 | `desktop/ui/theme.css`, `desktop/ui/theme.js` | The themes (`data-look`: Lights Out, Lights Out Green, Lights Out Mint, Evergreen and Panes), each with light and dark colors (`data-theme`), high contrast for all of them (`data-contrast`), the amount of contrast when high contrast is off (`data-tone`), a dimmer light page (`data-dim`, which shares its color mixes with `data-tone`; add a new color token to both lists), and the choices. The registry dashboard shares both files. |
 | `desktop/ui/panes.css`, `desktop/ui/keys.js` | The layout of Panes, and its keyboard shortcuts. `keyed` in `dom.js` gives a button its key. |
-| `desktop/ui/nav.js` | The list of sections, with its numbers, its icons when it is folded (`data-folded`) and, in Panes, the containers. A new section needs an icon in `ICONS` |
+| `desktop/ui/nav.js` | The list of sections, with its numbers, its icons when it is folded (`data-folded`) and, in Panes, the containers. A new section needs an icon in `ICONS`. The link to the [CLI reference](#cli-tour) is not a section, so it has no number in Panes |
 | `desktop/ui/fonts.rs`, `desktop/ui/fonts/` | The fonts of the themes, unchanged from npm. Both pages serve them. |
 | `desktop/ui/settings.js` | The dialog behind the gear |
 | `desktop/ui/xterm/` | xterm.js, unchanged from npm |
@@ -1061,7 +1077,7 @@ To update a font, copy its Latin `.woff2` file from the `@fontsource` or `@fonts
 
 ## CLI tour
 
-[`cli-tour.html`](../src/packages/bocker/docs/cli-tour/cli-tour.html) is a single page that shows real output of the CLI: recorded terminal sessions, and the help of every command. Open the file in a browser. Do not edit it by hand.
+[`cli-tour.html`](../src/packages/bocker/docs/cli-tour/cli-tour.html) is a single page that shows real output of the CLI: recorded terminal sessions, and the help of every command. Open the file in a browser, or choose **CLI reference** in `bocker ui`. Do not edit it by hand.
 
 | To change | Edit or run |
 | --- | --- |
@@ -1074,6 +1090,11 @@ To update a font, copy its Latin `.woff2` file from the `@fontsource` or `@fonts
 - `npm run tour:check` and `npm test` fail in these cases:
   - The page does not match the recording or the template.
   - The recorded help lacks a command or option of `src/cli.json`.
+- Bocker is compiled with the page (`include_str!` in `desktop/ui/server.rs`), and serves it at `/cli-tour`. Thus:
+  - Build Bocker again to see a new page in `bocker ui`.
+  - The page is in `files` of `package.json`, because the npm package must build.
+  - The page is one of the files that go into the VM image. Record it before you start the VM image release, not after.
+- The security policy of `/cli-tour` permits only the `<style>` and the `<script>` of the page, by their hashes. The server calculates the hashes. Do not add a second `<style>` or `<script>`, a `style` attribute, or a file from another website.
 - A version bump does not make the page fail. The page shows the versions that it was recorded with. To show a new version, record again.
 - See the [CLI tour guide](../src/packages/bocker/docs/cli-tour/README.md).
 

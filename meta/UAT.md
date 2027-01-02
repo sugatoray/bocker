@@ -255,7 +255,7 @@ done
 bocker ps -a
 ```
 
-**26. Browser interface in 0.35.0.** Run `bocker ui` with the test VM running. Check that the browser opens on the dashboard and that Images lists the same images as `bocker images` in a second terminal. Open **VM shell**, accept the prompt and run `uname -s`. Expect `Linux`. Type `exit`, stop and start the test VM from the dashboard, then close the page. Check that `bocker ps` still works. End `bocker ui` with Ctrl+C.
+**26. Browser interface in 0.35.0.** Run `bocker ui` with the test VM running. Check that the browser opens on the dashboard and that Images lists the same images as `bocker images` in a second terminal. Open **VM shell**, accept the prompt and run `uname -s`. Expect `Linux`. Type `exit`, stop and start the test VM from the dashboard, then close the page. Check that `bocker ps` still works. From 0.37.0, also choose **CLI reference** and expect a new tab with the help of every command. End `bocker ui` with Ctrl+C.
 
 **27. Logins in the keychain (0.36.0).** Copy an access token of a registry such as `ghcr.io`, for a private image there. Expect these results:
 

@@ -1,0 +1,25 @@
+#!/bin/sh
+# Refuses a commit whose Rust or JavaScript code is not formatted, with the
+# same `make fmt-check` as CI. `make hooks` turns it on for a clone.
+set -eu
+
+git diff --cached --quiet --diff-filter=d -- \
+  '*.rs' '*.js' '*.cjs' '*.mjs' biome.json Makefile rust-toolchain.toml && exit 0
+
+# Check a copy of what is staged. The working tree can differ from it.
+copy=$(mktemp -d)
+trap 'rm -rf "$copy"' EXIT
+trap 'exit 1' HUP INT TERM
+copy=$(cd "$copy" && pwd -P)
+git checkout-index --all --prefix="$copy/"
+
+if ! output=$(make --no-print-directory -C "$copy" fmt-check 2>&1); then
+  {
+    printf '%s\n' "$output" | sed "s|$copy/||g"
+    echo
+    echo 'Commit refused: the formatting check of the staged files failed.'
+    echo 'To repair the formatting, run `make fmt`, stage the files again and commit.'
+    echo 'To commit without the check, use `git commit --no-verify`.'
+  } >&2
+  exit 1
+fi

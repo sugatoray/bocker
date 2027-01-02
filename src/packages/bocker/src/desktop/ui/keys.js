@@ -12,7 +12,7 @@ const bar = document.querySelector('#keys');
 const usable = (item) => !item.disabled && item.checkVisibility();
 const rows = () => [...main.querySelectorAll('.table tbody tr')];
 const row = () => document.activeElement?.closest?.('.table tbody tr');
-const sections = () => [...nav.querySelectorAll('.nav-section')];
+const sections = () => [...nav.querySelectorAll('.nav-section:not(.nav-outside)')];
 const search = () => main.querySelector('input[type="search"]');
 
 // The elements with a key that works now, one for each key.
