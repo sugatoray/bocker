@@ -2,15 +2,15 @@
 
 ## Current state · 2 January 2027
 
-**0.37.0 is live** on npm for all 14 packages, with provenance, and on [GitHub](https://github.com/sugatoray/bocker/releases/tag/bocker-v0.37.0) for the VM images, all from commit `0dc0207`. The scripted part of its acceptance test passed on the user's Mac. The steps by hand are left.
+**0.38.0 is live** on npm for all 14 packages, with provenance, and on [GitHub](https://github.com/sugatoray/bocker/releases/tag/bocker-v0.38.0) for the VM images, all from commit `18a9166`. On the user's Mac, the first run of the scripted acceptance test failed at step 5 and passed the rest. The second run passed completely.
 
-**0.38.0 is merged into `master`** at `18a9166`. Its [GitHub release](https://github.com/sugatoray/bocker/releases/tag/bocker-v0.38.0) with the VM images is published. The user ran the npm workflow in stage mode, and approves the packages on npm. Ask the user before you record that they are live.
+**Step 5 failed in the first of the two runs of 0.38.0.** The first pull after the VM started gave `failed to lookup address information: Try again`, after 5 seconds. Likely cause: `guest/init` asked for an address (`udhcpc`) in the background, and the agent answered before the VM had a DNS server. The published x64 image does this under QEMU when DHCP is slow. This part of `init` is unchanged since 0.30.0, so 0.39.0 as in #420 has the fault too. The fix is a pull request of its own on top of #420: the agent waits for the file `/run/bocker-guest/network`. Its images were not built by CI or tried on a Mac.
 
 **0.39.0 is prepared, and not published.** Each pull request has one commit and the one before it as its base: #353, #355, #364, #373, #375, #386, #357, #382, #398, #406, #408, #410, #413, and last the release, [#420](https://github.com/sugatoray/bocker/pull/420). They are in one straight line on `master`, so one CI run on the release covers all of them. After the merge, the user runs **Bocker VM image release** on `master` with the draft release, and then **Bocker npm publish** with the ID of that run, as in [PUBLISH](../../meta/PUBLISH.md#running-it).
 
 **Next:** 0.40.0 (Engine API, images and `bocker ui`) is open as a stack of pull requests. Separate sessions build it, by the [roadmap](../../meta/notes/cli/ROADMAP.md).
 
-**Mac acceptance test:** the [Mac script](../../scripts/uat_mac.sh) passed completely with 0.37.0 from npm, after the packages were published and before 0.38.0 was merged. It covers steps 3 to 20 and 24 of the [guide](../../meta/UAT.md) with a new VM. The run with 0.36.0 was on an Apple M3 Max with macOS 15.6.1 and Node.js 26.15.1.
+**Mac acceptance test:** the [Mac script](../../scripts/uat_mac.sh) passed completely with 0.37.0 from npm, and in the second of two runs with 0.38.0 from npm. The first failed at step 5 only (above). It covers steps 3 to 20 and 24 of the [guide](../../meta/UAT.md) with a new VM, on an Apple M3 Max with macOS 15.6.1 and Node.js 26.15.1.
 
 **What 0.39.0 brings:** items 39.1 to 39.12 of the roadmap, which are about Compose: 68 of Docker's 94 service settings, secrets and configs, `extends` and `include`, several containers for a service, `up --wait`, `watch`, `--dry-run`, and nearly all commands of Docker Compose. It also fixes containers that ignored the signals that the caller of Bocker ignores. **What can break scripts** is first in the changelog: `up` replaces changed containers, `down` leaves orphans, `ps`, `logs` and `config` print what Docker prints, and `attach` returns the exit status of the container.
 
@@ -28,7 +28,8 @@
 - **Acceptance step 31.** Its Mac commands ran on Linux with the real youki, and gave what the guide expects. `init: true` used the static program of 0.37.0, because the build here isn't static. The test in an editor and the Windows commands of step 28 were not run.
 - **`workflows.sh`,** which CI runs with Compose projects, passed with the real youki.
 - **Banners and CLI tour.** The launcher's banner was drawn again, and the tour was recorded with real containers. It now also shows `compose scale` and `compose ls`.
-- **Not run on this commit:** `cargo deny`, hosted CI, the VM images, macOS and Windows. `watch` has never run through the VM.
+- **Hosted runs.** The [desktop CI](https://github.com/sugatoray/bocker/actions/runs/53256151151), with macOS and Windows, and the [VM image run](https://github.com/sugatoray/bocker/actions/runs/53257503036) passed on `19f8e76`. Later commits change only the notes.
+- **Not run:** `cargo deny`, and anything on the user's own computers. `watch` has never run through the VM.
 
 ## Verification of 0.38.0
 
@@ -37,9 +38,9 @@
 
 ## Left to test on real computers
 
-Nothing of 0.38.0 or 0.39.0 was tried on a real Mac or Windows computer, and of 0.37.0 only what the Mac script covers. The steps are in the [guide](../../meta/UAT.md).
+Nothing of 0.39.0 was tried on a real Mac or Windows computer, and of 0.38.0 only steps 3 to 20, 24, 29 and 30 on a Mac. Steps 29 (Docker parity) and 30 (builds and more of `run`) passed with 0.38.0 from npm, on an Apple M3 Max with macOS 15.6.1. The steps are in the [guide](../../meta/UAT.md).
 
-1. **Mac:** step 29 (Docker parity, from 0.37.0). The script again with 0.38.0 or later, step 30 (builds and more of `run`, from 0.38.0) and step 31 (Compose, from 0.39.0).
+1. **Mac:** the script again with 0.39.0, and step 31 (Compose, from 0.39.0).
 2. **Mac, still open from 0.36.0:** steps 21 to 23 (a restart of the Mac, sleep, a day of use), step 25, step 26 (`bocker ui`, now also with the CLI reference and Diagnostics), step 27 (the keychain), step 28 (`registry https`), an upgrade of an existing VM, and an Intel Mac.
 3. **Windows with WSL2:** all steps. The new ones are 26 (0.37.0), 27 (0.38.0) and 28 (0.39.0). Steps 24 and 25 are from 0.36.0.
 

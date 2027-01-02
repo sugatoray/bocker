@@ -4,5 +4,13 @@
 # through it too (--service), because vfkit's own sockets for them lose the end
 # of input. The self-test boot doesn't start it.
 [ -e /run/bocker-guest/selftest ] && exec sleep 2147483647
+# The agent's first answer tells the host that the VM is ready, so wait until /init
+# has a network. Otherwise the first pull can find no DNS server. Without a
+# network, udhcpc gives up after about 10 seconds, and the VM starts all the same.
+tries=0
+while [ ! -e /run/bocker-guest/network ] && [ $tries -lt 150 ]; do
+    sleep 0.1
+    tries=$((tries + 1))
+done
 echo $$ > /sys/fs/cgroup/bocker/agent/cgroup.procs
 exec su -s /bin/sh bocker -c 'PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin; export PATH; cd; exec bocker guest-agent --listen vsock:1024 --service 2375=vsock://1:2375 --service 2376=vsock://1:2376 --power /run/bocker-guest/power'

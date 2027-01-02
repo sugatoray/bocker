@@ -35,12 +35,18 @@ done < /etc/bocker-guest/modules
 
 hostname -F /etc/hostname
 ip link set lo up
-for interface in /sys/class/net/eth*; do
-    [ -e "$interface" ] || continue
-    name=${interface##*/}
-    ip link set "$name" up
-    udhcpc -i "$name" -q -f -n -t 10 -T 1 -s /usr/share/udhcpc/default.script >/dev/null 2>&1 &
-done
+# The start goes on meanwhile. The file says that the network is up, or that no
+# DHCP server answered: the agent waits for it.
+(
+    for interface in /sys/class/net/eth*; do
+        [ -e "$interface" ] || continue
+        name=${interface##*/}
+        ip link set "$name" up
+        udhcpc -i "$name" -q -f -n -t 10 -T 1 -s /usr/share/udhcpc/default.script >/dev/null 2>&1 &
+    done
+    wait
+    : > /run/bocker-guest/network
+) &
 echo 0 2147483647 > /proc/sys/net/ipv4/ping_group_range
 # Bocker is not root here, but -p 80:80 and servers with --network host need
 # the ports below 1024, as they have in Docker Desktop's VM.

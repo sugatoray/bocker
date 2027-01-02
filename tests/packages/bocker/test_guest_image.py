@@ -214,6 +214,26 @@ class TestGuestFiles:
         assert '::respawn:/usr/local/lib/bocker-guest/buildkit' in inittab
         assert 'for leaf in agent engine buildkit selftest' in init
 
+    def test_the_agent_waits_until_the_network_is_up(self, tmp_path):
+        # The agent's first answer means that the VM is ready. A pull without a
+        # DNS server fails, so /init leaves a file when udhcpc has ended.
+        init = (GUEST / 'init').read_text()
+        network = init[init.index('/sys/class/net/eth*') :]
+        assert 0 < network.index('wait\n') < network.index(': > /run/bocker-guest/network')
+        guest, groups = tmp_path / 'guest', tmp_path / 'agent'
+        guest.mkdir()
+        groups.mkdir()
+        agent = (GUEST / 'agent').read_text()
+        agent = agent.replace('/sys/fs/cgroup/bocker/agent', str(groups))
+        agent = agent.replace('/run/bocker-guest', str(guest))
+        # In place of su, which would start the real agent.
+        agent = agent.replace('exec su ', 'echo serving; exit 0; exec su ')
+        process = subprocess.Popen(['sh', '-c', agent], stdout=subprocess.PIPE, text=True)
+        with pytest.raises(subprocess.TimeoutExpired):
+            process.wait(timeout=1)
+        (guest / 'network').touch()
+        assert process.communicate(timeout=5)[0] == 'serving\n'
+
     def test_the_agent_can_power_the_guest_off(self):
         # Virtualization.framework's power button does nothing in the guest.
         inittab = (GUEST / 'inittab').read_text()

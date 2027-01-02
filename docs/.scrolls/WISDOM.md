@@ -359,3 +359,5 @@ Best practices worth reusing.
 - Ignored signals outlive the start of a program, so a container got those of Bocker's caller. Compare `SigIgn` in `/proc/self/status` when a `trap` does nothing.
 - The lowest number of a service's containers can be another one than 1. Ask `service_containers`, and don't make a name.
 - The shares of macOS and Windows carry no file events into the VM, so `compose watch` compares the files. Only the root of a container's user namespace can change the files of its other users.
+- The first answer of the guest agent means that the VM is ready. What a command needs at once, such as the DNS server, must be there before. A pull without a DNS server fails after 5 seconds with `Try again`.
+- To try a change of `guest/` without a build, append a second gzipped `cpio` archive with the changed files to `initramfs.gz` of a published VM package, and boot it with QEMU. A `udhcpc` in `/usr/local/bin` that sleeps first makes the network late.

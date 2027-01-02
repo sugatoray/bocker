@@ -131,7 +131,7 @@ These are built, or can't be built without the computer. Do not start them in th
 
 | What | Where | State |
 | --- | --- | --- |
-| The rest of the [acceptance test](../../UAT.md) | Mac steps 21 to 23 and 25 to 31, an upgrade of an existing VM, an Intel Mac | Built |
+| The rest of the [acceptance test](../../UAT.md) | Mac steps 21 to 23, 25 to 28 and 31, an upgrade of an existing VM, an Intel Mac | Built |
 | The whole acceptance test | Windows with WSL2, and Windows on Arm | Built |
 | `bocker ui` with its dashboard, VM shell, Diagnostics and Docker Hub section | Mac and Windows | Built |
 | Logins in the keychain and the Credential Manager | Mac and Windows | Built |
