@@ -38,6 +38,10 @@ they are listed under **Changed** or **Removed** with a note.
 ### Changed
 
 - `bocker run` and `bocker start -a` without a terminal pass Ctrl+C and other signals on to the container once, then show its last output and return its exit status, as Docker does. Before, the command ended at once, and a SIGTERM did not reach the container. A container that ignores the signal keeps the command running: press Ctrl+C three times to leave. `--sig-proxy=false` turns this off. Programs in such a container no longer see your terminal as their output, so some print without colors; `-t` gives them one.
+- `bocker run -d` and `bocker create` print the full ID of the container, as Docker does, not its name. Scripts that use the output as an argument still work. Scripts that compare it with a name need `bocker ps` or `bocker inspect`. On macOS and Windows, this needs the new VM image.
+- A container without `--name` gets two words, such as `dreamy_saha`, in place of `container-A9n7gt`.
+- `bocker inspect` and `bocker commit` leave out a `HOME` that nobody set, as Docker does.
+- `/etc/hostname` in a container has its host name, if the image has an `/etc` folder. `bocker diff` and `bocker commit` no longer list the empty files that the runtime makes for it, `/etc/hosts` and `/etc/resolv.conf`.
 - `-h` after `bocker run`, `bocker create` and `bocker workspace` is the host name, as in Docker. Use `--help` for the help.
 - `bocker run -it` and `bocker exec -it` stop with an error and status 1 when their input is not a terminal, as in Docker, for example in a script or a CI job. Leave out `-t` there.
 - `bocker ps` puts single quotes around an argument with spaces, as Docker does: `"sh -c 'echo a; …"`.

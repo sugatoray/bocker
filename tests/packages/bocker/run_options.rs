@@ -42,10 +42,7 @@ fn all_removed(engine: &Engine) {
 #[test]
 fn a_detached_run_can_remove_itself() {
     let engine = Engine::new();
-    assert_eq!(
-        engine.ok(&sh(&["-d", "--rm", "--name", "brief"], "sleep 0.5")),
-        "brief\n"
-    );
+    engine.ok(&sh(&["-d", "--rm", "--name", "brief"], "sleep 0.5"));
     assert_eq!(
         inspect(&engine, "brief")["HostConfig"]["AutoRemove"],
         json!(true)
