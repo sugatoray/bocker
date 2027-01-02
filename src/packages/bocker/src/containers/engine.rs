@@ -139,8 +139,10 @@ impl<'a> ContainerFilter<'a> {
         for value in values(filters, "ancestor") {
             // Docker ignores ancestors it can't find.
             if let Ok(Some(resolved)) = index.lookup(value) {
-                ancestor_ids.push(resolved.image.id.clone());
-                ancestors.push(resolved.image.layers.clone());
+                for image in index.platforms(&resolved) {
+                    ancestor_ids.push(image.id.clone());
+                    ancestors.push(image.layers.clone());
+                }
             }
         }
         let created = |key: &str| -> Result<Option<i64>> {

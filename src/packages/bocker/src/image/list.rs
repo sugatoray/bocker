@@ -6,7 +6,7 @@ use std::{
     time::SystemTime,
 };
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use chrono::{DateTime, FixedOffset, Utc};
 use clap::Args;
 use globset::{GlobBuilder, GlobMatcher};
@@ -14,8 +14,9 @@ use serde::Serialize;
 
 use crate::{
     events::format::RowFormat,
+    image::index::{MultiImage, platform_name},
     image::reference::{Reference, id_prefix, repository_name},
-    image::table::{Row as TableRow, Screen, table},
+    image::table::{Cells, Row as TableRow, Screen, Style, table},
     image::{Label, age_text, created, layer_size, size_text},
     store::{Image, Index, Store},
 };
@@ -42,6 +43,24 @@ pub struct Options {
     /// Include the repository digest column
     #[arg(long)]
     digests: bool,
+    /// Show the platforms of multi-platform images as a tree
+    #[arg(long)]
+    tree: bool,
+}
+
+impl Options {
+    /// Refuses what Docker doesn't support together with `--tree` yet.
+    fn check_tree(&self) -> Result<()> {
+        for (given, name) in [
+            (self.quiet, "quiet"),
+            (self.no_trunc, "no-trunc"),
+            (self.digests, "show-digest"),
+            (self.format.is_some(), "format"),
+        ] {
+            ensure!(!given, "--{name} is not yet supported with --tree");
+        }
+        Ok(())
+    }
 }
 
 #[derive(Default)]
@@ -175,8 +194,24 @@ struct EntryRow<'a> {
     digest: Option<&'a str>,
     /// Whether the image has no tag at all.
     dangling: bool,
+    /// The image that the name stands for.
     image: &'a Image,
+    /// All platforms of it, with the digest of their index.
+    whole: Option<(&'a str, &'a MultiImage)>,
     created: Option<DateTime<FixedOffset>>,
+}
+
+impl<'a> EntryRow<'a> {
+    fn images(&self, index: &'a Index) -> Vec<&'a Image> {
+        self.whole
+            .map_or_else(|| vec![self.image], |(_, whole)| index.images_of(whole))
+    }
+
+    /// How many containers use one of the platforms.
+    fn containers(&self, index: &Index, containers: &HashMap<String, u64>) -> u64 {
+        let images = self.images(index).into_iter();
+        images.filter_map(|image| containers.get(&image.id)).sum()
+    }
 }
 
 fn selector(reference: &str) -> &str {
@@ -232,20 +267,23 @@ fn tag_entries(index: &Index) -> Vec<EntryRow<'_>> {
                 digest: None,
                 dangling: false,
                 image,
+                whole: index.tagged(name),
                 created: created(image),
             });
         }
     }
+    let members = index.members();
     entries.extend(
         index
             .images
             .values()
-            .filter(|image| !named.contains(&image.id))
+            .filter(|image| !named.contains(&image.id) && !members.contains(image.id.as_str()))
             .map(|image| EntryRow {
                 reference: None,
                 digest: None,
                 dangling: true,
                 image,
+                whole: None,
                 created: created(image),
             }),
     );
@@ -254,8 +292,9 @@ fn tag_entries(index: &Index) -> Vec<EntryRow<'_>> {
 
 /// The rows Docker shows with digests: one for each tag and digest of the
 /// same repository, and one for each digest whose repository has no tag.
-fn digest_entries(index: &Index) -> Vec<EntryRow<'_>> {
+fn digest_entries<'a>(index: &'a Index) -> Vec<EntryRow<'a>> {
     let mut entries = Vec::new();
+    let members = index.members();
     for image in index.images.values() {
         let (pinned, tags): (Vec<&str>, Vec<&str>) = index
             .tags
@@ -263,11 +302,15 @@ fn digest_entries(index: &Index) -> Vec<EntryRow<'_>> {
             .filter(|(_, id)| **id == image.id)
             .map(|(name, _)| name.as_str())
             .partition(|name| name.contains('@'));
-        let row = |reference, digest| EntryRow {
+        if tags.is_empty() && pinned.is_empty() && members.contains(image.id.as_str()) {
+            continue;
+        }
+        let row = |reference: Option<&'a str>, digest| EntryRow {
             reference,
             digest,
             dangling: tags.is_empty() && pinned.is_empty(),
             image,
+            whole: reference.and_then(|name| index.tagged(name)),
             created: created(image),
         };
         let mut digests: BTreeSet<&str> = index.repo_digests(&image.id).into_iter().collect();
@@ -323,6 +366,16 @@ impl<'a> Sizes<'a> {
         }
         Ok(size)
     }
+
+    fn images(&mut self, images: &[&'a Image]) -> Result<u64> {
+        let mut size = 0_u64;
+        for image in images {
+            size = size
+                .checked_add(self.image(image)?)
+                .context("image size overflow")?;
+        }
+        Ok(size)
+    }
 }
 
 fn stored_size(path: &Path) -> Result<u64> {
@@ -332,29 +385,126 @@ fn stored_size(path: &Path) -> Result<u64> {
     Ok(metadata.len())
 }
 
-/// The table for these images. The caller holds the store lock.
-fn default_table(
-    store: &Store,
-    entries: &[EntryRow<'_>],
-    containers: &HashMap<String, u64>,
-    screen: Option<Screen>,
-) -> Result<String> {
-    let mut unpacked = Sizes::new(store, layer_size);
-    let mut stored = Sizes::new(store, stored_size);
-    let mut rows = Vec::with_capacity(entries.len());
-    for entry in entries {
-        let config = store.image_config(entry.image)?.len() as u64;
-        rows.push(TableRow {
-            name: entry.reference.map(str::to_owned),
-            id: displayed_id(&entry.image.id, false).to_owned(),
-            disk_usage: size_text(unpacked.image(entry.image)?, true),
-            content_size: size_text(stored.image(entry.image)?.saturating_add(config), true),
-            in_use: containers.contains_key(&entry.image.id),
-        });
+/// Collects the cells of the table. The caller holds the store lock.
+struct Rows<'a> {
+    store: &'a Store,
+    index: &'a Index,
+    containers: &'a HashMap<String, u64>,
+    unpacked: Sizes<'a>,
+    stored: Sizes<'a>,
+}
+
+impl<'a> Rows<'a> {
+    fn blobs(&self, digests: &[String]) -> Result<u64> {
+        let sizes = digests
+            .iter()
+            .map(|digest| stored_size(&self.store.blob(digest)?));
+        sizes.sum()
     }
-    // By name, and the images without one last, the newest first.
-    rows.sort_by(|a, b| (a.name.is_none(), &a.name).cmp(&(b.name.is_none(), &b.name)));
-    Ok(table(&rows, screen))
+
+    fn content(&mut self, image: &'a Image) -> Result<u64> {
+        let config = self.store.image_config(image)?.len() as u64;
+        Ok(self.stored.image(image)?.saturating_add(config))
+    }
+
+    /// The cells for an image with all its platforms.
+    fn cells(&mut self, entry: &EntryRow<'a>) -> Result<Cells> {
+        let images = entry.images(self.index);
+        let mut content = 0;
+        for image in &images {
+            content += self.content(image)?;
+        }
+        if let Some((digest, whole)) = entry.whole {
+            content += stored_size(&self.store.blob(digest)?)?;
+            for part in &whole.parts {
+                content += self.blobs(&part.blobs)?;
+            }
+        }
+        Ok(Cells {
+            id: displayed_id(&entry.image.id, false).to_owned(),
+            disk_usage: size_text(self.unpacked.images(&images)?, true),
+            content_size: size_text(content, true),
+            in_use: entry.containers(self.index, self.containers) > 0,
+        })
+    }
+
+    /// One row for each platform: its name, its cells, and whether the store
+    /// has it.
+    fn platforms(&mut self, entry: &EntryRow<'a>) -> Result<Vec<(String, Cells, bool)>> {
+        let Some((_, whole)) = entry.whole else {
+            let name = platform_name(&entry.image.config).unwrap_or_default();
+            return Ok(vec![(name, self.cells(entry)?, true)]);
+        };
+        let mut platforms = Vec::new();
+        for part in whole.parts.iter().filter(|part| part.attests().is_none()) {
+            let image = part.image.as_ref().and_then(|id| self.index.images.get(id));
+            let mut content = self.blobs(&part.blobs)?;
+            let mut unpacked = 0;
+            if let Some(image) = image {
+                content += self.content(image)?;
+                unpacked = self.unpacked.image(image)?;
+            }
+            let name = part
+                .platform()
+                .or_else(|| platform_name(&image?.config))
+                .unwrap_or_default();
+            let cells = Cells {
+                id: displayed_id(part.digest(), false).to_owned(),
+                disk_usage: size_text(unpacked, true),
+                content_size: size_text(content, true),
+                in_use: image.is_some_and(|image| self.containers.contains_key(&image.id)),
+            };
+            platforms.push((name, cells, part.is_stored()));
+        }
+        Ok(platforms)
+    }
+
+    fn tree(&mut self, entries: &[EntryRow<'a>]) -> Result<Vec<TableRow>> {
+        // The names of one image stand together.
+        let mut groups: Vec<Vec<&EntryRow<'a>>> = Vec::new();
+        for entry in entries {
+            let same = |other: &EntryRow<'_>| {
+                other.image.id == entry.image.id
+                    && other.whole.map(|(digest, _)| digest)
+                        == entry.whole.map(|(digest, _)| digest)
+            };
+            match groups.iter_mut().find(|group| same(group[0])) {
+                Some(group) => group.push(entry),
+                None => groups.push(vec![entry]),
+            }
+        }
+        let mut rows = Vec::new();
+        for group in groups {
+            let last = group.len() - 1;
+            for (at, entry) in group.iter().enumerate() {
+                rows.push(TableRow {
+                    name: entry.reference.map(str::to_owned),
+                    cells: (at == last).then(|| self.cells(entry)).transpose()?,
+                    style: Style::Image,
+                });
+            }
+            let platforms = self.platforms(group[0])?;
+            let last = platforms.len().saturating_sub(1);
+            for (at, (name, cells, stored)) in platforms.into_iter().enumerate() {
+                let branch = if at == last { "└─" } else { "├─" };
+                rows.push(TableRow {
+                    name: Some(format!("{branch} {name}")),
+                    cells: Some(cells),
+                    style: if stored {
+                        Style::Platform
+                    } else {
+                        Style::Missing
+                    },
+                });
+            }
+            rows.push(TableRow {
+                name: None,
+                cells: None,
+                style: Style::Space,
+            });
+        }
+        Ok(rows)
+    }
 }
 
 /// The terminal on standard output, if it has a size.
@@ -368,6 +518,9 @@ fn screen() -> Option<Screen> {
 }
 
 pub fn list(store: &Store, options: Options) -> Result<()> {
+    if options.tree {
+        options.check_tree()?;
+    }
     let lock = store.lock()?;
     let index = store.index()?;
     let filters = Filters::parse(&index, &options.filter)?;
@@ -429,9 +582,29 @@ pub fn list(store: &Store, options: Options) -> Result<()> {
         *containers.entry(record.image_id).or_insert(0) += 1;
     }
     if options.format.is_none() && !options.digests && !options.no_trunc {
-        let text = default_table(store, &entries, &containers, screen())?;
+        // By name, and the images without one last, the newest first.
+        entries.sort_by_key(|entry| (entry.reference.is_none(), entry.reference));
+        let mut rows = Rows {
+            store,
+            index: &index,
+            containers: &containers,
+            unpacked: Sizes::new(store, layer_size),
+            stored: Sizes::new(store, stored_size),
+        };
+        let rows = if options.tree {
+            rows.tree(&entries)?
+        } else {
+            let rows = entries.iter().map(|entry| {
+                Ok(TableRow {
+                    name: entry.reference.map(str::to_owned),
+                    cells: Some(rows.cells(entry)?),
+                    style: Style::Image,
+                })
+            });
+            rows.collect::<Result<_>>()?
+        };
         drop(lock);
-        output.write_all(text.as_bytes())?;
+        output.write_all(table(&rows, screen()).as_bytes())?;
         return Ok(());
     }
     let mut sizes = Sizes::new(store, layer_size);
@@ -442,12 +615,12 @@ pub fn list(store: &Store, options: Options) -> Result<()> {
             .map_or(("<none>", "<none>", "<none>"), split_name);
         let digest = entry.digest.unwrap_or(digest);
         rows.push(Row {
-            containers: containers.get(&entry.image.id).unwrap_or(&0).to_string(),
+            containers: entry.containers(&index, &containers).to_string(),
             repository,
             tag,
             digest,
             id: displayed_id(&entry.image.id, options.no_trunc),
-            size: size_text(sizes.image(entry.image)?, true),
+            size: size_text(sizes.images(&entry.images(&index))?, true),
             created_at: entry
                 .created
                 .map(|date| date.to_utc().format("%Y-%m-%d %H:%M:%S %z %Z").to_string())
@@ -483,46 +656,44 @@ pub fn list(store: &Store, options: Options) -> Result<()> {
     format.write(output, &header, &rows)
 }
 
-/// Images matching `docker images --filter` style filters, newest first, each
-/// with the references that matched. The caller holds the store lock.
-pub(crate) fn select<'a>(
-    index: &'a Index,
-    filters: &[String],
-) -> Result<Vec<(&'a Image, Vec<&'a str>)>> {
+/// An image with the names of it that a filter matched, and the images of all
+/// its platforms.
+pub(crate) struct SelectedImage<'a> {
+    pub image: &'a Image,
+    pub names: Vec<&'a str>,
+    pub platforms: Vec<&'a Image>,
+}
+
+/// Images matching `docker images --filter` style filters, newest first. The
+/// caller holds the store lock.
+pub(crate) fn select<'a>(index: &'a Index, filters: &[String]) -> Result<Vec<SelectedImage<'a>>> {
     let filters = Filters::parse(index, filters)?;
-    let mut selected: Vec<(&Image, Vec<&str>)> = Vec::new();
-    let mut named = BTreeSet::new();
-    for (name, id) in &index.tags {
-        let Some(image) = index.images.get(id) else {
+    let mut selected: Vec<SelectedImage<'a>> = Vec::new();
+    for entry in tag_entries(index) {
+        if !filters.matches(entry) {
             continue;
-        };
-        named.insert(id.as_str());
-        let entry = EntryRow {
-            reference: Some(name),
-            digest: None,
-            dangling: false,
-            image,
-            created: created(image),
-        };
-        if filters.matches(entry) {
-            match selected.iter_mut().find(|(seen, _)| seen.id == image.id) {
-                Some((_, names)) => names.push(name),
-                None => selected.push((image, vec![name])),
+        }
+        let seen = selected
+            .iter_mut()
+            .find(|seen| seen.image.id == entry.image.id);
+        let platforms = entry.images(index);
+        match seen {
+            Some(seen) => {
+                seen.names.extend(entry.reference);
+                // Two indexes can have the same image for this computer.
+                for image in platforms {
+                    if !seen.platforms.iter().any(|known| known.id == image.id) {
+                        seen.platforms.push(image);
+                    }
+                }
             }
+            None => selected.push(SelectedImage {
+                image: entry.image,
+                names: entry.reference.into_iter().collect(),
+                platforms,
+            }),
         }
     }
-    for image in index.images.values() {
-        let entry = EntryRow {
-            reference: None,
-            digest: None,
-            dangling: true,
-            image,
-            created: created(image),
-        };
-        if !named.contains(image.id.as_str()) && filters.matches(entry) {
-            selected.push((image, Vec::new()));
-        }
-    }
-    selected.sort_by_key(|(image, _)| Reverse(created(image)));
+    selected.sort_by_key(|found| Reverse(created(found.image)));
     Ok(selected)
 }

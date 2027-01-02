@@ -133,7 +133,7 @@ pub(crate) fn images(store: &Store, options: &ImageOptions) -> Result<i32> {
     let platform = options.platform.as_deref();
     let platform = platform.map(ImagePlatform::parse).transpose()?;
     print_with(&options.names, format, |name| {
-        let document = read::image(&store.root, name)?;
+        let document = read::image(&store.root, name, platform.as_ref())?;
         if let Some(platform) = &platform {
             let config = json!({
                 "os": document["Os"],
@@ -159,7 +159,7 @@ pub(crate) fn volumes(store: &Store, options: &VolumeOptions) -> Result<i32> {
 fn document(root: &Path, kind: Kind, name: &str, size: bool) -> Result<Value> {
     match kind {
         Kind::Container => read::container(root, name, size),
-        Kind::Image => read::image(root, name),
+        Kind::Image => read::image(root, name, None),
         Kind::Network => read::network(root, name),
         Kind::Volume => read::volume(root, name),
     }

@@ -153,12 +153,12 @@ fn pull(root: &Path, query: &Query, request: &Request) -> Result<Outcome> {
         .map(str::to_owned);
     let credentials = client_credentials(request.header("X-Registry-Auth"));
     let store = store(root);
-    let before = store
-        .index()?
-        .lookup(&reference.name)
-        .ok()
-        .flatten()
-        .map(|found| found.image.id.clone());
+    let before: Vec<String> = {
+        let index = store.index()?;
+        let found = index.lookup(&reference.name).ok().flatten();
+        let images = found.map_or_else(Vec::new, |found| index.platforms(&found));
+        images.into_iter().map(|image| image.id.clone()).collect()
+    };
     let insecure = loopback(&reference.registry);
 
     let (sender, receiver) = mpsc::channel();
@@ -220,7 +220,7 @@ fn pull(root: &Path, query: &Query, request: &Request) -> Result<Outcome> {
                             send(&layer_line("Pull complete", layer))?;
                         }
                         send(&json!({ "status": format!("Digest: {}", pulled.digest) }))?;
-                        let status = if before.as_deref() == Some(pulled.id.as_str()) {
+                        let status = if before.contains(&pulled.id) {
                             format!("Status: Image is up to date for {}", pulled.name)
                         } else {
                             format!("Status: Downloaded newer image for {}", pulled.name)

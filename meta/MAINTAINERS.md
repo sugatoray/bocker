@@ -449,7 +449,7 @@ Both engines need a local Alpine 3.22 image.
 
 ### Features and lifecycle suites
 
-Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that need no runtime. `templates.rs` tests what `--format` and `-f` print, with the output of real Docker as the expected text. `image_options.rs` tests the options of `pull`, `push`, `load`, `save`, `image inspect` and `images`, with a real `bocker registry serve`. The layout of the `images` table for terminals has unit tests in `src/image/table.rs`. `tests/packages/bocker/lifecycle.rs` uses a disposable fixture as the runtime.
+Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that need no runtime. `templates.rs` tests what `--format` and `-f` print, with the output of real Docker as the expected text. `image_options.rs` tests the options of `pull`, `push`, `load`, `save`, `image inspect` and `images`, with a real `bocker registry serve`. `image_options/multi_platform.rs` does so for images with several platforms. The layout of the `images` table for terminals has unit tests in `src/image/table.rs`. `tests/packages/bocker/lifecycle.rs` uses a disposable fixture as the runtime.
 
 **`lifecycle.rs` covers:**
 
@@ -1048,6 +1048,8 @@ To update Rust, read [Rust version](#rust-version).
 - They put fixture `docker-credential-*` scripts first on `PATH`, to cover credential helpers and plaintext Docker config entries.
 - They set `BOCKER_CREDENTIAL_STORE=file`, or put a stand-in `secret-tool` first on `PATH`. Do the same in a new test that logs in, or it writes to the keyring of the developer.
 - On macOS and Windows, the unit test `the_systems_store_keeps_replaces_and_forgets_a_login` uses the real store, with an entry that it removes again.
+
+**Images with several platforms** are in `src/image/index.rs`. In `images.json`, `tags` still gives each name one image, so that older versions can read the store. `index_tags` and `indexes` add the index of the name and its platforms, and `blobs/` keeps the original bytes of the index, the manifests and the attestations. Ask `Index::whole` or `Index::platforms` for everything that a name has, and `Index::lookup_for` for one platform. `push` and `save` must send the original bytes, because a manifest that is written again has another digest.
 
 **The registry over HTTP** has its own listener, `local_registry/front.rs`, in front of tiny_http. It looks at the first byte of each connection, refuses TLS with an answer that starts with `HTTP/`, and passes the rest to tiny_http over an abstract Unix socket. `http_answers_a_tls_attempt_at_once_and_still_serves_http` tests it. To check it with Docker, time a `docker push` to `bocker registry serve`: it must not wait 10 seconds.
 

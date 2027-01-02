@@ -374,6 +374,7 @@ Other requests do not change. Without `BOCKER_SHARES`, other paths do not change
 `pull` and `image pull` get public and private images from Docker Registry V2 and OCI registries.
 
 - They select the Linux platform of the host from a manifest list, or the platform that `--platform OS/ARCH[/VARIANT]` names.
+- All platforms of an image that you pull are kept under its name. The name stands for the platform of the host if it is there.
 - They verify SHA-256 digests.
 - `-a`/`--all-tags` pulls every tag that the registry lists for a repository. It stops at the first failure.
 - `-q`/`--quiet` prints only the full name of the image.
@@ -405,11 +406,12 @@ Other requests do not change. Without `BOCKER_SHARES`, other paths do not change
 
 ### Push
 
-`push` and `image push` publish a tagged, single-platform OCI image with its existing image ID. They use blobs that are already in the target repository. They publish the manifest after the blobs are available.
+`push` and `image push` publish a tagged image with its existing image ID. They use blobs that are already in the target repository. They publish the manifest after the blobs are available.
 
 - `-a`/`--all-tags` pushes every local tag of a repository.
 - `-q`/`--quiet` prints only the full name of the image.
-- `--platform` refuses an image that is for another platform.
+- An image whose platforms are all in the store goes as a whole, with its original index. Otherwise, only the platform of the host goes, and a note says so.
+- `--platform` publishes one platform, and refuses an image that doesn't have it.
 
 ### Multi-platform manifest lists
 
@@ -419,7 +421,7 @@ Other requests do not change. Without `BOCKER_SHARES`, other paths do not change
 
 `load` reads Docker and OCI image-layout archives from a file or stdin.
 
-- It can select a platform from an OCI index.
+- It loads all platforms in the archive under one name, or those that `--platform` names, separated by commas.
 - Before it updates image tags, it verifies blob sizes, digests, and uncompressed layer digests.
 - Layers can be plain tar, gzip or Zstandard, with layer whiteouts.
 - `-q` is accepted. It changes nothing, because `load` shows no progress.
@@ -429,6 +431,7 @@ Other requests do not change. Without `BOCKER_SHARES`, other paths do not change
 `save` and `image save` export one or more local image references to a Docker archive, on stdout or through `-o`.
 
 - Images with preserved configuration bytes keep their image ID when you export and import them again. Older stores can give a different ID, because the configuration is serialized again.
+- An image with several platforms goes as a whole, with its original index. Its archive has both the OCI layout and the `manifest.json` of Docker.
 - `--platform` takes one or more platforms, separated by commas, and refuses an image that is for none of them.
 - `save --format oci` exports a native OCI image layout, and preserves the image ID. It uses the original config bytes, the stored layer blobs, and the tags that you select.
 
@@ -454,15 +457,16 @@ Other requests do not change. Without `BOCKER_SHARES`, other paths do not change
 - `images` and `image ls` list local image IDs and tags.
   - They accept a repository and optional tag, and the reference, label, dangling, before, and since filters.
   - The table has the columns of Docker 29: IMAGE, ID, DISK USAGE, CONTENT SIZE and EXTRA. `U` marks an image that a container uses. In a terminal, the table fits the width and has colors, unless `NO_COLOR` is set.
+  - `--tree` shows the platforms of each image, also those that are not in the store, with their sizes. Sizes of an image count all its platforms.
   - `--no-trunc`, `--digests` and `--format table` print the table with REPOSITORY, TAG and CREATED.
   - Other output: newline-delimited JSON or Go templates, with quiet IDs and full IDs.
   - Untagged images show only with `-a`/`--all` or the dangling filter.
   - `--digests` shows the digest that a registry gave at `pull` or `push`.
-- `image inspect` shows one or more images as a JSON array in the layout of Docker, with `RepoDigests`. It takes `--format`, and `--platform`, which refuses an image for another platform.
+- `image inspect` shows one or more images as a JSON array in the layout of Docker, with `RepoDigests`. It takes `--format`, and `--platform`, which chooses one platform, and refuses an image that doesn't have it.
 - `tag` and `image tag` add a reference.
 - `rmi` and `image rm` remove one or more references. They delete image data that is not used, and keep layers that other images share.
   - They refuse an image that a container uses. `--force` removes it if the container is stopped, but never if it runs.
-  - If the image has another tag, they remove only the tag that you name.
+  - If the image has another tag, they remove only the tag that you name. The last tag takes all platforms of the image with it.
   - An image ID with more than one tag needs `--force`.
   - If one removal fails, the others continue, and the exit status is 1.
 

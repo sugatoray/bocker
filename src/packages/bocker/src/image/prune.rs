@@ -155,19 +155,34 @@ pub(crate) fn prune_images(
 ) -> Result<(Vec<String>, BTreeSet<String>, u64)> {
     let _lock = store.lock()?;
     let mut index = store.index()?;
-    let in_use: BTreeSet<_> = store
+    let used: BTreeSet<_> = store
         .container_records()?
         .into_iter()
         .map(|record| record.image_id)
         .collect();
-    let tagged: BTreeSet<_> = index.tags.values().collect();
+    let wanted = |image: &Image| !used.contains(&image.id) && filters.matches(image);
+    // A name keeps or loses all platforms of its image together.
+    let mut kept: BTreeSet<&str> = BTreeSet::new();
+    for (tag, id) in &index.tags {
+        let whole = index.tagged(tag).map(|(_, whole)| index.images_of(whole));
+        let image = index.images.get(id);
+        let platforms = whole.unwrap_or_else(|| image.into_iter().collect());
+        let unused = platforms.iter().all(|image| !used.contains(&image.id));
+        if !(all && unused && image.is_some_and(wanted)) {
+            kept.extend(platforms.iter().map(|image| image.id.as_str()));
+        }
+    }
+    let named: BTreeSet<&str> = index
+        .members()
+        .into_iter()
+        .chain(index.tags.values().map(String::as_str))
+        .collect();
     let removed: BTreeSet<_> = index
         .images
         .values()
         .filter(|image| {
-            !in_use.contains(&image.id)
-                && (all || !tagged.contains(&image.id))
-                && filters.matches(image)
+            let id = image.id.as_str();
+            !kept.contains(id) && (named.contains(id) || wanted(image))
         })
         .map(|image| image.id.clone())
         .collect();

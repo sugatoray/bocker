@@ -163,6 +163,16 @@ fn push(root: &Path, name: &str, query: &Query, request: &Request) -> Result<Out
                         send(json!({
                             "status": format!("{tag}: digest: {} size: {}", pushed.digest, pushed.size)
                         }))?;
+                        if let Some(index) = pushed.instead_of {
+                            send(json!({
+                                "progressDetail": {},
+                                "aux": {
+                                    "manifestPushedInsteadOfIndex": true,
+                                    "originalIndex": { "digest": index },
+                                    "selectedManifest": { "digest": pushed.digest },
+                                },
+                            }))?;
+                        }
                         send(json!({
                             "progressDetail": {},
                             "aux": { "Tag": tag, "Digest": pushed.digest, "Size": pushed.size },

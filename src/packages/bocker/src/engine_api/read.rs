@@ -10,8 +10,9 @@ use serde_json::{Value, json};
 
 use super::{ApiError, Query};
 use crate::image::list;
+use crate::image::platform::ImagePlatform;
 use crate::image::{created, layer_size};
-use crate::store::{Image, Index, Store};
+use crate::store::{Image, Index, ResolvedImage, Store};
 
 pub(super) fn store(root: &Path) -> Store {
     Store {
@@ -127,6 +128,10 @@ impl<'a> Sizes<'a> {
         }
         Ok(total)
     }
+
+    fn images(&mut self, images: &[&Image]) -> Result<u64> {
+        images.iter().map(|image| self.image(image)).sum()
+    }
 }
 
 fn unix_time(image: &Image) -> i64 {
@@ -169,15 +174,10 @@ pub(super) fn images(root: &Path, query: &Query) -> Result<Value> {
     let selected = list::select(&index, &flat).map_err(|e| ApiError::new(400, format!("{e:#}")))?;
     let mut sizes = Sizes::new(&store);
     let mut summaries = Vec::new();
-    for (image, tags) in selected {
-        let digests = index.repo_digests(&image.id);
-        summaries.push(image_summary(
-            image,
-            &tags,
-            &digests,
-            sizes.image(image)?,
-            -1,
-        ));
+    for found in selected {
+        let digests = index.repo_digests(&found.image.id);
+        let size = sizes.images(&found.platforms)?;
+        summaries.push(image_summary(found.image, &found.names, &digests, size, -1));
     }
     Ok(Value::Array(summaries))
 }
@@ -195,7 +195,7 @@ pub(super) fn image_not_found(name: &str) -> anyhow::Error {
     ApiError::new(404, format!("No such image: {shown}")).into()
 }
 
-fn find_image<'a>(index: &'a Index, name: &str) -> Result<&'a Image> {
+fn find_image<'a>(index: &'a Index, name: &str) -> Result<ResolvedImage<'a>> {
     // `repository@sha256:...` as a registry named the image.
     let by_digest = || {
         index
@@ -203,9 +203,13 @@ fn find_image<'a>(index: &'a Index, name: &str) -> Result<&'a Image> {
             .iter()
             .find(|(_, names)| names.contains(name))
             .and_then(|(id, _)| index.images.get(id))
+            .map(|image| ResolvedImage {
+                image,
+                reference: None,
+            })
     };
     match index.lookup(name) {
-        Ok(Some(resolved)) => Ok(resolved.image),
+        Ok(Some(resolved)) => Ok(resolved),
         _ if name.contains('@') && by_digest().is_some() => Ok(by_digest().expect("found")),
         Ok(None) => Err(image_not_found(name)),
         Err(error) if format!("{error:#}").contains("ambiguous") => {
@@ -224,17 +228,29 @@ fn tags<'a>(index: &'a Index, image: &Image) -> Vec<&'a str> {
         .collect()
 }
 
-/// `GET /images/{name}/json`
-pub(super) fn image(root: &Path, name: &str) -> Result<Value> {
+/// `GET /images/{name}/json`, for one of the image's platforms if it has
+/// `platform`.
+pub(super) fn image(
+    root: &Path,
+    name: &str,
+    platform: Option<&ImagePlatform<'_>>,
+) -> Result<Value> {
     let store = store(root);
     let _lock = store.lock()?;
     let index = store.index()?;
-    let image = find_image(&index, name)?;
+    let found = find_image(&index, name)?;
+    let named = found.image;
+    let platforms = index.platforms(&found);
+    let image = index.for_platform(found, platform).image;
+    let size = match platform {
+        Some(_) => Sizes::new(&store).image(image)?,
+        None => Sizes::new(&store).images(&platforms)?,
+    };
     let config = &image.config;
     let mut document = json!({
         "Id": image.id,
-        "RepoTags": tags(&index, image),
-        "RepoDigests": index.repo_digests(&image.id),
+        "RepoTags": tags(&index, named),
+        "RepoDigests": index.repo_digests(&named.id),
         "Parent": "",
         // As Docker does: the last history entry's comment, unless the
         // config has its own.
@@ -251,7 +267,7 @@ pub(super) fn image(root: &Path, name: &str) -> Result<Value> {
         "Config": config["config"],
         "Architecture": config["architecture"],
         "Os": config["os"],
-        "Size": Sizes::new(&store).image(image)?,
+        "Size": size,
         "GraphDriver": { "Name": "bocker", "Data": null },
         "RootFS": {
             "Type": "layers",
@@ -270,7 +286,7 @@ fn history(root: &Path, name: &str) -> Result<Value> {
     let store = store(root);
     let _lock = store.lock()?;
     let index = store.index()?;
-    let image = find_image(&index, name)?;
+    let image = find_image(&index, name)?.image;
     let mut sizes = Sizes::new(&store);
     let entries = image.config["history"]
         .as_array()
@@ -487,21 +503,28 @@ pub(crate) fn disk_usage(root: &Path) -> Result<DiskUsage> {
         // For each layer, how many images have it, and whether one of them
         // has a container.
         let mut layers: HashMap<&str, (usize, bool)> = HashMap::new();
-        for (image, _) in &selected {
-            let used = per_image.contains_key(image.id.as_str());
-            for layer in image.layers.iter().collect::<BTreeSet<_>>() {
+        let containers = |found: &list::SelectedImage<'_>| -> i64 {
+            let images = found.platforms.iter();
+            images
+                .filter_map(|image| per_image.get(image.id.as_str()))
+                .sum()
+        };
+        for found in &selected {
+            let used = containers(found) > 0;
+            let own = found.platforms.iter().flat_map(|image| &image.layers);
+            for layer in own.collect::<BTreeSet<_>>() {
                 let entry = layers.entry(layer).or_default();
                 entry.0 += 1;
                 entry.1 |= used;
             }
         }
-        for (image, tags) in selected {
-            let size = sizes.image(image)?;
-            let containers = per_image.get(image.id.as_str()).copied().unwrap_or(0);
-            let digests = index.repo_digests(&image.id);
-            let mut summary = image_summary(image, &tags, &digests, size, containers);
+        for found in &selected {
+            let size = sizes.images(&found.platforms)?;
+            let digests = index.repo_digests(&found.image.id);
+            let mut summary =
+                image_summary(found.image, &found.names, &digests, size, containers(found));
             let mut shared = 0_u64;
-            for layer in &image.layers {
+            for layer in found.platforms.iter().flat_map(|image| &image.layers) {
                 if layers[layer.as_str()].0 > 1 {
                     shared += sizes.layer(layer)?;
                 }
@@ -555,7 +578,7 @@ pub(super) fn object(root: &Path, path: &str, query: &Query) -> Option<Result<Va
     let decoded = |text: &str| super::percent_decode(text);
     if let Some(rest) = path.strip_prefix("/images/") {
         if let Some(name) = rest.strip_suffix("/json") {
-            return Some(image(root, &decoded(name)));
+            return Some(image(root, &decoded(name), None));
         }
         if let Some(name) = rest.strip_suffix("/history") {
             return Some(history(root, &decoded(name)));

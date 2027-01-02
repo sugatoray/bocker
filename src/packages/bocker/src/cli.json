@@ -4652,6 +4652,10 @@
           "long": "digests"
         },
         {
+          "id": "tree",
+          "long": "tree"
+        },
+        {
           "id": "help",
           "long": "help",
           "short": "h"
@@ -5252,6 +5256,10 @@
             {
               "id": "digests",
               "long": "digests"
+            },
+            {
+              "id": "tree",
+              "long": "tree"
             },
             {
               "id": "help",

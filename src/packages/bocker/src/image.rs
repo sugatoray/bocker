@@ -25,6 +25,7 @@ use crate::{
 };
 
 pub(crate) mod config;
+pub(crate) mod index;
 pub(crate) mod layers;
 pub(crate) mod list;
 pub(crate) mod load;
@@ -333,12 +334,16 @@ pub fn history(store: &Store, options: History) -> Result<()> {
         .transpose()?;
     let lock = store.lock()?;
     let index = store.index()?;
-    let image = index.resolve(&options.image)?;
-    if let Some(requested) = &options.platform {
-        let requested = ImagePlatform::parse(requested)?;
+    let requested = options.platform.as_deref();
+    let requested = requested.map(ImagePlatform::parse).transpose()?;
+    let image = index
+        .lookup_for(&options.image, requested.as_ref())?
+        .with_context(|| format!("image {} is not loaded", options.image))?
+        .image;
+    if let Some(requested) = &requested {
         let actual = ImagePlatform::from_config(&image.config)?;
         ensure!(
-            actual.matches(&requested),
+            actual.matches(requested),
             "image {} platform {actual} does not match {requested}",
             options.image
         );

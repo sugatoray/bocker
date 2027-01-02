@@ -64,7 +64,7 @@ fn save(root: &Path, names: Vec<String>) -> Result<Outcome> {
 /// `POST /images/load`: loads an archive from the request body.
 fn load(root: &Path, request: &Request) -> Result<Outcome> {
     let loaded = store(root)
-        .load(request.take_body(), None)
+        .load(request.take_body(), &[])
         .map_err(|error| bad(format!("{error:#}")))?;
     let mut body = Vec::new();
     for reference in loaded {
