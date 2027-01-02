@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Compose builds have the settings of `bocker build`: `args`, `target`, `labels`, `tags`, `secrets`, `ssh`, `dockerfile_inline`, `no_cache`, `pull`, `network`, `extra_hosts`, `shm_size` and `ulimits`. `compose build` takes the services to build, and has `--build-arg`, `--no-cache`, `--pull`, `-q`, `--ssh` and `--with-dependencies`. On macOS and Windows, this needs the new VM image.
 - Compose has the commands `start`, `create`, `kill`, `rm`, `pause` and `unpause`, as in Docker. On macOS and Windows, this needs the new VM image.
 - More options of Docker in Compose: `up --no-build`, `--pull`, `--no-recreate`, `--remove-orphans`, `--no-start`, `-V`, `--always-recreate-deps`, `--quiet-pull`, `--quiet-build` and `-y`; `down SERVICE`, `--rmi`, `--remove-orphans` and `-t`; `pull SERVICE`, `-q`, `--policy`, `--include-deps`, `--ignore-buildable` and `--ignore-pull-failures`; `run -q`, `--quiet-pull`, `--quiet-build`, `--no-recreate` and `--remove-orphans`. On macOS and Windows, this needs the new VM image.
+- Compose has Docker's commands that show something about a project: `images`, `ls`, `port`, `top`, `stats`, `events`, `version`, `volumes` and `wait`. All but `version` and `ls` also work without a Compose file, if you name the project with `-p`. On macOS and Windows, this needs the new VM image.
+- `compose ps` and `compose logs` have the options of Docker: `ps` takes `-a`, `-q`, `--services`, `--status`, `--filter`, `--format`, `--no-trunc` and `--orphans`, and `logs` takes `-f`, `-n`, `-t`, `--since`, `--until`, `--index`, `--no-color` and `--no-log-prefix`. On macOS and Windows, this needs the new VM image.
+- Containers of Compose have Docker's labels for the service, the number, the files and the folder of the project, so Docker tools can sort them through the Engine API. Containers that you made before get them from `compose up --force-recreate`.
 
 ### Changed
 
@@ -21,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `compose up --force-recreate SERVICE` leaves the containers of its dependencies, as in Docker. Use `--always-recreate-deps` to replace them too.
 - `compose down` leaves the containers of services that the file no longer has, and those of `compose run` that ended. `up`, `create` and `run` name them in a warning, and `--remove-orphans` removes them. `down -v` also removes the volumes without a name. All of this is as in Docker.
 - `compose down -v` keeps a volume that the file calls `external`, also when the project made it earlier.
+- `compose ps` prints the columns of Docker and only the containers that run. Use `-a` for all of them, and `--format json` or `-q` in scripts.
+- `compose logs` prints the name of the container before each line, as Docker does, in place of a `==> web <==` line above the output. All of it goes to standard output. After `logs`, `-f` now follows the output: write `compose -f FILE logs` to choose a file.
 
 ## [0.38.0] - 2027-01-02
 

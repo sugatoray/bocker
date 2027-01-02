@@ -150,21 +150,36 @@ impl Loaded {
 
     /// The labels by which Compose finds the container of a service again.
     pub fn service_labels(&self, service: &str) -> Result<Vec<String>> {
-        Ok(vec![
-            format!("com.docker.compose.project={}", self.name),
-            format!("{SERVICE}={service}"),
-            format!("{ONE_OFF}=False"),
+        let mut labels = self.source_labels(service, "False");
+        labels.extend([
             "com.docker.compose.container-number=1".to_owned(),
             format!("{CONFIG_HASH}={}", self.config_hash(service)?),
-        ])
+        ]);
+        Ok(labels)
     }
 
     /// The labels of a container that `compose run` makes.
     pub fn one_off_labels(&self, service: &str) -> Vec<String> {
+        self.source_labels(service, "True")
+    }
+
+    /// The labels that say where a container comes from.
+    fn source_labels(&self, service: &str, one_off: &str) -> Vec<String> {
+        let files: Vec<_> = self
+            .files
+            .iter()
+            .map(|file| file.display().to_string())
+            .collect();
+        let directory = self.directory.display();
         vec![
             format!("com.docker.compose.project={}", self.name),
+            format!(
+                "com.docker.compose.project.config_files={}",
+                files.join(",")
+            ),
+            format!("com.docker.compose.project.working_dir={directory}"),
             format!("{SERVICE}={service}"),
-            format!("{ONE_OFF}=True"),
+            format!("{ONE_OFF}={one_off}"),
         ]
     }
 

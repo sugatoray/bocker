@@ -18,7 +18,7 @@ const LONGEST: usize = 16 * 1024;
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
 
 /// Which lines to show, and how. The default is all of them as they are.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct LogQuery {
     /// Wait for more until the container stops.
     pub follow: bool,
@@ -236,7 +236,7 @@ impl Store {
         Ok(())
     }
 
-    fn is_active(&self, key: &str) -> Result<bool> {
+    pub(crate) fn is_active(&self, key: &str) -> Result<bool> {
         Ok(matches!(
             self.state(key)?["status"].as_str(),
             Some("running" | "paused" | "pausing")

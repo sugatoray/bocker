@@ -142,16 +142,27 @@ pub fn ports(bindings: &[Binding]) -> String {
 /// Writes rows aligned like Docker's tabwriter: each column is at least 10
 /// characters wide with 3 spaces of padding, and the last is not padded.
 pub fn write_table(out: &mut impl Write, rows: impl Iterator<Item = Vec<String>>) -> Result<()> {
+    write_columns(out, rows, 10, 3)
+}
+
+/// Writes rows in columns of at least `least` characters, `padding` of them
+/// spaces. Docker Compose has other widths than the rest of Docker.
+pub fn write_columns(
+    out: &mut impl Write,
+    rows: impl Iterator<Item = Vec<String>>,
+    least: usize,
+    padding: usize,
+) -> Result<()> {
     let rows: Vec<Vec<String>> = rows.collect();
     let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
     let widths: Vec<usize> = (0..columns)
         .map(|column| {
             rows.iter()
                 .filter_map(|row| row.get(column))
-                .map(|cell| cell.chars().count() + 3)
+                .map(|cell| cell.chars().count() + padding)
                 .max()
                 .unwrap_or(0)
-                .max(10)
+                .max(least)
         })
         .collect();
     for row in rows {

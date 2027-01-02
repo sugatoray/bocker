@@ -757,6 +757,11 @@ mod tests {
             rewritten("compose up -d -f /Volumes/data/compose.yaml", &shares).unwrap(),
             "compose up -d -f /mnt/data/compose.yaml"
         );
+        // `-f` follows the output there.
+        assert_eq!(
+            rewritten("compose -f /Volumes/data/a.yaml logs -f /Users/me", &shares).unwrap(),
+            "compose -f /mnt/data/a.yaml logs -f /Users/me"
+        );
         assert_eq!(
             rewritten(
                 "compose -f /Volumes/data/a.yaml --file=/Users/me/inner/b.yaml -f c.yaml config",

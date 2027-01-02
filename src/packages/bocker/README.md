@@ -570,13 +570,15 @@ services:
 bocker compose config
 bocker compose up -d --build
 bocker compose ps
-bocker compose logs web
+bocker compose logs -f web
 bocker compose exec web sh
 bocker compose run --rm web npm test
 bocker compose restart web
 bocker compose stop
 bocker compose down
 ```
+
+`compose ps` lists the containers that run, and with `-a` all of them. `compose logs`, `images`, `port`, `top`, `stats`, `events`, `volumes` and `wait` also look at the containers of a project, and `compose ls` lists all projects. They take the options of Docker.
 
 Without `-d`, `compose up` stays attached: it shows each service's output with its name in front, and stops the services when you press Ctrl+C (press it again to kill them). `--abort-on-container-exit`, `--abort-on-container-failure` and `--exit-code-from SERVICE` end it with a container, which suits test runs. `compose run` starts the service's dependencies and then a new container for one command; `compose exec` runs a command in the running container. Both use a terminal when there is one (`-T` turns that off).
 

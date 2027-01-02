@@ -9,8 +9,8 @@ use super::{
     build, config, create, down,
     lifecycle::{self, stop_or_restart},
     logs,
-    project::load_project,
-    ps, pull, rm, run, up,
+    project::{find_project, load_project},
+    ps, pull, report, rm, run, stats, up,
 };
 use crate::store::Store;
 
@@ -72,9 +72,27 @@ pub enum Action {
     /// Stop and remove the project's containers
     Down(down::Down),
     /// List the project's containers
-    Ps,
+    Ps(ps::Ps),
     /// Display service output
-    Logs { services: Vec<String> },
+    Logs(logs::Logs),
+    /// List the images of the project's containers
+    Images(report::Images),
+    /// List the projects that have containers
+    Ls(report::Ls),
+    /// Print where the ports of a service are published
+    Port(report::Port),
+    /// Show the running processes of the services
+    Top { services: Vec<String> },
+    /// Show live resource usage of the project's containers
+    Stats(stats::Stats),
+    /// Stream the events of the project's containers
+    Events(report::Events),
+    /// Show the version of Bocker Compose
+    Version(report::Version),
+    /// List the project's volumes
+    Volumes(report::Volumes),
+    /// Wait for the containers of services to stop
+    Wait(report::Wait),
 }
 
 #[derive(Args)]
@@ -91,7 +109,6 @@ impl Action {
         matches!(
             self,
             Self::Down(_)
-                | Self::Ps
                 | Self::Start { .. }
                 | Self::Stop { .. }
                 | Self::Restart { .. }
@@ -100,13 +117,45 @@ impl Action {
                 | Self::Kill(_)
                 | Self::Rm(_)
                 | Self::Exec(_)
+        ) || self.reports()
+    }
+
+    /// Whether it only looks at the containers there are, so that the name of
+    /// the project is enough.
+    fn reports(&self) -> bool {
+        matches!(
+            self,
+            Self::Ps(_)
+                | Self::Logs(_)
+                | Self::Images(_)
+                | Self::Port(_)
+                | Self::Top { .. }
+                | Self::Stats(_)
+                | Self::Events(_)
+                | Self::Volumes(_)
+                | Self::Wait(_)
         )
     }
 }
 
 /// Runs the command on its project.
 pub fn execute(store: &Store, options: Compose) -> Result<i32> {
-    let loaded = load_project(&options)?;
+    match options.command {
+        Action::Ls(options) => return report::ls(store, &options).map(|()| 0),
+        Action::Version(options) => {
+            report::version(&options);
+            return Ok(0);
+        }
+        Action::Stats(options) if options.all_projects => {
+            return options.run(store, None).map(|()| 0);
+        }
+        _ => {}
+    }
+    let loaded = if options.command.reports() {
+        find_project(&options)?
+    } else {
+        load_project(&options)?
+    };
     match options.command {
         Action::Config => config::run(loaded)?,
         Action::Build(options) => build::run(store, loaded, &options)?,
@@ -127,8 +176,16 @@ pub fn execute(store: &Store, options: Compose) -> Result<i32> {
         Action::Kill(options) => lifecycle::kill(store, &loaded, &options)?,
         Action::Rm(options) => rm::run(store, &loaded, &options)?,
         Action::Down(options) => down::run(store, &loaded, &options)?,
-        Action::Ps => ps::run(store, &loaded)?,
-        Action::Logs { services } => logs::run(store, loaded, services)?,
+        Action::Ps(options) => options.run(store, &loaded)?,
+        Action::Logs(options) => options.run(store, &loaded)?,
+        Action::Images(options) => report::images(store, &loaded, &options)?,
+        Action::Port(options) => report::port(store, &loaded, &options)?,
+        Action::Top { services } => report::top(store, &loaded, &services)?,
+        Action::Stats(options) => options.run(store, Some(&loaded))?,
+        Action::Events(options) => report::events(store, &loaded, &options)?,
+        Action::Volumes(options) => report::volumes(store, &loaded, &options)?,
+        Action::Wait(options) => return report::wait(store, &loaded, &options),
+        Action::Ls(_) | Action::Version(_) => unreachable!("they need no project"),
     }
     Ok(0)
 }

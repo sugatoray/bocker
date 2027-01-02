@@ -1723,6 +1723,222 @@
           "name": "ps",
           "options": [
             {
+              "id": "all",
+              "long": "all",
+              "short": "a"
+            },
+            {
+              "id": "filter",
+              "long": "filter",
+              "value": true
+            },
+            {
+              "id": "format",
+              "long": "format",
+              "value": true
+            },
+            {
+              "id": "no_trunc",
+              "long": "no-trunc"
+            },
+            {
+              "id": "orphans",
+              "long": "orphans"
+            },
+            {
+              "id": "quiet",
+              "long": "quiet",
+              "short": "q"
+            },
+            {
+              "id": "services",
+              "long": "services"
+            },
+            {
+              "id": "status",
+              "long": "status",
+              "value": true
+            },
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "names"
+            }
+          ]
+        },
+        {
+          "name": "logs",
+          "options": [
+            {
+              "id": "file",
+              "long": "file",
+              "value": true
+            },
+            {
+              "id": "follow",
+              "long": "follow",
+              "short": "f"
+            },
+            {
+              "id": "index",
+              "long": "index",
+              "value": true
+            },
+            {
+              "id": "no_color",
+              "long": "no-color"
+            },
+            {
+              "id": "no_log_prefix",
+              "long": "no-log-prefix"
+            },
+            {
+              "id": "since",
+              "long": "since",
+              "value": true
+            },
+            {
+              "id": "tail",
+              "long": "tail",
+              "short": "n",
+              "value": true
+            },
+            {
+              "id": "timestamps",
+              "long": "timestamps",
+              "short": "t"
+            },
+            {
+              "id": "until",
+              "long": "until",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "services"
+            }
+          ]
+        },
+        {
+          "name": "images",
+          "options": [
+            {
+              "id": "format",
+              "long": "format",
+              "value": true
+            },
+            {
+              "id": "quiet",
+              "long": "quiet",
+              "short": "q"
+            },
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "services"
+            }
+          ]
+        },
+        {
+          "name": "ls",
+          "options": [
+            {
+              "id": "all",
+              "long": "all",
+              "short": "a"
+            },
+            {
+              "id": "filter",
+              "long": "filter",
+              "value": true
+            },
+            {
+              "id": "format",
+              "long": "format",
+              "value": true
+            },
+            {
+              "id": "quiet",
+              "long": "quiet",
+              "short": "q"
+            },
+            {
               "id": "file",
               "long": "file",
               "short": "f",
@@ -1752,8 +1968,301 @@
           ]
         },
         {
-          "name": "logs",
+          "name": "port",
           "options": [
+            {
+              "id": "index",
+              "long": "index",
+              "value": true
+            },
+            {
+              "id": "protocol",
+              "long": "protocol",
+              "value": true
+            },
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "service"
+            },
+            {
+              "id": "private_port"
+            }
+          ]
+        },
+        {
+          "name": "top",
+          "options": [
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "services"
+            }
+          ]
+        },
+        {
+          "name": "stats",
+          "options": [
+            {
+              "id": "aggregate",
+              "long": "aggregate"
+            },
+            {
+              "id": "all",
+              "long": "all",
+              "short": "a"
+            },
+            {
+              "id": "all_projects",
+              "long": "all-projects"
+            },
+            {
+              "id": "format",
+              "long": "format",
+              "value": true
+            },
+            {
+              "id": "no_stream",
+              "long": "no-stream"
+            },
+            {
+              "id": "no_trunc",
+              "long": "no-trunc"
+            },
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "service"
+            }
+          ]
+        },
+        {
+          "name": "events",
+          "options": [
+            {
+              "id": "json",
+              "long": "json"
+            },
+            {
+              "id": "since",
+              "long": "since",
+              "value": true
+            },
+            {
+              "id": "until",
+              "long": "until",
+              "value": true
+            },
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "services"
+            }
+          ]
+        },
+        {
+          "name": "version",
+          "options": [
+            {
+              "id": "file",
+              "long": "file",
+              "value": true
+            },
+            {
+              "id": "format",
+              "long": "format",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "short",
+              "long": "short"
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ]
+        },
+        {
+          "name": "volumes",
+          "options": [
+            {
+              "id": "format",
+              "long": "format",
+              "value": true
+            },
+            {
+              "id": "quiet",
+              "long": "quiet",
+              "short": "q"
+            },
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "services"
+            }
+          ]
+        },
+        {
+          "name": "wait",
+          "options": [
+            {
+              "id": "down_project",
+              "long": "down-project"
+            },
             {
               "id": "file",
               "long": "file",
@@ -1841,6 +2350,33 @@
             },
             {
               "name": "logs"
+            },
+            {
+              "name": "images"
+            },
+            {
+              "name": "ls"
+            },
+            {
+              "name": "port"
+            },
+            {
+              "name": "top"
+            },
+            {
+              "name": "stats"
+            },
+            {
+              "name": "events"
+            },
+            {
+              "name": "version"
+            },
+            {
+              "name": "volumes"
+            },
+            {
+              "name": "wait"
             },
             {
               "name": "help"
@@ -7412,6 +7948,33 @@
             },
             {
               "name": "logs"
+            },
+            {
+              "name": "images"
+            },
+            {
+              "name": "ls"
+            },
+            {
+              "name": "port"
+            },
+            {
+              "name": "top"
+            },
+            {
+              "name": "stats"
+            },
+            {
+              "name": "events"
+            },
+            {
+              "name": "version"
+            },
+            {
+              "name": "volumes"
+            },
+            {
+              "name": "wait"
             }
           ]
         },

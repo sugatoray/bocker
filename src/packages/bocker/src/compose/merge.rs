@@ -34,6 +34,18 @@ const OVERRIDES: [&str; 4] = [
 
 /// The Compose file of the nearest folder that has one, from `directory`
 /// upwards, and the override file beside it.
+/// There is no Compose file here.
+#[derive(Debug)]
+pub struct NoFile;
+
+impl std::fmt::Display for NoFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("no Compose file found")
+    }
+}
+
+impl std::error::Error for NoFile {}
+
 pub fn default_files(directory: &Path) -> Result<Vec<PathBuf>> {
     for directory in directory.ancestors() {
         if let Some(file) = first_file(directory, FILES) {
@@ -42,7 +54,7 @@ pub fn default_files(directory: &Path) -> Result<Vec<PathBuf>> {
                 .collect());
         }
     }
-    bail!("no Compose file found")
+    Err(NoFile.into())
 }
 
 fn first_file(directory: &Path, names: [&str; 4]) -> Option<PathBuf> {

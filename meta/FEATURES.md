@@ -1192,7 +1192,7 @@ With `system service --forward` beside it, `docker build` on the host builds in 
 
 ### Compose commands
 
-`compose config`, `build`, `pull`, `create`, `up`, `start`, `run`, `exec`, `pause`, `unpause`, `stop`, `restart`, `kill`, `rm`, `ps`, `logs`, and `down` manage projects within the supported Compose subset.
+`compose config`, `build`, `pull`, `create`, `up`, `start`, `run`, `exec`, `pause`, `unpause`, `stop`, `restart`, `kill`, `rm`, and `down` manage projects within the supported Compose subset.
 
 - Choose Compose files with `-f` or `COMPOSE_FILE`, and a project name with `-p` or `COMPOSE_PROJECT_NAME`.
 - `up` can select services, build or pull images, and replace containers. See [Changed services](#changed-services).
@@ -1212,6 +1212,29 @@ With `system service --forward` beside it, `docker build` on the host builds in 
 - If a service shares a namespace or volumes with a replaced container, its container is also replaced.
 - A container from a Bocker before 0.39.0 stays, because nothing tells how its service was.
 - **Orphans** are containers of services that the files no longer have, and ended containers of `compose run`. Bocker names them in a warning. `--remove-orphans` or `COMPOSE_REMOVE_ORPHANS=1` removes them. `COMPOSE_IGNORE_ORPHANS=1` hides the warning.
+
+### Compose reports
+
+These commands look at the containers of a project. They take the options of Docker, and print what it prints.
+
+| Command | What it shows |
+| --- | --- |
+| `ps` | The containers that run. `-a` adds the others and those of `compose run`. `--status` selects by state |
+| `logs` | The output, with the name of the container before each line. `-f` follows it until the last container ends |
+| `images` | The image of each container |
+| `ls` | All projects that have containers, with their states and files |
+| `port SERVICE [PORT]` | Where the ports are published |
+| `top` | The processes of the services |
+| `stats` | The use of processor, memory, network and disk. `--aggregate` adds up each project, and `--all-projects` shows the containers of all of them |
+| `events` | The events of the containers of the services |
+| `volumes` | The volumes of the project, or of some services |
+| `wait SERVICE...` | Waits until the containers end, and returns the status of the last one. `--down-project` removes the project after the first end |
+| `version` | The version of Bocker |
+
+- With `-p NAME` and without `-f`, they do not read a Compose file, so they work in any folder. They then know only the services that have containers.
+- `logs` without names shows the services in the file whose profiles are on. `ps --orphans=false` does the same.
+- After `logs`, `-f` follows the output, and after `version` it sets the format. Put the `-f` of a Compose file before the command.
+- Containers have the labels of Docker Compose for their project, service, number, files and folder.
 
 ### Attached `compose up`
 
