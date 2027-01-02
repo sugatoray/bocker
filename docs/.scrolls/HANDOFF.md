@@ -2,15 +2,19 @@
 
 ## Current state · 2 January 2027
 
+**0.39.0 is live** on npm for all 14 packages, with provenance, and on [GitHub](https://github.com/sugatoray/bocker/releases/tag/bocker-v0.39.0) for the VM images, all from commit `fd521fa`, with exactly the files that passed the hosted runs. It was not tried on a Mac or on Windows yet.
+
 **0.38.0 is live** on npm for all 14 packages, with provenance, and on [GitHub](https://github.com/sugatoray/bocker/releases/tag/bocker-v0.38.0) for the VM images, all from commit `18a9166`. On the user's Mac, the first run of the scripted acceptance test failed at step 5 and passed the rest. The second run passed completely.
 
-**Step 5 failed in the first of the two runs of 0.38.0.** The first pull after the VM started gave `failed to lookup address information: Try again`, after 5 seconds. Likely cause: `guest/init` asked for an address (`udhcpc`) in the background, and the agent answered before the VM had a DNS server. The published x64 image does this under QEMU when DHCP is slow. This part of `init` is unchanged since 0.30.0, so 0.39.0 as in #420 has the fault too. The fix is a pull request of its own on top of #420: the agent waits for the file `/run/bocker-guest/network`. Its images were not built by CI or tried on a Mac.
+**Step 5 failed in the first of the two runs of 0.38.0.** The first pull after the VM started gave `failed to lookup address information: Try again`, after 5 seconds. Likely cause: `guest/init` asked for an address (`udhcpc`) in the background, and the agent answered before the VM had a DNS server. The published x64 image does this under QEMU when DHCP is slow. This part of `init` is unchanged since 0.30.0, so 0.39.0 has the fault too. 0.40.0 has the fix (#423): the agent waits for the file `/run/bocker-guest/network`. It was not tried on a Mac.
 
-**0.39.0 is prepared, and not published.** Each pull request has one commit and the one before it as its base: #353, #355, #364, #373, #375, #386, #357, #382, #398, #406, #408, #410, #413, and last the release, [#420](https://github.com/sugatoray/bocker/pull/420). They are in one straight line on `master`, so one CI run on the release covers all of them. After the merge, the user runs **Bocker VM image release** on `master` with the draft release, and then **Bocker npm publish** with the ID of that run, as in [PUBLISH](../../meta/PUBLISH.md#running-it).
+**0.40.0 is prepared, and not published.** Each pull request has the one before it as its base: #423, #359, #366, #377, #388, #392, #380, #390, #402, #361, #369, #384, #404, #425, and last the release, [#428](https://github.com/sugatoray/bocker/pull/428). They are in one straight line on `master`, so one CI run on the release covers all of them. After the merge, the user runs **Bocker VM image release** on `master` with the draft release, and then **Bocker npm publish** with the ID of that run, as in [PUBLISH](../../meta/PUBLISH.md#running-it).
 
-**Next:** 0.40.0 (Engine API, images and `bocker ui`) is open as a stack of pull requests. Separate sessions build it, by the [roadmap](../../meta/notes/cli/ROADMAP.md).
+**Next:** the roadmap ends with 0.40.0. Left of it is 40.10 (youki 0.9.0 and RootlessKit 3.x), not before 21 January 2027, so it moved to 0.41.0.
 
 **Mac acceptance test:** the [Mac script](../../scripts/uat_mac.sh) passed completely with 0.37.0 from npm, and in the second of two runs with 0.38.0 from npm. The first failed at step 5 only (above). It covers steps 3 to 20 and 24 of the [guide](../../meta/UAT.md) with a new VM, on an Apple M3 Max with macOS 15.6.1 and Node.js 26.15.1.
+
+**What 0.40.0 brings:** items 40.1 to 40.14 of the roadmap, except 40.10. Files of an image have their owners, in containers, builds and volumes. All platforms of an image stay under one name. `cp` reaches volumes and files of other users. `top` takes the options of `ps`. The Engine API has `stats`, the newer settings of `create`, several networks for a container, and version 1.50. `bocker ui` has a terminal in a container, CPU and memory, and forms for volumes and networks. **What can break scripts** is first in the changelog: the Engine API refuses settings that Bocker can't use, `load` loads every platform, `manifest inspect LIST MANIFEST` prints the manifest, and `top` shows names and local times.
 
 **What 0.39.0 brings:** items 39.1 to 39.12 of the roadmap, which are about Compose: 68 of Docker's 94 service settings, secrets and configs, `extends` and `include`, several containers for a service, `up --wait`, `watch`, `--dry-run`, and nearly all commands of Docker Compose. It also fixes containers that ignored the signals that the caller of Bocker ignores. **What can break scripts** is first in the changelog: `up` replaces changed containers, `down` leaves orphans, `ps`, `logs` and `config` print what Docker prints, and `attach` returns the exit status of the container.
 
@@ -22,27 +26,27 @@
 
 **CLI reference and Diagnostics:** the user chose a new tab with the page's own look for the reference. `npm run tour` still builds the page on its own, and it goes into the VM image. The user asked for the version and Diagnostics. Hiding personal details by default, the facts before `bocker info` and the note about an older VM were added as suggestions. Neither was checked on a Mac or on Windows.
 
+## Verification of 0.40.0
+
+- **Release branch on Linux.** The release build prints `bocker 0.40.0`. 1,093 Rust tests of the engine build passed as a regular user in a Cloud session (one more is ignored). 68 unit tests of the client, 153 npm and 353 Python tests passed. The four that build or boot a VM image were skipped. Clippy for both builds, the formatters, Biome, and the browser checks of `bocker ui` in Chromium passed.
+- **Acceptance step 32.** Its first three blocks ran on Linux with the real youki and Docker Compose, and gave what the guide expects. The five starts of the VM, the part with `bocker ui` and the Windows commands of step 29 were not run.
+- **`workflows.sh`,** which CI runs with Compose projects, passed with the real youki.
+- **Banners and CLI tour.** The launcher's banner was drawn again, and the tour was recorded with real containers. It now also shows `images --tree` and `top -o`.
+- **Hosted runs.** CI passed on #423, which has only the fix of the VM's start. Nothing has run on this commit: not the desktop CI, the VM images, `cargo deny`, macOS or Windows.
+
 ## Verification of 0.39.0
 
-- **Release branch on Linux.** The release build prints `bocker 0.39.0`. 1,028 Rust tests of the engine build passed as a regular user in a Cloud session (one more is ignored). `the_browser_interface_opens_a_shell_in_the_vfkit_vm` failed once in the full run with `process still runs`, and passed in eight more runs; the cause is unknown. 68 unit tests of the client, 153 npm and 343 Python tests passed. The four that build or boot a VM image were skipped. Clippy for both builds, the formatters, Biome, and the browser checks of `bocker ui` in Chromium passed.
-- **Acceptance step 31.** Its Mac commands ran on Linux with the real youki, and gave what the guide expects. `init: true` used the static program of 0.37.0, because the build here isn't static. The test in an editor and the Windows commands of step 28 were not run.
-- **`workflows.sh`,** which CI runs with Compose projects, passed with the real youki.
-- **Banners and CLI tour.** The launcher's banner was drawn again, and the tour was recorded with real containers. It now also shows `compose scale` and `compose ls`.
-- **Hosted runs.** The [desktop CI](https://github.com/sugatoray/bocker/actions/runs/53256151151), with macOS and Windows, and the [VM image run](https://github.com/sugatoray/bocker/actions/runs/53257503036) passed on `19f8e76`. Later commits change only the notes.
-- **Not run:** `cargo deny`, and anything on the user's own computers. `watch` has never run through the VM.
-
-## Verification of 0.38.0
-
-- The [desktop CI](https://github.com/sugatoray/bocker/actions/runs/53237121169), with macOS and Windows, and the [VM image run](https://github.com/sugatoray/bocker/actions/runs/53238864967) passed on `59b1e7d`. `master` at `18a9166` has the same files, except for the notes.
-- All Mac commands of acceptance step 30 ran on Linux with the real youki. The Windows commands were not run.
+- The [desktop CI](https://github.com/sugatoray/bocker/actions/runs/53256151151), with macOS and Windows, and the [VM image run](https://github.com/sugatoray/bocker/actions/runs/53257503036) passed on `19f8e76`. `master` at `fd521fa` has the same files.
+- The Mac commands of acceptance step 31 and `workflows.sh` ran on Linux with the real youki. `the_browser_interface_opens_a_shell_in_the_vfkit_vm` failed once with `process still runs`, and passed in eight more runs; the cause is unknown.
+- The test in an editor and the Windows commands of step 28 were not run. `watch` has never run through the VM.
 
 ## Left to test on real computers
 
-Nothing of 0.39.0 was tried on a real Mac or Windows computer, and of 0.38.0 only steps 3 to 20, 24, 29 and 30 on a Mac. Steps 29 (Docker parity) and 30 (builds and more of `run`) passed with 0.38.0 from npm, on an Apple M3 Max with macOS 15.6.1. The steps are in the [guide](../../meta/UAT.md).
+Nothing of 0.39.0 or 0.40.0 was tried on a real Mac or Windows computer, and of 0.38.0 only steps 3 to 20, 24, 29 and 30 on a Mac. Steps 29 (Docker parity) and 30 (builds and more of `run`) passed with 0.38.0 from npm, on an Apple M3 Max with macOS 15.6.1. The steps are in the [guide](../../meta/UAT.md).
 
-1. **Mac:** the script again with 0.39.0, and step 31 (Compose, from 0.39.0).
-2. **Mac, still open from 0.36.0:** steps 21 to 23 (a restart of the Mac, sleep, a day of use), step 25, step 26 (`bocker ui`, now also with the CLI reference and Diagnostics), step 27 (the keychain), step 28 (`registry https`), an upgrade of an existing VM, and an Intel Mac.
-3. **Windows with WSL2:** all steps. The new ones are 26 (0.37.0), 27 (0.38.0) and 28 (0.39.0). Steps 24 and 25 are from 0.36.0.
+1. **Mac:** the script again with 0.39.0 or later, step 31 (Compose, from 0.39.0) and step 32 (owners, platforms, the Engine API and `bocker ui`, from 0.40.0).
+2. **Mac, still open from 0.36.0:** steps 21 to 23 (a restart of the Mac, sleep, a day of use; [`uat_mac_more.sh`](../../scripts/uat_mac_more.sh) runs them, and the user put them off on 2 January 2027), step 25, step 26 (`bocker ui`, now also with the CLI reference and Diagnostics), step 27 (the keychain), step 28 (`registry https`), an upgrade of an existing VM, and an Intel Mac.
+3. **Windows with WSL2:** all steps. The new ones are 26 (0.37.0), 27 (0.38.0), 28 (0.39.0) and 29 (0.40.0). Steps 24 and 25 are from 0.36.0.
 
 ## VM shell after an update
 

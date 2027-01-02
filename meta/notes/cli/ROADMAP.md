@@ -114,7 +114,7 @@ Sizes: **S** is up to about 300 changed lines with tests, **M** up to 800, and *
 | **40.7** | `top` takes the options of `ps` that Docker's users type: `aux`, `-o user` and others | S | `containers/processes.rs` | 37.6 | top |
 | **40.8** | `manifest inspect -v`, `manifest annotate --os-version` and `--os-features`, `commit --no-pause` | S | `image/manifest_list.rs`, `cli/images.rs` | 40.5 | image |
 | **40.9** | `cp` reads and writes the mounts of a running container | L | `containers/files.rs`, `containers/files/` | 40.6 | files |
-| **40.10** | Move to youki 0.9.0 and RootlessKit 3.x. Fix SIGPIPE with it: youki ignores the signal, and so do the processes of a container (`yes \| head -n 1` prints “Broken pipe”). Not before 21 January 2027. Check both in the VM image under QEMU. | L | `scripts/`, `guest/` | None | runtime |
+| **40.10** | Move to youki 0.9.0 and RootlessKit 3.x. Fix SIGPIPE with it: youki ignores the signal, and so do the processes of a container (`yes \| head -n 1` prints “Broken pipe”). Not before 21 January 2027, so it moved to 0.41.0. Check both in the VM image under QEMU. | L | `scripts/`, `guest/` | None | runtime |
 | **40.11** | Correct owners of image files for users other than root. `RUN` steps can `chown` and switch users, and the layer records the owners. Volumes get the owners at copy-up too. | L | `image/layers.rs`, `builder.rs`, `builder/run.rs`, `volumes.rs`, `containers/cleanup.rs` | 40.5, 40.6 | owners |
 | **40.13** | Engine API: a container joins every network that a `create` request names, as `docker compose up` sends it for a service with several `networks`. Found in 40.2. | S | `engine_api/create.rs`, `networks.rs` | 40.2 | api |
 | **40.14** | `rmi --platform`, and the `platform` setting of the Engine API for push, save, load, history and inspect, with the platforms for `docker images --tree`, and API version 1.50. Found in 40.5. | M | `image/remove.rs`, `image/list.rs`, new `engine_api/platform.rs` and `engine_api/manifests.rs`, `engine_api/read.rs` | 40.8 | image |
@@ -133,7 +133,7 @@ These are built, or can't be built without the computer. Do not start them in th
 
 | What | Where | State |
 | --- | --- | --- |
-| The rest of the [acceptance test](../../UAT.md) | Mac steps 21 to 23, 25 to 28 and 31, an upgrade of an existing VM, an Intel Mac | Built |
+| The rest of the [acceptance test](../../UAT.md) | Mac steps 21 to 23, 25 to 28, 31 and 32, an upgrade of an existing VM, an Intel Mac | Built |
 | The whole acceptance test | Windows with WSL2, and Windows on Arm | Built |
 | `bocker ui` with its dashboard, VM shell, Diagnostics and Docker Hub section | Mac and Windows | Built |
 | Logins in the keychain and the Credential Manager | Mac and Windows | Built |
