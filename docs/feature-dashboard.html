@@ -1049,6 +1049,12 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Engine & platforms",
+      "title": "Sleep, restart and a day of use on a Mac",
+      "status": "UAT pending",
+      "detail": "Run steps 21–23 of the [acceptance test](../../meta/UAT.md) on a Mac: sleep, a restart and a day of use. The user put them off on 2 January 2027, to do later. `bash scripts/uat_mac_more.sh VERSION` runs them and goes on where it stopped. Steps 29 and 30 passed with this script and 0.38.0 from npm, on an Apple M3 Max with macOS 15.6.1. Only tests with stand-ins have run its part for steps 21–23."
+    },
+    {
+      "area": "Engine & platforms",
       "title": "Browser interface: dashboard view",
       "status": "UAT pending",
       "detail": "Browser interface: a dashboard as the opening view, and the preparations for a desktop app (`--json`, `--exit-with-stdin`, `desktop/ui/platform.js`, `make test-ui-webkit`). **Left:** a check on a Mac. Chromium and WebKit passed in Linux CI."
