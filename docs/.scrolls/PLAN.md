@@ -6,7 +6,7 @@ Marks: `[x]` is done, `[u]` is UAT pending (built, and waiting only for a user a
 
 ## Docker parity, 0.37.0 to 0.40.0
 
-The [roadmap](../../meta/notes/cli/ROADMAP.md) has the size, files, order and rules of each item. The [parity gaps](../../meta/notes/cli/PARITY_GAPS.md) have the reason for each, and the holdouts that still wait for the user (H5, H6, H7, and H10 after 0.38.0). Build none of those before the user answers. The user decided against contexts, plugins, Swarm, checkpoints, Engine API TLS, saved exec sessions and manifest lists across repositories.
+The [roadmap](../../meta/notes/cli/ROADMAP.md) has the size, files, order and rules of each item. The [parity gaps](../../meta/notes/cli/PARITY_GAPS.md) have the reason for each, and the holdouts that still wait for the user (H5, H6, H7, H12, and H10 after 0.38.0). Build none of those before the user answers. The user decided against contexts, plugins, Swarm, checkpoints, Engine API TLS, saved exec sessions and manifest lists across repositories.
 
 - [x] Compare Docker's CLI with Bocker's by option and by behavior, and plan 0.37.0 to 0.40.0.
 - [x] 38.4 (for 0.38.0): Dockerfile parser: heredocs, `# escape=`, `# syntax=` as a comment, `MAINTAINER`.
@@ -28,6 +28,7 @@ The [roadmap](../../meta/notes/cli/ROADMAP.md) has the size, files, order and ru
 - [x] 38.9 (for 0.38.0): reliability: remove the container at Ctrl+C on `run --rm`, write the events in Docker's order (`kill`, `stop`, `die`), drop the caller's group for other users, and repair two tests: `detach_keys_end_attach_without_a_terminal` (`engine_api`) leaves a container and its monitor behind, and `events_follow_a_running_containers_networks` (`container_networks`) fails at random.
 - [ ] 38.10 (for 0.38.0): `machine stop` says when it waits for a start or a download. `machine start` refuses a macOS data folder with characters outside ASCII, and says why. Both are testable with the stand-in VM.
 - [x] 38.11 (for 0.38.0): what 38.5 left out: `--chmod` with letters, `ADD` of Git repositories with `--keep-git-dir`, and `ADD --unpack`.
+- [x] 38.12 (for 0.38.0): `build` skips the stages that the target doesn't need, and takes files that their owner can't read, as after `RUN chmod 000`.
 - [x] 38.14 (for 0.38.0): `/sys` in a container, and the long form of `--network`, such as `name=NET,alias=NAME,mac-address=MAC`.
 - [ ] 39.1 (for 0.39.0): split `compose.rs` into the file model, the command line and each command, without a change in behavior.
 - [ ] 39.2 (for 0.39.0): service settings for everything that `run` can do: `labels`, `hostname`, `tmpfs`, `ulimits`, `logging`, `init`, `deploy.resources` and about 30 others.

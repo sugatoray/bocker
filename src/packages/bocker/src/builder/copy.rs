@@ -7,7 +7,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
-    os::unix::ffi::OsStrExt,
+    os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::{Component, Path, PathBuf},
 };
 
@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 
 use super::{
     Links, Stage, Stages, append_file, chown_ids, git, json_words,
-    layer_cache::hash_tree,
+    layer_cache::{hash_tree, readable as readable_files},
     layer_path,
     mode::Mode,
     parser,
@@ -59,10 +59,50 @@ pub(super) fn from(name: &str, args: &str) -> Result<Option<String>> {
     Ok(options(name, args)?.0.from)
 }
 
+/// The `--from` of `COPY` as the Dockerfile has it, before its variables have
+/// values.
+pub(super) fn given_from(args: &str) -> Option<String> {
+    shell_words::split(&args[..flags_end(args)])
+        .ok()?
+        .iter()
+        .rev()
+        .find_map(|flag| flag.strip_prefix("--from="))
+        .filter(|from| !from.is_empty())
+        .map(str::to_owned)
+}
+
+/// Checks the form of an instruction that doesn't run: the names of its
+/// options, and that it has a source and a destination.
+pub(super) fn check(name: &str, parsed: &parser::Instruction) -> Result<()> {
+    let args = parsed.without_heredocs();
+    let (flags, rest) = args.split_at(flags_end(&args));
+    // As in Docker, a mode is read only when the instruction runs, and so is
+    // what has a variable.
+    let fixed: Vec<_> = shell_words::split(flags)?
+        .into_iter()
+        .filter(|flag| !flag.starts_with("--chmod=") && !flag.contains('$'))
+        .collect();
+    read_options(name, fixed)?;
+    let words =
+        json_words(rest.trim_start()).map_or_else(|| parser::words(rest).len(), |w| w.len());
+    ensure!(
+        words + parsed.heredocs.len() >= 2 && words > 0,
+        "{name} needs a source and destination"
+    );
+    Ok(())
+}
+
 fn options<'a>(name: &str, args: &'a str) -> Result<(Options, &'a str)> {
-    let mut options = Options::default();
     let (flags, rest) = args.split_at(flags_end(args));
-    for flag in shell_words::split(flags)? {
+    Ok((
+        read_options(name, shell_words::split(flags)?)?,
+        rest.trim_start(),
+    ))
+}
+
+fn read_options(name: &str, flags: Vec<String>) -> Result<Options> {
+    let mut options = Options::default();
+    for flag in flags {
         let (key, value) = flag
             .split_once('=')
             .map_or((flag.as_str(), None), |(key, value)| (key, Some(value)));
@@ -94,7 +134,7 @@ fn options<'a>(name: &str, args: &'a str) -> Result<(Options, &'a str)> {
             _ => bail!("unsupported {name} option {flag}"),
         }
     }
-    Ok((options, rest.trim_start()))
+    Ok(options)
 }
 
 /// Checks the form of `--checksum`, and returns its SHA-256 digest.
@@ -691,7 +731,6 @@ impl<'a> Copy<'a> {
                     } else if entry.to.as_os_str().is_empty() {
                         continue; // only its content is copied
                     } else {
-                        use std::os::unix::fs::MetadataExt;
                         format!("{:o}", entry.metadata.mode())
                     };
                     files.push(json!([entry.to.as_os_str().as_bytes(), content]));
@@ -717,14 +756,19 @@ impl<'a> Copy<'a> {
 
     pub fn run(&self, stage: &mut Stage) -> Result<()> {
         let name = self.name;
-        let opened;
-        let sources = match self.from {
+        let found;
+        let readable;
+        let (sources, modes) = match self.from {
             Some(from) => {
-                opened = self.find(&from.root()?, None)?;
-                &opened
+                let root = from.root()?;
+                readable = readable_files(&root)?;
+                found = self.find(&root, None)?;
+                (&found, Some(&readable.0))
             }
-            None => &self.found,
+            None => (&self.found, None),
         };
+        // The modes of the copied files that had to be made readable.
+        let mut closed = BTreeMap::new();
         let root = stage.root()?;
         let owner = match &self.options.chown {
             Some(spec) => chown_ids(&root, spec)?,
@@ -735,8 +779,12 @@ impl<'a> Copy<'a> {
             return Ok(());
         }
         let given = Path::new(stage.cwd()).join(&self.destination);
+        // Folders on the way may be closed to their owner.
+        let mut opened = layers::Opened::new(&root);
+        opened.parents(&clean(&given).join("file"))?;
         // `/lib/` can be a link to `/usr/lib/`.
         let destination = resolve(&root, &given, true)?;
+        opened.parents(&destination.join("file"))?;
         let directory = self.options.parents
             || self.destination.ends_with('/')
             || self.destination == "."
@@ -826,6 +874,21 @@ impl<'a> Copy<'a> {
                     // For each source: the next one may replace its files.
                     let mut links = Links::new();
                     for entry in &found.entries {
+                        let mode = modes.and_then(|files| files.get(&entry.relative));
+                        if let Some(mode) = mode.map(|stat| stat.mode())
+                            && !entry.to.as_os_str().is_empty()
+                        {
+                            let target = match entry.metadata.is_dir() || directory {
+                                true => destination.join(&entry.to),
+                                false => destination.clone(),
+                            };
+                            // A later source can replace the file.
+                            if mode == entry.metadata.mode() & 0o7777 {
+                                closed.remove(&target);
+                            } else {
+                                closed.insert(target, mode);
+                            }
+                        }
                         if entry.metadata.is_dir() {
                             if entry.to.as_os_str().is_empty() {
                                 continue;
@@ -869,9 +932,13 @@ impl<'a> Copy<'a> {
             }
             archive.finish()?;
         }
+        opened.close()?;
         // Apply --chmod, and record the owner of every copied path.
         let mut copied = BTreeSet::new();
         let file = rewrite(file.path(), stage.directory.path(), |path, header| {
+            if let Some(mode) = closed.get(&layer_path(path)) {
+                header.set_mode(*mode);
+            }
             if let Some(mode) = &self.options.chmod
                 && !header.entry_type().is_symlink()
                 && !unchanged.contains(&layer_path(path))

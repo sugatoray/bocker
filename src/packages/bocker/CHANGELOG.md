@@ -29,6 +29,7 @@ they are listed under **Changed** or **Removed** with a note.
 - In a Dockerfile, `$1`, `$$`, `$@` and the like are empty, as in Docker. Write `\$` for a dollar sign.
 - New folders that `COPY` and `ADD` make for the destination get the `--chown` and `--chmod` of the instruction, as in Docker. The next build runs all steps once more, because the build cache starts again.
 - **`.dockerignore` follows Docker's rules, not those of `.gitignore`.** A pattern without `**/` is for the top folder only: `*.md` and `.env` no longer leave out `docs/a.md` and `app/.env`. Write `**/*.md` and `**/.env` to leave them out at any depth, above all for files with secrets. `!` takes files back from a folder that is left out, so `*` with `!src` works. `RUN --mount` no longer sees the files that are left out.
+- `bocker build` skips the stages that the target doesn't need, as `docker build` does. They don't run and their images aren't pulled, and only the form of their instructions is checked. To build a stage for itself, such as one with tests, use `--target`. If two stages have the same name, `--target` takes the last one. On macOS and Windows, this needs the new VM image.
 
 ### Added
 
@@ -62,6 +63,7 @@ they are listed under **Changed** or **Removed** with a note.
 - `COPY` reads through links: `COPY --from=STAGE /lib/file` works when `/lib` is a link, a source that is a link gives the file or folder behind it, and a destination that is a link to a folder stays a link.
 - `COPY --chmod=644` of a folder no longer fails.
 - `ADD --chmod` no longer changes the files that it unpacks from an archive, as in Docker.
+- A build no longer fails when a file or folder is closed to its owner, for example after `RUN chmod 000 /file` or `COPY --chmod=000`. On macOS and Windows, this needs the new VM image.
 
 ## [0.37.0] - 2027-01-01
 
