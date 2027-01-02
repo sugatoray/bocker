@@ -7,6 +7,8 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const yaml = require('yaml');
+// Planned packages aren't published, so their keywords aren't synced yet.
+const { PLANNED } = require('../../../src/packages/bocker/scripts/planned-packages.cjs');
 
 const repo = path.resolve(__dirname, '../../..');
 const config = 'meta/package-keywords.yml';
@@ -14,7 +16,10 @@ const script = path.join(repo, 'scripts/sync-package-keywords.cjs');
 const platforms = 'src/platform-packages';
 const files = [
   'src/packages/bocker/package.json',
-  ...fs.readdirSync(path.join(repo, platforms)).map((folder) => `${platforms}/${folder}/package.json`),
+  ...fs
+    .readdirSync(path.join(repo, platforms))
+    .filter((folder) => !(folder in PLANNED))
+    .map((folder) => `${platforms}/${folder}/package.json`),
 ];
 
 function fixture(t) {

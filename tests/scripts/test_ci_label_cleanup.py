@@ -66,7 +66,9 @@ def test_deletes_only_the_skipped_runs(tmp_path):
     assert result.returncode == 0, result.stderr
     assert deleted == ['api -X DELETE repos/o/r/actions/runs/1']
     listed = (tmp_path / 'listed.txt').read_text().splitlines()
-    assert len(listed) == 2
+    # One list for each workflow that the cleanup covers.
+    [step] = cleanup_job()['steps']
+    assert len(listed) == len(step['env']['WORKFLOWS'].split())
     assert all('event=pull_request' in line and 'head_sha=abc' in line for line in listed)
 
 

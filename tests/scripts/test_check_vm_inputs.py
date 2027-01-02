@@ -71,7 +71,8 @@ OUTSIDE = {
     'scripts/boot-guest-qemu.sh', 'scripts/build-desktop.sh', 'scripts/bump-version.cjs', 'scripts/check-package.cjs',
     'scripts/check-help.cjs', 'scripts/create-banner.cjs', 'scripts/create-cli-tour.cjs', 'scripts/create-mockup.cjs', 'scripts/theme-docs.cjs', 'scripts/fetch-vfkit.sh', 'scripts/publish-npm.cjs',
     'scripts/release-notes.cjs', 'scripts/stage-buildkit-package.cjs', 'scripts/stage-platform-package.cjs', 'scripts/sync-platform-packages.cjs',
-    'scripts/vfkit.pins',
+    'scripts/vfkit.pins', 'scripts/build-qemu-windows.sh', 'scripts/planned-packages.cjs', 'scripts/qemu-devices.mak',
+    'scripts/qemu.pins',
 }  # fmt: skip
 
 

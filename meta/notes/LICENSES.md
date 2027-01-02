@@ -34,6 +34,7 @@ The rule for every package is the same: the field must describe the whole packag
 | `@bocker/<platform>` (6) | `Apache-2.0` | `LICENSE`, `licenses/`, `THIRD_PARTY.md` |
 | `@bocker/buildkit` and `@bocker/buildkit-linux-<arch>` (3) | `Apache-2.0` | `LICENSE`, `THIRD_PARTY.md`; the Linux packages add `buildkit-LICENSE`, `rootlesskit-LICENSE` and `licenses/` |
 | `@bocker/vm-<platform>` (4) | `SEE LICENSE IN THIRD_PARTY.md` | `LICENSE`, `licenses/`, `THIRD_PARTY.md` |
+| `@bocker/backend-qemu-win32-x64` (planned, not published) | `SEE LICENSE IN THIRD_PARTY.md`: QEMU (`GPL-2.0-only`) and the VM image | `LICENSE`, `licenses/` (with `licenses/qemu/`), `THIRD_PARTY.md` |
 
 Where the pieces come from:
 

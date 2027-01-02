@@ -1,0 +1,54 @@
+# The QEMU release in @bocker/backend-qemu-win32-x64, the emulator that the qemu
+# machine driver would boot the Bocker VM with on Windows, and the libraries it
+# is built against. scripts/build-qemu-windows.sh fetches each source from its
+# project and checks it: a git source by its commit, an archive by its SHA-256.
+# A *_fallback is a second address for the same bytes; the check still applies.
+# To update, change a version and its commit or digest together.
+qemu_version=v11.2.0
+qemu_commit=88504569ca0b866453260fbc01f7990bbbf40b47
+qemu_git=https://gitlab.com/qemu-project/qemu.git
+qemu_git_fallback=https://github.com/qemu/qemu.git
+# keycodemapdb, the one subproject this build of QEMU needs, at the commit
+# that QEMU's subprojects/keycodemapdb.wrap names.
+keycodemapdb_commit=f5772a62ec52591ff6870b7e8ef32482371f22c6
+keycodemapdb_git=https://gitlab.com/qemu-project/keycodemapdb.git
+keycodemapdb_git_fallback=https://github.com/qemu/keycodemapdb.git
+glib_version=2.86.3
+glib_commit=7a54787e16ceb20cecda8ad6caab05b24a61e414
+glib_git=https://gitlab.gnome.org/GNOME/glib.git
+glib_git_fallback=https://github.com/GNOME/glib.git
+# The gvdb and proxy-libintl commits that glib's own subproject wraps name.
+gvdb_commit=2b42fc75f09dbe1cd1057580b5782b08f2dcb400
+gvdb_git=https://gitlab.gnome.org/GNOME/gvdb.git
+gvdb_git_fallback=https://github.com/GNOME/gvdb.git
+proxy_libintl_commit=33934de09af6a6627eb44e310a8079df009abdbb
+proxy_libintl_git=https://github.com/frida/proxy-libintl.git
+# mingw-w64's Windows Hypervisor Platform headers: QEMU 11.2's whpx code
+# needs names that Ubuntu 24.04's MinGW-w64 11 headers lack. Only those three
+# headers are used; QEMU loads WinHvPlatform.dll itself at run time.
+mingw_headers_version=v14.0.0
+mingw_headers_commit=e25dbe3428ce40d7321606a5642623a5a6e3da73
+mingw_headers_git=https://git.code.sf.net/p/mingw-w64/mingw-w64
+mingw_headers_git_fallback=https://github.com/mingw-w64/mingw-w64.git
+# win_iconv (public domain): the iconv that libslirp asks for on Windows.
+win_iconv_version=v0.0.9
+win_iconv_commit=c09094ec5d070c2248ce09f4cbfccde0b56c71f7
+win_iconv_git=https://github.com/win-iconv/win-iconv.git
+zlib_version=1.3.1
+zlib=9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23
+zlib_url=https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz
+zlib_fallback=https://zlib.net/fossils/zlib-1.3.1.tar.gz
+pcre2_version=10.46
+pcre2=15fbc5aba6beee0b17aecb04602ae39432393aba1ebd8e39b7cabf7db883299f
+pcre2_url=https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.46/pcre2-10.46.tar.bz2
+libffi_version=3.5.2
+libffi=f3a3082a23b37c293a4fcd1053147b371f2ff91fa7ea1b2a52e335676bac82dc
+libffi_url=https://github.com/libffi/libffi/releases/download/v3.5.2/libffi-3.5.2.tar.gz
+# libslirp, QEMU's user-mode network (-nic user). This digest is of Debian's
+# copy of the 4.9.1 release archive, which Ubuntu's archive serves; the
+# project's own GitLab archive may differ byte for byte, and then the fallback
+# is used.
+libslirp_version=4.9.1
+libslirp=3caff6e2de445f4995629d4929c55419f661b2b1d14f12481e155a71c1e8f811
+libslirp_url=https://gitlab.freedesktop.org/slirp/libslirp/-/archive/v4.9.1/libslirp-v4.9.1.tar.bz2
+libslirp_fallback=http://archive.ubuntu.com/ubuntu/pool/main/libs/libslirp/libslirp_4.9.1.orig.tar.bz2
