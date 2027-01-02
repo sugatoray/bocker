@@ -28,8 +28,9 @@ GOOD = {
     '12': 'hello\ndocker exit 0\n',
     '13': 'ok\ntick\ntick\ntick\n',
     '14': 'web-1  | ready\njob-1  | v1\njob-1  | mode=override\nexit 5\n',
-    '15': 'A v1\nB v2\nC one-off\nD v2\n-- ps\nNAME\tIMAGE\tSTATUS\n'
-    'stack-job-1\tbusybox:1.37\tstopped\nstack-web-1\tnginx:1.29-alpine\tstopped\n-- end\n'
+    '15': 'A v1\nB v2\nC one-off\nD v2\n-- ps\nNAME   IMAGE   COMMAND   SERVICE   CREATED   STATUS   PORTS\n'
+    'stack-job-1   busybox:1.37   "sh"   job   30 seconds ago   Exited (5) 25 seconds ago\n'
+    'stack-web-1   nginx:1.29-alpine   "nginx"   web   18 seconds ago   Exited (0) 1 second ago\n-- end\n'
     'Gracefully stopping... (press Ctrl+C again to force)\nweb-1 exited with code 0\n'
     'ended after Ctrl+C\n-- left over\nabc busybox:1.37 web\n',
     '16': '<title>Welcome to nginx!</title>\n1000\np80\ngone\n',
@@ -62,6 +63,7 @@ BAD = [
     ('13', 'tick\ntick\ntick', 'tick'),
     ('14', 'exit 5', 'exit 0'),
     ('15', 'code 0', 'code 137'),
+    ('15', 'Exited (0) 1 second ago', 'Up 18 seconds'),
     ('15', 'busybox:1.37 web', 'nginx:1.29-alpine stack-web-1'),
     ('16', '1000', '0'),
     ('17', CACHED * 3, CACHED * 2),

@@ -366,3 +366,4 @@ Best practices worth reusing.
 - A mount in a user namespace can be made read-only only if the flags that it has already are passed again. Otherwise the kernel answers "Operation not permitted".
 - `newuidmap` can succeed and still give a user namespace without rights, with a fake program or under AppArmor. `with_all_users` first tries to switch users, and only then relies on it.
 - `docker` sends an option such as `--platform` only if the Engine API reports the version that it came with. Raise the version only after comparing Docker's replies for both versions.
+- When the output of a command changes, search `scripts/uat_mac.sh` and `scripts/uat_mac_more.sh` for that command. Their tests use saved output, so they still pass. Run the functions of a step with a real Bocker on Linux: source the script, then call `s_15` and `c_15`.
