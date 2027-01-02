@@ -15,10 +15,11 @@ use serde_json::{Value, json};
 use crate::{
     builder::{
         layer_cache::{LayerCache, Manifest, State, hash_tree, key},
-        substitution::{Words, expand},
+        parser::{Heredoc, Instruction},
+        substitution::{Words, expand_args},
     },
     containers::platform,
-    image::config::{add_env, command, instructions, timestamp},
+    image::config::{add_env, command, timestamp},
     image::layers,
     image::{reference::parse_tag, size_text},
     registry::{self, PullPolicy},
@@ -27,6 +28,7 @@ use crate::{
 
 pub(crate) mod cache;
 mod layer_cache;
+pub(crate) mod parser;
 pub(crate) mod substitution;
 
 mod run;
@@ -788,6 +790,8 @@ struct Copy<'a> {
     ignore: &'a Gitignore,
     previous: &'a BTreeMap<String, Stage>,
     downloads: BTreeMap<String, Download>,
+    /// Files from heredocs, with their names.
+    inline: Vec<(String, String)>,
 }
 
 impl<'a> Copy<'a> {
@@ -799,6 +803,7 @@ impl<'a> Copy<'a> {
         context: &'a Path,
         ignore: &'a Gitignore,
         previous: &'a BTreeMap<String, Stage>,
+        inline: Vec<(String, String)>,
         temp: &Path,
     ) -> Result<Self> {
         let (options, args) = copy_options(name, args)?;
@@ -807,7 +812,10 @@ impl<'a> Copy<'a> {
         } else {
             shell_words::split(args)?
         };
-        ensure!(sources.len() >= 2, "{name} needs a source and destination");
+        ensure!(
+            sources.len() + inline.len() >= 2 && !sources.is_empty(),
+            "{name} needs a source and destination"
+        );
         let destination = sources.pop().unwrap();
         let mut downloads = BTreeMap::new();
         if name == "ADD" {
@@ -824,6 +832,7 @@ impl<'a> Copy<'a> {
             ignore,
             previous,
             downloads,
+            inline,
         })
     }
 
@@ -933,6 +942,7 @@ impl<'a> Copy<'a> {
             self.destination,
             cwd,
             read,
+            self.inline,
         ])))
     }
 
@@ -956,6 +966,13 @@ impl<'a> Copy<'a> {
             || dest == "."
             || fs::symlink_metadata(layers::safe_parent(&root, &relative, false)?)
                 .is_ok_and(|entry| entry.is_dir());
+        ensure!(
+            items.len() + self.inline.len() == 1 || directory,
+            "{name} with multiple sources requires a directory destination"
+        );
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_secs();
         let file = tempfile::NamedTempFile::new_in(stage.directory.path())?;
         {
             let mut archive = tar::Builder::new(file.as_file());
@@ -963,10 +980,6 @@ impl<'a> Copy<'a> {
             archive.sparse(false); // as in `snapshot`
             for entry in items {
                 if let Some(download) = self.downloads.get(entry) {
-                    ensure!(
-                        items.len() == 1 || directory,
-                        "ADD with multiple sources requires a directory destination"
-                    );
                     add_url(&mut archive, entry, download, &relative, directory)?;
                     continue;
                 }
@@ -978,10 +991,6 @@ impl<'a> Copy<'a> {
                 let target = if directory && !meta.is_dir() {
                     relative.join(rel.file_name().context("invalid source name")?)
                 } else {
-                    ensure!(
-                        items.len() == 1 || directory,
-                        "{name} with multiple sources requires a directory destination"
-                    );
                     relative.clone()
                 };
                 append_tree(
@@ -993,6 +1002,20 @@ impl<'a> Copy<'a> {
                     // Per source: the next one may replace files of this one.
                     &mut Links::new(),
                 )?;
+            }
+            for (file, content) in &self.inline {
+                let target = if directory {
+                    relative.join(layers::safe_relative(Path::new(file))?)
+                } else {
+                    relative.clone()
+                };
+                ensure!(!target.as_os_str().is_empty(), "cannot copy a file over /");
+                let mut header = tar::Header::new_gnu();
+                header.set_size(content.len() as u64);
+                header.set_mode(0o644);
+                header.set_mtime(now);
+                header.set_entry_type(tar::EntryType::Regular);
+                archive.append_data(&mut header, &target, content.as_bytes())?;
             }
             archive.finish()?;
         }
@@ -1049,6 +1072,7 @@ fn step(stage: &mut Stage, instruction: &str, args: &str) -> Result<()> {
         "CMD" => stage.config["config"]["Cmd"] = json!(command(args, &stage.shell)?),
         "ENTRYPOINT" => stage.config["config"]["Entrypoint"] = json!(command(args, &stage.shell)?),
         "SHELL" => stage.shell = serde_json::from_str(args)?,
+        "MAINTAINER" => stage.config["author"] = json!(args),
         "USER" => stage.config["config"]["User"] = json!(args),
         "EXPOSE" => crate::image::config::expose(&mut stage.config["config"], args)?,
         "VOLUME" => crate::image::config::add_volumes(&mut stage.config["config"], args)?,
@@ -1141,13 +1165,16 @@ fn attempt(
     let mut previous = BTreeMap::new();
     let mut number = 0;
     let mut alias = None;
-    let mut parsed = instructions(&source)?;
+    let parser::Dockerfile {
+        escape,
+        instructions: mut parsed,
+    } = parser::parse(&source)?;
     if let Some(target) = options.target.as_deref().filter(|t| !t.is_empty()) {
         // Keep the instructions up to the end of the target stage.
         let mut found = false;
         let mut end = parsed.len();
-        for (position, (_, instruction, args)) in parsed.iter().enumerate() {
-            if instruction != "FROM" {
+        for (position, Instruction { name, args, .. }) in parsed.iter().enumerate() {
+            if name != "FROM" {
                 continue;
             }
             if found {
@@ -1166,24 +1193,36 @@ fn attempt(
     let mut queue: std::collections::VecDeque<_> = parsed
         .into_iter()
         .enumerate()
-        .map(|(position, (line, instruction, args))| (Some(position + 1), line, instruction, args))
+        .map(|(position, parsed)| (Some(position + 1), escape, parsed))
         .collect();
-    while let Some((position, line, instruction, args)) = queue.pop_front() {
+    while let Some((position, escape, parsed)) = queue.pop_front() {
         if let Some(position) = position {
-            step_line(&format!("Step {position}/{total} : {instruction} {args}"));
+            step_line(&format!("Step {position}/{total} : {}", parsed.summary()));
+        }
+        let line = parsed.line;
+        let instruction = parsed.name.clone();
+        let args = match instruction.as_str() {
+            "COPY" | "ADD" => parsed.without_heredocs(),
+            _ => parsed.args.clone(),
+        };
+        if instruction == "MAINTAINER" {
+            step_line(
+                "[Warning] MAINTAINER is deprecated. \
+                 Use LABEL org.opencontainers.image.authors=NAME instead.",
+            );
         }
         let execute = || -> Result<Vec<String>> {
             let args = match substitution(&instruction, &args) {
                 Some(words) if instruction == "FROM" || current.is_none() => {
                     let lookup = |name: &str| globals.get(name).cloned().flatten();
-                    expand(&args, &lookup, words)?
+                    expand_args(&args, &lookup, words, escape)?
                 }
                 Some(words) => {
                     let stage = current
                         .as_ref()
                         .context("Dockerfile must start with FROM")?;
                     let lookup = |name: &str| stage.variable(name, &build_args);
-                    expand(&args, &lookup, words)?
+                    expand_args(&args, &lookup, words, escape)?
                 }
                 None => args.clone(),
             };
@@ -1247,6 +1286,7 @@ fn attempt(
                 let stage = current
                     .as_mut()
                     .context("Dockerfile must start with FROM")?;
+                let args = parsed.text();
                 let (trigger, rest) = args
                     .split_once(char::is_whitespace)
                     .unwrap_or((args.as_str(), ""));
@@ -1279,12 +1319,26 @@ fn attempt(
                     .as_mut()
                     .context("Dockerfile must start with FROM")?;
                 if instruction == "COPY" || instruction == "ADD" {
+                    let lookup = |name: &str| stage.variable(name, &build_args);
+                    let inline = parsed
+                        .heredocs
+                        .iter()
+                        .map(|heredoc| {
+                            let Heredoc { name, expand, .. } = heredoc;
+                            let mut content = heredoc.content();
+                            if *expand {
+                                content = substitution::expand(&content, &lookup, Words::Heredoc)?;
+                            }
+                            Ok((name.clone(), content))
+                        })
+                        .collect::<Result<_>>()?;
                     let copy = Copy::new(
                         &instruction,
                         &args,
                         &context,
                         &filter,
                         &previous,
+                        inline,
                         stage.directory.path(),
                     )?;
                     // The step itself reports what is wrong with its sources.
@@ -1306,10 +1360,10 @@ fn attempt(
                         secrets: &secrets,
                         ssh: &ssh,
                     };
-                    let read = run::cache_inputs(stage, &args, &inputs).ok().flatten();
+                    let read = run::cache_inputs(stage, &parsed, &inputs).ok().flatten();
                     let description = format!("RUN {args}");
                     stage.cached_step(&cache, read, &description, step_line, |stage| {
-                        run::run(stage, &args, &inputs, &run_env)
+                        run::run(stage, &parsed, &inputs, &run_env)
                     })?;
                 } else if instruction == "WORKDIR" {
                     let directory = Path::new("/").join(container_path(stage.cwd(), &args)?);
@@ -1322,6 +1376,11 @@ fn attempt(
                 } else {
                     step(stage, &instruction, &args)?;
                 }
+                let args = match instruction.as_str() {
+                    "RUN" => parsed.text(),
+                    _ if !parsed.heredocs.is_empty() => parsed.args.clone(),
+                    _ => args,
+                };
                 stage.history.push(json!({
                     "created": timestamp(),
                     "created_by": format!("{instruction} {args}"),
@@ -1339,21 +1398,21 @@ fn attempt(
                 if triggers.len() == 1 { "" } else { "s" }
             ));
             for trigger in triggers.into_iter().rev() {
-                let (name, rest) = trigger
-                    .split_once(char::is_whitespace)
-                    .unwrap_or((trigger.as_str(), ""));
+                let parser::Dockerfile {
+                    escape,
+                    instructions,
+                } = parser::parse(&trigger)
+                    .with_context(|| format!("invalid ONBUILD trigger {trigger:?}"))?;
+                let [mut trigger] = <[Instruction; 1]>::try_from(instructions)
+                    .map_err(|_| anyhow::anyhow!("ONBUILD trigger must be one instruction"))?;
+                let name = &trigger.name;
                 ensure!(
-                    !["FROM", "ONBUILD", "MAINTAINER"]
-                        .contains(&name.to_ascii_uppercase().as_str()),
+                    !["FROM", "ONBUILD", "MAINTAINER"].contains(&name.as_str()),
                     "{}:{line}: {name} isn't allowed as an ONBUILD trigger",
                     file.display()
                 );
-                queue.push_front((
-                    None,
-                    line,
-                    name.to_ascii_uppercase(),
-                    rest.trim().to_owned(),
-                ));
+                trigger.line = line;
+                queue.push_front((None, escape, trigger));
             }
         }
     }

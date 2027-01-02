@@ -63,8 +63,6 @@ These stay until somebody needs them.
 
 | What happens | Docker | Bocker | Item |
 | --- | --- | --- | --- |
-| Dockerfile heredocs (`COPY <<EOF`, `RUN <<EOF`) | Work | “HELLO requires at least one argument” | 38.4 |
-| `# escape=` directive, `MAINTAINER` | Work | Errors | 38.4 |
 | `COPY --from=IMAGE`, `--exclude`, `--parents` | Work | Errors | 38.5 |
 | `NAME.dockerignore` beside a Dockerfile | Used | Ignored | 38.6 |
 | `images` | IMAGE, ID, DISK USAGE, CONTENT SIZE, EXTRA | REFERENCE and IMAGE ID | 38.7 |

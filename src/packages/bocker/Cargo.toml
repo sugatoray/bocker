@@ -115,6 +115,10 @@ name = "build_mounts"
 path = "../../../tests/packages/bocker/build_mounts.rs"
 
 [[test]]
+name = "dockerfile_parser"
+path = "../../../tests/packages/bocker/dockerfile_parser.rs"
+
+[[test]]
 name = "engine_api"
 path = "../../../tests/packages/bocker/engine_api.rs"
 

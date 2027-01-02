@@ -657,13 +657,19 @@ Each Engine API slice in `docs/design/engine-api.md` starts with tests that fail
 
 ### Dockerfile builds
 
-`tests/packages/bocker/build_mounts.rs` tests `RUN --mount` and `RUN --network`. It needs `unshare` and unprivileged user namespaces.
+Two suites in `tests/packages/bocker/` build Dockerfiles with `RUN` steps. They need `unshare` and unprivileged user namespaces.
+
+- `build_mounts.rs` tests `RUN --mount`, `RUN --network` and the layer cache.
+- `dockerfile_parser.rs` tests heredocs, parser directives and continued lines. Its expected results come from the real `docker build`.
+
+Both use the fixture in `build_fixture/mod.rs`:
 
 - The stand-in youki is a Python script next to a hard link of the binary, as in `engine_api.rs`. It does these steps:
   1. It enters new user and mount namespaces with `unshare -Urm`.
   2. It makes the bind and tmpfs mounts of the spec in the root filesystem.
   3. It uses `chroot`, and runs the process.
 - The base image holds `/bin/sh` of the host, and the libraries that `ldd` lists. Thus its Dockerfiles use shell builtins only.
+- `src/builder/parser.rs` reads the Dockerfile. `--change` and `ONBUILD` triggers use it too. `src/builder.rs` runs the instructions.
 - `RUN` is in `src/builder/run.rs`.
 - The layer cache is in `src/builder/layer_cache.rs`. The key of a step must hold all that the step reads. If a step starts to read something new, add it to `Copy::inputs` in `src/builder.rs` or to `cache_inputs` in `run.rs`. Increase `VERSION` when the key or the result of a step changes.
 - Cache mounts are in `src/builder/cache.rs`. Each cache has one directory, one `.json` record and one `.lock`. Never delete the lock files, or two processes can lock different files.
