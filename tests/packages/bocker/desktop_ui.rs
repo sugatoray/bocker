@@ -537,7 +537,7 @@ fn a_code_works_once_and_a_second_bocker_ui_gets_its_own() {
         .args(["ui", "--no-open", "--port", &port])
         .output()
         .unwrap();
-    assert_eq!(output.status.code(), Some(125));
+    assert_eq!(output.status.code(), Some(1));
     let message = String::from_utf8_lossy(&output.stderr).into_owned();
     assert!(
         message.contains(&format!("port {port} is in use")),

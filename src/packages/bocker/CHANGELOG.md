@@ -42,6 +42,13 @@ they are listed under **Changed** or **Removed** with a note.
 - `bocker run -it` and `bocker exec -it` stop with an error and status 1 when their input is not a terminal, as in Docker, for example in a script or a CI job. Leave out `-t` there.
 - `bocker ps` puts single quotes around an argument with spaces, as Docker does: `"sh -c 'echo a; …"`.
 - `network inspect` and `volume inspect` of an unknown name print the others, or `[]`, before the error, and exit with status 1 in place of 125, as Docker does.
+- Exit statuses are now those of Docker, so a script that checks for Bocker's old ones needs a change:
+  - `run` and `exec` return 127 for a program that isn't there and 126 for one that can't run, in place of 255. `exec` also returns 127 for a directory that isn't there. The error says which program it is, also with `-d`.
+  - Commands return 1 in place of 125 when they fail. Only `run` and `workspace` still return 125, which tells a failure of Bocker from one of your program.
+  - A wrong option returns 125, and a missing argument or an unknown command returns 1. Both were 2. In `compose`, all of them return 1.
+  - `bocker`, `bocker container`, `bocker image` and the other groups alone show their help and return 0, not 2.
+  - `rm -f` of a container that doesn't exist returns 0 and prints nothing. `volume rm -f` prints the name also when there is no such volume.
+  - On macOS and Windows, this needs the new VM image.
 - Tables have the column widths of Docker: at least 10 characters.
 
 ### Fixed

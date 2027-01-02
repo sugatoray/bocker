@@ -214,10 +214,10 @@ footer a{color:var(--blue)}
       "detail": "37.5 (for 0.37.0): `run` and `create`: `-d --rm`, `create --rm`, `-h`/`--hostname`, `--domainname`, `--cidfile`, `--annotation`, `-q`. `HOSTNAME` in the environment, Docker's quotes in `ps`, and the refusal of `-t` without a terminal."
     },
     {
-      "area": "Docker parity 0.37.0",
-      "title": "37.6 Exit statuses as in Docker",
-      "status": "Remaining",
-      "detail": "37.6 (for 0.37.0): exit statuses as in Docker: 126 and 127, 1 in place of 125 outside `run` and `create`, 125 and 1 for wrong options and arguments, and 0 for `rm -f` of nothing. Check that the VM client passes them on. This can break scripts, so list it under **Changed**."
+      "area": "Docker parity, 0.37.0 to 0.40.0",
+      "title": "37.6 (for 0.37.0): exit statuses as in Docker: 126 and 127, 1 in place of 125 outside run, 125 and 1 for wrong options and arguments, and 0 for rm -f of nothing. Check that the VM client passes them on. This can break scripts, so list it under **Changed**.",
+      "status": "Implemented",
+      "detail": "37.6 (for 0.37.0): exit statuses as in Docker: 126 and 127, 1 in place of 125 outside `run`, 125 and 1 for wrong options and arguments, and 0 for `rm -f` of nothing. Check that the VM client passes them on. This can break scripts, so list it under **Changed**."
     },
     {
       "area": "Docker parity 0.37.0",
@@ -1385,6 +1385,10 @@ footer a{color:var(--blue)}
         "detail": "- `container` has all the forms of Docker, such as `container run`, `container exec` and `container logs`. `image` has them too, such as `image build` and `image load`.\n- Each form takes the same options as its short form, and does the same."
       },
       {
+        "title": "Exit statuses",
+        "detail": "Commands return the exit statuses of Docker, so scripts can use them in the same way.\n\n| Status | When |\n| --- | --- |\n| 0 | It worked. Also for help, for a group alone such as `bocker container`, and for `rm -f` of a container that does not exist |\n| 1 | The command failed, an argument is missing, or the command is unknown |\n| 125 | An option is wrong, or Bocker itself failed in `run` or `workspace` |\n| 126 | `run` or `exec` can't run the program, because it is a folder or has no permission to run |\n| 127 | The program of `run` or `exec`, or the directory of `exec -w`, does not exist |\n| 128 + N | Signal N ended the program |\n| Others | The status of the program of `run`, `exec`, `start -a`, `compose run` or `compose exec` |\n\n- `compose` returns 1 for its own failures and for wrong options. `compose exec` also returns 126 and 127.\n- `start` and `exec -d` return 1 for a program that can't start.\n- On macOS and Windows, the client returns the status of the command in the VM. It returns 1 when it can't reach the VM."
+      },
+      {
         "title": "Container names and IDs",
         "detail": "- Container commands accept names, full 64-character IDs and unique prefixes. They reject ambiguous prefixes.\n- `inspect` returns the full ID in `Id` of each array entry. `ps` shows its first 12 characters.\n- `rename` and `container rename` change a name without a restart.\n  - The ID, files, logs and runtime state stay the same.\n  - The old name is available immediately."
       },
@@ -1654,7 +1658,7 @@ footer a{color:var(--blue)}
     "Native acceptance of the client and matching VM images is only partly done. On a Mac with Apple silicon, 0.36.0 passed steps 3 to 20 and 24 of `meta/UAT.md`. Steps 21 to 23 (a restart of the Mac, sleep, a day of use), step 25, step 26 (`bocker ui`), steps 27 and 28 (the keychain and `registry https`, new in 0.36.0), an upgrade of an existing VM and an Intel Mac remain untested. Windows with WSL2 is untested: check console input, Ctrl+C and resizing, and Docker tools through WSL2. The Windows on Arm package still needs a run on Arm hardware.",
     "Non-root container users rely on subordinate ID ranges, `newuidmap` and `newgidmap`. The guest self-test checks runs, ports, `exec` and health checks as such a user. Root filesystem files stay owned by the invoking user, so other container users see them as root-owned.",
     "Bocker reads Docker credential helpers and plaintext config entries, but `login` and `logout` change only its own logins. Docker identity tokens are unsupported. The credential store on macOS and Windows was not tried on a real machine with a VM. Docker tools on macOS and Windows can't use a login from the store, and neither can the VM shell. Linux needs `secret-tool`; `pass` isn't supported.",
-    "The command line differs from Docker 29.10.2 in options, exit statuses and output that nobody has built yet: [the full list](../../meta/notes/cli/PARITY_GAPS.md#2-not-built-yet). The largest: a missing program gives 255 and most failures 125, Dockerfile heredocs fail, and Compose takes 26 of 87 service settings.",
+    "The command line differs from Docker 29.10.2 in options and output that nobody has built yet: [the full list](../../meta/notes/cli/PARITY_GAPS.md#2-not-built-yet). The largest: Dockerfile heredocs fail, and Compose takes 26 of 87 service settings.",
     "`bocker ui` still needs native VM checks on Mac and Windows, including the VM shell. The interface lacks container CPU and memory usage, a terminal inside a container, file browsing, image builds and creation of volumes and networks. My registry shows a registry over HTTP or with `--https`, not one with a certificate of the user's own.",
     "`registry https` was not tried on a real Mac or Windows computer. It doesn't reach the lists of Java, Node.js, Python or containers, and a browser on Linux needs `certutil` and a profile that exists. `bocker ui` itself serves plain HTTP.",
     "`pull --platform` selects one platform per tag. `create` and `run --platform` work only for platforms the host runs, and search results from a registry catalog have no descriptions or stars.",

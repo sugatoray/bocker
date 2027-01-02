@@ -186,7 +186,7 @@ fn bocker(home: &Path, driver: Option<&str>, release: &Release, pin: Option<&str
 }
 
 fn fails_with(output: &Output, message: &str) {
-    assert_eq!(output.status.code(), Some(125), "{}", text(&output.stderr));
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output.stderr));
     assert!(
         text(&output.stderr).contains(message),
         "expected {message:?} in {}",
@@ -1572,7 +1572,7 @@ fn wsl_start_imports_once_and_the_agent_answers() {
         child.wait_with_output().unwrap()
     };
     // The bytes reached the guest: `load` read them and refused them.
-    assert_eq!(input.status.code(), Some(125), "{}", text(&input.stderr));
+    assert_eq!(input.status.code(), Some(1), "{}", text(&input.stderr));
 
     let status = vm.run(&["status"]);
     assert!(status.status.success(), "{}", text(&status.stderr));
@@ -1710,7 +1710,7 @@ fn vfkit_commands_start_the_vm_and_run_in_it() {
         )
         .output()
         .unwrap();
-    assert_eq!(shared.status.code(), Some(125));
+    assert_eq!(shared.status.code(), Some(1));
     assert!(
         !text(&shared.stderr).contains("not in a folder shared"),
         "{}",
@@ -2456,7 +2456,7 @@ fn the_browser_interface_needs_a_vm_or_an_address() {
             .env_remove("BOCKER_HOST")
             .envs(host.map(|host| ("BOCKER_HOST", host)));
         let output = command.output().unwrap();
-        assert_eq!(output.status.code(), Some(125));
+        assert_eq!(output.status.code(), Some(1));
         text(&output.stderr)
     };
     // The full build has an engine of its own.
@@ -2880,7 +2880,7 @@ fn the_client_build_runs_containers_only_in_the_vm() {
         .args(["ps"])
         .output()
         .unwrap();
-    assert_eq!(output.status.code(), Some(125));
+    assert_eq!(output.status.code(), Some(1));
     assert_eq!(
         text(&output.stderr),
         "bocker: this Bocker runs containers in the Bocker VM, which runs only on macOS and Windows; set BOCKER_MACHINE_DRIVER to use one here\n"

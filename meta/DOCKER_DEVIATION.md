@@ -510,7 +510,7 @@ Docker listens on all interfaces, but Bocker listens on loopback by default.
 - **Docker:** shows an unknown filter in the prompt first. Its reclaimable size can be wrong when images share layers.
 - **Bocker:**
   - `system df` counts the layers that only unused images have as reclaimable.
-  - `system prune` refuses an unknown filter with exit status 125, before it removes something.
+  - `system prune` refuses an unknown filter with exit status 1, before it removes something.
   - `label=` keeps all build cache, because caches have no labels.
   - The total is `unknown` if the image of a removed container is gone. It can be larger than the size in `system df`, because it counts the stored files.
   - The cache of `bocker buildkit` stays.
@@ -563,7 +563,7 @@ Docker listens on all interfaces, but Bocker listens on loopback by default.
   - `up` has no menu, colors or those options. It builds and pulls all images before it starts a container.
   - The options `--index`, `--quiet` and `restart --no-deps` give an error.
   - `stop` and `restart` use the services of all profiles, as `down` does.
-  - `exec -d` returns after the command starts, and gives exit status 125 if it cannot start.
+  - `exec -d` returns after the command starts, and gives exit status 1 if it cannot start.
 - **Why:** a service has one container, because scaling is not implemented. The other options are not implemented.
 - **To get Docker's behavior:** name the services for `stop` and `restart`.
 

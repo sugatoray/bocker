@@ -755,10 +755,12 @@ fn converse(connection: &mut Connection, argv: Vec<String>) -> Option<i32> {
 /// Runs `args` through the agent at `host` and returns the exit status.
 /// `shares` is a `BOCKER_SHARES` value, for path rewriting.
 pub fn run(host: &str, args: Vec<String>, shares: Option<&str>) -> i32 {
+    // As in Docker for a daemon that doesn't answer.
     let fail = |message: String| {
         eprintln!("bocker: {message}");
-        125
+        1
     };
+    let failure = crate::failure_status(&args);
     let address = match Address::parse(host) {
         Ok(address) => address,
         Err(message) => return fail(message),
@@ -767,7 +769,10 @@ pub fn run(host: &str, args: Vec<String>, shares: Option<&str>) -> i32 {
     let tty = if interactive { terminal_size() } else { None };
     let hello = match hello(args, tty.clone(), shares) {
         Ok(hello) => hello,
-        Err(message) => return fail(message),
+        Err(message) => {
+            fail(message);
+            return failure;
+        }
     };
     let mut connection = match address.open() {
         Ok(connection) => connection,
@@ -837,17 +842,17 @@ pub fn run(host: &str, args: Vec<String>, shares: Option<&str>) -> i32 {
             }
             Ok(Some(Frame::Exit(code))) => return finish(code),
             Ok(Some(Frame::Error(message))) => {
-                let code = finish(125);
+                let code = finish(failure);
                 eprintln!("bocker: {message}");
                 return code;
             }
             Ok(Some(other)) => {
-                let code = finish(125);
+                let code = finish(failure);
                 eprintln!("bocker: unexpected message from the Bocker VM: {other:?}");
                 return code;
             }
             Ok(None) | Err(_) => {
-                let code = finish(125);
+                let code = finish(failure);
                 eprintln!("bocker: lost the connection to the Bocker VM");
                 return code;
             }

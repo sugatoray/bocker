@@ -6,7 +6,7 @@
 //! daemon does this. The client and the keeper share a socket, the keeper's
 //! standard input. On it, the keeper sends:
 //!
-//! - `E` and a text, if the command can't start.
+//! - `E`, an exit status, a space and a text, if the command can't start.
 //! - `S` once it runs, with the terminal's descriptor if it has one.
 //! - `X` and the exit status at its end.
 //!
@@ -23,8 +23,8 @@ use std::{
         },
     },
     path::{Path, PathBuf},
-    process::{Command, ExitStatus, Stdio},
-    sync::{Arc, Mutex, mpsc},
+    process::{Command, Stdio},
+    sync::mpsc,
     thread,
 };
 
@@ -32,8 +32,9 @@ use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 
 use super::{
-    RuntimeOptions,
+    Failure, RuntimeOptions,
     execution::{RawInput, client_window, forward_from, watch_window, window_changed},
+    failure::RUNTIME_FAILED,
     identity, read_assignments, users,
 };
 use crate::{
@@ -44,8 +45,6 @@ use crate::{
 /// How long a client waits for the next output, in milliseconds, before it
 /// looks for a new window size or the detach keys.
 const TICK: i32 = 20;
-/// The most of the runtime's messages that the keeper passes on.
-const MAX_ERROR: usize = 64 * 1024;
 
 /// What `exec` runs beyond the container's own process settings.
 #[derive(Clone, Debug, Default)]
@@ -67,6 +66,48 @@ pub(crate) enum ExecEvent<'a> {
     Create(&'a [String]),
     Start(&'a [String]),
     Die(i32),
+}
+
+/// The files of a command that the runtime runs in a container. They must
+/// outlive the command's start.
+pub(crate) struct ExecFiles {
+    /// What to run.
+    process: tempfile::NamedTempFile,
+    /// The runtime's messages, apart from what the command writes.
+    log: PathBuf,
+}
+
+/// Has the runtime write its messages to `log`. For before its subcommand.
+fn log_to(command: &mut Command, log: &Path) {
+    command.arg("--log").arg(log).args(["--log-format", "json"]);
+}
+
+impl ExecFiles {
+    /// Why the command did not start, if it didn't. `code` is the runtime's
+    /// exit status.
+    pub(crate) fn failure(&self, code: i32) -> Option<Failure> {
+        start_failure(code, self.process.path(), &self.log)
+    }
+}
+
+impl Drop for ExecFiles {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.log);
+    }
+}
+
+fn start_failure(code: i32, process: &Path, log: &Path) -> Option<Failure> {
+    // The command can return the same status. Then the log is empty.
+    if code != RUNTIME_FAILED {
+        return None;
+    }
+    let log = fs::read_to_string(log).ok()?;
+    let process: Value = read_json(process).unwrap_or_default();
+    Failure::of_exec(
+        &log,
+        process["args"][0].as_str().unwrap_or_default(),
+        process["cwd"].as_str().unwrap_or_default(),
+    )
 }
 
 /// How the terminal of an interactive exec was left.
@@ -140,16 +181,18 @@ fn make_privileged(process: &mut Value, config: &Value) -> Result<()> {
 impl Store {
     /// Runs a command in a running container, connected to this client's
     /// input and output, and returns its exit status.
-    pub fn exec(&self, name: &str, spec: &ExecSpec, interactive: bool) -> Result<ExitStatus> {
-        let (mut command, _process) = self.exec_command(name, spec)?;
+    pub fn exec(&self, name: &str, spec: &ExecSpec, interactive: bool) -> Result<i32> {
+        let (mut command, files) = self.exec_command(name, spec)?;
         if !interactive {
             command.stdin(Stdio::null());
         }
         let key = self.resolve_container(name)?.key;
         let id = self.exec_started(&key, spec)?;
-        let status = command.status()?;
-        self.exec_event(&key, &id, ExecEvent::Die(status_code(status)));
-        Ok(status)
+        let code = status_code(command.status()?);
+        let failure = files.failure(code);
+        let code = failure.as_ref().map_or(code, |failure| failure.code);
+        self.exec_event(&key, &id, ExecEvent::Die(code));
+        failure.map_or(Ok(code), |failure| Err(failure.into()))
     }
 
     fn exec_started(&self, key: &str, spec: &ExecSpec) -> Result<String> {
@@ -194,10 +237,10 @@ impl Store {
             process["user"] = resolved.process();
         }
         if let Some(dir) = spec.workdir.as_deref().filter(|dir| !dir.is_empty()) {
-            ensure!(
-                dir.starts_with('/'),
-                "the working directory {dir:?} must be an absolute path"
-            );
+            if !dir.starts_with('/') {
+                let message = format!("the working directory {dir:?} must be an absolute path");
+                bail!(Failure::new(128, message));
+            }
             process["cwd"] = json!(dir);
         }
         if spec.privileged {
@@ -231,20 +274,18 @@ impl Store {
     }
 
     /// The runtime command that runs a process in a running container, and
-    /// the process file it reads, which must outlive the command's start.
-    pub(crate) fn exec_command(
-        &self,
-        name: &str,
-        spec: &ExecSpec,
-    ) -> Result<(Command, tempfile::NamedTempFile)> {
+    /// the files of the command.
+    pub(crate) fn exec_command(&self, name: &str, spec: &ExecSpec) -> Result<(Command, ExecFiles)> {
         let key = self.resolve_container(name)?.key;
         let process = self.exec_process(&key, spec)?;
         let mut command = self.runtime()?;
+        let log = process.path().with_extension("log");
+        log_to(&mut command, &log);
         command
             .args(["exec", "--process"])
             .arg(process.path())
             .arg(key);
-        Ok((command, process))
+        Ok((command, ExecFiles { process, log }))
     }
 
     /// Runs a process in a running container and leaves it there, without
@@ -305,7 +346,9 @@ impl Store {
             Some((b'E', _)) => {
                 let mut error = String::new();
                 socket.read_to_string(&mut error)?;
-                bail!("exec in {name}: {}", error.trim())
+                let (code, reason) = error.split_once(' ').unwrap_or(("", &error));
+                let failure = Failure::new(code.parse().unwrap_or(1), reason);
+                bail!(failure.context(&format!("exec in {name}")))
             }
             _ => bail!("exec in {name}: the keeper of the command ended"),
         }
@@ -324,7 +367,10 @@ impl Store {
         let (pid, terminal) = match self.start_kept(key, process, terminal) {
             Ok(started) => started,
             Err(error) => {
-                let _ = client.write_all(format!("E{error:#}").as_bytes());
+                let code = error
+                    .downcast_ref()
+                    .map_or(1, |failure: &Failure| failure.code);
+                let _ = client.write_all(format!("E{code} {error:#}").as_bytes());
                 return Ok(());
             }
         };
@@ -363,7 +409,9 @@ impl Store {
         let folder = tempfile::tempdir()?;
         let pid_file = folder.path().join("pid");
         let console = folder.path().join("console");
+        let log = folder.path().join("log");
         let mut command = self.runtime()?;
+        log_to(&mut command, &log);
         command
             .args(["exec", "--process"])
             .arg(process)
@@ -375,34 +423,19 @@ impl Store {
         } else {
             None
         };
-        let mut runtime = command
+        let status = command
             .arg(key)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()
+            .stderr(Stdio::null())
+            .status()
             .context("start the runtime")?;
-        drop(command);
-        // The command keeps the runtime's standard error, so read it until the
-        // command ends, but keep only what the runtime may have written.
-        let messages = Arc::new(Mutex::new(Vec::new()));
-        let mut errors = runtime.stderr.take().context("missing stderr")?;
-        let reader = thread::spawn({
-            let messages = messages.clone();
-            move || {
-                let mut buffer = [0; 4096];
-                while let Ok(count @ 1..) = errors.read(&mut buffer) {
-                    let mut messages = messages.lock().unwrap_or_else(|e| e.into_inner());
-                    if messages.len() < MAX_ERROR {
-                        messages.extend_from_slice(&buffer[..count]);
-                    }
-                }
-            }
-        });
-        if !runtime.wait()?.success() {
-            let _ = reader.join();
-            let messages = messages.lock().unwrap_or_else(|e| e.into_inner());
-            bail!("{}", String::from_utf8_lossy(&messages).trim());
+        if !status.success() {
+            let code = status_code(status);
+            let Some(failure) = start_failure(code, process, &log) else {
+                bail!("the runtime can't start the command, and ended with status {code}");
+            };
+            return Err(failure.into());
         }
         let pid = fs::read_to_string(&pid_file)
             .context("read the command's process ID")?

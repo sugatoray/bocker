@@ -43,6 +43,10 @@ name = "command_groups"
 path = "../../../tests/packages/bocker/command_groups.rs"
 
 [[test]]
+name = "exit_statuses"
+path = "../../../tests/packages/bocker/exit_statuses.rs"
+
+[[test]]
 name = "exec"
 path = "../../../tests/packages/bocker/exec.rs"
 
