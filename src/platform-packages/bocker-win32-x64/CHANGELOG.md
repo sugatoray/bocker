@@ -4,6 +4,10 @@ This file lists what changed in `@bocker/win32-x64` itself. This package always 
 
 ## [Unreleased]
 
+## [0.39.0] - 2027-01-02
+
+No changes specific to this package. The `bocker` program is updated to this version.
+
 ## [0.38.0] - 2027-01-02
 
 No changes specific to this package. The `bocker` program is updated to this version.

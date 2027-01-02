@@ -4,41 +4,44 @@
 
 **0.37.0 is live** on npm for all 14 packages, with provenance, and on [GitHub](https://github.com/sugatoray/bocker/releases/tag/bocker-v0.37.0) for the VM images, all from commit `0dc0207`. The scripted part of its acceptance test passed on the user's Mac. The steps by hand are left.
 
-**0.38.0 is prepared, and not published.** All its pull requests are squashed into `master`: #343, #337, #341, #347, #349, #351, #308, #313, #318, #323, #328, #340, #345, #307 and #400. Only the release, [#415](https://github.com/sugatoray/bocker/pull/415), is left. After its merge, the user runs **Bocker VM image release** on `master` with the draft release, and then **Bocker npm publish** with the ID of that run, as in [PUBLISH](../../meta/PUBLISH.md#running-it).
+**0.38.0 is merged into `master`** at `18a9166`. Its [GitHub release](https://github.com/sugatoray/bocker/releases/tag/bocker-v0.38.0) with the VM images is published. The user ran the npm workflow in stage mode, and approves the packages on npm. Ask the user before you record that they are live.
 
-**Next:** 0.39.0 (Compose) and 0.40.0 (Engine API, images and `bocker ui`) are open as stacks of pull requests. Separate sessions build them, by the [roadmap](../../meta/notes/cli/ROADMAP.md).
+**0.39.0 is prepared, and not published.** Each pull request has one commit and the one before it as its base: #353, #355, #364, #373, #375, #386, #357, #382, #398, #406, #408, #410, #413, and last the release, [#420](https://github.com/sugatoray/bocker/pull/420). They are in one straight line on `master`, so one CI run on the release covers all of them. After the merge, the user runs **Bocker VM image release** on `master` with the draft release, and then **Bocker npm publish** with the ID of that run, as in [PUBLISH](../../meta/PUBLISH.md#running-it).
+
+**Next:** 0.40.0 (Engine API, images and `bocker ui`) is open as a stack of pull requests. Separate sessions build it, by the [roadmap](../../meta/notes/cli/ROADMAP.md).
 
 **Mac acceptance test:** the [Mac script](../../scripts/uat_mac.sh) passed completely with 0.37.0 from npm, after the packages were published and before 0.38.0 was merged. It covers steps 3 to 20 and 24 of the [guide](../../meta/UAT.md) with a new VM. The run with 0.36.0 was on an Apple M3 Max with macOS 15.6.1 and Node.js 26.15.1.
 
-**What 0.38.0 brings:** items 38.1 to 38.11 of the roadmap: namespaces and kernel settings, devices, `--volumes-from`, log drivers and limits, more network options, heredocs and more of `COPY`, `ADD` and `build`, Docker's table for `images`, and a container's end that is recorded also when its client was killed. **What can break builds and scripts** is first in the changelog again. The most important one is `.dockerignore`: a pattern without `**/` is for the top folder only, so a file with secrets in a subfolder can get into an image.
+**What 0.39.0 brings:** items 39.1 to 39.12 of the roadmap, which are about Compose: 68 of Docker's 94 service settings, secrets and configs, `extends` and `include`, several containers for a service, `up --wait`, `watch`, `--dry-run`, and nearly all commands of Docker Compose. It also fixes containers that ignored the signals that the caller of Bocker ignores. **What can break scripts** is first in the changelog: `up` replaces changed containers, `down` leaves orphans, `ps`, `logs` and `config` print what Docker prints, and `attach` returns the exit status of the container.
 
-**What 0.37.0 brings:** the everyday commands of Docker parity, items 37.1 to 37.8 of the [roadmap](../../meta/notes/cli/ROADMAP.md): all options of `exec` and `logs`, more of `run` and `create`, templates as in Docker, Docker's exit statuses, IDs from `run -d` and `create`, and names of two words. Several `label` filters must all match, so `docker compose exec` no longer enters the container of another service. In `bocker ui`: the CLI reference, the version, Diagnostics, and a start with `BOCKER_HOST` set. In the repository: a Git hook that checks the formatting.
+**What 0.38.0 brings:** items 38.1 to 38.14: more of `run`, images and builds. The most important change is `.dockerignore`: a pattern without `**/` is for the top folder only, so a file with secrets in a subfolder can get into an image.
 
-**What can break scripts in 0.37.0** is first in the changelog, with the mark **Breaking**: exit statuses, the ID from `run -d` and `create`, `-h` after `run` as the host name, Ctrl+C in a plain `run`, which waits for the container, and the refusal of `-it` without a terminal.
+**What 0.37.0 brings:** items 37.1 to 37.8: the everyday commands, Docker's exit statuses, and IDs and names as in Docker.
 
-**Docker parity, from 0.38.0:** [`meta/notes/cli/`](../../meta/notes/cli/README.md) has the gaps, the roadmap and the user's answers. Four questions are open (H5, H6, H7, and H10 after 0.38.0). Separate sessions build the items.
+**Docker parity:** [`meta/notes/cli/`](../../meta/notes/cli/README.md) has the gaps, the roadmap and the user's answers. Four questions are open (H5, H6, H7, and H10 after 0.38.0). Separate sessions build the items.
 
 **CLI reference and Diagnostics:** the user chose a new tab with the page's own look for the reference. `npm run tour` still builds the page on its own, and it goes into the VM image. The user asked for the version and Diagnostics. Hiding personal details by default, the facts before `bocker info` and the note about an older VM were added as suggestions. Neither was checked on a Mac or on Windows.
 
+## Verification of 0.39.0
+
+- **Release branch on Linux.** The release build prints `bocker 0.39.0`. 1,028 Rust tests of the engine build passed as a regular user in a Cloud session (one more is ignored). `the_browser_interface_opens_a_shell_in_the_vfkit_vm` failed once in the full run with `process still runs`, and passed in eight more runs; the cause is unknown. 68 unit tests of the client, 153 npm and 343 Python tests passed. The four that build or boot a VM image were skipped. Clippy for both builds, the formatters, Biome, and the browser checks of `bocker ui` in Chromium passed.
+- **Acceptance step 31.** Its Mac commands ran on Linux with the real youki, and gave what the guide expects. `init: true` used the static program of 0.37.0, because the build here isn't static. The test in an editor and the Windows commands of step 28 were not run.
+- **`workflows.sh`,** which CI runs with Compose projects, passed with the real youki.
+- **Banners and CLI tour.** The launcher's banner was drawn again, and the tour was recorded with real containers. It now also shows `compose scale` and `compose ls`.
+- **Not run on this commit:** `cargo deny`, hosted CI, the VM images, macOS and Windows. `watch` has never run through the VM.
+
 ## Verification of 0.38.0
 
-- **Release branch on Linux.** The release build prints `bocker 0.38.0`. 888 Rust tests of the engine build passed as a regular user in a Cloud session (one more is ignored). 67 unit tests of the client, 153 npm and 343 Python tests passed. The four that build or boot a VM image were skipped. Clippy for both builds, the formatters, Biome, and the browser checks of `bocker ui` in Chromium passed.
-- **Acceptance step 30.** All of its Mac commands ran on Linux with the real youki, and gave what the guide expects. The Windows commands of step 27 were not run.
-- **Banners and CLI tour.** The launcher's banner was drawn again, and the tour was recorded with real containers.
-- **Hosted runs.** The [desktop CI](https://github.com/sugatoray/bocker/actions/runs/53237121169), with macOS and Windows, and the [VM image run](https://github.com/sugatoray/bocker/actions/runs/53238864967) passed on `59b1e7d`. Its files are those of #415, except for later changes to the notes. Neither ran on the user's own computers.
-
-## Verification of 0.37.0
-
-- The desktop CI and the VM image run passed on `d3be8bb`, and `master` at `0dc0207` had exactly its files. The release was built from there.
-- All Mac commands of acceptance step 29 ran on Linux with the real youki. The Windows commands were not run.
+- The [desktop CI](https://github.com/sugatoray/bocker/actions/runs/53237121169), with macOS and Windows, and the [VM image run](https://github.com/sugatoray/bocker/actions/runs/53238864967) passed on `59b1e7d`. `master` at `18a9166` has the same files, except for the notes.
+- All Mac commands of acceptance step 30 ran on Linux with the real youki. The Windows commands were not run.
 
 ## Left to test on real computers
 
-Nothing of 0.38.0 was tried on a real Mac or Windows computer, and of 0.37.0 only what the Mac script covers. The steps are in the [guide](../../meta/UAT.md).
+Nothing of 0.38.0 or 0.39.0 was tried on a real Mac or Windows computer, and of 0.37.0 only what the Mac script covers. The steps are in the [guide](../../meta/UAT.md).
 
-1. **Mac:** step 29 (Docker parity, from 0.37.0). For 0.38.0, the script again and step 30 (builds and more of `run`).
+1. **Mac:** step 29 (Docker parity, from 0.37.0). The script again with 0.38.0 or later, step 30 (builds and more of `run`, from 0.38.0) and step 31 (Compose, from 0.39.0).
 2. **Mac, still open from 0.36.0:** steps 21 to 23 (a restart of the Mac, sleep, a day of use), step 25, step 26 (`bocker ui`, now also with the CLI reference and Diagnostics), step 27 (the keychain), step 28 (`registry https`), an upgrade of an existing VM, and an Intel Mac.
-3. **Windows with WSL2:** all steps. The new ones are 26 (0.37.0) and 27 (0.38.0). Steps 24 and 25 are from 0.36.0.
+3. **Windows with WSL2:** all steps. The new ones are 26 (0.37.0), 27 (0.38.0) and 28 (0.39.0). Steps 24 and 25 are from 0.36.0.
 
 ## VM shell after an update
 
