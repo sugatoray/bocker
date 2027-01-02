@@ -39,7 +39,7 @@ use crate::{
 };
 
 /// Part of every key: change it when a step's result or its key changes.
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 
 /// The size past which the changes used least recently are removed.
 const LIMIT: u64 = 10 << 30;

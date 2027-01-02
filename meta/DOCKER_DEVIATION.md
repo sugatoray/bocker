@@ -610,6 +610,19 @@ This entry is about `--pid`, `--ipc`, `--userns`, `--cgroup-parent` and `--oom-s
 - **Why:** the image stays simple, and the cache is separate from it.
 - **To get Docker's behavior:** none.
 
+### `COPY` and `ADD`
+
+- **Docker:**
+  - `--chmod` sets exactly the given mode on folders too. With `--chmod=644`, only root can enter them.
+  - Several files can go to one destination file. The last one wins.
+  - A variable in `--exclude` stays as it is, and a variable in `--from` is an error.
+- **Bocker:**
+  - `--chmod` gives a folder the search permission (`x`) for each class that can read it, and its owner all permissions. Thus `--chmod=644` gives files `644` and folders `755`.
+  - Several files need a destination folder, which ends with `/` or exists. If not, the build fails.
+  - Variables in `--exclude` and `--from` get their value.
+- **Why:** the build runs without root, so a folder without `x` closes itself to the build. The other two find or avoid mistakes.
+- **To get Docker's behavior:** use `RUN chmod` for the exact mode of a folder.
+
 ### `rmi`
 
 - **Docker:** prints `Untagged:` and `Deleted:` lines. `--no-prune` keeps untagged parents. `-f TAG` removes the last tag of an image that a running container uses, and keeps the image without a tag.

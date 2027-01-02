@@ -190,6 +190,12 @@ footer a{color:var(--blue)}
       "detail": "38.4 (for 0.38.0): Dockerfile parser: heredocs, `# escape=`, `# syntax=` as a comment, `MAINTAINER`."
     },
     {
+      "area": "Docker parity 0.38.0",
+      "title": "38.5 COPY from an image, exclude and parents",
+      "status": "Implemented",
+      "detail": "38.5 (for 0.38.0): `COPY` and `ADD`: `--from=IMAGE`, `--exclude`, `--parents`, `ADD --checksum`."
+    },
+    {
       "area": "Docker parity 0.37.0",
       "title": "37.1 Move options out of cli.rs, and add missing command forms",
       "status": "Implemented",
@@ -254,12 +260,6 @@ footer a{color:var(--blue)}
       "title": "38.3 run: log drivers, attach and health start interval",
       "status": "Implemented",
       "detail": "38.3 (for 0.38.0): `--log-driver json-file`, `local` and `none`, `--log-opt max-size` and `max-file`, `-a`, `--health-start-interval`."
-    },
-    {
-      "area": "Docker parity 0.38.0",
-      "title": "38.5 COPY from an image, exclude and parents",
-      "status": "Remaining",
-      "detail": "38.5 (for 0.38.0): `COPY` and `ADD`: `--from=IMAGE`, `--exclude`, `--parents`, `ADD --checksum`."
     },
     {
       "area": "Docker parity 0.38.0",
@@ -1598,7 +1598,7 @@ footer a{color:var(--blue)}
     "Builds": [
       {
         "title": "Build images",
-        "detail": "`build` builds an image from a local Dockerfile and build context. It tags the image with each `-t`. Without `-t`, it prints the image ID. Bocker pulls missing base images.\n\nSupported instructions: `FROM`, `RUN`, `COPY`, `ADD`, `WORKDIR`, `ENV`, `ARG`, `CMD`, `ENTRYPOINT`, `SHELL`, `USER`, `EXPOSE`, `STOPSIGNAL`, `HEALTHCHECK`, `VOLUME`, `LABEL`, `ONBUILD` and `MAINTAINER`.\n\n- **Stages:** named stages, `--target` and `COPY --from`.\n- **`ADD`** unpacks local tar archives and downloads URLs.\n- **`COPY`/`ADD`** take `--chown`, `--chmod` and `--link`.\n- **`RUN --mount`** takes bind, cache, tmpfs, secret (with `--secret`) and ssh (with `--ssh`).\n- **`RUN --network`** is supported. Build steps use isolated networking by default, and can use the host network explicitly.\n- **`ARG`** works with `--build-arg`.\n- **Heredocs:** `RUN`, `COPY` and `ADD` take one or more, also in `ONBUILD`. `\u003c\u003c-` removes leading tabs. A quoted name keeps variables as they are. A `RUN` heredoc that starts with `#!` runs as a program.\n- **Parser directives:** `# escape=` sets the escape character. `# syntax=` and `# check=` are comments, because Bocker has its own builder.\n- **Variables:** the substitution of Docker, including `#`, `%` and `/`.\n- **`EXPOSE`** ranges become one port each.\n- **Large copies:** the builder warns before a `COPY` or `ADD` reads 1 GB or more from the build context. The warning names the largest part.\n- **Files with holes,** such as disk images, are stored at their full size, as Docker does.\n- **Other:** `--label`, basic `.dockerignore` patterns, and shell and JSON forms where applicable."
+        "detail": "`build` builds an image from a local Dockerfile and build context. It tags the image with each `-t`. Without `-t`, it prints the image ID. Bocker pulls missing base images.\n\nSupported instructions: `FROM`, `RUN`, `COPY`, `ADD`, `WORKDIR`, `ENV`, `ARG`, `CMD`, `ENTRYPOINT`, `SHELL`, `USER`, `EXPOSE`, `STOPSIGNAL`, `HEALTHCHECK`, `VOLUME`, `LABEL`, `ONBUILD` and `MAINTAINER`.\n\n- **Stages:** named stages and `--target`.\n- **`COPY --from`** takes the name or number of an earlier stage, or an image. Bocker pulls a missing image.\n- **`ADD`** unpacks local tar archives and downloads URLs. `--checksum=sha256:DIGEST` checks a download.\n- **`COPY`/`ADD`** take `--chown`, `--chmod`, `--link` and `--exclude=PATTERN`. You can use `--exclude` more than once, and `!PATTERN` takes files back.\n- **`COPY --parents`** keeps the folders of each source. A `/./` in a source marks where they start.\n- **Wildcards** in sources: `*`, `?` and `[a-z]`, and `**` with `--parents`. If a wildcard matches nothing, the build goes on with a warning.\n- **Links:** a source that is a link gives what is behind it, except with `--parents`. A link never leads out of the build context or the stage.\n- **`RUN --mount`** takes bind, cache, tmpfs, secret (with `--secret`) and ssh (with `--ssh`).\n- **`RUN --network`** is supported. Build steps use isolated networking by default, and can use the host network explicitly.\n- **`ARG`** works with `--build-arg`.\n- **Heredocs:** `RUN`, `COPY` and `ADD` take one or more, also in `ONBUILD`. `\u003c\u003c-` removes leading tabs. A quoted name keeps variables as they are. A `RUN` heredoc that starts with `#!` runs as a program.\n- **Parser directives:** `# escape=` sets the escape character. `# syntax=` and `# check=` are comments, because Bocker has its own builder.\n- **Variables:** the substitution of Docker, including `#`, `%` and `/`.\n- **`EXPOSE`** ranges become one port each.\n- **Large copies:** the builder warns before a `COPY` or `ADD` reads 1 GB or more from the build context. The warning names the largest part.\n- **Files with holes,** such as disk images, are stored at their full size, as Docker does.\n- **Other:** `--label`, basic `.dockerignore` patterns, and shell and JSON forms where applicable."
       },
       {
         "title": "Build history",
@@ -1705,7 +1705,7 @@ footer a{color:var(--blue)}
     "Cgroup v1 hosts aren't supported: rootless youki can't run containers there or serve as BuildKit's worker. Bocker only says so.",
     "Stats estimates usage without a dedicated cgroup and reports zero for shared or unreadable network namespaces.",
     "Container copy uses the stored root filesystem. Live mounts and extended archive metadata need additional support.",
-    "`bocker build` doesn't use BuildKit and gives one flattened layer. Its layer cache has no `--cache-from` or `--cache-to`, Compose reads no `no_cache`, and `COPY --from` runs again when anything in the source stage changed. `COPY --from` takes only a stage, not an image (`RUN --mount=from=` takes both). Cache mounts ignore `uid`/`gid`.",
+    "`bocker build` doesn't use BuildKit and gives one flattened layer. Its layer cache has no `--cache-from` or `--cache-to`, Compose reads no `no_cache`, and `COPY --from` runs again when anything in the source stage changed. `COPY` and `ADD` have no symbolic `--chmod` (`u+x`), no stage that comes later in `--from`, and no Git sources or `--unpack`. Cache mounts ignore `uid`/`gid`.",
     "Compose supports a subset of service configuration. It has no scaling, `events` or `watch`, no `extends` or `include`, no `up --wait` or `--no-deps`, and refuses `env_file` with `format: raw` and `depends_on` with `restart: true`. It ignores `COMPOSE_ENV_FILES`. A failed `up` removes the dependency that failed, and its logs. A Windows path in `COMPOSE_FILE` inside a `.env` file isn't translated for the VM. While `up` waits for a dependency, `down` on the same project waits too.",
     "Outbound access from user-defined networks covers TCP and UDP and needs `nft` with `tproxy` on the host; no ICMP (`ping`), and no UDP broadcast or multicast. Only the `bridge` driver exists, without `-o` options or IPv6. The embedded resolver ignores IPv6 `--dns` servers.",
     "The bundled youki 0.8.0 contains four known flaws in its crates (`serde_json`, `rustix`). youki 0.9.0 fixes three. Whether youki can reach them was not checked.",
