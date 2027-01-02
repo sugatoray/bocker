@@ -184,7 +184,7 @@ fn selector(reference: &str) -> &str {
     &reference[repository.len()..]
 }
 
-fn split_name(reference: &str) -> (&str, &str, &str) {
+pub(crate) fn split_name(reference: &str) -> (&str, &str, &str) {
     if let Some((repo, digest)) = reference.split_once('@') {
         return (repo, "<none>", digest);
     }

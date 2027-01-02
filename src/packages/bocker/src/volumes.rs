@@ -421,6 +421,11 @@ fn list(store: &Store, quiet: bool, filter: &[String], format: &str) -> Result<(
             volumes.push(volume);
         }
     }
+    print(&volumes, quiet, format)
+}
+
+/// Prints a list of volumes.
+pub(crate) fn print(volumes: &[Volume], quiet: bool, format: &str) -> Result<()> {
     let mut out = io::stdout().lock();
     if quiet {
         for volume in volumes {

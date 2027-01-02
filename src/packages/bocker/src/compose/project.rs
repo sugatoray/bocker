@@ -1,6 +1,9 @@
 //! Finds, reads and checks the project of a command.
 
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeSet,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context, Result, ensure};
 use serde_yaml_ng::Value;
@@ -18,8 +21,12 @@ use crate::containers::RestartPolicy;
 /// A project with its name, the folder its paths start from and the
 /// variables it was read with.
 pub struct Loaded {
+    /// The Compose files. None are known of a project that is only a name.
+    pub files: Vec<PathBuf>,
     pub directory: PathBuf,
     pub project: Project,
+    /// The services whose profiles are on. `project` can have more.
+    pub active: BTreeSet<String>,
     pub name: String,
     pub variables: Variables,
 }
@@ -129,6 +136,37 @@ fn merged_project(stages: &[(&Source, Value)]) -> Result<Project> {
     Err(error.context(source.path.display().to_string()))
 }
 
+/// The project of a command that is only about the containers there are. As in
+/// Docker, its name is enough where there is no Compose file, and with `-p`
+/// only a file that was chosen is read.
+pub fn find_project(options: &Compose) -> Result<Loaded> {
+    let variables = Variables::from_shell();
+    let set = |name: &str| variables.get(name).filter(|value| !value.is_empty());
+    let given = options.project_name.clone().filter(|name| !name.is_empty());
+    let chosen = !options.file.is_empty() || set("COMPOSE_FILE").is_some();
+    let (name, error) = if given.is_some() && !chosen {
+        (given, merge::NoFile.into())
+    } else {
+        match load_project(options) {
+            Err(error) if error.is::<merge::NoFile>() => {
+                (given.or_else(|| set("COMPOSE_PROJECT_NAME")), error)
+            }
+            result => return result,
+        }
+    };
+    let Some(name) = name else {
+        return Err(error);
+    };
+    Ok(Loaded {
+        files: Vec::new(),
+        directory: PathBuf::new(),
+        project: serde_yaml_ng::from_str("services: {}")?,
+        active: BTreeSet::new(),
+        name,
+        variables,
+    })
+}
+
 pub fn load_project(options: &Compose) -> Result<Loaded> {
     let (files, mut variables) = locate(options)?;
     let directory = files[0]
@@ -216,10 +254,11 @@ pub fn load_project(options: &Compose) -> Result<Loaded> {
                 .with_context(|| format!("invalid port in service {name}"))?;
         }
     }
+    project.select(&profiles::requested(&options.profiles, &variables));
+    let active = project.services.keys().cloned().collect();
     if options.command.sees_all_services() {
         project.select(&[profiles::ALL.to_owned()]);
     } else {
-        project.select(&profiles::requested(&options.profiles, &variables));
         order(&project, &[])?;
     }
     for (name, service) in &project.services {
@@ -229,8 +268,10 @@ pub fn load_project(options: &Compose) -> Result<Loaded> {
             .with_context(|| format!("service {name}"))?;
     }
     Ok(Loaded {
+        files,
         directory,
         project,
+        active,
         name,
         variables,
     })

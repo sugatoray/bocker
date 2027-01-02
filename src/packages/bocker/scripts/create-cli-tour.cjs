@@ -66,6 +66,8 @@ const hidden = (name) => name.startsWith('internal-') || ['guest-agent', 'help']
 // Options that the CLI accepts and leaves out of its help on purpose (`hide = true`).
 // src/cli.json doesn't mark them.
 const HIDDEN_OPTIONS = new Set([
+  'bocker compose logs --file',
+  'bocker compose version --file',
   'bocker compose run --project-name',
   'bocker compose run --interactive',
   'bocker compose run --tty',

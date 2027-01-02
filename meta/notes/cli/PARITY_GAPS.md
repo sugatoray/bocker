@@ -40,7 +40,7 @@ These are also by design, by the maintainer's answers:
 | Command | Missing | Item |
 | --- | --- | --- |
 | `run`, `create` | `--log-opt` with `tag`, `labels`, `env`, `mode` and `max-buffer-size`, and the log drivers that send the output elsewhere, such as `syslog` | None yet |
-| `compose` | 20 commands and most options: see [Compose](#compose) | 39.x |
+| `compose` | 5 commands and some options: see [Compose](#compose) | 39.x |
 | `load` | Several platforms in `--platform`, which need the whole index of an image | 40.5 |
 | `images --tree` | The whole command option | 40.5 |
 | `manifest`, `commit` | `manifest inspect -v`, `manifest annotate --os-version` and `--os-features`, `commit --no-pause` | 40.8 |
@@ -65,8 +65,11 @@ These stay until somebody needs them.
 | `ADD` of a Git repository on macOS and Windows | Works | Needs `git` in the VM image | Not planned: the image stays small |
 | Archives with bzip2 or xz, in `ADD` and `build -` | Unpacked | `ADD` copies the file, and `build -` refuses it | Not planned |
 | `run --network` more than once, and its `ip6=`, `link-local-ip=` and `driver-opt=` settings | One network for each option | One network, and errors that name the setting. Use `network connect` for more networks | None yet |
-| `compose ps` | Seven columns, running containers only | NAME, IMAGE and STATUS, stopped ones too | 39.6 |
-| `compose logs` | `a-1  \| text` | `==> a <==` headings | 39.6 |
+| `compose logs`, if the output does not end with a line end | Leaves the last line out | Shows it | None: nothing gets lost |
+| `compose logs` of several services | In any order | In the order of the names | None |
+| `compose ps --format 'table {{.ExitCode}}'` | The heading is `<no value>` | `EXIT CODE` | None |
+| `compose images --format json` | Also `LastTagTime` | Without it | None yet |
+| Labels of Compose containers | Also `image`, `version` and `depends_on` | Without them | None yet |
 | `compose config` | Only what is set | Also `null` and empty settings | 39.7 |
 | `top CONTAINER aux`, `top -o user` | Work | “unsupported” | 40.7 |
 | `docker ps -s` through Bocker's Engine API | Real sizes | No sizes | 40.1 |
@@ -76,12 +79,11 @@ These stay until somebody needs them.
 
 ### Compose
 
-**Commands that are missing:** `images`, `ls`, `port`, `top`, `stats`, `events`, `version`, `volumes`, `wait` (39.6); `cp`, `export`, `commit`, `attach`, `push` (39.8).
+**Commands that are missing:** `cp`, `export`, `commit`, `attach`, `push` (39.8).
 
 **Options that are missing:**
 
 - `up`: `--timestamps` and `--no-color` (none yet).
-- `ps` and `logs`: all of them (39.6).
 - `config`: all 20 (39.7). `compose --project-directory`, `--progress`, `--ansi`, `--parallel` and `--dry-run` (39.7).
 
 **File settings.** Docker's schema has 94 service settings, and Bocker takes 68. An unknown one is an error, so many real files don't start.

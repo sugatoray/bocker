@@ -907,6 +907,12 @@ impl Store {
         Ok(read_text(&execution.join("exit-code"))?.and_then(|code| code.trim().parse().ok()))
     }
 
+    /// When an execution ended.
+    pub(crate) fn run_ended(&self, key: &str, run: &str) -> Result<SystemTime> {
+        let execution = execution_path(&self.bundle(key)?, run)?;
+        Ok(fs::metadata(execution.join("exit-code"))?.modified()?)
+    }
+
     /// The input FIFO of an execution, once it exists.
     pub(crate) fn run_input(&self, key: &str, run: &str) -> Result<Option<PathBuf>> {
         let path = execution_path(&self.bundle(key)?, run)?.join("stdin");

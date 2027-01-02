@@ -3646,10 +3646,14 @@ fn compose_up_starts_active_and_named_services_and_down_removes_them_all() {
             .map(|line| line.split_whitespace().next().unwrap().to_owned())
             .collect::<Vec<_>>()
     };
-    assert_aligned(&compose(&["ps"]), &["NAME", "IMAGE", "STATUS"]);
+    assert_aligned(
+        &compose(&["ps"]),
+        &[
+            "NAME", "IMAGE", "COMMAND", "SERVICE", "CREATED", "STATUS", "PORTS",
+        ],
+    );
     assert_eq!(names(&compose(&["ps"])), ["admin", "db", "other", "web"]);
-    assert_eq!(compose(&["logs"]), "==> web <==\n");
-    assert_eq!(compose(&["logs", "db"]), "==> db <==\n");
+    assert_eq!(compose(&["ps", "--services"]), "admin\ndb\nother\nweb\n");
     compose(&["down"]);
     assert_eq!(names(&compose(&["ps"])), Vec::<String>::new());
     assert!(!f.home().join("containers/admin").exists());

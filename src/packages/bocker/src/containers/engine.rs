@@ -47,11 +47,15 @@ struct Facts<'a> {
 }
 
 /// A container that passed the filters, with the state it was in.
-pub(super) struct Listed {
+pub(crate) struct Listed {
     pub container: Container,
     pub state: &'static str,
     pub status: String,
     pub command: String,
+    /// The exit status of its last run, if that has ended.
+    pub exit_code: Option<i32>,
+    /// Empty without a health check.
+    pub health: String,
     /// Published ports, while it runs.
     pub bindings: Vec<ports::Binding>,
 }
@@ -466,6 +470,22 @@ impl Store {
         let all = all || limit.is_some() || filters.contains_key("status");
         let mut records = self.container_records()?;
         records.sort_by_key(|record| std::cmp::Reverse(unix_created_nanos(record)));
+        self.list_records(records, filters, all, limit, now)
+    }
+
+    /// What `ps` shows of these containers, in their order.
+    pub(crate) fn list_containers(&self, records: Vec<Container>) -> Result<Vec<Listed>> {
+        self.list_records(records, &Filters::new(), true, None, SystemTime::now())
+    }
+
+    fn list_records(
+        &self,
+        records: Vec<Container>,
+        filters: &Filters,
+        all: bool,
+        limit: Option<usize>,
+        now: SystemTime,
+    ) -> Result<Vec<Listed>> {
         let filter = ContainerFilter::parse(self, filters, &records)?;
         let index = self.index()?;
         let mut selected = Vec::new();
@@ -524,9 +544,18 @@ impl Store {
         if !filter.matches(&facts) {
             return Ok(None);
         }
+        let Facts {
+            exit_code, health, ..
+        } = facts;
         let config: Value = read_json(&bundle.join("config.json"))?;
         Ok(Some(Listed {
             state: docker_state(status),
+            exit_code,
+            health: if health == "none" {
+                String::new()
+            } else {
+                health
+            },
             status: status_text,
             command: listing::command_line(&process_args(&container, &config)),
             bindings,

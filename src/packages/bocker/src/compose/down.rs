@@ -17,7 +17,7 @@ enum Rmi {
     All,
 }
 
-#[derive(Args)]
+#[derive(Args, Default)]
 pub struct Down {
     /// Remove the containers of services that the files no longer have
     #[arg(long)]
@@ -32,6 +32,17 @@ pub struct Down {
     #[arg(short = 'v', long)]
     volumes: bool,
     services: Vec<String>,
+}
+
+impl Down {
+    /// Removes the project as `down` does without options. Of one that is
+    /// only a name, no service is known, and thus all containers are orphans.
+    pub fn all(loaded: &Loaded) -> Self {
+        Self {
+            remove_orphans: loaded.files.is_empty(),
+            ..Self::default()
+        }
+    }
 }
 
 /// Stops and removes a container.

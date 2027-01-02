@@ -1,11 +1,11 @@
-use super::{Store, processes::processes};
+use super::{Container, Store, processes::processes};
 use crate::{events::format::RowFormat, image::size_text};
 use anyhow::{Context, Result, ensure};
 use clap::Args;
 use std::{
     collections::BTreeMap,
     fs,
-    io::{self, IsTerminal, Write},
+    io::{self, IsTerminal, StdoutLock, Write},
     path::PathBuf,
     thread,
     time::{Duration, Instant},
@@ -30,13 +30,13 @@ pub struct Stats {
 }
 
 #[derive(Default)]
-struct Sample {
+pub(crate) struct Sample {
     cpu_seconds: f64,
-    memory: u64,
+    pub memory: u64,
     limit: u64,
-    threads: u64,
-    disk: [u64; 2],
-    network: [u64; 2],
+    pub threads: u64,
+    pub disk: [u64; 2],
+    pub network: [u64; 2],
 }
 
 fn counter(data: &str, key: &str) -> Option<u64> {
@@ -154,7 +154,7 @@ const KEYS: [&str; 9] = [
 fn row(values: [String; 9]) -> Row {
     KEYS.into_iter().zip(values).collect()
 }
-fn memory(bytes: u64) -> String {
+pub(crate) fn memory(bytes: u64) -> String {
     let mut value = bytes as f64;
     for unit in ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"] {
         if value < 1024.0 {
@@ -166,44 +166,140 @@ fn memory(bytes: u64) -> String {
     unreachable!()
 }
 
+/// What one container uses now.
+pub(crate) struct Usage {
+    pub record: Container,
+    /// Percent of one processor.
+    pub cpu: f64,
+    pub sample: Sample,
+}
+
+/// Two counters in a cell.
+pub(crate) fn pair([a, b]: [u64; 2]) -> String {
+    format!("{} / {}", size_text(a, true), size_text(b, true))
+}
+
+impl Usage {
+    pub(crate) fn memory(&self) -> String {
+        format!(
+            "{} / {}",
+            memory(self.sample.memory),
+            memory(self.sample.limit)
+        )
+    }
+
+    pub(crate) fn memory_percent(&self) -> String {
+        let limit = self.sample.limit.max(1) as f64;
+        format!("{:.2}%", 100.0 * self.sample.memory as f64 / limit)
+    }
+
+    /// The cells of `stats`. `reference` is what the container was asked for
+    /// with.
+    fn row(&self, no_trunc: bool, reference: Option<&String>) -> Row {
+        let id = if no_trunc {
+            &self.record.id
+        } else {
+            &self.record.id[..12]
+        };
+        row([
+            id.into(),
+            self.record.name.clone(),
+            format!("{:.2}%", self.cpu),
+            self.memory(),
+            self.memory_percent(),
+            pair(self.sample.network),
+            pair(self.sample.disk),
+            self.sample.threads.to_string(),
+            reference.cloned().unwrap_or_else(|| id.into()),
+        ])
+    }
+}
+
+fn format(text: &str) -> Result<RowFormat> {
+    RowFormat::parse(
+        "stats",
+        text,
+        "{{.ID}}\t{{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.MemPerc}}\t{{.NetIO}}\t{{.BlockIO}}\t{{.PIDs}}",
+    )
+}
+
+fn header() -> Row {
+    row([
+        "CONTAINER ID",
+        "NAME",
+        "CPU %",
+        "MEM USAGE / LIMIT",
+        "MEM %",
+        "NET I/O",
+        "BLOCK I/O",
+        "PIDS",
+        "CONTAINER",
+    ]
+    .map(String::from))
+}
+
 impl Store {
     pub fn stats(&self, options: Stats) -> Result<()> {
-        let format = RowFormat::parse(
-            "stats",
-            &options.format,
-            "{{.ID}}\t{{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.MemPerc}}\t{{.NetIO}}\t{{.BlockIO}}\t{{.PIDs}}",
-        )?;
-        let header = row([
-            "CONTAINER ID",
-            "NAME",
-            "CPU %",
-            "MEM USAGE / LIMIT",
-            "MEM %",
-            "NET I/O",
-            "BLOCK I/O",
-            "PIDS",
-            "CONTAINER",
-        ]
-        .map(String::from));
+        let format = format(&options.format)?;
+        let names = &options.containers;
+        let select = || {
+            if names.is_empty() {
+                return self.container_records();
+            }
+            names
+                .iter()
+                .map(|name| self.resolve_container(name))
+                .collect()
+        };
+        // One that is named is shown in any state.
+        let all = options.all || !names.is_empty();
+        self.watch_usage(all, !options.no_stream, select, |usages, output| {
+            let rows: Vec<Row> = usages
+                .iter()
+                .enumerate()
+                .map(|(index, usage)| usage.row(options.no_trunc, names.get(index)))
+                .collect();
+            format.write(output, &header(), &rows)
+        })
+    }
+
+    /// Shows what these containers use, as `stats` does.
+    pub(crate) fn stats_of(
+        &self,
+        text: &str,
+        no_trunc: bool,
+        all: bool,
+        stream: bool,
+        select: impl Fn() -> Result<Vec<Container>>,
+    ) -> Result<()> {
+        let format = format(text)?;
+        self.watch_usage(all, stream, select, |usages, output| {
+            let rows: Vec<Row> = usages
+                .iter()
+                .map(|usage| usage.row(no_trunc, Some(&usage.record.id)))
+                .collect();
+            format.write(output, &header(), &rows)
+        })
+    }
+
+    /// Hands over what the selected containers use, and with `stream` again
+    /// every second. Only `all` includes those that don't run.
+    pub(crate) fn watch_usage(
+        &self,
+        all: bool,
+        stream: bool,
+        select: impl Fn() -> Result<Vec<Container>>,
+        show: impl Fn(&[Usage], &mut StdoutLock) -> Result<()>,
+    ) -> Result<()> {
         let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
         ensure!(hz > 0, "missing system clock frequency");
         let mut output = io::stdout().lock();
         let mut previous = BTreeMap::<_, (Instant, f64)>::new();
         let mut first = true;
         loop {
-            let records = if options.containers.is_empty() {
-                self.container_records()?
-            } else {
-                options
-                    .containers
-                    .iter()
-                    .map(|name| self.resolve_container(name))
-                    .collect::<Result<Vec<_>>>()?
-            };
-            let mut rows = Vec::new();
+            let mut usages = Vec::new();
             let mut current = BTreeMap::new();
-            for (index, record) in records.into_iter().enumerate() {
-                let reference = options.containers.get(index);
+            for record in select()? {
                 let state = self.state(&record.key)?;
                 let mut cpu = 0.0;
                 let sample = if matches!(state["status"].as_str(), Some("running" | "paused")) {
@@ -223,32 +319,16 @@ impl Store {
                     }
                     current.insert(key, (now, sample.cpu_seconds));
                     sample
-                } else if options.all || reference.is_some() {
+                } else if all {
                     Sample::default()
                 } else {
                     continue;
                 };
-                let id = if options.no_trunc {
-                    &record.id
-                } else {
-                    &record.id[..12]
-                };
-                let io =
-                    |[a, b]: [u64; 2]| format!("{} / {}", size_text(a, true), size_text(b, true));
-                rows.push(row([
-                    id.into(),
-                    record.name,
-                    format!("{cpu:.2}%"),
-                    format!("{} / {}", memory(sample.memory), memory(sample.limit)),
-                    format!(
-                        "{:.2}%",
-                        100.0 * sample.memory as f64 / sample.limit.max(1) as f64
-                    ),
-                    io(sample.network),
-                    io(sample.disk),
-                    sample.threads.to_string(),
-                    reference.cloned().unwrap_or_else(|| id.into()),
-                ]));
+                usages.push(Usage {
+                    record,
+                    cpu,
+                    sample,
+                });
             }
             previous = current;
             if first && !previous.is_empty() {
@@ -257,12 +337,12 @@ impl Store {
                 continue;
             }
             first = false;
-            if !options.no_stream && output.is_terminal() {
+            if stream && output.is_terminal() {
                 write!(output, "\x1b[2J\x1b[H")?;
             }
-            format.write(&mut output, &header, &rows)?;
+            show(&usages, &mut output)?;
             output.flush()?;
-            if options.no_stream {
+            if !stream {
                 return Ok(());
             }
             thread::sleep(Duration::from_secs(1));

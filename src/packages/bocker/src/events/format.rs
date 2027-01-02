@@ -144,6 +144,10 @@ fn aligned(text: &str) -> String {
 /// them out.
 pub(crate) const PRIVATE: char = '\0';
 
+/// The field with the text of a value that Docker prints in its own way.
+pub(crate) const TEXT: &str = "\0text";
+const _: () = assert!(TEXT.as_bytes()[0] == PRIVATE as u8);
+
 pub(crate) fn parse_template(name: &str, body: &str) -> Result<Template> {
     parse_template_with(name, body, &[])
 }
@@ -305,6 +309,9 @@ fn go_text_with(value: &Value, string: &dyn Fn(&str) -> String) -> String {
             format!("[{}]", items.join(" "))
         }
         Value::Object(fields) | Value::Map(fields) => {
+            if let Some(Value::String(text)) = fields.get(TEXT) {
+                return text.clone();
+            }
             let mut fields: Vec<_> = fields
                 .iter()
                 .filter(|(name, _)| !name.starts_with(PRIVATE))

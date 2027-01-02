@@ -147,7 +147,7 @@ Y
 bocker compose up --exit-code-from job; echo "exit $?"
 ```
 
-**15. Compose commands.** Stay in the folder `stack`. Expect `v1`, `v2`, `one-off`, `v2`, and then a list in which both containers are `stopped`.
+**15. Compose commands.** Stay in the folder `stack`. Expect `v1`, `v2`, `one-off`, `v2`, and then a list in which both containers are `Exited`.
 
 ```sh
 bocker compose up -d web; sleep 3; curl -s http://127.0.0.1:18083/
@@ -155,7 +155,7 @@ echo v2 > site/index.html
 bocker compose exec web cat /usr/share/nginx/html/index.html
 bocker compose run --rm job echo one-off
 bocker compose restart web; sleep 3; curl -s http://127.0.0.1:18083/
-bocker compose stop; bocker compose ps
+bocker compose stop; bocker compose ps -a
 ```
 
 Then run `bocker compose up web`, and press Ctrl+C after 5 seconds. Expect `Gracefully stopping...`, and then the prompt. Last, run `bocker compose down; cd ..`. `bocker ps -a` shows no container with `stack` in its name.
@@ -509,7 +509,7 @@ services:
 bocker compose up --exit-code-from job; "exit $LASTEXITCODE"
 ```
 
-**14. Compose commands.** Stay in the folder `stack`. Expect `v1`, `v2`, `one-off`, `v2`, and then a list in which both containers are `stopped`.
+**14. Compose commands.** Stay in the folder `stack`. Expect `v1`, `v2`, `one-off`, `v2`, and then a list in which both containers are `Exited`.
 
 ```powershell
 bocker compose up -d web; Start-Sleep 3; curl.exe -s http://127.0.0.1:18083/
@@ -517,7 +517,7 @@ Set-Content -Encoding ascii site\index.html 'v2'
 bocker compose exec web cat /usr/share/nginx/html/index.html
 bocker compose run --rm job echo one-off
 bocker compose restart web; Start-Sleep 3; curl.exe -s http://127.0.0.1:18083/
-bocker compose stop; bocker compose ps
+bocker compose stop; bocker compose ps -a
 ```
 
 Then do the Ctrl+C test at the end of step 15 of the Mac part.
