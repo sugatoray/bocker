@@ -11,7 +11,7 @@ use super::{
     project::Loaded,
     say,
     service::await_dependencies,
-    tell,
+    tell, up,
 };
 use crate::{containers::Container, image::config::normalize_signal, store::Store};
 
@@ -20,6 +20,18 @@ use crate::{containers::Container, image::config::normalize_signal, store::Store
 pub enum Order {
     Dependencies,
     Dependents,
+}
+
+#[derive(Args)]
+pub struct Start {
+    /// Wait until the containers run, or are healthy if they have a health
+    /// check
+    #[arg(long)]
+    wait: bool,
+    /// Seconds after which --wait gives up; 0 is no limit
+    #[arg(long, value_name = "SECONDS", allow_negative_numbers = true)]
+    wait_timeout: Option<i64>,
+    services: Vec<String>,
 }
 
 #[derive(Args)]
@@ -65,6 +77,8 @@ pub fn containers(
     Ok(services
         .into_iter()
         .filter_map(|service| existing.remove(service))
+        .flatten()
+        .map(|container| container.record)
         .collect())
 }
 
@@ -95,39 +109,57 @@ pub fn stop_or_restart(
 }
 
 /// Starts the containers of the services and of what they depend on.
-pub fn start(store: &Store, loaded: &Loaded, names: &[String]) -> Result<()> {
-    let Loaded { project, name, .. } = loaded;
+pub fn start(store: &Store, loaded: &Loaded, options: &Start) -> Result<()> {
+    let Loaded { project, .. } = loaded;
+    let names = &options.services;
     project.require(names)?;
     let existing = loaded.service_containers(store)?;
     let mut services = order(project, names)?;
-    // Nobody asked for the service of a profile that never started.
     services.retain(|service| {
-        !names.is_empty()
-            || existing.contains_key(*service)
-            || project.services[*service].profiles.is_empty()
+        let config = &project.services[*service];
+        // Nobody asked for the service of a profile that never started.
+        existing.contains_key(*service)
+            || (config.replicas() > 0 && (!names.is_empty() || config.profiles.is_empty()))
     });
     let services = services
         .into_iter()
         .map(|service| {
-            let container = existing
+            let containers = existing
                 .get(service)
                 .with_context(|| format!("service {service:?} has no container to start"))?;
-            Ok((service, container))
+            Ok((service, containers))
         })
         .collect::<Result<Vec<_>>>()?;
-    for (service, container) in services {
-        if dry_run() {
-            if !active(store, container)? {
+    for &(service, containers) in &services {
+        let mut waited = false;
+        for container in containers.iter().map(|container| &container.record) {
+            let runs = active(store, container)?;
+            if dry_run() {
+                if !runs {
+                    say(format_args!("Container {} Started", container.name));
+                }
+                continue;
+            }
+            if !runs && !waited {
+                await_dependencies(store, loaded, service, &|| false)?;
+                waited = true;
+            }
+            if owned::start(store, &container.name)? {
                 say(format_args!("Container {} Started", container.name));
             }
-            continue;
         }
-        if !active(store, container)? {
-            await_dependencies(store, project, name, service, &|| false)?;
-        }
-        if owned::start(store, &container.name)? {
-            say(format_args!("Container {} Started", container.name));
-        }
+    }
+    if options.wait {
+        let containers = services.iter().flat_map(|(service, containers)| {
+            let names = containers.iter().map(|one| one.record.name.as_str());
+            names.map(|name| (*service, name))
+        });
+        up::wait(
+            store,
+            project,
+            containers,
+            options.wait_timeout.unwrap_or(0),
+        )?;
     }
     Ok(())
 }

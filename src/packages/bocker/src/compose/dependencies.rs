@@ -49,9 +49,11 @@ impl Default for Dependencies {
     }
 }
 
-/// What a dependent service waits for.
+/// What a dependent service or `up --wait` waits for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Condition {
+    /// Running, and healthy if it has a health check.
+    Ready,
     Healthy,
     Completed,
 }
@@ -132,7 +134,7 @@ impl Dependencies {
 
 /// A dependency that didn't reach its condition. `compose` then exits with 1.
 #[derive(Debug)]
-pub struct Failed(String);
+pub struct Failed(pub String);
 
 impl std::fmt::Display for Failed {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -161,7 +163,11 @@ impl Awaited {
     fn judge(&self, progress: Option<Progress>, restarting: Duration) -> Verdict {
         let container = &self.container;
         let failed = |reason: &str| {
-            Verdict::Failed(format!("failed to start: container {container} {reason}"))
+            Verdict::Failed(if self.condition == Condition::Ready {
+                format!("container {container} {reason}")
+            } else {
+                format!("failed to start: container {container} {reason}")
+            })
         };
         match (progress, self.condition) {
             (None, _) => failed("was removed"),
@@ -170,11 +176,12 @@ impl Awaited {
             (Some(Progress::Exited(code) | Progress::Restarting(code)), Condition::Completed) => {
                 Verdict::Failed(format!("didn't complete successfully: exit {code}"))
             }
-            (Some(Progress::Exited(code) | Progress::Restarting(code)), Condition::Healthy) => {
+            (Some(Progress::Exited(code) | Progress::Restarting(code)), _) => {
                 failed(&format!("exited ({code})"))
             }
             (Some(Progress::Running { .. }), Condition::Completed) => Verdict::Pending,
-            (Some(Progress::Running { health }), Condition::Healthy) => match health.as_deref() {
+            (Some(Progress::Running { health }), condition) => match health.as_deref() {
+                None if condition == Condition::Ready => Verdict::Reached("Healthy"),
                 None => failed("has no healthcheck configured"),
                 Some("healthy") => Verdict::Reached("Healthy"),
                 Some("unhealthy") => failed("is unhealthy"),
@@ -184,6 +191,9 @@ impl Awaited {
     }
 
     fn failure(&self, reason: &str) -> Failed {
+        if self.condition == Condition::Ready {
+            return Failed(reason.to_owned());
+        }
         // Docker names the service in one of these messages only.
         Failed(if reason.starts_with("didn't") {
             format!("service {:?} {reason}", self.service)

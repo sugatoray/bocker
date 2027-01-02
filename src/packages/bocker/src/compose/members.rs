@@ -1,6 +1,6 @@
 //! The containers of a project, for the commands that report.
 
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result};
 
 use super::project::Loaded;
 use crate::{containers::Container, store::Store};
@@ -14,6 +14,11 @@ pub fn label<'a>(record: &'a Container, name: &str) -> Option<&'a str> {
         .labels
         .get(&format!("{LABEL}{name}"))
         .map(String::as_str)
+}
+
+/// What to say if no container of a service has the number.
+pub fn not_running(service: &str, index: u32) -> String {
+    format!("service {service:?} is not running container #{index}")
 }
 
 /// A container of a project.
@@ -92,10 +97,6 @@ impl Loaded {
         let found = members
             .into_iter()
             .find(|member| !member.oneoff && member.number == index.to_string());
-        ensure!(
-            found.is_some(),
-            "service {service:?} is not running container #{index}"
-        );
-        Ok(found.expect("checked"))
+        found.with_context(|| not_running(service, index))
     }
 }

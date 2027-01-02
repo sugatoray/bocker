@@ -10,7 +10,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use anyhow::{Result, bail, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use chrono::{DateTime, Utc};
 use clap::Args;
 use regex::Regex;
@@ -18,7 +18,7 @@ use serde_json::json;
 
 use super::{
     down, dry_run,
-    members::{LABEL, label},
+    members::{LABEL, label, not_running},
     owned::active,
     project::Loaded,
 };
@@ -282,10 +282,12 @@ pub fn port(store: &Store, loaded: &Loaded, options: &Port) -> Result<()> {
         }
     }
     ensure!(!running.is_empty(), "service {service:?} is not running");
-    let member = match options.index {
-        Some(index) => loaded.numbered(store, service, index)?,
-        None => running.swap_remove(0),
-    };
+    running.sort_by_key(|member| member.number.parse().unwrap_or(u32::MAX));
+    let index = options.index.filter(|index| *index > 0);
+    let member = running
+        .into_iter()
+        .find(|member| index.is_none_or(|index| member.number == index.to_string()))
+        .with_context(|| not_running(service, index.unwrap_or_default()))?;
     let record = member.record;
     let mut bindings = ports::bindings(&store.bundle(&record.key)?)?;
     bindings.sort_by_key(|b| (b.target, b.protocol.as_str(), b.address));

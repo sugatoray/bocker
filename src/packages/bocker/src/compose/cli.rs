@@ -10,7 +10,7 @@ use super::{
     lifecycle::{self, stop_or_restart},
     logs,
     project::{find_project, load_project},
-    ps, pull, report, rm, run, stats, up,
+    ps, pull, report, rm, run, scale, stats, up, watch,
 };
 use crate::store::Store;
 
@@ -88,8 +88,10 @@ pub enum Action {
     Up(up::Up),
     /// Create the containers of the services without starting them
     Create(create::CreateServices),
+    /// Change how many containers services have
+    Scale(scale::Scale),
     /// Start the containers of the services, and of what they depend on
-    Start { services: Vec<String> },
+    Start(lifecycle::Start),
     /// Run a one-off command in a new container of a service
     Run(Box<run::Run>),
     /// Run a command in a service's running container
@@ -148,6 +150,9 @@ pub enum Action {
     Attach(files::Attach),
     /// Push the images that the project builds
     Push(files::Push),
+    /// Copy files into the containers, or build or restart services, when
+    /// files change
+    Watch(watch::Watch),
 }
 
 #[derive(Args)]
@@ -164,7 +169,7 @@ impl Action {
         matches!(
             self,
             Self::Down(_)
-                | Self::Start { .. }
+                | Self::Start(_)
                 | Self::Stop { .. }
                 | Self::Restart { .. }
                 | Self::Pause { .. }
@@ -231,8 +236,10 @@ pub fn execute(store: &Store, options: Compose) -> Result<i32> {
         Action::Build(options) => build::run(store, loaded, &options)?,
         Action::Pull(options) => pull::run(store, loaded, &options)?,
         Action::Up(options) => return up::run(store, loaded, options),
+        Action::Watch(options) => return watch::run(store, loaded, &options),
         Action::Create(options) => create::run(store, loaded, &options)?,
-        Action::Start { services } => lifecycle::start(store, &loaded, &services)?,
+        Action::Scale(options) => scale::run(store, loaded, &options)?,
+        Action::Start(options) => lifecycle::start(store, &loaded, &options)?,
         Action::Run(options) => return run::run(store, loaded, *options),
         Action::Exec(options) => return run::exec(store, &loaded, options),
         Action::Stop { timeout, services } => {

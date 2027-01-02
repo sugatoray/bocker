@@ -1,6 +1,6 @@
 //! `compose build`, and the settings of `build`.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, path::PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
@@ -19,7 +19,7 @@ use super::{
     variables::Variables,
 };
 use crate::{
-    builder::{self, Build},
+    builder::{self, Build, Patterns},
     store::Store,
 };
 
@@ -268,6 +268,21 @@ impl Loaded {
             println!("Built {image}");
         }
         Ok(())
+    }
+
+    /// The folder that a service is built from, and what the build leaves out.
+    pub fn build_filter(&self, service: &str) -> Result<Option<(PathBuf, Patterns)>> {
+        let Some(spec) = &self.project.services[service].build else {
+            return Ok(None);
+        };
+        let context = PathBuf::from(self.full_path(spec.context()));
+        let dockerfile = match spec {
+            BuildSpec::Options(settings) => settings.dockerfile.as_ref(),
+            BuildSpec::Context(_) => None,
+        };
+        let dockerfile = context.join(dockerfile.map_or("Dockerfile", String::as_str));
+        let patterns = builder::context::filter(&context, Some(&dockerfile))?;
+        Ok(Some((context, patterns)))
     }
 
     fn request(&self, spec: &BuildSpec, image: String, options: &Options) -> Result<Build> {

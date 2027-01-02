@@ -6,7 +6,13 @@ use std::{cmp::Reverse, ffi::OsString, path::PathBuf};
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
 
-use super::{dry_run, members::Member, model::order, project::Loaded, say};
+use super::{
+    dry_run,
+    members::{Member, not_running},
+    model::order,
+    project::Loaded,
+    say,
+};
 use crate::{
     containers::{
         self, Container,
@@ -27,6 +33,10 @@ pub struct Cp {
     /// Follow a symlink at the source path
     #[arg(short = 'L', long)]
     follow_link: bool,
+    /// The container of the service with this number [default: all of them, or
+    /// the first to copy from]
+    #[arg(long)]
+    index: Option<u32>,
     /// SERVICE:PATH, a path on the host, or - for a tar archive
     source: OsString,
     /// SERVICE:PATH, a path on the host, or - for a tar archive
@@ -35,6 +45,9 @@ pub struct Cp {
 
 #[derive(Args)]
 pub struct Export {
+    /// The container of the service with this number [default: the first]
+    #[arg(long)]
+    index: Option<u32>,
     /// Write to a file instead of stdout
     #[arg(short, long, value_name = "FILE")]
     output: Option<PathBuf>,
@@ -46,6 +59,9 @@ pub struct Commit {
     // `-p` pauses here, so the project's name has only its long form.
     #[arg(long, id = "project_name", value_name = "PROJECT_NAME", hide = true)]
     _project_name: Option<String>,
+    /// The container of the service with this number [default: the first]
+    #[arg(long)]
+    index: Option<u32>,
     #[command(flatten)]
     options: CommitOptions,
     service: String,
@@ -54,6 +70,9 @@ pub struct Commit {
 
 #[derive(Args)]
 pub struct Attach {
+    /// The container of the service with this number [default: the first]
+    #[arg(long)]
+    index: Option<u32>,
     #[command(flatten)]
     options: containers::AttachOptions,
     service: String,
@@ -79,33 +98,47 @@ pub struct Push {
     pub(super) services: Vec<String>,
 }
 
-/// A service's own containers, and those of `compose run` from the newest to
-/// the oldest.
+/// The containers of a service, or the one with the number `index`: its own in
+/// the order of their numbers, and those of `compose run` from the newest to
+/// the oldest. As in Docker, 0 is no number.
 fn containers_of(
     store: &Store,
     loaded: &Loaded,
     service: &str,
+    index: Option<u32>,
 ) -> Result<(Vec<Container>, Vec<Container>)> {
-    let (own, others): (Vec<_>, Vec<_>) = loaded
+    let (mut own, mut others): (Vec<_>, Vec<_>) = loaded
         .members(store, &[service.to_owned()])?
         .into_iter()
         .partition(|member| !member.oneoff);
-    let records = |members: Vec<Member>| members.into_iter().map(|member| member.record);
-    let mut others: Vec<_> = records(others).collect();
-    others.sort_by_key(|record| Reverse(record.created.clone()));
-    Ok((records(own).collect(), others))
+    if let Some(index) = index.filter(|index| *index > 0) {
+        own.retain(|member| member.number == index.to_string());
+        others.clear();
+    }
+    own.sort_by_key(|member| member.number.parse().unwrap_or(u32::MAX));
+    others.sort_by_key(|member| Reverse(member.record.created.clone()));
+    let records = |members: Vec<Member>| members.into_iter().map(|member| member.record).collect();
+    Ok((records(own), records(others)))
 }
 
-/// The name of the service's running container. One of `compose run` will do
-/// if the service's own is not running.
-fn running(store: &Store, loaded: &Loaded, service: &str) -> Result<String> {
-    let (own, others) = containers_of(store, loaded, service)?;
+/// The name of the service's running container with the number `index`, or of
+/// the first. One of `compose run` will do if none of its own is running.
+pub fn running(
+    store: &Store,
+    loaded: &Loaded,
+    service: &str,
+    index: Option<u32>,
+) -> Result<String> {
+    let (own, others) = containers_of(store, loaded, service, index)?;
     for record in own.into_iter().chain(others) {
         if store.state(&record.key)?["status"] == "running" {
             return Ok(record.name);
         }
     }
-    bail!("service {service:?} is not running")
+    match index.filter(|index| *index > 0) {
+        Some(index) => bail!(not_running(service, index)),
+        None => bail!("service {service:?} is not running"),
+    }
 }
 
 pub fn cp(store: &Store, loaded: &Loaded, options: Cp) -> Result<()> {
@@ -128,10 +161,13 @@ pub fn cp(store: &Store, loaded: &Loaded, options: Cp) -> Result<()> {
     };
     ensure!(!service.is_empty(), "unknown copy direction");
 
-    let (mut found, others) = containers_of(store, loaded, service)?;
-    if options.all {
+    let (mut found, others) = containers_of(store, loaded, service, options.index)?;
+    if options.all && !others.is_empty() {
         found.extend(others);
         found.sort_by_key(|record| Reverse(record.created.clone()));
+    }
+    if let Some(index) = options.index.filter(|index| *index > 0) {
+        ensure!(!found.is_empty(), not_running(service, index));
     }
     ensure!(
         !found.is_empty(),
@@ -180,7 +216,7 @@ pub fn cp(store: &Store, loaded: &Loaded, options: Cp) -> Result<()> {
 }
 
 pub fn export(store: &Store, loaded: &Loaded, options: Export) -> Result<()> {
-    let container = running(store, loaded, &options.service)?;
+    let container = running(store, loaded, &options.service, options.index)?;
     say(format_args!("{container} Exporting"));
     if dry_run() {
         return Ok(());
@@ -196,7 +232,7 @@ pub fn export(store: &Store, loaded: &Loaded, options: Export) -> Result<()> {
 }
 
 pub fn commit(store: &Store, loaded: &Loaded, options: Commit) -> Result<()> {
-    let container = running(store, loaded, &options.service)?;
+    let container = running(store, loaded, &options.service, options.index)?;
     say(format_args!("{container} Committing"));
     if dry_run() {
         say(format_args!("{container} Committed"));
@@ -224,7 +260,7 @@ pub fn attach(store: &Store, loaded: &Loaded, options: Attach) -> Result<i32> {
         store,
         containers::Attach {
             options: options.options,
-            container: running(store, loaded, &options.service)?,
+            container: running(store, loaded, &options.service, options.index)?,
         },
     )
 }

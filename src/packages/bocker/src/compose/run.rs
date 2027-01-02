@@ -12,6 +12,7 @@ use serde_yaml_ng::Value;
 
 use super::{
     dry_run,
+    files::running,
     model::{Arguments, Environment, bind_source, volume_mapping},
     project::Loaded,
     resources::ensure_networks,
@@ -145,6 +146,9 @@ pub struct Exec {
     /// Set a variable; without a value, take it from the project's variables
     #[arg(short, long, value_name = "KEY[=VALUE]")]
     env: Vec<String>,
+    /// The container of the service with this number [default: the first]
+    #[arg(long)]
+    index: Option<u32>,
     #[command(flatten)]
     terminal: Terminal,
     #[arg(short, long, value_name = "USER[:GROUP]")]
@@ -175,15 +179,7 @@ fn variables(options: &[String], variables: &Variables) -> Result<Vec<(String, S
 pub fn exec(store: &Store, loaded: &Loaded, options: Exec) -> Result<i32> {
     let service = &options.service;
     loaded.project.require(std::slice::from_ref(service))?;
-    let container = loaded.container(service);
-    let running = store
-        .project_containers(&loaded.name)?
-        .iter()
-        .find(|record| record.name == container)
-        .map(|record| store.state(&record.key))
-        .transpose()?
-        .is_some_and(|state| state["status"] == "running");
-    ensure!(running, "service {service:?} is not running");
+    let container = running(store, loaded, service, options.index)?;
     if dry_run() {
         ensure!(
             options.detach,
@@ -306,12 +302,15 @@ pub fn run(store: &Store, mut loaded: Loaded, mut options: Run) -> Result<i32> {
                 recreate,
                 ..Default::default()
             };
-            let start = Start::new(store, &loaded, &services, &[], plan)?;
-            start.prepare_images()?;
+            let mut start = Start::new(store, &loaded, &services, &[], plan)?;
+            start.prepare()?;
             start.run(&Hooks {
                 cancelled: &|| false,
-                starting: &|_, _| Ok(()),
-                started: &|container| say(format_args!("Container {container} Started")),
+                starting: &|_| Ok(()),
+                started: &|container, started| {
+                    let state = if started { "Started" } else { "Running" };
+                    say(format_args!("Container {container} {state}"));
+                },
             })?;
         }
         let images = Images {
@@ -337,10 +336,10 @@ pub fn run(store: &Store, mut loaded: Loaded, mut options: Run) -> Result<i32> {
         return Ok(0);
     }
     if !options.no_deps {
-        await_dependencies(store, &loaded.project, &loaded.name, &service, &|| false)?;
+        await_dependencies(store, &loaded, &service, &|| false)?;
     }
 
-    let mut create = loaded.create_options(store, &service)?;
+    let mut create = loaded.create_options(store, &service, 1)?;
     create.name = Some(container);
     create.tty = options.terminal.tty();
     create.interactive = options.terminal.interactive;

@@ -5,6 +5,7 @@ use clap::{Args, ValueEnum};
 
 use super::{
     project::Loaded,
+    scale,
     up::{Hooks, Images, Plan, Recreate, Start, lock_project, selection},
 };
 use crate::{registry::PullPolicy, store::Store};
@@ -29,10 +30,14 @@ pub struct Creation {
     quiet_pull: bool,
     /// Print nothing of a build, except the output of a step that fails
     #[arg(long)]
-    quiet_build: bool,
+    pub quiet_build: bool,
     /// Remove the containers of services that the files no longer have
     #[arg(long)]
     pub remove_orphans: bool,
+    /// Give SERVICE this number of containers, whatever the file says; may be
+    /// repeated
+    #[arg(long, value_name = "SERVICE=NUM")]
+    pub scale: Vec<String>,
     /// Answer yes to all questions. Bocker asks none here
     #[arg(short = 'y', long = "yes")]
     _yes: bool,
@@ -93,7 +98,9 @@ pub fn run(store: &Store, mut loaded: Loaded, options: &CreateServices) -> Resul
     let CreateServices {
         creation, services, ..
     } = options;
+    let scales = scale::options(&creation.scale)?;
     let selected = selection(&mut loaded, services)?;
+    loaded.project.set_replicas(&scales, &selected)?;
     let _lock = lock_project(store, &loaded.name)?;
     let mut images = creation.images(match options.pull {
         Some(Pull::Always) => Some(PullPolicy::Always),
@@ -111,8 +118,8 @@ pub fn run(store: &Store, mut loaded: Loaded, options: &CreateServices) -> Resul
         start: false,
         ..Plan::default()
     };
-    let start = Start::new(store, &loaded, &selected, services, plan)?;
-    start.prepare_images()?;
+    let mut start = Start::new(store, &loaded, &selected, services, plan)?;
+    start.prepare()?;
     loaded.settle_orphans(store, creation.remove_orphans, None)?;
     start.run(&Hooks::none())
 }

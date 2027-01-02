@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use anyhow::{Context, Result, ensure};
+use serde_json::Value;
 
 use super::{down, project::Loaded, resources::Mount, say};
 use crate::{
@@ -11,12 +12,20 @@ use crate::{
 };
 
 const SERVICE: &str = "com.docker.compose.service";
+const NUMBER: &str = "com.docker.compose.container-number";
 const ONE_OFF: &str = "com.docker.compose.oneoff";
 /// What the service was when its container was made.
 const CONFIG_HASH: &str = "com.docker.compose.config-hash";
 
 /// Settings that don't change the container itself.
-const NOT_HASHED: [&str; 4] = ["build", "depends_on", "profiles", "pull_policy"];
+const NOT_HASHED: [&str; 6] = [
+    "build",
+    "depends_on",
+    "develop",
+    "profiles",
+    "pull_policy",
+    "scale",
+];
 
 /// A container of the project.
 pub struct Owned {
@@ -32,6 +41,12 @@ impl Owned {
     fn orphan(&self, store: &Store) -> Result<bool> {
         Ok(self.service.is_none() || (self.one_off && !active(store, &self.container)?))
     }
+}
+
+/// A container of a service, with its number.
+pub struct Numbered {
+    pub number: u32,
+    pub record: Container,
 }
 
 /// Whether a container runs or is paused.
@@ -81,7 +96,7 @@ impl Loaded {
                 let service = services()
                     .find(|(service, config)| match label {
                         Some(label) => label == *service,
-                        None => config.name(&self.name, service) == container.name,
+                        None => config.name(&self.name, service, 1) == container.name,
                     })
                     .map(|(service, _)| service.clone());
                 Owned {
@@ -97,23 +112,34 @@ impl Loaded {
         Ok(owned)
     }
 
-    /// The container that each service has. It can have another name than the
-    /// files give it now.
-    pub fn service_containers(&self, store: &Store) -> Result<BTreeMap<String, Container>> {
-        let mut found = BTreeMap::<String, Container>::new();
+    /// The containers that each service has, by their numbers. They can have
+    /// other names than the files give them now.
+    pub fn service_containers(&self, store: &Store) -> Result<BTreeMap<String, Vec<Numbered>>> {
+        let mut found = BTreeMap::<String, Vec<Numbered>>::new();
         for owned in self.owned(store)? {
             let Some(service) = owned.service.filter(|_| !owned.one_off) else {
                 continue;
             };
-            let expected =
-                self.project.services.get(&service).is_some_and(|config| {
-                    config.name(&self.name, &service) == owned.container.name
-                });
-            if expected || !found.contains_key(&service) {
-                found.insert(service, owned.container);
-            }
+            let record = owned.container;
+            let number = record.labels.get(NUMBER);
+            found.entry(service).or_default().push(Numbered {
+                number: number.and_then(|number| number.parse().ok()).unwrap_or(1),
+                record,
+            });
+        }
+        for containers in found.values_mut() {
+            containers.sort_by_key(|container| container.number);
         }
         Ok(found)
+    }
+
+    /// The name of the first container that a service has, or would get.
+    pub fn first_container(&self, store: &Store, service: &str) -> Result<String> {
+        let found = self.service_containers(store)?;
+        match found.get(service).and_then(|containers| containers.first()) {
+            Some(first) => Ok(first.record.name.clone()),
+            None => self.project.container(service),
+        }
     }
 
     pub fn orphans(&self, store: &Store) -> Result<Vec<Container>> {
@@ -149,10 +175,10 @@ impl Loaded {
     }
 
     /// The labels by which Compose finds the container of a service again.
-    pub fn service_labels(&self, service: &str) -> Result<Vec<String>> {
+    pub fn service_labels(&self, service: &str, number: u32) -> Result<Vec<String>> {
         let mut labels = self.source_labels(service, "False");
         labels.extend([
-            "com.docker.compose.container-number=1".to_owned(),
+            format!("{NUMBER}={number}"),
             format!("{CONFIG_HASH}={}", self.config_hash(service)?),
         ]);
         Ok(labels)
@@ -189,6 +215,12 @@ impl Loaded {
         let mut settings = serde_json::to_value(config)?;
         let map = settings.as_object_mut().context("service settings")?;
         map.retain(|key, _| !NOT_HASHED.contains(&key.as_str()));
+        if let Some(deploy) = map.get_mut("deploy").and_then(Value::as_object_mut) {
+            deploy.remove("replicas");
+            if deploy.is_empty() {
+                map.remove("deploy");
+            }
+        }
         let mut text = settings.to_string();
         let mut paths = config.volumes.iter().filter_map(Mount::host_path);
         if paths.any(|path| !path.starts_with('/')) {
@@ -198,17 +230,24 @@ impl Loaded {
     }
 
     /// Whether the container is no longer what the files ask for.
-    pub fn outdated(&self, store: &Store, service: &str, container: &Container) -> Result<bool> {
-        let Some(hash) = container.labels.get(CONFIG_HASH) else {
+    pub fn outdated(&self, store: &Store, service: &str, container: &Numbered) -> Result<bool> {
+        let Numbered { number, record } = container;
+        let Some(hash) = record.labels.get(CONFIG_HASH) else {
             return Ok(false); // An older Bocker made it, so nobody knows.
         };
-        if *hash != self.config_hash(service)? || container.name != self.container(service) {
+        if *hash != self.config_hash(service)? || record.name != self.container(service, *number) {
+            return Ok(true);
+        }
+        if record
+            .joined()
+            .any(|shared| store.resolve_container(shared).is_err())
+        {
             return Ok(true);
         }
         let image = self.project.services[service].image(&self.name, service);
         Ok(store
             .index()?
             .lookup(&image)?
-            .is_some_and(|image| image.image.id != container.image_id))
+            .is_some_and(|image| image.image.id != record.image_id))
     }
 }

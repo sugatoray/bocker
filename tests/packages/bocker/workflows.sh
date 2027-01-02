@@ -244,4 +244,45 @@ COMPOSE
 project run --rm app > "$temporary/app.log"
 printf 'part-file\nhello\n' > "$temporary/expected.log"
 diff "$temporary/expected.log" "$temporary/app.log"
+
+# What `watch` copies belongs to the user of the container, and so it can
+# change what that user made.
+mkdir "$temporary/app/watched"
+cat > "$temporary/app/compose.yaml" <<'COMPOSE'
+services:
+  app:
+    image: alpine:3.22
+    network_mode: none
+    user: nobody
+    stop_grace_period: 0s
+    command: [sh, -c, 'mkdir -p /tmp/own/old && echo old > /tmp/own/new && exec sleep 1000']
+    develop: {watch: [{action: sync, path: watched, target: /tmp/own}]}
+COMPOSE
+mkdir "$temporary/app/watched/old"
+# Not through `run`: another user needs `newuidmap`, and `$!` is Bocker itself.
+export COMPOSE_PROJECT_NAME=workflow COMPOSE_FILE="$temporary/app/compose.yaml"
+"$bocker" compose watch > "$temporary/watch.log" 2>&1 &
+watch=$!
+waits() {
+    tries=0
+    until "$@"; do
+        tries=$((tries + 1))
+        if [ "$tries" = 100 ]; then
+            cat "$temporary/watch.log"
+            exit 1
+        fi
+        sleep 0.2
+    done
+}
+waits grep -q 'Watch enabled' "$temporary/watch.log"
+rmdir "$temporary/app/watched/old"
+echo new > "$temporary/app/watched/new"
+chmod 600 "$temporary/app/watched/new"
+synced() { [ "$("$bocker" compose exec -T app sh -c 'cat /tmp/own/new; ls /tmp/own; stat -c %U /tmp/own/new')" = 'new
+new
+nobody' ]; }
+waits synced
+kill "$watch"
+wait "$watch" || true
+"$bocker" compose down
 echo 'Bocker build, publish, and Compose workflows passed'

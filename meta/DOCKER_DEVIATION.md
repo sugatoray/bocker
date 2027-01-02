@@ -609,16 +609,27 @@ This entry is about `--pid`, `--ipc`, `--userns`, `--cgroup-parent` and `--oom-s
 ### `compose up`, `run`, `exec`, `stop` and `restart`
 
 - **Docker:**
-  - `up` has a menu with keys, colors, `--scale`, `--wait`, `--watch` and `--no-deps`.
-  - `exec`, `run` and `restart` have `--index`, `--quiet` and `--no-deps` options.
+  - `up` has a menu with keys, colors and `--no-deps`.
+  - `restart` has a `--no-deps` option.
   - `stop` and `restart` use only the services of the active profiles.
 - **Bocker:**
   - `up` has no menu, colors or those options. It builds and pulls all images before it starts a container.
-  - The options `--index`, `--quiet` and `restart --no-deps` give an error.
+  - The option `restart --no-deps` gives an error.
   - `stop` and `restart` use the services of all profiles, as `down` does.
   - `exec -d` returns after the command starts, and gives exit status 1 if it cannot start.
-- **Why:** a service has one container, because scaling is not implemented. The other options are not implemented.
+- **Why:** the other options are not implemented.
 - **To get Docker's behavior:** name the services for `stop` and `restart`.
+
+### `compose watch`
+
+- **Docker:** the system tells it about changes. It deletes files with `rm`, as the user of the container. A change of `develop` replaces the container at the next `up`. With `--abort-on-container-exit`, a restart by `up --watch` ends the `up`.
+- **Bocker:**
+  - It compares the times, sizes and modes of the files again and again. A change that keeps all of them is not seen. In very large folders it looks less often.
+  - It copies and deletes as root of the container, so it can also delete what the user of the container can't. It can't copy into a `tmpfs` or a read-only mount.
+  - A change of `develop` replaces no container, and a restart by `up --watch` does not end the `up`.
+  - A missing `develop` or `build` is an error before the containers start. `--dry-run` shows the start, and does not watch.
+- **Why:** macOS and Windows don't tell the VM about changes of their files. An image does not need a shell or `rm`.
+- **To get Docker's behavior:** put large folders that the service does not need into `ignore`.
 
 ### `compose cp` and `push`
 

@@ -161,6 +161,9 @@ enum Action {
     /// Deletes a folder as root of a user namespace, for `rm`
     #[command(hide = true)]
     InternalRemoveTree { path: PathBuf },
+    /// Changes files of a container as its root, for `compose watch`
+    #[command(hide = true)]
+    InternalUpdateFiles { users: PathBuf },
     /// Forwards the Bocker VM's ports to this computer (macOS)
     #[command(hide = true)]
     InternalPortForwarder { directory: PathBuf },
@@ -523,6 +526,9 @@ fn dispatch(action: Action) -> Result<i32> {
         Action::InternalRemoveTree { path } => {
             return containers::cleanup::serve(path).map(|()| 0);
         }
+        Action::InternalUpdateFiles { users } => {
+            return containers::files::serve_update(users).map(|()| 0);
+        }
         Action::InternalShell => {
             let home = std::env::var_os("HOME").context("set HOME")?;
             return Err(std::os::unix::process::CommandExt::exec(
@@ -568,6 +574,7 @@ fn dispatch(action: Action) -> Result<i32> {
         | Action::InternalShareMemory { .. }
         | Action::InternalPortForwarder { .. }
         | Action::InternalRemoveTree { .. }
+        | Action::InternalUpdateFiles { .. }
         | Action::InternalRelay { .. }
         | Action::InternalPortProxy { .. } => {
             unreachable!()

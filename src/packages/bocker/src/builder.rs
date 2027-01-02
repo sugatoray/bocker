@@ -40,6 +40,8 @@ pub(crate) mod substitution;
 
 mod run;
 
+pub(crate) use patterns::{Patterns, clean};
+
 #[derive(Args, Default)]
 pub struct Build {
     /// Name the image (repeat for several names; without it the image is

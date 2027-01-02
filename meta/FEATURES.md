@@ -1193,14 +1193,17 @@ With `system service --forward` beside it, `docker build` on the host builds in 
 
 ### Compose commands
 
-`compose config`, `build`, `pull`, `create`, `up`, `start`, `run`, `exec`, `pause`, `unpause`, `stop`, `restart`, `kill`, `rm`, `cp`, `export`, `commit`, `attach`, `push`, and `down` manage projects within the supported Compose subset.
+`compose config`, `build`, `pull`, `create`, `up`, `watch`, `scale`, `start`, `run`, `exec`, `pause`, `unpause`, `stop`, `restart`, `kill`, `rm`, `cp`, `export`, `commit`, `attach`, `push`, and `down` manage projects within the supported Compose subset.
 
 - Choose Compose files with `-f` or `COMPOSE_FILE`, and a project name with `-p` or `COMPOSE_PROJECT_NAME`.
 - `config` prints the project as Docker does: what the files set, in the long form, with full paths and defaults. `--format json`, `-q`, `-o`, `--services`, `--images`, `--hash` and the other options of Docker work.
 - `--dry-run` says what a command would do and changes nothing. It asks the registry only whether the images exist. `run`, `exec` and `attach` in the foreground and `wait` don't work with it.
 - `--project-directory` sets the folder for relative paths. `--progress quiet` prints no steps. `--ansi` sets the colors of `logs`.
 - `up` can select services, build or pull images, and replace containers. See [Changed services](#changed-services).
-- `create` makes the containers, and `start` starts them. `up --no-start` does the same as `create`.
+- `up --wait` runs in the background, and returns when all containers run, or are healthy if they have a health check.
+  - It gives exit status 1 if one is unhealthy or ends, and leaves the containers. One that another service waits for to complete can end with status 0.
+  - `--wait-timeout 60` gives up after 60 seconds.
+- `create` makes the containers, and `start` starts them. `start` has `--wait` and `--wait-timeout` too. `up --no-start` does the same as `create`.
 - `stop` stops services in reverse dependency order. `restart` starts them again in dependency order. `-t` sets the seconds before a kill.
 - `kill` sends SIGKILL, or the signal of `-s`. `pause` and `unpause` stop and continue the processes.
 - `rm` removes stopped containers after a question. `-f` does not ask, `-s` stops them first, and `-v` removes their anonymous volumes.
@@ -1216,6 +1219,20 @@ With `system service --forward` beside it, `docker build` on the host builds in 
 - If a service shares a namespace or volumes with a replaced container, its container is also replaced.
 - A container from a Bocker before 0.39.0 stays, because nothing tells how its service was.
 - **Orphans** are containers of services that the files no longer have, and ended containers of `compose run`. Bocker names them in a warning. `--remove-orphans` or `COMPOSE_REMOVE_ORPHANS=1` removes them. `COMPOSE_IGNORE_ORPHANS=1` hides the warning.
+
+### Several containers for a service
+
+A service can have more than one container. Each has a number: `shop-web-1`, `shop-web-2`.
+
+- `scale: 3` in the file, or `deploy.replicas: 3`, sets the number. `0` is no container.
+- `up --scale web=3` and `create --scale web=3` use this number in place of that of the file, until the next `up`.
+- `compose scale web=3 db=2` changes the running project. `--no-deps` leaves the dependencies alone. Without it, they get the number that the file has.
+- With a smaller number, Bocker removes changed containers first, and then those with high numbers. A new container gets the next number after the highest one.
+- `--index N` chooses a container in `exec`, `cp`, `export`, `commit`, `attach`, `port` and `logs`. Without it, they use the running container with the lowest number. `cp` into a service copies to all its containers, and `logs` shows all.
+- The name of the service, such as `web`, gives the addresses of all its containers.
+- A service that waits for another waits for all its containers.
+- A service with a `container_name` can have only one container.
+- Two containers can't publish the same port. Give a range, such as `8080-8082:80`, or only the port of the container.
 
 ### Compose reports
 
@@ -1250,13 +1267,47 @@ Without `-d`, `up` shows the output of the services until all of them end.
 - `--abort-on-container-exit` and `--abort-on-container-failure` stop all services when one ends or fails.
 - `--exit-code-from SERVICE` returns the exit status of that service.
 
+### Follow files with `watch`
+
+`compose watch` follows the files that `develop.watch` of a service names, and does something when they change. It first builds and starts the services. `up --watch` does the same in an attached `up`.
+
+```yaml
+services:
+  web:
+    build: .
+    develop:
+      watch:
+        - action: sync
+          path: ./src
+          target: /app/src
+          ignore: [node_modules/]
+        - action: rebuild
+          path: package.json
+```
+
+| Action | What happens after a change |
+| --- | --- |
+| `sync` | The files are copied into all running containers of the service, and deleted files are deleted there |
+| `rebuild` | The image is built again, and the service gets new containers |
+| `restart` | The containers of the service restart |
+| `sync+restart` | Both |
+| `sync+exec` | After the copy, the command of `exec` runs in each container. `exec` has `command`, `user`, `working_dir`, `environment` and `privileged` |
+
+- `ignore` leaves files out, and `include` takes only some. The patterns are those of `.dockerignore`, and start from `path`. What the `.dockerignore` of the build leaves out, `.git`, and the temporary files of editors do not count.
+- `initial_sync: true` copies all files at the start.
+- New files belong to the user of the container. They keep their modes.
+- `watch --no-up` starts nothing. `--prune=false` keeps the images that a new build replaces. `--quiet` hides the output of builds.
+- Ctrl+C ends `watch`, and the containers go on. It ends `up --watch` and stops the containers.
+- If a build or a copy fails, Bocker says so and waits for the next change.
+- A change counts when the files stay the same for about a third of a second.
+
 ### One-off Compose commands
 
 - `compose run SERVICE [COMMAND]` starts the dependencies, and then a new container for one command.
   - The container has no ports of the service, unless you use `-P`. `-p` publishes a port.
   - `--rm` removes the container at the end. `-d` leaves it in the background.
   - `-e`, `--env-from-file`, `-v`, `-u`, `-w`, `--entrypoint`, `--name`, `--no-deps` and other options change the container.
-- `compose exec SERVICE COMMAND` runs a command in the running container of a service. It accepts `-d`, `-e`, `-T`, `-u` and `-w`.
+- `compose exec SERVICE COMMAND` runs a command in the running container of a service. It accepts `-d`, `-e`, `-T`, `-u`, `-w` and `--index`.
 
 ### Files, images and output of a service
 
@@ -1360,6 +1411,8 @@ A service with `profiles` starts only when one of its profiles is on.
 | Environment and order | `environment`, `env_file`, `depends_on` and `profiles` |
 | Storage | Directory binds, local named volumes, `secrets`, `configs`, `tmpfs`, `volumes_from` and `devices` |
 | Ports | TCP and UDP ports and ranges, and `expose` |
+| Number of containers | `scale` and `deploy.replicas`. See [Several containers for a service](#several-containers-for-a-service) |
+| Development | `develop.watch`. See [Follow files with `watch`](#follow-files-with-watch) |
 | Supervision | `restart` policies, `healthcheck` settings, `init`, `stop_signal` and `stop_grace_period` |
 | Limits | `mem_limit`, `mem_reservation`, `memswap_limit`, `cpus`, `cpu_shares`, `cpu_quota`, `cpu_period`, `cpuset`, `pids_limit`, `shm_size`, `ulimits`, and the limits of `deploy.resources` |
 | Names and labels | `hostname`, `domainname`, `labels`, `label_file` and `annotations` |
@@ -1370,7 +1423,7 @@ A service with `profiles` starts only when one of its profiles is on.
 
 - They work as the options of `run` with the same meaning, and have the same limits without root. Bocker checks them before it starts a container.
 - `pid` and `ipc` take `service:NAME`, and `volumes_from` takes the name of a service. That service then starts first. For `ipc`, it needs `ipc: shareable`.
-- **`deploy`:** `resources.limits`, `resources.reservations.memory` and `restart_policy` apply. Bocker warns about the settings that are only for Swarm. `replicas` can only be 1.
+- **`deploy`:** `replicas`, `resources.limits`, `resources.reservations.memory` and `restart_policy` apply. Bocker warns about the settings that are only for Swarm.
 - **`pull_policy`:** `always`, `missing`, `if_not_present`, `never` or `build`. It applies when `up` or `run` makes a container. `compose run --pull` replaces it.
 - `down` and `up --force-recreate` give a service its `stop_grace_period`. Without one, they wait 1 second.
 

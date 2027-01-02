@@ -114,7 +114,7 @@ Sizes: **S** is up to about 300 changed lines with tests, **M** up to 800, and *
 | **40.7** | `top` takes the options of `ps` that Docker's users type: `aux`, `-o user` and others | S | `containers/processes.rs` | 37.6 | top |
 | **40.8** | `manifest inspect -v`, `manifest annotate --os-version` and `--os-features`, `commit --no-pause` | S | `image/manifest_list.rs`, `cli/images.rs` | 40.5 | image |
 | **40.9** | `cp` reads and writes the mounts of a running container | L | `containers/files.rs`, `containers/files/` | 40.6 | files |
-| **40.10** | Move to youki 0.9.0 and RootlessKit 3.x. Not before 21 January 2027. Check both in the VM image under QEMU. | L | `scripts/`, `guest/` | None | runtime |
+| **40.10** | Move to youki 0.9.0 and RootlessKit 3.x. Fix SIGPIPE with it: youki ignores the signal, and so do the processes of a container (`yes \| head -n 1` prints “Broken pipe”). Not before 21 January 2027. Check both in the VM image under QEMU. | L | `scripts/`, `guest/` | None | runtime |
 | **40.11** | Correct owners of image files for users other than root. `RUN` steps can `chown` and switch users, and the layer records the owners. Volumes get the owners at copy-up too. | L | `image/layers.rs`, `builder.rs`, `builder/run.rs`, `volumes.rs`, `containers/cleanup.rs` | 40.5, 40.6 | owners |
 
 - **At the same time:** 40.1, 40.2, 40.5, 40.6, 40.7 and 40.10.
@@ -138,6 +138,7 @@ These are built, or can't be built without the computer. Do not start them in th
 | `registry https` | Mac and Windows | Built |
 | A start of the VM without shell exports, and a clean `machine stop` | Mac and Windows | Built |
 | Docker tools through WSL2 | Windows | Built |
+| `compose watch` and `up --watch` with files that an editor on the computer changes (39.12) | Mac and Windows | Built |
 | On-demand start with systemd user units | Linux with a user systemd | Built |
 | A warning about a WSL distribution of another version, and an update that keeps its data | Windows | Not built |
 | Stop the containers before `machine stop` ends the WSL distribution | Windows | Not built |
