@@ -14,9 +14,12 @@ use std::{
     time::Duration,
 };
 
-use anyhow::Result;
+use anyhow::{Result, ensure};
 
-use super::up::Hooks;
+use super::{
+    up::Hooks,
+    watch::{Surroundings, Watcher},
+};
 use crate::{
     containers::{Follower, Progress},
     store::Store,
@@ -24,7 +27,7 @@ use crate::{
 
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
 /// The status of an up that was interrupted, as in Docker.
-const INTERRUPTED: i32 = 130;
+pub const INTERRUPTED: i32 = 130;
 
 /// The start was given up because the up is about to stop everything.
 #[derive(Debug)]
@@ -72,7 +75,7 @@ extern "C" fn record_signal(_: i32) {
 }
 
 /// Counts the requests to end from now on, instead of ending at once.
-fn catch_signals() -> io::Result<()> {
+pub fn catch_signals() -> io::Result<()> {
     for number in [libc::SIGINT, libc::SIGTERM] {
         let handler = record_signal as *const () as libc::sighandler_t;
         let previous = unsafe { libc::signal(number, handler) };
@@ -85,6 +88,16 @@ fn catch_signals() -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Whether one came since `catch_signals`.
+pub fn interrupted() -> bool {
+    SIGNALS.load(SeqCst) > 0
+}
+
+/// Whether another one came, so that the user doesn't want to wait.
+pub fn interrupted_again() -> bool {
+    SIGNALS.load(SeqCst) > 1
 }
 
 /// Output as whole lines with a prefix.
@@ -137,6 +150,8 @@ struct Stream {
     /// The last run seen, and whether its end was too.
     run: Option<(String, bool)>,
     state: State,
+    /// It ends because the up replaces or restarts it itself.
+    disturbed: bool,
 }
 
 fn folder(bundle: &Path) -> io::Result<(u64, u64)> {
@@ -164,6 +179,7 @@ impl Stream {
                 .current_run(&key)?
                 .and_then(|(run, code)| code.map(|_| (run, true))),
             state: State::Waiting,
+            disturbed: false,
             key,
             bundle,
         })
@@ -266,6 +282,13 @@ struct Session {
     /// The start failed, so nothing more is awaited.
     failed: AtomicBool,
     stopping: AtomicBool,
+    /// A watcher replaces or restarts containers. Changes only while
+    /// `streams` is locked.
+    disturbed: AtomicBool,
+    /// Held while containers are replaced, restarted or stopped.
+    working: Mutex<()>,
+    /// Nothing more is shown.
+    over: AtomicBool,
     /// The status of the first container whose end stops the others.
     aborted: Mutex<Option<i32>>,
     /// The status of the service that `--exit-code-from` names.
@@ -278,7 +301,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl Session {
     fn ending(&self) -> bool {
-        SIGNALS.load(SeqCst) > 0 || lock(&self.aborted).is_some()
+        interrupted() || lock(&self.aborted).is_some()
     }
 
     /// Shows the output until every container has ended.
@@ -287,8 +310,12 @@ impl Session {
             let failed = self.failed.load(SeqCst);
             let settled = self.settled.load(SeqCst);
             let mut over = settled;
-            for stream in lock(&self.streams).iter_mut() {
+            let mut streams = lock(&self.streams);
+            for stream in streams.iter_mut() {
                 for code in stream.poll(store)? {
+                    if stream.disturbed {
+                        continue;
+                    }
                     let mut chosen = lock(&self.chosen);
                     if options.exit_code_from.as_ref() == Some(&stream.service) && chosen.is_none()
                     {
@@ -306,11 +333,43 @@ impl Session {
                     State::Ended | State::Removed => true,
                 };
             }
+            over &= !self.disturbed.load(SeqCst);
+            drop(streams);
             if over || failed {
                 return Ok(());
             }
             thread::sleep(POLL_INTERVAL);
         }
+    }
+
+    /// Runs `work`, which replaces or restarts containers of a service. Their
+    /// end is not one that stops the up.
+    fn disturb(
+        &self,
+        store: &Store,
+        service: &str,
+        work: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
+        let _working = lock(&self.working);
+        ensure!(!self.ending(), Interrupted);
+        let mut streams = lock(&self.streams);
+        self.disturbed.store(true, SeqCst);
+        for stream in streams.iter_mut() {
+            stream.disturbed = stream.service == service;
+        }
+        drop(streams);
+        let result = work();
+        let mut streams = lock(&self.streams);
+        for stream in streams.iter_mut().filter(|stream| stream.disturbed) {
+            // Sees what has ended by now. An error comes again when it is
+            // looked at the next time.
+            let _ = stream.poll(store);
+            stream.disturbed = false;
+        }
+        streams
+            .retain(|stream| stream.service != service || !matches!(stream.state, State::Removed));
+        self.disturbed.store(false, SeqCst);
+        result
     }
 }
 
@@ -333,11 +392,13 @@ fn stop(store: &Store, options: &Options) {
 }
 
 /// Runs `start` and shows the output of the services until they have ended.
+/// Meanwhile the watcher, if there is one, follows the files.
 /// Returns the exit status of the command.
 pub fn follow(
     store: &Store,
     options: Options,
     start: impl FnOnce(&Hooks) -> Result<()>,
+    watcher: Option<&mut Watcher>,
 ) -> Result<i32> {
     catch_signals()?;
     let labels: Vec<&str> = options
@@ -370,46 +431,70 @@ pub fn follow(
         Ok(())
     };
     thread::scope(|scope| {
+        let session = &session;
         let printer = scope.spawn(|| session.print(store, &options));
-        let started = start(&Hooks {
+        let hooks = Hooks {
             cancelled: &|| session.ending(),
             starting: &starting,
             started: &|container, _| eprintln!("Container {container} Started"),
-        });
+        };
+        let started = start(&hooks);
         let started = match started {
             Err(error) if error.is::<Interrupted>() => Ok(()),
             result => result,
         };
         session.failed.store(started.is_err(), SeqCst);
         session.settled.store(true, SeqCst);
-        let mut killed = false;
-        while !printer.is_finished() {
-            if session.ending() && !session.stopping.swap(true, SeqCst) {
-                eprintln!(
-                    "{}",
-                    if SIGNALS.load(SeqCst) > 0 {
-                        "Gracefully stopping... (press Ctrl+C again to force)"
-                    } else {
-                        "Aborting on container exit..."
-                    }
-                );
-                scope.spawn(|| stop(store, &options));
-            }
-            if SIGNALS.load(SeqCst) > 1 && !killed {
-                killed = true;
-                for container in &options.stop {
-                    // One that has stopped already can't be killed.
-                    let _ = store.kill(container, "KILL");
+        let options = &options;
+        let ender = scope.spawn(move || {
+            let mut killed = false;
+            while !printer.is_finished() {
+                if session.ending() && !session.stopping.swap(true, SeqCst) {
+                    eprintln!(
+                        "{}",
+                        if interrupted() {
+                            "Gracefully stopping... (press Ctrl+C again to force)"
+                        } else {
+                            "Aborting on container exit..."
+                        }
+                    );
+                    scope.spawn(|| {
+                        // A container that is being replaced would be missed.
+                        let _working = lock(&session.working);
+                        stop(store, options);
+                    });
                 }
+                if interrupted_again() && !killed {
+                    killed = true;
+                    for container in &options.stop {
+                        // One that has stopped already can't be killed.
+                        let _ = store.kill(container, "KILL");
+                    }
+                }
+                thread::sleep(POLL_INTERVAL);
             }
-            thread::sleep(POLL_INTERVAL);
+            session.over.store(true, SeqCst);
+            printer.join()
+        });
+        // On this thread, because it shares the project's settings.
+        if started.is_ok()
+            && let Some(watcher) = watcher
+        {
+            watcher.run(&Surroundings {
+                cancelled: &|| session.ending() || session.over.load(SeqCst),
+                disturb: &|service, work| session.disturb(store, service, || work(&hooks)),
+            });
+            if !interrupted() {
+                watcher.say("Watch disabled");
+            }
         }
-        let printed = printer
+        let printed = ender
             .join()
+            .and_then(|printed| printed)
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
         started?;
         printed?;
-        Ok(if SIGNALS.load(SeqCst) > 0 {
+        Ok(if interrupted() {
             INTERRUPTED
         } else {
             lock(&session.chosen)

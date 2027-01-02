@@ -18,7 +18,14 @@ const ONE_OFF: &str = "com.docker.compose.oneoff";
 const CONFIG_HASH: &str = "com.docker.compose.config-hash";
 
 /// Settings that don't change the container itself.
-const NOT_HASHED: [&str; 5] = ["build", "depends_on", "profiles", "pull_policy", "scale"];
+const NOT_HASHED: [&str; 6] = [
+    "build",
+    "depends_on",
+    "develop",
+    "profiles",
+    "pull_policy",
+    "scale",
+];
 
 /// A container of the project.
 pub struct Owned {

@@ -9,6 +9,7 @@ mod cli;
 mod config;
 mod create;
 mod dependencies;
+mod develop;
 mod dotenv;
 mod down;
 mod extensions;
@@ -35,6 +36,7 @@ mod settings;
 mod stats;
 mod up;
 mod variables;
+mod watch;
 
 use std::{
     fmt::Arguments,

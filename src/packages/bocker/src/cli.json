@@ -1197,6 +1197,11 @@
               "long": "wait"
             },
             {
+              "id": "watch",
+              "long": "watch",
+              "short": "w"
+            },
+            {
               "id": "wait_timeout",
               "long": "wait-timeout",
               "value": true
@@ -1431,6 +1436,15 @@
         {
           "name": "start",
           "options": [
+            {
+              "id": "wait",
+              "long": "wait"
+            },
+            {
+              "id": "wait_timeout",
+              "long": "wait-timeout",
+              "value": true
+            },
             {
               "id": "file",
               "long": "file",
@@ -3529,6 +3543,79 @@
           ]
         },
         {
+          "name": "watch",
+          "options": [
+            {
+              "id": "no_up",
+              "long": "no-up"
+            },
+            {
+              "id": "prune",
+              "long": "prune"
+            },
+            {
+              "id": "quiet",
+              "long": "quiet"
+            },
+            {
+              "id": "file",
+              "long": "file",
+              "short": "f",
+              "value": true
+            },
+            {
+              "id": "project_name",
+              "long": "project-name",
+              "short": "p",
+              "value": true
+            },
+            {
+              "id": "env_files",
+              "long": "env-file",
+              "value": true
+            },
+            {
+              "id": "profiles",
+              "long": "profile",
+              "value": true
+            },
+            {
+              "id": "project_directory",
+              "long": "project-directory",
+              "value": true
+            },
+            {
+              "id": "dry_run",
+              "long": "dry-run"
+            },
+            {
+              "id": "progress",
+              "long": "progress",
+              "value": true
+            },
+            {
+              "id": "ansi",
+              "long": "ansi",
+              "value": true
+            },
+            {
+              "id": "_parallel",
+              "long": "parallel",
+              "value": true
+            },
+            {
+              "id": "help",
+              "long": "help",
+              "short": "h"
+            }
+          ],
+          "positionals": [
+            {
+              "id": "services"
+            }
+          ]
+        },
+        {
           "name": "help",
           "subcommands": [
             {
@@ -3626,6 +3713,9 @@
             },
             {
               "name": "push"
+            },
+            {
+              "name": "watch"
             },
             {
               "name": "help"
@@ -4256,6 +4346,21 @@
       "positionals": [
         {
           "id": "path"
+        }
+      ]
+    },
+    {
+      "name": "internal-update-files",
+      "options": [
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h"
+        }
+      ],
+      "positionals": [
+        {
+          "id": "users"
         }
       ]
     },
@@ -9242,6 +9347,9 @@
             },
             {
               "name": "push"
+            },
+            {
+              "name": "watch"
             }
           ]
         },
@@ -9342,6 +9450,9 @@
         },
         {
           "name": "internal-remove-tree"
+        },
+        {
+          "name": "internal-update-files"
         },
         {
           "name": "internal-port-forwarder"

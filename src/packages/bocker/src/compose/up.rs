@@ -26,6 +26,7 @@ use super::{
     say, scale,
     service::await_dependencies,
     tell,
+    watch::{self, Watcher},
 };
 use crate::{
     containers::{Container, Create},
@@ -98,6 +99,9 @@ pub struct Up {
         ]
     )]
     wait: bool,
+    /// Follow the files of develop.watch, as compose watch does
+    #[arg(short, long, conflicts_with_all = ["detach", "wait"])]
+    watch: bool,
     /// Seconds after which --wait gives up; 0 is no limit
     #[arg(long, value_name = "SECONDS", allow_negative_numbers = true)]
     wait_timeout: Option<i64>,
@@ -435,40 +439,6 @@ impl<'a> Start<'a> {
         result
     }
 
-    /// Waits until the containers run or are healthy. Those of a service that
-    /// another one waits for to complete must do that.
-    fn wait(&self, limit: Option<Duration>) -> Result<()> {
-        let services = self.loaded.project.services.values();
-        let jobs: BTreeSet<&str> = services
-            .flat_map(|config| config.depends_on.needs())
-            .filter(|need| need.condition == Some(Condition::Completed))
-            .map(|need| need.service)
-            .collect();
-        let awaited = self
-            .containers()
-            .map(|(service, container)| Awaited {
-                service: service.to_owned(),
-                container: container.to_owned(),
-                condition: if jobs.contains(service) {
-                    Condition::Completed
-                } else {
-                    Condition::Ready
-                },
-                required: true,
-            })
-            .collect();
-        let began = Instant::now();
-        let over = || limit.is_some_and(|limit| began.elapsed() >= limit);
-        match dependencies::wait(self.store, awaited, &over) {
-            Err(error) if error.is::<Interrupted>() => {
-                let seconds = limit.unwrap_or_default().as_secs();
-                let message = format!("application not healthy after {seconds}s");
-                Err(dependencies::Failed(message).into())
-            }
-            result => result,
-        }
-    }
-
     fn start(&self, step: &Step, hooks: &Hooks, created: &mut Vec<String>) -> Result<()> {
         let Self { store, loaded, .. } = self;
         let service = step.service;
@@ -541,6 +511,52 @@ impl<'a> Start<'a> {
             }
         }
         Ok(())
+    }
+}
+
+/// Waits until these containers of services run or are healthy. Those of a
+/// service that another one waits for to complete must do that. Gives up
+/// after `limit` seconds, unless it isn't positive.
+pub fn wait<'a>(
+    store: &Store,
+    project: &Project,
+    containers: impl Iterator<Item = (&'a str, &'a str)>,
+    limit: i64,
+) -> Result<()> {
+    if dry_run() {
+        for (_, container) in containers {
+            say(format_args!("Container {container} Healthy"));
+        }
+        return Ok(());
+    }
+    let jobs: BTreeSet<&str> = project
+        .services
+        .values()
+        .flat_map(|config| config.depends_on.needs())
+        .filter(|need| need.condition == Some(Condition::Completed))
+        .map(|need| need.service)
+        .collect();
+    let awaited = containers
+        .map(|(service, container)| Awaited {
+            service: service.to_owned(),
+            container: container.to_owned(),
+            condition: if jobs.contains(service) {
+                Condition::Completed
+            } else {
+                Condition::Ready
+            },
+            required: true,
+        })
+        .collect();
+    let seconds = u64::try_from(limit).unwrap_or(0);
+    let began = Instant::now();
+    let over = || seconds > 0 && began.elapsed() >= Duration::from_secs(seconds);
+    match dependencies::wait(store, awaited, &over) {
+        Err(error) if error.is::<Interrupted>() => {
+            let message = format!("application not healthy after {seconds}s");
+            Err(dependencies::Failed(message).into())
+        }
+        result => result,
     }
 }
 
@@ -661,9 +677,8 @@ impl Loaded {
 
 pub fn run(store: &Store, mut loaded: Loaded, options: Up) -> Result<i32> {
     check_timeout(options.timeout)?;
-    let limit = u64::try_from(options.wait_timeout.unwrap_or(0))
-        .ok()
-        .context("--wait-timeout must be a non-negative integer")?;
+    let limit = options.wait_timeout.unwrap_or(0);
+    ensure!(limit >= 0, "--wait-timeout must be a non-negative integer");
     let scales = scale::options(&options.creation.scale)?;
     let selected = selection(&mut loaded, &options.services)?;
     loaded.project.set_replicas(&scales, &selected)?;
@@ -681,6 +696,12 @@ pub fn run(store: &Store, mut loaded: Loaded, options: Up) -> Result<i32> {
             "service {name:?} is not one that this up starts"
         );
     }
+    let mut watcher = if options.watch {
+        let watcher = Watcher::new(store, &loaded, &selected)?;
+        Some(watcher.marked(options.creation.quiet_build))
+    } else {
+        None
+    };
     let lock = lock_project(store, &loaded.name)?;
     let creation = &options.creation;
     let plan = Plan {
@@ -705,13 +726,9 @@ pub fn run(store: &Store, mut loaded: Loaded, options: Up) -> Result<i32> {
     if dry_run() {
         start.run(&Hooks::none())?;
         if options.wait {
-            for (_, container) in start.containers() {
-                say(format_args!("Container {container} Healthy"));
-            }
+            wait(store, &loaded.project, start.containers(), limit)?;
         } else if !options.detach {
-            say(format_args!(
-                "end of 'compose up' output, interactive run is not supported in dry-run mode"
-            ));
+            watch::end_dry_run("up");
         }
         return Ok(0);
     }
@@ -724,7 +741,7 @@ pub fn run(store: &Store, mut loaded: Loaded, options: Up) -> Result<i32> {
         // Other commands on the project needn't wait for the end.
         drop(lock);
         if options.wait {
-            start.wait((limit > 0).then(|| Duration::from_secs(limit)))?;
+            wait(store, &loaded.project, start.containers(), limit)?;
         }
         return Ok(0);
     }
@@ -782,5 +799,6 @@ pub fn run(store: &Store, mut loaded: Loaded, options: Up) -> Result<i32> {
             drop(lock);
             result
         },
+        watcher.as_mut(),
     )
 }

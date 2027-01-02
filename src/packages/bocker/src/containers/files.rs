@@ -1,14 +1,25 @@
 use std::{
     ffi::{OsStr, OsString},
-    fs, io,
-    os::unix::{ffi::OsStrExt, fs::PermissionsExt},
+    fs,
+    io::{self, Seek},
+    os::{
+        fd::AsRawFd,
+        unix::{ffi::OsStrExt, fs::PermissionsExt},
+    },
     path::{Path, PathBuf},
+    process::Command,
 };
 
 use anyhow::{Context, Result, ensure};
 use clap::Args;
+use serde::{Deserialize, Serialize};
 
-use crate::{image::layers, image::save, store::Store};
+use crate::{
+    containers::Container,
+    image::layers,
+    image::save,
+    store::{Store, read_json},
+};
 
 mod commit;
 mod tree;
@@ -96,21 +107,9 @@ pub(crate) fn put_file(
 ) -> Result<()> {
     let _guard = store.lock()?;
     let record = store.resolve_container(container)?;
-    let mount = record
-        .mounts
-        .iter()
-        .filter(|mount| Path::new(target).starts_with(&mount.destination))
-        .max_by_key(|mount| mount.destination.len());
-    let (root, below) = match mount {
-        Some(mount) => {
-            ensure!(
-                mount.rw && mount.kind != "tmpfs",
-                "cannot write {target}: {} is a read-only mount or a tmpfs",
-                mount.destination
-            );
-            (PathBuf::from(&mount.source), mount.destination.as_str())
-        }
-        None => (store.bundle(&record.key)?.join("rootfs"), "/"),
+    let (root, below) = match mounted(&record, Path::new(target))? {
+        Some(place) => place,
+        None => (store.bundle(&record.key)?.join("rootfs"), Path::new("/")),
     };
     let relative = layers::safe_relative(Path::new(target).strip_prefix(below)?)?;
     ensure!(
@@ -126,6 +125,164 @@ pub(crate) fn put_file(
     fs::write(&path, content).with_context(|| format!("write {target}"))?;
     fs::set_permissions(&path, fs::Permissions::from_mode(mode))?;
     Ok(())
+}
+
+/// A path of the host that a container should have as well.
+pub(crate) struct Update {
+    pub source: PathBuf,
+    /// The place in the container, without a `/` at the start.
+    pub target: PathBuf,
+    /// Whether the user named exactly this place.
+    pub whole: bool,
+}
+
+/// Updates with their places on the host, for the helper process.
+#[derive(Deserialize, Serialize)]
+pub struct Request {
+    container: String,
+    /// The user and group that new files get, if it isn't root.
+    owner: Option<(u32, u32)>,
+    places: Vec<Place>,
+}
+
+// `OsString`, because JSON takes only those paths that are text.
+#[derive(Deserialize, Serialize)]
+struct Place {
+    source: OsString,
+    target: OsString,
+    /// The folder on the host, and the path in it.
+    root: OsString,
+    relative: OsString,
+    whole: bool,
+}
+
+/// Makes places in a running container the same as their sources: it copies a
+/// file, makes a folder without what is in it, and removes what has no
+/// source. Places below a mount are changed where that comes from. Goes on
+/// after an error, and returns the first.
+pub(crate) fn update(store: &Store, container: &str, updates: &[Update]) -> Result<()> {
+    let _guard = store.lock()?;
+    let record = store.resolve_container(container)?;
+    let bundle = store.bundle(&record.key)?;
+    let rootfs = bundle.join("rootfs");
+    let mut first = Ok(());
+    let mut places = Vec::with_capacity(updates.len());
+    for update in updates {
+        let target = Path::new("/").join(&update.target);
+        match mounted(&record, &target) {
+            Ok(place) => {
+                let (root, below) = place.unwrap_or((rootfs.clone(), Path::new("/")));
+                places.push(Place {
+                    source: update.source.clone().into(),
+                    relative: target.strip_prefix(below)?.into(),
+                    target: target.into(),
+                    root: root.into(),
+                    whole: update.whole,
+                });
+            }
+            Err(error) if first.is_ok() => first = Err(error),
+            Err(_) => {}
+        }
+    }
+    let mut request = Request {
+        container: record.name.clone(),
+        owner: None,
+        places,
+    };
+    let process = store.state(&record.key)?["pid"].as_i64();
+    let users = process.map(|process| PathBuf::from(format!("/proc/{process}/ns/user")));
+    let done = match users {
+        // Only its own root can change what other users of the container own.
+        Some(users) if fs::read_link(&users)? != fs::read_link("/proc/self/ns/user")? => {
+            let config: serde_json::Value = read_json(&bundle.join("config.json"))?;
+            let id = |name: &str| config["process"]["user"][name].as_u64().unwrap_or(0) as u32;
+            request.owner = Some((id("uid"), id("gid"))).filter(|owner| *owner != (0, 0));
+            update_as_container_root(&users, &request)
+        }
+        _ => request.apply(),
+    };
+    first.and(done)
+}
+
+/// A helper process does the work, because only a process with a single
+/// thread can enter a user namespace.
+fn update_as_container_root(users: &Path, request: &Request) -> Result<()> {
+    let mut input = tempfile::tempfile()?;
+    serde_json::to_writer(&input, request)?;
+    input.rewind()?;
+    let output = Command::new(std::env::current_exe()?)
+        .arg("internal-update-files")
+        .arg(users)
+        .stdin(input)
+        .output()?;
+    let message = String::from_utf8_lossy(&output.stderr);
+    let message = message.trim();
+    ensure!(
+        output.status.success(),
+        "{}",
+        message.strip_prefix("bocker: ").unwrap_or(message)
+    );
+    Ok(())
+}
+
+/// The helper process (`bocker internal-update-files`).
+pub fn serve_update(users: &Path) -> Result<()> {
+    let namespace = fs::File::open(users)?;
+    // SAFETY: setns takes no pointers and changes only this process.
+    if unsafe { libc::setns(namespace.as_raw_fd(), libc::CLONE_NEWUSER) } != 0 {
+        return Err(io::Error::last_os_error()).context("enter the container's user namespace");
+    }
+    let request: Request = serde_json::from_reader(io::stdin().lock())?;
+    request.apply()
+}
+
+impl Request {
+    fn apply(&self) -> Result<()> {
+        let mut first = Ok(());
+        for place in &self.places {
+            let done = Scope::host()
+                .and_then(|host| host.open_optional(Path::new(&place.source), place.whole))
+                .and_then(|source| {
+                    Scope::container(Path::new(&place.root))?.set(
+                        Path::new(&place.relative),
+                        source.as_ref(),
+                        place.whole,
+                        self.owner,
+                    )
+                })
+                .with_context(|| {
+                    let target = Path::new(&place.target).display();
+                    format!("copy to {}:{target}", self.container)
+                });
+            if first.is_ok() {
+                first = done;
+            }
+        }
+        first
+    }
+}
+
+/// The folder on the host behind the mount that a path of a container is in,
+/// with the mount's place. None if it is in none.
+fn mounted<'a>(record: &'a Container, target: &Path) -> Result<Option<(PathBuf, &'a Path)>> {
+    let mount = record
+        .mounts
+        .iter()
+        .filter(|mount| target.starts_with(&mount.destination))
+        .max_by_key(|mount| mount.destination.len());
+    let Some(mount) = mount else {
+        return Ok(None);
+    };
+    ensure!(
+        mount.rw && mount.kind != "tmpfs",
+        "cannot write {}: {} is a read-only mount or a tmpfs",
+        target.display(),
+        mount.destination
+    );
+    Ok(Some((
+        PathBuf::from(&mount.source),
+        Path::new(&mount.destination),
+    )))
 }
 
 pub fn export(store: &Store, options: Export) -> Result<()> {

@@ -92,7 +92,7 @@ fn is_archive(start: &[u8]) -> Result<bool> {
 /// The files of the build context that the build can't see: those in
 /// `NAME.dockerignore` beside the Dockerfile `NAME`, or else in
 /// `.dockerignore`.
-pub(super) fn filter(context: &Path, dockerfile: Option<&Path>) -> Result<Patterns> {
+pub(crate) fn filter(context: &Path, dockerfile: Option<&Path>) -> Result<Patterns> {
     let beside = dockerfile.map(|file| {
         let mut name = file.as_os_str().to_owned();
         name.push(".dockerignore");
