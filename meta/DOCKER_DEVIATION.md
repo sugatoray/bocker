@@ -656,12 +656,12 @@ This entry is about `--pid`, `--ipc`, `--userns`, `--cgroup-parent` and `--oom-s
 - **Why:** Bocker stores the compressed layers only. Each container unpacks its own copy.
 - **To get Docker's behavior:** add the two numbers.
 
-### One platform for each image
+### IDs of images with several platforms
 
-- **Docker:** keeps the whole multi-platform index of an image. `push --platform`, `save --platform` and `image inspect --platform` choose from it, and `push --platform` prints a note about the rest of the index.
-- **Bocker:** keeps one platform for each tag. These options refuse an image for another platform, and print no note. `load --platform` takes one platform, not a list.
-- **Why:** the store has one image for each tag.
-- **To get Docker's behavior:** none. Use `pull --platform` first to get another platform.
+- **Docker:** the ID of an image is the digest of its index, which names all platforms. In `images --tree`, each platform has the digest of its manifest.
+- **Bocker:** the ID of an image is the digest of the configuration for this computer's platform, as for every other image. In `images --tree`, each platform has the digest of its manifest, as in Docker. An image with one platform and no index shows its ID there. Commands also find an image by the digest of its index or of one manifest.
+- **Why:** older stores and older versions of Bocker use this ID, and containers keep it.
+- **To get Docker's behavior:** none. `images --digests` shows the digest of the index after a pull or push.
 
 ### `COPY` and `ADD`
 

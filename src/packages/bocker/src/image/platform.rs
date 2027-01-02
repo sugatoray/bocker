@@ -43,16 +43,21 @@ impl<'a> ImagePlatform<'a> {
     /// `wanted` platforms.
     pub fn require(config: &Value, name: &str, wanted: &[Self]) -> Result<()> {
         let actual = ImagePlatform::from_config(config)?;
-        let names = || {
-            let names: Vec<_> = wanted.iter().map(ToString::to_string).collect();
-            names.join(", ")
-        };
-        ensure!(
-            wanted.iter().any(|platform| actual.matches(platform)),
+        if wanted.iter().any(|platform| actual.matches(platform)) {
+            return Ok(());
+        }
+        Err(Self::missing(name, wanted))
+    }
+
+    /// The error for an image `name` that has none of the `wanted` platforms.
+    pub fn missing<'b>(
+        name: &str,
+        wanted: impl IntoIterator<Item = &'b ImagePlatform<'b>>,
+    ) -> anyhow::Error {
+        anyhow::anyhow!(
             "image with reference {name} was found but does not provide the specified platform ({})",
-            names()
-        );
-        Ok(())
+            names(wanted)
+        )
     }
 
     pub fn host() -> Self {
@@ -107,6 +112,12 @@ impl std::fmt::Display for ImagePlatform<'_> {
         }
         Ok(())
     }
+}
+
+/// The platforms, separated by commas.
+pub fn names<'a>(platforms: impl IntoIterator<Item = &'a ImagePlatform<'a>>) -> String {
+    let names: Vec<_> = platforms.into_iter().map(ToString::to_string).collect();
+    names.join(", ")
 }
 
 fn valid_part(part: &str) -> bool {

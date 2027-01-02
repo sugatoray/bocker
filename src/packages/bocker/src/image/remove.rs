@@ -38,8 +38,8 @@ pub struct Removal {
     id: String,
     /// Tags, then `repository@digest` names.
     pub untagged: Vec<String>,
-    /// The image's ID, when no tag keeps it.
-    pub deleted: Option<String>,
+    /// The image's ID, when no tag keeps it, and those of its other platforms.
+    pub deleted: Vec<String>,
 }
 
 pub fn short(id: &str) -> &str {
@@ -60,6 +60,26 @@ fn single_reference(index: &Index, id: &str) -> bool {
     repositories.len() <= 1 && names.iter().filter(|name| !name.contains('@')).count() <= 1
 }
 
+/// The images that no name keeps after `tags` of the image `id` are gone: this
+/// image, and the other platforms that the tags name.
+fn unreferenced(index: &Index, id: &str, tags: &[String]) -> Vec<String> {
+    let (mut kept, mut candidates) = (BTreeSet::new(), vec![id]);
+    for (tag, value) in &index.tags {
+        let whole = index.tagged(tag).map(|(_, whole)| index.images_of(whole));
+        let platforms = whole.into_iter().flatten().map(|image| image.id.as_str());
+        if value == id && tags.contains(tag) {
+            candidates.extend(platforms);
+        } else {
+            kept.insert(value.as_str());
+            kept.extend(platforms);
+        }
+    }
+    // An index can have an image twice.
+    let mut seen = BTreeSet::new();
+    candidates.retain(|id| !kept.contains(id) && seen.insert(*id));
+    candidates.into_iter().map(str::to_owned).collect()
+}
+
 impl Store {
     /// Removes tags, or images with their last tag, as Docker does: an image
     /// that a stopped container uses goes only with `force`, and one that a
@@ -75,7 +95,7 @@ impl Store {
                 index
                     .tags
                     .retain(|tag, id| *id != removal.id || !removal.untagged.contains(tag));
-                if let Some(id) = &removal.deleted {
+                for id in &removal.deleted {
                     index.images.remove(id);
                 }
                 if let Some(digests) = index.digests.get_mut(&removal.id) {
@@ -87,7 +107,7 @@ impl Store {
         if results
             .iter()
             .flatten()
-            .any(|removal: &Removal| removal.deleted.is_some())
+            .any(|removal: &Removal| !removal.deleted.is_empty())
         {
             self.save_after_image_removal(&index)?;
         } else if results.iter().any(Result::is_ok) {
@@ -105,6 +125,14 @@ impl Store {
         };
         let id = resolved.image.id.clone();
         let reference = resolved.reference.map(normalized_name);
+        let is_platform =
+            !index.tags.values().any(|value| *value == id) && index.members().contains(id.as_str());
+        if is_platform && !force {
+            return Err(conflict(format!(
+                "conflict: unable to delete {} (must be forced) - it is one platform of an image that has a name",
+                short(&id)
+            )));
+        }
         if reference.is_none() && !force && !single_reference(index, &id) {
             return Err(conflict(format!(
                 "conflict: unable to delete {} (must be forced) - image is referenced in multiple repositories",
@@ -135,16 +163,13 @@ impl Store {
             })
             .map(str::to_owned)
             .collect();
-        untagged.extend(digests);
-        if !kept.is_empty() {
-            return Ok(Removal {
-                id,
-                untagged,
-                deleted: None,
-            });
+        let mut deleted = unreferenced(index, &id, &untagged);
+        if is_platform {
+            deleted.push(id.clone());
         }
+        untagged.extend(digests);
         for container in self.container_records()? {
-            if container.image_id != id {
+            if !deleted.contains(&container.image_id) {
                 continue;
             }
             let state = self.state(&container.key)?;
@@ -173,9 +198,9 @@ impl Store {
             }
         }
         Ok(Removal {
-            untagged,
-            deleted: Some(id.clone()),
             id,
+            untagged,
+            deleted,
         })
     }
 }

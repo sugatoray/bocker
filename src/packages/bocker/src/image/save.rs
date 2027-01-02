@@ -11,10 +11,11 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use crate::{
+    image::index::{Part, is_for},
     image::load,
     image::platform::ImagePlatform,
     image::reference::normalized_name,
-    store::{Image, Store},
+    store::{Image, Index, ResolvedImage, Store},
 };
 
 #[derive(Args)]
@@ -39,14 +40,43 @@ enum Format {
     Oci,
 }
 
-pub type SelectedImages<'a> = BTreeMap<&'a str, (&'a Image, BTreeSet<String>)>;
+/// What to save, by digest or image ID.
+pub type SelectedImages<'a> = BTreeMap<&'a str, Selected<'a>>;
 
+pub struct Selected<'a> {
+    /// The image, or the one of a multi-platform image that a Docker archive
+    /// names.
+    pub image: &'a Image,
+    pub tags: BTreeSet<String>,
+    pub content: Content<'a>,
+}
+
+pub enum Content<'a> {
+    Image,
+    /// One platform of a multi-platform image.
+    Part(&'a Part),
+    /// A multi-platform image by its digest, with these parts.
+    Index(&'a str, Vec<&'a Part>),
+}
+
+impl Selected<'_> {
+    pub fn layers(&self) -> &[String] {
+        let part = match &self.content {
+            Content::Image => None,
+            Content::Part(part) => Some(*part),
+            Content::Index(_, parts) => parts.iter().copied().find(|part| part.is(&self.image.id)),
+        };
+        part.map_or(&self.image.layers, |part| &part.layers)
+    }
+}
+
+/// An image in the `manifest.json` of a Docker archive.
 #[derive(Serialize)]
 #[serde(rename_all = "PascalCase")]
-struct Entry {
-    config: String,
-    repo_tags: BTreeSet<String>,
-    layers: Vec<String>,
+pub struct Entry {
+    pub config: String,
+    pub repo_tags: BTreeSet<String>,
+    pub layers: Vec<String>,
 }
 
 pub fn append_bytes(
@@ -76,29 +106,84 @@ fn write_archive(
     let mut selected = SelectedImages::new();
     for name in refs {
         let resolved = index.resolve_reference(name)?;
-        let image = resolved.image;
-        if !platforms.is_empty() {
-            ImagePlatform::require(&image.config, name, platforms)?;
-        }
-        let (_, tags) = selected
-            .entry(&image.id)
-            .or_insert_with(|| (image, BTreeSet::new()));
+        let (key, image, content) = choose(&index, &resolved, name, platforms)?;
+        let chosen = selected.entry(key).or_insert_with(|| Selected {
+            image,
+            tags: BTreeSet::new(),
+            content,
+        });
         if let Some(tag) = resolved.reference {
-            tags.insert(normalized_name(tag).into_owned());
+            chosen.tags.insert(normalized_name(tag).into_owned());
         }
     }
 
+    let only_images = selected
+        .values()
+        .all(|selected| matches!(selected.content, Content::Image));
     match format {
-        Format::Docker => write_docker(store, selected, output),
-        Format::Oci => load::write(store, selected, output),
+        Format::Docker if only_images => write_docker(store, selected, output),
+        Format::Docker => load::write(store, &index, selected, true, output),
+        Format::Oci => load::write(store, &index, selected, false, output),
     }
+}
+
+/// What to save of an image for `platforms`, or for all if there are none.
+fn choose<'a>(
+    index: &'a Index,
+    found: &ResolvedImage<'a>,
+    name: &str,
+    platforms: &[ImagePlatform<'_>],
+) -> Result<(&'a str, &'a Image, Content<'a>)> {
+    let Some((digest, whole)) = index.whole(found) else {
+        if !platforms.is_empty() {
+            ImagePlatform::require(&found.image.config, name, platforms)?;
+        }
+        return Ok((&found.image.id, found.image, Content::Image));
+    };
+    let image = |part: &Part| index.images.get(part.image.as_ref()?);
+    let chosen: Vec<&Part> = whole
+        .parts
+        .iter()
+        .filter(|part| {
+            image(part).is_some_and(|image| {
+                platforms.is_empty() || platforms.iter().any(|platform| is_for(image, platform))
+            })
+        })
+        .collect();
+    let first = chosen
+        .first()
+        .with_context(|| ImagePlatform::missing(name, platforms).to_string())?;
+    let first = chosen
+        .iter()
+        .find(|part| part.is(&found.image.id))
+        .unwrap_or(first);
+    let image = image(first).expect("the image was found above");
+    if platforms.len() == 1 {
+        return Ok((first.digest(), image, Content::Part(first)));
+    }
+    let parts = whole.parts.iter().filter(|part| {
+        let about = part.attests();
+        part.is_stored()
+            && (chosen.iter().any(|chosen| chosen.digest() == part.digest())
+                || about.is_some_and(|about| chosen.iter().any(|chosen| chosen.digest() == about))
+                || platforms.is_empty())
+    });
+    Ok((digest, image, Content::Index(digest, parts.collect())))
 }
 
 fn write_docker(store: &Store, selected: SelectedImages<'_>, output: impl Write) -> Result<()> {
     let mut archive = tar::Builder::new(output);
     let mut entries = Vec::with_capacity(selected.len());
     let mut written = BTreeSet::new();
-    for (_, (image, repo_tags)) in selected {
+    for (
+        _,
+        Selected {
+            image,
+            tags: repo_tags,
+            ..
+        },
+    ) in selected
+    {
         let bytes = store.image_config(image)?;
         let config = format!("{:x}.json", Sha256::digest(&bytes));
         if written.insert(config.clone()) {

@@ -10,9 +10,9 @@ Concrete list of what is NOT implemented yet, or is a known partial/simplified i
 - The command line differs from Docker 29.10.2 in options and output that nobody has built yet: [the full list](../../meta/notes/cli/PARITY_GAPS.md#2-not-built-yet). Compose takes 68 of 94 service settings, and an unknown one is an error.
 - `bocker ui` still needs native VM checks on Mac and Windows, including the VM shell. The interface lacks file browsing and image builds. My registry shows a registry over HTTP or with `--https`, not one with a certificate of the user's own.
 - `registry https` was not tried on a real Mac or Windows computer. It doesn't reach the lists of Java, Node.js, Python or containers, and a browser on Linux needs `certutil` and a profile that exists. `bocker ui` itself serves plain HTTP.
-- `pull --platform` selects one platform per tag. `create` and `run --platform` work only for platforms the host runs, and search results from a registry catalog have no descriptions or stars.
+- `create` and `run --platform` work only for platforms the host runs, and search results from a registry catalog have no descriptions or stars.
 - `manifest push` publishes lists only when every entry is in the list's own repository, because Bocker does not mount blobs across repositories. `manifest inspect` has no `--verbose` output.
-- OCI archive loading selects one platform. Keeping and re-exporting a whole multi-platform index under one reference remains open.
+- The Engine API ignores `platform` for push, save, load, history and inspect, and gives no `Manifests` for `docker images --tree`. `rmi` has no `--platform`.
 - Volumes use only the `local` driver, with only host-folder options (`type=none`, `o=bind`, `device`; no comma in a `--mount volume-opt` value). `volume update`, bind propagation and SELinux relabeling are missing.
 - Restart policies and health checks run in the detached monitor. Foreground runs without a TTY are neither restarted nor checked, nothing restarts containers after a reboot, and `unless-stopped` behaves like `always`.
 - Signal forwarding covers the standard signals. Real-time signals are not forwarded, and the npm launcher's fallback for Node releases without execve forwards only TERM to `run` and `start`.

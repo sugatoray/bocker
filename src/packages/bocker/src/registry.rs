@@ -18,11 +18,12 @@ use ureq::{
 use url::{Host, Position, Url};
 
 use crate::{
+    image::index::{StagedIndex, StagedPart, attests, digest_of, is_for},
     image::load::{self, Blob},
     image::platform::ImagePlatform,
     image::reference::{Reference, is_explicit_id, parse_tag, registry_url, validate_digest},
     registry::auth::{Credentials, authorization_header},
-    store::{Index, Store, digest},
+    store::{Index, ResolvedImage, StagedImage, Store, digest},
 };
 
 pub(crate) mod auth;
@@ -110,6 +111,7 @@ pub fn needs_pull(
 ) -> Result<bool> {
     let requested = platform.map(ImagePlatform::parse).transpose()?;
     let index = store.index()?;
+    let lookup = || index.lookup_for(image, requested.as_ref());
     let mismatch = |local: &crate::store::ResolvedImage| -> Result<Option<String>> {
         let Some(requested) = &requested else {
             return Ok(None);
@@ -122,13 +124,13 @@ pub fn needs_pull(
         }))
     };
     if matches!(policy, PullPolicy::Never) {
-        let local = index.resolve_reference(image)?;
+        let local = lookup()?.with_context(|| format!("image {image} is not loaded"))?;
         return match mismatch(&local)? {
             Some(message) => bail!(message),
             None => Ok(false),
         };
     }
-    if let Some(local) = index.lookup(image)? {
+    if let Some(local) = lookup()? {
         let mismatch = mismatch(&local)?;
         if local.reference.is_none() {
             // An ID that resolves locally has no remote name to pull from.
@@ -198,7 +200,7 @@ struct Registry {
 
 enum Payload<'a> {
     Empty,
-    Bytes(&'a [u8], &'static str),
+    Bytes(&'a [u8], &'a str),
     File(&'a mut File),
 }
 
@@ -409,6 +411,34 @@ impl Registry {
             response.status()
         );
         Ok(response)
+    }
+
+    /// Reads a small blob or a manifest, and checks its size and digest.
+    /// `what` names it in errors.
+    fn checked(&mut self, kind: &str, what: &str, blob: &Descriptor) -> Result<Vec<u8>> {
+        validate_digest(&blob.digest)?;
+        let bytes = metadata(self.get(kind, &blob.digest)?)?;
+        ensure!(
+            bytes.len() as u64 == blob.size,
+            "registry {what} size mismatch"
+        );
+        verify_bytes(&bytes, &blob.digest)?;
+        Ok(bytes)
+    }
+
+    /// Publishes a manifest under a tag or its digest.
+    fn publish(&mut self, selector: &str, bytes: &[u8], media_type: &str) -> Result<String> {
+        let digest = digest_of(bytes);
+        let url = self.url(&format!("manifests/{selector}"))?;
+        let payload = Payload::Bytes(bytes, media_type);
+        let response = self.request(Method::PUT, &url, None, payload)?;
+        ensure!(
+            response.status() == StatusCode::CREATED,
+            "registry manifest publication returned HTTP {} for {selector}",
+            response.status()
+        );
+        verify_response_digest(&response, &digest)?;
+        Ok(digest)
     }
 
     /// Reads a list that can have several pages, until `page` returns false.
@@ -848,6 +878,10 @@ pub fn push(store: &Store, options: &Push) -> Result<()> {
         let name = Reference::parse(&image)?.canonical();
         (vec![image], name)
     };
+    if platform.is_some() {
+        println!("{ONE_PLATFORM}");
+    }
+    let mut partial = Vec::new();
     for image in images {
         let pushed = push_image_with(
             store,
@@ -860,12 +894,25 @@ pub fn push(store: &Store, options: &Push) -> Result<()> {
         if !options.quiet {
             println!("Pushed {} ({})", pushed.name, pushed.digest);
         }
+        partial.extend(pushed.instead_of.map(|index| (index, pushed.digest)));
     }
     if options.quiet {
         println!("{name}");
     }
+    for (index, manifest) in partial {
+        println!(
+            "\n Info -> Not all multiplatform-content is present and only the available single-platform image was pushed\n         {index} -> {manifest}"
+        );
+    }
     Ok(())
 }
+
+/// What `push --platform` says first, as Docker does.
+const ONE_PLATFORM: &str = "
+ Info -> Using --platform pushes only the specified platform manifest of a multi-platform image index.
+         Other components, like attestations, will not be included.
+         To push the complete multi-platform image, remove the --platform flag.
+";
 
 /// Progress of a push, for callers that show it.
 pub enum PushEvent<'a> {
@@ -885,6 +932,97 @@ pub struct Pushed {
     pub digest: String,
     /// The manifest's size in bytes.
     pub size: u64,
+    /// The index that the image has, if only the manifest of one platform was
+    /// published because others are missing.
+    pub instead_of: Option<String>,
+}
+
+/// What to publish for an image.
+struct Publication {
+    /// The blobs, which go first.
+    blobs: BTreeMap<String, Blob>,
+    /// The manifests of a whole index by their digests, with media types.
+    parts: Vec<(String, Vec<u8>, String)>,
+    /// What the tag names, and its media type.
+    manifest: (Vec<u8>, String),
+    /// The layers of the images, in order.
+    layers: Vec<String>,
+    instead_of: Option<String>,
+}
+
+/// The digests of the layers that a manifest names.
+fn layer_digests(manifest: &[u8]) -> Result<Vec<String>> {
+    let manifest: serde_json::Value = serde_json::from_slice(manifest)?;
+    Ok(manifest["layers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|layer| layer["digest"].as_str().map(str::to_owned))
+        .collect())
+}
+
+/// Collects what to publish: the whole index if all of it is in the store, or
+/// else the manifest of one image.
+fn publication(
+    store: &Store,
+    index: &Index,
+    found: &ResolvedImage<'_>,
+    name: &str,
+    platform: Option<&ImagePlatform<'_>>,
+) -> Result<Publication> {
+    let mut blobs = BTreeMap::new();
+    let Some((digest, whole)) = index.whole(found) else {
+        if let Some(platform) = platform {
+            let wanted = std::slice::from_ref(platform);
+            ImagePlatform::require(&found.image.config, name, wanted)?;
+        }
+        let (manifest, _) = load::prepare_manifest(store, found.image, &mut blobs)?;
+        return Ok(Publication {
+            blobs,
+            parts: Vec::new(),
+            layers: layer_digests(&manifest)?,
+            manifest: (manifest, load::MANIFEST.to_owned()),
+            instead_of: None,
+        });
+    };
+    if platform.is_none() && whole.is_complete() {
+        let (mut parts, mut layers) = (Vec::new(), Vec::new());
+        for part in &whole.parts {
+            let manifest = load::prepare_part(store, index, part, &mut blobs)?;
+            if part.image.is_some() {
+                layers.extend(layer_digests(&manifest)?);
+            }
+            let media_type = part.media_type().to_owned();
+            parts.push((part.digest().to_owned(), manifest, media_type));
+        }
+        let mut seen = BTreeSet::new();
+        layers.retain(|layer| seen.insert(layer.clone()));
+        return Ok(Publication {
+            blobs,
+            parts,
+            layers,
+            manifest: (store.read_blob(digest)?, whole.media_type.clone()),
+            instead_of: None,
+        });
+    }
+    let image = match platform {
+        None => Some(found.image),
+        Some(platform) => index
+            .images_of(whole)
+            .into_iter()
+            .find(|image| is_for(image, platform)),
+    };
+    let part = image
+        .and_then(|image| whole.parts.iter().find(|part| part.is(&image.id)))
+        .with_context(|| ImagePlatform::missing(name, platform).to_string())?;
+    let manifest = load::prepare_part(store, index, part, &mut blobs)?;
+    Ok(Publication {
+        blobs,
+        parts: Vec::new(),
+        layers: layer_digests(&manifest)?,
+        manifest: (manifest, part.media_type().to_owned()),
+        instead_of: platform.is_none().then(|| digest.to_owned()),
+    })
 }
 
 /// Pushes a tagged local image, which must be for `platform` if that is given.
@@ -904,34 +1042,28 @@ pub fn push_image_with(
     if let Some(credentials) = credentials {
         registry.use_credentials(credentials);
     }
-    let mut blobs = BTreeMap::new();
-    let (manifest, id) = {
+    let (publication, id) = {
         let _lock = store.lock()?;
         let index = store.index()?;
-        let resolved = index.resolve_reference(&target)?;
+        let found = index.resolve_reference(&target)?;
         ensure!(
-            resolved.reference.is_some(),
+            found.reference.is_some(),
             "push requires a tagged local image"
         );
-        if let Some(platform) = platform {
-            let wanted = std::slice::from_ref(platform);
-            ImagePlatform::require(&resolved.image.config, image, wanted)?;
-        }
-        let (manifest, _) = load::prepare_manifest(store, resolved.image, &mut blobs)?;
-        (manifest, resolved.image.id.clone())
+        let publication = publication(store, &index, &found, image, platform)?;
+        (publication, found.image.id.clone())
     };
+    let Publication {
+        mut blobs,
+        parts,
+        layers,
+        manifest: (manifest, media_type),
+        instead_of,
+    } = publication;
 
     // The open layer files keep the local image snapshot readable after releasing
     // the store lock, even if another process removes the tag during the push.
-    let parsed: serde_json::Value = serde_json::from_slice(&manifest)?;
-    let layers: Vec<String> = parsed["layers"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|layer| layer["digest"].as_str().map(str::to_owned))
-        .collect();
     progress(PushEvent::Layers(&layers));
-    let mut blobs = blobs;
     // The config first, then the layers in order, as Docker reports them.
     let rest: Vec<String> = blobs
         .keys()
@@ -955,25 +1087,18 @@ pub fn push_image_with(
             PushEvent::Exists(digest)
         });
     }
-    let digest = format!("sha256:{:x}", Sha256::digest(&manifest));
-    let url = registry.url(&format!("manifests/{}", reference.selector))?;
-    let response = registry.request(
-        Method::PUT,
-        &url,
-        None,
-        Payload::Bytes(&manifest, load::MANIFEST),
-    )?;
-    ensure!(
-        response.status() == StatusCode::CREATED,
-        "registry manifest publication returned HTTP {} for {target}",
-        response.status()
-    );
-    verify_response_digest(&response, &digest)?;
+    for (digest, manifest, media_type) in &parts {
+        registry.publish(digest, manifest, media_type)?;
+    }
+    let digest = registry
+        .publish(&reference.selector, &manifest, &media_type)
+        .with_context(|| format!("push {target}"))?;
     store.add_digest(&id, reference.repository_name(), &digest)?;
     Ok(Pushed {
         name: target,
         digest,
         size: manifest.len() as u64,
+        instead_of,
     })
 }
 
@@ -1082,17 +1207,20 @@ pub fn pull_image_with(
     if let Some(credentials) = credentials {
         registry.use_credentials(credentials);
     }
-    let bytes = metadata(registry.get("manifests", &reference.selector)?)?;
+    let response = registry.get("manifests", &reference.selector)?;
+    let served = served_type(&response);
+    let named = metadata(response)?;
     if reference.selector.starts_with("sha256:") {
-        verify_bytes(&bytes, &reference.selector)?;
+        verify_bytes(&named, &reference.selector)?;
     }
     // What the reference named: an image manifest or a platform list.
-    let named_digest = format!("sha256:{:x}", Sha256::digest(&bytes));
-    let mut manifest: Manifest = serde_json::from_slice(&bytes)?;
+    let named_digest = digest_of(&named);
+    let mut manifest: Manifest = serde_json::from_slice(&named)?;
     ensure!(
         manifest.schema_version == 2,
         "unsupported registry manifest schema"
     );
+    let mut part = None;
     if let Some(entries) = &manifest.manifests {
         let selected = entries
             .iter()
@@ -1103,14 +1231,10 @@ pub fn pull_image_with(
                     .is_some_and(|p| p.image_platform().matches(&requested))
             })
             .with_context(|| format!("image has no {requested} manifest"))?;
-        validate_digest(&selected.digest)?;
-        let bytes = metadata(registry.get("manifests", &selected.digest)?)?;
-        ensure!(
-            bytes.len() as u64 == selected.size,
-            "registry manifest size mismatch"
-        );
-        verify_bytes(&bytes, &selected.digest)?;
+        let bytes = registry.checked("manifests", "manifest", selected)?;
+        let digest = selected.digest.clone();
         manifest = serde_json::from_slice(&bytes)?;
+        part = Some((digest, bytes));
     }
     ensure!(
         manifest.schema_version == 2,
@@ -1120,13 +1244,7 @@ pub fn pull_image_with(
     let descriptor = manifest
         .config
         .context("registry manifest has no image config")?;
-    validate_digest(&descriptor.digest)?;
-    let config = metadata(registry.get("blobs", &descriptor.digest)?)?;
-    ensure!(
-        config.len() as u64 == descriptor.size,
-        "registry config size mismatch"
-    );
-    verify_bytes(&config, &descriptor.digest)?;
+    let config = registry.checked("blobs", "config", &descriptor)?;
     let parsed: serde_json::Value = serde_json::from_slice(&config)?;
     ensure!(
         ImagePlatform::from_config(&parsed)?.matches(&requested),
@@ -1184,7 +1302,34 @@ pub fn pull_image_with(
         progress(PullEvent::Downloaded(&layer.digest));
         paths.push(path);
     }
-    let id = store.install_image(Some(&reference.name), &config, &paths)?;
+    let id = if let Some((digest, manifest)) = part {
+        let image = StagedImage::new(config, paths, Vec::new(), true)?;
+        let id = image.id.clone();
+        let mut parts = attestations(&mut registry, &named, &digest)?;
+        parts.extend(older_part(
+            store,
+            &mut registry,
+            &reference,
+            &named,
+            &digest,
+        )?);
+        parts.push(StagedPart {
+            digest,
+            image: Some(id.clone()),
+            blobs: vec![manifest],
+        });
+        let index = StagedIndex {
+            media_type: media_type(&serde_json::from_slice(&named)?, served, load::INDEX),
+            bytes: named,
+            tags: vec![reference.name.clone()],
+            parts,
+            fallback: id.clone(),
+        };
+        store.register_images(vec![image], vec![index])?;
+        id
+    } else {
+        store.install_image(Some(&reference.name), &config, &paths)?
+    };
     store.add_digest(&id, reference.repository_name(), &named_digest)?;
     store.image_added("pull", &id, &reference.name);
     Ok(Pulled {
@@ -1192,6 +1337,110 @@ pub fn pull_image_with(
         digest: named_digest,
         id,
     })
+}
+
+/// The entries of an index, with all that it says about them.
+fn index_entries(index: &[u8]) -> Result<Vec<serde_json::Value>> {
+    let mut index: serde_json::Value = serde_json::from_slice(index)?;
+    Ok(serde_json::from_value(index["manifests"].take())?)
+}
+
+/// Fetches what an index says about one of its manifests. An image works
+/// without that, so what can't be read is left out.
+fn attestations(registry: &mut Registry, index: &[u8], subject: &str) -> Result<Vec<StagedPart>> {
+    let mut found = Vec::new();
+    for entry in index_entries(index)? {
+        if attests(&entry) == Some(subject) {
+            found.extend(attestation(registry, serde_json::from_value(entry)?).ok());
+        }
+    }
+    Ok(found)
+}
+
+fn attestation(registry: &mut Registry, entry: Descriptor) -> Result<StagedPart> {
+    let bytes = registry.checked("manifests", "attestation", &entry)?;
+    let manifest: Manifest = serde_json::from_slice(&bytes)?;
+    let mut blobs = vec![bytes];
+    for blob in manifest
+        .config
+        .iter()
+        .chain(manifest.layers.iter().flatten())
+    {
+        ensure!(blob.size <= load::RAW_LIMIT, "the attestation is too large");
+        blobs.push(registry.checked("blobs", "attestation", blob)?);
+    }
+    Ok(StagedPart {
+        digest: entry.digest,
+        image: None,
+        blobs,
+    })
+}
+
+/// The image of an older store that came from the same index for another
+/// platform than `pulled`. Older versions kept the image, but not the index.
+fn older_part(
+    store: &Store,
+    registry: &mut Registry,
+    reference: &Reference,
+    index: &[u8],
+    pulled: &str,
+) -> Result<Option<StagedPart>> {
+    let local = store.index()?;
+    let Some(found) = local.lookup(&reference.name)? else {
+        return Ok(None);
+    };
+    let source = format!("{}@{}", reference.repository_name(), digest_of(index));
+    if local.whole(&found).is_some()
+        || !local
+            .repo_digests(&found.image.id)
+            .contains(&source.as_str())
+    {
+        return Ok(None);
+    }
+    for entry in index_entries(index)? {
+        let entry: Descriptor = serde_json::from_value(entry)?;
+        let platform = entry.platform.as_ref().map(Platform::image_platform);
+        if entry.digest == pulled
+            || !platform.is_some_and(|platform| is_for(found.image, &platform))
+        {
+            continue;
+        }
+        let bytes = registry.checked("manifests", "manifest", &entry)?;
+        let manifest: Manifest = serde_json::from_slice(&bytes)?;
+        let own_layers = found.image.layers.iter().map(|hex| format!("sha256:{hex}"));
+        if manifest
+            .config
+            .is_some_and(|config| config.digest == found.image.id)
+            && layer_digests(&bytes)?.into_iter().eq(own_layers)
+        {
+            return Ok(Some(StagedPart {
+                digest: entry.digest,
+                image: Some(found.image.id.clone()),
+                blobs: vec![bytes],
+            }));
+        }
+    }
+    Ok(None)
+}
+
+/// The media type that a registry gives a manifest in the response.
+fn served_type(response: &Response<Body>) -> Option<String> {
+    let value = response
+        .headers()
+        .get(header::CONTENT_TYPE)?
+        .to_str()
+        .ok()?;
+    let value = value.split(';').next().unwrap_or(value).trim();
+    Some(value.to_owned())
+}
+
+/// The media type of a manifest: its own, or else the one it was served with.
+fn media_type(manifest: &serde_json::Value, served: Option<String>, default: &str) -> String {
+    manifest["mediaType"]
+        .as_str()
+        .map(str::to_owned)
+        .or(served.filter(|value| value.contains("vnd.")))
+        .unwrap_or_else(|| default.to_owned())
 }
 
 /// A manifest as a registry serves it.
@@ -1215,11 +1464,7 @@ pub fn fetch_manifest(
     let reference = Reference::parse(input)?;
     let mut registry = Registry::new(store, &reference, insecure, "pull")?;
     let response = registry.get("manifests", &reference.selector)?;
-    let served = response
-        .headers()
-        .get(header::CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .map(|value| value.split(';').next().unwrap_or(value).trim().to_owned());
+    let served = served_type(&response);
     let bytes = metadata(response)?;
     if reference.selector.starts_with("sha256:") {
         verify_bytes(&bytes, &reference.selector)?;
@@ -1230,29 +1475,18 @@ pub fn fetch_manifest(
         manifest.schema_version == 2,
         "unsupported registry manifest schema"
     );
-    let media_type = parsed["mediaType"]
-        .as_str()
-        .map(str::to_owned)
-        .or(served.filter(|value| value != "application/json"))
-        .unwrap_or_else(|| {
-            if manifest.manifests.is_some() {
-                load::INDEX.to_owned()
-            } else {
-                load::MANIFEST.to_owned()
-            }
-        });
+    let default = if manifest.manifests.is_some() {
+        load::INDEX
+    } else {
+        load::MANIFEST
+    };
+    let media_type = media_type(&parsed, served, default);
     let mut platform = None;
     if with_platform && manifest.manifests.is_none() {
         let descriptor = manifest
             .config
             .context("registry manifest has no image config")?;
-        validate_digest(&descriptor.digest)?;
-        let config = metadata(registry.get("blobs", &descriptor.digest)?)?;
-        ensure!(
-            config.len() as u64 == descriptor.size,
-            "registry config size mismatch"
-        );
-        verify_bytes(&config, &descriptor.digest)?;
+        let config = registry.checked("blobs", "config", &descriptor)?;
         let config: serde_json::Value = serde_json::from_slice(&config)?;
         let found = ImagePlatform::from_config(&config)?;
         let mut value = serde_json::json!({"architecture": found.architecture, "os": found.os});
@@ -1279,19 +1513,10 @@ pub fn publish_manifest(
     store: &Store,
     target: &str,
     bytes: &[u8],
-    media_type: &'static str,
+    media_type: &str,
     insecure: bool,
 ) -> Result<String> {
     let reference = Reference::parse(target)?;
     let mut registry = Registry::new(store, &reference, insecure, "pull,push")?;
-    let digest = format!("sha256:{:x}", Sha256::digest(bytes));
-    let url = registry.url(&format!("manifests/{}", reference.selector))?;
-    let response = registry.request(Method::PUT, &url, None, Payload::Bytes(bytes, media_type))?;
-    ensure!(
-        response.status() == StatusCode::CREATED,
-        "registry manifest publication returned HTTP {} for {target}",
-        response.status()
-    );
-    verify_response_digest(&response, &digest)?;
-    Ok(digest)
+    registry.publish(&reference.selector, bytes, media_type)
 }

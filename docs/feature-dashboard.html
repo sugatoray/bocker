@@ -414,7 +414,7 @@ footer a{color:var(--blue)}
     {
       "area": "Docker parity 0.40.0",
       "title": "40.5 Keep whole multi-platform images",
-      "status": "Remaining",
+      "status": "Implemented",
       "detail": "40.5 (for 0.40.0): keep a whole multi-platform index under one name: `images --tree`, `save`, `load` and `push`."
     },
     {
@@ -1382,7 +1382,7 @@ footer a{color:var(--blue)}
     "Images and registries": [
       {
         "title": "Pull",
-        "detail": "`pull` and `image pull` get public and private images from Docker Registry V2 and OCI registries.\n\n- They select the Linux platform of the host from a manifest list, or the platform that `--platform OS/ARCH[/VARIANT]` names.\n- They verify SHA-256 digests.\n- `-a`/`--all-tags` pulls every tag that the registry lists for a repository. It stops at the first failure.\n- `-q`/`--quiet` prints only the full name of the image.\n- `create` and `run --platform` pull the requested platform when the local image is for another one."
+        "detail": "`pull` and `image pull` get public and private images from Docker Registry V2 and OCI registries.\n\n- They select the Linux platform of the host from a manifest list, or the platform that `--platform OS/ARCH[/VARIANT]` names.\n- All platforms of an image that you pull are kept under its name. The name stands for the platform of the host if it is there.\n- They verify SHA-256 digests.\n- `-a`/`--all-tags` pulls every tag that the registry lists for a repository. It stops at the first failure.\n- `-q`/`--quiet` prints only the full name of the image.\n- `create` and `run --platform` pull the requested platform when the local image is for another one."
       },
       {
         "title": "Pull policy",
@@ -1398,7 +1398,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "Push",
-        "detail": "`push` and `image push` publish a tagged, single-platform OCI image with its existing image ID. They use blobs that are already in the target repository. They publish the manifest after the blobs are available.\n\n- `-a`/`--all-tags` pushes every local tag of a repository.\n- `-q`/`--quiet` prints only the full name of the image.\n- `--platform` refuses an image that is for another platform."
+        "detail": "`push` and `image push` publish a tagged image with its existing image ID. They use blobs that are already in the target repository. They publish the manifest after the blobs are available.\n\n- `-a`/`--all-tags` pushes every local tag of a repository.\n- `-q`/`--quiet` prints only the full name of the image.\n- An image whose platforms are all in the store goes as a whole, with its original index. Otherwise, only the platform of the host goes, and a note says so.\n- `--platform` publishes one platform, and refuses an image that doesn't have it."
       },
       {
         "title": "Multi-platform manifest lists",
@@ -1406,11 +1406,11 @@ footer a{color:var(--blue)}
       },
       {
         "title": "Load",
-        "detail": "`load` reads Docker and OCI image-layout archives from a file or stdin.\n\n- It can select a platform from an OCI index.\n- Before it updates image tags, it verifies blob sizes, digests, and uncompressed layer digests.\n- Layers can be plain tar, gzip or Zstandard, with layer whiteouts.\n- `-q` is accepted. It changes nothing, because `load` shows no progress."
+        "detail": "`load` reads Docker and OCI image-layout archives from a file or stdin.\n\n- It loads all platforms in the archive under one name, or those that `--platform` names, separated by commas.\n- Before it updates image tags, it verifies blob sizes, digests, and uncompressed layer digests.\n- Layers can be plain tar, gzip or Zstandard, with layer whiteouts.\n- `-q` is accepted. It changes nothing, because `load` shows no progress."
       },
       {
         "title": "Save",
-        "detail": "`save` and `image save` export one or more local image references to a Docker archive, on stdout or through `-o`.\n\n- Images with preserved configuration bytes keep their image ID when you export and import them again. Older stores can give a different ID, because the configuration is serialized again.\n- `--platform` takes one or more platforms, separated by commas, and refuses an image that is for none of them.\n- `save --format oci` exports a native OCI image layout, and preserves the image ID. It uses the original config bytes, the stored layer blobs, and the tags that you select."
+        "detail": "`save` and `image save` export one or more local image references to a Docker archive, on stdout or through `-o`.\n\n- Images with preserved configuration bytes keep their image ID when you export and import them again. Older stores can give a different ID, because the configuration is serialized again.\n- An image with several platforms goes as a whole, with its original index. Its archive has both the OCI layout and the `manifest.json` of Docker.\n- `--platform` takes one or more platforms, separated by commas, and refuses an image that is for none of them.\n- `save --format oci` exports a native OCI image layout, and preserves the image ID. It uses the original config bytes, the stored layer blobs, and the tags that you select."
       },
       {
         "title": "Import",
@@ -1422,7 +1422,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "List, tag and remove images",
-        "detail": "- `images` and `image ls` list local image IDs and tags.\n  - They accept a repository and optional tag, and the reference, label, dangling, before, and since filters.\n  - The table has the columns of Docker 29: IMAGE, ID, DISK USAGE, CONTENT SIZE and EXTRA. `U` marks an image that a container uses. In a terminal, the table fits the width and has colors, unless `NO_COLOR` is set.\n  - `--no-trunc`, `--digests` and `--format table` print the table with REPOSITORY, TAG and CREATED.\n  - Other output: newline-delimited JSON or Go templates, with quiet IDs and full IDs.\n  - Untagged images show only with `-a`/`--all` or the dangling filter.\n  - `--digests` shows the digest that a registry gave at `pull` or `push`.\n- `image inspect` shows one or more images as a JSON array in the layout of Docker, with `RepoDigests`. It takes `--format`, and `--platform`, which refuses an image for another platform.\n- `tag` and `image tag` add a reference.\n- `rmi` and `image rm` remove one or more references. They delete image data that is not used, and keep layers that other images share.\n  - They refuse an image that a container uses. `--force` removes it if the container is stopped, but never if it runs.\n  - If the image has another tag, they remove only the tag that you name.\n  - An image ID with more than one tag needs `--force`.\n  - If one removal fails, the others continue, and the exit status is 1."
+        "detail": "- `images` and `image ls` list local image IDs and tags.\n  - They accept a repository and optional tag, and the reference, label, dangling, before, and since filters.\n  - The table has the columns of Docker 29: IMAGE, ID, DISK USAGE, CONTENT SIZE and EXTRA. `U` marks an image that a container uses. In a terminal, the table fits the width and has colors, unless `NO_COLOR` is set.\n  - `--tree` shows the platforms of each image, also those that are not in the store, with their sizes. Sizes of an image count all its platforms.\n  - `--no-trunc`, `--digests` and `--format table` print the table with REPOSITORY, TAG and CREATED.\n  - Other output: newline-delimited JSON or Go templates, with quiet IDs and full IDs.\n  - Untagged images show only with `-a`/`--all` or the dangling filter.\n  - `--digests` shows the digest that a registry gave at `pull` or `push`.\n- `image inspect` shows one or more images as a JSON array in the layout of Docker, with `RepoDigests`. It takes `--format`, and `--platform`, which chooses one platform, and refuses an image that doesn't have it.\n- `tag` and `image tag` add a reference.\n- `rmi` and `image rm` remove one or more references. They delete image data that is not used, and keep layers that other images share.\n  - They refuse an image that a container uses. `--force` removes it if the container is stopped, but never if it runs.\n  - If the image has another tag, they remove only the tag that you name. The last tag takes all platforms of the image with it.\n  - An image ID with more than one tag needs `--force`.\n  - If one removal fails, the others continue, and the exit status is 1."
       },
       {
         "title": "Prune images",
@@ -1779,9 +1779,9 @@ footer a{color:var(--blue)}
     "The command line differs from Docker 29.10.2 in options and output that nobody has built yet: [the full list](../../meta/notes/cli/PARITY_GAPS.md#2-not-built-yet). Compose takes 68 of 94 service settings, and an unknown one is an error.",
     "`bocker ui` still needs native VM checks on Mac and Windows, including the VM shell. The interface lacks file browsing and image builds. My registry shows a registry over HTTP or with `--https`, not one with a certificate of the user's own.",
     "`registry https` was not tried on a real Mac or Windows computer. It doesn't reach the lists of Java, Node.js, Python or containers, and a browser on Linux needs `certutil` and a profile that exists. `bocker ui` itself serves plain HTTP.",
-    "`pull --platform` selects one platform per tag. `create` and `run --platform` work only for platforms the host runs, and search results from a registry catalog have no descriptions or stars.",
+    "`create` and `run --platform` work only for platforms the host runs, and search results from a registry catalog have no descriptions or stars.",
     "`manifest push` publishes lists only when every entry is in the list's own repository, because Bocker does not mount blobs across repositories. `manifest inspect` has no `--verbose` output.",
-    "OCI archive loading selects one platform. Keeping and re-exporting a whole multi-platform index under one reference remains open.",
+    "The Engine API ignores `platform` for push, save, load, history and inspect, and gives no `Manifests` for `docker images --tree`. `rmi` has no `--platform`.",
     "Volumes use only the `local` driver, with only host-folder options (`type=none`, `o=bind`, `device`; no comma in a `--mount volume-opt` value). `volume update`, bind propagation and SELinux relabeling are missing.",
     "Restart policies and health checks run in the detached monitor. Foreground runs without a TTY are neither restarted nor checked, nothing restarts containers after a reboot, and `unless-stopped` behaves like `always`.",
     "Signal forwarding covers the standard signals. Real-time signals are not forwarded, and the npm launcher's fallback for Node releases without execve forwards only TERM to `run` and `start`.",

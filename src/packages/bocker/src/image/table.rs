@@ -1,8 +1,25 @@
 //! The table that `images` prints by default, as Docker 29 lays it out.
 
-/// One name of an image, or an image without a name.
+/// One name of an image, or an image without a name. With `--tree` also one
+/// of its platforms.
 pub(super) struct Row {
     pub name: Option<String>,
+    /// Empty for all but the last name of an image in a tree.
+    pub cells: Option<Cells>,
+    pub style: Style,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Style {
+    Image,
+    Platform,
+    /// A platform that the store doesn't have.
+    Missing,
+    /// The empty line below the tree of an image.
+    Space,
+}
+
+pub(super) struct Cells {
     pub id: String,
     pub disk_usage: String,
     pub content_size: String,
@@ -30,7 +47,7 @@ const NARROWEST_NAME: usize = 12;
 
 const HEADING: &str = "\x1b[39m\x1b[1m";
 const NAME: &str = "\x1b[34m\x1b[1m";
-const NO_NAME: &str = "\x1b[39m\x1b[2m";
+const DIM: &str = "\x1b[39m\x1b[2m";
 const CELL: &str = "\x1b[39m";
 const CHIP: &str = "\x1b[38;5;0m\x1b[48;5;14m";
 const RESET: &str = "\x1b[0m";
@@ -46,11 +63,12 @@ pub(super) fn table(rows: &[Row], screen: Option<Screen>) -> String {
             text.to_owned()
         }
     };
-    let names: Vec<&str> = rows
+    let name_of = |row: &Row| row.name.clone().unwrap_or_else(|| UNTAGGED.to_owned());
+    // Docker counts bytes here, and a tree has characters of three bytes.
+    let longest = rows
         .iter()
-        .map(|row| row.name.as_deref().unwrap_or(UNTAGGED))
-        .collect();
-    let longest = names.iter().map(|name| name.chars().count());
+        .filter(|row| row.style != Style::Space)
+        .map(|row| name_of(row).len());
     let mut width = longest.max().unwrap_or(0).max("IMAGE".len());
     let mut shown = COLUMNS.len();
     let mut out = String::new();
@@ -79,25 +97,44 @@ pub(super) fn table(rows: &[Row], screen: Option<Screen>) -> String {
     }
     out.push('\n');
 
-    for (row, name) in rows.iter().zip(names) {
-        let style = if row.name.is_some() { NAME } else { NO_NAME };
-        out.push_str(&paint(style, name));
+    for row in rows {
+        if row.style == Style::Space {
+            out.push('\n');
+            continue;
+        }
+        let name = name_of(row);
+        let style = match row.style {
+            Style::Platform => CELL,
+            Style::Image if row.name.is_some() => NAME,
+            _ => DIM,
+        };
+        out.push_str(&paint(style, &name));
         let length = name.chars().count();
         if length > width {
             // The rest of the row goes below a name that doesn't fit.
             out.push('\n');
-            if shown == 0 {
+            if shown == 0 || row.cells.is_none() {
                 continue;
             }
             out.push_str(&" ".repeat(width));
         } else {
             out.push_str(&" ".repeat(width - length));
         }
-        let cells = [&row.id, &row.disk_usage, &row.content_size];
+        let Some(cells) = &row.cells else {
+            out.push('\n');
+            continue;
+        };
+        let style = if row.style == Style::Missing {
+            DIM
+        } else {
+            CELL
+        };
+        let in_use = cells.in_use;
+        let cells = [&cells.id, &cells.disk_usage, &cells.content_size];
         for (index, cell) in cells.into_iter().take(shown).enumerate() {
             let space = " ".repeat(COLUMNS[index].1.saturating_sub(cell.chars().count()));
             out.push_str(GAP);
-            let cell = paint(CELL, cell);
+            let cell = paint(style, cell);
             // Sizes are aligned to the right.
             out.push_str(&match index {
                 0 => cell + &space,
@@ -106,7 +143,7 @@ pub(super) fn table(rows: &[Row], screen: Option<Screen>) -> String {
         }
         if shown == COLUMNS.len() {
             out.push_str(GAP);
-            out.push_str(&match (row.in_use, color) {
+            out.push_str(&match (in_use, color) {
                 (true, true) => format!("{CHIP} U {RESET}  "),
                 (true, false) => "U    ".to_owned(),
                 (false, _) => " ".repeat(5),
@@ -135,13 +172,20 @@ fn legend(screen: Screen) -> String {
 mod tests {
     use super::*;
 
+    fn cells(id: &str, disk_usage: &str, content_size: &str, in_use: bool) -> Cells {
+        Cells {
+            id: id.into(),
+            disk_usage: disk_usage.into(),
+            content_size: content_size.into(),
+            in_use,
+        }
+    }
+
     fn rows() -> Vec<Row> {
         let row = |name: Option<&str>, in_use| Row {
             name: name.map(str::to_owned),
-            id: "5b0da975d434".into(),
-            disk_usage: "6.77MB".into(),
-            content_size: "2.21MB".into(),
-            in_use,
+            cells: Some(cells("5b0da975d434", "6.77MB", "2.21MB", in_use)),
+            style: Style::Image,
         };
         vec![
             row(Some("busybox:1.37"), true),
@@ -215,5 +259,54 @@ mod tests {
             "",
         ];
         assert_eq!(text, expected.join("\n"));
+    }
+    /// An image with three platforms, and one of them missing.
+    fn tree() -> Vec<Row> {
+        let row = |name: &str, cells, style| Row {
+            name: Some(name.to_owned()),
+            cells,
+            style,
+        };
+        let used = |id, usage, size| Some(cells(id, usage, size, true));
+        let missing = Some(cells("813b35d82c9a", "0B", "0B", false));
+        vec![
+            row("alpine:3.22", None, Style::Image),
+            row(
+                "zed:1",
+                used("49340b346798", "26.3MB", "8.1MB"),
+                Style::Image,
+            ),
+            row(
+                "├─ linux/amd64",
+                used("9db293488671", "12.8MB", "3.8MB"),
+                Style::Platform,
+            ),
+            row(
+                "├─ linux/arm64/v8",
+                used("e233f2058b06", "13.3MB", "4.13MB"),
+                Style::Platform,
+            ),
+            row("└─ linux/s390x", missing, Style::Missing),
+            Row {
+                name: None,
+                cells: None,
+                style: Style::Space,
+            },
+        ]
+    }
+
+    #[test]
+    fn has_the_tree_of_docker() {
+        let expected = [
+            "IMAGE                   ID             DISK USAGE   CONTENT SIZE   EXTRA",
+            "alpine:3.22          ",
+            "zed:1                   49340b346798       26.3MB          8.1MB   U    ",
+            "├─ linux/amd64          9db293488671       12.8MB          3.8MB   U    ",
+            "├─ linux/arm64/v8       e233f2058b06       13.3MB         4.13MB   U    ",
+            "└─ linux/s390x          813b35d82c9a           0B             0B        ",
+            "",
+            "",
+        ];
+        assert_eq!(table(&tree(), None), expected.join("\n"));
     }
 }

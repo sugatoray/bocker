@@ -13,10 +13,11 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::{
+    image::index::{MultiImage, StagedIndex, digest_of},
     image::layers,
     image::load,
     image::platform::ImagePlatform,
-    image::reference::{Reference, id_prefix, normalized_name},
+    image::reference::{Reference, id_prefix, normalized_name, validate_digest},
 };
 
 #[derive(Clone)]
@@ -39,6 +40,12 @@ pub struct Index {
     /// or push. Older stores omit it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub digests: BTreeMap<String, std::collections::BTreeSet<String>>,
+    /// The multi-platform images, by the digest of their index.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub indexes: BTreeMap<String, MultiImage>,
+    /// The tags that name such an image, with its digest.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub index_tags: BTreeMap<String, String>,
 }
 
 pub struct ResolvedImage<'a> {
@@ -95,6 +102,10 @@ impl StagedImage {
             tags,
         })
     }
+
+    pub fn is_for(&self, platform: &ImagePlatform<'_>) -> bool {
+        ImagePlatform::from_config(&self.config).is_ok_and(|actual| actual.matches(platform))
+    }
 }
 
 impl Store {
@@ -132,7 +143,7 @@ impl Store {
             "the Bocker data directory must be private (chmod 700): {}",
             root.display()
         );
-        for name in ["layers", "configs", "containers", "runtime"] {
+        for name in ["layers", "configs", "blobs", "containers", "runtime"] {
             fs::create_dir_all(root.join(name))?;
         }
         Ok(Self { root })
@@ -170,6 +181,11 @@ impl Store {
         });
         if !digests.is_empty() {
             saved["digests"] = serde_json::to_value(&digests)?;
+        }
+        let (indexes, index_tags) = index.current_indexes();
+        if !indexes.is_empty() {
+            saved["indexes"] = serde_json::to_value(&indexes)?;
+            saved["index_tags"] = serde_json::to_value(&index_tags)?;
         }
         serde_json::to_writer(file.as_file_mut(), &saved)?;
         file.as_file().sync_all()?;
@@ -261,15 +277,39 @@ impl Store {
     }
 
     fn store_config(&self, id: &str, bytes: &[u8]) -> Result<()> {
-        let target = self.config_path(id)?;
+        self.store_bytes("configs", &self.config_path(id)?, bytes)
+    }
+
+    fn store_bytes(&self, directory: &str, target: &Path, bytes: &[u8]) -> Result<()> {
         if !target.exists() {
             use std::io::Write;
-            let mut file = tempfile::NamedTempFile::new_in(self.root.join("configs"))?;
+            let mut file = tempfile::NamedTempFile::new_in(self.root.join(directory))?;
             file.write_all(bytes)?;
             file.as_file().sync_all()?;
             file.persist(target)?;
         }
         Ok(())
+    }
+
+    /// The file of an index, a manifest or a part of an attestation.
+    pub fn blob(&self, digest: &str) -> Result<PathBuf> {
+        validate_digest(digest)?;
+        Ok(self.root.join("blobs").join(&digest["sha256:".len()..]))
+    }
+
+    /// The bytes of such a file, which must still have their digest.
+    pub fn read_blob(&self, digest: &str) -> Result<Vec<u8>> {
+        let bytes = fs::read(self.blob(digest)?)
+            .with_context(|| format!("read the stored manifest {digest}"))?;
+        ensure!(
+            digest_of(&bytes) == digest,
+            "stored manifest digest mismatch for {digest}"
+        );
+        Ok(bytes)
+    }
+
+    fn store_blob(&self, bytes: &[u8]) -> Result<()> {
+        self.store_bytes("blobs", &self.blob(&digest_of(bytes))?, bytes)
     }
 
     pub fn image_config(&self, image: &Image) -> Result<Vec<u8>> {
@@ -296,14 +336,25 @@ impl Store {
             true,
         )?;
         let id = image.id.clone();
-        self.register_images(vec![image])?;
+        self.register_images(vec![image], Vec::new())?;
         Ok(id)
     }
 
-    fn register_images(&self, staged: Vec<StagedImage>) -> Result<Vec<String>> {
+    /// Adds images, then the indexes that some of them belong to. Returns their
+    /// tags, or the IDs of those without one.
+    pub fn register_images(
+        &self,
+        staged: Vec<StagedImage>,
+        indexes: Vec<StagedIndex>,
+    ) -> Result<Vec<String>> {
         let _lock = self.lock()?;
         let mut index = self.index()?;
         let mut loaded = Vec::new();
+        let parts: BTreeSet<String> = indexes
+            .iter()
+            .flat_map(|index| &index.parts)
+            .filter_map(|part| part.image.clone())
+            .collect();
         for StagedImage {
             id,
             config,
@@ -329,14 +380,26 @@ impl Store {
             for tag in &tags {
                 index.set_reference(tag, &id);
             }
-            loaded.extend(if tags.is_empty() {
-                vec![id.clone()]
-            } else {
-                tags
-            });
+            if !tags.is_empty() {
+                loaded.extend(tags);
+            } else if !parts.contains(&id) {
+                loaded.push(id.clone());
+            }
             index
                 .images
                 .insert(id.clone(), Image { id, config, layers });
+        }
+        for staged in indexes {
+            self.store_blob(&staged.bytes)?;
+            for blob in staged.parts.iter().flat_map(|part| &part.blobs) {
+                self.store_blob(blob)?;
+            }
+            let id = index.register(&staged)?;
+            loaded.extend(if staged.tags.is_empty() {
+                vec![id]
+            } else {
+                staged.tags
+            });
         }
         self.save_index(&index)?;
         Ok(loaded)
@@ -344,7 +407,7 @@ impl Store {
 
     fn load_docker(
         files: &ArchiveFiles,
-        platform: Option<&ImagePlatform<'_>>,
+        platforms: &[ImagePlatform<'_>],
     ) -> Result<Vec<StagedImage>> {
         let manifest_file = archive_file(files, Path::new("manifest.json"))
             .context("expected a Docker archive or OCI image layout")?;
@@ -353,9 +416,10 @@ impl Store {
         let mut images = Vec::new();
         for item in manifest {
             let config_bytes = fs::read(archive_file(files, &item.config)?.path())?;
-            if let Some(platform) = platform {
+            if !platforms.is_empty() {
                 let config: Value = serde_json::from_slice(&config_bytes)?;
-                if !ImagePlatform::from_config(&config)?.matches(platform) {
+                let actual = ImagePlatform::from_config(&config)?;
+                if !platforms.iter().any(|platform| actual.matches(platform)) {
                     continue;
                 }
             }
@@ -371,11 +435,7 @@ impl Store {
                 false,
             )?);
         }
-        ensure!(
-            !images.is_empty(),
-            "Docker archive contains no image for platform {}",
-            platform.map(ToString::to_string).unwrap_or_default()
-        );
+        load::require_platforms("Docker", &images, platforms)?;
         Ok(images)
     }
 
@@ -391,11 +451,7 @@ impl Store {
         Ok(digest)
     }
 
-    pub fn load(
-        &self,
-        input: impl Read,
-        platform: Option<&ImagePlatform<'_>>,
-    ) -> Result<Vec<String>> {
+    pub fn load(&self, input: impl Read, platforms: &[ImagePlatform<'_>]) -> Result<Vec<String>> {
         let temp = tempfile::tempdir_in(&self.root)?;
         let mut source = tar::Archive::new(layers::decoded(input)?);
         let mut files = BTreeMap::new();
@@ -417,16 +473,16 @@ impl Store {
             files.insert(path, file);
         }
 
-        // Newer Docker saves can carry both layouts. Preserve their Docker tags
-        // and platform defaults whenever the Docker manifest is present.
-        let images = if files.contains_key(Path::new("oci-layout"))
-            && !files.contains_key(Path::new("manifest.json"))
+        // Newer Docker saves can carry both layouts. The Docker manifest names
+        // the tags of single images, but only one platform of an index.
+        let (images, indexes) = if files.contains_key(Path::new("oci-layout"))
+            && (!files.contains_key(Path::new("manifest.json")) || load::has_index(&files)?)
         {
-            load::load(&files, platform.unwrap_or(&ImagePlatform::host()))?
+            load::load(&files, platforms)?
         } else {
-            Self::load_docker(&files, platform)?
+            (Self::load_docker(&files, platforms)?, Vec::new())
         };
-        let loaded = self.register_images(images)?;
+        let loaded = self.register_images(images, indexes)?;
         if let Ok(index) = self.index() {
             for reference in &loaded {
                 if let Ok(image) = index.resolve(reference) {
@@ -440,8 +496,13 @@ impl Store {
     pub fn tag_image(&self, source: &str, target: &str) -> Result<()> {
         let _lock = self.lock()?;
         let mut index = self.index()?;
-        let id = index.resolve(source)?.id.clone();
-        index.set_reference(target, &id);
+        let found = index.resolve_reference(source)?;
+        let id = found.image.id.clone();
+        let whole = index.whole(&found).map(|(digest, _)| digest.to_owned());
+        let tag = index.set_reference(target, &id);
+        if let Some(digest) = whole {
+            index.index_tags.insert(tag, digest);
+        }
         self.save_index(&index)
     }
 
@@ -454,6 +515,18 @@ impl Store {
             configs.insert(config.file_name().expect("config digest").to_owned());
             layers.extend(image.layers.iter().map(std::ffi::OsStr::new));
         }
+        let (indexes, _) = index.current_indexes();
+        let mut blobs = BTreeSet::new();
+        for (digest, whole) in &indexes {
+            blobs.insert(self.blob(digest)?);
+            for part in &whole.parts {
+                // The same image can also be stored with other layer files.
+                layers.extend(part.layers.iter().map(std::ffi::OsStr::new));
+                for digest in &part.blobs {
+                    blobs.insert(self.blob(digest)?);
+                }
+            }
+        }
 
         self.save_index(index)?;
         // Persist the new index before unlinking any image data. An interrupted
@@ -465,6 +538,10 @@ impl Store {
                 configs.iter().map(std::ffi::OsString::as_os_str).collect(),
             ),
             ("layers", layers),
+            (
+                "blobs",
+                blobs.iter().filter_map(|path| path.file_name()).collect(),
+            ),
         ];
         let mut reclaimed = 0_u64;
         for (name, retained) in paths {
@@ -548,7 +625,10 @@ impl Index {
             .range(start.clone()..)
             .take_while(|(id, _)| id.starts_with(&start));
         let Some((_, image)) = matches.next() else {
-            return Ok(None);
+            return Ok(self.lookup_digest(name)?.map(|image| ResolvedImage {
+                image,
+                reference: None,
+            }));
         };
         ensure!(
             matches.next().is_none(),
@@ -560,11 +640,15 @@ impl Index {
         }))
     }
 
-    fn set_reference(&mut self, name: &str, id: &str) {
-        let normalized = normalized_name(name);
+    /// Gives a tag to one image, and returns the tag as it is stored.
+    pub(crate) fn set_reference(&mut self, name: &str, id: &str) -> String {
+        let normalized = normalized_name(name).into_owned();
         self.tags
             .retain(|tag, _| normalized_name(tag) != normalized);
-        self.tags.insert(normalized.into_owned(), id.to_owned());
+        self.index_tags
+            .retain(|tag, _| normalized_name(tag) != normalized);
+        self.tags.insert(normalized.clone(), id.to_owned());
+        normalized
     }
 }
 

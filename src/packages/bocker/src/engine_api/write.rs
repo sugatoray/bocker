@@ -11,6 +11,8 @@ use serde_json::{Value, json};
 use super::read::{filters, image_not_found, store};
 use super::{ApiError, Query, Reply, create};
 use crate::containers::{Container, Create, Update};
+use crate::image::index::is_for;
+use crate::image::platform::ImagePlatform;
 use crate::image::remove::{Refusal, short};
 use crate::store::Store;
 
@@ -429,13 +431,23 @@ pub(super) fn create_container(root: &Path, query: &Query, body: &[u8]) -> Resul
     }
     {
         let _lock = store.lock()?;
-        if store
-            .index()?
-            .lookup(&create.image)
+        let platform = create.platform.as_deref();
+        let platform = platform
+            .map(ImagePlatform::parse)
+            .transpose()
+            .map_err(as_bad)?;
+        let index = store.index()?;
+        let found = index
+            .lookup_for(&create.image, platform.as_ref())
             .ok()
-            .flatten()
-            .is_none()
-        {
+            .flatten();
+        // The client pulls the platform that is missing.
+        let fits = |image| {
+            platform
+                .as_ref()
+                .is_none_or(|platform| is_for(image, platform))
+        };
+        if !found.is_some_and(|found| fits(found.image)) {
             return Err(image_not_found(&create.image));
         }
         if let Some(name) = &create.name
@@ -701,7 +713,12 @@ pub(super) fn remove_image(root: &Path, name: &str, query: &Query) -> Result<Rep
                 .into_iter()
                 .map(|tag| json!({ "Untagged": tag })),
         );
-        report.extend(removal.deleted.map(|id| json!({ "Deleted": id })));
+        report.extend(
+            removal
+                .deleted
+                .into_iter()
+                .map(|id| json!({ "Deleted": id })),
+        );
     }
     Ok(Reply::json(200, Value::Array(report)))
 }

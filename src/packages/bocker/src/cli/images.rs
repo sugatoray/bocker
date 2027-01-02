@@ -55,9 +55,9 @@ impl PullOptions {
 pub struct LoadOptions {
     #[arg(short, long)]
     input: Option<PathBuf>,
-    /// Select an image platform as OS/ARCH[/VARIANT]
-    #[arg(long)]
-    platform: Option<String>,
+    /// Load only these platforms (OS/ARCH[/VARIANT], separated by commas)
+    #[arg(long, value_delimiter = ',')]
+    platform: Vec<String>,
     /// Accepted as in Docker. Bocker shows no progress to leave out.
     #[arg(short, long)]
     #[expect(dead_code)]
@@ -66,17 +66,16 @@ pub struct LoadOptions {
 
 impl LoadOptions {
     pub fn execute(self, store: &Store) -> Result<()> {
-        let platform = self
-            .platform
-            .as_deref()
-            .map(ImagePlatform::parse)
-            .transpose()?;
+        let platforms = self.platform.iter().filter(|name| !name.is_empty());
+        let platforms = platforms
+            .map(|name| ImagePlatform::parse(name))
+            .collect::<Result<Vec<_>>>()?;
         let loaded = match self.input {
             Some(path) => store.load(
                 File::open(&path).with_context(|| format!("open {}", path.display()))?,
-                platform.as_ref(),
+                &platforms,
             )?,
-            None => store.load(std::io::stdin().lock(), platform.as_ref())?,
+            None => store.load(std::io::stdin().lock(), &platforms)?,
         };
         for reference in loaded {
             let kind = if is_explicit_id(&reference) {

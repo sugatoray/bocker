@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 use crate::{
     containers::ports::PortSpec,
     image::layers,
+    image::platform::ImagePlatform,
     store::{Store, read_json},
 };
 
@@ -765,7 +766,12 @@ impl Store {
         options.validate()?;
         let _lock = self.lock()?;
         let index = self.index()?;
-        let image = index.resolve(&options.image)?;
+        let platform = options.platform.as_deref();
+        let platform = platform.map(ImagePlatform::parse).transpose()?;
+        let image = index
+            .lookup_for(&options.image, platform.as_ref())?
+            .with_context(|| format!("image {} is not loaded", options.image))?
+            .image;
         let base = self.root.join("containers");
         let temp = tempfile::Builder::new()
             .prefix(".bocker-")

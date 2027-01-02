@@ -13,6 +13,9 @@ use std::{
 
 use serde_json::{Value, json};
 
+#[path = "image_options/multi_platform.rs"]
+mod multi_platform;
+
 const ONLY_REPOSITORY: &str = "tag can't be used with --all-tags/-a";
 
 /// Stores and a registry on this computer.

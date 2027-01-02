@@ -100,12 +100,13 @@ Export local images with `bocker save -o image.tar my-image:tag`. Omit `-o` to s
 ```sh
 bocker load -i alpine-oci.tar
 bocker load --platform linux/arm64 -i multi-platform-oci.tar
+bocker images --tree
 bocker save --format oci -o alpine-oci.tar alpine:3.22
 ```
 
-`load` recognizes native OCI image layouts and defaults to the host platform when selecting from their indexes. Use `--platform` to load a different platform for inspection or export. Bocker checks the selected manifest, config, and layer blob sizes and SHA-256 digests, then verifies the uncompressed layer digests before recording any image tags. An OCI reference annotation that is a valid image name becomes a local tag. For example, `alpine-smoke` becomes `alpine-smoke:latest`.
+`load` recognizes native OCI image layouts and keeps all platforms in them under one name. Use `--platform` to load only some, separated by commas. `bocker images --tree` shows which platforms an image has. Bocker checks each manifest, config, and layer blob sizes and SHA-256 digests, then verifies the uncompressed layer digests before recording any image tags. An OCI reference annotation that is a valid image name becomes a local tag. For example, `alpine-smoke` becomes `alpine-smoke:latest`.
 
-`save --format oci` writes `oci-layout`, `index.json`, and content-addressed blobs while preserving the original image config bytes and ID. It exports one stored platform per image and can include several image references. Images from older stores may need to be reloaded if the original config bytes or layer metadata are missing. Standard Docker archives remain the default for `save`. Archives containing both Docker and OCI manifests use the Docker archive path on load.
+`save --format oci` writes `oci-layout`, `index.json`, and content-addressed blobs while preserving the original image config bytes and ID. An image with several platforms is exported as a whole, or with `--platform` only in part. The archive can include several image references. Images from older stores may need to be reloaded if the original config bytes or layer metadata are missing. Standard Docker archives remain the default for `save`. Archives containing both Docker and OCI manifests use the Docker archive path on load, except for images with several platforms.
 
 ## Refer to a local image
 
@@ -286,7 +287,7 @@ bocker build -f Dockerfile.dev -t my-app:dev .
 bocker build --build-arg VERSION=1.2 --target runtime -t my-app:1.2 -t my-app:latest .
 ```
 
-Pulls support public and private OCI and Docker V2 registries, Linux platform selection, and SHA-256 digest verification. For private images, log in before pulling. Use `bocker pull --platform linux/arm64 alpine` to select another platform from a multi-platform image. `create` and `run` accept the same `--platform` option: a local image for another platform counts as missing and is replaced by a pull, and `--pull=never` fails instead. The host must still be able to run the platform, because Bocker bundles no emulation.
+Pulls support public and private OCI and Docker V2 registries, Linux platform selection, and SHA-256 digest verification. For private images, log in before pulling. Use `bocker pull --platform linux/arm64 alpine` to add another platform of a multi-platform image to the ones you have. `create` and `run` accept the same `--platform` option: a platform that is not in the store is pulled, and `--pull=never` fails instead. The host must still be able to run the platform, because Bocker bundles no emulation.
 
 `bocker pull -a REPOSITORY` and `bocker push -a REPOSITORY` take every tag of a repository, and `-q` prints only the name of the image. `push`, `save` and `image inspect` also accept `--platform`, and fail if the local image is for another platform.
 
