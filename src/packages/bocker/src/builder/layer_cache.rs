@@ -15,11 +15,11 @@
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     ffi::OsString,
-    fs::{self, File, Metadata},
+    fs::{self, File, Metadata, Permissions},
     io::{self, Read, Write},
     os::unix::{
         ffi::OsStrExt,
-        fs::{FileTypeExt, MetadataExt},
+        fs::{FileTypeExt, MetadataExt, PermissionsExt},
     },
     path::{Path, PathBuf},
     time::Duration,
@@ -27,19 +27,18 @@ use std::{
 
 use anyhow::{Context, Result, bail, ensure};
 use fs2::FileExt;
-use ignore::gitignore::Gitignore;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use super::{Owners, cache::now};
+use super::{Owners, cache::now, patterns::Patterns};
 use crate::{
     image::layers::whiteout,
     store::{digest, read_json},
 };
 
 /// Part of every key: change it when a step's result or its key changes.
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 
 /// The size past which the changes used least recently are removed.
 const LIMIT: u64 = 10 << 30;
@@ -268,7 +267,7 @@ pub(super) fn remove(root: &Path, keys: &[String]) -> Result<u64> {
 pub(super) fn hash_tree(
     source: &Path,
     relative: &Path,
-    ignore: Option<&Gitignore>,
+    ignore: Option<&Patterns>,
 ) -> Result<String> {
     let mut hash = Sha256::new();
     hash_entry(source, relative, ignore, &mut hash)?;
@@ -278,7 +277,7 @@ pub(super) fn hash_tree(
 fn hash_entry(
     source: &Path,
     relative: &Path,
-    ignore: Option<&Gitignore>,
+    ignore: Option<&Patterns>,
     hash: &mut Sha256,
 ) -> Result<()> {
     let metadata = fs::symlink_metadata(source)?;
@@ -299,11 +298,9 @@ fn hash_entry(
         for entry in entries {
             let child = relative.join(entry.file_name());
             let directory = entry.file_type()?.is_dir();
-            if ignore.is_some_and(|rules| {
-                rules
-                    .matched_path_or_any_parents(&child, directory)
-                    .is_ignore()
-            }) {
+            if ignore
+                .is_some_and(|rules| rules.excludes(&child) && !(directory && rules.takes_back()))
+            {
                 continue;
             }
             hash.update(b"entry");
@@ -340,6 +337,11 @@ impl Stat {
         }
     }
 
+    /// The permissions, which an opened file doesn't show on disk.
+    pub fn mode(&self) -> u32 {
+        self.mode & 0o7777
+    }
+
     fn kind(&self) -> u32 {
         self.mode & libc::S_IFMT
     }
@@ -348,24 +350,126 @@ impl Stat {
 /// Every path under a root filesystem.
 pub(super) type Manifest = BTreeMap<PathBuf, Stat>;
 
-pub(super) fn manifest(root: &Path) -> Result<Manifest> {
-    fn walk(directory: &Path, relative: &Path, found: &mut Manifest) -> Result<()> {
+/// Files that the build's user can read, although their owner may not: `RUN
+/// chmod 000` is no obstacle for root, which the build isn't. They get their
+/// modes back when this is dropped.
+pub(super) struct Readable {
+    root: PathBuf,
+    /// What had to be opened, each folder before what is in it.
+    opened: Vec<(PathBuf, u32)>,
+}
+
+impl Readable {
+    /// Closes the files, and puts their new change times in `files`.
+    pub fn close(mut self, files: &mut Manifest) -> Result<()> {
+        // All names of a file have its change time.
+        let mut changed = HashMap::new();
+        while let Some((path, mode)) = self.opened.pop() {
+            let path = self.root.join(path);
+            fs::set_permissions(&path, Permissions::from_mode(mode))?;
+            let stat = Stat::new(&fs::symlink_metadata(&path)?);
+            changed.insert(stat.inode, stat.changed);
+        }
+        if changed.is_empty() {
+            return Ok(());
+        }
+        for stat in files.values_mut() {
+            if let Some(time) = changed.get(&stat.inode) {
+                stat.changed = *time;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Gives what was copied from `source`, in a readable root filesystem, the
+/// modes of `files`.
+pub(super) fn copy_modes(files: &Manifest, root: &Path, source: &Path, copy: &Path) -> Result<()> {
+    let source = source.strip_prefix(root.canonicalize()?)?;
+    // What is in a folder comes before it, which may be closed then.
+    for (path, stat) in files.iter().rev() {
+        let Ok(relative) = path.strip_prefix(source) else {
+            continue;
+        };
+        let target = match relative.as_os_str().is_empty() {
+            true => copy.to_owned(),
+            false => copy.join(relative),
+        };
+        let copied = fs::symlink_metadata(&target).ok();
+        if copied
+            .is_some_and(|copied| !copied.is_symlink() && copied.mode() & 0o7777 != stat.mode())
+        {
+            fs::set_permissions(target, Permissions::from_mode(stat.mode()))?;
+        }
+    }
+    Ok(())
+}
+
+impl Drop for Readable {
+    fn drop(&mut self) {
+        for (path, mode) in self.opened.iter().rev() {
+            let _ = fs::set_permissions(self.root.join(path), Permissions::from_mode(*mode));
+        }
+    }
+}
+
+/// The files under `root` as they are, and makes them readable.
+pub(super) fn readable(root: &Path) -> Result<(Manifest, Readable)> {
+    fn walk(
+        relative: &Path,
+        readable: &mut Readable,
+        names: &mut HashMap<(u64, u64), Stat>,
+        found: &mut Manifest,
+    ) -> Result<()> {
+        let directory = readable.root.join(relative);
         for entry in
-            fs::read_dir(directory).with_context(|| format!("read /{}", relative.display()))?
+            fs::read_dir(&directory).with_context(|| format!("read /{}", relative.display()))?
         {
             let entry = entry?;
             let metadata = fs::symlink_metadata(entry.path())?;
             let path = relative.join(entry.file_name());
-            if metadata.is_dir() {
-                walk(&entry.path(), &path, found)?;
+            let mut stat = Stat::new(&metadata);
+            let needs = match metadata.file_type() {
+                kind if kind.is_dir() => 0o700,
+                kind if kind.is_file() => 0o400,
+                _ => 0,
+            };
+            if metadata.is_file() && metadata.nlink() > 1 {
+                // It may be open already, under another name.
+                stat = names.entry(stat.inode).or_insert(stat).clone();
             }
-            found.insert(path, Stat::new(&metadata));
+            if metadata.mode() & needs != needs {
+                let mode = metadata.mode() & 0o7777;
+                fs::set_permissions(entry.path(), Permissions::from_mode(mode | needs))
+                    .with_context(|| format!("read /{}", path.display()))?;
+                readable.opened.push((path.clone(), mode));
+            }
+            if metadata.is_dir() {
+                walk(&path, readable, names, found)?;
+            }
+            found.insert(path, stat);
         }
         Ok(())
     }
     let mut found = Manifest::new();
-    walk(root, Path::new(""), &mut found)?;
-    Ok(found)
+    let mut readable = Readable {
+        root: root.to_owned(),
+        opened: Vec::new(),
+    };
+    walk(
+        Path::new(""),
+        &mut readable,
+        &mut HashMap::new(),
+        &mut found,
+    )?;
+    Ok((found, readable))
+}
+
+/// The files under `root`.
+pub(super) fn manifest(root: &Path) -> Result<Manifest> {
+    let (mut files, readable) = readable(root)?;
+    readable.close(&mut files)?;
+    Ok(files)
 }
 
 /// Waits until a change made from now on gets a later change time than any
@@ -395,7 +499,7 @@ pub(super) struct State<'a> {
     pub owners: &'a Owners,
 }
 
-/// Writes the changes between two states of `root` as a layer. Whiteouts
+/// Writes the changes between two states of a readable `root` as a layer. Whiteouts
 /// come first. Children come before their directories, so that a directory
 /// can be closed to writing after they are in it.
 pub(super) fn write_changes(
@@ -445,7 +549,7 @@ pub(super) fn write_changes(
         let metadata = fs::symlink_metadata(&source)?;
         let (uid, gid) = owner.unwrap_or((0, 0));
         let mut header = tar::Header::new_gnu();
-        header.set_mode(metadata.mode() & 0o7777);
+        header.set_mode(stat.mode());
         header.set_mtime(metadata.mtime().max(0) as u64);
         header.set_uid(uid);
         header.set_gid(gid);

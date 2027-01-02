@@ -1,10 +1,10 @@
 //! User-defined networks under `<store>/networks/<name>.json`, IP address
-//! management, and container membership. The network holder (`holder`)
+//! management (`ipam`), and container membership. The network holder (`holder`)
 //! connects running members and answers their names; `wiring` joins
 //! containers to it at each start.
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     fs,
     io::{self, ErrorKind, Write},
     net::{IpAddr, Ipv4Addr},
@@ -13,19 +13,23 @@ use std::{
 mod dns;
 pub mod files;
 pub mod holder;
+pub(crate) mod ipam;
+pub mod mac;
 mod netlink;
 pub mod wiring;
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, Subcommand};
-use gtmpl::{Context as TemplateContext, Value as TemplateValue};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
+use mac::Mac;
+
 use crate::{
     containers::identity::new_id,
-    events::format::{parse_template, write_template},
+    engine_api::inspect,
+    events::format::RowFormat,
     image::Label,
     image::prune::Filters,
     store::{Store, read_json},
@@ -50,6 +54,15 @@ pub enum Action {
         /// IPv4 gateway inside the subnet
         #[arg(long)]
         gateway: Option<Ipv4Addr>,
+        /// Give containers addresses from this part of the subnet only
+        #[arg(long, value_name = "CIDR")]
+        ip_range: Option<ipam::Range>,
+        /// Keep an address of the subnet from containers
+        #[arg(long = "aux-address", value_name = "NAME=IP")]
+        aux_addresses: Vec<String>,
+        /// Record an option for the IP address management driver
+        #[arg(long = "ipam-opt", value_name = "KEY[=VALUE]")]
+        ipam_options: Vec<String>,
         /// Restrict external access to the network
         #[arg(long)]
         internal: bool,
@@ -75,10 +88,7 @@ pub enum Action {
         no_trunc: bool,
     },
     /// Show network details as JSON
-    Inspect {
-        #[arg(required = true, value_name = "NETWORK")]
-        names: Vec<String>,
-    },
+    Inspect(inspect::NetworkOptions),
     /// Remove networks
     #[command(alias = "remove")]
     Rm {
@@ -117,6 +127,14 @@ pub struct Connect {
     /// IPv4 address on a network with a user-configured subnet
     #[arg(long)]
     ip: Option<Ipv4Addr>,
+    /// The network with the highest priority is the way out of the container
+    #[arg(
+        long,
+        value_name = "NUMBER",
+        default_value_t = 0,
+        allow_negative_numbers = true
+    )]
+    gw_priority: i64,
     network: String,
     container: String,
 }
@@ -156,7 +174,13 @@ pub struct Ipam {
 #[serde(rename_all = "PascalCase")]
 pub struct IpamConfig {
     pub subnet: String,
+    /// The part of the subnet that containers get their addresses from.
+    #[serde(rename = "IPRange", default, skip_serializing_if = "Option::is_none")]
+    pub ip_range: Option<String>,
     pub gateway: String,
+    /// Addresses that containers don't get, by name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub auxiliary_addresses: BTreeMap<String, Ipv4Addr>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -167,6 +191,7 @@ pub struct Member {
     pub endpoint_id: String,
     #[serde(rename = "IPv4Address")]
     pub ipv4_address: String,
+    pub mac_address: String,
 }
 
 /// A container's membership in a network, stored in its record.
@@ -184,6 +209,32 @@ pub struct Endpoint {
     pub gateway: Ipv4Addr,
     #[serde(rename = "Aliases", default)]
     pub aliases: Vec<String>,
+    /// Which of the container's networks is its way out: the one with the
+    /// highest priority.
+    #[serde(rename = "GwPriority", default)]
+    pub gw_priority: i64,
+    /// Kept across restarts, like the IP address. Containers from before
+    /// 0.38.0 have none, and get another from the kernel at each start.
+    #[serde(rename = "MacAddress", default)]
+    pub mac_address: Option<Mac>,
+}
+
+impl Endpoint {
+    /// For `inspect`, which has an empty text for none.
+    pub(crate) fn mac(&self) -> String {
+        self.mac_address
+            .map(|mac| mac.to_string())
+            .unwrap_or_default()
+    }
+}
+
+/// What a container asks for when it joins a network.
+#[derive(Clone, Default)]
+pub struct Joining {
+    pub aliases: Vec<String>,
+    pub ip: Option<Ipv4Addr>,
+    pub gw_priority: i64,
+    pub mac: Option<Mac>,
 }
 
 /// The stored form adds whether the subnet came from the user, which
@@ -217,76 +268,6 @@ fn predefined(name: &str, driver: &str) -> Network {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Cidr {
-    base: u32,
-    prefix: u8,
-}
-
-impl Cidr {
-    fn parse(text: &str) -> Result<Self> {
-        let (address, prefix) = text
-            .split_once('/')
-            .with_context(|| format!("invalid subnet {text:?}: use ADDRESS/PREFIX"))?;
-        if address.parse::<std::net::Ipv6Addr>().is_ok() {
-            bail!("IPv6 networks are not supported: {text}");
-        }
-        let address: Ipv4Addr = address
-            .parse()
-            .with_context(|| format!("invalid subnet {text:?}"))?;
-        let prefix: u8 = prefix
-            .parse()
-            .ok()
-            .filter(|prefix| (1..=30).contains(prefix))
-            .with_context(|| format!("invalid subnet {text:?}: prefix must be 1-30"))?;
-        let cidr = Self { base: 0, prefix };
-        Ok(Self {
-            base: u32::from(address) & cidr.mask(),
-            prefix,
-        })
-    }
-
-    fn mask(self) -> u32 {
-        u32::MAX << (32 - self.prefix)
-    }
-
-    fn contains(self, address: Ipv4Addr) -> bool {
-        u32::from(address) & self.mask() == self.base
-    }
-
-    fn overlaps(self, other: Self) -> bool {
-        let mask = self.mask() & other.mask();
-        self.base & mask == other.base & mask
-    }
-
-    fn hosts(self) -> impl Iterator<Item = Ipv4Addr> {
-        (self.base + 1..self.base | !self.mask()).map(Ipv4Addr::from)
-    }
-
-    fn first_host(self) -> Ipv4Addr {
-        Ipv4Addr::from(self.base + 1)
-    }
-}
-
-impl std::fmt::Display for Cidr {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}/{}", Ipv4Addr::from(self.base), self.prefix)
-    }
-}
-
-/// Docker's default address pools, skipping the 172.17.0.0/16 bridge.
-fn pool() -> impl Iterator<Item = Cidr> {
-    (18..=31)
-        .map(|second| Cidr {
-            base: u32::from(Ipv4Addr::new(172, second, 0, 0)),
-            prefix: 16,
-        })
-        .chain((0..=240).step_by(16).map(|third| Cidr {
-            base: u32::from(Ipv4Addr::new(192, 168, third, 0)),
-            prefix: 20,
-        }))
-}
-
 pub fn validate_name(name: &str) -> Result<()> {
     ensure!(
         !name.is_empty()
@@ -300,15 +281,8 @@ pub fn validate_name(name: &str) -> Result<()> {
     Ok(())
 }
 
-fn subnet(network: &Network) -> Result<Cidr> {
-    Cidr::parse(
-        &network
-            .ipam
-            .config
-            .first()
-            .context("network has no subnet")?
-            .subnet,
-    )
+fn ipam_config(network: &Network) -> Result<&IpamConfig> {
+    network.ipam.config.first().context("network has no subnet")
 }
 
 /// Options for a new user-defined network.
@@ -319,8 +293,19 @@ pub struct NewNetwork {
     pub labels: BTreeMap<String, String>,
     pub subnet: Option<String>,
     pub gateway: Option<Ipv4Addr>,
+    pub ip_range: Option<ipam::Range>,
+    /// Addresses by name.
+    pub aux_addresses: BTreeMap<String, String>,
+    pub ipam_options: BTreeMap<String, String>,
     pub internal: bool,
     pub attachable: bool,
+}
+
+impl NewNetwork {
+    /// Checks the addresses without a look at other networks.
+    pub(crate) fn check(&self) -> Result<()> {
+        ipam::configure(self, &[]).map(drop)
+    }
 }
 
 /// What the holder needs to wire and resolve a container on one network:
@@ -330,7 +315,7 @@ pub(crate) fn attachment(
     name: &str,
     id: &str,
     endpoint: &Endpoint,
-    internal: bool,
+    network: &Network,
 ) -> serde_json::Value {
     let mut names = vec![name.to_owned()];
     names.extend(endpoint.aliases.iter().cloned());
@@ -338,7 +323,8 @@ pub(crate) fn attachment(
     json!({
         "network_id": endpoint.network_id, "address": endpoint.ip_address,
         "prefix_len": endpoint.prefix, "gateway": endpoint.gateway, "names": names,
-        "internal": internal,
+        "internal": network.internal, "network": network.name,
+        "gw_priority": endpoint.gw_priority, "mac": endpoint.mac_address,
     })
 }
 
@@ -429,6 +415,7 @@ impl Store {
                             name: record.name.clone(),
                             endpoint_id: endpoint.endpoint_id.clone(),
                             ipv4_address: format!("{}/{}", endpoint.ip_address, endpoint.prefix),
+                            mac_address: endpoint.mac(),
                         },
                     );
                 } else if is_predefined(&network.name)
@@ -440,6 +427,7 @@ impl Store {
                             name: record.name.clone(),
                             endpoint_id: String::new(),
                             ipv4_address: String::new(),
+                            mac_address: String::new(),
                         },
                     );
                 }
@@ -482,31 +470,12 @@ impl Store {
             !is_predefined(name) && !existing.iter().any(|s| s.network.name == name),
             "network with name {name} already exists"
         );
-        let taken: Vec<Cidr> = existing
+        let taken: Vec<_> = existing
             .iter()
-            .map(|s| subnet(&s.network))
+            .map(|s| ipam_config(&s.network)?.cidr())
             .collect::<Result<_>>()?;
-        let (cidr, gateway, user_subnet) = match &new.subnet {
-            Some(text) => {
-                let cidr = Cidr::parse(text)?;
-                if let Some(other) = taken.iter().find(|other| other.overlaps(cidr)) {
-                    bail!("subnet {cidr} overlaps with another network's subnet {other}");
-                }
-                let gateway = new.gateway.unwrap_or_else(|| cidr.first_host());
-                ensure!(
-                    cidr.contains(gateway),
-                    "gateway {gateway} is not in subnet {cidr}"
-                );
-                (cidr, gateway, true)
-            }
-            None => {
-                ensure!(new.gateway.is_none(), "a gateway requires --subnet");
-                let cidr = pool()
-                    .find(|cidr| !taken.iter().any(|other| other.overlaps(*cidr)))
-                    .context("no available subnet for a new network")?;
-                (cidr, cidr.first_host(), false)
-            }
-        };
+        let user_subnet = new.subnet.is_some();
+        let config = ipam::configure(&new, &taken)?;
         let network = Network {
             name: name.into(),
             id: new_id()?,
@@ -516,11 +485,8 @@ impl Store {
             enable_ipv6: false,
             ipam: Ipam {
                 driver: "default".into(),
-                config: vec![IpamConfig {
-                    subnet: cidr.to_string(),
-                    gateway: gateway.to_string(),
-                }],
-                options: BTreeMap::new(),
+                config: vec![config],
+                options: new.ipam_options,
             },
             internal: new.internal,
             attachable: new.attachable,
@@ -544,36 +510,27 @@ impl Store {
 
     /// Builds an endpoint on `network` for a container that is not yet a
     /// member, choosing or checking its address. The caller holds the store lock.
-    pub(crate) fn new_endpoint(
-        &self,
-        network: &Network,
-        ip: Option<Ipv4Addr>,
-        aliases: Vec<String>,
-    ) -> Result<Endpoint> {
-        let cidr = subnet(network)?;
-        let gateway: Ipv4Addr = network.ipam.config[0].gateway.parse()?;
-        let mut used: BTreeSet<Ipv4Addr> = BTreeSet::from([gateway]);
+    pub(crate) fn new_endpoint(&self, network: &Network, joining: Joining) -> Result<Endpoint> {
+        let config = ipam_config(network)?;
+        let cidr = config.cidr()?;
+        let mut used = config.reserved()?;
         for record in self.container_records()? {
             if let Some(endpoint) = record.networks.get(&network.name) {
                 used.insert(endpoint.ip_address);
             }
         }
-        let address = match ip {
+        let address = match joining.ip {
             Some(ip) => {
                 ensure!(
                     self.user_subnet(&network.name)?,
                     "user specified IP address is supported only when connecting to networks with user configured subnets"
                 );
-                ensure!(
-                    cidr.hosts().any(|host| host == ip),
-                    "IP address {ip} is not in subnet {cidr}"
-                );
+                ensure!(cidr.is_host(ip), "IP address {ip} is not in subnet {cidr}");
                 ensure!(!used.contains(&ip), "IP address {ip} is already in use");
                 ip
             }
-            None => cidr
-                .hosts()
-                .find(|host| !used.contains(host))
+            None => config
+                .free_address(&used)?
                 .with_context(|| format!("no free IP address in network {}", network.name))?,
         };
         Ok(Endpoint {
@@ -581,8 +538,10 @@ impl Store {
             endpoint_id: new_id()?,
             ip_address: address,
             prefix: cidr.prefix,
-            gateway,
-            aliases,
+            gateway: config.gateway.parse()?,
+            aliases: joining.aliases,
+            gw_priority: joining.gw_priority,
+            mac_address: Some(joining.mac.map_or_else(Mac::random, Ok)?),
         })
     }
 
@@ -591,45 +550,37 @@ impl Store {
     pub(crate) fn container_network(
         &self,
         mode: &str,
-        aliases: &[String],
-        ip: Option<Ipv4Addr>,
+        joining: Joining,
     ) -> Result<(String, BTreeMap<String, Endpoint>)> {
         if is_predefined(mode) {
             ensure!(
-                aliases.is_empty(),
+                joining.aliases.is_empty(),
                 "network-scoped aliases are supported only for containers in user-defined networks"
             );
             ensure!(
-                ip.is_none(),
+                joining.ip.is_none(),
                 "user specified IP address is supported only for containers in user-defined networks"
             );
             return Ok((mode.to_owned(), BTreeMap::new()));
         }
         let network = self.find_network(mode)?;
-        let endpoint = self.new_endpoint(&network, ip, aliases.to_vec())?;
+        let endpoint = self.new_endpoint(&network, joining)?;
         Ok((
             network.name.clone(),
             BTreeMap::from([(network.name, endpoint)]),
         ))
     }
 
-    pub fn connect_network(
-        &self,
-        network: &str,
-        container: &str,
-        aliases: Vec<String>,
-        ip: Option<Ipv4Addr>,
-    ) -> Result<()> {
+    pub fn connect_network(&self, network: &str, container: &str, joining: Joining) -> Result<()> {
         let _lock = self.lock()?;
-        self.connect_locked(network, container, aliases, ip)
+        self.connect_locked(network, container, joining)
     }
 
     pub(crate) fn connect_locked(
         &self,
         network: &str,
         container: &str,
-        aliases: Vec<String>,
-        ip: Option<Ipv4Addr>,
+        joining: Joining,
     ) -> Result<()> {
         let network = self.find_network(network)?;
         let mut record = self.resolve_container(container)?;
@@ -652,10 +603,10 @@ impl Store {
         );
         let spec: serde_json::Value = read_json(&self.bundle(&record.key)?.join("config.json"))?;
         check_shareable(&spec, &network.name)?;
-        let endpoint = self.new_endpoint(&network, ip, aliases)?;
+        let endpoint = self.new_endpoint(&network, joining)?;
         let connected = self.hot_plug(json!({
             "op": "connect", "container": record.id,
-            "endpoint": attachment(&record.name, &record.id, &endpoint, network.internal),
+            "endpoint": attachment(&record.name, &record.id, &endpoint, &network),
         }))?;
         record.networks.insert(network.name.clone(), endpoint);
         self.save_record(&record)?;
@@ -859,14 +810,6 @@ fn row(network: &Network, truncate: bool) -> BTreeMap<&'static str, String> {
     ])
 }
 
-fn context(row: &BTreeMap<&'static str, String>) -> TemplateContext {
-    TemplateContext::from(TemplateValue::Object(
-        row.iter()
-            .map(|(key, value)| ((*key).to_owned(), TemplateValue::from(value.as_str())))
-            .collect(),
-    ))
-}
-
 fn list(store: &Store, quiet: bool, filter: &[String], format: &str, no_trunc: bool) -> Result<()> {
     let filters = ListFilters::parse(filter)?;
     let mut networks = Vec::new();
@@ -883,20 +826,11 @@ fn list(store: &Store, quiet: bool, filter: &[String], format: &str, no_trunc: b
         }
         return Ok(());
     }
-    if format == "json" {
-        for row in rows {
-            serde_json::to_writer(&mut out, &row)?;
-            writeln!(out)?;
-        }
-        return Ok(());
-    }
-    let (body, table) = match format {
-        "table" => ("{{.ID}}\t{{.Name}}\t{{.Driver}}\t{{.Scope}}", true),
-        _ => format
-            .strip_prefix("table ")
-            .map_or((format, false), |body| (body, true)),
-    };
-    let template = parse_template("network", body)?;
+    let format = RowFormat::parse(
+        "network",
+        format,
+        "{{.ID}}\t{{.Name}}\t{{.Driver}}\t{{.Scope}}",
+    )?;
     let header = BTreeMap::from([
         ("CreatedAt", "CREATED AT".to_owned()),
         ("Driver", "DRIVER".into()),
@@ -907,11 +841,7 @@ fn list(store: &Store, quiet: bool, filter: &[String], format: &str, no_trunc: b
         ("Name", "NAME".into()),
         ("Scope", "SCOPE".into()),
     ]);
-    let contexts = table
-        .then(|| context(&header))
-        .into_iter()
-        .chain(rows.iter().map(context));
-    write_template(out, &template, table, contexts)
+    format.write(out, &header, &rows)
 }
 
 fn confirm() -> Result<bool> {
@@ -947,7 +877,7 @@ fn each(names: Vec<String>, mut action: impl FnMut(&str) -> Result<bool>) -> Res
     Ok(())
 }
 
-pub fn run(store: &Store, action: Action) -> Result<()> {
+pub fn run(store: &Store, action: Action) -> Result<i32> {
     match action {
         Action::Create {
             driver,
@@ -955,6 +885,9 @@ pub fn run(store: &Store, action: Action) -> Result<()> {
             labels,
             subnet,
             gateway,
+            ip_range,
+            aux_addresses,
+            ipam_options,
             internal,
             attachable,
             name,
@@ -969,6 +902,9 @@ pub fn run(store: &Store, action: Action) -> Result<()> {
                     labels,
                     subnet,
                     gateway,
+                    ip_range,
+                    aux_addresses: ipam::parse_map(&aux_addresses),
+                    ipam_options: ipam::parse_map(&ipam_options),
                     internal,
                     attachable,
                 },
@@ -981,13 +917,7 @@ pub fn run(store: &Store, action: Action) -> Result<()> {
             format,
             no_trunc,
         } => list(store, quiet, &filter, &format, no_trunc)?,
-        Action::Inspect { names } => {
-            let networks = names
-                .iter()
-                .map(|name| store.find_network(name))
-                .collect::<Result<Vec<_>>>()?;
-            println!("{}", serde_json::to_string_pretty(&networks)?);
-        }
+        Action::Inspect(options) => return inspect::networks(store, &options),
         Action::Rm { force, names } => {
             let _lock = store.lock()?;
             each(names, |name| {
@@ -1003,7 +933,7 @@ pub fn run(store: &Store, action: Action) -> Result<()> {
         Action::Prune { force, filter } => {
             let filters = Filters::parse(&filter)?;
             if !force && !confirm()? {
-                return Ok(());
+                return Ok(0);
             }
             let deleted = store.prune_networks(&filters)?;
             if !deleted.is_empty() {
@@ -1016,16 +946,26 @@ pub fn run(store: &Store, action: Action) -> Result<()> {
         Action::Connect(Connect {
             aliases,
             ip,
+            gw_priority,
             network,
             container,
-        }) => store.connect_network(&network, &container, aliases, ip)?,
+        }) => store.connect_network(
+            &network,
+            &container,
+            Joining {
+                aliases,
+                ip,
+                gw_priority,
+                mac: None,
+            },
+        )?,
         Action::Disconnect {
             force,
             network,
             container,
         } => store.disconnect_network(&network, &container, force)?,
     }
-    Ok(())
+    Ok(0)
 }
 
 /// Parses an IP for `--ip`, rejecting IPv6, which networks do not support.

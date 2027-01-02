@@ -1,5 +1,5 @@
-//! The `resolv.conf` and `hosts` files Bocker gives a container, written
-//! into its bundle at each start and bind-mounted read-only.
+//! The `resolv.conf`, `hosts` and `hostname` files Bocker gives a container, written
+//! into its bundle at each start and bind-mounted, the first two read-only.
 //!
 //! On a user-defined network both are always generated, with the embedded
 //! resolver as the nameserver. Otherwise `--dns`, `--dns-search`,
@@ -7,6 +7,8 @@
 //! image's files unless one of them is given, and a host-network container
 //! gets the host's `resolv.conf` (and its own `hosts` only with
 //! `--add-host`), as in Docker.
+//!
+//! Every container gets its `hostname`, which it can change, as in Docker.
 
 use std::{
     fs,
@@ -26,7 +28,13 @@ pub const RESOLVER: &str = "127.0.0.11";
 /// `--add-host` IP that stands for the host's own address.
 const HOST_GATEWAY: &str = "host-gateway";
 
-const FILES: [(&str, &str); 2] = [("resolv.conf", "/etc/resolv.conf"), ("hosts", "/etc/hosts")];
+/// The files, and where they are in a container. Where the image has none, the
+/// runtime makes an empty one to mount on.
+pub(crate) const FILES: [(&str, &str); 3] = [
+    ("resolv.conf", "/etc/resolv.conf"),
+    ("hosts", "/etc/hosts"),
+    ("hostname", "/etc/hostname"),
+];
 
 /// A container's `--dns`, `--dns-search`, `--dns-option` and `--add-host`
 /// values, as stored in its record.
@@ -169,17 +177,35 @@ fn direct_resolv_conf(host: &str, settings: &DnsSettings) -> String {
     text
 }
 
-/// Localhost, then the container's hostname on each of its addresses.
-fn hosts(hostname: &str, addresses: &[Ipv4Addr]) -> String {
+/// Localhost, then the container's names on each of its addresses: the full
+/// one, and the part before its first dot.
+fn hosts(hostname: &str, domain: Option<&str>, addresses: &[Ipv4Addr]) -> String {
     let mut text = String::from(
         "127.0.0.1\tlocalhost\n::1\tlocalhost ip6-localhost ip6-loopback\n\
          fe00::0\tip6-localnet\nff00::0\tip6-mcastprefix\nff02::1\tip6-allnodes\n\
          ff02::2\tip6-allrouters\n",
     );
+    let mut names = hostname.to_owned();
+    if let Some(domain) = domain {
+        names.push_str(&format!(".{domain}"));
+    }
+    if let Some((short, _)) = names.split_once('.') {
+        names = format!("{names} {short}");
+    }
     for address in addresses {
-        text.push_str(&format!("{address}\t{hostname}\n"));
+        text.push_str(&format!("{address}\t{names}\n"));
     }
     text
+}
+
+/// `/etc/hosts` for the steps of a build with `--add-host`. `extra` is from
+/// [`parse_extra_host`].
+pub fn build_hosts(extra: Vec<String>) -> Result<String> {
+    let settings = DnsSettings {
+        extra_hosts: extra,
+        ..Default::default()
+    };
+    Ok(hosts("", None, &[]) + &extra_host_lines(&settings)?)
 }
 
 /// What one of the files becomes.
@@ -222,9 +248,13 @@ pub fn apply(bundle: &Path, record: &Container, spec: &mut Value) -> Result<()> 
             .flatten()
             .map(Content::Host)
     };
-    let hostname = spec["hostname"].as_str().unwrap_or_default().to_owned();
+    let hostname = match &record.requested {
+        Some(requested) => requested.hostname(spec),
+        None => spec["hostname"].as_str().unwrap_or_default().to_owned(),
+    };
+    let domain = spec["domainname"].as_str().map(str::to_owned);
     let hosts = if !addresses.is_empty() {
-        Some(hosts(&hostname, &addresses) + &extra_host_lines(settings)?)
+        Some(hosts(&hostname, domain.as_deref(), &addresses) + &extra_host_lines(settings)?)
     } else if settings.extra_hosts.is_empty() {
         None
     } else if host_network {
@@ -234,11 +264,22 @@ pub fn apply(bundle: &Path, record: &Container, spec: &mut Value) -> Result<()> 
         }
         Some(text + &extra_host_lines(settings)?)
     } else {
-        Some(hosts(&hostname, &[]) + &extra_host_lines(settings)?)
+        Some(hosts(&hostname, domain.as_deref(), &[]) + &extra_host_lines(settings)?)
     };
 
+    let read_only = spec["root"]["readonly"] == true;
     let mounts = spec["mounts"].as_array_mut().context("spec mounts")?;
-    let contents = [resolv, hosts.map(Content::Generated)];
+    // Don't add a folder to an image without one, or a file to the user's.
+    let named = bundle
+        .join("rootfs/etc")
+        .symlink_metadata()
+        .is_ok_and(|etc| etc.is_dir())
+        && !mounts.iter().any(|mount| mount["destination"] == "/etc");
+    let contents = [
+        resolv,
+        hosts.map(Content::Generated),
+        named.then(|| Content::Generated(format!("{hostname}\n"))),
+    ];
     for (((_, destination), ours), content) in FILES.iter().zip(&sources).zip(contents) {
         let Some(content) = content else {
             continue;
@@ -256,9 +297,14 @@ pub fn apply(bundle: &Path, record: &Container, spec: &mut Value) -> Result<()> 
             }
             Content::Host(path) => path,
         };
+        let access = if *destination == "/etc/hostname" && !read_only {
+            "rw"
+        } else {
+            "ro"
+        };
         mounts.push(json!({
             "destination": destination, "type": "bind", "source": source,
-            "options": ["bind", "ro", "nosuid", "noexec", "nodev"],
+            "options": ["bind", access, "nosuid", "noexec", "nodev"],
         }));
     }
     Ok(())
@@ -284,10 +330,18 @@ mod tests {
     fn hosts_lists_the_hostname_on_each_address() {
         let text = hosts(
             "web",
+            None,
             &[Ipv4Addr::new(10, 40, 0, 2), Ipv4Addr::new(10, 41, 0, 2)],
         );
         assert!(text.starts_with("127.0.0.1\tlocalhost\n"));
         assert!(text.ends_with("10.40.0.2\tweb\n10.41.0.2\tweb\n"));
+        let line = |hostname, domain| {
+            let text = hosts(hostname, domain, &[Ipv4Addr::new(10, 40, 0, 2)]);
+            text.lines().last().unwrap().to_owned()
+        };
+        assert_eq!(line("web", Some("ex.com")), "10.40.0.2\tweb.ex.com web");
+        assert_eq!(line("a.b", Some("c.d")), "10.40.0.2\ta.b.c.d a");
+        assert_eq!(line("web.ex.com", None), "10.40.0.2\tweb.ex.com web");
     }
 
     #[test]

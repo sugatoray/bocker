@@ -1,6 +1,6 @@
 [package]
 name = "bocker"
-version = "0.36.0"
+version = "0.38.0"
 edition = "2024"
 rust-version = "1.98.1"
 publish = false
@@ -9,6 +9,10 @@ autotests = false
 [[test]]
 name = "features"
 path = "../../../tests/packages/bocker/features.rs"
+
+[[test]]
+name = "templates"
+path = "../../../tests/packages/bocker/templates.rs"
 
 [[test]]
 name = "standalone"
@@ -21,6 +25,10 @@ path = "../../../tests/packages/bocker/oci_archive.rs"
 [[test]]
 name = "registry_push"
 path = "../../../tests/packages/bocker/registry_push.rs"
+
+[[test]]
+name = "image_options"
+path = "../../../tests/packages/bocker/image_options.rs"
 
 [[test]]
 name = "local_registry"
@@ -39,12 +47,84 @@ name = "command_groups"
 path = "../../../tests/packages/bocker/command_groups.rs"
 
 [[test]]
+name = "exit_statuses"
+path = "../../../tests/packages/bocker/exit_statuses.rs"
+
+[[test]]
+name = "exec"
+path = "../../../tests/packages/bocker/exec.rs"
+
+[[test]]
+name = "container_logs"
+path = "../../../tests/packages/bocker/container_logs.rs"
+
+[[test]]
+name = "run_options"
+path = "../../../tests/packages/bocker/run_options.rs"
+
+[[test]]
+name = "compose_builds"
+path = "../../../tests/packages/bocker/compose_builds.rs"
+
+[[test]]
+name = "compose_commands"
+path = "../../../tests/packages/bocker/compose_commands.rs"
+
+[[test]]
+name = "compose_resources"
+path = "../../../tests/packages/bocker/compose_resources.rs"
+
+[[test]]
+name = "compose_lifecycle"
+path = "../../../tests/packages/bocker/compose_lifecycle.rs"
+
+[[test]]
+name = "compose_settings"
+path = "../../../tests/packages/bocker/compose_settings.rs"
+
+[[test]]
+name = "container_cleanup"
+path = "../../../tests/packages/bocker/container_cleanup.rs"
+
+[[test]]
+name = "container_names"
+path = "../../../tests/packages/bocker/container_names.rs"
+
+[[test]]
+name = "log_options"
+path = "../../../tests/packages/bocker/log_options.rs"
+
+[[test]]
+name = "container_sys"
+path = "../../../tests/packages/bocker/container_sys.rs"
+
+[[test]]
+name = "namespaces"
+path = "../../../tests/packages/bocker/namespaces.rs"
+
+[[test]]
+name = "network_long_form"
+path = "../../../tests/packages/bocker/network_long_form.rs"
+
+[[test]]
+name = "mac_addresses"
+path = "../../../tests/packages/bocker/mac_addresses.rs"
+
+[[test]]
+name = "devices_and_volumes"
+path = "../../../tests/packages/bocker/devices_and_volumes.rs"
+
+[[test]]
 name = "network_holder"
 path = "../../../tests/packages/bocker/network_holder.rs"
 
 [[test]]
 name = "container_networks"
 path = "../../../tests/packages/bocker/container_networks.rs"
+
+[[test]]
+name = "network_options"
+path = "../../../tests/packages/bocker/network_options.rs"
 
 [[test]]
 name = "container_files"
@@ -59,6 +139,26 @@ name = "build_mounts"
 path = "../../../tests/packages/bocker/build_mounts.rs"
 
 [[test]]
+name = "build_options"
+path = "../../../tests/packages/bocker/build_options.rs"
+
+[[test]]
+name = "dockerfile_add"
+path = "../../../tests/packages/bocker/dockerfile_add.rs"
+
+[[test]]
+name = "dockerfile_stages"
+path = "../../../tests/packages/bocker/dockerfile_stages.rs"
+
+[[test]]
+name = "dockerfile_copy"
+path = "../../../tests/packages/bocker/dockerfile_copy.rs"
+
+[[test]]
+name = "dockerfile_parser"
+path = "../../../tests/packages/bocker/dockerfile_parser.rs"
+
+[[test]]
 name = "engine_api"
 path = "../../../tests/packages/bocker/engine_api.rs"
 
@@ -69,6 +169,10 @@ path = "../../../tests/packages/bocker/buildkit.rs"
 [[test]]
 name = "engine_vm"
 path = "../../../tests/packages/bocker/engine_vm.rs"
+
+[[test]]
+name = "label_filters"
+path = "../../../tests/packages/bocker/label_filters.rs"
 
 [[test]]
 name = "service_activation"
@@ -102,7 +206,7 @@ url = "2.5.9"
 # and always on macOS and Windows) only the parts that reach the Bocker VM are
 # built.
 default = ["engine"]
-engine = ["dep:argon2", "dep:globset", "dep:rustix", "dep:rustls-native-certs", "dep:chrono", "dep:gtmpl", "dep:ignore", "dep:regex", "dep:ruzstd", "dep:serde_yaml_ng", "dep:shell-words", "dep:tar", "dep:tiny_http"]
+engine = ["dep:argon2", "dep:globset", "dep:rustix", "dep:rustls-native-certs", "dep:chrono", "dep:gtmpl", "dep:regex", "dep:ruzstd", "dep:serde_yaml_ng", "dep:shell-words", "dep:tar", "dep:tiny_http"]
 
 # Only the engine needs these.
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -111,7 +215,6 @@ rustix = { version = "1", features = ["fs"], optional = true }
 argon2 = { version = "0.6.0", optional = true }
 chrono = { version = "0.4", default-features = false, features = ["std"], optional = true }
 gtmpl = { version = "0.7.1", optional = true }
-ignore = { version = "0.4.35", optional = true }
 regex = { version = "1", optional = true }
 ruzstd = { version = "0.9.1", optional = true }
 serde_yaml_ng = { version = "0.10.0", optional = true }
@@ -131,6 +234,7 @@ security-framework = "3"
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Credentials", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Threading"] }
 
 [dev-dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
 rustls-platform-verifier = "0.7"
 serde_yaml_ng = "0.10.0"

@@ -121,7 +121,7 @@ fn loads_lays_out_lists_inspects_and_removes_an_image_without_an_engine() {
     assert!(ok(&home, &["load", "-i", archive.to_str().unwrap()]).contains("example/tiny:latest"));
     let images = ok(&home, &["images"]);
     assert!(images.contains("example/tiny:latest"));
-    assert_aligned(&images, &["REFERENCE", "IMAGE ID"]);
+    assert_aligned(&images, &["IMAGE", "ID"]);
     let details: Value =
         serde_json::from_str(&ok(&home, &["image", "inspect", "example/tiny"])).unwrap();
     assert_eq!(details[0]["Config"]["Cmd"][0], "/sample");
@@ -444,7 +444,7 @@ fn imports_a_gzip_root_filesystem_from_stdin_without_a_tag() {
     );
     let id = String::from_utf8(result.stdout).unwrap();
     assert!(id.trim().starts_with("sha256:"));
-    assert!(ok(&home, &["image", "ls"]).contains(&format!("<none>      {}", id.trim())));
+    assert!(ok(&home, &["image", "ls", "-a"]).contains(&format!("<untagged>   {}", &id[7..19])));
     assert!(ok(&home, &["image", "inspect", id.trim()]).contains(id.trim()));
 }
 

@@ -269,13 +269,14 @@ What the classic endpoints do:
 - **Bocker:** every container on a user-defined network runs in one user namespace for each store. A helper process, the network holder, owns it.
   - The ID mapping of the holder is fixed when it starts. The holder stops 60 seconds after the last networked container. Only then does a change to `/etc/subuid` or `/etc/subgid` apply.
   - Without `newuidmap` and `newgidmap`, only container root is mapped. A networked container with another user is refused at start.
+  - `exec --privileged` is refused in such a container, because the command could reach the other members. So are a privileged container, and one with `CAP_SYS_ADMIN` or `CAP_NET_ADMIN`.
 - **Why:** a rootless process can join a network namespace only with the user namespace that owns it.
 - **To get Docker's behavior:** install the `uidmap` package for non-root container users.
 
 ### User-defined networks: addresses
 
-- **Docker:** a new address at each start, unless you give `--ip`.
-- **Bocker:** the address that the container gets when it joins the network. It keeps this address across restarts.
+- **Docker:** a new IP address and MAC address at each start, unless you give `--ip` or `--mac-address`.
+- **Bocker:** the addresses that the container gets when it joins the network. It keeps them across restarts.
 - **Why:** this is simpler, and nothing relies on Docker's reallocation.
 - **To get Docker's behavior:** use `network disconnect` and `connect` to get a new address.
 
@@ -429,11 +430,21 @@ Docker listens on all interfaces, but Bocker listens on loopback by default.
 - **Why:** not implemented.
 - **To get Docker's behavior:** none.
 
+### `--device`
+
+- **Docker:** makes a device node for the container, and limits what it may do with the device to the letters `r`, `w` and `m`.
+- **Bocker:** binds the device of the host, and the container can do with it what you can do.
+  - `rw` and `rwm` are the same, because nobody can make device nodes without root. Fewer letters are refused.
+  - The device keeps its owner, so it shows `nobody` unless it is yours. Access that you have only through a group of the host, such as `render`, can be missing in the container.
+  - CDI names, such as `vendor.com/class=name`, are refused.
+- **Why:** device nodes, and the cgroup rules for them, need root.
+- **To get Docker's behavior:** to limit access, change the permissions of the device on the host.
+
 ### Compose volume with changed `driver_opts`
 
 - **Docker:** `compose up` asks whether to create the volume again, which loses the data. `-y` accepts.
 - **Bocker:** `compose up` refuses, with "volume NAME exists with other driver options; remove it (bocker compose down --volumes, or bocker volume rm NAME) to create it from the Compose file".
-- **Why:** a new volume loses the data, and the Compose of Bocker has no prompt or `-y`.
+- **Why:** a new volume loses the data. Bocker does not ask, so `-y` changes nothing here.
 - **To get Docker's behavior:** run `bocker compose down --volumes` (or `bocker volume rm NAME`), then `up`. This deletes the data.
 
 ### `compose down --volumes`
@@ -442,6 +453,20 @@ Docker listens on all interfaces, but Bocker listens on loopback by default.
 - **Bocker:** removes the volumes of the project that no remaining container uses.
 - **Why:** Bocker does not remove a volume that another container uses.
 - **To get Docker's behavior:** remove the other container first.
+
+### Compose builds
+
+- **Docker:** builds with BuildKit, several services at the same time. It adds the labels `com.docker.compose.project`, `com.docker.compose.service` and `com.docker.compose.version` to an image. `build.network` is the network of the computer if it is not set. A build secret from a variable that is not set is missing in the step.
+- **Bocker:** builds one service after the other, and adds only the labels of the file. The steps have no network, unless `build.network` is `host`. `compose build` stops if the variable of a secret is not set.
+- **Why:** Bocker has its own builder, and its steps have no network by default. An error shows the missing variable before the build starts.
+- **To get Docker's behavior:** set `network: host`.
+
+### Compose secrets and configs
+
+- **Docker:** gives a secret or config from `environment` or `content` its `uid` and `gid`. It refuses them in a service with `read_only: true`. It ignores `uid`, `gid` and `mode` for a `file` without a message.
+- **Bocker:** the file belongs to root in the container, with a warning about another `uid` or `gid`. They also work with `read_only: true`. Bocker warns that a `file` keeps its owner and mode.
+- **Why:** files of a container belong to one user without root. Bocker writes the files before it starts the container, so a read-only root does not prevent it.
+- **To get Docker's behavior:** a `mode` of 0444, which is the default, lets each user read the file.
 
 ## Container lifecycle and output
 
@@ -459,6 +484,42 @@ Docker listens on all interfaces, but Bocker listens on loopback by default.
 - **Why:** foreground runs without a TTY have no monitor.
 - **To get Docker's behavior:** run with `-d`.
 
+### Shared namespaces and cgroups
+
+This entry is about `--pid`, `--ipc`, `--userns`, `--cgroup-parent` and `--oom-score-adj`.
+
+- **Docker:** any container can join any other, and root in the container is root of the host with `--userns host`.
+- **Bocker:** root in the container is always you.
+  - A container on a user-defined network joins only others on such networks, and a container without one joins only others without one.
+  - `--pid host` shows all processes of the host, but reaches only yours.
+  - `--cgroup-parent` starts at the cgroup that Bocker runs in, and must be one that you can write to.
+  - `--oom-score-adj` cannot go below the score of Bocker itself.
+- **Why:** the kernel allows more only to root. A process joins a namespace only with the user namespace that owns it.
+- **To get Docker's behavior:** none without root. Put both containers on user-defined networks to let them join.
+
+### The end of a foreground client
+
+- **Docker:** the container runs on when the client is killed or nobody reads its output, and the daemon saves the output.
+- **Bocker:** the container runs on, but without a TTY it finds its output closed, and nothing more is saved. Many programs then end.
+- **Why:** there is no daemon, so the client saves the output.
+- **To get Docker's behavior:** run with `-d`, and follow with `logs -f`.
+
+### Log drivers
+
+- **Docker:** has drivers that send the output elsewhere, such as `syslog` and `journald`. `json-file` and `local` have their own file formats, and `local` compresses older files.
+- **Bocker:** has `json-file`, `local` and `none`. All use the format of Bocker, without compression. Of the log options, it has `max-size`, `max-file` and `compress`, and refuses the others.
+  - Wrong log options fail when the container is made. Docker finds some of them at the start, and leaves a container behind.
+  - With `none`, up to 2 MB of the output of a detached or TTY run goes through files in the private store, so that `attach` can show it. Bocker removes them at the end of the run.
+- **Why:** there is no daemon that could pass the output on.
+- **To get Docker's behavior:** `bocker logs -f NAME | logger` sends the output to syslog.
+
+### `logs -f --until`
+
+- **Docker:** ends at the first line after the time, so it waits for as long as the container is silent.
+- **Bocker:** ends at the time.
+- **Why:** it is what the option says, and `events --until` does the same.
+- **To get Docker's behavior:** none.
+
 ### `inspect` layout
 
 - **Docker:** fills every field of the layout, and `--type` also takes `plugin` and the Swarm types.
@@ -467,16 +528,17 @@ Docker listens on all interfaces, but Bocker listens on loopback by default.
   - `LogPath`, `ResolvConfPath` and `HostsPath` are empty.
   - `--mount` entries are only in `Mounts`, not in `HostConfig.Mounts`. `Mounts` has no `Mode`, `Driver` or `Propagation`.
   - `PortBindings` shows the listen address that Bocker chose, and the ports of `-P`. `NetworkSettings.Ports` leaves out ports that are not published.
-  - `Hostname` is the name of the container.
+  - `Hostname` is the name of the container, unless `--hostname` sets it. In Docker it is the start of the ID.
   - Containers from an earlier Bocker do not show options such as `Binds` and `CapAdd`.
   - In a template, an unknown field below the top level prints `<no value>`. In Docker it is an error. An empty list or map that Docker shows as `null` is `[]` or `{}`.
+  - A template that prints a whole object, such as `{{.State}}`, shows `map[Status:running …]` with the names of the fields. Docker shows only the values: `{running …}`.
 - **Why:** Bocker reports only what its store records.
 - **To get Docker's behavior:** none.
 
 ### `--init`
 
-- **Docker:** runs tini as `/sbin/docker-init`. `--init` also works with Compose.
-- **Bocker:** runs its own binary there. Its messages start with `docker-init:`. Compose `init` is not supported.
+- **Docker:** runs tini as `/sbin/docker-init`. `init: true` does the same in Compose.
+- **Bocker:** runs its own binary there. Its messages start with `docker-init:`. This also applies to `init: true` in Compose.
   - It refuses `--init` if the container has a mount at `/sbin/docker-init`.
   - `HostConfig.Init` is `null` after `--init=false`.
 - **Why:** the static binary of Bocker is already on every host, so it needs no other package.
@@ -494,7 +556,7 @@ Docker listens on all interfaces, but Bocker listens on loopback by default.
 - **Docker:** shows an unknown filter in the prompt first. Its reclaimable size can be wrong when images share layers.
 - **Bocker:**
   - `system df` counts the layers that only unused images have as reclaimable.
-  - `system prune` refuses an unknown filter with exit status 125, before it removes something.
+  - `system prune` refuses an unknown filter with exit status 1, before it removes something.
   - `label=` keeps all build cache, because caches have no labels.
   - The total is `unknown` if the image of a removed container is gone. It can be larger than the size in `system df`, because it counts the stored files.
   - The cache of `bocker buildkit` stays.
@@ -547,7 +609,7 @@ Docker listens on all interfaces, but Bocker listens on loopback by default.
   - `up` has no menu, colors or those options. It builds and pulls all images before it starts a container.
   - The options `--index`, `--quiet` and `restart --no-deps` give an error.
   - `stop` and `restart` use the services of all profiles, as `down` does.
-  - `exec -d` returns after the command starts, and gives exit status 125 if it cannot start.
+  - `exec -d` returns after the command starts, and gives exit status 1 if it cannot start.
 - **Why:** a service has one container, because scaling is not implemented. The other options are not implemented.
 - **To get Docker's behavior:** name the services for `stop` and `restart`.
 
@@ -561,6 +623,41 @@ Docker listens on all interfaces, but Bocker listens on loopback by default.
   - `COPY --from` runs again when any file of the source stage changed, not only the copied ones.
 - **Why:** the image stays simple, and the cache is separate from it.
 - **To get Docker's behavior:** none.
+
+### Sizes in `images`
+
+- **Docker:** DISK USAGE is the compressed content and the unpacked files together. CONTENT SIZE is the compressed content.
+- **Bocker:** DISK USAGE is the unpacked files alone, as in SIZE and `system df`. CONTENT SIZE is the files of the image in the store: its layers, as they were pulled or built, and its config.
+  - For an image that Bocker built, CONTENT SIZE can be larger than DISK USAGE, because its layer is not compressed.
+- **Why:** Bocker stores the compressed layers only. Each container unpacks its own copy.
+- **To get Docker's behavior:** add the two numbers.
+
+### One platform for each image
+
+- **Docker:** keeps the whole multi-platform index of an image. `push --platform`, `save --platform` and `image inspect --platform` choose from it, and `push --platform` prints a note about the rest of the index.
+- **Bocker:** keeps one platform for each tag. These options refuse an image for another platform, and print no note. `load --platform` takes one platform, not a list.
+- **Why:** the store has one image for each tag.
+- **To get Docker's behavior:** none. Use `pull --platform` first to get another platform.
+
+### `COPY` and `ADD`
+
+- **Docker:**
+  - `--chmod` sets exactly the given mode on folders too. With `--chmod=644`, only root can enter them.
+  - Several files can go to one destination file. The last one wins.
+  - A variable in `--exclude` stays as it is, and a variable in `--from` is an error.
+- **Bocker:**
+  - `--chmod` gives a folder the search permission (`x`) for each class that can read it, and its owner all permissions. Thus `--chmod=644` gives files `644` and folders `755`.
+  - Several files need a destination folder, which ends with `/` or exists. If not, the build fails.
+  - Variables in `--exclude` and `--from` get their value.
+- **Why:** the build runs without root, so a folder without `x` closes itself to the build. The other two find or avoid mistakes.
+- **To get Docker's behavior:** use `RUN chmod` for the exact mode of a folder.
+
+### `build -q` and a context from stdin
+
+- **Docker:** `-q` shows no output of a step, also if it fails. An archive from stdin can use gzip, bzip2 or xz.
+- **Bocker:** `-q` shows the output of a step that fails. An archive can use gzip or zstd. Others give an error.
+- **Why:** the output says why the build failed. Bocker has no bzip2 and xz decoder, also for `ADD`.
+- **To get Docker's behavior:** `xz -dc context.tar.xz | bocker build -`.
 
 ### `rmi`
 

@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use super::{ApiError, read};
 use crate::{
     events::format::{parse_template, render, template_value},
+    image::platform::ImagePlatform,
     store::Store,
 };
 
@@ -61,7 +62,32 @@ pub(crate) struct ImageOptions {
     /// Output a Go template's text for each image, or compact JSON (json)
     #[arg(short, long)]
     format: Option<String>,
+    /// Show only images for this OS/ARCH[/VARIANT]
+    #[arg(long)]
+    platform: Option<String>,
     #[arg(required = true, value_name = "IMAGE")]
+    names: Vec<String>,
+}
+
+#[derive(clap::Args)]
+pub(crate) struct NetworkOptions {
+    /// Output a Go template's text for each network, or compact JSON (json)
+    #[arg(short, long)]
+    format: Option<String>,
+    /// Accepted as in Docker, where it adds details only in a Swarm
+    #[arg(short, long)]
+    #[expect(dead_code)]
+    verbose: bool,
+    #[arg(required = true, value_name = "NETWORK")]
+    names: Vec<String>,
+}
+
+#[derive(clap::Args)]
+pub(crate) struct VolumeOptions {
+    /// Output a Go template's text for each volume, or compact JSON (json)
+    #[arg(short, long)]
+    format: Option<String>,
+    #[arg(required = true, value_name = "VOLUME")]
     names: Vec<String>,
 }
 
@@ -104,7 +130,30 @@ pub(crate) fn containers(store: &Store, options: &ContainerOptions) -> Result<i3
 
 pub(crate) fn images(store: &Store, options: &ImageOptions) -> Result<i32> {
     let format = options.format.as_deref();
-    print(store, Some(Kind::Image), &options.names, format, false)
+    let platform = options.platform.as_deref();
+    let platform = platform.map(ImagePlatform::parse).transpose()?;
+    print_with(&options.names, format, |name| {
+        let document = read::image(&store.root, name)?;
+        if let Some(platform) = &platform {
+            let config = json!({
+                "os": document["Os"],
+                "architecture": document["Architecture"],
+                "variant": document["Variant"],
+            });
+            ImagePlatform::require(&config, name, std::slice::from_ref(platform))?;
+        }
+        Ok(document)
+    })
+}
+
+pub(crate) fn networks(store: &Store, options: &NetworkOptions) -> Result<i32> {
+    let format = options.format.as_deref();
+    print(store, Some(Kind::Network), &options.names, format, false)
+}
+
+pub(crate) fn volumes(store: &Store, options: &VolumeOptions) -> Result<i32> {
+    let format = options.format.as_deref();
+    print(store, Some(Kind::Volume), &options.names, format, false)
 }
 
 fn document(root: &Path, kind: Kind, name: &str, size: bool) -> Result<Value> {
@@ -162,14 +211,25 @@ fn with_empty_collections(mut document: Value) -> Value {
     document
 }
 
-/// Prints every object found as one JSON array, or with a template as one
-/// line each, and fails with status 1 if any was not found.
 fn print(
     store: &Store,
     kind: Option<Kind>,
     names: &[String],
     format: Option<&str>,
     size: bool,
+) -> Result<i32> {
+    print_with(names, format, |name| match kind {
+        Some(kind) => document(&store.root, kind, name, size),
+        None => search(&store.root, name, size),
+    })
+}
+
+/// Prints every object found as one JSON array, or with a template as one
+/// line each, and fails with status 1 if any was not found.
+fn print_with(
+    names: &[String],
+    format: Option<&str>,
+    find: impl Fn(&str) -> Result<Value>,
 ) -> Result<i32> {
     let format = format.unwrap_or_default();
     let template = match format {
@@ -185,17 +245,19 @@ fn print(
     };
     let mut found = Vec::new();
     let mut errors = Vec::new();
+    let mut printed = false;
     for name in names {
-        let result = match kind {
-            Some(kind) => document(&store.root, kind, name, size),
-            None => search(&store.root, name, size),
-        };
-        let result = result.and_then(|document| {
+        let result = find(name).and_then(|document| {
             match &template {
-                Some(template) => println!(
-                    "{}",
-                    render(template, template_value(&with_empty_collections(document)))?
-                ),
+                Some(template) => {
+                    let mut document = with_empty_collections(document);
+                    // Docker's templates know the field by its name in Go too.
+                    if let (true, Some(id)) = (format.contains(".ID"), document.get("Id")) {
+                        document["ID"] = id.clone();
+                    }
+                    println!("{}", render(template, template_value(&document))?);
+                    printed = true;
+                }
                 None => found.push(document),
             }
             Ok(())
@@ -214,6 +276,8 @@ fn print(
             println!("{}", String::from_utf8(text)?);
         }
         "json" => println!("{}", serde_json::to_string(&found)?),
+        // As Docker does when no object has text to print.
+        _ if !printed => println!(),
         _ => {}
     }
     for error in &errors {

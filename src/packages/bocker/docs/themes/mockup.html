@@ -2999,6 +2999,7 @@ Server:
     const said = node("p", { className: "muted", role: "status" });
     const copy = keyed("c", button("Copy report", "primary", copyReport), "copy report");
     copy.classList.add("report-copy");
+    copy.disabled = true;
     const notice = node("div", { className: "report-notice" });
     const selected = () => {
       const selection = getSelection();
@@ -3025,6 +3026,7 @@ Server:
       answer = found;
       notice.replaceChildren(...answer.outdated ? [words(answer.outdated)] : []);
       draw4();
+      copy.disabled = false;
     }
     async function copyReport() {
       try {
@@ -14237,8 +14239,12 @@ ${h2.join(`
     );
     const card2 = node("div", { className: "console" }, bar2);
     element.append(heading("VM shell", note, start2), error, menu2.error);
+    let fitting = 0;
     const resize = new ResizeObserver(() => {
-      if (current?.element.isConnected && current.terminal.element) current.fit.fit();
+      cancelAnimationFrame(fitting);
+      fitting = requestAnimationFrame(() => {
+        if (current?.element.isConnected && current.terminal.element) current.fit.fit();
+      });
     });
     function draw4() {
       if (left) return;
@@ -14283,6 +14289,7 @@ ${h2.join(`
       left = true;
       menu2.leave();
       resize.disconnect();
+      cancelAnimationFrame(fitting);
     };
   }
 

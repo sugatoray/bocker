@@ -206,9 +206,12 @@ impl<'a> ContainerFilter<'a> {
         let name = format!("/{}", container.name);
         self.any("id", |value| container.id.starts_with(value))
             && self.any("status", |value| value == facts.state)
-            && self.any("label", |value| match value.split_once('=') {
-                Some((key, value)) => container.labels.get(key).is_some_and(|v| v == value),
-                None => container.labels.contains_key(value),
+            && self.filters.get("label").is_none_or(|labels| {
+                // A container needs all of them, and only one of other keys.
+                labels.iter().all(|label| match label.split_once('=') {
+                    Some((key, value)) => container.labels.get(key).is_some_and(|v| v == value),
+                    None => container.labels.contains_key(label),
+                })
             })
             && (self.names.is_empty()
                 || self
@@ -358,7 +361,8 @@ fn networks(container: &Container) -> Value {
                 "IPAddress": endpoint.ip_address.to_string(),
                 "IPPrefixLen": endpoint.prefix,
                 "Aliases": endpoint.aliases,
-                "MacAddress": "",
+                "GwPriority": endpoint.gw_priority,
+                "MacAddress": endpoint.mac(),
             }),
         );
     }
@@ -470,46 +474,64 @@ impl Store {
                 break;
             }
             let bundle = self.bundle(&container.key)?;
-            let state = self.state(&container.key)?;
-            let status = state["status"].as_str().context("missing runtime status")?;
-            let running = matches!(status, "running" | "paused");
-            if !all && !running {
-                continue;
+            match self.listed(container, &filter, &index, all, now) {
+                Ok(listed) => selected.extend(listed),
+                // It was removed in the meantime, as with `--rm`.
+                Err(_) if !bundle.is_dir() => {}
+                Err(error) => return Err(error),
             }
-            let (status_text, times) = status_text(&bundle, status, now)?;
-            let bindings = if running {
-                ports::bindings(&bundle)?
-            } else {
-                Vec::new()
-            };
-            let facts = Facts {
-                container: &container,
-                state: docker_state(status),
-                exit_code: times.exited.map(|(code, _)| code),
-                health: supervision::health(&bundle)?["status"]
-                    .as_str()
-                    .unwrap_or("none")
-                    .to_owned(),
-                bindings: &bindings,
-                exposed: exposed_ports(&index, &container),
-                layers: index
-                    .images
-                    .get(&container.image_id)
-                    .map(|image| image.layers.as_slice()),
-            };
-            if !filter.matches(&facts) {
-                continue;
-            }
-            let config: Value = read_json(&bundle.join("config.json"))?;
-            selected.push(Listed {
-                state: docker_state(status),
-                status: status_text,
-                command: process_args(&container, &config).join(" "),
-                bindings,
-                container,
-            });
         }
         Ok(selected)
+    }
+
+    /// What `ps` shows of a container, if it is one to show.
+    fn listed(
+        &self,
+        container: Container,
+        filter: &ContainerFilter,
+        index: &Index,
+        all: bool,
+        now: SystemTime,
+    ) -> Result<Option<Listed>> {
+        let bundle = self.bundle(&container.key)?;
+        let state = self.state(&container.key)?;
+        let status = state["status"].as_str().context("missing runtime status")?;
+        let running = matches!(status, "running" | "paused");
+        if !all && !running {
+            return Ok(None);
+        }
+        let (status_text, times) = status_text(&bundle, status, now)?;
+        let bindings = if running {
+            ports::bindings(&bundle)?
+        } else {
+            Vec::new()
+        };
+        let facts = Facts {
+            container: &container,
+            state: docker_state(status),
+            exit_code: times.exited.map(|(code, _)| code),
+            health: supervision::health(&bundle)?["status"]
+                .as_str()
+                .unwrap_or("none")
+                .to_owned(),
+            bindings: &bindings,
+            exposed: exposed_ports(index, &container),
+            layers: index
+                .images
+                .get(&container.image_id)
+                .map(|image| image.layers.as_slice()),
+        };
+        if !filter.matches(&facts) {
+            return Ok(None);
+        }
+        let config: Value = read_json(&bundle.join("config.json"))?;
+        Ok(Some(Listed {
+            state: docker_state(status),
+            status: status_text,
+            command: listing::command_line(&process_args(&container, &config)),
+            bindings,
+            container,
+        }))
     }
 
     /// The `GET /containers/json` summaries of the selected containers.
@@ -672,7 +694,7 @@ impl Store {
                 "DnsSearch": dns.dns_search,
                 "DnsOptions": dns.dns_options,
                 "ExtraHosts": dns.extra_hosts,
-                "LogConfig": { "Type": "json-file", "Config": {} },
+                "LogConfig": container.log_config(),
                 "Runtime": "youki",
                 "Init": container.init.then_some(true),
                 "Memory": resources["memory"]["limit"].as_i64().unwrap_or(0),
@@ -689,16 +711,17 @@ impl Store {
             "GraphDriver": { "Name": "bocker", "Data": null },
             "Mounts": container.mounts,
             "Config": {
-                "Hostname": config["hostname"],
-                "Domainname": "",
+                "Hostname": requested.hostname(&config),
+                "Domainname": config["domainname"].as_str().unwrap_or_default(),
                 "User": user,
-                "AttachStdin": false,
-                "AttachStdout": false,
-                "AttachStderr": false,
+                "AttachStdin": requested.is_attached("stdin"),
+                "AttachStdout": requested.is_attached("stdout"),
+                "AttachStderr": requested.is_attached("stderr"),
                 "Tty": process["terminal"].as_bool().unwrap_or(false),
                 "OpenStdin": container.interactive,
-                "StdinOnce": self.stdin_once(&container.key)?,
-                "Env": process["env"],
+                "StdinOnce": self.stdin_once(&container.key)?
+                    || container.interactive && requested.is_attached("stdin"),
+                "Env": requested.env(process),
                 "Cmd": cmd,
                 "Image": container.image,
                 "ExposedPorts": if exposed.is_empty() { Value::Null } else { Value::Object(exposed) },

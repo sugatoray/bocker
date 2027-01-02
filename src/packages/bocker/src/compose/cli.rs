@@ -1,0 +1,134 @@
+//! The command line of `bocker compose`. Each command has its own module.
+
+use std::path::PathBuf;
+
+use anyhow::Result;
+use clap::{Args, Subcommand};
+
+use super::{
+    build, config, create, down,
+    lifecycle::{self, stop_or_restart},
+    logs,
+    project::load_project,
+    ps, pull, rm, run, up,
+};
+use crate::store::Store;
+
+#[derive(Args)]
+pub struct Compose {
+    /// Read the project from FILE; repeat it to merge later files over it
+    #[arg(short, long, global = true)]
+    pub(super) file: Vec<PathBuf>,
+    #[arg(short = 'p', long, global = true)]
+    pub(super) project_name: Option<String>,
+    /// Read variables from FILE instead of the project's .env file
+    #[arg(long = "env-file", value_name = "FILE", global = true)]
+    pub(super) env_files: Vec<PathBuf>,
+    /// Turn on the services of a profile, or of all of them with *
+    #[arg(long = "profile", value_name = "NAME", global = true)]
+    pub(super) profiles: Vec<String>,
+    #[command(subcommand)]
+    pub(super) command: Action,
+}
+
+#[derive(Subcommand)]
+pub enum Action {
+    /// Validate and print the project configuration
+    Config,
+    /// Build the images of the services, or of the ones you name
+    Build(build::Options),
+    /// Pull the project's service images
+    Pull(pull::Pull),
+    /// Create and start the services, and show their output
+    Up(up::Up),
+    /// Create the containers of the services without starting them
+    Create(create::CreateServices),
+    /// Start the containers of the services, and of what they depend on
+    Start { services: Vec<String> },
+    /// Run a one-off command in a new container of a service
+    Run(Box<run::Run>),
+    /// Run a command in a service's running container
+    Exec(run::Exec),
+    /// Stop the services without removing their containers
+    Stop {
+        #[command(flatten)]
+        timeout: Timeout,
+        services: Vec<String>,
+    },
+    /// Stop the services' containers and start them again
+    Restart {
+        #[command(flatten)]
+        timeout: Timeout,
+        services: Vec<String>,
+    },
+    /// Pause the running containers of the services
+    Pause { services: Vec<String> },
+    /// Let the paused containers of the services go on
+    Unpause { services: Vec<String> },
+    /// Send a signal to the containers of the services
+    Kill(lifecycle::Kill),
+    /// Remove the stopped containers of the services
+    Rm(rm::Rm),
+    /// Stop and remove the project's containers
+    Down(down::Down),
+    /// List the project's containers
+    Ps,
+    /// Display service output
+    Logs { services: Vec<String> },
+}
+
+#[derive(Args)]
+pub struct Timeout {
+    /// Seconds before SIGKILL. Use -1 for an indefinite wait
+    #[arg(short = 't', long, allow_negative_numbers = true)]
+    timeout: Option<i64>,
+}
+
+impl Action {
+    /// Whether it is about the containers there are, whatever profiles they
+    /// were started with.
+    pub fn sees_all_services(&self) -> bool {
+        matches!(
+            self,
+            Self::Down(_)
+                | Self::Ps
+                | Self::Start { .. }
+                | Self::Stop { .. }
+                | Self::Restart { .. }
+                | Self::Pause { .. }
+                | Self::Unpause { .. }
+                | Self::Kill(_)
+                | Self::Rm(_)
+                | Self::Exec(_)
+        )
+    }
+}
+
+/// Runs the command on its project.
+pub fn execute(store: &Store, options: Compose) -> Result<i32> {
+    let loaded = load_project(&options)?;
+    match options.command {
+        Action::Config => config::run(loaded)?,
+        Action::Build(options) => build::run(store, loaded, &options)?,
+        Action::Pull(options) => pull::run(store, loaded, &options)?,
+        Action::Up(options) => return up::run(store, loaded, options),
+        Action::Create(options) => create::run(store, loaded, &options)?,
+        Action::Start { services } => lifecycle::start(store, &loaded, &services)?,
+        Action::Run(options) => return run::run(store, loaded, *options),
+        Action::Exec(options) => return run::exec(store, &loaded, options),
+        Action::Stop { timeout, services } => {
+            stop_or_restart(store, &loaded, &services, timeout.timeout, false)?;
+        }
+        Action::Restart { timeout, services } => {
+            stop_or_restart(store, &loaded, &services, timeout.timeout, true)?;
+        }
+        Action::Pause { services } => lifecycle::set_paused(store, &loaded, &services, true)?,
+        Action::Unpause { services } => lifecycle::set_paused(store, &loaded, &services, false)?,
+        Action::Kill(options) => lifecycle::kill(store, &loaded, &options)?,
+        Action::Rm(options) => rm::run(store, &loaded, &options)?,
+        Action::Down(options) => down::run(store, &loaded, &options)?,
+        Action::Ps => ps::run(store, &loaded)?,
+        Action::Logs { services } => logs::run(store, loaded, services)?,
+    }
+    Ok(0)
+}

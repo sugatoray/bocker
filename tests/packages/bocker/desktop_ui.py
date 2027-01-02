@@ -154,8 +154,11 @@ def check_shell(source, launch, screenshots):
                     problems = []
                     page.on("pageerror", lambda error: problems.append(str(error)))
                     page.on("console", lambda line: problems.append(line.text) if "Security" in line.text else None)
+                    # Chromium has no "pageerror" for some of these, such as a loop of size changes.
+                    page.add_init_script("window.problems = []; addEventListener('error', (event) => problems.push(event.message))")
                     page.goto(address)
                     walk_shell(page, root / "store", screenshots)
+                    problems += page.evaluate("problems")
                     assert not problems, problems
                     browser.close()
             finally:
@@ -1298,8 +1301,27 @@ def part_diagnostics(page, api):
     expect(page.get_by_role("heading", name="Engine", exact=True)).to_be_visible()
     expect(page.locator("#keys")).to_contain_text("1-9 0 sections")
     page.keyboard.press("0")
-    expect(shown).to_be_visible()
+    expect(shown).to_contain_text("Containers: 1")
     page.evaluate("Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => { window.copied = text; } } })")
+    page.keyboard.press("c")
+    assert until(page, lambda: copied() and "Containers: 1" in copied())
+
+    # Without a report yet, there is nothing to copy.
+    waiting = []
+    api["/api/diagnostics"] = waiting.append
+    page.reload()
+    page.evaluate("Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => { window.copied = text; } } })")
+    expect(page.get_by_role("heading", name="Diagnostics", exact=True)).to_be_visible()
+    page.keyboard.press("c")
+    expect(button("Copy report")).to_be_disabled()
+    expect(page.locator("#keys")).not_to_contain_text("c copy report")
+    assert copied() is None, copied()
+    assert until(page, lambda: waiting)
+    api["/api/diagnostics"] = report
+    for route in waiting:
+        route.fulfill(json=report)
+    expect(shown).to_contain_text("Containers: 1")
+    expect(page.locator("#keys")).to_contain_text("c copy report")
     page.keyboard.press("c")
     assert until(page, lambda: copied() and "Containers: 1" in copied())
     page.evaluate("localStorage.setItem('bocker-look', 'lightsout')")

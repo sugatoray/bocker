@@ -46,6 +46,7 @@ export function mount(element, api) {
   const said = node('p', { className: 'muted', role: 'status' });
   const copy = keyed('c', button('Copy report', 'primary', copyReport), 'copy report');
   copy.classList.add('report-copy'); // It keeps its width when its text changes.
+  copy.disabled = true; // Until there is a report to copy.
   const notice = node('div', { className: 'report-notice' });
 
   const selected = () => {
@@ -76,6 +77,7 @@ export function mount(element, api) {
     answer = found;
     notice.replaceChildren(...(answer.outdated ? [words(answer.outdated)] : []));
     draw();
+    copy.disabled = false;
   }
 
   async function copyReport() {

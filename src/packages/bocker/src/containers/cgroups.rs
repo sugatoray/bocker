@@ -1,13 +1,33 @@
 //! Whether the host has the cgroup v2 hierarchy that rootless containers
 //! need.
 
-use std::{ffi::CString, os::unix::ffi::OsStrExt, path::PathBuf};
+use std::{
+    ffi::CString,
+    fs,
+    os::unix::ffi::OsStrExt,
+    path::{Path, PathBuf},
+};
+
+use anyhow::{Context, Result};
 
 /// Where the runtime looks for cgroups.
 fn root() -> PathBuf {
     std::env::var_os("BOCKER_CGROUP_ROOT_PATH")
         .filter(|path| !path.is_empty())
         .map_or_else(|| "/sys/fs/cgroup".into(), PathBuf::from)
+}
+
+/// Where the runtime puts containers: beside the cgroup of this process.
+pub(super) fn beside_this_one() -> Result<PathBuf> {
+    let own = fs::read_to_string("/proc/self/cgroup")?;
+    let own = own.lines().find_map(|line| line.strip_prefix("0::"));
+    let own = Path::new(own.context("this host has no cgroup v2")?);
+    Ok(own.parent().unwrap_or(own).to_owned())
+}
+
+/// The folder of a cgroup, whose path starts with `/`.
+pub(super) fn folder(path: &Path) -> PathBuf {
+    root().join(path.strip_prefix("/").unwrap_or(path))
 }
 
 /// Why the bundled runtime can't use this host's cgroups, or None with

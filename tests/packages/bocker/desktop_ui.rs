@@ -6,6 +6,7 @@ use std::{
     fs,
     io::{BufRead, BufReader, Cursor, Read, Write},
     net::{Shutdown, TcpListener, TcpStream},
+    os::fd::AsRawFd,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -21,6 +22,11 @@ const BOCKER: &str = env!("CARGO_BIN_EXE_bocker");
 /// command runs on the host until the container is killed.
 const RUNTIME: &str = r#"#!/bin/sh
 set -eu
+# In one step, so that nobody reads half a file.
+set_state() {
+  printf '{"status":"%s"}\n' "$2" > "$root/$1/state.$$"
+  /bin/mv -f "$root/$1/state.$$" "$root/$1/state"
+}
 RUN_PROCESS='import json, os, sys
 p = json.load(open(sys.argv[1]))["process"]
 os.execve("/bin/sh", p["args"], {"PATH": "/usr/bin:/bin"})'
@@ -31,7 +37,7 @@ command=$1
 shift
 case "$command" in
   state) /bin/cat "$root/$1/state" ;;
-  kill) printf '{"status":"stopped"}\n' > "$root/$1/state" ;;
+  kill) set_state "$1" stopped ;;
   delete) /bin/rm -rf "$root/$1" ;;
   run)
     pid_file= bundle= previous=
@@ -40,7 +46,7 @@ case "$command" in
       previous=$name
     done
     /bin/mkdir -p "$root/$name"
-    printf '{"status":"running"}\n' > "$root/$name/state"
+    set_state "$name" running
     if [ -n "$pid_file" ]; then printf '%s\n' "$$" > "$pid_file"; fi
     /usr/bin/python3 -c "$RUN_PROCESS" "$bundle/config.json" || true
     while [ -f "$root/$name/state" ] && [ "$(/bin/cat "$root/$name/state")" != '{"status":"stopped"}' ]; do
@@ -537,7 +543,7 @@ fn a_code_works_once_and_a_second_bocker_ui_gets_its_own() {
         .args(["ui", "--no-open", "--port", &port])
         .output()
         .unwrap();
-    assert_eq!(output.status.code(), Some(125));
+    assert_eq!(output.status.code(), Some(1));
     let message = String::from_utf8_lossy(&output.stderr).into_owned();
     assert!(
         message.contains(&format!("port {port} is in use")),
@@ -878,6 +884,12 @@ fn relays_the_local_registry_and_nothing_else() {
         stream
             .write_all(b"HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic\r\nSet-Cookie: a=b\r\nContent-Type: text/html\r\nContent-Length: 2\r\n\r\n{}")
             .unwrap();
+        // Closing it isn't enough: a process that another test starts at the
+        // time has a copy for a moment, which would still take connections.
+        assert_eq!(
+            unsafe { libc::shutdown(registry.as_raw_fd(), libc::SHUT_RD) },
+            0
+        );
         head
     });
     let mut headers = page.headers();
@@ -910,8 +922,16 @@ fn relays_the_local_registry_and_nothing_else() {
     for private in [page.key.as_str(), "secret=1"] {
         assert!(!head.contains(private), "{head}");
     }
-    // Nothing listens there now.
-    let gone = page.get("/api/registry/v2/");
+    // Nothing listens there now. A process that another test starts can hold a
+    // copy of the closed socket for a moment: it connects, and then resets.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let gone = loop {
+        let gone = page.get("/api/registry/v2/");
+        if gone.status != 502 || Instant::now() >= deadline {
+            break gone;
+        }
+        thread::sleep(Duration::from_millis(20));
+    };
     assert_eq!(gone.status, 503, "{}", gone.text());
     assert!(
         gone.text().contains("bocker registry serve"),

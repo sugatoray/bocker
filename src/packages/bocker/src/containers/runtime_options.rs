@@ -1,6 +1,6 @@
 //! Resource limits and security options, applied to the OCI runtime spec.
 
-use std::{collections::BTreeSet, path::Path};
+use std::{collections::BTreeSet, fs, path::Path};
 
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
@@ -304,6 +304,54 @@ fn ulimit(text: &str) -> Result<Value> {
     Ok(json!({"type": format!("RLIMIT_{}", name.to_ascii_uppercase()), "soft": soft, "hard": hard}))
 }
 
+/// A kernel setting that each network or IPC namespace has of its own.
+pub(crate) fn sysctl(text: &str) -> Result<(String, String)> {
+    const SETTINGS: [&str; 8] = [
+        "kernel.msgmax",
+        "kernel.msgmnb",
+        "kernel.msgmni",
+        "kernel.sem",
+        "kernel.shmall",
+        "kernel.shmmax",
+        "kernel.shmmni",
+        "kernel.shm_rmid_forced",
+    ];
+    text.split_once('=')
+        .filter(|(key, _)| {
+            SETTINGS.contains(key) || key.starts_with("net.") || key.starts_with("fs.mqueue.")
+        })
+        .map(|(key, value)| (key.to_owned(), value.to_owned()))
+        .with_context(|| {
+            format!(
+                "sysctl {text:?} is not allowed: use net.*, fs.mqueue.* or those of shared memory"
+            )
+        })
+}
+
+fn umask(text: &str) -> Result<u32> {
+    ensure!(
+        !text.is_empty() && text.bytes().all(|digit| matches!(digit, b'0'..=b'7')),
+        "the umask must be an octal number, such as 022"
+    );
+    Ok(u32::from_str_radix(text, 8)?)
+}
+
+/// Whether this process may give a container such a value. Only root can go
+/// below the value that the session started with.
+pub(super) fn check_oom_score(adjustment: i64) -> Result<()> {
+    const FILE: &str = "/proc/self/oom_score_adj";
+    let own = fs::read_to_string(FILE)?;
+    let own = own.trim();
+    if own.parse::<i64>()? <= adjustment {
+        return Ok(());
+    }
+    let allowed = fs::write(FILE, adjustment.to_string());
+    let _ = fs::write(FILE, own);
+    allowed.with_context(|| {
+        format!("--oom-score-adj {adjustment} is below {own}, the value of this session, and only root can lower it")
+    })
+}
+
 /// Container-only runtime options for `create` and `run`.
 #[derive(clap::Args, Clone, Default)]
 pub struct RuntimeOptions {
@@ -328,6 +376,15 @@ pub struct RuntimeOptions {
     /// no-new-privileges[=true|false] or seccomp=unconfined
     #[arg(long = "security-opt", value_name = "OPTION")]
     pub security_opt: Vec<String>,
+    /// Set a kernel setting of the container's network or shared memory
+    #[arg(long = "sysctl", value_name = "KEY=VALUE", value_parser = sysctl)]
+    pub sysctls: Vec<(String, String)>,
+    /// Set the umask, in octal
+    #[arg(long, value_name = "MODE", value_parser = umask)]
+    pub umask: Option<u32>,
+    /// Change how soon the kernel ends it when memory is out (-1000 to 1000)
+    #[arg(long, value_name = "NUMBER", allow_negative_numbers = true)]
+    pub oom_score_adj: Option<i64>,
     /// Mount the container's root filesystem read-only. `create` and `run`
     /// set it; `workspace --read-only` refers to the workspace mount instead.
     #[arg(skip)]
@@ -339,6 +396,22 @@ pub struct RuntimeOptions {
 }
 
 impl RuntimeOptions {
+    /// Refuses settings that would be those of the host.
+    pub(super) fn check_sysctls(&self, own_network: bool, own_ipc: bool) -> Result<()> {
+        for (key, _) in &self.sysctls {
+            let (own, what) = if key.starts_with("net.") {
+                (own_network, "network")
+            } else {
+                (own_ipc, "IPC")
+            };
+            ensure!(
+                own,
+                "sysctl {key} is not allowed in the {what} namespace of the host"
+            );
+        }
+        Ok(())
+    }
+
     pub fn validate(&self) -> Result<()> {
         let mut spec = json!({
             "root": {}, "process": {"capabilities": {}}, "linux": {"seccomp": {}},
@@ -431,6 +504,20 @@ impl RuntimeOptions {
             && Path::new("/proc/sys/net/ipv4/ip_unprivileged_port_start").exists()
         {
             spec["linux"]["sysctl"] = json!({LOW_PORT_SETTING: "0"});
+        }
+        for (key, value) in &self.sysctls {
+            spec["linux"]["sysctl"][key] = json!(value);
+        }
+        if let Some(umask) = self.umask {
+            spec["process"]["user"]["umask"] = json!(umask);
+        }
+        // Docker leaves a 0 out too.
+        if let Some(adjustment) = self.oom_score_adj.filter(|adjustment| *adjustment != 0) {
+            ensure!(
+                (-1000..=1000).contains(&adjustment),
+                "invalid value {adjustment}: the range for --oom-score-adj is -1000 to 1000"
+            );
+            spec["process"]["oomScoreAdj"] = json!(adjustment);
         }
         let caps: Vec<String> = set.iter().map(|cap| format!("CAP_{cap}")).collect();
         spec["process"]["capabilities"] = json!({

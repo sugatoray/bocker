@@ -123,7 +123,7 @@ These values come from `src/packages/bocker/package.json` and `scripts/buildkit.
    - The [changelogs of the companion packages](#changelogs-of-the-companion-packages): each gets an entry for the new version.
 2. Add the entries of the two Bocker changelogs by hand, check those of the companion packages, and change the version in the [acceptance test](UAT.md).
 3. Rebuild the [banner](#banners), because it shows the version.
-4. Record the [CLI tour](#cli-tour) again with the new build. No test fails if you forget it, and users see the old version in `bocker ui`.
+4. Record the [CLI tour](#cli-tour) again with the new build. If a command now ends with another exit status, change `exit` in `sessions.yaml` first. No test fails if you forget it, and users see the old version in `bocker ui`.
 
 The script changes nothing if a place that it expects is missing. `tests/packages/bocker/bump_version.cjs` tests it.
 
@@ -449,7 +449,7 @@ Both engines need a local Alpine 3.22 image.
 
 ### Features and lifecycle suites
 
-Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that need no runtime. `tests/packages/bocker/lifecycle.rs` uses a disposable fixture as the runtime.
+Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that need no runtime. `templates.rs` tests what `--format` and `-f` print, with the output of real Docker as the expected text. `image_options.rs` tests the options of `pull`, `push`, `load`, `save`, `image inspect` and `images`, with a real `bocker registry serve`. The layout of the `images` table for terminals has unit tests in `src/image/table.rs`. `tests/packages/bocker/lifecycle.rs` uses a disposable fixture as the runtime.
 
 **`lifecycle.rs` covers:**
 
@@ -458,6 +458,23 @@ Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that n
 - Compose volumes and `run --rm` cleanup, because these need `compose up` and an attached run that finishes. `run --rm` uses the `exits` workload, so that the container exits on its own.
 
 `lifecycle/compose.rs` is a module of this suite. It tests `compose up` (attached), `run`, `exec`, `stop` and `restart`.
+
+**The code of Compose**, in `src/compose/`:
+
+| File | What it has |
+| --- | --- |
+| `cli.rs` | The options and commands, and which function runs each one |
+| `project.rs` | Finds, reads and checks the files. `Loaded` is the project that a command gets |
+| `model.rs` | The types of the settings in a file |
+| `settings.rs` | The settings that are also options of `run`, and how they become those options |
+| `resources.rs` | Volumes, networks, secrets and configs: their types, and how a service gets them |
+| `service.rs` | Turns a service into the options of a container |
+| `owned.rs` | Which containers belong to which service, which are orphans, and whether a service changed since its container was made |
+| `config.rs`, `build.rs`, `pull.rs`, `create.rs`, `up.rs`, `run.rs`, `lifecycle.rs`, `rm.rs`, `down.rs`, `ps.rs`, `logs.rs` | The commands. `build.rs` also has the settings of `build`, `run.rs` has `exec`, and `lifecycle.rs` has `start`, `stop`, `restart`, `pause`, `unpause` and `kill` |
+
+The label `com.docker.compose.config-hash` of a container has the hash of its service. If you change how Bocker writes a setting of a service, this hash changes, and the next `up` replaces the containers. Thus leave out a new setting that is not set (`skip_serializing_if`).
+
+`compose_settings.rs` tests the settings, `compose_builds.rs` those of `build`, and `compose_resources.rs` the volumes, networks, secrets and configs. `compose_commands.rs` tests what `config`, `build`, `ps`, `logs` and `down` print, and `compose_lifecycle.rs` the commands and options that create, replace and remove containers. Put the tests of a new command there or in a suite of its own.
 
 **Rules for `lifecycle.rs`:**
 
@@ -499,7 +516,52 @@ Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that n
 
 ### Suites with a runtime that runs commands
 
-`tests/packages/bocker/stand_in/mod.rs` is a small store for new suites, with a stand-in for youki. It runs a `/bin/sh` command on this computer, so a test can read its output, its environment and its exit status. Other containers run until they are stopped. `command_groups.rs` uses it. To use it in a new suite, write `mod stand_in;`.
+`tests/packages/bocker/stand_in/mod.rs` is a small store for new suites, with a stand-in for youki. It runs a `/bin/sh` command on this computer, so a test can read its output, its environment and its exit status. Other containers run until they are stopped. `command_groups.rs`, `exec.rs`, `container_logs.rs`, `container_names.rs`, `namespaces.rs`, `run_options.rs`, `exit_statuses.rs`, `label_filters.rs`, `network_options.rs`, `container_cleanup.rs`, `devices_and_volumes.rs`, `mac_addresses.rs`, `log_options.rs`, `container_sys.rs`, `network_long_form.rs`, `compose_commands.rs`, `compose_settings.rs`, `compose_resources.rs`, `compose_builds.rs` and `compose_lifecycle.rs` use it. To use it in a new suite, write `mod stand_in;`. `stand_in/api.rs` starts the Engine API on that store, and reads its answers.
+
+### Stored output
+
+`output.frames` in the folder of a container holds what it wrote. `src/containers/execution/streams.rs` has the format, and `src/containers/logs.rs` makes lines of it for `logs` and the Engine API.
+
+- Each frame has its stream and its time. Frames from before 0.37.0 have no time, and the reader takes both.
+- A frame with a time and no output is the end of a stream in one run.
+- With `--log-opt max-size`, older files get a number after the name, such as `output.frames.7`. Numbers only grow while older files are there, and a file keeps its number, so that a reader finds the next one.
+- A reader notices that the writer went on by the inode of `output.frames`. It reads the rest of its open file first.
+- `src/containers/log_driver.rs` has the limits of each `--log-driver`.
+- The monitor writes the file for detached and TTY runs. For other foreground runs, the client does, in `execution/foreground.rs`.
+
+### The end of a container
+
+`record_end` in `src/containers/execution.rs` records the end of every run: it waits for the signals on their way (`signal.lock`), leaves the networks, writes the `stop` event if a stop waits for this end (`stop.lock`), then the `die` event, and writes the `exit-code` file last. This is Docker's order: `kill`, `disconnect`, `unmount`, `stop`, `die`. Code that does something after the end, such as a removal, waits for that file with `await_recorded_end`.
+
+- **Detached and TTY runs:** the monitor records the end, and removes a container with the marker `remove-on-exit`.
+- **Other foreground runs:** the client records it. The runtime is not the client's child, but that of the hidden `bocker internal-keeper`, because only a parent gets the exit status. If the client is gone by then, the keeper records the end and removes the container. It saves no output.
+- A container keeps its folder, its key, when it is renamed. Use `container_at` for a key, and `resolve_container` only for what a user typed.
+- `tests/packages/bocker/container_cleanup.rs` checks this.
+
+### Shared namespaces
+
+`src/containers/namespaces.rs` has the options that share something with the host or another container.
+
+- `start` writes the path of the other container's namespace into the spec, so it is right after each restart of that container.
+- `/dev/shm` is a mount, not a part of the IPC namespace. The hidden `bocker internal-share-memory` is a hook of the runtime that takes it from the other container.
+- In a shared PID namespace, the kernel does not end the other processes with the first. Bocker does it with `cgroup.kill`. It writes only to a cgroup whose last part is the folder name of the container, and never to one that Bocker is in.
+
+### Commands with a keeper
+
+`src/containers/exec.rs` runs `exec`. A command that can go on without its client, with `-d` or `-it`, gets a keeper: the hidden `bocker internal-exec`, in a session of its own.
+
+- The keeper starts the command with youki's `--detach`. It is a subreaper, so the command becomes its child, and it gets the exit status for the `exec_die` event.
+- It takes the command's terminal from youki's `--console-socket`, keeps it, and passes a copy to the client. When the client is gone, it reads the terminal empty, so that the command does not stop at a full one.
+- `compose exec -d` uses it also. The Engine API keeps its own exec sessions, in `src/engine_api/exec.rs`.
+- A stand-in for youki must write the file of `--pid-file` after `exec --detach`.
+
+### Exit statuses
+
+`src/main.rs` has the rules for both builds: `failure_status` for a command that fails, and `usage_status` for a command line that clap refuses. `tests/packages/bocker/exit_statuses.rs` has the cases, recorded with Docker.
+
+- youki returns 255 when it can't start a program, but a program can return 255 too. `src/containers/failure.rs` reads youki's messages to tell them apart, and finds 126 or 127 in them. When you update youki, check its messages against that file.
+- `run` finds the messages in the container's standard error. `exec` has youki write them to a file with `--log`, so that they never mix with the output of the command. A stand-in for youki must accept `--log FILE --log-format json` before `exec`.
+- Only the commands that call `exit_status` return the status of a `Failure`. For the others, such as `start`, it is an error as any other, with status 1.
 
 ### Node.js suites
 
@@ -612,15 +674,30 @@ Each Engine API slice in `docs/design/engine-api.md` starts with tests that fail
 
 ### Dockerfile builds
 
-`tests/packages/bocker/build_mounts.rs` tests `RUN --mount` and `RUN --network`. It needs `unshare` and unprivileged user namespaces.
+Six suites in `tests/packages/bocker/` build Dockerfiles. Those with `RUN` steps need `unshare` and unprivileged user namespaces.
+
+- `build_mounts.rs` tests `RUN --mount`, `RUN --network` and the layer cache.
+- `dockerfile_parser.rs` tests heredocs, parser directives and continued lines. Its expected results come from the real `docker build`.
+- `dockerfile_copy.rs` tests the sources and options of `COPY` and `ADD`. Its expected results come from the real `docker build` too.
+- `dockerfile_add.rs` tests `ADD` of Git repositories, `--unpack` and `--chmod` with letters. It starts a `git daemon` on the loopback address, so it needs `git`.
+- `dockerfile_stages.rs` tests which stages run, and files that their owner can't read. Run it as a user other than root, or the second part tests nothing.
+- `build_options.rs` tests the options of `build`, stdin and `.dockerignore`. With `FAKE_SPEC=FILE`, the stand-in youki writes the spec of a step to `FILE`.
+
+All use the fixture in `build_fixture/mod.rs`:
 
 - The stand-in youki is a Python script next to a hard link of the binary, as in `engine_api.rs`. It does these steps:
   1. It enters new user and mount namespaces with `unshare -Urm`.
   2. It makes the bind and tmpfs mounts of the spec in the root filesystem.
   3. It uses `chroot`, and runs the process.
 - The base image holds `/bin/sh` of the host, and the libraries that `ldd` lists. Thus its Dockerfiles use shell builtins only.
-- `RUN` is in `src/builder/run.rs`.
-- The layer cache is in `src/builder/layer_cache.rs`. The key of a step must hold all that the step reads. If a step starts to read something new, add it to `Copy::inputs` in `src/builder.rs` or to `cache_inputs` in `run.rs`. Increase `VERSION` when the key or the result of a step changes.
+- `src/builder/parser.rs` reads the Dockerfile. `--change` and `ONBUILD` triggers use it too. `src/builder.rs` runs the instructions.
+- `src/builder/plan.rs` finds the stages that the target needs, and checks the others. A new instruction or option that reads another stage needs an entry in its `reads`.
+- `RUN` is in `src/builder/run.rs`. `COPY` and `ADD` are in `src/builder/copy.rs`.
+- `src/builder/git.rs` runs `git` for `ADD`. `src/builder/mode.rs` reads `--chmod`.
+- `src/builder/patterns.rs` matches names as Docker does, for `--exclude` and `.dockerignore`.
+- `src/builder/context.rs` reads stdin and `.dockerignore`. `src/cli/build.rs` has what only the command does: `-q`, `--iidfile` and stdin.
+- The layer cache is in `src/builder/layer_cache.rs`. The key of a step must hold all that the step reads. If a step starts to read something new, add it to `Copy::inputs` in `src/builder/copy.rs` or to `cache_inputs` in `run.rs`. Increase `VERSION` when the key or the result of a step changes.
+- The build isn't root, so a file can be closed to it. Use `layer_cache::readable` before you read a root filesystem. It opens what is closed, tells the real modes, and closes it again.
 - Cache mounts are in `src/builder/cache.rs`. Each cache has one directory, one `.json` record and one `.lock`. Never delete the lock files, or two processes can lock different files.
 
 ### BuildKit
@@ -886,6 +963,7 @@ To update Rust, read [Rust version](#rust-version).
 **Network records:**
 
 - Records are in `networks/<name>.json`. They change only under the store lock.
+- `src/networks/ipam.rs` chooses the subnet, the gateway and the addresses of containers. `tests/packages/bocker/network_options.rs` has its cases, recorded with Docker.
 - Membership is computed from container records. Thus a removed container leaves no stale endpoint.
 - Until shared namespaces exist, the `config.json` of a member keeps its own network namespace. Assert that. Change the assertion when the shared-namespace slice lands.
 
@@ -897,6 +975,7 @@ To update Rust, read [Rust version](#rust-version).
 - The `Cleanup` guard of each test kills its holder, so a failed test leaves no process. To check, run `pgrep -fa internal-network-holder`.
 - It covers `started`: a member is detached when its workload exits, which a pidfd watches.
 - It covers the in-place `connect` and `disconnect` requests, with a `python3` server as the workload.
+- It covers the default route: `choose_route` in `src/networks/holder.rs` has the rule for `--gw-priority`.
 - `src/networks/` has unit tests for these parts:
   - Netlink message layouts and link plans.
   - The generated `resolv.conf` and `hosts` text.
@@ -950,6 +1029,8 @@ To update Rust, read [Rust version](#rust-version).
 - They put fixture `docker-credential-*` scripts first on `PATH`, to cover credential helpers and plaintext Docker config entries.
 - They set `BOCKER_CREDENTIAL_STORE=file`, or put a stand-in `secret-tool` first on `PATH`. Do the same in a new test that logs in, or it writes to the keyring of the developer.
 - On macOS and Windows, the unit test `the_systems_store_keeps_replaces_and_forgets_a_login` uses the real store, with an entry that it removes again.
+
+**The registry over HTTP** has its own listener, `local_registry/front.rs`, in front of tiny_http. It looks at the first byte of each connection, refuses TLS with an answer that starts with `HTTP/`, and passes the rest to tiny_http over an abstract Unix socket. `http_answers_a_tls_attempt_at_once_and_still_serves_http` tests it. To check it with Docker, time a `docker push` to `bocker registry serve`: it must not wait 10 seconds.
 
 **Manifest list tests** in `local_registry.rs` run against a real `bocker registry serve`:
 

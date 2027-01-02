@@ -39,61 +39,32 @@ These are also by design, by the maintainer's answers:
 
 | Command | Missing | Item |
 | --- | --- | --- |
-| `exec` | `-d`, `-e`, `--env-file`, `-w`, `--privileged`, `--detach-keys` | 37.2 |
-| `logs` | `-n`/`--tail`, `--since`, `--until`, `-t`, `--details` | 37.3 |
-| `network inspect`, `volume inspect` | `-f`/`--format`. `network inspect` also `-v` | 37.4 |
-| `run`, `create` | `-d` together with `--rm`, `create --rm`, `-h`/`--hostname`, `--domainname`, `--cidfile`, `--annotation`, `-q` | 37.5 |
-| `run`, `create` | `--sysctl`, `--umask`, `--oom-score-adj`, `--ipc`, `--pid`, `--uts`, `--cgroupns`, `--cgroup-parent`, `--userns host` | 38.1 |
-| `run`, `create` | `--device`, `--volumes-from`, `--volume-driver`, `--mac-address` | 38.2 |
-| `run`, `create` | `--log-driver`, `--log-opt`, `-a`/`--attach`, `--health-start-interval` | 38.3 |
-| `build` | `-q`, `--pull`, `--iidfile`, `--add-host`, `--shm-size`, `--ulimit`, `-f -`, and a context from stdin | 38.6 |
-| `pull`, `push` | `-a`, `-q`. `push` also `--platform` | 38.7 |
-| `load`, `save`, `image inspect`, `images` | `load -q`, `save --platform`, `image inspect --platform`, `images -a` | 38.7 |
-| `network create`, `network connect` | `create --ip-range`, `--aux-address` and `--ipam-opt`. `connect --gw-priority` | 38.8 |
+| `run`, `create` | `--log-opt` with `tag`, `labels`, `env`, `mode` and `max-buffer-size`, and the log drivers that send the output elsewhere, such as `syslog` | None yet |
 | `compose` | 20 commands and most options: see [Compose](#compose) | 39.x |
+| `load` | Several platforms in `--platform`, which need the whole index of an image | 40.5 |
 | `images --tree` | The whole command option | 40.5 |
 | `manifest`, `commit` | `manifest inspect -v`, `manifest annotate --os-version` and `--os-features`, `commit --no-pause` | 40.8 |
 
-`run -h` shows Bocker's help. In Docker it sets the hostname, so a script with `run -h web IMAGE` gets help text and exit status 0.
-
 ### Exit status
 
-Bocker uses 125 for almost every failure. Scripts can't tell a missing program from a broken Bocker. All in 37.6.
+37.6 gave Bocker the statuses of Docker. `create` returns 1 for its own failures, and 125 only for wrong options. An earlier version of this page said 125 for both.
 
 | Case | Docker | Bocker |
 | --- | --- | --- |
-| `run` or `exec` of a program that does not exist | 127 | 255 |
-| `run` of a file that is not executable | 126 | 255 |
-| `exec`, `logs`, `stop`, `start`, `rm`, `kill`, `wait`, `cp`, `attach` or `port` with an unknown container | 1 | 125 |
-| `tag`, `save`, `load`, `pull`, `push`, `volume` and `network` failures | 1 | 125 |
-| `build` and `compose` failures | 1 | 125 |
-| An unknown option | 125 (`compose`: 1) | 2 |
-| A missing argument or an unknown command | 1 | 2 |
-| `bocker`, `bocker container` or `bocker image` alone | 0, with the help | 2, with the help |
-| `rm -f` of a container that does not exist | 0 | 125 |
+| `compose up -d` of a service whose program does not exist | 255 | 1 |
+| `ps --filter x`, without a value | 125 | 1 |
+| A missing file for `create --env-file` | 125 | 1 |
 
-`run` and `create` keep 125 for their own failures, as in Docker.
+These stay until somebody needs them.
 
 ### Behavior
 
 | What happens | Docker | Bocker | Item |
 | --- | --- | --- | --- |
-| `logs` of a container that ran in the foreground | Shows the output | “only detached containers have stored output” | 37.3 |
-| `inspect -f '{{.Config.Cmd}}'` | `[sh -c x]` | `[String("sh"), String("-c"), String("x")]` | 37.4 |
-| `\t` in the `--format` of `images`, `volume ls`, `network ls`, `search` and `stats` | A tab | The two characters `\t` | 37.4 |
-| `volume inspect` and `network inspect` of an unknown name | `[]` on stdout, then the error | Only the error | 37.4 |
-| `run -d` and `create` print | The ID | The name | 37.7 |
-| The name of a container without `--name` | `dreamy_saha` | `container-A9n7gt` | 37.7 |
-| `HOSTNAME` in the environment | Set | Missing | 37.5 |
-| `run -it` when stdin is not a terminal | Refused, status 1 | Runs | 37.5 |
-| `COMMAND` in `ps` | `"sh -c 'echo a; …"` | `"sh -c echo a; …"`, without the inner quotes | 37.5 |
-| Dockerfile heredocs (`COPY <<EOF`, `RUN <<EOF`) | Work | “HELLO requires at least one argument” | 38.4 |
-| `# escape=` directive, `MAINTAINER` | Work | Errors | 38.4 |
-| `COPY --from=IMAGE`, `--exclude`, `--parents` | Work | Errors | 38.5 |
-| `NAME.dockerignore` beside a Dockerfile | Used | Ignored | 38.6 |
-| `images` | IMAGE, ID, DISK USAGE, CONTENT SIZE, EXTRA | REFERENCE and IMAGE ID | 38.7 |
-| Ctrl+C on `run --rm` without `-t` | Stops and removes the container | The container stays | 38.9 |
-| `stop` and `die` events | `die` first | Sometimes `stop` first | 38.9 |
+| A `RUN` step that reads a file closed to its owner, after `RUN chmod 000` | Works | “Permission denied”. The step has only the capability `NET_BIND_SERVICE`, not `DAC_OVERRIDE` | [H12](#3-to-discuss) |
+| `ADD` of a Git repository on macOS and Windows | Works | Needs `git` in the VM image | Not planned: the image stays small |
+| Archives with bzip2 or xz, in `ADD` and `build -` | Unpacked | `ADD` copies the file, and `build -` refuses it | Not planned |
+| `run --network` more than once, and its `ip6=`, `link-local-ip=` and `driver-opt=` settings | One network for each option | One network, and errors that name the setting. Use `network connect` for more networks | None yet |
 | `compose ps` | Seven columns, running containers only | NAME, IMAGE and STATUS, stopped ones too | 39.6 |
 | `compose logs` | `a-1  \| text` | `==> a <==` headings | 39.6 |
 | `compose config` | Only what is set | Also `null` and empty settings | 39.7 |
@@ -105,24 +76,21 @@ Bocker uses 125 for almost every failure. Scripts can't tell a missing program f
 
 ### Compose
 
-**Commands that are missing:** `start`, `create`, `kill`, `rm`, `pause`, `unpause` (39.5); `images`, `ls`, `port`, `top`, `stats`, `events`, `version`, `volumes`, `wait` (39.6); `cp`, `export`, `commit`, `attach`, `push` (39.8).
+**Commands that are missing:** `images`, `ls`, `port`, `top`, `stats`, `events`, `version`, `volumes`, `wait` (39.6); `cp`, `export`, `commit`, `attach`, `push` (39.8).
 
 **Options that are missing:**
 
-- `up`: `--no-build`, `--pull`, `--no-recreate`, `--remove-orphans`, `--no-start`, `-V`, `--always-recreate-deps`, `--quiet-pull`, `-y` (39.5).
-- `down`: `--rmi`, `--remove-orphans`, `-t` (39.5).
+- `up`: `--timestamps` and `--no-color` (none yet).
 - `ps` and `logs`: all of them (39.6).
 - `config`: all 20 (39.7). `compose --project-directory`, `--progress`, `--ansi`, `--parallel` and `--dry-run` (39.7).
-- `build`: `--build-arg`, `--no-cache`, `--pull`, `-q`, `--with-dependencies` (39.4). `pull`: `-q`, `--policy`, `--ignore-pull-failures` and others (39.5).
 
-**File settings.** Docker's schema has 87 service settings, and Bocker takes 26. An unknown one is an error, so many real files don't start.
+**File settings.** Docker's schema has 94 service settings, and Bocker takes 68. An unknown one is an error, so many real files don't start.
 
 | Settings | Item |
 | --- | --- |
-| `labels`, `label_file`, `hostname`, `domainname`, `tmpfs`, `stop_signal`, `stop_grace_period`, `shm_size`, `ulimits`, `cpuset`, `cpu_shares`, `cpu_quota`, `cpu_period`, `mem_reservation`, `memswap_limit`, `platform`, `pull_policy`, `annotations`, `init`, `deploy.resources` | 39.2 |
-| `sysctls`, `devices`, `ipc`, `pid`, `uts`, `cgroup`, `cgroup_parent`, `userns_mode`, `umask`, `oom_score_adj`, `logging`, `volumes_from`, `healthcheck.start_interval` | 39.2, after 38.1 to 38.3 |
-| The long form of `volumes`; `name`, `external` and `labels` of volumes and networks; `ipam`; `secrets` and `configs` | 39.3 |
-| `build` beyond `context` and `dockerfile`: `args`, `target`, `labels`, `tags`, `secrets`, `ssh`, `no_cache`, `pull`, `network`, `extra_hosts`, `dockerfile_inline` and others | 39.4 |
+| `driver_opts`, `enable_ipv6` and more than one subnet of networks; `volume.subpath`, `bind.propagation` and the types `image`, `cluster` and `npipe` of `volumes` | None; also not in `network create` and `run --mount` |
+| `build` with `additional_contexts`, `entitlements`, `isolation`, `privileged`, a `context` in Git or a `platforms` of another computer | None; also not in `bocker build` |
+| `pull_policy` with `daily`, `weekly`, `refresh` and `every_…`; `pull_refresh_after`; `network_mode: service:NAME`; `links`; `attach`; `use_service_name_alias` and the other rare settings of a network | None yet |
 
 ## 3. To discuss
 
@@ -134,6 +102,7 @@ Nobody builds these before the maintainer answers.
 | H6 | `login` takes a password only with `--password-stdin`. Docker also asks for it, and takes `-p`. | Ask for it in a terminal? Take `-p`? | Ask: yes. `-p`: no, because other users can see it. | Later |
 | H7 | Some options can't work without root or a daemon: `--blkio-*`, `--cpu-rt-*`, `--memory-swappiness`, `--oom-kill-disable`, `--device-cgroup-rule`, `--gpus`, `--storage-opt`, `--runtime`, `--isolation`, `--link`, `--use-api-socket` | Refuse them, or accept them with a warning? | Refuse, with a message that gives the reason | Later |
 | H10 | `bocker build` uses its own builder. `buildx`, `bake`, `--output`, `--cache-from`, `--cache-to` and builds for many platforms need BuildKit. | Should `bocker build` use BuildKit when it is installed? | None yet | After 0.38.0 |
+| H12 | A `RUN` step has only the capability `NET_BIND_SERVICE`, so it can't read a file that is closed to its owner. Docker's steps can, and so can `bocker run`. | Give `RUN` steps `DAC_OVERRIDE` too? | Yes: `bocker run` has it already, and in a step it only opens files of the user who builds | Open |
 
 ### Answered
 

@@ -598,6 +598,9 @@ fn hello(args: Vec<String>, tty: Option<Size>, shares: Option<&str>) -> Result<H
     };
     let mut env = guest_environment(std::env::vars(), shares.as_ref());
     env.insert(CLIENT_VERSION.to_owned(), client_version());
+    if tty.is_none() && io::stdin().is_terminal() {
+        env.insert(TERMINAL_INPUT.to_owned(), "1".to_owned());
+    }
     Ok(Hello {
         version: protocol::VERSION,
         argv,
@@ -608,9 +611,15 @@ fn hello(args: Vec<String>, tty: Option<Size>, shares: Option<&str>) -> Result<H
     })
 }
 
-/// Tells the guest's `bocker version` which client a command came from. The
-/// agent lets this one `BOCKER_` variable through.
+/// Tells the guest's `bocker version` which client a command came from.
 pub const CLIENT_VERSION: &str = "BOCKER_CLIENT_VERSION";
+
+/// Carries the client's home folder, as the guest sees it, if it is shared.
+pub const CLIENT_HOME: &str = "BOCKER_CLIENT_HOME";
+
+/// Tells a guest command without a terminal that the client's input is one, as
+/// in `bocker run -it alpine ls | head`.
+pub const TERMINAL_INPUT: &str = "BOCKER_TERMINAL_INPUT";
 
 /// This program's version, system and CPU type, with Go's names for them as
 /// Docker shows: `0.33.0 darwin arm64`.
@@ -628,14 +637,32 @@ pub fn client_version() -> String {
 }
 
 /// The variables sent to the guest. COMPOSE_FILE names host files, as
-/// `compose -f` does.
+/// `compose -f` does, and `~` in a Compose file is the home folder here.
 fn guest_environment(
     variables: impl Iterator<Item = (String, String)>,
     shares: Option<&Shares>,
 ) -> BTreeMap<String, String> {
     const SEPARATOR: &str = "COMPOSE_PATH_SEPARATOR";
-    let mut sent: BTreeMap<_, _> = variables.filter(|(name, _)| forwarded(name)).collect();
     let style = shares.map_or(paths::Style::native(), Shares::style);
+    let home_name = match style {
+        paths::Style::Posix => "HOME",
+        paths::Style::Windows => "USERPROFILE",
+    };
+    let (mut home, mut sent) = (None, BTreeMap::new());
+    for (name, value) in variables {
+        if name == home_name {
+            home = Some(value.clone());
+        }
+        if forwarded(&name) {
+            sent.insert(name, value);
+        }
+    }
+    if let Some(home) = shares
+        .zip(home)
+        .and_then(|(shares, home)| shares.to_guest(&home))
+    {
+        sent.insert(CLIENT_HOME.into(), home);
+    }
     let separator = sent
         .get(SEPARATOR)
         .filter(|separator| !separator.is_empty())
@@ -749,10 +776,12 @@ fn converse(connection: &mut Connection, argv: Vec<String>) -> Option<i32> {
 /// Runs `args` through the agent at `host` and returns the exit status.
 /// `shares` is a `BOCKER_SHARES` value, for path rewriting.
 pub fn run(host: &str, args: Vec<String>, shares: Option<&str>) -> i32 {
+    // As in Docker for a daemon that doesn't answer.
     let fail = |message: String| {
         eprintln!("bocker: {message}");
-        125
+        1
     };
+    let failure = crate::failure_status(&args);
     let address = match Address::parse(host) {
         Ok(address) => address,
         Err(message) => return fail(message),
@@ -761,7 +790,10 @@ pub fn run(host: &str, args: Vec<String>, shares: Option<&str>) -> i32 {
     let tty = if interactive { terminal_size() } else { None };
     let hello = match hello(args, tty.clone(), shares) {
         Ok(hello) => hello,
-        Err(message) => return fail(message),
+        Err(message) => {
+            fail(message);
+            return failure;
+        }
     };
     let mut connection = match address.open() {
         Ok(connection) => connection,
@@ -831,17 +863,17 @@ pub fn run(host: &str, args: Vec<String>, shares: Option<&str>) -> i32 {
             }
             Ok(Some(Frame::Exit(code))) => return finish(code),
             Ok(Some(Frame::Error(message))) => {
-                let code = finish(125);
+                let code = finish(failure);
                 eprintln!("bocker: {message}");
                 return code;
             }
             Ok(Some(other)) => {
-                let code = finish(125);
+                let code = finish(failure);
                 eprintln!("bocker: unexpected message from the Bocker VM: {other:?}");
                 return code;
             }
             Ok(None) | Err(_) => {
-                let code = finish(125);
+                let code = finish(failure);
                 eprintln!("bocker: lost the connection to the Bocker VM");
                 return code;
             }
@@ -911,6 +943,24 @@ mod tests {
         // Compose may not run at all, so an unshared file is no error here.
         assert_eq!(sent(r"D:\app.yaml", Some(&shares)), r"D:\app.yaml");
         assert_eq!(sent(r"C:\Users\a", None), r"C:\Users\a");
+    }
+
+    #[test]
+    fn tells_the_guest_where_the_home_folder_is() {
+        let windows = Shares::parse("C:\\Users=/mnt/c/Users", paths::Style::Windows).unwrap();
+        let posix = Shares::parse("/Users/me=/home/me", paths::Style::Posix).unwrap();
+        let sent = |name: &str, home: &str, shares: Option<&Shares>| {
+            let variables = [(name.to_owned(), home.to_owned())].into_iter();
+            guest_environment(variables, shares).remove("BOCKER_CLIENT_HOME")
+        };
+        let home = |path: &str| Some(path.to_owned());
+        assert_eq!(sent("HOME", "/Users/me", Some(&posix)), home("/home/me"));
+        assert_eq!(
+            sent("USERPROFILE", r"C:\Users\me", Some(&windows)),
+            home("/mnt/c/Users/me")
+        );
+        assert_eq!(sent("HOME", "/elsewhere", Some(&posix)), None);
+        assert_eq!(sent("HOME", "/Users/me", None), None);
     }
 
     #[test]

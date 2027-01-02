@@ -69,6 +69,7 @@ const HIDDEN_OPTIONS = new Set([
   'bocker compose run --project-name',
   'bocker compose run --interactive',
   'bocker compose run --tty',
+  'bocker compose rm --file',
   'bocker compose exec --interactive',
   'bocker compose exec --tty',
 ]);

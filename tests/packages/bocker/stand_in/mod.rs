@@ -14,6 +14,11 @@ use serde_json::Value;
 
 const RUNTIME: &str = r#"#!/bin/sh
 set -eu
+# In one step, so that nobody reads half a file.
+set_state() {
+  printf '{"status":"%s"}\n' "$2" > "$root/$1/state.$$"
+  /bin/mv -f "$root/$1/state.$$" "$root/$1/state"
+}
 SHELL_COMMAND='import json, sys
 p = json.load(open(sys.argv[1]))
 sys.exit(0 if p.get("process", p)["args"][:1] == ["/bin/sh"] else 1)'
@@ -23,14 +28,63 @@ p = p.get("process", p)
 env = dict(e.split("=", 1) for e in p.get("env", []))
 os.path.isdir(p.get("cwd", "")) and os.chdir(p["cwd"])
 os.execve(p["args"][0], p["args"], env)'
+# Ends as youki does if it can't start the program or use the folder. On the
+# standard error its messages are text, and in a log JSON.
+CHECK='import json, os, sys
+p = json.load(open(sys.argv[1]))
+p = p.get("process", p)
+program = p["args"][0]
+found = [f for f in (sys.argv[2] + program, program) if os.path.isabs(program) and os.path.exists(f)]
+why = None
+if p.get("cwd") == "/no-folder":
+    why = "failed to unix syscall: ENOENT: No such file or directory"
+elif not found:
+    why = f"executable {program!r} not found in $PATH"
+elif found[0] == program and (os.path.isdir(program) or not os.access(program, os.X_OK)):
+    why = f"executable {program!r} at path {program!r} does not have correct permissions"
+if why:
+    last = "error in executing command: failed to create container: " + why
+    if sys.argv[3]:
+        first = "failed to chdir, e=ENOENT" if "ENOENT" in why else "failed: " + why
+        with open(sys.argv[3], "a") as log:
+            for msg in (first, last):
+                log.write(json.dumps({"level": "error", "msg": msg}) + "\n")
+    else:
+        print("ERROR youki: " + last, file=sys.stderr)
+    sys.exit(255)'
+# As youki does: leaves the process running.
+RUN_DETACHED='import json, os, pty, socket, sys
+p = json.load(open(sys.argv[1]))
+if p["terminal"]:
+    master, slave = pty.openpty()
+    with socket.socket(socket.AF_UNIX) as console:
+        console.connect(sys.argv[3])
+        socket.send_fds(console, [b"/dev/ptmx"], [master])
+pid = os.fork()
+if pid:
+    open(sys.argv[2], "w").write(str(pid))
+    sys.exit(0)
+if p["terminal"]:
+    os.close(master)
+    os.login_tty(slave)
+os.chdir(p["cwd"] if os.path.isdir(p["cwd"]) else "/")
+os.execve(p["args"][0], p["args"], dict(e.split("=", 1) for e in p["env"]))'
 [ "$1" = "--root" ]
 root=$2
 shift 2
+# Where the runtime writes its messages.
+log=
+if [ "$1" = "--log" ]; then
+  log=$2
+  shift 4
+fi
 command=$1
 shift
 case "$command" in
   state) /bin/cat "$root/$1/state" ;;
-  kill) printf '{"status":"stopped"}\n' > "$root/$1/state" ;;
+  kill) set_state "$1" stopped ;;
+  pause) set_state "$1" paused ;;
+  resume) set_state "$1" running ;;
   delete) /bin/rm -rf "$root/$1" ;;
   run)
     next=
@@ -40,28 +94,28 @@ case "$command" in
       case "$next" in --pid-file) pid_file=$name ;; --bundle) bundle=$name ;; esac
       next=$name
     done
+    /usr/bin/python3 -c "$CHECK" "$bundle/config.json" "$bundle/rootfs" ""
     /bin/mkdir -p "$root/$name"
-    printf '{"status":"running"}\n' > "$root/$name/state"
+    set_state "$name" running
     printf '%s\n' "$$" > "$pid_file"
     if /usr/bin/python3 -c "$SHELL_COMMAND" "$bundle/config.json"; then
       set +e
       /usr/bin/python3 -c "$RUN_PROCESS" "$bundle/config.json"
       code=$?
-      printf '{"status":"stopped"}\n' > "$root/$name/state"
+      set_state "$name" stopped
       exit $code
     fi
     while [ -f "$root/$name/state" ] && [ "$(/bin/cat "$root/$name/state")" != '{"status":"stopped"}' ]; do
       /bin/sleep 0.02
     done ;;
   exec)
-    # exec --process FILE [--detach] NAME
+    # exec --process FILE [--detach --pid-file FILE [--console-socket FILE]] NAME
     process=$2
     for name in "$@"; do :; done
     /bin/cp "$process" "$root/$name/exec.json"
-    printf '%s ' "$@" > "$root/$name/exec.args"
+    /usr/bin/python3 -c "$CHECK" "$process" "" "$log"
     if [ "$3" = "--detach" ]; then
-      /usr/bin/python3 -c "$RUN_PROCESS" "$root/$name/exec.json" &
-      exit 0
+      exec /usr/bin/python3 -c "$RUN_DETACHED" "$root/$name/exec.json" "$5" "${7:-}"
     fi
     exec /usr/bin/python3 -c "$RUN_PROCESS" "$process" ;;
   *) exit 99 ;;

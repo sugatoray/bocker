@@ -19,8 +19,11 @@ use std::thread;
 
 use anyhow::{Context, Result, bail};
 
-use super::client::{Address, CLIENT_VERSION, forwarded};
+use super::client::{Address, CLIENT_HOME, CLIENT_VERSION, TERMINAL_INPUT, forwarded};
 use super::protocol::{Frame, Hello, Size, VERSION};
+
+/// The only `BOCKER_` variables that a client can send.
+const FROM_CLIENT: [&str; 3] = [CLIENT_HOME, CLIENT_VERSION, TERMINAL_INPUT];
 
 /// Where frames to the client go; each frame is flushed as a whole.
 type Writer = Arc<Mutex<Box<dyn Write + Send>>>;
@@ -658,7 +661,7 @@ impl Agent {
         let env: BTreeMap<_, _> = hello
             .env
             .iter()
-            .filter(|(name, _)| forwarded(name) || *name == CLIENT_VERSION)
+            .filter(|(name, _)| forwarded(name) || FROM_CLIENT.contains(&name.as_str()))
             .collect();
         command.envs(env);
         match &hello.cwd {

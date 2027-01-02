@@ -1,5 +1,6 @@
 //! The full command line, where Bocker runs containers itself (Linux).
 
+mod build;
 mod exec;
 mod images;
 mod logs;
@@ -15,6 +16,7 @@ use clap::{
     Parser, Subcommand,
     error::{ContextKind, ContextValue, ErrorKind},
 };
+use containers::identity::NoSuchContainer;
 pub(crate) use run::run_attached;
 use store::Store;
 
@@ -94,7 +96,7 @@ enum Action {
         registry: String,
     },
     /// Build an image from a Dockerfile and a local context
-    Build(builder::Build),
+    Build(Box<builder::Build>),
     /// Manage a Compose project
     Compose(compose::Compose),
     /// Manage the build cache
@@ -151,6 +153,9 @@ enum Action {
     InternalShell,
     #[command(hide = true)]
     InternalLoopback,
+    /// Shares the `/dev/shm` of a container, as a hook of the runtime
+    #[command(hide = true)]
+    InternalShareMemory { pid: i64, bundle: PathBuf },
     #[command(hide = true)]
     InternalPortProxy { bundle: PathBuf },
     /// Deletes a folder as root of a user namespace, for `rm`
@@ -165,8 +170,24 @@ enum Action {
     InternalRelay {
         service: crate::engine_api::wsl_relay::Service,
     },
+    /// Starts a command in a container and waits for its end, for `exec`
+    #[command(hide = true)]
+    InternalExec {
+        #[arg(long)]
+        terminal: bool,
+        container: String,
+        id: String,
+        process: PathBuf,
+    },
     #[command(hide = true)]
     InternalMonitor { name: String, execution: String },
+    /// Runs the runtime for a foreground client, and outlives that client
+    #[command(hide = true)]
+    InternalKeeper {
+        name: String,
+        execution: String,
+        client: u32,
+    },
     #[command(hide = true)]
     InternalNetworkHolder {
         #[arg(long)]
@@ -260,14 +281,14 @@ enum Action {
     Inspect(engine_api::inspect::Options),
     /// Execute a command in a running container
     Exec(exec::ExecOptions),
-    /// Read stdout and stderr captured from a detached container
+    /// Read the saved stdout and stderr of a container
     Logs(logs::LogsOptions),
 }
 
 #[derive(Subcommand)]
 enum ImageAction {
     /// Build an image from a Dockerfile and a local context
-    Build(builder::Build),
+    Build(Box<builder::Build>),
     /// Load a Docker archive or OCI image layout from a file or stdin
     Load(images::LoadOptions),
     /// List imported images
@@ -317,7 +338,7 @@ enum ContainerAction {
     Run(run::RunOptions),
     /// Execute a command in a running container
     Exec(exec::ExecOptions),
-    /// Read stdout and stderr captured from a detached container
+    /// Read the saved stdout and stderr of a container
     Logs(logs::LogsOptions),
     /// Show the published ports for a running container
     Port(port::PortOptions),
@@ -434,17 +455,20 @@ fn run_named_operations(
     names: Vec<String>,
     mut operation: impl FnMut(&str) -> Result<()>,
 ) -> Result<()> {
-    run_batch(names, |name| operation(name).map(|()| name.to_owned()))
+    run_batch(names, |name| {
+        operation(name).map(|()| Some(name.to_owned()))
+    })
 }
 
 fn run_batch<T: std::fmt::Display>(
     names: Vec<String>,
-    mut operation: impl FnMut(&str) -> Result<T>,
+    mut operation: impl FnMut(&str) -> Result<Option<T>>,
 ) -> Result<()> {
     let mut errors = Vec::new();
     for name in names {
         match operation(&name) {
-            Ok(value) => println!("{value}"),
+            Ok(Some(value)) => println!("{value}"),
+            Ok(None) => {}
             Err(error) => errors.push(format!("{name}: {error:#}")),
         }
     }
@@ -493,6 +517,9 @@ fn dispatch(action: Action) -> Result<i32> {
         }
         Action::Version(options) => return system::version(options),
         Action::InternalLoopback => return containers::ports::loopback_up().map(|()| 0),
+        Action::InternalShareMemory { pid, bundle } => {
+            return containers::namespaces::share_memory(*pid, bundle).map(|()| 0);
+        }
         Action::InternalRemoveTree { path } => {
             return containers::cleanup::serve(path).map(|()| 0);
         }
@@ -538,6 +565,7 @@ fn dispatch(action: Action) -> Result<i32> {
         | Action::Version(_)
         | Action::InternalShell
         | Action::InternalLoopback
+        | Action::InternalShareMemory { .. }
         | Action::InternalPortForwarder { .. }
         | Action::InternalRemoveTree { .. }
         | Action::InternalRelay { .. }
@@ -545,6 +573,17 @@ fn dispatch(action: Action) -> Result<i32> {
             unreachable!()
         }
         Action::InternalMonitor { name, execution } => return store.monitor(&name, &execution),
+        Action::InternalKeeper {
+            name,
+            execution,
+            client,
+        } => return store.keep(&name, &execution, client),
+        Action::InternalExec {
+            terminal,
+            container,
+            id,
+            process,
+        } => store.keep_exec(&container, &id, &process, terminal)?,
         Action::InternalNetworkHolder { join_userns } => {
             return networks::holder::serve(&store.root, join_userns).map(|()| 0);
         }
@@ -561,13 +600,13 @@ fn dispatch(action: Action) -> Result<i32> {
         Action::Push(options)
         | Action::Image {
             command: ImageAction::Push(options),
-        } => images::push(&store, options)?,
+        } => registry::push(&store, &options)?,
         Action::Login(options) => {
             let registry = registry::login(&store, options)?;
             println!("Login succeeded for {registry}");
         }
-        Action::Network { command } => networks::run(&store, command)?,
-        Action::Volume { command } => volumes::run(&store, command)?,
+        Action::Network { command } => return networks::run(&store, command),
+        Action::Volume { command } => return volumes::run(&store, command),
         Action::Registry { command } => local_registry::run(&store, command)?,
         Action::Logout { registry } => {
             let registry = registry::logout(&store, &registry)?;
@@ -580,7 +619,7 @@ fn dispatch(action: Action) -> Result<i32> {
         Action::Build(options)
         | Action::Image {
             command: ImageAction::Build(options),
-        } => println!("Built {}", builder::build(&store, &options)?),
+        } => build::build(&store, *options)?,
         Action::Save(options)
         | Action::Image {
             command: ImageAction::Save(options),
@@ -626,7 +665,7 @@ fn dispatch(action: Action) -> Result<i32> {
         Action::Create(options)
         | Action::Container {
             command: ContainerAction::Create(options),
-        } => options.execute(&store)?,
+        } => return options.execute(&store),
         Action::Container {
             command: ContainerAction::Prune(options),
         } => store.prune_containers(options)?,
@@ -728,8 +767,12 @@ fn dispatch(action: Action) -> Result<i32> {
         | Action::Container {
             command: ContainerAction::Rm(options),
         } => {
-            run_named_operations(options.names, |name| {
-                store.remove_container(name, options.force, options.volumes)
+            run_batch(options.names, |name| {
+                match store.remove_container(name, options.force, options.volumes) {
+                    // Gone, as asked.
+                    Err(error) if options.force && error.is::<NoSuchContainer>() => Ok(None),
+                    result => result.map(|()| Some(name.to_owned())),
+                }
             })?;
         }
         Action::Kill(KillOptions { signal, names })
@@ -743,18 +786,12 @@ fn dispatch(action: Action) -> Result<i32> {
         | Action::Container {
             command: ContainerAction::Wait(WaitOptions { names }),
         } => {
-            run_batch(names, |name| store.wait_exit(name))?;
+            run_batch(names, |name| store.wait_exit(name).map(Some))?;
         }
         Action::Ps(options)
         | Action::Container {
             command: ContainerAction::Ls(options),
-        } => {
-            // Docker's `ps` fails with status 1, not 125.
-            if let Err(error) = store.ps(&options) {
-                eprintln!("bocker: {error:#}");
-                return Ok(1);
-            }
-        }
+        } => store.ps(&options)?,
         Action::Update(options)
         | Action::Container {
             command: ContainerAction::Update(options),
@@ -802,10 +839,14 @@ fn explain(mut error: clap::Error) -> clap::Error {
 }
 
 pub(crate) fn main() -> ! {
-    let cli = Cli::try_parse().unwrap_or_else(|error| explain(error).exit());
+    let args = crate::arguments();
+    let cli = Cli::try_parse().unwrap_or_else(|error| crate::usage(&explain(error), &args));
     let result = (|| {
         ensure!(
-            matches!(cli.command, Action::InternalLoopback) || unsafe { libc::geteuid() } != 0,
+            matches!(
+                cli.command,
+                Action::InternalLoopback | Action::InternalShareMemory { .. }
+            ) || unsafe { libc::geteuid() } != 0,
             "run Bocker as a regular, non-root user"
         );
         dispatch(cli.command)
@@ -814,7 +855,7 @@ pub(crate) fn main() -> ! {
         Ok(code) => std::process::exit(code),
         Err(error) => {
             eprintln!("bocker: {error:#}");
-            std::process::exit(125);
+            std::process::exit(crate::failure_status(&args));
         }
     }
 }

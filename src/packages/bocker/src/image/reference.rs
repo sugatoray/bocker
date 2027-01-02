@@ -22,6 +22,25 @@ impl Reference {
             .unwrap_or(&self.name)
     }
 
+    /// The repository with its registry, such as `docker.io/library/alpine`.
+    pub fn canonical_repository(&self) -> String {
+        format!("{}/{}", self.registry, self.repository)
+    }
+
+    /// The full name, such as `docker.io/library/alpine:3.22`.
+    pub fn canonical(&self) -> String {
+        let separator = if self.selector.contains(':') {
+            '@'
+        } else {
+            ':'
+        };
+        format!(
+            "{}{separator}{}",
+            self.canonical_repository(),
+            self.selector
+        )
+    }
+
     pub fn parse(input: &str) -> Result<Self> {
         ensure!(
             !(input.len() == 64 && is_hex(input)),

@@ -291,9 +291,12 @@ fn run_starts_the_dependencies_and_then_a_container_of_its_own() {
     assert!(name.starts_with("demo-web-run-"), "{name}");
     assert_eq!(p.args(name), serde_json::json!(["serve"]));
 
-    // `stop` is about the services; `down` removes one-off containers too.
+    // `stop` is about the services; `down` leaves one-off containers that
+    // ended, as Docker does.
     assert_eq!(p.ok(&["stop"]), "db\n");
     p.ok(&["down"]);
+    assert_eq!(p.containers(), ["once"]);
+    p.ok(&["down", "--remove-orphans"]);
     assert_eq!(p.containers(), Vec::<String>::new());
 }
 
