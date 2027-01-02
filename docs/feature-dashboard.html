@@ -164,7 +164,7 @@ footer a{color:var(--blue)}
 </section>
 <aside>
 <section class="panel box next" id="next"><div class="kicker">UAT pending</div>
-<h3>Bocker on macOS and Windows</h3><p>On a Mac with Apple silicon, 0.37.0 from npm passed the scripted part of the acceptance test. 0.38.0 failed once at the first pull after the VM started, and then passed all of it in a second run, and also the steps for Docker parity, builds and <code>run</code>. 0.39.0 has not been tried on a real Mac or Windows computer. A restart of the Mac, sleep, a day of use, the browser interface and an upgrade of an existing VM remain untested there. Windows with WSL2 is untested.</p>
+<h3>Bocker on macOS and Windows</h3><p>On a Mac with Apple silicon, 0.37.0 from npm passed the scripted part of the acceptance test. 0.38.0 failed once at the first pull after the VM started, and then passed all of it in a second run, and also the steps for Docker parity, builds and <code>run</code>. 0.39.0 passed those steps and 40 minutes of sleep. 0.40.0 has not been tried on a real Mac or Windows computer. A restart of the Mac, a day of use, the browser interface and an upgrade of an existing VM remain untested there. Windows with WSL2 is untested.</p>
 <button class="link" id="see">View what awaits a user test →</button></section>
 <section class="panel box"><div class="row"><h3 id="areaHeading">Checklist by area</h3><button class="link" id="allAreas">All areas</button></div><div id="areas"></div></section>
 <section class="panel box"><h3>Runtime support</h3><p class="muted" style="margin:8px 0">Linux x86-64 and arm64, with cgroup v2 · Node.js 22+<br>macOS and Windows: through the Bocker VM, awaiting a final user test<br>Rootless OCI runtime included</p><code>@sugatoray-ai/bocker</code></section>
@@ -581,9 +581,21 @@ footer a{color:var(--blue)}
     },
     {
       "area": "User to-do",
-      "title": "Release Bocker 0.39.0",
+      "title": "Prepare Bocker 0.40.0",
+      "status": "Implemented",
+      "detail": "Prepare Bocker 0.40.0: the version, the changelogs, the banner, the CLI tour and the acceptance guide, in [#428](https://github.com/sugatoray/bocker/pull/428)."
+    },
+    {
+      "area": "User to-do",
+      "title": "Release Bocker 0.40.0",
       "status": "Remaining",
-      "detail": "Release Bocker 0.39.0 with VM images and all 14 npm packages, with provenance."
+      "detail": "Release Bocker 0.40.0 with VM images and all 14 npm packages, with provenance."
+    },
+    {
+      "area": "User to-do",
+      "title": "Release Bocker 0.39.0",
+      "status": "Implemented",
+      "detail": "Release Bocker 0.39.0 with VM images and all 14 npm packages, with provenance. The rest of native acceptance is the UAT ticket below."
     },
     {
       "area": "User to-do",
@@ -994,10 +1006,10 @@ footer a{color:var(--blue)}
       "detail": "Refuse mounts that a symlink puts on a container's `/proc` (youki fix backported to 0.8.0)."
     },
     {
-      "area": "Docker parity 0.40.0",
+      "area": "Engine & platforms",
       "title": "Move to youki 0.9.0",
       "status": "Remaining",
-      "detail": "40.10, first half (for 0.40.0): move to youki 0.9.0, about 30 days after its release (look at it around 21 January 2027). Delete `scripts/youki-proc-mounts.patch`: 0.9.0 has that fix. Keep the state-file, exec-user, setgroups and terminal-newlines patches: 0.9.0 has none of these fixes. The state-file, setgroups and terminal-newlines patches apply as they are, and exec-user applies after the rootless patch. Shorten `scripts/youki-rootless.patch`: its changes to `builder_impl.rs` are in 0.9.0, and the one to `init_builder.rs` moves to `cgroup_uses_systemd`. libcontainer 0.9.0 passes `cargo check` with the first three and the rootless patch; nothing has run yet."
+      "detail": "40.10, first half (for 0.41.0): move to youki 0.9.0, about 30 days after its release (look at it around 21 January 2027). Delete `scripts/youki-proc-mounts.patch`: 0.9.0 has that fix. Keep the state-file, exec-user, setgroups and terminal-newlines patches: 0.9.0 has none of these fixes. The state-file, setgroups and terminal-newlines patches apply as they are, and exec-user applies after the rootless patch. Shorten `scripts/youki-rootless.patch`: its changes to `builder_impl.rs` are in 0.9.0, and the one to `init_builder.rs` moves to `cgroup_uses_systemd`. libcontainer 0.9.0 passes `cargo check` with the first three and the rootless patch; nothing has run yet."
     },
     {
       "area": "Project workflows",
@@ -1006,10 +1018,10 @@ footer a{color:var(--blue)}
       "detail": "Check weekly for new releases and advisories of youki, BuildKit, RootlessKit and vfkit, and for flaws in the crates that youki builds in."
     },
     {
-      "area": "Docker parity 0.40.0",
+      "area": "Engine & platforms",
       "title": "Move to RootlessKit 3.x",
       "status": "Remaining",
-      "detail": "40.10, second half (for 0.40.0): move RootlessKit from 2.3.6 to 3.x (3.4.0 came out on 2 December 2026). BuildKit v0.35.2 has v3.2.0 in its own rootless images. Bocker uses RootlessKit only with `--net=host`, so most changes, which are in the network and port drivers, don't reach it. It can move together with youki 0.9.0, because both need new VM images."
+      "detail": "40.10, second half (for 0.41.0): move RootlessKit from 2.3.6 to 3.x (3.4.0 came out on 2 December 2026). BuildKit v0.35.2 has v3.2.0 in its own rootless images. Bocker uses RootlessKit only with `--net=host`, so most changes, which are in the network and port drivers, don't reach it. It can move together with youki 0.9.0, because both need new VM images."
     },
     {
       "area": "Project workflows",
@@ -1049,9 +1061,9 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Engine & platforms",
-      "title": "Sleep, restart and a day of use on a Mac",
+      "title": "Restart and a day of use on a Mac",
       "status": "UAT pending",
-      "detail": "Run steps 21–23 of the [acceptance test](../../meta/UAT.md) on a Mac: sleep, a restart and a day of use. The user put them off on 2 January 2027, to do later. `bash scripts/uat_mac_more.sh VERSION` runs them and goes on where it stopped. Steps 29 and 30 passed with this script and 0.38.0 from npm, on an Apple M3 Max with macOS 15.6.1. Only tests with stand-ins have run its part for steps 21–23."
+      "detail": "Run steps 21 and 23 of the [acceptance test](../../meta/UAT.md) on a Mac: a restart and a day of use. `bash scripts/uat_mac_more.sh VERSION` runs them and goes on where it stopped. With this script, on an Apple M3 Max with macOS 15.6.1, steps 29 and 30 passed with 0.38.0 and 0.39.0 from npm, and step 22 with 0.39.0, after 40 minutes of sleep. Only tests with stand-ins have run its part for steps 21 and 23."
     },
     {
       "area": "Engine & platforms",
@@ -1261,7 +1273,7 @@ footer a{color:var(--blue)}
       "area": "Engine & platforms",
       "title": "Bocker on macOS and Windows",
       "status": "UAT pending",
-      "detail": "Run the [desktop acceptance test](../../meta/UAT.md) with matching 0.39.0 clients and VM images on Apple silicon and Windows with WSL2. Check shared folders, forwarded ports, terminal input, resizing, restart and idle recovery. On the Mac include sleep, a day of use and upgrading an existing VM. The [Mac script](../../scripts/uat_mac.sh) covers steps 3–20 and 24, and passed with 0.35.0, 0.36.0 and 0.37.0 on a Mac with Apple silicon, and with 0.38.0 in the second of two runs (the first failed at step 5). Steps 29 (Docker parity) and 30 (builds and `run`) passed with 0.38.0 from npm on an Apple M3 Max. Left on the Mac: steps 21–23 (restart, sleep, a day of use) and 25–28, step 31 (Compose, new in 0.39.0), and an upgrade of an existing VM. Windows is untested. The [desktop design](../design/desktop-platforms.md) describes the platform packages, guest, command bridge and both VM drivers."
+      "detail": "Run the [desktop acceptance test](../../meta/UAT.md) with matching 0.40.0 clients and VM images on Apple silicon and Windows with WSL2. Check shared folders, forwarded ports, terminal input, resizing, restart and idle recovery. On the Mac include sleep, a day of use and upgrading an existing VM. The [Mac script](../../scripts/uat_mac.sh) covers steps 3–20 and 24, and passed with 0.35.0, 0.36.0 and 0.37.0 on a Mac with Apple silicon, and with 0.38.0 in the second of two runs (the first failed at step 5). Steps 29 (Docker parity) and 30 (builds and `run`) passed with 0.38.0 and 0.39.0 from npm on an Apple M3 Max, and step 22 (40 minutes of sleep) with 0.39.0. Left on the Mac: steps 21 (restart), 23 (a day of use) and 25–28, step 31 (Compose, new in 0.39.0), step 32 (owners, platforms and the Engine API, new in 0.40.0), and an upgrade of an existing VM. Windows is untested. The [desktop design](../design/desktop-platforms.md) describes the platform packages, guest, command bridge and both VM drivers."
     },
     {
       "area": "Engine & platforms",
@@ -1278,7 +1290,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "npm release",
-        "detail": "Version 0.38.0 is on npm, for the main package and its 13 companion packages.\n\n| Packages | Names |\n| --- | --- |\n| Main | `@sugatoray-ai/bocker` |\n| Native binaries | `@bocker/linux-*`, `@bocker/darwin-*` and `@bocker/win32-*`, for x64 and arm64 |\n| VM images | `@bocker/vm-darwin-*` and `@bocker/vm-win32-*`, for x64 and arm64 |\n| BuildKit | `@bocker/buildkit`, `@bocker/buildkit-linux-x64` and `@bocker/buildkit-linux-arm64` |\n\n- Each package has a provenance attestation, which links it to the GitHub build.\n- A release has the same version for all 14 packages.\n- The GitHub release has the VM images, their checksums and their sources.\n- From 0.33.1, every package has its own `CHANGELOG.md`."
+        "detail": "Version 0.39.0 is on npm, for the main package and its 13 companion packages.\n\n| Packages | Names |\n| --- | --- |\n| Main | `@sugatoray-ai/bocker` |\n| Native binaries | `@bocker/linux-*`, `@bocker/darwin-*` and `@bocker/win32-*`, for x64 and arm64 |\n| VM images | `@bocker/vm-darwin-*` and `@bocker/vm-win32-*`, for x64 and arm64 |\n| BuildKit | `@bocker/buildkit`, `@bocker/buildkit-linux-x64` and `@bocker/buildkit-linux-arm64` |\n\n- Each package has a provenance attestation, which links it to the GitHub build.\n- A release has the same version for all 14 packages.\n- The GitHub release has the VM images, their checksums and their sources.\n- From 0.33.1, every package has its own `CHANGELOG.md`."
       },
       {
         "title": "Package licences and metadata",
@@ -1286,7 +1298,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "Client for macOS and Windows",
-        "detail": "On macOS and Windows, `bocker` is a client build without the Linux engine. `docs/design/desktop-platforms.md` has the design.\n\n- These run on the host: `machine`, `ui`, `system service`, `buildkit serve`, help and `--version`. Every other command runs in the Bocker VM.\n- The client rewrites host paths with the grammar of the full CLI (`src/cli.json`).\n- It passes the terminal, Ctrl+C and resizes of the Windows console.\n- The macOS packages bundle vfkit v0.6.4 (pinned by SHA-256).\n- `system service` and `buildkit serve` forward Docker tools to the VM:\n  - On macOS, through Unix sockets.\n  - On Windows, through the named pipes `bocker_engine` and `bocker_buildkit`. `wsl.exe` relays each connection to the guest, which maps Windows paths.\n\nWhat was tested:\n\n| Package | Status |\n| --- | --- |\n| macOS | Built in CI. The unit tests run on Apple Silicon, and are only compiled for Intel. The user acceptance test (UAT) of 0.33.0 on a Mac found three bugs, which 0.33.1 fixes. On a Mac with Apple Silicon, 0.35.0, 0.36.0 and 0.37.0 passed the scripted part of the UAT, with following a window resize included. 0.38.0 failed one step in the first run, because the first pull after the VM started found no DNS server yet, and passed everything in the second. The steps for Docker parity (29) and for builds and `run` (30) passed with 0.38.0 on an Apple M3 Max. A restart of the Mac, sleep, a day of use, `bocker ui`, logins in the keychain, `registry https`, all of 0.39.0, and an upgrade of an existing VM remain untested. |\n| Windows x64 | Built and unit-tested in CI. Windows Server 2022 imported the WSL2 distribution and ran containers. The maintainer test-ran it on a Devin cloud machine, and it ran fine. A user acceptance test (UAT) remains. |\n| Windows on Arm | Cross-built and packed in CI. It has run on no Arm Windows machine yet. |"
+        "detail": "On macOS and Windows, `bocker` is a client build without the Linux engine. `docs/design/desktop-platforms.md` has the design.\n\n- These run on the host: `machine`, `ui`, `system service`, `buildkit serve`, help and `--version`. Every other command runs in the Bocker VM.\n- The client rewrites host paths with the grammar of the full CLI (`src/cli.json`).\n- It passes the terminal, Ctrl+C and resizes of the Windows console.\n- The macOS packages bundle vfkit v0.6.4 (pinned by SHA-256).\n- `system service` and `buildkit serve` forward Docker tools to the VM:\n  - On macOS, through Unix sockets.\n  - On Windows, through the named pipes `bocker_engine` and `bocker_buildkit`. `wsl.exe` relays each connection to the guest, which maps Windows paths.\n\nWhat was tested:\n\n| Package | Status |\n| --- | --- |\n| macOS | Built in CI. The unit tests run on Apple Silicon, and are only compiled for Intel. The user acceptance test (UAT) of 0.33.0 on a Mac found three bugs, which 0.33.1 fixes. On a Mac with Apple Silicon, 0.35.0, 0.36.0 and 0.37.0 passed the scripted part of the UAT, with following a window resize included. 0.38.0 failed one step in the first run, because the first pull after the VM started found no DNS server yet, and passed everything in the second. The steps for Docker parity (29) and for builds and `run` (30) passed with 0.38.0 and 0.39.0 on an Apple M3 Max, and 40 minutes of sleep with 0.39.0. A restart of the Mac, a day of use, `bocker ui`, logins in the keychain, `registry https`, Compose in 0.39.0, all of 0.40.0, and an upgrade of an existing VM remain untested. |\n| Windows x64 | Built and unit-tested in CI. Windows Server 2022 imported the WSL2 distribution and ran containers. The maintainer test-ran it on a Devin cloud machine, and it ran fine. A user acceptance test (UAT) remains. |\n| Windows on Arm | Cross-built and packed in CI. It has run on no Arm Windows machine yet. |"
       },
       {
         "title": "Automatic use of the Bocker VM",
@@ -1785,7 +1797,7 @@ footer a{color:var(--blue)}
   "limits": [
     "The Engine API reaches the VM by `--forward` (bind mounts rewritten through `BOCKER_SHARES` and shown as host paths again, Docker socket mounts pointed at the guest's socket, BuildKit relayed by `buildkit serve --forward`), and on macOS and Windows it forwards to the Bocker VM by default (under WSL through a relay per connection, checked here with a stand-in wsl.exe and in the QEMU guest, not on Windows). BuildKit builds need `bocker buildkit start` and the `bocker` Docker context (`docker context use bocker`) or `--builder bocker`; without it, builds are classic (`DOCKER_BUILDKIT=0`). The service and BuildKit start on demand through systemd user units (`--install`), not yet checked on a host with a user systemd instance. Create ignores settings with no Bocker flag. Events leave out `commit`, `health_status` and the execs of health checks; exec instances are lost when the service stops; identity tokens in `X-Registry-Auth` are ignored.",
     "`bocker machine start` (vfkit) refuses a data folder whose path has characters that vfkit can't use, such as a space, a comma or an accented letter; Docker tools under WSL (named pipes, a `wsl.exe` relay per connection) haven't run with Docker on Windows, and WSL may stop an idle distribution, taking the guest service's in-memory state with it. The `bocker` WSL distribution of an older version stays in use after an update until `machine rm`. A macOS VM that runs during an update keeps its old Bocker until it restarts, and only the VM shell and Diagnostics in `bocker ui` say so. On macOS, tools that dial vfkit's `docker.sock` directly, not `system service`, lose the end of their input. Published ports appear on the Mac up to half a second after the guest listens. vfkit 0.6.4 can still stop accepting connections: Bocker now opens very few, but tools that dial vfkit's own sockets directly are exposed.",
-    "Native acceptance of the client and matching VM images is only partly done. On a Mac with Apple silicon, 0.37.0 passed steps 3 to 20 and 24 of `meta/UAT.md`, and so did 0.38.0 in the second of two runs. The first failed at step 5 only. The VM could say that it is ready before it had a DNS server. The fix was not tried on a Mac yet. Steps 29 (Docker parity) and 30 (builds and `run`) passed with 0.38.0 from npm on an Apple M3 Max. Steps 21 to 23 (a restart of the Mac, sleep, a day of use), step 25, step 26 (`bocker ui`), steps 27 and 28 (the keychain and `registry https`, new in 0.36.0), step 31 (Compose, new in 0.39.0), an upgrade of an existing VM and an Intel Mac remain untested. Windows with WSL2 is untested: check console input, Ctrl+C and resizing, and Docker tools through WSL2. The Windows on Arm package still needs a run on Arm hardware.",
+    "Native acceptance of the client and matching VM images is only partly done. On a Mac with Apple silicon, 0.37.0 passed steps 3 to 20 and 24 of `meta/UAT.md`, and so did 0.38.0 in the second of two runs. The first failed at step 5 only. The VM could say that it is ready before it had a DNS server. The fix was not tried on a Mac yet. Steps 29 (Docker parity) and 30 (builds and `run`) passed with 0.38.0 and 0.39.0 from npm on an Apple M3 Max, and step 22 (40 minutes of sleep) with 0.39.0. Steps 21 (a restart of the Mac) and 23 (a day of use), step 25, step 26 (`bocker ui`), steps 27 and 28 (the keychain and `registry https`, new in 0.36.0), step 31 (Compose, new in 0.39.0), step 32 (owners, platforms and the Engine API, new in 0.40.0), an upgrade of an existing VM and an Intel Mac remain untested. Windows with WSL2 is untested: check console input, Ctrl+C and resizing, and Docker tools through WSL2. The Windows on Arm package still needs a run on Arm hardware.",
     "Non-root container users rely on subordinate ID ranges, `newuidmap` and `newgidmap`. The guest self-test checks runs, ports, `exec` and health checks as such a user. Root filesystem files stay owned by the invoking user, so other container users see them as root-owned.",
     "Bocker reads Docker credential helpers and plaintext config entries, but `login` and `logout` change only its own logins. Docker identity tokens are unsupported. The credential store on macOS and Windows was not tried on a real machine with a VM. Docker tools on macOS and Windows can't use a login from the store, and neither can the VM shell. Linux needs `secret-tool`; `pass` isn't supported.",
     "The command line differs from Docker 29.10.2 in options and output that nobody has built yet: [the full list](../../meta/notes/cli/PARITY_GAPS.md#2-not-built-yet). Compose takes 68 of 94 service settings, and an unknown one is an error.",
@@ -1812,7 +1824,6 @@ footer a{color:var(--blue)}
     "`rmi` prints no `Untagged:` or `Deleted:` lines and accepts `NAME@sha256:…` only for images pulled that way. Such a reference stays when the repository's tag is removed.",
     "`inspect` leaves some of Docker's fields empty (`LogPath`, `HostConfig.Mounts`, mount `Mode` and `Driver`), and `--type` has no `plugin` or Swarm types. An unknown nested template field prints `\u003cno value>`. Template `range` over a map has a random order, and `range … else` always runs the `else` part. `ps` shows a container waiting to restart as `Exited` and lists only published ports.",
     "Two containers can share namespaces only when both are on user-defined networks, or neither is. `--device` takes no limit such as `:r`. Only the log drivers `json-file`, `local` and `none` exist. `run` joins one network, and the long form has no `ip6=`, `link-local-ip=` or `driver-opt=`.",
-    "The Engine API's `create` doesn't take the options of `run` that came with 0.37.0 and 0.38.0 yet, such as `Devices`, `Sysctls`, `LogConfig` and `GwPriority` (item 40.2). It ignores `platform` for push, save and inspect.",
     "`bocker machine stop` on Windows doesn't wait for a start that is running, and doesn't say so.",
     "Port publishing forwards TCP and UDP. SCTP is rejected."
   ]

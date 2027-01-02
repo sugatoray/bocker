@@ -6,7 +6,7 @@ This guide tests a Bocker release on a real Mac and on a real Windows computer. 
 - Each part takes about 30 minutes, without the downloads.
 - Write the result of each step in the [report](#report). If a step fails, continue with the next one.
 - Build the VM images after all pull requests of the release are merged. Older images fail some steps.
-- The commands use version 0.39.0. Change it for a later release.
+- The commands use version 0.40.0. Change it for a later release.
 
 > **Caution:** step 2 of each part deletes the Bocker VM on that computer, with its images, containers and volumes. Save what you want to keep first, with `bocker save -o FILE IMAGE`.
 
@@ -40,8 +40,8 @@ gh run download $VM_RUN -R sugatoray/bocker -n bocker-vm-npm -D pkgs
 **With the script.** [`scripts/uat_mac.sh`](../scripts/uat_mac.sh) does steps 3 to 20 and step 24, and prints `PASS` or `FAIL` for each one. It installs Bocker in `.trash/tmp/` and uses a VM of its own, so you don't need steps 1 and 2, and your own VM stays as it is. Ports 18081 to 18084, 8000, 3000 and 8080 must be free. Run it in a real terminal window from the top folder of this repository, because the last steps ask you to type and to resize the window:
 
 ```sh
-bash scripts/uat_mac.sh 0.39.0 ~/bocker-uat/pkgs   # the packages from above
-bash scripts/uat_mac.sh 0.39.0                     # after the release, from npm
+bash scripts/uat_mac.sh 0.40.0 ~/bocker-uat/pkgs   # the packages from above
+bash scripts/uat_mac.sh 0.40.0                     # after the release, from npm
 ```
 
 The script stops its isolated VM when it finishes.
@@ -49,11 +49,11 @@ The script stops its isolated VM when it finishes.
 **The steps that need time or a restart.** [`scripts/uat_mac_more.sh`](../scripts/uat_mac_more.sh) does steps 21 to 23, 29 and 30, with another VM of its own. Run it in the same way, with the packages or without. It lets the Mac sleep, asks you to restart it, and waits for a day of use, so run the same command again until it says that every step is done. To do one step again, add its number.
 
 ```sh
-bash scripts/uat_mac_more.sh 0.39.0        # the next steps
-bash scripts/uat_mac_more.sh 0.39.0 22     # only step 22
+bash scripts/uat_mac_more.sh 0.40.0        # the next steps
+bash scripts/uat_mac_more.sh 0.40.0 22     # only step 22
 ```
 
-Steps 25 to 28 and 31 require the manual setup below.
+Steps 25 to 28, 31 and 32 require the manual setup below.
 
 **By hand.** Use a new terminal window. No `BOCKER_*` variable must be set: `env | grep BOCKER` prints nothing.
 
@@ -61,8 +61,8 @@ Steps 25 to 28 and 31 require the manual setup below.
 | --- | --- | --- |
 | 1 | `sw_vers; uname -m; node --version` | Write them in the report. |
 | 2 | `bocker machine rm --force` (only if Bocker is installed) | `Bocker VM removed` |
-| 3 | `npm install --global ./pkgs/sugatoray-ai-bocker-0.39.0.tgz ./pkgs/bocker-darwin-arm64-0.39.0.tgz ./pkgs/bocker-vm-darwin-arm64-0.39.0.tgz` | No error |
-| 4 | `bocker --version; bocker --help` | `bocker 0.39.0`. The help lists `run`, `ps` and `compose`, and does not start the VM. |
+| 3 | `npm install --global ./pkgs/sugatoray-ai-bocker-0.40.0.tgz ./pkgs/bocker-darwin-arm64-0.40.0.tgz ./pkgs/bocker-vm-darwin-arm64-0.40.0.tgz` | No error |
+| 4 | `bocker --version; bocker --help` | `bocker 0.40.0`. The help lists `run`, `ps` and `compose`, and does not start the VM. |
 | 5 | `time bocker run --rm busybox:1.37 echo hello` | `Starting the Bocker VM...`, then `hello`. Write down the time. |
 | 6 | `bocker machine status` | `State: running` |
 
@@ -477,6 +477,72 @@ kill %1; cat watch.log
 
 Last, run `bocker compose watch` once more in this terminal. Change `src/index.html` in an editor, and save it several times in a row. In another terminal, `curl -s http://127.0.0.1:18090/` prints the last version after a second or two. Press Ctrl+C: `bocker compose ps` still shows the containers. Then run `bocker compose down --rmi local; cd ..`.
 
+**32. Owners, platforms and the Engine API (0.40.0).** Use the VM image of the same version. Expect these results:
+
+- The container runs as `app`, and its volume holds `built` and `run`, without a `chown` at the start. Files of `app` go out and in with `cp`, and the last `cat` prints `copied`.
+- `top` shows `sleep 600`. `/data` in the new image belongs to `app`.
+
+```sh
+mkdir uat40 && cd uat40
+cat > Dockerfile <<'X'
+FROM busybox:1.37
+RUN adduser -D app && mkdir -m 700 /data && echo built > /data/file && chown -R app /data
+USER app
+CMD ["sh", "-c", "echo run >> /data/file; sleep 600"]
+X
+bocker build -t uat40 .
+bocker run -d --name own -v uat40:/data uat40; sleep 2
+bocker exec own sh -c 'id -un; cat /data/file'
+bocker cp own:/data/file out.txt; cat out.txt
+echo copied > in.txt; bocker cp in.txt own:/data/in.txt; bocker exec own cat /data/in.txt
+bocker top own -o pid,args
+bocker commit --no-pause own uat40:copy; bocker run --rm uat40:copy ls -ld /data
+bocker rm -f own; bocker volume rm uat40
+```
+
+Then test the platforms of an image. The first tree shows a size for the platform of your Mac (`linux/arm64/v8`) and for `linux/s390x`, and `0B` for the others. The second shows `0B` for `linux/s390x` too, and the third is like the first. The last command prints `aarch64`, or `x86_64` on an Intel Mac.
+
+```sh
+bocker pull -q alpine:3.22; bocker pull -q --platform linux/s390x alpine:3.22
+bocker images --tree alpine:3.22
+bocker save -o both.tar alpine:3.22
+bocker rmi --platform linux/s390x -f alpine:3.22; bocker images --tree alpine:3.22
+bocker load -i both.tar; bocker images --tree alpine:3.22
+bocker run --rm alpine:3.22 uname -m
+```
+
+Do the next block only if `docker compose` is installed. Expect `2` networks and `reached`, then the numbers and the sizes of both containers, and last `unsupported log driver "syslog"` with `exit 125`.
+
+```sh
+mkdir nets && cd nets
+cat > compose.yaml <<'Y'
+services:
+  web: {image: "busybox:1.37", command: sleep 600, networks: [front, back]}
+  db: {image: "busybox:1.37", command: 'sh -c "echo reached > /index.html; httpd -f -h / -p 80"', networks: [back]}
+networks: {front: {}, back: {}}
+Y
+bocker system service --host unix:///tmp/bocker-uat.sock &
+sleep 5; export DOCKER_HOST=unix:///tmp/bocker-uat.sock
+docker compose up -d
+docker compose exec -T web sh -c 'ip -o -4 addr | grep -c eth; wget -qO- http://db/'
+docker stats --no-stream
+docker ps -s --format '{{.Names}} {{.Size}}'
+docker run --rm --log-driver syslog busybox:1.37 true; echo "exit $?"
+docker compose down; unset DOCKER_HOST; kill %1; cd ../..
+```
+
+Test the start of the VM five times. Each line must print `hello`, and none may say `failed to lookup address information`. `rmi` says `No such image` the first time:
+
+```sh
+for i in 1 2 3 4 5; do bocker rmi -f busybox:1.36; bocker machine stop; bocker run --rm busybox:1.36 echo hello; done
+```
+
+Last, start `bocker run -d --name ui busybox:1.37 sleep 600`, and run `bocker ui`:
+
+1. **Containers** shows the CPU and memory of `ui` after a few seconds.
+2. On the page of `ui`, open **Terminal**. Type `top`, and resize the window. Open another section and come back: `top` still runs. Close the page, and check that `bocker top ui` shows only `sleep 600` after a few seconds.
+3. Create a volume in **Volumes**, and a network with the subnet `10.40.0.0/24` in **Networks**. `bocker volume ls` and `bocker network inspect NAME` show them. Remove both, and then `bocker rm -f ui`.
+
 ### If the VM stops answering
 
 Do this **before** `bocker machine stop`, because the stop removes the evidence. It writes `bocker-outage.txt`.
@@ -502,8 +568,8 @@ Use PowerShell in Windows Terminal. No `BOCKER_*` variable must be set: `Get-Chi
 | --- | --- | --- |
 | 1 | `winver; wsl --version; node --version` | Write them in the report. If WSL is missing, run `wsl --install --no-distribution` as an administrator, and restart. |
 | 2 | `bocker machine rm --force` (only if Bocker is installed) | The distribution is removed. An older one stays in use without this step. |
-| 3 | `npm install --global (Get-Item pkgs\sugatoray-ai-bocker-0.39.0.tgz, pkgs\bocker-win32-x64-0.39.0.tgz, pkgs\bocker-vm-win32-x64-0.39.0.tgz).FullName` | No error |
-| 4 | `bocker --version; bocker --help` | `bocker 0.39.0`. The help lists `run`, `ps` and `compose`. `wsl --list` does not show `bocker` yet. |
+| 3 | `npm install --global (Get-Item pkgs\sugatoray-ai-bocker-0.40.0.tgz, pkgs\bocker-win32-x64-0.40.0.tgz, pkgs\bocker-vm-win32-x64-0.40.0.tgz).FullName` | No error |
+| 4 | `bocker --version; bocker --help` | `bocker 0.40.0`. The help lists `run`, `ps` and `compose`. `wsl --list` does not show `bocker` yet. |
 | 5 | `Measure-Command { bocker run --rm busybox:1.37 echo hello \| Out-Default }` | `Starting the Bocker VM...`, then `hello`. Write down the time. |
 | 6 | `bocker machine status; wsl --list --verbose` | The machine runs. `bocker` has version 2. |
 
@@ -824,6 +890,57 @@ bocker compose ps -q web; Add-Content -Encoding ascii Dockerfile 'LABEL again=ye
 
 Do the test with the editor too, in your home folder and in another folder on `C:`. Press Ctrl+C in the second window, and then run `bocker compose down --rmi local; cd ..`.
 
+**29. Owners, platforms and the Engine API (0.40.0).** Repeat step 32 of the Mac part. The last command of the first block prints `x86_64`, or `aarch64` on Arm. In PowerShell, use these commands:
+
+```powershell
+mkdir uat40; cd uat40
+@'
+FROM busybox:1.37
+RUN adduser -D app && mkdir -m 700 /data && echo built > /data/file && chown -R app /data
+USER app
+CMD ["sh", "-c", "echo run >> /data/file; sleep 600"]
+'@ | Set-Content -Encoding ascii Dockerfile
+bocker build -t uat40 .
+bocker run -d --name own -v uat40:/data uat40; Start-Sleep 2
+bocker exec own sh -c 'id -un; cat /data/file'
+bocker cp own:/data/file out.txt; Get-Content out.txt
+Set-Content -Encoding ascii in.txt copied; bocker cp in.txt own:/data/in.txt; bocker exec own cat /data/in.txt
+bocker top own -o pid,args
+bocker commit --no-pause own uat40:copy; bocker run --rm uat40:copy ls -ld /data
+bocker rm -f own; bocker volume rm uat40
+bocker pull -q alpine:3.22; bocker pull -q --platform linux/s390x alpine:3.22
+bocker images --tree alpine:3.22
+bocker save -o both.tar alpine:3.22
+bocker rmi --platform linux/s390x -f alpine:3.22; bocker images --tree alpine:3.22
+bocker load -i both.tar; bocker images --tree alpine:3.22
+bocker run --rm alpine:3.22 uname -m
+```
+
+Do the next block only if `docker compose` is installed. Run `bocker system service` in a second window first, and stop it with Ctrl+C at the end.
+
+```powershell
+mkdir nets; cd nets
+@'
+services:
+  web: {image: "busybox:1.37", command: sleep 600, networks: [front, back]}
+  db: {image: "busybox:1.37", command: 'sh -c "echo reached > /index.html; httpd -f -h / -p 80"', networks: [back]}
+networks: {front: {}, back: {}}
+'@ | Set-Content -Encoding ascii compose.yaml
+$env:DOCKER_HOST = 'npipe:////./pipe/bocker_engine'
+docker compose up -d
+docker compose exec -T web sh -c 'ip -o -4 addr | grep -c eth; wget -qO- http://db/'
+docker stats --no-stream
+docker ps -s --format '{{.Names}} {{.Size}}'
+docker run --rm --log-driver syslog busybox:1.37 true; "exit $LASTEXITCODE"
+docker compose down; Remove-Item Env:DOCKER_HOST; cd ../..
+```
+
+Then start the VM five times, and do the part with `bocker ui` as on the Mac.
+
+```powershell
+1..5 | ForEach-Object { bocker rmi -f busybox:1.36; bocker machine stop; bocker run --rm busybox:1.36 echo hello }
+```
+
 **If a step fails,** add the output of these commands to the report:
 
 ```powershell
@@ -839,10 +956,10 @@ wsl -d bocker -u root -- /bin/busybox sh -c 'ls -la /run/bocker; tail -n 50 /run
 **After a test with the scripts:** don't run `bocker machine rm`, because it deletes your own VM. Each script stops its VM after its last step. In the top folder of this repository, delete the folder of each test and the link to its VM, and then the folder `bocker-uat` if you downloaded the packages:
 
 ```sh
-rm -rf .trash/tmp/uat-0.39.0
-rm /tmp/bocker-uat-0.39.0
-rm -rf .trash/tmp/uat-more-0.39.0
-rm /tmp/bocker-more-0.39.0
+rm -rf .trash/tmp/uat-0.40.0
+rm /tmp/bocker-uat-0.40.0
+rm -rf .trash/tmp/uat-more-0.40.0
+rm /tmp/bocker-more-0.40.0
 ```
 
 ## Report

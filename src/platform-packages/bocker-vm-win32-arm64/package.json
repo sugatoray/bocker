@@ -1,6 +1,6 @@
 {
   "name": "@bocker/vm-win32-arm64",
-  "version": "0.39.0",
+  "version": "0.40.0",
   "description": "The Bocker VM image for @sugatoray-ai/bocker on win32-arm64: the Linux root filesystem WSL2 imports. Install it beside Bocker, at the same version, to start the VM without downloading from GitHub.",
   "keywords": [
     "bocker",

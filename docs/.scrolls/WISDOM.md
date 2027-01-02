@@ -361,3 +361,8 @@ Best practices worth reusing.
 - The shares of macOS and Windows carry no file events into the VM, so `compose watch` compares the files. Only the root of a container's user namespace can change the files of its other users.
 - The first answer of the guest agent means that the VM is ready. What a command needs at once, such as the DNS server, must be there before. A pull without a DNS server fails after 5 seconds with `Try again`.
 - To try a change of `guest/` without a build, append a second gzipped `cpio` archive with the changed files to `initramfs.gz` of a published VM package, and boot it with QEMU. A `udhcpc` in `/usr/local/bin` that sleeps first makes the network late.
+- Write each document of an HTTP stream in one piece. `serde_json::to_writer` on a chunked answer makes a chunk of every token.
+- A new command on the files of a container is a `Task` in `containers/user_namespace.rs`. Without it, files of other container users stay closed.
+- A mount in a user namespace can be made read-only only if the flags that it has already are passed again. Otherwise the kernel answers "Operation not permitted".
+- `newuidmap` can succeed and still give a user namespace without rights, with a fake program or under AppArmor. `with_all_users` first tries to switch users, and only then relies on it.
+- `docker` sends an option such as `--platform` only if the Engine API reports the version that it came with. Raise the version only after comparing Docker's replies for both versions.
