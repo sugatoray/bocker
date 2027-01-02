@@ -232,7 +232,7 @@ Run `bocker diff app` to check filesystem changes. `diff` and `container diff` c
 
 Run `bocker commit -m "Save dependencies" -c 'ENV MODE=test' app dev:local` to create an image. `commit` and `container commit` append an OCI layer to the original local image, including deletion markers. They retain the effective environment, working directory and command, exclude live mounts, and print the new image ID. A tag, `--author`, `--message`, and repeated `--change` options are optional. Check the environment for secrets before sharing the image.
 
-A running container is paused during capture and resumed afterward. If your host lacks freezer support, stop the container first or pass `--pause=false` to accept a potentially inconsistent live snapshot. The same storage requirements and filesystem limitations as `diff` apply.
+A running container is paused during capture and resumed afterward. If your host lacks freezer support, stop the container first or pass `--no-pause` to accept a potentially inconsistent live snapshot. The same storage requirements and filesystem limitations as `diff` apply.
 
 ```sh
 bocker run -d --name worker my-image:tag sleep 300
@@ -329,7 +329,7 @@ Bocker supports Basic authentication and Bearer token challenges. `login` accept
 
 When Bocker has no saved login for a registry that requests authentication, it reads the Docker client configuration (`$DOCKER_CONFIG/config.json`, or `~/.docker/config.json`). It uses the registry's `credHelpers` entry, then `credsStore`, then plaintext `auths`, and runs helpers as `docker-credential-<name> get`. A helper that reports no credentials leaves the request anonymous. Identity tokens are not supported. `login` and `logout` change only Bocker's own logins, also in the credential store, and never Docker's.
 
-`push` and `image push` publish a tagged, single-platform OCI image. Bocker keeps the original image ID, skips blobs already in the target repository, and publishes the manifest after all blobs are available. Upload sessions use the same registry origin. Bocker uses HTTPS with system certificate verification by default. Use `--insecure-registry` with `login`, `pull`, or `push` for a plain HTTP registry on loopback.
+`push` and `image push` publish a tagged OCI image. Bocker keeps the original image ID, skips blobs already in the target repository, and publishes the manifest after all blobs are available. Upload sessions use the same registry origin. Bocker uses HTTPS with system certificate verification by default. Use `--insecure-registry` with `login`, `pull`, or `push` for a plain HTTP registry on loopback.
 
 ### Publish a multi-platform image
 
@@ -344,7 +344,7 @@ bocker manifest annotate --variant v8 registry.example.org/team/app:1.0 registry
 bocker manifest push --purge registry.example.org/team/app:1.0
 ```
 
-`manifest create` reads each manifest and its image config from the registry and records the platform. Use `--amend` to add entries to an existing list. `manifest inspect` prints a local list as an image index, or the registry's manifest when no local list exists. `manifest push` prints the published digest; it publishes a Docker manifest list when every entry is a Docker manifest, and an OCI index otherwise. Every entry must be in the list's own repository. Use `--insecure` for a plain HTTP registry on loopback.
+`manifest create` reads each manifest and its image config from the registry and records the platform. Use `--amend` to add entries to an existing list. `manifest inspect` prints a local list as an image index, or the registry's manifest when no local list exists. Add `-v` to see the platform and manifest of each image. `manifest push` prints the published digest; it publishes a Docker manifest list when every entry is a Docker manifest, and an OCI index otherwise. Every entry must be in the list's own repository. Use `--insecure` for a plain HTTP registry on loopback.
 
 ## Use the browser interface
 

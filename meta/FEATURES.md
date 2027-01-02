@@ -415,7 +415,11 @@ Other requests do not change. Without `BOCKER_SHARES`, other paths do not change
 
 ### Multi-platform manifest lists
 
-`manifest create`, `annotate`, `inspect`, `push` and `rm` make manifest lists from images that are already in a registry. They can change the platform of an entry. They publish the list as an OCI index or a Docker manifest list.
+`manifest create`, `annotate`, `inspect`, `push` and `rm` make manifest lists from images that are already in a registry. They publish the list as an OCI index or a Docker manifest list.
+
+- `annotate` sets the operating system, architecture and variant of an entry, and its `--os-version`. `--os-features` adds features, separated by commas.
+- `inspect` shows a local list, the manifest of one of its entries, or what a registry has.
+- `inspect -v` shows each image with its name, its platform, its manifest, and the original bytes in base64.
 
 ### Load
 
@@ -950,7 +954,7 @@ On an interactive TTY, press Ctrl+P and then Ctrl+Q. The container continues to 
 
 - They keep the environment, working directory and command that apply. They do not include live mounts.
 - A tag, `--author`, `--message`, and repeated `--change` options are optional.
-- By default, running containers require pause support in the runtime. Use `--pause=false` to permit writes at the same time.
+- By default, running containers require pause support in the runtime. Use `--no-pause` or `--pause=false` to permit writes at the same time.
 
 ### Workspaces
 

@@ -1340,7 +1340,7 @@ pub fn pull_image_with(
 }
 
 /// The entries of an index, with all that it says about them.
-fn index_entries(index: &[u8]) -> Result<Vec<serde_json::Value>> {
+pub fn index_entries(index: &[u8]) -> Result<Vec<serde_json::Value>> {
     let mut index: serde_json::Value = serde_json::from_slice(index)?;
     Ok(serde_json::from_value(index["manifests"].take())?)
 }

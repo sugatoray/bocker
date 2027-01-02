@@ -242,6 +242,7 @@ pub fn commit(store: &Store, loaded: &Loaded, options: Commit) -> Result<()> {
         store,
         files::Commit {
             options: options.options,
+            no_pause: false,
             container: container.clone(),
             repository: options.repository,
         },

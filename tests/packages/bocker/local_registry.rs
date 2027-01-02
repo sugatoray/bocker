@@ -1191,6 +1191,87 @@ fn manifest_lists_combine_platform_images_and_publish_an_index() {
     assert_eq!(image_id(&consumer, &list), arm_id);
 }
 
+/// What Docker 29.10.2 prints, except that the fields are in another order.
+#[test]
+fn manifest_inspect_has_docker_details_and_annotate_sets_the_os_version_and_features() {
+    let temp = tempfile::tempdir().unwrap();
+    let registry_home = temp.path().join("registry");
+    let source = temp.path().join("source");
+    add_user(&registry_home);
+    let server = Server::start(&registry_home, 0);
+    let repository = format!("{}/team/multi", server.authority());
+    let app = format!("{repository}:1");
+    let list = format!("{repository}:list");
+    import_image(temp.path(), &source, &app, "linux/arm64");
+    login(&source, &server);
+    ok(cli(&source, &["push", "--insecure-registry", &app], None));
+    let inspect = |args: &[&str]| -> Value {
+        let text = ok(manifest(&source, &[&["inspect"], args].concat()));
+        serde_json::from_str(&text).unwrap()
+    };
+
+    let plain = inspect(&["--insecure", &app]);
+    let single = inspect(&["-v", "--insecure", &app]);
+    assert_eq!(single["Ref"], app.as_str());
+    assert_eq!(single["OCIManifest"], plain);
+    assert_eq!(single.as_object().unwrap().len(), 4, "{single}");
+    let raw = single["Raw"].as_str().unwrap();
+    let raw = STANDARD.decode(raw).unwrap();
+    let digest = format!("sha256:{:x}", Sha256::digest(&raw));
+    let expected = |platform: Value| json!({"mediaType": MANIFEST, "digest": digest, "size": raw.len(), "platform": platform});
+    let arm = json!({"os": "linux", "architecture": "arm64"});
+    assert_eq!(single["Descriptor"], expected(arm));
+
+    ok(manifest(&source, &["create", "--insecure", &list, &app]));
+    let annotate = |args: &[&str]| {
+        ok(manifest(
+            &source,
+            &[&["annotate"], args, &[&list, &app]].concat(),
+        ));
+    };
+    annotate(&[
+        "--os-version",
+        "10.0",
+        "--os-features=a,b",
+        "--os-features=c",
+    ]);
+    // Features add up, each of them once. An empty version changes nothing.
+    annotate(&["--os-features", "c,d", "--os-version", ""]);
+    annotate(&["--variant", "v8"]);
+    let platform = json!({"os": "linux", "architecture": "arm64", "variant": "v8",
+        "os.version": "10.0", "os.features": ["a", "b", "c", "d"]});
+    let index = inspect(&[&list]);
+    assert_eq!(index["manifests"], json!([expected(platform.clone())]));
+
+    // With the name of an entry, the manifest itself.
+    assert_eq!(inspect(&[&list, &app]), plain);
+    let entry = inspect(&["--verbose", &list, &app]);
+    assert_eq!(entry["Ref"], app.as_str());
+    assert_eq!(entry["Descriptor"], expected(platform.clone()));
+    assert_eq!(entry["OCIManifest"], plain);
+    assert_eq!(inspect(&["-v", &list]), json!([entry]));
+    let missing = failure(manifest(&source, &["inspect", "-v", &list, "other:1"]));
+    assert!(missing.contains("other:1"), "{missing}");
+
+    // A list from an older version has no copy of the manifest.
+    let saved = fs::read_dir(source.join("manifests")).unwrap();
+    for file in saved.map(|file| file.unwrap().path()) {
+        let mut saved: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        let entry = saved["entries"][0].as_object_mut().unwrap();
+        assert!(entry.remove("raw").is_some());
+        fs::write(&file, serde_json::to_vec(&saved).unwrap()).unwrap();
+    }
+    assert_eq!(inspect(&["-v", "--insecure", &list]), json!([entry]));
+
+    // An index in a registry names each manifest by its digest.
+    ok(manifest(&source, &["push", "--insecure", "--purge", &list]));
+    let remote = inspect(&["-v", "--insecure", &list]);
+    assert_eq!(remote.as_array().unwrap().len(), 1);
+    assert_eq!(remote[0]["Ref"], format!("{list}@{digest}"));
+    assert_eq!(remote[0]["Descriptor"], expected(platform));
+    assert_eq!(remote[0]["Raw"], single["Raw"]);
+}
+
 #[test]
 fn manifest_push_rejects_images_from_other_repositories_and_rm_discards_lists() {
     let temp = tempfile::tempdir().unwrap();
