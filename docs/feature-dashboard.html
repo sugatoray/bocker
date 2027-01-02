@@ -366,7 +366,7 @@ footer a{color:var(--blue)}
     {
       "area": "Docker parity 0.39.0",
       "title": "39.9 Compose extends and include",
-      "status": "Remaining",
+      "status": "Implemented",
       "detail": "39.9 (for 0.39.0): Compose `extends` and `include`, as in Docker's merge rules."
     },
     {
@@ -1697,6 +1697,10 @@ footer a{color:var(--blue)}
         "detail": "Repeat `-f`, or put a list in `COMPOSE_FILE`. Each file is merged over the files before it, with the rules of Docker.\n\n- Mappings are merged. Most lists are joined. `command` and `entrypoint` are replaced.\n- `!reset` removes a value, and `!override` replaces it without a merge.\n- Relative paths start at the folder of the first file.\n- Without `-f`, Bocker finds the Compose file in the current folder or a parent folder. It also merges the override file, such as `compose.override.yml`."
       },
       {
+        "title": "`extends` and `include`",
+        "detail": "**`extends`** gives a service the settings of another one, and its own settings are merged over them.\n\n```yaml\nservices:\n  web:\n    extends: {file: common/base.yaml, service: base}\n```\n\n- `extends: NAME` takes a service of the same file, also one that the file includes.\n- Each file is completed on its own. Later files change the result.\n- Only the service is taken. The project must have the volumes, networks and secrets that it uses.\n\n**`include`** adds the services, volumes, networks, secrets and configs of other files.\n\n```yaml\ninclude:\n  - monitoring/compose.yaml\n  - path: [db/compose.yaml, db/local.yaml]\n    env_file: db.env\n    project_directory: db\n```\n\n- The file that includes wins over what it includes.\n- An included file uses the variables of the project, and below them those of `env_file`, or of the `.env` file in its folder. The other files don't see these, and neither do its `env_file`, its `label_file` and the build arguments without a value, as in Docker.\n- The `name` of an included file is ignored.\n\nRelative paths start from the folder of the file that has them, or from `project_directory`. Files can extend and include others, but not in a circle. Bocker reads only files of the computer."
+      },
+      {
         "title": "Compose variables",
         "detail": "Values in a Compose file can use `$NAME` and `${NAME}`. Bocker replaces them before it reads the settings.\n\n| Form | Result |\n| --- | --- |\n| `${NAME:-default}`, `${NAME-default}` | The default, if the variable is empty or unset (`:-`), or unset (`-`) |\n| `${NAME:?message}`, `${NAME?message}` | An error with the message, for the same cases |\n| `${NAME:+other}`, `${NAME+other}` | The other value, if the variable has a value (`:+`), or is set (`+`) |\n| `$$` | A dollar sign |\n\n- Values come from the shell first, and then from `.env` in the project folder. `--env-file` replaces `.env`, and you can repeat it.\n- An unset variable becomes blank, with a warning.\n- `env_file` gives variables to the container of a service. `environment` replaces them.\n- `compose config` prints the project after the replacement."
       },
@@ -1756,7 +1760,7 @@ footer a{color:var(--blue)}
     "Stats estimates usage without a dedicated cgroup and reports zero for shared or unreadable network namespaces.",
     "Container copy uses the stored root filesystem. Live mounts and extended archive metadata need additional support.",
     "`bocker build` doesn't use BuildKit and gives one flattened layer. Its layer cache has no `--cache-from` or `--cache-to`, Compose reads no `no_cache`, and `COPY --from` runs again when anything in the source stage changed. A `RUN` step can't read a file that is closed to its owner. `ADD` can't unpack bzip2 and xz, and needs `git` for Git repositories, which the Bocker VM doesn't have. Cache mounts ignore `uid`/`gid`.",
-    "Compose supports a subset of service configuration. It has no scaling or `watch`, no `extends` or `include`, no `up --wait` or `--no-deps`, and refuses `env_file` with `format: raw` and `depends_on` with `restart: true`. It ignores `COMPOSE_ENV_FILES`. A failed `up` removes the dependency that failed, and its logs. A Windows path in `COMPOSE_FILE` inside a `.env` file isn't translated for the VM. While `up` waits for a dependency, `down` on the same project waits too.",
+    "Compose supports a subset of service configuration. It has no scaling or `watch`, no `extends` or `include` of files from Git or OCI registries, no `up --wait` or `--no-deps`, and refuses `env_file` with `format: raw` and `depends_on` with `restart: true`. It ignores `COMPOSE_ENV_FILES`. A failed `up` removes the dependency that failed, and its logs. A Windows path in `COMPOSE_FILE` inside a `.env` file isn't translated for the VM. While `up` waits for a dependency, `down` on the same project waits too.",
     "Outbound access from user-defined networks covers TCP and UDP and needs `nft` with `tproxy` on the host; no ICMP (`ping`), and no UDP broadcast or multicast. Only the `bridge` driver exists, without `-o` options or IPv6. The embedded resolver ignores IPv6 `--dns` servers.",
     "The bundled youki 0.8.0 contains four known flaws in its crates (`serde_json`, `rustix`). youki 0.9.0 fixes three. Whether youki can reach them was not checked.",
     "The weekly upstream check doesn't cover the Go modules in BuildKit, RootlessKit and vfkit, or the VM image's Alpine packages and libseccomp.",

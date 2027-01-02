@@ -90,6 +90,7 @@ These stay until somebody needs them.
 | --- | --- |
 | `driver_opts`, `enable_ipv6` and more than one subnet of networks; `volume.subpath`, `bind.propagation` and the types `image`, `cluster` and `npipe` of `volumes` | None; also not in `network create` and `run --mount` |
 | `build` with `additional_contexts`, `entitlements`, `isolation`, `privileged`, a `context` in Git or a `platforms` of another computer | None; also not in `bocker build` |
+| `include` and `extends` of files from Git or OCI registries | None |
 | `pull_policy` with `daily`, `weekly`, `refresh` and `every_…`; `pull_refresh_after`; `network_mode: service:NAME`; `links`; `attach`; `use_service_name_alias` and the other rare settings of a network | None yet |
 
 ## 3. To discuss

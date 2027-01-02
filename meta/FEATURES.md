@@ -1278,6 +1278,36 @@ Repeat `-f`, or put a list in `COMPOSE_FILE`. Each file is merged over the files
 - Relative paths start at the folder of the first file.
 - Without `-f`, Bocker finds the Compose file in the current folder or a parent folder. It also merges the override file, such as `compose.override.yml`.
 
+### `extends` and `include`
+
+**`extends`** gives a service the settings of another one, and its own settings are merged over them.
+
+```yaml
+services:
+  web:
+    extends: {file: common/base.yaml, service: base}
+```
+
+- `extends: NAME` takes a service of the same file, also one that the file includes.
+- Each file is completed on its own. Later files change the result.
+- Only the service is taken. The project must have the volumes, networks and secrets that it uses.
+
+**`include`** adds the services, volumes, networks, secrets and configs of other files.
+
+```yaml
+include:
+  - monitoring/compose.yaml
+  - path: [db/compose.yaml, db/local.yaml]
+    env_file: db.env
+    project_directory: db
+```
+
+- The file that includes wins over what it includes.
+- An included file uses the variables of the project, and below them those of `env_file`, or of the `.env` file in its folder. The other files don't see these, and neither do its `env_file`, its `label_file` and the build arguments without a value, as in Docker.
+- The `name` of an included file is ignored.
+
+Relative paths start from the folder of the file that has them, or from `project_directory`. Files can extend and include others, but not in a circle. Bocker reads only files of the computer.
+
 ### Compose variables
 
 Values in a Compose file can use `$NAME` and `${NAME}`. Bocker replaces them before it reads the settings.

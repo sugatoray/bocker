@@ -594,7 +594,7 @@ This entry is about `--pid`, `--ipc`, `--userns`, `--cgroup-parent` and `--oom-s
 
 ### Several Compose files
 
-- **Docker:** `-f -` reads a file from standard input. `COMPOSE_ENV_FILES` names variable files. Files can use `extends` and `include`.
+- **Docker:** `-f -` reads a file from standard input. `COMPOSE_ENV_FILES` names variable files. `include` and `extends` also take files from Git and OCI registries.
 - **Bocker:** does not support these. If `-f` is before and after the subcommand, Bocker uses only the files after it.
 - **Why:** they are not implemented. The option parser causes the `-f` difference.
 - **To get Docker's behavior:** write the settings to a file, use `--env-file`, and put all `-f` options before the subcommand.

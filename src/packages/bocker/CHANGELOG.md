@@ -31,6 +31,7 @@ they are listed under **Changed** or **Removed** with a note.
 - `compose ps` and `compose logs` have the options of Docker: `ps` takes `-a`, `-q`, `--services`, `--status`, `--filter`, `--format`, `--no-trunc` and `--orphans`, and `logs` takes `-f`, `-n`, `-t`, `--since`, `--until`, `--index`, `--no-color` and `--no-log-prefix`. On macOS and Windows, this needs the new VM image.
 - Containers of Compose have Docker's labels for the service, the number, the files and the folder of the project, so Docker tools can sort them through the Engine API. Containers that you made before get them from `compose up --force-recreate`.
 - `bocker compose` has `cp`, `export`, `commit`, `attach` and `push`, as in Docker. They copy files between a service and your computer, save its files as an archive or an image, show its output until it ends, and publish the images that the project builds. On macOS and Windows, this needs the new VM image.
+- Compose files can use `extends`, which takes the settings of a service from the same or another file, and `include`, which adds other Compose files to the project, with their own folder and variables. On macOS and Windows, this needs the new VM image.
 
 ### Changed
 

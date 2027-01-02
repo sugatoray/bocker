@@ -4,6 +4,7 @@
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
+    rc::Rc,
 };
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
@@ -16,6 +17,7 @@ use super::{
     project::Loaded,
     say,
     settings::{Pairs, mode},
+    variables::Variables,
 };
 use crate::{
     containers::files::put_file,
@@ -250,6 +252,9 @@ impl ProjectVolume {
 #[derive(Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Content {
+    /// The variables of the included file that it is from.
+    #[serde(skip)]
+    pub scope: Option<Rc<Variables>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -783,7 +788,11 @@ impl Loaded {
         let Some(variable) = &given.environment else {
             return Ok(given.content.clone());
         };
-        let value = self.variables.get(variable);
+        let value = given
+            .scope
+            .as_deref()
+            .unwrap_or(&self.variables)
+            .get(variable);
         value
             .map(Some)
             .with_context(|| format!("the variable {variable:?} of {name} {source} is not set"))

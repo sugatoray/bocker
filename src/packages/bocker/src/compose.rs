@@ -12,6 +12,7 @@ mod dotenv;
 mod down;
 mod extensions;
 mod files;
+mod include;
 mod interpolate;
 mod lifecycle;
 mod logs;
