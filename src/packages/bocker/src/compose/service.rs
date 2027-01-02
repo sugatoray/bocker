@@ -31,7 +31,7 @@ pub struct Attachment {
 
 impl Service {
     /// Puts the values of `env_file` and of variables named without a value
-    /// into `environment`.
+    /// into `environment`, and into the arguments of the build.
     pub fn resolve_environment(&mut self, variables: &Variables, directory: &Path) -> Result<()> {
         let mut environment = self.environment.entries(variables)?;
         if let Some(files) = self.env_file.take() {
@@ -43,6 +43,9 @@ impl Service {
             for (key, value) in variables::service_files(variables, files, &environment)? {
                 environment.entry(key).or_insert(Some(value));
             }
+        }
+        if let Some(build) = &mut self.build {
+            build.resolve(variables)?;
         }
         self.environment = Environment::Mapping(
             environment

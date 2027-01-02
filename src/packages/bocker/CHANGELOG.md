@@ -24,6 +24,7 @@ they are listed under **Changed** or **Removed** with a note.
 
 - Compose services have the settings that are also options of `bocker run`: `labels`, `label_file`, `hostname`, `domainname`, `tmpfs`, `ulimits`, `shm_size`, `logging`, `init`, `devices`, `sysctls`, `volumes_from`, `stop_signal`, `stop_grace_period`, `platform`, `pull_policy`, `mac_address`, `tty`, `stdin_open`, `expose`, `annotations`, `umask`, `oom_score_adj`, `ipc`, `pid`, `uts`, `cgroup`, `cgroup_parent`, `userns_mode`, and more limits for memory and CPU. The limits of `deploy.resources` and `deploy.restart_policy` also work. Before, each of them stopped the whole project with an error. On macOS and Windows, this needs the new VM image.
 - Compose projects take `volumes` in the long form (`type`, `source`, `target` and the options of each type), and `secrets` and `configs` from files, variables or `content`. Volumes and networks can have a `name`, `labels` and `external: true`, and networks also `ipam` with a subnet, an address range and a gateway. Before, each of them stopped the whole project with an error. On macOS and Windows, this needs the new VM image.
+- Compose builds have the settings of `bocker build`: `args`, `target`, `labels`, `tags`, `secrets`, `ssh`, `dockerfile_inline`, `no_cache`, `pull`, `network`, `extra_hosts`, `shm_size` and `ulimits`. `compose build` takes the services to build, and has `--build-arg`, `--no-cache`, `--pull`, `-q`, `--ssh` and `--with-dependencies`. On macOS and Windows, this needs the new VM image.
 
 ## [0.38.0] - 2027-01-02
 

@@ -1270,7 +1270,7 @@ A service with `profiles` starts only when one of its profiles is on.
 
 | Subject | What services support |
 | --- | --- |
-| Image | Images or local builds, `platform`, `pull_policy`, commands, entrypoints and working directories |
+| Image | Images or [local builds](#compose-builds), `platform`, `pull_policy`, commands, entrypoints and working directories |
 | Environment and order | `environment`, `env_file`, `depends_on` and `profiles` |
 | Storage | Directory binds, local named volumes, `secrets`, `configs`, `tmpfs`, `volumes_from` and `devices` |
 | Ports | TCP and UDP ports and ranges, and `expose` |
@@ -1287,6 +1287,24 @@ A service with `profiles` starts only when one of its profiles is on.
 - **`deploy`:** `resources.limits`, `resources.reservations.memory` and `restart_policy` apply. Bocker warns about the settings that are only for Swarm. `replicas` can only be 1.
 - **`pull_policy`:** `always`, `missing`, `if_not_present`, `never` or `build`. It applies when `up` or `run` makes a container. `compose run --pull` replaces it.
 - `down` and `up --force-recreate` give a service its `stop_grace_period`. Without one, they wait 1 second.
+
+### Compose builds
+
+`build` is a folder, or a mapping with these settings of `bocker build`:
+
+| Subject | Settings |
+| --- | --- |
+| Files | `context` (default: the folder of the project), `dockerfile`, `dockerfile_inline` and `target` |
+| Values | `args`, `secrets` and `ssh` |
+| Image | `labels` and `tags` |
+| Steps | `network` (`none` or `host`), `extra_hosts`, `shm_size` and `ulimits` |
+| Cache and base images | `no_cache`, `no_cache_filter` and `pull` |
+
+- An entry of `args` without a value takes it from the variables of the project.
+- `secrets` names top-level secrets. `RUN --mount=type=secret,id=NAME` reads them, or with the `target` as the ID.
+- `no_cache_filter` turns the cache off for all stages.
+- Bocker warns about `cache_from`, `cache_to`, `provenance` and `sbom`, and ignores them.
+- `compose build [SERVICE...]` has `--build-arg`, `--no-cache`, `--pull`, `-q`, `--ssh` and `--with-dependencies`. Without the last one, it builds only the services that you name.
 
 ### Compose volumes
 

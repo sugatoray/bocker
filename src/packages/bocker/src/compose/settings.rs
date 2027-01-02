@@ -69,7 +69,7 @@ impl Pairs {
         self.0.is_empty()
     }
 
-    fn assignments(&self) -> Vec<String> {
+    pub fn assignments(&self) -> Vec<String> {
         let pairs = self.0.iter();
         pairs.map(|(key, value)| format!("{key}={value}")).collect()
     }
@@ -119,6 +119,17 @@ pub enum Ulimit {
 pub struct SoftAndHard {
     soft: i64,
     hard: i64,
+}
+
+/// As `--ulimit` takes them.
+pub fn ulimits(limits: &BTreeMap<String, Ulimit>) -> Vec<String> {
+    limits
+        .iter()
+        .map(|(name, limit)| match limit {
+            Ulimit::Both(value) => format!("{name}={value}"),
+            Ulimit::Each(limit) => format!("{name}={}:{}", limit.soft, limit.hard),
+        })
+        .collect()
 }
 
 #[derive(Default, Deserialize, Serialize)]
@@ -367,14 +378,7 @@ impl Service {
                 cpuset_mems: None,
                 pids_limit: pids.map(|count| count.parse()).transpose()?,
             },
-            ulimits: self
-                .ulimits
-                .iter()
-                .map(|(name, limit)| match limit {
-                    Ulimit::Both(value) => format!("{name}={value}"),
-                    Ulimit::Each(limit) => format!("{name}={}:{}", limit.soft, limit.hard),
-                })
-                .collect(),
+            ulimits: ulimits(&self.ulimits),
             shm_size: scalar(&self.shm_size, "shm_size")?,
             cap_add: self.cap_add.clone(),
             cap_drop: self.cap_drop.clone(),

@@ -197,6 +197,8 @@ fn cast(text: String, path: &[String]) -> Result<Value, String> {
         | ["services", _, "healthcheck", "retries"]
         | ["services", _, "ulimits", _]
         | ["services", _, "ulimits", _, "soft" | "hard"]
+        | ["services", _, "build", "ulimits", _]
+        | ["services", _, "build", "ulimits", _, "soft" | "hard"]
         | ["services", _, "networks", _, "priority" | "gw_priority"]
         | ["services", _, "deploy", "replicas"]
         | ["services", _, "deploy", "restart_policy", "max_attempts"]
@@ -209,6 +211,7 @@ fn cast(text: String, path: &[String]) -> Result<Value, String> {
             _,
             "read_only" | "privileged" | "init" | "tty" | "stdin_open",
         ]
+        | ["services", _, "build", "no_cache" | "pull" | "privileged"]
         | ["services", _, "volumes", "[]", "read_only"]
         | ["services", _, "volumes", "[]", "bind", "create_host_path"]
         | ["services", _, "volumes", "[]", "volume", "nocopy"]

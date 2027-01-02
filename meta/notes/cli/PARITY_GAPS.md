@@ -84,14 +84,14 @@ These stay until somebody needs them.
 - `down`: `--rmi`, `--remove-orphans`, `-t` (39.5).
 - `ps` and `logs`: all of them (39.6).
 - `config`: all 20 (39.7). `compose --project-directory`, `--progress`, `--ansi`, `--parallel` and `--dry-run` (39.7).
-- `build`: `--build-arg`, `--no-cache`, `--pull`, `-q`, `--with-dependencies` (39.4). `pull`: `-q`, `--policy`, `--ignore-pull-failures` and others (39.5).
+- `pull`: `-q`, `--policy`, `--ignore-pull-failures` and others (39.5).
 
 **File settings.** Docker's schema has 94 service settings, and Bocker takes 68. An unknown one is an error, so many real files don't start.
 
 | Settings | Item |
 | --- | --- |
 | `driver_opts`, `enable_ipv6` and more than one subnet of networks; `volume.subpath`, `bind.propagation` and the types `image`, `cluster` and `npipe` of `volumes` | None; also not in `network create` and `run --mount` |
-| `build` beyond `context` and `dockerfile`: `args`, `target`, `labels`, `tags`, `secrets`, `ssh`, `no_cache`, `pull`, `network`, `extra_hosts`, `dockerfile_inline` and others | 39.4 |
+| `build` with `additional_contexts`, `entitlements`, `isolation`, `privileged`, a `context` in Git or a `platforms` of another computer | None; also not in `bocker build` |
 | `pull_policy` with `daily`, `weekly`, `refresh` and `every_…`; `pull_refresh_after`; `network_mode: service:NAME`; `links`; `attach`; `use_service_name_alias` and the other rare settings of a network | None yet |
 
 ## 3. To discuss

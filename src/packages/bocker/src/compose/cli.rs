@@ -31,8 +31,8 @@ pub struct Compose {
 pub enum Action {
     /// Validate and print the project configuration
     Config,
-    /// Build the project's buildable services
-    Build,
+    /// Build the images of the services, or of the ones you name
+    Build(build::Options),
     /// Pull the project's service images
     Pull,
     /// Create and start the services, and show their output
@@ -87,7 +87,7 @@ pub fn execute(store: &Store, options: Compose) -> Result<i32> {
     let loaded = load_project(&options)?;
     match options.command {
         Action::Config => config::run(loaded)?,
-        Action::Build => build::run(store, &loaded)?,
+        Action::Build(options) => build::run(store, loaded, &options)?,
         Action::Pull => build::pull(store, &loaded)?,
         Action::Up(options) => return up::run(store, loaded, options),
         Action::Run(options) => return run::run(store, loaded, *options),

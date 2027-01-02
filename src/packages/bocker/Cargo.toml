@@ -63,6 +63,10 @@ name = "run_options"
 path = "../../../tests/packages/bocker/run_options.rs"
 
 [[test]]
+name = "compose_builds"
+path = "../../../tests/packages/bocker/compose_builds.rs"
+
+[[test]]
 name = "compose_commands"
 path = "../../../tests/packages/bocker/compose_commands.rs"
 
