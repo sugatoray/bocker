@@ -6,7 +6,7 @@ This guide tests a Bocker release on a real Mac and on a real Windows computer. 
 - Each part takes about 30 minutes, without the downloads.
 - Write the result of each step in the [report](#report). If a step fails, continue with the next one.
 - Build the VM images after all pull requests of the release are merged. Older images fail some steps.
-- The commands use version 0.36.0. Change it for a later release.
+- The commands use version 0.37.0. Change it for a later release.
 
 > **Caution:** step 2 of each part deletes the Bocker VM on that computer, with its images, containers and volumes. Save what you want to keep first, with `bocker save -o FILE IMAGE`.
 
@@ -40,11 +40,11 @@ gh run download $VM_RUN -R sugatoray/bocker -n bocker-vm-npm -D pkgs
 **With the script.** [`scripts/uat_mac.sh`](../scripts/uat_mac.sh) does steps 3 to 20 and step 24, and prints `PASS` or `FAIL` for each one. It installs Bocker in `.trash/tmp/` and uses a VM of its own, so you don't need steps 1 and 2, and your own VM stays as it is. Ports 18081 to 18084, 8000, 3000 and 8080 must be free. Run it in a real terminal window from the top folder of this repository, because the last steps ask you to type and to resize the window:
 
 ```sh
-bash scripts/uat_mac.sh 0.36.0 ~/bocker-uat/pkgs   # the packages from above
-bash scripts/uat_mac.sh 0.36.0                     # after the release, from npm
+bash scripts/uat_mac.sh 0.37.0 ~/bocker-uat/pkgs   # the packages from above
+bash scripts/uat_mac.sh 0.37.0                     # after the release, from npm
 ```
 
-Steps 21 to 23 and 25 to 28 require the manual setup below. The script stops its isolated VM when it finishes.
+Steps 21 to 23 and 25 to 29 require the manual setup below. The script stops its isolated VM when it finishes.
 
 **By hand.** Use a new terminal window. No `BOCKER_*` variable must be set: `env | grep BOCKER` prints nothing.
 
@@ -52,8 +52,8 @@ Steps 21 to 23 and 25 to 28 require the manual setup below. The script stops its
 | --- | --- | --- |
 | 1 | `sw_vers; uname -m; node --version` | Write them in the report. |
 | 2 | `bocker machine rm --force` (only if Bocker is installed) | `Bocker VM removed` |
-| 3 | `npm install --global ./pkgs/sugatoray-ai-bocker-0.36.0.tgz ./pkgs/bocker-darwin-arm64-0.36.0.tgz ./pkgs/bocker-vm-darwin-arm64-0.36.0.tgz` | No error |
-| 4 | `bocker --version; bocker --help` | `bocker 0.36.0`. The help lists `run`, `ps` and `compose`, and does not start the VM. |
+| 3 | `npm install --global ./pkgs/sugatoray-ai-bocker-0.37.0.tgz ./pkgs/bocker-darwin-arm64-0.37.0.tgz ./pkgs/bocker-vm-darwin-arm64-0.37.0.tgz` | No error |
+| 4 | `bocker --version; bocker --help` | `bocker 0.37.0`. The help lists `run`, `ps` and `compose`, and does not start the VM. |
 | 5 | `time bocker run --rm busybox:1.37 echo hello` | `Starting the Bocker VM...`, then `hello`. Write down the time. |
 | 6 | `bocker machine status` | `State: running` |
 
@@ -288,6 +288,71 @@ bocker login 127.0.0.1:5000 -u USER --password-stdin
 bocker registry https remove
 ```
 
+**29. Docker parity (0.37.0).** Use the VM image of the same version. Expect these results:
+
+- The first four commands print `127`, `126`, `1` and `125` on their last line.
+- `run -d` prints an ID of 64 characters. `bocker ps` shows the same container with a name of two words, such as `dreamy_saha`.
+- `logs` prints one line: a time, and `second`. `exec` prints `1` and `/tmp`.
+- `hostname` prints `box`.
+- `ls -1 / | head -3` prints three names. The next command stops with an error about the terminal, and `1`.
+
+```sh
+bocker run --rm busybox:1.37 nosuch; echo $?
+bocker run --rm busybox:1.37 /etc; echo $?
+bocker stop ghost; echo $?
+bocker ps --nosuch; echo $?
+id=$(bocker run -d busybox:1.37 sh -c 'echo first; echo second; sleep 600'); echo "$id"
+sleep 2; bocker logs -t --tail 1 "$id"
+bocker exec -e A=1 -w /tmp "$id" sh -c 'echo $A; pwd'
+bocker ps
+bocker rm -f "$id"
+bocker run --rm -h box busybox:1.37 hostname
+bocker run -it --rm busybox:1.37 ls -1 / | head -3
+echo x | bocker run -it --rm busybox:1.37 cat; echo $?
+```
+
+Then test the keys:
+
+- **Ctrl+C.** Start the first command, and press Ctrl+C after 3 seconds. Expect `bye`, and then `3`. `bocker logs slow` also prints `bye`.
+- **Leave an `exec`.** Start the last block, and press Ctrl+P and then Ctrl+Q in the shell. Expect `read escape sequence` and the prompt of your Mac. `bocker top keys` still lists two shells.
+
+```sh
+bocker run --name slow busybox:1.37 sh -c 'bye() { echo bye; exit 3; }; trap bye INT; while :; do sleep 1; done'; echo $?
+bocker logs slow; bocker rm slow
+```
+
+```sh
+bocker run -dit --name keys busybox:1.37 sh
+bocker exec -it keys sh
+bocker top keys; bocker rm -f keys
+```
+
+Then test two labels. Both must match, or Docker Compose enters the wrong container. Expect only `one`:
+
+```sh
+bocker run -d --name one --label app=uat --label part=api busybox:1.37 sleep 600
+bocker run -d --name two --label app=uat --label part=db busybox:1.37 sleep 600
+bocker ps --filter label=app=uat --filter label=part=api --format '{{.Names}}'
+bocker rm -f one two
+```
+
+Do the last block only if `docker compose` is installed. Expect `pair-api-1`, and then `pair-db-1`:
+
+```sh
+mkdir pair && cd pair
+cat > compose.yaml <<'Y'
+services:
+  api: {image: "busybox:1.37", command: sleep 600}
+  db: {image: "busybox:1.37", command: sleep 600}
+Y
+bocker system service --host unix:///tmp/bocker-uat.sock &
+sleep 5; export DOCKER_HOST=unix:///tmp/bocker-uat.sock
+docker compose up -d
+docker compose exec -T api hostname
+docker compose exec -T db hostname
+docker compose down; unset DOCKER_HOST; kill %1; cd ..
+```
+
 ### If the VM stops answering
 
 Do this **before** `bocker machine stop`, because the stop removes the evidence. It writes `bocker-outage.txt`.
@@ -313,8 +378,8 @@ Use PowerShell in Windows Terminal. No `BOCKER_*` variable must be set: `Get-Chi
 | --- | --- | --- |
 | 1 | `winver; wsl --version; node --version` | Write them in the report. If WSL is missing, run `wsl --install --no-distribution` as an administrator, and restart. |
 | 2 | `bocker machine rm --force` (only if Bocker is installed) | The distribution is removed. An older one stays in use without this step. |
-| 3 | `npm install --global (Get-Item pkgs\sugatoray-ai-bocker-0.36.0.tgz, pkgs\bocker-win32-x64-0.36.0.tgz, pkgs\bocker-vm-win32-x64-0.36.0.tgz).FullName` | No error |
-| 4 | `bocker --version; bocker --help` | `bocker 0.36.0`. The help lists `run`, `ps` and `compose`. `wsl --list` does not show `bocker` yet. |
+| 3 | `npm install --global (Get-Item pkgs\sugatoray-ai-bocker-0.37.0.tgz, pkgs\bocker-win32-x64-0.37.0.tgz, pkgs\bocker-vm-win32-x64-0.37.0.tgz).FullName` | No error |
+| 4 | `bocker --version; bocker --help` | `bocker 0.37.0`. The help lists `run`, `ps` and `compose`. `wsl --list` does not show `bocker` yet. |
 | 5 | `Measure-Command { bocker run --rm busybox:1.37 echo hello \| Out-Default }` | `Starting the Bocker VM...`, then `hello`. Write down the time. |
 | 6 | `bocker machine status; wsl --list --verbose` | The machine runs. `bocker` has version 2. |
 
@@ -502,6 +567,48 @@ bocker ps -a
 
 **25. HTTPS for the local registry (0.36.0).** Repeat step 28 of the Mac part. Windows shows the certificate and asks if you are sure. `status` shows `trusted: your trusted root certificates`. After `remove`, `certmgr.msc` has no entry `Bocker on this computer` under **Trusted Root Certification Authorities**.
 
+**26. Docker parity (0.37.0).** Repeat step 29 of the Mac part. In PowerShell, use these commands:
+
+```powershell
+bocker run --rm busybox:1.37 nosuch; $LASTEXITCODE
+bocker run --rm busybox:1.37 /etc; $LASTEXITCODE
+bocker stop ghost; $LASTEXITCODE
+bocker ps --nosuch; $LASTEXITCODE
+$id = bocker run -d busybox:1.37 sh -c 'echo first; echo second; sleep 600'; $id
+Start-Sleep 2; bocker logs -t --tail 1 $id
+bocker exec -e A=1 -w /tmp $id sh -c 'echo $A; pwd'
+bocker ps
+bocker rm -f $id
+bocker run --rm -h box busybox:1.37 hostname
+bocker run -it --rm busybox:1.37 ls -1 / | Select-Object -First 3
+'x' | bocker run -it --rm busybox:1.37 cat; $LASTEXITCODE
+bocker run --name slow busybox:1.37 sh -c 'bye() { echo bye; exit 3; }; trap bye INT; while :; do sleep 1; done'; $LASTEXITCODE
+bocker logs slow; bocker rm slow
+bocker run -dit --name keys busybox:1.37 sh
+bocker exec -it keys sh
+bocker rm -f keys
+bocker run -d --name one --label app=uat --label part=api busybox:1.37 sleep 600
+bocker run -d --name two --label app=uat --label part=db busybox:1.37 sleep 600
+bocker ps --filter label=app=uat --filter label=part=api --format '{{.Names}}'
+bocker rm -f one two
+```
+
+Do the last block only if `docker compose` is installed. Run `bocker system service` in a second window first, and stop it with Ctrl+C at the end. Expect `pair-api-1`, and then `pair-db-1`:
+
+```powershell
+mkdir pair; cd pair
+@'
+services:
+  api: {image: "busybox:1.37", command: sleep 600}
+  db: {image: "busybox:1.37", command: sleep 600}
+'@ | Set-Content -Encoding ascii compose.yaml
+$env:DOCKER_HOST = 'npipe:////./pipe/bocker_engine'
+docker compose up -d
+docker compose exec -T api hostname
+docker compose exec -T db hostname
+docker compose down; Remove-Item Env:DOCKER_HOST; cd ..
+```
+
 **If a step fails,** add the output of these commands to the report:
 
 ```powershell
@@ -517,8 +624,8 @@ wsl -d bocker -u root -- /bin/busybox sh -c 'ls -la /run/bocker; tail -n 50 /run
 **After a test with the script:** don't run `bocker machine rm`, because it deletes your own VM. The script has stopped its VM. In the top folder of this repository, delete the test's folder and the link to its VM, and then the folder `bocker-uat` if you downloaded the packages:
 
 ```sh
-rm -rf .trash/tmp/uat-0.36.0
-rm /tmp/bocker-uat-0.36.0
+rm -rf .trash/tmp/uat-0.37.0
+rm /tmp/bocker-uat-0.37.0
 ```
 
 ## Report
