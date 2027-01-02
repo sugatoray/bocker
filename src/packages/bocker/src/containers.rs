@@ -38,6 +38,7 @@ mod failure;
 pub(crate) use failure::{Failure, exit_status};
 pub(crate) mod listing;
 pub(crate) mod log_driver;
+pub use log_driver::LogOptions;
 pub(crate) mod logs;
 pub use execution::{Attach, Client, DEFAULT_DETACH_KEYS, Launched, Shown};
 pub(crate) use execution::{Follower, detach_keys, forward_from};
@@ -55,10 +56,10 @@ pub use prune::Prune;
 mod supervision;
 pub(crate) use supervision::restarting_by_user;
 pub use supervision::{HealthOptions, Progress, RestartPolicy};
-mod runtime_options;
+pub(crate) mod runtime_options;
 pub use runtime_options::{Resources, RuntimeOptions};
 pub(crate) mod devices;
-mod mounts;
+pub(crate) mod mounts;
 mod names;
 pub(crate) mod namespaces;
 mod network_option;
@@ -399,7 +400,7 @@ impl Create {
 }
 
 /// A host or domain name. The kernel takes 64 bytes, and any of them.
-fn parse_hostname(text: &str) -> Result<String> {
+pub(crate) fn parse_hostname(text: &str) -> Result<String> {
     ensure!(text.len() <= 64, "{text:?} is too long (maximum 64 bytes)");
     ensure!(!text.contains('\0'), "{text:?} has a zero byte");
     Ok(text.to_owned())

@@ -20,6 +20,7 @@ mod project;
 mod ps;
 mod run;
 mod service;
+mod settings;
 mod up;
 mod variables;
 

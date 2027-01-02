@@ -96,8 +96,9 @@ pub struct Run {
     /// Publish the service's ports, which are left out by default
     #[arg(short = 'P', long)]
     service_ports: bool,
-    #[arg(long, value_enum, default_value_t)]
-    pull: PullPolicy,
+    /// When to pull the image [default: what the service says]
+    #[arg(long, value_enum)]
+    pull: Option<PullPolicy>,
     /// Remove the container when the command ends
     #[arg(long)]
     rm: bool,
@@ -289,6 +290,7 @@ pub fn run(store: &Store, mut loaded: Loaded, mut options: Run) -> Result<i32> {
     if !options.use_aliases {
         create.network_aliases.clear();
         create.ip = None;
+        create.mac_address = None;
     }
     create.labels.extend(options.label);
     create.labels.extend([

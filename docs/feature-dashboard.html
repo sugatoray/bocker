@@ -324,7 +324,7 @@ footer a{color:var(--blue)}
     {
       "area": "Docker parity 0.39.0",
       "title": "39.2 Compose service settings",
-      "status": "Remaining",
+      "status": "Implemented",
       "detail": "39.2 (for 0.39.0): service settings for everything that `run` can do: `labels`, `hostname`, `tmpfs`, `ulimits`, `logging`, `init`, `deploy.resources` and about 30 others."
     },
     {
@@ -1702,7 +1702,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "Service settings",
-        "detail": "| Subject | What services support |\n| --- | --- |\n| Image | Images or local builds, commands, entrypoints and working directories |\n| Environment and order | `environment`, `env_file`, `depends_on` and `profiles` |\n| Storage | Directory binds and local named volumes |\n| Ports | TCP and UDP ports and ranges |\n| Supervision | `restart` policies and `healthcheck` settings |\n| Limits | `mem_limit`, `cpus` and `pids_limit` |\n| Security | `read_only`, `cap_add`, `cap_drop`, `privileged` and `security_opt` |\n| Users | `user` and `group_add` |"
+        "detail": "| Subject | What services support |\n| --- | --- |\n| Image | Images or local builds, `platform`, `pull_policy`, commands, entrypoints and working directories |\n| Environment and order | `environment`, `env_file`, `depends_on` and `profiles` |\n| Storage | Directory binds, local named volumes, `tmpfs`, `volumes_from` and `devices` |\n| Ports | TCP and UDP ports and ranges, and `expose` |\n| Supervision | `restart` policies, `healthcheck` settings, `init`, `stop_signal` and `stop_grace_period` |\n| Limits | `mem_limit`, `mem_reservation`, `memswap_limit`, `cpus`, `cpu_shares`, `cpu_quota`, `cpu_period`, `cpuset`, `pids_limit`, `shm_size`, `ulimits`, and the limits of `deploy.resources` |\n| Names and labels | `hostname`, `domainname`, `labels`, `label_file` and `annotations` |\n| Terminal and output | `tty`, `stdin_open` and `logging` |\n| Kernel and sharing | `sysctls`, `umask`, `oom_score_adj`, `ipc`, `pid`, `uts`, `cgroup`, `cgroup_parent` and `userns_mode` |\n| Security | `read_only`, `cap_add`, `cap_drop`, `privileged` and `security_opt` |\n| Users | `user` and `group_add` |\n\n- They work as the options of `run` with the same meaning, and have the same limits without root. Bocker checks them before it starts a container.\n- `pid` and `ipc` take `service:NAME`, and `volumes_from` takes the name of a service. That service then starts first. For `ipc`, it needs `ipc: shareable`.\n- **`deploy`:** `resources.limits`, `resources.reservations.memory` and `restart_policy` apply. Bocker warns about the settings that are only for Swarm. `replicas` can only be 1.\n- **`pull_policy`:** `always`, `missing`, `if_not_present`, `never` or `build`. It applies when `up` or `run` makes a container. `compose run --pull` replaces it.\n- `down` and `up --force-recreate` give a service its `stop_grace_period`. Without one, they wait 1 second."
       },
       {
         "title": "Compose volumes",
@@ -1710,7 +1710,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "Compose networks",
-        "detail": "Services join a `\u003cproject>_default` network, unless they set `networks` or `network_mode`.\n\n- Declared networks become `\u003cproject>_\u003cnetwork>`, with the labels `com.docker.compose.project` and `com.docker.compose.network`.\n- They accept `driver: bridge`, `internal`, `attachable` and `labels`.\n- Services list networks, or map them to `aliases` and `ipv4_address`. The service name is always an alias.\n- `compose down` removes the networks of the project."
+        "detail": "Services join a `\u003cproject>_default` network, unless they set `networks` or `network_mode`.\n\n- Declared networks become `\u003cproject>_\u003cnetwork>`, with the labels `com.docker.compose.project` and `com.docker.compose.network`.\n- They accept `driver: bridge`, `internal`, `attachable` and `labels`.\n- Services list networks, or map them to `aliases`, `ipv4_address`, `mac_address`, `priority` and `gw_priority`. `mac_address` of the service is for its first network. The service name is always an alias.\n- `compose down` removes the networks of the project."
       }
     ]
   },

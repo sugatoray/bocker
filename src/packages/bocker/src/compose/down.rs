@@ -1,6 +1,6 @@
 //! `compose down`.
 
-use std::{collections::BTreeSet, fs, time::Duration};
+use std::{collections::BTreeSet, fs};
 
 use anyhow::Result;
 
@@ -31,8 +31,7 @@ pub fn run(store: &Store, loaded: &Loaded, volumes: bool) -> Result<()> {
                 .filter(|container| !known.contains(container)),
         )
     {
-        let removed = store
-            .stop(container, Duration::from_secs(1))
+        let removed = up::stop_soon(store, container)
             // A `compose run` in the foreground may still hold it.
             .and_then(|()| store.remove_container(container, true, false));
         // One made with `run --rm` removes itself.

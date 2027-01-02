@@ -1270,14 +1270,23 @@ A service with `profiles` starts only when one of its profiles is on.
 
 | Subject | What services support |
 | --- | --- |
-| Image | Images or local builds, commands, entrypoints and working directories |
+| Image | Images or local builds, `platform`, `pull_policy`, commands, entrypoints and working directories |
 | Environment and order | `environment`, `env_file`, `depends_on` and `profiles` |
-| Storage | Directory binds and local named volumes |
-| Ports | TCP and UDP ports and ranges |
-| Supervision | `restart` policies and `healthcheck` settings |
-| Limits | `mem_limit`, `cpus` and `pids_limit` |
+| Storage | Directory binds, local named volumes, `tmpfs`, `volumes_from` and `devices` |
+| Ports | TCP and UDP ports and ranges, and `expose` |
+| Supervision | `restart` policies, `healthcheck` settings, `init`, `stop_signal` and `stop_grace_period` |
+| Limits | `mem_limit`, `mem_reservation`, `memswap_limit`, `cpus`, `cpu_shares`, `cpu_quota`, `cpu_period`, `cpuset`, `pids_limit`, `shm_size`, `ulimits`, and the limits of `deploy.resources` |
+| Names and labels | `hostname`, `domainname`, `labels`, `label_file` and `annotations` |
+| Terminal and output | `tty`, `stdin_open` and `logging` |
+| Kernel and sharing | `sysctls`, `umask`, `oom_score_adj`, `ipc`, `pid`, `uts`, `cgroup`, `cgroup_parent` and `userns_mode` |
 | Security | `read_only`, `cap_add`, `cap_drop`, `privileged` and `security_opt` |
 | Users | `user` and `group_add` |
+
+- They work as the options of `run` with the same meaning, and have the same limits without root. Bocker checks them before it starts a container.
+- `pid` and `ipc` take `service:NAME`, and `volumes_from` takes the name of a service. That service then starts first. For `ipc`, it needs `ipc: shareable`.
+- **`deploy`:** `resources.limits`, `resources.reservations.memory` and `restart_policy` apply. Bocker warns about the settings that are only for Swarm. `replicas` can only be 1.
+- **`pull_policy`:** `always`, `missing`, `if_not_present`, `never` or `build`. It applies when `up` or `run` makes a container. `compose run --pull` replaces it.
+- `down` and `up --force-recreate` give a service its `stop_grace_period`. Without one, they wait 1 second.
 
 ### Compose volumes
 
@@ -1296,5 +1305,5 @@ Services join a `<project>_default` network, unless they set `networks` or `netw
 
 - Declared networks become `<project>_<network>`, with the labels `com.docker.compose.project` and `com.docker.compose.network`.
 - They accept `driver: bridge`, `internal`, `attachable` and `labels`.
-- Services list networks, or map them to `aliases` and `ipv4_address`. The service name is always an alias.
+- Services list networks, or map them to `aliases`, `ipv4_address`, `mac_address`, `priority` and `gw_priority`. `mac_address` of the service is for its first network. The service name is always an alias.
 - `compose down` removes the networks of the project.
