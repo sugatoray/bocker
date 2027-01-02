@@ -29,6 +29,7 @@ mod report;
 mod resources;
 mod rm;
 mod run;
+mod scale;
 mod service;
 mod settings;
 mod stats;

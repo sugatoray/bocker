@@ -69,10 +69,11 @@ impl Service {
             .unwrap_or_else(|| format!("{project}-{name}:latest"))
     }
 
-    pub fn name(&self, project: &str, name: &str) -> String {
+    /// The name of the service's container with this number.
+    pub fn name(&self, project: &str, name: &str, number: u32) -> String {
         self.container_name
             .clone()
-            .unwrap_or_else(|| format!("{project}-{name}-1"))
+            .unwrap_or_else(|| format!("{project}-{name}-{number}"))
     }
 
     /// The networks a service joins, by priority and then in declaration
@@ -129,7 +130,14 @@ impl Service {
         }
     }
 
-    pub fn create(&self, store: &Store, loaded: &Loaded, name: &str) -> Result<Create> {
+    /// The options of the service's container with this number.
+    pub fn create(
+        &self,
+        store: &Store,
+        loaded: &Loaded,
+        name: &str,
+        number: u32,
+    ) -> Result<Create> {
         let project = loaded.name.as_str();
         let mut command = self
             .command
@@ -161,9 +169,9 @@ impl Service {
             }
             (None, None) => "none",
         };
-        let options = self.options(&loaded.project)?;
+        let options = self.options(&|service| loaded.first_container(store, service))?;
         Ok(Create {
-            name: Some(self.name(project, name)),
+            name: Some(self.name(project, name, number)),
             env: self.environment.vars()?,
             workdir: self.working_dir.clone(),
             entrypoint,
@@ -206,26 +214,37 @@ impl Service {
     }
 }
 
-/// Waits for the dependencies of `service` that have a condition.
+/// Waits for the dependencies of `service` that have a condition: for all
+/// containers of each.
 pub fn await_dependencies(
     store: &Store,
-    project: &Project,
-    name: &str,
+    loaded: &Loaded,
     service: &str,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<()> {
-    let awaited = project.services[service]
-        .depends_on
-        .needs()
-        .into_iter()
-        .filter_map(|need| {
-            Some(Awaited {
-                service: need.service.to_owned(),
-                container: project.services.get(need.service)?.name(name, need.service),
-                condition: need.condition?,
-                required: need.required,
-            })
-        })
-        .collect();
+    let services = &loaded.project.services;
+    let needs = services[service].depends_on.needs();
+    if needs.iter().all(|need| need.condition.is_none()) {
+        return Ok(());
+    }
+    let existing = loaded.service_containers(store)?;
+    let mut awaited = Vec::new();
+    for need in needs {
+        let (Some(condition), Some(config)) = (need.condition, services.get(need.service)) else {
+            continue;
+        };
+        let containers = match existing.get(need.service) {
+            Some(found) => found.iter().map(|one| one.record.name.clone()).collect(),
+            None if config.replicas() == 0 => Vec::new(),
+            // It is gone, which the wait says.
+            None => vec![loaded.container(need.service, 1)],
+        };
+        awaited.extend(containers.into_iter().map(|container| Awaited {
+            service: need.service.to_owned(),
+            container,
+            condition,
+            required: need.required,
+        }));
+    }
     dependencies::wait(store, awaited, cancelled)
 }

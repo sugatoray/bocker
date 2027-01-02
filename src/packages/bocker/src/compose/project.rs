@@ -205,6 +205,7 @@ fn check(project: &Project) -> Result<()> {
         service
             .attachments(project, name)
             .with_context(|| format!("service {name}"))?;
+        service.check_replicas(name)?;
         ensure!(
             service.image.is_some() || service.build.is_some(),
             "service {name} needs image or build"
@@ -345,7 +346,7 @@ pub fn load_project(options: &Compose) -> Result<Loaded> {
     if check {
         for (name, service) in &project.services {
             service
-                .options(&project)
+                .options(&|service| project.container(service))
                 .and_then(|options| options.validate())
                 .with_context(|| format!("service {name}"))?;
         }

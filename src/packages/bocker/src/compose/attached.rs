@@ -46,9 +46,10 @@ pub enum Abort {
     OnFailure,
 }
 
-/// A service whose container the up lasts as long as.
+/// A container that the up lasts as long as.
 pub struct Watched {
     pub service: String,
+    pub container: String,
     /// The name shown before its output.
     pub label: String,
     pub shown: bool,
@@ -143,8 +144,8 @@ fn folder(bundle: &Path) -> io::Result<(u64, u64)> {
 }
 
 impl Stream {
-    fn new(store: &Store, watched: &Watched, container: &str, prefix: &str) -> Result<Self> {
-        let key = store.resolve_container(container)?.key;
+    fn new(store: &Store, watched: &Watched, prefix: &str) -> Result<Self> {
+        let key = store.resolve_container(&watched.container)?.key;
         let bundle = store.bundle(&key)?;
         let lines = || Lines {
             prefix: prefix.to_owned(),
@@ -352,14 +353,18 @@ pub fn follow(
         .unwrap_or(0);
     eprintln!("Attaching to {}", labels.join(", "));
     let session = Session::default();
-    let starting = |service: &str, container: &str| -> Result<()> {
-        if let Some(watched) = options.services.iter().find(|s| s.service == service) {
+    let starting = |container: &str| -> Result<()> {
+        if let Some(watched) = options
+            .services
+            .iter()
+            .find(|one| one.container == container)
+        {
             let prefix = if options.prefix {
                 format!("{:width$}  | ", watched.label)
             } else {
                 String::new()
             };
-            let stream = Stream::new(store, watched, container, &prefix)?;
+            let stream = Stream::new(store, watched, &prefix)?;
             lock(&session.streams).push(stream);
         }
         Ok(())
@@ -369,7 +374,7 @@ pub fn follow(
         let started = start(&Hooks {
             cancelled: &|| session.ending(),
             starting: &starting,
-            started: &|container| eprintln!("Container {container} Started"),
+            started: &|container, _| eprintln!("Container {container} Started"),
         });
         let started = match started {
             Err(error) if error.is::<Interrupted>() => Ok(()),

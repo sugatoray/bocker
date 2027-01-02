@@ -224,7 +224,8 @@ impl Logs {
     }
 
     fn members(&self, store: &Store, loaded: &Loaded) -> Result<Vec<Member>> {
-        if let (Some(index), [service]) = (self.index, self.services.as_slice()) {
+        let index = self.index.filter(|index| *index > 0);
+        if let (Some(index), [service]) = (index, self.services.as_slice()) {
             return Ok(vec![loaded.numbered(store, service, index)?]);
         }
         let mut members = loaded.members(store, &self.services)?;

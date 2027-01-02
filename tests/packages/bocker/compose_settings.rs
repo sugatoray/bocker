@@ -433,10 +433,6 @@ fn wrong_settings_are_refused_before_anything_starts() {
             "can't set distinct values on 'mem_reservation'",
         ),
         (
-            "deploy: {replicas: 2}",
-            "deploy.replicas: a service has one container",
-        ),
-        (
             "deploy: {restart_policy: {condition: any, max_attempts: 3}}",
             "restart",
         ),
